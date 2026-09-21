@@ -21,6 +21,7 @@ import (
 	"os"
 
 	"nome/convert"
+	"nome/cxtable"
 )
 
 func cube(x *big.Int) *big.Int {
@@ -69,7 +70,7 @@ func abs(x int64) int64 {
 }
 
 func main() {
-	verbose := len(os.Args) > 2 && os.Args[2] == "-v"
+	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
 	pass, fail := 0, 0
 	var shown []string
 	ok := func(good bool, what string) {
@@ -704,6 +705,231 @@ func main() {
 			int64(convert.CvRecBeta()) ==
 				int64(0.018053968510807*float64(one)+0.5),
 			"Rec.2020's alpha or beta is not what css-color-4 prints")
+	}
+
+	// ------------------------------------------------- the conversions
+	//
+	// The reference is css-color-4 §14's own algorithm in float64, with
+	// the matrices and white points read back out of `nome.cxtable` so
+	// that what is scored here is the CONVERSION and not the table --
+	// `bb cxtable` scores the table, and a law that mixed the two would
+	// fail for either reason and say neither.
+	{
+		mf := func(m int32, row, col int) float64 {
+			return float64(cxtable.CxM[9*int(m)+3*row+col]) /
+				float64(int64(1)<<28)
+		}
+		wf := func(w int32, c int) float64 {
+			return float64(cxtable.CxW[3*int(w)+c]) /
+				float64(int64(1)<<28)
+		}
+		apply := func(m int32, a, b, c float64) (float64, float64,
+			float64) {
+			return mf(m, 0, 0)*a + mf(m, 0, 1)*b + mf(m, 0, 2)*c,
+				mf(m, 1, 0)*a + mf(m, 1, 1)*b + mf(m, 1, 2)*c,
+				mf(m, 2, 0)*a + mf(m, 2, 1)*b + mf(m, 2, 2)*c
+		}
+		labRef := func(X, Y, Z float64) (float64, float64, float64) {
+			const eps = 216.0 / 24389.0
+			const kap = 24389.0 / 27.0
+			f := func(t float64) float64 {
+				if t > eps {
+					return math.Cbrt(t)
+				}
+				return (kap*t + 16) / 116
+			}
+			fx := f(X / wf(cxtable.CxWhiteD50(), 0))
+			fy := f(Y / wf(cxtable.CxWhiteD50(), 1))
+			fz := f(Z / wf(cxtable.CxWhiteD50(), 2))
+			return 116*fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+		}
+		oklabRef := func(X, Y, Z float64) (float64, float64, float64) {
+			l, m, s := apply(cxtable.CxXyzToLms(), X, Y, Z)
+			return apply(cxtable.CxLmsToOklab(), math.Cbrt(l),
+				math.Cbrt(m), math.Cbrt(s))
+		}
+		v := func(f float64) int32 { return int32(f * float64(one)) }
+		u := func(i int32) float64 {
+			return float64(i) / float64(one)
+		}
+
+		wl, wa, wb, wname := 0.0, 0.0, 0.0, ""
+		trip := 0.0
+		inside, outside, held := 0, 0, 0
+		limit := float64(convert.CvLabMax()) / float64(one)
+		// A GRID OF XYZ over the range a real colour occupies -- every
+		// white point has Y one, and no in-gamut colour passes about
+		// 1.1 in any component -- plus nothing, which is where Lab's
+		// straight foot lives and where a cube root is steepest.
+		//
+		// AND A GRID OF XYZ IS NOT A GRID OF COLOURS. `X = 1.15, Y = 0`
+		// is a point in the cube and is nothing anyone can see: its
+		// Lab `a` is 461, which is past `cv-lab-max` and past what a
+		// value at 2^24 can be in an i32 at all. Those points are
+		// counted and checked for SATURATION instead of for accuracy,
+		// which is what rule 6 asks a stated domain to be worth.
+		for X := 0.0; X <= 1.15; X += 0.043 {
+			for Y := 0.0; Y <= 1.15; Y += 0.047 {
+				for Z := 0.0; Z <= 1.15; Z += 0.053 {
+					type space struct {
+						name string
+						ref  func(float64, float64, float64) (float64,
+							float64, float64)
+						to    func(int32, int32, int32, int32) int32
+						from  func(int32, int32, int32, int32) int32
+						scale float64
+					}
+					for _, sp := range []space{
+						{"lab", labRef, convert.CvXyzToLab,
+							convert.CvLabToXyz, 1},
+						{"oklab", oklabRef, convert.CvXyzToOklab,
+							convert.CvOklabToXyz, 100},
+					} {
+						rl, ra, rb := sp.ref(X, Y, Z)
+						out := math.Abs(rl) > limit ||
+							math.Abs(ra) > limit || math.Abs(rb) > limit
+						gl := u(sp.to(0, v(X), v(Y), v(Z)))
+						ga := u(sp.to(1, v(X), v(Y), v(Z)))
+						gb := u(sp.to(2, v(X), v(Y), v(Z)))
+						if out {
+							outside++
+							// SATURATED AND NOT WRAPPED, which is the
+							// only promise made past the domain.
+							for _, pr := range [][2]float64{{gl, rl},
+								{ga, ra}, {gb, rb}} {
+								if math.Abs(pr[1]) > limit {
+									if math.Abs(pr[0]-limit) < 0.001 &&
+										pr[0]*pr[1] > 0 {
+										held++
+									}
+								}
+							}
+							continue
+						}
+						inside++
+						if d := math.Abs(gl-rl) * sp.scale; d > wl {
+							wl, wname = d, sp.name+" L"
+						}
+						if d := math.Abs(ga-ra) * sp.scale; d > wa {
+							wa, wname = d, sp.name+" a"
+						}
+						if d := math.Abs(gb-rb) * sp.scale; d > wb {
+							wb, wname = d, sp.name+" b"
+						}
+						// AND IT COMES BACK, which needs no reference
+						// at all and is the law that would catch a
+						// white point applied in the wrong direction.
+						p0 := sp.to(0, v(X), v(Y), v(Z))
+						p1 := sp.to(1, v(X), v(Y), v(Z))
+						p2 := sp.to(2, v(X), v(Y), v(Z))
+						for i, want := range []float64{X, Y, Z} {
+							got := u(sp.from(int32(i), p0, p1, p2))
+							if d := math.Abs(got - want); d > trip {
+								trip = d
+							}
+						}
+					}
+				}
+			}
+		}
+		// A THOUSANDTH OF AN L, AND WHAT SETS IT IS OKLab's `a` FOR A
+		// DARK COLOUR -- 1.1e-5 there, where everything else is a part
+		// in a million. The cause is worth writing down because it is
+		// not the cube root and not the matrix. LMS is rounded to 2^24
+		// BEFORE the root is taken, which costs 3e-8; the root's own
+		// slope is `1/(3·l^(2/3))`, which at an LMS of a ten-thousandth
+		// is a hundred and fifty-five; and OKLab's second row multiplies
+		// what comes out by 2.4. Three-hundred-and-seventy times a
+		// rounding that happens one step too early. Keeping LMS at the
+		// matrix's own 2^28 until after the root would recover a factor
+		// of sixteen, and is the next thing rather than this thing.
+		ok(wl < 0.0012 && wa < 0.0012 && wb < 0.0012,
+			fmt.Sprintf("a perceptual space is out by %.7f %.7f %.7f"+
+				" (worst %s)", wl, wa, wb, wname))
+		ok(trip < 0.00002, fmt.Sprintf("a colour did not come back"+
+			" through a perceptual space, out by %.9f", trip))
+		ok(held > 0 && outside < inside,
+			fmt.Sprintf("%d of %d grid points are past the domain and"+
+				" %d of their components saturated", outside,
+				inside+outside, held))
+		fmt.Printf("  %d of %d grid points are colours; the other %d"+
+			" saturate at %g and are not scored for accuracy\n",
+			inside, inside+outside, outside, limit)
+		fmt.Printf("  Lab and OKLab are within %.7f of css-color-4's"+
+			" own algorithm (worst %s, OKLab counted x100), and XYZ"+
+			" returns within %.9f\n", math.Max(wl, math.Max(wa, wb)),
+			wname, trip)
+
+		// WHITE IS THE ONE COLOUR BOTH SPACES AGREE ABOUT. D50 white is
+		// L 100, a 0, b 0 in Lab; D65 white is L 1, a 0, b 0 in OKLab.
+		// A white point applied to the wrong space, or a Bradford
+		// adaptation left out, moves these and almost nothing else.
+		lw0 := convert.CvXyzToLab(0, v(wf(cxtable.CxWhiteD50(), 0)),
+			v(wf(cxtable.CxWhiteD50(), 1)),
+			v(wf(cxtable.CxWhiteD50(), 2)))
+		lw1 := convert.CvXyzToLab(1, v(wf(cxtable.CxWhiteD50(), 0)),
+			v(wf(cxtable.CxWhiteD50(), 1)),
+			v(wf(cxtable.CxWhiteD50(), 2)))
+		lw2 := convert.CvXyzToLab(2, v(wf(cxtable.CxWhiteD50(), 0)),
+			v(wf(cxtable.CxWhiteD50(), 1)),
+			v(wf(cxtable.CxWhiteD50(), 2)))
+		ok(math.Abs(u(lw0)-100) < 0.0001 && math.Abs(u(lw1)) < 0.0001 &&
+			math.Abs(u(lw2)) < 0.0001,
+			fmt.Sprintf("D50 white is Lab %.6f %.6f %.6f", u(lw0),
+				u(lw1), u(lw2)))
+		ow0 := convert.CvXyzToOklab(0, v(wf(cxtable.CxWhiteD65(), 0)),
+			v(wf(cxtable.CxWhiteD65(), 1)),
+			v(wf(cxtable.CxWhiteD65(), 2)))
+		ow1 := convert.CvXyzToOklab(1, v(wf(cxtable.CxWhiteD65(), 0)),
+			v(wf(cxtable.CxWhiteD65(), 1)),
+			v(wf(cxtable.CxWhiteD65(), 2)))
+		ow2 := convert.CvXyzToOklab(2, v(wf(cxtable.CxWhiteD65(), 0)),
+			v(wf(cxtable.CxWhiteD65(), 1)),
+			v(wf(cxtable.CxWhiteD65(), 2)))
+		// NOT EXACTLY ONE, AND css-color-4 SAYS WHY. Ottosson's matrix
+		// is printed to ten decimal places and its first row sums to
+		// 0.9999999935, so white's L is short by seven parts in a
+		// thousand million before any arithmetic here (D445).
+		ok(math.Abs(u(ow0)-1) < 0.00001 && math.Abs(u(ow1)) < 0.00001 &&
+			math.Abs(u(ow2)) < 0.00001,
+			fmt.Sprintf("D65 white is OKLab %.8f %.8f %.8f", u(ow0),
+				u(ow1), u(ow2)))
+		fmt.Printf("  D50 white is Lab %.6f %.6f %.6f and D65 white is"+
+			" OKLab %.8f %.8f %.8f\n", u(lw0), u(lw1), u(lw2), u(ow0),
+			u(ow1), u(ow2))
+
+		// AND NOTHING IS NOTHING. Black is L 0 in both, which is the
+		// one place Lab's straight foot decides the answer on its own.
+		ok(convert.CvXyzToLab(0, 0, 0, 0) == 0 &&
+			convert.CvXyzToLab(1, 0, 0, 0) == 0 &&
+			convert.CvXyzToLab(2, 0, 0, 0) == 0 &&
+			convert.CvXyzToOklab(0, 0, 0, 0) == 0,
+			"black was not nothing in a perceptual space")
+
+		// `f` AND ITS INVERSE, on both sides of epsilon -- the branch
+		// the grid above reaches only near black.
+		fw := 0.0
+		for t := int64(0); t <= 2*one; t += one / 1000 {
+			back := convert.CvLabFinv(convert.CvLabF(int32(t)))
+			if d := math.Abs(float64(int64(back)-t)) / float64(one); d > fw {
+				fw = d
+			}
+		}
+		ok(fw < 0.000001, fmt.Sprintf("f did not invert, out by %.9f",
+			fw))
+		// AND `cv-cube` UNDOES `cv-cbrt`, which OKLab's two directions
+		// rest on entirely.
+		cw := 0.0
+		for t := int64(-4 * one); t <= 4*one; t += one / 300 {
+			back := convert.CvCube(convert.CvCbrt(int32(t)))
+			if d := math.Abs(float64(int64(back)-t)) / float64(one); d > cw {
+				cw = d
+			}
+		}
+		ok(cw < 0.00002, fmt.Sprintf("a cube did not undo a cube root,"+
+			" out by %.9f", cw))
+		fmt.Printf("  f inverts within %.9f and a cube undoes a cube"+
+			" root within %.9f\n", fw, cw)
 	}
 
 	for _, s := range shown {

@@ -4,6 +4,7 @@
 package convert
 
 import (
+	"nome/cxtable"
 	"nome/lu"
 )
 
@@ -490,6 +491,183 @@ func CvRec2020FromLinear(c int32) int32 {
 	return sign * int32(cvRat(x, int64(18443140), int64(16777216))-int64(1665924))
 }
 
+func CvLabMax() int32 {
+	// A HUNDRED AND TWENTY-SEVEN OF ONE, which is the largest a
+	// value at 2^24 can be and stay in an i32, and is the domain
+	// every function below saturates at -- SPEC §7.1 rule 6. In
+	// Lab's terms that is an L of 127, which needs a Y of 1.87:
+	// nearly twice any white point, so the limit is the TYPE's and
+	// not the colour space's.
+	return 2130706432
+}
+
+func cvSat(v int64) int32 {
+	// Saturated at `cv-lab-max` either way rather than wrapping.
+	if v > int64(2130706432) {
+		return 2130706432
+	}
+	if v < int64(-2130706432) {
+		return -2130706432
+	}
+	return int32(v)
+}
+
+func CvMat(m int32, row int32, c0 int32, c1 int32, c2 int32) int32 {
+	// One row of one of `nome.cxtable`'s matrices, dotted with
+	// three components. The coefficients are at 2^28 and the
+	// components at 2^24, so the sum is divided by 2^28 and
+	// rounded half away from zero, once, at the end.
+	//
+	// THE SUM IS TAKEN IN SIXTY-FOUR BITS: the largest coefficient
+	// is 3.25 of 2^28 and the largest component is 127 of 2^24, so
+	// one product is 1.8e18 and three of them are 5.5e18, which an
+	// i64 holds with room and an i32 would not begin to.
+	var s int64 = ((int64(cxtable.CxM[m*9+(row*3)]) * int64(c0)) + (int64(cxtable.CxM[m*9+((row*3)+1)]) * int64(c1))) + (int64(cxtable.CxM[m*9+((row*3)+2)]) * int64(c2))
+	return cvSat(cvRat(s, int64(1), int64(268435456)))
+}
+
+func CvCube(v int32) int32 {
+	// A value cubed, which is what OKLab's inverse does to its
+	// cone response -- the other side of `cv-cbrt`, and odd for
+	// the same reason.
+	//
+	// IN TWO STEPS AND NOT ONE, because `v * v * v` at 2^24 is
+	// `one^2` times the answer and leaves the i64 for anything
+	// past a value of about two. Squaring, rounding, and
+	// multiplying again keeps every intermediate inside it -- at
+	// the domain's edge of sixteen of one the square is 2^56 and
+	// the product is 2^59.
+	var m int64 = int64(v)
+	if m > int64(268435456) {
+		m = int64(268435456)
+	}
+	if m < int64(-268435456) {
+		m = int64(-268435456)
+	}
+	var sq int64 = cvRat(m*m, int64(1), int64(16777216))
+	return cvSat(cvRat(sq*m, int64(1), int64(16777216)))
+}
+
+func CvLabF(t int32) int32 {
+	// css-color-4 §14's `f(t)`: the cube root above `epsilon` and
+	// the straight line `(kappa·t + 16)/116` below it.
+	//
+	// EPSILON IS 216/24389 AND KAPPA IS 24389/27, both exact, so
+	// neither is rounded before it is used: the threshold is
+	// `24389·t > 216·one` and the foot is
+	// `(24389·t + 432·one)/3132`, one rounding rather than three.
+	// THE FOOT IS WHY Lab KEEPS A DARK COLOUR where a98-rgb loses
+	// one -- it is the same device for the same reason (D451).
+	if (int64(t) * int64(24389)) > (int64(216) * int64(16777216)) {
+		return CvCbrt(t)
+	}
+	return int32(cvRat((int64(t)*int64(24389))+(int64(432)*int64(16777216)), int64(1), int64(3132)))
+}
+
+func CvLabFinv(f int32) int32 {
+	// And back. css-color-4 writes the test on `f^3` against
+	// epsilon, which is the same test on `f` against the cube root
+	// of epsilon -- and THAT is exactly 6/29, so the test is
+	// `29·f > 6·one` and the cube never has to be taken to decide
+	// which branch to take.
+	if (int64(f) * int64(29)) > (int64(6) * int64(16777216)) {
+		return CvCube(f)
+	}
+	return int32(cvRat((int64(f)*int64(116))-(int64(16)*int64(16777216)), int64(27), int64(24389)))
+}
+
+func cvOverWhite(v int32, w int32, comp int32) int32 {
+	// A component over a white point's. The white is written at
+	// `nome.cxtable`'s 2^28 and the component at 2^24, so the
+	// ratio as a value is `v · 2^28 / white`.
+	return int32(cvRat(int64(v)*int64(268435456), int64(1), int64(cxtable.CxW[w*3+comp])))
+}
+
+func cvTimesWhite(v int32, w int32, comp int32) int32 {
+	// And the other way, for the inverse.
+	return int32(cvRat(int64(v)*int64(cxtable.CxW[w*3+comp]), int64(1), int64(268435456)))
+}
+
+func CvLabLight(t int32) int32 {
+	// `116·f(t) - 16`, which is Lab's L, TAKEN IN ONE STEP rather
+	// than two -- and the reason is black.
+	//
+	// `f(0)` is 16/116, which at 2^24 is 2314097 where the exact
+	// value is 2314097.2, so `116·f - 16` comes out at MINUS 204
+	// UNITS rather than at nothing. Black is the one colour every
+	// implementation agrees about and a negative L is not a
+	// colour at all.
+	//
+	// BELOW EPSILON THE ALGEBRA COLLAPSES and the rounding never
+	// happens: 116/3132 is exactly 1/27, so `116·f(t) - 16` is
+	// `kappa·t`, and the sixteen that had to be added and taken
+	// away again is simply absent.
+	if (int64(t) * int64(24389)) > (int64(216) * int64(16777216)) {
+		return cvSat((int64(CvCbrt(t)) * int64(116)) - (int64(16) * int64(16777216)))
+	}
+	return cvSat(cvRat(int64(t)*int64(24389), int64(1), int64(27)))
+}
+
+func CvXyzToLab(which int32, x int32, y int32, z int32) int32 {
+	// XYZ to Lab, `which` picking L, a or b as 0, 1 or 2.
+	//
+	// THE XYZ IS RELATIVE TO D50 and not to D65, which is the
+	// thing about Lab that is easiest to get wrong and impossible
+	// to see afterwards: a colour arriving from sRGB is relative
+	// to D65 and has to go through `nome.cxtable`'s Bradford pair
+	// first. Nothing in this function can tell whether it did.
+	if which == 0 {
+		return CvLabLight(cvOverWhite(y, cxtable.CxWhiteD50(), 1))
+	}
+	var fy int32 = CvLabF(cvOverWhite(y, cxtable.CxWhiteD50(), 1))
+	if which == 1 {
+		var fx int32 = CvLabF(cvOverWhite(x, cxtable.CxWhiteD50(), 0))
+		return cvSat((int64(fx) - int64(fy)) * int64(500))
+	}
+	var fz int32 = CvLabF(cvOverWhite(z, cxtable.CxWhiteD50(), 2))
+	return cvSat((int64(fy) - int64(fz)) * int64(200))
+}
+
+func CvLabToXyz(which int32, lightness int32, a int32, b int32) int32 {
+	// Lab to XYZ relative to D50, `which` picking X, Y or Z.
+	var fy int32 = int32(cvRat(int64(lightness)+(int64(16)*int64(16777216)), int64(1), int64(116)))
+	if which == 1 {
+		return cvTimesWhite(CvLabFinv(fy), cxtable.CxWhiteD50(), 1)
+	}
+	if which == 0 {
+		var fx int32 = fy + int32(cvRat(int64(a), int64(1), int64(500)))
+		return cvTimesWhite(CvLabFinv(fx), cxtable.CxWhiteD50(), 0)
+	}
+	var fz int32 = fy - int32(cvRat(int64(b), int64(1), int64(200)))
+	return cvTimesWhite(CvLabFinv(fz), cxtable.CxWhiteD50(), 2)
+}
+
+func CvXyzToOklab(which int32, x int32, y int32, z int32) int32 {
+	// XYZ to OKLab, `which` picking L, a or b.
+	//
+	// THE XYZ IS RELATIVE TO D65 -- the other way round from Lab,
+	// which is the second thing about these two spaces that is
+	// easy to get wrong and invisible afterwards.
+	//
+	// AND THE CUBE ROOT IS ODD, which is not decoration: an LMS
+	// component goes NEGATIVE for a colour outside the gamut, and
+	// a root that answered nothing there would paint a wrong
+	// colour rather than refuse one. That is D439, and this is the
+	// caller it was written for.
+	var rl int32 = CvCbrt(CvMat(cxtable.CxXyzToLms(), 0, x, y, z))
+	var rm int32 = CvCbrt(CvMat(cxtable.CxXyzToLms(), 1, x, y, z))
+	var rs int32 = CvCbrt(CvMat(cxtable.CxXyzToLms(), 2, x, y, z))
+	return CvMat(cxtable.CxLmsToOklab(), which, rl, rm, rs)
+}
+
+func CvOklabToXyz(which int32, lightness int32, a int32, b int32) int32 {
+	// And back to XYZ relative to D65.
+	var rl int32 = CvCube(CvMat(cxtable.CxOklabToLms(), 0, lightness, a, b))
+	var rm int32 = CvCube(CvMat(cxtable.CxOklabToLms(), 1, lightness, a, b))
+	var rs int32 = CvCube(CvMat(cxtable.CxOklabToLms(), 2, lightness, a, b))
+	return CvMat(cxtable.CxLmsToXyz(), which, rl, rm, rs)
+}
+
 func Probe() int32 {
 	// Through the identity gate. The bisection runs in an i64 and
 	// its comparison is a product of two of them, which is where
@@ -574,6 +752,52 @@ func Probe() int32 {
 	acc = (acc * 31) + (CvRecBeta() + 1)
 	acc = (acc * 31) + (CvPowq(40265318, 563, 256) + 1)
 	acc = (acc * 31) + (CvPowq(40265318, 256, 563) + 1)
+	// And the conversions, over a grid of XYZ that covers the
+	// range a real colour occupies and a good deal past it --
+	// the saturation at `cv-lab-max` is walked on purpose,
+	// because a point in the XYZ cube is not always a colour and
+	// what happens there has to agree in four languages too.
+	var px int32 = 0
+	for px <= 20132659 {
+		var py int32 = 0
+		for py <= 20132659 {
+			var pz int32 = 0
+			for pz <= 20132659 {
+				acc = (acc * 31) + (CvXyzToLab(0, px, py, pz) + 1)
+				acc = (acc * 31) + (CvXyzToLab(1, px, py, pz) + 1)
+				acc = (acc * 31) + (CvXyzToLab(2, px, py, pz) + 1)
+				acc = (acc * 31) + (CvXyzToOklab(0, px, py, pz) + 1)
+				acc = (acc * 31) + (CvXyzToOklab(1, px, py, pz) + 1)
+				acc = (acc * 31) + (CvXyzToOklab(2, px, py, pz) + 1)
+				acc = (acc * 31) + (CvLabToXyz(0, px, py, pz) + 1)
+				acc = (acc * 31) + (CvOklabToXyz(2, px, py, pz) + 1)
+				pz += 2683021
+			}
+			py += 2683021
+		}
+		px += 2683021
+	}
+	// And the pieces on their own, each over its own whole range:
+	// `f` and its inverse across epsilon, a cube across nothing,
+	// and a row of every matrix the table holds.
+	var pt int32 = 0
+	for pt <= 33554432 {
+		acc = (acc * 31) + (CvLabF(pt) + 1)
+		acc = (acc * 31) + (CvLabFinv(pt) + 1)
+		acc = (acc * 31) + (CvLabLight(pt) + 1)
+		acc = (acc * 31) + (CvCube(pt-16777216) + 1)
+		pt += 33391
+	}
+	var pm int32 = 0
+	for pm < 16 {
+		acc = (acc * 31) + (CvMat(pm, 0, 16777216, 8388608, 25165824) + 1)
+		acc = (acc * 31) + (CvMat(pm, 1, 16777216, 8388608, 25165824) + 1)
+		acc = (acc * 31) + (CvMat(pm, 2, 16777216, 8388608, 25165824) + 1)
+		pm += 1
+	}
+	acc = (acc * 31) + (CvLabMax() + 1)
+	acc = (acc * 31) + (CvCube(2147483647) + 1)
+	acc = (acc * 31) + (CvCube((0-2147483647)-1) + 1)
 	acc = (acc * 31) + (CvOne() + 1)
 	acc = (acc * 31) + (CvMax() + 1)
 	acc = (acc * 31) + (CvFine() + 1)

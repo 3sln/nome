@@ -30,6 +30,9 @@
 (ns nome.convert
   (:require [nome.lang :refer [I32 I64 i64 i32]]
             [nome.lu :refer [lu-root]]
+            [nome.cxtable :refer [cx-at cx-white-at cx-white-d50
+                                  cx-xyz-to-lms cx-lms-to-oklab
+                                  cx-oklab-to-lms cx-lms-to-xyz]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -492,6 +495,187 @@
       (return (* sign (i32 (- (cv-rat x (i64 18443140) (i64 16777216))
                               (i64 1665924))))))))
 
+;; ----------------------------------------------------- the conversions
+;;
+;; css-color-4 §14 is a chain, and the two shapes above are what it is made
+;; of. What is left is the joining: a matrix applied to three components, a
+;; component divided by a white point, and the two perceptual spaces.
+;;
+;; A FUNCTION HERE ANSWERS ONE COMPONENT AND TAKES A `which`, because a kin
+;; function returns one integer. That costs the caller three passes over
+;; the same arithmetic, which is right for a gate and wrong for a painter;
+;; a version that writes three cells at once belongs with the painter and
+;; not here, where every answer has to be comparable one at a time.
+;;
+;; THE MATRICES ARE AT 2^28 AND THE COMPONENTS AT 2^24, which is the right
+;; way round: a coefficient is finer than the values it multiplies, so the
+;; matrix contributes nothing to the error that the components do not
+;; already have.
+
+(defn ^:pub ^I32 cv-lab-max []
+  (comment "A HUNDRED AND TWENTY-SEVEN OF ONE, which is the largest a")
+  (comment "value at 2^24 can be and stay in an i32, and is the domain")
+  (comment "every function below saturates at -- SPEC §7.1 rule 6. In")
+  (comment "Lab's terms that is an L of 127, which needs a Y of 1.87:")
+  (comment "nearly twice any white point, so the limit is the TYPE's and")
+  (comment "not the colour space's.")
+  (return 2130706432))
+
+(defn ^I32 cv-sat [^I64 v]
+  (comment "Saturated at `cv-lab-max` either way rather than wrapping.")
+  (if (> v (i64 2130706432))
+    (return 2130706432))
+  (if (< v (i64 -2130706432))
+    (return -2130706432))
+  (return (i32 v)))
+
+(defn ^:pub ^I32 cv-mat [^I32 m ^I32 row ^I32 c0 ^I32 c1 ^I32 c2]
+  (comment "One row of one of `nome.cxtable`'s matrices, dotted with")
+  (comment "three components. The coefficients are at 2^28 and the")
+  (comment "components at 2^24, so the sum is divided by 2^28 and")
+  (comment "rounded half away from zero, once, at the end.")
+  (comment "")
+  (comment "THE SUM IS TAKEN IN SIXTY-FOUR BITS: the largest coefficient")
+  (comment "is 3.25 of 2^28 and the largest component is 127 of 2^24, so")
+  (comment "one product is 1.8e18 and three of them are 5.5e18, which an")
+  (comment "i64 holds with room and an i32 would not begin to.")
+  (let [^I64 s (+ (+ (* (i64 (cx-at 0 m (* row 3))) (i64 c0))
+                     (* (i64 (cx-at 0 m (+ (* row 3) 1))) (i64 c1)))
+                  (* (i64 (cx-at 0 m (+ (* row 3) 2))) (i64 c2)))]
+    (return (cv-sat (cv-rat s (i64 1) (i64 268435456))))))
+
+(defn ^:pub ^I32 cv-cube [^I32 v]
+  (comment "A value cubed, which is what OKLab's inverse does to its")
+  (comment "cone response -- the other side of `cv-cbrt`, and odd for")
+  (comment "the same reason.")
+  (comment "")
+  (comment "IN TWO STEPS AND NOT ONE, because `v * v * v` at 2^24 is")
+  (comment "`one^2` times the answer and leaves the i64 for anything")
+  (comment "past a value of about two. Squaring, rounding, and")
+  (comment "multiplying again keeps every intermediate inside it -- at")
+  (comment "the domain's edge of sixteen of one the square is 2^56 and")
+  (comment "the product is 2^59.")
+  (let [^:mut ^I64 m (i64 v)]
+    (if (> m (i64 268435456))
+      (set m (i64 268435456)))
+    (if (< m (i64 -268435456))
+      (set m (i64 -268435456)))
+    (let [^I64 sq (cv-rat (* m m) (i64 1) (i64 16777216))]
+      (return (cv-sat (cv-rat (* sq m) (i64 1) (i64 16777216)))))))
+
+(defn ^:pub ^I32 cv-lab-f [^I32 t]
+  (comment "css-color-4 §14's `f(t)`: the cube root above `epsilon` and")
+  (comment "the straight line `(kappa·t + 16)/116` below it.")
+  (comment "")
+  (comment "EPSILON IS 216/24389 AND KAPPA IS 24389/27, both exact, so")
+  (comment "neither is rounded before it is used: the threshold is")
+  (comment "`24389·t > 216·one` and the foot is")
+  (comment "`(24389·t + 432·one)/3132`, one rounding rather than three.")
+  (comment "THE FOOT IS WHY Lab KEEPS A DARK COLOUR where a98-rgb loses")
+  (comment "one -- it is the same device for the same reason (D451).")
+  (if (> (* (i64 t) (i64 24389)) (* (i64 216) (i64 16777216)))
+    (return (cv-cbrt t)))
+  (return (i32 (cv-rat (+ (* (i64 t) (i64 24389))
+                          (* (i64 432) (i64 16777216)))
+                       (i64 1) (i64 3132)))))
+
+(defn ^:pub ^I32 cv-lab-finv [^I32 f]
+  (comment "And back. css-color-4 writes the test on `f^3` against")
+  (comment "epsilon, which is the same test on `f` against the cube root")
+  (comment "of epsilon -- and THAT is exactly 6/29, so the test is")
+  (comment "`29·f > 6·one` and the cube never has to be taken to decide")
+  (comment "which branch to take.")
+  (if (> (* (i64 f) (i64 29)) (* (i64 6) (i64 16777216)))
+    (return (cv-cube f)))
+  (return (i32 (cv-rat (- (* (i64 f) (i64 116))
+                          (* (i64 16) (i64 16777216)))
+                       (i64 27) (i64 24389)))))
+
+(defn ^I32 cv-over-white [^I32 v ^I32 w ^I32 comp]
+  (comment "A component over a white point's. The white is written at")
+  (comment "`nome.cxtable`'s 2^28 and the component at 2^24, so the")
+  (comment "ratio as a value is `v · 2^28 / white`.")
+  (return (i32 (cv-rat (* (i64 v) (i64 268435456)) (i64 1)
+                       (i64 (cx-white-at 0 w comp))))))
+
+(defn ^I32 cv-times-white [^I32 v ^I32 w ^I32 comp]
+  (comment "And the other way, for the inverse.")
+  (return (i32 (cv-rat (* (i64 v) (i64 (cx-white-at 0 w comp)))
+                       (i64 1) (i64 268435456)))))
+
+(defn ^:pub ^I32 cv-lab-light [^I32 t]
+  (comment "`116·f(t) - 16`, which is Lab's L, TAKEN IN ONE STEP rather")
+  (comment "than two -- and the reason is black.")
+  (comment "")
+  (comment "`f(0)` is 16/116, which at 2^24 is 2314097 where the exact")
+  (comment "value is 2314097.2, so `116·f - 16` comes out at MINUS 204")
+  (comment "UNITS rather than at nothing. Black is the one colour every")
+  (comment "implementation agrees about and a negative L is not a")
+  (comment "colour at all.")
+  (comment "")
+  (comment "BELOW EPSILON THE ALGEBRA COLLAPSES and the rounding never")
+  (comment "happens: 116/3132 is exactly 1/27, so `116·f(t) - 16` is")
+  (comment "`kappa·t`, and the sixteen that had to be added and taken")
+  (comment "away again is simply absent.")
+  (if (> (* (i64 t) (i64 24389)) (* (i64 216) (i64 16777216)))
+    (return (cv-sat (- (* (i64 (cv-cbrt t)) (i64 116))
+                       (* (i64 16) (i64 16777216))))))
+  (return (cv-sat (cv-rat (* (i64 t) (i64 24389)) (i64 1) (i64 27)))))
+
+(defn ^:pub ^I32 cv-xyz-to-lab [^I32 which ^I32 x ^I32 y ^I32 z]
+  (comment "XYZ to Lab, `which` picking L, a or b as 0, 1 or 2.")
+  (comment "")
+  (comment "THE XYZ IS RELATIVE TO D50 and not to D65, which is the")
+  (comment "thing about Lab that is easiest to get wrong and impossible")
+  (comment "to see afterwards: a colour arriving from sRGB is relative")
+  (comment "to D65 and has to go through `nome.cxtable`'s Bradford pair")
+  (comment "first. Nothing in this function can tell whether it did.")
+  (if (== which 0)
+    (return (cv-lab-light (cv-over-white y (cx-white-d50) 1))))
+  (let [^I32 fy (cv-lab-f (cv-over-white y (cx-white-d50) 1))]
+    (if (== which 1)
+      (let [^I32 fx (cv-lab-f (cv-over-white x (cx-white-d50) 0))]
+        (return (cv-sat (* (- (i64 fx) (i64 fy)) (i64 500))))))
+    (let [^I32 fz (cv-lab-f (cv-over-white z (cx-white-d50) 2))]
+      (return (cv-sat (* (- (i64 fy) (i64 fz)) (i64 200)))))))
+
+(defn ^:pub ^I32 cv-lab-to-xyz [^I32 which ^I32 lightness ^I32 a ^I32 b]
+  (comment "Lab to XYZ relative to D50, `which` picking X, Y or Z.")
+  (let [^I32 fy (i32 (cv-rat (+ (i64 lightness)
+                                (* (i64 16) (i64 16777216)))
+                             (i64 1) (i64 116)))]
+    (if (== which 1)
+      (return (cv-times-white (cv-lab-finv fy) (cx-white-d50) 1)))
+    (if (== which 0)
+      (let [^I32 fx (+ fy (i32 (cv-rat (i64 a) (i64 1) (i64 500))))]
+        (return (cv-times-white (cv-lab-finv fx) (cx-white-d50) 0))))
+    (let [^I32 fz (- fy (i32 (cv-rat (i64 b) (i64 1) (i64 200))))]
+      (return (cv-times-white (cv-lab-finv fz) (cx-white-d50) 2)))))
+
+(defn ^:pub ^I32 cv-xyz-to-oklab [^I32 which ^I32 x ^I32 y ^I32 z]
+  (comment "XYZ to OKLab, `which` picking L, a or b.")
+  (comment "")
+  (comment "THE XYZ IS RELATIVE TO D65 -- the other way round from Lab,")
+  (comment "which is the second thing about these two spaces that is")
+  (comment "easy to get wrong and invisible afterwards.")
+  (comment "")
+  (comment "AND THE CUBE ROOT IS ODD, which is not decoration: an LMS")
+  (comment "component goes NEGATIVE for a colour outside the gamut, and")
+  (comment "a root that answered nothing there would paint a wrong")
+  (comment "colour rather than refuse one. That is D439, and this is the")
+  (comment "caller it was written for.")
+  (let [^I32 rl (cv-cbrt (cv-mat (cx-xyz-to-lms) 0 x y z))
+        ^I32 rm (cv-cbrt (cv-mat (cx-xyz-to-lms) 1 x y z))
+        ^I32 rs (cv-cbrt (cv-mat (cx-xyz-to-lms) 2 x y z))]
+    (return (cv-mat (cx-lms-to-oklab) which rl rm rs))))
+
+(defn ^:pub ^I32 cv-oklab-to-xyz [^I32 which ^I32 lightness ^I32 a ^I32 b]
+  (comment "And back to XYZ relative to D65.")
+  (let [^I32 rl (cv-cube (cv-mat (cx-oklab-to-lms) 0 lightness a b))
+        ^I32 rm (cv-cube (cv-mat (cx-oklab-to-lms) 1 lightness a b))
+        ^I32 rs (cv-cube (cv-mat (cx-oklab-to-lms) 2 lightness a b))]
+    (return (cv-mat (cx-lms-to-xyz) which rl rm rs))))
+
 (defn ^:pub ^I32 probe []
   (comment "Through the identity gate. The bisection runs in an i64 and")
   (comment "its comparison is a product of two of them, which is where")
@@ -573,6 +757,58 @@
     (set acc (+ (* acc 31) (+ (cv-rec-beta) 1)))
     (set acc (+ (* acc 31) (+ (cv-powq 40265318 563 256) 1)))
     (set acc (+ (* acc 31) (+ (cv-powq 40265318 256 563) 1)))
+    (comment "And the conversions, over a grid of XYZ that covers the")
+    (comment "range a real colour occupies and a good deal past it --")
+    (comment "the saturation at `cv-lab-max` is walked on purpose,")
+    (comment "because a point in the XYZ cube is not always a colour and")
+    (comment "what happens there has to agree in four languages too.")
+    (let [^:mut ^I32 px 0]
+      (while (<= px 20132659)
+        (do (let [^:mut ^I32 py 0]
+              (while (<= py 20132659)
+                (do (let [^:mut ^I32 pz 0]
+                      (while (<= pz 20132659)
+                        (do (set acc (+ (* acc 31)
+                                        (+ (cv-xyz-to-lab 0 px py pz) 1)))
+                            (set acc (+ (* acc 31)
+                                        (+ (cv-xyz-to-lab 1 px py pz) 1)))
+                            (set acc (+ (* acc 31)
+                                        (+ (cv-xyz-to-lab 2 px py pz) 1)))
+                            (set acc (+ (* acc 31)
+                                        (+ (cv-xyz-to-oklab 0 px py pz) 1)))
+                            (set acc (+ (* acc 31)
+                                        (+ (cv-xyz-to-oklab 1 px py pz) 1)))
+                            (set acc (+ (* acc 31)
+                                        (+ (cv-xyz-to-oklab 2 px py pz) 1)))
+                            (set acc (+ (* acc 31)
+                                        (+ (cv-lab-to-xyz 0 px py pz) 1)))
+                            (set acc (+ (* acc 31)
+                                        (+ (cv-oklab-to-xyz 2 px py pz) 1)))
+                            (set pz (+ pz 2683021)))))
+                    (set py (+ py 2683021)))))
+            (set px (+ px 2683021)))))
+    (comment "And the pieces on their own, each over its own whole range:")
+    (comment "`f` and its inverse across epsilon, a cube across nothing,")
+    (comment "and a row of every matrix the table holds.")
+    (let [^:mut ^I32 pt 0]
+      (while (<= pt 33554432)
+        (do (set acc (+ (* acc 31) (+ (cv-lab-f pt) 1)))
+            (set acc (+ (* acc 31) (+ (cv-lab-finv pt) 1)))
+            (set acc (+ (* acc 31) (+ (cv-lab-light pt) 1)))
+            (set acc (+ (* acc 31) (+ (cv-cube (- pt 16777216)) 1)))
+            (set pt (+ pt 33391)))))
+    (let [^:mut ^I32 pm 0]
+      (while (< pm 16)
+        (do (set acc (+ (* acc 31)
+                        (+ (cv-mat pm 0 16777216 8388608 25165824) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (cv-mat pm 1 16777216 8388608 25165824) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (cv-mat pm 2 16777216 8388608 25165824) 1)))
+            (set pm (+ pm 1)))))
+    (set acc (+ (* acc 31) (+ (cv-lab-max) 1)))
+    (set acc (+ (* acc 31) (+ (cv-cube 2147483647) 1)))
+    (set acc (+ (* acc 31) (+ (cv-cube (- (- 0 2147483647) 1)) 1)))
     (set acc (+ (* acc 31) (+ (cv-one) 1)))
     (set acc (+ (* acc 31) (+ (cv-max) 1)))
     (set acc (+ (* acc 31) (+ (cv-fine) 1)))

@@ -81,7 +81,7 @@ func abs(x int64) int64 {
 }
 
 func main() {
-	verbose := len(os.Args) > 2 && os.Args[2] == "-v"
+	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
 	pass, fail := 0, 0
 	var shown []string
 	ok := func(good bool, what string) {

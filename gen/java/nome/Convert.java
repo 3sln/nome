@@ -466,6 +466,170 @@ public final class Convert {
         long x = (long) cvPowq((int) m, 9, 20);
         return sign * ((int) (cvRat(x, (long) 18443140, (long) 16777216) - ((long) 1665924)));
     }
+    public static int cvLabMax() {
+        // A HUNDRED AND TWENTY-SEVEN OF ONE, which is the largest a
+        // value at 2^24 can be and stay in an i32, and is the domain
+        // every function below saturates at -- SPEC §7.1 rule 6. In
+        // Lab's terms that is an L of 127, which needs a Y of 1.87:
+        // nearly twice any white point, so the limit is the TYPE's and
+        // not the colour space's.
+        return 2130706432;
+    }
+    public static int cvSat(long v) {
+        // Saturated at `cv-lab-max` either way rather than wrapping.
+        if (v > ((long) 2130706432)) {
+            return 2130706432;
+        }
+        if (v < ((long) -2130706432)) {
+            return -2130706432;
+        }
+        return (int) v;
+    }
+    public static int cvMat(int m, int row, int c0, int c1, int c2) {
+        // One row of one of `nome.cxtable`'s matrices, dotted with
+        // three components. The coefficients are at 2^28 and the
+        // components at 2^24, so the sum is divided by 2^28 and
+        // rounded half away from zero, once, at the end.
+        // 
+        // THE SUM IS TAKEN IN SIXTY-FOUR BITS: the largest coefficient
+        // is 3.25 of 2^28 and the largest component is 127 of 2^24, so
+        // one product is 1.8e18 and three of them are 5.5e18, which an
+        // i64 holds with room and an i32 would not begin to.
+        long s = ((((long) Cxtable.CX_M[m * 9 + (row * 3)]) * ((long) c0)) + (((long) Cxtable.CX_M[m * 9 + ((row * 3) + 1)]) * ((long) c1))) + (((long) Cxtable.CX_M[m * 9 + ((row * 3) + 2)]) * ((long) c2));
+        return cvSat(cvRat(s, (long) 1, (long) 268435456));
+    }
+    public static int cvCube(int v) {
+        // A value cubed, which is what OKLab's inverse does to its
+        // cone response -- the other side of `cv-cbrt`, and odd for
+        // the same reason.
+        // 
+        // IN TWO STEPS AND NOT ONE, because `v * v * v` at 2^24 is
+        // `one^2` times the answer and leaves the i64 for anything
+        // past a value of about two. Squaring, rounding, and
+        // multiplying again keeps every intermediate inside it -- at
+        // the domain's edge of sixteen of one the square is 2^56 and
+        // the product is 2^59.
+        long m = (long) v;
+        if (m > ((long) 268435456)) {
+            m = (long) 268435456;
+        }
+        if (m < ((long) -268435456)) {
+            m = (long) -268435456;
+        }
+        long sq = cvRat(m * m, (long) 1, (long) 16777216);
+        return cvSat(cvRat(sq * m, (long) 1, (long) 16777216));
+    }
+    public static int cvLabF(int t) {
+        // css-color-4 §14's `f(t)`: the cube root above `epsilon` and
+        // the straight line `(kappa·t + 16)/116` below it.
+        // 
+        // EPSILON IS 216/24389 AND KAPPA IS 24389/27, both exact, so
+        // neither is rounded before it is used: the threshold is
+        // `24389·t > 216·one` and the foot is
+        // `(24389·t + 432·one)/3132`, one rounding rather than three.
+        // THE FOOT IS WHY Lab KEEPS A DARK COLOUR where a98-rgb loses
+        // one -- it is the same device for the same reason (D451).
+        if ((((long) t) * ((long) 24389)) > (((long) 216) * ((long) 16777216))) {
+            return cvCbrt(t);
+        }
+        return (int) cvRat((((long) t) * ((long) 24389)) + (((long) 432) * ((long) 16777216)), (long) 1, (long) 3132);
+    }
+    public static int cvLabFinv(int f) {
+        // And back. css-color-4 writes the test on `f^3` against
+        // epsilon, which is the same test on `f` against the cube root
+        // of epsilon -- and THAT is exactly 6/29, so the test is
+        // `29·f > 6·one` and the cube never has to be taken to decide
+        // which branch to take.
+        if ((((long) f) * ((long) 29)) > (((long) 6) * ((long) 16777216))) {
+            return cvCube(f);
+        }
+        return (int) cvRat((((long) f) * ((long) 116)) - (((long) 16) * ((long) 16777216)), (long) 27, (long) 24389);
+    }
+    public static int cvOverWhite(int v, int w, int comp) {
+        // A component over a white point's. The white is written at
+        // `nome.cxtable`'s 2^28 and the component at 2^24, so the
+        // ratio as a value is `v · 2^28 / white`.
+        return (int) cvRat(((long) v) * ((long) 268435456), (long) 1, (long) Cxtable.CX_W[w * 3 + comp]);
+    }
+    public static int cvTimesWhite(int v, int w, int comp) {
+        // And the other way, for the inverse.
+        return (int) cvRat(((long) v) * ((long) Cxtable.CX_W[w * 3 + comp]), (long) 1, (long) 268435456);
+    }
+    public static int cvLabLight(int t) {
+        // `116·f(t) - 16`, which is Lab's L, TAKEN IN ONE STEP rather
+        // than two -- and the reason is black.
+        // 
+        // `f(0)` is 16/116, which at 2^24 is 2314097 where the exact
+        // value is 2314097.2, so `116·f - 16` comes out at MINUS 204
+        // UNITS rather than at nothing. Black is the one colour every
+        // implementation agrees about and a negative L is not a
+        // colour at all.
+        // 
+        // BELOW EPSILON THE ALGEBRA COLLAPSES and the rounding never
+        // happens: 116/3132 is exactly 1/27, so `116·f(t) - 16` is
+        // `kappa·t`, and the sixteen that had to be added and taken
+        // away again is simply absent.
+        if ((((long) t) * ((long) 24389)) > (((long) 216) * ((long) 16777216))) {
+            return cvSat((((long) cvCbrt(t)) * ((long) 116)) - (((long) 16) * ((long) 16777216)));
+        }
+        return cvSat(cvRat(((long) t) * ((long) 24389), (long) 1, (long) 27));
+    }
+    public static int cvXyzToLab(int which, int x, int y, int z) {
+        // XYZ to Lab, `which` picking L, a or b as 0, 1 or 2.
+        // 
+        // THE XYZ IS RELATIVE TO D50 and not to D65, which is the
+        // thing about Lab that is easiest to get wrong and impossible
+        // to see afterwards: a colour arriving from sRGB is relative
+        // to D65 and has to go through `nome.cxtable`'s Bradford pair
+        // first. Nothing in this function can tell whether it did.
+        if (which == 0) {
+            return cvLabLight(cvOverWhite(y, Cxtable.cxWhiteD50(), 1));
+        }
+        int fy = cvLabF(cvOverWhite(y, Cxtable.cxWhiteD50(), 1));
+        if (which == 1) {
+            int fx = cvLabF(cvOverWhite(x, Cxtable.cxWhiteD50(), 0));
+            return cvSat((((long) fx) - ((long) fy)) * ((long) 500));
+        }
+        int fz = cvLabF(cvOverWhite(z, Cxtable.cxWhiteD50(), 2));
+        return cvSat((((long) fy) - ((long) fz)) * ((long) 200));
+    }
+    public static int cvLabToXyz(int which, int lightness, int a, int b) {
+        // Lab to XYZ relative to D50, `which` picking X, Y or Z.
+        int fy = (int) cvRat(((long) lightness) + (((long) 16) * ((long) 16777216)), (long) 1, (long) 116);
+        if (which == 1) {
+            return cvTimesWhite(cvLabFinv(fy), Cxtable.cxWhiteD50(), 1);
+        }
+        if (which == 0) {
+            int fx = fy + ((int) cvRat((long) a, (long) 1, (long) 500));
+            return cvTimesWhite(cvLabFinv(fx), Cxtable.cxWhiteD50(), 0);
+        }
+        int fz = fy - ((int) cvRat((long) b, (long) 1, (long) 200));
+        return cvTimesWhite(cvLabFinv(fz), Cxtable.cxWhiteD50(), 2);
+    }
+    public static int cvXyzToOklab(int which, int x, int y, int z) {
+        // XYZ to OKLab, `which` picking L, a or b.
+        // 
+        // THE XYZ IS RELATIVE TO D65 -- the other way round from Lab,
+        // which is the second thing about these two spaces that is
+        // easy to get wrong and invisible afterwards.
+        // 
+        // AND THE CUBE ROOT IS ODD, which is not decoration: an LMS
+        // component goes NEGATIVE for a colour outside the gamut, and
+        // a root that answered nothing there would paint a wrong
+        // colour rather than refuse one. That is D439, and this is the
+        // caller it was written for.
+        int rl = cvCbrt(cvMat(Cxtable.cxXyzToLms(), 0, x, y, z));
+        int rm = cvCbrt(cvMat(Cxtable.cxXyzToLms(), 1, x, y, z));
+        int rs = cvCbrt(cvMat(Cxtable.cxXyzToLms(), 2, x, y, z));
+        return cvMat(Cxtable.cxLmsToOklab(), which, rl, rm, rs);
+    }
+    public static int cvOklabToXyz(int which, int lightness, int a, int b) {
+        // And back to XYZ relative to D65.
+        int rl = cvCube(cvMat(Cxtable.cxOklabToLms(), 0, lightness, a, b));
+        int rm = cvCube(cvMat(Cxtable.cxOklabToLms(), 1, lightness, a, b));
+        int rs = cvCube(cvMat(Cxtable.cxOklabToLms(), 2, lightness, a, b));
+        return cvMat(Cxtable.cxLmsToXyz(), which, rl, rm, rs);
+    }
     public static int probe() {
         // Through the identity gate. The bisection runs in an i64 and
         // its comparison is a product of two of them, which is where
@@ -550,6 +714,52 @@ public final class Convert {
         acc = (acc * 31) + (cvRecBeta() + 1);
         acc = (acc * 31) + (cvPowq(40265318, 563, 256) + 1);
         acc = (acc * 31) + (cvPowq(40265318, 256, 563) + 1);
+        // And the conversions, over a grid of XYZ that covers the
+        // range a real colour occupies and a good deal past it --
+        // the saturation at `cv-lab-max` is walked on purpose,
+        // because a point in the XYZ cube is not always a colour and
+        // what happens there has to agree in four languages too.
+        int px = 0;
+        while (px <= 20132659) {
+            int py = 0;
+            while (py <= 20132659) {
+                int pz = 0;
+                while (pz <= 20132659) {
+                    acc = (acc * 31) + (cvXyzToLab(0, px, py, pz) + 1);
+                    acc = (acc * 31) + (cvXyzToLab(1, px, py, pz) + 1);
+                    acc = (acc * 31) + (cvXyzToLab(2, px, py, pz) + 1);
+                    acc = (acc * 31) + (cvXyzToOklab(0, px, py, pz) + 1);
+                    acc = (acc * 31) + (cvXyzToOklab(1, px, py, pz) + 1);
+                    acc = (acc * 31) + (cvXyzToOklab(2, px, py, pz) + 1);
+                    acc = (acc * 31) + (cvLabToXyz(0, px, py, pz) + 1);
+                    acc = (acc * 31) + (cvOklabToXyz(2, px, py, pz) + 1);
+                    pz += 2683021;
+                }
+                py += 2683021;
+            }
+            px += 2683021;
+        }
+        // And the pieces on their own, each over its own whole range:
+        // `f` and its inverse across epsilon, a cube across nothing,
+        // and a row of every matrix the table holds.
+        int pt = 0;
+        while (pt <= 33554432) {
+            acc = (acc * 31) + (cvLabF(pt) + 1);
+            acc = (acc * 31) + (cvLabFinv(pt) + 1);
+            acc = (acc * 31) + (cvLabLight(pt) + 1);
+            acc = (acc * 31) + (cvCube(pt - 16777216) + 1);
+            pt += 33391;
+        }
+        int pm = 0;
+        while (pm < 16) {
+            acc = (acc * 31) + (cvMat(pm, 0, 16777216, 8388608, 25165824) + 1);
+            acc = (acc * 31) + (cvMat(pm, 1, 16777216, 8388608, 25165824) + 1);
+            acc = (acc * 31) + (cvMat(pm, 2, 16777216, 8388608, 25165824) + 1);
+            pm += 1;
+        }
+        acc = (acc * 31) + (cvLabMax() + 1);
+        acc = (acc * 31) + (cvCube(2147483647) + 1);
+        acc = (acc * 31) + (cvCube((0 - 2147483647) - 1) + 1);
         acc = (acc * 31) + (cvOne() + 1);
         acc = (acc * 31) + (cvMax() + 1);
         acc = (acc * 31) + (cvFine() + 1);
