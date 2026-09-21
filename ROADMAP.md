@@ -2432,10 +2432,10 @@ live with it.
             **1741 of `bb color`'s rows**. `-relative-color` is NOT, and
             will not be until the syntax is: all but one of its 1148
             rows are relative colour syntax, so it would contribute
-            nothing, which is D430's rule. `bb color` — **7527 of
-            7527**, of which **631 are scored with the corpus's own
-            epsilon** and the widest of those uses 89% of what its own
-            row allows.
+            nothing, which was D430's rule at the time. `bb color` —
+            **8884 of 8884** now that it is, of which **933 are scored
+            with the corpus's own epsilon** and the widest of those uses
+            89% of what its own row allows.
           - [x] **Seventeen rows are excluded by name**, and they are one
             question: what is the HUE of a colour whose colourfulness is
             a part in a hundred thousand of nothing? Every one is
@@ -2451,12 +2451,11 @@ live with it.
             corpus's own comparison: `oklch(… 359.99999992)` and
             `oklch(… 0)` are the same angle and
             `assert_array_approx_equals` subtracts them.
-        - [~] Relative colour syntax: `from` binds the origin colour's
+        - [x] Relative colour syntax: `from` binds the origin colour's
           components as keywords inside the function, which is a parser
-          change rather than an arithmetic one. **448 rows are deferred
-          in the corpus today** and 1147 more are in
-          `-relative-color.html`, which is not vendored because it would
-          yield nothing until this is done.
+          change rather than an arithmetic one. `relative-function` in
+          `nome.cssvalues`, `-relative-color.html` vendored, `bb color`
+          — **8884 of 8884**. D466.
           - **THE ANSWER SHAPE IS `color-mix()`'s AND IS ALREADY BUILT.**
             `rgb(from color(xyz-d50 none 0.5 none) r g b)` is
             `color(srgb none 0.98136351 none)` and
@@ -2473,8 +2472,8 @@ live with it.
             as nothing, which is black, whose whiteness and blackness
             leave the hue no room. That is `mx-carry` and `mx-into` and
             nothing else.
-          - [ ] **What is new is the BINDING**, and the place to put it
-            is `mctx`: the arena that already carries the context a
+          - [x] **What is new is the BINDING**, and the place it went is
+            `mctx`: the arena that already carries the context a
             value is resolved in — a font size, a viewport, a percentage
             basis — and is already threaded through every channel reader
             and through `eval-math`. Four values and four missing flags
@@ -2483,12 +2482,45 @@ live with it.
             a number. THE ALTERNATIVE is a new parameter on five colour
             functions and on `parse-color-range`, which is public and
             has callers.
-          - [ ] **The keywords inside `calc()`** — 28 of the 448 rows.
-            They come free if the binding lives in `mctx`, since
-            `eval-math` already reads it; what they need is for the
-            shunting yard to admit an ident it would otherwise refuse.
-          - [ ] **Then `-relative-color.html` is vendored**, and its 1147
-            rows with it.
+            - **AND `chan-is-none` IS WHERE IT PAYS.** A keyword bound to
+              a MISSING component answers that one question the way the
+              literal `none` does, so `chan-slot`, `hue-slot` and
+              `hue-or-zero` all handle a missing origin component
+              without knowing that relative colours exist.
+          - [x] **And `-relative-color.html` is vendored**, all 1148 rows
+            of it.
+          - [x] **It found a missing named colour.** `rebeccapurple` is a
+            COLOR 4 ADDITION, so the Color 3 keyword corpus every other
+            name comes from cannot state it, and WPT's own
+            `color-computed-named-color.html` does not test it either.
+            What states it is this file, sideways: `rgb(from
+            rebeccapurple r g b)` is `color(srgb 0.4 0.2 0.6)`, and 0.4,
+            0.2 and 0.6 of 255 are 102, 51 and 153. 422 names now.
+          - [x] **And it found Rec.2020's transfer function**, which
+            css-color-4 §14 has replaced and this engine had not. D466.
+          - [x] **Forty-six rows are excluded and the corpus says why.**
+            Each one follows `// FIXME: Clarify with spec editors if
+            'none' should pass through to the constants.` — and the same
+            question asked of `rgb()` twenty lines earlier gets the
+            OTHER answer, with no FIXME. D375 as plainly as it ever
+            comes up.
+          - [ ] **The keywords inside `calc()`** — 155 rows once the file
+            was vendored, not 28. `eval-math` already reads `mctx` and
+            would find the binding there; what is in the way is that
+            **`run-math` DOES NOT HAVE `mctx`** — the shunting yard runs
+            before evaluation and takes only a token range, so it cannot
+            ask whether `r` is a keyword of the bound space or a
+            stranger.
+            - **SO THE KEYWORD HAS TO TRAVEL AS A KIND AND NOT AS A
+              VALUE.** The yard would push a `pg-dim` whose kind is a
+              new `lk-rel` and whose value is the LETTER, and
+              `eval-math` would resolve letter-and-space to a slot —
+              which is exactly what `dim-resolvable` already does for a
+              length the context cannot resolve, so the shape is in the
+              file.
+            - The alternative is threading `mctx` through `parse-math`,
+              `parse-math-range` and `run-math`, all three of which are
+              public and have callers outside this file.
       - [ ] `contrast-color()`, 3KB — **and its rows do not constrain the
         answer**, which its own header says: *"As the algorithm for
         determining contrast is not defined, all computed values can
