@@ -724,6 +724,145 @@
         ^I32 rs (cv-cube (cv-mat (cx-oklab-to-lms) 2 lightness a b))]
     (return (cv-mat (cx-lms-to-xyz) which rl rm rs))))
 
+;; ------------------------------------------- an angle and a magnitude
+;;
+;; LCH and OKLCH are Lab and OKLab in polar form, so a conversion into
+;; either is a `hypot` and an `atan2` and nothing else. `nome.trig` has
+;; both, AT 64THS OF A DEGREE, which is D446 for the third time: a hue
+;; serialises as `326.643`, whose last place is a thousandth of a degree,
+;; and a sixty-fourth is fifteen times coarser than that.
+;;
+;; A HUE IS A FRACTION OF A TURN HERE AND NOT A COUNT OF DEGREES, and the
+;; reason is the type rather than taste: 360 degrees at 2^24 is 6.04e9 and
+;; an i32 stops at 2.15e9. A turn is one, resolves to 2.1e-5 of a degree,
+;; and is forty-six times finer than the last place anyone prints. The
+;; caller multiplies by 360 where it meets the value layer, which is where
+;; it changes scale anyway.
+;;
+;; BY A SERIES AND NOT BY A TABLE, which is `nome.pow`'s argument again: a
+;; table of arctangents would have to agree with `nome.trigtable`'s sines
+;; at every quarter turn, and two tables that must agree are one table and
+;; a bug. The series is Gregory's, reduced twice -- to the first octant by
+;; swapping the two components, and then by 45 degrees -- so its argument
+;; never passes 0.4143 and twelve terms settle it past what an i64 holds.
+
+(defn ^I64 cv-atan-series [^I64 t]
+  (comment "`atan(t)` in RADIANS at the fine scale, for `|t|` at most")
+  (comment "0.4143 of it. Gregory's series, `t - t^3/3 + t^5/5 - ...`,")
+  (comment "twelve terms -- at 0.4143 the twenty-fifth power over")
+  (comment "twenty-five is 1.1e-11, which is past what the scale holds.")
+  (comment "")
+  (comment "AT 2^30 AND NOT AT 2^24, for the reason every chain in this")
+  (comment "file is: twelve divisions each losing half a unit at the")
+  (comment "answer's own scale would lean six units one way, and six")
+  (comment "bits of headroom cost nothing when the largest product is")
+  (comment "8.2e16.")
+  (let [^I64 sq (cv-rat (* t t) (i64 1) (i64 1073741824))
+        ^:mut ^I64 term t
+        ^:mut ^I64 sum t
+        ^:mut ^I32 k 1]
+    (while (< k 12)
+      (do (set term (- (i64 0) (cv-rat (* term sq) (i64 1)
+                                       (i64 1073741824))))
+          (set sum (+ sum (cv-rat term (i64 1) (i64 (+ (* k 2) 1)))))
+          (set k (+ k 1))))
+    (return sum)))
+
+(defn ^I64 cv-atan-unit [^I64 t]
+  (comment "`atan(t)` as a FRACTION OF A TURN at 2^24, for `t` between")
+  (comment "nothing and one at 2^24 -- the first octant, which the")
+  (comment "caller has already reduced to.")
+  (comment "")
+  (comment "REDUCED AGAIN BY 45 DEGREES when `t` passes `tan(22.5)`:")
+  (comment "`atan(t) = 45deg + atan((t-1)/(t+1))`, and the new argument")
+  (comment "is between -0.2071 and nothing. Without it the series would")
+  (comment "be asked about `t = 1`, where it is the alternating harmonic")
+  (comment "series and converges at the speed of nothing at all.")
+  (comment "")
+  (comment "THE THRESHOLD IS NOT EXACT AND DOES NOT NEED TO BE, for")
+  (comment "D452's reason: both branches answer the same thing there, so")
+  (comment "the only thing a unit either way changes is which series is")
+  (comment "asked, and both are converged.")
+  (let [^:mut ^I64 f (* t (i64 64))
+        ^:mut ^I64 base (i64 0)]
+    (if (> f (i64 444758426))
+      (do (set base (i64 2097152))
+          (set f (cv-rat (* (- f (i64 1073741824)) (i64 1073741824))
+                         (i64 1) (+ f (i64 1073741824))))))
+    (comment "2670177/2^30 is `1/(64·2·pi)`, which takes radians at the")
+    (comment "fine scale to turns at this module's -- one rounding, and")
+    (comment "the constant is out by five parts in a hundred million,")
+    (comment "which is two hundredths of a thousandth of a degree.")
+    (return (+ base (cv-rat (cv-atan-series f) (i64 2670177)
+                            (i64 1073741824))))))
+
+(defn ^:pub ^I32 cv-atan2 [^I32 y ^I32 x]
+  (comment "The angle of `(x, y)` as a FRACTION OF A TURN in [0, one),")
+  (comment "measured the way css-color-4 measures a hue: zero along")
+  (comment "positive `a` and turning towards positive `b`.")
+  (comment "")
+  (comment "NOT `nome.trig`'s convention, which is CSS's OTHER one --")
+  (comment "zero points up and a gradient turns clockwise. The two")
+  (comment "disagree about where zero is and which way is positive, and")
+  (comment "a hue read with a gradient's convention is off by ninety")
+  (comment "degrees and mirrored. They are separate functions for that")
+  (comment "reason as much as for the scale.")
+  (comment "")
+  (comment "THE ORIGIN HAS NO ANGLE and the answer is nothing, which is")
+  (comment "what css-color-4 says for a grey: an achromatic colour is")
+  (comment "`none` in its hue, and a caller that needs to know asks the")
+  (comment "chroma rather than the angle.")
+  (let [^:mut ^I64 ax (i64 x)
+        ^:mut ^I64 ay (i64 y)]
+    (if (< ax (i64 0))
+      (set ax (- (i64 0) ax)))
+    (if (< ay (i64 0))
+      (set ay (- (i64 0) ay)))
+    (if (== (+ ax ay) (i64 0))
+      (return 0))
+    (let [^:mut ^I64 a (i64 0)]
+      (if (<= ay ax)
+        (set a (cv-atan-unit (cv-rat ay (i64 16777216) ax)))
+        (set a (- (i64 4194304) (cv-atan-unit (cv-rat ax (i64 16777216)
+                                                      ay)))))
+      (comment "And the quadrant from the two signs, which is the whole")
+      (comment "of what the magnitudes above threw away.")
+      (if (>= x 0)
+        (do (if (>= y 0)
+              (return (i32 a)))
+            (if (== a (i64 0))
+              (return 0))
+            (return (i32 (- (i64 16777216) a)))))
+      (if (>= y 0)
+        (return (i32 (- (i64 8388608) a))))
+      (return (i32 (+ (i64 8388608) a))))))
+
+(defn ^:pub ^I32 cv-hypot [^I32 a ^I32 b]
+  (comment "`sqrt(a^2 + b^2)`, which is Lab's chroma -- and unlike")
+  (comment "`lu-hypot` it ROUNDS rather than floors, for D438's reason:")
+  (comment "a chroma is serialised and a layout unit is painted.")
+  (comment "")
+  (comment "THE SQUARES ARE TAKEN IN SIXTY-FOUR BITS and the arguments")
+  (comment "are held to `cv-max`, which is what keeps them there: at")
+  (comment "sixty-four of one each square is 1.15e18 and the sum is")
+  (comment "2.3e18, where the i64 stops at 9.22e18. At `cv-lab-max`")
+  (comment "they would be 4.5e18 apiece and the sum would be past it.")
+  (let [^:mut ^I64 p (i64 a)
+        ^:mut ^I64 q (i64 b)]
+    (if (> p (i64 1073741824))
+      (set p (i64 1073741824)))
+    (if (< p (i64 -1073741824))
+      (set p (i64 -1073741824)))
+    (if (> q (i64 1073741824))
+      (set q (i64 1073741824)))
+    (if (< q (i64 -1073741824))
+      (set q (i64 -1073741824)))
+    (let [^I64 n (+ (* p p) (* q q))
+          ^I64 r (i64 (lu-root n))]
+      (if (>= (* n (i64 2)) (+ (* r r) (* (+ r (i64 1)) (+ r (i64 1)))))
+        (return (i32 (+ r (i64 1)))))
+      (return (i32 r)))))
+
 (defn ^:pub ^I32 probe []
   (comment "Through the identity gate. The bisection runs in an i64 and")
   (comment "its comparison is a product of two of them, which is where")
@@ -854,6 +993,25 @@
             (set acc (+ (* acc 31)
                         (+ (cv-mat pm 2 16777216 8388608 25165824) 1)))
             (set pm (+ pm 1)))))
+    (comment "And the angle and the magnitude, over a ring of")
+    (comment "directions at several magnitudes and along all four axes,")
+    (comment "which are the values a series cannot be trusted to reach")
+    (comment "on its own and every achromatic colour lands on.")
+    (let [^:mut ^I32 pa -67108864]
+      (while (<= pa 67108864)
+        (do (let [^:mut ^I32 pb -67108864]
+              (while (<= pb 67108864)
+                (do (set acc (+ (* acc 31) (+ (cv-atan2 pb pa) 1)))
+                    (set acc (+ (* acc 31) (+ (cv-hypot pa pb) 1)))
+                    (set pb (+ pb 3355443)))))
+            (set pa (+ pa 3355443)))))
+    (set acc (+ (* acc 31) (+ (cv-atan2 0 16777216) 1)))
+    (set acc (+ (* acc 31) (+ (cv-atan2 16777216 0) 1)))
+    (set acc (+ (* acc 31) (+ (cv-atan2 0 (- 0 16777216)) 1)))
+    (set acc (+ (* acc 31) (+ (cv-atan2 (- 0 16777216) 0) 1)))
+    (set acc (+ (* acc 31) (+ (cv-atan2 0 0) 1)))
+    (set acc (+ (* acc 31) (+ (cv-atan2 1 2147483647) 1)))
+    (set acc (+ (* acc 31) (+ (cv-hypot 2147483647 2147483647) 1)))
     (set acc (+ (* acc 31) (+ (cv-lab-max) 1)))
     (set acc (+ (* acc 31) (+ (cv-cube 2147483647) 1)))
     (set acc (+ (* acc 31) (+ (cv-cube (- (- 0 2147483647) 1)) 1)))

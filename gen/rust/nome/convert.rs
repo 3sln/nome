@@ -677,6 +677,135 @@ pub fn cv_oklab_to_xyz(which: i32, lightness: i32, a: i32, b: i32) -> i32 {
     let rs: i32 = cv_cube(cv_mat(cx_oklab_to_lms(), 2, lightness, a, b));
     return cv_mat(cx_lms_to_xyz(), which, rl, rm, rs);
 }
+pub(crate) fn cv_atan_series(t: i64) -> i64 {
+    // `atan(t)` in RADIANS at the fine scale, for `|t|` at most
+    // 0.4143 of it. Gregory's series, `t - t^3/3 + t^5/5 - ...`,
+    // twelve terms -- at 0.4143 the twenty-fifth power over
+    // twenty-five is 1.1e-11, which is past what the scale holds.
+    // 
+    // AT 2^30 AND NOT AT 2^24, for the reason every chain in this
+    // file is: twelve divisions each losing half a unit at the
+    // answer's own scale would lean six units one way, and six
+    // bits of headroom cost nothing when the largest product is
+    // 8.2e16.
+    let sq: i64 = cv_rat(t * t, 1 as i64, 1073741824 as i64);
+    let mut term: i64 = t;
+    let mut sum: i64 = t;
+    let mut k: i32 = 1;
+    while k < 12 {
+        term = (0 as i64) - cv_rat(term * sq, 1 as i64, 1073741824 as i64);
+        sum += cv_rat(term, 1 as i64, ((k * 2) + 1) as i64);
+        k += 1;
+    }
+    return sum;
+}
+pub(crate) fn cv_atan_unit(t: i64) -> i64 {
+    // `atan(t)` as a FRACTION OF A TURN at 2^24, for `t` between
+    // nothing and one at 2^24 -- the first octant, which the
+    // caller has already reduced to.
+    // 
+    // REDUCED AGAIN BY 45 DEGREES when `t` passes `tan(22.5)`:
+    // `atan(t) = 45deg + atan((t-1)/(t+1))`, and the new argument
+    // is between -0.2071 and nothing. Without it the series would
+    // be asked about `t = 1`, where it is the alternating harmonic
+    // series and converges at the speed of nothing at all.
+    // 
+    // THE THRESHOLD IS NOT EXACT AND DOES NOT NEED TO BE, for
+    // D452's reason: both branches answer the same thing there, so
+    // the only thing a unit either way changes is which series is
+    // asked, and both are converged.
+    let mut f: i64 = t * (64 as i64);
+    let mut base: i64 = 0 as i64;
+    if f > (444758426 as i64) {
+        base = 2097152 as i64;
+        f = cv_rat((f - (1073741824 as i64)) * (1073741824 as i64), 1 as i64, f + (1073741824 as i64));
+    }
+    // 2670177/2^30 is `1/(64·2·pi)`, which takes radians at the
+    // fine scale to turns at this module's -- one rounding, and
+    // the constant is out by five parts in a hundred million,
+    // which is two hundredths of a thousandth of a degree.
+    return base + cv_rat(cv_atan_series(f), 2670177 as i64, 1073741824 as i64);
+}
+pub fn cv_atan2(y: i32, x: i32) -> i32 {
+    // The angle of `(x, y)` as a FRACTION OF A TURN in [0, one),
+    // measured the way css-color-4 measures a hue: zero along
+    // positive `a` and turning towards positive `b`.
+    // 
+    // NOT `nome.trig`'s convention, which is CSS's OTHER one --
+    // zero points up and a gradient turns clockwise. The two
+    // disagree about where zero is and which way is positive, and
+    // a hue read with a gradient's convention is off by ninety
+    // degrees and mirrored. They are separate functions for that
+    // reason as much as for the scale.
+    // 
+    // THE ORIGIN HAS NO ANGLE and the answer is nothing, which is
+    // what css-color-4 says for a grey: an achromatic colour is
+    // `none` in its hue, and a caller that needs to know asks the
+    // chroma rather than the angle.
+    let mut ax: i64 = x as i64;
+    let mut ay: i64 = y as i64;
+    if ax < (0 as i64) {
+        ax = (0 as i64) - ax;
+    }
+    if ay < (0 as i64) {
+        ay = (0 as i64) - ay;
+    }
+    if (ax + ay) == (0 as i64) {
+        return 0;
+    }
+    let mut a: i64 = 0 as i64;
+    if ay <= ax {
+        a = cv_atan_unit(cv_rat(ay, 16777216 as i64, ax));
+    } else {
+        a = (4194304 as i64) - cv_atan_unit(cv_rat(ax, 16777216 as i64, ay));
+    }
+    // And the quadrant from the two signs, which is the whole
+    // of what the magnitudes above threw away.
+    if x >= 0 {
+        if y >= 0 {
+            return a as i32;
+        }
+        if a == (0 as i64) {
+            return 0;
+        }
+        return ((16777216 as i64) - a) as i32;
+    }
+    if y >= 0 {
+        return ((8388608 as i64) - a) as i32;
+    }
+    return ((8388608 as i64) + a) as i32;
+}
+pub fn cv_hypot(a: i32, b: i32) -> i32 {
+    // `sqrt(a^2 + b^2)`, which is Lab's chroma -- and unlike
+    // `lu-hypot` it ROUNDS rather than floors, for D438's reason:
+    // a chroma is serialised and a layout unit is painted.
+    // 
+    // THE SQUARES ARE TAKEN IN SIXTY-FOUR BITS and the arguments
+    // are held to `cv-max`, which is what keeps them there: at
+    // sixty-four of one each square is 1.15e18 and the sum is
+    // 2.3e18, where the i64 stops at 9.22e18. At `cv-lab-max`
+    // they would be 4.5e18 apiece and the sum would be past it.
+    let mut p: i64 = a as i64;
+    let mut q: i64 = b as i64;
+    if p > (1073741824 as i64) {
+        p = 1073741824 as i64;
+    }
+    if p < (-1073741824 as i64) {
+        p = -1073741824 as i64;
+    }
+    if q > (1073741824 as i64) {
+        q = 1073741824 as i64;
+    }
+    if q < (-1073741824 as i64) {
+        q = -1073741824 as i64;
+    }
+    let n: i64 = (p * p) + (q * q);
+    let r: i64 = lu_root(n) as i64;
+    if (n * (2 as i64)) >= ((r * r) + ((r + (1 as i64)) * (r + (1 as i64)))) {
+        return (r + (1 as i64)) as i32;
+    }
+    return r as i32;
+}
 pub fn probe() -> i32 {
     // Through the identity gate. The bisection runs in an i64 and
     // its comparison is a product of two of them, which is where
@@ -804,6 +933,27 @@ pub fn probe() -> i32 {
         acc = (acc * 31) + (cv_mat(pm, 2, 16777216, 8388608, 25165824) + 1);
         pm += 1;
     }
+    // And the angle and the magnitude, over a ring of
+    // directions at several magnitudes and along all four axes,
+    // which are the values a series cannot be trusted to reach
+    // on its own and every achromatic colour lands on.
+    let mut pa: i32 = -67108864;
+    while pa <= 67108864 {
+        let mut pb: i32 = -67108864;
+        while pb <= 67108864 {
+            acc = (acc * 31) + (cv_atan2(pb, pa) + 1);
+            acc = (acc * 31) + (cv_hypot(pa, pb) + 1);
+            pb += 3355443;
+        }
+        pa += 3355443;
+    }
+    acc = (acc * 31) + (cv_atan2(0, 16777216) + 1);
+    acc = (acc * 31) + (cv_atan2(16777216, 0) + 1);
+    acc = (acc * 31) + (cv_atan2(0, 0 - 16777216) + 1);
+    acc = (acc * 31) + (cv_atan2(0 - 16777216, 0) + 1);
+    acc = (acc * 31) + (cv_atan2(0, 0) + 1);
+    acc = (acc * 31) + (cv_atan2(1, 2147483647) + 1);
+    acc = (acc * 31) + (cv_hypot(2147483647, 2147483647) + 1);
     acc = (acc * 31) + (cv_lab_max() + 1);
     acc = (acc * 31) + (cv_cube(2147483647) + 1);
     acc = (acc * 31) + (cv_cube((0 - 2147483647) - 1) + 1);

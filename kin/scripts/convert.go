@@ -62,6 +62,8 @@ func exact(v int64, one int64) int64 {
 	return lo
 }
 
+func one32() int32 { return int32(convert.CvOne()) }
+
 func abs(x int64) int64 {
 	if x < 0 {
 		return -x
@@ -939,6 +941,119 @@ func main() {
 			" out by %.9f", cw))
 		fmt.Printf("  f inverts within %.9f and a cube undoes a cube"+
 			" root within %.9f\n", fw, cw)
+	}
+
+	// --------------------------------------- an angle and a magnitude
+	{
+		// A HUE IN TURNS, scored in DEGREES, because degrees are what
+		// anyone reads and what Chrome prints: `oklch(0.539974 0.285457
+		// 326.643)` ends at a thousandth of a degree.
+		worst, wy, wx := 0.0, int64(0), int64(0)
+		n := 0
+		for _, mag := range []int64{1, 97, 16777, one / 64, one / 3,
+			one, 7 * one, 64 * one} {
+			for i := 0; i < 720; i++ {
+				th := float64(i) * math.Pi / 360
+				y := int64(math.Round(math.Sin(th) * float64(mag)))
+				x := int64(math.Round(math.Cos(th) * float64(mag)))
+				if x == 0 && y == 0 {
+					continue
+				}
+				got := float64(convert.CvAtan2(int32(y), int32(x))) /
+					float64(one) * 360
+				want := math.Atan2(float64(y), float64(x)) * 180 /
+					math.Pi
+				if want < 0 {
+					want += 360
+				}
+				d := math.Abs(got - want)
+				if d > 180 {
+					d = 360 - d
+				}
+				if d > worst {
+					worst, wy, wx = d, y, x
+				}
+				n++
+			}
+		}
+		// A THOUSANDTH OF A DEGREE, which is the last place a hue is
+		// printed at. The series itself is good to 1e-6 of a degree;
+		// what widens it is the argument, `y/x` rounded to 2^24 before
+		// the arctangent is taken -- the same one-step-too-early
+		// rounding D455 is about, and harmless here because an
+		// arctangent's slope is at most one.
+		ok(worst < 0.001, fmt.Sprintf("an angle is out by %.7f degrees"+
+			" at (%d, %d)", worst, wy, wx))
+		fmt.Printf("  the angle is within %.7f of a degree over %d"+
+			" directions at eight magnitudes\n", worst, n)
+
+		// THE AXES EXACTLY, which a series cannot be trusted to reach
+		// on its own and which every achromatic colour lands on.
+		ok(convert.CvAtan2(0, one32()) == 0 &&
+			convert.CvAtan2(one32(), 0) == int32(one/4) &&
+			convert.CvAtan2(0, -one32()) == int32(one/2) &&
+			convert.CvAtan2(-one32(), 0) == int32(3*one/4) &&
+			convert.CvAtan2(0, 0) == 0,
+			"an angle on an axis was not a quarter of a turn")
+		// AND IT NEVER LEAVES [0, one), which is what a hue is.
+		outside, jumpy := 0, 0
+		last := -1.0
+		for i := 0; i < 3600; i++ {
+			th := float64(i) * math.Pi / 1800
+			y := int32(math.Round(math.Sin(th) * float64(one)))
+			x := int32(math.Round(math.Cos(th) * float64(one)))
+			a := convert.CvAtan2(y, x)
+			if a < 0 || int64(a) >= one {
+				outside++
+			}
+			f := float64(a)
+			if last >= 0 && f < last && i != 0 {
+				jumpy++
+			}
+			last = f
+		}
+		ok(outside == 0, fmt.Sprintf("an angle left [0, one) %d times",
+			outside))
+		// ONE STEP BACKWARDS AND NOT TWO: the sweep passes zero once.
+		ok(jumpy <= 1, fmt.Sprintf("an angle went backwards %d times",
+			jumpy))
+	}
+	{
+		// THE MAGNITUDE, against floating point and against the two
+		// laws it cannot miss: a chroma on an axis is the component
+		// itself, and it does not care which way round its arguments
+		// come.
+		worst := 0.0
+		swap, axis := 0, 0
+		for a := int64(-64 * one); a <= 64*one; a += one/7 + 1 {
+			for b := int64(-64 * one); b <= 64*one; b += one/5 + 1 {
+				g := float64(convert.CvHypot(int32(a), int32(b)))
+				w := math.Hypot(float64(a), float64(b))
+				if d := math.Abs(g - w); d > worst {
+					worst = d
+				}
+				if convert.CvHypot(int32(a), int32(b)) !=
+					convert.CvHypot(int32(b), int32(a)) {
+					swap++
+				}
+			}
+		}
+		for a := int64(0); a <= 64*one; a += one/3 + 1 {
+			if int64(convert.CvHypot(int32(a), 0)) != a ||
+				int64(convert.CvHypot(0, int32(-a))) != a {
+				axis++
+			}
+		}
+		// HALF A UNIT, because it rounds and the square root of a sum
+		// of two exact squares has nothing else in it.
+		ok(worst <= 0.5, fmt.Sprintf("a magnitude is out by %.3f units",
+			worst))
+		ok(swap == 0, fmt.Sprintf("a magnitude depended on the order of"+
+			" its arguments %d times", swap))
+		ok(axis == 0, fmt.Sprintf("a magnitude on an axis was not the"+
+			" component %d times", axis))
+		fmt.Printf("  the magnitude is within %.3f of a unit and does"+
+			" not care which argument is which\n", worst)
 	}
 
 	for _, s := range shown {

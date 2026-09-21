@@ -678,6 +678,135 @@ public final class Convert {
         int rs = cvCube(cvMat(Cxtable.cxOklabToLms(), 2, lightness, a, b));
         return cvMat(Cxtable.cxLmsToXyz(), which, rl, rm, rs);
     }
+    public static long cvAtanSeries(long t) {
+        // `atan(t)` in RADIANS at the fine scale, for `|t|` at most
+        // 0.4143 of it. Gregory's series, `t - t^3/3 + t^5/5 - ...`,
+        // twelve terms -- at 0.4143 the twenty-fifth power over
+        // twenty-five is 1.1e-11, which is past what the scale holds.
+        // 
+        // AT 2^30 AND NOT AT 2^24, for the reason every chain in this
+        // file is: twelve divisions each losing half a unit at the
+        // answer's own scale would lean six units one way, and six
+        // bits of headroom cost nothing when the largest product is
+        // 8.2e16.
+        long sq = cvRat(t * t, (long) 1, (long) 1073741824);
+        long term = t;
+        long sum = t;
+        int k = 1;
+        while (k < 12) {
+            term = ((long) 0) - cvRat(term * sq, (long) 1, (long) 1073741824);
+            sum += cvRat(term, (long) 1, (long) ((k * 2) + 1));
+            k += 1;
+        }
+        return sum;
+    }
+    public static long cvAtanUnit(long t) {
+        // `atan(t)` as a FRACTION OF A TURN at 2^24, for `t` between
+        // nothing and one at 2^24 -- the first octant, which the
+        // caller has already reduced to.
+        // 
+        // REDUCED AGAIN BY 45 DEGREES when `t` passes `tan(22.5)`:
+        // `atan(t) = 45deg + atan((t-1)/(t+1))`, and the new argument
+        // is between -0.2071 and nothing. Without it the series would
+        // be asked about `t = 1`, where it is the alternating harmonic
+        // series and converges at the speed of nothing at all.
+        // 
+        // THE THRESHOLD IS NOT EXACT AND DOES NOT NEED TO BE, for
+        // D452's reason: both branches answer the same thing there, so
+        // the only thing a unit either way changes is which series is
+        // asked, and both are converged.
+        long f = t * ((long) 64);
+        long base = (long) 0;
+        if (f > ((long) 444758426)) {
+            base = (long) 2097152;
+            f = cvRat((f - ((long) 1073741824)) * ((long) 1073741824), (long) 1, f + ((long) 1073741824));
+        }
+        // 2670177/2^30 is `1/(64·2·pi)`, which takes radians at the
+        // fine scale to turns at this module's -- one rounding, and
+        // the constant is out by five parts in a hundred million,
+        // which is two hundredths of a thousandth of a degree.
+        return base + cvRat(cvAtanSeries(f), (long) 2670177, (long) 1073741824);
+    }
+    public static int cvAtan2(int y, int x) {
+        // The angle of `(x, y)` as a FRACTION OF A TURN in [0, one),
+        // measured the way css-color-4 measures a hue: zero along
+        // positive `a` and turning towards positive `b`.
+        // 
+        // NOT `nome.trig`'s convention, which is CSS's OTHER one --
+        // zero points up and a gradient turns clockwise. The two
+        // disagree about where zero is and which way is positive, and
+        // a hue read with a gradient's convention is off by ninety
+        // degrees and mirrored. They are separate functions for that
+        // reason as much as for the scale.
+        // 
+        // THE ORIGIN HAS NO ANGLE and the answer is nothing, which is
+        // what css-color-4 says for a grey: an achromatic colour is
+        // `none` in its hue, and a caller that needs to know asks the
+        // chroma rather than the angle.
+        long ax = (long) x;
+        long ay = (long) y;
+        if (ax < ((long) 0)) {
+            ax = ((long) 0) - ax;
+        }
+        if (ay < ((long) 0)) {
+            ay = ((long) 0) - ay;
+        }
+        if ((ax + ay) == ((long) 0)) {
+            return 0;
+        }
+        long a = (long) 0;
+        if (ay <= ax) {
+            a = cvAtanUnit(cvRat(ay, (long) 16777216, ax));
+        } else {
+            a = ((long) 4194304) - cvAtanUnit(cvRat(ax, (long) 16777216, ay));
+        }
+        // And the quadrant from the two signs, which is the whole
+        // of what the magnitudes above threw away.
+        if (x >= 0) {
+            if (y >= 0) {
+                return (int) a;
+            }
+            if (a == ((long) 0)) {
+                return 0;
+            }
+            return (int) (((long) 16777216) - a);
+        }
+        if (y >= 0) {
+            return (int) (((long) 8388608) - a);
+        }
+        return (int) (((long) 8388608) + a);
+    }
+    public static int cvHypot(int a, int b) {
+        // `sqrt(a^2 + b^2)`, which is Lab's chroma -- and unlike
+        // `lu-hypot` it ROUNDS rather than floors, for D438's reason:
+        // a chroma is serialised and a layout unit is painted.
+        // 
+        // THE SQUARES ARE TAKEN IN SIXTY-FOUR BITS and the arguments
+        // are held to `cv-max`, which is what keeps them there: at
+        // sixty-four of one each square is 1.15e18 and the sum is
+        // 2.3e18, where the i64 stops at 9.22e18. At `cv-lab-max`
+        // they would be 4.5e18 apiece and the sum would be past it.
+        long p = (long) a;
+        long q = (long) b;
+        if (p > ((long) 1073741824)) {
+            p = (long) 1073741824;
+        }
+        if (p < ((long) -1073741824)) {
+            p = (long) -1073741824;
+        }
+        if (q > ((long) 1073741824)) {
+            q = (long) 1073741824;
+        }
+        if (q < ((long) -1073741824)) {
+            q = (long) -1073741824;
+        }
+        long n = (p * p) + (q * q);
+        long r = (long) Lu.luRoot(n);
+        if ((n * ((long) 2)) >= ((r * r) + ((r + ((long) 1)) * (r + ((long) 1))))) {
+            return (int) (r + ((long) 1));
+        }
+        return (int) r;
+    }
     public static int probe() {
         // Through the identity gate. The bisection runs in an i64 and
         // its comparison is a product of two of them, which is where
@@ -805,6 +934,27 @@ public final class Convert {
             acc = (acc * 31) + (cvMat(pm, 2, 16777216, 8388608, 25165824) + 1);
             pm += 1;
         }
+        // And the angle and the magnitude, over a ring of
+        // directions at several magnitudes and along all four axes,
+        // which are the values a series cannot be trusted to reach
+        // on its own and every achromatic colour lands on.
+        int pa = -67108864;
+        while (pa <= 67108864) {
+            int pb = -67108864;
+            while (pb <= 67108864) {
+                acc = (acc * 31) + (cvAtan2(pb, pa) + 1);
+                acc = (acc * 31) + (cvHypot(pa, pb) + 1);
+                pb += 3355443;
+            }
+            pa += 3355443;
+        }
+        acc = (acc * 31) + (cvAtan2(0, 16777216) + 1);
+        acc = (acc * 31) + (cvAtan2(16777216, 0) + 1);
+        acc = (acc * 31) + (cvAtan2(0, 0 - 16777216) + 1);
+        acc = (acc * 31) + (cvAtan2(0 - 16777216, 0) + 1);
+        acc = (acc * 31) + (cvAtan2(0, 0) + 1);
+        acc = (acc * 31) + (cvAtan2(1, 2147483647) + 1);
+        acc = (acc * 31) + (cvHypot(2147483647, 2147483647) + 1);
         acc = (acc * 31) + (cvLabMax() + 1);
         acc = (acc * 31) + (cvCube(2147483647) + 1);
         acc = (acc * 31) + (cvCube((0 - 2147483647) - 1) + 1);

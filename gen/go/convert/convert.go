@@ -719,6 +719,139 @@ func CvOklabToXyz(which int32, lightness int32, a int32, b int32) int32 {
 	return CvMat(cxtable.CxLmsToXyz(), which, rl, rm, rs)
 }
 
+func cvAtanSeries(t int64) int64 {
+	// `atan(t)` in RADIANS at the fine scale, for `|t|` at most
+	// 0.4143 of it. Gregory's series, `t - t^3/3 + t^5/5 - ...`,
+	// twelve terms -- at 0.4143 the twenty-fifth power over
+	// twenty-five is 1.1e-11, which is past what the scale holds.
+	//
+	// AT 2^30 AND NOT AT 2^24, for the reason every chain in this
+	// file is: twelve divisions each losing half a unit at the
+	// answer's own scale would lean six units one way, and six
+	// bits of headroom cost nothing when the largest product is
+	// 8.2e16.
+	var sq int64 = cvRat(t*t, int64(1), int64(1073741824))
+	var term int64 = t
+	var sum int64 = t
+	var k int32 = 1
+	for k < 12 {
+		term = int64(0) - cvRat(term*sq, int64(1), int64(1073741824))
+		sum += cvRat(term, int64(1), int64((k*2)+1))
+		k += 1
+	}
+	return sum
+}
+
+func cvAtanUnit(t int64) int64 {
+	// `atan(t)` as a FRACTION OF A TURN at 2^24, for `t` between
+	// nothing and one at 2^24 -- the first octant, which the
+	// caller has already reduced to.
+	//
+	// REDUCED AGAIN BY 45 DEGREES when `t` passes `tan(22.5)`:
+	// `atan(t) = 45deg + atan((t-1)/(t+1))`, and the new argument
+	// is between -0.2071 and nothing. Without it the series would
+	// be asked about `t = 1`, where it is the alternating harmonic
+	// series and converges at the speed of nothing at all.
+	//
+	// THE THRESHOLD IS NOT EXACT AND DOES NOT NEED TO BE, for
+	// D452's reason: both branches answer the same thing there, so
+	// the only thing a unit either way changes is which series is
+	// asked, and both are converged.
+	var f int64 = t * int64(64)
+	var base int64 = int64(0)
+	if f > int64(444758426) {
+		base = int64(2097152)
+		f = cvRat((f-int64(1073741824))*int64(1073741824), int64(1), f+int64(1073741824))
+	}
+	// 2670177/2^30 is `1/(64·2·pi)`, which takes radians at the
+	// fine scale to turns at this module's -- one rounding, and
+	// the constant is out by five parts in a hundred million,
+	// which is two hundredths of a thousandth of a degree.
+	return base + cvRat(cvAtanSeries(f), int64(2670177), int64(1073741824))
+}
+
+func CvAtan2(y int32, x int32) int32 {
+	// The angle of `(x, y)` as a FRACTION OF A TURN in [0, one),
+	// measured the way css-color-4 measures a hue: zero along
+	// positive `a` and turning towards positive `b`.
+	//
+	// NOT `nome.trig`'s convention, which is CSS's OTHER one --
+	// zero points up and a gradient turns clockwise. The two
+	// disagree about where zero is and which way is positive, and
+	// a hue read with a gradient's convention is off by ninety
+	// degrees and mirrored. They are separate functions for that
+	// reason as much as for the scale.
+	//
+	// THE ORIGIN HAS NO ANGLE and the answer is nothing, which is
+	// what css-color-4 says for a grey: an achromatic colour is
+	// `none` in its hue, and a caller that needs to know asks the
+	// chroma rather than the angle.
+	var ax int64 = int64(x)
+	var ay int64 = int64(y)
+	if ax < int64(0) {
+		ax = int64(0) - ax
+	}
+	if ay < int64(0) {
+		ay = int64(0) - ay
+	}
+	if (ax + ay) == int64(0) {
+		return 0
+	}
+	var a int64 = int64(0)
+	if ay <= ax {
+		a = cvAtanUnit(cvRat(ay, int64(16777216), ax))
+	} else {
+		a = int64(4194304) - cvAtanUnit(cvRat(ax, int64(16777216), ay))
+	}
+	// And the quadrant from the two signs, which is the whole
+	// of what the magnitudes above threw away.
+	if x >= 0 {
+		if y >= 0 {
+			return int32(a)
+		}
+		if a == int64(0) {
+			return 0
+		}
+		return int32(int64(16777216) - a)
+	}
+	if y >= 0 {
+		return int32(int64(8388608) - a)
+	}
+	return int32(int64(8388608) + a)
+}
+
+func CvHypot(a int32, b int32) int32 {
+	// `sqrt(a^2 + b^2)`, which is Lab's chroma -- and unlike
+	// `lu-hypot` it ROUNDS rather than floors, for D438's reason:
+	// a chroma is serialised and a layout unit is painted.
+	//
+	// THE SQUARES ARE TAKEN IN SIXTY-FOUR BITS and the arguments
+	// are held to `cv-max`, which is what keeps them there: at
+	// sixty-four of one each square is 1.15e18 and the sum is
+	// 2.3e18, where the i64 stops at 9.22e18. At `cv-lab-max`
+	// they would be 4.5e18 apiece and the sum would be past it.
+	var p int64 = int64(a)
+	var q int64 = int64(b)
+	if p > int64(1073741824) {
+		p = int64(1073741824)
+	}
+	if p < int64(-1073741824) {
+		p = int64(-1073741824)
+	}
+	if q > int64(1073741824) {
+		q = int64(1073741824)
+	}
+	if q < int64(-1073741824) {
+		q = int64(-1073741824)
+	}
+	var n int64 = (p * p) + (q * q)
+	var r int64 = int64(lu.LuRoot(n))
+	if (n * int64(2)) >= ((r * r) + ((r + int64(1)) * (r + int64(1)))) {
+		return int32(r + int64(1))
+	}
+	return int32(r)
+}
+
 func Probe() int32 {
 	// Through the identity gate. The bisection runs in an i64 and
 	// its comparison is a product of two of them, which is where
@@ -846,6 +979,27 @@ func Probe() int32 {
 		acc = (acc * 31) + (CvMat(pm, 2, 16777216, 8388608, 25165824) + 1)
 		pm += 1
 	}
+	// And the angle and the magnitude, over a ring of
+	// directions at several magnitudes and along all four axes,
+	// which are the values a series cannot be trusted to reach
+	// on its own and every achromatic colour lands on.
+	var pa int32 = -67108864
+	for pa <= 67108864 {
+		var pb int32 = -67108864
+		for pb <= 67108864 {
+			acc = (acc * 31) + (CvAtan2(pb, pa) + 1)
+			acc = (acc * 31) + (CvHypot(pa, pb) + 1)
+			pb += 3355443
+		}
+		pa += 3355443
+	}
+	acc = (acc * 31) + (CvAtan2(0, 16777216) + 1)
+	acc = (acc * 31) + (CvAtan2(16777216, 0) + 1)
+	acc = (acc * 31) + (CvAtan2(0, 0-16777216) + 1)
+	acc = (acc * 31) + (CvAtan2(0-16777216, 0) + 1)
+	acc = (acc * 31) + (CvAtan2(0, 0) + 1)
+	acc = (acc * 31) + (CvAtan2(1, 2147483647) + 1)
+	acc = (acc * 31) + (CvHypot(2147483647, 2147483647) + 1)
 	acc = (acc * 31) + (CvLabMax() + 1)
 	acc = (acc * 31) + (CvCube(2147483647) + 1)
 	acc = (acc * 31) + (CvCube((0-2147483647)-1) + 1)
