@@ -29,6 +29,7 @@
 ;; way round -- and the value layer's million at the edges.
 (ns nome.convert
   (:require [nome.lang :refer [I32 I64 i64 i32]]
+            [nome.lu :refer [lu-root]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -123,6 +124,191 @@
       (set m (i64 1073741824)))
     (return (* sign (cv-root3 m)))))
 
+;; ------------------------------------------------- a power, in two halves
+;;
+;; Every RGB space's transfer function is a power: sRGB's 2.4 and its
+;; inverse, ProPhoto's 1.8, a98's 563/256, Rec.2020's 1/0.45. `po-pow` has
+;; the shape and not the range -- it takes a base AT MOST ONE, which a
+;; transfer function's argument is and its inverse's argument is not -- and
+;; not the scale either, which is D446.
+;;
+;; A LOGARITHM BY SQUARING AND AN EXPONENTIAL BY ROOTS, as `nome.pow` does
+;; it and for the same reason: neither needs a table, so there is no second
+;; constant to keep in step with the first. What is different is where the
+;; arithmetic is carried.
+;;
+;; AT 2^30 INSIDE AND 2^24 OUTSIDE. Both algorithms are chains -- twenty-
+;; four squarings, twenty-four roots -- and a chain rounded at the answer's
+;; own scale loses half a unit at every link, in the same direction, which
+;; is what `bb pow` had to measure a bias for. Six bits of headroom costs
+;; nothing (a product of two values at 2^30 is 2^60, well inside an i64)
+;; and buys a factor of sixty-four: the error that reaches 2^24 is under a
+;; unit rather than fifteen of them.
+
+(defn ^:pub ^I32 cv-fine []
+  (comment "The scale the logarithm and the exponential carry their")
+  (comment "chains at, which is sixty-four times the scale they answer")
+  (comment "at. Six bits of headroom, and the reason is above.")
+  (return 1073741824))
+
+(defn ^I64 cv-fmul [^I64 a ^I64 b]
+  (comment "Two values at the fine scale multiplied and rounded. Both")
+  (comment "arguments are between one and two of it, so the product is")
+  (comment "at most 2^62 and the i64 is never in question.")
+  (return (quot (+ (* a b) (i64 536870912)) (i64 1073741824))))
+
+(defn ^I64 cv-froot [^I64 v]
+  (comment "The square root of a value at the fine scale, as a value at")
+  (comment "the fine scale, ROUNDED -- `lu-root` floors, which is right")
+  (comment "for a layout unit and wrong for a chain of twenty-four roots")
+  (comment "where every floor leans the same way.")
+  (if (<= v (i64 0))
+    (return (i64 0)))
+  (let [^I64 n (* v (i64 1073741824))
+        ^I64 r (i64 (lu-root n))]
+    (if (>= (* n (i64 2)) (+ (* r r) (* (+ r (i64 1)) (+ r (i64 1)))))
+      (return (+ r (i64 1))))
+    (return r)))
+
+(defn ^:pub ^I32 cv-log2 [^I32 v]
+  (comment "The base-two logarithm of a value, as a value: negative for")
+  (comment "anything under one, and at most six for anything inside")
+  (comment "`cv-max`.")
+  (comment "")
+  (comment "TWO HALVES AND NEITHER NEEDS A TABLE. The whole part is")
+  (comment "found by doubling or halving until the value is between one")
+  (comment "and two, counting as it goes. The fractional part is found")
+  (comment "by SQUARING: a value in [1, 2) squares into [1, 4), and")
+  (comment "whether the square passed two is the next bit of the answer")
+  (comment "-- halve it if it did and go round again. Twenty-four bits")
+  (comment "is twenty-four squarings.")
+  (comment "")
+  (comment "THE BITS ARE DECIDED AT THE FINE SCALE, which is what makes")
+  (comment "twenty-four of them worth having: the value's relative error")
+  (comment "doubles at every squaring, so a chain rounded at 2^24 would")
+  (comment "have nothing left to decide the last bits with.")
+  (comment "")
+  (comment "ZERO HAS NO LOGARITHM and the answer is the most negative")
+  (comment "number there is, so that a caller multiplying by an exponent")
+  (comment "lands past any exponential's floor rather than near it.")
+  (if (<= v 0)
+    (return -2147483647))
+  (let [^:mut ^I64 m (* (i64 v) (i64 64))
+        ^:mut ^I32 whole 0]
+    (while (< m (i64 1073741824))
+      (do (set m (* m (i64 2)))
+          (set whole (- whole 1))))
+    (while (>= m (* (i64 1073741824) (i64 2)))
+      (do (set m (quot m (i64 2)))
+          (set whole (+ whole 1))))
+    (let [^:mut ^I32 frac 0
+          ^:mut ^I32 bit 8388608
+          ^:mut ^I32 i 0]
+      (while (< i 24)
+        (do (set m (cv-fmul m m))
+            (if (>= m (* (i64 1073741824) (i64 2)))
+              (do (set m (quot m (i64 2)))
+                  (set frac (+ frac bit))))
+            (set bit (quot bit 2))
+            (set i (+ i 1))))
+      (return (+ (* whole 16777216) frac)))))
+
+(defn ^:pub ^I32 cv-exp2 [^I32 e]
+  (comment "Two to the power of a value. The argument is a logarithm,")
+  (comment "so it is as often negative as not.")
+  (comment "")
+  (comment "THE ROOTS OF TWO ARE MADE ON THE WAY. `2^f` for a fraction")
+  (comment "`f` is the product of 2^(1/2), 2^(1/4), 2^(1/8) and so on")
+  (comment "over the bits of `f`, and each of those is the square root")
+  (comment "of the one before -- so the chain starts at the root of two")
+  (comment "and is square-rooted twenty-four times. A table of the same")
+  (comment "constants would be a second thing to keep in step with the")
+  (comment "logarithm's squarings.")
+  (comment "")
+  (comment "THE FRACTION FIRST AND THE DOUBLINGS LAST. A value shifted")
+  (comment "before it is multiplied has lost the bits the")
+  (comment "multiplications would have used; done the other way round,")
+  (comment "every root is applied at the fine scale and the shift is one")
+  (comment "rounded division at the end.")
+  (comment "")
+  (comment "AND THE DOMAIN IS [-25, 6] OF ONE, which is `cv-max` at the")
+  (comment "top and half a unit of 2^24 at the bottom -- past either")
+  (comment "there is no answer a value at this scale can hold, so the")
+  (comment "ends saturate rather than wrapping.")
+  (if (> e 100663296)
+    (return 1073741824))
+  (if (< e -419430400)
+    (return 0))
+  (let [^:mut ^I32 w (quot e 16777216)
+        ^:mut ^I32 f (rem e 16777216)]
+    (comment "TOWARDS MINUS INFINITY AND NOT TOWARDS ZERO, because the")
+    (comment "fraction below is a count of bits and has no sign. Four")
+    (comment "languages truncate a quotient towards zero and all four")
+    (comment "are corrected here rather than relied on.")
+    (if (< f 0)
+      (do (set f (+ f 16777216))
+          (set w (- w 1))))
+    (let [^:mut ^I64 acc (i64 1073741824)
+          ^:mut ^I64 root (cv-froot (* (i64 1073741824) (i64 2)))
+          ^:mut ^I32 bit 8388608
+          ^:mut ^I32 i 0]
+      (while (< i 24)
+        (do (if (>= (rem (quot f bit) 2) 1)
+              (set acc (cv-fmul acc root)))
+            (comment "The next root of two is the root of this one:")
+            (comment "2^(1/2), 2^(1/4), 2^(1/8) ...")
+            (set root (cv-froot root))
+            (set bit (quot bit 2))
+            (set i (+ i 1))))
+      (let [^:mut ^I64 num acc
+            ^:mut ^I64 den (i64 64)
+            ^:mut ^I32 k 0]
+        (comment "Sixty-four is the fine scale over the answer's, so a")
+        (comment "whole part of nothing is one division by it.")
+        (if (>= w 0)
+          (do (while (< k w)
+                (do (set num (* num (i64 2)))
+                    (set k (+ k 1)))))
+          (do (set k w)
+              (while (< k 0)
+                (do (set den (* den (i64 2)))
+                    (set k (+ k 1))))))
+        (return (i32 (quot (+ num (quot den (i64 2))) den)))))))
+
+(defn ^:pub ^I32 cv-powr [^I32 base ^I32 exponent]
+  (comment "`base` to the power of `exponent`, both values, by the one")
+  (comment "line the logarithm and the exponential make true together:")
+  (comment "`base^e = 2^(e * log2 base)`.")
+  (comment "")
+  (comment "ITS DOMAIN IS EVERY NON-NEGATIVE BASE AN i32 HOLDS and every")
+  (comment "exponent up to `cv-max`, which is what a transfer function")
+  (comment "needs and `po-pow` does not have: sRGB's inverse takes the")
+  (comment "2.4th root of a linear component, and a linear component")
+  (comment "goes past one for anything out of gamut. A NEGATIVE BASE IS")
+  (comment "NOTHING rather than an error, because css-color-4's transfer")
+  (comment "functions take the absolute value and restore the sign")
+  (comment "themselves -- the caller owns that and this does not guess.")
+  (comment "")
+  (comment "THE PRODUCT IS TAKEN IN SIXTY-FOUR BITS and rounded half")
+  (comment "away from zero: a logarithm of a small value is large and")
+  (comment "negative, and an exponent is several times one.")
+  (if (<= base 0)
+    (return 0))
+  (if (== exponent 0)
+    (return 16777216))
+  (if (== base 16777216)
+    (return 16777216))
+  (let [^I64 p (* (i64 (cv-log2 base)) (i64 exponent))
+        ^:mut ^I64 scaled (i64 0)]
+    (if (< p (i64 0))
+      (set scaled (quot (- p (i64 8388608)) (i64 16777216)))
+      (set scaled (quot (+ p (i64 8388608)) (i64 16777216))))
+    (if (> scaled (i64 100663296))
+      (return 1073741824))
+    (if (< scaled (i64 -419430400))
+      (return 0))
+    (return (cv-exp2 (i32 scaled)))))
+
 (defn ^:pub ^I32 probe []
   (comment "Through the identity gate. The bisection runs in an i64 and")
   (comment "its comparison is a product of two of them, which is where")
@@ -147,6 +333,34 @@
     (set acc (+ (* acc 31) (+ (cv-cbrt 0) 1)))
     (set acc (+ (* acc 31) (+ (cv-cbrt 2147483647) 1)))
     (set acc (+ (* acc 31) (+ (cv-cbrt (- (- 0 2147483647) 1)) 1)))
+    (comment "And the logarithm over the whole domain, the exponential")
+    (comment "over the whole of the range it answers for, and the power")
+    (comment "at the FOUR EXPONENTS css-color-4 actually asks for --")
+    (comment "sRGB's 2.4 and its reciprocal, ProPhoto's 1.8, Rec.2020's")
+    (comment "reciprocal of 0.45 -- rather than at round numbers, whose")
+    (comment "logarithms are the ones a chain of roots gets right by")
+    (comment "accident.")
+    (let [^:mut ^I32 b 1]
+      (while (<= b 1073741824)
+        (do (set acc (+ (* acc 31) (+ (cv-log2 b) 1)))
+            (set b (+ b (+ (quot b 37) 1))))))
+    (let [^:mut ^I32 e -419430400]
+      (while (<= e 100663296)
+        (do (set acc (+ (* acc 31) (+ (cv-exp2 e) 1)))
+            (set e (+ e 997771)))))
+    (let [^:mut ^I32 g 16777]
+      (while (<= g 134217728)
+        (do (set acc (+ (* acc 31) (+ (cv-powr g 40265318) 1)))
+            (set acc (+ (* acc 31) (+ (cv-powr g 6990507) 1)))
+            (set acc (+ (* acc 31) (+ (cv-powr g 30198989) 1)))
+            (set acc (+ (* acc 31) (+ (cv-powr g 37282702) 1)))
+            (set g (+ g (+ (quot g 11) 1))))))
     (set acc (+ (* acc 31) (+ (cv-one) 1)))
     (set acc (+ (* acc 31) (+ (cv-max) 1)))
+    (set acc (+ (* acc 31) (+ (cv-fine) 1)))
+    (set acc (+ (* acc 31) (+ (cv-log2 0) 1)))
+    (set acc (+ (* acc 31) (+ (cv-exp2 2147483647) 1)))
+    (set acc (+ (* acc 31) (+ (cv-exp2 (- (- 0 2147483647) 1)) 1)))
+    (set acc (+ (* acc 31) (+ (cv-powr 0 16777216) 1)))
+    (set acc (+ (* acc 31) (+ (cv-powr 2147483647 40265318) 1)))
     (return acc)))

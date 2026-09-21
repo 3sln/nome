@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Convert {
     public static int CvOne() {
         // What a value of one comes back as, and the scale every
@@ -100,6 +101,193 @@ public static class Convert {
         }
         return sign * CvRoot3(m);
     }
+    public static int CvFine() {
+        // The scale the logarithm and the exponential carry their
+        // chains at, which is sixty-four times the scale they answer
+        // at. Six bits of headroom, and the reason is above.
+        return 1073741824;
+    }
+    internal static long CvFmul(long a, long b) {
+        // Two values at the fine scale multiplied and rounded. Both
+        // arguments are between one and two of it, so the product is
+        // at most 2^62 and the i64 is never in question.
+        return ((a * b) + ((long) 536870912)) / ((long) 1073741824);
+    }
+    internal static long CvFroot(long v) {
+        // The square root of a value at the fine scale, as a value at
+        // the fine scale, ROUNDED -- `lu-root` floors, which is right
+        // for a layout unit and wrong for a chain of twenty-four roots
+        // where every floor leans the same way.
+        if (v <= ((long) 0)) {
+            return (long) 0;
+        }
+        long n = v * ((long) 1073741824);
+        long r = (long) Lu.LuRoot(n);
+        if ((n * ((long) 2)) >= ((r * r) + ((r + ((long) 1)) * (r + ((long) 1))))) {
+            return r + ((long) 1);
+        }
+        return r;
+    }
+    public static int CvLog2(int v) {
+        // The base-two logarithm of a value, as a value: negative for
+        // anything under one, and at most six for anything inside
+        // `cv-max`.
+        // 
+        // TWO HALVES AND NEITHER NEEDS A TABLE. The whole part is
+        // found by doubling or halving until the value is between one
+        // and two, counting as it goes. The fractional part is found
+        // by SQUARING: a value in [1, 2) squares into [1, 4), and
+        // whether the square passed two is the next bit of the answer
+        // -- halve it if it did and go round again. Twenty-four bits
+        // is twenty-four squarings.
+        // 
+        // THE BITS ARE DECIDED AT THE FINE SCALE, which is what makes
+        // twenty-four of them worth having: the value's relative error
+        // doubles at every squaring, so a chain rounded at 2^24 would
+        // have nothing left to decide the last bits with.
+        // 
+        // ZERO HAS NO LOGARITHM and the answer is the most negative
+        // number there is, so that a caller multiplying by an exponent
+        // lands past any exponential's floor rather than near it.
+        if (v <= 0) {
+            return -2147483647;
+        }
+        long m = ((long) v) * ((long) 64);
+        int whole = 0;
+        while (m < ((long) 1073741824)) {
+            m *= (long) 2;
+            whole -= 1;
+        }
+        while (m >= (((long) 1073741824) * ((long) 2))) {
+            m = m / ((long) 2);
+            whole += 1;
+        }
+        int frac = 0;
+        int bit = 8388608;
+        int i = 0;
+        while (i < 24) {
+            m = CvFmul(m, m);
+            if (m >= (((long) 1073741824) * ((long) 2))) {
+                m = m / ((long) 2);
+                frac += bit;
+            }
+            bit = bit / 2;
+            i += 1;
+        }
+        return (whole * 16777216) + frac;
+    }
+    public static int CvExp2(int e) {
+        // Two to the power of a value. The argument is a logarithm,
+        // so it is as often negative as not.
+        // 
+        // THE ROOTS OF TWO ARE MADE ON THE WAY. `2^f` for a fraction
+        // `f` is the product of 2^(1/2), 2^(1/4), 2^(1/8) and so on
+        // over the bits of `f`, and each of those is the square root
+        // of the one before -- so the chain starts at the root of two
+        // and is square-rooted twenty-four times. A table of the same
+        // constants would be a second thing to keep in step with the
+        // logarithm's squarings.
+        // 
+        // THE FRACTION FIRST AND THE DOUBLINGS LAST. A value shifted
+        // before it is multiplied has lost the bits the
+        // multiplications would have used; done the other way round,
+        // every root is applied at the fine scale and the shift is one
+        // rounded division at the end.
+        // 
+        // AND THE DOMAIN IS [-25, 6] OF ONE, which is `cv-max` at the
+        // top and half a unit of 2^24 at the bottom -- past either
+        // there is no answer a value at this scale can hold, so the
+        // ends saturate rather than wrapping.
+        if (e > 100663296) {
+            return 1073741824;
+        }
+        if (e < -419430400) {
+            return 0;
+        }
+        int w = e / 16777216;
+        int f = e % 16777216;
+        // TOWARDS MINUS INFINITY AND NOT TOWARDS ZERO, because the
+        // fraction below is a count of bits and has no sign. Four
+        // languages truncate a quotient towards zero and all four
+        // are corrected here rather than relied on.
+        if (f < 0) {
+            f += 16777216;
+            w -= 1;
+        }
+        long acc = (long) 1073741824;
+        long root = CvFroot(((long) 1073741824) * ((long) 2));
+        int bit = 8388608;
+        int i = 0;
+        while (i < 24) {
+            if (((f / bit) % 2) >= 1) {
+                acc = CvFmul(acc, root);
+            }
+            // The next root of two is the root of this one:
+            // 2^(1/2), 2^(1/4), 2^(1/8) ...
+            root = CvFroot(root);
+            bit = bit / 2;
+            i += 1;
+        }
+        long num = acc;
+        long den = (long) 64;
+        int k = 0;
+        // Sixty-four is the fine scale over the answer's, so a
+        // whole part of nothing is one division by it.
+        if (w >= 0) {
+            while (k < w) {
+                num *= (long) 2;
+                k += 1;
+            }
+        } else {
+            k = w;
+            while (k < 0) {
+                den *= (long) 2;
+                k += 1;
+            }
+        }
+        return (int) ((num + (den / ((long) 2))) / den);
+    }
+    public static int CvPowr(int @base, int exponent) {
+        // `base` to the power of `exponent`, both values, by the one
+        // line the logarithm and the exponential make true together:
+        // `base^e = 2^(e * log2 base)`.
+        // 
+        // ITS DOMAIN IS EVERY NON-NEGATIVE BASE AN i32 HOLDS and every
+        // exponent up to `cv-max`, which is what a transfer function
+        // needs and `po-pow` does not have: sRGB's inverse takes the
+        // 2.4th root of a linear component, and a linear component
+        // goes past one for anything out of gamut. A NEGATIVE BASE IS
+        // NOTHING rather than an error, because css-color-4's transfer
+        // functions take the absolute value and restore the sign
+        // themselves -- the caller owns that and this does not guess.
+        // 
+        // THE PRODUCT IS TAKEN IN SIXTY-FOUR BITS and rounded half
+        // away from zero: a logarithm of a small value is large and
+        // negative, and an exponent is several times one.
+        if (@base <= 0) {
+            return 0;
+        }
+        if (exponent == 0) {
+            return 16777216;
+        }
+        if (@base == 16777216) {
+            return 16777216;
+        }
+        long p = ((long) CvLog2(@base)) * ((long) exponent);
+        long scaled = (long) 0;
+        if (p < ((long) 0)) {
+            scaled = (p - ((long) 8388608)) / ((long) 16777216);
+        } else {
+            scaled = (p + ((long) 8388608)) / ((long) 16777216);
+        }
+        if (scaled > ((long) 100663296)) {
+            return 1073741824;
+        }
+        if (scaled < ((long) -419430400)) {
+            return 0;
+        }
+        return CvExp2((int) scaled);
+    }
     public static int Probe() {
         // Through the identity gate. The bisection runs in an i64 and
         // its comparison is a product of two of them, which is where
@@ -125,8 +313,39 @@ public static class Convert {
         acc = (acc * 31) + (CvCbrt(0) + 1);
         acc = (acc * 31) + (CvCbrt(2147483647) + 1);
         acc = (acc * 31) + (CvCbrt((0 - 2147483647) - 1) + 1);
+        // And the logarithm over the whole domain, the exponential
+        // over the whole of the range it answers for, and the power
+        // at the FOUR EXPONENTS css-color-4 actually asks for --
+        // sRGB's 2.4 and its reciprocal, ProPhoto's 1.8, Rec.2020's
+        // reciprocal of 0.45 -- rather than at round numbers, whose
+        // logarithms are the ones a chain of roots gets right by
+        // accident.
+        int b = 1;
+        while (b <= 1073741824) {
+            acc = (acc * 31) + (CvLog2(b) + 1);
+            b += (b / 37) + 1;
+        }
+        int e = -419430400;
+        while (e <= 100663296) {
+            acc = (acc * 31) + (CvExp2(e) + 1);
+            e += 997771;
+        }
+        int g = 16777;
+        while (g <= 134217728) {
+            acc = (acc * 31) + (CvPowr(g, 40265318) + 1);
+            acc = (acc * 31) + (CvPowr(g, 6990507) + 1);
+            acc = (acc * 31) + (CvPowr(g, 30198989) + 1);
+            acc = (acc * 31) + (CvPowr(g, 37282702) + 1);
+            g += (g / 11) + 1;
+        }
         acc = (acc * 31) + (CvOne() + 1);
         acc = (acc * 31) + (CvMax() + 1);
+        acc = (acc * 31) + (CvFine() + 1);
+        acc = (acc * 31) + (CvLog2(0) + 1);
+        acc = (acc * 31) + (CvExp2(2147483647) + 1);
+        acc = (acc * 31) + (CvExp2((0 - 2147483647) - 1) + 1);
+        acc = (acc * 31) + (CvPowr(0, 16777216) + 1);
+        acc = (acc * 31) + (CvPowr(2147483647, 40265318) + 1);
         return acc;
     }
 }

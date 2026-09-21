@@ -198,6 +198,206 @@ func main() {
 			" %d", top))
 	}
 
+	// ------------------------------------------- the logarithm and the
+	// exponential, against floating point itself. SPEC §7.1 rule 5 asks
+	// for the worst error of each, measured against `math` in this
+	// harness, which is allowed precisely because the harness is not the
+	// engine.
+	{
+		worst, at := 0.0, int32(0)
+		for v := int64(1); v <= max; v += v/97 + 1 {
+			got := float64(convert.CvLog2(int32(v))) / float64(one)
+			want := math.Log2(float64(v) / float64(one))
+			if d := math.Abs(got - want); d > worst {
+				worst, at = d, int32(v)
+			}
+		}
+		// A PART IN TEN MILLION. The fraction comes out twenty-four bits
+		// at a time and the bits are decided at the fine scale, so the
+		// last one is the only place left to be wrong.
+		ok(worst < 4/float64(one), fmt.Sprintf("a logarithm is out by"+
+			" %.9f of one at %d", worst, at))
+		fmt.Printf("  the logarithm is within %.9f of one, worst at %d\n",
+			worst, at)
+	}
+	{
+		// RELATIVELY AND NET OF HALF A UNIT, which is the only honest
+		// way to score an exponential. Its answer spans a unit of 2^24
+		// to sixty-four of one, so an absolute bound would be met by
+		// everything at the bottom and by nothing at the top -- and a
+		// plain relative bound would be met by nothing at the bottom,
+		// where the answer is a handful of units and rounding it at all
+		// is worth per cents. So the measure is the error MINUS the
+		// half-unit every answer is entitled to, over the answer: what
+		// is left is the chain's own, and it is the same number at
+		// either end of the range.
+		worst, at := 0.0, int32(0)
+		bias, n := 0.0, 0
+		for e := int64(-25 * one); e <= 6*one; e += 9973 {
+			got := float64(convert.CvExp2(int32(e)))
+			want := math.Exp2(float64(e)/float64(one)) * float64(one)
+			net := math.Abs(got-want) - 0.5
+			if net > 0 && net/want > worst {
+				worst, at = net/want, int32(e)
+			}
+			if e >= 0 {
+				bias += (got - want) / want
+				n++
+			}
+		}
+		bias /= float64(n)
+		ok(worst < 2e-7, fmt.Sprintf("an exponential is out by %.9f"+
+			" relative at %d", worst, at))
+		// AND IT IS NOT SYSTEMATICALLY LOW. Every root in the chain is
+		// a division, and a division that truncates loses half a unit
+		// EVERY time rather than half the time -- which is the whole
+		// argument for carrying the chain six bits finer than the
+		// answer, so the bias is what says whether that worked.
+		ok(math.Abs(bias) < 5e-8, fmt.Sprintf("the exponential leans"+
+			" %.10f to one side", bias))
+		fmt.Printf("  the exponential is within %.9f relative net of"+
+			" half a unit, worst at %d, leaning %.10f\n", worst, at,
+			bias)
+	}
+	{
+		// The places a logarithm is a whole number, which the bit loop
+		// has to arrive at exactly and not one short.
+		exactLog := convert.CvLog2(int32(one)) == 0 &&
+			convert.CvLog2(int32(2*one)) == int32(one) &&
+			convert.CvLog2(int32(64*one)) == int32(6*one) &&
+			convert.CvLog2(int32(one/2)) == -int32(one) &&
+			convert.CvLog2(int32(one/16777216)) == -24*int32(one)
+		ok(exactLog, "a logarithm of a power of two was not whole")
+		ok(convert.CvLog2(0) < -2000000000 &&
+			convert.CvLog2(-5) == convert.CvLog2(0),
+			"the logarithm of nothing was a number")
+		exactExp := convert.CvExp2(0) == int32(one) &&
+			convert.CvExp2(int32(one)) == int32(2*one) &&
+			convert.CvExp2(-int32(one)) == int32(one/2) &&
+			convert.CvExp2(int32(6*one)) == int32(64*one) &&
+			convert.CvExp2(-int32(24*one)) == 1
+		ok(exactExp, "an exponential of a whole number was not a power"+
+			" of two")
+		// AND THE ENDS SATURATE. Past six of one there is no value at
+		// this scale to hold the answer and past twenty-five there is
+		// no value to hold it either, so both ends stop rather than
+		// wrapping -- rule 6's other half again.
+		ok(convert.CvExp2(int32(6*one)+1) == int32(64*one) &&
+			convert.CvExp2(2147483647) == int32(64*one) &&
+			convert.CvExp2(-int32(26*one)) == 0 &&
+			convert.CvExp2(-2147483648) == 0,
+			"an exponential did not saturate at the ends")
+	}
+
+	// ------------------------------------------------------- the power
+	{
+		worst := 0.0
+		var wb, we int64
+		for b := int64(one / 64); b <= 8*one; b += b/23 + 1 {
+			for _, e := range []int64{one / 10, one / 2, 9 * one / 20,
+				5 * one / 12, 5 * one / 9, 45 * one / 100, 9 * one / 5,
+				12 * one / 5, 563 * one / 256, 256 * one / 563,
+				20 * one / 9, one, 2 * one, 3 * one} {
+				got := float64(convert.CvPowr(int32(b), int32(e))) /
+					float64(one)
+				want := math.Pow(float64(b)/float64(one),
+					float64(e)/float64(one))
+				if want > 64 || want < 1.0/float64(one) {
+					continue
+				}
+				net := math.Abs(got-want)*float64(one) - 0.5
+				if net > 0 && net/(want*float64(one)) > worst {
+					worst, wb, we = net/(want*float64(one)), b, e
+				}
+			}
+		}
+		// THE EXPONENTS ARE THE ONES css-color-4 ASKS FOR and not a
+		// grid: 2.4 and its reciprocal for sRGB and Display P3, 1.8 for
+		// ProPhoto, 563/256 for a98, 1/0.45 and 0.45 for Rec.2020. A
+		// sweep of round numbers would miss that every one of them is a
+		// ratio whose logarithm is irrational.
+		ok(worst < 6e-7, fmt.Sprintf("a power is out by %.9f relative"+
+			" at %d^%d", worst, wb, we))
+		fmt.Printf("  the power is within %.9f relative net of half a"+
+			" unit, over the exponents css-color-4 asks for, worst at"+
+			" %d^%d\n", worst, wb, we)
+	}
+	{
+		// A power of one is the base, a power of nothing is one, and
+		// the ends are the ends.
+		self, unit := 0, 0
+		for b := int64(one / 32); b <= 8*one; b += b/19 + 1 {
+			d := int64(convert.CvPowr(int32(b), int32(one))) - b
+			if d < 0 {
+				d = -d
+			}
+			if d > 40 {
+				self++
+			}
+			if convert.CvPowr(int32(b), 0) != int32(one) {
+				unit++
+			}
+		}
+		ok(self == 0, fmt.Sprintf("a base to the power of one was not"+
+			" itself %d times", self))
+		ok(unit == 0, fmt.Sprintf("a base to the power of nothing was"+
+			" not one %d times", unit))
+		ok(convert.CvPowr(0, int32(one)) == 0 &&
+			convert.CvPowr(-1, int32(one)) == 0 &&
+			convert.CvPowr(int32(one), int32(5*one)) == int32(one),
+			"nothing or one raised to a power moved")
+		// A POWER RISES WITH ITS BASE, whatever the exponent. That is
+		// the property a transfer function is used for -- it is applied
+		// to a component and the result is compared against another
+		// component's -- and it is the one a chain of rounded roots
+		// could break without moving any single answer far.
+		wrong := 0
+		for _, e := range []int64{12 * one / 5, 5 * one / 12,
+			9 * one / 5, 20 * one / 9} {
+			last := int64(-1)
+			for b := int64(one / 64); b <= 4*one; b += b/31 + 1 {
+				v := int64(convert.CvPowr(int32(b), int32(e)))
+				if v < last {
+					wrong++
+				}
+				last = v
+			}
+		}
+		ok(wrong == 0, fmt.Sprintf("a power fell as its base rose %d"+
+			" times", wrong))
+		// AND IT COMES BACK. `(b^p)^(1/p)` is `b` for the four
+		// exponents a transfer function and its inverse are made of,
+		// which is the one law that scores the two directions together
+		// -- an error in the logarithm that the exponential undoes
+		// would pass every check above.
+		back, worstBack := 0, int64(0)
+		for _, pq := range [][2]int64{{12 * one / 5, 5 * one / 12},
+			{9 * one / 5, 5 * one / 9},
+			{563 * one / 256, 256 * one / 563},
+			{20 * one / 9, 45 * one / 100}} {
+			for b := int64(one / 64); b <= 4*one; b += b/17 + 1 {
+				v := convert.CvPowr(convert.CvPowr(int32(b),
+					int32(pq[0])), int32(pq[1]))
+				d := int64(v) - b
+				if d < 0 {
+					d = -d
+				}
+				if d > worstBack {
+					worstBack = d
+				}
+				// A PART IN A HUNDRED THOUSAND, twice through a
+				// logarithm and twice through an exponential.
+				if d > one/100000 {
+					back++
+				}
+			}
+		}
+		ok(back == 0, fmt.Sprintf("a power did not come back through"+
+			" its inverse %d times, worst %d units", back, worstBack))
+		fmt.Printf("  a power and its inverse return the base within %d"+
+			" units of 2^24\n", worstBack)
+	}
+
 	for _, s := range shown {
 		fmt.Println(s)
 	}

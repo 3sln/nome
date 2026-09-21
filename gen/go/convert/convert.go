@@ -3,6 +3,10 @@
 
 package convert
 
+import (
+	"nome/lu"
+)
+
 func CvOne() int32 {
 	// What a value of one comes back as, and the scale every
 	// component in this module is read at.
@@ -103,6 +107,199 @@ func CvCbrt(v int32) int32 {
 	return sign * cvRoot3(m)
 }
 
+func CvFine() int32 {
+	// The scale the logarithm and the exponential carry their
+	// chains at, which is sixty-four times the scale they answer
+	// at. Six bits of headroom, and the reason is above.
+	return 1073741824
+}
+
+func cvFmul(a int64, b int64) int64 {
+	// Two values at the fine scale multiplied and rounded. Both
+	// arguments are between one and two of it, so the product is
+	// at most 2^62 and the i64 is never in question.
+	return ((a * b) + int64(536870912)) / int64(1073741824)
+}
+
+func cvFroot(v int64) int64 {
+	// The square root of a value at the fine scale, as a value at
+	// the fine scale, ROUNDED -- `lu-root` floors, which is right
+	// for a layout unit and wrong for a chain of twenty-four roots
+	// where every floor leans the same way.
+	if v <= int64(0) {
+		return int64(0)
+	}
+	var n int64 = v * int64(1073741824)
+	var r int64 = int64(lu.LuRoot(n))
+	if (n * int64(2)) >= ((r * r) + ((r + int64(1)) * (r + int64(1)))) {
+		return r + int64(1)
+	}
+	return r
+}
+
+func CvLog2(v int32) int32 {
+	// The base-two logarithm of a value, as a value: negative for
+	// anything under one, and at most six for anything inside
+	// `cv-max`.
+	//
+	// TWO HALVES AND NEITHER NEEDS A TABLE. The whole part is
+	// found by doubling or halving until the value is between one
+	// and two, counting as it goes. The fractional part is found
+	// by SQUARING: a value in [1, 2) squares into [1, 4), and
+	// whether the square passed two is the next bit of the answer
+	// -- halve it if it did and go round again. Twenty-four bits
+	// is twenty-four squarings.
+	//
+	// THE BITS ARE DECIDED AT THE FINE SCALE, which is what makes
+	// twenty-four of them worth having: the value's relative error
+	// doubles at every squaring, so a chain rounded at 2^24 would
+	// have nothing left to decide the last bits with.
+	//
+	// ZERO HAS NO LOGARITHM and the answer is the most negative
+	// number there is, so that a caller multiplying by an exponent
+	// lands past any exponential's floor rather than near it.
+	if v <= 0 {
+		return -2147483647
+	}
+	var m int64 = int64(v) * int64(64)
+	var whole int32 = 0
+	for m < int64(1073741824) {
+		m *= int64(2)
+		whole -= 1
+	}
+	for m >= (int64(1073741824) * int64(2)) {
+		m = m / int64(2)
+		whole += 1
+	}
+	var frac int32 = 0
+	var bit int32 = 8388608
+	var i int32 = 0
+	for i < 24 {
+		m = cvFmul(m, m)
+		if m >= (int64(1073741824) * int64(2)) {
+			m = m / int64(2)
+			frac += bit
+		}
+		bit = bit / 2
+		i += 1
+	}
+	return (whole * 16777216) + frac
+}
+
+func CvExp2(e int32) int32 {
+	// Two to the power of a value. The argument is a logarithm,
+	// so it is as often negative as not.
+	//
+	// THE ROOTS OF TWO ARE MADE ON THE WAY. `2^f` for a fraction
+	// `f` is the product of 2^(1/2), 2^(1/4), 2^(1/8) and so on
+	// over the bits of `f`, and each of those is the square root
+	// of the one before -- so the chain starts at the root of two
+	// and is square-rooted twenty-four times. A table of the same
+	// constants would be a second thing to keep in step with the
+	// logarithm's squarings.
+	//
+	// THE FRACTION FIRST AND THE DOUBLINGS LAST. A value shifted
+	// before it is multiplied has lost the bits the
+	// multiplications would have used; done the other way round,
+	// every root is applied at the fine scale and the shift is one
+	// rounded division at the end.
+	//
+	// AND THE DOMAIN IS [-25, 6] OF ONE, which is `cv-max` at the
+	// top and half a unit of 2^24 at the bottom -- past either
+	// there is no answer a value at this scale can hold, so the
+	// ends saturate rather than wrapping.
+	if e > 100663296 {
+		return 1073741824
+	}
+	if e < -419430400 {
+		return 0
+	}
+	var w int32 = e / 16777216
+	var f int32 = e % 16777216
+	// TOWARDS MINUS INFINITY AND NOT TOWARDS ZERO, because the
+	// fraction below is a count of bits and has no sign. Four
+	// languages truncate a quotient towards zero and all four
+	// are corrected here rather than relied on.
+	if f < 0 {
+		f += 16777216
+		w -= 1
+	}
+	var acc int64 = int64(1073741824)
+	var root int64 = cvFroot(int64(1073741824) * int64(2))
+	var bit int32 = 8388608
+	var i int32 = 0
+	for i < 24 {
+		if ((f / bit) % 2) >= 1 {
+			acc = cvFmul(acc, root)
+		}
+		// The next root of two is the root of this one:
+		// 2^(1/2), 2^(1/4), 2^(1/8) ...
+		root = cvFroot(root)
+		bit = bit / 2
+		i += 1
+	}
+	var num int64 = acc
+	var den int64 = int64(64)
+	var k int32 = 0
+	// Sixty-four is the fine scale over the answer's, so a
+	// whole part of nothing is one division by it.
+	if w >= 0 {
+		for k < w {
+			num *= int64(2)
+			k += 1
+		}
+	} else {
+		k = w
+		for k < 0 {
+			den *= int64(2)
+			k += 1
+		}
+	}
+	return int32((num + (den / int64(2))) / den)
+}
+
+func CvPowr(base int32, exponent int32) int32 {
+	// `base` to the power of `exponent`, both values, by the one
+	// line the logarithm and the exponential make true together:
+	// `base^e = 2^(e * log2 base)`.
+	//
+	// ITS DOMAIN IS EVERY NON-NEGATIVE BASE AN i32 HOLDS and every
+	// exponent up to `cv-max`, which is what a transfer function
+	// needs and `po-pow` does not have: sRGB's inverse takes the
+	// 2.4th root of a linear component, and a linear component
+	// goes past one for anything out of gamut. A NEGATIVE BASE IS
+	// NOTHING rather than an error, because css-color-4's transfer
+	// functions take the absolute value and restore the sign
+	// themselves -- the caller owns that and this does not guess.
+	//
+	// THE PRODUCT IS TAKEN IN SIXTY-FOUR BITS and rounded half
+	// away from zero: a logarithm of a small value is large and
+	// negative, and an exponent is several times one.
+	if base <= 0 {
+		return 0
+	}
+	if exponent == 0 {
+		return 16777216
+	}
+	if base == 16777216 {
+		return 16777216
+	}
+	var p int64 = int64(CvLog2(base)) * int64(exponent)
+	var scaled int64 = int64(0)
+	if p < int64(0) {
+		scaled = (p - int64(8388608)) / int64(16777216)
+	} else {
+		scaled = (p + int64(8388608)) / int64(16777216)
+	}
+	if scaled > int64(100663296) {
+		return 1073741824
+	}
+	if scaled < int64(-419430400) {
+		return 0
+	}
+	return CvExp2(int32(scaled))
+}
+
 func Probe() int32 {
 	// Through the identity gate. The bisection runs in an i64 and
 	// its comparison is a product of two of them, which is where
@@ -128,7 +325,38 @@ func Probe() int32 {
 	acc = (acc * 31) + (CvCbrt(0) + 1)
 	acc = (acc * 31) + (CvCbrt(2147483647) + 1)
 	acc = (acc * 31) + (CvCbrt((0-2147483647)-1) + 1)
+	// And the logarithm over the whole domain, the exponential
+	// over the whole of the range it answers for, and the power
+	// at the FOUR EXPONENTS css-color-4 actually asks for --
+	// sRGB's 2.4 and its reciprocal, ProPhoto's 1.8, Rec.2020's
+	// reciprocal of 0.45 -- rather than at round numbers, whose
+	// logarithms are the ones a chain of roots gets right by
+	// accident.
+	var b int32 = 1
+	for b <= 1073741824 {
+		acc = (acc * 31) + (CvLog2(b) + 1)
+		b += (b / 37) + 1
+	}
+	var e int32 = -419430400
+	for e <= 100663296 {
+		acc = (acc * 31) + (CvExp2(e) + 1)
+		e += 997771
+	}
+	var g int32 = 16777
+	for g <= 134217728 {
+		acc = (acc * 31) + (CvPowr(g, 40265318) + 1)
+		acc = (acc * 31) + (CvPowr(g, 6990507) + 1)
+		acc = (acc * 31) + (CvPowr(g, 30198989) + 1)
+		acc = (acc * 31) + (CvPowr(g, 37282702) + 1)
+		g += (g / 11) + 1
+	}
 	acc = (acc * 31) + (CvOne() + 1)
 	acc = (acc * 31) + (CvMax() + 1)
+	acc = (acc * 31) + (CvFine() + 1)
+	acc = (acc * 31) + (CvLog2(0) + 1)
+	acc = (acc * 31) + (CvExp2(2147483647) + 1)
+	acc = (acc * 31) + (CvExp2((0-2147483647)-1) + 1)
+	acc = (acc * 31) + (CvPowr(0, 16777216) + 1)
+	acc = (acc * 31) + (CvPowr(2147483647, 40265318) + 1)
 	return acc
 }
