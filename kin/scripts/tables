@@ -47,6 +47,7 @@ one specificity test/selectors/specificity.json kin/scripts/specificity.py test/
 one wmtable    kin/wmtable.kin       kin/scripts/writingmodes.py test/wm/css-writing-modes-4.html
 one wmcorpus   test/wm/mapping.json  kin/scripts/wm.py test/wm/css-writing-modes-4.html
 one csdefs     kin/csdefs.kin        kin/scripts/predefined.py test/counters/css-counter-styles-3.html
+one cxtable    kin/cxtable.kin       kin/scripts/cxtable.py
 
 # THE TWO PROPERTY TABLES MUST AGREE ROW FOR ROW. `props.kin` and
 # `grammar.kin` are written by different scripts that derive the same property

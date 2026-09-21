@@ -192,6 +192,9 @@
         :task (apply shell "kin/scripts/blur" (concat *command-line-args* ["" ""]))}
   pow {:doc "A logarithm and a power made of integers, for css-images-3 3.4.2"
        :task (apply shell "kin/scripts/pow" (concat *command-line-args* ["" ""]))}
+
+  cxtable {:doc "Are the colour conversion matrices what a matrix has to be?"
+           :task (apply shell "kin/scripts/cxtable" (concat *command-line-args* ["" ""]))}
   transform {:doc "A transformed box's corners, css-transforms-1"
              :task (apply shell "kin/scripts/transform" (concat *command-line-args* ["" ""]))}
   clip {:doc "A clip-path's shape, css-masking-1 and css-shapes-1"
