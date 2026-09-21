@@ -5,6 +5,7 @@ package cssvalues
 
 import (
 	"nome/colornames"
+	"nome/convert"
 	"nome/csstokens"
 	"nome/lu"
 	"nome/port"
@@ -4491,6 +4492,212 @@ func ColorFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack 
 	}
 	var mask int32 = (missingBit(k1, CmFirst()) + missingBit(k2, CmSecond())) + (missingBit(k3, CmThird()) + missingBit(alpha, CmAlpha()))
 	return pushSpace(out, alphaOrZero(alpha), mask, CmSpaceFirst()+which, c0, c1, c2)
+}
+
+func MixTag(space int32) int32 {
+	// This file's tag for a colour space, as `nome.convert`'s. The
+	// two lists are ordered for different reasons -- one for a
+	// parser and one for arithmetic -- so they are mapped and not
+	// made to agree, which is the rule `bb convert` already states
+	// for the `color()` keywords.
+	if space == CmRgb() {
+		return convert.CvSpSrgb()
+	}
+	if space == CmHsl() {
+		return convert.CvSpHsl()
+	}
+	if space == CmHwb() {
+		return convert.CvSpHwb()
+	}
+	if space == CmLab() {
+		return convert.CvSpLab()
+	}
+	if space == CmLch() {
+		return convert.CvSpLch()
+	}
+	if space == CmOklab() {
+		return convert.CvSpOklab()
+	}
+	if space == CmOklch() {
+		return convert.CvSpOklch()
+	}
+	var k int32 = space - CmSpaceFirst()
+	if k < 0 {
+		return -1
+	}
+	if k == 0 {
+		return convert.CvSpSrgb()
+	}
+	if k == 1 {
+		return convert.CvSpSrgbLinear()
+	}
+	if k == 2 {
+		return convert.CvSpA98()
+	}
+	if k == 3 {
+		return convert.CvSpRec2020()
+	}
+	if k == 4 {
+		return convert.CvSpProphoto()
+	}
+	if k == 5 {
+		return convert.CvSpDisplayP3()
+	}
+	if k == 6 {
+		return convert.CvSpDisplayP3Linear()
+	}
+	if k == 7 {
+		return convert.CvSpXyzD65()
+	}
+	if k == 8 {
+		return convert.CvSpXyzD50()
+	}
+	if k == 9 {
+		return convert.CvSpXyzD65()
+	}
+	return -1
+}
+
+func MixUntag(tag int32) int32 {
+	// And back, to the tag a serialiser writes the space from.
+	// `xyz` NEVER COMES BACK, because it never went in: the parser
+	// maps the alias to `xyz-d65` where it reads it, so the
+	// arithmetic has only ever seen one of the two.
+	if tag == convert.CvSpHsl() {
+		return CmHsl()
+	}
+	if tag == convert.CvSpHwb() {
+		return CmHwb()
+	}
+	if tag == convert.CvSpLab() {
+		return CmLab()
+	}
+	if tag == convert.CvSpLch() {
+		return CmLch()
+	}
+	if tag == convert.CvSpOklab() {
+		return CmOklab()
+	}
+	if tag == convert.CvSpOklch() {
+		return CmOklch()
+	}
+	if tag == convert.CvSpSrgb() {
+		return CmSpaceFirst() + 0
+	}
+	if tag == convert.CvSpSrgbLinear() {
+		return CmSpaceFirst() + 1
+	}
+	if tag == convert.CvSpA98() {
+		return CmSpaceFirst() + 2
+	}
+	if tag == convert.CvSpRec2020() {
+		return CmSpaceFirst() + 3
+	}
+	if tag == convert.CvSpProphoto() {
+		return CmSpaceFirst() + 4
+	}
+	if tag == convert.CvSpDisplayP3() {
+		return CmSpaceFirst() + 5
+	}
+	if tag == convert.CvSpDisplayP3Linear() {
+		return CmSpaceFirst() + 6
+	}
+	if tag == convert.CvSpXyzD50() {
+		return CmSpaceFirst() + 8
+	}
+	if tag == convert.CvSpXyzD65() {
+		return CmSpaceFirst() + 9
+	}
+	return -1
+}
+
+func MixDen(space int32, which int32) int32 {
+	// What a component of `space` is a fraction of: a turn of 360,
+	// a hundred, or one.
+	if space == CmHsl() {
+		if which == 0 {
+			return 360
+		}
+		return 100
+	}
+	if space == CmHwb() {
+		if which == 0 {
+			return 360
+		}
+		return 100
+	}
+	if space == CmLab() {
+		return 100
+	}
+	if space == CmLch() {
+		if which == 2 {
+			return 360
+		}
+		return 100
+	}
+	if space == CmOklch() {
+		if which == 2 {
+			return 360
+		}
+		return 1
+	}
+	return 1
+}
+
+func mixSat(v int64) int32 {
+	// Saturated rather than wrapped, AT `nome.convert`'s OWN LIMIT
+	// of a hundred and twenty-seven of white -- `cv-lab-max`, which
+	// is the largest a value at 2^24 can be and stay in an i32.
+	//
+	// SO THE DOMAIN OF THIS BOUNDARY IS THE CONVERTER'S, which is
+	// SPEC §7.1 rule 6 read the only way it can be here: a
+	// component this saturates is one the arithmetic on the other
+	// side could not have held either. `oklab(0.5 2000 0)` is a
+	// legal thing to write and is two thousand of white; it
+	// saturates, and it saturates rather than wrapping.
+	//
+	// A LAB `a` CANNOT REACH IT FROM A STYLESHEET and an OKLab one
+	// can, which is the reference ranges talking: lab's `a` is a
+	// hundredth, so the largest an i32 at a million holds -- 2147
+	// -- is twenty-one of white, and OKLab's is already in units
+	// of white, so the same 2147 is 2147 of them.
+	if v > int64(2130706432) {
+		return 2130706432
+	}
+	if v < (int64(0) - int64(2130706432)) {
+		return -2130706432
+	}
+	return int32(v)
+}
+
+func mixRat(v int64, num int64, den int64) int32 {
+	// `v · num / den`, rounded half away from zero in an i64 -- the
+	// one shape both directions of the boundary are made of.
+	var p int64 = v * num
+	if p < int64(0) {
+		return mixSat(((p * int64(2)) - den) / (den * int64(2)))
+	}
+	return mixSat(((p * int64(2)) + den) / (den * int64(2)))
+}
+
+func MixDown(space int32, which int32, v int32) int32 {
+	// One component, from this file's million in CSS's units to
+	// `nome.convert`'s 2^24 in units of white.
+	return mixRat(int64(v), int64(16777216), int64(MixDen(space, which))*int64(One()))
+}
+
+func MixUp(space int32, which int32, v int32) int32 {
+	// And back.
+	return mixRat(int64(v), int64(MixDen(space, which))*int64(One()), int64(16777216))
+}
+
+func MixByteDown(v int32) int32 {
+	// And the sRGB channel a LEGACY colour is carried as, which is
+	// a byte and not a component: 128 is 0.50196078 and the
+	// division by 255 is exact at 2^24 to within a half of its
+	// last place, where a trip through a million would round
+	// twice.
+	return mixRat(int64(v), int64(16777216), int64(255))
 }
 
 func Probe(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells) int32 {

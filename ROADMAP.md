@@ -2358,12 +2358,37 @@ live with it.
               hue, because the arc of at least half a turn between a hue
               and itself is the whole circle. css-color-4's rule says so
               in as many words and the corpus states it as a row.
+          - [x] **The boundary between the two scales** — `mix-down`,
+            `mix-up`, `mix-tag`, `mix-untag` and `mix-byte-down` in
+            `nome.cssvalues`, `bb mix` — **18 of 18**. The value layer
+            keeps a million in the units CSS writes; `nome.mix` and
+            `nome.convert` keep 2^24 in units of white. **THREE
+            DENOMINATORS COVER EVERY COMPONENT OF EVERY SPACE** — a turn
+            of 360, a hundredth, and one — and the crossing is one
+            multiplication and one division in an i64, once, which is
+            what SPEC §7.1 rule 1 asks of a module that mixes scales.
+            - **THE ROUND TRIP IS ELEVEN UNITS OF A MILLION FOR A HUE AND
+              ONE FOR EVERYTHING ELSE**, derived rather than measured:
+              half a unit of 2^24 is 0.0298 of a millionth, and coming
+              back multiplies it by the denominator.
+            - **AND THE DOMAIN IS THE CONVERTER'S**, a hundred and
+              twenty-seven of white, past which it saturates. A lab `a`
+              cannot reach it from a stylesheet and an OKLab one can,
+              which is the reference ranges talking: lab's `a` is carried
+              in hundredths, so the largest an i32 at a million holds —
+              2147 — is twenty-one of white, where OKLab's same 2147 is
+              2147 of them.
+            - **sRGB CROSSES AS A BYTE AND NOT AS A COMPONENT**, because
+              a legacy colour is carried as three of them: 128 is
+              0.50196078, which 2^24 holds to within half its last place
+              and a million does not.
           - [ ] **The parser**, which is where the precision question
             lands. `parse-color` resolves `hsl(120deg 10% 20%)` to the
             BYTES `rgb(46, 56, 20)` and forgets the components, and a
-            mix in hsl of two colours read back off bytes is out by about
-            0.002 — inside WPT's epsilon of 0.01 by luck rather than by
-            design. The corpus's own expectations come from the exact
+            mix in hsl of two colours read back off bytes is out by
+            about **0.0003** — inside WPT's epsilon of 0.01 by a factor
+            of thirty, which is luck rather than design, and the number
+            is to be re-measured against the corpus once it is scored. The corpus's own expectations come from the exact
             components: `color-mix(in hsl, hsl(120deg 10% 20%),
             hsl(30deg 30% 40%))` is `color(srgb 0.33 0.36 0.24)`, which
             is `hsl(75 20% 30%)` to the last digit. So a colour has to

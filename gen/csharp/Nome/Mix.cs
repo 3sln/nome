@@ -306,13 +306,19 @@ public static class Mix {
         }
         return MxDiv(total * num, den);
     }
-    public static int MxNormalise(nome.Port.Cells items, int count) {
+    public static int MxNormalise(nome.Port.Cells items, int @base, int count) {
         // The percentages, normalised in place. Answers the ALPHA
         // MULTIPLIER, which is `min(total, one)`.
-        int i = 0;
+        // 
+        // THE ROWS START AT `base` AND NOT AT NOTHING, because the
+        // parser's arena already holds something when it gets here:
+        // a `color-mix()` nested inside another has its own rows
+        // above its caller's, and an arena that could only be read
+        // from the beginning would need one per level.
+        int i = @base;
         long spec = (long) 0;
         int blank = 0;
-        while (i < count) {
+        while (i < (@base + count)) {
             int p = nome.Port.CellsAt(items, (i * MxStride()) + MfPct());
             if (p < 0) {
                 blank += 1;
@@ -330,8 +336,8 @@ public static class Mix {
             long rest = ((long) 16777216) - spec;
             int seen = 0;
             long prev = (long) 0;
-            i = 0;
-            while (i < count) {
+            i = @base;
+            while (i < (@base + count)) {
                 if (nome.Port.CellsAt(items, (i * MxStride()) + MfPct()) < 0) {
                     seen += 1;
                     long upto = (long) MxSplit(rest, (long) seen, (long) blank);
@@ -342,8 +348,8 @@ public static class Mix {
             }
         }
         long total = (long) 0;
-        i = 0;
-        while (i < count) {
+        i = @base;
+        while (i < (@base + count)) {
             total += (long) nome.Port.CellsAt(items, (i * MxStride()) + MfPct());
             i += 1;
         }
@@ -353,8 +359,8 @@ public static class Mix {
         if (total > ((long) 0)) {
             long run = (long) 0;
             long prior = (long) 0;
-            i = 0;
-            while (i < count) {
+            i = @base;
+            while (i < (@base + count)) {
                 run += (long) nome.Port.CellsAt(items, (i * MxStride()) + MfPct());
                 long upto = (long) MxSplit((long) 16777216, run, total);
                 nome.Port.CellsSet(items, (i * MxStride()) + MfPct(), (int) (upto - prior));
@@ -603,38 +609,38 @@ public static class Mix {
         nome.Port.CellsSet(items, (a * MxStride()) + MfSpace(), space);
         return 1;
     }
-    public static int MxMix(nome.Port.Cells items, int count, int to, int method) {
-        // The answer is written over row 0: three components, an alpha
-        // and a mask, in space `to`.
+    public static int MxMix(nome.Port.Cells items, int @base, int count, int to, int method) {
+        // The answer is written over row `base`: three components, an
+        // alpha and a mask, in space `to`.
         if (count < 1) {
             return 0;
         }
-        int mult = MxNormalise(items, count);
-        int i = 0;
-        while (i < count) {
+        int mult = MxNormalise(items, @base, count);
+        int i = @base;
+        while (i < (@base + count)) {
             MxInto(items, i, to);
             i += 1;
         }
         // The fold. `run` is the weight the accumulator carries, which
         // is the sum of the percentages folded into it so far, and the
         // progress of a step is the NEXT colour's share of the two.
-        long run = (long) MxOneOf(items, 0, MfPct());
-        i = 1;
-        while (i < count) {
+        long run = (long) MxOneOf(items, @base, MfPct());
+        i = @base + 1;
+        while (i < (@base + count)) {
             long p = (long) MxOneOf(items, i, MfPct());
             long sum = run + p;
             int t = 8388608;
             if (sum > ((long) 0)) {
                 t = MxDiv(p * ((long) 16777216), sum);
             }
-            MxStep(items, 0, i, t, method);
+            MxStep(items, @base, i, t, method);
             run = sum;
             i += 1;
         }
         // And the leftover, which is the one thing in this file that
         // touches the alpha after the fold.
-        int a0 = MxOneOf(items, 0, MfAlpha());
-        nome.Port.CellsSet(items, MfAlpha(), MxDiv(((long) a0) * ((long) mult), (long) 16777216));
+        int a0 = MxOneOf(items, @base, MfAlpha());
+        nome.Port.CellsSet(items, (@base * MxStride()) + MfAlpha(), MxDiv(((long) a0) * ((long) mult), (long) 16777216));
         return 1;
     }
     public static int Probe(nome.Port.Cells items) {
@@ -723,7 +729,7 @@ public static class Mix {
                     nome.Port.CellsSet(items, @base + MfPct(), pct);
                     r += 1;
                 }
-                MxMix(items, pc, (pw + pc) % Convert.CvSpCount(), (pw + pc) % 4);
+                MxMix(items, 0, pc, (pw + pc) % Convert.CvSpCount(), (pw + pc) % 4);
                 int f = 0;
                 while (f < MxStride()) {
                     acc = (acc * 31) + (nome.Port.CellsAt(items, f) + 1);

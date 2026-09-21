@@ -15,6 +15,12 @@
                                cells-drop]]
             [nome.colornames :refer [color-byte color-at color-count]]
             [nome.lu :refer [lu-one lu-limit lu-clamp round-div]]
+            [nome.convert :refer [cv-sp-srgb cv-sp-srgb-linear cv-sp-a98
+                                  cv-sp-rec2020 cv-sp-prophoto
+                                  cv-sp-display-p3 cv-sp-display-p3-linear
+                                  cv-sp-xyz-d50 cv-sp-xyz-d65 cv-sp-lab
+                                  cv-sp-lch cv-sp-oklab cv-sp-oklch
+                                  cv-sp-hsl cv-sp-hwb]]
             [nome.csstokens :refer [name-cp name-next
                                     ct-ident ct-function ct-hash ct-number
                                     ct-percentage ct-delim ct-whitespace
@@ -3505,6 +3511,151 @@
                                                   mask
                                                   (+ (cm-space-first) which)
                                                   c0 c1 c2)))))))))))))))))
+
+;; ------------------------------- `color-mix()`, and the two scales
+;;
+;; `nome.mix` does the interpolating and `nome.convert` the space changes,
+;; and both work at 2^24 IN UNITS OF WHITE: a lightness of one is white, a
+;; hue of one is a full turn, a saturation of one is `100%`. This file works
+;; at a MILLION IN THE UNITS CSS WRITES: a lab `L` runs to a hundred, a hue
+;; is in degrees, a saturation is a percentage.
+;;
+;; THE TWO MEET HERE AND NOWHERE ELSE, which is SPEC §7.1 rule 1's whole
+;; point: a scale that is converted at one boundary rounds once, and a scale
+;; that is converted wherever it happens to be needed rounds wherever that
+;; is. Every component crossing is one multiplication and one division, both
+;; in an i64, rounded half away from zero.
+;;
+;; THREE DENOMINATORS COVER EVERY COMPONENT OF EVERY SPACE. A hue is a turn
+;; of three hundred and sixty; a saturation, a whiteness, a blackness and
+;; Lab's or LCH's lightness are hundredths; and everything else -- OKLab's
+;; lightness, its `a` and `b`, every `color()` component -- is already a
+;; fraction of white and crosses unchanged. `lab()`'s `a` is a hundredth
+;; too, which is the one that looks wrong and is not: css-color-4 gives
+;; `a` a reference range of 125 and carries it in the same units as `L`.
+;;
+;; AND sRGB IS NOT HERE. A legacy colour is carried as three BYTES and its
+;; components are left at nothing -- `push-missing` says so -- so the parser
+;; reads the bytes and divides by 255, which is exact where a round trip
+;; through a million would not be.
+
+(defn ^:pub ^I32 mix-tag [^I32 space]
+  (comment "This file's tag for a colour space, as `nome.convert`'s. The")
+  (comment "two lists are ordered for different reasons -- one for a")
+  (comment "parser and one for arithmetic -- so they are mapped and not")
+  (comment "made to agree, which is the rule `bb convert` already states")
+  (comment "for the `color()` keywords.")
+  (if (== space (cm-rgb)) (return (cv-sp-srgb)))
+  (if (== space (cm-hsl)) (return (cv-sp-hsl)))
+  (if (== space (cm-hwb)) (return (cv-sp-hwb)))
+  (if (== space (cm-lab)) (return (cv-sp-lab)))
+  (if (== space (cm-lch)) (return (cv-sp-lch)))
+  (if (== space (cm-oklab)) (return (cv-sp-oklab)))
+  (if (== space (cm-oklch)) (return (cv-sp-oklch)))
+  (let [^I32 k (- space (cm-space-first))]
+    (if (< k 0) (return -1))
+    (if (== k 0) (return (cv-sp-srgb)))
+    (if (== k 1) (return (cv-sp-srgb-linear)))
+    (if (== k 2) (return (cv-sp-a98)))
+    (if (== k 3) (return (cv-sp-rec2020)))
+    (if (== k 4) (return (cv-sp-prophoto)))
+    (if (== k 5) (return (cv-sp-display-p3)))
+    (if (== k 6) (return (cv-sp-display-p3-linear)))
+    (if (== k 7) (return (cv-sp-xyz-d65)))
+    (if (== k 8) (return (cv-sp-xyz-d50)))
+    (if (== k 9) (return (cv-sp-xyz-d65)))
+    (return -1)))
+
+(defn ^:pub ^I32 mix-untag [^I32 tag]
+  (comment "And back, to the tag a serialiser writes the space from.")
+  (comment "`xyz` NEVER COMES BACK, because it never went in: the parser")
+  (comment "maps the alias to `xyz-d65` where it reads it, so the")
+  (comment "arithmetic has only ever seen one of the two.")
+  (if (== tag (cv-sp-hsl)) (return (cm-hsl)))
+  (if (== tag (cv-sp-hwb)) (return (cm-hwb)))
+  (if (== tag (cv-sp-lab)) (return (cm-lab)))
+  (if (== tag (cv-sp-lch)) (return (cm-lch)))
+  (if (== tag (cv-sp-oklab)) (return (cm-oklab)))
+  (if (== tag (cv-sp-oklch)) (return (cm-oklch)))
+  (if (== tag (cv-sp-srgb)) (return (+ (cm-space-first) 0)))
+  (if (== tag (cv-sp-srgb-linear)) (return (+ (cm-space-first) 1)))
+  (if (== tag (cv-sp-a98)) (return (+ (cm-space-first) 2)))
+  (if (== tag (cv-sp-rec2020)) (return (+ (cm-space-first) 3)))
+  (if (== tag (cv-sp-prophoto)) (return (+ (cm-space-first) 4)))
+  (if (== tag (cv-sp-display-p3)) (return (+ (cm-space-first) 5)))
+  (if (== tag (cv-sp-display-p3-linear)) (return (+ (cm-space-first) 6)))
+  (if (== tag (cv-sp-xyz-d50)) (return (+ (cm-space-first) 8)))
+  (if (== tag (cv-sp-xyz-d65)) (return (+ (cm-space-first) 9)))
+  (return -1))
+
+(defn ^:pub ^I32 mix-den [^I32 space ^I32 which]
+  (comment "What a component of `space` is a fraction of: a turn of 360,")
+  (comment "a hundred, or one.")
+  (if (== space (cm-hsl))
+    (do (if (== which 0) (return 360))
+        (return 100)))
+  (if (== space (cm-hwb))
+    (do (if (== which 0) (return 360))
+        (return 100)))
+  (if (== space (cm-lab))
+    (return 100))
+  (if (== space (cm-lch))
+    (do (if (== which 2) (return 360))
+        (return 100)))
+  (if (== space (cm-oklch))
+    (do (if (== which 2) (return 360))
+        (return 1)))
+  (return 1))
+
+(defn ^I32 mix-sat [^I64 v]
+  (comment "Saturated rather than wrapped, AT `nome.convert`'s OWN LIMIT")
+  (comment "of a hundred and twenty-seven of white -- `cv-lab-max`, which")
+  (comment "is the largest a value at 2^24 can be and stay in an i32.")
+  (comment "")
+  (comment "SO THE DOMAIN OF THIS BOUNDARY IS THE CONVERTER'S, which is")
+  (comment "SPEC §7.1 rule 6 read the only way it can be here: a")
+  (comment "component this saturates is one the arithmetic on the other")
+  (comment "side could not have held either. `oklab(0.5 2000 0)` is a")
+  (comment "legal thing to write and is two thousand of white; it")
+  (comment "saturates, and it saturates rather than wrapping.")
+  (comment "")
+  (comment "A LAB `a` CANNOT REACH IT FROM A STYLESHEET and an OKLab one")
+  (comment "can, which is the reference ranges talking: lab's `a` is a")
+  (comment "hundredth, so the largest an i32 at a million holds -- 2147")
+  (comment "-- is twenty-one of white, and OKLab's is already in units")
+  (comment "of white, so the same 2147 is 2147 of them.")
+  (if (> v (i64 2130706432))
+    (return 2130706432))
+  (if (< v (- (i64 0) (i64 2130706432)))
+    (return -2130706432))
+  (return (i32 v)))
+
+(defn ^I32 mix-rat [^I64 v ^I64 num ^I64 den]
+  (comment "`v · num / den`, rounded half away from zero in an i64 -- the")
+  (comment "one shape both directions of the boundary are made of.")
+  (let [^I64 p (* v num)]
+    (if (< p (i64 0))
+      (return (mix-sat (quot (- (* p (i64 2)) den) (* den (i64 2))))))
+    (return (mix-sat (quot (+ (* p (i64 2)) den) (* den (i64 2)))))))
+
+(defn ^:pub ^I32 mix-down [^I32 space ^I32 which ^I32 v]
+  (comment "One component, from this file's million in CSS's units to")
+  (comment "`nome.convert`'s 2^24 in units of white.")
+  (return (mix-rat (i64 v) (i64 16777216)
+                   (* (i64 (mix-den space which)) (i64 (one))))))
+
+(defn ^:pub ^I32 mix-up [^I32 space ^I32 which ^I32 v]
+  (comment "And back.")
+  (return (mix-rat (i64 v) (* (i64 (mix-den space which)) (i64 (one)))
+                   (i64 16777216))))
+
+(defn ^:pub ^I32 mix-byte-down [^I32 v]
+  (comment "And the sRGB channel a LEGACY colour is carried as, which is")
+  (comment "a byte and not a component: 128 is 0.50196078 and the")
+  (comment "division by 255 is exact at 2^24 to within a half of its")
+  (comment "last place, where a trip through a million would round")
+  (comment "twice.")
+  (return (mix-rat (i64 v) (i64 16777216) (i64 255))))
 
 ;; ------------------------------------------------------------- the probe
 

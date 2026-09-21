@@ -330,13 +330,19 @@
     (return 0))
   (return (mx-div (* total num) den)))
 
-(defn ^:pub ^I32 mx-normalise [^:mut ^Cells items ^I32 count]
+(defn ^:pub ^I32 mx-normalise [^:mut ^Cells items ^I32 base ^I32 count]
   (comment "The percentages, normalised in place. Answers the ALPHA")
   (comment "MULTIPLIER, which is `min(total, one)`.")
-  (let [^:mut ^I32 i 0
+  (comment "")
+  (comment "THE ROWS START AT `base` AND NOT AT NOTHING, because the")
+  (comment "parser's arena already holds something when it gets here:")
+  (comment "a `color-mix()` nested inside another has its own rows")
+  (comment "above its caller's, and an arena that could only be read")
+  (comment "from the beginning would need one per level.")
+  (let [^:mut ^I32 i base
         ^:mut ^I64 spec (i64 0)
         ^:mut ^I32 blank 0]
-    (while (< i count)
+    (while (< i (+ base count))
       (do (let [^I32 p (cells-at items (+ (* i (mx-stride)) (mf-pct)))]
             (if (< p 0)
               (set blank (+ blank 1))
@@ -350,8 +356,8 @@
       (do (let [^I64 rest (- (i64 16777216) spec)
                 ^:mut ^I32 seen 0
                 ^:mut ^I64 prev (i64 0)]
-            (set i 0)
-            (while (< i count)
+            (set i base)
+            (while (< i (+ base count))
               (do (if (< (cells-at items (+ (* i (mx-stride)) (mf-pct))) 0)
                     (do (set seen (+ seen 1))
                         (let [^I64 upto (i64 (mx-split rest (i64 seen)
@@ -361,8 +367,8 @@
                           (set prev upto))))
                   (set i (+ i 1)))))))
     (let [^:mut ^I64 total (i64 0)]
-      (set i 0)
-      (while (< i count)
+      (set i base)
+      (while (< i (+ base count))
         (do (set total (+ total
                           (i64 (cells-at items (+ (* i (mx-stride))
                                                   (mf-pct))))))
@@ -373,8 +379,8 @@
       (if (> total (i64 0))
         (do (let [^:mut ^I64 run (i64 0)
                   ^:mut ^I64 prior (i64 0)]
-              (set i 0)
-              (while (< i count)
+              (set i base)
+              (while (< i (+ base count))
                 (do (set run (+ run (i64 (cells-at items
                                                    (+ (* i (mx-stride))
                                                       (mf-pct))))))
@@ -614,34 +620,35 @@
 ;; first pair mixes at a half -- their percentages summing to nothing -- and
 ;; the result carries the pair's whole weight into the second step.
 
-(defn ^:pub ^I32 mx-mix [^:mut ^Cells items ^I32 count ^I32 to ^I32 method]
-  (comment "The answer is written over row 0: three components, an alpha")
-  (comment "and a mask, in space `to`.")
+(defn ^:pub ^I32 mx-mix [^:mut ^Cells items ^I32 base ^I32 count ^I32 to
+                         ^I32 method]
+  (comment "The answer is written over row `base`: three components, an")
+  (comment "alpha and a mask, in space `to`.")
   (if (< count 1)
     (return 0))
-  (let [^I32 mult (mx-normalise items count)
-        ^:mut ^I32 i 0]
-    (while (< i count)
+  (let [^I32 mult (mx-normalise items base count)
+        ^:mut ^I32 i base]
+    (while (< i (+ base count))
       (do (mx-into items i to)
           (set i (+ i 1))))
     (comment "The fold. `run` is the weight the accumulator carries, which")
     (comment "is the sum of the percentages folded into it so far, and the")
     (comment "progress of a step is the NEXT colour's share of the two.")
-    (let [^:mut ^I64 run (i64 (mx-one-of items 0 (mf-pct)))]
-      (set i 1)
-      (while (< i count)
+    (let [^:mut ^I64 run (i64 (mx-one-of items base (mf-pct)))]
+      (set i (+ base 1))
+      (while (< i (+ base count))
         (do (let [^I64 p (i64 (mx-one-of items i (mf-pct)))]
               (let [^I64 sum (+ run p)]
                 (let [^:mut ^I32 t 8388608]
                   (if (> sum (i64 0))
                     (set t (mx-div (* p (i64 16777216)) sum)))
-                  (mx-step items 0 i t method))
+                  (mx-step items base i t method))
                 (set run sum)))
             (set i (+ i 1)))))
     (comment "And the leftover, which is the one thing in this file that")
     (comment "touches the alpha after the fold.")
-    (let [^I32 a0 (mx-one-of items 0 (mf-alpha))]
-      (cells-set items (mf-alpha)
+    (let [^I32 a0 (mx-one-of items base (mf-alpha))]
+      (cells-set items (+ (* base (mx-stride)) (mf-alpha))
                  (mx-div (* (i64 a0) (i64 mult)) (i64 16777216))))
     (return 1)))
 
@@ -734,7 +741,7 @@
                                          (rem (+ r pw) 16))
                               (cells-set items (+ base (mf-pct)) pct))
                             (set r (+ r 1)))))
-                    (mx-mix items pc (rem (+ pw pc) (cv-sp-count))
+                    (mx-mix items 0 pc (rem (+ pw pc) (cv-sp-count))
                             (rem (+ pw pc) 4))
                     (let [^:mut ^I32 f 0]
                       (while (< f (mx-stride))

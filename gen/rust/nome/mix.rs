@@ -304,13 +304,19 @@ pub(crate) fn mx_split(total: i64, num: i64, den: i64) -> i32 {
     }
     return mx_div(total * num, den);
 }
-pub fn mx_normalise(mut items: &mut crate::port::Cells, count: i32) -> i32 {
+pub fn mx_normalise(mut items: &mut crate::port::Cells, base: i32, count: i32) -> i32 {
     // The percentages, normalised in place. Answers the ALPHA
     // MULTIPLIER, which is `min(total, one)`.
-    let mut i: i32 = 0;
+    // 
+    // THE ROWS START AT `base` AND NOT AT NOTHING, because the
+    // parser's arena already holds something when it gets here:
+    // a `color-mix()` nested inside another has its own rows
+    // above its caller's, and an arena that could only be read
+    // from the beginning would need one per level.
+    let mut i: i32 = base;
     let mut spec: i64 = 0 as i64;
     let mut blank: i32 = 0;
-    while i < count {
+    while i < (base + count) {
         let p: i32 = crate::port::cells_at(items, (i * mx_stride()) + mf_pct());
         if p < 0 {
             blank += 1;
@@ -328,8 +334,8 @@ pub fn mx_normalise(mut items: &mut crate::port::Cells, count: i32) -> i32 {
         let rest: i64 = (16777216 as i64) - spec;
         let mut seen: i32 = 0;
         let mut prev: i64 = 0 as i64;
-        i = 0;
-        while i < count {
+        i = base;
+        while i < (base + count) {
             if crate::port::cells_at(items, (i * mx_stride()) + mf_pct()) < 0 {
                 seen += 1;
                 let upto: i64 = mx_split(rest, seen as i64, blank as i64) as i64;
@@ -340,8 +346,8 @@ pub fn mx_normalise(mut items: &mut crate::port::Cells, count: i32) -> i32 {
         }
     }
     let mut total: i64 = 0 as i64;
-    i = 0;
-    while i < count {
+    i = base;
+    while i < (base + count) {
         total += crate::port::cells_at(items, (i * mx_stride()) + mf_pct()) as i64;
         i += 1;
     }
@@ -351,8 +357,8 @@ pub fn mx_normalise(mut items: &mut crate::port::Cells, count: i32) -> i32 {
     if total > (0 as i64) {
         let mut run: i64 = 0 as i64;
         let mut prior: i64 = 0 as i64;
-        i = 0;
-        while i < count {
+        i = base;
+        while i < (base + count) {
             run += crate::port::cells_at(items, (i * mx_stride()) + mf_pct()) as i64;
             let upto: i64 = mx_split(16777216 as i64, run, total) as i64;
             crate::port::cells_set(items, (i * mx_stride()) + mf_pct(), (upto - prior) as i32);
@@ -601,38 +607,38 @@ pub fn mx_step(mut items: &mut crate::port::Cells, a: i32, b: i32, t: i32, metho
     crate::port::cells_set(items, (a * mx_stride()) + mf_space(), space);
     return 1;
 }
-pub fn mx_mix(mut items: &mut crate::port::Cells, count: i32, to: i32, method: i32) -> i32 {
-    // The answer is written over row 0: three components, an alpha
-    // and a mask, in space `to`.
+pub fn mx_mix(mut items: &mut crate::port::Cells, base: i32, count: i32, to: i32, method: i32) -> i32 {
+    // The answer is written over row `base`: three components, an
+    // alpha and a mask, in space `to`.
     if count < 1 {
         return 0;
     }
-    let mult: i32 = mx_normalise(items, count);
-    let mut i: i32 = 0;
-    while i < count {
+    let mult: i32 = mx_normalise(items, base, count);
+    let mut i: i32 = base;
+    while i < (base + count) {
         mx_into(items, i, to);
         i += 1;
     }
     // The fold. `run` is the weight the accumulator carries, which
     // is the sum of the percentages folded into it so far, and the
     // progress of a step is the NEXT colour's share of the two.
-    let mut run: i64 = mx_one_of(items, 0, mf_pct()) as i64;
-    i = 1;
-    while i < count {
+    let mut run: i64 = mx_one_of(items, base, mf_pct()) as i64;
+    i = base + 1;
+    while i < (base + count) {
         let p: i64 = mx_one_of(items, i, mf_pct()) as i64;
         let sum: i64 = run + p;
         let mut t: i32 = 8388608;
         if sum > (0 as i64) {
             t = mx_div(p * (16777216 as i64), sum);
         }
-        mx_step(items, 0, i, t, method);
+        mx_step(items, base, i, t, method);
         run = sum;
         i += 1;
     }
     // And the leftover, which is the one thing in this file that
     // touches the alpha after the fold.
-    let a0: i32 = mx_one_of(items, 0, mf_alpha());
-    crate::port::cells_set(items, mf_alpha(), mx_div((a0 as i64) * (mult as i64), 16777216 as i64));
+    let a0: i32 = mx_one_of(items, base, mf_alpha());
+    crate::port::cells_set(items, (base * mx_stride()) + mf_alpha(), mx_div((a0 as i64) * (mult as i64), 16777216 as i64));
     return 1;
 }
 pub fn probe(mut items: &mut crate::port::Cells) -> i32 {
@@ -721,7 +727,7 @@ pub fn probe(mut items: &mut crate::port::Cells) -> i32 {
                 crate::port::cells_set(items, base + mf_pct(), pct);
                 r += 1;
             }
-            mx_mix(items, pc, (pw + pc) % cv_sp_count(), (pw + pc) % 4);
+            mx_mix(items, 0, pc, (pw + pc) % cv_sp_count(), (pw + pc) % 4);
             let mut f: i32 = 0;
             while f < mx_stride() {
                 acc = (acc * 31) + (crate::port::cells_at(items, f) + 1);

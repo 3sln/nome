@@ -341,13 +341,19 @@ func mxSplit(total int64, num int64, den int64) int32 {
 	return mxDiv(total*num, den)
 }
 
-func MxNormalise(items *port.Cells, count int32) int32 {
+func MxNormalise(items *port.Cells, base int32, count int32) int32 {
 	// The percentages, normalised in place. Answers the ALPHA
 	// MULTIPLIER, which is `min(total, one)`.
-	var i int32 = 0
+	//
+	// THE ROWS START AT `base` AND NOT AT NOTHING, because the
+	// parser's arena already holds something when it gets here:
+	// a `color-mix()` nested inside another has its own rows
+	// above its caller's, and an arena that could only be read
+	// from the beginning would need one per level.
+	var i int32 = base
 	var spec int64 = int64(0)
 	var blank int32 = 0
-	for i < count {
+	for i < (base + count) {
 		var p int32 = port.CellsAt(items, (i*MxStride())+MfPct())
 		if p < 0 {
 			blank += 1
@@ -365,8 +371,8 @@ func MxNormalise(items *port.Cells, count int32) int32 {
 		var rest int64 = int64(16777216) - spec
 		var seen int32 = 0
 		var prev int64 = int64(0)
-		i = 0
-		for i < count {
+		i = base
+		for i < (base + count) {
 			if port.CellsAt(items, (i*MxStride())+MfPct()) < 0 {
 				seen += 1
 				var upto int64 = int64(mxSplit(rest, int64(seen), int64(blank)))
@@ -377,8 +383,8 @@ func MxNormalise(items *port.Cells, count int32) int32 {
 		}
 	}
 	var total int64 = int64(0)
-	i = 0
-	for i < count {
+	i = base
+	for i < (base + count) {
 		total += int64(port.CellsAt(items, (i*MxStride())+MfPct()))
 		i += 1
 	}
@@ -388,8 +394,8 @@ func MxNormalise(items *port.Cells, count int32) int32 {
 	if total > int64(0) {
 		var run int64 = int64(0)
 		var prior int64 = int64(0)
-		i = 0
-		for i < count {
+		i = base
+		for i < (base + count) {
 			run += int64(port.CellsAt(items, (i*MxStride())+MfPct()))
 			var upto int64 = int64(mxSplit(int64(16777216), run, total))
 			port.CellsSet(items, (i*MxStride())+MfPct(), int32(upto-prior))
@@ -646,38 +652,38 @@ func MxStep(items *port.Cells, a int32, b int32, t int32, method int32) int32 {
 	return 1
 }
 
-func MxMix(items *port.Cells, count int32, to int32, method int32) int32 {
-	// The answer is written over row 0: three components, an alpha
-	// and a mask, in space `to`.
+func MxMix(items *port.Cells, base int32, count int32, to int32, method int32) int32 {
+	// The answer is written over row `base`: three components, an
+	// alpha and a mask, in space `to`.
 	if count < 1 {
 		return 0
 	}
-	var mult int32 = MxNormalise(items, count)
-	var i int32 = 0
-	for i < count {
+	var mult int32 = MxNormalise(items, base, count)
+	var i int32 = base
+	for i < (base + count) {
 		MxInto(items, i, to)
 		i += 1
 	}
 	// The fold. `run` is the weight the accumulator carries, which
 	// is the sum of the percentages folded into it so far, and the
 	// progress of a step is the NEXT colour's share of the two.
-	var run int64 = int64(mxOneOf(items, 0, MfPct()))
-	i = 1
-	for i < count {
+	var run int64 = int64(mxOneOf(items, base, MfPct()))
+	i = base + 1
+	for i < (base + count) {
 		var p int64 = int64(mxOneOf(items, i, MfPct()))
 		var sum int64 = run + p
 		var t int32 = 8388608
 		if sum > int64(0) {
 			t = mxDiv(p*int64(16777216), sum)
 		}
-		MxStep(items, 0, i, t, method)
+		MxStep(items, base, i, t, method)
 		run = sum
 		i += 1
 	}
 	// And the leftover, which is the one thing in this file that
 	// touches the alpha after the fold.
-	var a0 int32 = mxOneOf(items, 0, MfAlpha())
-	port.CellsSet(items, MfAlpha(), mxDiv(int64(a0)*int64(mult), int64(16777216)))
+	var a0 int32 = mxOneOf(items, base, MfAlpha())
+	port.CellsSet(items, (base*MxStride())+MfAlpha(), mxDiv(int64(a0)*int64(mult), int64(16777216)))
 	return 1
 }
 
@@ -767,7 +773,7 @@ func Probe(items *port.Cells) int32 {
 				port.CellsSet(items, base+MfPct(), pct)
 				r += 1
 			}
-			MxMix(items, pc, (pw+pc)%convert.CvSpCount(), (pw+pc)%4)
+			MxMix(items, 0, pc, (pw+pc)%convert.CvSpCount(), (pw+pc)%4)
 			var f int32 = 0
 			for f < MxStride() {
 				acc = (acc * 31) + (port.CellsAt(items, f) + 1)

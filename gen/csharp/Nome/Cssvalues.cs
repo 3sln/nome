@@ -4225,6 +4225,204 @@ public static class Cssvalues {
         int mask = (MissingBit(k1, CmFirst()) + MissingBit(k2, CmSecond())) + (MissingBit(k3, CmThird()) + MissingBit(alpha, CmAlpha()));
         return PushSpace(@out, AlphaOrZero(alpha), mask, CmSpaceFirst() + which, c0, c1, c2);
     }
+    public static int MixTag(int space) {
+        // This file's tag for a colour space, as `nome.convert`'s. The
+        // two lists are ordered for different reasons -- one for a
+        // parser and one for arithmetic -- so they are mapped and not
+        // made to agree, which is the rule `bb convert` already states
+        // for the `color()` keywords.
+        if (space == CmRgb()) {
+            return Convert.CvSpSrgb();
+        }
+        if (space == CmHsl()) {
+            return Convert.CvSpHsl();
+        }
+        if (space == CmHwb()) {
+            return Convert.CvSpHwb();
+        }
+        if (space == CmLab()) {
+            return Convert.CvSpLab();
+        }
+        if (space == CmLch()) {
+            return Convert.CvSpLch();
+        }
+        if (space == CmOklab()) {
+            return Convert.CvSpOklab();
+        }
+        if (space == CmOklch()) {
+            return Convert.CvSpOklch();
+        }
+        int k = space - CmSpaceFirst();
+        if (k < 0) {
+            return -1;
+        }
+        if (k == 0) {
+            return Convert.CvSpSrgb();
+        }
+        if (k == 1) {
+            return Convert.CvSpSrgbLinear();
+        }
+        if (k == 2) {
+            return Convert.CvSpA98();
+        }
+        if (k == 3) {
+            return Convert.CvSpRec2020();
+        }
+        if (k == 4) {
+            return Convert.CvSpProphoto();
+        }
+        if (k == 5) {
+            return Convert.CvSpDisplayP3();
+        }
+        if (k == 6) {
+            return Convert.CvSpDisplayP3Linear();
+        }
+        if (k == 7) {
+            return Convert.CvSpXyzD65();
+        }
+        if (k == 8) {
+            return Convert.CvSpXyzD50();
+        }
+        if (k == 9) {
+            return Convert.CvSpXyzD65();
+        }
+        return -1;
+    }
+    public static int MixUntag(int tag) {
+        // And back, to the tag a serialiser writes the space from.
+        // `xyz` NEVER COMES BACK, because it never went in: the parser
+        // maps the alias to `xyz-d65` where it reads it, so the
+        // arithmetic has only ever seen one of the two.
+        if (tag == Convert.CvSpHsl()) {
+            return CmHsl();
+        }
+        if (tag == Convert.CvSpHwb()) {
+            return CmHwb();
+        }
+        if (tag == Convert.CvSpLab()) {
+            return CmLab();
+        }
+        if (tag == Convert.CvSpLch()) {
+            return CmLch();
+        }
+        if (tag == Convert.CvSpOklab()) {
+            return CmOklab();
+        }
+        if (tag == Convert.CvSpOklch()) {
+            return CmOklch();
+        }
+        if (tag == Convert.CvSpSrgb()) {
+            return CmSpaceFirst() + 0;
+        }
+        if (tag == Convert.CvSpSrgbLinear()) {
+            return CmSpaceFirst() + 1;
+        }
+        if (tag == Convert.CvSpA98()) {
+            return CmSpaceFirst() + 2;
+        }
+        if (tag == Convert.CvSpRec2020()) {
+            return CmSpaceFirst() + 3;
+        }
+        if (tag == Convert.CvSpProphoto()) {
+            return CmSpaceFirst() + 4;
+        }
+        if (tag == Convert.CvSpDisplayP3()) {
+            return CmSpaceFirst() + 5;
+        }
+        if (tag == Convert.CvSpDisplayP3Linear()) {
+            return CmSpaceFirst() + 6;
+        }
+        if (tag == Convert.CvSpXyzD50()) {
+            return CmSpaceFirst() + 8;
+        }
+        if (tag == Convert.CvSpXyzD65()) {
+            return CmSpaceFirst() + 9;
+        }
+        return -1;
+    }
+    public static int MixDen(int space, int which) {
+        // What a component of `space` is a fraction of: a turn of 360,
+        // a hundred, or one.
+        if (space == CmHsl()) {
+            if (which == 0) {
+                return 360;
+            }
+            return 100;
+        }
+        if (space == CmHwb()) {
+            if (which == 0) {
+                return 360;
+            }
+            return 100;
+        }
+        if (space == CmLab()) {
+            return 100;
+        }
+        if (space == CmLch()) {
+            if (which == 2) {
+                return 360;
+            }
+            return 100;
+        }
+        if (space == CmOklch()) {
+            if (which == 2) {
+                return 360;
+            }
+            return 1;
+        }
+        return 1;
+    }
+    internal static int MixSat(long v) {
+        // Saturated rather than wrapped, AT `nome.convert`'s OWN LIMIT
+        // of a hundred and twenty-seven of white -- `cv-lab-max`, which
+        // is the largest a value at 2^24 can be and stay in an i32.
+        // 
+        // SO THE DOMAIN OF THIS BOUNDARY IS THE CONVERTER'S, which is
+        // SPEC §7.1 rule 6 read the only way it can be here: a
+        // component this saturates is one the arithmetic on the other
+        // side could not have held either. `oklab(0.5 2000 0)` is a
+        // legal thing to write and is two thousand of white; it
+        // saturates, and it saturates rather than wrapping.
+        // 
+        // A LAB `a` CANNOT REACH IT FROM A STYLESHEET and an OKLab one
+        // can, which is the reference ranges talking: lab's `a` is a
+        // hundredth, so the largest an i32 at a million holds -- 2147
+        // -- is twenty-one of white, and OKLab's is already in units
+        // of white, so the same 2147 is 2147 of them.
+        if (v > ((long) 2130706432)) {
+            return 2130706432;
+        }
+        if (v < (((long) 0) - ((long) 2130706432))) {
+            return -2130706432;
+        }
+        return (int) v;
+    }
+    internal static int MixRat(long v, long num, long den) {
+        // `v · num / den`, rounded half away from zero in an i64 -- the
+        // one shape both directions of the boundary are made of.
+        long p = v * num;
+        if (p < ((long) 0)) {
+            return MixSat(((p * ((long) 2)) - den) / (den * ((long) 2)));
+        }
+        return MixSat(((p * ((long) 2)) + den) / (den * ((long) 2)));
+    }
+    public static int MixDown(int space, int which, int v) {
+        // One component, from this file's million in CSS's units to
+        // `nome.convert`'s 2^24 in units of white.
+        return MixRat((long) v, (long) 16777216, ((long) MixDen(space, which)) * ((long) One()));
+    }
+    public static int MixUp(int space, int which, int v) {
+        // And back.
+        return MixRat((long) v, ((long) MixDen(space, which)) * ((long) One()), (long) 16777216);
+    }
+    public static int MixByteDown(int v) {
+        // And the sRGB channel a LEGACY colour is carried as, which is
+        // a byte and not a component: 128 is 0.50196078 and the
+        // division by 255 is exact at 2^24 to within a half of its
+        // last place, where a trip through a million would round
+        // twice.
+        return MixRat((long) v, (long) 16777216, (long) 255);
+    }
     public static int Probe(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
         // One number for the identity gate: the kind and all four channels
         // of whatever colour the caller's source is.

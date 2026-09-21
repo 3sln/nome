@@ -2,6 +2,7 @@
 // source: nome.cssvalues
 
 use crate::nome::colornames::*;
+use crate::nome::convert::*;
 use crate::nome::csstokens::*;
 use crate::nome::lu::*;
 
@@ -4224,6 +4225,204 @@ pub fn color_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::p
     }
     let mask: i32 = (missing_bit(k1, cm_first()) + missing_bit(k2, cm_second())) + (missing_bit(k3, cm_third()) + missing_bit(alpha, cm_alpha()));
     return push_space(out, alpha_or_zero(alpha), mask, cm_space_first() + which, c0, c1, c2);
+}
+pub fn mix_tag(space: i32) -> i32 {
+    // This file's tag for a colour space, as `nome.convert`'s. The
+    // two lists are ordered for different reasons -- one for a
+    // parser and one for arithmetic -- so they are mapped and not
+    // made to agree, which is the rule `bb convert` already states
+    // for the `color()` keywords.
+    if space == cm_rgb() {
+        return cv_sp_srgb();
+    }
+    if space == cm_hsl() {
+        return cv_sp_hsl();
+    }
+    if space == cm_hwb() {
+        return cv_sp_hwb();
+    }
+    if space == cm_lab() {
+        return cv_sp_lab();
+    }
+    if space == cm_lch() {
+        return cv_sp_lch();
+    }
+    if space == cm_oklab() {
+        return cv_sp_oklab();
+    }
+    if space == cm_oklch() {
+        return cv_sp_oklch();
+    }
+    let k: i32 = space - cm_space_first();
+    if k < 0 {
+        return -1;
+    }
+    if k == 0 {
+        return cv_sp_srgb();
+    }
+    if k == 1 {
+        return cv_sp_srgb_linear();
+    }
+    if k == 2 {
+        return cv_sp_a98();
+    }
+    if k == 3 {
+        return cv_sp_rec2020();
+    }
+    if k == 4 {
+        return cv_sp_prophoto();
+    }
+    if k == 5 {
+        return cv_sp_display_p3();
+    }
+    if k == 6 {
+        return cv_sp_display_p3_linear();
+    }
+    if k == 7 {
+        return cv_sp_xyz_d65();
+    }
+    if k == 8 {
+        return cv_sp_xyz_d50();
+    }
+    if k == 9 {
+        return cv_sp_xyz_d65();
+    }
+    return -1;
+}
+pub fn mix_untag(tag: i32) -> i32 {
+    // And back, to the tag a serialiser writes the space from.
+    // `xyz` NEVER COMES BACK, because it never went in: the parser
+    // maps the alias to `xyz-d65` where it reads it, so the
+    // arithmetic has only ever seen one of the two.
+    if tag == cv_sp_hsl() {
+        return cm_hsl();
+    }
+    if tag == cv_sp_hwb() {
+        return cm_hwb();
+    }
+    if tag == cv_sp_lab() {
+        return cm_lab();
+    }
+    if tag == cv_sp_lch() {
+        return cm_lch();
+    }
+    if tag == cv_sp_oklab() {
+        return cm_oklab();
+    }
+    if tag == cv_sp_oklch() {
+        return cm_oklch();
+    }
+    if tag == cv_sp_srgb() {
+        return cm_space_first() + 0;
+    }
+    if tag == cv_sp_srgb_linear() {
+        return cm_space_first() + 1;
+    }
+    if tag == cv_sp_a98() {
+        return cm_space_first() + 2;
+    }
+    if tag == cv_sp_rec2020() {
+        return cm_space_first() + 3;
+    }
+    if tag == cv_sp_prophoto() {
+        return cm_space_first() + 4;
+    }
+    if tag == cv_sp_display_p3() {
+        return cm_space_first() + 5;
+    }
+    if tag == cv_sp_display_p3_linear() {
+        return cm_space_first() + 6;
+    }
+    if tag == cv_sp_xyz_d50() {
+        return cm_space_first() + 8;
+    }
+    if tag == cv_sp_xyz_d65() {
+        return cm_space_first() + 9;
+    }
+    return -1;
+}
+pub fn mix_den(space: i32, which: i32) -> i32 {
+    // What a component of `space` is a fraction of: a turn of 360,
+    // a hundred, or one.
+    if space == cm_hsl() {
+        if which == 0 {
+            return 360;
+        }
+        return 100;
+    }
+    if space == cm_hwb() {
+        if which == 0 {
+            return 360;
+        }
+        return 100;
+    }
+    if space == cm_lab() {
+        return 100;
+    }
+    if space == cm_lch() {
+        if which == 2 {
+            return 360;
+        }
+        return 100;
+    }
+    if space == cm_oklch() {
+        if which == 2 {
+            return 360;
+        }
+        return 1;
+    }
+    return 1;
+}
+pub(crate) fn mix_sat(v: i64) -> i32 {
+    // Saturated rather than wrapped, AT `nome.convert`'s OWN LIMIT
+    // of a hundred and twenty-seven of white -- `cv-lab-max`, which
+    // is the largest a value at 2^24 can be and stay in an i32.
+    // 
+    // SO THE DOMAIN OF THIS BOUNDARY IS THE CONVERTER'S, which is
+    // SPEC §7.1 rule 6 read the only way it can be here: a
+    // component this saturates is one the arithmetic on the other
+    // side could not have held either. `oklab(0.5 2000 0)` is a
+    // legal thing to write and is two thousand of white; it
+    // saturates, and it saturates rather than wrapping.
+    // 
+    // A LAB `a` CANNOT REACH IT FROM A STYLESHEET and an OKLab one
+    // can, which is the reference ranges talking: lab's `a` is a
+    // hundredth, so the largest an i32 at a million holds -- 2147
+    // -- is twenty-one of white, and OKLab's is already in units
+    // of white, so the same 2147 is 2147 of them.
+    if v > (2130706432 as i64) {
+        return 2130706432;
+    }
+    if v < ((0 as i64) - (2130706432 as i64)) {
+        return -2130706432;
+    }
+    return v as i32;
+}
+pub(crate) fn mix_rat(v: i64, num: i64, den: i64) -> i32 {
+    // `v · num / den`, rounded half away from zero in an i64 -- the
+    // one shape both directions of the boundary are made of.
+    let p: i64 = v * num;
+    if p < (0 as i64) {
+        return mix_sat(((p * (2 as i64)) - den) / (den * (2 as i64)));
+    }
+    return mix_sat(((p * (2 as i64)) + den) / (den * (2 as i64)));
+}
+pub fn mix_down(space: i32, which: i32, v: i32) -> i32 {
+    // One component, from this file's million in CSS's units to
+    // `nome.convert`'s 2^24 in units of white.
+    return mix_rat(v as i64, 16777216 as i64, (mix_den(space, which) as i64) * (one() as i64));
+}
+pub fn mix_up(space: i32, which: i32, v: i32) -> i32 {
+    // And back.
+    return mix_rat(v as i64, (mix_den(space, which) as i64) * (one() as i64), 16777216 as i64);
+}
+pub fn mix_byte_down(v: i32) -> i32 {
+    // And the sRGB channel a LEGACY colour is carried as, which is
+    // a byte and not a component: 128 is 0.50196078 and the
+    // division by 255 is exact at 2^24 to within a half of its
+    // last place, where a trip through a million would round
+    // twice.
+    return mix_rat(v as i64, 16777216 as i64, 255 as i64);
 }
 pub fn probe(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // One number for the identity gate: the kind and all four channels

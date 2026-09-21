@@ -349,7 +349,7 @@ func main() {
 	items := port.NewCells()
 	run := func(list []col, to int32, method int32) col {
 		load(items, list)
-		mix.MxMix(items, int32(len(list)), to, method)
+		mix.MxMix(items, 0, int32(len(list)), to, method)
 		return said(items)
 	}
 
@@ -361,6 +361,169 @@ func main() {
 		mix.MxThird() == cssvalues.CmThird() &&
 		mix.MxAlpha() == cssvalues.CmAlpha(),
 		"the mask bits differ from `nome.cssvalues`'s")
+
+	// ------------------------------------------- the boundary of two scales
+	//
+	// `nome.mix` and `nome.convert` work at 2^24 in units of white;
+	// `nome.cssvalues` works at a million in the units CSS writes. The two
+	// meet at `mix-down` and `mix-up` and nowhere else, which is what makes
+	// the rounding ONE rounding -- and this is where that is scored.
+	{
+		// THE TWO TAG LISTS ARE MAPPED BY NAME AND NOT BY NUMBER, which
+		// `bb convert` already says of the `color()` keywords and is said
+		// again here because this is the map that does it. A shared index
+		// between two modules ordered for different reasons is a
+		// coincidence waiting to break.
+		byName := map[string]int32{
+			"srgb": convert.CvSpSrgb(), "srgb-linear": convert.CvSpSrgbLinear(),
+			"a98-rgb": convert.CvSpA98(), "rec2020": convert.CvSpRec2020(),
+			"prophoto-rgb": convert.CvSpProphoto(),
+			"display-p3":   convert.CvSpDisplayP3(),
+			"display-p3-linear": convert.CvSpDisplayP3Linear(),
+			"xyz":     convert.CvSpXyzD65(),
+			"xyz-d50": convert.CvSpXyzD50(), "xyz-d65": convert.CvSpXyzD65(),
+		}
+		off, wn := 0, ""
+		for k := int32(0); k < cssvalues.CsCount(); k++ {
+			word := ""
+			for i := cssvalues.CsAt(k); i < cssvalues.CsAt(k + 1); i++ {
+				word += string(rune(cssvalues.CsByte(i)))
+			}
+			if got := cssvalues.MixTag(cssvalues.CmSpaceFirst() + k); got !=
+				byName[word] {
+				off++
+				wn = fmt.Sprintf("%s maps to %d and not to %d", word, got,
+					byName[word])
+			}
+		}
+		ok(off == 0, fmt.Sprintf("%d of the parser's `color()` keywords map"+
+			" to the wrong space -- %s", off, wn))
+
+		// AND EVERY SPACE COMES BACK. `xyz` is the one tag that does not,
+		// and it does not because it never went in: the parser resolves
+		// the alias where it reads it.
+		back := 0
+		for sp := int32(0); sp < convert.CvSpCount(); sp++ {
+			if cssvalues.MixTag(cssvalues.MixUntag(sp)) != sp {
+				back++
+			}
+		}
+		ok(back == 0, fmt.Sprintf("%d of the converter's spaces do not"+
+			" come back through the parser's tags", back))
+
+		// THE DENOMINATORS, at the one value each of them is about: a
+		// full turn, a white lightness, a hundred per cent of saturation.
+		type unit struct {
+			space int32
+			which int32
+			css   float64
+			want  float64
+			why   string
+		}
+		bad, wu := 0, ""
+		for _, u := range []unit{
+			{cssvalues.CmLch(), 2, 360, 1, "a turn of lch"},
+			{cssvalues.CmOklch(), 2, 360, 1, "a turn of oklch"},
+			{cssvalues.CmHsl(), 0, 360, 1, "a turn of hsl"},
+			{cssvalues.CmHwb(), 0, 360, 1, "a turn of hwb"},
+			{cssvalues.CmLab(), 0, 100, 1, "lab's white"},
+			{cssvalues.CmLab(), 1, 125, 1.25, "lab's reference a"},
+			{cssvalues.CmLch(), 1, 150, 1.5, "lch's reference chroma"},
+			{cssvalues.CmOklab(), 0, 1, 1, "oklab's white"},
+			{cssvalues.CmOklab(), 1, 0.4, 0.4, "oklab's reference a"},
+			{cssvalues.CmHsl(), 1, 100, 1, "a saturated hsl"},
+			{cssvalues.CmHwb(), 2, 100, 1, "a black hwb"},
+			{cssvalues.CmSpaceFirst(), 0, 1, 1, "a full srgb component"},
+			{cssvalues.CmSpaceFirst() + 9, 2, 1, 1, "a full xyz component"},
+		} {
+			got := cssvalues.MixDown(u.space, u.which,
+				int32(math.Round(u.css*float64(cssvalues.One()))))
+			if math.Abs(float64(got)/one-u.want) > 0.0000001 {
+				bad++
+				wu = fmt.Sprintf("%s is %.8f and not %.8f", u.why,
+					float64(got)/one, u.want)
+			}
+		}
+		ok(bad == 0, fmt.Sprintf("%d reference ranges cross the boundary"+
+			" wrongly -- %s", bad, wu))
+
+		// AND A COMPONENT COMES BACK, WITHIN THE MILLION IT IS WRITTEN AT.
+		// The crossing rounds once, by half a unit of 2^24, and coming
+		// back multiplies that by the denominator: half a unit of 2^24 is
+		// 0.0298 of a millionth, so a hue -- whose denominator is 360 --
+		// returns within ELEVEN UNITS OF A MILLION and everything else
+		// within one. That is the bound, and it is derived rather than
+		// measured: nothing in the value layer serialises below a
+		// millionth of a degree.
+		//
+		// THE GRID IS SCALED BY THE DENOMINATOR so that it stays inside
+		// the domain. A component crossing is held at `cv-lab-max`, a
+		// hundred and twenty-seven of white, which is the converter's own
+		// limit -- so a grid that asked about 360 of a plain fraction
+		// would be asking about 6000 of white and measuring the
+		// saturation rather than the crossing.
+		worst, wr := int32(0), ""
+		for sp := int32(0); sp <= cssvalues.CmSpaceFirst()+9; sp++ {
+			if cssvalues.MixTag(sp) < 0 {
+				continue
+			}
+			for which := int32(0); which < 3; which++ {
+				den := float64(cssvalues.MixDen(sp, which))
+				for _, f := range []float64{0, 0.1, 0.5, 1, 2, -1, -4,
+					0.9993} {
+					v := f * den
+					x := int32(math.Round(v * float64(cssvalues.One())))
+					y := cssvalues.MixUp(sp, which,
+						cssvalues.MixDown(sp, which, x))
+					d := y - x
+					if d < 0 {
+						d = -d
+					}
+					if d > worst {
+						worst, wr = d, fmt.Sprintf("space %d component %d"+
+							" at %g", sp, which, v)
+					}
+				}
+			}
+		}
+		ok(worst <= 11, fmt.Sprintf("a component came back %d units of a"+
+			" million out, at %s", worst, wr))
+
+		// AND PAST THE DOMAIN IT SATURATES RATHER THAN WRAPPING, which
+		// is SPEC §7.1 rule 2 and is reachable from a stylesheet --
+		// though only through OKLab. `oklab(0.5 2000 0)` is two thousand
+		// of white, where `lab(50 2000 0)` is twenty: lab's `a` has a
+		// reference range of 125 and is carried in hundredths, so the
+		// largest an i32 at a million holds is twenty-one of white and
+		// this boundary can never saturate on one.
+		ok(cssvalues.MixDown(cssvalues.CmOklab(), 1,
+			2000*cssvalues.One()) == convert.CvLabMax() &&
+			cssvalues.MixDown(cssvalues.CmOklab(), 1,
+				-2000*cssvalues.One()) == -convert.CvLabMax() &&
+			cssvalues.MixDown(cssvalues.CmLab(), 1,
+				2000*cssvalues.One()) < convert.CvLabMax(),
+			"a component past the converter's limit does not saturate")
+
+		// THE BYTE IS ITS OWN CROSSING, because a legacy colour is carried
+		// as three of them and not as components: 128 is 0.50196078, which
+		// the value layer's million cannot hold to its last place and 2^24
+		// can.
+		bb := 0
+		for v := int32(0); v <= 255; v++ {
+			got := float64(cssvalues.MixByteDown(v)) / one
+			if math.Abs(got-float64(v)/255) > 0.00000003 {
+				bb++
+			}
+		}
+		ok(bb == 0 && cssvalues.MixByteDown(255) == int32(one) &&
+			cssvalues.MixByteDown(0) == 0,
+			fmt.Sprintf("%d of 256 bytes cross the boundary wrongly", bb))
+		fmt.Printf("  the value layer's million and the converter's 2^24"+
+			" meet at one boundary: %d spaces map by name, every reference"+
+			" range crosses to one, a component returns within %d units of"+
+			" a million and all 256 bytes are exact\n",
+			cssvalues.CsCount(), worst)
+	}
 
 	// ------------------------------------------- the percentage normalisation
 	//
@@ -402,7 +565,7 @@ func main() {
 				list[i] = col{space: convert.CvSpSrgb(), a: 1, pct: p}
 			}
 			load(items, list)
-			got := mix.MxNormalise(items, int32(len(list)))
+			got := mix.MxNormalise(items, 0, int32(len(list)))
 			sum := int32(0)
 			for i := range list {
 				v := port.CellsAt(items, int32(i)*mix.MxStride()+mix.MfPct())
