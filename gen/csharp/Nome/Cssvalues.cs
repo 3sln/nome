@@ -3139,6 +3139,9 @@ public static class Cssvalues {
             if (FnNameIs5(b, toks, i, 111, 107, 108, 99, 104) == 1) {
                 return LabFunction(@out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, CmOklch());
             }
+            if (FnNameIs5(b, toks, i, 99, 111, 108, 111, 114) == 1) {
+                return ColorFunction(@out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+            }
             return CkNone();
         }
         return CkNone();
@@ -3797,6 +3800,430 @@ public static class Cssvalues {
             return LabChroma(v, kind, space);
         }
         return LabAb(v, kind, space);
+    }
+    public static int CsCount() {
+        return 10;
+    }
+    public static int CsXyz() {
+        return 7;
+    }
+    public static int CsXyzD65() {
+        return 9;
+    }
+    public static int CsAt(int s) {
+        // Where keyword `s` begins in the packed table, and where the
+        // last one ends -- so `cs-at (+ s 1)` is its end.
+        if (s == 0) {
+            return 0;
+        }
+        if (s == 1) {
+            return 4;
+        }
+        if (s == 2) {
+            return 15;
+        }
+        if (s == 3) {
+            return 22;
+        }
+        if (s == 4) {
+            return 29;
+        }
+        if (s == 5) {
+            return 41;
+        }
+        if (s == 6) {
+            return 51;
+        }
+        if (s == 7) {
+            return 68;
+        }
+        if (s == 8) {
+            return 71;
+        }
+        if (s == 9) {
+            return 78;
+        }
+        if (s == 10) {
+            return 85;
+        }
+        return -1;
+    }
+    public static int CsByte(int i) {
+        // srgb srgb-linear a98-rgb rec2020 prophoto-rgb display-p3 display-p3-linear xyz xyz-d50 xyz-d65, run together.
+        if (i == 0) {
+            return 115;
+        }
+        if (i == 1) {
+            return 114;
+        }
+        if (i == 2) {
+            return 103;
+        }
+        if (i == 3) {
+            return 98;
+        }
+        if (i == 4) {
+            return 115;
+        }
+        if (i == 5) {
+            return 114;
+        }
+        if (i == 6) {
+            return 103;
+        }
+        if (i == 7) {
+            return 98;
+        }
+        if (i == 8) {
+            return 45;
+        }
+        if (i == 9) {
+            return 108;
+        }
+        if (i == 10) {
+            return 105;
+        }
+        if (i == 11) {
+            return 110;
+        }
+        if (i == 12) {
+            return 101;
+        }
+        if (i == 13) {
+            return 97;
+        }
+        if (i == 14) {
+            return 114;
+        }
+        if (i == 15) {
+            return 97;
+        }
+        if (i == 16) {
+            return 57;
+        }
+        if (i == 17) {
+            return 56;
+        }
+        if (i == 18) {
+            return 45;
+        }
+        if (i == 19) {
+            return 114;
+        }
+        if (i == 20) {
+            return 103;
+        }
+        if (i == 21) {
+            return 98;
+        }
+        if (i == 22) {
+            return 114;
+        }
+        if (i == 23) {
+            return 101;
+        }
+        if (i == 24) {
+            return 99;
+        }
+        if (i == 25) {
+            return 50;
+        }
+        if (i == 26) {
+            return 48;
+        }
+        if (i == 27) {
+            return 50;
+        }
+        if (i == 28) {
+            return 48;
+        }
+        if (i == 29) {
+            return 112;
+        }
+        if (i == 30) {
+            return 114;
+        }
+        if (i == 31) {
+            return 111;
+        }
+        if (i == 32) {
+            return 112;
+        }
+        if (i == 33) {
+            return 104;
+        }
+        if (i == 34) {
+            return 111;
+        }
+        if (i == 35) {
+            return 116;
+        }
+        if (i == 36) {
+            return 111;
+        }
+        if (i == 37) {
+            return 45;
+        }
+        if (i == 38) {
+            return 114;
+        }
+        if (i == 39) {
+            return 103;
+        }
+        if (i == 40) {
+            return 98;
+        }
+        if (i == 41) {
+            return 100;
+        }
+        if (i == 42) {
+            return 105;
+        }
+        if (i == 43) {
+            return 115;
+        }
+        if (i == 44) {
+            return 112;
+        }
+        if (i == 45) {
+            return 108;
+        }
+        if (i == 46) {
+            return 97;
+        }
+        if (i == 47) {
+            return 121;
+        }
+        if (i == 48) {
+            return 45;
+        }
+        if (i == 49) {
+            return 112;
+        }
+        if (i == 50) {
+            return 51;
+        }
+        if (i == 51) {
+            return 100;
+        }
+        if (i == 52) {
+            return 105;
+        }
+        if (i == 53) {
+            return 115;
+        }
+        if (i == 54) {
+            return 112;
+        }
+        if (i == 55) {
+            return 108;
+        }
+        if (i == 56) {
+            return 97;
+        }
+        if (i == 57) {
+            return 121;
+        }
+        if (i == 58) {
+            return 45;
+        }
+        if (i == 59) {
+            return 112;
+        }
+        if (i == 60) {
+            return 51;
+        }
+        if (i == 61) {
+            return 45;
+        }
+        if (i == 62) {
+            return 108;
+        }
+        if (i == 63) {
+            return 105;
+        }
+        if (i == 64) {
+            return 110;
+        }
+        if (i == 65) {
+            return 101;
+        }
+        if (i == 66) {
+            return 97;
+        }
+        if (i == 67) {
+            return 114;
+        }
+        if (i == 68) {
+            return 120;
+        }
+        if (i == 69) {
+            return 121;
+        }
+        if (i == 70) {
+            return 122;
+        }
+        if (i == 71) {
+            return 120;
+        }
+        if (i == 72) {
+            return 121;
+        }
+        if (i == 73) {
+            return 122;
+        }
+        if (i == 74) {
+            return 45;
+        }
+        if (i == 75) {
+            return 100;
+        }
+        if (i == 76) {
+            return 53;
+        }
+        if (i == 77) {
+            return 48;
+        }
+        if (i == 78) {
+            return 120;
+        }
+        if (i == 79) {
+            return 121;
+        }
+        if (i == 80) {
+            return 122;
+        }
+        if (i == 81) {
+            return 45;
+        }
+        if (i == 82) {
+            return 100;
+        }
+        if (i == 83) {
+            return 54;
+        }
+        if (i == 84) {
+            return 53;
+        }
+        return -1;
+    }
+    internal static int CsIs(byte[] b, int at, int end, int s) {
+        // Whether the name at `at` is keyword `s`, code point by code
+        // point through `name-cp` and `fold` -- an ident may carry
+        // escapes, and `srgb` may be written `\73 rgb`.
+        int from = CsAt(s);
+        int upto = CsAt(s + 1);
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if ((from + k) >= upto) {
+                return 0;
+            }
+            if (Fold(Csstokens.NameCp(b, j, end)) != CsByte(from + k)) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            k += 1;
+        }
+        if ((from + k) != upto) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int CsWhich(byte[] b, int at, int end) {
+        // Which of the ten the name is, or -1. `xyz` answers
+        // `xyz-d65`, being an alias for it.
+        int s = 0;
+        while (s < CsCount()) {
+            if (CsIs(b, at, end, s) == 1) {
+                if (s == CsXyz()) {
+                    return CsXyzD65();
+                }
+                return s;
+            }
+            s += 1;
+        }
+        return -1;
+    }
+    public static int CmSpaceFirst() {
+        return 7;
+    }
+    // The space tags `color()` uses start past `cm-oklch`, so a
+    // reader tells a packed-table space from a named one by one
+    // comparison and the two sets never have to agree on a number.
+    internal static int CsComp(int v, int kind) {
+        // A component: a percentage against ONE, a number as itself,
+        // and a missing one as nothing. NO CLAMP -- `400%` is four and
+        // `-200` stays -200; the range belongs to the space and not to
+        // the syntax.
+        if (kind == -2) {
+            return 0;
+        }
+        if (kind == 1) {
+            return Lu.RoundDiv(v, 100);
+        }
+        return v;
+    }
+    public static int ColorFunction(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n) {
+        // `color(<space> c1 c2 c3 [/ a])`. Answers `ck-space`.
+        int a0 = NoSpace(toks, i, n);
+        if (a0 >= n) {
+            return CkNone();
+        }
+        if (nome.Port.CellsAt(toks, a0) != Csstokens.CtIdent()) {
+            return CkNone();
+        }
+        int at = nome.Port.CellsAt(toks, a0 + 1);
+        int span = nome.Port.CellsAt(toks, a0 + 2);
+        int which = CsWhich(b, at, at + span);
+        if (which < 0) {
+            return CkNone();
+        }
+        int a1 = NextChannel(toks, a0 + 3, n, -1, 0);
+        if (a1 < 0) {
+            return CkNone();
+        }
+        int k1 = ChanSlot(mprog, mops, mstack, mctx, b, toks, a1, n);
+        if (k1 == -1) {
+            return CkNone();
+        }
+        int c0 = CsComp(ChanValue(mprog, mops, mstack, mctx, b, toks, a1, n), k1);
+        int e1 = CompEnd(toks, a1, n);
+        if (CommaAt(toks, e1, n) >= 0) {
+            return CkNone();
+        }
+        int a2 = NextChannel(toks, e1, n, -1, 0);
+        if (a2 < 0) {
+            return CkNone();
+        }
+        int k2 = ChanSlot(mprog, mops, mstack, mctx, b, toks, a2, n);
+        if (k2 == -1) {
+            return CkNone();
+        }
+        int c1 = CsComp(ChanValue(mprog, mops, mstack, mctx, b, toks, a2, n), k2);
+        int e2 = CompEnd(toks, a2, n);
+        if (CommaAt(toks, e2, n) >= 0) {
+            return CkNone();
+        }
+        int a3 = NextChannel(toks, e2, n, -1, 0);
+        if (a3 < 0) {
+            return CkNone();
+        }
+        int k3 = ChanSlot(mprog, mops, mstack, mctx, b, toks, a3, n);
+        if (k3 == -1) {
+            return CkNone();
+        }
+        int c2 = CsComp(ChanValue(mprog, mops, mstack, mctx, b, toks, a3, n), k3);
+        int e3 = CompEnd(toks, a3, n);
+        if (CommaAt(toks, e3, n) >= 0) {
+            return CkNone();
+        }
+        int alpha = TailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, -1);
+        if (alpha == -1) {
+            return CkNone();
+        }
+        int mask = (MissingBit(k1, CmFirst()) + MissingBit(k2, CmSecond())) + (MissingBit(k3, CmThird()) + MissingBit(alpha, CmAlpha()));
+        return PushSpace(@out, AlphaOrZero(alpha), mask, CmSpaceFirst() + which, c0, c1, c2);
     }
     public static int Probe(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
         // One number for the identity gate: the kind and all four channels

@@ -118,26 +118,49 @@ func missing(out *port.Cells) string {
 func space(out *port.Cells) string {
 	mask := port.CellsAt(out, 4)
 	gone := func(bit int32) bool { return mask&bit != 0 }
-	name, polar := "lab", false
+	// A SPACE PAST `cm-space-first` IS ONE OF `color()`'s TEN, and its
+	// name is read out of the packed table the parser matched it in --
+	// not out of a second list kept here, which would be a second thing
+	// to keep right. `cs-at` and `cs-byte` are public for this.
+	if tag := port.CellsAt(out, 5); tag >= cssvalues.CmSpaceFirst() {
+		s := tag - cssvalues.CmSpaceFirst()
+		var kw strings.Builder
+		for i := cssvalues.CsAt(s); i < cssvalues.CsAt(s+1); i++ {
+			kw.WriteByte(byte(cssvalues.CsByte(i)))
+		}
+		return fmt.Sprintf("color(%s %s %s %s%s)", kw.String(),
+			sixSig(gone(cssvalues.CmFirst()), port.CellsAt(out, 6)),
+			sixSig(gone(cssvalues.CmSecond()), port.CellsAt(out, 7)),
+			sixSig(gone(cssvalues.CmThird()), port.CellsAt(out, 8)),
+			spaceAlpha(out, gone))
+	}
+	name := "lab"
 	switch port.CellsAt(out, 5) {
 	case cssvalues.CmLch():
-		name, polar = "lch", true
+		name = "lch"
 	case cssvalues.CmOklab():
 		name = "oklab"
 	case cssvalues.CmOklch():
-		name, polar = "oklch", true
+		name = "oklch"
 	}
-	_ = polar
-	tail := ""
-	if gone(cssvalues.CmAlpha()) {
-		tail = " / none"
-	} else if port.CellsAt(out, 3) != cssvalues.AlphaOne() {
-		tail = " / " + alpha(port.CellsAt(out, 3))
-	}
+	tail := spaceAlpha(out, gone)
 	return fmt.Sprintf("%s(%s %s %s%s)", name,
 		sixSig(gone(cssvalues.CmFirst()), port.CellsAt(out, 6)),
 		sixSig(gone(cssvalues.CmSecond()), port.CellsAt(out, 7)),
 		sixSig(gone(cssvalues.CmThird()), port.CellsAt(out, 8)), tail)
+}
+
+// spaceAlpha is the ` / a` a non-sRGB colour ends with, which is nothing at
+// all when the alpha is one -- `color(srgb 0 0 0 / 1)` computes to
+// `color(srgb 0 0 0)`.
+func spaceAlpha(out *port.Cells, gone func(int32) bool) string {
+	if gone(cssvalues.CmAlpha()) {
+		return " / none"
+	}
+	if port.CellsAt(out, 3) != cssvalues.AlphaOne() {
+		return " / " + alpha(port.CellsAt(out, 3))
+	}
+	return ""
 }
 
 // sixSig spells a value at `one` to SIX SIGNIFICANT DIGITS, which is what
@@ -336,6 +359,18 @@ func main() {
 		"rgba(none, none, none, none)",
 		"hsl(none, none, none)",
 		"hwb(none, none, none)",
+		// A SPACE KEYWORD IS THE WHOLE NAME AND NOT A PREFIX OF ONE, and
+		// a corpus of valid values cannot say so -- no row spells half a
+		// keyword. A mutation that dropped the length test passed all
+		// 5778 rows. Both directions: shorter than the entry and longer.
+		"color(srg 0 0 0)",
+		"color(xy 0 0 0)",
+		"color(srgb-line 0 0 0)",
+		"color(display-p 0 0 0)",
+		"color(prophoto 0 0 0)",
+		"color(srgbb 0 0 0)",
+		"color(xyz-d650 0 0 0)",
+		"color(notaspace 0 0 0)",
 	}
 	// THE ROUNDING RULE IS A LAW AND NOT A ROW, because the corpus cannot
 	// state it and Chrome cannot settle it.

@@ -114,6 +114,7 @@
 (declarefn name-eq4)
 (declarefn name-eq5)
 (declarefn lab-function)
+(declarefn color-function)
 (declarefn lab-second)
 (declarefn lab-zero)
 (declarefn scaled-quot)
@@ -2609,6 +2610,8 @@
                 (return (lab-function out mprog mops mstack mctx b toks (+ i 3) shut (cm-oklab))))
               (if (== (fn-name-is5 b toks i 111 107 108 99 104) 1)
                 (return (lab-function out mprog mops mstack mctx b toks (+ i 3) shut (cm-oklch))))
+              (if (== (fn-name-is5 b toks i 99 111 108 111 114) 1)
+                (return (color-function out mprog mops mstack mctx b toks (+ i 3) shut)))
               (return (ck-none)))))
       (return (ck-none)))))
 
@@ -3263,6 +3266,245 @@
   (if (== (lab-polar space) 1)
     (return (lab-chroma v kind space)))
   (return (lab-ab v kind space)))
+
+;; ------------------------------------------------------- color()
+;;
+;; `color(<space> c1 c2 c3 [/ a])`, which COMPUTES TO ITSELF exactly as
+;; the Lab family does: every row in
+;; `color-computed-color-function.html` keeps the space it was written
+;; in. A component is a number or a percentage against ONE and is NOT
+;; clamped -- `color(srgb 400% 0 10)` is `color(srgb 4 0 10)` -- so the
+;; whole function is a keyword, three scalings and an alpha.
+;;
+;; THE TEN KEYWORDS ARE A PACKED TABLE AND NOT A CHAIN OF COMPARISONS,
+;; because they run from three code points to seventeen and `name-eq4`
+;; and `name-eq5` reach neither end. `cs-byte` and `cs-at` are PUBLIC so
+;; that a serialiser spells a space out of the same table the parser
+;; matched it in -- a second list of the ten names somewhere else is a
+;; second thing to keep right.
+;;
+;; AND `xyz` IS AN ALIAS. `color(xyz 0 0 0)` computes to
+;; `color(xyz-d65 0 0 0)`, which the corpus says only inside a loop's
+;; ternary -- see D434 -- so the index is mapped at the parse and the
+;; table never holds the alias twice.
+
+(defn ^:pub ^I32 cs-count [] (return 10))
+(defn ^:pub ^I32 cs-xyz [] (return 7))
+(defn ^:pub ^I32 cs-xyz-d65 [] (return 9))
+
+(defn ^:pub ^I32 cs-at [^I32 s]
+  (comment "Where keyword `s` begins in the packed table, and where the")
+  (comment "last one ends -- so `cs-at (+ s 1)` is its end.")
+  (if (== s 0) (return 0))
+  (if (== s 1) (return 4))
+  (if (== s 2) (return 15))
+  (if (== s 3) (return 22))
+  (if (== s 4) (return 29))
+  (if (== s 5) (return 41))
+  (if (== s 6) (return 51))
+  (if (== s 7) (return 68))
+  (if (== s 8) (return 71))
+  (if (== s 9) (return 78))
+  (if (== s 10) (return 85))
+  (return -1))
+
+(defn ^:pub ^I32 cs-byte [^I32 i]
+  (comment "srgb srgb-linear a98-rgb rec2020 prophoto-rgb display-p3 display-p3-linear xyz xyz-d50 xyz-d65, run together.")
+  (if (== i 0) (return 115))
+  (if (== i 1) (return 114))
+  (if (== i 2) (return 103))
+  (if (== i 3) (return 98))
+  (if (== i 4) (return 115))
+  (if (== i 5) (return 114))
+  (if (== i 6) (return 103))
+  (if (== i 7) (return 98))
+  (if (== i 8) (return 45))
+  (if (== i 9) (return 108))
+  (if (== i 10) (return 105))
+  (if (== i 11) (return 110))
+  (if (== i 12) (return 101))
+  (if (== i 13) (return 97))
+  (if (== i 14) (return 114))
+  (if (== i 15) (return 97))
+  (if (== i 16) (return 57))
+  (if (== i 17) (return 56))
+  (if (== i 18) (return 45))
+  (if (== i 19) (return 114))
+  (if (== i 20) (return 103))
+  (if (== i 21) (return 98))
+  (if (== i 22) (return 114))
+  (if (== i 23) (return 101))
+  (if (== i 24) (return 99))
+  (if (== i 25) (return 50))
+  (if (== i 26) (return 48))
+  (if (== i 27) (return 50))
+  (if (== i 28) (return 48))
+  (if (== i 29) (return 112))
+  (if (== i 30) (return 114))
+  (if (== i 31) (return 111))
+  (if (== i 32) (return 112))
+  (if (== i 33) (return 104))
+  (if (== i 34) (return 111))
+  (if (== i 35) (return 116))
+  (if (== i 36) (return 111))
+  (if (== i 37) (return 45))
+  (if (== i 38) (return 114))
+  (if (== i 39) (return 103))
+  (if (== i 40) (return 98))
+  (if (== i 41) (return 100))
+  (if (== i 42) (return 105))
+  (if (== i 43) (return 115))
+  (if (== i 44) (return 112))
+  (if (== i 45) (return 108))
+  (if (== i 46) (return 97))
+  (if (== i 47) (return 121))
+  (if (== i 48) (return 45))
+  (if (== i 49) (return 112))
+  (if (== i 50) (return 51))
+  (if (== i 51) (return 100))
+  (if (== i 52) (return 105))
+  (if (== i 53) (return 115))
+  (if (== i 54) (return 112))
+  (if (== i 55) (return 108))
+  (if (== i 56) (return 97))
+  (if (== i 57) (return 121))
+  (if (== i 58) (return 45))
+  (if (== i 59) (return 112))
+  (if (== i 60) (return 51))
+  (if (== i 61) (return 45))
+  (if (== i 62) (return 108))
+  (if (== i 63) (return 105))
+  (if (== i 64) (return 110))
+  (if (== i 65) (return 101))
+  (if (== i 66) (return 97))
+  (if (== i 67) (return 114))
+  (if (== i 68) (return 120))
+  (if (== i 69) (return 121))
+  (if (== i 70) (return 122))
+  (if (== i 71) (return 120))
+  (if (== i 72) (return 121))
+  (if (== i 73) (return 122))
+  (if (== i 74) (return 45))
+  (if (== i 75) (return 100))
+  (if (== i 76) (return 53))
+  (if (== i 77) (return 48))
+  (if (== i 78) (return 120))
+  (if (== i 79) (return 121))
+  (if (== i 80) (return 122))
+  (if (== i 81) (return 45))
+  (if (== i 82) (return 100))
+  (if (== i 83) (return 54))
+  (if (== i 84) (return 53))
+  (return -1))
+
+(defn ^I32 cs-is [^Blob b ^I32 at ^I32 end ^I32 s]
+  (comment "Whether the name at `at` is keyword `s`, code point by code")
+  (comment "point through `name-cp` and `fold` -- an ident may carry")
+  (comment "escapes, and `srgb` may be written `\\73 rgb`.")
+  (let [^I32 from (cs-at s)
+        ^I32 upto (cs-at (+ s 1))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= (+ from k) upto)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (cs-byte (+ from k)))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= (+ from k) upto)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 cs-which [^Blob b ^I32 at ^I32 end]
+  (comment "Which of the ten the name is, or -1. `xyz` answers")
+  (comment "`xyz-d65`, being an alias for it.")
+  (let [^:mut ^I32 s 0]
+    (while (< s (cs-count))
+      (do (if (== (cs-is b at end s) 1)
+            (do (if (== s (cs-xyz))
+                  (return (cs-xyz-d65)))
+                (return s)))
+          (set s (+ s 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 cm-space-first [] (return 7))
+(comment "The space tags `color()` uses start past `cm-oklch`, so a")
+(comment "reader tells a packed-table space from a named one by one")
+(comment "comparison and the two sets never have to agree on a number.")
+
+(defn ^I32 cs-comp [^I32 v ^I32 kind]
+  (comment "A component: a percentage against ONE, a number as itself,")
+  (comment "and a missing one as nothing. NO CLAMP -- `400%` is four and")
+  (comment "`-200` stays -200; the range belongs to the space and not to")
+  (comment "the syntax.")
+  (if (== kind -2)
+    (return 0))
+  (if (== kind 1)
+    (return (round-div v 100)))
+  (return v))
+
+(defn ^:pub ^I32 color-function [^:mut ^Cells out ^:mut ^Cells mprog
+                                 ^:mut ^Cells mops ^:mut ^Cells mstack
+                                 ^Cells mctx ^Blob b ^Cells toks ^I32 i
+                                 ^I32 n]
+  (comment "`color(<space> c1 c2 c3 [/ a])`. Answers `ck-space`.")
+  (let [^I32 a0 (no-space toks i n)]
+    (if (>= a0 n)
+      (return (ck-none)))
+    (if (!= (cells-at toks a0) (ct-ident))
+      (return (ck-none)))
+    (let [^I32 at (cells-at toks (+ a0 1))
+          ^I32 span (cells-at toks (+ a0 2))]
+      (let [^I32 which (cs-which b at (+ at span))]
+        (if (< which 0)
+          (return (ck-none)))
+        (let [^I32 a1 (next-channel toks (+ a0 3) n -1 0)]
+          (if (< a1 0)
+            (return (ck-none)))
+          (let [^I32 k1 (chan-slot mprog mops mstack mctx b toks a1 n)]
+            (if (== k1 -1)
+              (return (ck-none)))
+            (let [^I32 c0 (cs-comp (chan-value mprog mops mstack mctx b
+                                              toks a1 n) k1)
+                  ^I32 e1 (comp-end toks a1 n)]
+              (if (>= (comma-at toks e1 n) 0)
+                (return (ck-none)))
+              (let [^I32 a2 (next-channel toks e1 n -1 0)]
+                (if (< a2 0)
+                  (return (ck-none)))
+                (let [^I32 k2 (chan-slot mprog mops mstack mctx b toks a2 n)]
+                  (if (== k2 -1)
+                    (return (ck-none)))
+                  (let [^I32 c1 (cs-comp (chan-value mprog mops mstack mctx b
+                                                    toks a2 n) k2)
+                        ^I32 e2 (comp-end toks a2 n)]
+                    (if (>= (comma-at toks e2 n) 0)
+                      (return (ck-none)))
+                    (let [^I32 a3 (next-channel toks e2 n -1 0)]
+                      (if (< a3 0)
+                        (return (ck-none)))
+                      (let [^I32 k3 (chan-slot mprog mops mstack mctx b toks a3 n)]
+                        (if (== k3 -1)
+                          (return (ck-none)))
+                        (let [^I32 c2 (cs-comp (chan-value mprog mops mstack
+                                                          mctx b toks a3 n) k3)
+                              ^I32 e3 (comp-end toks a3 n)]
+                          (if (>= (comma-at toks e3 n) 0)
+                            (return (ck-none)))
+                          (let [^I32 alpha (tail-alpha mprog mops mstack mctx
+                                                      b toks e3 n -1)]
+                            (if (== alpha -1)
+                              (return (ck-none)))
+                            (let [^I32 mask (+ (+ (missing-bit k1 (cm-first))
+                                                  (missing-bit k2 (cm-second)))
+                                               (+ (missing-bit k3 (cm-third))
+                                                  (missing-bit alpha
+                                                               (cm-alpha))))]
+                              (return (push-space out (alpha-or-zero alpha)
+                                                  mask
+                                                  (+ (cm-space-first) which)
+                                                  c0 c1 c2)))))))))))))))))
 
 ;; ------------------------------------------------------------- the probe
 

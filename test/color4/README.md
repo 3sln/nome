@@ -30,11 +30,13 @@ evenly is rounded; and Chrome cannot settle it, because `lab(0 0.720002% 0)`
 is a tie at 0.9000025 and Chrome's answer comes from binary floating point.
 SPEC §7.1 rule 4 says half away from zero. The four are scored against that.
 
-`color-computed-color-function.html` is here too, and its rows are deferred
-under their own name: `color()` computes to itself like the Lab family, but
-it needs a table of ten space keywords first. Reading it is what made the
-extractor unroll `for (const X of [ … ])` loops — the file appears to state
-179 rows and actually states 468.
+`color-computed-color-function.html` is here too and answered: `color()`
+computes to itself like the Lab family, out of a packed table of ten space
+keywords. Reading it is what made the extractor unroll `for (const X of [ … ])`
+loops — the file appears to state 179 rows and actually states 468.
+
+Twenty-one rows are deferred in the whole corpus now, and none of them is a
+colour space.
 
 WPT has five more files under the same prefix and none of them is here yet:
 `-color-mix-function.html`, `-relative-color.html`, `-none.html`,
@@ -57,7 +59,7 @@ is valid, and nome already answers those through P2.11's grammar matcher: the
 colour. These files ask the question that is still open, which is what the
 channels come out as.
 
-## A gate: 5382 of 5382
+## A gate: 5786 of 5786
 
 `bb color` exits non-zero on any failure across both corpora. It gated the
 Color 3 half alone while this one was not green, which is the discipline

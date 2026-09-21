@@ -275,7 +275,10 @@ CONTAINER = re.compile(r"\b\d*\.?\d+cq[whibm]\b")
 # Deferring it deferred sixteen rows that nome answers exactly, sRGB being the
 # space it already has. Every OTHER `color()` keyword is a conversion and is
 # deferred; so are the Lab and OKLab families and `color-mix()`.
-OTHER_SPACE = re.compile(r"\bcolor\(\s*(?!srgb[\s)])|\bcolor-mix\(")
+# WHAT IS LEFT IS `color-mix()` AND NOTHING ELSE. This used to hold every
+# `color()` keyword but `srgb`, and then every one but the ten; it holds none
+# of them now, because `color-function` answers all ten out of one table.
+OTHER_SPACE = re.compile(r"\bcolor-mix\(")
 
 
 def polar_numbers(v):
@@ -346,17 +349,8 @@ def main():
                 defer("`currentcolor`, whose answer is the inherited colour")
             elif "var(" in got:
                 defer("`var()`, which needs P2.18")
-            elif got.lstrip().lower().startswith("color("):
-                # AN EXPECTATION OF `color(srgb …)` IS ANSWERED AND AN INPUT
-                # OF ONE IS NOT, which is why this asks about the INPUT and
-                # `OTHER_SPACE` asks about both. `rgb(128 none none)`
-                # computes to `color(srgb 0.50196078 none none)` and has
-                # since the `none` work; `color(srgb 10% 10% 10%)` is the
-                # function itself and needs its space keywords.
-                defer("the `color()` function, which needs a space keyword "
-                      "table")
             elif OTHER_SPACE.search(joined):
-                defer("another colour space, which needs the conversions")
+                defer("`color-mix()`, which needs the conversions")
             else:
                 rows.append({"in": got, "want": want})
 
