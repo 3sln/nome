@@ -1509,7 +1509,25 @@ public static class Cssvalues {
         if (which == 9) {
             return NeginfByte(k);
         }
-        return NanByte(k);
+        if (which == 10) {
+            return NanByte(k);
+        }
+        // AND THE FIVE BASE WORDS OF CSS Fonts 4 §3.1's SIZE KEYWORDS.
+        // Five and not ten, because `xx-small` is `small` behind a count
+        // of `x`s -- see `fs-keyword-id`.
+        if (which == 11) {
+            return SmallByte(k);
+        }
+        if (which == 12) {
+            return LargeByte(k);
+        }
+        if (which == 13) {
+            return MediumByte(k);
+        }
+        if (which == 14) {
+            return LargerByte(k);
+        }
+        return SmallerByte(k);
     }
     internal static int ClampByte(int k) {
         if (k == 0) {
@@ -1600,6 +1618,93 @@ public static class Cssvalues {
             return 117;
         }
         return 112;
+    }
+    internal static int SmallByte(int k) {
+        if (k == 0) {
+            return 115;
+        }
+        if (k == 1) {
+            return 109;
+        }
+        if (k == 2) {
+            return 97;
+        }
+        if (k == 3) {
+            return 108;
+        }
+        return 108;
+    }
+    internal static int LargeByte(int k) {
+        if (k == 0) {
+            return 108;
+        }
+        if (k == 1) {
+            return 97;
+        }
+        if (k == 2) {
+            return 114;
+        }
+        if (k == 3) {
+            return 103;
+        }
+        return 101;
+    }
+    internal static int MediumByte(int k) {
+        if (k == 0) {
+            return 109;
+        }
+        if (k == 1) {
+            return 101;
+        }
+        if (k == 2) {
+            return 100;
+        }
+        if (k == 3) {
+            return 105;
+        }
+        if (k == 4) {
+            return 117;
+        }
+        return 109;
+    }
+    internal static int LargerByte(int k) {
+        if (k == 0) {
+            return 108;
+        }
+        if (k == 1) {
+            return 97;
+        }
+        if (k == 2) {
+            return 114;
+        }
+        if (k == 3) {
+            return 103;
+        }
+        if (k == 4) {
+            return 101;
+        }
+        return 114;
+    }
+    internal static int SmallerByte(int k) {
+        if (k == 0) {
+            return 115;
+        }
+        if (k == 1) {
+            return 109;
+        }
+        if (k == 2) {
+            return 97;
+        }
+        if (k == 3) {
+            return 108;
+        }
+        if (k == 4) {
+            return 108;
+        }
+        if (k == 5) {
+            return 101;
+        }
+        return 114;
     }
     internal static int SpanIsWord(byte[] b, int at, int end, int size, int which) {
         // A decoded name against one of the spelled-out words.
@@ -2357,6 +2462,183 @@ public static class Cssvalues {
             return EvInvalid();
         }
         return EvalMath(stack, prog, ctx);
+    }
+    internal static int FsLoneIdent(nome.Port.Cells toks, int from, int to) {
+        // The one IDENT token in `from`..`to`, or -1 when the range holds
+        // anything else. Whitespace and comments do not count, so
+        // ` medium ` is the keyword and `medium medium` is not.
+        int i = from;
+        int found = -1;
+        while (i < to) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k == Csstokens.CtIdent()) {
+                if (found >= 0) {
+                    return -1;
+                }
+                found = i;
+            } else if (k != Csstokens.CtWhitespace()) {
+                if (k != Csstokens.CtComment()) {
+                    return -1;
+                }
+            }
+            i += 3;
+        }
+        return found;
+    }
+    internal static int FsKeywordId(byte[] b, int at, int end) {
+        // Which of CSS Fonts 4 §3.1's size keywords a name is, or -1.
+        // 
+        //   0 xx-small   1 x-small   2 small   3 medium
+        //   4 large      5 x-large   6 xx-large   7 xxx-large
+        //   8 larger     9 smaller
+        // 
+        // EIGHT ABSOLUTE KEYWORDS ARE TWO WORDS AND A COUNT OF `x`s,
+        // which is why there are five spellings here and not ten. The
+        // count also says which of the two words is allowed to follow it:
+        // `xxx-` only ever precedes `large`, and `medium` takes no
+        // prefix at all -- so `xxx-small` and `x-medium` are refused
+        // without a list of refusals.
+        // 
+        // CODE POINT BY CODE POINT THROUGH `name-cp`, not byte by byte,
+        // because an ident may carry escapes: `\78 -large` is `x-large`
+        // and a byte comparison would miss it. Same door as `none` and
+        // `currentcolor`.
+        int j = at;
+        int xs = 0;
+        int going = 1;
+        while (going == 1) {
+            if (j >= end) {
+                going = 0;
+            } else if (Fold(Csstokens.NameCp(b, j, end)) != 120) {
+                going = 0;
+            } else {
+                j = Csstokens.NameNext(b, j, end);
+                xs += 1;
+            }
+        }
+        if (xs > 0) {
+            if (j >= end) {
+                return -1;
+            }
+            if (Csstokens.NameCp(b, j, end) != 45) {
+                return -1;
+            }
+            j = Csstokens.NameNext(b, j, end);
+        }
+        if (SpanIsWord(b, j, end, 5, 11) == 1) {
+            if (xs == 0) {
+                return 2;
+            }
+            if (xs == 1) {
+                return 1;
+            }
+            if (xs == 2) {
+                return 0;
+            }
+            return -1;
+        }
+        if (SpanIsWord(b, j, end, 5, 12) == 1) {
+            if (xs > 3) {
+                return -1;
+            }
+            return 4 + xs;
+        }
+        if (xs > 0) {
+            return -1;
+        }
+        if (SpanIsWord(b, j, end, 6, 13) == 1) {
+            return 3;
+        }
+        if (SpanIsWord(b, j, end, 6, 14) == 1) {
+            return 8;
+        }
+        if (SpanIsWord(b, j, end, 7, 15) == 1) {
+            return 9;
+        }
+        return -1;
+    }
+    internal static int FsMul(int v, int num, int den) {
+        // `v * num / den`, rounded half away from zero THROUGH AN I64 and
+        // saturating at the engine's limit. `xxx-large` is three times a
+        // size the cascade chose, and the size the cascade chose may
+        // already be `px-limit`.
+        long p = ((long) v) * ((long) num);
+        long d = (long) den;
+        long q = (p + (d / ((long) 2))) / d;
+        if (p < ((long) 0)) {
+            q = (p - (d / ((long) 2))) / d;
+        }
+        if (q > ((long) Lu.LuLimit())) {
+            return Lu.LuLimit();
+        }
+        if (q < (((long) 0) - ((long) Lu.LuLimit()))) {
+            return 0 - Lu.LuLimit();
+        }
+        return (int) q;
+    }
+    public static int AbsFontSize(byte[] b, nome.Port.Cells toks, int from, int to, int parent, int medium) {
+        // A `font-size` declaration that is a KEYWORD, as a length in
+        // 1/64 of a pixel -- or -1 when the value is not one of them, so
+        // the caller falls through to `abs-length` with a value that may
+        // still be `2em` or `calc(...)`.
+        // 
+        // THE TABLE IS TYPED, NOT GENERATED, AND THAT IS THE DECISION
+        // THIS LINE RECORDS. It is CSS Fonts 4 §3.1's scaling factors --
+        // 3/5, 3/4, 8/9, 1, 6/5, 3/2, 2 and 3 of the user's medium size
+        // -- and no data file nome vendors carries it: mdn/data and
+        // webref both publish the GRAMMAR that says `<absolute-size>` is
+        // one of eight words, and neither publishes what the eight mean.
+        // Eight rationals from a spec's own table, with a corpus row
+        // apiece, is a table nobody has to maintain.
+        // 
+        // AND THE SPEC'S FACTORS ARE NOT WHAT A BROWSER ANSWERS. Every
+        // engine carries its own integer table instead -- 13px for
+        // `small` at a medium of 16, where 8/9 is 14.22 -- and §3.1 says
+        // in as many words that a user agent MAY compute differently, to
+        // accommodate a minimum font size. So the browsers are choosing
+        // and the spec is stating, which is D375's rule: what is
+        // implemented here is the stated table.
+        // 
+        // `larger` AND `smaller` ARE 6/5 AND 5/6 OF THE PARENT, which is
+        // the one place the two directions are not each other's inverse
+        // in the spec's prose and are here: 1.2 up and 1.2 down.
+        int t = FsLoneIdent(toks, from, to);
+        if (t < 0) {
+            return -1;
+        }
+        int at = nome.Port.CellsAt(toks, t + 1);
+        int id = FsKeywordId(b, at, at + nome.Port.CellsAt(toks, t + 2));
+        if (id < 0) {
+            return -1;
+        }
+        if (id == 0) {
+            return FsMul(medium, 3, 5);
+        }
+        if (id == 1) {
+            return FsMul(medium, 3, 4);
+        }
+        if (id == 2) {
+            return FsMul(medium, 8, 9);
+        }
+        if (id == 3) {
+            return medium;
+        }
+        if (id == 4) {
+            return FsMul(medium, 6, 5);
+        }
+        if (id == 5) {
+            return FsMul(medium, 3, 2);
+        }
+        if (id == 6) {
+            return FsMul(medium, 2, 1);
+        }
+        if (id == 7) {
+            return FsMul(medium, 3, 1);
+        }
+        if (id == 8) {
+            return FsMul(parent, 6, 5);
+        }
+        return FsMul(parent, 5, 6);
     }
     public static int MathValue(nome.Port.Cells stack) {
         // The answer a successful `eval-math` left behind.

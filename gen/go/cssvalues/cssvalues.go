@@ -1660,7 +1660,25 @@ func longByte(which int32, k int32) int32 {
 	if which == 9 {
 		return neginfByte(k)
 	}
-	return nanByte(k)
+	if which == 10 {
+		return nanByte(k)
+	}
+	// AND THE FIVE BASE WORDS OF CSS Fonts 4 §3.1's SIZE KEYWORDS.
+	// Five and not ten, because `xx-small` is `small` behind a count
+	// of `x`s -- see `fs-keyword-id`.
+	if which == 11 {
+		return smallByte(k)
+	}
+	if which == 12 {
+		return largeByte(k)
+	}
+	if which == 13 {
+		return mediumByte(k)
+	}
+	if which == 14 {
+		return largerByte(k)
+	}
+	return smallerByte(k)
 }
 
 func clampByte(k int32) int32 {
@@ -1757,6 +1775,98 @@ func upByte(k int32) int32 {
 		return 117
 	}
 	return 112
+}
+
+func smallByte(k int32) int32 {
+	if k == 0 {
+		return 115
+	}
+	if k == 1 {
+		return 109
+	}
+	if k == 2 {
+		return 97
+	}
+	if k == 3 {
+		return 108
+	}
+	return 108
+}
+
+func largeByte(k int32) int32 {
+	if k == 0 {
+		return 108
+	}
+	if k == 1 {
+		return 97
+	}
+	if k == 2 {
+		return 114
+	}
+	if k == 3 {
+		return 103
+	}
+	return 101
+}
+
+func mediumByte(k int32) int32 {
+	if k == 0 {
+		return 109
+	}
+	if k == 1 {
+		return 101
+	}
+	if k == 2 {
+		return 100
+	}
+	if k == 3 {
+		return 105
+	}
+	if k == 4 {
+		return 117
+	}
+	return 109
+}
+
+func largerByte(k int32) int32 {
+	if k == 0 {
+		return 108
+	}
+	if k == 1 {
+		return 97
+	}
+	if k == 2 {
+		return 114
+	}
+	if k == 3 {
+		return 103
+	}
+	if k == 4 {
+		return 101
+	}
+	return 114
+}
+
+func smallerByte(k int32) int32 {
+	if k == 0 {
+		return 115
+	}
+	if k == 1 {
+		return 109
+	}
+	if k == 2 {
+		return 97
+	}
+	if k == 3 {
+		return 108
+	}
+	if k == 4 {
+		return 108
+	}
+	if k == 5 {
+		return 101
+	}
+	return 114
 }
 
 func spanIsWord(b []byte, at int32, end int32, size int32, which int32) int32 {
@@ -2542,6 +2652,187 @@ func AbsLength(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.C
 		return EvInvalid()
 	}
 	return EvalMath(stack, prog, ctx)
+}
+
+func fsLoneIdent(toks *port.Cells, from int32, to int32) int32 {
+	// The one IDENT token in `from`..`to`, or -1 when the range holds
+	// anything else. Whitespace and comments do not count, so
+	// ` medium ` is the keyword and `medium medium` is not.
+	var i int32 = from
+	var found int32 = -1
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k == csstokens.CtIdent() {
+			if found >= 0 {
+				return -1
+			}
+			found = i
+		} else if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				return -1
+			}
+		}
+		i += 3
+	}
+	return found
+}
+
+func fsKeywordId(b []byte, at int32, end int32) int32 {
+	// Which of CSS Fonts 4 §3.1's size keywords a name is, or -1.
+	//
+	//   0 xx-small   1 x-small   2 small   3 medium
+	//   4 large      5 x-large   6 xx-large   7 xxx-large
+	//   8 larger     9 smaller
+	//
+	// EIGHT ABSOLUTE KEYWORDS ARE TWO WORDS AND A COUNT OF `x`s,
+	// which is why there are five spellings here and not ten. The
+	// count also says which of the two words is allowed to follow it:
+	// `xxx-` only ever precedes `large`, and `medium` takes no
+	// prefix at all -- so `xxx-small` and `x-medium` are refused
+	// without a list of refusals.
+	//
+	// CODE POINT BY CODE POINT THROUGH `name-cp`, not byte by byte,
+	// because an ident may carry escapes: `\78 -large` is `x-large`
+	// and a byte comparison would miss it. Same door as `none` and
+	// `currentcolor`.
+	var j int32 = at
+	var xs int32 = 0
+	var going int32 = 1
+	for going == 1 {
+		if j >= end {
+			going = 0
+		} else if fold(csstokens.NameCp(b, j, end)) != 120 {
+			going = 0
+		} else {
+			j = csstokens.NameNext(b, j, end)
+			xs += 1
+		}
+	}
+	if xs > 0 {
+		if j >= end {
+			return -1
+		}
+		if csstokens.NameCp(b, j, end) != 45 {
+			return -1
+		}
+		j = csstokens.NameNext(b, j, end)
+	}
+	if spanIsWord(b, j, end, 5, 11) == 1 {
+		if xs == 0 {
+			return 2
+		}
+		if xs == 1 {
+			return 1
+		}
+		if xs == 2 {
+			return 0
+		}
+		return -1
+	}
+	if spanIsWord(b, j, end, 5, 12) == 1 {
+		if xs > 3 {
+			return -1
+		}
+		return 4 + xs
+	}
+	if xs > 0 {
+		return -1
+	}
+	if spanIsWord(b, j, end, 6, 13) == 1 {
+		return 3
+	}
+	if spanIsWord(b, j, end, 6, 14) == 1 {
+		return 8
+	}
+	if spanIsWord(b, j, end, 7, 15) == 1 {
+		return 9
+	}
+	return -1
+}
+
+func fsMul(v int32, num int32, den int32) int32 {
+	// `v * num / den`, rounded half away from zero THROUGH AN I64 and
+	// saturating at the engine's limit. `xxx-large` is three times a
+	// size the cascade chose, and the size the cascade chose may
+	// already be `px-limit`.
+	var p int64 = int64(v) * int64(num)
+	var d int64 = int64(den)
+	var q int64 = (p + (d / int64(2))) / d
+	if p < int64(0) {
+		q = (p - (d / int64(2))) / d
+	}
+	if q > int64(lu.LuLimit()) {
+		return lu.LuLimit()
+	}
+	if q < (int64(0) - int64(lu.LuLimit())) {
+		return 0 - lu.LuLimit()
+	}
+	return int32(q)
+}
+
+func AbsFontSize(b []byte, toks *port.Cells, from int32, to int32, parent int32, medium int32) int32 {
+	// A `font-size` declaration that is a KEYWORD, as a length in
+	// 1/64 of a pixel -- or -1 when the value is not one of them, so
+	// the caller falls through to `abs-length` with a value that may
+	// still be `2em` or `calc(...)`.
+	//
+	// THE TABLE IS TYPED, NOT GENERATED, AND THAT IS THE DECISION
+	// THIS LINE RECORDS. It is CSS Fonts 4 §3.1's scaling factors --
+	// 3/5, 3/4, 8/9, 1, 6/5, 3/2, 2 and 3 of the user's medium size
+	// -- and no data file nome vendors carries it: mdn/data and
+	// webref both publish the GRAMMAR that says `<absolute-size>` is
+	// one of eight words, and neither publishes what the eight mean.
+	// Eight rationals from a spec's own table, with a corpus row
+	// apiece, is a table nobody has to maintain.
+	//
+	// AND THE SPEC'S FACTORS ARE NOT WHAT A BROWSER ANSWERS. Every
+	// engine carries its own integer table instead -- 13px for
+	// `small` at a medium of 16, where 8/9 is 14.22 -- and §3.1 says
+	// in as many words that a user agent MAY compute differently, to
+	// accommodate a minimum font size. So the browsers are choosing
+	// and the spec is stating, which is D375's rule: what is
+	// implemented here is the stated table.
+	//
+	// `larger` AND `smaller` ARE 6/5 AND 5/6 OF THE PARENT, which is
+	// the one place the two directions are not each other's inverse
+	// in the spec's prose and are here: 1.2 up and 1.2 down.
+	var t int32 = fsLoneIdent(toks, from, to)
+	if t < 0 {
+		return -1
+	}
+	var at int32 = port.CellsAt(toks, t+1)
+	var id int32 = fsKeywordId(b, at, at+port.CellsAt(toks, t+2))
+	if id < 0 {
+		return -1
+	}
+	if id == 0 {
+		return fsMul(medium, 3, 5)
+	}
+	if id == 1 {
+		return fsMul(medium, 3, 4)
+	}
+	if id == 2 {
+		return fsMul(medium, 8, 9)
+	}
+	if id == 3 {
+		return medium
+	}
+	if id == 4 {
+		return fsMul(medium, 6, 5)
+	}
+	if id == 5 {
+		return fsMul(medium, 3, 2)
+	}
+	if id == 6 {
+		return fsMul(medium, 2, 1)
+	}
+	if id == 7 {
+		return fsMul(medium, 3, 1)
+	}
+	if id == 8 {
+		return fsMul(parent, 6, 5)
+	}
+	return fsMul(parent, 5, 6)
 }
 
 func MathValue(stack *port.Cells) int32 {

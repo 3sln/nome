@@ -324,16 +324,24 @@ func main() {
 			// the parent's size rather than twice its own. The percentage
 			// basis is the parent's size too, which is what CSS Fonts says
 			// a percentage on `font-size` is against.
+			from := sheet.DeclAt(b.decls, d, sheet.DfValue())
+			to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
+			// A KEYWORD FIRST, because `large` is not a length and the
+			// math layer has nothing to say about it. `AbsFontSize`
+			// answers -1 for everything that is not one of the ten, so
+			// the fall-through below is the whole of the other case.
+			if px := cssvalues.AbsFontSize(b.src, b.toks, from, to, base,
+				rootPx); px >= 0 {
+				fontOf[e] = px
+				continue
+			}
 			ctx := port.NewCells()
 			cssvalues.CtxFill(ctx, base, rootPx, 0, 0, 0, 0, cs.Vw, cs.Vh, 0)
 			port.CellsSet(ctx, cssvalues.CxBasis(), base)
 			port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
 			stack := port.NewCells()
 			if cssvalues.AbsLength(port.NewCells(), port.NewCells(), stack,
-				ctx, b.src, b.toks,
-				sheet.DeclAt(b.decls, d, sheet.DfValue()),
-				sheet.DeclAt(b.decls, d, sheet.DfValueEnd())) ==
-				cssvalues.EvLength() {
+				ctx, b.src, b.toks, from, to) == cssvalues.EvLength() {
 				fontOf[e] = cssvalues.MathValue(stack)
 			}
 		}

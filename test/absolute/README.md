@@ -16,7 +16,7 @@ here as the wrong number.
   "on": "c", "vw": 51200, "vh": 38400, "want": { "width": "40.000px" } }
 ```
 
-`bb absolute` exits non-zero on any failure. 38 cases, 41 assertions.
+`bb absolute` exits non-zero on any failure. 52 cases, 55 assertions.
 
 The viewport is in **1/64 of a pixel**, which is the engine's unit throughout,
 so `51200` is 800px. Answers are printed to three decimal places — enough to
@@ -88,6 +88,51 @@ document in order asking for each element's size against its parent's.
 `rem is against the root, not the element` is the row that keeps the two
 apart: the element's font size is 32px and the answer is 32px, not 64px.
 
+## The size keywords, which are a table nobody publishes
+
+`font-size: large` is not a length and the math layer has nothing to say about
+it, so `cssvalues/abs-font-size` is asked first and answers -1 for everything
+that is not one of the ten — which makes the fall-through to `abs-length` the
+whole of the other case.
+
+| keyword | of medium | at a medium of 16px |
+| --- | --- | --- |
+| `xx-small` | 3/5 | 9.593px |
+| `x-small` | 3/4 | 12.000px |
+| `small` | 8/9 | 14.218px |
+| `medium` | 1 | 16.000px |
+| `large` | 6/5 | 19.203px |
+| `x-large` | 3/2 | 24.000px |
+| `xx-large` | 2 | 32.000px |
+| `xxx-large` | 3 | 48.000px |
+| `larger` | 6/5 **of the parent** | — |
+| `smaller` | 5/6 **of the parent** | — |
+
+**The table is typed, not generated, and that is a decision rather than an
+oversight.** mdn/data and webref both publish the *grammar* — that
+`<absolute-size>` is one of eight words — and neither publishes what the eight
+words mean; there is no file to generate from. Eight rationals out of CSS
+Fonts 4 §3.1, with a row apiece, is a table nobody has to maintain.
+
+**And the spec's factors are not what a browser answers.** Every engine carries
+its own integer table instead — 13px for `small` at a medium of 16, where 8/9
+is 14.22 — and §3.1 says in as many words that a user agent *may* compute
+differently to accommodate a minimum font size. So the browsers are choosing
+and the spec is stating, which is D375's rule; what is implemented is the
+stated table.
+
+**Eight keywords are two words and a count of `x`s**, which is why the decoder
+spells five names and not ten. The count is also what refuses the words that
+are not there: `xxx-` only ever precedes `large` and `medium` takes no prefix,
+so `xxx-small` and `x-medium` are refused without a list of refusals — and both
+have a row, each landing on the parent's 10px because the declaration is
+dropped. `a size keyword may be written with an escape` reads `\\78 -large` as
+`x-large`, which is the same `name-cp` door `none` and `currentcolor` go
+through.
+
+Mutating `larger` and `smaller` to scale against *medium* rather than the
+parent turns two rows red.
+
 ## A declaration is computed where it was *written*
 
 `an inherited length was computed WHERE IT WAS WRITTEN` and
@@ -133,9 +178,6 @@ than a length and this gate deliberately does not pretend otherwise.
 
 ## What it does not cover
 
-- **`font-size` keywords.** `medium`, `larger`, `xx-small` and the rest scale
-  against a table in CSS Fonts, and nothing here reads it yet — a case asking
-  for `font-size: large` would answer `?no length`. Named in the roadmap.
 - **Keyword computed values.** `display: block` computes to `block`; this gate
   only computes lengths and numbers, and prints `?no length` for anything
   else. Colours already parse to an absolute form in `cssvalues` and are not

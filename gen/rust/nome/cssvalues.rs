@@ -1512,7 +1512,25 @@ pub(crate) fn long_byte(which: i32, k: i32) -> i32 {
     if which == 9 {
         return neginf_byte(k);
     }
-    return nan_byte(k);
+    if which == 10 {
+        return nan_byte(k);
+    }
+    // AND THE FIVE BASE WORDS OF CSS Fonts 4 §3.1's SIZE KEYWORDS.
+    // Five and not ten, because `xx-small` is `small` behind a count
+    // of `x`s -- see `fs-keyword-id`.
+    if which == 11 {
+        return small_byte(k);
+    }
+    if which == 12 {
+        return large_byte(k);
+    }
+    if which == 13 {
+        return medium_byte(k);
+    }
+    if which == 14 {
+        return larger_byte(k);
+    }
+    return smaller_byte(k);
 }
 pub(crate) fn clamp_byte(k: i32) -> i32 {
     if k == 0 {
@@ -1603,6 +1621,93 @@ pub(crate) fn up_byte(k: i32) -> i32 {
         return 117;
     }
     return 112;
+}
+pub(crate) fn small_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 115;
+    }
+    if k == 1 {
+        return 109;
+    }
+    if k == 2 {
+        return 97;
+    }
+    if k == 3 {
+        return 108;
+    }
+    return 108;
+}
+pub(crate) fn large_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 108;
+    }
+    if k == 1 {
+        return 97;
+    }
+    if k == 2 {
+        return 114;
+    }
+    if k == 3 {
+        return 103;
+    }
+    return 101;
+}
+pub(crate) fn medium_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 109;
+    }
+    if k == 1 {
+        return 101;
+    }
+    if k == 2 {
+        return 100;
+    }
+    if k == 3 {
+        return 105;
+    }
+    if k == 4 {
+        return 117;
+    }
+    return 109;
+}
+pub(crate) fn larger_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 108;
+    }
+    if k == 1 {
+        return 97;
+    }
+    if k == 2 {
+        return 114;
+    }
+    if k == 3 {
+        return 103;
+    }
+    if k == 4 {
+        return 101;
+    }
+    return 114;
+}
+pub(crate) fn smaller_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 115;
+    }
+    if k == 1 {
+        return 109;
+    }
+    if k == 2 {
+        return 97;
+    }
+    if k == 3 {
+        return 108;
+    }
+    if k == 4 {
+        return 108;
+    }
+    if k == 5 {
+        return 101;
+    }
+    return 114;
 }
 pub(crate) fn span_is_word(b: &[u8], at: i32, end: i32, size: i32, which: i32) -> i32 {
     // A decoded name against one of the spelled-out words.
@@ -2360,6 +2465,183 @@ pub fn abs_length(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::
         return ev_invalid();
     }
     return eval_math(stack, prog, ctx);
+}
+pub(crate) fn fs_lone_ident(toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The one IDENT token in `from`..`to`, or -1 when the range holds
+    // anything else. Whitespace and comments do not count, so
+    // ` medium ` is the keyword and `medium medium` is not.
+    let mut i: i32 = from;
+    let mut found: i32 = -1;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k == ct_ident() {
+            if found >= 0 {
+                return -1;
+            }
+            found = i;
+        } else if k != ct_whitespace() {
+            if k != ct_comment() {
+                return -1;
+            }
+        }
+        i += 3;
+    }
+    return found;
+}
+pub(crate) fn fs_keyword_id(b: &[u8], at: i32, end: i32) -> i32 {
+    // Which of CSS Fonts 4 §3.1's size keywords a name is, or -1.
+    // 
+    //   0 xx-small   1 x-small   2 small   3 medium
+    //   4 large      5 x-large   6 xx-large   7 xxx-large
+    //   8 larger     9 smaller
+    // 
+    // EIGHT ABSOLUTE KEYWORDS ARE TWO WORDS AND A COUNT OF `x`s,
+    // which is why there are five spellings here and not ten. The
+    // count also says which of the two words is allowed to follow it:
+    // `xxx-` only ever precedes `large`, and `medium` takes no
+    // prefix at all -- so `xxx-small` and `x-medium` are refused
+    // without a list of refusals.
+    // 
+    // CODE POINT BY CODE POINT THROUGH `name-cp`, not byte by byte,
+    // because an ident may carry escapes: `\78 -large` is `x-large`
+    // and a byte comparison would miss it. Same door as `none` and
+    // `currentcolor`.
+    let mut j: i32 = at;
+    let mut xs: i32 = 0;
+    let mut going: i32 = 1;
+    while going == 1 {
+        if j >= end {
+            going = 0;
+        } else if fold(name_cp(b, j, end)) != 120 {
+            going = 0;
+        } else {
+            j = name_next(b, j, end);
+            xs += 1;
+        }
+    }
+    if xs > 0 {
+        if j >= end {
+            return -1;
+        }
+        if name_cp(b, j, end) != 45 {
+            return -1;
+        }
+        j = name_next(b, j, end);
+    }
+    if span_is_word(b, j, end, 5, 11) == 1 {
+        if xs == 0 {
+            return 2;
+        }
+        if xs == 1 {
+            return 1;
+        }
+        if xs == 2 {
+            return 0;
+        }
+        return -1;
+    }
+    if span_is_word(b, j, end, 5, 12) == 1 {
+        if xs > 3 {
+            return -1;
+        }
+        return 4 + xs;
+    }
+    if xs > 0 {
+        return -1;
+    }
+    if span_is_word(b, j, end, 6, 13) == 1 {
+        return 3;
+    }
+    if span_is_word(b, j, end, 6, 14) == 1 {
+        return 8;
+    }
+    if span_is_word(b, j, end, 7, 15) == 1 {
+        return 9;
+    }
+    return -1;
+}
+pub(crate) fn fs_mul(v: i32, num: i32, den: i32) -> i32 {
+    // `v * num / den`, rounded half away from zero THROUGH AN I64 and
+    // saturating at the engine's limit. `xxx-large` is three times a
+    // size the cascade chose, and the size the cascade chose may
+    // already be `px-limit`.
+    let p: i64 = (v as i64) * (num as i64);
+    let d: i64 = den as i64;
+    let mut q: i64 = (p + (d / (2 as i64))) / d;
+    if p < (0 as i64) {
+        q = (p - (d / (2 as i64))) / d;
+    }
+    if q > (lu_limit() as i64) {
+        return lu_limit();
+    }
+    if q < ((0 as i64) - (lu_limit() as i64)) {
+        return 0 - lu_limit();
+    }
+    return q as i32;
+}
+pub fn abs_font_size(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, parent: i32, medium: i32) -> i32 {
+    // A `font-size` declaration that is a KEYWORD, as a length in
+    // 1/64 of a pixel -- or -1 when the value is not one of them, so
+    // the caller falls through to `abs-length` with a value that may
+    // still be `2em` or `calc(...)`.
+    // 
+    // THE TABLE IS TYPED, NOT GENERATED, AND THAT IS THE DECISION
+    // THIS LINE RECORDS. It is CSS Fonts 4 §3.1's scaling factors --
+    // 3/5, 3/4, 8/9, 1, 6/5, 3/2, 2 and 3 of the user's medium size
+    // -- and no data file nome vendors carries it: mdn/data and
+    // webref both publish the GRAMMAR that says `<absolute-size>` is
+    // one of eight words, and neither publishes what the eight mean.
+    // Eight rationals from a spec's own table, with a corpus row
+    // apiece, is a table nobody has to maintain.
+    // 
+    // AND THE SPEC'S FACTORS ARE NOT WHAT A BROWSER ANSWERS. Every
+    // engine carries its own integer table instead -- 13px for
+    // `small` at a medium of 16, where 8/9 is 14.22 -- and §3.1 says
+    // in as many words that a user agent MAY compute differently, to
+    // accommodate a minimum font size. So the browsers are choosing
+    // and the spec is stating, which is D375's rule: what is
+    // implemented here is the stated table.
+    // 
+    // `larger` AND `smaller` ARE 6/5 AND 5/6 OF THE PARENT, which is
+    // the one place the two directions are not each other's inverse
+    // in the spec's prose and are here: 1.2 up and 1.2 down.
+    let t: i32 = fs_lone_ident(toks, from, to);
+    if t < 0 {
+        return -1;
+    }
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    let id: i32 = fs_keyword_id(b, at, at + crate::port::cells_at(toks, t + 2));
+    if id < 0 {
+        return -1;
+    }
+    if id == 0 {
+        return fs_mul(medium, 3, 5);
+    }
+    if id == 1 {
+        return fs_mul(medium, 3, 4);
+    }
+    if id == 2 {
+        return fs_mul(medium, 8, 9);
+    }
+    if id == 3 {
+        return medium;
+    }
+    if id == 4 {
+        return fs_mul(medium, 6, 5);
+    }
+    if id == 5 {
+        return fs_mul(medium, 3, 2);
+    }
+    if id == 6 {
+        return fs_mul(medium, 2, 1);
+    }
+    if id == 7 {
+        return fs_mul(medium, 3, 1);
+    }
+    if id == 8 {
+        return fs_mul(parent, 6, 5);
+    }
+    return fs_mul(parent, 5, 6);
 }
 pub fn math_value(stack: &mut crate::port::Cells) -> i32 {
     // The answer a successful `eval-math` left behind.
