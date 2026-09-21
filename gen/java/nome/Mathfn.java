@@ -208,6 +208,35 @@ public final class Mathfn {
         // with two numbers should not have to build a list for them.
         return Lu.luRoot((((long) a) * ((long) a)) + (((long) b) * ((long) b)));
     }
+    public static long mtHypotAdd(long acc, int v) {
+        // One more square onto a running sum, for a caller that has no
+        // list to put its arguments in. `eval-math` is that caller: it
+        // holds its arguments on a stack of sort-and-value pairs and
+        // cannot hand `mt-hypot` a vector without an arena to build one
+        // in.
+        // 
+        // SO THE LIST FORM AND THIS ONE ARE ONE ARITHMETIC AND NOT TWO:
+        // `mt-hypot` is written in terms of this pair, and `bb mathfn`
+        // asserts the two agree. A second way to ask one question is
+        // worth having only when it is the SAME question, and the way
+        // to make sure of that is to have only one answer to it.
+        // 
+        // AND THE SUM SATURATES RATHER THAN WRAPPING. A value at the
+        // top of an i32 squares to 4.6e18 and two of them are past an
+        // i64, so the cap is that one square -- SPEC §7.1 rule 2, and
+        // `lu-root` of the cap is the top of an i32 again, which is the
+        // answer a saturated magnitude should have.
+        long ceiling = ((long) 2147483647) * ((long) 2147483647);
+        long sq = ((long) v) * ((long) v);
+        if (acc > (ceiling - sq)) {
+            return ceiling;
+        }
+        return acc + sq;
+    }
+    public static int mtHypotRoot(long acc) {
+        // And the one root at the end of it.
+        return Lu.luRoot(acc);
+    }
     public static int mtHypot(nome.Port.Cells vs) {
         // §10.5's `hypot()` for as many arguments as it is given: `the
         // square root of the sum of the squares of its arguments`.
@@ -234,11 +263,10 @@ public final class Mathfn {
         long sum = (long) 0;
         int i = 0;
         while (i < n) {
-            long v = (long) nome.Port.cellsAt(vs, i);
-            sum += v * v;
+            sum = mtHypotAdd(sum, nome.Port.cellsAt(vs, i));
             i += 1;
         }
-        return Lu.luRoot(sum);
+        return mtHypotRoot(sum);
     }
     public static int mtLog2(int v) {
         // Not a CSS function, but the one `log()` and `exp()` are

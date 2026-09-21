@@ -17,8 +17,9 @@
             [nome.lu :refer [lu-one lu-limit lu-clamp round-div]]
             [nome.mathfn :refer [mt-one mt-sin mt-cos mt-tan mt-asin
                                  mt-acos mt-atan mt-atan2 mt-sqrt mt-pow
-                                 mt-exp mt-log mt-log-base mt-hypot2
-                                 mt-to-radians mt-from-radians]]
+                                 mt-exp mt-log mt-log-base mt-hypot-add
+                                 mt-hypot-root mt-to-radians
+                                 mt-from-radians]]
             [nome.mix :refer [mx-mix mx-into mx-stride mf-c0 mf-c1 mf-c2 mf-alpha
                               mf-mask mx-shorter mx-longer mx-increasing
                               mx-decreasing mx-hue-slot mx-gone mx-first
@@ -64,6 +65,7 @@
 (declarefn eval-one)
 (declarefn eval-two)
 (declarefn eval-log)
+(declarefn eval-hypot)
 (declarefn mf-down)
 (declarefn mf-up)
 (declarefn mf-deg-down)
@@ -1873,9 +1875,8 @@
               (if (== op (pg-atan2))
                 (do (if (== (eval-two stack op) 0) (return (ev-invalid)))))
               (if (== op (pg-hypot))
-                (do (if (!= (cells-at prog (+ j 1)) 2)
+                (do (if (== (eval-hypot stack (cells-at prog (+ j 1))) 0)
                       (return (ev-invalid)))
-                    (if (== (eval-two stack op) 0) (return (ev-invalid)))
                     (set j (+ j 1))))
               (if (== op (pg-log))
                 (do (if (== (eval-log stack (cells-at prog (+ j 1))) 0)
@@ -2174,7 +2175,7 @@
       (return 1))))
 
 (defn ^I32 eval-two [^:mut ^Cells stack ^I32 op]
-  (comment "`pow()`, `atan2()` and the two-argument `hypot()`. ALL THREE")
+  (comment "`pow()` and `atan2()`. BOTH")
   (comment "TAKE NUMBERS HERE and not lengths, which §10.6 and §10.7 do")
   (comment "allow: a length is carried at a sixty-fourth of a pixel and")
   (comment "crossing THAT to 65536 is a different boundary with a")
@@ -2203,10 +2204,6 @@
               (return 0)))
           (push-entry stack (ev-number)
                       (mf-up (mt-pow (mf-down va) (mf-down vb))))
-          (return 1)))
-    (if (== op (pg-hypot))
-      (do (push-entry stack (ev-number)
-                      (mf-up (mt-hypot2 (mf-down va) (mf-down vb))))
           (return 1)))
     (push-entry stack (ev-angle)
                 (mf-deg-up (mt-from-radians
@@ -2237,6 +2234,32 @@
     (if (< v 0)
       (return 0))
     (push-entry stack (ev-number) (mf-up (mt-log (mf-down v))))
+    (return 1)))
+
+(defn ^I32 eval-hypot [^:mut ^Cells stack ^I32 argc]
+  (comment "§10.7's `hypot()` for as many arguments as it is given: `the")
+  (comment "square root of the sum of the squares of its arguments`.")
+  (comment "")
+  (comment "ONE ROOT AND NOT A FOLD, which is `nome.mathfn`'s own")
+  (comment "finding: in fixed point `hypot(hypot(a, b), c)` rounds twice")
+  (comment "where this rounds once, and the next squaring magnifies what")
+  (comment "the first rounding lost. The squares are accumulated through")
+  (comment "`mt-hypot-add` rather than built into a list, because this")
+  (comment "stack holds sort-and-value PAIRS and there is no arena here")
+  (comment "to unpack them into.")
+  (if (< argc 1)
+    (return 0))
+  (if (< (cells-len stack) (* 2 argc))
+    (return 0))
+  (let [^:mut ^I64 acc (i64 0)
+        ^:mut ^I32 i 0]
+    (while (< i argc)
+      (do (if (!= (st-sort stack (- argc i)) (ev-number))
+            (return 0))
+          (set acc (mt-hypot-add acc (mf-down (st-value stack (- argc i)))))
+          (set i (+ i 1))))
+    (pop-cells stack (* 2 argc))
+    (push-entry stack (ev-number) (mf-up (mt-hypot-root acc)))
     (return 1)))
 
 (defn ^I32 eval-log [^:mut ^Cells stack ^I32 argc]

@@ -2314,10 +2314,7 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                 }
             }
             if op == pg_hypot() {
-                if crate::port::cells_at(prog, j + 1) != 2 {
-                    return ev_invalid();
-                }
-                if eval_two(stack, op) == 0 {
+                if eval_hypot(stack, crate::port::cells_at(prog, j + 1)) == 0 {
                     return ev_invalid();
                 }
                 j += 1;
@@ -2654,7 +2651,7 @@ pub(crate) fn eval_arc(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     return 1;
 }
 pub(crate) fn eval_two(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
-    // `pow()`, `atan2()` and the two-argument `hypot()`. ALL THREE
+    // `pow()` and `atan2()`. BOTH
     // TAKE NUMBERS HERE and not lengths, which §10.6 and §10.7 do
     // allow: a length is carried at a sixty-fourth of a pixel and
     // crossing THAT to 65536 is a different boundary with a
@@ -2687,10 +2684,6 @@ pub(crate) fn eval_two(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
             }
         }
         push_entry(stack, ev_number(), mf_up(mt_pow(mf_down(va), mf_down(vb))));
-        return 1;
-    }
-    if op == pg_hypot() {
-        push_entry(stack, ev_number(), mf_up(mt_hypot2(mf_down(va), mf_down(vb))));
         return 1;
     }
     push_entry(stack, ev_angle(), mf_deg_up(mt_from_radians(mt_atan2(mf_down(va), mf_down(vb)))));
@@ -2726,6 +2719,36 @@ pub(crate) fn eval_one(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
         return 0;
     }
     push_entry(stack, ev_number(), mf_up(mt_log(mf_down(v))));
+    return 1;
+}
+pub(crate) fn eval_hypot(mut stack: &mut crate::port::Cells, argc: i32) -> i32 {
+    // §10.7's `hypot()` for as many arguments as it is given: `the
+    // square root of the sum of the squares of its arguments`.
+    // 
+    // ONE ROOT AND NOT A FOLD, which is `nome.mathfn`'s own
+    // finding: in fixed point `hypot(hypot(a, b), c)` rounds twice
+    // where this rounds once, and the next squaring magnifies what
+    // the first rounding lost. The squares are accumulated through
+    // `mt-hypot-add` rather than built into a list, because this
+    // stack holds sort-and-value PAIRS and there is no arena here
+    // to unpack them into.
+    if argc < 1 {
+        return 0;
+    }
+    if crate::port::cells_len(stack) < (2 * argc) {
+        return 0;
+    }
+    let mut acc: i64 = 0 as i64;
+    let mut i: i32 = 0;
+    while i < argc {
+        if st_sort(stack, argc - i) != ev_number() {
+            return 0;
+        }
+        acc = mt_hypot_add(acc, mf_down(st_value(stack, argc - i)));
+        i += 1;
+    }
+    pop_cells(stack, 2 * argc);
+    push_entry(stack, ev_number(), mf_up(mt_hypot_root(acc)));
     return 1;
 }
 pub(crate) fn eval_log(mut stack: &mut crate::port::Cells, argc: i32) -> i32 {

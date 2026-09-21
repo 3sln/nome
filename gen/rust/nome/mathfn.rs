@@ -208,6 +208,35 @@ pub fn mt_hypot2(a: i32, b: i32) -> i32 {
     // with two numbers should not have to build a list for them.
     return lu_root(((a as i64) * (a as i64)) + ((b as i64) * (b as i64)));
 }
+pub fn mt_hypot_add(acc: i64, v: i32) -> i64 {
+    // One more square onto a running sum, for a caller that has no
+    // list to put its arguments in. `eval-math` is that caller: it
+    // holds its arguments on a stack of sort-and-value pairs and
+    // cannot hand `mt-hypot` a vector without an arena to build one
+    // in.
+    // 
+    // SO THE LIST FORM AND THIS ONE ARE ONE ARITHMETIC AND NOT TWO:
+    // `mt-hypot` is written in terms of this pair, and `bb mathfn`
+    // asserts the two agree. A second way to ask one question is
+    // worth having only when it is the SAME question, and the way
+    // to make sure of that is to have only one answer to it.
+    // 
+    // AND THE SUM SATURATES RATHER THAN WRAPPING. A value at the
+    // top of an i32 squares to 4.6e18 and two of them are past an
+    // i64, so the cap is that one square -- SPEC §7.1 rule 2, and
+    // `lu-root` of the cap is the top of an i32 again, which is the
+    // answer a saturated magnitude should have.
+    let ceiling: i64 = (2147483647 as i64) * (2147483647 as i64);
+    let sq: i64 = (v as i64) * (v as i64);
+    if acc > (ceiling - sq) {
+        return ceiling;
+    }
+    return acc + sq;
+}
+pub fn mt_hypot_root(acc: i64) -> i32 {
+    // And the one root at the end of it.
+    return lu_root(acc);
+}
 pub fn mt_hypot(vs: &mut crate::port::Cells) -> i32 {
     // §10.5's `hypot()` for as many arguments as it is given: `the
     // square root of the sum of the squares of its arguments`.
@@ -234,11 +263,10 @@ pub fn mt_hypot(vs: &mut crate::port::Cells) -> i32 {
     let mut sum: i64 = 0 as i64;
     let mut i: i32 = 0;
     while i < n {
-        let v: i64 = crate::port::cells_at(vs, i) as i64;
-        sum += v * v;
+        sum = mt_hypot_add(sum, crate::port::cells_at(vs, i));
         i += 1;
     }
-    return lu_root(sum);
+    return mt_hypot_root(sum);
 }
 pub fn mt_log2(v: i32) -> i32 {
     // Not a CSS function, but the one `log()` and `exp()` are

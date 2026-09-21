@@ -284,6 +284,40 @@ func main() {
 				" replaces within %.5f\n", worst, worstFold)
 			// An empty list is nothing, and one argument is itself.
 			port.CellsDrop(vs, 0)
+			// AND THE ACCUMULATOR IS THE SAME ARITHMETIC, which is why
+			// `mt-hypot` is written in terms of it. `eval-math` holds
+			// its arguments on a stack of sort-and-value pairs and has
+			// no arena to unpack them into, so it accumulates instead
+			// -- and a second way to ask one question is worth having
+			// only when it is the SAME question.
+			apart := 0
+			for _, list := range [][]int32{{3 * int32(one), 4 * int32(one)},
+				{int32(one), 2 * int32(one), 2 * int32(one)},
+				{5 * int32(one)}, {},
+				{int32(one), 2 * int32(one), 2 * int32(one),
+					4 * int32(one)},
+				{-3 * int32(one), 4 * int32(one)},
+				{2147483647, 2147483647}} {
+				acc := int64(0)
+				port.CellsDrop(vs, 0)
+				for _, v := range list {
+					port.CellsPush(vs, v)
+					acc = mathfn.MtHypotAdd(acc, v)
+				}
+				if mathfn.MtHypotRoot(acc) != mathfn.MtHypot(vs) {
+					apart++
+				}
+			}
+			ok(apart == 0, fmt.Sprintf("the accumulator and the list"+
+				" disagree about hypot() %d times", apart))
+			// AND THE SUM SATURATES RATHER THAN WRAPPING, which two
+			// values at the top of an i32 reach: each squares to 4.6e18
+			// and an i64 stops at 9.2e18.
+			ok(mathfn.MtHypotRoot(mathfn.MtHypotAdd(
+				mathfn.MtHypotAdd(0, 2147483647), 2147483647)) ==
+				2147483647,
+				"hypot() of two saturated magnitudes wrapped")
+			port.CellsDrop(vs, 0)
 			ok(mathfn.MtHypot(vs) == 0, "hypot() of nothing was not nothing")
 			port.CellsPush(vs, int32(7.5*one))
 			ok(mathfn.MtHypot(vs) == int32(7.5*one),

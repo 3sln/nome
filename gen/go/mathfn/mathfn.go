@@ -230,6 +230,37 @@ func MtHypot2(a int32, b int32) int32 {
 	return lu.LuRoot((int64(a) * int64(a)) + (int64(b) * int64(b)))
 }
 
+func MtHypotAdd(acc int64, v int32) int64 {
+	// One more square onto a running sum, for a caller that has no
+	// list to put its arguments in. `eval-math` is that caller: it
+	// holds its arguments on a stack of sort-and-value pairs and
+	// cannot hand `mt-hypot` a vector without an arena to build one
+	// in.
+	//
+	// SO THE LIST FORM AND THIS ONE ARE ONE ARITHMETIC AND NOT TWO:
+	// `mt-hypot` is written in terms of this pair, and `bb mathfn`
+	// asserts the two agree. A second way to ask one question is
+	// worth having only when it is the SAME question, and the way
+	// to make sure of that is to have only one answer to it.
+	//
+	// AND THE SUM SATURATES RATHER THAN WRAPPING. A value at the
+	// top of an i32 squares to 4.6e18 and two of them are past an
+	// i64, so the cap is that one square -- SPEC §7.1 rule 2, and
+	// `lu-root` of the cap is the top of an i32 again, which is the
+	// answer a saturated magnitude should have.
+	var ceiling int64 = int64(2147483647) * int64(2147483647)
+	var sq int64 = int64(v) * int64(v)
+	if acc > (ceiling - sq) {
+		return ceiling
+	}
+	return acc + sq
+}
+
+func MtHypotRoot(acc int64) int32 {
+	// And the one root at the end of it.
+	return lu.LuRoot(acc)
+}
+
 func MtHypot(vs *port.Cells) int32 {
 	// §10.5's `hypot()` for as many arguments as it is given: `the
 	// square root of the sum of the squares of its arguments`.
@@ -256,11 +287,10 @@ func MtHypot(vs *port.Cells) int32 {
 	var sum int64 = int64(0)
 	var i int32 = 0
 	for i < n {
-		var v int64 = int64(port.CellsAt(vs, i))
-		sum += v * v
+		sum = MtHypotAdd(sum, port.CellsAt(vs, i))
 		i += 1
 	}
-	return lu.LuRoot(sum)
+	return MtHypotRoot(sum)
 }
 
 func MtLog2(v int32) int32 {

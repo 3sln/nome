@@ -228,6 +228,34 @@
   (comment "with two numbers should not have to build a list for them.")
   (return (lu-root (+ (* (i64 a) (i64 a)) (* (i64 b) (i64 b))))))
 
+(defn ^:pub ^I64 mt-hypot-add [^I64 acc ^I32 v]
+  (comment "One more square onto a running sum, for a caller that has no")
+  (comment "list to put its arguments in. `eval-math` is that caller: it")
+  (comment "holds its arguments on a stack of sort-and-value pairs and")
+  (comment "cannot hand `mt-hypot` a vector without an arena to build one")
+  (comment "in.")
+  (comment "")
+  (comment "SO THE LIST FORM AND THIS ONE ARE ONE ARITHMETIC AND NOT TWO:")
+  (comment "`mt-hypot` is written in terms of this pair, and `bb mathfn`")
+  (comment "asserts the two agree. A second way to ask one question is")
+  (comment "worth having only when it is the SAME question, and the way")
+  (comment "to make sure of that is to have only one answer to it.")
+  (comment "")
+  (comment "AND THE SUM SATURATES RATHER THAN WRAPPING. A value at the")
+  (comment "top of an i32 squares to 4.6e18 and two of them are past an")
+  (comment "i64, so the cap is that one square -- SPEC §7.1 rule 2, and")
+  (comment "`lu-root` of the cap is the top of an i32 again, which is the")
+  (comment "answer a saturated magnitude should have.")
+  (let [^I64 ceiling (* (i64 2147483647) (i64 2147483647))
+        ^I64 sq (* (i64 v) (i64 v))]
+    (if (> acc (- ceiling sq))
+      (return ceiling))
+    (return (+ acc sq))))
+
+(defn ^:pub ^I32 mt-hypot-root [^I64 acc]
+  (comment "And the one root at the end of it.")
+  (return (lu-root acc)))
+
 (defn ^:pub ^I32 mt-hypot [^Cells vs]
   (comment "§10.5's `hypot()` for as many arguments as it is given: `the")
   (comment "square root of the sum of the squares of its arguments`.")
@@ -254,10 +282,9 @@
         ^:mut ^I64 sum (i64 0)
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (let [^I64 v (i64 (cells-at vs i))]
-            (set sum (+ sum (* v v))))
+      (do (set sum (mt-hypot-add sum (cells-at vs i)))
           (set i (+ i 1))))
-    (return (lu-root sum))))
+    (return (mt-hypot-root sum))))
 
 (defn ^:pub ^I32 mt-log2 [^I32 v]
   (comment "Not a CSS function, but the one `log()` and `exp()` are")

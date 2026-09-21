@@ -2311,10 +2311,7 @@ public static class Cssvalues {
                     }
                 }
                 if (op == PgHypot()) {
-                    if (nome.Port.CellsAt(prog, j + 1) != 2) {
-                        return EvInvalid();
-                    }
-                    if (EvalTwo(stack, op) == 0) {
+                    if (EvalHypot(stack, nome.Port.CellsAt(prog, j + 1)) == 0) {
                         return EvInvalid();
                     }
                     j += 1;
@@ -2651,7 +2648,7 @@ public static class Cssvalues {
         return 1;
     }
     internal static int EvalTwo(nome.Port.Cells stack, int op) {
-        // `pow()`, `atan2()` and the two-argument `hypot()`. ALL THREE
+        // `pow()` and `atan2()`. BOTH
         // TAKE NUMBERS HERE and not lengths, which §10.6 and §10.7 do
         // allow: a length is carried at a sixty-fourth of a pixel and
         // crossing THAT to 65536 is a different boundary with a
@@ -2684,10 +2681,6 @@ public static class Cssvalues {
                 }
             }
             PushEntry(stack, EvNumber(), MfUp(Mathfn.MtPow(MfDown(va), MfDown(vb))));
-            return 1;
-        }
-        if (op == PgHypot()) {
-            PushEntry(stack, EvNumber(), MfUp(Mathfn.MtHypot2(MfDown(va), MfDown(vb))));
             return 1;
         }
         PushEntry(stack, EvAngle(), MfDegUp(Mathfn.MtFromRadians(Mathfn.MtAtan2(MfDown(va), MfDown(vb)))));
@@ -2723,6 +2716,36 @@ public static class Cssvalues {
             return 0;
         }
         PushEntry(stack, EvNumber(), MfUp(Mathfn.MtLog(MfDown(v))));
+        return 1;
+    }
+    internal static int EvalHypot(nome.Port.Cells stack, int argc) {
+        // §10.7's `hypot()` for as many arguments as it is given: `the
+        // square root of the sum of the squares of its arguments`.
+        // 
+        // ONE ROOT AND NOT A FOLD, which is `nome.mathfn`'s own
+        // finding: in fixed point `hypot(hypot(a, b), c)` rounds twice
+        // where this rounds once, and the next squaring magnifies what
+        // the first rounding lost. The squares are accumulated through
+        // `mt-hypot-add` rather than built into a list, because this
+        // stack holds sort-and-value PAIRS and there is no arena here
+        // to unpack them into.
+        if (argc < 1) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(stack) < (2 * argc)) {
+            return 0;
+        }
+        long acc = (long) 0;
+        int i = 0;
+        while (i < argc) {
+            if (StSort(stack, argc - i) != EvNumber()) {
+                return 0;
+            }
+            acc = Mathfn.MtHypotAdd(acc, MfDown(StValue(stack, argc - i)));
+            i += 1;
+        }
+        PopCells(stack, 2 * argc);
+        PushEntry(stack, EvNumber(), MfUp(Mathfn.MtHypotRoot(acc)));
         return 1;
     }
     internal static int EvalLog(nome.Port.Cells stack, int argc) {

@@ -2495,10 +2495,7 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 				}
 			}
 			if op == PgHypot() {
-				if port.CellsAt(prog, j+1) != 2 {
-					return EvInvalid()
-				}
-				if evalTwo(stack, op) == 0 {
+				if evalHypot(stack, port.CellsAt(prog, j+1)) == 0 {
 					return EvInvalid()
 				}
 				j += 1
@@ -2850,7 +2847,7 @@ func evalArc(stack *port.Cells, op int32) int32 {
 }
 
 func evalTwo(stack *port.Cells, op int32) int32 {
-	// `pow()`, `atan2()` and the two-argument `hypot()`. ALL THREE
+	// `pow()` and `atan2()`. BOTH
 	// TAKE NUMBERS HERE and not lengths, which §10.6 and §10.7 do
 	// allow: a length is carried at a sixty-fourth of a pixel and
 	// crossing THAT to 65536 is a different boundary with a
@@ -2883,10 +2880,6 @@ func evalTwo(stack *port.Cells, op int32) int32 {
 			}
 		}
 		pushEntry(stack, EvNumber(), mfUp(mathfn.MtPow(mfDown(va), mfDown(vb))))
-		return 1
-	}
-	if op == PgHypot() {
-		pushEntry(stack, EvNumber(), mfUp(mathfn.MtHypot2(mfDown(va), mfDown(vb))))
 		return 1
 	}
 	pushEntry(stack, EvAngle(), mfDegUp(mathfn.MtFromRadians(mathfn.MtAtan2(mfDown(va), mfDown(vb)))))
@@ -2923,6 +2916,37 @@ func evalOne(stack *port.Cells, op int32) int32 {
 		return 0
 	}
 	pushEntry(stack, EvNumber(), mfUp(mathfn.MtLog(mfDown(v))))
+	return 1
+}
+
+func evalHypot(stack *port.Cells, argc int32) int32 {
+	// §10.7's `hypot()` for as many arguments as it is given: `the
+	// square root of the sum of the squares of its arguments`.
+	//
+	// ONE ROOT AND NOT A FOLD, which is `nome.mathfn`'s own
+	// finding: in fixed point `hypot(hypot(a, b), c)` rounds twice
+	// where this rounds once, and the next squaring magnifies what
+	// the first rounding lost. The squares are accumulated through
+	// `mt-hypot-add` rather than built into a list, because this
+	// stack holds sort-and-value PAIRS and there is no arena here
+	// to unpack them into.
+	if argc < 1 {
+		return 0
+	}
+	if port.CellsLen(stack) < (2 * argc) {
+		return 0
+	}
+	var acc int64 = int64(0)
+	var i int32 = 0
+	for i < argc {
+		if stSort(stack, argc-i) != EvNumber() {
+			return 0
+		}
+		acc = mathfn.MtHypotAdd(acc, mfDown(stValue(stack, argc-i)))
+		i += 1
+	}
+	popCells(stack, 2*argc)
+	pushEntry(stack, EvNumber(), mfUp(mathfn.MtHypotRoot(acc)))
 	return 1
 }
 
