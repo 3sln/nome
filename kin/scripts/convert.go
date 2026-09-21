@@ -22,6 +22,7 @@ import (
 	"os"
 
 	"nome/convert"
+	"nome/cssvalues"
 	"nome/cxtable"
 )
 
@@ -1245,9 +1246,9 @@ func main() {
 	{
 		names := []string{"srgb", "srgb-linear", "display-p3", "a98-rgb",
 			"prophoto-rgb", "rec2020", "xyz-d50", "xyz-d65", "lab",
-			"lch", "oklab", "oklch"}
+			"lch", "oklab", "oklch", "display-p3-linear"}
 		ok(int(convert.CvSpCount()) == len(names),
-			"the space graph does not have twelve spaces")
+			"the space graph does not have thirteen spaces")
 		// EVERY SPACE RETURNS EVERY COLOUR, which is the law the whole
 		// graph rests on: a colour converted to any other space and
 		// back is the colour. It needs no reference, it catches a
@@ -1372,7 +1373,8 @@ func main() {
 		} else {
 			tag := map[string]int32{"srgb": 0, "srgb-linear": 1,
 				"display-p3": 2, "a98-rgb": 3, "prophoto-rgb": 4,
-				"rec2020": 5, "xyz-d50": 6, "xyz-d65": 7, "lab": 8,
+				"rec2020": 5, "xyz-d50": 6, "xyz-d65": 7,
+				"display-p3-linear": 12, "lab": 8,
 				"lch": 9, "oklab": 10, "oklch": 11}
 			// INTO THIS MODULE'S UNITS. Lab and LCH are written by CSS
 			// with white at a hundred and carried here with white at
@@ -1496,8 +1498,9 @@ func main() {
 			ok(exact, "white had a chroma, or sRGB blue had a green in"+
 				" a98-rgb")
 			for _, name := range []string{"srgb", "srgb-linear",
-				"display-p3", "a98-rgb", "prophoto-rgb", "rec2020",
-				"xyz-d50", "xyz-d65", "lab", "lch", "oklab", "oklch"} {
+				"display-p3", "display-p3-linear", "a98-rgb",
+				"prophoto-rgb", "rec2020", "xyz-d50", "xyz-d65", "lab",
+				"lch", "oklab", "oklch"} {
 				if verbose {
 					fmt.Printf("    %-13s %.8f  %s\n", name,
 						worst[name], where[name])
@@ -1509,6 +1512,58 @@ func main() {
 				" %d hues powerless\n", scored, len(corpus.Rows),
 				narrow, narrowName, wide, wideName, powerless)
 		}
+	}
+
+	// ------------------------------------ and the parser's names for them
+	//
+	// `nome.cssvalues` carries its own tags for the `color()` spaces,
+	// written for a parser and ordered for one; `nome.convert` carries
+	// twelve, ordered for arithmetic. THE TWO ARE MAPPED BY NAME AND NOT
+	// BY NUMBER, because a shared index between two modules with
+	// different reasons for their order is a coincidence waiting to
+	// break -- and this is the law that would notice it breaking.
+	{
+		byName := map[string]int32{"srgb": 0, "srgb-linear": 1,
+			"display-p3": 2, "a98-rgb": 3, "prophoto-rgb": 4,
+			"rec2020": 5, "xyz-d50": 6, "xyz-d65": 7,
+			"display-p3-linear": 12,
+			// `xyz` IS `xyz-d65` UNDER ANOTHER NAME, which
+			// `nome.cssvalues` already maps at the parse so its table
+			// never holds it twice -- so the arithmetic never sees the
+			// alias and the law is that it resolves to the same tag.
+			"xyz": 7,
+		}
+		missing, names := 0, []string{}
+		for sp := int32(0); sp < cssvalues.CsCount(); sp++ {
+			from, upto := cssvalues.CsAt(sp), cssvalues.CsAt(sp+1)
+			word := make([]byte, 0, upto-from)
+			for i := from; i < upto; i++ {
+				word = append(word, byte(cssvalues.CsByte(i)))
+			}
+			names = append(names, string(word))
+			if _, found := byName[string(word)]; !found {
+				missing++
+			}
+		}
+		ok(missing == 0, fmt.Sprintf("%d of the parser's space keywords"+
+			" have no conversion: %v", missing, names))
+		// AND THE ALIAS RESOLVES, which is the one row of that table
+		// with two names and one meaning.
+		ok(byName[names[cssvalues.CsXyz()]] ==
+			byName[names[cssvalues.CsXyzD65()]],
+			"the parser's `xyz` and `xyz-d65` do not convert alike")
+		// AND THE FOUR PERCEPTUAL SPACES ARE THE DIFFERENCE. `color()`
+		// takes the predefined ones and Lab, LCH, OKLab and OKLCH have
+		// their own functions, so the converter's list is the parser's
+		// less the `xyz` alias plus those four -- and that arithmetic
+		// is the whole relationship between the two lists. IT IS
+		// SCORED rather than assumed because it is what caught
+		// `display-p3-linear` missing.
+		ok(int(convert.CvSpCount())-(len(names)-1) == 4,
+			fmt.Sprintf("the parser knows %d spaces and the converter"+
+				" %d", len(names), convert.CvSpCount()))
+		fmt.Printf("  the parser's %d `color()` keywords all convert,"+
+			" and `xyz` resolves to `xyz-d65`\n", len(names))
 	}
 
 	for _, s := range shown {

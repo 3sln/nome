@@ -20,7 +20,14 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-convert.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in convert cxtable pow lu cells limits; do
+# AND `nome.cssvalues`, WHICH THIS GATE OTHERWISE HAS NO USE FOR. The last
+# law here is that the parser's ten `color()` space keywords and this
+# module's twelve tags are the same spaces under the same names, and a law
+# about two modules agreeing has to be somewhere that can see both. It is
+# here rather than in `bb color` because this is the smaller gate.
+for m in convert cxtable pow lu cells limits csstokens cssvalues \
+         colornames dom tags tree tokens entities cssparse selectors \
+         registry slots; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

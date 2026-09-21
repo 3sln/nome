@@ -1035,14 +1035,26 @@ func CvSpOklch() int32 {
 	return 11
 }
 
+func CvSpDisplayP3Linear() int32 {
+	return 12
+}
+
 func CvSpCount() int32 {
-	// Twelve, and the order is this file's rather than anyone
+	// THIRTEEN, and the thirteenth arrived by being missed.
+	// `display-p3-linear` is a predefined space -- WPT tests it,
+	// Chrome answers for it, and `rec2020-linear` is not one, so
+	// it is not a pattern either -- and it was absent here until
+	// a law comparing this list against `nome.cssvalues`'s asked
+	// whether every keyword the parser knows has a conversion.
+	// It did not.
+	//
+	// The order is this file's rather than anyone
 	// else's: `nome.cssvalues` has its own tags for the same
 	// spaces, written for a parser, and the two are mapped where
 	// they meet rather than made to agree by being the same
 	// number. A shared tag between two modules with different
 	// reasons for their order is a coincidence waiting to break.
-	return 12
+	return 13
 }
 
 func cvLin(space int32, c int32) int32 {
@@ -1089,7 +1101,12 @@ func cvUnlin(space int32, c int32) int32 {
 
 func cvRgbMat(space int32) int32 {
 	// The linear-to-XYZ matrix of an RGB space. `srgb-linear` is
-	// sRGB's, which is the whole of what that space is.
+	// sRGB's and `display-p3-linear` is Display P3's, which is
+	// the whole of what a linear space is: the same primaries
+	// with the transfer function left off.
+	if space == 12 {
+		return cxtable.CxDisplayP3ToXyz()
+	}
 	if space == 2 {
 		return cxtable.CxDisplayP3ToXyz()
 	}
@@ -1107,6 +1124,9 @@ func cvRgbMat(space int32) int32 {
 
 func cvRgbInv(space int32) int32 {
 	// And the inverse.
+	if space == 12 {
+		return cxtable.CxXyzToDisplayP3()
+	}
 	if space == 2 {
 		return cxtable.CxXyzToDisplayP3()
 	}
@@ -1416,9 +1436,9 @@ func Probe() int32 {
 	// inside every gamut at the start and the end whatever
 	// happens in between.
 	var pf int32 = 0
-	for pf < 12 {
+	for pf < 13 {
 		var pv int32 = 0
-		for pv < 12 {
+		for pv < 13 {
 			acc = (acc * 31) + (CvConvert(pf, pv, 0, 2796202, 11184810, 16777216) + 1)
 			acc = (acc * 31) + (CvConvert(pf, pv, 1, 2796202, 11184810, 16777216) + 1)
 			acc = (acc * 31) + (CvConvert(pf, pv, 2, 2796202, 11184810, 16777216) + 1)

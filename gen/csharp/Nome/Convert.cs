@@ -972,14 +972,25 @@ public static class Convert {
     public static int CvSpOklch() {
         return 11;
     }
+    public static int CvSpDisplayP3Linear() {
+        return 12;
+    }
     public static int CvSpCount() {
-        // Twelve, and the order is this file's rather than anyone
+        // THIRTEEN, and the thirteenth arrived by being missed.
+        // `display-p3-linear` is a predefined space -- WPT tests it,
+        // Chrome answers for it, and `rec2020-linear` is not one, so
+        // it is not a pattern either -- and it was absent here until
+        // a law comparing this list against `nome.cssvalues`'s asked
+        // whether every keyword the parser knows has a conversion.
+        // It did not.
+        // 
+        // The order is this file's rather than anyone
         // else's: `nome.cssvalues` has its own tags for the same
         // spaces, written for a parser, and the two are mapped where
         // they meet rather than made to agree by being the same
         // number. A shared tag between two modules with different
         // reasons for their order is a coincidence waiting to break.
-        return 12;
+        return 13;
     }
     internal static int CvLin(int space, int c) {
         // A component of an RGB space to a linear-light one. The
@@ -1023,7 +1034,12 @@ public static class Convert {
     }
     internal static int CvRgbMat(int space) {
         // The linear-to-XYZ matrix of an RGB space. `srgb-linear` is
-        // sRGB's, which is the whole of what that space is.
+        // sRGB's and `display-p3-linear` is Display P3's, which is
+        // the whole of what a linear space is: the same primaries
+        // with the transfer function left off.
+        if (space == 12) {
+            return Cxtable.CxDisplayP3ToXyz();
+        }
         if (space == 2) {
             return Cxtable.CxDisplayP3ToXyz();
         }
@@ -1040,6 +1056,9 @@ public static class Convert {
     }
     internal static int CvRgbInv(int space) {
         // And the inverse.
+        if (space == 12) {
+            return Cxtable.CxXyzToDisplayP3();
+        }
         if (space == 2) {
             return Cxtable.CxXyzToDisplayP3();
         }
@@ -1342,9 +1361,9 @@ public static class Convert {
         // inside every gamut at the start and the end whatever
         // happens in between.
         int pf = 0;
-        while (pf < 12) {
+        while (pf < 13) {
             int pv = 0;
-            while (pv < 12) {
+            while (pv < 13) {
                 acc = (acc * 31) + (CvConvert(pf, pv, 0, 2796202, 11184810, 16777216) + 1);
                 acc = (acc * 31) + (CvConvert(pf, pv, 1, 2796202, 11184810, 16777216) + 1);
                 acc = (acc * 31) + (CvConvert(pf, pv, 2, 2796202, 11184810, 16777216) + 1);

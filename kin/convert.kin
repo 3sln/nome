@@ -1041,15 +1041,24 @@
 (defn ^:pub ^I32 cv-sp-lch [] (return 9))
 (defn ^:pub ^I32 cv-sp-oklab [] (return 10))
 (defn ^:pub ^I32 cv-sp-oklch [] (return 11))
+(defn ^:pub ^I32 cv-sp-display-p3-linear [] (return 12))
 
 (defn ^:pub ^I32 cv-sp-count []
-  (comment "Twelve, and the order is this file's rather than anyone")
+  (comment "THIRTEEN, and the thirteenth arrived by being missed.")
+  (comment "`display-p3-linear` is a predefined space -- WPT tests it,")
+  (comment "Chrome answers for it, and `rec2020-linear` is not one, so")
+  (comment "it is not a pattern either -- and it was absent here until")
+  (comment "a law comparing this list against `nome.cssvalues`'s asked")
+  (comment "whether every keyword the parser knows has a conversion.")
+  (comment "It did not.")
+  (comment "")
+  (comment "The order is this file's rather than anyone")
   (comment "else's: `nome.cssvalues` has its own tags for the same")
   (comment "spaces, written for a parser, and the two are mapped where")
   (comment "they meet rather than made to agree by being the same")
   (comment "number. A shared tag between two modules with different")
   (comment "reasons for their order is a coincidence waiting to break.")
-  (return 12))
+  (return 13))
 
 (defn ^I32 cv-lin [^I32 space ^I32 c]
   (comment "A component of an RGB space to a linear-light one. The")
@@ -1083,7 +1092,11 @@
 
 (defn ^I32 cv-rgb-mat [^I32 space]
   (comment "The linear-to-XYZ matrix of an RGB space. `srgb-linear` is")
-  (comment "sRGB's, which is the whole of what that space is.")
+  (comment "sRGB's and `display-p3-linear` is Display P3's, which is")
+  (comment "the whole of what a linear space is: the same primaries")
+  (comment "with the transfer function left off.")
+  (if (== space 12)
+    (return (cx-display-p3-to-xyz)))
   (if (== space 2)
     (return (cx-display-p3-to-xyz)))
   (if (== space 3)
@@ -1096,6 +1109,8 @@
 
 (defn ^I32 cv-rgb-inv [^I32 space]
   (comment "And the inverse.")
+  (if (== space 12)
+    (return (cx-xyz-to-display-p3)))
   (if (== space 2)
     (return (cx-xyz-to-display-p3)))
   (if (== space 3)
@@ -1394,9 +1409,9 @@
     (comment "inside every gamut at the start and the end whatever")
     (comment "happens in between.")
     (let [^:mut ^I32 pf 0]
-      (while (< pf 12)
+      (while (< pf 13)
         (do (let [^:mut ^I32 pv 0]
-              (while (< pv 12)
+              (while (< pv 13)
                 (do (set acc (+ (* acc 31)
                                 (+ (cv-convert pf pv 0 2796202 11184810
                                                16777216) 1)))

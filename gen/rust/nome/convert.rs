@@ -971,14 +971,25 @@ pub fn cv_sp_oklab() -> i32 {
 pub fn cv_sp_oklch() -> i32 {
     return 11;
 }
+pub fn cv_sp_display_p3_linear() -> i32 {
+    return 12;
+}
 pub fn cv_sp_count() -> i32 {
-    // Twelve, and the order is this file's rather than anyone
+    // THIRTEEN, and the thirteenth arrived by being missed.
+    // `display-p3-linear` is a predefined space -- WPT tests it,
+    // Chrome answers for it, and `rec2020-linear` is not one, so
+    // it is not a pattern either -- and it was absent here until
+    // a law comparing this list against `nome.cssvalues`'s asked
+    // whether every keyword the parser knows has a conversion.
+    // It did not.
+    // 
+    // The order is this file's rather than anyone
     // else's: `nome.cssvalues` has its own tags for the same
     // spaces, written for a parser, and the two are mapped where
     // they meet rather than made to agree by being the same
     // number. A shared tag between two modules with different
     // reasons for their order is a coincidence waiting to break.
-    return 12;
+    return 13;
 }
 pub(crate) fn cv_lin(space: i32, c: i32) -> i32 {
     // A component of an RGB space to a linear-light one. The
@@ -1022,7 +1033,12 @@ pub(crate) fn cv_unlin(space: i32, c: i32) -> i32 {
 }
 pub(crate) fn cv_rgb_mat(space: i32) -> i32 {
     // The linear-to-XYZ matrix of an RGB space. `srgb-linear` is
-    // sRGB's, which is the whole of what that space is.
+    // sRGB's and `display-p3-linear` is Display P3's, which is
+    // the whole of what a linear space is: the same primaries
+    // with the transfer function left off.
+    if space == 12 {
+        return cx_display_p3_to_xyz();
+    }
     if space == 2 {
         return cx_display_p3_to_xyz();
     }
@@ -1039,6 +1055,9 @@ pub(crate) fn cv_rgb_mat(space: i32) -> i32 {
 }
 pub(crate) fn cv_rgb_inv(space: i32) -> i32 {
     // And the inverse.
+    if space == 12 {
+        return cx_xyz_to_display_p3();
+    }
     if space == 2 {
         return cx_xyz_to_display_p3();
     }
@@ -1341,9 +1360,9 @@ pub fn probe() -> i32 {
     // inside every gamut at the start and the end whatever
     // happens in between.
     let mut pf: i32 = 0;
-    while pf < 12 {
+    while pf < 13 {
         let mut pv: i32 = 0;
-        while pv < 12 {
+        while pv < 13 {
             acc = (acc * 31) + (cv_convert(pf, pv, 0, 2796202, 11184810, 16777216) + 1);
             acc = (acc * 31) + (cv_convert(pf, pv, 1, 2796202, 11184810, 16777216) + 1);
             acc = (acc * 31) + (cv_convert(pf, pv, 2, 2796202, 11184810, 16777216) + 1);

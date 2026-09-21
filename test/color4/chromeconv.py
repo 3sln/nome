@@ -28,8 +28,9 @@ import tempfile
 
 CHROME = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
-SPACES = ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb",
-          "rec2020", "xyz-d50", "xyz-d65", "lab", "lch", "oklab", "oklch"]
+SPACES = ["srgb", "srgb-linear", "display-p3", "display-p3-linear",
+          "a98-rgb", "prophoto-rgb", "rec2020", "xyz-d50", "xyz-d65",
+          "lab", "lch", "oklab", "oklch"]
 
 # SOURCES IN EVERY KIND OF SPACE, because a conversion out of Lab is not
 # the conversion into it run backwards: they meet different halves of the
@@ -41,6 +42,7 @@ SOURCES = [
     ("srgb", [0.9, 0.1, 0.35]), ("srgb", [1, 0.5, 0]),
     ("srgb", [0.004, 0.002, 0.001]),
     ("srgb-linear", [0.1, 0.5, 0.9]),
+    ("display-p3-linear", [0.2, 0.6, 0.3]),
     ("display-p3", [0.2, 0.7, 0.4]), ("display-p3", [1, 0, 0]),
     ("a98-rgb", [0.4, 0.5, 0.6]),
     ("prophoto-rgb", [0.3, 0.6, 0.2]),
