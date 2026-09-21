@@ -1,0 +1,152 @@
+;; The arithmetic the colour conversions are made of, at their own scale.
+;;
+;; css-color-4 §14 is a chain of matrices and two shapes of non-polynomial:
+;; a cube root, for Lab and for OKLab, and a power, for every RGB space's
+;; transfer function. `nome.pow` has both and NEITHER AT THE RIGHT SCALE,
+;; which is the finding D446 records and is the whole reason this module
+;; exists rather than a few more functions in that one.
+;;
+;; AT 2^24, AND THE NUMBER COMES FROM CHROME RATHER THAN FROM TASTE. A
+;; converted colour serialises to SIX SIGNIFICANT DIGITS -- ask a browser
+;; what `color-mix(in lab, red, blue)` computes to and it answers
+;; `lab(41.9277 74.5607 -21.0676)`, whose last place is 1e-4 of an L, and
+;; `L = 116·cbrt(t) - 16` turns one unit of a cube root into 116 of them.
+;; At `nome.pow`'s 65536 that is 1.8e-3, seventeen times too coarse. At
+;; 2^24 it is 6.9e-6, which leaves a factor of fourteen for everything
+;; that happens after the root. Painting wants the same: a 16-bit PDF
+;; sample is 1.5e-5.
+;;
+;; A POWER OF TWO AND NOT THE VALUE LAYER'S MILLION, because every
+;; algorithm here halves: a cube root bisects, a logarithm squares, an
+;; exponential takes roots. A decimal scale would round twice where this
+;; rounds once. The value layer's `one` is a million because CSS
+;; serialises in decimal, and the two meet at the boundary with a single
+;; rounded division rather than throughout.
+;;
+;; SPEC §7.1 rule 1 asks a module that mixes scales to say so and say why.
+;; This one mixes three: its own 2^24, `nome.cxtable`'s 2^28 for a matrix
+;; coefficient -- finer than the values it multiplies, which is the right
+;; way round -- and the value layer's million at the edges.
+(ns nome.convert
+  (:require [nome.lang :refer [I32 I64 i64 i32]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 cv-one []
+  (comment "What a value of one comes back as, and the scale every")
+  (comment "component in this module is read at.")
+  (return 16777216))
+
+(defn ^:pub ^I32 cv-max []
+  (comment "SIXTY-FOUR OF ONE, which is the domain every function here")
+  (comment "accepts and is stated beside the error each one admits, per")
+  (comment "SPEC §7.1 rule 6. A component out of gamut reaches four --")
+  (comment "`color(srgb 400% 0 0)` is exactly that -- and an XYZ or an")
+  (comment "LMS value in gamut does not reach two, so sixty-four is")
+  (comment "sixteen times the largest question anyone here can ask. It")
+  (comment "is not larger because the domain buys precision: see")
+  (comment "`cv-root3`, where the two trade directly.")
+  (return 1073741824))
+
+(defn ^I32 cv-root3 [^I64 v]
+  (comment "The integer nearest `one * cbrt(v/one)` for a `v` between")
+  (comment "nothing and `cv-max`.")
+  (comment "")
+  (comment "BY BISECTION, for SPEC §7's reason -- `cbrt` is a")
+  (comment "floating-point function and four languages round it four")
+  (comment "ways at the last bit -- but NOT `po-root3`'s bisection, and")
+  (comment "the difference is the whole reason this function exists.")
+  (comment "That one compares `r^3` against `v * one * one`, which is")
+  (comment "exact and which costs the scale: at 2^20 the domain is 8,")
+  (comment "and at 2^24 it is 0.002. An i64 holds `one^3` and no more.")
+  (comment "")
+  (comment "SO THE CUBE IS NEVER FORMED. The comparison is made a")
+  (comment "factor of `one` down -- `q * r` against `v * one`, where")
+  (comment "`q` is `r^2` -- and `q` is kept EIGHT BITS FINER than the")
+  (comment "scale so that the one rounding it costs is small. The error")
+  (comment "that buys is `one / (6 * 256 * r)` of a unit: six")
+  (comment "ten-thousandths at a value of one, and still under a unit")
+  (comment "at a value of a thousand-millionth. The domain and those")
+  (comment "eight bits are the same budget spent twice, which is why")
+  (comment "`cv-max` is sixty-four and not larger.")
+  (if (<= v (i64 0))
+    (return 0))
+  (let [^I64 rhs (* v (* (i64 65536) (i64 65536)))
+        ^:mut ^I64 lo (i64 0)
+        ^:mut ^I64 hi (i64 67108864)]
+    (comment "67108864 is four of one, which is the cube root of the")
+    (comment "sixty-four `cv-max` allows, so the bisection's top is the")
+    (comment "domain's top and neither is chosen independently.")
+    (while (< lo hi)
+      (do (let [^I64 mid (quot (+ (+ lo hi) (i64 1)) (i64 2))
+                ^I64 q (quot (+ (* mid mid) (i64 32768)) (i64 65536))]
+            (if (> (* q mid) rhs)
+              (set hi (- mid (i64 1)))
+              (set lo mid)))))
+    (comment "AND THEN ROUNDED RATHER THAN LEFT ON THE FLOOR, §7.1 rule")
+    (comment "4, by the same test `po-root3` uses and scaled the same")
+    (comment "way down: `8(rhs - sq*lo) >= 12sq + (1536lo + 256)/one`,")
+    (comment "which is `8(v*one^2 - lo^3) >= 12lo^2 + 6lo + 1` with")
+    (comment "every term divided by `one` and by the eight bits.")
+    (let [^I64 sq (quot (+ (* lo lo) (i64 32768)) (i64 65536))
+          ^I64 d (- rhs (* sq lo))]
+      (comment "`sq` AND NOT A SECOND `q`, because C# refuses a local")
+      (comment "that shadows one in an enclosing scope even where the")
+      (comment "two cannot overlap -- and the bisection above has a `q`.")
+      (if (>= (* d (i64 8))
+              (+ (* (i64 12) sq)
+                 (quot (+ (* (i64 1536) lo) (i64 256)) (i64 16777216))))
+        (return (i32 (+ lo (i64 1))))))
+    (return (i32 lo))))
+
+(defn ^:pub ^I32 cv-cbrt [^I32 v]
+  (comment "The cube root of a value, as a value: `cbrt(v/one)` times")
+  (comment "one, for `v` anywhere in an i32 and of either sign.")
+  (comment "")
+  (comment "ODD, LIKE `po-cbrt` AND FOR THE SAME REASON. A cube root is")
+  (comment "defined for a negative and a square root is not, and")
+  (comment "OKLab's LMS goes negative for a colour outside the gamut --")
+  (comment "so nothing would be a wrong answer there and not an absent")
+  (comment "one.")
+  (comment "")
+  (comment "AND SATURATING AT `cv-max` rather than refusing, which is")
+  (comment "rule 6's other half. Sixty-four of one is sixteen times the")
+  (comment "largest question a colour asks, so a caller past it has")
+  (comment "already lost the argument and a saturated answer keeps the")
+  (comment "monotonicity every caller here relies on.")
+  (let [^:mut ^I64 m (i64 v)
+        ^:mut ^I32 sign 1]
+    (if (< m (i64 0))
+      (do (set sign -1)
+          (set m (- (i64 0) m))))
+    (if (> m (i64 1073741824))
+      (set m (i64 1073741824)))
+    (return (* sign (cv-root3 m)))))
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate. The bisection runs in an i64 and")
+  (comment "its comparison is a product of two of them, which is where")
+  (comment "four languages could part company -- so this is walked")
+  (comment "rather than sampled at the ends.")
+  (comment "")
+  (comment "AND THE WALK IS GEOMETRIC, as many samples on a millionth")
+  (comment "of one as on sixty of them, because the split comparison's")
+  (comment "error is `one / (6 * 256 * r)` and so lives at the bottom of")
+  (comment "the domain. An even walk of sixty-four would visit the")
+  (comment "interesting part almost never.")
+  (let [^:mut ^I32 acc 7919
+        ^:mut ^I32 v 1]
+    (while (<= v 1073741824)
+      (do (set acc (+ (* acc 31) (+ (cv-cbrt v) 1)))
+          (set acc (+ (* acc 31) (+ (cv-cbrt (- 0 v)) 1)))
+          (set v (+ v (+ (quot v 64) 1)))))
+    (comment "And the ends, which are the one place the domain is not")
+    (comment "the type: past `cv-max` the answer saturates, and the")
+    (comment "bottom of an i32 is the value whose magnitude an i64")
+    (comment "negation would have to be careful with.")
+    (set acc (+ (* acc 31) (+ (cv-cbrt 0) 1)))
+    (set acc (+ (* acc 31) (+ (cv-cbrt 2147483647) 1)))
+    (set acc (+ (* acc 31) (+ (cv-cbrt (- (- 0 2147483647) 1)) 1)))
+    (set acc (+ (* acc 31) (+ (cv-one) 1)))
+    (set acc (+ (* acc 31) (+ (cv-max) 1)))
+    (return acc)))

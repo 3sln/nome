@@ -195,6 +195,9 @@
 
   cxtable {:doc "Are the colour conversion matrices what a matrix has to be?"
            :task (apply shell "kin/scripts/cxtable" (concat *command-line-args* ["" ""]))}
+
+  convert {:doc "The colour conversions' own arithmetic, at their own scale"
+           :task (apply shell "kin/scripts/convert" (concat *command-line-args* ["" ""]))}
   transform {:doc "A transformed box's corners, css-transforms-1"
              :task (apply shell "kin/scripts/transform" (concat *command-line-args* ["" ""]))}
   clip {:doc "A clip-path's shape, css-masking-1 and css-shapes-1"
