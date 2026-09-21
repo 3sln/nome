@@ -1238,6 +1238,17 @@ a square root — still has to be computed, and the rule is:
    exponential and 0.000301 on a power; `nome.trig`'s tangent is within
    0.00067 of itself. A bound that is stated and tested is a contract; one
    that is assumed is a bug waiting for a different machine.
+6. **And so is the domain.** A bound is only half a contract: it says how
+   wrong the answer may be and not which questions may be asked. `nome.pow`'s
+   `po-pow` takes a base **at most one**, returning one above it, which is
+   right for the gradient hint it was written for and silently wrong for a
+   cube root of anything brighter than a white point — and nothing said so,
+   because the accuracy was written down as a number and the domain was not
+   written down at all. **Every function here states the range it accepts in
+   the same breath as the error it admits**, and a caller outside that range
+   is refused or saturated rather than answered. A limit that is documented
+   only by the caller it was written for stops being documented the moment
+   there is a second caller.
 
 **What this buys is the identity gate.** A float anywhere in the chain would
 make the four arms' agreement a matter of luck on each platform's libm, and
