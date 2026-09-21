@@ -15,6 +15,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/big"
@@ -1275,6 +1276,178 @@ func main() {
 		fmt.Printf("  sRGB white is white in every RGB space within"+
 			" %.9f, Lab L %.8f, OKLab L %.8f\n", wwhite,
 			float64(labL)/float64(one), float64(okL)/float64(one))
+	}
+
+	// ------------------------------------------------ against a browser
+	//
+	// Everything above scores `nome.convert` against css-color-4's
+	// algorithm written out again in this file, which proves the
+	// arithmetic and NOT the reading: a formula transcribed wrongly here
+	// and implemented to match is self-consistent and wrong. So the last
+	// law is a second implementation -- Chrome, in doubles -- asked
+	// through the only question CSS has for a conversion,
+	// `color-mix(in <space>, C 100%, C 0%)`.
+	//
+	// IT BOUNDS AND DOES NOT SETTLE, which is a decision (D446) and not
+	// a concession. Chrome prints six significant digits out of binary
+	// floating point; where the last place differs neither is wrong, and
+	// the gate states an error rather than counting a match.
+	{
+		type row struct {
+			From string     `json:"from"`
+			In   []float64  `json:"in"`
+			To   string     `json:"to"`
+			Out  []*float64 `json:"out"`
+		}
+		var corpus struct {
+			Rows []row `json:"rows"`
+		}
+		raw, err := os.ReadFile(os.Args[1] +
+			"/test/color4/chromeconv.json")
+		if err != nil {
+			fmt.Println("  SKIP no chromeconv.json")
+		} else if err := json.Unmarshal(raw, &corpus); err != nil {
+			ok(false, "chromeconv.json does not parse")
+		} else {
+			tag := map[string]int32{"srgb": 0, "srgb-linear": 1,
+				"display-p3": 2, "a98-rgb": 3, "prophoto-rgb": 4,
+				"rec2020": 5, "xyz-d50": 6, "xyz-d65": 7, "lab": 8,
+				"lch": 9, "oklab": 10, "oklch": 11}
+			// INTO THIS MODULE'S UNITS. Lab and LCH are written by CSS
+			// with white at a hundred and carried here with white at
+			// one (D457), and a polar hue is written in degrees and
+			// carried here as a fraction of a turn (D456).
+			into := func(space string, i int, x float64) float64 {
+				if space == "lab" || space == "lch" {
+					if i < 2 || space == "lab" {
+						return x / 100
+					}
+				}
+				if (space == "lch" || space == "oklch") && i == 2 {
+					return x / 360
+				}
+				return x
+			}
+			// SCORED PER SPACE, because two of the twelve diverge by
+			// thirty times what the other ten do and for a reason
+			// that is not the arithmetic's. a98-rgb has NO LINEAR
+			// FOOT (D451) and ProPhoto's is short, so a component
+			// near nothing is raised to a power whose slope there is
+			// eighteen hundred: Chrome's matrices are out by about
+			// 3e-5 -- its sRGB white does not quite map to the D65
+			// white point -- and 3e-5 of linear light becomes 0.0087
+			// of an encoded a98 component.
+			//
+			// AND WHERE THE TWO DIVERGE, THE EVIDENCE POINTS AT THE
+			// BROWSER. White in Lab is `a = 0, b = 0` exactly here
+			// and 0.0001881 there; sRGB blue in a98-rgb has exactly
+			// no green here, because the two spaces share a blue
+			// primary and their blue columns are therefore parallel,
+			// and -0.0086929 there. Neither is a rounding. nome's
+			// matrices are css-color-4's own rationals to the last
+			// bit `bb cxtable` can hold.
+			worst := map[string]float64{}
+			where := map[string]string{}
+			powerless, scored := 0, 0
+			for _, r := range corpus.Rows {
+				from, okf := tag[r.From]
+				to, okt := tag[r.To]
+				if !okf || !okt || len(r.In) != 3 || len(r.Out) != 3 {
+					ok(false, "a row of chromeconv.json is malformed")
+					break
+				}
+				var c [3]int32
+				for i := 0; i < 3; i++ {
+					c[i] = int32(math.Round(into(r.From, i, r.In[i]) *
+						float64(one)))
+				}
+				for i := 0; i < 3; i++ {
+					if r.Out[i] == nil {
+						// THE HUE IS `none` AND THE CHROMA SAYS WHY.
+						// css-color-4 makes a polar hue powerless
+						// when there is no chroma, and `none` is not
+						// a number a kin function can return -- so
+						// the law is that the CHROMA is small there,
+						// which is the same statement with a number
+						// in it.
+						powerless++
+						ch := float64(convert.CvConvert(from, to, 1,
+							c[0], c[1], c[2])) / float64(one)
+						if math.Abs(ch) > 0.01 {
+							ok(false, fmt.Sprintf("a powerless hue had"+
+								" a chroma of %.6f", ch))
+						}
+						continue
+					}
+					g := float64(convert.CvConvert(from, to, int32(i),
+						c[0], c[1], c[2])) / float64(one)
+					w := into(r.To, i, *r.Out[i])
+					d := math.Abs(g - w)
+					if i == 2 && (r.To == "lch" || r.To == "oklch") {
+						// A HUE WRAPS, so 0.999 and 0.001 are two
+						// thousandths apart and not nine hundred and
+						// ninety-eight.
+						if d > 0.5 {
+							d = 1 - d
+						}
+					}
+					scored++
+					if d > worst[r.To] {
+						worst[r.To] = d
+						where[r.To] = fmt.Sprintf("%s %v component %d:"+
+							" %.7f against %.7f", r.From, r.In, i, g, w)
+					}
+				}
+			}
+			steep := map[string]bool{"a98-rgb": true,
+				"prophoto-rgb": true}
+			wideName, wide := "", 0.0
+			narrowName, narrow := "", 0.0
+			for name, d := range worst {
+				if steep[name] {
+					if d > wide {
+						wide, wideName = d, name
+					}
+				} else if d > narrow {
+					narrow, narrowName = d, name
+				}
+			}
+			// THREE PARTS IN TEN THOUSAND for the ten spaces without a
+			// near-zero amplifier, and ONE PART IN A HUNDRED for the
+			// two with one. Both are stated rather than derived,
+			// because what they measure is two implementations of the
+			// same specification in different arithmetic, and the
+			// distance between them is a fact about the pair.
+			ok(narrow < 0.0003, fmt.Sprintf("a conversion is out by"+
+				" %.9f at %s -- %s", narrow, narrowName,
+				where[narrowName]))
+			ok(wide < 0.01, fmt.Sprintf("a conversion is out by %.9f"+
+				" at %s -- %s", wide, wideName, where[wideName]))
+			// AND THE EVIDENCE, which is what makes the two numbers
+			// above a bound rather than an excuse: the colours whose
+			// answers are EXACT by construction are exact here.
+			exact := convert.CvConvert(0, 8, 1, int32(one), int32(one),
+				int32(one)) == 0 &&
+				convert.CvConvert(0, 8, 2, int32(one), int32(one),
+					int32(one)) == 0 &&
+				convert.CvConvert(0, 3, 1, 0, 0, int32(one)) == 0 &&
+				convert.CvConvert(0, 3, 0, 0, 0, int32(one)) == 0
+			ok(exact, "white had a chroma, or sRGB blue had a green in"+
+				" a98-rgb")
+			for _, name := range []string{"srgb", "srgb-linear",
+				"display-p3", "a98-rgb", "prophoto-rgb", "rec2020",
+				"xyz-d50", "xyz-d65", "lab", "lch", "oklab", "oklch"} {
+				if verbose {
+					fmt.Printf("    %-13s %.8f  %s\n", name,
+						worst[name], where[name])
+				}
+			}
+			fmt.Printf("  against a browser: %d components of %d rows,"+
+				" within %.8f of white for ten spaces (worst %s) and"+
+				" %.8f for the two with a steep foot (worst %s);"+
+				" %d hues powerless\n", scored, len(corpus.Rows),
+				narrow, narrowName, wide, wideName, powerless)
+		}
 	}
 
 	for _, s := range shown {

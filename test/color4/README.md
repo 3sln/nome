@@ -146,3 +146,38 @@ for f in color-computed color-computed-hex-color color-computed-named-color \
 done
 test/color4/extract.py > test/color4/color4.json
 ```
+
+## `chromeconv.json` — a second implementation, not a second authority
+
+324 rows written by `chromeconv.py`, which asks a browser what each of
+twenty-seven colours is in each of twelve spaces. The question is
+`color-mix(in <space>, C 100%, C 0%)`, because that is the only way CSS has
+of asking for a conversion, and the answer is read back out of
+`getComputedStyle`.
+
+**It bounds and does not settle**, which is a decision rather than a
+concession (D446). css-color-4 §14 specifies the conversions as arithmetic,
+so the specification has already answered and D375's rule cuts the other
+way: what a browser adds is a second implementation of the same arithmetic
+in floating point, which is the only thing that can say whether an integer
+engine's answers are where they should be rather than merely
+self-consistent.
+
+**Ten of the twelve spaces agree to 2.7e-4 of white and two agree to
+8.7e-3**, and the two are `a98-rgb` and `prophoto-rgb` — the spaces whose
+transfer function is steep near nothing, where a linear error of 3e-5
+becomes an encoded error of 0.0087.
+
+**Where the two diverge, the evidence points at the browser.** White in Lab
+has `a = 0` exactly here and 0.0001881 there; sRGB blue has exactly no green
+in `a98-rgb` here, because the two spaces share a blue primary and their
+blue columns are therefore parallel, and -0.0086929 there; and sRGB white is
+the D65 white point exactly here where Chrome's Y for it is 0.999965. None
+of those is a rounding.
+
+**Nine rows have a `none` hue**, which is css-color-4's powerless rule and
+is the corpus's own statement of something the arithmetic cannot make:
+nought is a number and `none` is not.
+
+Regenerating it needs a browser, which is why it is committed rather than
+computed by the gate — and why it is not in `bb tables`.
