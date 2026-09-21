@@ -309,6 +309,189 @@
       (return 0))
     (return (cv-exp2 (i32 scaled)))))
 
+;; ------------------------------------------------- the transfer functions
+;;
+;; css-color-4 §14 gives each RGB space a pair: one function from the
+;; component a stylesheet writes to a LINEAR-LIGHT one a matrix can
+;; multiply, and one back. Four shapes cover six spaces -- sRGB and Display
+;; P3 share theirs, and `srgb-linear` and the three `xyz` spaces have none.
+;;
+;; EVERY ONE OF THEM IS SIGN-SYMMETRIC. The specification applies the
+;; function to the magnitude and puts the sign back, so a negative
+;; component -- which is every out-of-gamut colour -- goes through the same
+;; curve reflected. `cv-powr` refuses a negative base for exactly this
+;; reason: the caller owns the sign and this is the caller.
+;;
+;; AND ALMOST EVERY CONSTANT IS AN EXACT RATIONAL, so almost nothing here
+;; is rounded before it is used. 12.92 is 323/25, 1.055 is 211/200, 0.055
+;; is 11/200, 0.04045 is 809/20000, 0.0031308 is 31308/10^7, and the
+;; exponents are 12/5, 5/12, 563/256, 256/563, 9/5, 5/9, 20/9 and 9/20 --
+;; which is why `cv-powq` takes a ratio rather than a value, since not one
+;; of those is exact at 2^24 and the rounding is avoidable rather than
+;; inherent. THE TWO EXCEPTIONS ARE REC.2020's alpha and beta, which the
+;; specification prints as decimals because they are defined by the curve
+;; being continuous rather than by a ratio.
+
+(defn ^I64 cv-rat [^I64 v ^I64 num ^I64 den]
+  (comment "`v * num / den`, rounded half away from zero -- the one")
+  (comment "shape every constant below is applied with, so the rounding")
+  (comment "rule lives in one place rather than in eight.")
+  (let [^I64 p (* v num)]
+    (if (< p (i64 0))
+      (return (quot (- (* p (i64 2)) den) (* den (i64 2)))))
+    (return (quot (+ (* p (i64 2)) den) (* den (i64 2))))))
+
+(defn ^:pub ^I32 cv-powq [^I32 base ^I32 num ^I32 den]
+  (comment "`base` to the power of `num/den`, the exponent an EXACT")
+  (comment "ratio rather than a value. Every exponent css-color-4 asks")
+  (comment "for is one -- 12/5 and 5/12 for sRGB and Display P3, 563/256")
+  (comment "and 256/563 for a98, 9/5 and 5/9 for ProPhoto, 20/9 and 9/20")
+  (comment "for Rec.2020 -- and not one of them is exact at 2^24, so a")
+  (comment "scaled exponent would round before it was used. Here the")
+  (comment "only rounding is of the product, once.")
+  (if (<= base 0)
+    (return 0))
+  (if (== num 0)
+    (return 16777216))
+  (if (== base 16777216)
+    (return 16777216))
+  (let [^I64 p (* (i64 (cv-log2 base)) (i64 num))
+        ^:mut ^I64 scaled (i64 0)]
+    (if (< p (i64 0))
+      (set scaled (quot (- (* p (i64 2)) (i64 den)) (* (i64 2) (i64 den))))
+      (set scaled (quot (+ (* p (i64 2)) (i64 den)) (* (i64 2) (i64 den)))))
+    (if (> scaled (i64 100663296))
+      (return 1073741824))
+    (if (< scaled (i64 -419430400))
+      (return 0))
+    (return (cv-exp2 (i32 scaled)))))
+
+(defn ^:pub ^I32 cv-rec-alpha []
+  (comment "Rec.2020's alpha, 1.09929682680944 -- printed as a decimal")
+  (comment "by BT.2020 and by css-color-4 because it is defined by the")
+  (comment "two pieces of the curve meeting, not by a ratio.")
+  (return 18443140))
+
+(defn ^:pub ^I32 cv-rec-beta []
+  (comment "Rec.2020's beta, 0.018053968510807, where they meet.")
+  (return 302895))
+
+(defn ^:pub ^I32 cv-srgb-to-linear [^I32 c]
+  (comment "css-color-4 §14: a component of sRGB or of Display P3 to a")
+  (comment "linear-light one. `|c| <= 0.04045` takes the straight foot,")
+  (comment "`c/12.92`, and everything above takes")
+  (comment "`((|c| + 0.055)/1.055)^2.4`.")
+  (comment "")
+  (comment "THE THRESHOLD IS COMPARED AS A RATIONAL and never rounded:")
+  (comment "0.04045 is 809/20000, so the question is whether")
+  (comment "`20000|c| <= 809·one`, which is exact in an i64. The foot")
+  (comment "is `25/323` and the shoulder's shift is `(200|c| + 11·one)")
+  (comment "/211`, both exact for the same reason.")
+  (let [^:mut ^I64 m (i64 c)
+        ^:mut ^I32 sign 1]
+    (if (< m (i64 0))
+      (do (set sign -1)
+          (set m (- (i64 0) m))))
+    (if (<= (* m (i64 20000)) (* (i64 809) (i64 16777216)))
+      (return (* sign (i32 (cv-rat m (i64 25) (i64 323))))))
+    (let [^I64 t (cv-rat (+ (* m (i64 200)) (* (i64 11) (i64 16777216)))
+                         (i64 1) (i64 211))]
+      (return (* sign (cv-powq (i32 t) 12 5))))))
+
+(defn ^:pub ^I32 cv-srgb-from-linear [^I32 c]
+  (comment "And back: `|c| > 0.0031308` takes")
+  (comment "`1.055·|c|^(1/2.4) - 0.055`, and the foot below it takes")
+  (comment "`12.92·c`. 0.0031308 is 31308/10^7 and the shoulder is")
+  (comment "`(211·x - 11·one)/200`, both exact.")
+  (let [^:mut ^I64 m (i64 c)
+        ^:mut ^I32 sign 1]
+    (if (< m (i64 0))
+      (do (set sign -1)
+          (set m (- (i64 0) m))))
+    (if (<= (* m (i64 10000000)) (* (i64 31308) (i64 16777216)))
+      (return (* sign (i32 (cv-rat m (i64 323) (i64 25))))))
+    (let [^I64 x (i64 (cv-powq (i32 m) 5 12))]
+      (return (* sign (i32 (cv-rat (- (* x (i64 211))
+                                      (* (i64 11) (i64 16777216)))
+                                   (i64 1) (i64 200))))))))
+
+(defn ^:pub ^I32 cv-a98-to-linear [^I32 c]
+  (comment "a98-rgb has no foot and one exponent, 563/256 -- which is")
+  (comment "the Adobe RGB (1998) specification's own way of writing 2.2,")
+  (comment "and is exactly representable where 2.2 is not.")
+  (let [^:mut ^I64 m (i64 c)
+        ^:mut ^I32 sign 1]
+    (if (< m (i64 0))
+      (do (set sign -1)
+          (set m (- (i64 0) m))))
+    (return (* sign (cv-powq (i32 m) 563 256)))))
+
+(defn ^:pub ^I32 cv-a98-from-linear [^I32 c]
+  (comment "And back, 256/563.")
+  (let [^:mut ^I64 m (i64 c)
+        ^:mut ^I32 sign 1]
+    (if (< m (i64 0))
+      (do (set sign -1)
+          (set m (- (i64 0) m))))
+    (return (* sign (cv-powq (i32 m) 256 563)))))
+
+(defn ^:pub ^I32 cv-prophoto-to-linear [^I32 c]
+  (comment "ProPhoto's foot is `16/512`, which is `one/32` exactly, and")
+  (comment "its exponent is 9/5. THE TWO THRESHOLDS ARE NOT THE SAME")
+  (comment "NUMBER -- this way is `16/512` and the way back is `1/512`,")
+  (comment "which is the specification's own asymmetry and not a typo")
+  (comment "here: the foot has a slope of sixteen, so a threshold at one")
+  (comment "end is sixteen times the threshold at the other.")
+  (let [^:mut ^I64 m (i64 c)
+        ^:mut ^I32 sign 1]
+    (if (< m (i64 0))
+      (do (set sign -1)
+          (set m (- (i64 0) m))))
+    (if (<= m (i64 524288))
+      (return (* sign (i32 (cv-rat m (i64 1) (i64 16))))))
+    (return (* sign (cv-powq (i32 m) 9 5)))))
+
+(defn ^:pub ^I32 cv-prophoto-from-linear [^I32 c]
+  (comment "And back: at or above `1/512`, which is `one/512`, the")
+  (comment "exponent is 5/9; below it the slope is sixteen.")
+  (let [^:mut ^I64 m (i64 c)
+        ^:mut ^I32 sign 1]
+    (if (< m (i64 0))
+      (do (set sign -1)
+          (set m (- (i64 0) m))))
+    (if (< m (i64 32768))
+      (return (* sign (i32 (cv-rat m (i64 16) (i64 1))))))
+    (return (* sign (cv-powq (i32 m) 5 9)))))
+
+(defn ^:pub ^I32 cv-rec2020-to-linear [^I32 c]
+  (comment "Rec.2020's foot runs to `4.5·beta` with a slope of 4.5, and")
+  (comment "above it the curve is `((|c| + alpha - 1)/alpha)^(1/0.45)`.")
+  (comment "The exponent is 20/9 exactly; alpha and beta are the two")
+  (comment "constants in this file that are decimals rather than ratios.")
+  (let [^:mut ^I64 m (i64 c)
+        ^:mut ^I32 sign 1]
+    (if (< m (i64 0))
+      (do (set sign -1)
+          (set m (- (i64 0) m))))
+    (if (< (* m (i64 2)) (* (i64 9) (i64 302895)))
+      (return (* sign (i32 (cv-rat m (i64 2) (i64 9))))))
+    (let [^I64 t (cv-rat (+ m (i64 1665924)) (i64 16777216) (i64 18443140))]
+      (return (* sign (cv-powq (i32 t) 20 9))))))
+
+(defn ^:pub ^I32 cv-rec2020-from-linear [^I32 c]
+  (comment "And back: below beta the slope is 4.5, and above it the")
+  (comment "curve is `alpha·|c|^0.45 - (alpha - 1)`, exponent 9/20.")
+  (let [^:mut ^I64 m (i64 c)
+        ^:mut ^I32 sign 1]
+    (if (< m (i64 0))
+      (do (set sign -1)
+          (set m (- (i64 0) m))))
+    (if (< m (i64 302895))
+      (return (* sign (i32 (cv-rat m (i64 9) (i64 2))))))
+    (let [^I64 x (i64 (cv-powq (i32 m) 9 20))]
+      (return (* sign (i32 (- (cv-rat x (i64 18443140) (i64 16777216))
+                              (i64 1665924))))))))
+
 (defn ^:pub ^I32 probe []
   (comment "Through the identity gate. The bisection runs in an i64 and")
   (comment "its comparison is a product of two of them, which is where")
@@ -355,6 +538,41 @@
             (set acc (+ (* acc 31) (+ (cv-powr g 30198989) 1)))
             (set acc (+ (* acc 31) (+ (cv-powr g 37282702) 1)))
             (set g (+ g (+ (quot g 11) 1))))))
+    (comment "And the four transfer functions in both directions and")
+    (comment "both signs, over a component from a millionth of one to")
+    (comment "four of it -- `color(srgb 400% 0 0)` is four, and every")
+    (comment "one of these curves is steepest near nothing, which is")
+    (comment "where a rounded chain of roots would part company first.")
+    (let [^:mut ^I32 t 1]
+      (while (<= t 67108864)
+        (do (set acc (+ (* acc 31) (+ (cv-srgb-to-linear t) 1)))
+            (set acc (+ (* acc 31) (+ (cv-srgb-from-linear t) 1)))
+            (set acc (+ (* acc 31) (+ (cv-a98-to-linear t) 1)))
+            (set acc (+ (* acc 31) (+ (cv-a98-from-linear t) 1)))
+            (set acc (+ (* acc 31) (+ (cv-prophoto-to-linear t) 1)))
+            (set acc (+ (* acc 31) (+ (cv-prophoto-from-linear t) 1)))
+            (set acc (+ (* acc 31) (+ (cv-rec2020-to-linear t) 1)))
+            (set acc (+ (* acc 31) (+ (cv-rec2020-from-linear t) 1)))
+            (set acc (+ (* acc 31) (+ (cv-srgb-to-linear (- 0 t)) 1)))
+            (set acc (+ (* acc 31) (+ (cv-a98-from-linear (- 0 t)) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (cv-prophoto-to-linear (- 0 t)) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (cv-rec2020-from-linear (- 0 t)) 1)))
+            (set t (+ t (+ (quot t 9) 1))))))
+    (comment "And the joins, where the two pieces of each curve meet --")
+    (comment "the one place a constant mistyped in its last digit shows")
+    (comment "up, and the reason Rec.2020's alpha and beta exist at all.")
+    (set acc (+ (* acc 31) (+ (cv-srgb-to-linear 678638) 1)))
+    (set acc (+ (* acc 31) (+ (cv-srgb-from-linear 52526) 1)))
+    (set acc (+ (* acc 31) (+ (cv-prophoto-to-linear 524288) 1)))
+    (set acc (+ (* acc 31) (+ (cv-prophoto-from-linear 32768) 1)))
+    (set acc (+ (* acc 31) (+ (cv-rec2020-to-linear 1363029) 1)))
+    (set acc (+ (* acc 31) (+ (cv-rec2020-from-linear 302895) 1)))
+    (set acc (+ (* acc 31) (+ (cv-rec-alpha) 1)))
+    (set acc (+ (* acc 31) (+ (cv-rec-beta) 1)))
+    (set acc (+ (* acc 31) (+ (cv-powq 40265318 563 256) 1)))
+    (set acc (+ (* acc 31) (+ (cv-powq 40265318 256 563) 1)))
     (set acc (+ (* acc 31) (+ (cv-one) 1)))
     (set acc (+ (* acc 31) (+ (cv-max) 1)))
     (set acc (+ (* acc 31) (+ (cv-fine) 1)))

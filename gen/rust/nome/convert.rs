@@ -286,6 +286,184 @@ pub fn cv_powr(base: i32, exponent: i32) -> i32 {
     }
     return cv_exp2(scaled as i32);
 }
+pub(crate) fn cv_rat(v: i64, num: i64, den: i64) -> i64 {
+    // `v * num / den`, rounded half away from zero -- the one
+    // shape every constant below is applied with, so the rounding
+    // rule lives in one place rather than in eight.
+    let p: i64 = v * num;
+    if p < (0 as i64) {
+        return ((p * (2 as i64)) - den) / (den * (2 as i64));
+    }
+    return ((p * (2 as i64)) + den) / (den * (2 as i64));
+}
+pub fn cv_powq(base: i32, num: i32, den: i32) -> i32 {
+    // `base` to the power of `num/den`, the exponent an EXACT
+    // ratio rather than a value. Every exponent css-color-4 asks
+    // for is one -- 12/5 and 5/12 for sRGB and Display P3, 563/256
+    // and 256/563 for a98, 9/5 and 5/9 for ProPhoto, 20/9 and 9/20
+    // for Rec.2020 -- and not one of them is exact at 2^24, so a
+    // scaled exponent would round before it was used. Here the
+    // only rounding is of the product, once.
+    if base <= 0 {
+        return 0;
+    }
+    if num == 0 {
+        return 16777216;
+    }
+    if base == 16777216 {
+        return 16777216;
+    }
+    let p: i64 = (cv_log2(base) as i64) * (num as i64);
+    let mut scaled: i64 = 0 as i64;
+    if p < (0 as i64) {
+        scaled = ((p * (2 as i64)) - (den as i64)) / ((2 as i64) * (den as i64));
+    } else {
+        scaled = ((p * (2 as i64)) + (den as i64)) / ((2 as i64) * (den as i64));
+    }
+    if scaled > (100663296 as i64) {
+        return 1073741824;
+    }
+    if scaled < (-419430400 as i64) {
+        return 0;
+    }
+    return cv_exp2(scaled as i32);
+}
+pub fn cv_rec_alpha() -> i32 {
+    // Rec.2020's alpha, 1.09929682680944 -- printed as a decimal
+    // by BT.2020 and by css-color-4 because it is defined by the
+    // two pieces of the curve meeting, not by a ratio.
+    return 18443140;
+}
+pub fn cv_rec_beta() -> i32 {
+    // Rec.2020's beta, 0.018053968510807, where they meet.
+    return 302895;
+}
+pub fn cv_srgb_to_linear(c: i32) -> i32 {
+    // css-color-4 §14: a component of sRGB or of Display P3 to a
+    // linear-light one. `|c| <= 0.04045` takes the straight foot,
+    // `c/12.92`, and everything above takes
+    // `((|c| + 0.055)/1.055)^2.4`.
+    // 
+    // THE THRESHOLD IS COMPARED AS A RATIONAL and never rounded:
+    // 0.04045 is 809/20000, so the question is whether
+    // `20000|c| <= 809·one`, which is exact in an i64. The foot
+    // is `25/323` and the shoulder's shift is `(200|c| + 11·one)
+    // /211`, both exact for the same reason.
+    let mut m: i64 = c as i64;
+    let mut sign: i32 = 1;
+    if m < (0 as i64) {
+        sign = -1;
+        m = (0 as i64) - m;
+    }
+    if (m * (20000 as i64)) <= ((809 as i64) * (16777216 as i64)) {
+        return sign * (cv_rat(m, 25 as i64, 323 as i64) as i32);
+    }
+    let t: i64 = cv_rat((m * (200 as i64)) + ((11 as i64) * (16777216 as i64)), 1 as i64, 211 as i64);
+    return sign * cv_powq(t as i32, 12, 5);
+}
+pub fn cv_srgb_from_linear(c: i32) -> i32 {
+    // And back: `|c| > 0.0031308` takes
+    // `1.055·|c|^(1/2.4) - 0.055`, and the foot below it takes
+    // `12.92·c`. 0.0031308 is 31308/10^7 and the shoulder is
+    // `(211·x - 11·one)/200`, both exact.
+    let mut m: i64 = c as i64;
+    let mut sign: i32 = 1;
+    if m < (0 as i64) {
+        sign = -1;
+        m = (0 as i64) - m;
+    }
+    if (m * (10000000 as i64)) <= ((31308 as i64) * (16777216 as i64)) {
+        return sign * (cv_rat(m, 323 as i64, 25 as i64) as i32);
+    }
+    let x: i64 = cv_powq(m as i32, 5, 12) as i64;
+    return sign * (cv_rat((x * (211 as i64)) - ((11 as i64) * (16777216 as i64)), 1 as i64, 200 as i64) as i32);
+}
+pub fn cv_a98_to_linear(c: i32) -> i32 {
+    // a98-rgb has no foot and one exponent, 563/256 -- which is
+    // the Adobe RGB (1998) specification's own way of writing 2.2,
+    // and is exactly representable where 2.2 is not.
+    let mut m: i64 = c as i64;
+    let mut sign: i32 = 1;
+    if m < (0 as i64) {
+        sign = -1;
+        m = (0 as i64) - m;
+    }
+    return sign * cv_powq(m as i32, 563, 256);
+}
+pub fn cv_a98_from_linear(c: i32) -> i32 {
+    // And back, 256/563.
+    let mut m: i64 = c as i64;
+    let mut sign: i32 = 1;
+    if m < (0 as i64) {
+        sign = -1;
+        m = (0 as i64) - m;
+    }
+    return sign * cv_powq(m as i32, 256, 563);
+}
+pub fn cv_prophoto_to_linear(c: i32) -> i32 {
+    // ProPhoto's foot is `16/512`, which is `one/32` exactly, and
+    // its exponent is 9/5. THE TWO THRESHOLDS ARE NOT THE SAME
+    // NUMBER -- this way is `16/512` and the way back is `1/512`,
+    // which is the specification's own asymmetry and not a typo
+    // here: the foot has a slope of sixteen, so a threshold at one
+    // end is sixteen times the threshold at the other.
+    let mut m: i64 = c as i64;
+    let mut sign: i32 = 1;
+    if m < (0 as i64) {
+        sign = -1;
+        m = (0 as i64) - m;
+    }
+    if m <= (524288 as i64) {
+        return sign * (cv_rat(m, 1 as i64, 16 as i64) as i32);
+    }
+    return sign * cv_powq(m as i32, 9, 5);
+}
+pub fn cv_prophoto_from_linear(c: i32) -> i32 {
+    // And back: at or above `1/512`, which is `one/512`, the
+    // exponent is 5/9; below it the slope is sixteen.
+    let mut m: i64 = c as i64;
+    let mut sign: i32 = 1;
+    if m < (0 as i64) {
+        sign = -1;
+        m = (0 as i64) - m;
+    }
+    if m < (32768 as i64) {
+        return sign * (cv_rat(m, 16 as i64, 1 as i64) as i32);
+    }
+    return sign * cv_powq(m as i32, 5, 9);
+}
+pub fn cv_rec2020_to_linear(c: i32) -> i32 {
+    // Rec.2020's foot runs to `4.5·beta` with a slope of 4.5, and
+    // above it the curve is `((|c| + alpha - 1)/alpha)^(1/0.45)`.
+    // The exponent is 20/9 exactly; alpha and beta are the two
+    // constants in this file that are decimals rather than ratios.
+    let mut m: i64 = c as i64;
+    let mut sign: i32 = 1;
+    if m < (0 as i64) {
+        sign = -1;
+        m = (0 as i64) - m;
+    }
+    if (m * (2 as i64)) < ((9 as i64) * (302895 as i64)) {
+        return sign * (cv_rat(m, 2 as i64, 9 as i64) as i32);
+    }
+    let t: i64 = cv_rat(m + (1665924 as i64), 16777216 as i64, 18443140 as i64);
+    return sign * cv_powq(t as i32, 20, 9);
+}
+pub fn cv_rec2020_from_linear(c: i32) -> i32 {
+    // And back: below beta the slope is 4.5, and above it the
+    // curve is `alpha·|c|^0.45 - (alpha - 1)`, exponent 9/20.
+    let mut m: i64 = c as i64;
+    let mut sign: i32 = 1;
+    if m < (0 as i64) {
+        sign = -1;
+        m = (0 as i64) - m;
+    }
+    if m < (302895 as i64) {
+        return sign * (cv_rat(m, 9 as i64, 2 as i64) as i32);
+    }
+    let x: i64 = cv_powq(m as i32, 9, 20) as i64;
+    return sign * ((cv_rat(x, 18443140 as i64, 16777216 as i64) - (1665924 as i64)) as i32);
+}
 pub fn probe() -> i32 {
     // Through the identity gate. The bisection runs in an i64 and
     // its comparison is a product of two of them, which is where
@@ -336,6 +514,40 @@ pub fn probe() -> i32 {
         acc = (acc * 31) + (cv_powr(g, 37282702) + 1);
         g += (g / 11) + 1;
     }
+    // And the four transfer functions in both directions and
+    // both signs, over a component from a millionth of one to
+    // four of it -- `color(srgb 400% 0 0)` is four, and every
+    // one of these curves is steepest near nothing, which is
+    // where a rounded chain of roots would part company first.
+    let mut t: i32 = 1;
+    while t <= 67108864 {
+        acc = (acc * 31) + (cv_srgb_to_linear(t) + 1);
+        acc = (acc * 31) + (cv_srgb_from_linear(t) + 1);
+        acc = (acc * 31) + (cv_a98_to_linear(t) + 1);
+        acc = (acc * 31) + (cv_a98_from_linear(t) + 1);
+        acc = (acc * 31) + (cv_prophoto_to_linear(t) + 1);
+        acc = (acc * 31) + (cv_prophoto_from_linear(t) + 1);
+        acc = (acc * 31) + (cv_rec2020_to_linear(t) + 1);
+        acc = (acc * 31) + (cv_rec2020_from_linear(t) + 1);
+        acc = (acc * 31) + (cv_srgb_to_linear(0 - t) + 1);
+        acc = (acc * 31) + (cv_a98_from_linear(0 - t) + 1);
+        acc = (acc * 31) + (cv_prophoto_to_linear(0 - t) + 1);
+        acc = (acc * 31) + (cv_rec2020_from_linear(0 - t) + 1);
+        t += (t / 9) + 1;
+    }
+    // And the joins, where the two pieces of each curve meet --
+    // the one place a constant mistyped in its last digit shows
+    // up, and the reason Rec.2020's alpha and beta exist at all.
+    acc = (acc * 31) + (cv_srgb_to_linear(678638) + 1);
+    acc = (acc * 31) + (cv_srgb_from_linear(52526) + 1);
+    acc = (acc * 31) + (cv_prophoto_to_linear(524288) + 1);
+    acc = (acc * 31) + (cv_prophoto_from_linear(32768) + 1);
+    acc = (acc * 31) + (cv_rec2020_to_linear(1363029) + 1);
+    acc = (acc * 31) + (cv_rec2020_from_linear(302895) + 1);
+    acc = (acc * 31) + (cv_rec_alpha() + 1);
+    acc = (acc * 31) + (cv_rec_beta() + 1);
+    acc = (acc * 31) + (cv_powq(40265318, 563, 256) + 1);
+    acc = (acc * 31) + (cv_powq(40265318, 256, 563) + 1);
     acc = (acc * 31) + (cv_one() + 1);
     acc = (acc * 31) + (cv_max() + 1);
     acc = (acc * 31) + (cv_fine() + 1);

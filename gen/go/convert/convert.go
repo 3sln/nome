@@ -300,6 +300,196 @@ func CvPowr(base int32, exponent int32) int32 {
 	return CvExp2(int32(scaled))
 }
 
+func cvRat(v int64, num int64, den int64) int64 {
+	// `v * num / den`, rounded half away from zero -- the one
+	// shape every constant below is applied with, so the rounding
+	// rule lives in one place rather than in eight.
+	var p int64 = v * num
+	if p < int64(0) {
+		return ((p * int64(2)) - den) / (den * int64(2))
+	}
+	return ((p * int64(2)) + den) / (den * int64(2))
+}
+
+func CvPowq(base int32, num int32, den int32) int32 {
+	// `base` to the power of `num/den`, the exponent an EXACT
+	// ratio rather than a value. Every exponent css-color-4 asks
+	// for is one -- 12/5 and 5/12 for sRGB and Display P3, 563/256
+	// and 256/563 for a98, 9/5 and 5/9 for ProPhoto, 20/9 and 9/20
+	// for Rec.2020 -- and not one of them is exact at 2^24, so a
+	// scaled exponent would round before it was used. Here the
+	// only rounding is of the product, once.
+	if base <= 0 {
+		return 0
+	}
+	if num == 0 {
+		return 16777216
+	}
+	if base == 16777216 {
+		return 16777216
+	}
+	var p int64 = int64(CvLog2(base)) * int64(num)
+	var scaled int64 = int64(0)
+	if p < int64(0) {
+		scaled = ((p * int64(2)) - int64(den)) / (int64(2) * int64(den))
+	} else {
+		scaled = ((p * int64(2)) + int64(den)) / (int64(2) * int64(den))
+	}
+	if scaled > int64(100663296) {
+		return 1073741824
+	}
+	if scaled < int64(-419430400) {
+		return 0
+	}
+	return CvExp2(int32(scaled))
+}
+
+func CvRecAlpha() int32 {
+	// Rec.2020's alpha, 1.09929682680944 -- printed as a decimal
+	// by BT.2020 and by css-color-4 because it is defined by the
+	// two pieces of the curve meeting, not by a ratio.
+	return 18443140
+}
+
+func CvRecBeta() int32 {
+	// Rec.2020's beta, 0.018053968510807, where they meet.
+	return 302895
+}
+
+func CvSrgbToLinear(c int32) int32 {
+	// css-color-4 §14: a component of sRGB or of Display P3 to a
+	// linear-light one. `|c| <= 0.04045` takes the straight foot,
+	// `c/12.92`, and everything above takes
+	// `((|c| + 0.055)/1.055)^2.4`.
+	//
+	// THE THRESHOLD IS COMPARED AS A RATIONAL and never rounded:
+	// 0.04045 is 809/20000, so the question is whether
+	// `20000|c| <= 809·one`, which is exact in an i64. The foot
+	// is `25/323` and the shoulder's shift is `(200|c| + 11·one)
+	// /211`, both exact for the same reason.
+	var m int64 = int64(c)
+	var sign int32 = 1
+	if m < int64(0) {
+		sign = -1
+		m = int64(0) - m
+	}
+	if (m * int64(20000)) <= (int64(809) * int64(16777216)) {
+		return sign * int32(cvRat(m, int64(25), int64(323)))
+	}
+	var t int64 = cvRat((m*int64(200))+(int64(11)*int64(16777216)), int64(1), int64(211))
+	return sign * CvPowq(int32(t), 12, 5)
+}
+
+func CvSrgbFromLinear(c int32) int32 {
+	// And back: `|c| > 0.0031308` takes
+	// `1.055·|c|^(1/2.4) - 0.055`, and the foot below it takes
+	// `12.92·c`. 0.0031308 is 31308/10^7 and the shoulder is
+	// `(211·x - 11·one)/200`, both exact.
+	var m int64 = int64(c)
+	var sign int32 = 1
+	if m < int64(0) {
+		sign = -1
+		m = int64(0) - m
+	}
+	if (m * int64(10000000)) <= (int64(31308) * int64(16777216)) {
+		return sign * int32(cvRat(m, int64(323), int64(25)))
+	}
+	var x int64 = int64(CvPowq(int32(m), 5, 12))
+	return sign * int32(cvRat((x*int64(211))-(int64(11)*int64(16777216)), int64(1), int64(200)))
+}
+
+func CvA98ToLinear(c int32) int32 {
+	// a98-rgb has no foot and one exponent, 563/256 -- which is
+	// the Adobe RGB (1998) specification's own way of writing 2.2,
+	// and is exactly representable where 2.2 is not.
+	var m int64 = int64(c)
+	var sign int32 = 1
+	if m < int64(0) {
+		sign = -1
+		m = int64(0) - m
+	}
+	return sign * CvPowq(int32(m), 563, 256)
+}
+
+func CvA98FromLinear(c int32) int32 {
+	// And back, 256/563.
+	var m int64 = int64(c)
+	var sign int32 = 1
+	if m < int64(0) {
+		sign = -1
+		m = int64(0) - m
+	}
+	return sign * CvPowq(int32(m), 256, 563)
+}
+
+func CvProphotoToLinear(c int32) int32 {
+	// ProPhoto's foot is `16/512`, which is `one/32` exactly, and
+	// its exponent is 9/5. THE TWO THRESHOLDS ARE NOT THE SAME
+	// NUMBER -- this way is `16/512` and the way back is `1/512`,
+	// which is the specification's own asymmetry and not a typo
+	// here: the foot has a slope of sixteen, so a threshold at one
+	// end is sixteen times the threshold at the other.
+	var m int64 = int64(c)
+	var sign int32 = 1
+	if m < int64(0) {
+		sign = -1
+		m = int64(0) - m
+	}
+	if m <= int64(524288) {
+		return sign * int32(cvRat(m, int64(1), int64(16)))
+	}
+	return sign * CvPowq(int32(m), 9, 5)
+}
+
+func CvProphotoFromLinear(c int32) int32 {
+	// And back: at or above `1/512`, which is `one/512`, the
+	// exponent is 5/9; below it the slope is sixteen.
+	var m int64 = int64(c)
+	var sign int32 = 1
+	if m < int64(0) {
+		sign = -1
+		m = int64(0) - m
+	}
+	if m < int64(32768) {
+		return sign * int32(cvRat(m, int64(16), int64(1)))
+	}
+	return sign * CvPowq(int32(m), 5, 9)
+}
+
+func CvRec2020ToLinear(c int32) int32 {
+	// Rec.2020's foot runs to `4.5·beta` with a slope of 4.5, and
+	// above it the curve is `((|c| + alpha - 1)/alpha)^(1/0.45)`.
+	// The exponent is 20/9 exactly; alpha and beta are the two
+	// constants in this file that are decimals rather than ratios.
+	var m int64 = int64(c)
+	var sign int32 = 1
+	if m < int64(0) {
+		sign = -1
+		m = int64(0) - m
+	}
+	if (m * int64(2)) < (int64(9) * int64(302895)) {
+		return sign * int32(cvRat(m, int64(2), int64(9)))
+	}
+	var t int64 = cvRat(m+int64(1665924), int64(16777216), int64(18443140))
+	return sign * CvPowq(int32(t), 20, 9)
+}
+
+func CvRec2020FromLinear(c int32) int32 {
+	// And back: below beta the slope is 4.5, and above it the
+	// curve is `alpha·|c|^0.45 - (alpha - 1)`, exponent 9/20.
+	var m int64 = int64(c)
+	var sign int32 = 1
+	if m < int64(0) {
+		sign = -1
+		m = int64(0) - m
+	}
+	if m < int64(302895) {
+		return sign * int32(cvRat(m, int64(9), int64(2)))
+	}
+	var x int64 = int64(CvPowq(int32(m), 9, 20))
+	return sign * int32(cvRat(x, int64(18443140), int64(16777216))-int64(1665924))
+}
+
 func Probe() int32 {
 	// Through the identity gate. The bisection runs in an i64 and
 	// its comparison is a product of two of them, which is where
@@ -350,6 +540,40 @@ func Probe() int32 {
 		acc = (acc * 31) + (CvPowr(g, 37282702) + 1)
 		g += (g / 11) + 1
 	}
+	// And the four transfer functions in both directions and
+	// both signs, over a component from a millionth of one to
+	// four of it -- `color(srgb 400% 0 0)` is four, and every
+	// one of these curves is steepest near nothing, which is
+	// where a rounded chain of roots would part company first.
+	var t int32 = 1
+	for t <= 67108864 {
+		acc = (acc * 31) + (CvSrgbToLinear(t) + 1)
+		acc = (acc * 31) + (CvSrgbFromLinear(t) + 1)
+		acc = (acc * 31) + (CvA98ToLinear(t) + 1)
+		acc = (acc * 31) + (CvA98FromLinear(t) + 1)
+		acc = (acc * 31) + (CvProphotoToLinear(t) + 1)
+		acc = (acc * 31) + (CvProphotoFromLinear(t) + 1)
+		acc = (acc * 31) + (CvRec2020ToLinear(t) + 1)
+		acc = (acc * 31) + (CvRec2020FromLinear(t) + 1)
+		acc = (acc * 31) + (CvSrgbToLinear(0-t) + 1)
+		acc = (acc * 31) + (CvA98FromLinear(0-t) + 1)
+		acc = (acc * 31) + (CvProphotoToLinear(0-t) + 1)
+		acc = (acc * 31) + (CvRec2020FromLinear(0-t) + 1)
+		t += (t / 9) + 1
+	}
+	// And the joins, where the two pieces of each curve meet --
+	// the one place a constant mistyped in its last digit shows
+	// up, and the reason Rec.2020's alpha and beta exist at all.
+	acc = (acc * 31) + (CvSrgbToLinear(678638) + 1)
+	acc = (acc * 31) + (CvSrgbFromLinear(52526) + 1)
+	acc = (acc * 31) + (CvProphotoToLinear(524288) + 1)
+	acc = (acc * 31) + (CvProphotoFromLinear(32768) + 1)
+	acc = (acc * 31) + (CvRec2020ToLinear(1363029) + 1)
+	acc = (acc * 31) + (CvRec2020FromLinear(302895) + 1)
+	acc = (acc * 31) + (CvRecAlpha() + 1)
+	acc = (acc * 31) + (CvRecBeta() + 1)
+	acc = (acc * 31) + (CvPowq(40265318, 563, 256) + 1)
+	acc = (acc * 31) + (CvPowq(40265318, 256, 563) + 1)
 	acc = (acc * 31) + (CvOne() + 1)
 	acc = (acc * 31) + (CvMax() + 1)
 	acc = (acc * 31) + (CvFine() + 1)

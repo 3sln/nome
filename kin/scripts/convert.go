@@ -398,6 +398,273 @@ func main() {
 			" units of 2^24\n", worstBack)
 	}
 
+	// ------------------------------------------- the transfer functions
+	//
+	// css-color-4 §14 gives four shapes covering six spaces. The
+	// reference here is the specification's own formula in float64,
+	// which is allowed because the harness is not the engine -- and the
+	// laws that do not need it are the stronger ones: a pair returns
+	// what it was given, a curve is continuous where its two pieces
+	// meet, and white stays white.
+	{
+		type pair struct {
+			name string
+			to   func(int32) int32
+			from func(int32) int32
+			fto  func(float64) float64
+			ffrm func(float64) float64
+		}
+		sgn := func(v float64, f func(float64) float64) float64 {
+			if v < 0 {
+				return -f(-v)
+			}
+			return f(v)
+		}
+		pairs := []pair{
+			{"srgb", convert.CvSrgbToLinear, convert.CvSrgbFromLinear,
+				func(c float64) float64 {
+					return sgn(c, func(a float64) float64 {
+						if a <= 0.04045 {
+							return a / 12.92
+						}
+						return math.Pow((a+0.055)/1.055, 2.4)
+					})
+				},
+				func(c float64) float64 {
+					return sgn(c, func(a float64) float64 {
+						if a <= 0.0031308 {
+							return 12.92 * a
+						}
+						return 1.055*math.Pow(a, 1/2.4) - 0.055
+					})
+				}},
+			{"a98-rgb", convert.CvA98ToLinear, convert.CvA98FromLinear,
+				func(c float64) float64 {
+					return sgn(c, func(a float64) float64 {
+						return math.Pow(a, 563.0/256.0)
+					})
+				},
+				func(c float64) float64 {
+					return sgn(c, func(a float64) float64 {
+						return math.Pow(a, 256.0/563.0)
+					})
+				}},
+			{"prophoto-rgb", convert.CvProphotoToLinear,
+				convert.CvProphotoFromLinear,
+				func(c float64) float64 {
+					return sgn(c, func(a float64) float64 {
+						if a <= 16.0/512.0 {
+							return a / 16
+						}
+						return math.Pow(a, 1.8)
+					})
+				},
+				func(c float64) float64 {
+					return sgn(c, func(a float64) float64 {
+						if a >= 1.0/512.0 {
+							return math.Pow(a, 1/1.8)
+						}
+						return 16 * a
+					})
+				}},
+			{"rec2020", convert.CvRec2020ToLinear,
+				convert.CvRec2020FromLinear,
+				func(c float64) float64 {
+					const al = 1.09929682680944
+					const be = 0.018053968510807
+					return sgn(c, func(a float64) float64 {
+						if a < be*4.5 {
+							return a / 4.5
+						}
+						return math.Pow((a+al-1)/al, 1/0.45)
+					})
+				},
+				func(c float64) float64 {
+					const al = 1.09929682680944
+					const be = 0.018053968510807
+					return sgn(c, func(a float64) float64 {
+						if a < be {
+							return 4.5 * a
+						}
+						return al*math.Pow(a, 0.45) - (al - 1)
+					})
+				}},
+		}
+		// The sweep is geometric and signed: a component runs from a
+		// millionth of one to four of one -- `color(srgb 400% 0 0)` --
+		// and every one of these curves is steepest near nothing.
+		vs := []int64{0}
+		for v := int64(1); v <= 4*one; v += v/48 + 1 {
+			vs = append(vs, v, -v)
+		}
+		wf, wname := 0.0, ""
+		wr, wrname := 0.0, ""
+		// THE TRIP IS SCORED RELATIVELY, NET OF A UNIT, for the reason
+		// every measurement in this file is: a component spans a unit
+		// of 2^24 to four of one, two powers compound their relative
+		// error, and the curve's own slope multiplies whatever the
+		// first of them left. An absolute bound would be met at the
+		// bottom and nowhere else.
+		rel := func(got, want int64) float64 {
+			d := math.Abs(float64(got-want)) - 1
+			if d <= 0 || want == 0 {
+				return 0
+			}
+			return d / math.Abs(float64(want))
+		}
+		white, odd, rising := 0, 0, 0
+		for _, p := range pairs {
+			for _, v := range vs {
+				g := float64(p.to(int32(v))) / float64(one)
+				w := p.fto(float64(v) / float64(one))
+				if d := math.Abs(g - w); d > wf {
+					wf, wname = d, p.name+" to linear"
+				}
+				g = float64(p.from(int32(v))) / float64(one)
+				w = p.ffrm(float64(v) / float64(one))
+				if d := math.Abs(g - w); d > wf {
+					wf, wname = d, p.name+" from linear"
+				}
+				// AND IT COMES BACK -- but in ONE DIRECTION only, and
+				// which one is the finding. `to` COMPRESSES: sRGB's
+				// 2.4 turns a component of a thousandth into a linear
+				// value of a hundred-millionth, and at 2^24 that is
+				// under a unit. What is lost there is lost, and no
+				// inverse can return it. `from` EXPANDS, so the linear
+				// round trip loses nothing, and the encoded one is
+				// scored as IDEMPOTENCE instead: going round again
+				// lands in the same place, which is the whole of what
+				// a lossy pair can promise.
+				back := int64(p.to(p.from(int32(v))))
+				if d := rel(back, v); d > wr {
+					wr, wrname = d, p.name
+				}
+				lin := p.to(int32(v))
+				again := int64(p.to(p.from(lin)))
+				if d := rel(again, int64(lin)); d > wr {
+					wr, wrname = d, p.name
+				}
+				if p.to(int32(-v)) != -p.to(int32(v)) ||
+					p.from(int32(-v)) != -p.from(int32(v)) {
+					odd++
+				}
+			}
+			// WHITE STAYS WHITE AND NOTHING STAYS NOTHING, which is the
+			// one pair of values every curve in css-color-4 agrees on
+			// and the one a misplaced constant cannot survive.
+			if p.to(int32(one)) != int32(one) ||
+				p.from(int32(one)) != int32(one) ||
+				p.to(0) != 0 || p.from(0) != 0 {
+				white++
+			}
+			last := int64(-1) << 40
+			for v := int64(-4 * one); v <= 4*one; v += one / 512 {
+				g := int64(p.to(int32(v)))
+				if g < last {
+					rising++
+				}
+				last = g
+			}
+		}
+		// A PART IN A HUNDRED THOUSAND against the specification's own
+		// formula in floating point. The power underneath is worth
+		// 1.2e-7 relative; what widens it here is the shoulder, where
+		// a component near nothing is raised to 1/2.4 and a relative
+		// error in a small number becomes an absolute one in a larger.
+		ok(wf < 1e-5, fmt.Sprintf("a transfer function is out by %.9f"+
+			" of one at %s", wf, wname))
+		// TWO PARTS IN A MILLION, which is `cv-powq`'s 1.2e-7 twice
+		// over and the curve's slope on top -- a98's is 4.7 at four of
+		// one, and it multiplies what the first power left.
+		ok(wr < 2e-6, fmt.Sprintf("a transfer function did not come"+
+			" back, out by %.9f relative at %s", wr, wrname))
+		ok(odd == 0, fmt.Sprintf("a transfer function was not odd %d"+
+			" times", odd))
+		ok(white == 0, "white or nothing did not survive a transfer"+
+			" function")
+		ok(rising == 0, fmt.Sprintf("a transfer function fell %d times",
+			rising))
+		fmt.Printf("  the transfer functions are within %.9f of one"+
+			" (worst %s), round trip within %.9f relative (worst %s)"+
+			"\n", wf, wname, wr, wrname)
+		// AND a98-rgb IS THE ONE THAT LOSES A SMALL COMPONENT, because
+		// it is the one space with NO LINEAR FOOT. sRGB, ProPhoto and
+		// Rec.2020 all meet a straight segment near nothing, which is
+		// exactly what a foot is for: a pure power compresses a small
+		// component past what any fixed point can hold, and a straight
+		// segment does not. The floor is measured rather than asserted,
+		// and it is recorded because a conversion THROUGH a98 will lose
+		// a dark colour and nothing else in this file will say so.
+		floor := int64(0)
+		for v := int64(1); v <= one; v++ {
+			if convert.CvA98ToLinear(int32(v)) != 0 {
+				floor = v
+				break
+			}
+		}
+		ok(floor > 1000 && floor < one/1000,
+			fmt.Sprintf("a98's linear floor is %d units", floor))
+		for _, p := range pairs {
+			if p.name == "a98-rgb" {
+				continue
+			}
+			if p.to(1) == 0 && p.to(16) == 0 {
+				ok(false, p.name+" lost a component at its foot")
+			} else {
+				pass++
+			}
+		}
+		fmt.Printf("  a98-rgb has no linear foot, so a component under"+
+			" %d units of 2^24 (%.6f of one) goes to nothing\n",
+			floor, float64(floor)/float64(one))
+	}
+	{
+		// THE TWO PIECES MEET, which is what Rec.2020's alpha and beta
+		// are FOR -- they are not measured constants but the solution
+		// of the curve being continuous and smooth at the join. So the
+		// join is where the gate looks, and a constant mistyped in the
+		// last place shows up here and almost nowhere else.
+		joins := []struct {
+			name string
+			f    func(int32) int32
+			at   int64
+		}{
+			{"srgb to linear", convert.CvSrgbToLinear,
+				int64(0.04045*float64(one) + 0.5)},
+			{"srgb from linear", convert.CvSrgbFromLinear,
+				int64(0.0031308*float64(one) + 0.5)},
+			{"prophoto to linear", convert.CvProphotoToLinear,
+				one / 32},
+			{"prophoto from linear", convert.CvProphotoFromLinear,
+				one / 512},
+			{"rec2020 to linear", convert.CvRec2020ToLinear,
+				int64(convert.CvRecBeta()) * 9 / 2},
+			{"rec2020 from linear", convert.CvRec2020FromLinear,
+				int64(convert.CvRecBeta())},
+		}
+		gap, gname := int64(0), ""
+		for _, j := range joins {
+			lo := int64(j.f(int32(j.at - 1)))
+			hi := int64(j.f(int32(j.at + 1)))
+			if d := abs(hi - lo); d > gap {
+				gap, gname = d, j.name
+			}
+		}
+		// TWO UNITS ACROSS TWO OF ARGUMENT. Every one of these curves
+		// has a slope of at most sixteen at its join (ProPhoto's foot),
+		// so a continuous pair cannot move further than that.
+		ok(gap <= 34, fmt.Sprintf("a transfer function jumps %d units"+
+			" at its join, at %s", gap, gname))
+		fmt.Printf("  the widest join is %d units across two of"+
+			" argument, at %s\n", gap, gname)
+		// AND THE TWO DECIMALS ARE WHAT css-color-4 PRINTS.
+		ok(int64(convert.CvRecAlpha()) ==
+			int64(1.09929682680944*float64(one)+0.5) &&
+			int64(convert.CvRecBeta()) ==
+				int64(0.018053968510807*float64(one)+0.5),
+			"Rec.2020's alpha or beta is not what css-color-4 prints")
+	}
+
 	for _, s := range shown {
 		fmt.Println(s)
 	}
