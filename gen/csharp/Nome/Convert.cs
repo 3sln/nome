@@ -21,31 +21,18 @@ public static class Convert {
         // `cv-root3`, where the two trade directly.
         return 1073741824;
     }
-    internal static int CvRoot3(long v) {
-        // The integer nearest `one * cbrt(v/one)` for a `v` between
-        // nothing and `cv-max`.
+    internal static int CvRoot3Of(long rhs) {
+        // The bisection itself, given the right side already formed.
         // 
-        // BY BISECTION, for SPEC §7's reason -- `cbrt` is a
-        // floating-point function and four languages round it four
-        // ways at the last bit -- but NOT `po-root3`'s bisection, and
-        // the difference is the whole reason this function exists.
-        // That one compares `r^3` against `v * one * one`, which is
-        // exact and which costs the scale: at 2^20 the domain is 8,
-        // and at 2^24 it is 0.002. An i64 holds `one^3` and no more.
-        // 
-        // SO THE CUBE IS NEVER FORMED. The comparison is made a
-        // factor of `one` down -- `q * r` against `v * one`, where
-        // `q` is `r^2` -- and `q` is kept EIGHT BITS FINER than the
-        // scale so that the one rounding it costs is small. The error
-        // that buys is `one / (6 * 256 * r)` of a unit: six
-        // ten-thousandths at a value of one, and still under a unit
-        // at a value of a thousand-millionth. The domain and those
-        // eight bits are the same budget spent twice, which is why
-        // `cv-max` is sixty-four and not larger.
-        if (v <= ((long) 0)) {
+        // IT IS SEPARATE BECAUSE THE SCALE OF THE ARGUMENT IS THE
+        // CALLER'S BUSINESS. `cv-root3` hands it `v · one · one` for a
+        // `v` at 2^24; `cv-cbrt-fine` hands it `w · 2^28` for a `w` at
+        // 2^28, which is the same root of the same number written four
+        // bits further left. The predicate below never forms `r^3`, so
+        // neither does either caller.
+        if (rhs <= ((long) 0)) {
             return 0;
         }
-        long rhs = v * (((long) 65536) * ((long) 65536));
         long lo = (long) 0;
         long hi = (long) 67108864;
         // 67108864 is four of one, which is the cube root of the
@@ -74,6 +61,32 @@ public static class Convert {
             return (int) (lo + ((long) 1));
         }
         return (int) lo;
+    }
+    internal static int CvRoot3(long v) {
+        // The integer nearest `one * cbrt(v/one)` for a `v` between
+        // nothing and `cv-max`.
+        // 
+        // BY BISECTION, for SPEC §7's reason -- `cbrt` is a
+        // floating-point function and four languages round it four
+        // ways at the last bit -- but NOT `po-root3`'s bisection, and
+        // the difference is the whole reason this function exists.
+        // That one compares `r^3` against `v * one * one`, which is
+        // exact and which costs the scale: at 2^20 the domain is 8,
+        // and at 2^24 it is 0.002. An i64 holds `one^3` and no more.
+        // 
+        // SO THE CUBE IS NEVER FORMED. The comparison is made a
+        // factor of `one` down -- `q * r` against `v * one`, where
+        // `q` is `r^2` -- and `q` is kept EIGHT BITS FINER than the
+        // scale so that the one rounding it costs is small. The error
+        // that buys is `one / (6 * 256 * r)` of a unit: six
+        // ten-thousandths at a value of one, and still under a unit
+        // at a value of a thousand-millionth. The domain and those
+        // eight bits are the same budget spent twice, which is why
+        // `cv-max` is sixty-four and not larger.
+        if (v <= ((long) 0)) {
+            return 0;
+        }
+        return CvRoot3Of(v * (((long) 65536) * ((long) 65536)));
     }
     public static int CvCbrt(int v) {
         // The cube root of a value, as a value: `cbrt(v/one)` times
@@ -606,6 +619,41 @@ public static class Convert {
         int fz = fy - ((int) CvRat((long) b, (long) 1, (long) 200));
         return CvTimesWhite(CvLabFinv(fz), Cxtable.CxWhiteD50(), 2);
     }
+    public static int CvCbrtFine(long w) {
+        // The cube root of a value written at `nome.cxtable`'s 2^28,
+        // answered at this module's 2^24 -- FOUR BITS FINER ON THE WAY
+        // IN, and the four bits are worth more than they look.
+        // 
+        // A cube root's slope is `1/(3·t^(2/3))`, which at an LMS
+        // value of a ten-thousandth is a HUNDRED AND FIFTY-FIVE. So a
+        // half-unit rounding of the LMS value before the root is
+        // seventy-seven half-units after it, and OKLab's second row
+        // multiplies what comes out by another 2.4. Rounding LMS to
+        // 2^24 first cost 1.1e-5 in `a` for a dark colour where
+        // everything else in this module is a part in a million;
+        // rounding it to 2^28 instead costs a sixteenth of that.
+        // 
+        // ODD AND SATURATING, like `cv-cbrt` and for the same reasons
+        // -- D439 and rule 6.
+        long m = w;
+        int sign = 1;
+        if (m < ((long) 0)) {
+            sign = -1;
+            m = ((long) 0) - m;
+        }
+        if (m > ((long) 17179869184)) {
+            m = (long) 17179869184;
+        }
+        return sign * CvRoot3Of(m * ((long) 268435456));
+    }
+    internal static long CvMatFine(int m, int row, int c0, int c1, int c2) {
+        // One row of a matrix, dotted with three components at 2^24
+        // and answered AT THE MATRIX'S OWN 2^28 rather than at the
+        // components'. The sum is naturally at 2^52, so this rounds
+        // away twenty-four bits where `cv-mat` rounds away twenty-
+        // eight -- the four that `cv-cbrt-fine` exists to use.
+        return CvRat(((((long) Cxtable.CxM[m * 9 + (row * 3)]) * ((long) c0)) + (((long) Cxtable.CxM[m * 9 + ((row * 3) + 1)]) * ((long) c1))) + (((long) Cxtable.CxM[m * 9 + ((row * 3) + 2)]) * ((long) c2)), (long) 1, (long) 16777216);
+    }
     public static int CvXyzToOklab(int which, int x, int y, int z) {
         // XYZ to OKLab, `which` picking L, a or b.
         // 
@@ -618,9 +666,9 @@ public static class Convert {
         // a root that answered nothing there would paint a wrong
         // colour rather than refuse one. That is D439, and this is the
         // caller it was written for.
-        int rl = CvCbrt(CvMat(Cxtable.CxXyzToLms(), 0, x, y, z));
-        int rm = CvCbrt(CvMat(Cxtable.CxXyzToLms(), 1, x, y, z));
-        int rs = CvCbrt(CvMat(Cxtable.CxXyzToLms(), 2, x, y, z));
+        int rl = CvCbrtFine(CvMatFine(Cxtable.CxXyzToLms(), 0, x, y, z));
+        int rm = CvCbrtFine(CvMatFine(Cxtable.CxXyzToLms(), 1, x, y, z));
+        int rs = CvCbrtFine(CvMatFine(Cxtable.CxXyzToLms(), 2, x, y, z));
         return CvMat(Cxtable.CxLmsToOklab(), which, rl, rm, rs);
     }
     public static int CvOklabToXyz(int which, int lightness, int a, int b) {

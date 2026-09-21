@@ -26,31 +26,18 @@ func CvMax() int32 {
 	return 1073741824
 }
 
-func cvRoot3(v int64) int32 {
-	// The integer nearest `one * cbrt(v/one)` for a `v` between
-	// nothing and `cv-max`.
+func cvRoot3Of(rhs int64) int32 {
+	// The bisection itself, given the right side already formed.
 	//
-	// BY BISECTION, for SPEC §7's reason -- `cbrt` is a
-	// floating-point function and four languages round it four
-	// ways at the last bit -- but NOT `po-root3`'s bisection, and
-	// the difference is the whole reason this function exists.
-	// That one compares `r^3` against `v * one * one`, which is
-	// exact and which costs the scale: at 2^20 the domain is 8,
-	// and at 2^24 it is 0.002. An i64 holds `one^3` and no more.
-	//
-	// SO THE CUBE IS NEVER FORMED. The comparison is made a
-	// factor of `one` down -- `q * r` against `v * one`, where
-	// `q` is `r^2` -- and `q` is kept EIGHT BITS FINER than the
-	// scale so that the one rounding it costs is small. The error
-	// that buys is `one / (6 * 256 * r)` of a unit: six
-	// ten-thousandths at a value of one, and still under a unit
-	// at a value of a thousand-millionth. The domain and those
-	// eight bits are the same budget spent twice, which is why
-	// `cv-max` is sixty-four and not larger.
-	if v <= int64(0) {
+	// IT IS SEPARATE BECAUSE THE SCALE OF THE ARGUMENT IS THE
+	// CALLER'S BUSINESS. `cv-root3` hands it `v · one · one` for a
+	// `v` at 2^24; `cv-cbrt-fine` hands it `w · 2^28` for a `w` at
+	// 2^28, which is the same root of the same number written four
+	// bits further left. The predicate below never forms `r^3`, so
+	// neither does either caller.
+	if rhs <= int64(0) {
 		return 0
 	}
-	var rhs int64 = v * (int64(65536) * int64(65536))
 	var lo int64 = int64(0)
 	var hi int64 = int64(67108864)
 	// 67108864 is four of one, which is the cube root of the
@@ -79,6 +66,33 @@ func cvRoot3(v int64) int32 {
 		return int32(lo + int64(1))
 	}
 	return int32(lo)
+}
+
+func cvRoot3(v int64) int32 {
+	// The integer nearest `one * cbrt(v/one)` for a `v` between
+	// nothing and `cv-max`.
+	//
+	// BY BISECTION, for SPEC §7's reason -- `cbrt` is a
+	// floating-point function and four languages round it four
+	// ways at the last bit -- but NOT `po-root3`'s bisection, and
+	// the difference is the whole reason this function exists.
+	// That one compares `r^3` against `v * one * one`, which is
+	// exact and which costs the scale: at 2^20 the domain is 8,
+	// and at 2^24 it is 0.002. An i64 holds `one^3` and no more.
+	//
+	// SO THE CUBE IS NEVER FORMED. The comparison is made a
+	// factor of `one` down -- `q * r` against `v * one`, where
+	// `q` is `r^2` -- and `q` is kept EIGHT BITS FINER than the
+	// scale so that the one rounding it costs is small. The error
+	// that buys is `one / (6 * 256 * r)` of a unit: six
+	// ten-thousandths at a value of one, and still under a unit
+	// at a value of a thousand-millionth. The domain and those
+	// eight bits are the same budget spent twice, which is why
+	// `cv-max` is sixty-four and not larger.
+	if v <= int64(0) {
+		return 0
+	}
+	return cvRoot3Of(v * (int64(65536) * int64(65536)))
 }
 
 func CvCbrt(v int32) int32 {
@@ -642,6 +656,43 @@ func CvLabToXyz(which int32, lightness int32, a int32, b int32) int32 {
 	return cvTimesWhite(CvLabFinv(fz), cxtable.CxWhiteD50(), 2)
 }
 
+func CvCbrtFine(w int64) int32 {
+	// The cube root of a value written at `nome.cxtable`'s 2^28,
+	// answered at this module's 2^24 -- FOUR BITS FINER ON THE WAY
+	// IN, and the four bits are worth more than they look.
+	//
+	// A cube root's slope is `1/(3·t^(2/3))`, which at an LMS
+	// value of a ten-thousandth is a HUNDRED AND FIFTY-FIVE. So a
+	// half-unit rounding of the LMS value before the root is
+	// seventy-seven half-units after it, and OKLab's second row
+	// multiplies what comes out by another 2.4. Rounding LMS to
+	// 2^24 first cost 1.1e-5 in `a` for a dark colour where
+	// everything else in this module is a part in a million;
+	// rounding it to 2^28 instead costs a sixteenth of that.
+	//
+	// ODD AND SATURATING, like `cv-cbrt` and for the same reasons
+	// -- D439 and rule 6.
+	var m int64 = w
+	var sign int32 = 1
+	if m < int64(0) {
+		sign = -1
+		m = int64(0) - m
+	}
+	if m > int64(17179869184) {
+		m = int64(17179869184)
+	}
+	return sign * cvRoot3Of(m*int64(268435456))
+}
+
+func cvMatFine(m int32, row int32, c0 int32, c1 int32, c2 int32) int64 {
+	// One row of a matrix, dotted with three components at 2^24
+	// and answered AT THE MATRIX'S OWN 2^28 rather than at the
+	// components'. The sum is naturally at 2^52, so this rounds
+	// away twenty-four bits where `cv-mat` rounds away twenty-
+	// eight -- the four that `cv-cbrt-fine` exists to use.
+	return cvRat(((int64(cxtable.CxM[m*9+(row*3)])*int64(c0))+(int64(cxtable.CxM[m*9+((row*3)+1)])*int64(c1)))+(int64(cxtable.CxM[m*9+((row*3)+2)])*int64(c2)), int64(1), int64(16777216))
+}
+
 func CvXyzToOklab(which int32, x int32, y int32, z int32) int32 {
 	// XYZ to OKLab, `which` picking L, a or b.
 	//
@@ -654,9 +705,9 @@ func CvXyzToOklab(which int32, x int32, y int32, z int32) int32 {
 	// a root that answered nothing there would paint a wrong
 	// colour rather than refuse one. That is D439, and this is the
 	// caller it was written for.
-	var rl int32 = CvCbrt(CvMat(cxtable.CxXyzToLms(), 0, x, y, z))
-	var rm int32 = CvCbrt(CvMat(cxtable.CxXyzToLms(), 1, x, y, z))
-	var rs int32 = CvCbrt(CvMat(cxtable.CxXyzToLms(), 2, x, y, z))
+	var rl int32 = CvCbrtFine(cvMatFine(cxtable.CxXyzToLms(), 0, x, y, z))
+	var rm int32 = CvCbrtFine(cvMatFine(cxtable.CxXyzToLms(), 1, x, y, z))
+	var rs int32 = CvCbrtFine(cvMatFine(cxtable.CxXyzToLms(), 2, x, y, z))
 	return CvMat(cxtable.CxLmsToOklab(), which, rl, rm, rs)
 }
 

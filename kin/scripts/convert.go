@@ -779,13 +779,24 @@ func main() {
 						from  func(int32, int32, int32, int32) int32
 						scale float64
 					}
+					// THE REFERENCE IS ASKED ABOUT THE COLOUR nome WAS
+					// GIVEN, not about the one the loop names. A
+					// component arrives at 2^24 already, and a cube
+					// root's slope at an LMS of a ten-thousandth is a
+					// hundred and fifty-five -- so a unit of difference
+					// in the INPUT is worth 1.8e-5 in OKLab's `a`, which
+					// is larger than anything the module does and is
+					// the harness's own quantisation rather than an
+					// error. Rounding the input into the reference
+					// removes it and leaves what this file is for.
+					qx, qy, qz := u(v(X)), u(v(Y)), u(v(Z))
 					for _, sp := range []space{
 						{"lab", labRef, convert.CvXyzToLab,
 							convert.CvLabToXyz, 1},
 						{"oklab", oklabRef, convert.CvXyzToOklab,
 							convert.CvOklabToXyz, 100},
 					} {
-						rl, ra, rb := sp.ref(X, Y, Z)
+						rl, ra, rb := sp.ref(qx, qy, qz)
 						out := math.Abs(rl) > limit ||
 							math.Abs(ra) > limit || math.Abs(rb) > limit
 						gl := u(sp.to(0, v(X), v(Y), v(Z)))
@@ -832,18 +843,16 @@ func main() {
 				}
 			}
 		}
-		// A THOUSANDTH OF AN L, AND WHAT SETS IT IS OKLab's `a` FOR A
-		// DARK COLOUR -- 1.1e-5 there, where everything else is a part
-		// in a million. The cause is worth writing down because it is
-		// not the cube root and not the matrix. LMS is rounded to 2^24
-		// BEFORE the root is taken, which costs 3e-8; the root's own
-		// slope is `1/(3·l^(2/3))`, which at an LMS of a ten-thousandth
-		// is a hundred and fifty-five; and OKLab's second row multiplies
-		// what comes out by 2.4. Three-hundred-and-seventy times a
-		// rounding that happens one step too early. Keeping LMS at the
-		// matrix's own 2^28 until after the root would recover a factor
-		// of sixteen, and is the next thing rather than this thing.
-		ok(wl < 0.0012 && wa < 0.0012 && wb < 0.0012,
+		// A TEN-THOUSANDTH OF AN L, which is HALF the last place
+		// Chrome prints -- `lab(41.9277 74.5607 -21.0676)` ends at
+		// 1e-4. What sets it is Lab's `b`: 200 times a difference of
+		// two cube roots, so two half-units of 2^24 become 2.4e-5
+		// before anything else happens, and the rest is the split
+		// comparison's own unit (D447) through the same multiplier.
+		// OKLab's `a` is counted at a hundred times, since its
+		// components are a hundredth of Lab's and its last printed
+		// place is 1e-6.
+		ok(wl < 0.0001 && wa < 0.0001 && wb < 0.0001,
 			fmt.Sprintf("a perceptual space is out by %.7f %.7f %.7f"+
 				" (worst %s)", wl, wa, wb, wname))
 		ok(trip < 0.00002, fmt.Sprintf("a colour did not come back"+
