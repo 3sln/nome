@@ -347,12 +347,15 @@
 ;; AND ALMOST EVERY CONSTANT IS AN EXACT RATIONAL, so almost nothing here
 ;; is rounded before it is used. 12.92 is 323/25, 1.055 is 211/200, 0.055
 ;; is 11/200, 0.04045 is 809/20000, 0.0031308 is 31308/10^7, and the
-;; exponents are 12/5, 5/12, 563/256, 256/563, 9/5, 5/9, 20/9 and 9/20 --
-;; which is why `cv-powq` takes a ratio rather than a value, since not one
-;; of those is exact at 2^24 and the rounding is avoidable rather than
-;; inherent. THE TWO EXCEPTIONS ARE REC.2020's alpha and beta, which the
-;; specification prints as decimals because they are defined by the curve
-;; being continuous rather than by a ratio.
+;; exponents are 12/5, 5/12, 563/256, 256/563, 9/5 and 5/9 -- which is why
+;; `cv-powq` takes a ratio rather than a value, since not one of those is
+;; exact at 2^24 and the rounding is avoidable rather than inherent.
+;;
+;; THERE USED TO BE TWO EXCEPTIONS and there are none: Rec.2020's alpha and
+;; beta, the only decimals here, went with the BT.2020 OETF when css-color-4
+;; replaced it with BT.1886's pure 2.4 power. Every constant in this file is
+;; now an exact rational, which is worth saying out loud because it was
+;; nearly true before and is the property the whole §14 chain rests on.
 
 (defn ^I64 cv-rat [^I64 v ^I64 num ^I64 den]
   (comment "`v * num / den`, rounded half away from zero -- the one")
@@ -387,16 +390,6 @@
     (if (< scaled (i64 -419430400))
       (return 0))
     (return (cv-exp2 (i32 scaled)))))
-
-(defn ^:pub ^I32 cv-rec-alpha []
-  (comment "Rec.2020's alpha, 1.09929682680944 -- printed as a decimal")
-  (comment "by BT.2020 and by css-color-4 because it is defined by the")
-  (comment "two pieces of the curve meeting, not by a ratio.")
-  (return 18443140))
-
-(defn ^:pub ^I32 cv-rec-beta []
-  (comment "Rec.2020's beta, 0.018053968510807, where they meet.")
-  (return 302895))
 
 (defn ^:pub ^I32 cv-srgb-to-linear [^I32 c]
   (comment "css-color-4 §14: a component of sRGB or of Display P3 to a")
@@ -486,33 +479,43 @@
     (return (* sign (cv-powq (i32 m) 5 9)))))
 
 (defn ^:pub ^I32 cv-rec2020-to-linear [^I32 c]
-  (comment "Rec.2020's foot runs to `4.5·beta` with a slope of 4.5, and")
-  (comment "above it the curve is `((|c| + alpha - 1)/alpha)^(1/0.45)`.")
-  (comment "The exponent is 20/9 exactly; alpha and beta are the two")
-  (comment "constants in this file that are decimals rather than ratios.")
+  (comment "Rec.2020 IS A PURE 2.4 POWER, and this is the one curve in")
+  (comment "this file that has no foot at all: `sign · |c|^2.4`.")
+  (comment "")
+  (comment "IT USED TO BE THE BT.2020 OETF, the piecewise one with an")
+  (comment "alpha of 1.09929682680944 and a beta of 0.018053968510807,")
+  (comment "and css-color-4 CHANGED IT: §14's own `lin_2020` is now the")
+  (comment "`Reference electro-optical transfer function from Rec. ITU-R")
+  (comment "BT.1886 Annex 1 with b (black lift) = 0 and a (user gain) =")
+  (comment "1, defined over the extended range, not clamped`. The two")
+  (comment "differ by a lot rather than a little -- at a component of")
+  (comment "0.5 the old curve gives 0.260 of linear light and this one")
+  (comment "gives 0.190.")
+  (comment "")
+  (comment "AND A BROWSER IS WHAT DISAGREES, not the corpus.")
+  (comment "`color(from color(rec2020 0.25 0.5 0.75) srgb r g b)` is")
+  (comment "`color(srgb -0.328686 0.491201 0.76185)` in WPT, which is")
+  (comment "this curve to the last printed digit; the Chrome that wrote")
+  (comment "`chromeconv.json` answers the old one to within 4e-5. D375")
+  (comment "cuts the way it cut for the conversions: §14 has specified")
+  (comment "the arithmetic, so what a browser adds is an implementation")
+  (comment "of it and not an authority over it -- and here the")
+  (comment "implementation has not caught up.")
   (let [^:mut ^I64 m (i64 c)
         ^:mut ^I32 sign 1]
     (if (< m (i64 0))
       (do (set sign -1)
           (set m (- (i64 0) m))))
-    (if (< (* m (i64 2)) (* (i64 9) (i64 302895)))
-      (return (* sign (i32 (cv-rat m (i64 2) (i64 9))))))
-    (let [^I64 t (cv-rat (+ m (i64 1665924)) (i64 16777216) (i64 18443140))]
-      (return (* sign (cv-powq (i32 t) 20 9))))))
+    (return (* sign (cv-powq (i32 m) 12 5)))))
 
 (defn ^:pub ^I32 cv-rec2020-from-linear [^I32 c]
-  (comment "And back: below beta the slope is 4.5, and above it the")
-  (comment "curve is `alpha·|c|^0.45 - (alpha - 1)`, exponent 9/20.")
+  (comment "And back, which is the 2.4th root and nothing else.")
   (let [^:mut ^I64 m (i64 c)
         ^:mut ^I32 sign 1]
     (if (< m (i64 0))
       (do (set sign -1)
           (set m (- (i64 0) m))))
-    (if (< m (i64 302895))
-      (return (* sign (i32 (cv-rat m (i64 9) (i64 2))))))
-    (let [^I64 x (i64 (cv-powq (i32 m) 9 20))]
-      (return (* sign (i32 (- (cv-rat x (i64 18443140) (i64 16777216))
-                              (i64 1665924))))))))
+    (return (* sign (cv-powq (i32 m) 5 12)))))
 
 ;; ----------------------------------------------------- the conversions
 ;;
@@ -1552,8 +1555,6 @@
     (set acc (+ (* acc 31) (+ (cv-prophoto-from-linear 32768) 1)))
     (set acc (+ (* acc 31) (+ (cv-rec2020-to-linear 1363029) 1)))
     (set acc (+ (* acc 31) (+ (cv-rec2020-from-linear 302895) 1)))
-    (set acc (+ (* acc 31) (+ (cv-rec-alpha) 1)))
-    (set acc (+ (* acc 31) (+ (cv-rec-beta) 1)))
     (set acc (+ (* acc 31) (+ (cv-powq 40265318 563 256) 1)))
     (set acc (+ (* acc 31) (+ (cv-powq 40265318 256 563) 1)))
     (comment "And the conversions, over a grid of XYZ that covers the")

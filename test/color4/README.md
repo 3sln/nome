@@ -1,6 +1,6 @@
 # Color 4 computed values
 
-Eleven files from [web-platform-tests](https://github.com/web-platform-tests/wpt),
+Twelve files from [web-platform-tests](https://github.com/web-platform-tests/wpt),
 `css/css-color/parsing/color-computed*.html`, vendored verbatim. Each states
 an input and what it computes to, in one of two shapes:
 
@@ -19,7 +19,7 @@ in its own words, `color-mix` and relative colour syntax "perform float
 arithmetic on color channels". `extract.py` carries each row's epsilon into
 `color4.json` and `kin/scripts/color.go` compares with it; a row with none is
 compared exactly, as every row here was before one of these files arrived.
-**631 of the 6493 Color 4 rows need it**, and the widest of those uses 89% of
+**933 of the 7850 Color 4 rows need it**, and the widest of those uses 89% of
 what its own row allows.
 
 `extract.py` writes them out as `color4.json`, in the same input/expected shape
@@ -65,11 +65,14 @@ parsing: every one of its rows is relative colour syntax or `color-mix()`.
 rows is written to sit exactly ON one — which is why `nome.mix` rounds each
 epsilon to the nearest unit of 2^24 rather than truncating it.
 
-TWO MORE FILES ARE STILL OUT. `-relative-color.html` states 1148 rows and all
-but one of them are relative colour syntax, so it would yield nothing and is
-left out on D430's rule: a vendored file that contributes no rows is the same
-failure as an invisible exclusion. `-contrast-color-function.html` uses
-neither helper and does not constrain its answer — see the roadmap.
+`-relative-color.html` is here too, and it is the one that found things: a
+named colour missing from the table (`rebeccapurple`, a Color 4 addition the
+Color 3 keyword corpus cannot state), and **Rec.2020's transfer function**,
+which css-color-4 §14 replaced with BT.1886's pure 2.4 power and which this
+engine still had as the BT.2020 OETF. See `kin/convert.kin`.
+
+ONE FILE IS STILL OUT. `-contrast-color-function.html` uses neither helper
+and does not constrain its answer — see the roadmap.
 
 ## Why the computed tests and not the parsing ones
 
@@ -80,7 +83,7 @@ is valid, and nome already answers those through P2.11's grammar matcher: the
 colour. These files ask the question that is still open, which is what the
 channels come out as.
 
-## A gate: 7527 of 7527
+## A gate: 8884 of 8884
 
 `bb color` exits non-zero on any failure across both corpora. It gated the
 Color 3 half alone while this one was not green, which is the discipline
@@ -98,10 +101,15 @@ sees is a corpus chosen to agree with the implementation.
   `hsl(none none none)`, and `rgb(128 none none)` to
   `color(srgb 0.50196078 none none)`. Scoring one needs a missing mask on
   nome's answer *and* a serialiser for the non-legacy spaces.
-* **Relative colour syntax**, `rgb(from red r g b)`, which binds the origin
-  colour's components as keywords inside the function — a parser change
-  rather than an arithmetic one, and the only place in the `<color>` grammar
-  where an identifier means a number. 448 rows.
+* **A relative colour whose keyword is inside a `calc()`** — 155 rows.
+  `rgb(from red calc(r + 1) g b)` needs the shunting yard to admit an
+  identifier it would otherwise refuse; the binding itself is in the math
+  context already, so `eval-math` will find it the day the parser lets it
+  through. The 448 rows whose keywords stand on their own ARE scored.
+* **`light-dark()`**, whose answer is the used colour scheme and not a parse.
+  Two rows.
+* **An exponential math function** — `pow()` and its family, which the math
+  layer does not have. One row.
 * **A container query unit** in the input, which needs a container and so
   needs P2.19. A relative length used to be here too, and is not any more:
   38 rows are `sign(1em - 10px)` inside a channel, which the tests use

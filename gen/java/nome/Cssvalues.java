@@ -1101,8 +1101,29 @@ public final class Cssvalues {
     public static int cxBasisOk() {
         return 16;
     }
-    public static int ctxSize() {
+    public static int cxRelOk() {
         return 17;
+    }
+    public static int cxRelSpace() {
+        return 18;
+    }
+    public static int cxRel0() {
+        return 19;
+    }
+    public static int cxRel1() {
+        return 20;
+    }
+    public static int cxRel2() {
+        return 21;
+    }
+    public static int cxRelAlpha() {
+        return 22;
+    }
+    public static int cxRelMask() {
+        return 23;
+    }
+    public static int ctxSize() {
+        return 24;
     }
     public static int ctxFill(nome.Port.Cells ctx, int font, int root, int capx, int rcapx, int lh, int rlh, int vw, int vh, int vertical) {
         // The context, from the metrics a caller can actually have.
@@ -2407,7 +2428,7 @@ public final class Cssvalues {
         // The row for a named colour, or -1. A binary search, because the
         // table is generated sorted and there are four hundred of them.
         int lo = 0;
-        int hi = 421;
+        int hi = 422;
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int c = nameCmp(b, at, end, mid);
@@ -2631,6 +2652,11 @@ public final class Cssvalues {
         // answer on a shared stack for the next call to find would be a
         // coupling neither function could show a reader. What it costs is
         // a second pass over a program of a dozen cells.
+        // AND A RELATIVE COLOUR'S KEYWORD IS A NUMBER, which is what
+        // makes `rgb(from red r g b)` read like `rgb(255 0 0)`.
+        if (relAt(mctx, b, toks, j) >= 0) {
+            return 0;
+        }
         int k = nome.Port.cellsAt(toks, j);
         if (k == Csstokens.ctNumber()) {
             return 0;
@@ -2662,6 +2688,10 @@ public final class Cssvalues {
         // is here rather than in the math layer because the math layer's
         // scale is the one that has an arithmetic reason for being what it
         // is.
+        int slot = relAt(mctx, b, toks, j);
+        if (slot >= 0) {
+            return relBound(mctx, slot);
+        }
         int k = nome.Port.cellsAt(toks, j);
         if (k == Csstokens.ctFunction()) {
             int sort = chanMath(mprog, mops, mstack, mctx, b, toks, j, n);
@@ -2714,17 +2744,17 @@ public final class Cssvalues {
         // A hue in degrees, or NOTHING when it is `none` -- which is
         // the conversion rule again, and which keeps `hue-degrees`
         // answering only about angles.
-        if (chanIsNone(b, toks, j) == 1) {
+        if (chanIsNone(mctx, b, toks, j) == 1) {
             return 0;
         }
         return hueDegrees(mprog, mops, mstack, mctx, b, toks, j, n);
     }
-    public static int hueSlot(byte[] b, nome.Port.Cells toks, int j) {
+    public static int hueSlot(nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j) {
         // -2 when a hue is `none`, 0 otherwise. A hue has no kinds to
         // tell apart -- an angle or a number, both already handled by
         // `hue-degrees` -- so this answers only the one question the
         // rest of the colour needs.
-        if (chanIsNone(b, toks, j) == 1) {
+        if (chanIsNone(mctx, b, toks, j) == 1) {
             return -2;
         }
         return 0;
@@ -2750,7 +2780,7 @@ public final class Cssvalues {
         // before they are known. The caller refuses it once it knows
         // the syntax is the legacy one, in the same place it refuses a
         // mixture of kinds.
-        if (chanIsNone(b, toks, j) == 1) {
+        if (chanIsNone(mctx, b, toks, j) == 1) {
             return -2;
         }
         return chanKind(mprog, mops, mstack, mctx, b, toks, j, n);
@@ -2917,7 +2947,7 @@ public final class Cssvalues {
         // `stop` and not a second `end`: C# refuses a local that
         // shadows one in an enclosing scope, and the branch below
         // has an `end` of its own. Rust, Go and Java all take it.
-        if (chanIsNone(b, toks, j) == 1) {
+        if (chanIsNone(mctx, b, toks, j) == 1) {
             int stop = compEnd(toks, j, n);
             if (noSpace(toks, stop, n) != n) {
                 return -1;
@@ -3116,6 +3146,44 @@ public final class Cssvalues {
             if (noSpace(toks, shut + 3, n) != n) {
                 return ckNone();
             }
+            // A COLOUR FUNCTION WHOSE FIRST ARGUMENT IS `from`
+            // is a RELATIVE one, and that is the whole of the
+            // distinction: the grammar is otherwise the same
+            // function with the same channels, so the fork is
+            // here rather than inside each of them.
+            if (relHere(b, toks, i + 3, shut) == 1) {
+                if (fnNameIs(b, toks, i, 3, 114, 103, 98, -1) == 1) {
+                    return relativeFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmRgb());
+                }
+                if (fnNameIs(b, toks, i, 4, 114, 103, 98, 97) == 1) {
+                    return relativeFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmRgb());
+                }
+                if (fnNameIs(b, toks, i, 3, 104, 115, 108, -1) == 1) {
+                    return relativeFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmHsl());
+                }
+                if (fnNameIs(b, toks, i, 4, 104, 115, 108, 97) == 1) {
+                    return relativeFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmHsl());
+                }
+                if (fnNameIs(b, toks, i, 3, 104, 119, 98, -1) == 1) {
+                    return relativeFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmHwb());
+                }
+                if (fnNameIs(b, toks, i, 3, 108, 97, 98, -1) == 1) {
+                    return relativeFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmLab());
+                }
+                if (fnNameIs(b, toks, i, 3, 108, 99, 104, -1) == 1) {
+                    return relativeFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmLch());
+                }
+                if (fnNameIs5(b, toks, i, 111, 107, 108, 97, 98) == 1) {
+                    return relativeFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmOklab());
+                }
+                if (fnNameIs5(b, toks, i, 111, 107, 108, 99, 104) == 1) {
+                    return relativeFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmOklch());
+                }
+                if (fnNameIs5(b, toks, i, 99, 111, 108, 111, 114) == 1) {
+                    return relativeFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, -1);
+                }
+                return ckNone();
+            }
             if (fnNameIs(b, toks, i, 3, 114, 103, 98, -1) == 1) {
                 return rgbFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, 0);
             }
@@ -3191,7 +3259,175 @@ public final class Cssvalues {
         }
         return 101;
     }
-    public static int chanIsNone(byte[] b, nome.Port.Cells toks, int j) {
+    public static int relSlot(nome.Port.Cells ctx, byte[] b, int at, int end) {
+        // Which of the origin colour's components an identifier names --
+        // 0, 1, 2 for the three and 3 for the alpha -- or -1 when there
+        // is no origin or the name is not one of ITS keywords.
+        if (nome.Port.cellsAt(ctx, cxRelOk()) == 0) {
+            return -1;
+        }
+        if (nameEq5(b, at, end, 97, 108, 112, 104, 97) == 1) {
+            return 3;
+        }
+        int sp = nome.Port.cellsAt(ctx, cxRelSpace());
+        if (sp == cmRgb()) {
+            if (nameEq4(b, at, end, 1, 114, -1, -1, -1) == 1) {
+                return 0;
+            }
+            if (nameEq4(b, at, end, 1, 103, -1, -1, -1) == 1) {
+                return 1;
+            }
+            if (nameEq4(b, at, end, 1, 98, -1, -1, -1) == 1) {
+                return 2;
+            }
+            return -1;
+        }
+        if (sp == cmHsl()) {
+            if (nameEq4(b, at, end, 1, 104, -1, -1, -1) == 1) {
+                return 0;
+            }
+            if (nameEq4(b, at, end, 1, 115, -1, -1, -1) == 1) {
+                return 1;
+            }
+            if (nameEq4(b, at, end, 1, 108, -1, -1, -1) == 1) {
+                return 2;
+            }
+            return -1;
+        }
+        if (sp == cmHwb()) {
+            if (nameEq4(b, at, end, 1, 104, -1, -1, -1) == 1) {
+                return 0;
+            }
+            if (nameEq4(b, at, end, 1, 119, -1, -1, -1) == 1) {
+                return 1;
+            }
+            if (nameEq4(b, at, end, 1, 98, -1, -1, -1) == 1) {
+                return 2;
+            }
+            return -1;
+        }
+        if (sp == cmLab()) {
+            if (nameEq4(b, at, end, 1, 108, -1, -1, -1) == 1) {
+                return 0;
+            }
+            if (nameEq4(b, at, end, 1, 97, -1, -1, -1) == 1) {
+                return 1;
+            }
+            if (nameEq4(b, at, end, 1, 98, -1, -1, -1) == 1) {
+                return 2;
+            }
+            return -1;
+        }
+        if (sp == cmOklab()) {
+            if (nameEq4(b, at, end, 1, 108, -1, -1, -1) == 1) {
+                return 0;
+            }
+            if (nameEq4(b, at, end, 1, 97, -1, -1, -1) == 1) {
+                return 1;
+            }
+            if (nameEq4(b, at, end, 1, 98, -1, -1, -1) == 1) {
+                return 2;
+            }
+            return -1;
+        }
+        if (sp == cmLch()) {
+            if (nameEq4(b, at, end, 1, 108, -1, -1, -1) == 1) {
+                return 0;
+            }
+            if (nameEq4(b, at, end, 1, 99, -1, -1, -1) == 1) {
+                return 1;
+            }
+            if (nameEq4(b, at, end, 1, 104, -1, -1, -1) == 1) {
+                return 2;
+            }
+            return -1;
+        }
+        if (sp == cmOklch()) {
+            if (nameEq4(b, at, end, 1, 108, -1, -1, -1) == 1) {
+                return 0;
+            }
+            if (nameEq4(b, at, end, 1, 99, -1, -1, -1) == 1) {
+                return 1;
+            }
+            if (nameEq4(b, at, end, 1, 104, -1, -1, -1) == 1) {
+                return 2;
+            }
+            return -1;
+        }
+        // AND THE `color()` SPACES SPLIT IN TWO. The XYZ trio is
+        // `x y z` and the six RGB ones are `r g b`, which is
+        // css-color-5's own division and is the only place the
+        // keywords depend on the space keyword rather than on the
+        // function name.
+        int k = sp - cmSpaceFirst();
+        if (k < 0) {
+            return -1;
+        }
+        if (k >= 7) {
+            if (nameEq4(b, at, end, 1, 120, -1, -1, -1) == 1) {
+                return 0;
+            }
+            if (nameEq4(b, at, end, 1, 121, -1, -1, -1) == 1) {
+                return 1;
+            }
+            if (nameEq4(b, at, end, 1, 122, -1, -1, -1) == 1) {
+                return 2;
+            }
+            return -1;
+        }
+        if (nameEq4(b, at, end, 1, 114, -1, -1, -1) == 1) {
+            return 0;
+        }
+        if (nameEq4(b, at, end, 1, 103, -1, -1, -1) == 1) {
+            return 1;
+        }
+        if (nameEq4(b, at, end, 1, 98, -1, -1, -1) == 1) {
+            return 2;
+        }
+        return -1;
+    }
+    public static int relAt(nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks, int j) {
+        // Which component the token at `j` names, or -1. Only an IDENT
+        // can be one, which is what keeps a number or a function out.
+        if (nome.Port.cellsAt(toks, j) != Csstokens.ctIdent()) {
+            return -1;
+        }
+        return relSlot(ctx, b, nome.Port.cellsAt(toks, j + 1), nome.Port.cellsAt(toks, j + 1) + nome.Port.cellsAt(toks, j + 2));
+    }
+    public static int relGone(nome.Port.Cells ctx, int slot) {
+        // Whether that component of the origin colour is missing.
+        if (slot < 0) {
+            return 0;
+        }
+        int bit = 8;
+        if (slot == 0) {
+            bit = 1;
+        }
+        if (slot == 1) {
+            bit = 2;
+        }
+        if (slot == 2) {
+            bit = 4;
+        }
+        if ((nome.Port.cellsAt(ctx, cxRelMask()) & bit) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int relBound(nome.Port.Cells ctx, int slot) {
+        // And its value, in the function's own CSS units at a million.
+        if (slot == 0) {
+            return nome.Port.cellsAt(ctx, cxRel0());
+        }
+        if (slot == 1) {
+            return nome.Port.cellsAt(ctx, cxRel1());
+        }
+        if (slot == 2) {
+            return nome.Port.cellsAt(ctx, cxRel2());
+        }
+        return nome.Port.cellsAt(ctx, cxRelAlpha());
+    }
+    public static int chanIsNone(nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks, int j) {
         // Whether the component at `j` is the keyword `none`, which
         // Color 4 uses for `this channel was not given`.
         // 
@@ -3203,6 +3439,20 @@ public final class Cssvalues {
         // same shape so that a reader who has read one has read both.
         if (nome.Port.cellsAt(toks, j) != Csstokens.ctIdent()) {
             return 0;
+        }
+        // AND A RELATIVE COLOUR'S KEYWORD IS `none` WHEN THE ORIGIN'S
+        // COMPONENT IS. `hsl(from hsl(none 50% 50%) h s l)` computes to
+        // `hsl(none 50% 50%)`, so `h` there IS the missing component and
+        // not nought -- which is one line here and is why every caller
+        // that asks whether a channel is missing gets the answer
+        // without knowing about relative colours at all.
+        // THE SLOT IS A LOCAL AND NOT AN ARGUMENT TO THE NEXT CALL,
+        // which is Rust's rule: `rel-gone(ctx, rel-at(ctx, …))` borrows
+        // the arena twice at once and the other three languages do not
+        // care. The identity gate is what says so.
+        int slot = relAt(ctx, b, toks, j);
+        if (relGone(ctx, slot) == 1) {
+            return 1;
         }
         int at = nome.Port.cellsAt(toks, j + 1);
         int end = at + nome.Port.cellsAt(toks, j + 2);
@@ -3340,6 +3590,12 @@ public final class Cssvalues {
         // of labour: the math layer must not wrap, because
         // `calc(2turn + 50deg)` needs both terms whole, and a hue must,
         // because a hue is an angle modulo a turn.
+        // AND A RELATIVE COLOUR'S HUE KEYWORD IS ALREADY IN DEGREES,
+        // which is the unit css-color-5 binds it in.
+        int slot = relAt(mctx, b, toks, j);
+        if (slot >= 0) {
+            return wrapTo(relBound(mctx, slot), 360000000);
+        }
         if (nome.Port.cellsAt(toks, j) == Csstokens.ctFunction()) {
             int sort = chanMath(mprog, mops, mstack, mctx, b, toks, j, n);
             if (sort == evAngle()) {
@@ -3437,7 +3693,7 @@ public final class Cssvalues {
         if (a1 >= n) {
             return ckNone();
         }
-        int k1 = hueSlot(b, toks, a1);
+        int k1 = hueSlot(mctx, b, toks, a1);
         int hue = hueOrZero(mprog, mops, mstack, mctx, b, toks, a1, n);
         if (hue < 0) {
             return ckNone();
@@ -3557,7 +3813,7 @@ public final class Cssvalues {
         if (a1 >= n) {
             return ckNone();
         }
-        int k1 = hueSlot(b, toks, a1);
+        int k1 = hueSlot(mctx, b, toks, a1);
         int hue = hueOrZero(mprog, mops, mstack, mctx, b, toks, a1, n);
         if (hue < 0) {
             return ckNone();
@@ -3737,7 +3993,7 @@ public final class Cssvalues {
         // an angle and a number are both hues and `hue-degrees` takes
         // either.
         if (labPolar(space) == 1) {
-            return hueSlot(b, toks, j);
+            return hueSlot(mctx, b, toks, j);
         }
         return chanSlot(mprog, mops, mstack, mctx, b, toks, j, n);
     }
@@ -4362,7 +4618,15 @@ public final class Cssvalues {
     }
     public static int mixDen(int space, int which) {
         // What a component of `space` is a fraction of: a turn of 360,
-        // a hundred, or one.
+        // a hundred, 255, or one.
+        // 
+        // `cm-rgb` IS 255ths, which nothing needed until relative colour
+        // syntax: a legacy colour crosses as three bytes and never
+        // through here, but `rgb(from … r g b)` binds `r` to a number
+        // of 255ths and that number is not a byte.
+        if (space == cmRgb()) {
+            return 255;
+        }
         if (space == cmHsl()) {
             if (which == 0) {
                 return 360;
@@ -4448,6 +4712,18 @@ public final class Cssvalues {
     public static int mixAlphaUp(int a) {
         // And back.
         return mixRat((long) a, (long) alphaOne(), (long) 16777216);
+    }
+    public static int mixAlphaCss(int a) {
+        // An alpha at 2^24 as a NUMBER at a million, which is what
+        // css-color-5 binds the `alpha` keyword to: a relative colour's
+        // `alpha` is a number between nought and one, not a percentage
+        // and not this file's `alpha-one`.
+        return mixRat((long) a, (long) one(), (long) 16777216);
+    }
+    public static int alphaOfCss(int v) {
+        // And back to `alpha-one`, for the tail a relative colour did
+        // not write.
+        return mixRat((long) v, (long) alphaOne(), (long) one());
     }
     public static int mixByteDown(int v) {
         // And the sRGB channel a LEGACY colour is carried as, which is
@@ -4998,6 +5274,283 @@ public final class Cssvalues {
         int rm = nome.Port.cellsAt(out, rb + Mix.mfMask());
         nome.Port.cellsDrop(out, keep);
         return mixAnswer(out, to, rc0, rc1, rc2, ra, rm);
+    }
+    public static int relFromIs(byte[] b, int at, int end) {
+        // `from`, which is the one keyword that opens one of these.
+        return nameEq4(b, at, end, 4, 102, 114, 111, 109);
+    }
+    public static int relComp(int space, int which, int v, int kind) {
+        // One channel, in the function's own CSS units -- the same
+        // scalings and the same clamps the non-relative path uses, which
+        // is what makes a keyword and a literal interchangeable.
+        if (kind == -2) {
+            return 0;
+        }
+        if (space == cmRgb()) {
+            if (kind == 1) {
+                return labMul(v, 255, 100);
+            }
+            return v;
+        }
+        if (space == cmHsl()) {
+            return v;
+        }
+        if (space == cmHwb()) {
+            return v;
+        }
+        if (space >= cmSpaceFirst()) {
+            return csComp(v, kind);
+        }
+        if (which == 0) {
+            return labLight(v, kind, space);
+        }
+        if (which == 1) {
+            if (labPolar(space) == 1) {
+                return labChroma(v, kind, space);
+            }
+            return labAb(v, kind, space);
+        }
+        return labAb(v, kind, space);
+    }
+    public static int relHueSlot(int space, int which) {
+        // Whether this channel is the hue: the first of hsl and hwb,
+        // the third of lch and oklch, and none of the others.
+        if (space == cmHsl()) {
+            if (which == 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if (space == cmHwb()) {
+            if (which == 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if (space >= cmSpaceFirst()) {
+            return 0;
+        }
+        if (labPolar(space) == 1) {
+            if (which == 2) {
+                return 1;
+            }
+            return 0;
+        }
+        return 0;
+    }
+    public static int relKindAt(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n, int sp, int which) {
+        // What one channel is: -2 for a missing one, 1 for a percentage,
+        // 0 for a number or a hue, -1 for none of those.
+        if (relHueSlot(sp, which) == 1) {
+            return hueSlot(mctx, b, toks, j);
+        }
+        return chanSlot(mprog, mops, mstack, mctx, b, toks, j, n);
+    }
+    public static int relValueAt(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n, int sp, int which, int kind) {
+        // And its value, in the function's own CSS units.
+        if (kind == -2) {
+            return 0;
+        }
+        if (relHueSlot(sp, which) == 1) {
+            return hueDegrees(mprog, mops, mstack, mctx, b, toks, j, n);
+        }
+        return relComp(sp, which, chanValue(mprog, mops, mstack, mctx, b, toks, j, n), kind);
+    }
+    public static int relChannels(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n, int sp) {
+        // The three channels and the alpha, with the origin colour's
+        // components already bound. SPACE-SEPARATED ONLY: relative
+        // colour syntax arrived in Color 5, long after the comma form
+        // was legacy, so a comma is refused rather than parsed.
+        int a1 = noSpace(toks, j, n);
+        if (a1 >= n) {
+            return ckNone();
+        }
+        int k1 = relKindAt(mprog, mops, mstack, mctx, b, toks, a1, n, sp, 0);
+        if (k1 == -1) {
+            return ckNone();
+        }
+        int v1 = relValueAt(mprog, mops, mstack, mctx, b, toks, a1, n, sp, 0, k1);
+        int e1 = compEnd(toks, a1, n);
+        if (v1 < -2000000000) {
+            return ckNone();
+        }
+        if (commaAt(toks, e1, n) >= 0) {
+            return ckNone();
+        }
+        int a2 = nextChannel(toks, e1, n, -1, 0);
+        if (a2 < 0) {
+            return ckNone();
+        }
+        int k2 = relKindAt(mprog, mops, mstack, mctx, b, toks, a2, n, sp, 1);
+        if (k2 == -1) {
+            return ckNone();
+        }
+        int v2 = relValueAt(mprog, mops, mstack, mctx, b, toks, a2, n, sp, 1, k2);
+        int e2 = compEnd(toks, a2, n);
+        if (commaAt(toks, e2, n) >= 0) {
+            return ckNone();
+        }
+        int a3 = nextChannel(toks, e2, n, -1, 0);
+        if (a3 < 0) {
+            return ckNone();
+        }
+        int k3 = relKindAt(mprog, mops, mstack, mctx, b, toks, a3, n, sp, 2);
+        if (k3 == -1) {
+            return ckNone();
+        }
+        int v3 = relValueAt(mprog, mops, mstack, mctx, b, toks, a3, n, sp, 2, k3);
+        int e3 = compEnd(toks, a3, n);
+        if (commaAt(toks, e3, n) >= 0) {
+            return ckNone();
+        }
+        // AND AN OMITTED ALPHA IS THE ORIGIN'S, which
+        // is css-color-5's rule and is the one place
+        // a relative colour differs from an ordinary
+        // one in what a MISSING argument means: there
+        // it is opaque, here it is whatever was
+        // written from -- including missing.
+        int alpha = alphaOne();
+        int abit = 0;
+        if (noSpace(toks, e3, n) >= n) {
+            alpha = alphaOfCss(nome.Port.cellsAt(mctx, cxRelAlpha()));
+            if (relGone(mctx, 3) == 1) {
+                abit = cmAlpha();
+            }
+        } else {
+            alpha = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, -1);
+            if (alpha == -1) {
+                return ckNone();
+            }
+            abit = missingBit(alpha, cmAlpha());
+        }
+        int mask = (missingBit(k1, cmFirst()) + missingBit(k2, cmSecond())) + (missingBit(k3, cmThird()) + abit);
+        return mixAnswer(out, mixTag(sp), mixDown(sp, 0, v1), mixDown(sp, 1, v2), mixDown(sp, 2, v3), mixAlphaDown(alphaOrZero(alpha)), mask);
+    }
+    public static int relHere(byte[] b, nome.Port.Cells toks, int i, int n) {
+        // Whether a colour function's first argument is `from`, which
+        // is the whole of how a relative colour is told from an
+        // ordinary one.
+        int j = noSpace(toks, i, n);
+        if (j >= n) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, j) != Csstokens.ctIdent()) {
+            return 0;
+        }
+        return relFromIs(b, nome.Port.cellsAt(toks, j + 1), nome.Port.cellsAt(toks, j + 1) + nome.Port.cellsAt(toks, j + 2));
+    }
+    public static int relOrigin(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int o0, int o1, int space) {
+        // The origin colour, parsed and converted into `space`, left at
+        // the end of `out` as a `nome.mix` row. Answers the row's INDEX,
+        // or -1.
+        // 
+        // THE BINDING IS CLEARED FIRST. An origin colour may itself be a
+        // relative one -- `rgb(from rgb(from red r g b) r g b)` is legal
+        // -- and the keywords in scope while it is parsed are ITS
+        // origin's, not this one's. The caller puts the old binding back
+        // afterwards.
+        int sub = nome.Port.cellsLen(out);
+        int kind = parseColorRange(out, mprog, mops, mstack, mctx, b, toks, o0, o1);
+        if (kind != ckRgba()) {
+            if (kind != ckSpace()) {
+                nome.Port.cellsDrop(out, sub);
+                return -1;
+            }
+        }
+        int sp = mixSrcSpace(out, sub);
+        int c0 = mixSrcComp(out, sub, 0);
+        int c1 = mixSrcComp(out, sub, 1);
+        int c2 = mixSrcComp(out, sub, 2);
+        int al = mixAlphaDown(nome.Port.cellsAt(out, sub + 3));
+        int mk = mixSrcMask(out, sub);
+        nome.Port.cellsDrop(out, sub);
+        if (sp < 0) {
+            return -1;
+        }
+        int pad = nome.Port.cellsLen(out);
+        while ((pad % Mix.mxStride()) != 0) {
+            nome.Port.cellsPush(out, 0);
+            pad += 1;
+        }
+        nome.Port.cellsPush(out, sp);
+        nome.Port.cellsPush(out, c0);
+        nome.Port.cellsPush(out, c1);
+        nome.Port.cellsPush(out, c2);
+        nome.Port.cellsPush(out, al);
+        nome.Port.cellsPush(out, mk);
+        nome.Port.cellsPush(out, -1);
+        int row = pad / Mix.mxStride();
+        Mix.mxInto(out, row, mixTag(space));
+        return row;
+    }
+    public static int relativeFunction(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n, int space) {
+        // `fn(from <color> a b c [/ alpha])`. `space` is the function's
+        // own, or -1 for `color()`, which names its space AFTER the
+        // origin colour.
+        int f0 = noSpace(toks, i, n);
+        if (f0 >= n) {
+            return ckNone();
+        }
+        if (nome.Port.cellsAt(toks, f0) != Csstokens.ctIdent()) {
+            return ckNone();
+        }
+        if (relFromIs(b, nome.Port.cellsAt(toks, f0 + 1), nome.Port.cellsAt(toks, f0 + 1) + nome.Port.cellsAt(toks, f0 + 2)) != 1) {
+            return ckNone();
+        }
+        int o0 = noSpace(toks, f0 + 3, n);
+        if (o0 >= n) {
+            return ckNone();
+        }
+        int o1 = mixPieceEnd(toks, o0, n);
+        int sp = space;
+        int j = 0;
+        j = noSpace(toks, o1, n);
+        if (sp < 0) {
+            if (j >= n) {
+                return ckNone();
+            }
+            if (nome.Port.cellsAt(toks, j) != Csstokens.ctIdent()) {
+                return ckNone();
+            }
+            int w = csWhich(b, nome.Port.cellsAt(toks, j + 1), nome.Port.cellsAt(toks, j + 1) + nome.Port.cellsAt(toks, j + 2));
+            if (w < 0) {
+                return ckNone();
+            }
+            sp = cmSpaceFirst() + w;
+            j = noSpace(toks, j + 3, n);
+        }
+        int keep = nome.Port.cellsLen(out);
+        int s0 = nome.Port.cellsAt(mctx, cxRelOk());
+        int s1 = nome.Port.cellsAt(mctx, cxRelSpace());
+        int s2 = nome.Port.cellsAt(mctx, cxRel0());
+        int s3 = nome.Port.cellsAt(mctx, cxRel1());
+        int s4 = nome.Port.cellsAt(mctx, cxRel2());
+        int s5 = nome.Port.cellsAt(mctx, cxRelAlpha());
+        int s6 = nome.Port.cellsAt(mctx, cxRelMask());
+        nome.Port.cellsSet(mctx, cxRelOk(), 0);
+        int row = relOrigin(out, mprog, mops, mstack, mctx, b, toks, o0, o1, sp);
+        if (row < 0) {
+            nome.Port.cellsDrop(out, keep);
+            return ckNone();
+        }
+        int base = row * Mix.mxStride();
+        nome.Port.cellsSet(mctx, cxRelOk(), 1);
+        nome.Port.cellsSet(mctx, cxRelSpace(), sp);
+        nome.Port.cellsSet(mctx, cxRel0(), mixUp(sp, 0, nome.Port.cellsAt(out, base + Mix.mfC0())));
+        nome.Port.cellsSet(mctx, cxRel1(), mixUp(sp, 1, nome.Port.cellsAt(out, base + Mix.mfC1())));
+        nome.Port.cellsSet(mctx, cxRel2(), mixUp(sp, 2, nome.Port.cellsAt(out, base + Mix.mfC2())));
+        nome.Port.cellsSet(mctx, cxRelAlpha(), mixAlphaCss(nome.Port.cellsAt(out, base + Mix.mfAlpha())));
+        nome.Port.cellsSet(mctx, cxRelMask(), nome.Port.cellsAt(out, base + Mix.mfMask()));
+        nome.Port.cellsDrop(out, keep);
+        int answer = relChannels(out, mprog, mops, mstack, mctx, b, toks, j, n, sp);
+        nome.Port.cellsSet(mctx, cxRelOk(), s0);
+        nome.Port.cellsSet(mctx, cxRelSpace(), s1);
+        nome.Port.cellsSet(mctx, cxRel0(), s2);
+        nome.Port.cellsSet(mctx, cxRel1(), s3);
+        nome.Port.cellsSet(mctx, cxRel2(), s4);
+        nome.Port.cellsSet(mctx, cxRelAlpha(), s5);
+        nome.Port.cellsSet(mctx, cxRelMask(), s6);
+        return answer;
     }
     public static int probe(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
         // One number for the identity gate: the kind and all four channels

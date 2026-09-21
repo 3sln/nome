@@ -1219,8 +1219,36 @@ func CxBasisOk() int32 {
 	return 16
 }
 
-func CtxSize() int32 {
+func CxRelOk() int32 {
 	return 17
+}
+
+func CxRelSpace() int32 {
+	return 18
+}
+
+func CxRel0() int32 {
+	return 19
+}
+
+func CxRel1() int32 {
+	return 20
+}
+
+func CxRel2() int32 {
+	return 21
+}
+
+func CxRelAlpha() int32 {
+	return 22
+}
+
+func CxRelMask() int32 {
+	return 23
+}
+
+func CtxSize() int32 {
+	return 24
 }
 
 func CtxFill(ctx *port.Cells, font int32, root int32, capx int32, rcapx int32, lh int32, rlh int32, vw int32, vh int32, vertical int32) int32 {
@@ -2590,7 +2618,7 @@ func ColorKeyword(b []byte, at int32, end int32) int32 {
 	// The row for a named colour, or -1. A binary search, because the
 	// table is generated sorted and there are four hundred of them.
 	var lo int32 = 0
-	var hi int32 = 421
+	var hi int32 = 422
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
 		var c int32 = nameCmp(b, at, end, mid)
@@ -2838,6 +2866,11 @@ func chanKind(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *por
 	// answer on a shared stack for the next call to find would be a
 	// coupling neither function could show a reader. What it costs is
 	// a second pass over a program of a dozen cells.
+	// AND A RELATIVE COLOUR'S KEYWORD IS A NUMBER, which is what
+	// makes `rgb(from red r g b)` read like `rgb(255 0 0)`.
+	if RelAt(mctx, b, toks, j) >= 0 {
+		return 0
+	}
 	var k int32 = port.CellsAt(toks, j)
 	if k == csstokens.CtNumber() {
 		return 0
@@ -2870,6 +2903,10 @@ func chanValue(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *po
 	// is here rather than in the math layer because the math layer's
 	// scale is the one that has an arithmetic reason for being what it
 	// is.
+	var slot int32 = RelAt(mctx, b, toks, j)
+	if slot >= 0 {
+		return RelBound(mctx, slot)
+	}
 	var k int32 = port.CellsAt(toks, j)
 	if k == csstokens.CtFunction() {
 		var sort int32 = chanMath(mprog, mops, mstack, mctx, b, toks, j, n)
@@ -2926,18 +2963,18 @@ func hueOrZero(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *po
 	// A hue in degrees, or NOTHING when it is `none` -- which is
 	// the conversion rule again, and which keeps `hue-degrees`
 	// answering only about angles.
-	if chanIsNone(b, toks, j) == 1 {
+	if chanIsNone(mctx, b, toks, j) == 1 {
 		return 0
 	}
 	return HueDegrees(mprog, mops, mstack, mctx, b, toks, j, n)
 }
 
-func hueSlot(b []byte, toks *port.Cells, j int32) int32 {
+func hueSlot(mctx *port.Cells, b []byte, toks *port.Cells, j int32) int32 {
 	// -2 when a hue is `none`, 0 otherwise. A hue has no kinds to
 	// tell apart -- an angle or a number, both already handled by
 	// `hue-degrees` -- so this answers only the one question the
 	// rest of the colour needs.
-	if chanIsNone(b, toks, j) == 1 {
+	if chanIsNone(mctx, b, toks, j) == 1 {
 		return -2
 	}
 	return 0
@@ -2965,7 +3002,7 @@ func chanSlot(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *por
 	// before they are known. The caller refuses it once it knows
 	// the syntax is the legacy one, in the same place it refuses a
 	// mixture of kinds.
-	if chanIsNone(b, toks, j) == 1 {
+	if chanIsNone(mctx, b, toks, j) == 1 {
 		return -2
 	}
 	return chanKind(mprog, mops, mstack, mctx, b, toks, j, n)
@@ -3138,7 +3175,7 @@ func alphaAt(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port
 	// `stop` and not a second `end`: C# refuses a local that
 	// shadows one in an enclosing scope, and the branch below
 	// has an `end` of its own. Rust, Go and Java all take it.
-	if chanIsNone(b, toks, j) == 1 {
+	if chanIsNone(mctx, b, toks, j) == 1 {
 		var stop int32 = compEnd(toks, j, n)
 		if noSpace(toks, stop, n) != n {
 			return -1
@@ -3342,6 +3379,44 @@ func ParseColorRange(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstac
 		if noSpace(toks, shut+3, n) != n {
 			return CkNone()
 		}
+		// A COLOUR FUNCTION WHOSE FIRST ARGUMENT IS `from`
+		// is a RELATIVE one, and that is the whole of the
+		// distinction: the grammar is otherwise the same
+		// function with the same channels, so the fork is
+		// here rather than inside each of them.
+		if relHere(b, toks, i+3, shut) == 1 {
+			if fnNameIs(b, toks, i, 3, 114, 103, 98, -1) == 1 {
+				return RelativeFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmRgb())
+			}
+			if fnNameIs(b, toks, i, 4, 114, 103, 98, 97) == 1 {
+				return RelativeFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmRgb())
+			}
+			if fnNameIs(b, toks, i, 3, 104, 115, 108, -1) == 1 {
+				return RelativeFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmHsl())
+			}
+			if fnNameIs(b, toks, i, 4, 104, 115, 108, 97) == 1 {
+				return RelativeFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmHsl())
+			}
+			if fnNameIs(b, toks, i, 3, 104, 119, 98, -1) == 1 {
+				return RelativeFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmHwb())
+			}
+			if fnNameIs(b, toks, i, 3, 108, 97, 98, -1) == 1 {
+				return RelativeFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmLab())
+			}
+			if fnNameIs(b, toks, i, 3, 108, 99, 104, -1) == 1 {
+				return RelativeFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmLch())
+			}
+			if fnNameIs5(b, toks, i, 111, 107, 108, 97, 98) == 1 {
+				return RelativeFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmOklab())
+			}
+			if fnNameIs5(b, toks, i, 111, 107, 108, 99, 104) == 1 {
+				return RelativeFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmOklch())
+			}
+			if fnNameIs5(b, toks, i, 99, 111, 108, 111, 114) == 1 {
+				return RelativeFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, -1)
+			}
+			return CkNone()
+		}
 		if fnNameIs(b, toks, i, 3, 114, 103, 98, -1) == 1 {
 			return RgbFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, 0)
 		}
@@ -3420,7 +3495,179 @@ func noneByte(k int32) int32 {
 	return 101
 }
 
-func chanIsNone(b []byte, toks *port.Cells, j int32) int32 {
+func RelSlot(ctx *port.Cells, b []byte, at int32, end int32) int32 {
+	// Which of the origin colour's components an identifier names --
+	// 0, 1, 2 for the three and 3 for the alpha -- or -1 when there
+	// is no origin or the name is not one of ITS keywords.
+	if port.CellsAt(ctx, CxRelOk()) == 0 {
+		return -1
+	}
+	if nameEq5(b, at, end, 97, 108, 112, 104, 97) == 1 {
+		return 3
+	}
+	var sp int32 = port.CellsAt(ctx, CxRelSpace())
+	if sp == CmRgb() {
+		if nameEq4(b, at, end, 1, 114, -1, -1, -1) == 1 {
+			return 0
+		}
+		if nameEq4(b, at, end, 1, 103, -1, -1, -1) == 1 {
+			return 1
+		}
+		if nameEq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+			return 2
+		}
+		return -1
+	}
+	if sp == CmHsl() {
+		if nameEq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+			return 0
+		}
+		if nameEq4(b, at, end, 1, 115, -1, -1, -1) == 1 {
+			return 1
+		}
+		if nameEq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+			return 2
+		}
+		return -1
+	}
+	if sp == CmHwb() {
+		if nameEq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+			return 0
+		}
+		if nameEq4(b, at, end, 1, 119, -1, -1, -1) == 1 {
+			return 1
+		}
+		if nameEq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+			return 2
+		}
+		return -1
+	}
+	if sp == CmLab() {
+		if nameEq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+			return 0
+		}
+		if nameEq4(b, at, end, 1, 97, -1, -1, -1) == 1 {
+			return 1
+		}
+		if nameEq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+			return 2
+		}
+		return -1
+	}
+	if sp == CmOklab() {
+		if nameEq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+			return 0
+		}
+		if nameEq4(b, at, end, 1, 97, -1, -1, -1) == 1 {
+			return 1
+		}
+		if nameEq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+			return 2
+		}
+		return -1
+	}
+	if sp == CmLch() {
+		if nameEq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+			return 0
+		}
+		if nameEq4(b, at, end, 1, 99, -1, -1, -1) == 1 {
+			return 1
+		}
+		if nameEq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+			return 2
+		}
+		return -1
+	}
+	if sp == CmOklch() {
+		if nameEq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+			return 0
+		}
+		if nameEq4(b, at, end, 1, 99, -1, -1, -1) == 1 {
+			return 1
+		}
+		if nameEq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+			return 2
+		}
+		return -1
+	}
+	// AND THE `color()` SPACES SPLIT IN TWO. The XYZ trio is
+	// `x y z` and the six RGB ones are `r g b`, which is
+	// css-color-5's own division and is the only place the
+	// keywords depend on the space keyword rather than on the
+	// function name.
+	var k int32 = sp - CmSpaceFirst()
+	if k < 0 {
+		return -1
+	}
+	if k >= 7 {
+		if nameEq4(b, at, end, 1, 120, -1, -1, -1) == 1 {
+			return 0
+		}
+		if nameEq4(b, at, end, 1, 121, -1, -1, -1) == 1 {
+			return 1
+		}
+		if nameEq4(b, at, end, 1, 122, -1, -1, -1) == 1 {
+			return 2
+		}
+		return -1
+	}
+	if nameEq4(b, at, end, 1, 114, -1, -1, -1) == 1 {
+		return 0
+	}
+	if nameEq4(b, at, end, 1, 103, -1, -1, -1) == 1 {
+		return 1
+	}
+	if nameEq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+		return 2
+	}
+	return -1
+}
+
+func RelAt(ctx *port.Cells, b []byte, toks *port.Cells, j int32) int32 {
+	// Which component the token at `j` names, or -1. Only an IDENT
+	// can be one, which is what keeps a number or a function out.
+	if port.CellsAt(toks, j) != csstokens.CtIdent() {
+		return -1
+	}
+	return RelSlot(ctx, b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
+}
+
+func RelGone(ctx *port.Cells, slot int32) int32 {
+	// Whether that component of the origin colour is missing.
+	if slot < 0 {
+		return 0
+	}
+	var bit int32 = 8
+	if slot == 0 {
+		bit = 1
+	}
+	if slot == 1 {
+		bit = 2
+	}
+	if slot == 2 {
+		bit = 4
+	}
+	if (port.CellsAt(ctx, CxRelMask()) & bit) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func RelBound(ctx *port.Cells, slot int32) int32 {
+	// And its value, in the function's own CSS units at a million.
+	if slot == 0 {
+		return port.CellsAt(ctx, CxRel0())
+	}
+	if slot == 1 {
+		return port.CellsAt(ctx, CxRel1())
+	}
+	if slot == 2 {
+		return port.CellsAt(ctx, CxRel2())
+	}
+	return port.CellsAt(ctx, CxRelAlpha())
+}
+
+func chanIsNone(ctx *port.Cells, b []byte, toks *port.Cells, j int32) int32 {
 	// Whether the component at `j` is the keyword `none`, which
 	// Color 4 uses for `this channel was not given`.
 	//
@@ -3432,6 +3679,20 @@ func chanIsNone(b []byte, toks *port.Cells, j int32) int32 {
 	// same shape so that a reader who has read one has read both.
 	if port.CellsAt(toks, j) != csstokens.CtIdent() {
 		return 0
+	}
+	// AND A RELATIVE COLOUR'S KEYWORD IS `none` WHEN THE ORIGIN'S
+	// COMPONENT IS. `hsl(from hsl(none 50% 50%) h s l)` computes to
+	// `hsl(none 50% 50%)`, so `h` there IS the missing component and
+	// not nought -- which is one line here and is why every caller
+	// that asks whether a channel is missing gets the answer
+	// without knowing about relative colours at all.
+	// THE SLOT IS A LOCAL AND NOT AN ARGUMENT TO THE NEXT CALL,
+	// which is Rust's rule: `rel-gone(ctx, rel-at(ctx, …))` borrows
+	// the arena twice at once and the other three languages do not
+	// care. The identity gate is what says so.
+	var slot int32 = RelAt(ctx, b, toks, j)
+	if RelGone(ctx, slot) == 1 {
+		return 1
 	}
 	var at int32 = port.CellsAt(toks, j+1)
 	var end int32 = at + port.CellsAt(toks, j+2)
@@ -3575,6 +3836,12 @@ func HueDegrees(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *p
 	// of labour: the math layer must not wrap, because
 	// `calc(2turn + 50deg)` needs both terms whole, and a hue must,
 	// because a hue is an angle modulo a turn.
+	// AND A RELATIVE COLOUR'S HUE KEYWORD IS ALREADY IN DEGREES,
+	// which is the unit css-color-5 binds it in.
+	var slot int32 = RelAt(mctx, b, toks, j)
+	if slot >= 0 {
+		return wrapTo(RelBound(mctx, slot), 360000000)
+	}
 	if port.CellsAt(toks, j) == csstokens.CtFunction() {
 		var sort int32 = chanMath(mprog, mops, mstack, mctx, b, toks, j, n)
 		if sort == EvAngle() {
@@ -3675,7 +3942,7 @@ func HslFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a1 >= n {
 		return CkNone()
 	}
-	var k1 int32 = hueSlot(b, toks, a1)
+	var k1 int32 = hueSlot(mctx, b, toks, a1)
 	var hue int32 = hueOrZero(mprog, mops, mstack, mctx, b, toks, a1, n)
 	if hue < 0 {
 		return CkNone()
@@ -3800,7 +4067,7 @@ func HwbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a1 >= n {
 		return CkNone()
 	}
-	var k1 int32 = hueSlot(b, toks, a1)
+	var k1 int32 = hueSlot(mctx, b, toks, a1)
 	var hue int32 = hueOrZero(mprog, mops, mstack, mctx, b, toks, a1, n)
 	if hue < 0 {
 		return CkNone()
@@ -3990,7 +4257,7 @@ func labThirdSlot(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx 
 	// an angle and a number are both hues and `hue-degrees` takes
 	// either.
 	if labPolar(space) == 1 {
-		return hueSlot(b, toks, j)
+		return hueSlot(mctx, b, toks, j)
 	}
 	return chanSlot(mprog, mops, mstack, mctx, b, toks, j, n)
 }
@@ -4634,7 +4901,15 @@ func MixUntag(tag int32) int32 {
 
 func MixDen(space int32, which int32) int32 {
 	// What a component of `space` is a fraction of: a turn of 360,
-	// a hundred, or one.
+	// a hundred, 255, or one.
+	//
+	// `cm-rgb` IS 255ths, which nothing needed until relative colour
+	// syntax: a legacy colour crosses as three bytes and never
+	// through here, but `rgb(from … r g b)` binds `r` to a number
+	// of 255ths and that number is not a byte.
+	if space == CmRgb() {
+		return 255
+	}
 	if space == CmHsl() {
 		if which == 0 {
 			return 360
@@ -4727,6 +5002,20 @@ func MixAlphaDown(a int32) int32 {
 func MixAlphaUp(a int32) int32 {
 	// And back.
 	return mixRat(int64(a), int64(AlphaOne()), int64(16777216))
+}
+
+func MixAlphaCss(a int32) int32 {
+	// An alpha at 2^24 as a NUMBER at a million, which is what
+	// css-color-5 binds the `alpha` keyword to: a relative colour's
+	// `alpha` is a number between nought and one, not a percentage
+	// and not this file's `alpha-one`.
+	return mixRat(int64(a), int64(One()), int64(16777216))
+}
+
+func AlphaOfCss(v int32) int32 {
+	// And back to `alpha-one`, for the tail a relative colour did
+	// not write.
+	return mixRat(int64(v), int64(AlphaOne()), int64(One()))
 }
 
 func MixByteDown(v int32) int32 {
@@ -5291,6 +5580,292 @@ func ColorMixFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, msta
 	var rm int32 = port.CellsAt(out, rb+mix.MfMask())
 	port.CellsDrop(out, keep)
 	return mixAnswer(out, to, rc0, rc1, rc2, ra, rm)
+}
+
+func relFromIs(b []byte, at int32, end int32) int32 {
+	// `from`, which is the one keyword that opens one of these.
+	return nameEq4(b, at, end, 4, 102, 114, 111, 109)
+}
+
+func relComp(space int32, which int32, v int32, kind int32) int32 {
+	// One channel, in the function's own CSS units -- the same
+	// scalings and the same clamps the non-relative path uses, which
+	// is what makes a keyword and a literal interchangeable.
+	if kind == -2 {
+		return 0
+	}
+	if space == CmRgb() {
+		if kind == 1 {
+			return labMul(v, 255, 100)
+		}
+		return v
+	}
+	if space == CmHsl() {
+		return v
+	}
+	if space == CmHwb() {
+		return v
+	}
+	if space >= CmSpaceFirst() {
+		return csComp(v, kind)
+	}
+	if which == 0 {
+		return labLight(v, kind, space)
+	}
+	if which == 1 {
+		if labPolar(space) == 1 {
+			return labChroma(v, kind, space)
+		}
+		return labAb(v, kind, space)
+	}
+	return labAb(v, kind, space)
+}
+
+func relHueSlot(space int32, which int32) int32 {
+	// Whether this channel is the hue: the first of hsl and hwb,
+	// the third of lch and oklch, and none of the others.
+	if space == CmHsl() {
+		if which == 0 {
+			return 1
+		}
+		return 0
+	}
+	if space == CmHwb() {
+		if which == 0 {
+			return 1
+		}
+		return 0
+	}
+	if space >= CmSpaceFirst() {
+		return 0
+	}
+	if labPolar(space) == 1 {
+		if which == 2 {
+			return 1
+		}
+		return 0
+	}
+	return 0
+}
+
+func relKindAt(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32, sp int32, which int32) int32 {
+	// What one channel is: -2 for a missing one, 1 for a percentage,
+	// 0 for a number or a hue, -1 for none of those.
+	if relHueSlot(sp, which) == 1 {
+		return hueSlot(mctx, b, toks, j)
+	}
+	return chanSlot(mprog, mops, mstack, mctx, b, toks, j, n)
+}
+
+func relValueAt(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32, sp int32, which int32, kind int32) int32 {
+	// And its value, in the function's own CSS units.
+	if kind == -2 {
+		return 0
+	}
+	if relHueSlot(sp, which) == 1 {
+		return HueDegrees(mprog, mops, mstack, mctx, b, toks, j, n)
+	}
+	return relComp(sp, which, chanValue(mprog, mops, mstack, mctx, b, toks, j, n), kind)
+}
+
+func relChannels(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32, sp int32) int32 {
+	// The three channels and the alpha, with the origin colour's
+	// components already bound. SPACE-SEPARATED ONLY: relative
+	// colour syntax arrived in Color 5, long after the comma form
+	// was legacy, so a comma is refused rather than parsed.
+	var a1 int32 = noSpace(toks, j, n)
+	if a1 >= n {
+		return CkNone()
+	}
+	var k1 int32 = relKindAt(mprog, mops, mstack, mctx, b, toks, a1, n, sp, 0)
+	if k1 == -1 {
+		return CkNone()
+	}
+	var v1 int32 = relValueAt(mprog, mops, mstack, mctx, b, toks, a1, n, sp, 0, k1)
+	var e1 int32 = compEnd(toks, a1, n)
+	if v1 < -2000000000 {
+		return CkNone()
+	}
+	if commaAt(toks, e1, n) >= 0 {
+		return CkNone()
+	}
+	var a2 int32 = nextChannel(toks, e1, n, -1, 0)
+	if a2 < 0 {
+		return CkNone()
+	}
+	var k2 int32 = relKindAt(mprog, mops, mstack, mctx, b, toks, a2, n, sp, 1)
+	if k2 == -1 {
+		return CkNone()
+	}
+	var v2 int32 = relValueAt(mprog, mops, mstack, mctx, b, toks, a2, n, sp, 1, k2)
+	var e2 int32 = compEnd(toks, a2, n)
+	if commaAt(toks, e2, n) >= 0 {
+		return CkNone()
+	}
+	var a3 int32 = nextChannel(toks, e2, n, -1, 0)
+	if a3 < 0 {
+		return CkNone()
+	}
+	var k3 int32 = relKindAt(mprog, mops, mstack, mctx, b, toks, a3, n, sp, 2)
+	if k3 == -1 {
+		return CkNone()
+	}
+	var v3 int32 = relValueAt(mprog, mops, mstack, mctx, b, toks, a3, n, sp, 2, k3)
+	var e3 int32 = compEnd(toks, a3, n)
+	if commaAt(toks, e3, n) >= 0 {
+		return CkNone()
+	}
+	// AND AN OMITTED ALPHA IS THE ORIGIN'S, which
+	// is css-color-5's rule and is the one place
+	// a relative colour differs from an ordinary
+	// one in what a MISSING argument means: there
+	// it is opaque, here it is whatever was
+	// written from -- including missing.
+	var alpha int32 = AlphaOne()
+	var abit int32 = 0
+	if noSpace(toks, e3, n) >= n {
+		alpha = AlphaOfCss(port.CellsAt(mctx, CxRelAlpha()))
+		if RelGone(mctx, 3) == 1 {
+			abit = CmAlpha()
+		}
+	} else {
+		alpha = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, -1)
+		if alpha == -1 {
+			return CkNone()
+		}
+		abit = missingBit(alpha, CmAlpha())
+	}
+	var mask int32 = (missingBit(k1, CmFirst()) + missingBit(k2, CmSecond())) + (missingBit(k3, CmThird()) + abit)
+	return mixAnswer(out, MixTag(sp), MixDown(sp, 0, v1), MixDown(sp, 1, v2), MixDown(sp, 2, v3), MixAlphaDown(alphaOrZero(alpha)), mask)
+}
+
+func relHere(b []byte, toks *port.Cells, i int32, n int32) int32 {
+	// Whether a colour function's first argument is `from`, which
+	// is the whole of how a relative colour is told from an
+	// ordinary one.
+	var j int32 = noSpace(toks, i, n)
+	if j >= n {
+		return 0
+	}
+	if port.CellsAt(toks, j) != csstokens.CtIdent() {
+		return 0
+	}
+	return relFromIs(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
+}
+
+func relOrigin(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, o0 int32, o1 int32, space int32) int32 {
+	// The origin colour, parsed and converted into `space`, left at
+	// the end of `out` as a `nome.mix` row. Answers the row's INDEX,
+	// or -1.
+	//
+	// THE BINDING IS CLEARED FIRST. An origin colour may itself be a
+	// relative one -- `rgb(from rgb(from red r g b) r g b)` is legal
+	// -- and the keywords in scope while it is parsed are ITS
+	// origin's, not this one's. The caller puts the old binding back
+	// afterwards.
+	var sub int32 = port.CellsLen(out)
+	var kind int32 = ParseColorRange(out, mprog, mops, mstack, mctx, b, toks, o0, o1)
+	if kind != CkRgba() {
+		if kind != CkSpace() {
+			port.CellsDrop(out, sub)
+			return -1
+		}
+	}
+	var sp int32 = mixSrcSpace(out, sub)
+	var c0 int32 = mixSrcComp(out, sub, 0)
+	var c1 int32 = mixSrcComp(out, sub, 1)
+	var c2 int32 = mixSrcComp(out, sub, 2)
+	var al int32 = MixAlphaDown(port.CellsAt(out, sub+3))
+	var mk int32 = mixSrcMask(out, sub)
+	port.CellsDrop(out, sub)
+	if sp < 0 {
+		return -1
+	}
+	var pad int32 = port.CellsLen(out)
+	for (pad % mix.MxStride()) != 0 {
+		port.CellsPush(out, 0)
+		pad += 1
+	}
+	port.CellsPush(out, sp)
+	port.CellsPush(out, c0)
+	port.CellsPush(out, c1)
+	port.CellsPush(out, c2)
+	port.CellsPush(out, al)
+	port.CellsPush(out, mk)
+	port.CellsPush(out, -1)
+	var row int32 = pad / mix.MxStride()
+	mix.MxInto(out, row, MixTag(space))
+	return row
+}
+
+func RelativeFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32, space int32) int32 {
+	// `fn(from <color> a b c [/ alpha])`. `space` is the function's
+	// own, or -1 for `color()`, which names its space AFTER the
+	// origin colour.
+	var f0 int32 = noSpace(toks, i, n)
+	if f0 >= n {
+		return CkNone()
+	}
+	if port.CellsAt(toks, f0) != csstokens.CtIdent() {
+		return CkNone()
+	}
+	if relFromIs(b, port.CellsAt(toks, f0+1), port.CellsAt(toks, f0+1)+port.CellsAt(toks, f0+2)) != 1 {
+		return CkNone()
+	}
+	var o0 int32 = noSpace(toks, f0+3, n)
+	if o0 >= n {
+		return CkNone()
+	}
+	var o1 int32 = mixPieceEnd(toks, o0, n)
+	var sp int32 = space
+	var j int32 = 0
+	j = noSpace(toks, o1, n)
+	if sp < 0 {
+		if j >= n {
+			return CkNone()
+		}
+		if port.CellsAt(toks, j) != csstokens.CtIdent() {
+			return CkNone()
+		}
+		var w int32 = csWhich(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
+		if w < 0 {
+			return CkNone()
+		}
+		sp = CmSpaceFirst() + w
+		j = noSpace(toks, j+3, n)
+	}
+	var keep int32 = port.CellsLen(out)
+	var s0 int32 = port.CellsAt(mctx, CxRelOk())
+	var s1 int32 = port.CellsAt(mctx, CxRelSpace())
+	var s2 int32 = port.CellsAt(mctx, CxRel0())
+	var s3 int32 = port.CellsAt(mctx, CxRel1())
+	var s4 int32 = port.CellsAt(mctx, CxRel2())
+	var s5 int32 = port.CellsAt(mctx, CxRelAlpha())
+	var s6 int32 = port.CellsAt(mctx, CxRelMask())
+	port.CellsSet(mctx, CxRelOk(), 0)
+	var row int32 = relOrigin(out, mprog, mops, mstack, mctx, b, toks, o0, o1, sp)
+	if row < 0 {
+		port.CellsDrop(out, keep)
+		return CkNone()
+	}
+	var base int32 = row * mix.MxStride()
+	port.CellsSet(mctx, CxRelOk(), 1)
+	port.CellsSet(mctx, CxRelSpace(), sp)
+	port.CellsSet(mctx, CxRel0(), MixUp(sp, 0, port.CellsAt(out, base+mix.MfC0())))
+	port.CellsSet(mctx, CxRel1(), MixUp(sp, 1, port.CellsAt(out, base+mix.MfC1())))
+	port.CellsSet(mctx, CxRel2(), MixUp(sp, 2, port.CellsAt(out, base+mix.MfC2())))
+	port.CellsSet(mctx, CxRelAlpha(), MixAlphaCss(port.CellsAt(out, base+mix.MfAlpha())))
+	port.CellsSet(mctx, CxRelMask(), port.CellsAt(out, base+mix.MfMask()))
+	port.CellsDrop(out, keep)
+	var answer int32 = relChannels(out, mprog, mops, mstack, mctx, b, toks, j, n, sp)
+	port.CellsSet(mctx, CxRelOk(), s0)
+	port.CellsSet(mctx, CxRelSpace(), s1)
+	port.CellsSet(mctx, CxRel0(), s2)
+	port.CellsSet(mctx, CxRel1(), s3)
+	port.CellsSet(mctx, CxRel2(), s4)
+	port.CellsSet(mctx, CxRelAlpha(), s5)
+	port.CellsSet(mctx, CxRelMask(), s6)
+	return answer
 }
 
 func Probe(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells) int32 {

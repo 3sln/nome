@@ -27,6 +27,26 @@ for i in range(0, len(raw) - 1, 2):
     a = 100000 if m.group(4) is None else int(round(float(m.group(4)) * 100000))
     seen[lower] = (r, g, b, a)
 
+# ONE NAME THE COLOR 3 CORPUS DOES NOT HAVE, and the reason it is here rather
+# than in the loop above is the reason worth writing down: `rebeccapurple` is a
+# COLOR 4 ADDITION, so the Color 3 keyword corpus -- which is where every other
+# name comes from -- cannot state it, and WPT's own
+# `color-computed-named-color.html` does not test it either.
+#
+# WHAT DOES STATE IT is `color-computed-relative-color.html`, which uses it as
+# an origin thirty times and says what it is:
+#
+#     rgb(from rebeccapurple r g b)  ->  color(srgb 0.4 0.2 0.6)
+#
+# and 0.4, 0.2 and 0.6 of 255 are 102, 51 and 153. So the value below is read
+# off the corpus like every other, just from a row that spells it sideways --
+# and `bb color` is what would notice if it were wrong, because those thirty
+# rows all go through it.
+EXTRA = {"rebeccapurple": (102, 51, 153, 100000)}
+for name, row in EXTRA.items():
+    if name not in seen:
+        seen[name] = row
+
 names = sorted(seen)
 blob, rows = [], []
 for n in names:

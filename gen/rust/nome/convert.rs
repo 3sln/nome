@@ -342,16 +342,6 @@ pub fn cv_powq(base: i32, num: i32, den: i32) -> i32 {
     }
     return cv_exp2(scaled as i32);
 }
-pub fn cv_rec_alpha() -> i32 {
-    // Rec.2020's alpha, 1.09929682680944 -- printed as a decimal
-    // by BT.2020 and by css-color-4 because it is defined by the
-    // two pieces of the curve meeting, not by a ratio.
-    return 18443140;
-}
-pub fn cv_rec_beta() -> i32 {
-    // Rec.2020's beta, 0.018053968510807, where they meet.
-    return 302895;
-}
 pub fn cv_srgb_to_linear(c: i32) -> i32 {
     // css-color-4 §14: a component of sRGB or of Display P3 to a
     // linear-light one. `|c| <= 0.04045` takes the straight foot,
@@ -447,36 +437,45 @@ pub fn cv_prophoto_from_linear(c: i32) -> i32 {
     return sign * cv_powq(m as i32, 5, 9);
 }
 pub fn cv_rec2020_to_linear(c: i32) -> i32 {
-    // Rec.2020's foot runs to `4.5·beta` with a slope of 4.5, and
-    // above it the curve is `((|c| + alpha - 1)/alpha)^(1/0.45)`.
-    // The exponent is 20/9 exactly; alpha and beta are the two
-    // constants in this file that are decimals rather than ratios.
+    // Rec.2020 IS A PURE 2.4 POWER, and this is the one curve in
+    // this file that has no foot at all: `sign · |c|^2.4`.
+    // 
+    // IT USED TO BE THE BT.2020 OETF, the piecewise one with an
+    // alpha of 1.09929682680944 and a beta of 0.018053968510807,
+    // and css-color-4 CHANGED IT: §14's own `lin_2020` is now the
+    // `Reference electro-optical transfer function from Rec. ITU-R
+    // BT.1886 Annex 1 with b (black lift) = 0 and a (user gain) =
+    // 1, defined over the extended range, not clamped`. The two
+    // differ by a lot rather than a little -- at a component of
+    // 0.5 the old curve gives 0.260 of linear light and this one
+    // gives 0.190.
+    // 
+    // AND A BROWSER IS WHAT DISAGREES, not the corpus.
+    // `color(from color(rec2020 0.25 0.5 0.75) srgb r g b)` is
+    // `color(srgb -0.328686 0.491201 0.76185)` in WPT, which is
+    // this curve to the last printed digit; the Chrome that wrote
+    // `chromeconv.json` answers the old one to within 4e-5. D375
+    // cuts the way it cut for the conversions: §14 has specified
+    // the arithmetic, so what a browser adds is an implementation
+    // of it and not an authority over it -- and here the
+    // implementation has not caught up.
     let mut m: i64 = c as i64;
     let mut sign: i32 = 1;
     if m < (0 as i64) {
         sign = -1;
         m = (0 as i64) - m;
     }
-    if (m * (2 as i64)) < ((9 as i64) * (302895 as i64)) {
-        return sign * (cv_rat(m, 2 as i64, 9 as i64) as i32);
-    }
-    let t: i64 = cv_rat(m + (1665924 as i64), 16777216 as i64, 18443140 as i64);
-    return sign * cv_powq(t as i32, 20, 9);
+    return sign * cv_powq(m as i32, 12, 5);
 }
 pub fn cv_rec2020_from_linear(c: i32) -> i32 {
-    // And back: below beta the slope is 4.5, and above it the
-    // curve is `alpha·|c|^0.45 - (alpha - 1)`, exponent 9/20.
+    // And back, which is the 2.4th root and nothing else.
     let mut m: i64 = c as i64;
     let mut sign: i32 = 1;
     if m < (0 as i64) {
         sign = -1;
         m = (0 as i64) - m;
     }
-    if m < (302895 as i64) {
-        return sign * (cv_rat(m, 9 as i64, 2 as i64) as i32);
-    }
-    let x: i64 = cv_powq(m as i32, 9, 20) as i64;
-    return sign * ((cv_rat(x, 18443140 as i64, 16777216 as i64) - (1665924 as i64)) as i32);
+    return sign * cv_powq(m as i32, 5, 12);
 }
 pub fn cv_lab_max() -> i32 {
     // A HUNDRED AND TWENTY-SEVEN OF ONE, which is the largest a
@@ -1493,8 +1492,6 @@ pub fn probe() -> i32 {
     acc = (acc * 31) + (cv_prophoto_from_linear(32768) + 1);
     acc = (acc * 31) + (cv_rec2020_to_linear(1363029) + 1);
     acc = (acc * 31) + (cv_rec2020_from_linear(302895) + 1);
-    acc = (acc * 31) + (cv_rec_alpha() + 1);
-    acc = (acc * 31) + (cv_rec_beta() + 1);
     acc = (acc * 31) + (cv_powq(40265318, 563, 256) + 1);
     acc = (acc * 31) + (cv_powq(40265318, 256, 563) + 1);
     // And the conversions, over a grid of XYZ that covers the

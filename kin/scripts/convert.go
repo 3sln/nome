@@ -496,26 +496,23 @@ func main() {
 						return 16 * a
 					})
 				}},
+			// REC.2020 IS A PURE 2.4 POWER and has no foot at all.
+			// css-color-4 §14's `lin_2020` is now BT.1886's
+			// reference EOTF -- `sign * pow(abs, 2.4)` -- where it
+			// used to be the BT.2020 OETF with an alpha and a beta,
+			// and the two differ by a lot rather than a little: at
+			// 0.5 the old curve gives 0.260 of linear light and
+			// this one 0.190.
 			{"rec2020", convert.CvRec2020ToLinear,
 				convert.CvRec2020FromLinear,
 				func(c float64) float64 {
-					const al = 1.09929682680944
-					const be = 0.018053968510807
 					return sgn(c, func(a float64) float64 {
-						if a < be*4.5 {
-							return a / 4.5
-						}
-						return math.Pow((a+al-1)/al, 1/0.45)
+						return math.Pow(a, 2.4)
 					})
 				},
 				func(c float64) float64 {
-					const al = 1.09929682680944
-					const be = 0.018053968510807
 					return sgn(c, func(a float64) float64 {
-						if a < be {
-							return 4.5 * a
-						}
-						return al*math.Pow(a, 0.45) - (al - 1)
+						return math.Pow(a, 1/2.4)
 					})
 				}},
 		}
@@ -616,36 +613,45 @@ func main() {
 		fmt.Printf("  the transfer functions are within %.9f of one"+
 			" (worst %s), round trip within %.9f relative (worst %s)"+
 			"\n", wf, wname, wr, wrname)
-		// AND a98-rgb IS THE ONE THAT LOSES A SMALL COMPONENT, because
-		// it is the one space with NO LINEAR FOOT. sRGB, ProPhoto and
-		// Rec.2020 all meet a straight segment near nothing, which is
-		// exactly what a foot is for: a pure power compresses a small
-		// component past what any fixed point can hold, and a straight
-		// segment does not. The floor is measured rather than asserted,
-		// and it is recorded because a conversion THROUGH a98 will lose
+		// AND THE TWO SPACES WITH NO LINEAR FOOT LOSE A SMALL
+		// COMPONENT, which is what a foot is for: a pure power
+		// compresses a small component past what any fixed point can
+		// hold, and a straight segment does not. sRGB and ProPhoto
+		// both meet one near nothing; a98-rgb never did, and REC.2020
+		// STOPPED WHEN css-color-4 REPLACED THE BT.2020 OETF WITH
+		// BT.1886's PURE 2.4 POWER -- which is this law finding the
+		// consequence of that change rather than being told about it.
+		//
+		// The floors are measured rather than asserted, and they are
+		// recorded because a conversion THROUGH either space will lose
 		// a dark colour and nothing else in this file will say so.
-		floor := int64(0)
-		for v := int64(1); v <= one; v++ {
-			if convert.CvA98ToLinear(int32(v)) != 0 {
-				floor = v
-				break
-			}
-		}
-		ok(floor > 1000 && floor < one/1000,
-			fmt.Sprintf("a98's linear floor is %d units", floor))
+		footless := map[string]bool{"a98-rgb": true, "rec2020": true}
+		floors := map[string]int64{}
 		for _, p := range pairs {
-			if p.name == "a98-rgb" {
+			if !footless[p.name] {
+				if p.to(1) == 0 && p.to(16) == 0 {
+					ok(false, p.name+" lost a component at its foot")
+				} else {
+					pass++
+				}
 				continue
 			}
-			if p.to(1) == 0 && p.to(16) == 0 {
-				ok(false, p.name+" lost a component at its foot")
-			} else {
-				pass++
+			f := int64(0)
+			for v := int64(1); v <= one; v++ {
+				if p.to(int32(v)) != 0 {
+					f = v
+					break
+				}
 			}
+			floors[p.name] = f
+			ok(f > 1000 && f < one/1000,
+				fmt.Sprintf("%s's linear floor is %d units", p.name, f))
 		}
-		fmt.Printf("  a98-rgb has no linear foot, so a component under"+
-			" %d units of 2^24 (%.6f of one) goes to nothing\n",
-			floor, float64(floor)/float64(one))
+		fmt.Printf("  a98-rgb and rec2020 have no linear foot, so a"+
+			" component under %d and %d units of 2^24 (%.6f and %.6f of"+
+			" one) goes to nothing\n", floors["a98-rgb"],
+			floors["rec2020"], float64(floors["a98-rgb"])/float64(one),
+			float64(floors["rec2020"])/float64(one))
 
 		// THE TWO PIECES MEET, which is what Rec.2020's alpha and beta
 		// are FOR -- they are not measured constants but the solution
@@ -665,11 +671,12 @@ func main() {
 				one / 32},
 			{"prophoto from linear", convert.CvProphotoFromLinear,
 				one / 512},
-			{"rec2020 to linear", convert.CvRec2020ToLinear,
-				int64(convert.CvRecBeta()) * 9 / 2},
-			{"rec2020 from linear", convert.CvRec2020FromLinear,
-				int64(convert.CvRecBeta())},
 		}
+		// REC.2020 IS NOT AMONG THEM ANY MORE, and its absence is the
+		// finding: css-color-4 replaced the BT.2020 OETF -- the
+		// piecewise curve whose alpha and beta existed only to make
+		// the two pieces meet -- with BT.1886's pure 2.4 power, which
+		// has no join to look at.
 		gap, gname := int64(0), ""
 		for _, j := range joins {
 			lo := int64(j.f(int32(j.at - 1)))
@@ -727,12 +734,28 @@ func main() {
 		fmt.Printf("  the widest join is %d units across two of"+
 			" argument, at %s, and each is walked 1200 units either"+
 			" side\n", gap, gname)
-		// AND THE TWO DECIMALS ARE WHAT css-color-4 PRINTS.
-		ok(int64(convert.CvRecAlpha()) ==
-			int64(1.09929682680944*float64(one)+0.5) &&
-			int64(convert.CvRecBeta()) ==
-				int64(0.018053968510807*float64(one)+0.5),
-			"Rec.2020's alpha or beta is not what css-color-4 prints")
+		// AND REC.2020 HAS NO FOOT AND NO CONSTANT. Every other curve
+		// here is piecewise; this one is `sign·|c|^2.4` over the whole
+		// line, so the law is that it is ODD and that it agrees with
+		// the power at the places a foot would have been.
+		odd, oddWorst := 0, int32(0)
+		for _, v := range []int32{1, 100, 3000, int32(one / 512),
+			int32(one / 32), int32(one / 2), int32(one), 4 * int32(one)} {
+			for _, f := range []func(int32) int32{
+				convert.CvRec2020ToLinear, convert.CvRec2020FromLinear} {
+				if d := f(v) + f(-v); d != 0 {
+					odd++
+					oddWorst = d
+				}
+			}
+			if d := convert.CvRec2020ToLinear(v) -
+				convert.CvPowq(v, 12, 5); d != 0 {
+				odd++
+				oddWorst = d
+			}
+		}
+		ok(odd == 0, fmt.Sprintf("Rec.2020's curve is not odd or is not"+
+			" a plain 2.4 power, %d times, worst %d", odd, oddWorst))
 	}
 
 	// ------------------------------------------------- the conversions
@@ -1985,9 +2008,18 @@ func main() {
 						}
 					}
 					scored++
-					if d > worst[r.To] {
-						worst[r.To] = d
-						where[r.To] = fmt.Sprintf("%s %v component %d:"+
+					// REC.2020 IS SCORED ON ITS OWN, because this
+					// browser has not caught up with css-color-4:
+					// §14 replaced the BT.2020 OETF with BT.1886's
+					// pure 2.4 power and these rows were written
+					// before it did. See `cv-rec2020-to-linear`.
+					key := r.To
+					if r.From == "rec2020" || r.To == "rec2020" {
+						key = "<rec2020>"
+					}
+					if d > worst[key] {
+						worst[key] = d
+						where[key] = fmt.Sprintf("%s %v component %d:"+
 							" %.7f against %.7f", r.From, r.In, i, g, w)
 					}
 				}
@@ -1996,6 +2028,8 @@ func main() {
 				"prophoto-rgb": true}
 			wideName, wide := "", 0.0
 			narrowName, narrow := "", 0.0
+			stale := worst["<rec2020>"]
+			delete(worst, "<rec2020>")
 			for name, d := range worst {
 				if steep[name] {
 					if d > wide {
@@ -2016,6 +2050,21 @@ func main() {
 				where[narrowName]))
 			ok(wide < 0.01, fmt.Sprintf("a conversion is out by %.9f"+
 				" at %s -- %s", wide, wideName, where[wideName]))
+			// AND REC.2020 IS A QUARTER OUT, WHICH IS THE POINT.
+			// css-color-4 §14 now says `sign · |c|^2.4` where it used
+			// to say the BT.2020 OETF, and WPT agrees with it to the
+			// last printed digit -- `color(from color(rec2020 0.25 0.5
+			// 0.75) srgb r g b)` is `color(srgb -0.328686 0.491201
+			// 0.76185)`, which is this curve and not that one. The
+			// browser that wrote these rows answers the old curve.
+			//
+			// SO THE LAW IS THAT THEY STILL DISAGREE, and the day it
+			// fails is the day this file should be regenerated: a
+			// browser that has caught up is a browser worth asking
+			// again.
+			ok(stale > 0.02, fmt.Sprintf("the browser that wrote"+
+				" chromeconv.json now agrees about Rec.2020 within"+
+				" %.9f -- regenerate it with chromeconv.py", stale))
 			// AND THE EVIDENCE, which is what makes the two numbers
 			// above a bound rather than an excuse: the colours whose
 			// answers are EXACT by construction are exact here.
@@ -2036,7 +2085,10 @@ func main() {
 						worst[name], where[name])
 				}
 			}
-			fmt.Printf("  against a browser: %d components of %d rows,"+
+			fmt.Printf("  and Rec.2020 is %.5f out of that browser, which is"+
+			" the BT.2020 curve css-color-4 replaced -- %s\n", stale,
+			where["<rec2020>"])
+		fmt.Printf("  against a browser: %d components of %d rows,"+
 				" within %.8f of white for ten spaces (worst %s) and"+
 				" %.8f for the two with a steep foot (worst %s);"+
 				" %d hues powerless\n", scored, len(corpus.Rows),

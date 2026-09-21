@@ -339,6 +339,15 @@ OTHER_SPACE = re.compile(r"(?!)")
 # this needs to see.
 RELATIVE = re.compile(r"\(\s*from\s")
 
+# `light-dark()`, whose answer is the USED COLOUR SCHEME and not a parse: it
+# picks one of its two arguments by what `color-scheme` resolved to, which is
+# the cascade's question and not this layer's.
+LIGHT_DARK = re.compile(r"\blight-dark\(")
+
+# And CSS Values 4's exponential functions, which the math layer does not
+# have: `pow()`, `sqrt()`, `hypot()`, `log()` and `exp()`.
+EXPONENT = re.compile(r"\b(pow|sqrt|hypot|log|exp)\(")
+
 
 def polar_numbers(v):
     """Whether an hsl() or hwb() writes bare numbers where a percentage
@@ -410,9 +419,14 @@ def main():
                 defer("`var()`, which needs P2.18")
             elif OTHER_SPACE.search(joined):
                 defer("`color-mix()`, which needs the conversions")
-            elif RELATIVE.search(got):
-                defer("relative colour syntax, which needs the parser to"
-                      " bind an origin colour's components")
+            elif LIGHT_DARK.search(got):
+                defer("`light-dark()`, which needs the used colour scheme")
+            elif EXPONENT.search(got):
+                defer("an exponential math function, which the math layer"
+                      " does not have")
+            elif RELATIVE.search(got) and "calc(" in got:
+                defer("a relative colour whose keyword is inside a `calc()`,"
+                      " which the shunting yard does not admit yet")
             else:
                 row = {"in": got, "want": want}
                 if eps:

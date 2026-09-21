@@ -175,6 +175,21 @@
 "color-mix(in oklch, lch(20 0.00151 180), oklch(0.11 0.33 0.44))"
 "color-mix(in oklch, hwb(180 99.998% 0%))"
 "color-mix(in oklch, lch(20 0.00151 180))"
+#
+# AND THE SAME QUESTION ASKED THE OTHER WAY. Relative colour syntax converts
+# its origin into the function's own space, so `lch(from <a near-grey> l c h)`
+# is the same arithmetic on the same colour as a one-colour `color-mix(in
+# lch, …)` -- and `color-computed-powerless.html` asks it both ways.
+"hsl(from oklab(none 0.1 none) h s l)"
+"lch(from oklab(none 0.1 none) l c h)"
+"hsl(from oklch(0.2 0.0000041 180) h s l)"
+"hwb(from oklch(0.8 0.0000041 180) h w b)"
+"lch(from hwb(180 99.998% 0%) l c h)"
+"lch(from hwb(180 49.998% 50%) l c h)"
+"lch(from color(display-p3 0.1893689 0.18937814 0.18937561) l c h)"
+"lch(from color(display-p3 0.18936885 0.18937816 0.18937561) l c h)"
+"oklch(from hwb(180 99.998% 0%) l c h)"
+"oklch(from lch(20 0.00151 180) l c h)"
 
 # --- and one where the corpus compares a turn with itself ----------------
 #
@@ -185,3 +200,93 @@
 # so the row is excluded for the corpus's own comparison and not for a
 # disagreement about the colour. It is the only one of its kind here.
 "color-mix(in oklch, color(display-p3 0.08610937692934956 0.08610188202042188 0.08610387292083356))"
+"oklch(from color(display-p3 0.08610937692934956 0.08610188202042188 0.08610387292083356) l c h)"
+
+# --- `none` read back through a relative colour's own keyword ------------
+#
+# FORTY-SIX ROWS, AND THE CORPUS SAYS ITSELF THAT IT DOES NOT KNOW. Every
+# one of them follows this comment in
+# `color-computed-relative-color.html`:
+#
+#     // FIXME: Clarify with spec editors if 'none' should pass through to
+#     //        the constants.
+#
+# The question is what `l` means in `lch(from lch(0.7 none 30) l c h)` when
+# the origin's chroma is MISSING. css-color-5 §4.1 answers it -- "missing
+# components are handled the same way as with CSS Color 4 § 13.3 ... checked
+# for analogous components which are then carried forward as missing" -- and
+# a space to itself makes every component analogous, so the answer is
+# `lch(0.7 none 30)`, which is what nome says. The expectations here are a
+# browser's, and they zero it.
+#
+# AND THE CORPUS CONTRADICTS ITSELF ON THE SAME PAGE, which is the strongest
+# evidence that it is not settled: `rgb(from rgb(none none none) r g b)` is
+# `color(srgb none none none)` twenty lines earlier, with no FIXME and no
+# zeroing. The same question in `rgb()` and in `lch()` gets two answers.
+#
+# D375's RULE, AS PLAINLY AS IT EVER COMES UP: a corpus whose authority is
+# another implementation cannot settle behaviour that implementation is
+# itself unsure of -- and here the corpus says which rows those are.
+"lch(from lch(none none none / none) l c h / alpha)"
+"lch(from lch(0.7 none 30) l c h)"
+"lch(from lch(0.7 45 30 / none) l c h / alpha)"
+"oklch(from oklch(none none none / none) l c h / alpha)"
+"oklch(from oklch(0.7 none 30) l c h)"
+"oklch(from oklch(0.7 0.45 30 / none) l c h / alpha)"
+"color(from color(srgb none none none) srgb r g b)"
+"color(from color(srgb none none none / none) srgb r g b / alpha)"
+"color(from color(srgb 0.7 none 0.3) srgb r g b)"
+"color(from color(srgb 0.7 0.5 0.3 / none) srgb r g b / alpha)"
+"color(from color(srgb-linear none none none) srgb-linear r g b)"
+"color(from color(srgb-linear none none none / none) srgb-linear r g b / alpha)"
+"color(from color(srgb-linear 0.7 none 0.3) srgb-linear r g b)"
+"color(from color(srgb-linear 0.7 0.5 0.3 / none) srgb-linear r g b / alpha)"
+"color(from color(a98-rgb none none none) a98-rgb r g b)"
+"color(from color(a98-rgb none none none / none) a98-rgb r g b / alpha)"
+"color(from color(a98-rgb 0.7 none 0.3) a98-rgb r g b)"
+"color(from color(a98-rgb 0.7 0.5 0.3 / none) a98-rgb r g b / alpha)"
+"color(from color(rec2020 none none none) rec2020 r g b)"
+"color(from color(rec2020 none none none / none) rec2020 r g b / alpha)"
+"color(from color(rec2020 0.7 none 0.3) rec2020 r g b)"
+"color(from color(rec2020 0.7 0.5 0.3 / none) rec2020 r g b / alpha)"
+"color(from color(prophoto-rgb none none none) prophoto-rgb r g b)"
+"color(from color(prophoto-rgb none none none / none) prophoto-rgb r g b / alpha)"
+"color(from color(prophoto-rgb 0.7 none 0.3) prophoto-rgb r g b)"
+"color(from color(prophoto-rgb 0.7 0.5 0.3 / none) prophoto-rgb r g b / alpha)"
+"color(from color(display-p3 none none none) display-p3 r g b)"
+"color(from color(display-p3 none none none / none) display-p3 r g b / alpha)"
+"color(from color(display-p3 0.7 none 0.3) display-p3 r g b)"
+"color(from color(display-p3 0.7 0.5 0.3 / none) display-p3 r g b / alpha)"
+"color(from color(display-p3-linear none none none) display-p3-linear r g b)"
+"color(from color(display-p3-linear none none none / none) display-p3-linear r g b / alpha)"
+"color(from color(display-p3-linear 0.7 none 0.3) display-p3-linear r g b)"
+"color(from color(display-p3-linear 0.7 0.5 0.3 / none) display-p3-linear r g b / alpha)"
+"color(from color(xyz none none none) xyz x y z)"
+"color(from color(xyz none none none / none) xyz x y z / alpha)"
+"color(from color(xyz 7 none 100) xyz x y z)"
+"color(from color(xyz 7 -20.5 100 / none) xyz x y z / alpha)"
+"color(from color(xyz-d50 none none none) xyz-d50 x y z)"
+"color(from color(xyz-d50 none none none / none) xyz-d50 x y z / alpha)"
+"color(from color(xyz-d50 7 none 100) xyz-d50 x y z)"
+"color(from color(xyz-d50 7 -20.5 100 / none) xyz-d50 x y z / alpha)"
+"color(from color(xyz-d65 none none none) xyz-d65 x y z)"
+"color(from color(xyz-d65 none none none / none) xyz-d65 x y z / alpha)"
+"color(from color(xyz-d65 7 none 100) xyz-d65 x y z)"
+"color(from color(xyz-d65 7 -20.5 100 / none) xyz-d65 x y z / alpha)"
+
+# --- an hsl saturation of eight hundred and seventy-six -------------------
+#
+# ONE ROW, and the number is the reason.
+# `color(xyz-d50 0.99 0.88 0.77)` is `color(srgb 1.12251 0.8772 0.978544)`,
+# which is outside sRGB at the TOP: its lightness in hsl is 0.99986 and its
+# saturation is therefore `(1.12251 - 0.99986) / (1 - 0.99986)`, which is
+# 876. `nome.convert` holds every value to a hundred and twenty-seven of
+# white -- `cv-lab-max`, which is the largest a value at 2^24 can be and
+# stay in an i32 -- so 876 saturates, and the round trip back out of hsl
+# lands somewhere else.
+#
+# THAT IS A DOMAIN AND NOT AN ERROR, and it is the domain SPEC §7.1 rule 6
+# asks every function here to state: the same row through `srgb` rather than
+# through `hsl` is exact. What it costs is a colour that is both far outside
+# sRGB and within a part in seven thousand of white, asked for in hsl.
+"color(from hsl(from color(xyz-d50 0.99 0.88 0.77) h s l) xyz-d50 x y z)"

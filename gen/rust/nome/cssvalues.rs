@@ -1103,8 +1103,29 @@ pub fn cx_basis() -> i32 {
 pub fn cx_basis_ok() -> i32 {
     return 16;
 }
-pub fn ctx_size() -> i32 {
+pub fn cx_rel_ok() -> i32 {
     return 17;
+}
+pub fn cx_rel_space() -> i32 {
+    return 18;
+}
+pub fn cx_rel_0() -> i32 {
+    return 19;
+}
+pub fn cx_rel_1() -> i32 {
+    return 20;
+}
+pub fn cx_rel_2() -> i32 {
+    return 21;
+}
+pub fn cx_rel_alpha() -> i32 {
+    return 22;
+}
+pub fn cx_rel_mask() -> i32 {
+    return 23;
+}
+pub fn ctx_size() -> i32 {
+    return 24;
 }
 pub fn ctx_fill(mut ctx: &mut crate::port::Cells, font: i32, root: i32, capx: i32, rcapx: i32, lh: i32, rlh: i32, vw: i32, vh: i32, vertical: i32) -> i32 {
     // The context, from the metrics a caller can actually have.
@@ -2409,7 +2430,7 @@ pub fn color_keyword(b: &[u8], at: i32, end: i32) -> i32 {
     // The row for a named colour, or -1. A binary search, because the
     // table is generated sorted and there are four hundred of them.
     let mut lo: i32 = 0;
-    let mut hi: i32 = 421;
+    let mut hi: i32 = 422;
     while lo < hi {
         let mid: i32 = lo + ((hi - lo) / 2);
         let c: i32 = name_cmp(b, at, end, mid);
@@ -2633,6 +2654,11 @@ pub(crate) fn chan_kind(mut mprog: &mut crate::port::Cells, mut mops: &mut crate
     // answer on a shared stack for the next call to find would be a
     // coupling neither function could show a reader. What it costs is
     // a second pass over a program of a dozen cells.
+    // AND A RELATIVE COLOUR'S KEYWORD IS A NUMBER, which is what
+    // makes `rgb(from red r g b)` read like `rgb(255 0 0)`.
+    if rel_at(mctx, b, toks, j) >= 0 {
+        return 0;
+    }
     let k: i32 = crate::port::cells_at(toks, j);
     if k == ct_number() {
         return 0;
@@ -2664,6 +2690,10 @@ pub(crate) fn chan_value(mut mprog: &mut crate::port::Cells, mut mops: &mut crat
     // is here rather than in the math layer because the math layer's
     // scale is the one that has an arithmetic reason for being what it
     // is.
+    let slot: i32 = rel_at(mctx, b, toks, j);
+    if slot >= 0 {
+        return rel_bound(mctx, slot);
+    }
     let k: i32 = crate::port::cells_at(toks, j);
     if k == ct_function() {
         let sort: i32 = chan_math(mprog, mops, mstack, mctx, b, toks, j, n);
@@ -2716,17 +2746,17 @@ pub(crate) fn hue_or_zero(mut mprog: &mut crate::port::Cells, mut mops: &mut cra
     // A hue in degrees, or NOTHING when it is `none` -- which is
     // the conversion rule again, and which keeps `hue-degrees`
     // answering only about angles.
-    if chan_is_none(b, toks, j) == 1 {
+    if chan_is_none(mctx, b, toks, j) == 1 {
         return 0;
     }
     return hue_degrees(mprog, mops, mstack, mctx, b, toks, j, n);
 }
-pub(crate) fn hue_slot(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
+pub(crate) fn hue_slot(mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
     // -2 when a hue is `none`, 0 otherwise. A hue has no kinds to
     // tell apart -- an angle or a number, both already handled by
     // `hue-degrees` -- so this answers only the one question the
     // rest of the colour needs.
-    if chan_is_none(b, toks, j) == 1 {
+    if chan_is_none(mctx, b, toks, j) == 1 {
         return -2;
     }
     return 0;
@@ -2752,7 +2782,7 @@ pub(crate) fn chan_slot(mut mprog: &mut crate::port::Cells, mut mops: &mut crate
     // before they are known. The caller refuses it once it knows
     // the syntax is the legacy one, in the same place it refuses a
     // mixture of kinds.
-    if chan_is_none(b, toks, j) == 1 {
+    if chan_is_none(mctx, b, toks, j) == 1 {
         return -2;
     }
     return chan_kind(mprog, mops, mstack, mctx, b, toks, j, n);
@@ -2919,7 +2949,7 @@ pub(crate) fn alpha_at(mut mprog: &mut crate::port::Cells, mut mops: &mut crate:
     // `stop` and not a second `end`: C# refuses a local that
     // shadows one in an enclosing scope, and the branch below
     // has an `end` of its own. Rust, Go and Java all take it.
-    if chan_is_none(b, toks, j) == 1 {
+    if chan_is_none(mctx, b, toks, j) == 1 {
         let stop: i32 = comp_end(toks, j, n);
         if no_space(toks, stop, n) != n {
             return -1;
@@ -3118,6 +3148,44 @@ pub fn parse_color_range(mut out: &mut crate::port::Cells, mut mprog: &mut crate
         if no_space(toks, shut + 3, n) != n {
             return ck_none();
         }
+        // A COLOUR FUNCTION WHOSE FIRST ARGUMENT IS `from`
+        // is a RELATIVE one, and that is the whole of the
+        // distinction: the grammar is otherwise the same
+        // function with the same channels, so the fork is
+        // here rather than inside each of them.
+        if rel_here(b, toks, i + 3, shut) == 1 {
+            if fn_name_is(b, toks, i, 3, 114, 103, 98, -1) == 1 {
+                return relative_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_rgb());
+            }
+            if fn_name_is(b, toks, i, 4, 114, 103, 98, 97) == 1 {
+                return relative_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_rgb());
+            }
+            if fn_name_is(b, toks, i, 3, 104, 115, 108, -1) == 1 {
+                return relative_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_hsl());
+            }
+            if fn_name_is(b, toks, i, 4, 104, 115, 108, 97) == 1 {
+                return relative_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_hsl());
+            }
+            if fn_name_is(b, toks, i, 3, 104, 119, 98, -1) == 1 {
+                return relative_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_hwb());
+            }
+            if fn_name_is(b, toks, i, 3, 108, 97, 98, -1) == 1 {
+                return relative_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_lab());
+            }
+            if fn_name_is(b, toks, i, 3, 108, 99, 104, -1) == 1 {
+                return relative_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_lch());
+            }
+            if fn_name_is5(b, toks, i, 111, 107, 108, 97, 98) == 1 {
+                return relative_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_oklab());
+            }
+            if fn_name_is5(b, toks, i, 111, 107, 108, 99, 104) == 1 {
+                return relative_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_oklch());
+            }
+            if fn_name_is5(b, toks, i, 99, 111, 108, 111, 114) == 1 {
+                return relative_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, -1);
+            }
+            return ck_none();
+        }
         if fn_name_is(b, toks, i, 3, 114, 103, 98, -1) == 1 {
             return rgb_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, 0);
         }
@@ -3193,7 +3261,175 @@ pub(crate) fn none_byte(k: i32) -> i32 {
     }
     return 101;
 }
-pub(crate) fn chan_is_none(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
+pub fn rel_slot(ctx: &mut crate::port::Cells, b: &[u8], at: i32, end: i32) -> i32 {
+    // Which of the origin colour's components an identifier names --
+    // 0, 1, 2 for the three and 3 for the alpha -- or -1 when there
+    // is no origin or the name is not one of ITS keywords.
+    if crate::port::cells_at(ctx, cx_rel_ok()) == 0 {
+        return -1;
+    }
+    if name_eq5(b, at, end, 97, 108, 112, 104, 97) == 1 {
+        return 3;
+    }
+    let sp: i32 = crate::port::cells_at(ctx, cx_rel_space());
+    if sp == cm_rgb() {
+        if name_eq4(b, at, end, 1, 114, -1, -1, -1) == 1 {
+            return 0;
+        }
+        if name_eq4(b, at, end, 1, 103, -1, -1, -1) == 1 {
+            return 1;
+        }
+        if name_eq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+            return 2;
+        }
+        return -1;
+    }
+    if sp == cm_hsl() {
+        if name_eq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+            return 0;
+        }
+        if name_eq4(b, at, end, 1, 115, -1, -1, -1) == 1 {
+            return 1;
+        }
+        if name_eq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+            return 2;
+        }
+        return -1;
+    }
+    if sp == cm_hwb() {
+        if name_eq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+            return 0;
+        }
+        if name_eq4(b, at, end, 1, 119, -1, -1, -1) == 1 {
+            return 1;
+        }
+        if name_eq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+            return 2;
+        }
+        return -1;
+    }
+    if sp == cm_lab() {
+        if name_eq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+            return 0;
+        }
+        if name_eq4(b, at, end, 1, 97, -1, -1, -1) == 1 {
+            return 1;
+        }
+        if name_eq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+            return 2;
+        }
+        return -1;
+    }
+    if sp == cm_oklab() {
+        if name_eq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+            return 0;
+        }
+        if name_eq4(b, at, end, 1, 97, -1, -1, -1) == 1 {
+            return 1;
+        }
+        if name_eq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+            return 2;
+        }
+        return -1;
+    }
+    if sp == cm_lch() {
+        if name_eq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+            return 0;
+        }
+        if name_eq4(b, at, end, 1, 99, -1, -1, -1) == 1 {
+            return 1;
+        }
+        if name_eq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+            return 2;
+        }
+        return -1;
+    }
+    if sp == cm_oklch() {
+        if name_eq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+            return 0;
+        }
+        if name_eq4(b, at, end, 1, 99, -1, -1, -1) == 1 {
+            return 1;
+        }
+        if name_eq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+            return 2;
+        }
+        return -1;
+    }
+    // AND THE `color()` SPACES SPLIT IN TWO. The XYZ trio is
+    // `x y z` and the six RGB ones are `r g b`, which is
+    // css-color-5's own division and is the only place the
+    // keywords depend on the space keyword rather than on the
+    // function name.
+    let k: i32 = sp - cm_space_first();
+    if k < 0 {
+        return -1;
+    }
+    if k >= 7 {
+        if name_eq4(b, at, end, 1, 120, -1, -1, -1) == 1 {
+            return 0;
+        }
+        if name_eq4(b, at, end, 1, 121, -1, -1, -1) == 1 {
+            return 1;
+        }
+        if name_eq4(b, at, end, 1, 122, -1, -1, -1) == 1 {
+            return 2;
+        }
+        return -1;
+    }
+    if name_eq4(b, at, end, 1, 114, -1, -1, -1) == 1 {
+        return 0;
+    }
+    if name_eq4(b, at, end, 1, 103, -1, -1, -1) == 1 {
+        return 1;
+    }
+    if name_eq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+        return 2;
+    }
+    return -1;
+}
+pub fn rel_at(ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
+    // Which component the token at `j` names, or -1. Only an IDENT
+    // can be one, which is what keeps a number or a function out.
+    if crate::port::cells_at(toks, j) != ct_ident() {
+        return -1;
+    }
+    return rel_slot(ctx, b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 1) + crate::port::cells_at(toks, j + 2));
+}
+pub fn rel_gone(ctx: &mut crate::port::Cells, slot: i32) -> i32 {
+    // Whether that component of the origin colour is missing.
+    if slot < 0 {
+        return 0;
+    }
+    let mut bit: i32 = 8;
+    if slot == 0 {
+        bit = 1;
+    }
+    if slot == 1 {
+        bit = 2;
+    }
+    if slot == 2 {
+        bit = 4;
+    }
+    if (crate::port::cells_at(ctx, cx_rel_mask()) & bit) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn rel_bound(ctx: &mut crate::port::Cells, slot: i32) -> i32 {
+    // And its value, in the function's own CSS units at a million.
+    if slot == 0 {
+        return crate::port::cells_at(ctx, cx_rel_0());
+    }
+    if slot == 1 {
+        return crate::port::cells_at(ctx, cx_rel_1());
+    }
+    if slot == 2 {
+        return crate::port::cells_at(ctx, cx_rel_2());
+    }
+    return crate::port::cells_at(ctx, cx_rel_alpha());
+}
+pub(crate) fn chan_is_none(ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
     // Whether the component at `j` is the keyword `none`, which
     // Color 4 uses for `this channel was not given`.
     // 
@@ -3205,6 +3441,20 @@ pub(crate) fn chan_is_none(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i
     // same shape so that a reader who has read one has read both.
     if crate::port::cells_at(toks, j) != ct_ident() {
         return 0;
+    }
+    // AND A RELATIVE COLOUR'S KEYWORD IS `none` WHEN THE ORIGIN'S
+    // COMPONENT IS. `hsl(from hsl(none 50% 50%) h s l)` computes to
+    // `hsl(none 50% 50%)`, so `h` there IS the missing component and
+    // not nought -- which is one line here and is why every caller
+    // that asks whether a channel is missing gets the answer
+    // without knowing about relative colours at all.
+    // THE SLOT IS A LOCAL AND NOT AN ARGUMENT TO THE NEXT CALL,
+    // which is Rust's rule: `rel-gone(ctx, rel-at(ctx, …))` borrows
+    // the arena twice at once and the other three languages do not
+    // care. The identity gate is what says so.
+    let slot: i32 = rel_at(ctx, b, toks, j);
+    if rel_gone(ctx, slot) == 1 {
+        return 1;
     }
     let at: i32 = crate::port::cells_at(toks, j + 1);
     let end: i32 = at + crate::port::cells_at(toks, j + 2);
@@ -3342,6 +3592,12 @@ pub fn hue_degrees(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::por
     // of labour: the math layer must not wrap, because
     // `calc(2turn + 50deg)` needs both terms whole, and a hue must,
     // because a hue is an angle modulo a turn.
+    // AND A RELATIVE COLOUR'S HUE KEYWORD IS ALREADY IN DEGREES,
+    // which is the unit css-color-5 binds it in.
+    let slot: i32 = rel_at(mctx, b, toks, j);
+    if slot >= 0 {
+        return wrap_to(rel_bound(mctx, slot), 360000000);
+    }
     if crate::port::cells_at(toks, j) == ct_function() {
         let sort: i32 = chan_math(mprog, mops, mstack, mctx, b, toks, j, n);
         if sort == ev_angle() {
@@ -3439,7 +3695,7 @@ pub fn hsl_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a1 >= n {
         return ck_none();
     }
-    let k1: i32 = hue_slot(b, toks, a1);
+    let k1: i32 = hue_slot(mctx, b, toks, a1);
     let hue: i32 = hue_or_zero(mprog, mops, mstack, mctx, b, toks, a1, n);
     if hue < 0 {
         return ck_none();
@@ -3559,7 +3815,7 @@ pub fn hwb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a1 >= n {
         return ck_none();
     }
-    let k1: i32 = hue_slot(b, toks, a1);
+    let k1: i32 = hue_slot(mctx, b, toks, a1);
     let hue: i32 = hue_or_zero(mprog, mops, mstack, mctx, b, toks, a1, n);
     if hue < 0 {
         return ck_none();
@@ -3739,7 +3995,7 @@ pub(crate) fn lab_third_slot(mut mprog: &mut crate::port::Cells, mut mops: &mut 
     // an angle and a number are both hues and `hue-degrees` takes
     // either.
     if lab_polar(space) == 1 {
-        return hue_slot(b, toks, j);
+        return hue_slot(mctx, b, toks, j);
     }
     return chan_slot(mprog, mops, mstack, mctx, b, toks, j, n);
 }
@@ -4364,7 +4620,15 @@ pub fn mix_untag(tag: i32) -> i32 {
 }
 pub fn mix_den(space: i32, which: i32) -> i32 {
     // What a component of `space` is a fraction of: a turn of 360,
-    // a hundred, or one.
+    // a hundred, 255, or one.
+    // 
+    // `cm-rgb` IS 255ths, which nothing needed until relative colour
+    // syntax: a legacy colour crosses as three bytes and never
+    // through here, but `rgb(from … r g b)` binds `r` to a number
+    // of 255ths and that number is not a byte.
+    if space == cm_rgb() {
+        return 255;
+    }
     if space == cm_hsl() {
         if which == 0 {
             return 360;
@@ -4450,6 +4714,18 @@ pub fn mix_alpha_down(a: i32) -> i32 {
 pub fn mix_alpha_up(a: i32) -> i32 {
     // And back.
     return mix_rat(a as i64, alpha_one() as i64, 16777216 as i64);
+}
+pub fn mix_alpha_css(a: i32) -> i32 {
+    // An alpha at 2^24 as a NUMBER at a million, which is what
+    // css-color-5 binds the `alpha` keyword to: a relative colour's
+    // `alpha` is a number between nought and one, not a percentage
+    // and not this file's `alpha-one`.
+    return mix_rat(a as i64, one() as i64, 16777216 as i64);
+}
+pub fn alpha_of_css(v: i32) -> i32 {
+    // And back to `alpha-one`, for the tail a relative colour did
+    // not write.
+    return mix_rat(v as i64, alpha_one() as i64, one() as i64);
 }
 pub fn mix_byte_down(v: i32) -> i32 {
     // And the sRGB channel a LEGACY colour is carried as, which is
@@ -5000,6 +5276,283 @@ pub fn color_mix_function(mut out: &mut crate::port::Cells, mut mprog: &mut crat
     let rm: i32 = crate::port::cells_at(out, rb + mf_mask());
     crate::port::cells_drop(out, keep);
     return mix_answer(out, to, rc0, rc1, rc2, ra, rm);
+}
+pub(crate) fn rel_from_is(b: &[u8], at: i32, end: i32) -> i32 {
+    // `from`, which is the one keyword that opens one of these.
+    return name_eq4(b, at, end, 4, 102, 114, 111, 109);
+}
+pub(crate) fn rel_comp(space: i32, which: i32, v: i32, kind: i32) -> i32 {
+    // One channel, in the function's own CSS units -- the same
+    // scalings and the same clamps the non-relative path uses, which
+    // is what makes a keyword and a literal interchangeable.
+    if kind == -2 {
+        return 0;
+    }
+    if space == cm_rgb() {
+        if kind == 1 {
+            return lab_mul(v, 255, 100);
+        }
+        return v;
+    }
+    if space == cm_hsl() {
+        return v;
+    }
+    if space == cm_hwb() {
+        return v;
+    }
+    if space >= cm_space_first() {
+        return cs_comp(v, kind);
+    }
+    if which == 0 {
+        return lab_light(v, kind, space);
+    }
+    if which == 1 {
+        if lab_polar(space) == 1 {
+            return lab_chroma(v, kind, space);
+        }
+        return lab_ab(v, kind, space);
+    }
+    return lab_ab(v, kind, space);
+}
+pub(crate) fn rel_hue_slot(space: i32, which: i32) -> i32 {
+    // Whether this channel is the hue: the first of hsl and hwb,
+    // the third of lch and oklch, and none of the others.
+    if space == cm_hsl() {
+        if which == 0 {
+            return 1;
+        }
+        return 0;
+    }
+    if space == cm_hwb() {
+        if which == 0 {
+            return 1;
+        }
+        return 0;
+    }
+    if space >= cm_space_first() {
+        return 0;
+    }
+    if lab_polar(space) == 1 {
+        if which == 2 {
+            return 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+pub(crate) fn rel_kind_at(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32, sp: i32, which: i32) -> i32 {
+    // What one channel is: -2 for a missing one, 1 for a percentage,
+    // 0 for a number or a hue, -1 for none of those.
+    if rel_hue_slot(sp, which) == 1 {
+        return hue_slot(mctx, b, toks, j);
+    }
+    return chan_slot(mprog, mops, mstack, mctx, b, toks, j, n);
+}
+pub(crate) fn rel_value_at(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32, sp: i32, which: i32, kind: i32) -> i32 {
+    // And its value, in the function's own CSS units.
+    if kind == -2 {
+        return 0;
+    }
+    if rel_hue_slot(sp, which) == 1 {
+        return hue_degrees(mprog, mops, mstack, mctx, b, toks, j, n);
+    }
+    return rel_comp(sp, which, chan_value(mprog, mops, mstack, mctx, b, toks, j, n), kind);
+}
+pub(crate) fn rel_channels(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32, sp: i32) -> i32 {
+    // The three channels and the alpha, with the origin colour's
+    // components already bound. SPACE-SEPARATED ONLY: relative
+    // colour syntax arrived in Color 5, long after the comma form
+    // was legacy, so a comma is refused rather than parsed.
+    let a1: i32 = no_space(toks, j, n);
+    if a1 >= n {
+        return ck_none();
+    }
+    let k1: i32 = rel_kind_at(mprog, mops, mstack, mctx, b, toks, a1, n, sp, 0);
+    if k1 == -1 {
+        return ck_none();
+    }
+    let v1: i32 = rel_value_at(mprog, mops, mstack, mctx, b, toks, a1, n, sp, 0, k1);
+    let e1: i32 = comp_end(toks, a1, n);
+    if v1 < -2000000000 {
+        return ck_none();
+    }
+    if comma_at(toks, e1, n) >= 0 {
+        return ck_none();
+    }
+    let a2: i32 = next_channel(toks, e1, n, -1, 0);
+    if a2 < 0 {
+        return ck_none();
+    }
+    let k2: i32 = rel_kind_at(mprog, mops, mstack, mctx, b, toks, a2, n, sp, 1);
+    if k2 == -1 {
+        return ck_none();
+    }
+    let v2: i32 = rel_value_at(mprog, mops, mstack, mctx, b, toks, a2, n, sp, 1, k2);
+    let e2: i32 = comp_end(toks, a2, n);
+    if comma_at(toks, e2, n) >= 0 {
+        return ck_none();
+    }
+    let a3: i32 = next_channel(toks, e2, n, -1, 0);
+    if a3 < 0 {
+        return ck_none();
+    }
+    let k3: i32 = rel_kind_at(mprog, mops, mstack, mctx, b, toks, a3, n, sp, 2);
+    if k3 == -1 {
+        return ck_none();
+    }
+    let v3: i32 = rel_value_at(mprog, mops, mstack, mctx, b, toks, a3, n, sp, 2, k3);
+    let e3: i32 = comp_end(toks, a3, n);
+    if comma_at(toks, e3, n) >= 0 {
+        return ck_none();
+    }
+    // AND AN OMITTED ALPHA IS THE ORIGIN'S, which
+    // is css-color-5's rule and is the one place
+    // a relative colour differs from an ordinary
+    // one in what a MISSING argument means: there
+    // it is opaque, here it is whatever was
+    // written from -- including missing.
+    let mut alpha: i32 = alpha_one();
+    let mut abit: i32 = 0;
+    if no_space(toks, e3, n) >= n {
+        alpha = alpha_of_css(crate::port::cells_at(mctx, cx_rel_alpha()));
+        if rel_gone(mctx, 3) == 1 {
+            abit = cm_alpha();
+        }
+    } else {
+        alpha = tail_alpha(mprog, mops, mstack, mctx, b, toks, e3, n, -1);
+        if alpha == -1 {
+            return ck_none();
+        }
+        abit = missing_bit(alpha, cm_alpha());
+    }
+    let mask: i32 = (missing_bit(k1, cm_first()) + missing_bit(k2, cm_second())) + (missing_bit(k3, cm_third()) + abit);
+    return mix_answer(out, mix_tag(sp), mix_down(sp, 0, v1), mix_down(sp, 1, v2), mix_down(sp, 2, v3), mix_alpha_down(alpha_or_zero(alpha)), mask);
+}
+pub(crate) fn rel_here(b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // Whether a colour function's first argument is `from`, which
+    // is the whole of how a relative colour is told from an
+    // ordinary one.
+    let j: i32 = no_space(toks, i, n);
+    if j >= n {
+        return 0;
+    }
+    if crate::port::cells_at(toks, j) != ct_ident() {
+        return 0;
+    }
+    return rel_from_is(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 1) + crate::port::cells_at(toks, j + 2));
+}
+pub(crate) fn rel_origin(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, o0: i32, o1: i32, space: i32) -> i32 {
+    // The origin colour, parsed and converted into `space`, left at
+    // the end of `out` as a `nome.mix` row. Answers the row's INDEX,
+    // or -1.
+    // 
+    // THE BINDING IS CLEARED FIRST. An origin colour may itself be a
+    // relative one -- `rgb(from rgb(from red r g b) r g b)` is legal
+    // -- and the keywords in scope while it is parsed are ITS
+    // origin's, not this one's. The caller puts the old binding back
+    // afterwards.
+    let sub: i32 = crate::port::cells_len(out);
+    let kind: i32 = parse_color_range(out, mprog, mops, mstack, mctx, b, toks, o0, o1);
+    if kind != ck_rgba() {
+        if kind != ck_space() {
+            crate::port::cells_drop(out, sub);
+            return -1;
+        }
+    }
+    let sp: i32 = mix_src_space(out, sub);
+    let c0: i32 = mix_src_comp(out, sub, 0);
+    let c1: i32 = mix_src_comp(out, sub, 1);
+    let c2: i32 = mix_src_comp(out, sub, 2);
+    let al: i32 = mix_alpha_down(crate::port::cells_at(out, sub + 3));
+    let mk: i32 = mix_src_mask(out, sub);
+    crate::port::cells_drop(out, sub);
+    if sp < 0 {
+        return -1;
+    }
+    let mut pad: i32 = crate::port::cells_len(out);
+    while (pad % mx_stride()) != 0 {
+        crate::port::cells_push(out, 0);
+        pad += 1;
+    }
+    crate::port::cells_push(out, sp);
+    crate::port::cells_push(out, c0);
+    crate::port::cells_push(out, c1);
+    crate::port::cells_push(out, c2);
+    crate::port::cells_push(out, al);
+    crate::port::cells_push(out, mk);
+    crate::port::cells_push(out, -1);
+    let row: i32 = pad / mx_stride();
+    mx_into(out, row, mix_tag(space));
+    return row;
+}
+pub fn relative_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, space: i32) -> i32 {
+    // `fn(from <color> a b c [/ alpha])`. `space` is the function's
+    // own, or -1 for `color()`, which names its space AFTER the
+    // origin colour.
+    let f0: i32 = no_space(toks, i, n);
+    if f0 >= n {
+        return ck_none();
+    }
+    if crate::port::cells_at(toks, f0) != ct_ident() {
+        return ck_none();
+    }
+    if rel_from_is(b, crate::port::cells_at(toks, f0 + 1), crate::port::cells_at(toks, f0 + 1) + crate::port::cells_at(toks, f0 + 2)) != 1 {
+        return ck_none();
+    }
+    let o0: i32 = no_space(toks, f0 + 3, n);
+    if o0 >= n {
+        return ck_none();
+    }
+    let o1: i32 = mix_piece_end(toks, o0, n);
+    let mut sp: i32 = space;
+    let mut j: i32 = 0;
+    j = no_space(toks, o1, n);
+    if sp < 0 {
+        if j >= n {
+            return ck_none();
+        }
+        if crate::port::cells_at(toks, j) != ct_ident() {
+            return ck_none();
+        }
+        let w: i32 = cs_which(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 1) + crate::port::cells_at(toks, j + 2));
+        if w < 0 {
+            return ck_none();
+        }
+        sp = cm_space_first() + w;
+        j = no_space(toks, j + 3, n);
+    }
+    let keep: i32 = crate::port::cells_len(out);
+    let s0: i32 = crate::port::cells_at(mctx, cx_rel_ok());
+    let s1: i32 = crate::port::cells_at(mctx, cx_rel_space());
+    let s2: i32 = crate::port::cells_at(mctx, cx_rel_0());
+    let s3: i32 = crate::port::cells_at(mctx, cx_rel_1());
+    let s4: i32 = crate::port::cells_at(mctx, cx_rel_2());
+    let s5: i32 = crate::port::cells_at(mctx, cx_rel_alpha());
+    let s6: i32 = crate::port::cells_at(mctx, cx_rel_mask());
+    crate::port::cells_set(mctx, cx_rel_ok(), 0);
+    let row: i32 = rel_origin(out, mprog, mops, mstack, mctx, b, toks, o0, o1, sp);
+    if row < 0 {
+        crate::port::cells_drop(out, keep);
+        return ck_none();
+    }
+    let base: i32 = row * mx_stride();
+    crate::port::cells_set(mctx, cx_rel_ok(), 1);
+    crate::port::cells_set(mctx, cx_rel_space(), sp);
+    crate::port::cells_set(mctx, cx_rel_0(), mix_up(sp, 0, crate::port::cells_at(out, base + mf_c0())));
+    crate::port::cells_set(mctx, cx_rel_1(), mix_up(sp, 1, crate::port::cells_at(out, base + mf_c1())));
+    crate::port::cells_set(mctx, cx_rel_2(), mix_up(sp, 2, crate::port::cells_at(out, base + mf_c2())));
+    crate::port::cells_set(mctx, cx_rel_alpha(), mix_alpha_css(crate::port::cells_at(out, base + mf_alpha())));
+    crate::port::cells_set(mctx, cx_rel_mask(), crate::port::cells_at(out, base + mf_mask()));
+    crate::port::cells_drop(out, keep);
+    let answer: i32 = rel_channels(out, mprog, mops, mstack, mctx, b, toks, j, n, sp);
+    crate::port::cells_set(mctx, cx_rel_ok(), s0);
+    crate::port::cells_set(mctx, cx_rel_space(), s1);
+    crate::port::cells_set(mctx, cx_rel_0(), s2);
+    crate::port::cells_set(mctx, cx_rel_1(), s3);
+    crate::port::cells_set(mctx, cx_rel_2(), s4);
+    crate::port::cells_set(mctx, cx_rel_alpha(), s5);
+    crate::port::cells_set(mctx, cx_rel_mask(), s6);
+    return answer;
 }
 pub fn probe(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // One number for the identity gate: the kind and all four channels

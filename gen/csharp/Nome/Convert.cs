@@ -343,16 +343,6 @@ public static class Convert {
         }
         return CvExp2((int) scaled);
     }
-    public static int CvRecAlpha() {
-        // Rec.2020's alpha, 1.09929682680944 -- printed as a decimal
-        // by BT.2020 and by css-color-4 because it is defined by the
-        // two pieces of the curve meeting, not by a ratio.
-        return 18443140;
-    }
-    public static int CvRecBeta() {
-        // Rec.2020's beta, 0.018053968510807, where they meet.
-        return 302895;
-    }
     public static int CvSrgbToLinear(int c) {
         // css-color-4 §14: a component of sRGB or of Display P3 to a
         // linear-light one. `|c| <= 0.04045` takes the straight foot,
@@ -448,36 +438,45 @@ public static class Convert {
         return sign * CvPowq((int) m, 5, 9);
     }
     public static int CvRec2020ToLinear(int c) {
-        // Rec.2020's foot runs to `4.5·beta` with a slope of 4.5, and
-        // above it the curve is `((|c| + alpha - 1)/alpha)^(1/0.45)`.
-        // The exponent is 20/9 exactly; alpha and beta are the two
-        // constants in this file that are decimals rather than ratios.
+        // Rec.2020 IS A PURE 2.4 POWER, and this is the one curve in
+        // this file that has no foot at all: `sign · |c|^2.4`.
+        // 
+        // IT USED TO BE THE BT.2020 OETF, the piecewise one with an
+        // alpha of 1.09929682680944 and a beta of 0.018053968510807,
+        // and css-color-4 CHANGED IT: §14's own `lin_2020` is now the
+        // `Reference electro-optical transfer function from Rec. ITU-R
+        // BT.1886 Annex 1 with b (black lift) = 0 and a (user gain) =
+        // 1, defined over the extended range, not clamped`. The two
+        // differ by a lot rather than a little -- at a component of
+        // 0.5 the old curve gives 0.260 of linear light and this one
+        // gives 0.190.
+        // 
+        // AND A BROWSER IS WHAT DISAGREES, not the corpus.
+        // `color(from color(rec2020 0.25 0.5 0.75) srgb r g b)` is
+        // `color(srgb -0.328686 0.491201 0.76185)` in WPT, which is
+        // this curve to the last printed digit; the Chrome that wrote
+        // `chromeconv.json` answers the old one to within 4e-5. D375
+        // cuts the way it cut for the conversions: §14 has specified
+        // the arithmetic, so what a browser adds is an implementation
+        // of it and not an authority over it -- and here the
+        // implementation has not caught up.
         long m = (long) c;
         int sign = 1;
         if (m < ((long) 0)) {
             sign = -1;
             m = ((long) 0) - m;
         }
-        if ((m * ((long) 2)) < (((long) 9) * ((long) 302895))) {
-            return sign * ((int) CvRat(m, (long) 2, (long) 9));
-        }
-        long t = CvRat(m + ((long) 1665924), (long) 16777216, (long) 18443140);
-        return sign * CvPowq((int) t, 20, 9);
+        return sign * CvPowq((int) m, 12, 5);
     }
     public static int CvRec2020FromLinear(int c) {
-        // And back: below beta the slope is 4.5, and above it the
-        // curve is `alpha·|c|^0.45 - (alpha - 1)`, exponent 9/20.
+        // And back, which is the 2.4th root and nothing else.
         long m = (long) c;
         int sign = 1;
         if (m < ((long) 0)) {
             sign = -1;
             m = ((long) 0) - m;
         }
-        if (m < ((long) 302895)) {
-            return sign * ((int) CvRat(m, (long) 9, (long) 2));
-        }
-        long x = (long) CvPowq((int) m, 9, 20);
-        return sign * ((int) (CvRat(x, (long) 18443140, (long) 16777216) - ((long) 1665924)));
+        return sign * CvPowq((int) m, 5, 12);
     }
     public static int CvLabMax() {
         // A HUNDRED AND TWENTY-SEVEN OF ONE, which is the largest a
@@ -1494,8 +1493,6 @@ public static class Convert {
         acc = (acc * 31) + (CvProphotoFromLinear(32768) + 1);
         acc = (acc * 31) + (CvRec2020ToLinear(1363029) + 1);
         acc = (acc * 31) + (CvRec2020FromLinear(302895) + 1);
-        acc = (acc * 31) + (CvRecAlpha() + 1);
-        acc = (acc * 31) + (CvRecBeta() + 1);
         acc = (acc * 31) + (CvPowq(40265318, 563, 256) + 1);
         acc = (acc * 31) + (CvPowq(40265318, 256, 563) + 1);
         // And the conversions, over a grid of XYZ that covers the

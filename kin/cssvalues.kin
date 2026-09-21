@@ -15,7 +15,7 @@
                                cells-drop]]
             [nome.colornames :refer [color-byte color-at color-count]]
             [nome.lu :refer [lu-one lu-limit lu-clamp round-div]]
-            [nome.mix :refer [mx-mix mx-stride mf-c0 mf-c1 mf-c2 mf-alpha
+            [nome.mix :refer [mx-mix mx-into mx-stride mf-c0 mf-c1 mf-c2 mf-alpha
                               mf-mask mx-shorter mx-longer mx-increasing
                               mx-decreasing mx-hue-slot]]
             [nome.convert :refer [cv-convert cv-sp-srgb cv-sp-srgb-linear
@@ -31,7 +31,8 @@
                                     ct-comma ct-rparen ct-comment
                                     ct-dimension ct-unit ct-lparen]]
             [kin.lang :refer [defn declarefn return let set while if comment
-                              do + - * < > <= >= == != quot rem]]))
+                              do + - * < > <= >= == != quot rem
+                              and or bit-and bit-or]]))
 
 (declarefn skip-to-dot)
 (declarefn milli-value)
@@ -51,6 +52,16 @@
 (declarefn comma-at)
 (declarefn chan-kind)
 (declarefn chan-is-none)
+(declarefn rel-at)
+(declarefn cm-space-first)
+(declarefn relative-function)
+(declarefn rel-here)
+(declarefn rel-from-is)
+(declarefn mix-alpha-css)
+(declarefn alpha-of-css)
+(declarefn rel-slot)
+(declarefn rel-gone)
+(declarefn rel-bound)
 (declarefn push-missing)
 (declarefn hue-degrees)
 (declarefn chan-math)
@@ -1001,7 +1012,35 @@
 (defn ^:pub ^I32 cx-vertical [] (return 14))
 (defn ^:pub ^I32 cx-basis [] (return 15))
 (defn ^:pub ^I32 cx-basis-ok [] (return 16))
-(defn ^:pub ^I32 ctx-size [] (return 17))
+
+;; ---- and the origin colour a RELATIVE one is written from ----------------
+;;
+;; `rgb(from red r g b)` binds the origin colour's components as keywords
+;; inside the function, which is the only place in the `<color>` grammar
+;; where an identifier means a number. THE BINDING LIVES IN THE CONTEXT
+;; because that is what the context IS: the arena already carries a font
+;; size, a viewport and a percentage basis, and is already threaded through
+;; every channel reader and through `eval-math`. Putting it anywhere else
+;; would mean a new parameter on five colour functions and on
+;; `parse-color-range`, which is public and has callers -- and the keywords
+;; inside a `calc()` would still not work.
+;;
+;; THE COMPONENTS ARE IN THE FUNCTION'S OWN CSS UNITS, at a million: an `r`
+;; is a number of 255ths, an `s` is a number of per cent, an `h` is degrees.
+;; That is the scale a channel's own literal is read at, so a keyword and a
+;; literal are interchangeable, which is what the grammar says they are.
+;;
+;; AND `cx-rel-space` IS WHICH KEYWORDS EXIST. `r` is a keyword in `rgb()`
+;; and not in `lch()`; `alpha` is one everywhere. A nested relative colour
+;; saves these eight cells and puts them back.
+(defn ^:pub ^I32 cx-rel-ok [] (return 17))
+(defn ^:pub ^I32 cx-rel-space [] (return 18))
+(defn ^:pub ^I32 cx-rel-0 [] (return 19))
+(defn ^:pub ^I32 cx-rel-1 [] (return 20))
+(defn ^:pub ^I32 cx-rel-2 [] (return 21))
+(defn ^:pub ^I32 cx-rel-alpha [] (return 22))
+(defn ^:pub ^I32 cx-rel-mask [] (return 23))
+(defn ^:pub ^I32 ctx-size [] (return 24))
 
 (defn ^:pub ^I32 ctx-fill [^:mut ^Cells ctx ^I32 font ^I32 root ^I32 capx
                           ^I32 rcapx ^I32 lh ^I32 rlh ^I32 vw ^I32 vh
@@ -2206,6 +2245,10 @@
   (comment "answer on a shared stack for the next call to find would be a")
   (comment "coupling neither function could show a reader. What it costs is")
   (comment "a second pass over a program of a dozen cells.")
+  (comment "AND A RELATIVE COLOUR'S KEYWORD IS A NUMBER, which is what")
+  (comment "makes `rgb(from red r g b)` read like `rgb(255 0 0)`.")
+  (if (>= (rel-at mctx b toks j) 0)
+    (return 0))
   (let [^I32 k (cells-at toks j)]
     (if (== k (ct-number)) (return 0))
     (if (== k (ct-percentage)) (return 1))
@@ -2228,6 +2271,9 @@
   (comment "is here rather than in the math layer because the math layer's")
   (comment "scale is the one that has an arithmetic reason for being what it")
   (comment "is.")
+  (let [^I32 slot (rel-at mctx b toks j)]
+    (if (>= slot 0)
+      (return (rel-bound mctx slot))))
   (let [^I32 k (cells-at toks j)]
     (if (== k (ct-function))
       (do (let [^I32 sort (chan-math mprog mops mstack mctx b toks j n)]
@@ -2276,16 +2322,16 @@
   (comment "A hue in degrees, or NOTHING when it is `none` -- which is")
   (comment "the conversion rule again, and which keeps `hue-degrees`")
   (comment "answering only about angles.")
-  (if (== (chan-is-none b toks j) 1)
+  (if (== (chan-is-none mctx b toks j) 1)
     (return 0))
   (return (hue-degrees mprog mops mstack mctx b toks j n)))
 
-(defn ^I32 hue-slot [^Blob b ^Cells toks ^I32 j]
+(defn ^I32 hue-slot [^Cells mctx ^Blob b ^Cells toks ^I32 j]
   (comment "-2 when a hue is `none`, 0 otherwise. A hue has no kinds to")
   (comment "tell apart -- an angle or a number, both already handled by")
   (comment "`hue-degrees` -- so this answers only the one question the")
   (comment "rest of the colour needs.")
-  (if (== (chan-is-none b toks j) 1)
+  (if (== (chan-is-none mctx b toks j) 1)
     (return -2))
   (return 0))
 
@@ -2310,7 +2356,7 @@
   (comment "before they are known. The caller refuses it once it knows")
   (comment "the syntax is the legacy one, in the same place it refuses a")
   (comment "mixture of kinds.")
-  (if (== (chan-is-none b toks j) 1)
+  (if (== (chan-is-none mctx b toks j) 1)
     (return -2))
   (return (chan-kind mprog mops mstack mctx b toks j n)))
 
@@ -2465,7 +2511,7 @@
     (comment "`stop` and not a second `end`: C# refuses a local that")
     (comment "shadows one in an enclosing scope, and the branch below")
     (comment "has an `end` of its own. Rust, Go and Java all take it.")
-    (if (== (chan-is-none b toks j) 1)
+    (if (== (chan-is-none mctx b toks j) 1)
       (do (let [^I32 stop (comp-end toks j n)]
             (if (!= (no-space toks stop n) n)
               (return -1)))
@@ -2617,6 +2663,52 @@
               ;; components and neither of them is what was asked for.
               (if (!= (no-space toks (+ shut 3) n) n)
                 (return (ck-none)))
+              (comment "A COLOUR FUNCTION WHOSE FIRST ARGUMENT IS `from`")
+              (comment "is a RELATIVE one, and that is the whole of the")
+              (comment "distinction: the grammar is otherwise the same")
+              (comment "function with the same channels, so the fork is")
+              (comment "here rather than inside each of them.")
+              (if (== (rel-here b toks (+ i 3) shut) 1)
+                (do (if (== (fn-name-is b toks i 3 114 103 98 -1) 1)
+                      (return (relative-function out mprog mops mstack mctx
+                                                 b toks (+ i 3) shut
+                                                 (cm-rgb))))
+                    (if (== (fn-name-is b toks i 4 114 103 98 97) 1)
+                      (return (relative-function out mprog mops mstack mctx
+                                                 b toks (+ i 3) shut
+                                                 (cm-rgb))))
+                    (if (== (fn-name-is b toks i 3 104 115 108 -1) 1)
+                      (return (relative-function out mprog mops mstack mctx
+                                                 b toks (+ i 3) shut
+                                                 (cm-hsl))))
+                    (if (== (fn-name-is b toks i 4 104 115 108 97) 1)
+                      (return (relative-function out mprog mops mstack mctx
+                                                 b toks (+ i 3) shut
+                                                 (cm-hsl))))
+                    (if (== (fn-name-is b toks i 3 104 119 98 -1) 1)
+                      (return (relative-function out mprog mops mstack mctx
+                                                 b toks (+ i 3) shut
+                                                 (cm-hwb))))
+                    (if (== (fn-name-is b toks i 3 108 97 98 -1) 1)
+                      (return (relative-function out mprog mops mstack mctx
+                                                 b toks (+ i 3) shut
+                                                 (cm-lab))))
+                    (if (== (fn-name-is b toks i 3 108 99 104 -1) 1)
+                      (return (relative-function out mprog mops mstack mctx
+                                                 b toks (+ i 3) shut
+                                                 (cm-lch))))
+                    (if (== (fn-name-is5 b toks i 111 107 108 97 98) 1)
+                      (return (relative-function out mprog mops mstack mctx
+                                                 b toks (+ i 3) shut
+                                                 (cm-oklab))))
+                    (if (== (fn-name-is5 b toks i 111 107 108 99 104) 1)
+                      (return (relative-function out mprog mops mstack mctx
+                                                 b toks (+ i 3) shut
+                                                 (cm-oklch))))
+                    (if (== (fn-name-is5 b toks i 99 111 108 111 114) 1)
+                      (return (relative-function out mprog mops mstack mctx
+                                                 b toks (+ i 3) shut -1)))
+                    (return (ck-none))))
               (if (== (fn-name-is b toks i 3 114 103 98 -1) 1)
                 (return (rgb-function out mprog mops mstack mctx b toks (+ i 3) shut 0)))
               (if (== (fn-name-is b toks i 4 114 103 98 97) 1)
@@ -2674,7 +2766,96 @@
   (if (== k 2) (return 110))
   (return 101))
 
-(defn ^I32 chan-is-none [^Blob b ^Cells toks ^I32 j]
+(defn ^:pub ^I32 rel-slot [^Cells ctx ^Blob b ^I32 at ^I32 end]
+  (comment "Which of the origin colour's components an identifier names --")
+  (comment "0, 1, 2 for the three and 3 for the alpha -- or -1 when there")
+  (comment "is no origin or the name is not one of ITS keywords.")
+  (if (== (cells-at ctx (cx-rel-ok)) 0)
+    (return -1))
+  (if (== (name-eq5 b at end 97 108 112 104 97) 1)
+    (return 3))
+  (let [^I32 sp (cells-at ctx (cx-rel-space))]
+    (if (== sp (cm-rgb))
+      (do (if (== (name-eq4 b at end 1 114 -1 -1 -1) 1) (return 0))
+          (if (== (name-eq4 b at end 1 103 -1 -1 -1) 1) (return 1))
+          (if (== (name-eq4 b at end 1 98 -1 -1 -1) 1) (return 2))
+          (return -1)))
+    (if (== sp (cm-hsl))
+      (do (if (== (name-eq4 b at end 1 104 -1 -1 -1) 1) (return 0))
+          (if (== (name-eq4 b at end 1 115 -1 -1 -1) 1) (return 1))
+          (if (== (name-eq4 b at end 1 108 -1 -1 -1) 1) (return 2))
+          (return -1)))
+    (if (== sp (cm-hwb))
+      (do (if (== (name-eq4 b at end 1 104 -1 -1 -1) 1) (return 0))
+          (if (== (name-eq4 b at end 1 119 -1 -1 -1) 1) (return 1))
+          (if (== (name-eq4 b at end 1 98 -1 -1 -1) 1) (return 2))
+          (return -1)))
+    (if (== sp (cm-lab))
+      (do (if (== (name-eq4 b at end 1 108 -1 -1 -1) 1) (return 0))
+          (if (== (name-eq4 b at end 1 97 -1 -1 -1) 1) (return 1))
+          (if (== (name-eq4 b at end 1 98 -1 -1 -1) 1) (return 2))
+          (return -1)))
+    (if (== sp (cm-oklab))
+      (do (if (== (name-eq4 b at end 1 108 -1 -1 -1) 1) (return 0))
+          (if (== (name-eq4 b at end 1 97 -1 -1 -1) 1) (return 1))
+          (if (== (name-eq4 b at end 1 98 -1 -1 -1) 1) (return 2))
+          (return -1)))
+    (if (== sp (cm-lch))
+      (do (if (== (name-eq4 b at end 1 108 -1 -1 -1) 1) (return 0))
+          (if (== (name-eq4 b at end 1 99 -1 -1 -1) 1) (return 1))
+          (if (== (name-eq4 b at end 1 104 -1 -1 -1) 1) (return 2))
+          (return -1)))
+    (if (== sp (cm-oklch))
+      (do (if (== (name-eq4 b at end 1 108 -1 -1 -1) 1) (return 0))
+          (if (== (name-eq4 b at end 1 99 -1 -1 -1) 1) (return 1))
+          (if (== (name-eq4 b at end 1 104 -1 -1 -1) 1) (return 2))
+          (return -1)))
+    (comment "AND THE `color()` SPACES SPLIT IN TWO. The XYZ trio is")
+    (comment "`x y z` and the six RGB ones are `r g b`, which is")
+    (comment "css-color-5's own division and is the only place the")
+    (comment "keywords depend on the space keyword rather than on the")
+    (comment "function name.")
+    (let [^I32 k (- sp (cm-space-first))]
+      (if (< k 0)
+        (return -1))
+      (if (>= k 7)
+        (do (if (== (name-eq4 b at end 1 120 -1 -1 -1) 1) (return 0))
+            (if (== (name-eq4 b at end 1 121 -1 -1 -1) 1) (return 1))
+            (if (== (name-eq4 b at end 1 122 -1 -1 -1) 1) (return 2))
+            (return -1)))
+      (if (== (name-eq4 b at end 1 114 -1 -1 -1) 1) (return 0))
+      (if (== (name-eq4 b at end 1 103 -1 -1 -1) 1) (return 1))
+      (if (== (name-eq4 b at end 1 98 -1 -1 -1) 1) (return 2))
+      (return -1))))
+
+(defn ^:pub ^I32 rel-at [^Cells ctx ^Blob b ^Cells toks ^I32 j]
+  (comment "Which component the token at `j` names, or -1. Only an IDENT")
+  (comment "can be one, which is what keeps a number or a function out.")
+  (if (!= (cells-at toks j) (ct-ident))
+    (return -1))
+  (return (rel-slot ctx b (cells-at toks (+ j 1))
+                    (+ (cells-at toks (+ j 1)) (cells-at toks (+ j 2))))))
+
+(defn ^:pub ^I32 rel-gone [^Cells ctx ^I32 slot]
+  (comment "Whether that component of the origin colour is missing.")
+  (if (< slot 0)
+    (return 0))
+  (let [^:mut ^I32 bit 8]
+    (if (== slot 0) (set bit 1))
+    (if (== slot 1) (set bit 2))
+    (if (== slot 2) (set bit 4))
+    (if (== (bit-and (cells-at ctx (cx-rel-mask)) bit) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 rel-bound [^Cells ctx ^I32 slot]
+  (comment "And its value, in the function's own CSS units at a million.")
+  (if (== slot 0) (return (cells-at ctx (cx-rel-0))))
+  (if (== slot 1) (return (cells-at ctx (cx-rel-1))))
+  (if (== slot 2) (return (cells-at ctx (cx-rel-2))))
+  (return (cells-at ctx (cx-rel-alpha))))
+
+(defn ^I32 chan-is-none [^Cells ctx ^Blob b ^Cells toks ^I32 j]
   (comment "Whether the component at `j` is the keyword `none`, which")
   (comment "Color 4 uses for `this channel was not given`.")
   (comment "")
@@ -2686,6 +2867,19 @@
   (comment "same shape so that a reader who has read one has read both.")
   (if (!= (cells-at toks j) (ct-ident))
     (return 0))
+  (comment "AND A RELATIVE COLOUR'S KEYWORD IS `none` WHEN THE ORIGIN'S")
+  (comment "COMPONENT IS. `hsl(from hsl(none 50% 50%) h s l)` computes to")
+  (comment "`hsl(none 50% 50%)`, so `h` there IS the missing component and")
+  (comment "not nought -- which is one line here and is why every caller")
+  (comment "that asks whether a channel is missing gets the answer")
+  (comment "without knowing about relative colours at all.")
+  (comment "THE SLOT IS A LOCAL AND NOT AN ARGUMENT TO THE NEXT CALL,")
+  (comment "which is Rust's rule: `rel-gone(ctx, rel-at(ctx, …))` borrows")
+  (comment "the arena twice at once and the other three languages do not")
+  (comment "care. The identity gate is what says so.")
+  (let [^I32 slot (rel-at ctx b toks j)]
+    (if (== (rel-gone ctx slot) 1)
+      (return 1)))
   (let [^I32 at (cells-at toks (+ j 1))
         ^I32 end (+ at (cells-at toks (+ j 2)))
         ^:mut ^I32 p at
@@ -2796,6 +2990,11 @@
   (comment "of labour: the math layer must not wrap, because")
   (comment "`calc(2turn + 50deg)` needs both terms whole, and a hue must,")
   (comment "because a hue is an angle modulo a turn.")
+  (comment "AND A RELATIVE COLOUR'S HUE KEYWORD IS ALREADY IN DEGREES,")
+  (comment "which is the unit css-color-5 binds it in.")
+  (let [^I32 slot (rel-at mctx b toks j)]
+    (if (>= slot 0)
+      (return (wrap-to (rel-bound mctx slot) 360000000))))
   (if (== (cells-at toks j) (ct-function))
     (let [^I32 sort (chan-math mprog mops mstack mctx b toks j n)]
       (if (== sort (ev-angle))
@@ -2885,7 +3084,7 @@
   (let [^I32 a1 (no-space toks i n)]
     (if (>= a1 n)
       (return (ck-none)))
-    (let [^I32 k1 (hue-slot b toks a1)
+    (let [^I32 k1 (hue-slot mctx b toks a1)
           ^I32 hue (hue-or-zero mprog mops mstack mctx b toks a1 n)]
       (if (< hue 0)
         (return (ck-none)))
@@ -3024,7 +3223,7 @@
   (let [^I32 a1 (no-space toks i n)]
     (if (>= a1 n)
       (return (ck-none)))
-    (let [^I32 k1 (hue-slot b toks a1)
+    (let [^I32 k1 (hue-slot mctx b toks a1)
           ^I32 hue (hue-or-zero mprog mops mstack mctx b toks a1 n)]
       (if (< hue 0)
         (return (ck-none)))
@@ -3222,7 +3421,7 @@
   (comment "an angle and a number are both hues and `hue-degrees` takes")
   (comment "either.")
   (if (== (lab-polar space) 1)
-    (return (hue-slot b toks j)))
+    (return (hue-slot mctx b toks j)))
   (return (chan-slot mprog mops mstack mctx b toks j n)))
 
 (defn ^:pub ^I32 lab-function [^:mut ^Cells out ^:mut ^Cells mprog
@@ -3621,7 +3820,14 @@
 
 (defn ^:pub ^I32 mix-den [^I32 space ^I32 which]
   (comment "What a component of `space` is a fraction of: a turn of 360,")
-  (comment "a hundred, or one.")
+  (comment "a hundred, 255, or one.")
+  (comment "")
+  (comment "`cm-rgb` IS 255ths, which nothing needed until relative colour")
+  (comment "syntax: a legacy colour crosses as three bytes and never")
+  (comment "through here, but `rgb(from … r g b)` binds `r` to a number")
+  (comment "of 255ths and that number is not a byte.")
+  (if (== space (cm-rgb))
+    (return 255))
   (if (== space (cm-hsl))
     (do (if (== which 0) (return 360))
         (return 100)))
@@ -3693,6 +3899,18 @@
 (defn ^:pub ^I32 mix-alpha-up [^I32 a]
   (comment "And back.")
   (return (mix-rat (i64 a) (i64 (alpha-one)) (i64 16777216))))
+
+(defn ^:pub ^I32 mix-alpha-css [^I32 a]
+  (comment "An alpha at 2^24 as a NUMBER at a million, which is what")
+  (comment "css-color-5 binds the `alpha` keyword to: a relative colour's")
+  (comment "`alpha` is a number between nought and one, not a percentage")
+  (comment "and not this file's `alpha-one`.")
+  (return (mix-rat (i64 a) (i64 (one)) (i64 16777216))))
+
+(defn ^:pub ^I32 alpha-of-css [^I32 v]
+  (comment "And back to `alpha-one`, for the tail a relative colour did")
+  (comment "not write.")
+  (return (mix-rat (i64 v) (i64 (alpha-one)) (i64 (one)))))
 
 (defn ^:pub ^I32 mix-byte-down [^I32 v]
   (comment "And the sRGB channel a LEGACY colour is carried as, which is")
@@ -4112,6 +4330,294 @@
                 ^I32 rm (cells-at out (+ rb (mf-mask)))]
             (cells-drop out keep)
             (return (mix-answer out to rc0 rc1 rc2 ra rm))))))))
+
+
+;; ------------------------------------------- relative colour syntax
+;;
+;; css-color-5 §4: `rgb(from <color> r g b)`, and the same for every other
+;; colour function. The origin colour is converted into THE FUNCTION'S OWN
+;; SPACE and its components are bound as keywords, which is the only place
+;; in the `<color>` grammar where an identifier means a number.
+;;
+;; THE CONVERSION IS `color-mix()`'s AND SO IS THE ANSWER. The origin is
+;; carried through `mx-into` -- the analogous carry-forward, the powerless
+;; rule and all -- and the result goes out through `mix-answer`, which is
+;; why `hsl(from color(display-p3 …) h s l)` computes to `color(srgb …)` at
+;; full precision and `hwb(from hwb(180 99.999% none) h w b)` stays hwb.
+;; A relative colour in a legacy space is NOT a legacy colour.
+;;
+;; WHICH IS ALSO WHY `rgb()` DOES NOT ROUND TO A BYTE here.
+;; `rgb(from color(xyz-d50 none 0.5 none) r g b)` is
+;; `color(srgb none 0.98136351 none)`, and 0.98136351 is not a number of
+;; 255ths. The channel is still READ in 255ths, because that is what the
+;; keyword `r` is bound to; what is different is that nothing quantises it
+;; afterwards.
+
+(defn ^I32 rel-from-is [^Blob b ^I32 at ^I32 end]
+  (comment "`from`, which is the one keyword that opens one of these.")
+  (return (name-eq4 b at end 4 102 114 111 109)))
+
+(defn ^I32 rel-comp [^I32 space ^I32 which ^I32 v ^I32 kind]
+  (comment "One channel, in the function's own CSS units -- the same")
+  (comment "scalings and the same clamps the non-relative path uses, which")
+  (comment "is what makes a keyword and a literal interchangeable.")
+  (if (== kind -2)
+    (return 0))
+  (if (== space (cm-rgb))
+    (do (if (== kind 1)
+          (return (lab-mul v 255 100)))
+        (return v)))
+  (if (== space (cm-hsl))
+    (return v))
+  (if (== space (cm-hwb))
+    (return v))
+  (if (>= space (cm-space-first))
+    (return (cs-comp v kind)))
+  (if (== which 0)
+    (return (lab-light v kind space)))
+  (if (== which 1)
+    (do (if (== (lab-polar space) 1)
+          (return (lab-chroma v kind space)))
+        (return (lab-ab v kind space))))
+  (return (lab-ab v kind space)))
+
+(defn ^I32 rel-hue-slot [^I32 space ^I32 which]
+  (comment "Whether this channel is the hue: the first of hsl and hwb,")
+  (comment "the third of lch and oklch, and none of the others.")
+  (if (== space (cm-hsl))
+    (do (if (== which 0) (return 1))
+        (return 0)))
+  (if (== space (cm-hwb))
+    (do (if (== which 0) (return 1))
+        (return 0)))
+  (if (>= space (cm-space-first))
+    (return 0))
+  (if (== (lab-polar space) 1)
+    (do (if (== which 2) (return 1))
+        (return 0)))
+  (return 0))
+
+(defn ^I32 rel-kind-at [^:mut ^Cells mprog ^:mut ^Cells mops
+                        ^:mut ^Cells mstack ^Cells mctx ^Blob b ^Cells toks
+                        ^I32 j ^I32 n ^I32 sp ^I32 which]
+  (comment "What one channel is: -2 for a missing one, 1 for a percentage,")
+  (comment "0 for a number or a hue, -1 for none of those.")
+  (if (== (rel-hue-slot sp which) 1)
+    (return (hue-slot mctx b toks j)))
+  (return (chan-slot mprog mops mstack mctx b toks j n)))
+
+(defn ^I32 rel-value-at [^:mut ^Cells mprog ^:mut ^Cells mops
+                         ^:mut ^Cells mstack ^Cells mctx ^Blob b ^Cells toks
+                         ^I32 j ^I32 n ^I32 sp ^I32 which ^I32 kind]
+  (comment "And its value, in the function's own CSS units.")
+  (if (== kind -2)
+    (return 0))
+  (if (== (rel-hue-slot sp which) 1)
+    (return (hue-degrees mprog mops mstack mctx b toks j n)))
+  (return (rel-comp sp which
+                    (chan-value mprog mops mstack mctx b toks j n) kind)))
+
+(defn ^I32 rel-channels [^:mut ^Cells out ^:mut ^Cells mprog
+                         ^:mut ^Cells mops ^:mut ^Cells mstack
+                         ^:mut ^Cells mctx ^Blob b ^Cells toks ^I32 j
+                         ^I32 n ^I32 sp]
+  (comment "The three channels and the alpha, with the origin colour's")
+  (comment "components already bound. SPACE-SEPARATED ONLY: relative")
+  (comment "colour syntax arrived in Color 5, long after the comma form")
+  (comment "was legacy, so a comma is refused rather than parsed.")
+  (let [^I32 a1 (no-space toks j n)]
+    (if (>= a1 n)
+      (return (ck-none)))
+    (let [^I32 k1 (rel-kind-at mprog mops mstack mctx b toks a1 n sp 0)]
+      (if (== k1 -1)
+        (return (ck-none)))
+      (let [^I32 v1 (rel-value-at mprog mops mstack mctx b toks a1 n sp 0 k1)
+            ^I32 e1 (comp-end toks a1 n)]
+        (if (< v1 -2000000000)
+          (return (ck-none)))
+        (if (>= (comma-at toks e1 n) 0)
+          (return (ck-none)))
+        (let [^I32 a2 (next-channel toks e1 n -1 0)]
+          (if (< a2 0)
+            (return (ck-none)))
+          (let [^I32 k2 (rel-kind-at mprog mops mstack mctx b toks a2 n sp 1)]
+            (if (== k2 -1)
+              (return (ck-none)))
+            (let [^I32 v2 (rel-value-at mprog mops mstack mctx b toks a2 n
+                                        sp 1 k2)
+                  ^I32 e2 (comp-end toks a2 n)]
+              (if (>= (comma-at toks e2 n) 0)
+                (return (ck-none)))
+              (let [^I32 a3 (next-channel toks e2 n -1 0)]
+                (if (< a3 0)
+                  (return (ck-none)))
+                (let [^I32 k3 (rel-kind-at mprog mops mstack mctx b toks a3 n
+                                           sp 2)]
+                  (if (== k3 -1)
+                    (return (ck-none)))
+                  (let [^I32 v3 (rel-value-at mprog mops mstack mctx b toks
+                                              a3 n sp 2 k3)
+                        ^I32 e3 (comp-end toks a3 n)]
+                    (if (>= (comma-at toks e3 n) 0)
+                      (return (ck-none)))
+                    (comment "AND AN OMITTED ALPHA IS THE ORIGIN'S, which")
+                    (comment "is css-color-5's rule and is the one place")
+                    (comment "a relative colour differs from an ordinary")
+                    (comment "one in what a MISSING argument means: there")
+                    (comment "it is opaque, here it is whatever was")
+                    (comment "written from -- including missing.")
+                    (let [^:mut ^I32 alpha (alpha-one)
+                          ^:mut ^I32 abit 0]
+                      (if (>= (no-space toks e3 n) n)
+                        (do (set alpha (alpha-of-css
+                                        (cells-at mctx (cx-rel-alpha))))
+                            (if (== (rel-gone mctx 3) 1)
+                              (set abit (cm-alpha))))
+                        (do (set alpha (tail-alpha mprog mops mstack mctx b
+                                                   toks e3 n -1))
+                            (if (== alpha -1)
+                              (return (ck-none)))
+                            (set abit (missing-bit alpha (cm-alpha)))))
+                      (let [^I32 mask (+ (+ (missing-bit k1 (cm-first))
+                                            (missing-bit k2 (cm-second)))
+                                         (+ (missing-bit k3 (cm-third))
+                                            abit))]
+                        (return (mix-answer out (mix-tag sp)
+                                            (mix-down sp 0 v1)
+                                            (mix-down sp 1 v2)
+                                            (mix-down sp 2 v3)
+                                            (mix-alpha-down
+                                             (alpha-or-zero alpha))
+                                            mask))))))))))))))
+
+(defn ^I32 rel-here [^Blob b ^Cells toks ^I32 i ^I32 n]
+  (comment "Whether a colour function's first argument is `from`, which")
+  (comment "is the whole of how a relative colour is told from an")
+  (comment "ordinary one.")
+  (let [^I32 j (no-space toks i n)]
+    (if (>= j n)
+      (return 0))
+    (if (!= (cells-at toks j) (ct-ident))
+      (return 0))
+    (return (rel-from-is b (cells-at toks (+ j 1))
+                         (+ (cells-at toks (+ j 1))
+                            (cells-at toks (+ j 2)))))))
+
+(defn ^I32 rel-origin [^:mut ^Cells out ^:mut ^Cells mprog ^:mut ^Cells mops
+                       ^:mut ^Cells mstack ^:mut ^Cells mctx ^Blob b
+                       ^Cells toks ^I32 o0 ^I32 o1 ^I32 space]
+  (comment "The origin colour, parsed and converted into `space`, left at")
+  (comment "the end of `out` as a `nome.mix` row. Answers the row's INDEX,")
+  (comment "or -1.")
+  (comment "")
+  (comment "THE BINDING IS CLEARED FIRST. An origin colour may itself be a")
+  (comment "relative one -- `rgb(from rgb(from red r g b) r g b)` is legal")
+  (comment "-- and the keywords in scope while it is parsed are ITS")
+  (comment "origin's, not this one's. The caller puts the old binding back")
+  (comment "afterwards.")
+  (let [^I32 sub (cells-len out)
+        ^I32 kind (parse-color-range out mprog mops mstack mctx b toks o0 o1)]
+    (if (!= kind (ck-rgba))
+      (if (!= kind (ck-space))
+        (do (cells-drop out sub)
+            (return -1))))
+    (let [^I32 sp (mix-src-space out sub)
+          ^I32 c0 (mix-src-comp out sub 0)
+          ^I32 c1 (mix-src-comp out sub 1)
+          ^I32 c2 (mix-src-comp out sub 2)
+          ^I32 al (mix-alpha-down (cells-at out (+ sub 3)))
+          ^I32 mk (mix-src-mask out sub)]
+      (cells-drop out sub)
+      (if (< sp 0)
+        (return -1))
+      (let [^:mut ^I32 pad (cells-len out)]
+        (while (!= (rem pad (mx-stride)) 0)
+          (do (cells-push out 0)
+              (set pad (+ pad 1))))
+        (cells-push out sp)
+        (cells-push out c0)
+        (cells-push out c1)
+        (cells-push out c2)
+        (cells-push out al)
+        (cells-push out mk)
+        (cells-push out -1)
+        (let [^I32 row (quot pad (mx-stride))]
+          (mx-into out row (mix-tag space))
+          (return row))))))
+
+(defn ^:pub ^I32 relative-function [^:mut ^Cells out ^:mut ^Cells mprog
+                                    ^:mut ^Cells mops ^:mut ^Cells mstack
+                                    ^:mut ^Cells mctx ^Blob b ^Cells toks
+                                    ^I32 i ^I32 n ^I32 space]
+  (comment "`fn(from <color> a b c [/ alpha])`. `space` is the function's")
+  (comment "own, or -1 for `color()`, which names its space AFTER the")
+  (comment "origin colour.")
+  (let [^I32 f0 (no-space toks i n)]
+    (if (>= f0 n)
+      (return (ck-none)))
+    (if (!= (cells-at toks f0) (ct-ident))
+      (return (ck-none)))
+    (if (!= (rel-from-is b (cells-at toks (+ f0 1))
+                         (+ (cells-at toks (+ f0 1))
+                            (cells-at toks (+ f0 2)))) 1)
+      (return (ck-none)))
+    (let [^I32 o0 (no-space toks (+ f0 3) n)]
+      (if (>= o0 n)
+        (return (ck-none)))
+      (let [^I32 o1 (mix-piece-end toks o0 n)
+            ^:mut ^I32 sp space
+            ^:mut ^I32 j 0]
+        (set j (no-space toks o1 n))
+        (if (< sp 0)
+          (do (if (>= j n)
+                (return (ck-none)))
+              (if (!= (cells-at toks j) (ct-ident))
+                (return (ck-none)))
+              (let [^I32 w (cs-which b (cells-at toks (+ j 1))
+                                     (+ (cells-at toks (+ j 1))
+                                        (cells-at toks (+ j 2))))]
+                (if (< w 0)
+                  (return (ck-none)))
+                (set sp (+ (cm-space-first) w)))
+              (set j (no-space toks (+ j 3) n))))
+        (let [^I32 keep (cells-len out)
+              ^I32 s0 (cells-at mctx (cx-rel-ok))
+              ^I32 s1 (cells-at mctx (cx-rel-space))
+              ^I32 s2 (cells-at mctx (cx-rel-0))
+              ^I32 s3 (cells-at mctx (cx-rel-1))
+              ^I32 s4 (cells-at mctx (cx-rel-2))
+              ^I32 s5 (cells-at mctx (cx-rel-alpha))
+              ^I32 s6 (cells-at mctx (cx-rel-mask))]
+          (cells-set mctx (cx-rel-ok) 0)
+          (let [^I32 row (rel-origin out mprog mops mstack mctx b toks o0 o1
+                                     sp)]
+            (if (< row 0)
+              (do (cells-drop out keep)
+                  (return (ck-none))))
+            (let [^I32 base (* row (mx-stride))]
+              (cells-set mctx (cx-rel-ok) 1)
+              (cells-set mctx (cx-rel-space) sp)
+              (cells-set mctx (cx-rel-0)
+                         (mix-up sp 0 (cells-at out (+ base (mf-c0)))))
+              (cells-set mctx (cx-rel-1)
+                         (mix-up sp 1 (cells-at out (+ base (mf-c1)))))
+              (cells-set mctx (cx-rel-2)
+                         (mix-up sp 2 (cells-at out (+ base (mf-c2)))))
+              (cells-set mctx (cx-rel-alpha)
+                         (mix-alpha-css (cells-at out (+ base (mf-alpha)))))
+              (cells-set mctx (cx-rel-mask)
+                         (cells-at out (+ base (mf-mask))))
+              (cells-drop out keep)
+              (let [^I32 answer (rel-channels out mprog mops mstack mctx b
+                                              toks j n sp)]
+                (cells-set mctx (cx-rel-ok) s0)
+                (cells-set mctx (cx-rel-space) s1)
+                (cells-set mctx (cx-rel-0) s2)
+                (cells-set mctx (cx-rel-1) s3)
+                (cells-set mctx (cx-rel-2) s4)
+                (cells-set mctx (cx-rel-alpha) s5)
+                (cells-set mctx (cx-rel-mask) s6)
+                (return answer)))))))))
 
 ;; ------------------------------------------------------------- the probe
 
