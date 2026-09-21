@@ -1,0 +1,34 @@
+#!/bin/sh
+# Does `color-mix()`'s bookkeeping hold the two specifications it is made of?
+#
+#     kin/scripts/mix          everything
+#     kin/scripts/mix "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. css-color-5 §3.3 says how a mix is
+# calculated and css-color-4 §13 says what one step of it means; `nome.mix` is
+# the two together and adds no colour science of its own, which is why the
+# reference here converts through `nome.convert` exactly as the module does.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-mix.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+# AND `nome.cssvalues`, for one law: that the four mask bits this module writes
+# are the four the parser writes. Two modules agreeing on a number by each
+# having written it down is a coincidence with a short life.
+for m in mix convert cxtable pow lu cells limits csstokens cssvalues \
+         colornames dom tags tree tokens entities cssparse selectors \
+         registry slots; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/mix.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

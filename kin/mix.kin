@@ -1,0 +1,745 @@
+;; Interpolating colours: what `color-mix()` is made of.
+;;
+;; css-color-5 §3.3 says how a `color-mix()` is CALCULATED and css-color-4 §13
+;; says what one step of it MEANS, and between them they are this file. The
+;; arithmetic they rest on -- fifteen spaces and the conversions between them
+;; -- is `nome.convert`'s, and this module adds no colour science at all: what
+;; it adds is bookkeeping, and the bookkeeping is where the rules live.
+;;
+;; AT `nome.convert`'s SCALE AND IN ITS UNITS. A component is at 2^24, a hue
+;; is a fraction of a turn, an alpha is at 2^24 and a percentage is at 2^24
+;; with one meaning a hundred per cent. THE VALUE LAYER'S MILLION IS NOT HERE:
+;; `nome.cssvalues` carries a hue in degrees and a saturation as a percentage
+;; because a stylesheet writes them that way, and the two meet at the parser's
+;; boundary with one rounded division rather than throughout. SPEC §7.1 rule 1.
+;;
+;; A COLOUR IS A ROW IN AN ARENA, seven cells wide, because a kin function
+;; answers one integer and a mix takes a LIST of colours -- css-color-5 widened
+;; `color-mix()` from two to `[ <color> && <percentage>? ]#` and the corpus
+;; exercises one, three and four. The fold below is the specification's own,
+;; and it is a fold and not an average: `color-mix(in srgb, red, green, blue)`
+;; is a third each, and `color-mix(in srgb, red 0%, green 0%, blue 0%)` is a
+;; QUARTER, a quarter and a half, because a zero-sum pair mixes at a half and
+;; the result of that carries the pair's whole weight into the next step.
+;;
+;; THE FOUR PLACES A ROUNDING HAD TO BE CHOSEN are named where they are taken:
+;; the share an omitted percentage gets, the scaling that makes the shares sum
+;; to one, the progress of one fold step, and the division that undoes
+;; premultiplication. The first two telescope so that the shares sum to one
+;; EXACTLY -- see `mx-split` -- which is not an optimisation but the reason a
+;; three-colour mix of one colour with itself is that colour.
+(ns nome.mix
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set]]
+            [nome.convert :refer [cv-one cv-lab-max cv-convert cv-sp-lch
+                                  cv-sp-oklch cv-sp-hsl cv-sp-hwb
+                                  cv-sp-srgb cv-sp-srgb-linear
+                                  cv-sp-display-p3 cv-sp-a98 cv-sp-prophoto
+                                  cv-sp-rec2020 cv-sp-xyz-d50 cv-sp-xyz-d65
+                                  cv-sp-lab cv-sp-oklab
+                                  cv-sp-display-p3-linear cv-sp-count]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot rem and or not
+                              bit-and bit-or]]))
+
+(declarefn mx-cat)
+(declarefn mx-stride)
+(declarefn mx-bit)
+(declarefn mx-sat)
+(declarefn mx-lerp)
+
+;; ------------------------------------------------------------- the row
+
+(defn ^:pub ^I32 mx-stride []
+  (comment "Seven cells: the space, three components, an alpha, a mask of")
+  (comment "the components that are MISSING, and the percentage the")
+  (comment "stylesheet asked for -- which is -1 when it asked for none,")
+  (comment "and that is a different thing from asking for nothing.")
+  (return 7))
+
+(defn ^:pub ^I32 mf-space [] (return 0))
+(defn ^:pub ^I32 mf-c0 [] (return 1))
+(defn ^:pub ^I32 mf-c1 [] (return 2))
+(defn ^:pub ^I32 mf-c2 [] (return 3))
+(defn ^:pub ^I32 mf-alpha [] (return 4))
+(defn ^:pub ^I32 mf-mask [] (return 5))
+(defn ^:pub ^I32 mf-pct [] (return 6))
+
+(defn ^:pub ^I32 mx-first [] (return 1))
+(defn ^:pub ^I32 mx-second [] (return 2))
+(defn ^:pub ^I32 mx-third [] (return 4))
+(defn ^:pub ^I32 mx-alpha [] (return 8))
+(comment "The same four bits `nome.cssvalues` writes, and the gate says so")
+(comment "rather than this comment: two modules agreeing on a number by")
+(comment "having written the same one twice is what a law is for.")
+
+(defn ^I32 mx-bit [^I32 which]
+  (if (== which 0)
+    (return 1))
+  (if (== which 1)
+    (return 2))
+  (return 4))
+
+(defn ^:pub ^I32 mx-gone [^I32 mask ^I32 bit]
+  (comment "Whether a mask says a component is missing.")
+  (if (== (bit-and mask bit) 0)
+    (return 0))
+  (return 1))
+
+;; ------------------------------------------------- the hue interpolations
+
+(defn ^:pub ^I32 mx-shorter [] (return 0))
+(defn ^:pub ^I32 mx-longer [] (return 1))
+(defn ^:pub ^I32 mx-increasing [] (return 2))
+(defn ^:pub ^I32 mx-decreasing [] (return 3))
+
+;; ---------------------------------------------------- the analogous table
+;;
+;; css-color-4 §13.3 puts every colour component in one of eight categories
+;; and calls two components ANALOGOUS when they share one. A missing
+;; component is carried across a conversion when its category exists on the
+;; other side; and when it does not, the components with no category in
+;; common on each side form an ANALOGOUS SET -- all missing on the source
+;; side means all missing on the target side.
+;;
+;; THAT SECOND RULE IS THE ONE WITH TEETH, and the corpus is what says so:
+;; `oklab(0.1 none none)` mixed in OKLCH is `oklch(0.1 none none)` and not
+;; `oklch(0.1 0 0)`, because `a` and `b` have no analogue in OKLCH and `C`
+;; and `H` have none in OKLab, so the two pairs are each other's set. The
+;; same rule run the other way makes `hwb(none none none)` into
+;; `hsl(none none none)`: whiteness and blackness have no category AT ALL --
+;; css-color-4 says so in as many words -- so they are always in the set.
+;;
+;; AND HALF A SET IS NOT A SET. `oklab(0.1 none 0.3)` in OKLCH is
+;; `oklch(0.1 0.3 90deg)` with nothing missing, which the corpus states
+;; beside the other as the pair that shows the rule is about the whole set.
+
+(defn ^I32 mx-cat [^I32 space ^I32 which]
+  (comment "The category of one component of one space: 1 reds, 2 greens,")
+  (comment "3 blues, 4 lightness, 5 colourfulness, 6 hue, 7 opponent a,")
+  (comment "8 opponent b -- and 0 for a component with no category, which")
+  (comment "is hwb's whiteness and blackness and nothing else.")
+  (comment "")
+  (comment "THE THREE `xyz` COMPONENTS ARE REDS, GREENS AND BLUES, which")
+  (comment "is css-color-4's own note: for this purpose the XYZ spaces are")
+  (comment "super-saturated RGB ones.")
+  (if (== space (cv-sp-lab))
+    (do (if (== which 0) (return 4))
+        (if (== which 1) (return 7))
+        (return 8)))
+  (if (== space (cv-sp-oklab))
+    (do (if (== which 0) (return 4))
+        (if (== which 1) (return 7))
+        (return 8)))
+  (if (== space (cv-sp-lch))
+    (do (if (== which 0) (return 4))
+        (if (== which 1) (return 5))
+        (return 6)))
+  (if (== space (cv-sp-oklch))
+    (do (if (== which 0) (return 4))
+        (if (== which 1) (return 5))
+        (return 6)))
+  (if (== space (cv-sp-hsl))
+    (do (if (== which 0) (return 6))
+        (if (== which 1) (return 5))
+        (return 4)))
+  (if (== space (cv-sp-hwb))
+    (do (if (== which 0) (return 6))
+        (return 0)))
+  (if (== which 0) (return 1))
+  (if (== which 1) (return 2))
+  (return 3))
+
+(defn ^I32 mx-where [^I32 space ^I32 cat]
+  (comment "Which component of `space` is in category `cat`, or -1. A")
+  (comment "category of nothing is in nothing, which is what keeps hwb's")
+  (comment "two uncategorised components from matching each other.")
+  (if (== cat 0)
+    (return -1))
+  (if (== (mx-cat space 0) cat)
+    (return 0))
+  (if (== (mx-cat space 1) cat)
+    (return 1))
+  (if (== (mx-cat space 2) cat)
+    (return 2))
+  (return -1))
+
+(defn ^I32 mx-set-gone [^I32 from ^I32 to ^I32 mask]
+  (comment "Whether EVERY source component with no analogue in the target")
+  (comment "is missing -- the analogous set's own rule. A source with no")
+  (comment "such component has none that is not missing, so this answers")
+  (comment "yes; the target's set is empty then too, so nothing comes of")
+  (comment "it.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 all 1]
+    (while (< i 3)
+      (do (if (< (mx-where to (mx-cat from i)) 0)
+            (if (== (mx-gone mask (mx-bit i)) 0)
+              (set all 0)))
+          (set i (+ i 1))))
+    (return all)))
+
+(defn ^:pub ^I32 mx-carry [^I32 from ^I32 to ^I32 mask]
+  (comment "The mask a colour has after being converted: which of the")
+  (comment "TARGET's components are missing. The alpha's bit is carried")
+  (comment "straight through, alpha being its own category.")
+  (comment "")
+  (comment "A SPACE TO ITSELF CARRIES ITS MASK WHOLE, which is not what")
+  (comment "the rule below would say of hwb: whiteness and blackness have")
+  (comment "no category at all, so each is in the other's analogous set,")
+  (comment "and a whiteness missing on its own would take the blackness")
+  (comment "with it. css-color-4 asks the question only OF A CONVERSION")
+  (comment "and there is none here -- `mx-into` returns before this for")
+  (comment "the same reason -- so the answer is said rather than derived.")
+  (if (== from to)
+    (return mask))
+  (let [^I32 setwise (mx-set-gone from to mask)
+        ^:mut ^I32 out (bit-and mask (mx-alpha))
+        ^:mut ^I32 j 0]
+    (while (< j 3)
+      (do (let [^I32 src (mx-where from (mx-cat to j))]
+            (if (>= src 0)
+              (if (== (mx-gone mask (mx-bit src)) 1)
+                (set out (bit-or out (mx-bit j))))
+              (if (== setwise 1)
+                (set out (bit-or out (mx-bit j))))))
+          (set j (+ j 1))))
+    (return out)))
+
+;; ------------------------------------------------------ powerless, and its
+;; epsilon
+;;
+;; css-color-4 §4.4.1: a component that cannot change the colour is
+;; POWERLESS, and a powerless component in a colour PRODUCED BY A CONVERSION
+;; becomes missing. That is the whole of why `color-mix(in oklch, hsl(0 100%
+;; 100%), blue)` is blue's hue: white has no chroma, so its hue in OKLCH is
+;; powerless, so it is missing, so it takes the other colour's.
+;;
+;; THE EPSILON IS THE SPECIFICATION'S AND IT IS DIFFERENT FOR EACH SPACE --
+;; `S <= 0.001` for hsl, `C <= 0.0015` for lch, `C <= 0.000004` for oklch and
+;; `W + B >= 99.999` for hwb, in the units css-color-4 writes them in. In
+;; units of white at 2^24 those are 167, 251, 67 and 16777049, and each is
+;; EXACT: the largest integer that satisfies the specification's inequality
+;; and the smallest that does not both sit inside one unit of it.
+;;
+;; AND THE COLOURFULNESS IS SET TO ZERO WHEN THE HUE GOES, which css-color-4
+;; asks for by name -- to avoid amplifying noise -- but only when it was
+;; ABOVE zero: a negative chroma is left alone, because it is not noise.
+
+(defn ^I32 mx-eps [^I32 space]
+  (if (== space (cv-sp-hsl))
+    (return 167))
+  (if (== space (cv-sp-lch))
+    (return 251))
+  (if (== space (cv-sp-oklch))
+    (return 67))
+  (return -1))
+
+(defn ^:pub ^I32 mx-hue-slot [^I32 space]
+  (comment "Which component is the hue, or -1 for a space with none.")
+  (if (== space (cv-sp-lch))
+    (return 2))
+  (if (== space (cv-sp-oklch))
+    (return 2))
+  (if (== space (cv-sp-hsl))
+    (return 0))
+  (if (== space (cv-sp-hwb))
+    (return 0))
+  (return -1))
+
+;; ------------------------------------------------------------- arithmetic
+
+(defn ^I32 mx-sat [^I64 v]
+  (comment "Saturated at `nome.convert`'s own limit rather than wrapping,")
+  (comment "which is that module's rule and is this one's for the same")
+  (comment "reason: a component past 127 of one is not an i32 at 2^24.")
+  (if (> v (i64 2130706432))
+    (return 2130706432))
+  (if (< v (- (i64 0) (i64 2130706432)))
+    (return -2130706432))
+  (return (i32 v)))
+
+(defn ^I32 mx-div [^I64 n ^I64 d]
+  (comment "`n/d` rounded half away from zero, which is SPEC §7.1 rule 4")
+  (comment "and is every division in this file.")
+  (comment "")
+  (comment "THE DIVISOR IS POSITIVE IN EVERY CALLER -- a scale, an alpha,")
+  (comment "a sum of percentages -- and the sign is read off the NUMERATOR")
+  (comment "rather than off the product of the two. That product was this")
+  (comment "module's first bug and it is worth the paragraph: `n·d` for a")
+  (comment "value at 2^24 divided by 2^24 is 1.4e21, which is not an i64,")
+  (comment "so the sign test wrapped and a hue interpolated with itself")
+  (comment "came back a unit light. Three steps of that and `decreasing`")
+  (comment "saw an increase and took the colour half a turn away. SPEC")
+  (comment "§7.1 rule 2 says an i64 that overflows is a bug and not a")
+  (comment "wrap, and `bb check overflow` is where it would have been")
+  (comment "caught.")
+  (if (<= d (i64 0))
+    (return 0))
+  (if (< n (i64 0))
+    (return (mx-sat (quot (- (* n (i64 2)) d) (* d (i64 2))))))
+  (return (mx-sat (quot (+ (* n (i64 2)) d) (* d (i64 2))))))
+
+(defn ^I32 mx-lerp [^I32 a ^I32 b ^I32 t]
+  (comment "`a·(one − t) + b·t` at 2^24, ONE ROUNDING and in an i64: the")
+  (comment "two products are each up to 127 of one times one, which is")
+  (comment "3.6e16, and their sum is not an i32 by a factor of a hundred")
+  (comment "million.")
+  (let [^I64 p (+ (* (i64 a) (- (i64 16777216) (i64 t)))
+                  (* (i64 b) (i64 t)))]
+    (return (mx-div p (i64 16777216)))))
+
+(defn ^I32 mx-turn [^I32 h]
+  (comment "A hue folded into one turn, which every fix-up below starts")
+  (comment "from and every interpolated hue ends at.")
+  (let [^:mut ^I32 u (rem h 16777216)]
+    (if (< u 0)
+      (set u (+ u 16777216)))
+    (return u)))
+
+;; ------------------------------------------------ the percentage normalisation
+;;
+;; css-values-5 §6.1, which css-color-5 §3.3 invokes WITH THE FORCED
+;; NORMALISATION FLAG SET. Five steps and one number falls out of them:
+;;
+;;   * the specified sum, clamped to a hundred per cent;
+;;   * every omitted percentage set to what is left, shared out;
+;;   * the total;
+;;   * every percentage scaled by `100/total` if the total is more than a
+;;     hundred, or if it is more than nothing at all (the flag);
+;;   * and the LEFTOVER, which is what the total falls short of a hundred by.
+;;
+;; THE ALPHA MULTIPLIER IS `1 − leftover` AND THEREFORE `min(total, one)`,
+;; which is worth writing down because it makes two rules one: a mix whose
+;; percentages sum to less than a hundred is transparent in proportion, and a
+;; mix whose percentages are all nothing is transparent entirely. The corpus
+;; states both -- `color-mix(in srgb, red 30%, blue 40%)` at 0.7 alpha and
+;; `color-mix(in oklch, teal 0%, olive 0%)` at none.
+
+(defn ^I32 mx-split [^I64 total ^I64 num ^I64 den]
+  (comment "`total·num/den` rounded, which is a PREFIX and not a share:")
+  (comment "the share of item `i` is this at `i+1` less this at `i`, so")
+  (comment "the shares telescope and their sum is `total` EXACTLY however")
+  (comment "the rounding falls.")
+  (comment "")
+  (comment "Sharing `one` between three colours is why this is not a")
+  (comment "division: 2^24 is not divisible by three, so three rounded")
+  (comment "thirds are one unit short of one, and a mix of a colour with")
+  (comment "itself would not be that colour.")
+  (if (== den (i64 0))
+    (return 0))
+  (return (mx-div (* total num) den)))
+
+(defn ^:pub ^I32 mx-normalise [^:mut ^Cells items ^I32 count]
+  (comment "The percentages, normalised in place. Answers the ALPHA")
+  (comment "MULTIPLIER, which is `min(total, one)`.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I64 spec (i64 0)
+        ^:mut ^I32 blank 0]
+    (while (< i count)
+      (do (let [^I32 p (cells-at items (+ (* i (mx-stride)) (mf-pct)))]
+            (if (< p 0)
+              (set blank (+ blank 1))
+              (set spec (+ spec (i64 p)))))
+          (set i (+ i 1))))
+    (if (> spec (i64 16777216))
+      (set spec (i64 16777216)))
+    (comment "What is left over is shared between the omitted ones, and")
+    (comment "the shares telescope so that they add up to it exactly.")
+    (if (> blank 0)
+      (do (let [^I64 rest (- (i64 16777216) spec)
+                ^:mut ^I32 seen 0
+                ^:mut ^I64 prev (i64 0)]
+            (set i 0)
+            (while (< i count)
+              (do (if (< (cells-at items (+ (* i (mx-stride)) (mf-pct))) 0)
+                    (do (set seen (+ seen 1))
+                        (let [^I64 upto (i64 (mx-split rest (i64 seen)
+                                                       (i64 blank)))]
+                          (cells-set items (+ (* i (mx-stride)) (mf-pct))
+                                     (i32 (- upto prev)))
+                          (set prev upto))))
+                  (set i (+ i 1)))))))
+    (let [^:mut ^I64 total (i64 0)]
+      (set i 0)
+      (while (< i count)
+        (do (set total (+ total
+                          (i64 (cells-at items (+ (* i (mx-stride))
+                                                  (mf-pct))))))
+            (set i (+ i 1))))
+      (comment "The forced flag means every total above nothing is scaled,")
+      (comment "not only one above a hundred -- and again the shares")
+      (comment "telescope, so they sum to one and not to one less a unit.")
+      (if (> total (i64 0))
+        (do (let [^:mut ^I64 run (i64 0)
+                  ^:mut ^I64 prior (i64 0)]
+              (set i 0)
+              (while (< i count)
+                (do (set run (+ run (i64 (cells-at items
+                                                   (+ (* i (mx-stride))
+                                                      (mf-pct))))))
+                    (let [^I64 upto (i64 (mx-split (i64 16777216) run total))]
+                      (cells-set items (+ (* i (mx-stride)) (mf-pct))
+                                 (i32 (- upto prior)))
+                      (set prior upto))
+                    (set i (+ i 1)))))))
+      (if (< total (i64 16777216))
+        (return (i32 total)))
+      (return 16777216))))
+
+;; --------------------------------------------------------- the conversion
+;;
+;; css-color-4 §13's first four steps, for one colour: find what carries,
+;; convert, put the carried missing back, and turn what the conversion made
+;; powerless into missing too.
+;;
+;; STEP TWO OF THAT LIST IS NOT HERE AND ITS ABSENCE IS DELIBERATE. The
+;; specification says to make the SOURCE's powerless components missing
+;; before converting; a missing component converts as nothing; and the
+;; component that is powerless is a hue, whose space is grey exactly when it
+;; is powerless -- so setting it to nothing changes no answer. It is written
+;; down rather than done, because a reader who finds four of five steps has
+;; to be told which one is missing and why.
+
+(defn ^:pub ^I32 mx-into [^:mut ^Cells items ^I32 row ^I32 to]
+  (comment "One colour, converted into the interpolation space, with its")
+  (comment "mask brought with it. A colour ALREADY in that space is left")
+  (comment "alone -- css-color-4 says a conversion is what makes a")
+  (comment "powerless component missing, so a colour that is not converted")
+  (comment "keeps a hue it wrote itself.")
+  (let [^I32 base (* row (mx-stride))
+        ^I32 from (cells-at items (+ (* row (mx-stride)) (mf-space)))]
+    (if (== from to)
+      (return 0))
+    (let [^I32 mask (cells-at items (+ base (mf-mask)))]
+      (comment "A missing component converts as NOTHING, which is what")
+      (comment "lets the rest of the colour be converted at all.")
+      (let [^:mut ^I32 z0 (cells-at items (+ base (mf-c0)))
+            ^:mut ^I32 z1 (cells-at items (+ base (mf-c1)))
+            ^:mut ^I32 z2 (cells-at items (+ base (mf-c2)))]
+        (if (== (mx-gone mask (mx-first)) 1)
+          (set z0 0))
+        (if (== (mx-gone mask (mx-second)) 1)
+          (set z1 0))
+        (if (== (mx-gone mask (mx-third)) 1)
+          (set z2 0))
+        (let [^:mut ^I32 d0 (cv-convert from to 0 z0 z1 z2)
+              ^:mut ^I32 d1 (cv-convert from to 1 z0 z1 z2)
+              ^:mut ^I32 d2 (cv-convert from to 2 z0 z1 z2)
+              ^:mut ^I32 out (mx-carry from to mask)]
+          (comment "And what the conversion made powerless. For hwb the")
+          (comment "measure is the room the white and the black leave;")
+          (comment "for the other three it is the colourfulness itself,")
+          (comment "which is set to nothing when it was above it.")
+          (if (== to (cv-sp-hwb))
+            (do (if (>= (+ d1 d2) 16777049)
+                  (set out (bit-or out (mx-first))))
+                (comment "And css-color-4's own tidying, which is not the")
+                (comment "same rule: a white and a black that ALMOST")
+                (comment "leave no room are made to leave none exactly,")
+                (comment "so that a conversion's last unit does not")
+                (comment "become a hue.")
+                (if (and (>= (+ d1 d2) 16777049)
+                         (< (+ d1 d2) 16777216))
+                  (do (if (== (mx-gone out (mx-second)) 0)
+                        (do (if (== (mx-gone out (mx-third)) 0)
+                              (set d2 (- 16777216 d1))
+                              (set d1 16777216)))
+                        (if (== (mx-gone out (mx-third)) 0)
+                          (set d2 16777216))))))
+            (do (let [^I32 eps (mx-eps to)]
+                  (if (>= eps 0)
+                    (if (<= d1 eps)
+                      (do (if (> d1 0)
+                            (set d1 0))
+                          (if (== to (cv-sp-hsl))
+                            (set out (bit-or out (mx-first)))
+                            (set out (bit-or out (mx-third))))))))))
+          (cells-set items (+ base (mf-space)) to)
+          (cells-set items (+ base (mf-c0)) d0)
+          (cells-set items (+ base (mf-c1)) d1)
+          (cells-set items (+ base (mf-c2)) d2)
+          (cells-set items (+ base (mf-mask)) out)
+          (return 1))))))
+
+;; ------------------------------------------------------------ the hue fix-up
+;;
+;; css-color-4 §13.5, in turns rather than degrees. Four strategies and eight
+;; lines; what they have in common is that they move ONE of the two hues by a
+;; whole turn, so the arc between them is the one the author asked for.
+
+(defn ^I32 mx-fix [^I32 method ^I32 h1 ^I32 h2 ^I32 which]
+  (comment "The pair of hues fixed up, `which` picking the first or the")
+  (comment "second. Both come in folded into a turn.")
+  (let [^I32 d (- h2 h1)]
+    (if (== method (mx-longer))
+      (do (if (and (> d 0) (< d 8388608))
+            (do (if (== which 0) (return (+ h1 16777216)))
+                (return h2)))
+          (if (and (> d -8388608) (<= d 0))
+            (do (if (== which 0) (return h1))
+                (return (+ h2 16777216))))
+          (if (== which 0) (return h1))
+          (return h2)))
+    (if (== method (mx-increasing))
+      (do (if (== which 0) (return h1))
+          (if (< h2 h1) (return (+ h2 16777216)))
+          (return h2)))
+    (if (== method (mx-decreasing))
+      (do (if (== which 0)
+            (do (if (< h1 h2) (return (+ h1 16777216)))
+                (return h1)))
+          (return h2)))
+    (comment "And `shorter`, which is the default and the last case.")
+    (if (> d 8388608)
+      (do (if (== which 0) (return (+ h1 16777216)))
+          (return h2)))
+    (if (< d -8388608)
+      (do (if (== which 0) (return h1))
+          (return (+ h2 16777216))))
+    (if (== which 0) (return h1))
+    (return h2)))
+
+;; ------------------------------------------------------------- one step
+;;
+;; css-color-4 §13 from the fifth step on: fill each missing component from
+;; the other colour, fix up the hues, premultiply, interpolate, and undo the
+;; premultiplication.
+;;
+;; PREMULTIPLICATION HAS THREE CASES AND THE CORPUS STATES ALL THREE. A
+;; missing alpha on ONE side takes the other's and is then premultiplied with
+;; it, which css-color-4 spells out with an example; a missing alpha on BOTH
+;; sides means no premultiplication at all and a missing alpha in the answer;
+;; and an interpolated alpha of nothing leaves the premultiplied value alone
+;; rather than dividing by it.
+
+(defn ^I32 mx-one-of [^Cells items ^I32 row ^I32 field]
+  (return (cells-at items (+ (* row (mx-stride)) field))))
+
+(defn ^I32 mx-comp [^Cells items ^I32 row ^I32 which]
+  (if (== which 0)
+    (return (mx-one-of items row (mf-c0))))
+  (if (== which 1)
+    (return (mx-one-of items row (mf-c1))))
+  (return (mx-one-of items row (mf-c2))))
+
+(defn ^I32 mx-blend [^I32 va ^I32 vb ^I32 aa ^I32 ab ^I32 t ^I32 plain
+                     ^I32 alpha]
+  (comment "One component that is not a hue: premultiplied, interpolated,")
+  (comment "and un-premultiplied. `plain` says the alpha was missing on")
+  (comment "BOTH sides, which css-color-4 answers by not premultiplying at")
+  (comment "all -- and an interpolated alpha of nothing is answered the")
+  (comment "same way, by leaving the premultiplied value alone rather than")
+  (comment "dividing by it.")
+  (let [^:mut ^I32 pa va
+        ^:mut ^I32 pb vb]
+    (if (== plain 0)
+      (do (set pa (mx-div (* (i64 va) (i64 aa)) (i64 16777216)))
+          (set pb (mx-div (* (i64 vb) (i64 ab)) (i64 16777216)))))
+    (let [^I32 mixed (mx-lerp pa pb t)]
+      (if (== plain 1)
+        (return mixed))
+      (if (== alpha 0)
+        (return mixed))
+      (return (mx-div (* (i64 mixed) (i64 16777216)) (i64 alpha))))))
+
+(defn ^I32 mx-hue [^I32 va ^I32 vb ^I32 t ^I32 method]
+  (comment "And the one that is: fixed up by the chosen strategy, never")
+  (comment "premultiplied, and folded back into a turn at the end.")
+  (let [^I32 h1 (mx-turn va)
+        ^I32 h2 (mx-turn vb)]
+    (return (mx-turn (mx-lerp (mx-fix method h1 h2 0)
+                              (mx-fix method h1 h2 1)
+                              t)))))
+
+(defn ^:pub ^I32 mx-step [^:mut ^Cells items ^I32 a ^I32 b ^I32 t
+                          ^I32 method]
+  (comment "Interpolate row `b` into row `a` at progress `t`, both already")
+  (comment "in the same space. The answer is written over row `a`.")
+  (let [^I32 space (mx-one-of items a (mf-space))
+        ^I32 ma (mx-one-of items a (mf-mask))
+        ^I32 mb (mx-one-of items b (mf-mask))
+        ^I32 hue (mx-hue-slot (mx-one-of items a (mf-space)))
+        ^:mut ^I32 aa (mx-one-of items a (mf-alpha))
+        ^:mut ^I32 ab (mx-one-of items b (mf-alpha))
+        ^:mut ^I32 plain 0]
+    (comment "A missing alpha takes the other colour's AND IS THEN")
+    (comment "PREMULTIPLIED WITH IT, which css-color-4 spells out with an")
+    (comment "example -- not with the nothing a conversion would have")
+    (comment "left. Missing on both sides is the other case entirely.")
+    (if (== (bit-and (bit-and ma mb) (mx-alpha)) (mx-alpha))
+      (set plain 1)
+      (do (if (== (mx-gone ma (mx-alpha)) 1)
+            (set aa ab))
+          (if (== (mx-gone mb (mx-alpha)) 1)
+            (set ab aa))))
+    (comment "The alpha of the answer is interpolated in every case; when")
+    (comment "it was missing on both sides the number means nothing and")
+    (comment "the mask is what says so.")
+    (let [^I32 alpha (mx-lerp aa ab t)
+          ^:mut ^I32 mask (bit-and (bit-and ma mb) (mx-alpha))
+          ^:mut ^I32 j 0]
+      (while (< j 3)
+        (do (let [^I32 ga (mx-gone ma (mx-bit j))
+                  ^I32 gb (mx-gone mb (mx-bit j))
+                  ^:mut ^I32 va (mx-comp items a j)
+                  ^:mut ^I32 vb (mx-comp items b j)
+                  ^:mut ^I32 v 0]
+              (comment "A component missing on one side is the other's;")
+              (comment "missing on both, the answer is missing too.")
+              (if (== ga 1)
+                (set va vb))
+              (if (== gb 1)
+                (set vb va))
+              (if (and (== ga 1) (== gb 1))
+                (set mask (bit-or mask (mx-bit j)))
+                (do (if (== j hue)
+                      (set v (mx-hue va vb t method))
+                      (set v (mx-blend va vb aa ab t plain alpha)))))
+              (cells-set items (+ (* a (mx-stride)) (+ 1 j)) v))
+            (set j (+ j 1))))
+      (cells-set items (+ (* a (mx-stride)) (mf-alpha)) alpha)
+      (cells-set items (+ (* a (mx-stride)) (mf-mask)) mask)
+      (cells-set items (+ (* a (mx-stride)) (mf-space)) space)
+      (return 1))))
+
+;; ------------------------------------------------------------- the whole
+;;
+;; css-color-5 §3.3: normalise, convert, fold, and multiply the alpha by what
+;; the percentages left over.
+;;
+;; THE FOLD IS LEFT-TO-RIGHT AND THAT IS OBSERVABLE, which the specification
+;; says in a note and the corpus proves: `color-mix(in srgb, red 0%, green
+;; 0%, blue 0%)` is a quarter red, a quarter green and HALF blue, because the
+;; first pair mixes at a half -- their percentages summing to nothing -- and
+;; the result carries the pair's whole weight into the second step.
+
+(defn ^:pub ^I32 mx-mix [^:mut ^Cells items ^I32 count ^I32 to ^I32 method]
+  (comment "The answer is written over row 0: three components, an alpha")
+  (comment "and a mask, in space `to`.")
+  (if (< count 1)
+    (return 0))
+  (let [^I32 mult (mx-normalise items count)
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (mx-into items i to)
+          (set i (+ i 1))))
+    (comment "The fold. `run` is the weight the accumulator carries, which")
+    (comment "is the sum of the percentages folded into it so far, and the")
+    (comment "progress of a step is the NEXT colour's share of the two.")
+    (let [^:mut ^I64 run (i64 (mx-one-of items 0 (mf-pct)))]
+      (set i 1)
+      (while (< i count)
+        (do (let [^I64 p (i64 (mx-one-of items i (mf-pct)))]
+              (let [^I64 sum (+ run p)]
+                (let [^:mut ^I32 t 8388608]
+                  (if (> sum (i64 0))
+                    (set t (mx-div (* p (i64 16777216)) sum)))
+                  (mx-step items 0 i t method))
+                (set run sum)))
+            (set i (+ i 1)))))
+    (comment "And the leftover, which is the one thing in this file that")
+    (comment "touches the alpha after the fold.")
+    (let [^I32 a0 (mx-one-of items 0 (mf-alpha))]
+      (cells-set items (mf-alpha)
+                 (mx-div (* (i64 a0) (i64 mult)) (i64 16777216))))
+    (return 1)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells items]
+  (comment "Through the identity gate. What can part four languages here")
+  (comment "is the remainder in `mx-turn` -- a hue that has wrapped is")
+  (comment "what a `longer hue` mix produces -- and the i64 products in")
+  (comment "`mx-lerp` and the premultiplication, so all three are walked.")
+  (let [^:mut ^I32 acc 7919
+        ^:mut ^I32 ph -20971520]
+    (while (<= ph 37748736)
+      (do (set acc (+ (* acc 31) (+ (mx-turn ph) 1)))
+          (let [^:mut ^I32 pm 0]
+            (while (< pm 4)
+              (do (set acc (+ (* acc 31)
+                              (+ (mx-fix pm (mx-turn ph)
+                                         (mx-turn (- 5592405 ph)) 0) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (mx-fix pm (mx-turn ph)
+                                         (mx-turn (- 5592405 ph)) 1) 1)))
+                  (set pm (+ pm 1)))))
+          (set ph (+ ph 262144))))
+    (let [^:mut ^I32 pt 0]
+      (while (<= pt 16777216)
+        (do (set acc (+ (* acc 31) (+ (mx-lerp -2130706432 2130706432 pt) 1)))
+            (set acc (+ (* acc 31) (+ (mx-lerp 2130706432 -2130706432 pt) 1)))
+            (set acc (+ (* acc 31) (+ (mx-lerp 0 16777216 pt) 1)))
+            (set pt (+ pt 65551))))
+      (set acc (+ (* acc 31) (+ (mx-div (i64 1) (i64 3)) 1)))
+      (set acc (+ (* acc 31) (+ (mx-div (i64 -1) (i64 3)) 1)))
+      (set acc (+ (* acc 31) (+ (mx-div (i64 3) (i64 2)) 1)))
+      (set acc (+ (* acc 31) (+ (mx-div (i64 -3) (i64 2)) 1)))
+      (set acc (+ (* acc 31) (+ (mx-div (i64 5) (i64 0)) 1))))
+    (comment "And the table, every space against every other, which is")
+    (comment "what the carry-forward is made of.")
+    (let [^:mut ^I32 pf 0]
+      (while (< pf (cv-sp-count))
+        (do (let [^:mut ^I32 pv 0]
+              (while (< pv (cv-sp-count))
+                (do (let [^:mut ^I32 pk 0]
+                      (while (< pk 16)
+                        (do (set acc (+ (* acc 31)
+                                        (+ (mx-carry pf pv pk) 1)))
+                            (set pk (+ pk 1)))))
+                    (set pv (+ pv 1)))))
+            (set pf (+ pf 1))))
+      (let [^:mut ^I32 ps 0]
+        (while (< ps (cv-sp-count))
+          (do (set acc (+ (* acc 31) (+ (mx-eps ps) 1)))
+              (set acc (+ (* acc 31) (+ (mx-hue-slot ps) 1)))
+              (set acc (+ (* acc 31) (+ (mx-cat ps 0) 1)))
+              (set acc (+ (* acc 31) (+ (mx-cat ps 1) 1)))
+              (set acc (+ (* acc 31) (+ (mx-cat ps 2) 1)))
+              (set ps (+ ps 1))))))
+    (comment "And a whole mix, over a handful of lists that reach each of")
+    (comment "the normalisation's branches: one colour, two, three and")
+    (comment "four; percentages omitted, summing to nothing, and summing")
+    (comment "past a hundred; and every hue method in turn.")
+    (comment "")
+    (comment "THE ARENA IS FILLED AND REFILLED RATHER THAN GROWN, because")
+    (comment "`mx-mix` writes its answer over row 0 and a probe that")
+    (comment "pushed would be mixing the previous round's colours.")
+    (let [^:mut ^I32 pz 0]
+      (while (< pz (* 4 (mx-stride)))
+        (do (cells-push items 0)
+            (set pz (+ pz 1)))))
+    (let [^:mut ^I32 pc 1]
+      (while (<= pc 4)
+        (do (let [^:mut ^I32 pw 0]
+              (while (< pw 3)
+                (do (let [^:mut ^I32 r 0]
+                      (while (< r pc)
+                        (do (let [^I32 base (* r (mx-stride))
+                                  ^:mut ^I32 pct -1]
+                              (if (> pw 0)
+                                (set pct (* pw (* r 2796202))))
+                              (cells-set items (+ base (mf-space))
+                                         (rem (* r 5) (cv-sp-count)))
+                              (cells-set items (+ base (mf-c0))
+                                         (* (+ r 1) 2796202))
+                              (cells-set items (+ base (mf-c1))
+                                         (- 8388608 (* r 3355443)))
+                              (cells-set items (+ base (mf-c2))
+                                         (* (+ r 2) 1677721))
+                              (cells-set items (+ base (mf-alpha))
+                                         (- 16777216 (* r 4194304)))
+                              (cells-set items (+ base (mf-mask))
+                                         (rem (+ r pw) 16))
+                              (cells-set items (+ base (mf-pct)) pct))
+                            (set r (+ r 1)))))
+                    (mx-mix items pc (rem (+ pw pc) (cv-sp-count))
+                            (rem (+ pw pc) 4))
+                    (let [^:mut ^I32 f 0]
+                      (while (< f (mx-stride))
+                        (do (set acc (+ (* acc 31) (+ (cells-at items f) 1)))
+                            (set f (+ f 1)))))
+                    (set pw (+ pw 1)))))
+            (set pc (+ pc 1)))))
+    (return acc)))
