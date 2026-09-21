@@ -146,24 +146,6 @@ func (b built) wide(d int32) int32 {
 	return values.WhichWide(b.src, b.toks, first)
 }
 
-// initialOf is the property's initial value, as the property table spells it.
-//
-// A CUSTOM PROPERTY HAS NO INITIAL VALUE. CSS Variables gives it the
-// guaranteed-invalid value instead, which is not a value at all -- it makes
-// any `var()` reading it fall back or fail. It has no row in the table
-// either, so asking would read off the front of it.
-func initialOf(row int32) string {
-	if custom.CpIsCustom(row) == 1 {
-		return "?guaranteed-invalid"
-	}
-	at, span := propname.InitialAt(row), propname.InitialLen(row)
-	var sb strings.Builder
-	for i := at; i < at+span; i++ {
-		sb.WriteByte(byte(propname.InitialChar(i)))
-	}
-	return sb.String()
-}
-
 func main() {
 	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
 	raw, err := os.ReadFile(filepath.Join(dir, "computed.json"))

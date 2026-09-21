@@ -443,7 +443,7 @@
    "vw": 51200,
    "vh": 38400,
    "want": {
-    "height": "?initial"
+    "height": "auto"
    }
   },
   {
@@ -891,6 +891,198 @@
    "vh": 38400,
    "want": {
     "width": "10.000px"
+   }
+  },
+  {
+   "name": "a keyword computes to itself",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { display: block }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "display": "block"
+   }
+  },
+  {
+   "name": "a keyword inherits",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { visibility: hidden }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "visibility": "hidden"
+   }
+  },
+  {
+   "name": "initial is the property table's value",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { display: initial }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "display": "inline"
+   }
+  },
+  {
+   "name": "revert crosses an origin on a keyword property",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { display: flex }",
+     "origin": "user",
+     "ctx": 0
+    },
+    {
+     "css": "#c { display: revert }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "display": "flex"
+   }
+  },
+  {
+   "name": "a named colour reached through the cascade",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "rgb(255, 0, 0)"
+   }
+  },
+  {
+   "name": "a colour inherits",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: #0f0 }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "rgb(0, 255, 0)"
+   }
+  },
+  {
+   "name": "a colour keeps its alpha",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { color: rgb(0 128 0 / 0.5) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "rgba(0, 128, 0, 0.5)"
+   }
+  },
+  {
+   "name": "inherit on a colour",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #c { color: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "rgb(255, 0, 0)"
+   }
+  },
+  {
+   "name": "a colour with no declaration is the property's initial",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { width: 10px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "canvastext"
+   }
+  },
+  {
+   "name": "a colour resolves against the element's OWN font size",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { font-size: 20px; color: rgb(calc(sign(1em - 10px) * 255), 0, 0) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "rgb(255, 0, 0)"
+   }
+  },
+  {
+   "name": "and the same declaration under a smaller one answers differently",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { font-size: 5px; color: rgb(calc(sign(1em - 10px) * 255), 0, 0) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "rgb(0, 0, 0)"
    }
   }
  ]

@@ -16,7 +16,7 @@ here as the wrong number.
   "on": "c", "vw": 51200, "vh": 38400, "want": { "width": "40.000px" } }
 ```
 
-`bb absolute` exits non-zero on any failure. 52 cases, 55 assertions.
+`bb absolute` exits non-zero on any failure. 63 cases, 66 assertions.
 
 The viewport is in **1/64 of a pixel**, which is the engine's unit throughout,
 so `51200` is 800px. Answers are printed to three decimal places — enough to
@@ -176,12 +176,50 @@ rule against an id selector. `a property with no declaration is initial`
 expects `?initial`, because the initial value of `height` is a keyword rather
 than a length and this gate deliberately does not pretend otherwise.
 
+## Not a length is not nothing
+
+A computed value is not always a number of pixels, and the gate now says so
+in three more ways rather than printing `?no length` for all of them.
+
+| case | what it says |
+| --- | --- |
+| `a keyword computes to itself` | `display: block` is `block` |
+| `a keyword inherits` | and it travels the same walk a length does |
+| `initial is the property table's value` | `display: initial` is `inline`, read out of the 495-row table |
+| `revert crosses an origin on a keyword property` | the cascade's own machinery, seen from the other side |
+| `a named colour reached through the cascade` | `red` is `rgb(255, 0, 0)` |
+| `a colour inherits` | as a colour, not as text |
+| `a colour keeps its alpha` | `rgb(0 128 0 / 0.5)` |
+| `inherit on a colour` | a wide keyword and a colour in one answer |
+| `a colour with no declaration is the property's initial` | which for `color` is `canvastext` |
+| `a colour resolves against the element's OWN font size` | `rgb(calc(sign(1em - 10px) * 255), 0, 0)` at 20px is red |
+| `and the same declaration under a smaller one answers differently` | and at 5px is black |
+
+**The last two are the reason this is worth joining up.** `bb color` asks the
+value layer about a bare string with a fixed sixteen-pixel context; only a
+document has an element with a font size of its own, so only here can the
+context a colour resolves against be *wrong*. The same declaration, two font
+sizes, two answers.
+
+**`?initial` became the initial value.** The gate used to print a placeholder
+saying there was one; it now prints what the property table spells, so
+`height` with no declaration is `auto` and the table is one more thing read
+end to end.
+
+**One serialiser, not two.** `kin/scripts/valuefmt.go` is shared by `bb color`,
+`bb computed` and `bb absolute` — every rule about how a colour is written
+(six significant digits, `none` for a missing component, the `/ a` that
+disappears at an alpha of one) lives there once. Two copies would be a
+difference in the harness able to look like a difference in the engine.
+
+**And it widens what the gate can SAY without widening what it will accept.**
+A value that is neither a length, a number, a colour nor a lone ident is
+still `?no length`: `b.ident` takes one IDENT token and nothing else, so
+`10px 20px` does not become text, and a corpus row cannot pass by echoing
+what was written.
+
 ## What it does not cover
 
-- **Keyword computed values.** `display: block` computes to `block`; this gate
-  only computes lengths and numbers, and prints `?no length` for anything
-  else. Colours already parse to an absolute form in `cssvalues` and are not
-  joined up here.
 - **Percentages that stay percentages.** A computed `width: 50%` *is* `50%` in
   CSS — it is the used value that resolves it. This gate treats a percentage
   as computable when a basis is supplied, which is the used-value question

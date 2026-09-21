@@ -132,6 +132,34 @@ func (b built) value(d int32) string {
 	return strings.TrimSpace(string(b.src[start:end]))
 }
 
+// ident is the declaration's value when it is ONE IDENT and nothing else,
+// and "" otherwise. A keyword's computed value is the keyword, so this is
+// the whole of the computed-value rule for `display: block` -- and it is
+// deliberately not `value()` with a character test on top: `10px 20px` is
+// text too, and printing text for everything would turn a gate into an echo.
+func (b built) ident(d int32) string {
+	from := sheet.DeclAt(b.decls, d, sheet.DfValue())
+	to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
+	var first int32 = -1
+	count := 0
+	for i := from; i < to; i += 3 {
+		k := port.CellsAt(b.toks, i)
+		if k == csstokens.CtWhitespace() || k == csstokens.CtComment() {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		count++
+	}
+	if first < 0 || count != 1 ||
+		port.CellsAt(b.toks, first) != csstokens.CtIdent() {
+		return ""
+	}
+	at := port.CellsAt(b.toks, first+1)
+	return string(b.src[at : at+port.CellsAt(b.toks, first+2)])
+}
+
 // wide is which CSS-wide keyword the declaration's value is, or -1. Decoded
 // here, once, because `nome.computed` stores it rather than re-reading bytes.
 func (b built) wide(d int32) int32 {
@@ -158,16 +186,6 @@ func (b built) wide(d int32) int32 {
 		return -1
 	}
 	return values.WhichWide(b.src, b.toks, first)
-}
-
-// initialOf is the property's initial value, as the property table spells it.
-func initialOf(row int32) string {
-	at, span := propname.InitialAt(row), propname.InitialLen(row)
-	var sb strings.Builder
-	for i := at; i < at+span; i++ {
-		sb.WriteByte(byte(propname.InitialChar(i)))
-	}
-	return sb.String()
 }
 
 func main() {
@@ -379,20 +397,44 @@ func main() {
 				got = "?no length"
 				r := computed.CvSpecified(style, nodes, el, row)
 				if r == computed.CvInitial() {
-					got = "?initial"
+					// THE PROPERTY TABLE'S OWN INITIAL VALUE, not a
+					// placeholder saying there was one. `height` is `auto`
+					// and the table is what says so, so printing it is one
+					// more thing the gate reads end to end.
+					got = initialOf(row)
 				} else if r >= 0 {
 					b := sheets[computed.SvAt(style, r, computed.VfSheet())]
 					d := computed.SvAt(style, r, computed.VfDecl())
 					ctx := ctxOf(computed.SvAt(style, r, computed.VfEl()))
+					from := sheet.DeclAt(b.decls, d, sheet.DfValue())
+					to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
 					stack := port.NewCells()
 					switch cssvalues.AbsLength(port.NewCells(),
 						port.NewCells(), stack, ctx, b.src, b.toks,
-						sheet.DeclAt(b.decls, d, sheet.DfValue()),
-						sheet.DeclAt(b.decls, d, sheet.DfValueEnd())) {
+						from, to) {
 					case cssvalues.EvLength():
 						got = px(cssvalues.MathValue(stack))
 					case cssvalues.EvNumber():
 						got = num(cssvalues.MathValue(stack))
+					default:
+						// NOT A LENGTH IS NOT NOTHING. A colour reached
+						// through the cascade resolves against THE
+						// ELEMENT'S OWN CONTEXT -- the same `ctx` a
+						// length gets, which is what makes
+						// `color: rgb(calc(sign(1em - 10px)), 0, 0)`
+						// answer here and not in `bb color`. A keyword
+						// computes to itself. Anything else is still
+						// `?no length`, so this widens what the gate can
+						// say without widening what it will accept.
+						out := port.NewCells()
+						kind := cssvalues.ParseColorRange(out,
+							port.NewCells(), port.NewCells(),
+							port.NewCells(), ctx, b.src, b.toks, from, to)
+						if s := showColor(out, kind); s != "" {
+							got = s
+						} else if kw := b.ident(d); kw != "" {
+							got = kw
+						}
 					}
 				}
 			}

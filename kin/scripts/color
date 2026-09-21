@@ -24,7 +24,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-color.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in csstokens cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens entities cells cssparse selectors registry slots limits; do
+for m in custom sheet values grammar propname props csstokens cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens entities cells cssparse selectors registry slots limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done
@@ -32,4 +32,5 @@ mkdir -p "$work/port"
 cp host/go/port/port.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/color.go "$work/main.go"
+cp kin/scripts/valuefmt.go "$work/valuefmt.go"
 cd "$work" && go run . "$repo/test/css-parse:$repo/test/color4" "$1" "$2"
