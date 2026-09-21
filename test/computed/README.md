@@ -82,9 +82,10 @@ other four keywords: it moves *down an origin* rather than *up the tree*.
 | `revert in the ua origin has nothing below it` | the bottom of the stack |
 | `revert to a declaration that is itself inherit` | what it rolls back to is a declaration like any other, so the walk re-enters |
 
-`revert` is why the style arena holds **two kinds of row**: the cascade's
-winner for an element and property, and each origin's *own* winner. The second
-kind exists for nothing else. It is also why the candidate arena now carries
+`revert` is why the style arena holds **more than one kind of row**: the
+cascade's winner for an element and property, each origin's *own* winner, and
+— for `revert-layer`, below — each *layer's* own winner. The second and third
+kinds exist for nothing else. It is also why the candidate arena now carries
 its origin as a field rather than leaving it to be unpacked from the rank — the
 rank packs origin and importance into one precedence, and inverting a six-way
 mapping on every lookup is a thing that can be got wrong.
@@ -96,17 +97,39 @@ forever. A gate that hangs says less than one that fails, so the walk now
 checks that the ceiling strictly falls instead of assuming it. With the check
 in place the same mutation turns three rows red.
 
-## `revert-layer` is not answered
+## `revert-layer`
 
-`revert-layer is not resolved here` expects `?unresolved`, and that is the
-honest state rather than a placeholder. `revert-layer` rolls back to a previous
-cascade **layer**, which needs the winner per layer; the style arena carries
-the winner per **origin**. So `cv-specified` answers a distinct code and a
-caller that gets it knows it has a `revert-layer` to handle rather than a value
-it can trust. It is listed as open in the roadmap under `@layer`.
+CSS Cascading 5 says `revert-layer` "rolls back the cascade similar to
+`revert`, except it works by cascade layer rather than by cascade origin", and
+that sentence is the implementation: the specified-value walk gained a *second*
+ceiling, on the layer rather than on the origin, and the two moves are the same
+move one dimension apart. A layer is not a number the cascade keeps on its own
+— it is the bottom thousand of the **rank** — so "the winner of one layer" is
+the winner of one rank, and the style arena keeps one row per distinct rank the
+way it already keeps one per origin.
 
-Treating it as `unset` instead — the tempting shortcut — turns that row red,
-which is the point of having the row.
+| case | what it says |
+| --- | --- |
+| `revert-layer rolls back to the previous layer` | the base case |
+| `revert-layer rolls back to the NEAREST earlier layer` | of three layers it takes the second, not the first |
+| `revert-layer skips a layer that declared nothing` | "previous layer" means the previous layer *with a declaration* |
+| `revert-layer steps back one layer at a time` | what it lands on is a declaration like any other, so the walk re-enters |
+| `an unlayered revert-layer rolls back to the last layer` | unlayered styles are the *top* slot, so there is a layer below them |
+| `revert-layer with no layer below it is a revert` | when the layer dimension runs out, the origin one is what is left |
+| `revert-layer with nothing below it at all inherits` | and then the rest of `revert` follows |
+| `an important revert-layer rolls back to the LATER layer` | importance reverses layer order, so "earlier" is the later-written layer |
+| `an important unlayered revert-layer has no layer below it` | the same reversal, seen from the other end: important unlayered is the *bottom* slot |
+
+**Two of those rows are the whole reason the keyword needed no special case.**
+`ly-unlayered` is the top layer slot and `cc-rank` reverses the slot for an
+important declaration, both of which were already there for the cascade's
+ordering — so "the previous layer" is `<` on the rank's bottom slice and
+nothing in the walk knows that unlayered styles or `!important` exist.
+
+Answering it as `unset` instead — the tempting shortcut — turns eight of the
+nine red. Answering it as `revert` — the *plausible* shortcut, and what the
+code did before this — turns six red and leaves the three that genuinely are
+a `revert`.
 
 ## Shorthands
 

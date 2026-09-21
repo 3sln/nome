@@ -44,6 +44,9 @@ pub fn cc_precedence(origin: i32, important: i32) -> i32 {
 pub(crate) fn ctx_limit() -> i32 {
     return 1023;
 }
+pub fn cc_layer_span() -> i32 {
+    return 1024;
+}
 pub fn cc_rank(origin: i32, important: i32, ctx: i32, style: i32, layer: i32) -> i32 {
     // Origin, importance, encapsulation context, the `style` attribute
     // and the layer, packed so that a bigger rank wins.
@@ -89,7 +92,28 @@ pub fn cc_rank(origin: i32, important: i32, ctx: i32, style: i32, layer: i32) ->
     }
     let term: i32 = ctx_term(important, depth);
     let lay: i32 = layer_term(important, slot);
-    return (((((cc_precedence(origin, important) * 1024) + term) * 2) + style) * 1024) + lay;
+    return (((((cc_precedence(origin, important) * 1024) + term) * 2) + style) * cc_layer_span()) + lay;
+}
+pub fn cc_rank_layer(rank: i32) -> i32 {
+    // The LAYER TERM packed into a rank -- its bottom slice.
+    // 
+    // THE UNPACKING LIVES WHERE THE PACKING DOES, which is the whole
+    // reason these two are here rather than in `nome.computed`, their
+    // only caller: a rank is one number with four things in it and the
+    // arithmetic that puts them there should be the arithmetic that
+    // takes them out, or the two can drift a multiplier apart in
+    // silence.
+    return rank - ((rank / cc_layer_span()) * cc_layer_span());
+}
+pub fn cc_rank_above(rank: i32) -> i32 {
+    // Everything ABOVE the layer in a rank -- origin, importance,
+    // encapsulation context and the `style` attribute -- as one
+    // number. Two declarations share it exactly when they are in the
+    // same origin at the same importance in the same context and the
+    // same tier, WHICH IS THE SCOPE A CASCADE LAYER LIVES IN: layers
+    // are ordered within one of those and nowhere else, so this is
+    // the test for "could be a previous layer of the same thing".
+    return rank / cc_layer_span();
 }
 pub(crate) fn ctx_term(important: i32, depth: i32) -> i32 {
     // Deeper wins when it is important, shallower when it is not.
@@ -344,6 +368,35 @@ pub fn cc_winner_in(cand: &mut crate::port::Cells, prop: i32, origin: i32) -> i3
     while i < n {
         if cand_at(cand, i, cf_prop()) == prop {
             if cand_at(cand, i, cf_origin()) == origin {
+                if best == -1 {
+                    best = i;
+                } else if cc_beats(cand, i, best) == 1 {
+                    best = i;
+                }
+            }
+        }
+        i += 1;
+    }
+    return best;
+}
+pub fn cc_winner_at(cand: &mut crate::port::Cells, prop: i32, rank: i32) -> i32 {
+    // Which candidate wins this property AMONG THOSE OF ONE RANK, or
+    // -1 when no candidate has it.
+    // 
+    // THIS IS `revert-layer`'S QUESTION AND NOTHING ELSE'S, and it is
+    // `cc-winner-in` one step down: a rank is an origin, an
+    // importance, a context, a tier AND a layer, so candidates that
+    // share one are exactly the declarations of one layer -- and the
+    // winner among them is what the cascade would answer if every
+    // later layer were taken away. The caller keeps one of these per
+    // rank, which is what lets the specified-value walk step back
+    // through the layers one at a time.
+    let n: i32 = cand_count(cand);
+    let mut i: i32 = 0;
+    let mut best: i32 = -1;
+    while i < n {
+        if cand_at(cand, i, cf_prop()) == prop {
+            if cand_at(cand, i, cf_rank()) == rank {
                 if best == -1 {
                     best = i;
                 } else if cc_beats(cand, i, best) == 1 {

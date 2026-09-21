@@ -32,6 +32,7 @@
                                cells-drop]]
             [nome.dom :refer [nf-parent node-at node-stride]]
             [nome.propname :refer [inherits]]
+            [nome.cascade :refer [cc-rank-layer cc-rank-above]]
             [nome.custom :refer [cp-is-custom]]
             [nome.values :refer [wk-inherit wk-initial wk-unset wk-revert
                                  wk-revert-layer]]
@@ -43,32 +44,31 @@
 (declarefn pick)
 (declarefn below)
 (declarefn inherited)
+(declarefn layer-below)
 
 ;; ------------------------------------------------------------- the answers
 
 (defn ^:pub ^I32 cv-initial [] (return -1))
-;; `revert-layer` IS NOT ANSWERED, and saying so is better than answering it
-;; wrongly. It rolls back to a previous cascade LAYER, which needs the winner
-;; per layer, and the style arena carries the winner per ORIGIN -- see the
-;; roadmap under `@layer`. A caller that gets this back has a `revert-layer`
-;; it has to handle itself, rather than a value it can trust.
-(defn ^:pub ^I32 cv-unresolved [] (return -2))
 
 ;; ------------------------------------------------------------- the records
 ;;
-;; One row per (element, property, origin). Two kinds of row, told apart by
-;; `vf-overall`:
+;; THREE KINDS OF ROW, told apart by `vf-overall`:
 ;;
 ;;   * the CASCADE'S winner for that element and property -- `vf-overall` 1,
 ;;     one per (element, property), and the one the walk normally reads;
 ;;   * an ORIGIN'S OWN winner -- `vf-overall` 0, up to one per origin, which
-;;     exists only so that `revert` has something to roll back to.
+;;     exists only so that `revert` has something to roll back to;
+;;   * a LAYER'S OWN winner -- `vf-overall` 2, one per distinct RANK, which
+;;     exists only so that `revert-layer` has something to roll back to.
 ;;
 ;; The second kind is why the origin is a field rather than implied: `revert`
 ;; in an author declaration wants the cascaded value of the previous origin,
 ;; and that is a different question from the one the cascade already answered.
+;; The third is why the RANK is a field too, and it is the same argument one
+;; step down: a layer is not a number the cascade keeps on its own, it is the
+;; bottom slice of the rank, and `revert-layer` is the only reader of it.
 
-(defn ^:pub ^I32 sv-stride [] (return 7))
+(defn ^:pub ^I32 sv-stride [] (return 8))
 (defn ^:pub ^I32 vf-el [] (return 0))
 (defn ^:pub ^I32 vf-prop [] (return 1))
 (defn ^:pub ^I32 vf-origin [] (return 2))
@@ -79,6 +79,10 @@
 ;; Decoded by the caller, which has the bytes; stored here, so the walk is
 ;; arena work and nothing else.
 (defn ^:pub ^I32 vf-wide [] (return 6))
+;; THE RANK THE CASCADE GAVE THE DECLARATION, which `revert-layer` reads a
+;; layer out of. Kept whole rather than unpacked, because the packing is
+;; `nome.cascade`'s and one file should own it.
+(defn ^:pub ^I32 vf-rank [] (return 7))
 
 (defn ^:pub ^I32 sv-count [^Cells style]
   (return (quot (cells-len style) (sv-stride))))
@@ -87,7 +91,8 @@
   (return (cells-at style (+ (* r (sv-stride)) f))))
 
 (defn ^:pub ^I32 sv-add [^:mut ^Cells style ^I32 el ^I32 prop ^I32 origin
-                         ^I32 overall ^I32 which ^I32 decl ^I32 wide]
+                         ^I32 overall ^I32 which ^I32 decl ^I32 wide
+                         ^I32 rank]
   (comment "One row. The caller adds them in whatever order it likes: this")
   (comment "arena is looked up by key, not walked in order, which is the")
   (comment "difference between it and the candidate arena.")
@@ -99,6 +104,7 @@
     (cells-push style which)
     (cells-push style decl)
     (cells-push style wide)
+    (cells-push style rank)
     (return r)))
 
 (defn ^:pub ^I32 sv-find [^Cells style ^I32 el ^I32 prop ^I32 origin
@@ -124,15 +130,63 @@
 
 ;; --------------------------------------------------------------- the walk
 
-(defn ^I32 pick [^Cells style ^I32 el ^I32 prop ^I32 ceiling]
-  (comment "The row this element's specified value should be read from: the")
-  (comment "cascade's winner when `ceiling` is negative, and otherwise the")
-  (comment "winner of the highest origin BELOW `ceiling`.")
+(defn ^I32 layer-below [^Cells style ^I32 el ^I32 prop ^I32 rank]
+  (comment "The winner of the nearest EARLIER cascade layer -- the same")
+  (comment "origin, the same importance, the same context and the same")
+  (comment "tier, one layer down -- or -1 when there is no layer below this")
+  (comment "one.")
   (comment "")
-  (comment "THE CEILING IS WHAT `revert` MOVES. Nothing else uses it, and")
-  (comment "that is why it is a parameter rather than a field: a `revert` in")
-  (comment "the author origin asks this same question with the ceiling set")
-  (comment "to author, and gets the user origin's winner if there is one.")
+  (comment "\"EARLIER\" IS THE CASCADE'S OWN DIRECTION AND NOT THE")
+  (comment "STYLESHEET'S. `cc-rank` has already turned a layer slot into a")
+  (comment "term that a bigger number wins, which for an IMPORTANT")
+  (comment "declaration is the slot reversed -- so this reads `<` and gets")
+  (comment "the last-declared layer for a normal declaration and the")
+  (comment "first-declared one for an important one, with nothing here")
+  (comment "knowing that is what it did.")
+  (comment "")
+  (comment "AND UNLAYERED IS THE TOP SLOT, so a `revert-layer` written")
+  (comment "outside every layer rolls back to the last layer rather than")
+  (comment "to the previous origin. That is not a special case either: it")
+  (comment "is `ly-unlayered` being a number like any other, which is the")
+  (comment "same sentence the cascade order is already built on.")
+  (let [^I32 above (cc-rank-above rank)
+        ^I32 lay (cc-rank-layer rank)
+        ^I32 n (sv-count style)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 best -1
+        ^:mut ^I32 seen -1]
+    (while (< i n)
+      (do (if (== (sv-at style i (vf-overall)) 2)
+            (if (== (sv-at style i (vf-el)) el)
+              (if (== (sv-at style i (vf-prop)) prop)
+                (let [^I32 k (sv-at style i (vf-rank))]
+                  (if (== (cc-rank-above k) above)
+                    (let [^I32 l (cc-rank-layer k)]
+                      (if (< l lay)
+                        (if (> l seen)
+                          (do (set seen l)
+                              (set best i))))))))))
+          (set i (+ i 1))))
+    (return best)))
+
+(defn ^I32 pick [^Cells style ^I32 el ^I32 prop ^I32 ceiling ^I32 lrank]
+  (comment "The row this element's specified value should be read from: the")
+  (comment "cascade's winner when neither ceiling is set, the winner of the")
+  (comment "nearest earlier LAYER when `lrank` is, and otherwise the winner")
+  (comment "of the highest origin BELOW `ceiling`.")
+  (comment "")
+  (comment "THE CEILINGS ARE WHAT `revert` AND `revert-layer` MOVE. Nothing")
+  (comment "else uses them, and that is why they are parameters rather than")
+  (comment "fields: a `revert` in the author origin asks this same question")
+  (comment "with the ceiling set to author, and gets the user origin's")
+  (comment "winner if there is one.")
+  (comment "")
+  (comment "THE LAYER CEILING IS ASKED FIRST AND IGNORES THE OTHER, because")
+  (comment "a layer walk stays inside one origin by construction -- every")
+  (comment "row it can reach shares the reverting declaration's rank above")
+  (comment "the layer, and the origin is part of that.")
+  (if (>= lrank 0)
+    (return (layer-below style el prop lrank)))
   (if (< ceiling 0)
     (return (sv-find style el prop -1 1)))
   (let [^:mut ^I32 o (- ceiling 1)]
@@ -145,8 +199,8 @@
 
 (defn ^:pub ^I32 cv-specified [^Cells style ^Cells nodes ^I32 el ^I32 prop]
   (comment "The style row whose declaration is this element's specified value")
-  (comment "for this property, `cv-initial` when the answer is the property's")
-  (comment "initial value, or `cv-unresolved` for `revert-layer`.")
+  (comment "for this property, or `cv-initial` when the answer is the")
+  (comment "property's initial value.")
   (comment "")
   (comment "ONE LOOP FOR ALL OF IT, because every case is a move of the same")
   (comment "two-part state -- which element, and which origin to look below:")
@@ -157,12 +211,20 @@
   (comment "  `initial`        stop, the initial value")
   (comment "  `unset`          `inherit` or `initial`, by the property")
   (comment "  `revert`         the same element, below this origin")
+  (comment "  `revert-layer`   the same element, below this LAYER -- and")
+  (comment "                   below this origin when there is no layer")
+  (comment "                   below, which is `revert` and is written as a")
+  (comment "                   fall-through into it rather than as a copy")
   (comment "")
-  (comment "IT TERMINATES because both parts only ever decrease: the element")
-  (comment "moves toward the root, and within one element the ceiling moves")
-  (comment "toward the UA origin -- a `revert` can only be rolled back to an")
-  (comment "origin below the one it was written in. There is no depth limit")
-  (comment "to get wrong and no arena to size.")
+  (comment "IT TERMINATES because all three parts only ever decrease, in")
+  (comment "that order: the element moves toward the root; within one")
+  (comment "element the ceiling moves toward the UA origin, a `revert`")
+  (comment "only ever rolling back to an origin below the one it was")
+  (comment "written in; and within one origin the LAYER ceiling moves")
+  (comment "toward the first layer. A layer step leaves the origin ceiling")
+  (comment "where it is and an origin step clears the layer ceiling, so")
+  (comment "the three read as one number that falls. There is no depth")
+  (comment "limit to get wrong and no arena to size.")
   (comment "")
   (comment "AN INHERITED PROPERTY WITH NO DECLARATION IS THE SAME CASE AS")
   (comment "`inherit`, which is why the two share a branch. §7.1 says the")
@@ -171,21 +233,44 @@
   (comment "have been two chances to disagree.")
   (let [^I32 inh (inherited prop)
         ^:mut ^I32 at el
-        ^:mut ^I32 ceiling -1]
+        ^:mut ^I32 ceiling -1
+        ^:mut ^I32 lrank -1]
     (while (>= at 0)
-      (do (let [^I32 row (pick style at prop ceiling)]
+      (do (let [^I32 row (pick style at prop ceiling lrank)]
             (if (< row 0)
               (do (if (== inh 0)
                     (return (cv-initial)))
                   (set at (node-at nodes at (nf-parent)))
-                  (set ceiling -1))
+                  (set ceiling -1)
+                  (set lrank -1))
               (let [^I32 w (sv-at style row (vf-wide))]
                 (if (< w 0)
                   (return row))
                 (if (== w (wk-initial))
                   (return (cv-initial)))
                 (if (== w (wk-revert-layer))
-                  (return (cv-unresolved)))
+                  ;; DOWN A LAYER IF THERE IS ONE, AND OTHERWISE DOWN AN
+                  ;; ORIGIN. CSS Cascade 5 says `revert-layer` rolls the
+                  ;; cascade back the way `revert` does "except it works by
+                  ;; cascade layer rather than by cascade origin" -- so the
+                  ;; two are one rule with one dimension swapped, and when
+                  ;; the layer dimension runs out the origin one is what is
+                  ;; left. The search is done HERE rather than left to the
+                  ;; next turn of the loop because the answer decides which
+                  ;; of the two moves this is, and the row that named the
+                  ;; origin is in hand only now.
+                  (let [^I32 k (sv-at style row (vf-rank))]
+                    (if (>= (layer-below style at prop k) 0)
+                      (set lrank k)
+                      (let [^I32 o (sv-at style row (vf-origin))]
+                        (if (== (below o ceiling) 1)
+                          (do (set ceiling o)
+                              (set lrank -1))
+                          (do (if (== inh 0)
+                                (return (cv-initial)))
+                              (set at (node-at nodes at (nf-parent)))
+                              (set ceiling -1)
+                              (set lrank -1)))))))
                 (if (== w (wk-revert))
                   ;; DOWN AN ORIGIN, NOT UP THE TREE. If nothing is below,
                   ;; the next turn of the loop finds no row and falls into
@@ -202,16 +287,24 @@
                   ;; invariant is checked rather than assumed.
                   (let [^I32 o (sv-at style row (vf-origin))]
                     (if (== (below o ceiling) 1)
-                      (set ceiling o)
+                      (do (set ceiling o)
+                          (set lrank -1))
                       (do (if (== inh 0)
                             (return (cv-initial)))
                           (set at (node-at nodes at (nf-parent)))
-                          (set ceiling -1))))
-                  (do (if (== w (wk-unset))
-                        (if (== inh 0)
-                          (return (cv-initial))))
-                      (set at (node-at nodes at (nf-parent)))
-                      (set ceiling -1))))))))
+                          (set ceiling -1)
+                          (set lrank -1))))
+                  ;; AND `revert-layer` FALLS THROUGH TO HERE HAVING ALREADY
+                  ;; MOVED, which is why this arm tests for `unset` rather
+                  ;; than assuming it: the keyword is one of three by now,
+                  ;; and only two of them walk up the tree.
+                  (if (!= w (wk-revert-layer))
+                    (do (if (== w (wk-unset))
+                          (if (== inh 0)
+                            (return (cv-initial))))
+                        (set at (node-at nodes at (nf-parent)))
+                        (set ceiling -1)
+                        (set lrank -1)))))))))
     (return (cv-initial))))
 
 (defn ^I32 inherited [^I32 prop]
@@ -243,6 +336,13 @@
   (comment "Through the identity gate: a three-deep chain of elements and")
   (comment "every keyword resolved against it.")
   (comment "")
+  (comment "THE RANKS ARE WRITTEN OUT AS NUMBERS, because what is under")
+  (comment "test here is the WALK. `cc-rank` packs the layer into the")
+  (comment "bottom thousand and `nome.cascade`'s own probe is what checks")
+  (comment "that it does; these are four ranks that share everything above")
+  (comment "the layer and sit at layers 12, 6 and 1 -- three layers of one")
+  (comment "origin, and one rank from a lower origin that shares nothing.")
+  (comment "")
   (comment "THE TREE IS BUILT BY HAND rather than parsed, because what is")
   (comment "under test is the walk and a parser in the way would only add")
   (comment "another thing that could differ. Three nodes, each the child of")
@@ -265,19 +365,35 @@
     (while (< p 2)
       (do (cells-drop style 0)
           ;; the root carries an ordinary declaration
-          (sv-add style 0 p 2 1 0 100 -1)
-          (sv-add style 0 p 2 0 0 100 -1)
-          ;; and the grandchild carries each keyword in turn
+          (sv-add style 0 p 2 1 0 100 -1 7180)
+          (sv-add style 0 p 2 0 0 100 -1 7180)
+          ;; and the grandchild carries each keyword in turn, in the TOP of
+          ;; three author layers, with an ordinary declaration in each of
+          ;; the two below it and another in the user origin -- so `revert`
+          ;; and `revert-layer` have different places to land and a walk
+          ;; that confused them would say so.
           (let [^:mut ^I32 w 0]
             (while (< w 5)
               (do (let [^I32 n (sv-count style)]
-                    (sv-add style 2 p 2 1 0 200 w)
-                    (sv-add style 2 p 2 0 0 200 w)
-                    (sv-add style 2 p 1 0 0 300 -1)
+                    (sv-add style 2 p 2 1 0 200 w 7180)
+                    (sv-add style 2 p 2 0 0 200 w 7180)
+                    (sv-add style 2 p 2 2 0 200 w 7180)
+                    (sv-add style 2 p 2 2 0 201 -1 7174)
+                    (sv-add style 2 p 2 2 0 202 -1 7169)
+                    (sv-add style 2 p 1 0 0 300 -1 5120)
                     (set acc (+ (* acc 31)
                                 (+ (cv-specified style nodes 2 p) 3)))
                     (cells-drop style n))
                   (set w (+ w 1)))))
+          ;; and a `revert-layer` in the FIRST layer, which has no layer
+          ;; below it and so is a `revert`
+          (let [^I32 first (sv-count style)]
+            (sv-add style 2 p 2 1 0 400 (wk-revert-layer) 7169)
+            (sv-add style 2 p 2 0 0 400 (wk-revert-layer) 7169)
+            (sv-add style 2 p 2 2 0 400 (wk-revert-layer) 7169)
+            (sv-add style 2 p 1 0 0 300 -1 5120)
+            (set acc (+ (* acc 17) (+ (cv-specified style nodes 2 p) 3)))
+            (cells-drop style first))
           ;; and with nothing on the grandchild at all
           (set acc (+ (* acc 31) (+ (cv-specified style nodes 2 p) 3)))
           (set acc (+ (* acc 7) (+ (cv-specified style nodes 1 p) 3)))

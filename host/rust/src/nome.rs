@@ -633,7 +633,7 @@ impl Engine {
         // will not have both at once. The Go half does the same thing and
         // does not have to say so — which is the one place the two layers
         // differ in shape rather than in spelling.
-        let mut rows: Vec<(i32, i32, i32, i32, i32, i32)> = Vec::new();
+        let mut rows: Vec<(i32, i32, i32, i32, i32, i32, i32)> = Vec::new();
         for el in els {
             let mut cand = port::Cells::new();
             for i in 0..d.sheets.len() {
@@ -663,6 +663,7 @@ impl Engine {
                         cascade::cand_at(&mut cand, w, cascade::cf_origin()), 1,
                         cascade::cand_at(&mut cand, w, cascade::cf_sheet()),
                         cascade::cand_at(&mut cand, w, cascade::cf_decl()),
+                        cascade::cand_at(&mut cand, w, cascade::cf_rank()),
                     ));
                 }
                 for o in 0..=cascade::or_author() {
@@ -672,16 +673,39 @@ impl Engine {
                             el, row, o, 0,
                             cascade::cand_at(&mut cand, w, cascade::cf_sheet()),
                             cascade::cand_at(&mut cand, w, cascade::cf_decl()),
+                            cascade::cand_at(&mut cand, w, cascade::cf_rank()),
                         ));
                     }
+                }
+                // AND EACH LAYER'S OWN WINNER, which is `revert-layer`'s the
+                // way the origin's own winner is `revert`'s. A layer is a
+                // RANK, so one row per layer is one row per distinct rank.
+                let n = cascade::cand_count(&mut cand);
+                for i in 0..n {
+                    if cascade::cand_at(&mut cand, i, cascade::cf_prop())
+                        != row
+                    {
+                        continue;
+                    }
+                    let k = cascade::cand_at(&mut cand, i, cascade::cf_rank());
+                    if cascade::cc_winner_at(&mut cand, row, k) != i {
+                        continue;
+                    }
+                    rows.push((
+                        el, row,
+                        cascade::cand_at(&mut cand, i, cascade::cf_origin()), 2,
+                        cascade::cand_at(&mut cand, i, cascade::cf_sheet()),
+                        cascade::cand_at(&mut cand, i, cascade::cf_decl()),
+                        k,
+                    ));
                 }
             }
             let _ = &mut reg;
         }
-        for (el, row, origin, overall, which, decl) in rows {
+        for (el, row, origin, overall, which, decl, rank) in rows {
             let wide = wide_of(d, which, decl);
             computed::sv_add(&mut d.style, el, row, origin, overall, which,
-                             decl, wide);
+                             decl, wide, rank);
         }
     }
 }

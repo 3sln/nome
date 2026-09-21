@@ -300,6 +300,24 @@ func main() {
 						add(style, sheets, e, row, o, 0, w, cand)
 					}
 				}
+				// AND EACH LAYER'S OWN WINNER, which is the third kind and
+				// is `revert-layer`'s. A layer is a RANK -- origin,
+				// importance, context, tier and slot in one number -- so
+				// "one row per layer" is one row per distinct rank, and
+				// the candidate that is its own rank's winner is the one
+				// to keep.
+				for i := int32(0); i < cascade.CandCount(cand); i++ {
+					if cascade.CandAt(cand, i, cascade.CfProp()) != row {
+						continue
+					}
+					k := cascade.CandAt(cand, i, cascade.CfRank())
+					if cascade.CcWinnerAt(cand, row, k) != i {
+						continue
+					}
+					add(style, sheets, e, row,
+						cascade.CandAt(cand, i, cascade.CfOrigin()), 2, i,
+						cand)
+				}
 			}
 		}
 
@@ -380,8 +398,6 @@ func main() {
 				switch {
 				case r == computed.CvInitial():
 					got = initialOf(row)
-				case r == computed.CvUnresolved():
-					got = "?unresolved"
 				default:
 					sh := sheets[computed.SvAt(style, r, computed.VfSheet())]
 					d := computed.SvAt(style, r, computed.VfDecl())
@@ -420,7 +436,7 @@ func add(style *port.Cells, sheets []built, el, row, origin, overall,
 	which := cascade.CandAt(cand, w, cascade.CfSheet())
 	decl := cascade.CandAt(cand, w, cascade.CfDecl())
 	computed.SvAdd(style, el, row, origin, overall, which, decl,
-		sheets[which].wide(decl))
+		sheets[which].wide(decl), cascade.CandAt(cand, w, cascade.CfRank()))
 }
 
 

@@ -43,6 +43,9 @@ public static class Cascade {
     internal static int CtxLimit() {
         return 1023;
     }
+    public static int CcLayerSpan() {
+        return 1024;
+    }
     public static int CcRank(int origin, int important, int ctx, int style, int layer) {
         // Origin, importance, encapsulation context, the `style` attribute
         // and the layer, packed so that a bigger rank wins.
@@ -88,7 +91,28 @@ public static class Cascade {
         }
         int term = CtxTerm(important, depth);
         int lay = LayerTerm(important, slot);
-        return (((((CcPrecedence(origin, important) * 1024) + term) * 2) + style) * 1024) + lay;
+        return (((((CcPrecedence(origin, important) * 1024) + term) * 2) + style) * CcLayerSpan()) + lay;
+    }
+    public static int CcRankLayer(int rank) {
+        // The LAYER TERM packed into a rank -- its bottom slice.
+        // 
+        // THE UNPACKING LIVES WHERE THE PACKING DOES, which is the whole
+        // reason these two are here rather than in `nome.computed`, their
+        // only caller: a rank is one number with four things in it and the
+        // arithmetic that puts them there should be the arithmetic that
+        // takes them out, or the two can drift a multiplier apart in
+        // silence.
+        return rank - ((rank / CcLayerSpan()) * CcLayerSpan());
+    }
+    public static int CcRankAbove(int rank) {
+        // Everything ABOVE the layer in a rank -- origin, importance,
+        // encapsulation context and the `style` attribute -- as one
+        // number. Two declarations share it exactly when they are in the
+        // same origin at the same importance in the same context and the
+        // same tier, WHICH IS THE SCOPE A CASCADE LAYER LIVES IN: layers
+        // are ordered within one of those and nowhere else, so this is
+        // the test for "could be a previous layer of the same thing".
+        return rank / CcLayerSpan();
     }
     internal static int CtxTerm(int important, int depth) {
         // Deeper wins when it is important, shallower when it is not.
@@ -343,6 +367,35 @@ public static class Cascade {
         while (i < n) {
             if (CandAt(cand, i, CfProp()) == prop) {
                 if (CandAt(cand, i, CfOrigin()) == origin) {
+                    if (best == -1) {
+                        best = i;
+                    } else if (CcBeats(cand, i, best) == 1) {
+                        best = i;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return best;
+    }
+    public static int CcWinnerAt(nome.Port.Cells cand, int prop, int rank) {
+        // Which candidate wins this property AMONG THOSE OF ONE RANK, or
+        // -1 when no candidate has it.
+        // 
+        // THIS IS `revert-layer`'S QUESTION AND NOTHING ELSE'S, and it is
+        // `cc-winner-in` one step down: a rank is an origin, an
+        // importance, a context, a tier AND a layer, so candidates that
+        // share one are exactly the declarations of one layer -- and the
+        // winner among them is what the cascade would answer if every
+        // later layer were taken away. The caller keeps one of these per
+        // rank, which is what lets the specified-value walk step back
+        // through the layers one at a time.
+        int n = CandCount(cand);
+        int i = 0;
+        int best = -1;
+        while (i < n) {
+            if (CandAt(cand, i, CfProp()) == prop) {
+                if (CandAt(cand, i, CfRank()) == rank) {
                     if (best == -1) {
                         best = i;
                     } else if (CcBeats(cand, i, best) == 1) {

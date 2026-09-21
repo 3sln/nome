@@ -8,11 +8,8 @@ public final class Computed {
     public static int cvInitial() {
         return -1;
     }
-    public static int cvUnresolved() {
-        return -2;
-    }
     public static int svStride() {
-        return 7;
+        return 8;
     }
     public static int vfEl() {
         return 0;
@@ -35,13 +32,16 @@ public final class Computed {
     public static int vfWide() {
         return 6;
     }
+    public static int vfRank() {
+        return 7;
+    }
     public static int svCount(nome.Port.Cells style) {
         return nome.Port.cellsLen(style) / svStride();
     }
     public static int svAt(nome.Port.Cells style, int r, int f) {
         return nome.Port.cellsAt(style, (r * svStride()) + f);
     }
-    public static int svAdd(nome.Port.Cells style, int el, int prop, int origin, int overall, int which, int decl, int wide) {
+    public static int svAdd(nome.Port.Cells style, int el, int prop, int origin, int overall, int which, int decl, int wide, int rank) {
         // One row. The caller adds them in whatever order it likes: this
         // arena is looked up by key, not walked in order, which is the
         // difference between it and the candidate arena.
@@ -53,6 +53,7 @@ public final class Computed {
         nome.Port.cellsPush(style, which);
         nome.Port.cellsPush(style, decl);
         nome.Port.cellsPush(style, wide);
+        nome.Port.cellsPush(style, rank);
         return r;
     }
     public static int svFind(nome.Port.Cells style, int el, int prop, int origin, int overall) {
@@ -80,15 +81,71 @@ public final class Computed {
         }
         return -1;
     }
-    public static int pick(nome.Port.Cells style, int el, int prop, int ceiling) {
-        // The row this element's specified value should be read from: the
-        // cascade's winner when `ceiling` is negative, and otherwise the
-        // winner of the highest origin BELOW `ceiling`.
+    public static int layerBelow(nome.Port.Cells style, int el, int prop, int rank) {
+        // The winner of the nearest EARLIER cascade layer -- the same
+        // origin, the same importance, the same context and the same
+        // tier, one layer down -- or -1 when there is no layer below this
+        // one.
         // 
-        // THE CEILING IS WHAT `revert` MOVES. Nothing else uses it, and
-        // that is why it is a parameter rather than a field: a `revert` in
-        // the author origin asks this same question with the ceiling set
-        // to author, and gets the user origin's winner if there is one.
+        // "EARLIER" IS THE CASCADE'S OWN DIRECTION AND NOT THE
+        // STYLESHEET'S. `cc-rank` has already turned a layer slot into a
+        // term that a bigger number wins, which for an IMPORTANT
+        // declaration is the slot reversed -- so this reads `<` and gets
+        // the last-declared layer for a normal declaration and the
+        // first-declared one for an important one, with nothing here
+        // knowing that is what it did.
+        // 
+        // AND UNLAYERED IS THE TOP SLOT, so a `revert-layer` written
+        // outside every layer rolls back to the last layer rather than
+        // to the previous origin. That is not a special case either: it
+        // is `ly-unlayered` being a number like any other, which is the
+        // same sentence the cascade order is already built on.
+        int above = Cascade.ccRankAbove(rank);
+        int lay = Cascade.ccRankLayer(rank);
+        int n = svCount(style);
+        int i = 0;
+        int best = -1;
+        int seen = -1;
+        while (i < n) {
+            if (svAt(style, i, vfOverall()) == 2) {
+                if (svAt(style, i, vfEl()) == el) {
+                    if (svAt(style, i, vfProp()) == prop) {
+                        int k = svAt(style, i, vfRank());
+                        if (Cascade.ccRankAbove(k) == above) {
+                            int l = Cascade.ccRankLayer(k);
+                            if (l < lay) {
+                                if (l > seen) {
+                                    seen = l;
+                                    best = i;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return best;
+    }
+    public static int pick(nome.Port.Cells style, int el, int prop, int ceiling, int lrank) {
+        // The row this element's specified value should be read from: the
+        // cascade's winner when neither ceiling is set, the winner of the
+        // nearest earlier LAYER when `lrank` is, and otherwise the winner
+        // of the highest origin BELOW `ceiling`.
+        // 
+        // THE CEILINGS ARE WHAT `revert` AND `revert-layer` MOVE. Nothing
+        // else uses them, and that is why they are parameters rather than
+        // fields: a `revert` in the author origin asks this same question
+        // with the ceiling set to author, and gets the user origin's
+        // winner if there is one.
+        // 
+        // THE LAYER CEILING IS ASKED FIRST AND IGNORES THE OTHER, because
+        // a layer walk stays inside one origin by construction -- every
+        // row it can reach shares the reverting declaration's rank above
+        // the layer, and the origin is part of that.
+        if (lrank >= 0) {
+            return layerBelow(style, el, prop, lrank);
+        }
         if (ceiling < 0) {
             return svFind(style, el, prop, -1, 1);
         }
@@ -104,8 +161,8 @@ public final class Computed {
     }
     public static int cvSpecified(nome.Port.Cells style, nome.Port.Cells nodes, int el, int prop) {
         // The style row whose declaration is this element's specified value
-        // for this property, `cv-initial` when the answer is the property's
-        // initial value, or `cv-unresolved` for `revert-layer`.
+        // for this property, or `cv-initial` when the answer is the
+        // property's initial value.
         // 
         // ONE LOOP FOR ALL OF IT, because every case is a move of the same
         // two-part state -- which element, and which origin to look below:
@@ -116,12 +173,20 @@ public final class Computed {
         //   `initial`        stop, the initial value
         //   `unset`          `inherit` or `initial`, by the property
         //   `revert`         the same element, below this origin
+        //   `revert-layer`   the same element, below this LAYER -- and
+        //                    below this origin when there is no layer
+        //                    below, which is `revert` and is written as a
+        //                    fall-through into it rather than as a copy
         // 
-        // IT TERMINATES because both parts only ever decrease: the element
-        // moves toward the root, and within one element the ceiling moves
-        // toward the UA origin -- a `revert` can only be rolled back to an
-        // origin below the one it was written in. There is no depth limit
-        // to get wrong and no arena to size.
+        // IT TERMINATES because all three parts only ever decrease, in
+        // that order: the element moves toward the root; within one
+        // element the ceiling moves toward the UA origin, a `revert`
+        // only ever rolling back to an origin below the one it was
+        // written in; and within one origin the LAYER ceiling moves
+        // toward the first layer. A layer step leaves the origin ceiling
+        // where it is and an origin step clears the layer ceiling, so
+        // the three read as one number that falls. There is no depth
+        // limit to get wrong and no arena to size.
         // 
         // AN INHERITED PROPERTY WITH NO DECLARATION IS THE SAME CASE AS
         // `inherit`, which is why the two share a branch. §7.1 says the
@@ -131,14 +196,16 @@ public final class Computed {
         int inh = inherited(prop);
         int at = el;
         int ceiling = -1;
+        int lrank = -1;
         while (at >= 0) {
-            int row = pick(style, at, prop, ceiling);
+            int row = pick(style, at, prop, ceiling, lrank);
             if (row < 0) {
                 if (inh == 0) {
                     return cvInitial();
                 }
                 at = Dom.nodeAt(nodes, at, Dom.nfParent());
                 ceiling = -1;
+                lrank = -1;
             } else {
                 int w = svAt(style, row, vfWide());
                 if (w < 0) {
@@ -148,20 +215,38 @@ public final class Computed {
                     return cvInitial();
                 }
                 if (w == Values.wkRevertLayer()) {
-                    return cvUnresolved();
+                    int k = svAt(style, row, vfRank());
+                    if (layerBelow(style, at, prop, k) >= 0) {
+                        lrank = k;
+                    } else {
+                        int o = svAt(style, row, vfOrigin());
+                        if (below(o, ceiling) == 1) {
+                            ceiling = o;
+                            lrank = -1;
+                        } else {
+                            if (inh == 0) {
+                                return cvInitial();
+                            }
+                            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+                            ceiling = -1;
+                            lrank = -1;
+                        }
+                    }
                 }
                 if (w == Values.wkRevert()) {
                     int o = svAt(style, row, vfOrigin());
                     if (below(o, ceiling) == 1) {
                         ceiling = o;
+                        lrank = -1;
                     } else {
                         if (inh == 0) {
                             return cvInitial();
                         }
                         at = Dom.nodeAt(nodes, at, Dom.nfParent());
                         ceiling = -1;
+                        lrank = -1;
                     }
-                } else {
+                } else if (w != Values.wkRevertLayer()) {
                     if (w == Values.wkUnset()) {
                         if (inh == 0) {
                             return cvInitial();
@@ -169,6 +254,7 @@ public final class Computed {
                     }
                     at = Dom.nodeAt(nodes, at, Dom.nfParent());
                     ceiling = -1;
+                    lrank = -1;
                 }
             }
         }
@@ -204,6 +290,13 @@ public final class Computed {
         // Through the identity gate: a three-deep chain of elements and
         // every keyword resolved against it.
         // 
+        // THE RANKS ARE WRITTEN OUT AS NUMBERS, because what is under
+        // test here is the WALK. `cc-rank` packs the layer into the
+        // bottom thousand and `nome.cascade`'s own probe is what checks
+        // that it does; these are four ranks that share everything above
+        // the layer and sit at layers 12, 6 and 1 -- three layers of one
+        // origin, and one rank from a lower origin that shares nothing.
+        // 
         // THE TREE IS BUILT BY HAND rather than parsed, because what is
         // under test is the walk and a parser in the way would only add
         // another thing that could differ. Three nodes, each the child of
@@ -223,18 +316,28 @@ public final class Computed {
         int p = 0;
         while (p < 2) {
             nome.Port.cellsDrop(style, 0);
-            svAdd(style, 0, p, 2, 1, 0, 100, -1);
-            svAdd(style, 0, p, 2, 0, 0, 100, -1);
+            svAdd(style, 0, p, 2, 1, 0, 100, -1, 7180);
+            svAdd(style, 0, p, 2, 0, 0, 100, -1, 7180);
             int w = 0;
             while (w < 5) {
                 int n = svCount(style);
-                svAdd(style, 2, p, 2, 1, 0, 200, w);
-                svAdd(style, 2, p, 2, 0, 0, 200, w);
-                svAdd(style, 2, p, 1, 0, 0, 300, -1);
+                svAdd(style, 2, p, 2, 1, 0, 200, w, 7180);
+                svAdd(style, 2, p, 2, 0, 0, 200, w, 7180);
+                svAdd(style, 2, p, 2, 2, 0, 200, w, 7180);
+                svAdd(style, 2, p, 2, 2, 0, 201, -1, 7174);
+                svAdd(style, 2, p, 2, 2, 0, 202, -1, 7169);
+                svAdd(style, 2, p, 1, 0, 0, 300, -1, 5120);
                 acc = (acc * 31) + (cvSpecified(style, nodes, 2, p) + 3);
                 nome.Port.cellsDrop(style, n);
                 w += 1;
             }
+            int first = svCount(style);
+            svAdd(style, 2, p, 2, 1, 0, 400, Values.wkRevertLayer(), 7169);
+            svAdd(style, 2, p, 2, 0, 0, 400, Values.wkRevertLayer(), 7169);
+            svAdd(style, 2, p, 2, 2, 0, 400, Values.wkRevertLayer(), 7169);
+            svAdd(style, 2, p, 1, 0, 0, 300, -1, 5120);
+            acc = (acc * 17) + (cvSpecified(style, nodes, 2, p) + 3);
+            nome.Port.cellsDrop(style, first);
             acc = (acc * 31) + (cvSpecified(style, nodes, 2, p) + 3);
             acc = (acc * 7) + (cvSpecified(style, nodes, 1, p) + 3);
             acc = (acc * 5) + (cvSpecified(style, nodes, 0, p) + 3);

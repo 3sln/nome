@@ -54,6 +54,10 @@ func ctxLimit() int32 {
 	return 1023
 }
 
+func CcLayerSpan() int32 {
+	return 1024
+}
+
 func CcRank(origin int32, important int32, ctx int32, style int32, layer int32) int32 {
 	// Origin, importance, encapsulation context, the `style` attribute
 	// and the layer, packed so that a bigger rank wins.
@@ -99,7 +103,30 @@ func CcRank(origin int32, important int32, ctx int32, style int32, layer int32) 
 	}
 	var term int32 = ctxTerm(important, depth)
 	var lay int32 = layerTerm(important, slot)
-	return (((((CcPrecedence(origin, important) * 1024) + term) * 2) + style) * 1024) + lay
+	return (((((CcPrecedence(origin, important) * 1024) + term) * 2) + style) * CcLayerSpan()) + lay
+}
+
+func CcRankLayer(rank int32) int32 {
+	// The LAYER TERM packed into a rank -- its bottom slice.
+	//
+	// THE UNPACKING LIVES WHERE THE PACKING DOES, which is the whole
+	// reason these two are here rather than in `nome.computed`, their
+	// only caller: a rank is one number with four things in it and the
+	// arithmetic that puts them there should be the arithmetic that
+	// takes them out, or the two can drift a multiplier apart in
+	// silence.
+	return rank - ((rank / CcLayerSpan()) * CcLayerSpan())
+}
+
+func CcRankAbove(rank int32) int32 {
+	// Everything ABOVE the layer in a rank -- origin, importance,
+	// encapsulation context and the `style` attribute -- as one
+	// number. Two declarations share it exactly when they are in the
+	// same origin at the same importance in the same context and the
+	// same tier, WHICH IS THE SCOPE A CASCADE LAYER LIVES IN: layers
+	// are ordered within one of those and nowhere else, so this is
+	// the test for "could be a previous layer of the same thing".
+	return rank / CcLayerSpan()
 }
 
 func ctxTerm(important int32, depth int32) int32 {
@@ -372,6 +399,36 @@ func CcWinnerIn(cand *port.Cells, prop int32, origin int32) int32 {
 	for i < n {
 		if CandAt(cand, i, CfProp()) == prop {
 			if CandAt(cand, i, CfOrigin()) == origin {
+				if best == -1 {
+					best = i
+				} else if CcBeats(cand, i, best) == 1 {
+					best = i
+				}
+			}
+		}
+		i += 1
+	}
+	return best
+}
+
+func CcWinnerAt(cand *port.Cells, prop int32, rank int32) int32 {
+	// Which candidate wins this property AMONG THOSE OF ONE RANK, or
+	// -1 when no candidate has it.
+	//
+	// THIS IS `revert-layer`'S QUESTION AND NOTHING ELSE'S, and it is
+	// `cc-winner-in` one step down: a rank is an origin, an
+	// importance, a context, a tier AND a layer, so candidates that
+	// share one are exactly the declarations of one layer -- and the
+	// winner among them is what the cascade would answer if every
+	// later layer were taken away. The caller keeps one of these per
+	// rank, which is what lets the specified-value walk step back
+	// through the layers one at a time.
+	var n int32 = CandCount(cand)
+	var i int32 = 0
+	var best int32 = -1
+	for i < n {
+		if CandAt(cand, i, CfProp()) == prop {
+			if CandAt(cand, i, CfRank()) == rank {
 				if best == -1 {
 					best = i
 				} else if CcBeats(cand, i, best) == 1 {

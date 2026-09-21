@@ -318,6 +318,20 @@ func (e *Engine) cascade(d *Document) {
 					d.add(el, row, o, 0, w, cand)
 				}
 			}
+			// AND EACH LAYER'S OWN WINNER, which is `revert-layer`'s the
+			// way the origin's own winner is `revert`'s. A layer is a
+			// RANK, so one row per layer is one row per distinct rank.
+			for i := int32(0); i < cascade.CandCount(cand); i++ {
+				if cascade.CandAt(cand, i, cascade.CfProp()) != row {
+					continue
+				}
+				k := cascade.CandAt(cand, i, cascade.CfRank())
+				if cascade.CcWinnerAt(cand, row, k) != i {
+					continue
+				}
+				d.add(el, row, cascade.CandAt(cand, i, cascade.CfOrigin()),
+					2, i, cand)
+			}
 		}
 	}
 }
@@ -346,7 +360,7 @@ func (d *Document) add(el, row, origin, overall, w int32, cand *port.Cells) {
 	which := cascade.CandAt(cand, w, cascade.CfSheet())
 	decl := cascade.CandAt(cand, w, cascade.CfDecl())
 	computed.SvAdd(d.style, el, row, origin, overall, which, decl,
-		d.wideOf(which, decl))
+		d.wideOf(which, decl), cascade.CandAt(cand, w, cascade.CfRank()))
 }
 
 func (d *Document) wideOf(which, decl int32) int32 {

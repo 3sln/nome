@@ -388,18 +388,164 @@
    "vh": 38400
   },
   {
-   "name": "revert-layer is not resolved here",
+   "name": "revert-layer rolls back to the previous layer",
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
-     "css": "#c { color: revert-layer }",
+     "css": "@layer one, two; @layer one { #c { color: red } } @layer two { #c { color: revert-layer } }",
      "origin": "author",
      "ctx": 0
     }
    ],
    "on": "c",
    "want": {
-    "color": "?unresolved"
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "revert-layer rolls back to the NEAREST earlier layer",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer one, two, three; @layer one { #c { color: red } } @layer two { #c { color: green } } @layer three { #c { color: revert-layer } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "green"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "revert-layer skips a layer that declared nothing",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer one, two, three; @layer one { #c { color: red } } @layer three { #c { color: revert-layer } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "revert-layer steps back one layer at a time",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer one, two, three; @layer one { #c { color: red } } @layer two { #c { color: revert-layer } } @layer three { #c { color: revert-layer } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an unlayered revert-layer rolls back to the last layer",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer one; @layer one { #c { color: red } } #c { color: revert-layer }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "revert-layer with no layer below it is a revert",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { color: red }",
+     "origin": "user",
+     "ctx": 0
+    },
+    {
+     "css": "@layer one { #c { color: revert-layer } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "revert-layer with nothing below it at all inherits",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #c { color: revert-layer }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an important revert-layer rolls back to the LATER layer",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer one, two; @layer one { #c { color: revert-layer !important } } @layer two { #c { color: green !important } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "green"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an important unlayered revert-layer has no layer below it",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { color: red }",
+     "origin": "user",
+     "ctx": 0
+    },
+    {
+     "css": "@layer one { #c { color: green } } #c { color: revert-layer !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
    },
    "vw": 51200,
    "vh": 38400

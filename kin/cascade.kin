@@ -78,6 +78,8 @@
 
 (defn ^I32 ctx-limit [] (return 1023))
 
+(defn ^:pub ^I32 cc-layer-span [] (return 1024))
+
 (defn ^:pub ^I32 cc-rank [^I32 origin ^I32 important ^I32 ctx ^I32 style
                           ^I32 layer]
   (comment "Origin, importance, encapsulation context, the `style` attribute")
@@ -115,8 +117,29 @@
       (return (+ (* (+ (* (+ (* (cc-precedence origin important) 1024) term)
                           2)
                        style)
-                    1024)
+                    (cc-layer-span))
                  lay)))))
+
+(defn ^:pub ^I32 cc-rank-layer [^I32 rank]
+  (comment "The LAYER TERM packed into a rank -- its bottom slice.")
+  (comment "")
+  (comment "THE UNPACKING LIVES WHERE THE PACKING DOES, which is the whole")
+  (comment "reason these two are here rather than in `nome.computed`, their")
+  (comment "only caller: a rank is one number with four things in it and the")
+  (comment "arithmetic that puts them there should be the arithmetic that")
+  (comment "takes them out, or the two can drift a multiplier apart in")
+  (comment "silence.")
+  (return (- rank (* (quot rank (cc-layer-span)) (cc-layer-span)))))
+
+(defn ^:pub ^I32 cc-rank-above [^I32 rank]
+  (comment "Everything ABOVE the layer in a rank -- origin, importance,")
+  (comment "encapsulation context and the `style` attribute -- as one")
+  (comment "number. Two declarations share it exactly when they are in the")
+  (comment "same origin at the same importance in the same context and the")
+  (comment "same tier, WHICH IS THE SCOPE A CASCADE LAYER LIVES IN: layers")
+  (comment "are ordered within one of those and nowhere else, so this is")
+  (comment "the test for \"could be a previous layer of the same thing\".")
+  (return (quot rank (cc-layer-span))))
 
 (defn ^I32 ctx-term [^I32 important ^I32 depth]
   (comment "Deeper wins when it is important, shallower when it is not.")
@@ -366,6 +389,31 @@
     (while (< i n)
       (do (if (== (cand-at cand i (cf-prop)) prop)
             (if (== (cand-at cand i (cf-origin)) origin)
+              (if (== best -1)
+                (set best i)
+                (if (== (cc-beats cand i best) 1)
+                  (set best i)))))
+          (set i (+ i 1))))
+    (return best)))
+
+(defn ^:pub ^I32 cc-winner-at [^Cells cand ^I32 prop ^I32 rank]
+  (comment "Which candidate wins this property AMONG THOSE OF ONE RANK, or")
+  (comment "-1 when no candidate has it.")
+  (comment "")
+  (comment "THIS IS `revert-layer`'S QUESTION AND NOTHING ELSE'S, and it is")
+  (comment "`cc-winner-in` one step down: a rank is an origin, an")
+  (comment "importance, a context, a tier AND a layer, so candidates that")
+  (comment "share one are exactly the declarations of one layer -- and the")
+  (comment "winner among them is what the cascade would answer if every")
+  (comment "later layer were taken away. The caller keeps one of these per")
+  (comment "rank, which is what lets the specified-value walk step back")
+  (comment "through the layers one at a time.")
+  (let [^I32 n (cand-count cand)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 best -1]
+    (while (< i n)
+      (do (if (== (cand-at cand i (cf-prop)) prop)
+            (if (== (cand-at cand i (cf-rank)) rank)
               (if (== best -1)
                 (set best i)
                 (if (== (cc-beats cand i best) 1)

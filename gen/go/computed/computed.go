@@ -4,6 +4,7 @@
 package computed
 
 import (
+	"nome/cascade"
 	"nome/custom"
 	"nome/dom"
 	"nome/port"
@@ -15,12 +16,8 @@ func CvInitial() int32 {
 	return -1
 }
 
-func CvUnresolved() int32 {
-	return -2
-}
-
 func SvStride() int32 {
-	return 7
+	return 8
 }
 
 func VfEl() int32 {
@@ -51,6 +48,10 @@ func VfWide() int32 {
 	return 6
 }
 
+func VfRank() int32 {
+	return 7
+}
+
 func SvCount(style *port.Cells) int32 {
 	return port.CellsLen(style) / SvStride()
 }
@@ -59,7 +60,7 @@ func SvAt(style *port.Cells, r int32, f int32) int32 {
 	return port.CellsAt(style, (r*SvStride())+f)
 }
 
-func SvAdd(style *port.Cells, el int32, prop int32, origin int32, overall int32, which int32, decl int32, wide int32) int32 {
+func SvAdd(style *port.Cells, el int32, prop int32, origin int32, overall int32, which int32, decl int32, wide int32, rank int32) int32 {
 	// One row. The caller adds them in whatever order it likes: this
 	// arena is looked up by key, not walked in order, which is the
 	// difference between it and the candidate arena.
@@ -71,6 +72,7 @@ func SvAdd(style *port.Cells, el int32, prop int32, origin int32, overall int32,
 	port.CellsPush(style, which)
 	port.CellsPush(style, decl)
 	port.CellsPush(style, wide)
+	port.CellsPush(style, rank)
 	return r
 }
 
@@ -100,15 +102,72 @@ func SvFind(style *port.Cells, el int32, prop int32, origin int32, overall int32
 	return -1
 }
 
-func pick(style *port.Cells, el int32, prop int32, ceiling int32) int32 {
-	// The row this element's specified value should be read from: the
-	// cascade's winner when `ceiling` is negative, and otherwise the
-	// winner of the highest origin BELOW `ceiling`.
+func layerBelow(style *port.Cells, el int32, prop int32, rank int32) int32 {
+	// The winner of the nearest EARLIER cascade layer -- the same
+	// origin, the same importance, the same context and the same
+	// tier, one layer down -- or -1 when there is no layer below this
+	// one.
 	//
-	// THE CEILING IS WHAT `revert` MOVES. Nothing else uses it, and
-	// that is why it is a parameter rather than a field: a `revert` in
-	// the author origin asks this same question with the ceiling set
-	// to author, and gets the user origin's winner if there is one.
+	// "EARLIER" IS THE CASCADE'S OWN DIRECTION AND NOT THE
+	// STYLESHEET'S. `cc-rank` has already turned a layer slot into a
+	// term that a bigger number wins, which for an IMPORTANT
+	// declaration is the slot reversed -- so this reads `<` and gets
+	// the last-declared layer for a normal declaration and the
+	// first-declared one for an important one, with nothing here
+	// knowing that is what it did.
+	//
+	// AND UNLAYERED IS THE TOP SLOT, so a `revert-layer` written
+	// outside every layer rolls back to the last layer rather than
+	// to the previous origin. That is not a special case either: it
+	// is `ly-unlayered` being a number like any other, which is the
+	// same sentence the cascade order is already built on.
+	var above int32 = cascade.CcRankAbove(rank)
+	var lay int32 = cascade.CcRankLayer(rank)
+	var n int32 = SvCount(style)
+	var i int32 = 0
+	var best int32 = -1
+	var seen int32 = -1
+	for i < n {
+		if SvAt(style, i, VfOverall()) == 2 {
+			if SvAt(style, i, VfEl()) == el {
+				if SvAt(style, i, VfProp()) == prop {
+					var k int32 = SvAt(style, i, VfRank())
+					if cascade.CcRankAbove(k) == above {
+						var l int32 = cascade.CcRankLayer(k)
+						if l < lay {
+							if l > seen {
+								seen = l
+								best = i
+							}
+						}
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return best
+}
+
+func pick(style *port.Cells, el int32, prop int32, ceiling int32, lrank int32) int32 {
+	// The row this element's specified value should be read from: the
+	// cascade's winner when neither ceiling is set, the winner of the
+	// nearest earlier LAYER when `lrank` is, and otherwise the winner
+	// of the highest origin BELOW `ceiling`.
+	//
+	// THE CEILINGS ARE WHAT `revert` AND `revert-layer` MOVE. Nothing
+	// else uses them, and that is why they are parameters rather than
+	// fields: a `revert` in the author origin asks this same question
+	// with the ceiling set to author, and gets the user origin's
+	// winner if there is one.
+	//
+	// THE LAYER CEILING IS ASKED FIRST AND IGNORES THE OTHER, because
+	// a layer walk stays inside one origin by construction -- every
+	// row it can reach shares the reverting declaration's rank above
+	// the layer, and the origin is part of that.
+	if lrank >= 0 {
+		return layerBelow(style, el, prop, lrank)
+	}
 	if ceiling < 0 {
 		return SvFind(style, el, prop, -1, 1)
 	}
@@ -125,8 +184,8 @@ func pick(style *port.Cells, el int32, prop int32, ceiling int32) int32 {
 
 func CvSpecified(style *port.Cells, nodes *port.Cells, el int32, prop int32) int32 {
 	// The style row whose declaration is this element's specified value
-	// for this property, `cv-initial` when the answer is the property's
-	// initial value, or `cv-unresolved` for `revert-layer`.
+	// for this property, or `cv-initial` when the answer is the
+	// property's initial value.
 	//
 	// ONE LOOP FOR ALL OF IT, because every case is a move of the same
 	// two-part state -- which element, and which origin to look below:
@@ -137,12 +196,20 @@ func CvSpecified(style *port.Cells, nodes *port.Cells, el int32, prop int32) int
 	//   `initial`        stop, the initial value
 	//   `unset`          `inherit` or `initial`, by the property
 	//   `revert`         the same element, below this origin
+	//   `revert-layer`   the same element, below this LAYER -- and
+	//                    below this origin when there is no layer
+	//                    below, which is `revert` and is written as a
+	//                    fall-through into it rather than as a copy
 	//
-	// IT TERMINATES because both parts only ever decrease: the element
-	// moves toward the root, and within one element the ceiling moves
-	// toward the UA origin -- a `revert` can only be rolled back to an
-	// origin below the one it was written in. There is no depth limit
-	// to get wrong and no arena to size.
+	// IT TERMINATES because all three parts only ever decrease, in
+	// that order: the element moves toward the root; within one
+	// element the ceiling moves toward the UA origin, a `revert`
+	// only ever rolling back to an origin below the one it was
+	// written in; and within one origin the LAYER ceiling moves
+	// toward the first layer. A layer step leaves the origin ceiling
+	// where it is and an origin step clears the layer ceiling, so
+	// the three read as one number that falls. There is no depth
+	// limit to get wrong and no arena to size.
 	//
 	// AN INHERITED PROPERTY WITH NO DECLARATION IS THE SAME CASE AS
 	// `inherit`, which is why the two share a branch. §7.1 says the
@@ -152,14 +219,16 @@ func CvSpecified(style *port.Cells, nodes *port.Cells, el int32, prop int32) int
 	var inh int32 = inherited(prop)
 	var at int32 = el
 	var ceiling int32 = -1
+	var lrank int32 = -1
 	for at >= 0 {
-		var row int32 = pick(style, at, prop, ceiling)
+		var row int32 = pick(style, at, prop, ceiling, lrank)
 		if row < 0 {
 			if inh == 0 {
 				return CvInitial()
 			}
 			at = dom.NodeAt(nodes, at, dom.NfParent())
 			ceiling = -1
+			lrank = -1
 		} else {
 			var w int32 = SvAt(style, row, VfWide())
 			if w < 0 {
@@ -169,20 +238,38 @@ func CvSpecified(style *port.Cells, nodes *port.Cells, el int32, prop int32) int
 				return CvInitial()
 			}
 			if w == values.WkRevertLayer() {
-				return CvUnresolved()
+				var k int32 = SvAt(style, row, VfRank())
+				if layerBelow(style, at, prop, k) >= 0 {
+					lrank = k
+				} else {
+					var o int32 = SvAt(style, row, VfOrigin())
+					if below(o, ceiling) == 1 {
+						ceiling = o
+						lrank = -1
+					} else {
+						if inh == 0 {
+							return CvInitial()
+						}
+						at = dom.NodeAt(nodes, at, dom.NfParent())
+						ceiling = -1
+						lrank = -1
+					}
+				}
 			}
 			if w == values.WkRevert() {
 				var o int32 = SvAt(style, row, VfOrigin())
 				if below(o, ceiling) == 1 {
 					ceiling = o
+					lrank = -1
 				} else {
 					if inh == 0 {
 						return CvInitial()
 					}
 					at = dom.NodeAt(nodes, at, dom.NfParent())
 					ceiling = -1
+					lrank = -1
 				}
-			} else {
+			} else if w != values.WkRevertLayer() {
 				if w == values.WkUnset() {
 					if inh == 0 {
 						return CvInitial()
@@ -190,6 +277,7 @@ func CvSpecified(style *port.Cells, nodes *port.Cells, el int32, prop int32) int
 				}
 				at = dom.NodeAt(nodes, at, dom.NfParent())
 				ceiling = -1
+				lrank = -1
 			}
 		}
 	}
@@ -228,6 +316,13 @@ func Probe(style *port.Cells, nodes *port.Cells) int32 {
 	// Through the identity gate: a three-deep chain of elements and
 	// every keyword resolved against it.
 	//
+	// THE RANKS ARE WRITTEN OUT AS NUMBERS, because what is under
+	// test here is the WALK. `cc-rank` packs the layer into the
+	// bottom thousand and `nome.cascade`'s own probe is what checks
+	// that it does; these are four ranks that share everything above
+	// the layer and sit at layers 12, 6 and 1 -- three layers of one
+	// origin, and one rank from a lower origin that shares nothing.
+	//
 	// THE TREE IS BUILT BY HAND rather than parsed, because what is
 	// under test is the walk and a parser in the way would only add
 	// another thing that could differ. Three nodes, each the child of
@@ -247,18 +342,28 @@ func Probe(style *port.Cells, nodes *port.Cells) int32 {
 	var p int32 = 0
 	for p < 2 {
 		port.CellsDrop(style, 0)
-		SvAdd(style, 0, p, 2, 1, 0, 100, -1)
-		SvAdd(style, 0, p, 2, 0, 0, 100, -1)
+		SvAdd(style, 0, p, 2, 1, 0, 100, -1, 7180)
+		SvAdd(style, 0, p, 2, 0, 0, 100, -1, 7180)
 		var w int32 = 0
 		for w < 5 {
 			var n int32 = SvCount(style)
-			SvAdd(style, 2, p, 2, 1, 0, 200, w)
-			SvAdd(style, 2, p, 2, 0, 0, 200, w)
-			SvAdd(style, 2, p, 1, 0, 0, 300, -1)
+			SvAdd(style, 2, p, 2, 1, 0, 200, w, 7180)
+			SvAdd(style, 2, p, 2, 0, 0, 200, w, 7180)
+			SvAdd(style, 2, p, 2, 2, 0, 200, w, 7180)
+			SvAdd(style, 2, p, 2, 2, 0, 201, -1, 7174)
+			SvAdd(style, 2, p, 2, 2, 0, 202, -1, 7169)
+			SvAdd(style, 2, p, 1, 0, 0, 300, -1, 5120)
 			acc = (acc * 31) + (CvSpecified(style, nodes, 2, p) + 3)
 			port.CellsDrop(style, n)
 			w += 1
 		}
+		var first int32 = SvCount(style)
+		SvAdd(style, 2, p, 2, 1, 0, 400, values.WkRevertLayer(), 7169)
+		SvAdd(style, 2, p, 2, 0, 0, 400, values.WkRevertLayer(), 7169)
+		SvAdd(style, 2, p, 2, 2, 0, 400, values.WkRevertLayer(), 7169)
+		SvAdd(style, 2, p, 1, 0, 0, 300, -1, 5120)
+		acc = (acc * 17) + (CvSpecified(style, nodes, 2, p) + 3)
+		port.CellsDrop(style, first)
 		acc = (acc * 31) + (CvSpecified(style, nodes, 2, p) + 3)
 		acc = (acc * 7) + (CvSpecified(style, nodes, 1, p) + 3)
 		acc = (acc * 5) + (CvSpecified(style, nodes, 0, p) + 3)

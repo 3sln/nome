@@ -3118,8 +3118,8 @@ live with it.
 ### Cascade and resolve
 - [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
   computed values. `kin/cascade.kin`, `kin/layers.kin`, `kin/computed.kin`,
-  `kin/shorthand.kin`, `bb cascade` — 57 of 57, `bb computed` — 69 of 69,
-  `bb absolute` — 33 of 33.
+  `kin/shorthand.kin`, `bb cascade` — 70 of 70, `bb computed` — 102 of 102,
+  `bb absolute` — 41 of 41.
   - [x] **A candidate arena, and one forward pass rather than a sort.** Every
     applying declaration is appended as a five-cell row
     `(prop, sheet, decl, rank, spec)` and `cc-winner` walks it once. A sort
@@ -3177,8 +3177,12 @@ live with it.
     - [ ] **`@import … layer(name)`**, which declares a layer from the
       importing sheet. Nothing follows an `@import` yet, so there is no
       imported sheet to put in one — P2.20's.
-    - [ ] **`revert-layer`**, which is a value rather than an ordering and
-      belongs with `revert`, below.
+    - [x] **`revert-layer`**, which is a value rather than an ordering and
+      so is answered with `revert`, below. What the cascade owes it is
+      `cc-winner-at` — the winner among the candidates of one RANK, which
+      is one layer's own winner the way `cc-winner-in` is one origin's —
+      and `cc-rank-layer`/`cc-rank-above`, which unpack a rank WHERE IT IS
+      PACKED so the multiplier cannot drift between the two.
   - [x] **The inline `style` attribute as a candidate source.**
     `sheet/build-style` parses an attribute value as a DECLARATION LIST into
     one selectorless rule, and `cc-inline` collects it with the style bit set
@@ -3192,7 +3196,7 @@ live with it.
     and a host reusing one set of arenas would otherwise re-run the previous
     sheet's jobs against the new sheet's tokens.
   - [~] **Inheritance and the SPECIFIED value.** `kin/computed.kin`,
-    `bb computed`, `test/computed/` — 28 of 28. The cascade names a winning
+    `bb computed`, `test/computed/` — 102 of 102. The cascade names a winning
     declaration; §7 turns that into a specified value, and it is one walk
     with a two-part state — which element, and which origin to look below.
     See D202, D203, D204.
@@ -3211,13 +3215,31 @@ live with it.
       assumed.** Mutating it to inclusive did not turn the gate red, it made
       it HANG, because `revert` found its own declaration again forever. A
       gate that hangs says less than one that fails.
-    - [ ] **`revert-layer`**, which `cv-specified` answers `cv-unresolved`
-      for. It rolls back to a previous cascade LAYER and the style arena
-      carries the winner per ORIGIN, so answering it needs the winner per
-      layer. Said out loud rather than approximated as `unset`; the corpus
-      has the row.
-    - [~] **The COMPUTED value.** `bb absolute`, `test/absolute/` — 33 of
-      33, and **the first gate that goes end to end**: a document and
+    - [x] **`revert-layer`**, AND IT IS `revert` WITH ONE DIMENSION
+      SWAPPED. CSS Cascading 5 says it "rolls back the cascade similar to
+      `revert`, except it works by cascade layer rather than by cascade
+      origin", and that sentence is the implementation: the walk gained a
+      SECOND CEILING, on the layer rather than on the origin, and the two
+      moves are the same move. `cv-unresolved` is gone — nothing answers
+      it any more. `bb computed` — **102 of 102**, nine new rows.
+      - **A LAYER IS NOT A NUMBER THE CASCADE KEEPS.** It is the bottom
+        thousand of the RANK, so "the winner of one layer" is the winner
+        of one rank, and the style arena keeps a third kind of row — one
+        per distinct rank — exactly as it already keeps one per origin.
+      - **AND THE KEYWORD NEEDED NO SPECIAL CASE FOR EITHER OF THE TWO
+        THINGS THAT LOOK LIKE ONE.** Unlayered styles are the TOP layer
+        slot and `cc-rank` REVERSES the slot for an important
+        declaration — both already there for the cascade's own ordering —
+        so "the previous layer" is `<` on the rank's bottom slice, and an
+        unlayered `revert-layer` rolls back to the last layer while an
+        important one rolls back to the LATER-written layer, with nothing
+        in the walk knowing that unlayered styles or `!important` exist.
+      - **VERIFIED BY TWO MUTATIONS**: answering it as `revert` — the
+        plausible shortcut, and what the code did before — turns six of
+        the nine red and leaves the three that genuinely are a `revert`;
+        answering it as `unset` turns eight red.
+    - [~] **The COMPUTED value.** `bb absolute`, `test/absolute/` — 41 of
+      41, and **the first gate that goes end to end**: a document and
       stylesheets in, a number of pixels out. See D208, D209.
       - [x] **`cssvalues/ctx-fill`**, which derives the three font-relative
         units CSS Values 4 gives a stated fallback for — `ex` and `ch` are
@@ -3290,7 +3312,7 @@ live with it.
   - [ ] **Transitions and animations as origins.** Named here so the rank's
     origin field is known to be short, not because nome runs either.
 - [~] **P2.18 — Custom properties** and substitution. `kin/custom.kin`,
-  covered by `bb computed` — 94 of 94. See D214, D215.
+  covered by `bb computed` — 102 of 102. See D214, D215.
   - [x] **A custom property cascades BY NAME.** `propname/property-row`
     answers -1 for a name with no row, which is right for `colr` and wrong
     for `--a`: every custom property would share the key -1. The names are
@@ -5935,6 +5957,7 @@ would rather kin stayed still).
 | [ ] | D468 | `contrast-color()` IS TWO SENTENCES OF SPECIFICATION AND A CHOICE, AND THE CHOICE IS NAMED RATHER THAN HIDDEN | css-color-5 §8 says the answer is WHITE OR BLACK, whichever contrasts more with the argument used as a background, and WHITE when the two contrast equally -- and then says `The precise color contrast algorithm for determining whether to output a light or dark color is UA-defined at this level`. WPT says the same thing from the other end by accepting EITHER answer for every one of its seventeen rows. SO THE FUNCTION IS IMPLEMENTABLE AND THE CORPUS IS NOT A GATE, which is the split this item had already reasoned to and had left as a conditional: a corpus that cannot be failed is not a gate, and D430 says a file yielding nothing does not belong in `wpt/`. WHAT WAS NEW IS THAT AN ENGINE WHICH REFUSES `contrast-color(red)` IS REFUSING A VALID DECLARATION, which is worse than choosing an algorithm and saying so. THE ALGORITHM IS WCAG 2.1 §1.4.3's CONTRAST RATIO, and §8 advises against exactly that -- `UAs are advised to not simply use the WCAG 2.1 ... algorithm, as it has several known issues` -- in the SAME BREATH as requiring that the answer still meet it for AA large text. It is chosen because it is the only algorithm anyone has written down that the specification also names as the floor: a choice that satisfies the stated requirement, taken in the absence of a stated preference, and recorded so that a better one replaces it rather than surprising someone. AND TWO THINGS FELL OUT THAT ARE WORTH THE RECORD. (a) THE LUMINANCE NEEDED NO ARITHMETIC: WCAG's relative luminance is `0.2126R + 0.7152G + 0.0722B` over linear-light sRGB, and those three numbers ARE the middle row of `nome.cxtable`'s sRGB-to-XYZ, so the luminance is the Y of CIE XYZ and `cv-convert` already answers it. (b) AND THE COMPARISON IS EXACT WITH NO SQUARE ROOT: white wins when `1.05/(L + 0.05) >= (L + 0.05)/0.05`, which rearranges to `(20L + one)^2 <= 21·one^2` -- integers throughout, and the TIE FALLS TO WHITE because the inequality is not strict, which is css-color-5's own tie-break arrived at rather than special-cased. The gate scores what is actually constrained over the corpus's own seventeen inputs: black or white, the tie, and the floor, which is met at worst at 5.32 to one where AA large text is 3. Two of the seventeen are named rather than dropped -- `currentcolor` is the cascade's question and `buttonface` is a system colour this build does not have |
 | [ ] | D469 | TWELVE MATH FUNCTIONS EXISTED WITH NO CALLER, AND THE GAP WAS A NAME TABLE | `nome.mathfn` has had `sqrt`, `pow`, `hypot`, `exp`, `log` and the six trigonometric functions since D422, gated at `bb mathfn` and measured -- and `calc(sin(pi / 4) * 100)` was refused, because `math-name` knew nine OTHER function names and stopped. The arithmetic was there; the way in was not. THE DEFERRAL IN `extract.py` SAID `which the math layer does not have`, WHICH WAS FALSE, and it went uncorrected through two sessions because nothing asks a deferral to justify itself. A deferral is a claim like any other and this roadmap's own rule -- an exclusion that is invisible is a corpus chosen to agree with the implementation -- applies to the REASON and not only to the count. WHAT THE WIRING ACTUALLY COST is twelve opcodes, twelve name comparisons that all fit the four- and five-code-point helpers already in the file, four arity entries, and five evaluators. THE SCALE CROSSING IS THE INTERESTING PART AND IS NOT THE LIMIT: `nome.mathfn` works at 65536 because `nome.trig` and `nome.pow` do and the value layer works at a million, so 65536 resolves 1.5e-5 where a million resolves 1e-6 -- and mathfn's own measured error is 3.8e-4 for a sine, TWENTY TIMES the crossing. Saying which of the two is the limit is what SPEC §7.1 rule 1 asks of a module that mixes scales. AND THE SORTS ARE THE OTHER HALF: §10.4 says a trigonometric function reads a NUMBER as radians and an ANGLE as itself, which is the only place in `nome.cssvalues` where a sort chooses a CONVERSION rather than a result, and §10.5's inverses take a number and answer an angle -- so `acos(1) + 5` is invalid for the right reason, an angle plus a number, and was first time. TEN OF THE CORPUS'S TWELVE ROWS PASSED IMMEDIATELY AND THE OTHER TWO REACHED AN OPEN ITEM: `sin(l * (50rad / 50))` is `sin(50rad)`, fifty radians is 2864.79 degrees, and an angle is carried in degrees at a million where an i32 stops at 2147 -- so the multiplication clamps at 1200 before the sine sees it. That is P2.11's `A large rotation`, which has been open since the angle sort arrived and now has a corpus that reaches it |
 | [ ] | D470 | THE BOUNDARY THAT WAS NOT THERE: `hypot()` AND `atan2()` ARE SCALE-FREE AND THE CROSSING WAS PURE LOSS | The item said a length could not go through `hypot()` or `atan2()` because `nome.mathfn` works at 65536 and a length is carried at a sixty-fourth of a pixel, so crossing THAT would be a different boundary with a different domain. The premise was right and the conclusion was wrong: THERE IS NO CROSSING TO MAKE. `hypot()` is homogeneous of degree one -- the square root of a sum of squares scales exactly as its arguments do -- and `atan2()` reads an angle off a RATIO, `tg-atan2` bisecting against the sine table on the SIGN OF A CROSS PRODUCT, which does not care how large the two are, only how they compare. So both take their arguments in whatever scale they arrived in and answer in it. §10.7's own example is exact as a result: `hypot(30px, 40px)` is 3200 sixty-fourths of a pixel, not 3199 and not 3201. AND IT IS FIFTEEN TIMES MORE ACCURATE FOR A PLAIN NUMBER, which is the part worth keeping: the crossing to 65536 and back had been pure loss for the case it was written for, a million being finer than 65536 and the arithmetic in between needing neither. `pow()` genuinely cannot, because an exponent has no unit to be homogeneous in, and that asymmetry is now the comment that separates the two. THE OTHER HALF IS A REFUSAL: a mixture of sorts -- `hypot(1px, 2)`, `atan2(1px, 1)` -- is invalid, because a ratio of a length to a number is not an angle and a length and a number have no common square. THE LESSON IS THE SHAPE OF THE FIRST ANSWER. `mf-down` and `mf-up` were written for `sin()` and `pow()`, which do need them, and then applied to every function in the group because that is what a boundary looks like once it exists. Asking which functions actually need it is a question nobody asks of a helper that already works |
+| [ ] | D471 | `revert-layer` IS `revert` WITH ONE DIMENSION SWAPPED, AND A LAYER IS THE BOTTOM THOUSAND OF THE RANK | The line said `revert-layer` could not be answered because it rolls back to a previous cascade LAYER and the style arena carries the winner per ORIGIN. That was a true statement of what was missing and it made the job sound bigger than it was. CSS Cascading 5 defines the keyword in one sentence -- it "rolls back the cascade similar to `revert`, except it works by cascade layer rather than by cascade origin" -- and that sentence IS the implementation: `cv-specified` gained a SECOND CEILING, on the layer instead of on the origin, and the two moves are one move a dimension apart. When the layer dimension runs out the origin one is what is left, which is the spec's own fallback and is written as a fall-through into the `revert` arm rather than as a copy of it. THE PART WORTH RECORDING IS WHERE A LAYER LIVES: it is not a number the cascade keeps beside the rank, it IS the rank -- `cc-rank` packs origin, importance, context, the `style` tier and the layer into one comparable integer, and the layer is its bottom thousand. So "the winner of one layer" is the winner of one RANK, `cc-winner-at` is `cc-winner-in` one step down, and the style arena keeps a third kind of row, one per distinct rank, exactly as it already keeps one per origin. The unpacking (`cc-rank-layer`, `cc-rank-above`) lives in `nome.cascade` beside the packing, because a multiplier in two files is a multiplier that can drift. AND THE TWO CASES THAT LOOK LIKE SPECIAL CASES ARE NOT. Unlayered styles are the TOP layer slot, so a `revert-layer` written outside every layer rolls back to the LAST layer rather than to the previous origin; and `cc-rank` reverses the slot for an important declaration, so an important `revert-layer` rolls back to the LATER-written layer. Both fall out of `<` on the bottom slice, and nothing in the walk knows that unlayered styles or `!important` exist -- which is the same sentence the cascade's ordering was already built on. Nine corpus rows, `bb computed` 102 of 102, and both shortcuts measured: answering it as `revert` turns six of the nine red, answering it as `unset` turns eight |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
 | [ ] | D243 | 6.4's MAPPING IS A TABLE AND NOT A SET OF RULES, and 6.3's prose is the trap that proves it | The prose says the line-relative "top" usually corresponds to the block-start side but not always: in Mongolian typesetting, and so by default in `vertical-lr`, it corresponds to the block-END side. A careful reader stops there and writes the rule -- and the table then says `vertical-lr`'s `over` is `right`, its block-end side, while `sideways-lr`'s is `left`, its block-START side, though the prose reads exactly the same way for both. A rule derived from 6.3 gets one of the two wrong whichever way it is written. So the mapping is generated from the vendored spec, ten terms over five modes and two directions, and the mutation that makes `vertical-lr`'s `over` agree with its `block-start` -- which is what the prose alone gives -- turns four rows red. THE COLSPANS CARRY THE MEANING: a row whose answer does not vary across a mode's two directions writes one cell spanning both, so reading the cells in order without expanding them gives `block-start` three answers for four modes. And the markup has no closing tags, HTML making `</td>` optional, so a cell runs to the next cell's start tag |

@@ -232,8 +232,11 @@ nothing else, which is how it was checked.
 - **`@import … layer(name)`**, which declares a layer from the importing
   sheet. Nothing follows an `@import` yet, so there is no imported sheet to
   put in one — P2.20's.
-- **`revert-layer`**, which is a value rather than an ordering and belongs
-  with `revert`.
+- **`revert-layer`**, which is a value rather than an ordering and so is
+  answered where `revert` is — `test/computed/README.md` has its nine rows.
+  What the cascade owes it is `cc-winner-at`, the winner among the
+  candidates of one RANK, which is one layer's own winner the way
+  `cc-winner-in` is one origin's.
 - **Transitions and animations**, which are origins in their own right.
 - **`inherit`, `initial`, `unset` and `revert`**, which are the step *after*
   this one: the cascade names a winning declaration, and turning that into a
