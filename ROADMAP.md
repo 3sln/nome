@@ -2095,11 +2095,25 @@ live with it.
             file has needed that device (D428, D432) and the same
             sentence each time: **a corpus of valid values cannot show
             what is refused.**
+      - [ ] **The conversions**, which everything below now waits on:
+        Lab↔XYZ↔sRGB and the OKLab pair, needing a cube root and the
+        transfer function's 2.4 power. `nome.pow` has both to 0.000301,
+        and SPEC §7.1 governs. This is the first colour work in the
+        phase that is arithmetic rather than parsing.
       - [ ] The four genuinely fuzzy files — `color-mix()`, relative
         colour syntax, powerless components, and the `-none` file whose
         678 rows are the first two — which need the conversions AND a
         gate that says whether it is bounding an error or settling one.
-      - [ ] `contrast-color()`, 3KB and using neither helper.
+      - [ ] `contrast-color()`, 3KB — **and its rows do not constrain the
+        answer**, which its own header says: *"As the algorithm for
+        determining contrast is not defined, all computed values can
+        validly be either `rgb(0, 0, 0)` or `rgb(255, 255, 255)`."* Every
+        one of its seventeen expectations is that two-element list, so a
+        coin flip scores 17 of 17. It also asks about `background-color`
+        rather than `color`, which is why `rows_of` would not see it
+        anyway. If it is ever vendored it must be vendored as what it is
+        — a VALIDITY corpus — and counted somewhere that does not read
+        like conformance. D375 again, stated this time by WPT itself.
       - [ ] The conversions themselves, on `nome.pow`'s roots — needed for
         `color-mix()`, relative colour syntax and painting, and **not** for
         the 128 or the 468.
