@@ -514,7 +514,14 @@ func csswByte(which int32, k int32) int32 {
 	if which == 4 {
 		return revertLayerByte(k)
 	}
-	return defaultByte(k)
+	if which == 5 {
+		return defaultByte(k)
+	}
+	// AND `currentcolor` IS THE SEVENTH WORD AND NOT THE SIXTH
+	// KEYWORD. It is spelled here because this is where the spellings
+	// are, and `which-wide-on` is the only thing that asks for it --
+	// on the `color` property and nowhere else.
+	return currentByte(k)
 }
 
 func csswLen(which int32) int32 {
@@ -533,7 +540,47 @@ func csswLen(which int32) int32 {
 	if which == 4 {
 		return 12
 	}
-	return 7
+	if which == 5 {
+		return 7
+	}
+	return 12
+}
+
+func currentByte(k int32) int32 {
+	if k == 0 {
+		return 99
+	}
+	if k == 1 {
+		return 117
+	}
+	if k == 2 {
+		return 114
+	}
+	if k == 3 {
+		return 114
+	}
+	if k == 4 {
+		return 101
+	}
+	if k == 5 {
+		return 110
+	}
+	if k == 6 {
+		return 116
+	}
+	if k == 7 {
+		return 99
+	}
+	if k == 8 {
+		return 111
+	}
+	if k == 9 {
+		return 108
+	}
+	if k == 10 {
+		return 111
+	}
+	return 114
 }
 
 func revertLayerByte(k int32) int32 {
@@ -758,6 +805,48 @@ func WhichWide(b []byte, toks *port.Cells, t int32) int32 {
 			return w
 		}
 		w += 1
+	}
+	return -1
+}
+
+func WhichWideOn(b []byte, toks *port.Cells, t int32, prop int32, colorProp int32) int32 {
+	// WHICH CSS-wide keyword the token at `t` is when it is written
+	// on `prop`, or -1. The five are the five wherever they appear;
+	// the sixth word is `currentcolor`, and it counts only on
+	// `color`.
+	//
+	// CSS COLOR 4 §6.2: `currentcolor` represents the value of the
+	// `color` property ON THE SAME ELEMENT -- which on `color`
+	// itself would be a definition of itself, so both Color 3 and
+	// Color 4 say it is treated as `color: inherit`. Answering
+	// `inherit` HERE rather than carrying a sixth code is the same
+	// sentence said once: nothing downstream learns a rule it could
+	// then get wrong.
+	//
+	// AND ON EVERY OTHER PROPERTY IT IS NOT A CASCADE KEYWORD AT
+	// ALL, which is the half the two specs disagree about. Color 4
+	// resolves it at USED-VALUE time -- "its used value is
+	// determined by resolving color values" -- so it computes to
+	// ITSELF and travels the cascade as an ordinary value. Color 3
+	// made the computed value the computed `color`, which would
+	// make an inheriting child resolve its PARENT'S colour rather
+	// than its own. Color 4 is the reading, and the difference is
+	// observable: `#a { color: red; caret-color: currentcolor }`
+	// over a child with `color: blue` is the child's blue and not
+	// the parent's red.
+	var w int32 = WhichWide(b, toks, t)
+	if w >= 0 {
+		return w
+	}
+	if prop != colorProp {
+		return -1
+	}
+	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+		return -1
+	}
+	var at int32 = port.CellsAt(toks, t+1)
+	if spelledIs(b, at, at+port.CellsAt(toks, t+2), 6) == 1 {
+		return WkInherit()
 	}
 	return -1
 }

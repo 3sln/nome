@@ -143,7 +143,8 @@ func (b built) wide(d int32) int32 {
 	if first < 0 || count != 1 {
 		return -1
 	}
-	return values.WhichWide(b.src, b.toks, first)
+	return values.WhichWideOn(b.src, b.toks, first,
+		sheet.DeclAt(b.decls, d, sheet.DfProp()), colorRow())
 }
 
 func main() {

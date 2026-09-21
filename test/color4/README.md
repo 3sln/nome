@@ -148,7 +148,10 @@ sees is a corpus chosen to agree with the implementation.
 * **`currentcolor`**, whose expectation is the *inherited* colour: the
   container sets `color: rgb(255, 0, 0)` and the row asks what that computes
   to. `parse-color` answers `currentcolor`, correctly; the question is the
-  cascade's.
+  cascade's — and it is **answered there**. `test/absolute` transcribes this
+  row into a document, because only a document has the container the row is
+  really about, and resolving it here would be the harness applying the rule
+  rather than the engine.
 * **`var()`**, which needs custom property substitution (P2.18).
 
 **One row found a real divergence rather than a gap.** `rgb(0% 0 0% / …)`

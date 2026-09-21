@@ -16,7 +16,7 @@ here as the wrong number.
   "on": "c", "vw": 51200, "vh": 38400, "want": { "width": "40.000px" } }
 ```
 
-`bb absolute` exits non-zero on any failure. 63 cases, 66 assertions.
+`bb absolute` exits non-zero on any failure. 67 cases, 71 assertions.
 
 The viewport is in **1/64 of a pixel**, which is the engine's unit throughout,
 so `51200` is 800px. Answers are printed to three decimal places — enough to
@@ -217,6 +217,34 @@ A value that is neither a length, a number, a colour nor a lone ident is
 still `?no length`: `b.ident` takes one IDENT token and nothing else, so
 `10px 20px` does not become text, and a corpus row cannot pass by echoing
 what was written.
+
+## `currentcolor`, where two specs disagree
+
+CSS Color 3 made the *computed* value of `currentcolor` the computed value of
+`color`. CSS Color 4 does not: "its used value is determined by resolving
+color values", so it **computes to itself** and is resolved at used-value
+time. The difference is observable, and it is which colour an inheriting child
+resolves — its own or its parent's.
+
+**Color 4 is the reading**, and `which-wide-on` is where it is written.
+
+| case | what it says |
+| --- | --- |
+| `currentcolor on color itself is inherit` | the one case both specs agree on, and WPT's own row transcribed into a document |
+| `currentcolor on color with nothing above it is the initial value` | the inherit walk runs to the top and lands on `canvastext` |
+| `currentcolor on any other property computes to itself` | Color 4's rule, said out loud |
+| `and an inheriting child keeps the keyword, not the parent's colour` | `#a { color: red; caret-color: currentcolor }` over a child with `color: blue` — Color 3 would have frozen red here |
+
+`currentcolor` on `color` itself would be a definition of itself, which is why
+both specs make it `inherit` — and answering `inherit` in `which-wide-on`,
+rather than carrying a sixth keyword code, is that sentence said once: nothing
+downstream learns a rule it could then get wrong. Mutating the property test
+off turns two rows red.
+
+**`test/color4` still defers its three `currentcolor` rows**, and that is the
+right place for them to stay: the value layer has no document, so resolving
+them there would be the harness applying the rule rather than the engine.
+The rows are asked here instead.
 
 ## What it does not cover
 

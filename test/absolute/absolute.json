@@ -1084,6 +1084,75 @@
    "want": {
     "color": "rgb(0, 0, 0)"
    }
+  },
+  {
+   "name": "currentcolor on color itself is inherit",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: rgb(255, 0, 0) } #c { color: currentcolor }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "rgb(255, 0, 0)"
+   }
+  },
+  {
+   "name": "currentcolor on color with nothing above it is the initial value",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { color: currentcolor }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "canvastext"
+   }
+  },
+  {
+   "name": "currentcolor on any other property computes to itself",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { background-color: currentcolor }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "background-color": "currentcolor"
+   }
+  },
+  {
+   "name": "and an inheriting child keeps the keyword, not the parent's colour",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red; caret-color: currentcolor } #c { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "caret-color": "currentcolor",
+    "color": "rgb(0, 0, 255)"
+   }
   }
  ]
 }

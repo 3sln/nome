@@ -52222,7 +52222,7 @@
 ]
 }
 ],
-"`currentcolor`, whose answer is the inherited colour": [
+"`currentcolor`, whose answer is the inherited colour -- asked of a document in `bb absolute`": [
 {
 "in": "currentColor",
 "want": [

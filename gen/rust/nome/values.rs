@@ -453,7 +453,14 @@ pub(crate) fn cssw_byte(which: i32, k: i32) -> i32 {
     if which == 4 {
         return revert_layer_byte(k);
     }
-    return default_byte(k);
+    if which == 5 {
+        return default_byte(k);
+    }
+    // AND `currentcolor` IS THE SEVENTH WORD AND NOT THE SIXTH
+    // KEYWORD. It is spelled here because this is where the spellings
+    // are, and `which-wide-on` is the only thing that asks for it --
+    // on the `color` property and nowhere else.
+    return current_byte(k);
 }
 pub(crate) fn cssw_len(which: i32) -> i32 {
     if which == 0 {
@@ -471,7 +478,46 @@ pub(crate) fn cssw_len(which: i32) -> i32 {
     if which == 4 {
         return 12;
     }
-    return 7;
+    if which == 5 {
+        return 7;
+    }
+    return 12;
+}
+pub(crate) fn current_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 99;
+    }
+    if k == 1 {
+        return 117;
+    }
+    if k == 2 {
+        return 114;
+    }
+    if k == 3 {
+        return 114;
+    }
+    if k == 4 {
+        return 101;
+    }
+    if k == 5 {
+        return 110;
+    }
+    if k == 6 {
+        return 116;
+    }
+    if k == 7 {
+        return 99;
+    }
+    if k == 8 {
+        return 111;
+    }
+    if k == 9 {
+        return 108;
+    }
+    if k == 10 {
+        return 111;
+    }
+    return 114;
 }
 pub(crate) fn revert_layer_byte(k: i32) -> i32 {
     if k == 0 {
@@ -681,6 +727,47 @@ pub fn which_wide(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
             return w;
         }
         w += 1;
+    }
+    return -1;
+}
+pub fn which_wide_on(b: &[u8], toks: &mut crate::port::Cells, t: i32, prop: i32, color_prop: i32) -> i32 {
+    // WHICH CSS-wide keyword the token at `t` is when it is written
+    // on `prop`, or -1. The five are the five wherever they appear;
+    // the sixth word is `currentcolor`, and it counts only on
+    // `color`.
+    // 
+    // CSS COLOR 4 §6.2: `currentcolor` represents the value of the
+    // `color` property ON THE SAME ELEMENT -- which on `color`
+    // itself would be a definition of itself, so both Color 3 and
+    // Color 4 say it is treated as `color: inherit`. Answering
+    // `inherit` HERE rather than carrying a sixth code is the same
+    // sentence said once: nothing downstream learns a rule it could
+    // then get wrong.
+    // 
+    // AND ON EVERY OTHER PROPERTY IT IS NOT A CASCADE KEYWORD AT
+    // ALL, which is the half the two specs disagree about. Color 4
+    // resolves it at USED-VALUE time -- "its used value is
+    // determined by resolving color values" -- so it computes to
+    // ITSELF and travels the cascade as an ordinary value. Color 3
+    // made the computed value the computed `color`, which would
+    // make an inheriting child resolve its PARENT'S colour rather
+    // than its own. Color 4 is the reading, and the difference is
+    // observable: `#a { color: red; caret-color: currentcolor }`
+    // over a child with `color: blue` is the child's blue and not
+    // the parent's red.
+    let w: i32 = which_wide(b, toks, t);
+    if w >= 0 {
+        return w;
+    }
+    if prop != color_prop {
+        return -1;
+    }
+    if crate::port::cells_at(toks, t) != ct_ident() {
+        return -1;
+    }
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    if spelled_is(b, at, at + crate::port::cells_at(toks, t + 2), 6) == 1 {
+        return wk_inherit();
     }
     return -1;
 }

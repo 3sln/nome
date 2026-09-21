@@ -34,8 +34,11 @@ with the implementation. The categories:
     cascade's resolution context and therefore P2.17.
   * `currentcolor`, whose expectation is the INHERITED colour and not a parse
     -- the container sets `color: rgb(255, 0, 0)` and the row asks what that
-    computes to. `parse-color` answers `currentcolor`, correctly, and the
-    question belongs to the cascade.
+    computes to. `parse-color` answers `currentcolor`, correctly; the
+    question is the cascade's, and it is ANSWERED THERE: `bb absolute`
+    transcribes this row into a document, because only a document has the
+    container the row is really about. Resolving it here would mean the
+    harness applying the rule rather than the engine.
   * `var()`, which needs custom property substitution and therefore P2.18.
 
 Rows nome answers differently ON PURPOSE are not here; they are named one by
@@ -420,7 +423,8 @@ def main():
             if CONTAINER.search(got):
                 defer("a container unit, which needs P2.19")
             elif got.lower().lstrip("/*").strip().startswith("currentcolor"):
-                defer("`currentcolor`, whose answer is the inherited colour")
+                defer("`currentcolor`, whose answer is the inherited colour"
+                      " -- asked of a document in `bb absolute`")
             elif "var(" in got:
                 defer("`var()`, which needs P2.18")
             elif OTHER_SPACE.search(joined):

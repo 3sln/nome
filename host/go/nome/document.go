@@ -363,6 +363,17 @@ func (d *Document) add(el, row, origin, overall, w int32, cand *port.Cells) {
 		d.wideOf(which, decl), cascade.CandAt(cand, w, cascade.CfRank()))
 }
 
+// colorRow is the `color` property's row in the property table, which is the
+// one property `currentcolor` means something different on (CSS Color 4
+// §6.2). Looked up rather than written down: the table is generated and a row
+// index is nobody's constant.
+var theColorRow = func() int32 {
+	nb := []byte("color")
+	return propname.PropertyRow(nb, 0, int32(len(nb)))
+}()
+
+func colorRow() int32 { return theColorRow }
+
 func (d *Document) wideOf(which, decl int32) int32 {
 	s := d.sheets[which]
 	from := sheet.DeclAt(s.Decls, decl, sheet.DfValue())
@@ -381,7 +392,8 @@ func (d *Document) wideOf(which, decl int32) int32 {
 	if first < 0 || count != 1 {
 		return -1
 	}
-	return values.WhichWide(s.Src, s.Toks, first)
+	return values.WhichWideOn(s.Src, s.Toks, first,
+		sheet.DeclAt(s.Decls, decl, sheet.DfProp()), colorRow())
 }
 
 // Value is the specified value of a property on an element, as the CSS that

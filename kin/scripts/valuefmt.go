@@ -298,3 +298,14 @@ func initialOf(row int32) string {
 	}
 	return sb.String()
 }
+
+// colorRow is the `color` property's row in the property table, which is the
+// one property `currentcolor` means something different on (CSS Color 4
+// §6.2). Looked up rather than written down: the table is generated and a row
+// index is nobody's constant.
+var theColorRow = func() int32 {
+	nb := []byte("color")
+	return propname.PropertyRow(nb, 0, int32(len(nb)))
+}()
+
+func colorRow() int32 { return theColorRow }
