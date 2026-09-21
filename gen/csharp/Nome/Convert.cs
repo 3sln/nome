@@ -782,23 +782,27 @@ public static class Convert {
         // a chroma is serialised and a layout unit is painted.
         // 
         // THE SQUARES ARE TAKEN IN SIXTY-FOUR BITS and the arguments
-        // are held to `cv-max`, which is what keeps them there: at
-        // sixty-four of one each square is 1.15e18 and the sum is
-        // 2.3e18, where the i64 stops at 9.22e18. At `cv-lab-max`
-        // they would be 4.5e18 apiece and the sum would be past it.
+        // are held to `cv-lab-max`, which is what keeps them there --
+        // and it is the tightest of any domain in this file for a
+        // reason worth writing down. At 127 of one each square is
+        // 4.5399e18 and the sum is 9.0798e18, where the i64 stops at
+        // 9.2234e18: a margin of one and a half per cent. `cv-hypot`
+        // is the one function here whose domain is set by the type
+        // ARITHMETICALLY and not by a colour, and a wider one would
+        // wrap rather than saturate.
         long p = (long) a;
         long q = (long) b;
-        if (p > ((long) 1073741824)) {
-            p = (long) 1073741824;
+        if (p > ((long) 2130706432)) {
+            p = (long) 2130706432;
         }
-        if (p < ((long) -1073741824)) {
-            p = (long) -1073741824;
+        if (p < ((long) -2130706432)) {
+            p = (long) -2130706432;
         }
-        if (q > ((long) 1073741824)) {
-            q = (long) 1073741824;
+        if (q > ((long) 2130706432)) {
+            q = (long) 2130706432;
         }
-        if (q < ((long) -1073741824)) {
-            q = (long) -1073741824;
+        if (q < ((long) -2130706432)) {
+            q = (long) -2130706432;
         }
         long n = (p * p) + (q * q);
         long r = (long) Lu.LuRoot(n);
@@ -806,6 +810,112 @@ public static class Convert {
             return (int) (r + ((long) 1));
         }
         return (int) r;
+    }
+    internal static long CvSinQ(long r, int wantcos) {
+        // The sine, or the cosine, of a quarter turn or less: `r` is
+        // a fraction of a turn at 2^24 between nothing and `one/4`,
+        // and the answer is at the fine scale.
+        // 
+        // 421657428/2^20 is `2·pi·64`, which takes a turn at 2^24 to
+        // radians at 2^30 -- one rounding, out by one part in a
+        // thousand million.
+        long x = CvRat(r, (long) 421657428, (long) 1048576);
+        long term = (long) 1073741824;
+        long sum = (long) 1073741824;
+        int k = 1;
+        long sq = CvRat(x * x, (long) 1, (long) 1073741824);
+        if (wantcos == 0) {
+            term = x;
+            sum = x;
+        }
+        // `sin x = x - x^3/3! + ...` and `cos x = 1 - x^2/2! +
+        // ...`, which are the same loop with a different pair of
+        // denominators and a different first term. Eleven terms
+        // past a quarter turn is `x^23/23!`, which is 9e-19.
+        while (k < 12) {
+            if (wantcos == 0) {
+                term = ((long) 0) - CvRat(CvRat(term * sq, (long) 1, (long) 1073741824), (long) 1, (long) ((k * 2) * ((k * 2) + 1)));
+            } else {
+                term = ((long) 0) - CvRat(CvRat(term * sq, (long) 1, (long) 1073741824), (long) 1, (long) (((k * 2) - 1) * (k * 2)));
+            }
+            sum += term;
+            k += 1;
+        }
+        return sum;
+    }
+    public static int CvSin(int turn) {
+        // The sine of a fraction of a turn, as a value. The argument
+        // is taken modulo a turn, so a hue that has wrapped -- which
+        // an interpolation between two of them does constantly -- is
+        // answered rather than refused.
+        // 
+        // THE QUARTER IS ALL THAT IS COMPUTED and the other three are
+        // the two symmetries: `sin(q + 1/4) = cos(q)` and
+        // `sin(q + 1/2) = -sin(q)`. A series asked about three
+        // quarters of a turn would need three times the terms to say
+        // what a sign change says for nothing.
+        int u = turn % 16777216;
+        if (u < 0) {
+            u += 16777216;
+        }
+        int quad = u / 4194304;
+        long r = (long) (u % 4194304);
+        if (quad == 0) {
+            return (int) CvRat(CvSinQ(r, 0), (long) 1, (long) 64);
+        }
+        if (quad == 1) {
+            return (int) CvRat(CvSinQ(r, 1), (long) 1, (long) 64);
+        }
+        if (quad == 2) {
+            return (int) (((long) 0) - CvRat(CvSinQ(r, 0), (long) 1, (long) 64));
+        }
+        return (int) (((long) 0) - CvRat(CvSinQ(r, 1), (long) 1, (long) 64));
+    }
+    public static int CvCos(int turn) {
+        // And the cosine, which is the sine a quarter turn ahead --
+        // written as an addition rather than as a second set of
+        // symmetries, so there is one place where a quadrant is
+        // decided and not two.
+        int u = turn % 16777216;
+        if (u < 0) {
+            u += 16777216;
+        }
+        return CvSin((u + 4194304) % 16777216);
+    }
+    public static int CvMul(int a, int b) {
+        // Two values multiplied, rounded, saturating -- which a
+        // chroma times a cosine needs and nothing else here does.
+        return CvSat(CvRat(((long) a) * ((long) b), (long) 1, (long) 16777216));
+    }
+    public static int CvToPolar(int which, int lightness, int a, int b) {
+        // Lab to LCH, or OKLab to OKLCH -- THE SAME FUNCTION, because
+        // the polar step knows nothing about which space it is in.
+        // `which` picks L, C or H as 0, 1 or 2, and the hue is a
+        // fraction of a turn.
+        // 
+        // css-color-4 MAKES THE HUE POWERLESS WHEN THE CHROMA IS
+        // NOTHING, which is a rule about interpolation and
+        // serialisation rather than about arithmetic: the angle of the
+        // origin is nothing here, and a caller that cares asks the
+        // chroma. Recorded rather than baked in, because `none` is not
+        // a number this function can return.
+        if (which == 0) {
+            return lightness;
+        }
+        if (which == 1) {
+            return CvHypot(a, b);
+        }
+        return CvAtan2(b, a);
+    }
+    public static int CvFromPolar(int which, int lightness, int c, int h) {
+        // And back: `a = C·cos(H)`, `b = C·sin(H)`.
+        if (which == 0) {
+            return lightness;
+        }
+        if (which == 1) {
+            return CvMul(c, CvCos(h));
+        }
+        return CvMul(c, CvSin(h));
     }
     public static int Probe() {
         // Through the identity gate. The bisection runs in an i64 and
@@ -955,6 +1065,32 @@ public static class Convert {
         acc = (acc * 31) + (CvAtan2(0, 0) + 1);
         acc = (acc * 31) + (CvAtan2(1, 2147483647) + 1);
         acc = (acc * 31) + (CvHypot(2147483647, 2147483647) + 1);
+        // And the sine, the cosine and the polar pair. The sweep
+        // runs past a turn in both directions, because a hue that
+        // has wrapped is what an interpolation between two of them
+        // produces and is where a remainder's sign parts four
+        // languages.
+        int pu = -16777216;
+        while (pu <= 33554432) {
+            acc = (acc * 31) + (CvSin(pu) + 1);
+            acc = (acc * 31) + (CvCos(pu) + 1);
+            pu += 65551;
+        }
+        int pc = -2130706432;
+        while (pc < 2130706432) {
+            acc = (acc * 31) + (CvToPolar(1, 0, pc, pc / 3) + 1);
+            acc = (acc * 31) + (CvToPolar(2, 0, pc, pc / 3) + 1);
+            acc = (acc * 31) + (CvFromPolar(1, 0, pc / 17, pc) + 1);
+            acc = (acc * 31) + (CvFromPolar(2, 0, pc / 17, pc) + 1);
+            acc = (acc * 31) + (CvMul(pc, pc / 5) + 1);
+            pc += 4177777;
+        }
+        acc = (acc * 31) + (CvSin(0) + 1);
+        acc = (acc * 31) + (CvSin(4194304) + 1);
+        acc = (acc * 31) + (CvCos(8388608) + 1);
+        acc = (acc * 31) + (CvCos(12582912) + 1);
+        acc = (acc * 31) + (CvToPolar(0, 12345678, 1, 2) + 1);
+        acc = (acc * 31) + (CvFromPolar(0, 12345678, 1, 2) + 1);
         acc = (acc * 31) + (CvLabMax() + 1);
         acc = (acc * 31) + (CvCube(2147483647) + 1);
         acc = (acc * 31) + (CvCube((0 - 2147483647) - 1) + 1);

@@ -1056,6 +1056,110 @@ func main() {
 			" not care which argument is which\n", worst)
 	}
 
+	// -------------------------------------------- a sine and a cosine
+	{
+		worst, at := 0.0, int64(0)
+		for t := int64(-one); t <= 2*one; t += one/4096 + 1 {
+			th := float64(t) / float64(one) * 2 * math.Pi
+			gs := float64(convert.CvSin(int32(t))) / float64(one)
+			gc := float64(convert.CvCos(int32(t))) / float64(one)
+			if d := math.Abs(gs - math.Sin(th)); d > worst {
+				worst, at = d, t
+			}
+			if d := math.Abs(gc - math.Cos(th)); d > worst {
+				worst, at = d, t
+			}
+		}
+		// A PART IN TEN MILLION, which is two roundings of the series
+		// and one of the sixty-four that takes it from the fine scale
+		// to this one.
+		ok(worst < 1e-7, fmt.Sprintf("a sine is out by %.9f at %d",
+			worst, at))
+		fmt.Printf("  the sine and the cosine are within %.9f of one,"+
+			" worst at %d\n", worst, at)
+		// THE QUARTERS EXACTLY, which a series cannot be trusted to
+		// reach and every axis of a colour space lands on.
+		ok(convert.CvSin(0) == 0 &&
+			convert.CvSin(int32(one/4)) == int32(one) &&
+			convert.CvSin(int32(one/2)) == 0 &&
+			convert.CvSin(int32(3*one/4)) == -int32(one) &&
+			convert.CvCos(0) == int32(one) &&
+			convert.CvCos(int32(one/4)) == 0 &&
+			convert.CvCos(int32(one/2)) == -int32(one) &&
+			convert.CvCos(int32(3*one/4)) == 0,
+			"a sine or a cosine on a quarter turn was not exact")
+		// AND A TURN IS A TURN, however far round the argument has
+		// gone -- which an interpolation between two hues does
+		// constantly.
+		wrap := 0
+		for t := int64(0); t < one; t += one/997 + 1 {
+			if convert.CvSin(int32(t)) != convert.CvSin(int32(t-one)) ||
+				convert.CvCos(int32(t)) != convert.CvCos(int32(t+one)) {
+				wrap++
+			}
+		}
+		ok(wrap == 0, fmt.Sprintf("a sine did not wrap %d times", wrap))
+		// AND THE PYTHAGOREAN IDENTITY, which no reference is needed
+		// for and which a wrong quadrant cannot survive.
+		pyth := 0.0
+		for t := int64(0); t < one; t += one/1499 + 1 {
+			sn := float64(convert.CvSin(int32(t))) / float64(one)
+			cs := float64(convert.CvCos(int32(t))) / float64(one)
+			if d := math.Abs(sn*sn + cs*cs - 1); d > pyth {
+				pyth = d
+			}
+		}
+		ok(pyth < 3e-7, fmt.Sprintf("sin^2 + cos^2 is out by %.9f",
+			pyth))
+		fmt.Printf("  sin^2 + cos^2 is one within %.9f\n", pyth)
+	}
+	{
+		// THE POLAR PAIR, which is `hypot` and `atan2` one way and a
+		// sine and a cosine the other, and the law that matters is
+		// that it comes back.
+		worst := 0.0
+		// TO EIGHTY-FIVE AND NOT TO A HUNDRED AND TWENTY-SEVEN,
+		// because the CHROMA is what has to stay inside the domain:
+		// `hypot(85, 85)` is 120 and `hypot(127, 127)` is 180, which
+		// saturates. D453 again -- a square of components is not a
+		// disc of colours.
+		for a := int64(-85 * one); a <= 85*one; a += 7*one + 1 {
+			for b := int64(-85 * one); b <= 85*one; b += 5*one + 1 {
+				c := convert.CvToPolar(1, 0, int32(a), int32(b))
+				h := convert.CvToPolar(2, 0, int32(a), int32(b))
+				ba := int64(convert.CvFromPolar(1, 0, c, h))
+				bb := int64(convert.CvFromPolar(2, 0, c, h))
+				for _, pr := range [][2]int64{{ba, a}, {bb, b}} {
+					d := math.Abs(float64(pr[0]-pr[1])) / float64(one)
+					if d > worst {
+						worst = d
+					}
+				}
+			}
+		}
+		// A PART IN A HUNDRED THOUSAND OF A CHROMA. The hue is a turn
+		// at 2^24, so its own quantisation is 2.1e-5 of a degree, and
+		// at a chroma of 120 that is an arc of 4.4e-5 -- which is what
+		// this measures and is the whole of it.
+		ok(worst < 0.0001, fmt.Sprintf("a polar round trip is out by"+
+			" %.9f", worst))
+		// AND L IS CARRIED THROUGH UNTOUCHED, which is the one thing
+		// the polar step must not do anything to.
+		ok(convert.CvToPolar(0, 12345678, 1, 2) == 12345678 &&
+			convert.CvFromPolar(0, 12345678, 1, 2) == 12345678,
+			"the polar step moved the lightness")
+		// AND AN ACHROMATIC COLOUR HAS NO HUE, which is nothing here
+		// and is `none` in css-color-4 -- recorded rather than baked
+		// in, since `none` is not a number this can return.
+		ok(convert.CvToPolar(1, 0, 0, 0) == 0 &&
+			convert.CvToPolar(2, 0, 0, 0) == 0 &&
+			convert.CvFromPolar(1, 0, 0, int32(one/3)) == 0 &&
+			convert.CvFromPolar(2, 0, 0, int32(one/3)) == 0,
+			"an achromatic colour had a chroma or a hue")
+		fmt.Printf("  a colour returns through polar within %.9f of a"+
+			" component\n", worst)
+	}
+
 	for _, s := range shown {
 		fmt.Println(s)
 	}

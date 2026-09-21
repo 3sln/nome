@@ -2334,7 +2334,7 @@ live with it.
             comparison, since a component arrives at 2^24 already.
             Together: **0.001 → 0.0000445**, which is half the last
             place Chrome prints. D455.
-        - [~] **LCH and OKLCH**, which are Lab and OKLab in polar form.
+        - [x] **LCH and OKLCH**, which are Lab and OKLab in polar form.
           - [x] **`cv-atan2` and `cv-hypot`** — `bb convert` — **50 of
             50**, the angle within **0.0000127 of a degree** over 5760
             directions at eight magnitudes, the magnitude within half a
@@ -2356,15 +2356,34 @@ live with it.
             clockwise, which is CSS's *other* one, so a hue read with a
             gradient's convention is off by ninety degrees and mirrored.
             See D456.
-          - [ ] A sine and a cosine at this scale, which LCH→Lab needs
-            and which the same argument governs: `nome.trigtable` is
-            sampled every quarter degree and interpolated, which is
-            2e-6 of a sine — fine — but `tg-sin` takes its angle in
-            64ths of a degree, so the input cannot express the hue.
-          - [ ] Lab↔LCH and OKLab↔OKLCH themselves, and the
-            **achromatic rule**: css-color-4 makes the hue powerless
-            when the chroma is nothing, which is a law rather than an
-            arithmetic.
+          - [x] **`cv-sin` and `cv-cos`** — within **0.000000032 of
+            one**, with `sin² + cos²` one to 8.1e-8 and every quarter
+            turn exact. The same argument as the arctangent, from the
+            other side: `nome.trigtable` is sampled every quarter degree
+            and interpolated, which is 2e-6 of a sine and would do — but
+            `tg-sin` takes its angle in 64ths of a degree, so THE INPUT
+            cannot express the hue. A series again, reduced to a quarter
+            turn by the two symmetries every sine has, carried at 2^30.
+            The argument is taken modulo a turn, because an
+            interpolation between two hues produces one that has
+            wrapped.
+          - [x] **`cv-to-polar` and `cv-from-polar`** — ONE PAIR FOR
+            BOTH SPACES, because the polar step knows nothing about
+            which space it is in. A colour returns through polar within
+            **1.9e-5 of a component**, which is the hue's own
+            quantisation at a chroma of 120 and not the arithmetic.
+            `bb convert` — **57 of 57**.
+            - **`cv-hypot`'s domain is the tightest in the file and the
+              only one set arithmetically rather than by a colour**: at
+              127 of one each square is 4.5399e18 and the sum is
+              9.0798e18 where an i64 stops at 9.2234e18 — a margin of
+              one and a half per cent. The first draft clamped at 64 and
+              the round-trip law found it, at 56 units.
+            - The **achromatic rule** is recorded and not baked in:
+              css-color-4 makes the hue powerless when the chroma is
+              nothing, and `none` is not a number a kin function can
+              return. The angle of the origin is nothing here and a
+              caller that cares asks the chroma.
         - [ ] **The space graph** — which conversion to run to get from
           any space to any other, and the `color()` keywords wired to it.
         - [ ] **The gate against Chrome**, bounding rather than settling.
