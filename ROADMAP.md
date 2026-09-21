@@ -2158,12 +2158,15 @@ live with it.
           space's luminance coefficients, published in standards that
           never mention a matrix, and the only right answer in the gate
           that did not come from this repository. See D443 and D444.
-          - [ ] `nome.cxtable` is NOT in `kin/scripts/check`'s module
-            lists yet, because nothing calls it and an unreferenced
-            module in four languages is four warnings rather than a
-            proof. It joins when the conversions module does.
-        - [ ] **A SCALE FOR THE CONVERSIONS, WHICH IS NOT 65536** — the
-          thing D436 missed, and the thing everything below now waits on.
+          - [x] `nome.cxtable` joined `kin/scripts/check`'s module
+            lists when `nome.convert` did, which is when it acquired a
+            caller — an unreferenced module in four languages is four
+            warnings rather than a proof.
+        - [x] **A SCALE FOR THE CONVERSIONS, WHICH IS NOT 65536** — the
+          thing D436 missed. **2^24**, with the Lab family in units of
+          white (D457) and a hue as a fraction of a turn (D456), and
+          three chains carried at 2^30 because a chain rounded at its
+          own scale leans (D449).
           `nome.pow` works at 65536 because `nome.trig` does, so a
           gradient mixing them needs no conversion. **A COLOUR NEEDS
           FIFTEEN TIMES FINER**, and Chrome says so rather than anyone
@@ -2265,13 +2268,14 @@ live with it.
               anyway, which catches a threshold that is wrong by
               anything that matters — ProPhoto's 1/512 read as 1/256 is
               caught there. D452.
-          - [ ] **And the gate bounds rather than settles**, which is now
-            a decision and not a hope: Chrome's six digits come out of
-            binary floating point, and matching them exactly would be
-            matching a float's rounding — the trap D375 names and the one
-            the four `lab()` rounding laws already refused. What is owed
-            is a STATED bound per channel, measured against Chrome, in
-            the same breath as the domain (§7.1 rules 5 and 6).
+          - [x] **And the gate bounds rather than settles** — done,
+            and the bound is **2.7e-4 of white for ten spaces and
+            8.7e-3 for the two with a steep foot**, with the evidence
+            that the remainder is Chrome's rather than nome's. Chrome's
+            six digits come out of binary floating point, and matching
+            them exactly would be matching a float's rounding — the trap
+            D375 names and the one the four `lab()` rounding laws
+            already refused. See D458.
       - [ ] The four genuinely fuzzy files — `color-mix()`, relative
         colour syntax, powerless components, and the `-none` file whose
         678 rows are the first two — which need the conversions AND a
