@@ -569,23 +569,32 @@ public static class Convert {
         return (int) CvRat(((long) v) * ((long) Cxtable.CxW[w * 3 + comp]), (long) 1, (long) 268435456);
     }
     public static int CvLabLight(int t) {
-        // `116·f(t) - 16`, which is Lab's L, TAKEN IN ONE STEP rather
-        // than two -- and the reason is black.
+        // Lab's L -- `(116·f(t) - 16)/100`, IN UNITS OF WHITE and
+        // not in css-color-4's hundred, and TAKEN IN ONE STEP rather
+        // than two. Two decisions, and both were forced.
         // 
-        // `f(0)` is 16/116, which at 2^24 is 2314097 where the exact
-        // value is 2314097.2, so `116·f - 16` comes out at MINUS 204
-        // UNITS rather than at nothing. Black is the one colour every
-        // implementation agrees about and a negative L is not a
-        // colour at all.
+        // THE UNIT IS WHITE BECAUSE 150 DOES NOT FIT. Lab's `a` and
+        // `b` reach past 130 for a saturated blue -- sRGB's is
+        // `lab(29.57 68.29 -112.03)`, whose chroma is 131 -- and 131
+        // at 2^24 is 2.2e9 where an i32 stops at 2.147e9. So the Lab
+        // family is carried the way OKLab already is, with white at
+        // one, which is the same decision css-color-4 made for OKLab
+        // and did not make for Lab. The caller multiplies by a
+        // hundred where it meets the value layer. IT IS ALSO MORE
+        // ACCURATE, because the multipliers shrink with it: `a` is
+        // five times a difference of two `f`s rather than five
+        // hundred times one.
         // 
-        // BELOW EPSILON THE ALGEBRA COLLAPSES and the rounding never
+        // AND IT IS ONE STEP BECAUSE OF BLACK. `f(0)` is 16/116,
+        // which at 2^24 is 2314097 where the exact value is
+        // 2314097.2, so `116·f - 16` came out at MINUS 204 UNITS.
+        // Below epsilon the algebra collapses and the rounding never
         // happens: 116/3132 is exactly 1/27, so `116·f(t) - 16` is
-        // `kappa·t`, and the sixteen that had to be added and taken
-        // away again is simply absent.
+        // `kappa·t`, and over a hundred that is `24389·t/2700`.
         if ((((long) t) * ((long) 24389)) > (((long) 216) * ((long) 16777216))) {
-            return CvSat((((long) CvCbrt(t)) * ((long) 116)) - (((long) 16) * ((long) 16777216)));
+            return CvSat(CvRat((((long) CvCbrt(t)) * ((long) 29)) - (((long) 4) * ((long) 16777216)), (long) 1, (long) 25));
         }
-        return CvSat(CvRat(((long) t) * ((long) 24389), (long) 1, (long) 27));
+        return CvSat(CvRat(((long) t) * ((long) 24389), (long) 1, (long) 2700));
     }
     public static int CvXyzToLab(int which, int x, int y, int z) {
         // XYZ to Lab, `which` picking L, a or b as 0, 1 or 2.
@@ -599,24 +608,29 @@ public static class Convert {
             return CvLabLight(CvOverWhite(y, Cxtable.CxWhiteD50(), 1));
         }
         int fy = CvLabF(CvOverWhite(y, Cxtable.CxWhiteD50(), 1));
+        // FIVE AND TWO, not five hundred and two hundred, because
+        // the answer is in units of white -- see `cv-lab-light`.
         if (which == 1) {
             int fx = CvLabF(CvOverWhite(x, Cxtable.CxWhiteD50(), 0));
-            return CvSat((((long) fx) - ((long) fy)) * ((long) 500));
+            return CvSat((((long) fx) - ((long) fy)) * ((long) 5));
         }
         int fz = CvLabF(CvOverWhite(z, Cxtable.CxWhiteD50(), 2));
-        return CvSat((((long) fy) - ((long) fz)) * ((long) 200));
+        return CvSat((((long) fy) - ((long) fz)) * ((long) 2));
     }
     public static int CvLabToXyz(int which, int lightness, int a, int b) {
         // Lab to XYZ relative to D50, `which` picking X, Y or Z.
-        int fy = (int) CvRat(((long) lightness) + (((long) 16) * ((long) 16777216)), (long) 1, (long) 116);
+        // `L`, `a` and `b` ARE IN UNITS OF WHITE, so `f_y` is
+        // `(100L + 16)/116`, which is `(25L + 4)/29`, and the
+        // offsets are `a/5` and `b/2`.
+        int fy = (int) CvRat((((long) lightness) * ((long) 25)) + (((long) 4) * ((long) 16777216)), (long) 1, (long) 29);
         if (which == 1) {
             return CvTimesWhite(CvLabFinv(fy), Cxtable.CxWhiteD50(), 1);
         }
         if (which == 0) {
-            int fx = fy + ((int) CvRat((long) a, (long) 1, (long) 500));
+            int fx = fy + ((int) CvRat((long) a, (long) 1, (long) 5));
             return CvTimesWhite(CvLabFinv(fx), Cxtable.CxWhiteD50(), 0);
         }
-        int fz = fy - ((int) CvRat((long) b, (long) 1, (long) 200));
+        int fz = fy - ((int) CvRat((long) b, (long) 1, (long) 2));
         return CvTimesWhite(CvLabFinv(fz), Cxtable.CxWhiteD50(), 2);
     }
     public static int CvCbrtFine(long w) {
@@ -804,12 +818,17 @@ public static class Convert {
         if (q < ((long) -2130706432)) {
             q = (long) -2130706432;
         }
+        // AND THE ANSWER SATURATES TOO, not only the arguments.
+        // `hypot(127, 127)` is 179.6 of one, which is 3.01e9 and is
+        // past an i32 -- so clamping the two components is not
+        // enough, and the first draft of this returned a negative
+        // chroma for a colour that has none.
         long n = (p * p) + (q * q);
         long r = (long) Lu.LuRoot(n);
         if ((n * ((long) 2)) >= ((r * r) + ((r + ((long) 1)) * (r + ((long) 1))))) {
-            return (int) (r + ((long) 1));
+            return CvSat(r + ((long) 1));
         }
-        return (int) r;
+        return CvSat(r);
     }
     internal static long CvSinQ(long r, int wantcos) {
         // The sine, or the cosine, of a quarter turn or less: `r` is
@@ -916,6 +935,233 @@ public static class Convert {
             return CvMul(c, CvCos(h));
         }
         return CvMul(c, CvSin(h));
+    }
+    public static int CvSpSrgb() {
+        return 0;
+    }
+    public static int CvSpSrgbLinear() {
+        return 1;
+    }
+    public static int CvSpDisplayP3() {
+        return 2;
+    }
+    public static int CvSpA98() {
+        return 3;
+    }
+    public static int CvSpProphoto() {
+        return 4;
+    }
+    public static int CvSpRec2020() {
+        return 5;
+    }
+    public static int CvSpXyzD50() {
+        return 6;
+    }
+    public static int CvSpXyzD65() {
+        return 7;
+    }
+    public static int CvSpLab() {
+        return 8;
+    }
+    public static int CvSpLch() {
+        return 9;
+    }
+    public static int CvSpOklab() {
+        return 10;
+    }
+    public static int CvSpOklch() {
+        return 11;
+    }
+    public static int CvSpCount() {
+        // Twelve, and the order is this file's rather than anyone
+        // else's: `nome.cssvalues` has its own tags for the same
+        // spaces, written for a parser, and the two are mapped where
+        // they meet rather than made to agree by being the same
+        // number. A shared tag between two modules with different
+        // reasons for their order is a coincidence waiting to break.
+        return 12;
+    }
+    internal static int CvLin(int space, int c) {
+        // A component of an RGB space to a linear-light one. The
+        // three `xyz` spaces and `srgb-linear` are already there, and
+        // sRGB and Display P3 share a curve.
+        if (space == 0) {
+            return CvSrgbToLinear(c);
+        }
+        if (space == 2) {
+            return CvSrgbToLinear(c);
+        }
+        if (space == 3) {
+            return CvA98ToLinear(c);
+        }
+        if (space == 4) {
+            return CvProphotoToLinear(c);
+        }
+        if (space == 5) {
+            return CvRec2020ToLinear(c);
+        }
+        return c;
+    }
+    internal static int CvUnlin(int space, int c) {
+        // And back.
+        if (space == 0) {
+            return CvSrgbFromLinear(c);
+        }
+        if (space == 2) {
+            return CvSrgbFromLinear(c);
+        }
+        if (space == 3) {
+            return CvA98FromLinear(c);
+        }
+        if (space == 4) {
+            return CvProphotoFromLinear(c);
+        }
+        if (space == 5) {
+            return CvRec2020FromLinear(c);
+        }
+        return c;
+    }
+    internal static int CvRgbMat(int space) {
+        // The linear-to-XYZ matrix of an RGB space. `srgb-linear` is
+        // sRGB's, which is the whole of what that space is.
+        if (space == 2) {
+            return Cxtable.CxDisplayP3ToXyz();
+        }
+        if (space == 3) {
+            return Cxtable.CxA98RgbToXyz();
+        }
+        if (space == 4) {
+            return Cxtable.CxProphotoRgbToXyz();
+        }
+        if (space == 5) {
+            return Cxtable.CxRec2020ToXyz();
+        }
+        return Cxtable.CxSrgbToXyz();
+    }
+    internal static int CvRgbInv(int space) {
+        // And the inverse.
+        if (space == 2) {
+            return Cxtable.CxXyzToDisplayP3();
+        }
+        if (space == 3) {
+            return Cxtable.CxXyzToA98Rgb();
+        }
+        if (space == 4) {
+            return Cxtable.CxXyzToProphotoRgb();
+        }
+        if (space == 5) {
+            return Cxtable.CxXyzToRec2020();
+        }
+        return Cxtable.CxXyzToSrgb();
+    }
+    internal static int CvNative(int space, int which, int c0, int c1, int c2) {
+        // A colour to XYZ relative to ITS OWN white point -- D50 for
+        // ProPhoto, for Lab and for LCH, and D65 for everything else.
+        // The adaptation is one step up, so that the one function
+        // that knows about Bradford is the one that knows which
+        // spaces need it.
+        if (space == 9) {
+            return CvLabToXyz(which, CvFromPolar(0, c0, c1, c2), CvFromPolar(1, c0, c1, c2), CvFromPolar(2, c0, c1, c2));
+        }
+        if (space == 8) {
+            return CvLabToXyz(which, c0, c1, c2);
+        }
+        if (space == 11) {
+            return CvOklabToXyz(which, CvFromPolar(0, c0, c1, c2), CvFromPolar(1, c0, c1, c2), CvFromPolar(2, c0, c1, c2));
+        }
+        if (space == 10) {
+            return CvOklabToXyz(which, c0, c1, c2);
+        }
+        if (space == 6) {
+            return CvMat(Cxtable.CxD50ToD65(), which, c0, c1, c2);
+        }
+        if (space == 7) {
+            if (which == 0) {
+                return c0;
+            } else if (which == 1) {
+                return c1;
+            } else {
+                return c2;
+            }
+        }
+        return CvMat(CvRgbMat(space), which, CvLin(space, c0), CvLin(space, c1), CvLin(space, c2));
+    }
+    internal static int CvIsD50(int space) {
+        // Which spaces are relative to D50: ProPhoto, Lab and LCH.
+        // `xyz-d50` is NOT among them, because `cv-native` has
+        // already adapted it -- the two `xyz` spaces are the hub in
+        // different clothes and the adaptation there is the whole
+        // conversion.
+        if (space == 4) {
+            return 1;
+        }
+        if (space == 8) {
+            return 1;
+        }
+        if (space == 9) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int CvToXyz(int space, int which, int c0, int c1, int c2) {
+        // A colour in any space to XYZ RELATIVE TO D65, one component
+        // at a time.
+        if (CvIsD50(space) == 0) {
+            return CvNative(space, which, c0, c1, c2);
+        }
+        return CvMat(Cxtable.CxD50ToD65(), which, CvNative(space, 0, c0, c1, c2), CvNative(space, 1, c0, c1, c2), CvNative(space, 2, c0, c1, c2));
+    }
+    internal static int CvFromNative(int space, int which, int x, int y, int z) {
+        // And back out of XYZ relative to the space's own white.
+        if (space == 9) {
+            return CvToPolar(which, CvXyzToLab(0, x, y, z), CvXyzToLab(1, x, y, z), CvXyzToLab(2, x, y, z));
+        }
+        if (space == 8) {
+            return CvXyzToLab(which, x, y, z);
+        }
+        if (space == 11) {
+            return CvToPolar(which, CvXyzToOklab(0, x, y, z), CvXyzToOklab(1, x, y, z), CvXyzToOklab(2, x, y, z));
+        }
+        if (space == 10) {
+            return CvXyzToOklab(which, x, y, z);
+        }
+        if (space == 6) {
+            return CvMat(Cxtable.CxD65ToD50(), which, x, y, z);
+        }
+        if (space == 7) {
+            if (which == 0) {
+                return x;
+            } else if (which == 1) {
+                return y;
+            } else {
+                return z;
+            }
+        }
+        return CvUnlin(space, CvMat(CvRgbInv(space), which, x, y, z));
+    }
+    public static int CvFromXyz(int space, int which, int x, int y, int z) {
+        // XYZ relative to D65 to a colour in any space.
+        if (CvIsD50(space) == 0) {
+            return CvFromNative(space, which, x, y, z);
+        }
+        return CvFromNative(space, which, CvMat(Cxtable.CxD65ToD50(), 0, x, y, z), CvMat(Cxtable.CxD65ToD50(), 1, x, y, z), CvMat(Cxtable.CxD65ToD50(), 2, x, y, z));
+    }
+    public static int CvConvert(int from, int to, int which, int c0, int c1, int c2) {
+        // Any space to any other, through the hub. A space to itself
+        // is the component back, which is not an optimisation but a
+        // CORRECTNESS rule: css-color-4 says a colour already in the
+        // target space is left alone, and going round the hub would
+        // cost it a rounding and a gamut it may be outside of.
+        if (from == to) {
+            if (which == 0) {
+                return c0;
+            } else if (which == 1) {
+                return c1;
+            } else {
+                return c2;
+            }
+        }
+        return CvFromXyz(to, which, CvToXyz(from, 0, c0, c1, c2), CvToXyz(from, 1, c0, c1, c2), CvToXyz(from, 2, c0, c1, c2));
     }
     public static int Probe() {
         // Through the identity gate. The bisection runs in an i64 and
@@ -1091,6 +1337,24 @@ public static class Convert {
         acc = (acc * 31) + (CvCos(12582912) + 1);
         acc = (acc * 31) + (CvToPolar(0, 12345678, 1, 2) + 1);
         acc = (acc * 31) + (CvFromPolar(0, 12345678, 1, 2) + 1);
+        // And the space graph, every space to every other, over a
+        // handful of sRGB colours -- out and back, so each one is
+        // inside every gamut at the start and the end whatever
+        // happens in between.
+        int pf = 0;
+        while (pf < 12) {
+            int pv = 0;
+            while (pv < 12) {
+                acc = (acc * 31) + (CvConvert(pf, pv, 0, 2796202, 11184810, 16777216) + 1);
+                acc = (acc * 31) + (CvConvert(pf, pv, 1, 2796202, 11184810, 16777216) + 1);
+                acc = (acc * 31) + (CvConvert(pf, pv, 2, 2796202, 11184810, 16777216) + 1);
+                acc = (acc * 31) + (CvConvert(pf, pv, 1, 0, 0, 0) + 1);
+                acc = (acc * 31) + (CvConvert(pf, pv, 2, 16777216, 16777216, 16777216) + 1);
+                pv += 1;
+            }
+            pf += 1;
+        }
+        acc = (acc * 31) + (CvSpCount() + 1);
         acc = (acc * 31) + (CvLabMax() + 1);
         acc = (acc * 31) + (CvCube(2147483647) + 1);
         acc = (acc * 31) + (CvCube((0 - 2147483647) - 1) + 1);

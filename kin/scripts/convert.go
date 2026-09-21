@@ -743,7 +743,11 @@ func main() {
 			fx := f(X / wf(cxtable.CxWhiteD50(), 0))
 			fy := f(Y / wf(cxtable.CxWhiteD50(), 1))
 			fz := f(Z / wf(cxtable.CxWhiteD50(), 2))
-			return 116*fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+			// OVER A HUNDRED, because `nome.convert` carries the Lab
+			// family in units of white the way css-color-4 already
+			// carries OKLab -- 131 does not fit at 2^24 in an i32, and
+			// a saturated blue's chroma is 131.
+			return (116*fy - 16) / 100, 5 * (fx - fy), 2 * (fy - fz)
 		}
 		oklabRef := func(X, Y, Z float64) (float64, float64, float64) {
 			l, m, s := apply(cxtable.CxXyzToLms(), X, Y, Z)
@@ -796,7 +800,7 @@ func main() {
 						{"lab", labRef, convert.CvXyzToLab,
 							convert.CvLabToXyz, 1},
 						{"oklab", oklabRef, convert.CvXyzToOklab,
-							convert.CvOklabToXyz, 100},
+							convert.CvOklabToXyz, 1},
 					} {
 						rl, ra, rb := sp.ref(qx, qy, qz)
 						out := math.Abs(rl) > limit ||
@@ -845,29 +849,46 @@ func main() {
 				}
 			}
 		}
-		// A TEN-THOUSANDTH OF AN L, which is HALF the last place
-		// Chrome prints -- `lab(41.9277 74.5607 -21.0676)` ends at
-		// 1e-4. What sets it is Lab's `b`: 200 times a difference of
-		// two cube roots, so two half-units of 2^24 become 2.4e-5
-		// before anything else happens, and the rest is the split
-		// comparison's own unit (D447) through the same multiplier.
-		// OKLab's `a` is counted at a hundred times, since its
-		// components are a hundredth of Lab's and its last printed
-		// place is 1e-6.
-		ok(wl < 0.0001 && wa < 0.0001 && wb < 0.0001,
+		// A MILLIONTH OF WHITE, and the two spaces are scored on the
+		// SAME footing now that both are carried in units of it. Lab's
+		// last printed place is 1e-4 of an L, which is 1e-6 of white;
+		// OKLab's is 1e-6 of an L, which is the same. One tolerance
+		// says the same thing about both.
+		ok(wl < 0.000001 && wa < 0.000001 && wb < 0.000001,
 			fmt.Sprintf("a perceptual space is out by %.7f %.7f %.7f"+
 				" (worst %s)", wl, wa, wb, wname))
 		ok(trip < 0.00002, fmt.Sprintf("a colour did not come back"+
 			" through a perceptual space, out by %.9f", trip))
-		ok(held > 0 && outside < inside,
-			fmt.Sprintf("%d of %d grid points are past the domain and"+
-				" %d of their components saturated", outside,
-				inside+outside, held))
-		fmt.Printf("  %d of %d grid points are colours; the other %d"+
-			" saturate at %g and are not scored for accuracy\n",
-			inside, inside+outside, outside, limit)
+		// AND NOW NOTHING IS OUTSIDE, which is the point of carrying
+		// the Lab family in units of white. The first draft of this
+		// gate found 6165 of 29700 grid points past the domain (D453)
+		// -- `X = 1.15, Y = 0` has a Lab `a` of 461 -- and every one
+		// of them was past it because 461 does not fit at 2^24 in an
+		// i32, not because it is not a colour. In units of white the
+		// same point is 4.61, and the domain is 127.
+		ok(outside == 0, fmt.Sprintf("%d of %d grid points are still"+
+			" past the domain", outside, inside+outside))
+		_ = held
+		// THE SATURATION IS STILL CHECKED, at an argument no colour
+		// reaches, because rule 6 asks for a domain AND for what
+		// happens past it.
+		// `hypot(127, 127)` IS 179.6 OF ONE, which is 3.01e9 and past
+		// an i32 -- so clamping the two components is not enough, and
+		// the first draft of `cv-hypot` returned a NEGATIVE chroma for
+		// a colour that has none.
+		ok(convert.CvMul(2147483647, 2147483647) ==
+			convert.CvLabMax() &&
+			convert.CvHypot(2147483647, 2147483647) ==
+				convert.CvLabMax() &&
+			convert.CvHypot(convert.CvLabMax(), convert.CvLabMax()) ==
+				convert.CvLabMax() &&
+			convert.CvMul(-2147483647, 2147483647) ==
+				-convert.CvLabMax(),
+			"a value past the domain did not saturate")
+		fmt.Printf("  all %d grid points are inside the domain now that"+
+			" the Lab family is carried in units of white\n", inside)
 		fmt.Printf("  Lab and OKLab are within %.7f of css-color-4's"+
-			" own algorithm (worst %s, OKLab counted x100), and XYZ"+
+			" own algorithm (worst %s, both in units of white), and XYZ"+
 			" returns within %.9f\n", math.Max(wl, math.Max(wa, wb)),
 			wname, trip)
 
@@ -884,9 +905,9 @@ func main() {
 		lw2 := convert.CvXyzToLab(2, v(wf(cxtable.CxWhiteD50(), 0)),
 			v(wf(cxtable.CxWhiteD50(), 1)),
 			v(wf(cxtable.CxWhiteD50(), 2)))
-		ok(math.Abs(u(lw0)-100) < 0.0001 && math.Abs(u(lw1)) < 0.0001 &&
-			math.Abs(u(lw2)) < 0.0001,
-			fmt.Sprintf("D50 white is Lab %.6f %.6f %.6f", u(lw0),
+		ok(math.Abs(u(lw0)-1) < 0.000001 && math.Abs(u(lw1)) < 0.000001 &&
+			math.Abs(u(lw2)) < 0.000001,
+			fmt.Sprintf("D50 white is Lab %.8f %.8f %.8f", u(lw0),
 				u(lw1), u(lw2)))
 		ow0 := convert.CvXyzToOklab(0, v(wf(cxtable.CxWhiteD65(), 0)),
 			v(wf(cxtable.CxWhiteD65(), 1)),
@@ -905,7 +926,7 @@ func main() {
 			math.Abs(u(ow2)) < 0.00001,
 			fmt.Sprintf("D65 white is OKLab %.8f %.8f %.8f", u(ow0),
 				u(ow1), u(ow2)))
-		fmt.Printf("  D50 white is Lab %.6f %.6f %.6f and D65 white is"+
+		fmt.Printf("  D50 white is Lab %.8f %.8f %.8f and D65 white is"+
 			" OKLab %.8f %.8f %.8f\n", u(lw0), u(lw1), u(lw2), u(ow0),
 			u(ow1), u(ow2))
 
@@ -1118,13 +1139,11 @@ func main() {
 		// sine and a cosine the other, and the law that matters is
 		// that it comes back.
 		worst := 0.0
-		// TO EIGHTY-FIVE AND NOT TO A HUNDRED AND TWENTY-SEVEN,
-		// because the CHROMA is what has to stay inside the domain:
-		// `hypot(85, 85)` is 120 and `hypot(127, 127)` is 180, which
-		// saturates. D453 again -- a square of components is not a
-		// disc of colours.
-		for a := int64(-85 * one); a <= 85*one; a += 7*one + 1 {
-			for b := int64(-85 * one); b <= 85*one; b += 5*one + 1 {
+		// TO TWO OF WHITE, which is past any colour: a saturated
+		// blue's Lab `b` is -1.12 of white and nothing real passes
+		// 1.5.
+		for a := int64(-2 * one); a <= 2*one; a += one/7 + 1 {
+			for b := int64(-2 * one); b <= 2*one; b += one/5 + 1 {
 				c := convert.CvToPolar(1, 0, int32(a), int32(b))
 				h := convert.CvToPolar(2, 0, int32(a), int32(b))
 				ba := int64(convert.CvFromPolar(1, 0, c, h))
@@ -1158,6 +1177,104 @@ func main() {
 			"an achromatic colour had a chroma or a hue")
 		fmt.Printf("  a colour returns through polar within %.9f of a"+
 			" component\n", worst)
+	}
+
+	// -------------------------------------------------- the space graph
+	{
+		names := []string{"srgb", "srgb-linear", "display-p3", "a98-rgb",
+			"prophoto-rgb", "rec2020", "xyz-d50", "xyz-d65", "lab",
+			"lch", "oklab", "oklch"}
+		ok(int(convert.CvSpCount()) == len(names),
+			"the space graph does not have twelve spaces")
+		// EVERY SPACE RETURNS EVERY COLOUR, which is the law the whole
+		// graph rests on: a colour converted to any other space and
+		// back is the colour. It needs no reference, it catches a
+		// matrix used in place of its inverse, a white point adapted
+		// the wrong way, and a transfer function applied twice.
+		//
+		// THE COLOURS ARE sRGB ONES and the trip is out and back, so
+		// every one of them is inside every gamut at the start and the
+		// end whatever happens in between.
+		worst, wn := 0.0, ""
+		for _, c := range [][3]float64{
+			{0, 0, 0}, {1, 1, 1}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+			{0.5, 0.5, 0.5}, {0.2, 0.4, 0.6}, {0.9, 0.1, 0.35},
+			{0.03, 0.03, 0.03}, {0.999, 0.998, 0.997}, {1, 0.5, 0},
+			{0.05, 0.9, 0.45},
+		} {
+			c0, c1, c2 := int32(c[0]*float64(one)),
+				int32(c[1]*float64(one)), int32(c[2]*float64(one))
+			for sp := int32(0); sp < convert.CvSpCount(); sp++ {
+				t0 := convert.CvConvert(0, sp, 0, c0, c1, c2)
+				t1 := convert.CvConvert(0, sp, 1, c0, c1, c2)
+				t2 := convert.CvConvert(0, sp, 2, c0, c1, c2)
+				for i, want := range []int32{c0, c1, c2} {
+					got := convert.CvConvert(sp, 0, int32(i), t0, t1, t2)
+					d := math.Abs(float64(got-want)) / float64(one)
+					if d > worst {
+						worst, wn = d, names[sp]
+					}
+				}
+			}
+		}
+		// A PART IN TWENTY THOUSAND of a component. What sets it is
+		// a98-rgb, which loses a dark colour outright (D451) -- the
+		// 0.03 grey goes through a linear value of 0.0005 and comes
+		// back a few units light.
+		ok(worst < 0.00005, fmt.Sprintf("a colour did not return from"+
+			" %s, out by %.9f", wn, worst))
+		fmt.Printf("  every one of %d spaces returns an sRGB colour"+
+			" within %.9f, worst %s\n", len(names), worst, wn)
+
+		// AND A SPACE TO ITSELF IS THE COMPONENT, exactly -- not
+		// nearly. css-color-4 leaves a colour already in the target
+		// space alone, and a trip through the hub would cost it a
+		// rounding and a gamut it may be outside of.
+		same := 0
+		for sp := int32(0); sp < convert.CvSpCount(); sp++ {
+			for i := int32(0); i < 3; i++ {
+				if convert.CvConvert(sp, sp, i, 111111, -222222,
+					333333) != []int32{111111, -222222, 333333}[i] {
+					same++
+				}
+			}
+		}
+		ok(same == 0, fmt.Sprintf("a space to itself moved a component"+
+			" %d times", same))
+
+		// WHITE IS WHITE EVERYWHERE, which is the one colour every
+		// space in css-color-4 agrees about and the law a Bradford
+		// adaptation left out cannot survive. In an RGB space it is
+		// all three components at one; in `xyz-d65` it is the D65
+		// white point; in Lab it is L 100; in OKLab L 1.
+		wwhite := 0.0
+		for sp := int32(0); sp < convert.CvSpCount(); sp++ {
+			if sp == 6 || sp == 7 || sp >= 8 {
+				continue
+			}
+			for i := int32(0); i < 3; i++ {
+				g := convert.CvConvert(0, sp, i, int32(one), int32(one),
+					int32(one))
+				d := math.Abs(float64(g)-float64(one)) / float64(one)
+				if d > wwhite {
+					wwhite = d
+				}
+			}
+		}
+		labL := convert.CvConvert(0, 8, 0, int32(one), int32(one),
+			int32(one))
+		okL := convert.CvConvert(0, 10, 0, int32(one), int32(one),
+			int32(one))
+		ok(wwhite < 0.00001, fmt.Sprintf("white was not white in every"+
+			" RGB space, out by %.9f", wwhite))
+		ok(math.Abs(float64(labL)/float64(one)-1) < 0.00001 &&
+			math.Abs(float64(okL)/float64(one)-1) < 0.00002,
+			fmt.Sprintf("white is Lab L %.8f and OKLab L %.8f",
+				float64(labL)/float64(one),
+				float64(okL)/float64(one)))
+		fmt.Printf("  sRGB white is white in every RGB space within"+
+			" %.9f, Lab L %.8f, OKLab L %.8f\n", wwhite,
+			float64(labL)/float64(one), float64(okL)/float64(one))
 	}
 
 	for _, s := range shown {

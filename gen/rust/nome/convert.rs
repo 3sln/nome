@@ -568,23 +568,32 @@ pub(crate) fn cv_times_white(v: i32, w: i32, comp: i32) -> i32 {
     return cv_rat((v as i64) * (CX_W[(w * 3 + comp) as usize] as i64), 1 as i64, 268435456 as i64) as i32;
 }
 pub fn cv_lab_light(t: i32) -> i32 {
-    // `116·f(t) - 16`, which is Lab's L, TAKEN IN ONE STEP rather
-    // than two -- and the reason is black.
+    // Lab's L -- `(116·f(t) - 16)/100`, IN UNITS OF WHITE and
+    // not in css-color-4's hundred, and TAKEN IN ONE STEP rather
+    // than two. Two decisions, and both were forced.
     // 
-    // `f(0)` is 16/116, which at 2^24 is 2314097 where the exact
-    // value is 2314097.2, so `116·f - 16` comes out at MINUS 204
-    // UNITS rather than at nothing. Black is the one colour every
-    // implementation agrees about and a negative L is not a
-    // colour at all.
+    // THE UNIT IS WHITE BECAUSE 150 DOES NOT FIT. Lab's `a` and
+    // `b` reach past 130 for a saturated blue -- sRGB's is
+    // `lab(29.57 68.29 -112.03)`, whose chroma is 131 -- and 131
+    // at 2^24 is 2.2e9 where an i32 stops at 2.147e9. So the Lab
+    // family is carried the way OKLab already is, with white at
+    // one, which is the same decision css-color-4 made for OKLab
+    // and did not make for Lab. The caller multiplies by a
+    // hundred where it meets the value layer. IT IS ALSO MORE
+    // ACCURATE, because the multipliers shrink with it: `a` is
+    // five times a difference of two `f`s rather than five
+    // hundred times one.
     // 
-    // BELOW EPSILON THE ALGEBRA COLLAPSES and the rounding never
+    // AND IT IS ONE STEP BECAUSE OF BLACK. `f(0)` is 16/116,
+    // which at 2^24 is 2314097 where the exact value is
+    // 2314097.2, so `116·f - 16` came out at MINUS 204 UNITS.
+    // Below epsilon the algebra collapses and the rounding never
     // happens: 116/3132 is exactly 1/27, so `116·f(t) - 16` is
-    // `kappa·t`, and the sixteen that had to be added and taken
-    // away again is simply absent.
+    // `kappa·t`, and over a hundred that is `24389·t/2700`.
     if ((t as i64) * (24389 as i64)) > ((216 as i64) * (16777216 as i64)) {
-        return cv_sat(((cv_cbrt(t) as i64) * (116 as i64)) - ((16 as i64) * (16777216 as i64)));
+        return cv_sat(cv_rat(((cv_cbrt(t) as i64) * (29 as i64)) - ((4 as i64) * (16777216 as i64)), 1 as i64, 25 as i64));
     }
-    return cv_sat(cv_rat((t as i64) * (24389 as i64), 1 as i64, 27 as i64));
+    return cv_sat(cv_rat((t as i64) * (24389 as i64), 1 as i64, 2700 as i64));
 }
 pub fn cv_xyz_to_lab(which: i32, x: i32, y: i32, z: i32) -> i32 {
     // XYZ to Lab, `which` picking L, a or b as 0, 1 or 2.
@@ -598,24 +607,29 @@ pub fn cv_xyz_to_lab(which: i32, x: i32, y: i32, z: i32) -> i32 {
         return cv_lab_light(cv_over_white(y, cx_white_d50(), 1));
     }
     let fy: i32 = cv_lab_f(cv_over_white(y, cx_white_d50(), 1));
+    // FIVE AND TWO, not five hundred and two hundred, because
+    // the answer is in units of white -- see `cv-lab-light`.
     if which == 1 {
         let fx: i32 = cv_lab_f(cv_over_white(x, cx_white_d50(), 0));
-        return cv_sat(((fx as i64) - (fy as i64)) * (500 as i64));
+        return cv_sat(((fx as i64) - (fy as i64)) * (5 as i64));
     }
     let fz: i32 = cv_lab_f(cv_over_white(z, cx_white_d50(), 2));
-    return cv_sat(((fy as i64) - (fz as i64)) * (200 as i64));
+    return cv_sat(((fy as i64) - (fz as i64)) * (2 as i64));
 }
 pub fn cv_lab_to_xyz(which: i32, lightness: i32, a: i32, b: i32) -> i32 {
     // Lab to XYZ relative to D50, `which` picking X, Y or Z.
-    let fy: i32 = cv_rat((lightness as i64) + ((16 as i64) * (16777216 as i64)), 1 as i64, 116 as i64) as i32;
+    // `L`, `a` and `b` ARE IN UNITS OF WHITE, so `f_y` is
+    // `(100L + 16)/116`, which is `(25L + 4)/29`, and the
+    // offsets are `a/5` and `b/2`.
+    let fy: i32 = cv_rat(((lightness as i64) * (25 as i64)) + ((4 as i64) * (16777216 as i64)), 1 as i64, 29 as i64) as i32;
     if which == 1 {
         return cv_times_white(cv_lab_finv(fy), cx_white_d50(), 1);
     }
     if which == 0 {
-        let fx: i32 = fy + (cv_rat(a as i64, 1 as i64, 500 as i64) as i32);
+        let fx: i32 = fy + (cv_rat(a as i64, 1 as i64, 5 as i64) as i32);
         return cv_times_white(cv_lab_finv(fx), cx_white_d50(), 0);
     }
-    let fz: i32 = fy - (cv_rat(b as i64, 1 as i64, 200 as i64) as i32);
+    let fz: i32 = fy - (cv_rat(b as i64, 1 as i64, 2 as i64) as i32);
     return cv_times_white(cv_lab_finv(fz), cx_white_d50(), 2);
 }
 pub fn cv_cbrt_fine(w: i64) -> i32 {
@@ -803,12 +817,17 @@ pub fn cv_hypot(a: i32, b: i32) -> i32 {
     if q < (-2130706432 as i64) {
         q = -2130706432 as i64;
     }
+    // AND THE ANSWER SATURATES TOO, not only the arguments.
+    // `hypot(127, 127)` is 179.6 of one, which is 3.01e9 and is
+    // past an i32 -- so clamping the two components is not
+    // enough, and the first draft of this returned a negative
+    // chroma for a colour that has none.
     let n: i64 = (p * p) + (q * q);
     let r: i64 = lu_root(n) as i64;
     if (n * (2 as i64)) >= ((r * r) + ((r + (1 as i64)) * (r + (1 as i64)))) {
-        return (r + (1 as i64)) as i32;
+        return cv_sat(r + (1 as i64));
     }
-    return r as i32;
+    return cv_sat(r);
 }
 pub(crate) fn cv_sin_q(r: i64, wantcos: i32) -> i64 {
     // The sine, or the cosine, of a quarter turn or less: `r` is
@@ -915,6 +934,233 @@ pub fn cv_from_polar(which: i32, lightness: i32, c: i32, h: i32) -> i32 {
         return cv_mul(c, cv_cos(h));
     }
     return cv_mul(c, cv_sin(h));
+}
+pub fn cv_sp_srgb() -> i32 {
+    return 0;
+}
+pub fn cv_sp_srgb_linear() -> i32 {
+    return 1;
+}
+pub fn cv_sp_display_p3() -> i32 {
+    return 2;
+}
+pub fn cv_sp_a98() -> i32 {
+    return 3;
+}
+pub fn cv_sp_prophoto() -> i32 {
+    return 4;
+}
+pub fn cv_sp_rec2020() -> i32 {
+    return 5;
+}
+pub fn cv_sp_xyz_d50() -> i32 {
+    return 6;
+}
+pub fn cv_sp_xyz_d65() -> i32 {
+    return 7;
+}
+pub fn cv_sp_lab() -> i32 {
+    return 8;
+}
+pub fn cv_sp_lch() -> i32 {
+    return 9;
+}
+pub fn cv_sp_oklab() -> i32 {
+    return 10;
+}
+pub fn cv_sp_oklch() -> i32 {
+    return 11;
+}
+pub fn cv_sp_count() -> i32 {
+    // Twelve, and the order is this file's rather than anyone
+    // else's: `nome.cssvalues` has its own tags for the same
+    // spaces, written for a parser, and the two are mapped where
+    // they meet rather than made to agree by being the same
+    // number. A shared tag between two modules with different
+    // reasons for their order is a coincidence waiting to break.
+    return 12;
+}
+pub(crate) fn cv_lin(space: i32, c: i32) -> i32 {
+    // A component of an RGB space to a linear-light one. The
+    // three `xyz` spaces and `srgb-linear` are already there, and
+    // sRGB and Display P3 share a curve.
+    if space == 0 {
+        return cv_srgb_to_linear(c);
+    }
+    if space == 2 {
+        return cv_srgb_to_linear(c);
+    }
+    if space == 3 {
+        return cv_a98_to_linear(c);
+    }
+    if space == 4 {
+        return cv_prophoto_to_linear(c);
+    }
+    if space == 5 {
+        return cv_rec2020_to_linear(c);
+    }
+    return c;
+}
+pub(crate) fn cv_unlin(space: i32, c: i32) -> i32 {
+    // And back.
+    if space == 0 {
+        return cv_srgb_from_linear(c);
+    }
+    if space == 2 {
+        return cv_srgb_from_linear(c);
+    }
+    if space == 3 {
+        return cv_a98_from_linear(c);
+    }
+    if space == 4 {
+        return cv_prophoto_from_linear(c);
+    }
+    if space == 5 {
+        return cv_rec2020_from_linear(c);
+    }
+    return c;
+}
+pub(crate) fn cv_rgb_mat(space: i32) -> i32 {
+    // The linear-to-XYZ matrix of an RGB space. `srgb-linear` is
+    // sRGB's, which is the whole of what that space is.
+    if space == 2 {
+        return cx_display_p3_to_xyz();
+    }
+    if space == 3 {
+        return cx_a98_rgb_to_xyz();
+    }
+    if space == 4 {
+        return cx_prophoto_rgb_to_xyz();
+    }
+    if space == 5 {
+        return cx_rec2020_to_xyz();
+    }
+    return cx_srgb_to_xyz();
+}
+pub(crate) fn cv_rgb_inv(space: i32) -> i32 {
+    // And the inverse.
+    if space == 2 {
+        return cx_xyz_to_display_p3();
+    }
+    if space == 3 {
+        return cx_xyz_to_a98_rgb();
+    }
+    if space == 4 {
+        return cx_xyz_to_prophoto_rgb();
+    }
+    if space == 5 {
+        return cx_xyz_to_rec2020();
+    }
+    return cx_xyz_to_srgb();
+}
+pub(crate) fn cv_native(space: i32, which: i32, c0: i32, c1: i32, c2: i32) -> i32 {
+    // A colour to XYZ relative to ITS OWN white point -- D50 for
+    // ProPhoto, for Lab and for LCH, and D65 for everything else.
+    // The adaptation is one step up, so that the one function
+    // that knows about Bradford is the one that knows which
+    // spaces need it.
+    if space == 9 {
+        return cv_lab_to_xyz(which, cv_from_polar(0, c0, c1, c2), cv_from_polar(1, c0, c1, c2), cv_from_polar(2, c0, c1, c2));
+    }
+    if space == 8 {
+        return cv_lab_to_xyz(which, c0, c1, c2);
+    }
+    if space == 11 {
+        return cv_oklab_to_xyz(which, cv_from_polar(0, c0, c1, c2), cv_from_polar(1, c0, c1, c2), cv_from_polar(2, c0, c1, c2));
+    }
+    if space == 10 {
+        return cv_oklab_to_xyz(which, c0, c1, c2);
+    }
+    if space == 6 {
+        return cv_mat(cx_d50_to_d65(), which, c0, c1, c2);
+    }
+    if space == 7 {
+        if which == 0 {
+            return c0;
+        } else if which == 1 {
+            return c1;
+        } else {
+            return c2;
+        }
+    }
+    return cv_mat(cv_rgb_mat(space), which, cv_lin(space, c0), cv_lin(space, c1), cv_lin(space, c2));
+}
+pub(crate) fn cv_is_d50(space: i32) -> i32 {
+    // Which spaces are relative to D50: ProPhoto, Lab and LCH.
+    // `xyz-d50` is NOT among them, because `cv-native` has
+    // already adapted it -- the two `xyz` spaces are the hub in
+    // different clothes and the adaptation there is the whole
+    // conversion.
+    if space == 4 {
+        return 1;
+    }
+    if space == 8 {
+        return 1;
+    }
+    if space == 9 {
+        return 1;
+    }
+    return 0;
+}
+pub fn cv_to_xyz(space: i32, which: i32, c0: i32, c1: i32, c2: i32) -> i32 {
+    // A colour in any space to XYZ RELATIVE TO D65, one component
+    // at a time.
+    if cv_is_d50(space) == 0 {
+        return cv_native(space, which, c0, c1, c2);
+    }
+    return cv_mat(cx_d50_to_d65(), which, cv_native(space, 0, c0, c1, c2), cv_native(space, 1, c0, c1, c2), cv_native(space, 2, c0, c1, c2));
+}
+pub(crate) fn cv_from_native(space: i32, which: i32, x: i32, y: i32, z: i32) -> i32 {
+    // And back out of XYZ relative to the space's own white.
+    if space == 9 {
+        return cv_to_polar(which, cv_xyz_to_lab(0, x, y, z), cv_xyz_to_lab(1, x, y, z), cv_xyz_to_lab(2, x, y, z));
+    }
+    if space == 8 {
+        return cv_xyz_to_lab(which, x, y, z);
+    }
+    if space == 11 {
+        return cv_to_polar(which, cv_xyz_to_oklab(0, x, y, z), cv_xyz_to_oklab(1, x, y, z), cv_xyz_to_oklab(2, x, y, z));
+    }
+    if space == 10 {
+        return cv_xyz_to_oklab(which, x, y, z);
+    }
+    if space == 6 {
+        return cv_mat(cx_d65_to_d50(), which, x, y, z);
+    }
+    if space == 7 {
+        if which == 0 {
+            return x;
+        } else if which == 1 {
+            return y;
+        } else {
+            return z;
+        }
+    }
+    return cv_unlin(space, cv_mat(cv_rgb_inv(space), which, x, y, z));
+}
+pub fn cv_from_xyz(space: i32, which: i32, x: i32, y: i32, z: i32) -> i32 {
+    // XYZ relative to D65 to a colour in any space.
+    if cv_is_d50(space) == 0 {
+        return cv_from_native(space, which, x, y, z);
+    }
+    return cv_from_native(space, which, cv_mat(cx_d65_to_d50(), 0, x, y, z), cv_mat(cx_d65_to_d50(), 1, x, y, z), cv_mat(cx_d65_to_d50(), 2, x, y, z));
+}
+pub fn cv_convert(from: i32, to: i32, which: i32, c0: i32, c1: i32, c2: i32) -> i32 {
+    // Any space to any other, through the hub. A space to itself
+    // is the component back, which is not an optimisation but a
+    // CORRECTNESS rule: css-color-4 says a colour already in the
+    // target space is left alone, and going round the hub would
+    // cost it a rounding and a gamut it may be outside of.
+    if from == to {
+        if which == 0 {
+            return c0;
+        } else if which == 1 {
+            return c1;
+        } else {
+            return c2;
+        }
+    }
+    return cv_from_xyz(to, which, cv_to_xyz(from, 0, c0, c1, c2), cv_to_xyz(from, 1, c0, c1, c2), cv_to_xyz(from, 2, c0, c1, c2));
 }
 pub fn probe() -> i32 {
     // Through the identity gate. The bisection runs in an i64 and
@@ -1090,6 +1336,24 @@ pub fn probe() -> i32 {
     acc = (acc * 31) + (cv_cos(12582912) + 1);
     acc = (acc * 31) + (cv_to_polar(0, 12345678, 1, 2) + 1);
     acc = (acc * 31) + (cv_from_polar(0, 12345678, 1, 2) + 1);
+    // And the space graph, every space to every other, over a
+    // handful of sRGB colours -- out and back, so each one is
+    // inside every gamut at the start and the end whatever
+    // happens in between.
+    let mut pf: i32 = 0;
+    while pf < 12 {
+        let mut pv: i32 = 0;
+        while pv < 12 {
+            acc = (acc * 31) + (cv_convert(pf, pv, 0, 2796202, 11184810, 16777216) + 1);
+            acc = (acc * 31) + (cv_convert(pf, pv, 1, 2796202, 11184810, 16777216) + 1);
+            acc = (acc * 31) + (cv_convert(pf, pv, 2, 2796202, 11184810, 16777216) + 1);
+            acc = (acc * 31) + (cv_convert(pf, pv, 1, 0, 0, 0) + 1);
+            acc = (acc * 31) + (cv_convert(pf, pv, 2, 16777216, 16777216, 16777216) + 1);
+            pv += 1;
+        }
+        pf += 1;
+    }
+    acc = (acc * 31) + (cv_sp_count() + 1);
     acc = (acc * 31) + (cv_lab_max() + 1);
     acc = (acc * 31) + (cv_cube(2147483647) + 1);
     acc = (acc * 31) + (cv_cube((0 - 2147483647) - 1) + 1);

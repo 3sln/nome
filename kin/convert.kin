@@ -32,7 +32,14 @@
             [nome.lu :refer [lu-root]]
             [nome.cxtable :refer [cx-at cx-white-at cx-white-d50
                                   cx-xyz-to-lms cx-lms-to-oklab
-                                  cx-oklab-to-lms cx-lms-to-xyz]]
+                                  cx-oklab-to-lms cx-lms-to-xyz
+                                  cx-srgb-to-xyz cx-xyz-to-srgb
+                                  cx-display-p3-to-xyz cx-xyz-to-display-p3
+                                  cx-a98-rgb-to-xyz cx-xyz-to-a98-rgb
+                                  cx-prophoto-rgb-to-xyz
+                                  cx-xyz-to-prophoto-rgb
+                                  cx-rec2020-to-xyz cx-xyz-to-rec2020
+                                  cx-d65-to-d50 cx-d50-to-d65]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -616,23 +623,33 @@
                        (i64 1) (i64 268435456)))))
 
 (defn ^:pub ^I32 cv-lab-light [^I32 t]
-  (comment "`116·f(t) - 16`, which is Lab's L, TAKEN IN ONE STEP rather")
-  (comment "than two -- and the reason is black.")
+  (comment "Lab's L -- `(116·f(t) - 16)/100`, IN UNITS OF WHITE and")
+  (comment "not in css-color-4's hundred, and TAKEN IN ONE STEP rather")
+  (comment "than two. Two decisions, and both were forced.")
   (comment "")
-  (comment "`f(0)` is 16/116, which at 2^24 is 2314097 where the exact")
-  (comment "value is 2314097.2, so `116·f - 16` comes out at MINUS 204")
-  (comment "UNITS rather than at nothing. Black is the one colour every")
-  (comment "implementation agrees about and a negative L is not a")
-  (comment "colour at all.")
+  (comment "THE UNIT IS WHITE BECAUSE 150 DOES NOT FIT. Lab's `a` and")
+  (comment "`b` reach past 130 for a saturated blue -- sRGB's is")
+  (comment "`lab(29.57 68.29 -112.03)`, whose chroma is 131 -- and 131")
+  (comment "at 2^24 is 2.2e9 where an i32 stops at 2.147e9. So the Lab")
+  (comment "family is carried the way OKLab already is, with white at")
+  (comment "one, which is the same decision css-color-4 made for OKLab")
+  (comment "and did not make for Lab. The caller multiplies by a")
+  (comment "hundred where it meets the value layer. IT IS ALSO MORE")
+  (comment "ACCURATE, because the multipliers shrink with it: `a` is")
+  (comment "five times a difference of two `f`s rather than five")
+  (comment "hundred times one.")
   (comment "")
-  (comment "BELOW EPSILON THE ALGEBRA COLLAPSES and the rounding never")
+  (comment "AND IT IS ONE STEP BECAUSE OF BLACK. `f(0)` is 16/116,")
+  (comment "which at 2^24 is 2314097 where the exact value is")
+  (comment "2314097.2, so `116·f - 16` came out at MINUS 204 UNITS.")
+  (comment "Below epsilon the algebra collapses and the rounding never")
   (comment "happens: 116/3132 is exactly 1/27, so `116·f(t) - 16` is")
-  (comment "`kappa·t`, and the sixteen that had to be added and taken")
-  (comment "away again is simply absent.")
+  (comment "`kappa·t`, and over a hundred that is `24389·t/2700`.")
   (if (> (* (i64 t) (i64 24389)) (* (i64 216) (i64 16777216)))
-    (return (cv-sat (- (* (i64 (cv-cbrt t)) (i64 116))
-                       (* (i64 16) (i64 16777216))))))
-  (return (cv-sat (cv-rat (* (i64 t) (i64 24389)) (i64 1) (i64 27)))))
+    (return (cv-sat (cv-rat (- (* (i64 (cv-cbrt t)) (i64 29))
+                               (* (i64 4) (i64 16777216)))
+                            (i64 1) (i64 25)))))
+  (return (cv-sat (cv-rat (* (i64 t) (i64 24389)) (i64 1) (i64 2700)))))
 
 (defn ^:pub ^I32 cv-xyz-to-lab [^I32 which ^I32 x ^I32 y ^I32 z]
   (comment "XYZ to Lab, `which` picking L, a or b as 0, 1 or 2.")
@@ -645,23 +662,28 @@
   (if (== which 0)
     (return (cv-lab-light (cv-over-white y (cx-white-d50) 1))))
   (let [^I32 fy (cv-lab-f (cv-over-white y (cx-white-d50) 1))]
+    (comment "FIVE AND TWO, not five hundred and two hundred, because")
+    (comment "the answer is in units of white -- see `cv-lab-light`.")
     (if (== which 1)
       (let [^I32 fx (cv-lab-f (cv-over-white x (cx-white-d50) 0))]
-        (return (cv-sat (* (- (i64 fx) (i64 fy)) (i64 500))))))
+        (return (cv-sat (* (- (i64 fx) (i64 fy)) (i64 5))))))
     (let [^I32 fz (cv-lab-f (cv-over-white z (cx-white-d50) 2))]
-      (return (cv-sat (* (- (i64 fy) (i64 fz)) (i64 200)))))))
+      (return (cv-sat (* (- (i64 fy) (i64 fz)) (i64 2)))))))
 
 (defn ^:pub ^I32 cv-lab-to-xyz [^I32 which ^I32 lightness ^I32 a ^I32 b]
   (comment "Lab to XYZ relative to D50, `which` picking X, Y or Z.")
-  (let [^I32 fy (i32 (cv-rat (+ (i64 lightness)
-                                (* (i64 16) (i64 16777216)))
-                             (i64 1) (i64 116)))]
+  (comment "`L`, `a` and `b` ARE IN UNITS OF WHITE, so `f_y` is")
+  (comment "`(100L + 16)/116`, which is `(25L + 4)/29`, and the")
+  (comment "offsets are `a/5` and `b/2`.")
+  (let [^I32 fy (i32 (cv-rat (+ (* (i64 lightness) (i64 25))
+                                (* (i64 4) (i64 16777216)))
+                             (i64 1) (i64 29)))]
     (if (== which 1)
       (return (cv-times-white (cv-lab-finv fy) (cx-white-d50) 1)))
     (if (== which 0)
-      (let [^I32 fx (+ fy (i32 (cv-rat (i64 a) (i64 1) (i64 500))))]
+      (let [^I32 fx (+ fy (i32 (cv-rat (i64 a) (i64 1) (i64 5))))]
         (return (cv-times-white (cv-lab-finv fx) (cx-white-d50) 0))))
-    (let [^I32 fz (- fy (i32 (cv-rat (i64 b) (i64 1) (i64 200))))]
+    (let [^I32 fz (- fy (i32 (cv-rat (i64 b) (i64 1) (i64 2))))]
       (return (cv-times-white (cv-lab-finv fz) (cx-white-d50) 2)))))
 
 (defn ^:pub ^I32 cv-cbrt-fine [^I64 w]
@@ -861,11 +883,16 @@
       (set q (i64 2130706432)))
     (if (< q (i64 -2130706432))
       (set q (i64 -2130706432)))
+    (comment "AND THE ANSWER SATURATES TOO, not only the arguments.")
+    (comment "`hypot(127, 127)` is 179.6 of one, which is 3.01e9 and is")
+    (comment "past an i32 -- so clamping the two components is not")
+    (comment "enough, and the first draft of this returned a negative")
+    (comment "chroma for a colour that has none.")
     (let [^I64 n (+ (* p p) (* q q))
           ^I64 r (i64 (lu-root n))]
       (if (>= (* n (i64 2)) (+ (* r r) (* (+ r (i64 1)) (+ r (i64 1)))))
-        (return (i32 (+ r (i64 1)))))
-      (return (i32 r)))))
+        (return (cv-sat (+ r (i64 1)))))
+      (return (cv-sat r)))))
 
 ;; ------------------------------------------------ and back out of polar
 ;;
@@ -982,6 +1009,210 @@
   (if (== which 1)
     (return (cv-mul c (cv-cos h))))
   (return (cv-mul c (cv-sin h))))
+
+;; -------------------------------------------------------- the space graph
+;;
+;; css-color-4 converts between any two spaces by going through one of
+;; them, and XYZ IS THE ONE. Twelve spaces would be a hundred and thirty-two
+;; pairs; through a hub they are twenty-four edges, and every edge is a
+;; function above.
+;;
+;; THE HUB IS XYZ RELATIVE TO D65 and not to D50, which is a choice and is
+;; the cheaper one: five of the six RGB spaces are D65 natives and so is
+;; OKLab, so a D50 hub would put a Bradford adaptation on the common path
+;; and take it off the rare one. Lab, LCH and ProPhoto pay it instead.
+;;
+;; AND `which` IS STILL ONE COMPONENT AT A TIME, which here costs more than
+;; anywhere else above: a conversion between two spaces asks for three XYZ
+;; components and each of those asks for three source components, so a
+;; colour is nine passes and not one. That is the price of a kin function
+;; answering one integer, it is paid by a gate and not by a painter, and
+;; the painter's version writes three cells at once when there is one.
+
+(defn ^:pub ^I32 cv-sp-srgb [] (return 0))
+(defn ^:pub ^I32 cv-sp-srgb-linear [] (return 1))
+(defn ^:pub ^I32 cv-sp-display-p3 [] (return 2))
+(defn ^:pub ^I32 cv-sp-a98 [] (return 3))
+(defn ^:pub ^I32 cv-sp-prophoto [] (return 4))
+(defn ^:pub ^I32 cv-sp-rec2020 [] (return 5))
+(defn ^:pub ^I32 cv-sp-xyz-d50 [] (return 6))
+(defn ^:pub ^I32 cv-sp-xyz-d65 [] (return 7))
+(defn ^:pub ^I32 cv-sp-lab [] (return 8))
+(defn ^:pub ^I32 cv-sp-lch [] (return 9))
+(defn ^:pub ^I32 cv-sp-oklab [] (return 10))
+(defn ^:pub ^I32 cv-sp-oklch [] (return 11))
+
+(defn ^:pub ^I32 cv-sp-count []
+  (comment "Twelve, and the order is this file's rather than anyone")
+  (comment "else's: `nome.cssvalues` has its own tags for the same")
+  (comment "spaces, written for a parser, and the two are mapped where")
+  (comment "they meet rather than made to agree by being the same")
+  (comment "number. A shared tag between two modules with different")
+  (comment "reasons for their order is a coincidence waiting to break.")
+  (return 12))
+
+(defn ^I32 cv-lin [^I32 space ^I32 c]
+  (comment "A component of an RGB space to a linear-light one. The")
+  (comment "three `xyz` spaces and `srgb-linear` are already there, and")
+  (comment "sRGB and Display P3 share a curve.")
+  (if (== space 0)
+    (return (cv-srgb-to-linear c)))
+  (if (== space 2)
+    (return (cv-srgb-to-linear c)))
+  (if (== space 3)
+    (return (cv-a98-to-linear c)))
+  (if (== space 4)
+    (return (cv-prophoto-to-linear c)))
+  (if (== space 5)
+    (return (cv-rec2020-to-linear c)))
+  (return c))
+
+(defn ^I32 cv-unlin [^I32 space ^I32 c]
+  (comment "And back.")
+  (if (== space 0)
+    (return (cv-srgb-from-linear c)))
+  (if (== space 2)
+    (return (cv-srgb-from-linear c)))
+  (if (== space 3)
+    (return (cv-a98-from-linear c)))
+  (if (== space 4)
+    (return (cv-prophoto-from-linear c)))
+  (if (== space 5)
+    (return (cv-rec2020-from-linear c)))
+  (return c))
+
+(defn ^I32 cv-rgb-mat [^I32 space]
+  (comment "The linear-to-XYZ matrix of an RGB space. `srgb-linear` is")
+  (comment "sRGB's, which is the whole of what that space is.")
+  (if (== space 2)
+    (return (cx-display-p3-to-xyz)))
+  (if (== space 3)
+    (return (cx-a98-rgb-to-xyz)))
+  (if (== space 4)
+    (return (cx-prophoto-rgb-to-xyz)))
+  (if (== space 5)
+    (return (cx-rec2020-to-xyz)))
+  (return (cx-srgb-to-xyz)))
+
+(defn ^I32 cv-rgb-inv [^I32 space]
+  (comment "And the inverse.")
+  (if (== space 2)
+    (return (cx-xyz-to-display-p3)))
+  (if (== space 3)
+    (return (cx-xyz-to-a98-rgb)))
+  (if (== space 4)
+    (return (cx-xyz-to-prophoto-rgb)))
+  (if (== space 5)
+    (return (cx-xyz-to-rec2020)))
+  (return (cx-xyz-to-srgb)))
+
+(defn ^I32 cv-native [^I32 space ^I32 which ^I32 c0 ^I32 c1 ^I32 c2]
+  (comment "A colour to XYZ relative to ITS OWN white point -- D50 for")
+  (comment "ProPhoto, for Lab and for LCH, and D65 for everything else.")
+  (comment "The adaptation is one step up, so that the one function")
+  (comment "that knows about Bradford is the one that knows which")
+  (comment "spaces need it.")
+  (if (== space 9)
+    (return (cv-lab-to-xyz which
+                           (cv-from-polar 0 c0 c1 c2)
+                           (cv-from-polar 1 c0 c1 c2)
+                           (cv-from-polar 2 c0 c1 c2))))
+  (if (== space 8)
+    (return (cv-lab-to-xyz which c0 c1 c2)))
+  (if (== space 11)
+    (return (cv-oklab-to-xyz which
+                             (cv-from-polar 0 c0 c1 c2)
+                             (cv-from-polar 1 c0 c1 c2)
+                             (cv-from-polar 2 c0 c1 c2))))
+  (if (== space 10)
+    (return (cv-oklab-to-xyz which c0 c1 c2)))
+  (if (== space 6)
+    (return (cv-mat (cx-d50-to-d65) which c0 c1 c2)))
+  (if (== space 7)
+    (if (== which 0)
+      (return c0)
+      (if (== which 1)
+        (return c1)
+        (return c2))))
+  (return (cv-mat (cv-rgb-mat space) which
+                  (cv-lin space c0) (cv-lin space c1) (cv-lin space c2))))
+
+(defn ^I32 cv-is-d50 [^I32 space]
+  (comment "Which spaces are relative to D50: ProPhoto, Lab and LCH.")
+  (comment "`xyz-d50` is NOT among them, because `cv-native` has")
+  (comment "already adapted it -- the two `xyz` spaces are the hub in")
+  (comment "different clothes and the adaptation there is the whole")
+  (comment "conversion.")
+  (if (== space 4)
+    (return 1))
+  (if (== space 8)
+    (return 1))
+  (if (== space 9)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cv-to-xyz [^I32 space ^I32 which ^I32 c0 ^I32 c1 ^I32 c2]
+  (comment "A colour in any space to XYZ RELATIVE TO D65, one component")
+  (comment "at a time.")
+  (if (== (cv-is-d50 space) 0)
+    (return (cv-native space which c0 c1 c2)))
+  (return (cv-mat (cx-d50-to-d65) which
+                  (cv-native space 0 c0 c1 c2)
+                  (cv-native space 1 c0 c1 c2)
+                  (cv-native space 2 c0 c1 c2))))
+
+(defn ^I32 cv-from-native [^I32 space ^I32 which ^I32 x ^I32 y ^I32 z]
+  (comment "And back out of XYZ relative to the space's own white.")
+  (if (== space 9)
+    (return (cv-to-polar which
+                         (cv-xyz-to-lab 0 x y z)
+                         (cv-xyz-to-lab 1 x y z)
+                         (cv-xyz-to-lab 2 x y z))))
+  (if (== space 8)
+    (return (cv-xyz-to-lab which x y z)))
+  (if (== space 11)
+    (return (cv-to-polar which
+                         (cv-xyz-to-oklab 0 x y z)
+                         (cv-xyz-to-oklab 1 x y z)
+                         (cv-xyz-to-oklab 2 x y z))))
+  (if (== space 10)
+    (return (cv-xyz-to-oklab which x y z)))
+  (if (== space 6)
+    (return (cv-mat (cx-d65-to-d50) which x y z)))
+  (if (== space 7)
+    (if (== which 0)
+      (return x)
+      (if (== which 1)
+        (return y)
+        (return z))))
+  (return (cv-unlin space (cv-mat (cv-rgb-inv space) which x y z))))
+
+(defn ^:pub ^I32 cv-from-xyz [^I32 space ^I32 which ^I32 x ^I32 y ^I32 z]
+  (comment "XYZ relative to D65 to a colour in any space.")
+  (if (== (cv-is-d50 space) 0)
+    (return (cv-from-native space which x y z)))
+  (return (cv-from-native space which
+                          (cv-mat (cx-d65-to-d50) 0 x y z)
+                          (cv-mat (cx-d65-to-d50) 1 x y z)
+                          (cv-mat (cx-d65-to-d50) 2 x y z))))
+
+(defn ^:pub ^I32 cv-convert [^I32 from ^I32 to ^I32 which
+                             ^I32 c0 ^I32 c1 ^I32 c2]
+  (comment "Any space to any other, through the hub. A space to itself")
+  (comment "is the component back, which is not an optimisation but a")
+  (comment "CORRECTNESS rule: css-color-4 says a colour already in the")
+  (comment "target space is left alone, and going round the hub would")
+  (comment "cost it a rounding and a gamut it may be outside of.")
+  (if (== from to)
+    (if (== which 0)
+      (return c0)
+      (if (== which 1)
+        (return c1)
+        (return c2))))
+  (return (cv-from-xyz to which
+                       (cv-to-xyz from 0 c0 c1 c2)
+                       (cv-to-xyz from 1 c0 c1 c2)
+                       (cv-to-xyz from 2 c0 c1 c2))))
 
 (defn ^:pub ^I32 probe []
   (comment "Through the identity gate. The bisection runs in an i64 and")
@@ -1158,6 +1389,31 @@
     (set acc (+ (* acc 31) (+ (cv-cos 12582912) 1)))
     (set acc (+ (* acc 31) (+ (cv-to-polar 0 12345678 1 2) 1)))
     (set acc (+ (* acc 31) (+ (cv-from-polar 0 12345678 1 2) 1)))
+    (comment "And the space graph, every space to every other, over a")
+    (comment "handful of sRGB colours -- out and back, so each one is")
+    (comment "inside every gamut at the start and the end whatever")
+    (comment "happens in between.")
+    (let [^:mut ^I32 pf 0]
+      (while (< pf 12)
+        (do (let [^:mut ^I32 pv 0]
+              (while (< pv 12)
+                (do (set acc (+ (* acc 31)
+                                (+ (cv-convert pf pv 0 2796202 11184810
+                                               16777216) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-convert pf pv 1 2796202 11184810
+                                               16777216) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-convert pf pv 2 2796202 11184810
+                                               16777216) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-convert pf pv 1 0 0 0) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-convert pf pv 2 16777216 16777216
+                                               16777216) 1)))
+                    (set pv (+ pv 1)))))
+            (set pf (+ pf 1)))))
+    (set acc (+ (* acc 31) (+ (cv-sp-count) 1)))
     (set acc (+ (* acc 31) (+ (cv-lab-max) 1)))
     (set acc (+ (* acc 31) (+ (cv-cube 2147483647) 1)))
     (set acc (+ (* acc 31) (+ (cv-cube (- (- 0 2147483647) 1)) 1)))
