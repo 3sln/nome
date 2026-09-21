@@ -10,12 +10,57 @@ package main
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"os"
 
 	"nome/pow"
 )
 
 const one = 65536.0
+
+func cube(x int64) *big.Int {
+	b := big.NewInt(x)
+	return b.Mul(b, new(big.Int).Mul(big.NewInt(x), big.NewInt(x)))
+}
+
+// THE EXACT NEAREST INTEGER to the cube root of a non-negative `n`, which
+// is the `r` with `(2r-1)^3 <= 8n < (2r+1)^3` -- the midpoints on the ROOT
+// axis and not on the cube axis, since what is wanted is the integer
+// nearest the root and the two are not the same point.
+//
+// IN ARBITRARY PRECISION, so that the oracle owes nothing to the way the
+// module has to write the same test: `po-root3` compares a DISTANCE from
+// `lo^3` because the cube itself sits within one of the top of an i64, and
+// a check that repeated that trick could not see an error in it.
+func nearestCbrt(n *big.Int) int64 {
+	eight := new(big.Int).Lsh(n, 3)
+	// SEEDED IN FLOATING POINT AND SETTLED IN INTEGERS. The seed is only
+	// a starting place -- the answer returned is the one that satisfies
+	// the predicate exactly -- so a libm that rounds the last bit its own
+	// way changes how many candidates are tried and not which one is
+	// right. The sweep runs hundreds of thousands of values and a full
+	// bisection each time would make the gate slow enough to skip.
+	f, _ := new(big.Float).SetInt(n).Float64()
+	r0 := int64(math.Round(math.Cbrt(f)))
+	for r := r0 - 3; r <= r0+3; r++ {
+		if r < 0 {
+			continue
+		}
+		if cube(2*r-1).Cmp(eight) <= 0 && cube(2*r+1).Cmp(eight) > 0 {
+			return r
+		}
+	}
+	lo, hi := int64(0), int64(2097153)
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if cube(2*mid-1).Cmp(eight) <= 0 {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo
+}
 
 func main() {
 	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
@@ -311,6 +356,72 @@ func main() {
 		ends := pow.PoCbrt(2147483647) == 2097152 &&
 			pow.PoCbrt(-2147483648) == pow.PoCbrt(-2147483647)
 		ok(ends, "the ends of the cube root's domain did not hold")
+	}
+	{
+		// AND THE ANSWER IS EXACTLY THE NEAREST INTEGER, which a
+		// tolerance cannot say. A bound of a unit passes anything that
+		// rounds at the wrong POINT -- move the threshold a twenty-fourth
+		// of a step and the worst case is still half a unit to six
+		// decimal places -- so the rounding is scored against an exact
+		// oracle rather than against a width. This is what the sweep
+		// above measures the size of and this is what settles it.
+		wrong, at := 0, int32(0)
+		one2 := big.NewInt(65536 * 65536)
+		exact := func(v int32) int64 {
+			m, sign := int64(v), int64(1)
+			if m < 0 {
+				m, sign = -m, -1
+			}
+			if m > 2147483647 {
+				m = 2147483647
+			}
+			return sign * nearestCbrt(new(big.Int).Mul(big.NewInt(m), one2))
+		}
+		// A SWEEP CANNOT FIND A ROUNDING POINT THAT IS SLIGHTLY WRONG,
+		// AND CONSTRUCTION CAN. `d` moves a whole 2^32 for every step
+		// of `v` while the threshold moves by `lo` at most, so a
+		// threshold missing its LINEAR term disagrees on about sixty-
+		// five values of `v` in the whole of an i32 -- four hundred
+		// thousand samples found none of them, and they are listed
+		// below instead, found by scanning `lo` for the cubes whose
+		// window happens to contain a multiple of 2^32. The sweep is
+		// for the errors that are everywhere; the list is for the ones
+		// that are nowhere in particular.
+		step := int32(262139)
+		for v := int32(-2147483647); ; v += step {
+			if int64(pow.PoCbrt(v)) != exact(v) {
+				wrong++
+				at = v
+			}
+			if v > 2147483647-step {
+				break
+			}
+		}
+		// The ends of the domain and the neighbourhood of one, and then
+		// THE VALUES WHERE THE ROUNDING POINT ITSELF IS ON TRIAL: each
+		// of these has `8(n - lo^3)` inside the one-`lo` window between
+		// a threshold with its linear term and a threshold without, so
+		// each answers differently if that term is dropped. They are
+		// carried with their signs because the function is odd.
+		hard := []int32{292986, 6174353, 17840418, 22496272, 32804852,
+			40662164, 64756263, 72360838, 101671215, 115271936}
+		for _, v := range hard {
+			if int64(pow.PoCbrt(v)) != exact(v) ||
+				int64(pow.PoCbrt(-v)) != exact(-v) {
+				wrong++
+				at = v
+			}
+		}
+		for _, v := range []int32{-2147483648, -2147483647, -65537, -65536,
+			-65535, -2, -1, 0, 1, 2, 65535, 65536, 65537, 2147483646,
+			2147483647} {
+			if int64(pow.PoCbrt(v)) != exact(v) {
+				wrong++
+				at = v
+			}
+		}
+		ok(wrong == 0, fmt.Sprintf("a cube root was not the nearest"+
+			" integer %d times, at %d", wrong, at))
 	}
 	for _, s := range shown {
 		fmt.Println(s)

@@ -1220,7 +1220,15 @@ a square root — still has to be computed, and the rule is:
    top and says why, as `nome.transform` does for its three.
 2. **Integer operations only** — `+`, `-`, `*`, `/`, `%` and comparison. Every
    intermediate that can exceed an `i32` is taken in an `i64`, and the module
-   says where. No float appears even transiently.
+   says where. No float appears even transiently. **AND AN `i64` THAT
+   OVERFLOWS IS A BUG AND NOT A WRAP**, even though the identity gate cannot
+   say so: all four arms are two's complement and the Rust one is built with
+   `-O`, so an overflow agrees with itself in four languages and the gate
+   reports one answer. `po-root3` bisects to a top of 2097151 because the cube
+   of 2097152 is exactly 2^63; raising that bound by one overflows twice and
+   the two wraps cancel, which four arms confirm and no gate can catch. **A
+   bound that keeps an intermediate inside its type is load-bearing whether or
+   not removing it changes an answer**, and it says which limit it is holding.
 3. **A table is generated and committed, or there is no table.** `nome.trig`'s
    sine table is written by `kin/scripts/trigtable.py` and checked in;
    `nome.pow` has none at all, deriving its roots of two on the way, precisely
