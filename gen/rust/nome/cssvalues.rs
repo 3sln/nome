@@ -5,6 +5,7 @@ use crate::nome::colornames::*;
 use crate::nome::convert::*;
 use crate::nome::csstokens::*;
 use crate::nome::lu::*;
+use crate::nome::mix::*;
 
 pub fn one() -> i32 {
     return 1000000;
@@ -2534,9 +2535,13 @@ pub(crate) fn push_missing(mut out: &mut crate::port::Cells, r: i32, g: i32, bl:
     // ordinary answer has, and then the mask, the space and the
     // three components that space is written from.
     // 
-    // THE MASK IS NEVER ZERO HERE. A caller with nothing missing
-    // calls `push-rgba`, so a reader can tell the two apart by the
-    // length of the answer and needs no flag to ask about.
+    // THE MASK MAY BE ZERO, and it did not used to be. `hsl()` and
+    // `hwb()` answer this way whether or not anything is missing,
+    // because a colour has to remember the space it was WRITTEN in
+    // for `color-mix(in hsl, ...)` to mix it there -- so the length
+    // of the answer is no longer the flag and the MASK is. A reader
+    // that wants the sRGB serialisation asks whether the mask is
+    // nought; cells 0 to 2 are the bytes either way.
     crate::port::cells_push(out, r);
     crate::port::cells_push(out, g);
     crate::port::cells_push(out, bl);
@@ -3143,6 +3148,13 @@ pub fn parse_color_range(mut out: &mut crate::port::Cells, mut mprog: &mut crate
         if fn_name_is5(b, toks, i, 99, 111, 108, 111, 114) == 1 {
             return color_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
         }
+        // A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which
+        // is why the end is one short: `fn-name-is` says so
+        // for the four-byte names and this is the same rule
+        // for a nine-byte one.
+        if mix_word_is(b, crate::port::cells_at(toks, i + 1), (crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2)) - 1, 0) == 1 {
+            return color_mix_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+        }
         return ck_none();
     }
     return ck_none();
@@ -3488,9 +3500,17 @@ pub fn hsl_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     let m2: i32 = hsl_m2(l0, s0);
     let m1: i32 = (2 * l0) - m2;
     let mask: i32 = (missing_bit(k1, cm_first()) + missing_bit(k2, cm_second())) + (missing_bit(k3, cm_third()) + missing_bit(alpha, cm_alpha()));
-    if mask == 0 {
-        return push_rgba(out, hsl_chan(m1, m2, hue + 120000000), hsl_chan(m1, m2, hue), hsl_chan(m1, m2, hue - 120000000), alpha);
-    }
+    // ALWAYS THE LONG ANSWER, mask or no mask. An
+    // `hsl()` colour resolves to sRGB and this file
+    // used to answer only the three bytes it
+    // resolves to, which is the computed value and
+    // is not enough for `color-mix(in hsl, ...)`:
+    // mixing happens in the space the colour was
+    // WRITTEN in, so `hsl(180 0% 50%)` mixed in hsl
+    // keeps the hue 180 its author wrote, and a
+    // grey read back off three bytes has no hue at
+    // all. The bytes are still cells 0 to 2 and
+    // every existing reader is untouched.
     return push_missing(out, hsl_chan(m1, m2, hue + 120000000), hsl_chan(m1, m2, hue), hsl_chan(m1, m2, hue - 120000000), alpha_or_zero(alpha), mask, cm_hsl(), hue, as_percent(sat), as_percent(light));
 }
 pub(crate) fn hsl_m2(light: i32, sat: i32) -> i32 {
@@ -3590,14 +3610,15 @@ pub fn hwb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
         return ck_none();
     }
     let mask: i32 = (missing_bit(k1, cm_first()) + missing_bit(k2, cm_second())) + (missing_bit(k3, cm_third()) + missing_bit(alpha, cm_alpha()));
-    if mask != 0 {
-        return push_missing(out, hwb_chan(to_polar(w, k2), to_polar(bk, k3), hue + 120000000), hwb_chan(to_polar(w, k2), to_polar(bk, k3), hue), hwb_chan(to_polar(w, k2), to_polar(bk, k3), hue - 120000000), alpha_or_zero(alpha), mask, cm_hwb(), hue, as_percent(w), as_percent(bk));
-    }
-    if (w + bk) >= one() {
-        let grey: i32 = clamp255(round_div(div_one(w, w + bk) * 255, one()));
-        return push_rgba(out, grey, grey, grey, alpha);
+    let pw: i32 = to_polar(w, k2);
+    let pb: i32 = to_polar(bk, k3);
+    // ALWAYS THE LONG ANSWER -- see `hsl-function`,
+    // which is the same change for the same reason.
+    if (pw + pb) >= one() {
+        let grey: i32 = clamp255(round_div(div_one(pw, pw + pb) * 255, one()));
+        return push_missing(out, grey, grey, grey, alpha_or_zero(alpha), mask, cm_hwb(), hue, as_percent(w), as_percent(bk));
     } else {
-        return push_rgba(out, hwb_chan(w, bk, hue + 120000000), hwb_chan(w, bk, hue), hwb_chan(w, bk, hue - 120000000), alpha);
+        return push_missing(out, hwb_chan(pw, pb, hue + 120000000), hwb_chan(pw, pb, hue), hwb_chan(pw, pb, hue - 120000000), alpha_or_zero(alpha), mask, cm_hwb(), hue, as_percent(w), as_percent(bk));
     }
 }
 pub(crate) fn hwb_chan(w: i32, bk: i32, h: i32) -> i32 {
@@ -4416,6 +4437,20 @@ pub fn mix_up(space: i32, which: i32, v: i32) -> i32 {
     // And back.
     return mix_rat(v as i64, (mix_den(space, which) as i64) * (one() as i64), 16777216 as i64);
 }
+pub fn mix_pct_down(v: i32) -> i32 {
+    // A `color-mix()` percentage, which arrives at ONE PER CENT --
+    // `chan-value`'s scale, where `50%` is fifty -- and leaves as a
+    // fraction of one at 2^24, where one IS a hundred per cent.
+    return mix_rat(v as i64, 16777216 as i64, (100 as i64) * (one() as i64));
+}
+pub fn mix_alpha_down(a: i32) -> i32 {
+    // And an alpha, which this file keeps at `alpha-one`.
+    return mix_rat(a as i64, 16777216 as i64, alpha_one() as i64);
+}
+pub fn mix_alpha_up(a: i32) -> i32 {
+    // And back.
+    return mix_rat(a as i64, alpha_one() as i64, 16777216 as i64);
+}
 pub fn mix_byte_down(v: i32) -> i32 {
     // And the sRGB channel a LEGACY colour is carried as, which is
     // a byte and not a component: 128 is 0.50196078 and the
@@ -4423,6 +4458,548 @@ pub fn mix_byte_down(v: i32) -> i32 {
     // last place, where a trip through a million would round
     // twice.
     return mix_rat(v as i64, 16777216 as i64, 255 as i64);
+}
+pub(crate) fn mix_word_at(k: i32) -> i32 {
+    // Where word `k` begins in the packed table, and where the
+    // last one ends -- so `mix-word-at (+ k 1)` is its end.
+    if k == 0 {
+        return 0;
+    }
+    if k == 1 {
+        return 9;
+    }
+    if k == 2 {
+        return 11;
+    }
+    if k == 3 {
+        return 14;
+    }
+    if k == 4 {
+        return 21;
+    }
+    if k == 5 {
+        return 27;
+    }
+    if k == 6 {
+        return 37;
+    }
+    if k == 7 {
+        return 47;
+    }
+    return -1;
+}
+pub(crate) fn mix_word_byte(i: i32) -> i32 {
+    // `color-mix in hue shorter longer increasing decreasing`,
+    // run together -- the same packed shape `cs-byte` uses for the
+    // `color()` keywords, and for the same reason: seven words
+    // running from two code points to ten reach neither of the
+    // fixed-width helpers above.
+    if i == 0 {
+        return 99;
+    }
+    if i == 1 {
+        return 111;
+    }
+    if i == 2 {
+        return 108;
+    }
+    if i == 3 {
+        return 111;
+    }
+    if i == 4 {
+        return 114;
+    }
+    if i == 5 {
+        return 45;
+    }
+    if i == 6 {
+        return 109;
+    }
+    if i == 7 {
+        return 105;
+    }
+    if i == 8 {
+        return 120;
+    }
+    if i == 9 {
+        return 105;
+    }
+    if i == 10 {
+        return 110;
+    }
+    if i == 11 {
+        return 104;
+    }
+    if i == 12 {
+        return 117;
+    }
+    if i == 13 {
+        return 101;
+    }
+    if i == 14 {
+        return 115;
+    }
+    if i == 15 {
+        return 104;
+    }
+    if i == 16 {
+        return 111;
+    }
+    if i == 17 {
+        return 114;
+    }
+    if i == 18 {
+        return 116;
+    }
+    if i == 19 {
+        return 101;
+    }
+    if i == 20 {
+        return 114;
+    }
+    if i == 21 {
+        return 108;
+    }
+    if i == 22 {
+        return 111;
+    }
+    if i == 23 {
+        return 110;
+    }
+    if i == 24 {
+        return 103;
+    }
+    if i == 25 {
+        return 101;
+    }
+    if i == 26 {
+        return 114;
+    }
+    if i == 27 {
+        return 105;
+    }
+    if i == 28 {
+        return 110;
+    }
+    if i == 29 {
+        return 99;
+    }
+    if i == 30 {
+        return 114;
+    }
+    if i == 31 {
+        return 101;
+    }
+    if i == 32 {
+        return 97;
+    }
+    if i == 33 {
+        return 115;
+    }
+    if i == 34 {
+        return 105;
+    }
+    if i == 35 {
+        return 110;
+    }
+    if i == 36 {
+        return 103;
+    }
+    if i == 37 {
+        return 100;
+    }
+    if i == 38 {
+        return 101;
+    }
+    if i == 39 {
+        return 99;
+    }
+    if i == 40 {
+        return 114;
+    }
+    if i == 41 {
+        return 101;
+    }
+    if i == 42 {
+        return 97;
+    }
+    if i == 43 {
+        return 115;
+    }
+    if i == 44 {
+        return 105;
+    }
+    if i == 45 {
+        return 110;
+    }
+    if i == 46 {
+        return 103;
+    }
+    return -1;
+}
+pub(crate) fn mix_word_is(b: &[u8], at: i32, end: i32, which: i32) -> i32 {
+    // Whether an ident's name is word `which`, case-insensitively.
+    let from: i32 = mix_word_at(which);
+    let upto: i32 = mix_word_at(which + 1);
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if (from + k) >= upto {
+            return 0;
+        }
+        if fold(name_cp(b, j, end)) != mix_word_byte(from + k) {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if (from + k) != upto {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn mix_space_kw(b: &[u8], at: i32, end: i32) -> i32 {
+    // The interpolation space, as `nome.convert`'s tag, or -1.
+    // 
+    // TEN OF THE SIXTEEN ARE THE `color()` KEYWORDS and are matched
+    // in the table the parser already has, `xyz` resolving to
+    // `xyz-d65` there as it does everywhere. The other six are the
+    // functions' own names.
+    if name_eq4(b, at, end, 3, 108, 97, 98, -1) == 1 {
+        return cv_sp_lab();
+    }
+    if name_eq4(b, at, end, 3, 108, 99, 104, -1) == 1 {
+        return cv_sp_lch();
+    }
+    if name_eq4(b, at, end, 3, 104, 115, 108, -1) == 1 {
+        return cv_sp_hsl();
+    }
+    if name_eq4(b, at, end, 3, 104, 119, 98, -1) == 1 {
+        return cv_sp_hwb();
+    }
+    if name_eq5(b, at, end, 111, 107, 108, 97, 98) == 1 {
+        return cv_sp_oklab();
+    }
+    if name_eq5(b, at, end, 111, 107, 108, 99, 104) == 1 {
+        return cv_sp_oklch();
+    }
+    let which: i32 = cs_which(b, at, end);
+    if which < 0 {
+        return -1;
+    }
+    return mix_tag(cm_space_first() + which);
+}
+pub(crate) fn mix_method_kw(b: &[u8], at: i32, end: i32) -> i32 {
+    // `shorter`, `longer`, `increasing` or `decreasing`, or -1.
+    if mix_word_is(b, at, end, 3) == 1 {
+        return mx_shorter();
+    }
+    if mix_word_is(b, at, end, 4) == 1 {
+        return mx_longer();
+    }
+    if mix_word_is(b, at, end, 5) == 1 {
+        return mx_increasing();
+    }
+    if mix_word_is(b, at, end, 6) == 1 {
+        return mx_decreasing();
+    }
+    return -1;
+}
+pub(crate) fn mix_piece_end(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // Past one WHITESPACE-SEPARATED piece at the top level. A
+    // function and everything inside it is one piece, which is what
+    // makes `calc(50% + 10%)` a percentage and not three.
+    let mut j: i32 = i;
+    let mut depth: i32 = 0;
+    while j < n {
+        let k: i32 = crate::port::cells_at(toks, j);
+        if k == ct_whitespace() {
+            if depth == 0 {
+                return j;
+            }
+        }
+        if k == ct_comment() {
+            if depth == 0 {
+                return j;
+            }
+        }
+        if k == ct_function() {
+            depth += 1;
+        }
+        if k == ct_lparen() {
+            depth += 1;
+        }
+        if k == ct_rparen() {
+            depth -= 1;
+        }
+        j += 3;
+    }
+    return n;
+}
+pub(crate) fn mix_item_end(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // Where one item of the list ends: at a TOP-LEVEL comma, or at
+    // the end. A comma inside `rgb(1, 2, 3)` is not one.
+    let mut j: i32 = i;
+    let mut depth: i32 = 0;
+    while j < n {
+        let k: i32 = crate::port::cells_at(toks, j);
+        if k == ct_comma() {
+            if depth == 0 {
+                return j;
+            }
+        }
+        if k == ct_function() {
+            depth += 1;
+        }
+        if k == ct_lparen() {
+            depth += 1;
+        }
+        if k == ct_rparen() {
+            depth -= 1;
+        }
+        j += 3;
+    }
+    return n;
+}
+pub(crate) fn mix_src_space(out: &mut crate::port::Cells, sub: i32) -> i32 {
+    // The space a parsed colour is carried in, as a converter tag.
+    // A LEGACY COLOUR IS sRGB and is carried as three bytes, which
+    // is what `cm-rgb` means here: the components beside it are
+    // nothing and the bytes are the colour.
+    if (crate::port::cells_len(out) - sub) != cm_cells() {
+        return cv_sp_srgb();
+    }
+    let sp: i32 = crate::port::cells_at(out, sub + 5);
+    if sp == cm_rgb() {
+        return cv_sp_srgb();
+    }
+    return mix_tag(sp);
+}
+pub(crate) fn mix_src_comp(out: &mut crate::port::Cells, sub: i32, which: i32) -> i32 {
+    // One component of a parsed colour, at 2^24 in units of white.
+    if (crate::port::cells_len(out) - sub) != cm_cells() {
+        return mix_byte_down(crate::port::cells_at(out, sub + which));
+    }
+    let sp: i32 = crate::port::cells_at(out, sub + 5);
+    if sp == cm_rgb() {
+        return mix_byte_down(crate::port::cells_at(out, sub + which));
+    }
+    return mix_down(sp, which, crate::port::cells_at(out, sub + (6 + which)));
+}
+pub(crate) fn mix_src_mask(out: &mut crate::port::Cells, sub: i32) -> i32 {
+    // And which of its components were written `none`.
+    if (crate::port::cells_len(out) - sub) != cm_cells() {
+        return 0;
+    }
+    return crate::port::cells_at(out, sub + 4);
+}
+pub(crate) fn mix_one_item(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, e: i32) -> i32 {
+    // One `<color> && <percentage>?`, pushed onto `out` as a
+    // seven-cell `nome.mix` row. Answers 1, or 0 for a refusal.
+    let p1s: i32 = no_space(toks, j, e);
+    if p1s >= e {
+        return 0;
+    }
+    let p1e: i32 = mix_piece_end(toks, p1s, e);
+    let mut cs: i32 = p1s;
+    let mut ce: i32 = p1e;
+    let mut has: i32 = 0;
+    let mut pct: i32 = -1;
+    let p2s: i32 = no_space(toks, p1e, e);
+    if p2s < e {
+        let p2e: i32 = mix_piece_end(toks, p2s, e);
+        // TWO PIECES AND NO MORE: an item is a colour and a
+        // percentage, in either order, and nothing else.
+        if no_space(toks, p2e, e) < e {
+            return 0;
+        }
+        if chan_slot(mprog, mops, mstack, mctx, b, toks, p1s, p1e) == 1 {
+            has = 1;
+            pct = chan_value(mprog, mops, mstack, mctx, b, toks, p1s, p1e);
+            cs = p2s;
+            ce = p2e;
+        } else {
+            if chan_slot(mprog, mops, mstack, mctx, b, toks, p2s, p2e) != 1 {
+                return 0;
+            }
+            has = 1;
+            pct = chan_value(mprog, mops, mstack, mctx, b, toks, p2s, p2e);
+        }
+    }
+    // A NEGATIVE PERCENTAGE IS REFUSED and one above a hundred
+    // is clamped, which is what `<percentage [0,100]>` and
+    // css-color-5's own sentence say between them.
+    if has == 1 {
+        if pct < 0 {
+            return 0;
+        }
+        if pct > (100 * one()) {
+            pct = 100 * one();
+        }
+        pct = mix_pct_down(pct);
+    }
+    let sub: i32 = crate::port::cells_len(out);
+    let kind: i32 = parse_color_range(out, mprog, mops, mstack, mctx, b, toks, cs, ce);
+    if kind != ck_rgba() {
+        if kind != ck_space() {
+            crate::port::cells_drop(out, sub);
+            return 0;
+        }
+    }
+    let sp: i32 = mix_src_space(out, sub);
+    let c0: i32 = mix_src_comp(out, sub, 0);
+    let c1: i32 = mix_src_comp(out, sub, 1);
+    let c2: i32 = mix_src_comp(out, sub, 2);
+    let al: i32 = mix_alpha_down(crate::port::cells_at(out, sub + 3));
+    let mk: i32 = mix_src_mask(out, sub);
+    crate::port::cells_drop(out, sub);
+    if sp < 0 {
+        return 0;
+    }
+    crate::port::cells_push(out, sp);
+    crate::port::cells_push(out, c0);
+    crate::port::cells_push(out, c1);
+    crate::port::cells_push(out, c2);
+    crate::port::cells_push(out, al);
+    crate::port::cells_push(out, mk);
+    crate::port::cells_push(out, pct);
+    return 1;
+}
+pub(crate) fn mix_answer(mut out: &mut crate::port::Cells, to: i32, c0: i32, c1: i32, c2: i32, a: i32, mask: i32) -> i32 {
+    // The mix, written as a colour. ALWAYS `ck-space` AND NEVER
+    // `rgb(...)`, which the corpus is what settles: a mix in sRGB
+    // is `color(srgb 0.5 0 0.5)` and not `rgb(128, 0, 128)`.
+    // 
+    // AND A MIX IN hsl OR hwb COMES OUT sRGB unless a component of
+    // the result is missing, and then it stays where it was mixed.
+    // `color-mix(in hsl, hsl(120deg 10% 20%), hsl(30deg 30% 40%))`
+    // is `color(srgb 0.33 0.36 0.24)`, and
+    // `color-mix(in hsl, hsl(120deg 40% 40% / none),
+    // hsl(0deg 40% 40% / none))` is `hsl(60 40% 40% / none)`. The
+    // two are one rule -- a legacy space resolves to sRGB, and a
+    // missing component is the one thing sRGB cannot say for it.
+    let mut sp: i32 = to;
+    let mut d0: i32 = c0;
+    let mut d1: i32 = c1;
+    let mut d2: i32 = c2;
+    if mask == 0 {
+        if to == cv_sp_hsl() {
+            sp = cv_sp_srgb();
+        }
+        if to == cv_sp_hwb() {
+            sp = cv_sp_srgb();
+        }
+        if sp != to {
+            d0 = cv_convert(to, sp, 0, c0, c1, c2);
+            d1 = cv_convert(to, sp, 1, c0, c1, c2);
+            d2 = cv_convert(to, sp, 2, c0, c1, c2);
+        }
+    }
+    let tag: i32 = mix_untag(sp);
+    if tag < 0 {
+        return ck_none();
+    }
+    return push_space(out, mix_alpha_up(a), mask, tag, mix_up(tag, 0, d0), mix_up(tag, 1, d1), mix_up(tag, 2, d2));
+}
+pub fn color_mix_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // `color-mix(…)`. Answers `ck-space`, or `ck-none`.
+    let mut j: i32 = no_space(toks, i, n);
+    let mut to: i32 = cv_sp_oklab();
+    let mut method: i32 = mx_shorter();
+    if j >= n {
+        return ck_none();
+    }
+    if crate::port::cells_at(toks, j) == ct_ident() {
+        if mix_word_is(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 1) + crate::port::cells_at(toks, j + 2), 1) == 1 {
+            j = no_space(toks, j + 3, n);
+            if j >= n {
+                return ck_none();
+            }
+            if crate::port::cells_at(toks, j) != ct_ident() {
+                return ck_none();
+            }
+            to = mix_space_kw(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 1) + crate::port::cells_at(toks, j + 2));
+            if to < 0 {
+                return ck_none();
+            }
+            j = no_space(toks, j + 3, n);
+            if j >= n {
+                return ck_none();
+            }
+            if crate::port::cells_at(toks, j) == ct_ident() {
+                let m: i32 = mix_method_kw(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 1) + crate::port::cells_at(toks, j + 2));
+                if m >= 0 {
+                    // A HUE STRATEGY NEEDS A HUE, which is
+                    // what makes `in srgb longer hue`
+                    // invalid rather than ignored.
+                    if mx_hue_slot(to) < 0 {
+                        return ck_none();
+                    }
+                    method = m;
+                    j = no_space(toks, j + 3, n);
+                    if j >= n {
+                        return ck_none();
+                    }
+                    if crate::port::cells_at(toks, j) != ct_ident() {
+                        return ck_none();
+                    }
+                    if mix_word_is(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 1) + crate::port::cells_at(toks, j + 2), 2) != 1 {
+                        return ck_none();
+                    }
+                    j = no_space(toks, j + 3, n);
+                }
+            }
+            if j >= n {
+                return ck_none();
+            }
+            if crate::port::cells_at(toks, j) != ct_comma() {
+                return ck_none();
+            }
+            j = no_space(toks, j + 3, n);
+        }
+    }
+    // THE ROWS ARE PADDED TO A WHOLE ONE, because `mx-mix` counts
+    // in rows and the arena is the caller's: a nested mix arrives
+    // with its parent's rows already in it, and a parser that
+    // assumed the arena began empty would work until the day
+    // someone wrote a `color-mix()` inside one.
+    let keep: i32 = crate::port::cells_len(out);
+    let mut pad: i32 = crate::port::cells_len(out);
+    while (pad % mx_stride()) != 0 {
+        crate::port::cells_push(out, 0);
+        pad += 1;
+    }
+    let base: i32 = pad / mx_stride();
+    let mut count: i32 = 0;
+    while j < n {
+        let e: i32 = mix_item_end(toks, j, n);
+        if mix_one_item(out, mprog, mops, mstack, mctx, b, toks, j, e) == 0 {
+            crate::port::cells_drop(out, keep);
+            return ck_none();
+        }
+        count += 1;
+        j = e;
+        if j < n {
+            j = no_space(toks, j + 3, n);
+            if j >= n {
+                crate::port::cells_drop(out, keep);
+                return ck_none();
+            }
+        }
+    }
+    if count == 0 {
+        crate::port::cells_drop(out, keep);
+        return ck_none();
+    }
+    mx_mix(out, base, count, to, method);
+    let rb: i32 = base * mx_stride();
+    let rc0: i32 = crate::port::cells_at(out, rb + mf_c0());
+    let rc1: i32 = crate::port::cells_at(out, rb + mf_c1());
+    let rc2: i32 = crate::port::cells_at(out, rb + mf_c2());
+    let ra: i32 = crate::port::cells_at(out, rb + mf_alpha());
+    let rm: i32 = crate::port::cells_at(out, rb + mf_mask());
+    crate::port::cells_drop(out, keep);
+    return mix_answer(out, to, rc0, rc1, rc2, ra, rm);
 }
 pub fn probe(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // One number for the identity gate: the kind and all four channels

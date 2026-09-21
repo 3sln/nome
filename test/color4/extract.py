@@ -26,10 +26,10 @@ with the implementation. The categories:
     to `hsl(none none none)` and `rgb(128 none none)` to
     `color(srgb 0.50196078 none none)` -- so scoring one needs a missing mask
     on nome's answer AND a serialiser for the non-legacy spaces.
-  * an expectation in another colour space -- every `color()` keyword but
-    `srgb`, and the Lab/OKLab family, and `color-mix()` -- which needs the
-    conversions. `color(srgb ...)` is NOT one of them: it is how an sRGB
-    colour with a missing component is written, and nome answers it.
+  * RELATIVE COLOUR SYNTAX, `rgb(from red r g b)`, which binds the origin
+    colour's components as keywords inside the function -- a parser change
+    rather than an arithmetic one, and the only place in the `<color>`
+    grammar where an identifier means a number.
   * a relative length or a container query unit in the input, which needs the
     cascade's resolution context and therefore P2.17.
   * `currentcolor`, whose expectation is the INHERITED colour and not a parse
@@ -192,8 +192,15 @@ def expand_loops(text):
             return "".join(out)
         out.append(text[at:m.start()])
         body, after = block_at(text, m.end() - 1)
-        items = [x.strip().strip("\"'") for x in m.group(2).split(",")
-                 if x.strip()]
+        # THE ARRAY IS SCANNED AND NOT SPLIT, because one of its items has
+        # a COMMA INSIDE IT: `["", "in oklab, "]` is two items and a naive
+        # `split(",")` makes three, two of which are not CSS. It cost this
+        # extractor 489 of `color-computed-color-mix-function.html`'s 1000
+        # rows and turned the rest into `color-mix(in oklaboklab(…)`, which
+        # is the failure a template left unsubstituted is guarded against
+        # one paragraph below -- arriving through the door that was not.
+        items = [x for x in (Scan(text, text.index("[", m.start()))
+                             .value() or []) if isinstance(x, str)]
         for item in items:
             piece = body
             t = TERNARY.match(piece)
@@ -222,7 +229,7 @@ def rows_of(text):
             if isinstance(row, list) and len(row) >= 2:
                 got = row[0]
                 if isinstance(got, str):
-                    out.append((m.start(), got, want_of(row[1])))
+                    out.append((m.start(), got, want_of(row[1]), 0.0))
     for m in re.finditer(r'test_computed_value\(\s*"color"\s*,', text):
         sc = Scan(text, m.end())
         got = sc.value()
@@ -233,9 +240,50 @@ def rows_of(text):
         if sc.i < len(sc.s) and sc.s[sc.i] == ",":
             sc.i += 1
             want = want_of(sc.value())
-        out.append((m.start(), got, want if want else [got]))
+        out.append((m.start(), got, want if want else [got], 0.0))
+    # AND `fuzzy_test_computed_color`, WHICH IS THE OTHER HALF OF THE
+    # CORPUS. Four of WPT's Color 4 files state every one of their rows
+    # with it, which is why they read as unvendored rather than unscored:
+    # this function looked only for the call above.
+    #
+    #     fuzzy_test_computed_color(specified, computed, epsilon)
+    #
+    # `css/support/color-testcommon.js` compares such a row by stripping
+    # the numbers out of both serialisations, comparing the SKELETONS
+    # exactly, and comparing the numbers with `assert_array_approx_equals`
+    # at an epsilon DEFAULTING TO 0.01 -- because, in its own words,
+    # `color-mix` and relative colour syntax "perform float arithmetic on
+    # color channels". So the corpus scores itself with a tolerance, and a
+    # row carries that tolerance here rather than being scored exactly by
+    # a harness that did not know.
+    #
+    # A ONE-ARGUMENT CALL IS NOT FUZZY AT ALL. The helper falls through to
+    # `test_computed_value` when no expectation is given, `fuzziness being
+    # unnecessary` -- so such a row computes to itself and is scored
+    # exactly, and its epsilon here is nought.
+    for m in re.finditer(r'\bfuzzy_test_computed_color\(', text):
+        sc = Scan(text, m.end())
+        got = sc.value()
+        if not isinstance(got, str):
+            continue
+        sc.space()
+        want, eps = None, 0.01
+        if sc.i < len(sc.s) and sc.s[sc.i] == ",":
+            sc.i += 1
+            want = want_of(sc.value())
+            sc.space()
+            if sc.i < len(sc.s) and sc.s[sc.i] == ",":
+                sc.i += 1
+                at = sc.i
+                sc.value()
+                try:
+                    eps = float(sc.s[at:sc.i].strip().rstrip(")").strip())
+                except ValueError:
+                    pass
+        out.append((m.start(), got, want if want else [got],
+                    eps if want else 0.0))
     out.sort(key=lambda r: r[0])
-    return [(a, b) for _, a, b in out]
+    return [(a, b, c) for _, a, b, c in out]
 
 
 # A CONTAINER unit, which the length context has no slot for. Font-relative
@@ -278,7 +326,18 @@ CONTAINER = re.compile(r"\b\d*\.?\d+cq[whibm]\b")
 # WHAT IS LEFT IS `color-mix()` AND NOTHING ELSE. This used to hold every
 # `color()` keyword but `srgb`, and then every one but the ten; it holds none
 # of them now, because `color-function` answers all ten out of one table.
-OTHER_SPACE = re.compile(r"\bcolor-mix\(")
+OTHER_SPACE = re.compile(r"(?!)")
+# WHAT IS LEFT IS RELATIVE COLOUR SYNTAX AND NOTHING ELSE. `color-mix()` used
+# to be here and is not any more: `nome.cssvalues` answers it out of
+# `nome.mix`. `from` binds the origin colour's components as keywords INSIDE
+# the function -- `rgb(from red r g b)` -- which is a parser change rather
+# than an arithmetic one, and the only place in the `<color>` grammar where
+# an identifier means a number.
+#
+# THE PREDICATE IS THE KEYWORD AND A SPACE, not the bare word: `from` is a
+# valid custom identifier elsewhere and `lab(from ...)` is the only shape
+# this needs to see.
+RELATIVE = re.compile(r"\(\s*from\s")
 
 
 def polar_numbers(v):
@@ -335,7 +394,7 @@ def main():
             continue
         text = expand_loops(open(os.path.join(WPT, name),
                                  encoding="utf-8").read())
-        for got, want in rows_of(text):
+        for got, want, eps in rows_of(text):
             if not want or got in seen:
                 continue
             if "${" in got or any("${" in w for w in want):
@@ -351,8 +410,14 @@ def main():
                 defer("`var()`, which needs P2.18")
             elif OTHER_SPACE.search(joined):
                 defer("`color-mix()`, which needs the conversions")
+            elif RELATIVE.search(got):
+                defer("relative colour syntax, which needs the parser to"
+                      " bind an origin colour's components")
             else:
-                rows.append({"in": got, "want": want})
+                row = {"in": got, "want": want}
+                if eps:
+                    row["eps"] = eps
+                rows.append(row)
 
     json.dump({"rows": rows, "deferred": deferred}, sys.stdout, indent=0)
     sys.stdout.write("\n")

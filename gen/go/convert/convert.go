@@ -1056,36 +1056,24 @@ func CvHslToSrgb(which int32, h int32, s int32, lightness int32) int32 {
 	return cvHslF(4, h, a, lightness)
 }
 
-func CvSrgbToHsl(which int32, r int32, g int32, b int32) int32 {
-	// And back. `which` picks H, S or L as 0, 1 or 2.
-	//
-	// THE SATURATION IS `(max - l)/min(l, 1 - l)` AND MAY BE
-	// NEGATIVE, which is how css-color-4 writes a colour outside
-	// sRGB: the specification adds half a turn to the hue and
-	// takes the magnitude. A lightness of exactly nothing or
-	// exactly one leaves no denominator and the saturation is
-	// nothing, which is the specification's own special case and
-	// not a guard against a division.
+func CvSrgbHue(r int32, g int32, b int32) int32 {
+	// css-color-4 §7's `rgbToHue`, which is `rgbToHsl`'s hue with
+	// the saturation left out -- AND WITH A NEGATIVE SATURATION
+	// IGNORED, which is the specification's own sentence and is the
+	// whole difference between this and the hue `cv-srgb-to-hsl`
+	// answers. `hwb()` is defined in terms of THIS one, so a colour
+	// outside sRGB has one hue in hsl and another in hwb, half a
+	// turn apart. That looked like a tidy-up to fold into one
+	// function and it is a rule: `color-mix(in hwb, lch(none 20
+	// 180))` comes out with its red and green swapped if it is.
 	var hi int32 = cvMax3(r, g, b)
 	var lo int32 = cvMin3(r, g, b)
-	var lightness int32 = cvSat(cvRat(int64(hi)+int64(lo), int64(1), int64(2)))
 	var d int64 = int64(hi) - int64(lo)
-	if which == 2 {
-		return lightness
-	}
 	if d == int64(0) {
 		return 0
 	}
-	var den int64 = int64(lightness)
-	if (int64(16777216) - int64(lightness)) < den {
-		den = int64(16777216) - int64(lightness)
-	}
-	var s int32 = 0
 	var k int64 = int64(0)
 	var num int64 = int64(0)
-	if den != int64(0) {
-		s = cvSat(cvRat(int64(hi)-int64(lightness), int64(16777216), den))
-	}
 	if hi == r {
 		num = int64(g) - int64(b)
 		if g < b {
@@ -1099,20 +1087,56 @@ func CvSrgbToHsl(which int32, r int32, g int32, b int32) int32 {
 		k = int64(4)
 	}
 	var h int64 = cvRat((k*d)+num, int64(16777216), d*int64(6))
-	if s < 0 {
-		h += int64(8388608)
-		s = 0 - s
-	}
 	if h >= int64(16777216) {
 		h -= int64(16777216)
 	}
 	if h < int64(0) {
 		h += int64(16777216)
 	}
-	if which == 1 {
-		return s
-	}
 	return int32(h)
+}
+
+func CvSrgbToHsl(which int32, r int32, g int32, b int32) int32 {
+	// And back. `which` picks H, S or L as 0, 1 or 2.
+	//
+	// THE SATURATION IS `(max - l)/min(l, 1 - l)` AND MAY BE
+	// NEGATIVE, which is how css-color-4 writes a colour outside
+	// sRGB: the specification adds half a turn to the hue and takes
+	// the magnitude. A lightness of exactly nothing or exactly one
+	// leaves no denominator and the saturation is nothing, which is
+	// the specification's own special case and not a guard against
+	// a division.
+	var hi int32 = cvMax3(r, g, b)
+	var lo int32 = cvMin3(r, g, b)
+	var lightness int32 = cvSat(cvRat(int64(hi)+int64(lo), int64(1), int64(2)))
+	if which == 2 {
+		return lightness
+	}
+	if hi == lo {
+		return 0
+	}
+	var den int64 = int64(lightness)
+	if (int64(16777216) - int64(lightness)) < den {
+		den = int64(16777216) - int64(lightness)
+	}
+	var s int32 = 0
+	if den != int64(0) {
+		s = cvSat(cvRat(int64(hi)-int64(lightness), int64(16777216), den))
+	}
+	if s >= 0 {
+		if which == 1 {
+			return s
+		}
+		return CvSrgbHue(r, g, b)
+	}
+	if which == 1 {
+		return 0 - s
+	}
+	var h int32 = CvSrgbHue(r, g, b) + 8388608
+	if h >= 16777216 {
+		h -= 16777216
+	}
+	return h
 }
 
 func CvHwbToSrgb(which int32, h int32, w int32, bk int32) int32 {
@@ -1130,10 +1154,12 @@ func CvHwbToSrgb(which int32, h int32, w int32, bk int32) int32 {
 }
 
 func CvSrgbToHwb(which int32, r int32, g int32, b int32) int32 {
-	// And back: the hue is hsl's, the whiteness is the smallest
-	// component and the blackness is what the largest leaves.
+	// And back: the hue is `cv-srgb-hue`'s AND NOT `cv-srgb-to-hsl`'s
+	// -- see the first of those for why the two differ -- the
+	// whiteness is the smallest component and the blackness is what
+	// the largest leaves.
 	if which == 0 {
-		return CvSrgbToHsl(0, r, g, b)
+		return CvSrgbHue(r, g, b)
 	}
 	if which == 1 {
 		return cvMin3(r, g, b)
@@ -1436,6 +1462,38 @@ func CvConvert(from int32, to int32, which int32, c0 int32, c1 int32, c2 int32) 
 			return c1
 		} else {
 			return c2
+		}
+	}
+	// AND A POLAR SPACE AND ITS RECTANGULAR TWIN ARE ONE STEP, not
+	// a trip through the hub. css-color-4 §9.5 and §9.6 define Lab
+	// to LCH and back directly, and §11.2's algorithm says the same
+	// thing from the other end: the polar step is undone before a
+	// conversion and redone after, so between those two spaces
+	// there is nothing in the middle to do.
+	//
+	// THE DIFFERENCE IS MEASURABLE AND IS A SERIALISED DIGIT.
+	// `oklab(0 0.1 0)` sent round the hub comes back with a `b` of
+	// about a millionth, which is a hue of 359.94 where the
+	// corpus asks for nought -- and a hue is the one component
+	// where a millionth of a unit is a twentieth of a degree.
+	if from == 8 {
+		if to == 9 {
+			return CvToPolar(which, c0, c1, c2)
+		}
+	}
+	if from == 9 {
+		if to == 8 {
+			return CvFromPolar(which, c0, c1, c2)
+		}
+	}
+	if from == 10 {
+		if to == 11 {
+			return CvToPolar(which, c0, c1, c2)
+		}
+	}
+	if from == 11 {
+		if to == 10 {
+			return CvFromPolar(which, c0, c1, c2)
 		}
 	}
 	return CvFromXyz(to, which, CvToXyz(from, 0, c0, c1, c2), CvToXyz(from, 1, c0, c1, c2), CvToXyz(from, 2, c0, c1, c2))

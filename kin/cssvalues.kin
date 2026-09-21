@@ -15,7 +15,11 @@
                                cells-drop]]
             [nome.colornames :refer [color-byte color-at color-count]]
             [nome.lu :refer [lu-one lu-limit lu-clamp round-div]]
-            [nome.convert :refer [cv-sp-srgb cv-sp-srgb-linear cv-sp-a98
+            [nome.mix :refer [mx-mix mx-stride mf-c0 mf-c1 mf-c2 mf-alpha
+                              mf-mask mx-shorter mx-longer mx-increasing
+                              mx-decreasing mx-hue-slot]]
+            [nome.convert :refer [cv-convert cv-sp-srgb cv-sp-srgb-linear
+                                  cv-sp-a98
                                   cv-sp-rec2020 cv-sp-prophoto
                                   cv-sp-display-p3 cv-sp-display-p3-linear
                                   cv-sp-xyz-d50 cv-sp-xyz-d65 cv-sp-lab
@@ -115,6 +119,18 @@
 (declarefn hsl-chan)
 (declarefn hwb-function)
 (declarefn parse-color-range)
+(declarefn color-mix-function)
+(declarefn mix-word-is)
+(declarefn mix-word-at)
+(declarefn mix-word-byte)
+(declarefn mix-tag)
+(declarefn mix-untag)
+(declarefn mix-down)
+(declarefn mix-up)
+(declarefn mix-byte-down)
+(declarefn mix-pct-down)
+(declarefn mix-alpha-down)
+(declarefn mix-alpha-up)
 (declarefn hwb-amount)
 (declarefn hwb-chan)
 (declarefn name-eq4)
@@ -2090,9 +2106,13 @@
   (comment "ordinary answer has, and then the mask, the space and the")
   (comment "three components that space is written from.")
   (comment "")
-  (comment "THE MASK IS NEVER ZERO HERE. A caller with nothing missing")
-  (comment "calls `push-rgba`, so a reader can tell the two apart by the")
-  (comment "length of the answer and needs no flag to ask about.")
+  (comment "THE MASK MAY BE ZERO, and it did not used to be. `hsl()` and")
+  (comment "`hwb()` answer this way whether or not anything is missing,")
+  (comment "because a colour has to remember the space it was WRITTEN in")
+  (comment "for `color-mix(in hsl, ...)` to mix it there -- so the length")
+  (comment "of the answer is no longer the flag and the MASK is. A reader")
+  (comment "that wants the sRGB serialisation asks whether the mask is")
+  (comment "nought; cells 0 to 2 are the bytes either way.")
   (cells-push out r)
   (cells-push out g)
   (cells-push out bl)
@@ -2618,6 +2638,15 @@
                 (return (lab-function out mprog mops mstack mctx b toks (+ i 3) shut (cm-oklch))))
               (if (== (fn-name-is5 b toks i 99 111 108 111 114) 1)
                 (return (color-function out mprog mops mstack mctx b toks (+ i 3) shut)))
+              (comment "A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which")
+              (comment "is why the end is one short: `fn-name-is` says so")
+              (comment "for the four-byte names and this is the same rule")
+              (comment "for a nine-byte one.")
+              (if (== (mix-word-is b (cells-at toks (+ i 1))
+                                   (- (+ (cells-at toks (+ i 1))
+                                         (cells-at toks (+ i 2))) 1) 0) 1)
+                (return (color-mix-function out mprog mops mstack mctx b toks
+                                            (+ i 3) shut)))
               (return (ck-none)))))
       (return (ck-none)))))
 
@@ -2911,12 +2940,17 @@
                                       (missing-bit k2 (cm-second)))
                                    (+ (missing-bit k3 (cm-third))
                                       (missing-bit alpha (cm-alpha))))]
-                  (if (== mask 0)
-                    (return (push-rgba out
-                                       (hsl-chan m1 m2 (+ hue 120000000))
-                                       (hsl-chan m1 m2 hue)
-                                       (hsl-chan m1 m2 (- hue 120000000))
-                                       alpha)))
+                  (comment "ALWAYS THE LONG ANSWER, mask or no mask. An")
+                  (comment "`hsl()` colour resolves to sRGB and this file")
+                  (comment "used to answer only the three bytes it")
+                  (comment "resolves to, which is the computed value and")
+                  (comment "is not enough for `color-mix(in hsl, ...)`:")
+                  (comment "mixing happens in the space the colour was")
+                  (comment "WRITTEN in, so `hsl(180 0% 50%)` mixed in hsl")
+                  (comment "keeps the hue 180 its author wrote, and a")
+                  (comment "grey read back off three bytes has no hue at")
+                  (comment "all. The bytes are still cells 0 to 2 and")
+                  (comment "every existing reader is untouched.")
                   (return (push-missing out
                                         (hsl-chan m1 m2 (+ hue 120000000))
                                         (hsl-chan m1 m2 hue)
@@ -3035,33 +3069,30 @@
                 (let [^I32 mask (+ (+ (missing-bit k1 (cm-first))
                                       (missing-bit k2 (cm-second)))
                                    (+ (missing-bit k3 (cm-third))
-                                      (missing-bit alpha (cm-alpha))))]
-                  (if (!= mask 0)
+                                      (missing-bit alpha (cm-alpha))))
+                      ^I32 pw (to-polar w k2)
+                      ^I32 pb (to-polar bk k3)]
+                  (comment "ALWAYS THE LONG ANSWER -- see `hsl-function`,")
+                  (comment "which is the same change for the same reason.")
+                  (if (>= (+ pw pb) (one))
+                    ;; `div-one` rather than `w * 255 / (w + bk)`, which
+                    ;; overflows once the white is past eight hundred per
+                    ;; cent -- and a stylesheet may write that.
+                    (let [^I32 grey (clamp255
+                                     (round-div (* (div-one pw (+ pw pb))
+                                                   255)
+                                                (one)))]
+                      (return (push-missing out grey grey grey
+                                            (alpha-or-zero alpha)
+                                            mask (cm-hwb) hue
+                                            (as-percent w) (as-percent bk))))
                     (return (push-missing out
-                                          (hwb-chan (to-polar w k2)
-                                                    (to-polar bk k3)
-                                                    (+ hue 120000000))
-                                          (hwb-chan (to-polar w k2)
-                                                    (to-polar bk k3) hue)
-                                          (hwb-chan (to-polar w k2)
-                                                    (to-polar bk k3)
-                                                    (- hue 120000000))
+                                          (hwb-chan pw pb (+ hue 120000000))
+                                          (hwb-chan pw pb hue)
+                                          (hwb-chan pw pb (- hue 120000000))
                                           (alpha-or-zero alpha)
                                           mask (cm-hwb) hue (as-percent w)
-                                          (as-percent bk)))))
-                (if (>= (+ w bk) (one))
-                  ;; `div-one` rather than `w * 255 / (w + bk)`, which
-                  ;; overflows once the white is past eight hundred percent
-                  ;; -- and a stylesheet may write that.
-                  (let [^I32 grey (clamp255
-                                   (round-div (* (div-one w (+ w bk)) 255)
-                                              (one)))]
-                    (return (push-rgba out grey grey grey alpha)))
-                  (return (push-rgba out
-                                     (hwb-chan w bk (+ hue 120000000))
-                                     (hwb-chan w bk hue)
-                                     (hwb-chan w bk (- hue 120000000))
-                                     alpha)))))))))))))
+                                          (as-percent bk)))))))))))))))
 
 (defn ^I32 hwb-chan [^I32 w ^I32 bk ^I32 h]
   (comment "One channel: the pure hue scaled by what the white and the black")
@@ -3649,6 +3680,20 @@
   (return (mix-rat (i64 v) (* (i64 (mix-den space which)) (i64 (one)))
                    (i64 16777216))))
 
+(defn ^:pub ^I32 mix-pct-down [^I32 v]
+  (comment "A `color-mix()` percentage, which arrives at ONE PER CENT --")
+  (comment "`chan-value`'s scale, where `50%` is fifty -- and leaves as a")
+  (comment "fraction of one at 2^24, where one IS a hundred per cent.")
+  (return (mix-rat (i64 v) (i64 16777216) (* (i64 100) (i64 (one))))))
+
+(defn ^:pub ^I32 mix-alpha-down [^I32 a]
+  (comment "And an alpha, which this file keeps at `alpha-one`.")
+  (return (mix-rat (i64 a) (i64 16777216) (i64 (alpha-one)))))
+
+(defn ^:pub ^I32 mix-alpha-up [^I32 a]
+  (comment "And back.")
+  (return (mix-rat (i64 a) (i64 (alpha-one)) (i64 16777216))))
+
 (defn ^:pub ^I32 mix-byte-down [^I32 v]
   (comment "And the sRGB channel a LEGACY colour is carried as, which is")
   (comment "a byte and not a component: 128 is 0.50196078 and the")
@@ -3656,6 +3701,417 @@
   (comment "last place, where a trip through a million would round")
   (comment "twice.")
   (return (mix-rat (i64 v) (i64 16777216) (i64 255))))
+
+(defn ^I32 mix-word-at [^I32 k]
+  (comment "Where word `k` begins in the packed table, and where the")
+  (comment "last one ends -- so `mix-word-at (+ k 1)` is its end.")
+  (if (== k 0) (return 0))
+  (if (== k 1) (return 9))
+  (if (== k 2) (return 11))
+  (if (== k 3) (return 14))
+  (if (== k 4) (return 21))
+  (if (== k 5) (return 27))
+  (if (== k 6) (return 37))
+  (if (== k 7) (return 47))
+  (return -1))
+
+(defn ^I32 mix-word-byte [^I32 i]
+  (comment "`color-mix in hue shorter longer increasing decreasing`,")
+  (comment "run together -- the same packed shape `cs-byte` uses for the")
+  (comment "`color()` keywords, and for the same reason: seven words")
+  (comment "running from two code points to ten reach neither of the")
+  (comment "fixed-width helpers above.")
+  (if (== i 0) (return 99))
+  (if (== i 1) (return 111))
+  (if (== i 2) (return 108))
+  (if (== i 3) (return 111))
+  (if (== i 4) (return 114))
+  (if (== i 5) (return 45))
+  (if (== i 6) (return 109))
+  (if (== i 7) (return 105))
+  (if (== i 8) (return 120))
+  (if (== i 9) (return 105))
+  (if (== i 10) (return 110))
+  (if (== i 11) (return 104))
+  (if (== i 12) (return 117))
+  (if (== i 13) (return 101))
+  (if (== i 14) (return 115))
+  (if (== i 15) (return 104))
+  (if (== i 16) (return 111))
+  (if (== i 17) (return 114))
+  (if (== i 18) (return 116))
+  (if (== i 19) (return 101))
+  (if (== i 20) (return 114))
+  (if (== i 21) (return 108))
+  (if (== i 22) (return 111))
+  (if (== i 23) (return 110))
+  (if (== i 24) (return 103))
+  (if (== i 25) (return 101))
+  (if (== i 26) (return 114))
+  (if (== i 27) (return 105))
+  (if (== i 28) (return 110))
+  (if (== i 29) (return 99))
+  (if (== i 30) (return 114))
+  (if (== i 31) (return 101))
+  (if (== i 32) (return 97))
+  (if (== i 33) (return 115))
+  (if (== i 34) (return 105))
+  (if (== i 35) (return 110))
+  (if (== i 36) (return 103))
+  (if (== i 37) (return 100))
+  (if (== i 38) (return 101))
+  (if (== i 39) (return 99))
+  (if (== i 40) (return 114))
+  (if (== i 41) (return 101))
+  (if (== i 42) (return 97))
+  (if (== i 43) (return 115))
+  (if (== i 44) (return 105))
+  (if (== i 45) (return 110))
+  (if (== i 46) (return 103))
+  (return -1))
+
+;; ---------------------------------------------------- `color-mix()` itself
+;;
+;; css-color-5 §3: `color-mix( <color-interpolation-method>? , [ <color> &&
+;; <percentage [0,100]>? ]# )`. The arithmetic is `nome.mix`'s; what is here
+;; is the reading of it, and three things in that grammar are easy to read
+;; wrongly.
+;;
+;; THE INTERPOLATION METHOD IS OPTIONAL AND DEFAULTS TO OKLab, which
+;; css-color-5 §3.1 says in one line and the corpus states as thirty-three
+;; rows: `color-mix(white, blue)` is `oklab(0.726 -0.016 -0.156)`.
+;;
+;; IT IS A LIST AND NOT A PAIR. `color-mix(in srgb, red)` is a colour and so
+;; is `color-mix(in srgb, red, green, blue, white)`. The list is folded left
+;; to right by `mx-mix`, which is the specification's own algorithm and is
+;; observable -- see that module.
+;;
+;; AND THE PERCENTAGE MAY COME FIRST OR SECOND, because the grammar joins
+;; them with `&&` and not with juxtaposition: `red 10%` and `10% red` are
+;; the same item. So an item is split into its whitespace-separated PIECES
+;; and whichever piece is a percentage is the percentage -- which is also
+;; how `calc(10%)` is admitted, since `chan-slot` already evaluates one.
+;;
+;; THE ARENA IS THE CALLER'S `out`, which is what makes a nested
+;; `color-mix()` cost nothing: each colour is parsed onto the end of it,
+;; read back as a seven-cell row, and the cells it was parsed into are
+;; dropped. `mx-mix` takes a row base for exactly this.
+
+(defn ^I32 mix-word-is [^Blob b ^I32 at ^I32 end ^I32 which]
+  (comment "Whether an ident's name is word `which`, case-insensitively.")
+  (let [^I32 from (mix-word-at which)
+        ^I32 upto (mix-word-at (+ which 1))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= (+ from k) upto)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (mix-word-byte (+ from k)))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= (+ from k) upto)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 mix-space-kw [^Blob b ^I32 at ^I32 end]
+  (comment "The interpolation space, as `nome.convert`'s tag, or -1.")
+  (comment "")
+  (comment "TEN OF THE SIXTEEN ARE THE `color()` KEYWORDS and are matched")
+  (comment "in the table the parser already has, `xyz` resolving to")
+  (comment "`xyz-d65` there as it does everywhere. The other six are the")
+  (comment "functions' own names.")
+  (if (== (name-eq4 b at end 3 108 97 98 -1) 1)
+    (return (cv-sp-lab)))
+  (if (== (name-eq4 b at end 3 108 99 104 -1) 1)
+    (return (cv-sp-lch)))
+  (if (== (name-eq4 b at end 3 104 115 108 -1) 1)
+    (return (cv-sp-hsl)))
+  (if (== (name-eq4 b at end 3 104 119 98 -1) 1)
+    (return (cv-sp-hwb)))
+  (if (== (name-eq5 b at end 111 107 108 97 98) 1)
+    (return (cv-sp-oklab)))
+  (if (== (name-eq5 b at end 111 107 108 99 104) 1)
+    (return (cv-sp-oklch)))
+  (let [^I32 which (cs-which b at end)]
+    (if (< which 0)
+      (return -1))
+    (return (mix-tag (+ (cm-space-first) which)))))
+
+(defn ^I32 mix-method-kw [^Blob b ^I32 at ^I32 end]
+  (comment "`shorter`, `longer`, `increasing` or `decreasing`, or -1.")
+  (if (== (mix-word-is b at end 3) 1)
+    (return (mx-shorter)))
+  (if (== (mix-word-is b at end 4) 1)
+    (return (mx-longer)))
+  (if (== (mix-word-is b at end 5) 1)
+    (return (mx-increasing)))
+  (if (== (mix-word-is b at end 6) 1)
+    (return (mx-decreasing)))
+  (return -1))
+
+(defn ^I32 mix-piece-end [^Cells toks ^I32 i ^I32 n]
+  (comment "Past one WHITESPACE-SEPARATED piece at the top level. A")
+  (comment "function and everything inside it is one piece, which is what")
+  (comment "makes `calc(50% + 10%)` a percentage and not three.")
+  (let [^:mut ^I32 j i
+        ^:mut ^I32 depth 0]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== k (ct-whitespace))
+              (if (== depth 0)
+                (return j)))
+            (if (== k (ct-comment))
+              (if (== depth 0)
+                (return j)))
+            (if (== k (ct-function))
+              (set depth (+ depth 1)))
+            (if (== k (ct-lparen))
+              (set depth (+ depth 1)))
+            (if (== k (ct-rparen))
+              (set depth (- depth 1))))
+          (set j (+ j 3))))
+    (return n)))
+
+(defn ^I32 mix-item-end [^Cells toks ^I32 i ^I32 n]
+  (comment "Where one item of the list ends: at a TOP-LEVEL comma, or at")
+  (comment "the end. A comma inside `rgb(1, 2, 3)` is not one.")
+  (let [^:mut ^I32 j i
+        ^:mut ^I32 depth 0]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== k (ct-comma))
+              (if (== depth 0)
+                (return j)))
+            (if (== k (ct-function))
+              (set depth (+ depth 1)))
+            (if (== k (ct-lparen))
+              (set depth (+ depth 1)))
+            (if (== k (ct-rparen))
+              (set depth (- depth 1))))
+          (set j (+ j 3))))
+    (return n)))
+
+(defn ^I32 mix-src-space [^Cells out ^I32 sub]
+  (comment "The space a parsed colour is carried in, as a converter tag.")
+  (comment "A LEGACY COLOUR IS sRGB and is carried as three bytes, which")
+  (comment "is what `cm-rgb` means here: the components beside it are")
+  (comment "nothing and the bytes are the colour.")
+  (if (!= (- (cells-len out) sub) (cm-cells))
+    (return (cv-sp-srgb)))
+  (let [^I32 sp (cells-at out (+ sub 5))]
+    (if (== sp (cm-rgb))
+      (return (cv-sp-srgb)))
+    (return (mix-tag sp))))
+
+(defn ^I32 mix-src-comp [^Cells out ^I32 sub ^I32 which]
+  (comment "One component of a parsed colour, at 2^24 in units of white.")
+  (if (!= (- (cells-len out) sub) (cm-cells))
+    (return (mix-byte-down (cells-at out (+ sub which)))))
+  (let [^I32 sp (cells-at out (+ sub 5))]
+    (if (== sp (cm-rgb))
+      (return (mix-byte-down (cells-at out (+ sub which)))))
+    (return (mix-down sp which (cells-at out (+ sub (+ 6 which)))))))
+
+(defn ^I32 mix-src-mask [^Cells out ^I32 sub]
+  (comment "And which of its components were written `none`.")
+  (if (!= (- (cells-len out) sub) (cm-cells))
+    (return 0))
+  (return (cells-at out (+ sub 4))))
+
+(defn ^I32 mix-one-item [^:mut ^Cells out ^:mut ^Cells mprog
+                         ^:mut ^Cells mops ^:mut ^Cells mstack
+                         ^:mut ^Cells mctx ^Blob b ^Cells toks ^I32 j
+                         ^I32 e]
+  (comment "One `<color> && <percentage>?`, pushed onto `out` as a")
+  (comment "seven-cell `nome.mix` row. Answers 1, or 0 for a refusal.")
+  (let [^I32 p1s (no-space toks j e)]
+    (if (>= p1s e)
+      (return 0))
+    (let [^I32 p1e (mix-piece-end toks p1s e)
+          ^:mut ^I32 cs p1s
+          ^:mut ^I32 ce p1e
+          ^:mut ^I32 has 0
+          ^:mut ^I32 pct -1
+          ^I32 p2s (no-space toks p1e e)]
+      (if (< p2s e)
+        (do (let [^I32 p2e (mix-piece-end toks p2s e)]
+              (comment "TWO PIECES AND NO MORE: an item is a colour and a")
+              (comment "percentage, in either order, and nothing else.")
+              (if (< (no-space toks p2e e) e)
+                (return 0))
+              (if (== (chan-slot mprog mops mstack mctx b toks p1s p1e) 1)
+                (do (set has 1)
+                    (set pct (chan-value mprog mops mstack mctx b toks
+                                         p1s p1e))
+                    (set cs p2s)
+                    (set ce p2e))
+                (do (if (!= (chan-slot mprog mops mstack mctx b toks p2s p2e)
+                            1)
+                      (return 0))
+                    (set has 1)
+                    (set pct (chan-value mprog mops mstack mctx b toks
+                                         p2s p2e)))))))
+      (comment "A NEGATIVE PERCENTAGE IS REFUSED and one above a hundred")
+      (comment "is clamped, which is what `<percentage [0,100]>` and")
+      (comment "css-color-5's own sentence say between them.")
+      (if (== has 1)
+        (do (if (< pct 0)
+              (return 0))
+            (if (> pct (* 100 (one)))
+              (set pct (* 100 (one))))
+            (set pct (mix-pct-down pct))))
+      (let [^I32 sub (cells-len out)
+            ^I32 kind (parse-color-range out mprog mops mstack mctx b toks
+                                         cs ce)]
+        (if (!= kind (ck-rgba))
+          (if (!= kind (ck-space))
+            (do (cells-drop out sub)
+                (return 0))))
+        (let [^I32 sp (mix-src-space out sub)
+              ^I32 c0 (mix-src-comp out sub 0)
+              ^I32 c1 (mix-src-comp out sub 1)
+              ^I32 c2 (mix-src-comp out sub 2)
+              ^I32 al (mix-alpha-down (cells-at out (+ sub 3)))
+              ^I32 mk (mix-src-mask out sub)]
+          (cells-drop out sub)
+          (if (< sp 0)
+            (return 0))
+          (cells-push out sp)
+          (cells-push out c0)
+          (cells-push out c1)
+          (cells-push out c2)
+          (cells-push out al)
+          (cells-push out mk)
+          (cells-push out pct)
+          (return 1))))))
+
+(defn ^I32 mix-answer [^:mut ^Cells out ^I32 to ^I32 c0 ^I32 c1 ^I32 c2
+                       ^I32 a ^I32 mask]
+  (comment "The mix, written as a colour. ALWAYS `ck-space` AND NEVER")
+  (comment "`rgb(...)`, which the corpus is what settles: a mix in sRGB")
+  (comment "is `color(srgb 0.5 0 0.5)` and not `rgb(128, 0, 128)`.")
+  (comment "")
+  (comment "AND A MIX IN hsl OR hwb COMES OUT sRGB unless a component of")
+  (comment "the result is missing, and then it stays where it was mixed.")
+  (comment "`color-mix(in hsl, hsl(120deg 10% 20%), hsl(30deg 30% 40%))`")
+  (comment "is `color(srgb 0.33 0.36 0.24)`, and")
+  (comment "`color-mix(in hsl, hsl(120deg 40% 40% / none),")
+  (comment "hsl(0deg 40% 40% / none))` is `hsl(60 40% 40% / none)`. The")
+  (comment "two are one rule -- a legacy space resolves to sRGB, and a")
+  (comment "missing component is the one thing sRGB cannot say for it.")
+  (let [^:mut ^I32 sp to
+        ^:mut ^I32 d0 c0
+        ^:mut ^I32 d1 c1
+        ^:mut ^I32 d2 c2]
+    (if (== mask 0)
+      (do (if (== to (cv-sp-hsl))
+            (set sp (cv-sp-srgb)))
+          (if (== to (cv-sp-hwb))
+            (set sp (cv-sp-srgb)))
+          (if (!= sp to)
+            (do (set d0 (cv-convert to sp 0 c0 c1 c2))
+                (set d1 (cv-convert to sp 1 c0 c1 c2))
+                (set d2 (cv-convert to sp 2 c0 c1 c2))))))
+    (let [^I32 tag (mix-untag sp)]
+      (if (< tag 0)
+        (return (ck-none)))
+      (return (push-space out (mix-alpha-up a) mask tag
+                          (mix-up tag 0 d0)
+                          (mix-up tag 1 d1)
+                          (mix-up tag 2 d2))))))
+
+(defn ^:pub ^I32 color-mix-function [^:mut ^Cells out ^:mut ^Cells mprog
+                                     ^:mut ^Cells mops ^:mut ^Cells mstack
+                                     ^:mut ^Cells mctx ^Blob b ^Cells toks
+                                     ^I32 i ^I32 n]
+  (comment "`color-mix(…)`. Answers `ck-space`, or `ck-none`.")
+  (let [^:mut ^I32 j (no-space toks i n)
+        ^:mut ^I32 to (cv-sp-oklab)
+        ^:mut ^I32 method (mx-shorter)]
+    (if (>= j n)
+      (return (ck-none)))
+    (if (== (cells-at toks j) (ct-ident))
+      (if (== (mix-word-is b (cells-at toks (+ j 1))
+                           (+ (cells-at toks (+ j 1))
+                              (cells-at toks (+ j 2))) 1) 1)
+        (do (set j (no-space toks (+ j 3) n))
+            (if (>= j n)
+              (return (ck-none)))
+            (if (!= (cells-at toks j) (ct-ident))
+              (return (ck-none)))
+            (set to (mix-space-kw b (cells-at toks (+ j 1))
+                                  (+ (cells-at toks (+ j 1))
+                                     (cells-at toks (+ j 2)))))
+            (if (< to 0)
+              (return (ck-none)))
+            (set j (no-space toks (+ j 3) n))
+            (if (>= j n)
+              (return (ck-none)))
+            (if (== (cells-at toks j) (ct-ident))
+              (do (let [^I32 m (mix-method-kw b (cells-at toks (+ j 1))
+                                              (+ (cells-at toks (+ j 1))
+                                                 (cells-at toks (+ j 2))))]
+                    (if (>= m 0)
+                      (do (comment "A HUE STRATEGY NEEDS A HUE, which is")
+                          (comment "what makes `in srgb longer hue`")
+                          (comment "invalid rather than ignored.")
+                          (if (< (mx-hue-slot to) 0)
+                            (return (ck-none)))
+                          (set method m)
+                          (set j (no-space toks (+ j 3) n))
+                          (if (>= j n)
+                            (return (ck-none)))
+                          (if (!= (cells-at toks j) (ct-ident))
+                            (return (ck-none)))
+                          (if (!= (mix-word-is b (cells-at toks (+ j 1))
+                                               (+ (cells-at toks (+ j 1))
+                                                  (cells-at toks (+ j 2)))
+                                               2) 1)
+                            (return (ck-none)))
+                          (set j (no-space toks (+ j 3) n)))))))
+            (if (>= j n)
+              (return (ck-none)))
+            (if (!= (cells-at toks j) (ct-comma))
+              (return (ck-none)))
+            (set j (no-space toks (+ j 3) n)))))
+    (comment "THE ROWS ARE PADDED TO A WHOLE ONE, because `mx-mix` counts")
+    (comment "in rows and the arena is the caller's: a nested mix arrives")
+    (comment "with its parent's rows already in it, and a parser that")
+    (comment "assumed the arena began empty would work until the day")
+    (comment "someone wrote a `color-mix()` inside one.")
+    (let [^I32 keep (cells-len out)
+          ^:mut ^I32 pad (cells-len out)]
+      (while (!= (rem pad (mx-stride)) 0)
+        (do (cells-push out 0)
+            (set pad (+ pad 1))))
+      (let [^I32 base (quot pad (mx-stride))
+            ^:mut ^I32 count 0]
+        (while (< j n)
+          (do (let [^I32 e (mix-item-end toks j n)]
+                (if (== (mix-one-item out mprog mops mstack mctx b toks j e)
+                        0)
+                  (do (cells-drop out keep)
+                      (return (ck-none))))
+                (set count (+ count 1))
+                (set j e)
+                (if (< j n)
+                  (do (set j (no-space toks (+ j 3) n))
+                      (if (>= j n)
+                        (do (cells-drop out keep)
+                            (return (ck-none))))))))) 
+        (if (== count 0)
+          (do (cells-drop out keep)
+              (return (ck-none))))
+        (mx-mix out base count to method)
+        (let [^I32 rb (* base (mx-stride))]
+          (let [^I32 rc0 (cells-at out (+ rb (mf-c0)))
+                ^I32 rc1 (cells-at out (+ rb (mf-c1)))
+                ^I32 rc2 (cells-at out (+ rb (mf-c2)))
+                ^I32 ra (cells-at out (+ rb (mf-alpha)))
+                ^I32 rm (cells-at out (+ rb (mf-mask)))]
+            (cells-drop out keep)
+            (return (mix-answer out to rc0 rc1 rc2 ra rm))))))))
 
 ;; ------------------------------------------------------------- the probe
 

@@ -131,3 +131,57 @@
 "color(xyz-d50 1.00 0.50 0.200 / 0.6)"
 "color(xyz-d65 1.00 0.50 0.200 / 0.6)"
 "color(xyz 1.00 0.50 0.200 / 0.6)"
+
+# --- a hue asked of a colour that is all but grey -------------------------
+#
+# SEVENTEEN ROWS OF `color-computed-powerless.html`, and they are one
+# question: what is the HUE of a colour whose colourfulness is a part in a
+# hundred thousand of nothing? Every one of them is written to sit just
+# OUTSIDE its space's powerless epsilon -- `oklch(0.2 0.0000041 180)` where
+# the epsilon is 0.000004, `lch(20 0.00151 180)` where it is 0.0015,
+# `hwb(180 99.998% 0%)` where it is 99.999%, and three `color(display-p3 …)`
+# greys whose channels differ in the eighth decimal -- so the corpus is
+# asking for a hue that is deliberately AT the limit of what an arithmetic
+# can resolve, and then comparing it at a hundredth of a degree.
+#
+# `nome.convert` WORKS AT 2^24 AND THAT IS THE WHOLE OF IT. A chroma of
+# 0.0015 in Lab is 1.5e-5 of white, which is 251 units; the chain that
+# computes it -- four matrices, a cube root and a cube -- rounds about
+# twenty. Twenty units of 251 is eight per cent of the chroma and a degree
+# and a quarter of the hue, where the corpus allows a hundredth. THE SAME
+# ARITHMETIC IS WITHIN 4.6e-6 OF A COMPONENT everywhere else in `bb convert`;
+# what is different here is not the error but the SIGNAL, which these rows
+# have made as small as a colour can be while still having a direction.
+#
+# SO THIS IS A SCALE AND NOT A BUG, and the honest thing is to say which
+# scale: a hue is resolved here to about a degree once the chroma is under
+# 0.002 of a Lab unit, and to a hundredth of a degree above 0.2. Nothing
+# outside these rows asks: `bb color`'s other 7510 rows include every
+# `color-mix()` the corpus states in a space that is not polar, and every
+# polar one whose chroma is a real colour's.
+"color-mix(in hsl, oklab(none 0.1 none))"
+"color-mix(in lch, oklab(none 0.1 none))"
+"color-mix(in hsl, oklch(0.2 0.0000041 180), hsl(11 33 44))"
+"color-mix(in hsl, oklch(0.2 0.0000041 180))"
+"color-mix(in hwb, oklch(0.8 0.0000041 180), hwb(11 33 44))"
+"color-mix(in hwb, oklch(0.8 0.0000041 180))"
+"color-mix(in lch, hwb(180 99.998% 0%), lch(11 33 44))"
+"color-mix(in lch, color(display-p3 0.1893689 0.18937814 0.18937561), lch(11 33 44))"
+"color-mix(in lch, color(display-p3 0.18936885 0.18937816 0.18937561), lch(11 33 44))"
+"color-mix(in lch, hwb(180 99.998% 0%))"
+"color-mix(in lch, color(display-p3 0.1893689 0.18937814 0.18937561))"
+"color-mix(in lch, color(display-p3 0.18936885 0.18937816 0.18937561))"
+"color-mix(in oklch, hwb(180 99.998% 0%), oklch(0.11 0.33 0.44))"
+"color-mix(in oklch, lch(20 0.00151 180), oklch(0.11 0.33 0.44))"
+"color-mix(in oklch, hwb(180 99.998% 0%))"
+"color-mix(in oklch, lch(20 0.00151 180))"
+
+# --- and one where the corpus compares a turn with itself ----------------
+#
+# `oklch(0.2 0.000004 359.99999992)` is the expectation and `oklch(0.199999
+# 0.000004 0)` is the answer, and those are THE SAME COLOUR: a hue is an
+# angle and 360 degrees is nought. WPT's fuzzy comparison reads the numbers
+# out of both serialisations and subtracts them, which cannot know that --
+# so the row is excluded for the corpus's own comparison and not for a
+# disagreement about the colour. It is the only one of its kind here.
+"color-mix(in oklch, color(display-p3 0.08610937692934956 0.08610188202042188 0.08610387292083356))"

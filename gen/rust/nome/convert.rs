@@ -1000,36 +1000,24 @@ pub fn cv_hsl_to_srgb(which: i32, h: i32, s: i32, lightness: i32) -> i32 {
     }
     return cv_hsl_f(4, h, a, lightness);
 }
-pub fn cv_srgb_to_hsl(which: i32, r: i32, g: i32, b: i32) -> i32 {
-    // And back. `which` picks H, S or L as 0, 1 or 2.
-    // 
-    // THE SATURATION IS `(max - l)/min(l, 1 - l)` AND MAY BE
-    // NEGATIVE, which is how css-color-4 writes a colour outside
-    // sRGB: the specification adds half a turn to the hue and
-    // takes the magnitude. A lightness of exactly nothing or
-    // exactly one leaves no denominator and the saturation is
-    // nothing, which is the specification's own special case and
-    // not a guard against a division.
+pub fn cv_srgb_hue(r: i32, g: i32, b: i32) -> i32 {
+    // css-color-4 §7's `rgbToHue`, which is `rgbToHsl`'s hue with
+    // the saturation left out -- AND WITH A NEGATIVE SATURATION
+    // IGNORED, which is the specification's own sentence and is the
+    // whole difference between this and the hue `cv-srgb-to-hsl`
+    // answers. `hwb()` is defined in terms of THIS one, so a colour
+    // outside sRGB has one hue in hsl and another in hwb, half a
+    // turn apart. That looked like a tidy-up to fold into one
+    // function and it is a rule: `color-mix(in hwb, lch(none 20
+    // 180))` comes out with its red and green swapped if it is.
     let hi: i32 = cv_max3(r, g, b);
     let lo: i32 = cv_min3(r, g, b);
-    let lightness: i32 = cv_sat(cv_rat((hi as i64) + (lo as i64), 1 as i64, 2 as i64));
     let d: i64 = (hi as i64) - (lo as i64);
-    if which == 2 {
-        return lightness;
-    }
     if d == (0 as i64) {
         return 0;
     }
-    let mut den: i64 = lightness as i64;
-    if ((16777216 as i64) - (lightness as i64)) < den {
-        den = (16777216 as i64) - (lightness as i64);
-    }
-    let mut s: i32 = 0;
     let mut k: i64 = 0 as i64;
     let mut num: i64 = 0 as i64;
-    if den != (0 as i64) {
-        s = cv_sat(cv_rat((hi as i64) - (lightness as i64), 16777216 as i64, den));
-    }
     if hi == r {
         num = (g as i64) - (b as i64);
         if g < b {
@@ -1043,20 +1031,55 @@ pub fn cv_srgb_to_hsl(which: i32, r: i32, g: i32, b: i32) -> i32 {
         k = 4 as i64;
     }
     let mut h: i64 = cv_rat((k * d) + num, 16777216 as i64, d * (6 as i64));
-    if s < 0 {
-        h += 8388608 as i64;
-        s = 0 - s;
-    }
     if h >= (16777216 as i64) {
         h -= 16777216 as i64;
     }
     if h < (0 as i64) {
         h += 16777216 as i64;
     }
-    if which == 1 {
-        return s;
-    }
     return h as i32;
+}
+pub fn cv_srgb_to_hsl(which: i32, r: i32, g: i32, b: i32) -> i32 {
+    // And back. `which` picks H, S or L as 0, 1 or 2.
+    // 
+    // THE SATURATION IS `(max - l)/min(l, 1 - l)` AND MAY BE
+    // NEGATIVE, which is how css-color-4 writes a colour outside
+    // sRGB: the specification adds half a turn to the hue and takes
+    // the magnitude. A lightness of exactly nothing or exactly one
+    // leaves no denominator and the saturation is nothing, which is
+    // the specification's own special case and not a guard against
+    // a division.
+    let hi: i32 = cv_max3(r, g, b);
+    let lo: i32 = cv_min3(r, g, b);
+    let lightness: i32 = cv_sat(cv_rat((hi as i64) + (lo as i64), 1 as i64, 2 as i64));
+    if which == 2 {
+        return lightness;
+    }
+    if hi == lo {
+        return 0;
+    }
+    let mut den: i64 = lightness as i64;
+    if ((16777216 as i64) - (lightness as i64)) < den {
+        den = (16777216 as i64) - (lightness as i64);
+    }
+    let mut s: i32 = 0;
+    if den != (0 as i64) {
+        s = cv_sat(cv_rat((hi as i64) - (lightness as i64), 16777216 as i64, den));
+    }
+    if s >= 0 {
+        if which == 1 {
+            return s;
+        }
+        return cv_srgb_hue(r, g, b);
+    }
+    if which == 1 {
+        return 0 - s;
+    }
+    let mut h: i32 = cv_srgb_hue(r, g, b) + 8388608;
+    if h >= 16777216 {
+        h -= 16777216;
+    }
+    return h;
 }
 pub fn cv_hwb_to_srgb(which: i32, h: i32, w: i32, bk: i32) -> i32 {
     // `hwb(H W B)` to sRGB: the pure hue -- `hsl(H 100% 50%)` --
@@ -1072,10 +1095,12 @@ pub fn cv_hwb_to_srgb(which: i32, h: i32, w: i32, bk: i32) -> i32 {
     return cv_sat((cv_mul(pure, cv_sat((16777216 as i64) - sum)) as i64) + (w as i64));
 }
 pub fn cv_srgb_to_hwb(which: i32, r: i32, g: i32, b: i32) -> i32 {
-    // And back: the hue is hsl's, the whiteness is the smallest
-    // component and the blackness is what the largest leaves.
+    // And back: the hue is `cv-srgb-hue`'s AND NOT `cv-srgb-to-hsl`'s
+    // -- see the first of those for why the two differ -- the
+    // whiteness is the smallest component and the blackness is what
+    // the largest leaves.
     if which == 0 {
-        return cv_srgb_to_hsl(0, r, g, b);
+        return cv_srgb_hue(r, g, b);
     }
     if which == 1 {
         return cv_min3(r, g, b);
@@ -1352,6 +1377,38 @@ pub fn cv_convert(from: i32, to: i32, which: i32, c0: i32, c1: i32, c2: i32) -> 
             return c1;
         } else {
             return c2;
+        }
+    }
+    // AND A POLAR SPACE AND ITS RECTANGULAR TWIN ARE ONE STEP, not
+    // a trip through the hub. css-color-4 §9.5 and §9.6 define Lab
+    // to LCH and back directly, and §11.2's algorithm says the same
+    // thing from the other end: the polar step is undone before a
+    // conversion and redone after, so between those two spaces
+    // there is nothing in the middle to do.
+    // 
+    // THE DIFFERENCE IS MEASURABLE AND IS A SERIALISED DIGIT.
+    // `oklab(0 0.1 0)` sent round the hub comes back with a `b` of
+    // about a millionth, which is a hue of 359.94 where the
+    // corpus asks for nought -- and a hue is the one component
+    // where a millionth of a unit is a twentieth of a degree.
+    if from == 8 {
+        if to == 9 {
+            return cv_to_polar(which, c0, c1, c2);
+        }
+    }
+    if from == 9 {
+        if to == 8 {
+            return cv_from_polar(which, c0, c1, c2);
+        }
+    }
+    if from == 10 {
+        if to == 11 {
+            return cv_to_polar(which, c0, c1, c2);
+        }
+    }
+    if from == 11 {
+        if to == 10 {
+            return cv_from_polar(which, c0, c1, c2);
         }
     }
     return cv_from_xyz(to, which, cv_to_xyz(from, 0, c0, c1, c2), cv_to_xyz(from, 1, c0, c1, c2), cv_to_xyz(from, 2, c0, c1, c2));

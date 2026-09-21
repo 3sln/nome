@@ -2533,9 +2533,13 @@ public static class Cssvalues {
         // ordinary answer has, and then the mask, the space and the
         // three components that space is written from.
         // 
-        // THE MASK IS NEVER ZERO HERE. A caller with nothing missing
-        // calls `push-rgba`, so a reader can tell the two apart by the
-        // length of the answer and needs no flag to ask about.
+        // THE MASK MAY BE ZERO, and it did not used to be. `hsl()` and
+        // `hwb()` answer this way whether or not anything is missing,
+        // because a colour has to remember the space it was WRITTEN in
+        // for `color-mix(in hsl, ...)` to mix it there -- so the length
+        // of the answer is no longer the flag and the MASK is. A reader
+        // that wants the sRGB serialisation asks whether the mask is
+        // nought; cells 0 to 2 are the bytes either way.
         nome.Port.CellsPush(@out, r);
         nome.Port.CellsPush(@out, g);
         nome.Port.CellsPush(@out, bl);
@@ -3142,6 +3146,13 @@ public static class Cssvalues {
             if (FnNameIs5(b, toks, i, 99, 111, 108, 111, 114) == 1) {
                 return ColorFunction(@out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
             }
+            // A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which
+            // is why the end is one short: `fn-name-is` says so
+            // for the four-byte names and this is the same rule
+            // for a nine-byte one.
+            if (MixWordIs(b, nome.Port.CellsAt(toks, i + 1), (nome.Port.CellsAt(toks, i + 1) + nome.Port.CellsAt(toks, i + 2)) - 1, 0) == 1) {
+                return ColorMixFunction(@out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+            }
             return CkNone();
         }
         return CkNone();
@@ -3487,9 +3498,17 @@ public static class Cssvalues {
         int m2 = HslM2(l0, s0);
         int m1 = (2 * l0) - m2;
         int mask = (MissingBit(k1, CmFirst()) + MissingBit(k2, CmSecond())) + (MissingBit(k3, CmThird()) + MissingBit(alpha, CmAlpha()));
-        if (mask == 0) {
-            return PushRgba(@out, HslChan(m1, m2, hue + 120000000), HslChan(m1, m2, hue), HslChan(m1, m2, hue - 120000000), alpha);
-        }
+        // ALWAYS THE LONG ANSWER, mask or no mask. An
+        // `hsl()` colour resolves to sRGB and this file
+        // used to answer only the three bytes it
+        // resolves to, which is the computed value and
+        // is not enough for `color-mix(in hsl, ...)`:
+        // mixing happens in the space the colour was
+        // WRITTEN in, so `hsl(180 0% 50%)` mixed in hsl
+        // keeps the hue 180 its author wrote, and a
+        // grey read back off three bytes has no hue at
+        // all. The bytes are still cells 0 to 2 and
+        // every existing reader is untouched.
         return PushMissing(@out, HslChan(m1, m2, hue + 120000000), HslChan(m1, m2, hue), HslChan(m1, m2, hue - 120000000), AlphaOrZero(alpha), mask, CmHsl(), hue, AsPercent(sat), AsPercent(light));
     }
     internal static int HslM2(int light, int sat) {
@@ -3589,14 +3608,15 @@ public static class Cssvalues {
             return CkNone();
         }
         int mask = (MissingBit(k1, CmFirst()) + MissingBit(k2, CmSecond())) + (MissingBit(k3, CmThird()) + MissingBit(alpha, CmAlpha()));
-        if (mask != 0) {
-            return PushMissing(@out, HwbChan(ToPolar(w, k2), ToPolar(bk, k3), hue + 120000000), HwbChan(ToPolar(w, k2), ToPolar(bk, k3), hue), HwbChan(ToPolar(w, k2), ToPolar(bk, k3), hue - 120000000), AlphaOrZero(alpha), mask, CmHwb(), hue, AsPercent(w), AsPercent(bk));
-        }
-        if ((w + bk) >= One()) {
-            int grey = Clamp255(Lu.RoundDiv(DivOne(w, w + bk) * 255, One()));
-            return PushRgba(@out, grey, grey, grey, alpha);
+        int pw = ToPolar(w, k2);
+        int pb = ToPolar(bk, k3);
+        // ALWAYS THE LONG ANSWER -- see `hsl-function`,
+        // which is the same change for the same reason.
+        if ((pw + pb) >= One()) {
+            int grey = Clamp255(Lu.RoundDiv(DivOne(pw, pw + pb) * 255, One()));
+            return PushMissing(@out, grey, grey, grey, AlphaOrZero(alpha), mask, CmHwb(), hue, AsPercent(w), AsPercent(bk));
         } else {
-            return PushRgba(@out, HwbChan(w, bk, hue + 120000000), HwbChan(w, bk, hue), HwbChan(w, bk, hue - 120000000), alpha);
+            return PushMissing(@out, HwbChan(pw, pb, hue + 120000000), HwbChan(pw, pb, hue), HwbChan(pw, pb, hue - 120000000), AlphaOrZero(alpha), mask, CmHwb(), hue, AsPercent(w), AsPercent(bk));
         }
     }
     internal static int HwbChan(int w, int bk, int h) {
@@ -4415,6 +4435,20 @@ public static class Cssvalues {
         // And back.
         return MixRat((long) v, ((long) MixDen(space, which)) * ((long) One()), (long) 16777216);
     }
+    public static int MixPctDown(int v) {
+        // A `color-mix()` percentage, which arrives at ONE PER CENT --
+        // `chan-value`'s scale, where `50%` is fifty -- and leaves as a
+        // fraction of one at 2^24, where one IS a hundred per cent.
+        return MixRat((long) v, (long) 16777216, ((long) 100) * ((long) One()));
+    }
+    public static int MixAlphaDown(int a) {
+        // And an alpha, which this file keeps at `alpha-one`.
+        return MixRat((long) a, (long) 16777216, (long) AlphaOne());
+    }
+    public static int MixAlphaUp(int a) {
+        // And back.
+        return MixRat((long) a, (long) AlphaOne(), (long) 16777216);
+    }
     public static int MixByteDown(int v) {
         // And the sRGB channel a LEGACY colour is carried as, which is
         // a byte and not a component: 128 is 0.50196078 and the
@@ -4422,6 +4456,548 @@ public static class Cssvalues {
         // last place, where a trip through a million would round
         // twice.
         return MixRat((long) v, (long) 16777216, (long) 255);
+    }
+    internal static int MixWordAt(int k) {
+        // Where word `k` begins in the packed table, and where the
+        // last one ends -- so `mix-word-at (+ k 1)` is its end.
+        if (k == 0) {
+            return 0;
+        }
+        if (k == 1) {
+            return 9;
+        }
+        if (k == 2) {
+            return 11;
+        }
+        if (k == 3) {
+            return 14;
+        }
+        if (k == 4) {
+            return 21;
+        }
+        if (k == 5) {
+            return 27;
+        }
+        if (k == 6) {
+            return 37;
+        }
+        if (k == 7) {
+            return 47;
+        }
+        return -1;
+    }
+    internal static int MixWordByte(int i) {
+        // `color-mix in hue shorter longer increasing decreasing`,
+        // run together -- the same packed shape `cs-byte` uses for the
+        // `color()` keywords, and for the same reason: seven words
+        // running from two code points to ten reach neither of the
+        // fixed-width helpers above.
+        if (i == 0) {
+            return 99;
+        }
+        if (i == 1) {
+            return 111;
+        }
+        if (i == 2) {
+            return 108;
+        }
+        if (i == 3) {
+            return 111;
+        }
+        if (i == 4) {
+            return 114;
+        }
+        if (i == 5) {
+            return 45;
+        }
+        if (i == 6) {
+            return 109;
+        }
+        if (i == 7) {
+            return 105;
+        }
+        if (i == 8) {
+            return 120;
+        }
+        if (i == 9) {
+            return 105;
+        }
+        if (i == 10) {
+            return 110;
+        }
+        if (i == 11) {
+            return 104;
+        }
+        if (i == 12) {
+            return 117;
+        }
+        if (i == 13) {
+            return 101;
+        }
+        if (i == 14) {
+            return 115;
+        }
+        if (i == 15) {
+            return 104;
+        }
+        if (i == 16) {
+            return 111;
+        }
+        if (i == 17) {
+            return 114;
+        }
+        if (i == 18) {
+            return 116;
+        }
+        if (i == 19) {
+            return 101;
+        }
+        if (i == 20) {
+            return 114;
+        }
+        if (i == 21) {
+            return 108;
+        }
+        if (i == 22) {
+            return 111;
+        }
+        if (i == 23) {
+            return 110;
+        }
+        if (i == 24) {
+            return 103;
+        }
+        if (i == 25) {
+            return 101;
+        }
+        if (i == 26) {
+            return 114;
+        }
+        if (i == 27) {
+            return 105;
+        }
+        if (i == 28) {
+            return 110;
+        }
+        if (i == 29) {
+            return 99;
+        }
+        if (i == 30) {
+            return 114;
+        }
+        if (i == 31) {
+            return 101;
+        }
+        if (i == 32) {
+            return 97;
+        }
+        if (i == 33) {
+            return 115;
+        }
+        if (i == 34) {
+            return 105;
+        }
+        if (i == 35) {
+            return 110;
+        }
+        if (i == 36) {
+            return 103;
+        }
+        if (i == 37) {
+            return 100;
+        }
+        if (i == 38) {
+            return 101;
+        }
+        if (i == 39) {
+            return 99;
+        }
+        if (i == 40) {
+            return 114;
+        }
+        if (i == 41) {
+            return 101;
+        }
+        if (i == 42) {
+            return 97;
+        }
+        if (i == 43) {
+            return 115;
+        }
+        if (i == 44) {
+            return 105;
+        }
+        if (i == 45) {
+            return 110;
+        }
+        if (i == 46) {
+            return 103;
+        }
+        return -1;
+    }
+    internal static int MixWordIs(byte[] b, int at, int end, int which) {
+        // Whether an ident's name is word `which`, case-insensitively.
+        int from = MixWordAt(which);
+        int upto = MixWordAt(which + 1);
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if ((from + k) >= upto) {
+                return 0;
+            }
+            if (Fold(Csstokens.NameCp(b, j, end)) != MixWordByte(from + k)) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            k += 1;
+        }
+        if ((from + k) != upto) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int MixSpaceKw(byte[] b, int at, int end) {
+        // The interpolation space, as `nome.convert`'s tag, or -1.
+        // 
+        // TEN OF THE SIXTEEN ARE THE `color()` KEYWORDS and are matched
+        // in the table the parser already has, `xyz` resolving to
+        // `xyz-d65` there as it does everywhere. The other six are the
+        // functions' own names.
+        if (NameEq4(b, at, end, 3, 108, 97, 98, -1) == 1) {
+            return Convert.CvSpLab();
+        }
+        if (NameEq4(b, at, end, 3, 108, 99, 104, -1) == 1) {
+            return Convert.CvSpLch();
+        }
+        if (NameEq4(b, at, end, 3, 104, 115, 108, -1) == 1) {
+            return Convert.CvSpHsl();
+        }
+        if (NameEq4(b, at, end, 3, 104, 119, 98, -1) == 1) {
+            return Convert.CvSpHwb();
+        }
+        if (NameEq5(b, at, end, 111, 107, 108, 97, 98) == 1) {
+            return Convert.CvSpOklab();
+        }
+        if (NameEq5(b, at, end, 111, 107, 108, 99, 104) == 1) {
+            return Convert.CvSpOklch();
+        }
+        int which = CsWhich(b, at, end);
+        if (which < 0) {
+            return -1;
+        }
+        return MixTag(CmSpaceFirst() + which);
+    }
+    internal static int MixMethodKw(byte[] b, int at, int end) {
+        // `shorter`, `longer`, `increasing` or `decreasing`, or -1.
+        if (MixWordIs(b, at, end, 3) == 1) {
+            return Mix.MxShorter();
+        }
+        if (MixWordIs(b, at, end, 4) == 1) {
+            return Mix.MxLonger();
+        }
+        if (MixWordIs(b, at, end, 5) == 1) {
+            return Mix.MxIncreasing();
+        }
+        if (MixWordIs(b, at, end, 6) == 1) {
+            return Mix.MxDecreasing();
+        }
+        return -1;
+    }
+    internal static int MixPieceEnd(nome.Port.Cells toks, int i, int n) {
+        // Past one WHITESPACE-SEPARATED piece at the top level. A
+        // function and everything inside it is one piece, which is what
+        // makes `calc(50% + 10%)` a percentage and not three.
+        int j = i;
+        int depth = 0;
+        while (j < n) {
+            int k = nome.Port.CellsAt(toks, j);
+            if (k == Csstokens.CtWhitespace()) {
+                if (depth == 0) {
+                    return j;
+                }
+            }
+            if (k == Csstokens.CtComment()) {
+                if (depth == 0) {
+                    return j;
+                }
+            }
+            if (k == Csstokens.CtFunction()) {
+                depth += 1;
+            }
+            if (k == Csstokens.CtLparen()) {
+                depth += 1;
+            }
+            if (k == Csstokens.CtRparen()) {
+                depth -= 1;
+            }
+            j += 3;
+        }
+        return n;
+    }
+    internal static int MixItemEnd(nome.Port.Cells toks, int i, int n) {
+        // Where one item of the list ends: at a TOP-LEVEL comma, or at
+        // the end. A comma inside `rgb(1, 2, 3)` is not one.
+        int j = i;
+        int depth = 0;
+        while (j < n) {
+            int k = nome.Port.CellsAt(toks, j);
+            if (k == Csstokens.CtComma()) {
+                if (depth == 0) {
+                    return j;
+                }
+            }
+            if (k == Csstokens.CtFunction()) {
+                depth += 1;
+            }
+            if (k == Csstokens.CtLparen()) {
+                depth += 1;
+            }
+            if (k == Csstokens.CtRparen()) {
+                depth -= 1;
+            }
+            j += 3;
+        }
+        return n;
+    }
+    internal static int MixSrcSpace(nome.Port.Cells @out, int sub) {
+        // The space a parsed colour is carried in, as a converter tag.
+        // A LEGACY COLOUR IS sRGB and is carried as three bytes, which
+        // is what `cm-rgb` means here: the components beside it are
+        // nothing and the bytes are the colour.
+        if ((nome.Port.CellsLen(@out) - sub) != CmCells()) {
+            return Convert.CvSpSrgb();
+        }
+        int sp = nome.Port.CellsAt(@out, sub + 5);
+        if (sp == CmRgb()) {
+            return Convert.CvSpSrgb();
+        }
+        return MixTag(sp);
+    }
+    internal static int MixSrcComp(nome.Port.Cells @out, int sub, int which) {
+        // One component of a parsed colour, at 2^24 in units of white.
+        if ((nome.Port.CellsLen(@out) - sub) != CmCells()) {
+            return MixByteDown(nome.Port.CellsAt(@out, sub + which));
+        }
+        int sp = nome.Port.CellsAt(@out, sub + 5);
+        if (sp == CmRgb()) {
+            return MixByteDown(nome.Port.CellsAt(@out, sub + which));
+        }
+        return MixDown(sp, which, nome.Port.CellsAt(@out, sub + (6 + which)));
+    }
+    internal static int MixSrcMask(nome.Port.Cells @out, int sub) {
+        // And which of its components were written `none`.
+        if ((nome.Port.CellsLen(@out) - sub) != CmCells()) {
+            return 0;
+        }
+        return nome.Port.CellsAt(@out, sub + 4);
+    }
+    internal static int MixOneItem(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int e) {
+        // One `<color> && <percentage>?`, pushed onto `out` as a
+        // seven-cell `nome.mix` row. Answers 1, or 0 for a refusal.
+        int p1s = NoSpace(toks, j, e);
+        if (p1s >= e) {
+            return 0;
+        }
+        int p1e = MixPieceEnd(toks, p1s, e);
+        int cs = p1s;
+        int ce = p1e;
+        int has = 0;
+        int pct = -1;
+        int p2s = NoSpace(toks, p1e, e);
+        if (p2s < e) {
+            int p2e = MixPieceEnd(toks, p2s, e);
+            // TWO PIECES AND NO MORE: an item is a colour and a
+            // percentage, in either order, and nothing else.
+            if (NoSpace(toks, p2e, e) < e) {
+                return 0;
+            }
+            if (ChanSlot(mprog, mops, mstack, mctx, b, toks, p1s, p1e) == 1) {
+                has = 1;
+                pct = ChanValue(mprog, mops, mstack, mctx, b, toks, p1s, p1e);
+                cs = p2s;
+                ce = p2e;
+            } else {
+                if (ChanSlot(mprog, mops, mstack, mctx, b, toks, p2s, p2e) != 1) {
+                    return 0;
+                }
+                has = 1;
+                pct = ChanValue(mprog, mops, mstack, mctx, b, toks, p2s, p2e);
+            }
+        }
+        // A NEGATIVE PERCENTAGE IS REFUSED and one above a hundred
+        // is clamped, which is what `<percentage [0,100]>` and
+        // css-color-5's own sentence say between them.
+        if (has == 1) {
+            if (pct < 0) {
+                return 0;
+            }
+            if (pct > (100 * One())) {
+                pct = 100 * One();
+            }
+            pct = MixPctDown(pct);
+        }
+        int sub = nome.Port.CellsLen(@out);
+        int kind = ParseColorRange(@out, mprog, mops, mstack, mctx, b, toks, cs, ce);
+        if (kind != CkRgba()) {
+            if (kind != CkSpace()) {
+                nome.Port.CellsDrop(@out, sub);
+                return 0;
+            }
+        }
+        int sp = MixSrcSpace(@out, sub);
+        int c0 = MixSrcComp(@out, sub, 0);
+        int c1 = MixSrcComp(@out, sub, 1);
+        int c2 = MixSrcComp(@out, sub, 2);
+        int al = MixAlphaDown(nome.Port.CellsAt(@out, sub + 3));
+        int mk = MixSrcMask(@out, sub);
+        nome.Port.CellsDrop(@out, sub);
+        if (sp < 0) {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, sp);
+        nome.Port.CellsPush(@out, c0);
+        nome.Port.CellsPush(@out, c1);
+        nome.Port.CellsPush(@out, c2);
+        nome.Port.CellsPush(@out, al);
+        nome.Port.CellsPush(@out, mk);
+        nome.Port.CellsPush(@out, pct);
+        return 1;
+    }
+    internal static int MixAnswer(nome.Port.Cells @out, int to, int c0, int c1, int c2, int a, int mask) {
+        // The mix, written as a colour. ALWAYS `ck-space` AND NEVER
+        // `rgb(...)`, which the corpus is what settles: a mix in sRGB
+        // is `color(srgb 0.5 0 0.5)` and not `rgb(128, 0, 128)`.
+        // 
+        // AND A MIX IN hsl OR hwb COMES OUT sRGB unless a component of
+        // the result is missing, and then it stays where it was mixed.
+        // `color-mix(in hsl, hsl(120deg 10% 20%), hsl(30deg 30% 40%))`
+        // is `color(srgb 0.33 0.36 0.24)`, and
+        // `color-mix(in hsl, hsl(120deg 40% 40% / none),
+        // hsl(0deg 40% 40% / none))` is `hsl(60 40% 40% / none)`. The
+        // two are one rule -- a legacy space resolves to sRGB, and a
+        // missing component is the one thing sRGB cannot say for it.
+        int sp = to;
+        int d0 = c0;
+        int d1 = c1;
+        int d2 = c2;
+        if (mask == 0) {
+            if (to == Convert.CvSpHsl()) {
+                sp = Convert.CvSpSrgb();
+            }
+            if (to == Convert.CvSpHwb()) {
+                sp = Convert.CvSpSrgb();
+            }
+            if (sp != to) {
+                d0 = Convert.CvConvert(to, sp, 0, c0, c1, c2);
+                d1 = Convert.CvConvert(to, sp, 1, c0, c1, c2);
+                d2 = Convert.CvConvert(to, sp, 2, c0, c1, c2);
+            }
+        }
+        int tag = MixUntag(sp);
+        if (tag < 0) {
+            return CkNone();
+        }
+        return PushSpace(@out, MixAlphaUp(a), mask, tag, MixUp(tag, 0, d0), MixUp(tag, 1, d1), MixUp(tag, 2, d2));
+    }
+    public static int ColorMixFunction(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n) {
+        // `color-mix(…)`. Answers `ck-space`, or `ck-none`.
+        int j = NoSpace(toks, i, n);
+        int to = Convert.CvSpOklab();
+        int method = Mix.MxShorter();
+        if (j >= n) {
+            return CkNone();
+        }
+        if (nome.Port.CellsAt(toks, j) == Csstokens.CtIdent()) {
+            if (MixWordIs(b, nome.Port.CellsAt(toks, j + 1), nome.Port.CellsAt(toks, j + 1) + nome.Port.CellsAt(toks, j + 2), 1) == 1) {
+                j = NoSpace(toks, j + 3, n);
+                if (j >= n) {
+                    return CkNone();
+                }
+                if (nome.Port.CellsAt(toks, j) != Csstokens.CtIdent()) {
+                    return CkNone();
+                }
+                to = MixSpaceKw(b, nome.Port.CellsAt(toks, j + 1), nome.Port.CellsAt(toks, j + 1) + nome.Port.CellsAt(toks, j + 2));
+                if (to < 0) {
+                    return CkNone();
+                }
+                j = NoSpace(toks, j + 3, n);
+                if (j >= n) {
+                    return CkNone();
+                }
+                if (nome.Port.CellsAt(toks, j) == Csstokens.CtIdent()) {
+                    int m = MixMethodKw(b, nome.Port.CellsAt(toks, j + 1), nome.Port.CellsAt(toks, j + 1) + nome.Port.CellsAt(toks, j + 2));
+                    if (m >= 0) {
+                        // A HUE STRATEGY NEEDS A HUE, which is
+                        // what makes `in srgb longer hue`
+                        // invalid rather than ignored.
+                        if (Mix.MxHueSlot(to) < 0) {
+                            return CkNone();
+                        }
+                        method = m;
+                        j = NoSpace(toks, j + 3, n);
+                        if (j >= n) {
+                            return CkNone();
+                        }
+                        if (nome.Port.CellsAt(toks, j) != Csstokens.CtIdent()) {
+                            return CkNone();
+                        }
+                        if (MixWordIs(b, nome.Port.CellsAt(toks, j + 1), nome.Port.CellsAt(toks, j + 1) + nome.Port.CellsAt(toks, j + 2), 2) != 1) {
+                            return CkNone();
+                        }
+                        j = NoSpace(toks, j + 3, n);
+                    }
+                }
+                if (j >= n) {
+                    return CkNone();
+                }
+                if (nome.Port.CellsAt(toks, j) != Csstokens.CtComma()) {
+                    return CkNone();
+                }
+                j = NoSpace(toks, j + 3, n);
+            }
+        }
+        // THE ROWS ARE PADDED TO A WHOLE ONE, because `mx-mix` counts
+        // in rows and the arena is the caller's: a nested mix arrives
+        // with its parent's rows already in it, and a parser that
+        // assumed the arena began empty would work until the day
+        // someone wrote a `color-mix()` inside one.
+        int keep = nome.Port.CellsLen(@out);
+        int pad = nome.Port.CellsLen(@out);
+        while ((pad % Mix.MxStride()) != 0) {
+            nome.Port.CellsPush(@out, 0);
+            pad += 1;
+        }
+        int @base = pad / Mix.MxStride();
+        int count = 0;
+        while (j < n) {
+            int e = MixItemEnd(toks, j, n);
+            if (MixOneItem(@out, mprog, mops, mstack, mctx, b, toks, j, e) == 0) {
+                nome.Port.CellsDrop(@out, keep);
+                return CkNone();
+            }
+            count += 1;
+            j = e;
+            if (j < n) {
+                j = NoSpace(toks, j + 3, n);
+                if (j >= n) {
+                    nome.Port.CellsDrop(@out, keep);
+                    return CkNone();
+                }
+            }
+        }
+        if (count == 0) {
+            nome.Port.CellsDrop(@out, keep);
+            return CkNone();
+        }
+        Mix.MxMix(@out, @base, count, to, method);
+        int rb = @base * Mix.MxStride();
+        int rc0 = nome.Port.CellsAt(@out, rb + Mix.MfC0());
+        int rc1 = nome.Port.CellsAt(@out, rb + Mix.MfC1());
+        int rc2 = nome.Port.CellsAt(@out, rb + Mix.MfC2());
+        int ra = nome.Port.CellsAt(@out, rb + Mix.MfAlpha());
+        int rm = nome.Port.CellsAt(@out, rb + Mix.MfMask());
+        nome.Port.CellsDrop(@out, keep);
+        return MixAnswer(@out, to, rc0, rc1, rc2, ra, rm);
     }
     public static int Probe(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
         // One number for the identity gate: the kind and all four channels

@@ -218,9 +218,17 @@
 ;; THE EPSILON IS THE SPECIFICATION'S AND IT IS DIFFERENT FOR EACH SPACE --
 ;; `S <= 0.001` for hsl, `C <= 0.0015` for lch, `C <= 0.000004` for oklch and
 ;; `W + B >= 99.999` for hwb, in the units css-color-4 writes them in. In
-;; units of white at 2^24 those are 167, 251, 67 and 16777049, and each is
-;; EXACT: the largest integer that satisfies the specification's inequality
-;; and the smallest that does not both sit inside one unit of it.
+;; units of white at 2^24 those are 167.77, 251.66, 67.11 and 16777048.23,
+;; and NONE OF THEM IS A NUMBER HERE.
+;;
+;; SO EACH IS ROUNDED TO THE NEAREST UNIT -- 168, 252, 67 and 16777048 --
+;; which is SPEC §7.1 rule 4 and is not a detail. The corpus tests every one
+;; of these boundaries EXACTLY: `hwb(180 49.999% 50%)`, `lch(20 0.0015 180)`
+;; and `oklch(0.2 0.000004 180)` are each written to sit on its epsilon, and
+;; a threshold truncated rather than rounded puts all three on the wrong
+;; side of it -- the hue stays, so it is not carried forward, so the mix
+;; takes a hue from a colour that has none. Twenty-five rows of
+;; `color-computed-powerless.html` are that one unit.
 ;;
 ;; AND THE COLOURFULNESS IS SET TO ZERO WHEN THE HUE GOES, which css-color-4
 ;; asks for by name -- to avoid amplifying noise -- but only when it was
@@ -228,9 +236,9 @@
 
 (defn ^I32 mx-eps [^I32 space]
   (if (== space (cv-sp-hsl))
-    (return 167))
+    (return 168))
   (if (== space (cv-sp-lch))
-    (return 251))
+    (return 252))
   (if (== space (cv-sp-oklch))
     (return 67))
   (return -1))
@@ -399,13 +407,22 @@
 ;; convert, put the carried missing back, and turn what the conversion made
 ;; powerless into missing too.
 ;;
-;; STEP TWO OF THAT LIST IS NOT HERE AND ITS ABSENCE IS DELIBERATE. The
+;; STEP TWO IS THE ONE THAT LOOKS LIKE A NO-OP AND IS NOT. The
 ;; specification says to make the SOURCE's powerless components missing
-;; before converting; a missing component converts as nothing; and the
-;; component that is powerless is a hue, whose space is grey exactly when it
-;; is powerless -- so setting it to nothing changes no answer. It is written
-;; down rather than done, because a reader who finds four of five steps has
-;; to be told which one is missing and why.
+;; before converting, and a missing hue converts as nothing, which changes
+;; no answer -- so the first draft of this file left it out and said so.
+;; What it left out with it is the OTHER half of that rule: css-color-4
+;; §4.4.1 sets the colourfulness to zero when the hue goes, `to avoid
+;; amplifying floating-point noise`, and a colour within epsilon of grey is
+;; not grey until it does.
+;;
+;; `color-mix(in hwb, lch(20 0.0015 180))` IS THE ROW THAT SAYS SO. Its
+;; chroma is exactly lch's epsilon, so the hue is powerless and the chroma
+;; becomes nought, so the colour is EXACTLY grey, so its whiteness and
+;; blackness in hwb add to a hundred exactly and ITS hue is powerless too.
+;; Left out, the chroma survives, the grey is a part in ninety thousand off
+;; being one, and nothing downstream is missing at all. Twenty-five rows of
+;; `color-computed-powerless.html` are that step.
 
 (defn ^:pub ^I32 mx-into [^:mut ^Cells items ^I32 row ^I32 to]
   (comment "One colour, converted into the interpolation space, with its")
@@ -429,6 +446,33 @@
           (set z1 0))
         (if (== (mx-gone mask (mx-third)) 1)
           (set z2 0))
+        (comment "css-color-4 §11.2's first step, on the SOURCE: a")
+        (comment "powerless hue becomes missing and takes its space's")
+        (comment "colourfulness to nothing with it. The hue itself is set")
+        (comment "to nothing rather than masked, because a hue made")
+        (comment "missing HERE is not carried forward -- the carry was")
+        (comment "settled above, from the mask the stylesheet wrote.")
+        (comment "AND THE WHITE AND THE BLACK ARE ONLY TIDIED WHEN THEY")
+        (comment "FALL SHORT, which is css-color-4's own condition and")
+        (comment "is easy to drop: `W + B >= ε AND W + B < 100`. Past a")
+        (comment "hundred they are already a grey of `w/(w + b)` and")
+        (comment "making them sum to a hundred would change which grey --")
+        (comment "`hwb(180 25% 100%)` is a fifth of the way up and would")
+        (comment "become a quarter.")
+        (if (== from (cv-sp-hwb))
+          (if (>= (+ (i64 z1) (i64 z2)) (i64 16777048))
+            (do (if (< (+ (i64 z1) (i64 z2)) (i64 16777216))
+                  (set z2 (- 16777216 z1)))
+                (set z0 0)))
+          (do (let [^I32 se (mx-eps from)]
+                (if (>= se 0)
+                  (if (<= z1 se)
+                    (do (if (> z1 0)
+                          (set z1 0))
+                        (if (== (mx-hue-slot from) 0)
+                          (set z0 0))
+                        (if (== (mx-hue-slot from) 2)
+                          (set z2 0))))))))
         (let [^:mut ^I32 d0 (cv-convert from to 0 z0 z1 z2)
               ^:mut ^I32 d1 (cv-convert from to 1 z0 z1 z2)
               ^:mut ^I32 d2 (cv-convert from to 2 z0 z1 z2)
@@ -438,14 +482,14 @@
           (comment "for the other three it is the colourfulness itself,")
           (comment "which is set to nothing when it was above it.")
           (if (== to (cv-sp-hwb))
-            (do (if (>= (+ d1 d2) 16777049)
+            (do (if (>= (+ d1 d2) 16777048)
                   (set out (bit-or out (mx-first))))
                 (comment "And css-color-4's own tidying, which is not the")
                 (comment "same rule: a white and a black that ALMOST")
                 (comment "leave no room are made to leave none exactly,")
                 (comment "so that a conversion's last unit does not")
                 (comment "become a hue.")
-                (if (and (>= (+ d1 d2) 16777049)
+                (if (and (>= (+ d1 d2) 16777048)
                          (< (+ d1 d2) 16777216))
                   (do (if (== (mx-gone out (mx-second)) 0)
                         (do (if (== (mx-gone out (mx-third)) 0)

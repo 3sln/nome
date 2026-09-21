@@ -11,6 +11,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/port"
@@ -58,7 +59,15 @@ func answer(src string) string {
 		// how the two are told apart: `push-rgba` answers four cells and
 		// `push-missing` answers nine. There is no flag to read and no
 		// way for one to be mistaken for the other.
-		if port.CellsLen(out) == cssvalues.CmCells() {
+		// A COLOUR WITH A MISSING COMPONENT IS TOLD BY ITS MASK and no
+		// longer by the length of the answer. `hsl()` and `hwb()` now
+		// answer the long form whether or not anything is missing,
+		// because a colour has to remember the space it was written in
+		// for `color-mix(in hsl, …)` to mix it there -- so the flag
+		// moved from the shape to the mask, which is what it always
+		// meant.
+		if port.CellsLen(out) == cssvalues.CmCells() &&
+			port.CellsAt(out, 4) != 0 {
 			return missing(out)
 		}
 		if a == cssvalues.AlphaOne() {
@@ -134,6 +143,23 @@ func space(out *port.Cells) string {
 			sixSig(gone(cssvalues.CmThird()), port.CellsAt(out, 8)),
 			spaceAlpha(out, gone))
 	}
+	// A MIX IN hsl OR hwb THAT KEPT A MISSING COMPONENT stays where it
+	// was mixed, which is the one case a `color(srgb …)` cannot express:
+	// `color-mix(in hsl, hsl(120deg 40% 40% / none), hsl(0deg 40% 40% /
+	// none))` is `hsl(60 40% 40% / none)`. Without one it comes out sRGB,
+	// and the parser has already converted it -- see `mix-answer`.
+	switch port.CellsAt(out, 5) {
+	case cssvalues.CmHsl(), cssvalues.CmHwb():
+		kw := "hsl"
+		if port.CellsAt(out, 5) == cssvalues.CmHwb() {
+			kw = "hwb"
+		}
+		return fmt.Sprintf("%s(%s %s %s%s)", kw,
+			sixSig(gone(cssvalues.CmFirst()), port.CellsAt(out, 6)),
+			pct(gone(cssvalues.CmSecond()), port.CellsAt(out, 7)),
+			pct(gone(cssvalues.CmThird()), port.CellsAt(out, 8)),
+			spaceAlpha(out, gone))
+	}
 	name := "lab"
 	switch port.CellsAt(out, 5) {
 	case cssvalues.CmLch():
@@ -148,6 +174,15 @@ func space(out *port.Cells) string {
 		sixSig(gone(cssvalues.CmFirst()), port.CellsAt(out, 6)),
 		sixSig(gone(cssvalues.CmSecond()), port.CellsAt(out, 7)),
 		sixSig(gone(cssvalues.CmThird()), port.CellsAt(out, 8)), tail)
+}
+
+// pct is `sixSig` with a per cent after it, which is how hsl and hwb write
+// their second and third components -- and `none` still has none.
+func pct(gone bool, v int32) string {
+	if gone {
+		return "none"
+	}
+	return sixSig(false, v) + "%"
 }
 
 // spaceAlpha is the ` / a` a non-sRGB colour ends with, which is nothing at
@@ -271,6 +306,80 @@ func alpha(a int32) string {
 	return strings.TrimSuffix(s, ".")
 }
 
+// skeleton is a colour with its numbers taken out -- `rgb(255, 0, 0)` is
+// `rgb(, , )` -- which is what WPT compares EXACTLY on a fuzzy row. The
+// space keyword, the function name and the shape of the separators all
+// survive it; only the digits and their points do not.
+func skeleton(s string) string {
+	var out strings.Builder
+	for i := 0; i < len(s); i++ {
+		if (s[i] >= '0' && s[i] <= '9') || s[i] == '.' {
+			continue
+		}
+		out.WriteByte(s[i])
+	}
+	return out.String()
+}
+
+// numbers is every number in a colour, read as WPT reads them: split on a
+// space, a `(` or a `,`, and take each piece through JavaScript's
+// `parseFloat`, which reads a leading number and ignores whatever follows.
+// So `0.5)` is a half and `/` is not a number at all.
+func numbers(s string) []float64 {
+	var out []float64
+	for _, piece := range strings.FieldsFunc(s, func(r rune) bool {
+		return r == ' ' || r == '(' || r == ','
+	}) {
+		j := 0
+		if j < len(piece) && (piece[j] == '+' || piece[j] == '-') {
+			j++
+		}
+		k := j
+		for k < len(piece) && piece[k] >= '0' && piece[k] <= '9' {
+			k++
+		}
+		if k < len(piece) && piece[k] == '.' {
+			k++
+			for k < len(piece) && piece[k] >= '0' && piece[k] <= '9' {
+				k++
+			}
+		}
+		if k == j || (k == j+1 && piece[j] == '.') {
+			continue
+		}
+		if v, err := strconv.ParseFloat(piece[:k], 64); err == nil {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// fuzzyEqual is `css/support/color-testcommon.js`'s own comparison,
+// transcribed: the two skeletons must be equal and the two lists of numbers
+// must be the same length and within `eps` of one another.
+//
+// IT BOUNDS AND DOES NOT SETTLE, which is the corpus's decision and not
+// this harness's (D462). nome answers exactly and WPT's expectations come
+// from a browser's doubles printed to a few places, so the last digits of
+// these rows are not a question anyone can answer -- what they can say is
+// that the two are within a hundredth, which for an sRGB component is a
+// part in a hundred and for a hue in degrees a part in thirty-six thousand.
+func fuzzyEqual(got, want string, eps float64) bool {
+	if skeleton(got) != skeleton(want) {
+		return false
+	}
+	a, b := numbers(got), numbers(want)
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if math.Abs(a[i]-b[i]) > eps {
+			return false
+		}
+	}
+	return true
+}
+
 // exclusions reads the inputs this harness does not score, with a reason.
 func exclusions(path string) map[string]bool {
 	out := map[string]bool{}
@@ -298,6 +407,14 @@ func exclusions(path string) map[string]bool {
 type fourRow struct {
 	In   string   `json:"in"`
 	Want []string `json:"want"`
+	// THE ROW'S OWN TOLERANCE, and it is the CORPUS's and not this
+	// harness's. WPT states these rows with `fuzzy_test_computed_color`,
+	// which compares them through `assert_array_approx_equals` at an
+	// epsilon defaulting to 0.01 -- because, in its own words, `color-mix`
+	// and relative colour syntax "perform float arithmetic on color
+	// channels". A row with no epsilon is compared exactly, as every row
+	// in this corpus was before one of these files was vendored.
+	Eps float64 `json:"eps"`
 }
 
 type four struct {
@@ -396,7 +513,8 @@ func main() {
 		{"lab(0 0 0.720002%)", "lab(0 0 0.900003)"},
 		{"lch(0 0.600001% 0)", "lch(0 0.900002 0)"},
 	}
-	score := func(in string, want ...string) {
+	fuzzy, loose := 0, 0.0
+	score := func(in string, eps float64, want ...string) {
 		if filter != "" && !strings.Contains(in, filter) {
 			return
 		}
@@ -409,6 +527,32 @@ func main() {
 			if got == w {
 				pass++
 				return
+			}
+		}
+		// AND THEN THE ROW'S OWN TOLERANCE, if it stated one. An exact
+		// answer is counted as exact whatever the tolerance says, which
+		// is why this comes second: `fuzzy` is the number of rows that
+		// NEEDED the corpus's epsilon, and a corpus that scores itself
+		// with one should still be told how many it spent.
+		if eps > 0 {
+			for _, w := range want {
+				if fuzzyEqual(got, w, eps) {
+					pass++
+					fuzzy++
+					// AS A FRACTION OF THE ROW'S OWN EPSILON, because
+					// the corpus states several: 0.01 by default, 0.1
+					// where it prints two decimal places, 0.0001 where
+					// it prints more. An absolute worst would be a
+					// measure of which rows are in the file.
+					for i, x := range numbers(got) {
+						if n := numbers(w); i < len(n) {
+							if d := math.Abs(x-n[i]) / eps; d > loose {
+								loose = d
+							}
+						}
+					}
+					return
+				}
 			}
 		}
 		fail++
@@ -435,7 +579,7 @@ func main() {
 			if s, ok := rows[i+1].(string); ok {
 				want = s
 			}
-			score(in, want)
+			score(in, 0, want)
 		}
 	}
 	three := pass + fail
@@ -453,17 +597,17 @@ func main() {
 					deferred[k] = len(v)
 				}
 				for _, r := range c.Rows {
-					score(r.In, r.Want...)
+					score(r.In, r.Eps, r.Want...)
 				}
 			}
 		}
 	}
 	// And the refusals the corpus has no place for.
 	for _, in := range refusals {
-		score(in, "")
+		score(in, 0, "")
 	}
 	for _, l := range laws {
-		score(l.In, l.Want)
+		score(l.In, 0, l.Want)
 	}
 	total := pass + fail
 	fmt.Printf("  colour: %d of %d (%.1f%%)\n", pass, total,
@@ -471,6 +615,11 @@ func main() {
 	if total > three {
 		fmt.Printf("    %d of them are Color 4 computed values from WPT\n",
 			total-three)
+	}
+	if fuzzy > 0 {
+		fmt.Printf("    %d of those are scored with the corpus's own"+
+			" epsilon and not exactly, the widest using %.1f%% of it\n",
+			fuzzy, 100*loose)
 	}
 	var why []string
 	for k := range deferred {

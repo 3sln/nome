@@ -211,10 +211,10 @@ pub fn mx_carry(from: i32, to: i32, mask: i32) -> i32 {
 }
 pub(crate) fn mx_eps(space: i32) -> i32 {
     if space == cv_sp_hsl() {
-        return 167;
+        return 168;
     }
     if space == cv_sp_lch() {
-        return 251;
+        return 252;
     }
     if space == cv_sp_oklch() {
         return 67;
@@ -397,6 +397,42 @@ pub fn mx_into(mut items: &mut crate::port::Cells, row: i32, to: i32) -> i32 {
     if mx_gone(mask, mx_third()) == 1 {
         z2 = 0;
     }
+    // css-color-4 §11.2's first step, on the SOURCE: a
+    // powerless hue becomes missing and takes its space's
+    // colourfulness to nothing with it. The hue itself is set
+    // to nothing rather than masked, because a hue made
+    // missing HERE is not carried forward -- the carry was
+    // settled above, from the mask the stylesheet wrote.
+    // AND THE WHITE AND THE BLACK ARE ONLY TIDIED WHEN THEY
+    // FALL SHORT, which is css-color-4's own condition and
+    // is easy to drop: `W + B >= ε AND W + B < 100`. Past a
+    // hundred they are already a grey of `w/(w + b)` and
+    // making them sum to a hundred would change which grey --
+    // `hwb(180 25% 100%)` is a fifth of the way up and would
+    // become a quarter.
+    if from == cv_sp_hwb() {
+        if ((z1 as i64) + (z2 as i64)) >= (16777048 as i64) {
+            if ((z1 as i64) + (z2 as i64)) < (16777216 as i64) {
+                z2 = 16777216 - z1;
+            }
+            z0 = 0;
+        }
+    } else {
+        let se: i32 = mx_eps(from);
+        if se >= 0 {
+            if z1 <= se {
+                if z1 > 0 {
+                    z1 = 0;
+                }
+                if mx_hue_slot(from) == 0 {
+                    z0 = 0;
+                }
+                if mx_hue_slot(from) == 2 {
+                    z2 = 0;
+                }
+            }
+        }
+    }
     let mut d0: i32 = cv_convert(from, to, 0, z0, z1, z2);
     let mut d1: i32 = cv_convert(from, to, 1, z0, z1, z2);
     let mut d2: i32 = cv_convert(from, to, 2, z0, z1, z2);
@@ -406,7 +442,7 @@ pub fn mx_into(mut items: &mut crate::port::Cells, row: i32, to: i32) -> i32 {
     // for the other three it is the colourfulness itself,
     // which is set to nothing when it was above it.
     if to == cv_sp_hwb() {
-        if (d1 + d2) >= 16777049 {
+        if (d1 + d2) >= 16777048 {
             out |= mx_first();
         }
         // And css-color-4's own tidying, which is not the
@@ -414,7 +450,7 @@ pub fn mx_into(mut items: &mut crate::port::Cells, row: i32, to: i32) -> i32 {
         // leave no room are made to leave none exactly,
         // so that a conversion's last unit does not
         // become a hue.
-        if ((d1 + d2) >= 16777049) && ((d1 + d2) < 16777216) {
+        if ((d1 + d2) >= 16777048) && ((d1 + d2) < 16777216) {
             if mx_gone(out, mx_second()) == 0 {
                 if mx_gone(out, mx_third()) == 0 {
                     d2 = 16777216 - d1;

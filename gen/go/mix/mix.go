@@ -241,10 +241,10 @@ func MxCarry(from int32, to int32, mask int32) int32 {
 
 func mxEps(space int32) int32 {
 	if space == convert.CvSpHsl() {
-		return 167
+		return 168
 	}
 	if space == convert.CvSpLch() {
-		return 251
+		return 252
 	}
 	if space == convert.CvSpOklch() {
 		return 67
@@ -435,6 +435,42 @@ func MxInto(items *port.Cells, row int32, to int32) int32 {
 	if MxGone(mask, MxThird()) == 1 {
 		z2 = 0
 	}
+	// css-color-4 §11.2's first step, on the SOURCE: a
+	// powerless hue becomes missing and takes its space's
+	// colourfulness to nothing with it. The hue itself is set
+	// to nothing rather than masked, because a hue made
+	// missing HERE is not carried forward -- the carry was
+	// settled above, from the mask the stylesheet wrote.
+	// AND THE WHITE AND THE BLACK ARE ONLY TIDIED WHEN THEY
+	// FALL SHORT, which is css-color-4's own condition and
+	// is easy to drop: `W + B >= ε AND W + B < 100`. Past a
+	// hundred they are already a grey of `w/(w + b)` and
+	// making them sum to a hundred would change which grey --
+	// `hwb(180 25% 100%)` is a fifth of the way up and would
+	// become a quarter.
+	if from == convert.CvSpHwb() {
+		if (int64(z1) + int64(z2)) >= int64(16777048) {
+			if (int64(z1) + int64(z2)) < int64(16777216) {
+				z2 = 16777216 - z1
+			}
+			z0 = 0
+		}
+	} else {
+		var se int32 = mxEps(from)
+		if se >= 0 {
+			if z1 <= se {
+				if z1 > 0 {
+					z1 = 0
+				}
+				if MxHueSlot(from) == 0 {
+					z0 = 0
+				}
+				if MxHueSlot(from) == 2 {
+					z2 = 0
+				}
+			}
+		}
+	}
 	var d0 int32 = convert.CvConvert(from, to, 0, z0, z1, z2)
 	var d1 int32 = convert.CvConvert(from, to, 1, z0, z1, z2)
 	var d2 int32 = convert.CvConvert(from, to, 2, z0, z1, z2)
@@ -444,7 +480,7 @@ func MxInto(items *port.Cells, row int32, to int32) int32 {
 	// for the other three it is the colourfulness itself,
 	// which is set to nothing when it was above it.
 	if to == convert.CvSpHwb() {
-		if (d1 + d2) >= 16777049 {
+		if (d1 + d2) >= 16777048 {
 			out |= MxFirst()
 		}
 		// And css-color-4's own tidying, which is not the
@@ -452,7 +488,7 @@ func MxInto(items *port.Cells, row int32, to int32) int32 {
 		// leave no room are made to leave none exactly,
 		// so that a conversion's last unit does not
 		// become a hue.
-		if ((d1 + d2) >= 16777049) && ((d1 + d2) < 16777216) {
+		if ((d1 + d2) >= 16777048) && ((d1 + d2) < 16777216) {
 			if MxGone(out, MxSecond()) == 0 {
 				if MxGone(out, MxThird()) == 0 {
 					d2 = 16777216 - d1

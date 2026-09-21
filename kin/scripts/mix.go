@@ -173,14 +173,18 @@ func refCarry(from, to int32, miss [4]bool) [4]bool {
 
 // The powerless epsilons css-color-4 states for each polar space, in units of
 // white rather than in the units it prints them in.
+// ROUNDED TO THE NEAREST UNIT OF 2^24, as `mx-eps` is: none of the three is
+// a number at that scale, and the corpus writes rows that sit on each of
+// them exactly. A reference that kept the unrounded epsilon would disagree
+// with the module about those rows and be wrong about the corpus.
 func refEps(space int32) float64 {
 	switch space {
 	case convert.CvSpHsl():
-		return 0.00001
+		return 168 / one
 	case convert.CvSpLch():
-		return 0.000015
+		return 252 / one
 	case convert.CvSpOklch():
-		return 0.000004
+		return 67 / one
 	}
 	return -1
 }
@@ -195,15 +199,33 @@ func refInto(x col, to int32) col {
 			z[i] = at(x.c[i])
 		}
 	}
+	// css-color-4 §11.2's first step, on the SOURCE: a powerless hue
+	// becomes missing and takes its space's colourfulness to nothing with
+	// it. Not a no-op -- see `mx-into`.
+	if x.space == convert.CvSpHwb() {
+		if int64(z[1])+int64(z[2]) >= 16777048 {
+			if int64(z[1])+int64(z[2]) < int64(one) {
+				z[2] = int32(one) - z[1]
+			}
+			z[0] = 0
+		}
+	} else if eps := refEps(x.space); eps >= 0 && float64(z[1])/one <= eps {
+		if z[1] > 0 {
+			z[1] = 0
+		}
+		if h := mix.MxHueSlot(x.space); h >= 0 {
+			z[h] = 0
+		}
+	}
 	out := col{space: to, a: x.a, pct: x.pct, miss: refCarry(x.space, to, x.miss)}
 	for i := 0; i < 3; i++ {
 		out.c[i] = val(convert.CvConvert(x.space, to, int32(i), z[0], z[1], z[2]))
 	}
 	if to == convert.CvSpHwb() {
-		if out.c[1]+out.c[2] >= 1-0.00001 {
+		if out.c[1]+out.c[2] >= 16777048/one {
 			out.miss[0] = true
 		}
-		if s := out.c[1] + out.c[2]; s >= 1-0.00001 && s < 1 {
+		if s := out.c[1] + out.c[2]; s >= 16777048/one && s < 1 {
 			if !out.miss[1] {
 				if !out.miss[2] {
 					out.c[2] = 1 - out.c[1]

@@ -1489,6 +1489,50 @@ func main() {
 			" %d triples, %d of them out of gamut\n", worstA, worstS,
 			15*6*6, outside)
 
+		// AND hwb's HUE IS NOT hsl's, WHICH LOOKED LIKE A TIDY-UP TO
+		// FOLD INTO ONE FUNCTION AND IS A RULE. css-color-4 gives hwb
+		// its own `rgbToHue`, whose comment says in as many words that
+		// `potential negative saturation is ignored` -- where `rgbToHsl`
+		// turns a negative saturation around by adding half a turn. So a
+		// colour OUTSIDE sRGB has one hue in hsl and another in hwb,
+		// exactly half a turn apart, and a colour inside has one hue.
+		// `color-mix(in hwb, lch(none 20 180))` came out with its red
+		// and green swapped while these were one function.
+		apart, together := 0, 0
+		for ri := -2; ri <= 12; ri++ {
+			for gi := -2; gi <= 12; gi += 3 {
+				for bi := -2; bi <= 12; bi += 3 {
+					r, g, b := at(float64(ri)/10), at(float64(gi)/10),
+						at(float64(bi)/10)
+					h := convert.CvSrgbHue(r, g, b)
+					k := convert.CvSrgbToHsl(0, r, g, b)
+					neg := convert.CvSrgbToHsl(1, r, g, b) > 0 &&
+						val(r) >= 0 && val(r) <= 1 && val(g) >= 0 &&
+						val(g) <= 1 && val(b) >= 0 && val(b) <= 1
+					half := (h + int32(one)/2) % int32(one)
+					if k == h {
+						together++
+					} else if k == half {
+						apart++
+					} else {
+						ok(false, fmt.Sprintf("hsl and hwb disagree about"+
+							" srgb %g %g %g by neither nothing nor half a"+
+							" turn", val(r), val(g), val(b)))
+					}
+					if neg && k != h {
+						ok(false, fmt.Sprintf("a colour inside sRGB has two"+
+							" hues at %g %g %g", val(r), val(g), val(b)))
+					}
+				}
+			}
+		}
+		ok(apart > 0 && together > 0,
+			fmt.Sprintf("%d of the grid's colours have one hue in hsl and"+
+				" another in hwb, and %d have one", apart, together))
+		fmt.Printf("  hsl and hwb share a hue for %d of the grid's colours"+
+			" and are half a turn apart for the %d css-color-4 gives a"+
+			" negative saturation\n", together, apart)
+
 		// A GREY HAS NO SATURATION AND THEREFORE NO HUE, which is the
 		// rule `cv-to-polar` states for a chroma and is why
 		// `color-mix(in hsl, white, blue)` takes blue's hue: white
@@ -1751,6 +1795,29 @@ func main() {
 			" %s, out by %.9f", wn, worst))
 		fmt.Printf("  every one of %d spaces returns an sRGB colour"+
 			" within %.9f, worst %s\n", len(names), worst, wn)
+
+		// AND A POLAR SPACE AND ITS TWIN ARE ONE STEP AND NOT A TRIP
+		// THROUGH THE HUB, which is css-color-4 §9.5 and §9.6 and is
+		// worth a law because the difference is a SERIALISED DIGIT:
+		// `oklab(0 0.1 0)` round the hub comes back with a `b` of about
+		// a millionth, and a millionth of a `b` on a chroma of a tenth
+		// is a hue of 359.94 where the corpus asks for nought.
+		for _, pair := range [][2]int32{{8, 9}, {10, 11}} {
+			rect, polar := pair[0], pair[1]
+			a0, a1, a2 := int32(one/4), int32(one/10), int32(0)
+			ok(convert.CvConvert(rect, polar, 2, a0, a1, a2) == 0,
+				fmt.Sprintf("space %d to %d gives a hue of %d for a colour"+
+					" on the positive axis", rect, polar,
+					convert.CvConvert(rect, polar, 2, a0, a1, a2)))
+			for i := int32(0); i < 3; i++ {
+				ok(convert.CvConvert(rect, polar, i, a0, a1, a2) ==
+					convert.CvToPolar(i, a0, a1, a2) &&
+					convert.CvConvert(polar, rect, i, a0, a1, a2) ==
+						convert.CvFromPolar(i, a0, a1, a2),
+					fmt.Sprintf("space %d and %d do not convert by the"+
+						" polar step alone", rect, polar))
+			}
+		}
 
 		// AND A SPACE TO ITSELF IS THE COMPONENT, exactly -- not
 		// nearly. css-color-4 leaves a colour already in the target

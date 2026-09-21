@@ -213,10 +213,10 @@ public final class Mix {
     }
     public static int mxEps(int space) {
         if (space == Convert.cvSpHsl()) {
-            return 167;
+            return 168;
         }
         if (space == Convert.cvSpLch()) {
-            return 251;
+            return 252;
         }
         if (space == Convert.cvSpOklch()) {
             return 67;
@@ -399,6 +399,42 @@ public final class Mix {
         if (mxGone(mask, mxThird()) == 1) {
             z2 = 0;
         }
+        // css-color-4 §11.2's first step, on the SOURCE: a
+        // powerless hue becomes missing and takes its space's
+        // colourfulness to nothing with it. The hue itself is set
+        // to nothing rather than masked, because a hue made
+        // missing HERE is not carried forward -- the carry was
+        // settled above, from the mask the stylesheet wrote.
+        // AND THE WHITE AND THE BLACK ARE ONLY TIDIED WHEN THEY
+        // FALL SHORT, which is css-color-4's own condition and
+        // is easy to drop: `W + B >= ε AND W + B < 100`. Past a
+        // hundred they are already a grey of `w/(w + b)` and
+        // making them sum to a hundred would change which grey --
+        // `hwb(180 25% 100%)` is a fifth of the way up and would
+        // become a quarter.
+        if (from == Convert.cvSpHwb()) {
+            if ((((long) z1) + ((long) z2)) >= ((long) 16777048)) {
+                if ((((long) z1) + ((long) z2)) < ((long) 16777216)) {
+                    z2 = 16777216 - z1;
+                }
+                z0 = 0;
+            }
+        } else {
+            int se = mxEps(from);
+            if (se >= 0) {
+                if (z1 <= se) {
+                    if (z1 > 0) {
+                        z1 = 0;
+                    }
+                    if (mxHueSlot(from) == 0) {
+                        z0 = 0;
+                    }
+                    if (mxHueSlot(from) == 2) {
+                        z2 = 0;
+                    }
+                }
+            }
+        }
         int d0 = Convert.cvConvert(from, to, 0, z0, z1, z2);
         int d1 = Convert.cvConvert(from, to, 1, z0, z1, z2);
         int d2 = Convert.cvConvert(from, to, 2, z0, z1, z2);
@@ -408,7 +444,7 @@ public final class Mix {
         // for the other three it is the colourfulness itself,
         // which is set to nothing when it was above it.
         if (to == Convert.cvSpHwb()) {
-            if ((d1 + d2) >= 16777049) {
+            if ((d1 + d2) >= 16777048) {
                 out |= mxFirst();
             }
             // And css-color-4's own tidying, which is not the
@@ -416,7 +452,7 @@ public final class Mix {
             // leave no room are made to leave none exactly,
             // so that a conversion's last unit does not
             // become a hue.
-            if (((d1 + d2) >= 16777049) && ((d1 + d2) < 16777216)) {
+            if (((d1 + d2) >= 16777048) && ((d1 + d2) < 16777216)) {
                 if (mxGone(out, mxSecond()) == 0) {
                     if (mxGone(out, mxThird()) == 0) {
                         d2 = 16777216 - d1;

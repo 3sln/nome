@@ -8,6 +8,7 @@ import (
 	"nome/convert"
 	"nome/csstokens"
 	"nome/lu"
+	"nome/mix"
 	"nome/port"
 )
 
@@ -2734,9 +2735,13 @@ func pushMissing(out *port.Cells, r int32, g int32, bl int32, a int32, mask int3
 	// ordinary answer has, and then the mask, the space and the
 	// three components that space is written from.
 	//
-	// THE MASK IS NEVER ZERO HERE. A caller with nothing missing
-	// calls `push-rgba`, so a reader can tell the two apart by the
-	// length of the answer and needs no flag to ask about.
+	// THE MASK MAY BE ZERO, and it did not used to be. `hsl()` and
+	// `hwb()` answer this way whether or not anything is missing,
+	// because a colour has to remember the space it was WRITTEN in
+	// for `color-mix(in hsl, ...)` to mix it there -- so the length
+	// of the answer is no longer the flag and the MASK is. A reader
+	// that wants the sRGB serialisation asks whether the mask is
+	// nought; cells 0 to 2 are the bytes either way.
 	port.CellsPush(out, r)
 	port.CellsPush(out, g)
 	port.CellsPush(out, bl)
@@ -3367,6 +3372,13 @@ func ParseColorRange(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstac
 		if fnNameIs5(b, toks, i, 99, 111, 108, 111, 114) == 1 {
 			return ColorFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
 		}
+		// A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which
+		// is why the end is one short: `fn-name-is` says so
+		// for the four-byte names and this is the same rule
+		// for a nine-byte one.
+		if mixWordIs(b, port.CellsAt(toks, i+1), (port.CellsAt(toks, i+1)+port.CellsAt(toks, i+2))-1, 0) == 1 {
+			return ColorMixFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
+		}
 		return CkNone()
 	}
 	return CkNone()
@@ -3724,9 +3736,17 @@ func HslFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	var m2 int32 = hslM2(l0, s0)
 	var m1 int32 = (2 * l0) - m2
 	var mask int32 = (missingBit(k1, CmFirst()) + missingBit(k2, CmSecond())) + (missingBit(k3, CmThird()) + missingBit(alpha, CmAlpha()))
-	if mask == 0 {
-		return pushRgba(out, hslChan(m1, m2, hue+120000000), hslChan(m1, m2, hue), hslChan(m1, m2, hue-120000000), alpha)
-	}
+	// ALWAYS THE LONG ANSWER, mask or no mask. An
+	// `hsl()` colour resolves to sRGB and this file
+	// used to answer only the three bytes it
+	// resolves to, which is the computed value and
+	// is not enough for `color-mix(in hsl, ...)`:
+	// mixing happens in the space the colour was
+	// WRITTEN in, so `hsl(180 0% 50%)` mixed in hsl
+	// keeps the hue 180 its author wrote, and a
+	// grey read back off three bytes has no hue at
+	// all. The bytes are still cells 0 to 2 and
+	// every existing reader is untouched.
 	return pushMissing(out, hslChan(m1, m2, hue+120000000), hslChan(m1, m2, hue), hslChan(m1, m2, hue-120000000), alphaOrZero(alpha), mask, CmHsl(), hue, asPercent(sat), asPercent(light))
 }
 
@@ -3831,14 +3851,15 @@ func HwbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 		return CkNone()
 	}
 	var mask int32 = (missingBit(k1, CmFirst()) + missingBit(k2, CmSecond())) + (missingBit(k3, CmThird()) + missingBit(alpha, CmAlpha()))
-	if mask != 0 {
-		return pushMissing(out, hwbChan(toPolar(w, k2), toPolar(bk, k3), hue+120000000), hwbChan(toPolar(w, k2), toPolar(bk, k3), hue), hwbChan(toPolar(w, k2), toPolar(bk, k3), hue-120000000), alphaOrZero(alpha), mask, CmHwb(), hue, asPercent(w), asPercent(bk))
-	}
-	if (w + bk) >= One() {
-		var grey int32 = clamp255(lu.RoundDiv(DivOne(w, w+bk)*255, One()))
-		return pushRgba(out, grey, grey, grey, alpha)
+	var pw int32 = toPolar(w, k2)
+	var pb int32 = toPolar(bk, k3)
+	// ALWAYS THE LONG ANSWER -- see `hsl-function`,
+	// which is the same change for the same reason.
+	if (pw + pb) >= One() {
+		var grey int32 = clamp255(lu.RoundDiv(DivOne(pw, pw+pb)*255, One()))
+		return pushMissing(out, grey, grey, grey, alphaOrZero(alpha), mask, CmHwb(), hue, asPercent(w), asPercent(bk))
 	} else {
-		return pushRgba(out, hwbChan(w, bk, hue+120000000), hwbChan(w, bk, hue), hwbChan(w, bk, hue-120000000), alpha)
+		return pushMissing(out, hwbChan(pw, pb, hue+120000000), hwbChan(pw, pb, hue), hwbChan(pw, pb, hue-120000000), alphaOrZero(alpha), mask, CmHwb(), hue, asPercent(w), asPercent(bk))
 	}
 }
 
@@ -4691,6 +4712,23 @@ func MixUp(space int32, which int32, v int32) int32 {
 	return mixRat(int64(v), int64(MixDen(space, which))*int64(One()), int64(16777216))
 }
 
+func MixPctDown(v int32) int32 {
+	// A `color-mix()` percentage, which arrives at ONE PER CENT --
+	// `chan-value`'s scale, where `50%` is fifty -- and leaves as a
+	// fraction of one at 2^24, where one IS a hundred per cent.
+	return mixRat(int64(v), int64(16777216), int64(100)*int64(One()))
+}
+
+func MixAlphaDown(a int32) int32 {
+	// And an alpha, which this file keeps at `alpha-one`.
+	return mixRat(int64(a), int64(16777216), int64(AlphaOne()))
+}
+
+func MixAlphaUp(a int32) int32 {
+	// And back.
+	return mixRat(int64(a), int64(AlphaOne()), int64(16777216))
+}
+
 func MixByteDown(v int32) int32 {
 	// And the sRGB channel a LEGACY colour is carried as, which is
 	// a byte and not a component: 128 is 0.50196078 and the
@@ -4698,6 +4736,561 @@ func MixByteDown(v int32) int32 {
 	// last place, where a trip through a million would round
 	// twice.
 	return mixRat(int64(v), int64(16777216), int64(255))
+}
+
+func mixWordAt(k int32) int32 {
+	// Where word `k` begins in the packed table, and where the
+	// last one ends -- so `mix-word-at (+ k 1)` is its end.
+	if k == 0 {
+		return 0
+	}
+	if k == 1 {
+		return 9
+	}
+	if k == 2 {
+		return 11
+	}
+	if k == 3 {
+		return 14
+	}
+	if k == 4 {
+		return 21
+	}
+	if k == 5 {
+		return 27
+	}
+	if k == 6 {
+		return 37
+	}
+	if k == 7 {
+		return 47
+	}
+	return -1
+}
+
+func mixWordByte(i int32) int32 {
+	// `color-mix in hue shorter longer increasing decreasing`,
+	// run together -- the same packed shape `cs-byte` uses for the
+	// `color()` keywords, and for the same reason: seven words
+	// running from two code points to ten reach neither of the
+	// fixed-width helpers above.
+	if i == 0 {
+		return 99
+	}
+	if i == 1 {
+		return 111
+	}
+	if i == 2 {
+		return 108
+	}
+	if i == 3 {
+		return 111
+	}
+	if i == 4 {
+		return 114
+	}
+	if i == 5 {
+		return 45
+	}
+	if i == 6 {
+		return 109
+	}
+	if i == 7 {
+		return 105
+	}
+	if i == 8 {
+		return 120
+	}
+	if i == 9 {
+		return 105
+	}
+	if i == 10 {
+		return 110
+	}
+	if i == 11 {
+		return 104
+	}
+	if i == 12 {
+		return 117
+	}
+	if i == 13 {
+		return 101
+	}
+	if i == 14 {
+		return 115
+	}
+	if i == 15 {
+		return 104
+	}
+	if i == 16 {
+		return 111
+	}
+	if i == 17 {
+		return 114
+	}
+	if i == 18 {
+		return 116
+	}
+	if i == 19 {
+		return 101
+	}
+	if i == 20 {
+		return 114
+	}
+	if i == 21 {
+		return 108
+	}
+	if i == 22 {
+		return 111
+	}
+	if i == 23 {
+		return 110
+	}
+	if i == 24 {
+		return 103
+	}
+	if i == 25 {
+		return 101
+	}
+	if i == 26 {
+		return 114
+	}
+	if i == 27 {
+		return 105
+	}
+	if i == 28 {
+		return 110
+	}
+	if i == 29 {
+		return 99
+	}
+	if i == 30 {
+		return 114
+	}
+	if i == 31 {
+		return 101
+	}
+	if i == 32 {
+		return 97
+	}
+	if i == 33 {
+		return 115
+	}
+	if i == 34 {
+		return 105
+	}
+	if i == 35 {
+		return 110
+	}
+	if i == 36 {
+		return 103
+	}
+	if i == 37 {
+		return 100
+	}
+	if i == 38 {
+		return 101
+	}
+	if i == 39 {
+		return 99
+	}
+	if i == 40 {
+		return 114
+	}
+	if i == 41 {
+		return 101
+	}
+	if i == 42 {
+		return 97
+	}
+	if i == 43 {
+		return 115
+	}
+	if i == 44 {
+		return 105
+	}
+	if i == 45 {
+		return 110
+	}
+	if i == 46 {
+		return 103
+	}
+	return -1
+}
+
+func mixWordIs(b []byte, at int32, end int32, which int32) int32 {
+	// Whether an ident's name is word `which`, case-insensitively.
+	var from int32 = mixWordAt(which)
+	var upto int32 = mixWordAt(which + 1)
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if (from + k) >= upto {
+			return 0
+		}
+		if fold(csstokens.NameCp(b, j, end)) != mixWordByte(from+k) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if (from + k) != upto {
+		return 0
+	}
+	return 1
+}
+
+func mixSpaceKw(b []byte, at int32, end int32) int32 {
+	// The interpolation space, as `nome.convert`'s tag, or -1.
+	//
+	// TEN OF THE SIXTEEN ARE THE `color()` KEYWORDS and are matched
+	// in the table the parser already has, `xyz` resolving to
+	// `xyz-d65` there as it does everywhere. The other six are the
+	// functions' own names.
+	if nameEq4(b, at, end, 3, 108, 97, 98, -1) == 1 {
+		return convert.CvSpLab()
+	}
+	if nameEq4(b, at, end, 3, 108, 99, 104, -1) == 1 {
+		return convert.CvSpLch()
+	}
+	if nameEq4(b, at, end, 3, 104, 115, 108, -1) == 1 {
+		return convert.CvSpHsl()
+	}
+	if nameEq4(b, at, end, 3, 104, 119, 98, -1) == 1 {
+		return convert.CvSpHwb()
+	}
+	if nameEq5(b, at, end, 111, 107, 108, 97, 98) == 1 {
+		return convert.CvSpOklab()
+	}
+	if nameEq5(b, at, end, 111, 107, 108, 99, 104) == 1 {
+		return convert.CvSpOklch()
+	}
+	var which int32 = csWhich(b, at, end)
+	if which < 0 {
+		return -1
+	}
+	return MixTag(CmSpaceFirst() + which)
+}
+
+func mixMethodKw(b []byte, at int32, end int32) int32 {
+	// `shorter`, `longer`, `increasing` or `decreasing`, or -1.
+	if mixWordIs(b, at, end, 3) == 1 {
+		return mix.MxShorter()
+	}
+	if mixWordIs(b, at, end, 4) == 1 {
+		return mix.MxLonger()
+	}
+	if mixWordIs(b, at, end, 5) == 1 {
+		return mix.MxIncreasing()
+	}
+	if mixWordIs(b, at, end, 6) == 1 {
+		return mix.MxDecreasing()
+	}
+	return -1
+}
+
+func mixPieceEnd(toks *port.Cells, i int32, n int32) int32 {
+	// Past one WHITESPACE-SEPARATED piece at the top level. A
+	// function and everything inside it is one piece, which is what
+	// makes `calc(50% + 10%)` a percentage and not three.
+	var j int32 = i
+	var depth int32 = 0
+	for j < n {
+		var k int32 = port.CellsAt(toks, j)
+		if k == csstokens.CtWhitespace() {
+			if depth == 0 {
+				return j
+			}
+		}
+		if k == csstokens.CtComment() {
+			if depth == 0 {
+				return j
+			}
+		}
+		if k == csstokens.CtFunction() {
+			depth += 1
+		}
+		if k == csstokens.CtLparen() {
+			depth += 1
+		}
+		if k == csstokens.CtRparen() {
+			depth -= 1
+		}
+		j += 3
+	}
+	return n
+}
+
+func mixItemEnd(toks *port.Cells, i int32, n int32) int32 {
+	// Where one item of the list ends: at a TOP-LEVEL comma, or at
+	// the end. A comma inside `rgb(1, 2, 3)` is not one.
+	var j int32 = i
+	var depth int32 = 0
+	for j < n {
+		var k int32 = port.CellsAt(toks, j)
+		if k == csstokens.CtComma() {
+			if depth == 0 {
+				return j
+			}
+		}
+		if k == csstokens.CtFunction() {
+			depth += 1
+		}
+		if k == csstokens.CtLparen() {
+			depth += 1
+		}
+		if k == csstokens.CtRparen() {
+			depth -= 1
+		}
+		j += 3
+	}
+	return n
+}
+
+func mixSrcSpace(out *port.Cells, sub int32) int32 {
+	// The space a parsed colour is carried in, as a converter tag.
+	// A LEGACY COLOUR IS sRGB and is carried as three bytes, which
+	// is what `cm-rgb` means here: the components beside it are
+	// nothing and the bytes are the colour.
+	if (port.CellsLen(out) - sub) != CmCells() {
+		return convert.CvSpSrgb()
+	}
+	var sp int32 = port.CellsAt(out, sub+5)
+	if sp == CmRgb() {
+		return convert.CvSpSrgb()
+	}
+	return MixTag(sp)
+}
+
+func mixSrcComp(out *port.Cells, sub int32, which int32) int32 {
+	// One component of a parsed colour, at 2^24 in units of white.
+	if (port.CellsLen(out) - sub) != CmCells() {
+		return MixByteDown(port.CellsAt(out, sub+which))
+	}
+	var sp int32 = port.CellsAt(out, sub+5)
+	if sp == CmRgb() {
+		return MixByteDown(port.CellsAt(out, sub+which))
+	}
+	return MixDown(sp, which, port.CellsAt(out, sub+(6+which)))
+}
+
+func mixSrcMask(out *port.Cells, sub int32) int32 {
+	// And which of its components were written `none`.
+	if (port.CellsLen(out) - sub) != CmCells() {
+		return 0
+	}
+	return port.CellsAt(out, sub+4)
+}
+
+func mixOneItem(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, e int32) int32 {
+	// One `<color> && <percentage>?`, pushed onto `out` as a
+	// seven-cell `nome.mix` row. Answers 1, or 0 for a refusal.
+	var p1s int32 = noSpace(toks, j, e)
+	if p1s >= e {
+		return 0
+	}
+	var p1e int32 = mixPieceEnd(toks, p1s, e)
+	var cs int32 = p1s
+	var ce int32 = p1e
+	var has int32 = 0
+	var pct int32 = -1
+	var p2s int32 = noSpace(toks, p1e, e)
+	if p2s < e {
+		var p2e int32 = mixPieceEnd(toks, p2s, e)
+		// TWO PIECES AND NO MORE: an item is a colour and a
+		// percentage, in either order, and nothing else.
+		if noSpace(toks, p2e, e) < e {
+			return 0
+		}
+		if chanSlot(mprog, mops, mstack, mctx, b, toks, p1s, p1e) == 1 {
+			has = 1
+			pct = chanValue(mprog, mops, mstack, mctx, b, toks, p1s, p1e)
+			cs = p2s
+			ce = p2e
+		} else {
+			if chanSlot(mprog, mops, mstack, mctx, b, toks, p2s, p2e) != 1 {
+				return 0
+			}
+			has = 1
+			pct = chanValue(mprog, mops, mstack, mctx, b, toks, p2s, p2e)
+		}
+	}
+	// A NEGATIVE PERCENTAGE IS REFUSED and one above a hundred
+	// is clamped, which is what `<percentage [0,100]>` and
+	// css-color-5's own sentence say between them.
+	if has == 1 {
+		if pct < 0 {
+			return 0
+		}
+		if pct > (100 * One()) {
+			pct = 100 * One()
+		}
+		pct = MixPctDown(pct)
+	}
+	var sub int32 = port.CellsLen(out)
+	var kind int32 = ParseColorRange(out, mprog, mops, mstack, mctx, b, toks, cs, ce)
+	if kind != CkRgba() {
+		if kind != CkSpace() {
+			port.CellsDrop(out, sub)
+			return 0
+		}
+	}
+	var sp int32 = mixSrcSpace(out, sub)
+	var c0 int32 = mixSrcComp(out, sub, 0)
+	var c1 int32 = mixSrcComp(out, sub, 1)
+	var c2 int32 = mixSrcComp(out, sub, 2)
+	var al int32 = MixAlphaDown(port.CellsAt(out, sub+3))
+	var mk int32 = mixSrcMask(out, sub)
+	port.CellsDrop(out, sub)
+	if sp < 0 {
+		return 0
+	}
+	port.CellsPush(out, sp)
+	port.CellsPush(out, c0)
+	port.CellsPush(out, c1)
+	port.CellsPush(out, c2)
+	port.CellsPush(out, al)
+	port.CellsPush(out, mk)
+	port.CellsPush(out, pct)
+	return 1
+}
+
+func mixAnswer(out *port.Cells, to int32, c0 int32, c1 int32, c2 int32, a int32, mask int32) int32 {
+	// The mix, written as a colour. ALWAYS `ck-space` AND NEVER
+	// `rgb(...)`, which the corpus is what settles: a mix in sRGB
+	// is `color(srgb 0.5 0 0.5)` and not `rgb(128, 0, 128)`.
+	//
+	// AND A MIX IN hsl OR hwb COMES OUT sRGB unless a component of
+	// the result is missing, and then it stays where it was mixed.
+	// `color-mix(in hsl, hsl(120deg 10% 20%), hsl(30deg 30% 40%))`
+	// is `color(srgb 0.33 0.36 0.24)`, and
+	// `color-mix(in hsl, hsl(120deg 40% 40% / none),
+	// hsl(0deg 40% 40% / none))` is `hsl(60 40% 40% / none)`. The
+	// two are one rule -- a legacy space resolves to sRGB, and a
+	// missing component is the one thing sRGB cannot say for it.
+	var sp int32 = to
+	var d0 int32 = c0
+	var d1 int32 = c1
+	var d2 int32 = c2
+	if mask == 0 {
+		if to == convert.CvSpHsl() {
+			sp = convert.CvSpSrgb()
+		}
+		if to == convert.CvSpHwb() {
+			sp = convert.CvSpSrgb()
+		}
+		if sp != to {
+			d0 = convert.CvConvert(to, sp, 0, c0, c1, c2)
+			d1 = convert.CvConvert(to, sp, 1, c0, c1, c2)
+			d2 = convert.CvConvert(to, sp, 2, c0, c1, c2)
+		}
+	}
+	var tag int32 = MixUntag(sp)
+	if tag < 0 {
+		return CkNone()
+	}
+	return pushSpace(out, MixAlphaUp(a), mask, tag, MixUp(tag, 0, d0), MixUp(tag, 1, d1), MixUp(tag, 2, d2))
+}
+
+func ColorMixFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
+	// `color-mix(…)`. Answers `ck-space`, or `ck-none`.
+	var j int32 = noSpace(toks, i, n)
+	var to int32 = convert.CvSpOklab()
+	var method int32 = mix.MxShorter()
+	if j >= n {
+		return CkNone()
+	}
+	if port.CellsAt(toks, j) == csstokens.CtIdent() {
+		if mixWordIs(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2), 1) == 1 {
+			j = noSpace(toks, j+3, n)
+			if j >= n {
+				return CkNone()
+			}
+			if port.CellsAt(toks, j) != csstokens.CtIdent() {
+				return CkNone()
+			}
+			to = mixSpaceKw(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
+			if to < 0 {
+				return CkNone()
+			}
+			j = noSpace(toks, j+3, n)
+			if j >= n {
+				return CkNone()
+			}
+			if port.CellsAt(toks, j) == csstokens.CtIdent() {
+				var m int32 = mixMethodKw(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2))
+				if m >= 0 {
+					// A HUE STRATEGY NEEDS A HUE, which is
+					// what makes `in srgb longer hue`
+					// invalid rather than ignored.
+					if mix.MxHueSlot(to) < 0 {
+						return CkNone()
+					}
+					method = m
+					j = noSpace(toks, j+3, n)
+					if j >= n {
+						return CkNone()
+					}
+					if port.CellsAt(toks, j) != csstokens.CtIdent() {
+						return CkNone()
+					}
+					if mixWordIs(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+1)+port.CellsAt(toks, j+2), 2) != 1 {
+						return CkNone()
+					}
+					j = noSpace(toks, j+3, n)
+				}
+			}
+			if j >= n {
+				return CkNone()
+			}
+			if port.CellsAt(toks, j) != csstokens.CtComma() {
+				return CkNone()
+			}
+			j = noSpace(toks, j+3, n)
+		}
+	}
+	// THE ROWS ARE PADDED TO A WHOLE ONE, because `mx-mix` counts
+	// in rows and the arena is the caller's: a nested mix arrives
+	// with its parent's rows already in it, and a parser that
+	// assumed the arena began empty would work until the day
+	// someone wrote a `color-mix()` inside one.
+	var keep int32 = port.CellsLen(out)
+	var pad int32 = port.CellsLen(out)
+	for (pad % mix.MxStride()) != 0 {
+		port.CellsPush(out, 0)
+		pad += 1
+	}
+	var base int32 = pad / mix.MxStride()
+	var count int32 = 0
+	for j < n {
+		var e int32 = mixItemEnd(toks, j, n)
+		if mixOneItem(out, mprog, mops, mstack, mctx, b, toks, j, e) == 0 {
+			port.CellsDrop(out, keep)
+			return CkNone()
+		}
+		count += 1
+		j = e
+		if j < n {
+			j = noSpace(toks, j+3, n)
+			if j >= n {
+				port.CellsDrop(out, keep)
+				return CkNone()
+			}
+		}
+	}
+	if count == 0 {
+		port.CellsDrop(out, keep)
+		return CkNone()
+	}
+	mix.MxMix(out, base, count, to, method)
+	var rb int32 = base * mix.MxStride()
+	var rc0 int32 = port.CellsAt(out, rb+mix.MfC0())
+	var rc1 int32 = port.CellsAt(out, rb+mix.MfC1())
+	var rc2 int32 = port.CellsAt(out, rb+mix.MfC2())
+	var ra int32 = port.CellsAt(out, rb+mix.MfAlpha())
+	var rm int32 = port.CellsAt(out, rb+mix.MfMask())
+	port.CellsDrop(out, keep)
+	return mixAnswer(out, to, rc0, rc1, rc2, ra, rm)
 }
 
 func Probe(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells) int32 {

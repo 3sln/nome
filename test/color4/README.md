@@ -1,13 +1,26 @@
 # Color 4 computed values
 
-Eight files from [web-platform-tests](https://github.com/web-platform-tests/wpt),
+Eleven files from [web-platform-tests](https://github.com/web-platform-tests/wpt),
 `css/css-color/parsing/color-computed*.html`, vendored verbatim. Each states
-an input and what it computes to:
+an input and what it computes to, in one of two shapes:
 
 ```js
 tests = [ ["hwb(120 30% 50%)", "rgb(77, 128, 77)"], … ]
 test_computed_value("color", "#234", "rgb(34, 51, 68)")
+fuzzy_test_computed_color(`color-mix(in srgb, red, blue)`, `color(srgb 0.5 0 0.5)`)
 ```
+
+**THE SECOND SHAPE SCORES ITSELF WITH A TOLERANCE**, and that is the corpus's
+decision and not this harness's. `css/support/color-testcommon.js` compares a
+`fuzzy_test_computed_color` row by stripping the numbers out of both
+serialisations, comparing the skeletons exactly and the numbers with
+`assert_array_approx_equals` at an epsilon **defaulting to 0.01** — because,
+in its own words, `color-mix` and relative colour syntax "perform float
+arithmetic on color channels". `extract.py` carries each row's epsilon into
+`color4.json` and `kin/scripts/color.go` compares with it; a row with none is
+compared exactly, as every row here was before one of these files arrived.
+**631 of the 6493 Color 4 rows need it**, and the widest of those uses 89% of
+what its own row allows.
 
 `extract.py` writes them out as `color4.json`, in the same input/expected shape
 `test/css-parse/color3.json` uses, so `bb color` scores both halves with one
@@ -38,17 +51,25 @@ loops — the file appears to state 179 rows and actually states 468.
 Twenty-one rows are deferred in the whole corpus now, and none of them is a
 colour space.
 
-WPT has five more files under the same prefix and none of them is here yet:
-`-color-mix-function.html`, `-relative-color.html`, `-none.html`,
-`-powerless.html` and `-contrast-color-function.html`. The first four state their rows with
-`fuzzy_test_computed_color`, which compares the numbers with an epsilon
-defaulting to **0.01** because — in WPT's own words — `color-mix` and relative
-colour syntax "perform float arithmetic on color channels". nome has no float
-and answers exactly, so that corpus can bound its error but cannot settle its
-last digits, and a gate built on it has to say which of the two it is doing.
-`color-computed-none.html` is named for the missing component and tests none
-of its parsing: all 678 of its rows are relative colour syntax or
-`color-mix()`.
+`color-computed-color-mix-function.html`, `-none.html` and `-powerless.html`
+are here now, and between them they are 1741 of the rows above. **UNROLLED,
+THE FIRST STATES A THOUSAND ROWS AND NOT 511**: two of its `for (const X of
+[ … ])` loops double it, and one of their arrays is `["", "in oklab, "]` —
+a comma inside a string, which `expand_loops` used to split on. The file's
+own comment is where the default interpolation space is written down:
+*"Absence of colorspace means OKLab."*
+
+`-none.html` is named for the missing component and tests none of its
+parsing: every one of its rows is relative colour syntax or `color-mix()`.
+`-powerless.html` is where the epsilons live, and every one of its boundary
+rows is written to sit exactly ON one — which is why `nome.mix` rounds each
+epsilon to the nearest unit of 2^24 rather than truncating it.
+
+TWO MORE FILES ARE STILL OUT. `-relative-color.html` states 1148 rows and all
+but one of them are relative colour syntax, so it would yield nothing and is
+left out on D430's rule: a vendored file that contributes no rows is the same
+failure as an invisible exclusion. `-contrast-color-function.html` uses
+neither helper and does not constrain its answer — see the roadmap.
 
 ## Why the computed tests and not the parsing ones
 
@@ -59,7 +80,7 @@ is valid, and nome already answers those through P2.11's grammar matcher: the
 colour. These files ask the question that is still open, which is what the
 channels come out as.
 
-## A gate: 5786 of 5786
+## A gate: 7527 of 7527
 
 `bb color` exits non-zero on any failure across both corpora. It gated the
 Color 3 half alone while this one was not green, which is the discipline
@@ -77,8 +98,10 @@ sees is a corpus chosen to agree with the implementation.
   `hsl(none none none)`, and `rgb(128 none none)` to
   `color(srgb 0.50196078 none none)`. Scoring one needs a missing mask on
   nome's answer *and* a serialiser for the non-legacy spaces.
-* **Another colour space** in the expectation — `color(srgb …)` and the
-  Lab/OKLab family — which needs the conversions.
+* **Relative colour syntax**, `rgb(from red r g b)`, which binds the origin
+  colour's components as keywords inside the function — a parser change
+  rather than an arithmetic one, and the only place in the `<color>` grammar
+  where an identifier means a number. 448 rows.
 * **A container query unit** in the input, which needs a container and so
   needs P2.19. A relative length used to be here too, and is not any more:
   38 rows are `sign(1em - 10px)` inside a channel, which the tests use
@@ -140,7 +163,9 @@ The files are verbatim. To take a newer WPT:
 ```sh
 for f in color-computed color-computed-hex-color color-computed-named-color \
          color-computed-rgb color-computed-hsl color-computed-hwb \
-         color-computed-lab color-computed-color-function; do
+         color-computed-lab color-computed-color-function \
+         color-computed-color-mix-function color-computed-none \
+         color-computed-powerless; do
   curl -sLo test/color4/wpt/$f.html \
     https://raw.githubusercontent.com/web-platform-tests/wpt/master/css/css-color/parsing/$f.html
 done
