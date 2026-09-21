@@ -96,14 +96,18 @@ func main() {
 	// four would visit almost never. A geometric walk spends as many
 	// samples on a millionth as on a thousand.
 	{
-		worst, at := int64(0), int64(0)
+		worst, at, off := int64(0), int64(0), 0
 		vs := []int64{}
 		for v := int64(1); v <= max; v += v/64 + 1 {
 			vs = append(vs, v)
 		}
 		for _, v := range vs {
 			got := int64(convert.CvCbrt(int32(v)))
-			if d := abs(got - exact(v, one)); d > worst {
+			d := abs(got - exact(v, one))
+			if d != 0 {
+				off++
+			}
+			if d > worst {
 				worst, at = d, v
 			}
 		}
@@ -113,8 +117,19 @@ func main() {
 		// other end of the same trade, stated as a number.
 		ok(worst <= 1, fmt.Sprintf("a cube root is %d units from the"+
 			" nearest at %d", worst, at))
+		// AND THE WIDTH IS NOT THE WHOLE LAW. A bound of one unit
+		// passes anything that rounds at the WRONG POINT -- move the
+		// threshold a twenty-fourth of a step and every answer is still
+		// within a unit, because a unit is all a wrong rounding point
+		// can be worth. So the COUNT is scored too: the split's error
+		// is under half a unit everywhere but the very bottom of the
+		// domain, so a handful of these samples can round the other way
+		// and a twentieth of them cannot.
+		ok(off*100 <= len(vs), fmt.Sprintf("%d of %d cube roots are not"+
+			" the nearest integer", off, len(vs)))
 		fmt.Printf("  the cube root is within %d unit of the exact"+
-			" nearest over %d values, worst at %d\n", worst, len(vs), at)
+			" nearest over %d values, %d not exact, worst at %d\n",
+			worst, len(vs), off, at)
 	}
 
 	// --------------------------------- and the reading rule 5 asks for
