@@ -52198,7 +52198,7 @@
 ]
 }
 ],
-"an exponential math function, which the math layer does not have": [
+"an exponential or trigonometric math function, which `nome.mathfn` has and the shunting yard does not call": [
 {
 "in": "hsl(from hsl(50 50 50) h s calc((sin(l) + 1) * 50))",
 "want": [

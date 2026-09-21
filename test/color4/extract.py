@@ -344,11 +344,13 @@ RELATIVE = re.compile(r"\(\s*from\s")
 # the cascade's question and not this layer's.
 LIGHT_DARK = re.compile(r"\blight-dark\(")
 
-# And CSS Values 4's exponential and trigonometric functions, which the math
-# layer does not have: `pow()`, `sqrt()`, `hypot()`, `log()`, `exp()`, and the
-# six trigonometric ones. The shunting yard has the four arithmetic operators,
-# `min`, `max`, `clamp`, the three roundings and `abs`/`sign`; these are the
-# rest of CSS Values 4 §10 and they are their own item.
+# And CSS Values 4's exponential and trigonometric functions, which
+# `nome.mathfn` HAS and the shunting yard does not call: `math-name` knows
+# `calc`, `min`, `max`, `clamp`, `round`, `mod`, `rem`, `abs` and `sign` and
+# stops there, so `calc(sin(pi / 4) * 100)` is refused by the parser and not
+# by the arithmetic. What stands between them is a scale -- `nome.mathfn`
+# works at 65536 and the value layer at a million -- and that is its own
+# item under P2.11.
 EXPONENT = re.compile(
     r"\b(pow|sqrt|hypot|log|exp|sin|cos|tan|asin|acos|atan|atan2)\(")
 
@@ -426,8 +428,9 @@ def main():
             elif LIGHT_DARK.search(got):
                 defer("`light-dark()`, which needs the used colour scheme")
             elif EXPONENT.search(got):
-                defer("an exponential math function, which the math layer"
-                      " does not have")
+                defer("an exponential or trigonometric math function, which"
+                      " `nome.mathfn` has and the shunting yard does not"
+                      " call")
             else:
                 row = {"in": got, "want": want}
                 if eps:
