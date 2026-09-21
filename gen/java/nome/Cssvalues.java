@@ -3307,6 +3307,9 @@ public final class Cssvalues {
             if (mixWordIs(b, nome.Port.cellsAt(toks, i + 1), (nome.Port.cellsAt(toks, i + 1) + nome.Port.cellsAt(toks, i + 2)) - 1, 0) == 1) {
                 return colorMixFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
             }
+            if (mixWordIs(b, nome.Port.cellsAt(toks, i + 1), (nome.Port.cellsAt(toks, i + 1) + nome.Port.cellsAt(toks, i + 2)) - 1, 7) == 1) {
+                return contrastColorFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+            }
             return ckNone();
         }
         return ckNone();
@@ -4891,14 +4894,17 @@ public final class Cssvalues {
         if (k == 7) {
             return 47;
         }
+        if (k == 8) {
+            return 61;
+        }
         return -1;
     }
     public static int mixWordByte(int i) {
-        // `color-mix in hue shorter longer increasing decreasing`,
-        // run together -- the same packed shape `cs-byte` uses for the
-        // `color()` keywords, and for the same reason: seven words
-        // running from two code points to ten reach neither of the
-        // fixed-width helpers above.
+        // `color-mix in hue shorter longer increasing decreasing
+        // contrast-color`, run together -- the same packed shape
+        // `cs-byte` uses for the `color()` keywords, and for the same
+        // reason: eight words running from two code points to
+        // fourteen reach neither of the fixed-width helpers above.
         if (i == 0) {
             return 99;
         }
@@ -5039,6 +5045,48 @@ public final class Cssvalues {
         }
         if (i == 46) {
             return 103;
+        }
+        if (i == 47) {
+            return 99;
+        }
+        if (i == 48) {
+            return 111;
+        }
+        if (i == 49) {
+            return 110;
+        }
+        if (i == 50) {
+            return 116;
+        }
+        if (i == 51) {
+            return 114;
+        }
+        if (i == 52) {
+            return 97;
+        }
+        if (i == 53) {
+            return 115;
+        }
+        if (i == 54) {
+            return 116;
+        }
+        if (i == 55) {
+            return 45;
+        }
+        if (i == 56) {
+            return 99;
+        }
+        if (i == 57) {
+            return 111;
+        }
+        if (i == 58) {
+            return 108;
+        }
+        if (i == 59) {
+            return 111;
+        }
+        if (i == 60) {
+            return 114;
         }
         return -1;
     }
@@ -5682,6 +5730,75 @@ public final class Cssvalues {
         nome.Port.cellsSet(mctx, cxRelAlpha(), s5);
         nome.Port.cellsSet(mctx, cxRelMask(), s6);
         return answer;
+    }
+    public static int contrastLuma(int sp, int c0, int c1, int c2) {
+        // WCAG's RELATIVE LUMINANCE, WHICH IS ALREADY IN THE TABLE: it
+        // is `0.2126R + 0.7152G + 0.0722B` over linear-light sRGB, and
+        // those three numbers ARE the middle row of sRGB-to-XYZ. So the
+        // luminance is the Y of CIE XYZ relative to D65 and needs no
+        // arithmetic of its own.
+        // 
+        // CLAMPED TO [0, 1], because a colour outside sRGB has a Y
+        // outside it and a contrast ratio is defined over the range.
+        int y = Convert.cvConvert(mixTag(sp), Convert.cvSpXyzD65(), 1, c0, c1, c2);
+        if (y < 0) {
+            y = 0;
+        }
+        if (y > 16777216) {
+            y = 16777216;
+        }
+        return y;
+    }
+    public static int contrastWhite(int y) {
+        // Whether white contrasts at least as well as black, which is
+        // `(20·y + one)^2 <= 21·one^2` and is exact in an i64: the left
+        // side is at most `(21·2^24)^2`, which is 1.2e17.
+        if ((((((long) 20) * ((long) y)) + ((long) 16777216)) * ((((long) 20) * ((long) y)) + ((long) 16777216))) <= (((long) 21) * (((long) 16777216) * ((long) 16777216)))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int contrastColorFunction(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n) {
+        // `contrast-color(<color>)`. Answers an ordinary `rgb()`, which
+        // is what the corpus expects: black or white and nothing else.
+        // 
+        // THE ALPHA IS THE ARGUMENT'S AND NOT THE ANSWER'S -- it is
+        // dropped. `contrast-color(transparent)` is a colour, and the
+        // colour it is contrasts with transparent black; an answer that
+        // inherited the nought would be invisible, which is not what a
+        // function for legible text can mean.
+        int keep = nome.Port.cellsLen(out);
+        int kind = parseColorRange(out, mprog, mops, mstack, mctx, b, toks, i, n);
+        if (kind != ckRgba()) {
+            if (kind != ckSpace()) {
+                nome.Port.cellsDrop(out, keep);
+                return ckNone();
+            }
+        }
+        int mask = mixSrcMask(out, keep);
+        int sp = mixSrcSpace(out, keep);
+        int c0 = mixSrcComp(out, keep, 0);
+        int c1 = mixSrcComp(out, keep, 1);
+        int c2 = mixSrcComp(out, keep, 2);
+        nome.Port.cellsDrop(out, keep);
+        if (sp < 0) {
+            return ckNone();
+        }
+        // A MISSING COMPONENT IS NOTHING, which is the conversion
+        // rule everywhere else here.
+        if (Mix.mxGone(mask, Mix.mxFirst()) == 1) {
+            c0 = 0;
+        }
+        if (Mix.mxGone(mask, Mix.mxSecond()) == 1) {
+            c1 = 0;
+        }
+        if (Mix.mxGone(mask, Mix.mxThird()) == 1) {
+            c2 = 0;
+        }
+        if (contrastWhite(contrastLuma(sp, c0, c1, c2)) == 1) {
+            return pushRgba(out, 255, 255, 255, alphaOne());
+        }
+        return pushRgba(out, 0, 0, 0, alphaOne());
     }
     public static int probe(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
         // One number for the identity gate: the kind and all four channels

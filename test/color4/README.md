@@ -71,8 +71,17 @@ Color 3 keyword corpus cannot state), and **Rec.2020's transfer function**,
 which css-color-4 §14 replaced with BT.1886's pure 2.4 power and which this
 engine still had as the BT.2020 OETF. See `kin/convert.kin`.
 
-ONE FILE IS STILL OUT. `-contrast-color-function.html` uses neither helper
-and does not constrain its answer — see the roadmap.
+ONE FILE IS STILL OUT AND WILL STAY OUT.
+`-contrast-color-function.html` accepts EITHER `rgb(0, 0, 0)` or
+`rgb(255, 255, 255)` for every one of its seventeen rows, because
+css-color-5 §8 leaves the contrast algorithm UA-defined — so a coin flip
+scores seventeen of seventeen and the file is not a gate. It also asks about
+`background-color`, which `rows_of` does not read.
+
+What IS scored is in `kin/scripts/color.go`, over the same seventeen inputs:
+that the answer is one of the two colours, that the tie falls to white (which
+is the one thing §8 does settle), and that the answer meets WCAG 2.1 §1.4.3
+for AA large text — **at worst 5.32 to one**, where the threshold is 3.
 
 ## Why the computed tests and not the parsing ones
 
@@ -83,7 +92,7 @@ is valid, and nome already answers those through P2.11's grammar matcher: the
 colour. These files ask the question that is still open, which is what the
 channels come out as.
 
-## A gate: 9020 of 9020
+## A gate: 9024 of 9024
 
 `bb color` exits non-zero on any failure across both corpora. It gated the
 Color 3 half alone while this one was not green, which is the discipline

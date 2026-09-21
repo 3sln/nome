@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"nome/convert"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/port"
@@ -380,6 +381,28 @@ func fuzzyEqual(got, want string, eps float64) bool {
 	return true
 }
 
+// luma is the relative luminance `contrast-color()` decides on, for one
+// colour written as CSS. It goes through the parser and the same
+// `contrast-luma` the function itself calls, so what the law above scores is
+// the CHOICE and not a second transcription of the luminance.
+func luma(src string) int32 {
+	b := []byte(src)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	out := port.NewCells()
+	mp, mo := port.NewCells(), port.NewCells()
+	ms, mc := port.NewCells(), port.NewCells()
+	cssvalues.CtxFill(mc, 16*64, 16*64, 0, 0, 0, 0, 0, 0, 0)
+	k := cssvalues.ParseColorRange(out, mp, mo, ms, mc, b, toks, 0,
+		port.CellsLen(toks))
+	if k != cssvalues.CkRgba() && k != cssvalues.CkSpace() {
+		return -1
+	}
+	sp := cssvalues.MixSrcSpace(out, 0)
+	return cssvalues.ContrastLuma(sp, cssvalues.MixSrcComp(out, 0, 0),
+		cssvalues.MixSrcComp(out, 0, 1), cssvalues.MixSrcComp(out, 0, 2))
+}
+
 // exclusions reads the inputs this harness does not score, with a reason.
 func exclusions(path string) map[string]bool {
 	out := map[string]bool{}
@@ -602,6 +625,122 @@ func main() {
 			}
 		}
 	}
+	// A LAW IS NOT A ROW, and this is where the two meet: `score`
+	// compares one input against one expectation, and what follows
+	// compares a PROPERTY of many answers. Both count into the same
+	// total, because both are things that have to hold.
+	ok := func(good bool, what string) {
+		if good {
+			pass++
+			return
+		}
+		fail++
+		if verbose == "-v" && shown < 12 {
+			shown++
+			fmt.Printf("    %s\n", what)
+		}
+	}
+
+	// ------------------------------------------ `contrast-color()`
+	//
+	// css-color-5 §8 SPECIFIES TWO SENTENCES AND LEAVES THE REST TO THE
+	// UA: the answer is white or black, whichever contrasts more with
+	// the argument as a background, and white when they contrast
+	// equally. `color-computed-contrast-color-function.html` says the
+	// same thing by accepting EITHER answer for every one of its
+	// seventeen rows -- so it is not vendored, because a corpus that
+	// cannot be failed is not a gate, and D430's rule says a file that
+	// yields nothing does not belong in `wpt/`.
+	//
+	// WHAT IS SCORED HERE IS WHAT IS ACTUALLY CONSTRAINED, over the
+	// corpus's own seventeen inputs: the answer is one of two colours,
+	// the tie falls to white, and the answer meets WCAG 2.1 §1.4.3 for
+	// AA large text -- which the specification requires in the same
+	// breath as advising against the algorithm that guarantees it.
+	{
+		// FIFTEEN OF THE SEVENTEEN. `contrast-color(currentcolor)` is
+		// the cascade's question, exactly as every other `currentcolor`
+		// row is, and `buttonface` is a system colour this build does
+		// not have. Both are named here rather than quietly dropped.
+		inputs := []string{
+			"contrast-color(white)", "contrast-color(black)",
+			"contrast-color(pink)",
+			"contrast-color(color(srgb 1 0 1 / 0.5))",
+			"contrast-color(lab(0.2 0.5 0.2))",
+			"contrast-color(color(srgb 10 10 10))",
+			"contrast-color(color(srgb -10 -10 -10))",
+			"contrast-color(contrast-color(pink))",
+			"contrast-color(color(srgb calc(1 + 1 / 1) calc(1 + 1 / 1)" +
+				" calc(1 + 1 / 1)))",
+			"contrast-color(color-mix(in srgb, blue, green))",
+			"contrast-color(rgb(from orange r g b))",
+			"contrast-color(transparent)",
+			"contrast-color(rgba(255, 255, 255, 0.2))",
+			"contrast-color(blue)", "contrast-color(rgb(128 128 128))",
+		}
+		two, floor, wf := 0, 99.0, ""
+		for _, in := range inputs {
+			got := answer(in)
+			if got != "rgb(0, 0, 0)" && got != "rgb(255, 255, 255)" {
+				two++
+				continue
+			}
+			// AND THE FLOOR IS MEASURED. The contrast ratio is
+			// `(L1 + 0.05)/(L2 + 0.05)` over WCAG's relative
+			// luminance, which is the Y of CIE XYZ -- the same
+			// number `contrast-luma` answers, read back here
+			// through the arithmetic rather than through a second
+			// transcription of it.
+			// A LUMINANCE IS AT `nome.convert`'s 2^24 AND NOT AT THE
+			// VALUE LAYER'S MILLION, which is the one scale question
+			// this law has to get right: `contrast-luma` answers the
+			// Y of CIE XYZ and lives on the converter's side of the
+			// boundary.
+			y := float64(luma(in[len("contrast-color(") : len(in)-1])) /
+				float64(convert.CvOne())
+			hi, lo := 1.0, y
+			if got == "rgb(0, 0, 0)" {
+				hi, lo = y, 0.0
+			}
+			if r := (hi + 0.05) / (lo + 0.05); r < floor {
+				floor, wf = r, in
+			}
+		}
+		ok(two == 0, fmt.Sprintf("%d of contrast-color()'s answers are"+
+			" neither black nor white", two))
+		// THREE TO ONE, which is WCAG 2.1 §1.4.3's AA threshold for
+		// large text and is what css-color-5 says the answer should
+		// still meet. It is a bound on the CHOICE and not on the
+		// algorithm: no colour has both its contrasts below three,
+		// because the two multiply to `1.05/0.05`, which is twenty-one.
+		ok(floor >= 3, fmt.Sprintf("contrast-color() answered %.4f to"+
+			" one at %s, under WCAG AA for large text", floor, wf))
+		// AND THE TIE FALLS TO WHITE, which is the one thing
+		// css-color-5 settles about the choice. The two contrasts are
+		// equal when `(20L + one)^2 == 21·one^2`; at 2^24 that lands
+		// between two integers, so the law is that the larger of them
+		// is black, the smaller is white, and they are adjacent.
+		lum := int32(0)
+		for lum < convert.CvOne() && cssvalues.ContrastWhite(lum) == 1 {
+			lum++
+		}
+		ok(lum > 0 && lum < convert.CvOne() &&
+			cssvalues.ContrastWhite(lum-1) == 1 &&
+			cssvalues.ContrastWhite(lum) == 0,
+			fmt.Sprintf("the tie is not a single unit wide, at %d", lum))
+		// AND IT IS THE RIGHT UNIT: the exact threshold is
+		// `sqrt(0.0525) - 0.05`, and the two integers either side of it
+		// are the two the loop just found.
+		exact := (math.Sqrt(0.0525) - 0.05) * float64(convert.CvOne())
+		ok(float64(lum-1) <= exact && exact < float64(lum),
+			fmt.Sprintf("the tie is at %d and not at %.4f", lum, exact))
+		fmt.Printf("  contrast-color() answers black or white for %d of"+
+			" the corpus's %d inputs, at worst %.2f to one -- WCAG AA"+
+			" for large text is 3 -- and the tie falls to white at a"+
+			" luminance of %d units of 2^24\n", len(inputs), 17, floor,
+			lum-1)
+	}
+
 	// And the refusals the corpus has no place for.
 	for _, in := range refusals {
 		score(in, 0, "")

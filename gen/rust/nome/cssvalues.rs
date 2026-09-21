@@ -3309,6 +3309,9 @@ pub fn parse_color_range(mut out: &mut crate::port::Cells, mut mprog: &mut crate
         if mix_word_is(b, crate::port::cells_at(toks, i + 1), (crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2)) - 1, 0) == 1 {
             return color_mix_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
         }
+        if mix_word_is(b, crate::port::cells_at(toks, i + 1), (crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2)) - 1, 7) == 1 {
+            return contrast_color_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+        }
         return ck_none();
     }
     return ck_none();
@@ -4893,14 +4896,17 @@ pub(crate) fn mix_word_at(k: i32) -> i32 {
     if k == 7 {
         return 47;
     }
+    if k == 8 {
+        return 61;
+    }
     return -1;
 }
 pub(crate) fn mix_word_byte(i: i32) -> i32 {
-    // `color-mix in hue shorter longer increasing decreasing`,
-    // run together -- the same packed shape `cs-byte` uses for the
-    // `color()` keywords, and for the same reason: seven words
-    // running from two code points to ten reach neither of the
-    // fixed-width helpers above.
+    // `color-mix in hue shorter longer increasing decreasing
+    // contrast-color`, run together -- the same packed shape
+    // `cs-byte` uses for the `color()` keywords, and for the same
+    // reason: eight words running from two code points to
+    // fourteen reach neither of the fixed-width helpers above.
     if i == 0 {
         return 99;
     }
@@ -5042,6 +5048,48 @@ pub(crate) fn mix_word_byte(i: i32) -> i32 {
     if i == 46 {
         return 103;
     }
+    if i == 47 {
+        return 99;
+    }
+    if i == 48 {
+        return 111;
+    }
+    if i == 49 {
+        return 110;
+    }
+    if i == 50 {
+        return 116;
+    }
+    if i == 51 {
+        return 114;
+    }
+    if i == 52 {
+        return 97;
+    }
+    if i == 53 {
+        return 115;
+    }
+    if i == 54 {
+        return 116;
+    }
+    if i == 55 {
+        return 45;
+    }
+    if i == 56 {
+        return 99;
+    }
+    if i == 57 {
+        return 111;
+    }
+    if i == 58 {
+        return 108;
+    }
+    if i == 59 {
+        return 111;
+    }
+    if i == 60 {
+        return 114;
+    }
     return -1;
 }
 pub(crate) fn mix_word_is(b: &[u8], at: i32, end: i32, which: i32) -> i32 {
@@ -5168,7 +5216,7 @@ pub(crate) fn mix_item_end(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32
     }
     return n;
 }
-pub(crate) fn mix_src_space(out: &mut crate::port::Cells, sub: i32) -> i32 {
+pub fn mix_src_space(out: &mut crate::port::Cells, sub: i32) -> i32 {
     // The space a parsed colour is carried in, as a converter tag.
     // A LEGACY COLOUR IS sRGB and is carried as three bytes, which
     // is what `cm-rgb` means here: the components beside it are
@@ -5182,7 +5230,7 @@ pub(crate) fn mix_src_space(out: &mut crate::port::Cells, sub: i32) -> i32 {
     }
     return mix_tag(sp);
 }
-pub(crate) fn mix_src_comp(out: &mut crate::port::Cells, sub: i32, which: i32) -> i32 {
+pub fn mix_src_comp(out: &mut crate::port::Cells, sub: i32, which: i32) -> i32 {
     // One component of a parsed colour, at 2^24 in units of white.
     if (crate::port::cells_len(out) - sub) != cm_cells() {
         return mix_byte_down(crate::port::cells_at(out, sub + which));
@@ -5684,6 +5732,75 @@ pub fn relative_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate
     crate::port::cells_set(mctx, cx_rel_alpha(), s5);
     crate::port::cells_set(mctx, cx_rel_mask(), s6);
     return answer;
+}
+pub fn contrast_luma(sp: i32, c0: i32, c1: i32, c2: i32) -> i32 {
+    // WCAG's RELATIVE LUMINANCE, WHICH IS ALREADY IN THE TABLE: it
+    // is `0.2126R + 0.7152G + 0.0722B` over linear-light sRGB, and
+    // those three numbers ARE the middle row of sRGB-to-XYZ. So the
+    // luminance is the Y of CIE XYZ relative to D65 and needs no
+    // arithmetic of its own.
+    // 
+    // CLAMPED TO [0, 1], because a colour outside sRGB has a Y
+    // outside it and a contrast ratio is defined over the range.
+    let mut y: i32 = cv_convert(mix_tag(sp), cv_sp_xyz_d65(), 1, c0, c1, c2);
+    if y < 0 {
+        y = 0;
+    }
+    if y > 16777216 {
+        y = 16777216;
+    }
+    return y;
+}
+pub fn contrast_white(y: i32) -> i32 {
+    // Whether white contrasts at least as well as black, which is
+    // `(20·y + one)^2 <= 21·one^2` and is exact in an i64: the left
+    // side is at most `(21·2^24)^2`, which is 1.2e17.
+    if ((((20 as i64) * (y as i64)) + (16777216 as i64)) * (((20 as i64) * (y as i64)) + (16777216 as i64))) <= ((21 as i64) * ((16777216 as i64) * (16777216 as i64))) {
+        return 1;
+    }
+    return 0;
+}
+pub fn contrast_color_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // `contrast-color(<color>)`. Answers an ordinary `rgb()`, which
+    // is what the corpus expects: black or white and nothing else.
+    // 
+    // THE ALPHA IS THE ARGUMENT'S AND NOT THE ANSWER'S -- it is
+    // dropped. `contrast-color(transparent)` is a colour, and the
+    // colour it is contrasts with transparent black; an answer that
+    // inherited the nought would be invisible, which is not what a
+    // function for legible text can mean.
+    let keep: i32 = crate::port::cells_len(out);
+    let kind: i32 = parse_color_range(out, mprog, mops, mstack, mctx, b, toks, i, n);
+    if kind != ck_rgba() {
+        if kind != ck_space() {
+            crate::port::cells_drop(out, keep);
+            return ck_none();
+        }
+    }
+    let mask: i32 = mix_src_mask(out, keep);
+    let sp: i32 = mix_src_space(out, keep);
+    let mut c0: i32 = mix_src_comp(out, keep, 0);
+    let mut c1: i32 = mix_src_comp(out, keep, 1);
+    let mut c2: i32 = mix_src_comp(out, keep, 2);
+    crate::port::cells_drop(out, keep);
+    if sp < 0 {
+        return ck_none();
+    }
+    // A MISSING COMPONENT IS NOTHING, which is the conversion
+    // rule everywhere else here.
+    if mx_gone(mask, mx_first()) == 1 {
+        c0 = 0;
+    }
+    if mx_gone(mask, mx_second()) == 1 {
+        c1 = 0;
+    }
+    if mx_gone(mask, mx_third()) == 1 {
+        c2 = 0;
+    }
+    if contrast_white(contrast_luma(sp, c0, c1, c2)) == 1 {
+        return push_rgba(out, 255, 255, 255, alpha_one());
+    }
+    return push_rgba(out, 0, 0, 0, alpha_one());
 }
 pub fn probe(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // One number for the identity gate: the kind and all four channels

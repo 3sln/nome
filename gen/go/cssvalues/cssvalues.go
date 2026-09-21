@@ -3541,6 +3541,9 @@ func ParseColorRange(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstac
 		if mixWordIs(b, port.CellsAt(toks, i+1), (port.CellsAt(toks, i+1)+port.CellsAt(toks, i+2))-1, 0) == 1 {
 			return ColorMixFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
 		}
+		if mixWordIs(b, port.CellsAt(toks, i+1), (port.CellsAt(toks, i+1)+port.CellsAt(toks, i+2))-1, 7) == 1 {
+			return ContrastColorFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
+		}
 		return CkNone()
 	}
 	return CkNone()
@@ -5189,15 +5192,18 @@ func mixWordAt(k int32) int32 {
 	if k == 7 {
 		return 47
 	}
+	if k == 8 {
+		return 61
+	}
 	return -1
 }
 
 func mixWordByte(i int32) int32 {
-	// `color-mix in hue shorter longer increasing decreasing`,
-	// run together -- the same packed shape `cs-byte` uses for the
-	// `color()` keywords, and for the same reason: seven words
-	// running from two code points to ten reach neither of the
-	// fixed-width helpers above.
+	// `color-mix in hue shorter longer increasing decreasing
+	// contrast-color`, run together -- the same packed shape
+	// `cs-byte` uses for the `color()` keywords, and for the same
+	// reason: eight words running from two code points to
+	// fourteen reach neither of the fixed-width helpers above.
 	if i == 0 {
 		return 99
 	}
@@ -5339,6 +5345,48 @@ func mixWordByte(i int32) int32 {
 	if i == 46 {
 		return 103
 	}
+	if i == 47 {
+		return 99
+	}
+	if i == 48 {
+		return 111
+	}
+	if i == 49 {
+		return 110
+	}
+	if i == 50 {
+		return 116
+	}
+	if i == 51 {
+		return 114
+	}
+	if i == 52 {
+		return 97
+	}
+	if i == 53 {
+		return 115
+	}
+	if i == 54 {
+		return 116
+	}
+	if i == 55 {
+		return 45
+	}
+	if i == 56 {
+		return 99
+	}
+	if i == 57 {
+		return 111
+	}
+	if i == 58 {
+		return 108
+	}
+	if i == 59 {
+		return 111
+	}
+	if i == 60 {
+		return 114
+	}
 	return -1
 }
 
@@ -5471,7 +5519,7 @@ func mixItemEnd(toks *port.Cells, i int32, n int32) int32 {
 	return n
 }
 
-func mixSrcSpace(out *port.Cells, sub int32) int32 {
+func MixSrcSpace(out *port.Cells, sub int32) int32 {
 	// The space a parsed colour is carried in, as a converter tag.
 	// A LEGACY COLOUR IS sRGB and is carried as three bytes, which
 	// is what `cm-rgb` means here: the components beside it are
@@ -5486,7 +5534,7 @@ func mixSrcSpace(out *port.Cells, sub int32) int32 {
 	return MixTag(sp)
 }
 
-func mixSrcComp(out *port.Cells, sub int32, which int32) int32 {
+func MixSrcComp(out *port.Cells, sub int32, which int32) int32 {
 	// One component of a parsed colour, at 2^24 in units of white.
 	if (port.CellsLen(out) - sub) != CmCells() {
 		return MixByteDown(port.CellsAt(out, sub+which))
@@ -5559,10 +5607,10 @@ func mixOneItem(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *po
 			return 0
 		}
 	}
-	var sp int32 = mixSrcSpace(out, sub)
-	var c0 int32 = mixSrcComp(out, sub, 0)
-	var c1 int32 = mixSrcComp(out, sub, 1)
-	var c2 int32 = mixSrcComp(out, sub, 2)
+	var sp int32 = MixSrcSpace(out, sub)
+	var c0 int32 = MixSrcComp(out, sub, 0)
+	var c1 int32 = MixSrcComp(out, sub, 1)
+	var c2 int32 = MixSrcComp(out, sub, 2)
 	var al int32 = MixAlphaDown(port.CellsAt(out, sub+3))
 	var mk int32 = mixSrcMask(out, sub)
 	port.CellsDrop(out, sub)
@@ -5906,10 +5954,10 @@ func relOrigin(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *por
 			return -1
 		}
 	}
-	var sp int32 = mixSrcSpace(out, sub)
-	var c0 int32 = mixSrcComp(out, sub, 0)
-	var c1 int32 = mixSrcComp(out, sub, 1)
-	var c2 int32 = mixSrcComp(out, sub, 2)
+	var sp int32 = MixSrcSpace(out, sub)
+	var c0 int32 = MixSrcComp(out, sub, 0)
+	var c1 int32 = MixSrcComp(out, sub, 1)
+	var c2 int32 = MixSrcComp(out, sub, 2)
 	var al int32 = MixAlphaDown(port.CellsAt(out, sub+3))
 	var mk int32 = mixSrcMask(out, sub)
 	port.CellsDrop(out, sub)
@@ -6001,6 +6049,78 @@ func RelativeFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, msta
 	port.CellsSet(mctx, CxRelAlpha(), s5)
 	port.CellsSet(mctx, CxRelMask(), s6)
 	return answer
+}
+
+func ContrastLuma(sp int32, c0 int32, c1 int32, c2 int32) int32 {
+	// WCAG's RELATIVE LUMINANCE, WHICH IS ALREADY IN THE TABLE: it
+	// is `0.2126R + 0.7152G + 0.0722B` over linear-light sRGB, and
+	// those three numbers ARE the middle row of sRGB-to-XYZ. So the
+	// luminance is the Y of CIE XYZ relative to D65 and needs no
+	// arithmetic of its own.
+	//
+	// CLAMPED TO [0, 1], because a colour outside sRGB has a Y
+	// outside it and a contrast ratio is defined over the range.
+	var y int32 = convert.CvConvert(MixTag(sp), convert.CvSpXyzD65(), 1, c0, c1, c2)
+	if y < 0 {
+		y = 0
+	}
+	if y > 16777216 {
+		y = 16777216
+	}
+	return y
+}
+
+func ContrastWhite(y int32) int32 {
+	// Whether white contrasts at least as well as black, which is
+	// `(20·y + one)^2 <= 21·one^2` and is exact in an i64: the left
+	// side is at most `(21·2^24)^2`, which is 1.2e17.
+	if (((int64(20) * int64(y)) + int64(16777216)) * ((int64(20) * int64(y)) + int64(16777216))) <= (int64(21) * (int64(16777216) * int64(16777216))) {
+		return 1
+	}
+	return 0
+}
+
+func ContrastColorFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
+	// `contrast-color(<color>)`. Answers an ordinary `rgb()`, which
+	// is what the corpus expects: black or white and nothing else.
+	//
+	// THE ALPHA IS THE ARGUMENT'S AND NOT THE ANSWER'S -- it is
+	// dropped. `contrast-color(transparent)` is a colour, and the
+	// colour it is contrasts with transparent black; an answer that
+	// inherited the nought would be invisible, which is not what a
+	// function for legible text can mean.
+	var keep int32 = port.CellsLen(out)
+	var kind int32 = ParseColorRange(out, mprog, mops, mstack, mctx, b, toks, i, n)
+	if kind != CkRgba() {
+		if kind != CkSpace() {
+			port.CellsDrop(out, keep)
+			return CkNone()
+		}
+	}
+	var mask int32 = mixSrcMask(out, keep)
+	var sp int32 = MixSrcSpace(out, keep)
+	var c0 int32 = MixSrcComp(out, keep, 0)
+	var c1 int32 = MixSrcComp(out, keep, 1)
+	var c2 int32 = MixSrcComp(out, keep, 2)
+	port.CellsDrop(out, keep)
+	if sp < 0 {
+		return CkNone()
+	}
+	// A MISSING COMPONENT IS NOTHING, which is the conversion
+	// rule everywhere else here.
+	if mix.MxGone(mask, mix.MxFirst()) == 1 {
+		c0 = 0
+	}
+	if mix.MxGone(mask, mix.MxSecond()) == 1 {
+		c1 = 0
+	}
+	if mix.MxGone(mask, mix.MxThird()) == 1 {
+		c2 = 0
+	}
+	if ContrastWhite(ContrastLuma(sp, c0, c1, c2)) == 1 {
+		return pushRgba(out, 255, 255, 255, AlphaOne())
+	}
+	return pushRgba(out, 0, 0, 0, AlphaOne())
 }
 
 func Probe(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells) int32 {

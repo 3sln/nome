@@ -17,7 +17,8 @@
             [nome.lu :refer [lu-one lu-limit lu-clamp round-div]]
             [nome.mix :refer [mx-mix mx-into mx-stride mf-c0 mf-c1 mf-c2 mf-alpha
                               mf-mask mx-shorter mx-longer mx-increasing
-                              mx-decreasing mx-hue-slot]]
+                              mx-decreasing mx-hue-slot mx-gone mx-first
+                              mx-second mx-third]]
             [nome.convert :refer [cv-convert cv-sp-srgb cv-sp-srgb-linear
                                   cv-sp-a98
                                   cv-sp-rec2020 cv-sp-prophoto
@@ -58,6 +59,7 @@
 (declarefn rel-letter)
 (declarefn cm-space-first)
 (declarefn relative-function)
+(declarefn contrast-color-function)
 (declarefn rel-here)
 (declarefn rel-from-is)
 (declarefn mix-alpha-css)
@@ -2827,6 +2829,11 @@
                                          (cells-at toks (+ i 2))) 1) 0) 1)
                 (return (color-mix-function out mprog mops mstack mctx b toks
                                             (+ i 3) shut)))
+              (if (== (mix-word-is b (cells-at toks (+ i 1))
+                                   (- (+ (cells-at toks (+ i 1))
+                                         (cells-at toks (+ i 2))) 1) 7) 1)
+                (return (contrast-color-function out mprog mops mstack mctx b
+                                                 toks (+ i 3) shut)))
               (return (ck-none)))))
       (return (ck-none)))))
 
@@ -4058,14 +4065,15 @@
   (if (== k 5) (return 27))
   (if (== k 6) (return 37))
   (if (== k 7) (return 47))
+  (if (== k 8) (return 61))
   (return -1))
 
 (defn ^I32 mix-word-byte [^I32 i]
-  (comment "`color-mix in hue shorter longer increasing decreasing`,")
-  (comment "run together -- the same packed shape `cs-byte` uses for the")
-  (comment "`color()` keywords, and for the same reason: seven words")
-  (comment "running from two code points to ten reach neither of the")
-  (comment "fixed-width helpers above.")
+  (comment "`color-mix in hue shorter longer increasing decreasing")
+  (comment "contrast-color`, run together -- the same packed shape")
+  (comment "`cs-byte` uses for the `color()` keywords, and for the same")
+  (comment "reason: eight words running from two code points to")
+  (comment "fourteen reach neither of the fixed-width helpers above.")
   (if (== i 0) (return 99))
   (if (== i 1) (return 111))
   (if (== i 2) (return 108))
@@ -4113,6 +4121,20 @@
   (if (== i 44) (return 105))
   (if (== i 45) (return 110))
   (if (== i 46) (return 103))
+  (if (== i 47) (return 99))
+  (if (== i 48) (return 111))
+  (if (== i 49) (return 110))
+  (if (== i 50) (return 116))
+  (if (== i 51) (return 114))
+  (if (== i 52) (return 97))
+  (if (== i 53) (return 115))
+  (if (== i 54) (return 116))
+  (if (== i 55) (return 45))
+  (if (== i 56) (return 99))
+  (if (== i 57) (return 111))
+  (if (== i 58) (return 108))
+  (if (== i 59) (return 111))
+  (if (== i 60) (return 114))
   (return -1))
 
 ;; ---------------------------------------------------- `color-mix()` itself
@@ -4237,7 +4259,7 @@
           (set j (+ j 3))))
     (return n)))
 
-(defn ^I32 mix-src-space [^Cells out ^I32 sub]
+(defn ^:pub ^I32 mix-src-space [^Cells out ^I32 sub]
   (comment "The space a parsed colour is carried in, as a converter tag.")
   (comment "A LEGACY COLOUR IS sRGB and is carried as three bytes, which")
   (comment "is what `cm-rgb` means here: the components beside it are")
@@ -4249,7 +4271,7 @@
       (return (cv-sp-srgb)))
     (return (mix-tag sp))))
 
-(defn ^I32 mix-src-comp [^Cells out ^I32 sub ^I32 which]
+(defn ^:pub ^I32 mix-src-comp [^Cells out ^I32 sub ^I32 which]
   (comment "One component of a parsed colour, at 2^24 in units of white.")
   (if (!= (- (cells-len out) sub) (cm-cells))
     (return (mix-byte-down (cells-at out (+ sub which)))))
@@ -4745,6 +4767,97 @@
                 (cells-set mctx (cx-rel-alpha) s5)
                 (cells-set mctx (cx-rel-mask) s6)
                 (return answer)))))))))
+
+;; -------------------------------------------- `contrast-color()`
+;;
+;; css-color-5 §8: `contrast-color(<color>)` resolves to WHITE OR BLACK,
+;; whichever contrasts more with the argument used as a background, and to
+;; WHITE when the two contrast equally. Those two sentences are the whole of
+;; what is specified -- `The precise color contrast algorithm for determining
+;; whether to output a light or dark color is UA-defined at this level` --
+;; and WPT says the same thing by accepting either answer for every one of
+;; its seventeen rows.
+;;
+;; SO THE ALGORITHM IS CHOSEN HERE AND IS NAMED. It is WCAG 2.1 §1.4.3's
+;; contrast ratio, `(L1 + 0.05)/(L2 + 0.05)` over the RELATIVE LUMINANCE, and
+;; the specification advises against exactly that -- `UAs are advised to not
+;; simply use the WCAG 2.1 ... algorithm, as it has several known issues` --
+;; in the same breath as requiring that the answer still MEET it. It is
+;; chosen because it is the only algorithm anyone has written down that the
+;; specification also names as the floor: a choice that satisfies the stated
+;; requirement, taken in the absence of a stated preference, and recorded so
+;; that a better one replaces it rather than surprising someone.
+;;
+;; AND THE COMPARISON IS EXACT. White wins when
+;; `1.05/(L + 0.05) >= (L + 0.05)/0.05`, which is `(L + 1/20)^2 <= 21/400`,
+;; which is `(20L + one)^2 <= 21·one^2` -- integers, no square root, and the
+;; tie falls to white because the inequality is not strict. That is
+;; css-color-5's own tie-break, arrived at rather than special-cased.
+
+(defn ^:pub ^I32 contrast-luma [^I32 sp ^I32 c0 ^I32 c1 ^I32 c2]
+  (comment "WCAG's RELATIVE LUMINANCE, WHICH IS ALREADY IN THE TABLE: it")
+  (comment "is `0.2126R + 0.7152G + 0.0722B` over linear-light sRGB, and")
+  (comment "those three numbers ARE the middle row of sRGB-to-XYZ. So the")
+  (comment "luminance is the Y of CIE XYZ relative to D65 and needs no")
+  (comment "arithmetic of its own.")
+  (comment "")
+  (comment "CLAMPED TO [0, 1], because a colour outside sRGB has a Y")
+  (comment "outside it and a contrast ratio is defined over the range.")
+  (let [^:mut ^I32 y (cv-convert (mix-tag sp) (cv-sp-xyz-d65) 1 c0 c1 c2)]
+    (if (< y 0)
+      (set y 0))
+    (if (> y 16777216)
+      (set y 16777216))
+    (return y)))
+
+(defn ^:pub ^I32 contrast-white [^I32 y]
+  (comment "Whether white contrasts at least as well as black, which is")
+  (comment "`(20·y + one)^2 <= 21·one^2` and is exact in an i64: the left")
+  (comment "side is at most `(21·2^24)^2`, which is 1.2e17.")
+  (if (<= (* (+ (* (i64 20) (i64 y)) (i64 16777216))
+            (+ (* (i64 20) (i64 y)) (i64 16777216)))
+          (* (i64 21) (* (i64 16777216) (i64 16777216))))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 contrast-color-function [^:mut ^Cells out ^:mut ^Cells mprog
+                                          ^:mut ^Cells mops
+                                          ^:mut ^Cells mstack
+                                          ^:mut ^Cells mctx ^Blob b
+                                          ^Cells toks ^I32 i ^I32 n]
+  (comment "`contrast-color(<color>)`. Answers an ordinary `rgb()`, which")
+  (comment "is what the corpus expects: black or white and nothing else.")
+  (comment "")
+  (comment "THE ALPHA IS THE ARGUMENT'S AND NOT THE ANSWER'S -- it is")
+  (comment "dropped. `contrast-color(transparent)` is a colour, and the")
+  (comment "colour it is contrasts with transparent black; an answer that")
+  (comment "inherited the nought would be invisible, which is not what a")
+  (comment "function for legible text can mean.")
+  (let [^I32 keep (cells-len out)
+        ^I32 kind (parse-color-range out mprog mops mstack mctx b toks i n)]
+    (if (!= kind (ck-rgba))
+      (if (!= kind (ck-space))
+        (do (cells-drop out keep)
+            (return (ck-none)))))
+    (let [^I32 mask (mix-src-mask out keep)
+          ^I32 sp (mix-src-space out keep)
+          ^:mut ^I32 c0 (mix-src-comp out keep 0)
+          ^:mut ^I32 c1 (mix-src-comp out keep 1)
+          ^:mut ^I32 c2 (mix-src-comp out keep 2)]
+      (cells-drop out keep)
+      (if (< sp 0)
+        (return (ck-none)))
+      (comment "A MISSING COMPONENT IS NOTHING, which is the conversion")
+      (comment "rule everywhere else here.")
+      (if (== (mx-gone mask (mx-first)) 1)
+        (set c0 0))
+      (if (== (mx-gone mask (mx-second)) 1)
+        (set c1 0))
+      (if (== (mx-gone mask (mx-third)) 1)
+        (set c2 0))
+      (if (== (contrast-white (contrast-luma sp c0 c1 c2)) 1)
+        (return (push-rgba out 255 255 255 (alpha-one))))
+      (return (push-rgba out 0 0 0 (alpha-one))))))
 
 ;; ------------------------------------------------------------- the probe
 
