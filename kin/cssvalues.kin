@@ -15,6 +15,10 @@
                                cells-drop]]
             [nome.colornames :refer [color-byte color-at color-count]]
             [nome.lu :refer [lu-one lu-limit lu-clamp round-div]]
+            [nome.mathfn :refer [mt-one mt-sin mt-cos mt-tan mt-asin
+                                 mt-acos mt-atan mt-atan2 mt-sqrt mt-pow
+                                 mt-exp mt-log mt-log-base mt-hypot2
+                                 mt-to-radians mt-from-radians]]
             [nome.mix :refer [mx-mix mx-into mx-stride mf-c0 mf-c1 mf-c2 mf-alpha
                               mf-mask mx-shorter mx-longer mx-increasing
                               mx-decreasing mx-hue-slot mx-gone mx-first
@@ -54,6 +58,16 @@
 (declarefn chan-kind)
 (declarefn chan-is-none)
 (declarefn rel-at)
+(declarefn mix-rat)
+(declarefn eval-trig)
+(declarefn eval-arc)
+(declarefn eval-one)
+(declarefn eval-two)
+(declarefn eval-log)
+(declarefn mf-down)
+(declarefn mf-up)
+(declarefn mf-deg-down)
+(declarefn mf-deg-up)
 (declarefn rel-code)
 (declarefn rel-code-slot)
 (declarefn rel-letter)
@@ -988,6 +1002,30 @@
 (defn ^:pub ^I32 pg-abs [] (return 15))
 (defn ^:pub ^I32 pg-sign [] (return 16))
 
+;; ---- CSS Values 4 §10.4 to §10.7, which `nome.mathfn` already answers ----
+;;
+;; TWELVE FUNCTIONS THAT EXISTED AND HAD NO CALLER. `nome.mathfn` has had
+;; `sqrt`, `pow`, `hypot`, `exp`, `log` and the six trigonometric ones since
+;; D422, gated at `bb mathfn`; what it did not have was a way in, because
+;; `math-name` knew nine names and stopped. So `calc(sin(pi / 4) * 100)` was
+;; refused by the PARSER and not by the arithmetic.
+;;
+;; THE NUMBERS START AT 30 so that nothing here collides with the operator
+;; stack's `mo-lparen` and `mo-calc`, which share the same space of small
+;; integers and are the reason a gap is cheaper than a renumbering.
+(defn ^:pub ^I32 pg-sqrt [] (return 30))
+(defn ^:pub ^I32 pg-pow [] (return 31))
+(defn ^:pub ^I32 pg-hypot [] (return 32))
+(defn ^:pub ^I32 pg-exp [] (return 33))
+(defn ^:pub ^I32 pg-log [] (return 34))
+(defn ^:pub ^I32 pg-sin [] (return 35))
+(defn ^:pub ^I32 pg-cos [] (return 36))
+(defn ^:pub ^I32 pg-tan [] (return 37))
+(defn ^:pub ^I32 pg-asin [] (return 38))
+(defn ^:pub ^I32 pg-acos [] (return 39))
+(defn ^:pub ^I32 pg-atan [] (return 40))
+(defn ^:pub ^I32 pg-atan2 [] (return 41))
+
 (defn ^I32 is-round [^I32 op]
   (if (< op (pg-round-nearest)) (return 0))
   (if (> op (pg-round-zero)) (return 0))
@@ -996,6 +1034,20 @@
 (defn ^I32 arity-of [^I32 op]
   (comment "How many arguments a fixed-arity function takes, or 0 for one")
   (comment "that takes as many as it is given.")
+  (if (== op (pg-sqrt)) (return 1))
+  (if (== op (pg-exp)) (return 1))
+  (if (== op (pg-sin)) (return 1))
+  (if (== op (pg-cos)) (return 1))
+  (if (== op (pg-tan)) (return 1))
+  (if (== op (pg-asin)) (return 1))
+  (if (== op (pg-acos)) (return 1))
+  (if (== op (pg-atan)) (return 1))
+  (if (== op (pg-pow)) (return 2))
+  (if (== op (pg-atan2)) (return 2))
+  (comment "`log()` TAKES ONE ARGUMENT OR TWO and `hypot()` takes as many")
+  (comment "as it is given, so both count rather than declare -- which is")
+  (comment "what a zero means here and is why their argument count rides")
+  (comment "in the program beside them.")
   (if (== (is-round op) 1) (return 2))
   (if (== op (pg-mod)) (return 2))
   (if (== op (pg-rem)) (return 2))
@@ -1196,6 +1248,20 @@
   (if (== (fn-name-is b toks i 4 115 105 103 110) 1) (return (pg-sign)))
   (if (== (word-is b toks i 5 0) 1) (return (pg-clamp)))
   (if (== (word-is b toks i 5 1) 1) (return (pg-round-nearest)))
+  (comment "And §10.4 to §10.7's twelve, every one of which fits the")
+  (comment "four- and five-code-point helpers this file already has.")
+  (if (== (fn-name-is b toks i 4 115 113 114 116) 1) (return (pg-sqrt)))
+  (if (== (fn-name-is b toks i 3 112 111 119 -1) 1) (return (pg-pow)))
+  (if (== (fn-name-is5 b toks i 104 121 112 111 116) 1) (return (pg-hypot)))
+  (if (== (fn-name-is b toks i 3 101 120 112 -1) 1) (return (pg-exp)))
+  (if (== (fn-name-is b toks i 3 108 111 103 -1) 1) (return (pg-log)))
+  (if (== (fn-name-is b toks i 3 115 105 110 -1) 1) (return (pg-sin)))
+  (if (== (fn-name-is b toks i 3 99 111 115 -1) 1) (return (pg-cos)))
+  (if (== (fn-name-is b toks i 3 116 97 110 -1) 1) (return (pg-tan)))
+  (if (== (fn-name-is b toks i 4 97 115 105 110) 1) (return (pg-asin)))
+  (if (== (fn-name-is b toks i 4 97 99 111 115) 1) (return (pg-acos)))
+  (if (== (fn-name-is b toks i 4 97 116 97 110) 1) (return (pg-atan)))
+  (if (== (fn-name-is5 b toks i 97 116 97 110 50) 1) (return (pg-atan2)))
   (return -1))
 
 (defn ^I32 pi-byte [^I32 k]
@@ -1359,9 +1425,13 @@
     (return -1)))
 
 (defn ^I32 emit-op [^:mut ^Cells prog ^I32 op ^I32 argc]
+  (comment "AND THE COUNT RIDES BESIDE THE OPCODE for the four functions")
+  (comment "whose arity the name does not settle.")
   (cells-push prog op)
   (if (== op (pg-min)) (cells-push prog argc))
   (if (== op (pg-max)) (cells-push prog argc))
+  (if (== op (pg-hypot)) (cells-push prog argc))
+  (if (== op (pg-log)) (cells-push prog argc))
   (return 0))
 
 (defn ^I32 pop-above [^:mut ^Cells prog ^:mut ^Cells ops ^I32 level]
@@ -1781,6 +1851,36 @@
                 (do (if (== (eval-pick stack (cells-at prog (+ j 1)) 1) 0)
                       (return (ev-invalid)))
                     (set j (+ j 1))))
+              (comment "And §10.4 to §10.7's twelve.")
+              (if (== op (pg-sin))
+                (do (if (== (eval-trig stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-cos))
+                (do (if (== (eval-trig stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-tan))
+                (do (if (== (eval-trig stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-asin))
+                (do (if (== (eval-arc stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-acos))
+                (do (if (== (eval-arc stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-atan))
+                (do (if (== (eval-arc stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-sqrt))
+                (do (if (== (eval-one stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-exp))
+                (do (if (== (eval-one stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-pow))
+                (do (if (== (eval-two stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-atan2))
+                (do (if (== (eval-two stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-hypot))
+                (do (if (!= (cells-at prog (+ j 1)) 2)
+                      (return (ev-invalid)))
+                    (if (== (eval-two stack op) 0) (return (ev-invalid)))
+                    (set j (+ j 1))))
+              (if (== op (pg-log))
+                (do (if (== (eval-log stack (cells-at prog (+ j 1))) 0)
+                      (return (ev-invalid)))
+                    (set j (+ j 1))))
               (set j (+ j 1))))))
     (if (!= (cells-len stack) 2)
       (return (ev-invalid)))
@@ -1983,6 +2083,151 @@
               (return 1)))
         (push-entry stack ta r)
         (return 1)))))
+
+(defn ^I32 mf-down [^I32 v]
+  (comment "A number from THE VALUE LAYER'S MILLION to `nome.mathfn`'s")
+  (comment "65536, rounded half away from zero in an i64.")
+  (comment "")
+  (comment "THE COARSER SCALE IS NOT THE LIMIT HERE, which is worth")
+  (comment "saying because it looks like one: 65536 resolves 1.5e-5")
+  (comment "where a million resolves 1e-6, and `nome.mathfn`'s own")
+  (comment "measured error is 3.8e-4 for a sine and 5.6e-4 for a")
+  (comment "logarithm -- twenty times the crossing. SPEC §7.1 rule 1")
+  (comment "asks a module that mixes scales to say so and say why: this")
+  (comment "one mixes two, and the boundary is these four functions.")
+  (return (mix-rat (i64 v) (i64 (mt-one)) (i64 (one)))))
+
+(defn ^I32 mf-up [^I32 v]
+  (comment "And back.")
+  (return (mix-rat (i64 v) (i64 (one)) (i64 (mt-one)))))
+
+(defn ^I32 mf-deg-down [^I32 v]
+  (comment "An angle from DEGREES AT A MILLION -- `ev-angle`'s scale --")
+  (comment "to the 64ths of a degree `nome.trig` counts in.")
+  (return (mix-rat (i64 v) (i64 64) (i64 (one)))))
+
+(defn ^I32 mf-deg-up [^I32 v]
+  (comment "And back.")
+  (return (mix-rat (i64 v) (i64 (one)) (i64 64))))
+
+(defn ^I32 eval-trig [^:mut ^Cells stack ^I32 op]
+  (comment "`sin()`, `cos()` and `tan()`. §10.4: they `compute their")
+  (comment "corresponding function by interpreting the result of their")
+  (comment "argument as radians`, and a CSS ANGLE converts -- so")
+  (comment "`sin(45deg)`, `sin(.125turn)` and `sin(3.14159 / 4)` are one")
+  (comment "value. That is the only place in this file where a SORT")
+  (comment "chooses a conversion rather than a result.")
+  (if (< (cells-len stack) 2)
+    (return 0))
+  (let [^I32 t (st-sort stack 1)
+        ^I32 v (st-value stack 1)]
+    (pop-cells stack 2)
+    (let [^:mut ^I32 rad 0]
+      (if (== t (ev-angle))
+        (set rad (mt-to-radians (mf-deg-down v)))
+        (do (if (!= t (ev-number))
+              (return 0))
+            (set rad (mf-down v))))
+      (if (== op (pg-sin))
+        (do (push-entry stack (ev-number) (mf-up (mt-sin rad)))
+            (return 1)))
+      (if (== op (pg-cos))
+        (do (push-entry stack (ev-number) (mf-up (mt-cos rad)))
+            (return 1)))
+      (push-entry stack (ev-number) (mf-up (mt-tan rad)))
+      (return 1))))
+
+(defn ^I32 eval-arc [^:mut ^Cells stack ^I32 op]
+  (comment "`asin()`, `acos()` and `atan()`: §10.5 says they take a")
+  (comment "NUMBER and answer an ANGLE, which is the same boundary read")
+  (comment "the other way.")
+  (if (< (cells-len stack) 2)
+    (return 0))
+  (let [^I32 t (st-sort stack 1)
+        ^I32 v (st-value stack 1)]
+    (pop-cells stack 2)
+    (if (!= t (ev-number))
+      (return 0))
+    (let [^:mut ^I32 rad 0]
+      (if (== op (pg-asin))
+        (set rad (mt-asin (mf-down v))))
+      (if (== op (pg-acos))
+        (set rad (mt-acos (mf-down v))))
+      (if (== op (pg-atan))
+        (set rad (mt-atan (mf-down v))))
+      (push-entry stack (ev-angle) (mf-deg-up (mt-from-radians rad)))
+      (return 1))))
+
+(defn ^I32 eval-two [^:mut ^Cells stack ^I32 op]
+  (comment "`pow()`, `atan2()` and the two-argument `hypot()`. ALL THREE")
+  (comment "TAKE NUMBERS HERE and not lengths, which §10.6 and §10.7 do")
+  (comment "allow: a length is carried at a sixty-fourth of a pixel and")
+  (comment "crossing THAT to 65536 is a different boundary with a")
+  (comment "different domain. Refused rather than answered wrongly, and")
+  (comment "recorded in the roadmap as the next step.")
+  (if (< (cells-len stack) 4)
+    (return 0))
+  (let [^I32 ta (st-sort stack 2)
+        ^I32 tb (st-sort stack 1)
+        ^I32 va (st-value stack 2)
+        ^I32 vb (st-value stack 1)]
+    (pop-cells stack 4)
+    (if (!= ta (ev-number))
+      (return 0))
+    (if (!= tb (ev-number))
+      (return 0))
+    (if (== op (pg-pow))
+      (do (push-entry stack (ev-number)
+                      (mf-up (mt-pow (mf-down va) (mf-down vb))))
+          (return 1)))
+    (if (== op (pg-hypot))
+      (do (push-entry stack (ev-number)
+                      (mf-up (mt-hypot2 (mf-down va) (mf-down vb))))
+          (return 1)))
+    (push-entry stack (ev-angle)
+                (mf-deg-up (mt-from-radians
+                            (mt-atan2 (mf-down va) (mf-down vb)))))
+    (return 1)))
+
+(defn ^I32 eval-one [^:mut ^Cells stack ^I32 op]
+  (comment "`sqrt()`, `exp()` and the one-argument `log()`.")
+  (if (< (cells-len stack) 2)
+    (return 0))
+  (let [^I32 t (st-sort stack 1)
+        ^I32 v (st-value stack 1)]
+    (pop-cells stack 2)
+    (if (!= t (ev-number))
+      (return 0))
+    (if (== op (pg-sqrt))
+      (do (push-entry stack (ev-number) (mf-up (mt-sqrt (mf-down v))))
+          (return 1)))
+    (if (== op (pg-exp))
+      (do (push-entry stack (ev-number) (mf-up (mt-exp (mf-down v))))
+          (return 1)))
+    (push-entry stack (ev-number) (mf-up (mt-log (mf-down v))))
+    (return 1)))
+
+(defn ^I32 eval-log [^:mut ^Cells stack ^I32 argc]
+  (comment "`log(x)` is a natural logarithm and `log(x, b)` is one in")
+  (comment "base `b`, which is the whole of §10.7's.")
+  (if (== argc 1)
+    (return (eval-one stack (pg-log))))
+  (if (!= argc 2)
+    (return 0))
+  (if (< (cells-len stack) 4)
+    (return 0))
+  (let [^I32 ta (st-sort stack 2)
+        ^I32 tb (st-sort stack 1)
+        ^I32 va (st-value stack 2)
+        ^I32 vb (st-value stack 1)]
+    (pop-cells stack 4)
+    (if (!= ta (ev-number))
+      (return 0))
+    (if (!= tb (ev-number))
+      (return 0))
+    (push-entry stack (ev-number)
+                (mf-up (mt-log-base (mf-down va) (mf-down vb))))
+    (return 1)))
 
 (defn ^I32 eval-unary [^:mut ^Cells stack ^I32 op]
   (comment "`abs` keeps the type it was given; `sign` answers a NUMBER")

@@ -25,7 +25,7 @@ trap 'rm -rf "$work"' EXIT
 ./kin/scripts/emit > /dev/null
 for m in computed cascade conds supports layers custom shorthand values grammar sheet propname props media \
          mediafeatures csstokens cssparse annot base64 expand \
-         selectors registry cssvalues mix convert cxtable pow lu colornames dom tags tree tokens \
+         selectors registry cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens \
          entities cells slots limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"

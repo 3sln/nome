@@ -1031,6 +1031,42 @@ public final class Cssvalues {
     public static int pgSign() {
         return 16;
     }
+    public static int pgSqrt() {
+        return 30;
+    }
+    public static int pgPow() {
+        return 31;
+    }
+    public static int pgHypot() {
+        return 32;
+    }
+    public static int pgExp() {
+        return 33;
+    }
+    public static int pgLog() {
+        return 34;
+    }
+    public static int pgSin() {
+        return 35;
+    }
+    public static int pgCos() {
+        return 36;
+    }
+    public static int pgTan() {
+        return 37;
+    }
+    public static int pgAsin() {
+        return 38;
+    }
+    public static int pgAcos() {
+        return 39;
+    }
+    public static int pgAtan() {
+        return 40;
+    }
+    public static int pgAtan2() {
+        return 41;
+    }
     public static int isRound(int op) {
         if (op < pgRoundNearest()) {
             return 0;
@@ -1043,6 +1079,40 @@ public final class Cssvalues {
     public static int arityOf(int op) {
         // How many arguments a fixed-arity function takes, or 0 for one
         // that takes as many as it is given.
+        if (op == pgSqrt()) {
+            return 1;
+        }
+        if (op == pgExp()) {
+            return 1;
+        }
+        if (op == pgSin()) {
+            return 1;
+        }
+        if (op == pgCos()) {
+            return 1;
+        }
+        if (op == pgTan()) {
+            return 1;
+        }
+        if (op == pgAsin()) {
+            return 1;
+        }
+        if (op == pgAcos()) {
+            return 1;
+        }
+        if (op == pgAtan()) {
+            return 1;
+        }
+        if (op == pgPow()) {
+            return 2;
+        }
+        if (op == pgAtan2()) {
+            return 2;
+        }
+        // `log()` TAKES ONE ARGUMENT OR TWO and `hypot()` takes as many
+        // as it is given, so both count rather than declare -- which is
+        // what a zero means here and is why their argument count rides
+        // in the program beside them.
         if (isRound(op) == 1) {
             return 2;
         }
@@ -1319,6 +1389,44 @@ public final class Cssvalues {
         }
         if (wordIs(b, toks, i, 5, 1) == 1) {
             return pgRoundNearest();
+        }
+        // And §10.4 to §10.7's twelve, every one of which fits the
+        // four- and five-code-point helpers this file already has.
+        if (fnNameIs(b, toks, i, 4, 115, 113, 114, 116) == 1) {
+            return pgSqrt();
+        }
+        if (fnNameIs(b, toks, i, 3, 112, 111, 119, -1) == 1) {
+            return pgPow();
+        }
+        if (fnNameIs5(b, toks, i, 104, 121, 112, 111, 116) == 1) {
+            return pgHypot();
+        }
+        if (fnNameIs(b, toks, i, 3, 101, 120, 112, -1) == 1) {
+            return pgExp();
+        }
+        if (fnNameIs(b, toks, i, 3, 108, 111, 103, -1) == 1) {
+            return pgLog();
+        }
+        if (fnNameIs(b, toks, i, 3, 115, 105, 110, -1) == 1) {
+            return pgSin();
+        }
+        if (fnNameIs(b, toks, i, 3, 99, 111, 115, -1) == 1) {
+            return pgCos();
+        }
+        if (fnNameIs(b, toks, i, 3, 116, 97, 110, -1) == 1) {
+            return pgTan();
+        }
+        if (fnNameIs(b, toks, i, 4, 97, 115, 105, 110) == 1) {
+            return pgAsin();
+        }
+        if (fnNameIs(b, toks, i, 4, 97, 99, 111, 115) == 1) {
+            return pgAcos();
+        }
+        if (fnNameIs(b, toks, i, 4, 97, 116, 97, 110) == 1) {
+            return pgAtan();
+        }
+        if (fnNameIs5(b, toks, i, 97, 116, 97, 110, 50) == 1) {
+            return pgAtan2();
         }
         return -1;
     }
@@ -1619,11 +1727,19 @@ public final class Cssvalues {
         return -1;
     }
     public static int emitOp(nome.Port.Cells prog, int op, int argc) {
+        // AND THE COUNT RIDES BESIDE THE OPCODE for the four functions
+        // whose arity the name does not settle.
         nome.Port.cellsPush(prog, op);
         if (op == pgMin()) {
             nome.Port.cellsPush(prog, argc);
         }
         if (op == pgMax()) {
+            nome.Port.cellsPush(prog, argc);
+        }
+        if (op == pgHypot()) {
+            nome.Port.cellsPush(prog, argc);
+        }
+        if (op == pgLog()) {
             nome.Port.cellsPush(prog, argc);
         }
         return 0;
@@ -2143,6 +2259,72 @@ public final class Cssvalues {
                     }
                     j += 1;
                 }
+                // And §10.4 to §10.7's twelve.
+                if (op == pgSin()) {
+                    if (evalTrig(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgCos()) {
+                    if (evalTrig(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgTan()) {
+                    if (evalTrig(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgAsin()) {
+                    if (evalArc(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgAcos()) {
+                    if (evalArc(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgAtan()) {
+                    if (evalArc(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgSqrt()) {
+                    if (evalOne(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgExp()) {
+                    if (evalOne(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgPow()) {
+                    if (evalTwo(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgAtan2()) {
+                    if (evalTwo(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgHypot()) {
+                    if (nome.Port.cellsAt(prog, j + 1) != 2) {
+                        return evInvalid();
+                    }
+                    if (evalTwo(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                    j += 1;
+                }
+                if (op == pgLog()) {
+                    if (evalLog(stack, nome.Port.cellsAt(prog, j + 1)) == 0) {
+                        return evInvalid();
+                    }
+                    j += 1;
+                }
                 j += 1;
             }
         }
@@ -2363,6 +2545,171 @@ public final class Cssvalues {
             return 1;
         }
         pushEntry(stack, ta, r);
+        return 1;
+    }
+    public static int mfDown(int v) {
+        // A number from THE VALUE LAYER'S MILLION to `nome.mathfn`'s
+        // 65536, rounded half away from zero in an i64.
+        // 
+        // THE COARSER SCALE IS NOT THE LIMIT HERE, which is worth
+        // saying because it looks like one: 65536 resolves 1.5e-5
+        // where a million resolves 1e-6, and `nome.mathfn`'s own
+        // measured error is 3.8e-4 for a sine and 5.6e-4 for a
+        // logarithm -- twenty times the crossing. SPEC §7.1 rule 1
+        // asks a module that mixes scales to say so and say why: this
+        // one mixes two, and the boundary is these four functions.
+        return mixRat((long) v, (long) Mathfn.mtOne(), (long) one());
+    }
+    public static int mfUp(int v) {
+        // And back.
+        return mixRat((long) v, (long) one(), (long) Mathfn.mtOne());
+    }
+    public static int mfDegDown(int v) {
+        // An angle from DEGREES AT A MILLION -- `ev-angle`'s scale --
+        // to the 64ths of a degree `nome.trig` counts in.
+        return mixRat((long) v, (long) 64, (long) one());
+    }
+    public static int mfDegUp(int v) {
+        // And back.
+        return mixRat((long) v, (long) one(), (long) 64);
+    }
+    public static int evalTrig(nome.Port.Cells stack, int op) {
+        // `sin()`, `cos()` and `tan()`. §10.4: they `compute their
+        // corresponding function by interpreting the result of their
+        // argument as radians`, and a CSS ANGLE converts -- so
+        // `sin(45deg)`, `sin(.125turn)` and `sin(3.14159 / 4)` are one
+        // value. That is the only place in this file where a SORT
+        // chooses a conversion rather than a result.
+        if (nome.Port.cellsLen(stack) < 2) {
+            return 0;
+        }
+        int t = stSort(stack, 1);
+        int v = stValue(stack, 1);
+        popCells(stack, 2);
+        int rad = 0;
+        if (t == evAngle()) {
+            rad = Mathfn.mtToRadians(mfDegDown(v));
+        } else {
+            if (t != evNumber()) {
+                return 0;
+            }
+            rad = mfDown(v);
+        }
+        if (op == pgSin()) {
+            pushEntry(stack, evNumber(), mfUp(Mathfn.mtSin(rad)));
+            return 1;
+        }
+        if (op == pgCos()) {
+            pushEntry(stack, evNumber(), mfUp(Mathfn.mtCos(rad)));
+            return 1;
+        }
+        pushEntry(stack, evNumber(), mfUp(Mathfn.mtTan(rad)));
+        return 1;
+    }
+    public static int evalArc(nome.Port.Cells stack, int op) {
+        // `asin()`, `acos()` and `atan()`: §10.5 says they take a
+        // NUMBER and answer an ANGLE, which is the same boundary read
+        // the other way.
+        if (nome.Port.cellsLen(stack) < 2) {
+            return 0;
+        }
+        int t = stSort(stack, 1);
+        int v = stValue(stack, 1);
+        popCells(stack, 2);
+        if (t != evNumber()) {
+            return 0;
+        }
+        int rad = 0;
+        if (op == pgAsin()) {
+            rad = Mathfn.mtAsin(mfDown(v));
+        }
+        if (op == pgAcos()) {
+            rad = Mathfn.mtAcos(mfDown(v));
+        }
+        if (op == pgAtan()) {
+            rad = Mathfn.mtAtan(mfDown(v));
+        }
+        pushEntry(stack, evAngle(), mfDegUp(Mathfn.mtFromRadians(rad)));
+        return 1;
+    }
+    public static int evalTwo(nome.Port.Cells stack, int op) {
+        // `pow()`, `atan2()` and the two-argument `hypot()`. ALL THREE
+        // TAKE NUMBERS HERE and not lengths, which §10.6 and §10.7 do
+        // allow: a length is carried at a sixty-fourth of a pixel and
+        // crossing THAT to 65536 is a different boundary with a
+        // different domain. Refused rather than answered wrongly, and
+        // recorded in the roadmap as the next step.
+        if (nome.Port.cellsLen(stack) < 4) {
+            return 0;
+        }
+        int ta = stSort(stack, 2);
+        int tb = stSort(stack, 1);
+        int va = stValue(stack, 2);
+        int vb = stValue(stack, 1);
+        popCells(stack, 4);
+        if (ta != evNumber()) {
+            return 0;
+        }
+        if (tb != evNumber()) {
+            return 0;
+        }
+        if (op == pgPow()) {
+            pushEntry(stack, evNumber(), mfUp(Mathfn.mtPow(mfDown(va), mfDown(vb))));
+            return 1;
+        }
+        if (op == pgHypot()) {
+            pushEntry(stack, evNumber(), mfUp(Mathfn.mtHypot2(mfDown(va), mfDown(vb))));
+            return 1;
+        }
+        pushEntry(stack, evAngle(), mfDegUp(Mathfn.mtFromRadians(Mathfn.mtAtan2(mfDown(va), mfDown(vb)))));
+        return 1;
+    }
+    public static int evalOne(nome.Port.Cells stack, int op) {
+        // `sqrt()`, `exp()` and the one-argument `log()`.
+        if (nome.Port.cellsLen(stack) < 2) {
+            return 0;
+        }
+        int t = stSort(stack, 1);
+        int v = stValue(stack, 1);
+        popCells(stack, 2);
+        if (t != evNumber()) {
+            return 0;
+        }
+        if (op == pgSqrt()) {
+            pushEntry(stack, evNumber(), mfUp(Mathfn.mtSqrt(mfDown(v))));
+            return 1;
+        }
+        if (op == pgExp()) {
+            pushEntry(stack, evNumber(), mfUp(Mathfn.mtExp(mfDown(v))));
+            return 1;
+        }
+        pushEntry(stack, evNumber(), mfUp(Mathfn.mtLog(mfDown(v))));
+        return 1;
+    }
+    public static int evalLog(nome.Port.Cells stack, int argc) {
+        // `log(x)` is a natural logarithm and `log(x, b)` is one in
+        // base `b`, which is the whole of §10.7's.
+        if (argc == 1) {
+            return evalOne(stack, pgLog());
+        }
+        if (argc != 2) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(stack) < 4) {
+            return 0;
+        }
+        int ta = stSort(stack, 2);
+        int tb = stSort(stack, 1);
+        int va = stValue(stack, 2);
+        int vb = stValue(stack, 1);
+        popCells(stack, 4);
+        if (ta != evNumber()) {
+            return 0;
+        }
+        if (tb != evNumber()) {
+            return 0;
+        }
+        pushEntry(stack, evNumber(), mfUp(Mathfn.mtLogBase(mfDown(va), mfDown(vb))));
         return 1;
     }
     public static int evalUnary(nome.Port.Cells stack, int op) {

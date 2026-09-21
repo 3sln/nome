@@ -5,6 +5,7 @@ use crate::nome::colornames::*;
 use crate::nome::convert::*;
 use crate::nome::csstokens::*;
 use crate::nome::lu::*;
+use crate::nome::mathfn::*;
 use crate::nome::mix::*;
 
 pub fn one() -> i32 {
@@ -1033,6 +1034,42 @@ pub fn pg_abs() -> i32 {
 pub fn pg_sign() -> i32 {
     return 16;
 }
+pub fn pg_sqrt() -> i32 {
+    return 30;
+}
+pub fn pg_pow() -> i32 {
+    return 31;
+}
+pub fn pg_hypot() -> i32 {
+    return 32;
+}
+pub fn pg_exp() -> i32 {
+    return 33;
+}
+pub fn pg_log() -> i32 {
+    return 34;
+}
+pub fn pg_sin() -> i32 {
+    return 35;
+}
+pub fn pg_cos() -> i32 {
+    return 36;
+}
+pub fn pg_tan() -> i32 {
+    return 37;
+}
+pub fn pg_asin() -> i32 {
+    return 38;
+}
+pub fn pg_acos() -> i32 {
+    return 39;
+}
+pub fn pg_atan() -> i32 {
+    return 40;
+}
+pub fn pg_atan2() -> i32 {
+    return 41;
+}
 pub(crate) fn is_round(op: i32) -> i32 {
     if op < pg_round_nearest() {
         return 0;
@@ -1045,6 +1082,40 @@ pub(crate) fn is_round(op: i32) -> i32 {
 pub(crate) fn arity_of(op: i32) -> i32 {
     // How many arguments a fixed-arity function takes, or 0 for one
     // that takes as many as it is given.
+    if op == pg_sqrt() {
+        return 1;
+    }
+    if op == pg_exp() {
+        return 1;
+    }
+    if op == pg_sin() {
+        return 1;
+    }
+    if op == pg_cos() {
+        return 1;
+    }
+    if op == pg_tan() {
+        return 1;
+    }
+    if op == pg_asin() {
+        return 1;
+    }
+    if op == pg_acos() {
+        return 1;
+    }
+    if op == pg_atan() {
+        return 1;
+    }
+    if op == pg_pow() {
+        return 2;
+    }
+    if op == pg_atan2() {
+        return 2;
+    }
+    // `log()` TAKES ONE ARGUMENT OR TWO and `hypot()` takes as many
+    // as it is given, so both count rather than declare -- which is
+    // what a zero means here and is why their argument count rides
+    // in the program beside them.
     if is_round(op) == 1 {
         return 2;
     }
@@ -1321,6 +1392,44 @@ pub(crate) fn math_name(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 
     }
     if word_is(b, toks, i, 5, 1) == 1 {
         return pg_round_nearest();
+    }
+    // And §10.4 to §10.7's twelve, every one of which fits the
+    // four- and five-code-point helpers this file already has.
+    if fn_name_is(b, toks, i, 4, 115, 113, 114, 116) == 1 {
+        return pg_sqrt();
+    }
+    if fn_name_is(b, toks, i, 3, 112, 111, 119, -1) == 1 {
+        return pg_pow();
+    }
+    if fn_name_is5(b, toks, i, 104, 121, 112, 111, 116) == 1 {
+        return pg_hypot();
+    }
+    if fn_name_is(b, toks, i, 3, 101, 120, 112, -1) == 1 {
+        return pg_exp();
+    }
+    if fn_name_is(b, toks, i, 3, 108, 111, 103, -1) == 1 {
+        return pg_log();
+    }
+    if fn_name_is(b, toks, i, 3, 115, 105, 110, -1) == 1 {
+        return pg_sin();
+    }
+    if fn_name_is(b, toks, i, 3, 99, 111, 115, -1) == 1 {
+        return pg_cos();
+    }
+    if fn_name_is(b, toks, i, 3, 116, 97, 110, -1) == 1 {
+        return pg_tan();
+    }
+    if fn_name_is(b, toks, i, 4, 97, 115, 105, 110) == 1 {
+        return pg_asin();
+    }
+    if fn_name_is(b, toks, i, 4, 97, 99, 111, 115) == 1 {
+        return pg_acos();
+    }
+    if fn_name_is(b, toks, i, 4, 97, 116, 97, 110) == 1 {
+        return pg_atan();
+    }
+    if fn_name_is5(b, toks, i, 97, 116, 97, 110, 50) == 1 {
+        return pg_atan2();
     }
     return -1;
 }
@@ -1621,11 +1730,19 @@ pub(crate) fn delim_op(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     return -1;
 }
 pub(crate) fn emit_op(mut prog: &mut crate::port::Cells, op: i32, argc: i32) -> i32 {
+    // AND THE COUNT RIDES BESIDE THE OPCODE for the four functions
+    // whose arity the name does not settle.
     crate::port::cells_push(prog, op);
     if op == pg_min() {
         crate::port::cells_push(prog, argc);
     }
     if op == pg_max() {
+        crate::port::cells_push(prog, argc);
+    }
+    if op == pg_hypot() {
+        crate::port::cells_push(prog, argc);
+    }
+    if op == pg_log() {
         crate::port::cells_push(prog, argc);
     }
     return 0;
@@ -2145,6 +2262,72 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                 }
                 j += 1;
             }
+            // And §10.4 to §10.7's twelve.
+            if op == pg_sin() {
+                if eval_trig(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_cos() {
+                if eval_trig(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_tan() {
+                if eval_trig(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_asin() {
+                if eval_arc(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_acos() {
+                if eval_arc(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_atan() {
+                if eval_arc(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_sqrt() {
+                if eval_one(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_exp() {
+                if eval_one(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_pow() {
+                if eval_two(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_atan2() {
+                if eval_two(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_hypot() {
+                if crate::port::cells_at(prog, j + 1) != 2 {
+                    return ev_invalid();
+                }
+                if eval_two(stack, op) == 0 {
+                    return ev_invalid();
+                }
+                j += 1;
+            }
+            if op == pg_log() {
+                if eval_log(stack, crate::port::cells_at(prog, j + 1)) == 0 {
+                    return ev_invalid();
+                }
+                j += 1;
+            }
             j += 1;
         }
     }
@@ -2365,6 +2548,171 @@ pub(crate) fn eval_modrem(mut stack: &mut crate::port::Cells, floored: i32) -> i
         return 1;
     }
     push_entry(stack, ta, r);
+    return 1;
+}
+pub(crate) fn mf_down(v: i32) -> i32 {
+    // A number from THE VALUE LAYER'S MILLION to `nome.mathfn`'s
+    // 65536, rounded half away from zero in an i64.
+    // 
+    // THE COARSER SCALE IS NOT THE LIMIT HERE, which is worth
+    // saying because it looks like one: 65536 resolves 1.5e-5
+    // where a million resolves 1e-6, and `nome.mathfn`'s own
+    // measured error is 3.8e-4 for a sine and 5.6e-4 for a
+    // logarithm -- twenty times the crossing. SPEC §7.1 rule 1
+    // asks a module that mixes scales to say so and say why: this
+    // one mixes two, and the boundary is these four functions.
+    return mix_rat(v as i64, mt_one() as i64, one() as i64);
+}
+pub(crate) fn mf_up(v: i32) -> i32 {
+    // And back.
+    return mix_rat(v as i64, one() as i64, mt_one() as i64);
+}
+pub(crate) fn mf_deg_down(v: i32) -> i32 {
+    // An angle from DEGREES AT A MILLION -- `ev-angle`'s scale --
+    // to the 64ths of a degree `nome.trig` counts in.
+    return mix_rat(v as i64, 64 as i64, one() as i64);
+}
+pub(crate) fn mf_deg_up(v: i32) -> i32 {
+    // And back.
+    return mix_rat(v as i64, one() as i64, 64 as i64);
+}
+pub(crate) fn eval_trig(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
+    // `sin()`, `cos()` and `tan()`. §10.4: they `compute their
+    // corresponding function by interpreting the result of their
+    // argument as radians`, and a CSS ANGLE converts -- so
+    // `sin(45deg)`, `sin(.125turn)` and `sin(3.14159 / 4)` are one
+    // value. That is the only place in this file where a SORT
+    // chooses a conversion rather than a result.
+    if crate::port::cells_len(stack) < 2 {
+        return 0;
+    }
+    let t: i32 = st_sort(stack, 1);
+    let v: i32 = st_value(stack, 1);
+    pop_cells(stack, 2);
+    let mut rad: i32 = 0;
+    if t == ev_angle() {
+        rad = mt_to_radians(mf_deg_down(v));
+    } else {
+        if t != ev_number() {
+            return 0;
+        }
+        rad = mf_down(v);
+    }
+    if op == pg_sin() {
+        push_entry(stack, ev_number(), mf_up(mt_sin(rad)));
+        return 1;
+    }
+    if op == pg_cos() {
+        push_entry(stack, ev_number(), mf_up(mt_cos(rad)));
+        return 1;
+    }
+    push_entry(stack, ev_number(), mf_up(mt_tan(rad)));
+    return 1;
+}
+pub(crate) fn eval_arc(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
+    // `asin()`, `acos()` and `atan()`: §10.5 says they take a
+    // NUMBER and answer an ANGLE, which is the same boundary read
+    // the other way.
+    if crate::port::cells_len(stack) < 2 {
+        return 0;
+    }
+    let t: i32 = st_sort(stack, 1);
+    let v: i32 = st_value(stack, 1);
+    pop_cells(stack, 2);
+    if t != ev_number() {
+        return 0;
+    }
+    let mut rad: i32 = 0;
+    if op == pg_asin() {
+        rad = mt_asin(mf_down(v));
+    }
+    if op == pg_acos() {
+        rad = mt_acos(mf_down(v));
+    }
+    if op == pg_atan() {
+        rad = mt_atan(mf_down(v));
+    }
+    push_entry(stack, ev_angle(), mf_deg_up(mt_from_radians(rad)));
+    return 1;
+}
+pub(crate) fn eval_two(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
+    // `pow()`, `atan2()` and the two-argument `hypot()`. ALL THREE
+    // TAKE NUMBERS HERE and not lengths, which §10.6 and §10.7 do
+    // allow: a length is carried at a sixty-fourth of a pixel and
+    // crossing THAT to 65536 is a different boundary with a
+    // different domain. Refused rather than answered wrongly, and
+    // recorded in the roadmap as the next step.
+    if crate::port::cells_len(stack) < 4 {
+        return 0;
+    }
+    let ta: i32 = st_sort(stack, 2);
+    let tb: i32 = st_sort(stack, 1);
+    let va: i32 = st_value(stack, 2);
+    let vb: i32 = st_value(stack, 1);
+    pop_cells(stack, 4);
+    if ta != ev_number() {
+        return 0;
+    }
+    if tb != ev_number() {
+        return 0;
+    }
+    if op == pg_pow() {
+        push_entry(stack, ev_number(), mf_up(mt_pow(mf_down(va), mf_down(vb))));
+        return 1;
+    }
+    if op == pg_hypot() {
+        push_entry(stack, ev_number(), mf_up(mt_hypot2(mf_down(va), mf_down(vb))));
+        return 1;
+    }
+    push_entry(stack, ev_angle(), mf_deg_up(mt_from_radians(mt_atan2(mf_down(va), mf_down(vb)))));
+    return 1;
+}
+pub(crate) fn eval_one(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
+    // `sqrt()`, `exp()` and the one-argument `log()`.
+    if crate::port::cells_len(stack) < 2 {
+        return 0;
+    }
+    let t: i32 = st_sort(stack, 1);
+    let v: i32 = st_value(stack, 1);
+    pop_cells(stack, 2);
+    if t != ev_number() {
+        return 0;
+    }
+    if op == pg_sqrt() {
+        push_entry(stack, ev_number(), mf_up(mt_sqrt(mf_down(v))));
+        return 1;
+    }
+    if op == pg_exp() {
+        push_entry(stack, ev_number(), mf_up(mt_exp(mf_down(v))));
+        return 1;
+    }
+    push_entry(stack, ev_number(), mf_up(mt_log(mf_down(v))));
+    return 1;
+}
+pub(crate) fn eval_log(mut stack: &mut crate::port::Cells, argc: i32) -> i32 {
+    // `log(x)` is a natural logarithm and `log(x, b)` is one in
+    // base `b`, which is the whole of §10.7's.
+    if argc == 1 {
+        return eval_one(stack, pg_log());
+    }
+    if argc != 2 {
+        return 0;
+    }
+    if crate::port::cells_len(stack) < 4 {
+        return 0;
+    }
+    let ta: i32 = st_sort(stack, 2);
+    let tb: i32 = st_sort(stack, 1);
+    let va: i32 = st_value(stack, 2);
+    let vb: i32 = st_value(stack, 1);
+    pop_cells(stack, 4);
+    if ta != ev_number() {
+        return 0;
+    }
+    if tb != ev_number() {
+        return 0;
+    }
+    push_entry(stack, ev_number(), mf_up(mt_log_base(mf_down(va), mf_down(vb))));
     return 1;
 }
 pub(crate) fn eval_unary(mut stack: &mut crate::port::Cells, op: i32) -> i32 {

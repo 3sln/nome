@@ -427,10 +427,6 @@ def main():
                 defer("`color-mix()`, which needs the conversions")
             elif LIGHT_DARK.search(got):
                 defer("`light-dark()`, which needs the used colour scheme")
-            elif EXPONENT.search(got):
-                defer("an exponential or trigonometric math function, which"
-                      " `nome.mathfn` has and the shunting yard does not"
-                      " call")
             else:
                 row = {"in": got, "want": want}
                 if eps:

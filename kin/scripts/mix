@@ -21,7 +21,7 @@ trap 'rm -rf "$work"' EXIT
 # AND `nome.cssvalues`, for one law: that the four mask bits this module writes
 # are the four the parser writes. Two modules agreeing on a number by each
 # having written it down is a coincidence with a short life.
-for m in mix convert cxtable pow lu cells limits csstokens cssvalues \
+for m in mix convert cxtable pow lu cells limits csstokens cssvalues mathfn trig trigtable \
          colornames dom tags tree tokens entities cssparse selectors \
          registry slots; do
   mkdir -p "$work/$m"

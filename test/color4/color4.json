@@ -44402,6 +44402,55 @@
 "eps": 0.01
 },
 {
+"in": "hsl(from hsl(50 50 50) h s calc((sin(l) + 1) * 50))",
+"want": [
+"color(srgb 0.553 0.492 0.184)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(50 50 50) h s calc((sin(sin(l)) + 1) * 50))",
+"want": [
+"color(srgb 0.555 0.494 0.185)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(50 50 50) h s calc((sin(asin(sin(l))) + 1) * 50))",
+"want": [
+"color(srgb 0.553 0.492 0.184)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(50 50 50) h s calc((sin(clamp(0, l, 50)) + 1) * 50))",
+"want": [
+"color(srgb 0.553 0.492 0.184)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(50 50 50) h s calc((sin(l * 1) + 1) * 50))",
+"want": [
+"color(srgb 0.553 0.492 0.184)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(50 50 50) h s calc((sin(l * (50rad / 50)) + 1) * 50))",
+"want": [
+"color(srgb 0.553 0.492 0.184)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(50 50 50) h s calc((sin(l * (50rad / (50deg * (180 / pi)))) + 1) * 50))",
+"want": [
+"color(srgb 0.553 0.492 0.184)"
+],
+"eps": 0.01
+},
+{
 "in": "hsl(from hsl(from rebeccapurple h s l / calc(alpha + 0.5)) h s l / calc(alpha - 0.5))",
 "want": [
 "color(srgb 0.4 0.2 0.6 / 0.5)"
@@ -51402,6 +51451,41 @@
 "eps": 0.02
 },
 {
+"in": "hsl(from hsl(200 50 50) h s calc(l + sin(3) * 100))",
+"want": [
+"color(srgb 0.46168 0.700933 0.82056)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(200 50 50) h s calc(sin(pi / 4) * 100))",
+"want": [
+"color(srgb 0.56066 0.755922 0.853553)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(200 50 50) h s calc((sin(50) + 2) * 20))",
+"want": [
+"color(srgb 0.173763 0.405446 0.521288)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(200 50 50) h s calc((sin(l) + 2) * 20))",
+"want": [
+"color(srgb 0.173763 0.405446 0.521288)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from green pow(l, 1) c h)",
+"want": [
+"oklch(0.519752 0.176858 142.4953)"
+],
+"eps": 0.01
+},
+{
 "in": "rgb(none none none)",
 "want": [
 "color(srgb none none none)"
@@ -52195,80 +52279,6 @@
 "in": "light-dark(color-mix(in srgb, rgb(from rebeccapurple none g b), rebeccapurple), color-mix(in srgb, rgb(from rebeccapurple none g b), rebeccapurple))",
 "want": [
 "color(srgb 0.4 0.2 0.6)"
-]
-}
-],
-"an exponential or trigonometric math function, which `nome.mathfn` has and the shunting yard does not call": [
-{
-"in": "hsl(from hsl(50 50 50) h s calc((sin(l) + 1) * 50))",
-"want": [
-"color(srgb 0.553 0.492 0.184)"
-]
-},
-{
-"in": "hsl(from hsl(50 50 50) h s calc((sin(sin(l)) + 1) * 50))",
-"want": [
-"color(srgb 0.555 0.494 0.185)"
-]
-},
-{
-"in": "hsl(from hsl(50 50 50) h s calc((sin(asin(sin(l))) + 1) * 50))",
-"want": [
-"color(srgb 0.553 0.492 0.184)"
-]
-},
-{
-"in": "hsl(from hsl(50 50 50) h s calc((sin(clamp(0, l, 50)) + 1) * 50))",
-"want": [
-"color(srgb 0.553 0.492 0.184)"
-]
-},
-{
-"in": "hsl(from hsl(50 50 50) h s calc((sin(l * 1) + 1) * 50))",
-"want": [
-"color(srgb 0.553 0.492 0.184)"
-]
-},
-{
-"in": "hsl(from hsl(50 50 50) h s calc((sin(l * (50rad / 50)) + 1) * 50))",
-"want": [
-"color(srgb 0.553 0.492 0.184)"
-]
-},
-{
-"in": "hsl(from hsl(50 50 50) h s calc((sin(l * (50rad / (50deg * (180 / pi)))) + 1) * 50))",
-"want": [
-"color(srgb 0.553 0.492 0.184)"
-]
-},
-{
-"in": "hsl(from hsl(200 50 50) h s calc(l + sin(3) * 100))",
-"want": [
-"color(srgb 0.46168 0.700933 0.82056)"
-]
-},
-{
-"in": "hsl(from hsl(200 50 50) h s calc(sin(pi / 4) * 100))",
-"want": [
-"color(srgb 0.56066 0.755922 0.853553)"
-]
-},
-{
-"in": "hsl(from hsl(200 50 50) h s calc((sin(50) + 2) * 20))",
-"want": [
-"color(srgb 0.173763 0.405446 0.521288)"
-]
-},
-{
-"in": "hsl(from hsl(200 50 50) h s calc((sin(l) + 2) * 20))",
-"want": [
-"color(srgb 0.173763 0.405446 0.521288)"
-]
-},
-{
-"in": "oklch(from green pow(l, 1) c h)",
-"want": [
-"oklch(0.519752 0.176858 142.4953)"
 ]
 }
 ],
