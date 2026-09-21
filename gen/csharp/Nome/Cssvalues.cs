@@ -2648,12 +2648,17 @@ public static class Cssvalues {
         return 1;
     }
     internal static int EvalTwo(nome.Port.Cells stack, int op) {
-        // `pow()` and `atan2()`. BOTH
-        // TAKE NUMBERS HERE and not lengths, which §10.6 and §10.7 do
-        // allow: a length is carried at a sixty-fourth of a pixel and
-        // crossing THAT to 65536 is a different boundary with a
-        // different domain. Refused rather than answered wrongly, and
-        // recorded in the roadmap as the next step.
+        // `pow()` and `atan2()`, which differ in one thing that
+        // matters: `pow()` IS NOT SCALE-FREE and `atan2()` IS.
+        // 
+        // `pow(a, b)` raises a number to a number and both have to
+        // cross to `nome.mathfn`'s 65536, because an exponent has no
+        // unit to be homogeneous in. `atan2(y, x)` reads an ANGLE OFF
+        // A RATIO -- `tg-atan2` bisects against the sine table on the
+        // sign of a cross product, which does not care how large the
+        // two are, only how they compare -- so its arguments go
+        // through in whatever scale they arrived in, and §10.5's
+        // `atan2(1px, 1px)` is a quarter of a right angle exactly.
         if (nome.Port.CellsLen(stack) < 4) {
             return 0;
         }
@@ -2662,10 +2667,17 @@ public static class Cssvalues {
         int va = StValue(stack, 2);
         int vb = StValue(stack, 1);
         PopCells(stack, 4);
-        if (ta != EvNumber()) {
+        // AND THE TWO SORTS MUST MATCH, which is the same rule
+        // `hypot()` keeps: a ratio of a length to a number is not
+        // an angle.
+        if (ta != tb) {
             return 0;
         }
-        if (tb != EvNumber()) {
+        if (op == PgAtan2()) {
+            PushEntry(stack, EvAngle(), ClampSort(EvAngle(), MfDegUp(Mathfn.MtFromRadians(Mathfn.MtAtan2(va, vb)))));
+            return 1;
+        }
+        if (ta != EvNumber()) {
             return 0;
         }
         // AND A NEGATIVE BASE RAISED TO A FRACTION IS A REFUSAL,
@@ -2683,8 +2695,7 @@ public static class Cssvalues {
             PushEntry(stack, EvNumber(), MfUp(Mathfn.MtPow(MfDown(va), MfDown(vb))));
             return 1;
         }
-        PushEntry(stack, EvAngle(), MfDegUp(Mathfn.MtFromRadians(Mathfn.MtAtan2(MfDown(va), MfDown(vb)))));
-        return 1;
+        return 0;
     }
     internal static int EvalOne(nome.Port.Cells stack, int op) {
         // `sqrt()`, `exp()` and the one-argument `log()`.
@@ -2729,23 +2740,36 @@ public static class Cssvalues {
         // `mt-hypot-add` rather than built into a list, because this
         // stack holds sort-and-value PAIRS and there is no arena here
         // to unpack them into.
+        // AND IT IS SCALE-FREE, so there is no crossing here at all:
+        // `hypot` is homogeneous of degree one, so the sum of squares
+        // and its root can be taken in WHATEVER SCALE the arguments
+        // arrived in and the answer is in that scale too. That is why
+        // a LENGTH goes through -- §10.7's own example is
+        // `hypot(30px, 40px)` resolving to `50px`, and at a
+        // sixty-fourth of a pixel that is exact -- and it is also
+        // fifteen times MORE accurate for a number than crossing to
+        // 65536 and back would have been.
+        // 
+        // ONE SORT FOR ALL OF THEM, which is what §10.7 means by `its
+        // arguments`: a length and a number have no common square.
         if (argc < 1) {
             return 0;
         }
         if (nome.Port.CellsLen(stack) < (2 * argc)) {
             return 0;
         }
+        int sort = StSort(stack, argc);
         long acc = (long) 0;
         int i = 0;
         while (i < argc) {
-            if (StSort(stack, argc - i) != EvNumber()) {
+            if (StSort(stack, argc - i) != sort) {
                 return 0;
             }
-            acc = Mathfn.MtHypotAdd(acc, MfDown(StValue(stack, argc - i)));
+            acc = Mathfn.MtHypotAdd(acc, StValue(stack, argc - i));
             i += 1;
         }
         PopCells(stack, 2 * argc);
-        PushEntry(stack, EvNumber(), MfUp(Mathfn.MtHypotRoot(acc)));
+        PushEntry(stack, sort, ClampSort(sort, Mathfn.MtHypotRoot(acc)));
         return 1;
     }
     internal static int EvalLog(nome.Port.Cells stack, int argc) {

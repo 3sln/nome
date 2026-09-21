@@ -273,6 +273,63 @@ func main() {
 			pass++
 		}
 	}
+	// ------------------------ CSS Values 4 §10.6 and §10.7's two that
+	// ARE SCALE-FREE, which is why a LENGTH goes through them.
+	//
+	// `hypot()` is homogeneous of degree one and `atan2()` reads an
+	// angle off a ratio, so both can be taken in whatever scale their
+	// arguments arrived in -- a sixty-fourth of a pixel for a length,
+	// a million for a number -- and neither crosses to `nome.mathfn`'s
+	// 65536 at all. `pow()` cannot: an exponent has no unit to be
+	// homogeneous in.
+	//
+	// THE FIRST ROW IS css-values-4 §10.7's OWN EXAMPLE, and it is
+	// exact: `hypot(30px, 40px)` resolves to `50px`, which at a
+	// sixty-fourth is 3200 and not 3199 or 3201.
+	{
+		lctx := context(16*64, 100*64, 200*64, 100*64)
+		for _, r := range []struct {
+			src  string
+			kind int32
+			want int32
+		}{
+			{"hypot(30px, 40px)", cssvalues.EvLength(), 50 * 64},
+			{"hypot(3px, 4px)", cssvalues.EvLength(), 5 * 64},
+			{"hypot(1px, 2px, 2px)", cssvalues.EvLength(), 3 * 64},
+			{"hypot(5px)", cssvalues.EvLength(), 5 * 64},
+			{"hypot(3, 4)", cssvalues.EvNumber(), 5 * 1000000},
+			{"atan2(1px, 1px)", cssvalues.EvAngle(), 45 * 1000000},
+			{"atan2(1, 1)", cssvalues.EvAngle(), 45 * 1000000},
+			{"atan2(-1px, 0px)", cssvalues.EvAngle(), -90 * 1000000},
+		} {
+			t, v, okr := resolve(r.src, lctx)
+			d := v - r.want
+			if d < 0 {
+				d = -d
+			}
+			if !okr || t != r.kind || d > 1 {
+				note("scale-free", r.src, show(r.kind, r.want),
+					show(t, v))
+			} else {
+				pass++
+			}
+		}
+		// AND A MIXTURE IS A REFUSAL, which is the other half of the
+		// same rule: a ratio of a length to a number is not an angle,
+		// and a length and a number have no common square.
+		for _, src := range []string{"hypot(1px, 2)", "atan2(1px, 1)",
+			"hypot(1px, 2deg)"} {
+			if _, _, okr := resolve(src, lctx); okr {
+				note("scale-free", src, "a refusal", "a value")
+			} else {
+				pass++
+			}
+		}
+		fmt.Printf("  hypot() and atan2() are scale-free, so a length"+
+			" goes through both -- hypot(30px, 40px) is 50px exactly"+
+			" -- and a mixture of sorts is a refusal\n")
+	}
+
 	total := pass + fail
 	fmt.Printf("  lengths: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

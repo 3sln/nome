@@ -2847,12 +2847,17 @@ func evalArc(stack *port.Cells, op int32) int32 {
 }
 
 func evalTwo(stack *port.Cells, op int32) int32 {
-	// `pow()` and `atan2()`. BOTH
-	// TAKE NUMBERS HERE and not lengths, which §10.6 and §10.7 do
-	// allow: a length is carried at a sixty-fourth of a pixel and
-	// crossing THAT to 65536 is a different boundary with a
-	// different domain. Refused rather than answered wrongly, and
-	// recorded in the roadmap as the next step.
+	// `pow()` and `atan2()`, which differ in one thing that
+	// matters: `pow()` IS NOT SCALE-FREE and `atan2()` IS.
+	//
+	// `pow(a, b)` raises a number to a number and both have to
+	// cross to `nome.mathfn`'s 65536, because an exponent has no
+	// unit to be homogeneous in. `atan2(y, x)` reads an ANGLE OFF
+	// A RATIO -- `tg-atan2` bisects against the sine table on the
+	// sign of a cross product, which does not care how large the
+	// two are, only how they compare -- so its arguments go
+	// through in whatever scale they arrived in, and §10.5's
+	// `atan2(1px, 1px)` is a quarter of a right angle exactly.
 	if port.CellsLen(stack) < 4 {
 		return 0
 	}
@@ -2861,10 +2866,17 @@ func evalTwo(stack *port.Cells, op int32) int32 {
 	var va int32 = stValue(stack, 2)
 	var vb int32 = stValue(stack, 1)
 	popCells(stack, 4)
-	if ta != EvNumber() {
+	// AND THE TWO SORTS MUST MATCH, which is the same rule
+	// `hypot()` keeps: a ratio of a length to a number is not
+	// an angle.
+	if ta != tb {
 		return 0
 	}
-	if tb != EvNumber() {
+	if op == PgAtan2() {
+		pushEntry(stack, EvAngle(), clampSort(EvAngle(), mfDegUp(mathfn.MtFromRadians(mathfn.MtAtan2(va, vb)))))
+		return 1
+	}
+	if ta != EvNumber() {
 		return 0
 	}
 	// AND A NEGATIVE BASE RAISED TO A FRACTION IS A REFUSAL,
@@ -2882,8 +2894,7 @@ func evalTwo(stack *port.Cells, op int32) int32 {
 		pushEntry(stack, EvNumber(), mfUp(mathfn.MtPow(mfDown(va), mfDown(vb))))
 		return 1
 	}
-	pushEntry(stack, EvAngle(), mfDegUp(mathfn.MtFromRadians(mathfn.MtAtan2(mfDown(va), mfDown(vb)))))
-	return 1
+	return 0
 }
 
 func evalOne(stack *port.Cells, op int32) int32 {
@@ -2930,23 +2941,36 @@ func evalHypot(stack *port.Cells, argc int32) int32 {
 	// `mt-hypot-add` rather than built into a list, because this
 	// stack holds sort-and-value PAIRS and there is no arena here
 	// to unpack them into.
+	// AND IT IS SCALE-FREE, so there is no crossing here at all:
+	// `hypot` is homogeneous of degree one, so the sum of squares
+	// and its root can be taken in WHATEVER SCALE the arguments
+	// arrived in and the answer is in that scale too. That is why
+	// a LENGTH goes through -- §10.7's own example is
+	// `hypot(30px, 40px)` resolving to `50px`, and at a
+	// sixty-fourth of a pixel that is exact -- and it is also
+	// fifteen times MORE accurate for a number than crossing to
+	// 65536 and back would have been.
+	//
+	// ONE SORT FOR ALL OF THEM, which is what §10.7 means by `its
+	// arguments`: a length and a number have no common square.
 	if argc < 1 {
 		return 0
 	}
 	if port.CellsLen(stack) < (2 * argc) {
 		return 0
 	}
+	var sort int32 = stSort(stack, argc)
 	var acc int64 = int64(0)
 	var i int32 = 0
 	for i < argc {
-		if stSort(stack, argc-i) != EvNumber() {
+		if stSort(stack, argc-i) != sort {
 			return 0
 		}
-		acc = mathfn.MtHypotAdd(acc, mfDown(stValue(stack, argc-i)))
+		acc = mathfn.MtHypotAdd(acc, stValue(stack, argc-i))
 		i += 1
 	}
 	popCells(stack, 2*argc)
-	pushEntry(stack, EvNumber(), mfUp(mathfn.MtHypotRoot(acc)))
+	pushEntry(stack, sort, clampSort(sort, mathfn.MtHypotRoot(acc)))
 	return 1
 }
 
