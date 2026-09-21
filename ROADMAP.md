@@ -2134,7 +2134,12 @@ live with it.
           both signs and both ends, so `check`'s expected literal moved
           in one field and all four arms moved with it. **FOURTEEN
           MUTATIONS, FIVE SURVIVORS, ALL FIVE WITH A REASON** — see D441,
-          and D442 for the SPEC gap the first of them found.
+          and D442 for the SPEC gap the first of them found. **AND IT IS
+          NOT THE CUBE ROOT THE CONVERSIONS WILL CALL**, which D446 found
+          afterwards: 65536 is `nome.pow`'s scale and a colour needs
+          fifteen times finer. It is the module's own completion and the
+          identity probe's, and the line below is where the conversions'
+          cube root goes.
         - [x] **The matrices and the white points**, generated and
           committed per §7.1 rule 3 — `kin/scripts/cxtable.py` writes
           `kin/cxtable.kin`, `bb tables` proves the committed file is
@@ -2157,12 +2162,47 @@ live with it.
             lists yet, because nothing calls it and an unreferenced
             module in four languages is four warnings rather than a
             proof. It joins when the conversions module does.
+        - [ ] **A SCALE FOR THE CONVERSIONS, WHICH IS NOT 65536** — the
+          thing D436 missed, and the thing everything below now waits on.
+          `nome.pow` works at 65536 because `nome.trig` does, so a
+          gradient mixing them needs no conversion. **A COLOUR NEEDS
+          FIFTEEN TIMES FINER**, and Chrome says so rather than anyone
+          here guessing: asked for `color-mix(in lab, red, blue)` it
+          answers `lab(41.9277 74.5607 -21.0676)` and for
+          `color-mix(in display-p3, red, blue)`
+          `color(display-p3 0.458734 0.100055 0.549017)` — **six
+          significant digits**, so a component's last printed place is
+          1e-6 and L's is 1e-4. At 65536 a component resolves to 1.5e-5
+          and `L = 116·cbrt(t) − 16` resolves to 1.8e-3: fifteen times
+          and seventeen times too coarse, BEFORE any accumulated error.
+          See D446. The same bound governs painting, which is the caller
+          that is not going away: a 16-bit PDF sample is 1.5e-5.
+          - [ ] **A cube root at that scale, which `po-cbrt`'s shape
+            cannot reach.** `po-root3` takes the cube root of `v · one ·
+            one` in an i64, so the scale and the domain trade against
+            each other: 2^20 leaves a domain of 8, and 2^24 leaves one of
+            0.002. Past 2^20 the comparison has to be split — `q =
+            round(r·r / one)` and then `q · r` against `v · one`, one
+            rounding rather than none, whose error is `1/(6·value^(1/3))`
+            of a unit and so is SMALLER for the dark colours where a
+            relative error would matter most.
           - [ ] The transfer functions — sRGB's 2.4 power and its linear
             foot, ProPhoto's 1.8, Rec.2020's alpha and beta — are
-            arithmetic rather than a table and wait on `po-pow`'s domain
-            the way the cube root did. §7.1 rule 6 governs, and `po-pow`
-            takes a base at most one, which a transfer function's
-            argument is and its INVERSE's argument is not.
+            arithmetic rather than a table and wait on BOTH the domain
+            and the scale. §7.1 rule 6 governs the first: `po-pow` takes
+            a base at most one, which a transfer function's argument is
+            and its INVERSE's argument is not. The second is worse, since
+            a logarithm and an exponential made of sixteen rounded
+            multiplies are worth 0.000238 at 65536 — the ALGORITHM's
+            limit and not the scale's, so a wider scale needs a longer
+            chain in an i64 rather than the same chain scaled up.
+          - [ ] **And the gate bounds rather than settles**, which is now
+            a decision and not a hope: Chrome's six digits come out of
+            binary floating point, and matching them exactly would be
+            matching a float's rounding — the trap D375 names and the one
+            the four `lab()` rounding laws already refused. What is owed
+            is a STATED bound per channel, measured against Chrome, in
+            the same breath as the domain (§7.1 rules 5 and 6).
       - [ ] The four genuinely fuzzy files — `color-mix()`, relative
         colour syntax, powerless components, and the `-none` file whose
         678 rows are the first two — which need the conversions AND a
@@ -5243,6 +5283,7 @@ would rather kin stayed still).
 | [ ] | D443 | THE MATRICES ARE DERIVED FROM CHROMATICITIES IN EXACT RATIONALS, BECAUSE A MATRIX COPIED FROM SAMPLE CODE IS A NUMBER NOBODY HERE CAN CHECK | css-color-4 §10 names each colour space by its PRIMARIES AND ITS WHITE POINT and §14 prints matrices in sample code as a convenience. The normative part is the chromaticities, so `kin/scripts/cxtable.py` takes those and derives all sixteen matrices -- the primaries as columns, scaled so a full signal lands exactly on the white point, then inverted by the adjugate. IN `fractions.Fraction` AND NOT IN FLOATING POINT: every chromaticity is a terminating decimal, every operation is rational, and there is exactly one rounding, at the end, half away from zero per §7.1 rule 4. Two machines cannot disagree about a Fraction, which is the whole argument for rule 3's generated-and-committed. THE SCALE IS 2^28: the largest entry is 3.2410 (XYZ to linear sRGB), which leaves three bits of headroom in an i32, and a power of two divides exactly where a decimal scale would round twice. TWO MATRICES ARE COPIED AND SAY SO -- OKLab's pair is FITTED rather than derived, chosen by Ottosson to make the space behave, so §14.3's constants are the data and there is nothing to derive them from. Their INVERSES are derived here rather than copied beside them, so that a round trip is a law and not a coincidence of two listings |
 | [ ] | D444 | A GENERATED TABLE THAT REGENERATES TO ITSELF PROVES NOTHING, SO THE LUMINANCE ROW IS THE ONE NUMBER THE GATE DID NOT DERIVE | `bb tables` diffs the committed `cxtable.kin` against what the generator writes, which catches a hand edit and NOTHING ELSE: a generator with a transposed index, a white point taken from the wrong illuminant or an inverse taken of the wrong matrix writes a file that regenerates to itself forever. So `bb cxtable` asks the questions a diff cannot. A forward and an inverse multiply to the identity within TWO UNITS of 2^28. A full signal on all three primaries lands on the space's own white point within ONE unit, which is the step a wrong illuminant breaks and which no round trip would notice, since a wrong white is wrong in both directions equally. Bradford carries each white point to the other within one unit. AND THE MIDDLE ROW OF EVERY LINEAR-TO-XYZ MATRIX IS THE SPACE'S LUMINANCE COEFFICIENTS -- 0.2126 0.7152 0.0722 for BT.709, 0.2627 0.6780 0.0593 for BT.2020 -- which their standards print NORMATIVELY and without ever mentioning a matrix. That is the only right answer in the gate that did not come from this repository, and it is what a transposition cannot survive, because the Y row of a transposed matrix is a column of X, Y and Z contributions and looks nothing like a luminance. THE TOLERANCE IS FOUR DECIMALS AND SAYS WHY: two of the five spaces publish their coefficients normatively at four places and three are quoted at four places from a matrix that was itself derived, so four places is all the law can honestly claim -- and four places is two thousand times finer than a transposition |
 | [ ] | D445 | OKLAB'S PUBLISHED CONSTANTS DO NOT SUM TO ONE, AND THAT IS RECORDED RATHER THAN CORRECTED | §14.3 prints Ottosson's LMS-to-OKLab matrix to ten decimal places, and its first row sums to 0.9999999935. So WHITE'S L IS SHORT BY SEVEN PARTS IN A THOUSAND MILLION before any rounding in this repository, and the exact inverse of the printed matrix has a first column of 1.0000000075 rather than of one. The gate measures both and asserts them as facts: a matrix and its inverse agree to two units of 2^28 for every pair here EXCEPT OKLab's, whose tolerance is the twenty-five the published precision forces. A GENERATOR THAT IMPROVED THE CONSTANTS -- renormalising the row, or re-fitting -- would be answering a question css-color-4 has already answered, and the answer a browser gives is the one computed from the printed constants. D375's rule points the other way this once: the specification IS the authority here, because the matrix is a choice and not a derivation, and a choice printed to ten places is the whole of the choice |
+| [ ] | D446 | 65536 IS TOO COARSE FOR A COLOUR BY A FACTOR OF FIFTEEN, WHICH D436 DID NOT ASK AND CHROME ANSWERS IN ONE LINE | D436 found that `nome.pow` could not supply the colour conversions' cube root and diagnosed the DOMAIN -- `po-pow` takes a base at most one. That was true and it was not the whole of it. THE SCALE IS ALSO WRONG. `nome.pow` writes fractions at 65536 because `nome.trig` does, which is right for a gradient's transition hint and is fifteen times too coarse for a colour: asked what `color-mix(in display-p3, red, blue)` computes to, Chrome answers `color(display-p3 0.458734 0.100055 0.549017)` -- SIX SIGNIFICANT DIGITS, last place 1e-6, where 65536 resolves to 1.5e-5. For Lab it is worse: `color-mix(in lab, red, blue)` is `lab(41.9277 74.5607 -21.0676)`, whose last place is 1e-4, and `L = 116·cbrt(t) - 16` turns the cube root's 1.5e-5 into 1.8e-3, seventeen times too coarse. AND THIS IS NOT A WPT QUESTION: painting is the caller that is not going away, and a 16-bit PDF sample is 1.5e-5, so the same bound arrives from the other direction. THE SHAPE IS D436's OWN, ONE LEVEL UP: a helper written for one caller, its limits stated in terms of that caller, and a later reader taking the stated limits for the whole contract -- except that this time the unstated limit was not the domain that rule 6 now requires but the SCALE that rule 1 has always required a module to declare, and `nome.pow` declares it in its first paragraph. It was read as a fact about the module rather than as a question about the caller. WHAT IT COSTS is that `po-cbrt` is the cube root at `nome.pow`'s scale and NOT the cube root the conversions will call -- it is not wasted, being the module's own completion and the identity probe's, but the roadmap line that said it unblocked the conversions was half right and is corrected above |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
 | [ ] | D243 | 6.4's MAPPING IS A TABLE AND NOT A SET OF RULES, and 6.3's prose is the trap that proves it | The prose says the line-relative "top" usually corresponds to the block-start side but not always: in Mongolian typesetting, and so by default in `vertical-lr`, it corresponds to the block-END side. A careful reader stops there and writes the rule -- and the table then says `vertical-lr`'s `over` is `right`, its block-end side, while `sideways-lr`'s is `left`, its block-START side, though the prose reads exactly the same way for both. A rule derived from 6.3 gets one of the two wrong whichever way it is written. So the mapping is generated from the vendored spec, ten terms over five modes and two directions, and the mutation that makes `vertical-lr`'s `over` agree with its `block-start` -- which is what the prose alone gives -- turns four rows red. THE COLSPANS CARRY THE MEANING: a row whose answer does not vary across a mode's two directions writes one cell spanning both, so reading the cells in order without expanding them gives `block-start` three answers for four modes. And the markup has no closing tags, HTML making `</td>` optional, so a cell runs to the next cell's start tag |

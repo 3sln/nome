@@ -13,15 +13,22 @@
 ;; logarithm of one -- so the same number means the same thing in both
 ;; modules, and a caller mixing them needs no conversion.
 ;;
-;; AND THEN A CUBE ROOT, which css-color-4 needs and this module could not
-;; supply until it had one -- NOT FOR WANT OF ACCURACY BUT FOR WANT OF
-;; RANGE. `po-pow` takes a base at most one, which is the whole of what a
-;; transition hint is, and both cube roots in a colour conversion go past
-;; it: Lab's `f(t)` takes `t = X/Xn`, above one for anything brighter than
-;; the white point, and OKLab's takes an LMS value that routinely is. So
-;; `po-cbrt` is its own function on `po-sqrt`'s pattern -- an integer root
-;; of the value scaled twice, taken in an i64 -- rather than a widening of
-;; `po-pow`, which would move an answer `bb gradient` already depends on.
+;; AND THEN A CUBE ROOT, because `po-pow` cannot answer for one -- NOT FOR
+;; WANT OF ACCURACY BUT FOR WANT OF RANGE. It takes a base at most one,
+;; which is the whole of what a transition hint is and is not what a cube
+;; root is asked for: `cbrt(t)` for `t` above one is an ordinary question.
+;; So `po-cbrt` is its own function on `po-sqrt`'s pattern -- an integer
+;; root of the value scaled twice, taken in an i64 -- rather than a
+;; widening of `po-pow`, which would move an answer `bb gradient` already
+;; depends on.
+;;
+;; IT IS THE CUBE ROOT AT THIS MODULE'S SCALE AND NOT css-color-4's. The
+;; line above used to say the colour conversions were what it was for, and
+;; that was half right: Lab's `f(t)` does go past one, and 65536 is still
+;; fifteen times too coarse for a colour, because Chrome serialises a
+;; converted one to six significant digits and `L = 116·cbrt(t) - 16`
+;; turns a unit here into 1.8e-3 of an L. A conversion will have its own
+;; root at its own scale; this one is the module's.
 ;;
 ;; EVERY FUNCTION HERE STATES ITS DOMAIN BESIDE ITS ERROR, per SPEC §7.1
 ;; rule 6, which exists because that omission is what hid the paragraph
