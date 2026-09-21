@@ -1231,12 +1231,23 @@ a square root — still has to be computed, and the rule is:
    treat the two sides of the origin differently, which shows up as a rotated
    box a unit wider on one side than the other. `nome.transform`'s gate holds
    it as a law — a matrix with no translation takes `-p` where it takes `p`.
+   **A FLOOR IS THE ONE EXCEPTION AND IT IS NAMED WHERE IT IS TAKEN.**
+   `nome.lu`'s `lu-root` is *the largest integer whose square does not exceed
+   `n`* — a floor is its contract and not its rounding, because a border that
+   rounds up vanishes into the box beside it — and `po-sqrt` inherits that
+   floor by being `lu-root` of a scaled value. `po-cbrt` does not: it rounds,
+   because a cube root is taken three times a colour in each direction and a
+   floor loses half a unit every time rather than half the time. A function
+   that floors says so beside its definition; one that is silent rounds.
 5. **Accuracy is measured, not asserted.** Each such module's gate states its
    own worst error against a reference computed in floating point *in the
    harness*, which is allowed precisely because the harness is not the engine:
    `nome.pow` is within 0.000024 of one on a logarithm, 0.000238 on an
-   exponential and 0.000301 on a power; `nome.trig`'s tangent is within
-   0.00067 of itself. A bound that is stated and tested is a contract; one
+   exponential, 0.000301 on a power and 0.000008 on a cube root; `nome.trig`'s
+   tangent is within 0.00067 of itself. **A BIAS IS MEASURED WHERE A BOUND
+   CANNOT SEE ONE**: where every step of a chain rounds the same way, the lean
+   is smaller than the tolerance on any single answer and is scored on its own
+   — `nome.pow` does this for its exponential and its cube root. A bound that is stated and tested is a contract; one
    that is assumed is a bug waiting for a different machine.
 6. **And so is the domain.** A bound is only half a contract: it says how
    wrong the answer may be and not which questions may be asked. `nome.pow`'s
@@ -1248,7 +1259,13 @@ a square root — still has to be computed, and the rule is:
    the same breath as the error it admits**, and a caller outside that range
    is refused or saturated rather than answered. A limit that is documented
    only by the caller it was written for stops being documented the moment
-   there is a second caller.
+   there is a second caller. `po-cbrt`, written under this rule, takes **the
+   whole of an `i32` and both signs** — a cube root is odd and a square root
+   is not, so answering nothing for a negative would be a wrong answer rather
+   than an absent one for OKLab's LMS, which goes negative outside the gamut —
+   and the single value at the bottom of the type, whose magnitude is one past
+   what the scaled cube holds in an `i64`, **saturates**. The gate walks both
+   ends, because a domain that is stated and not swept is an assumption again.
 
 **What this buys is the identity gate.** A float anywhere in the chain would
 make the four arms' agreement a matter of luck on each platform's libm, and

@@ -241,6 +241,77 @@ func main() {
 		ok(pow.PoOne() == 65536, "one was not one")
 	}
 
+	// ------------------------------------------- the cube root, and its
+	// domain, which is the whole of the type and is the reason the
+	// function exists at all -- SPEC §7.1 rule 6 asks for the range in
+	// the same breath as the error, so both are measured and both are
+	// printed. The sweep runs the WHOLE i32 and both signs, not the
+	// fractions of one the rest of this file walks.
+	{
+		worst, at := 0.0, int32(0)
+		bias, n := 0.0, 0
+		step := int32(1048573)
+		for v := int32(-2147483647); ; v += step {
+			got := float64(pow.PoCbrt(v)) / one
+			want := math.Cbrt(float64(v) / one)
+			if d := math.Abs(got - want); d > worst {
+				worst, at = d, v
+			}
+			bias += got - want
+			n++
+			if v > 2147483647-step {
+				break
+			}
+		}
+		bias /= float64(n)
+		// HALF A UNIT, because the answer is the nearest integer and not
+		// the floor. That is SPEC §7.1 rule 4 and it is NOT what
+		// `po-sqrt` does -- `lu-root` floors, because a layout unit
+		// wants a floor -- so the difference is measured rather than
+		// assumed: a root taken three times a colour with every loss in
+		// the same direction is what the rounding is for.
+		ok(worst < 1/one, fmt.Sprintf("a cube root is out by %.6f of one"+
+			" at %d", worst, at))
+		ok(math.Abs(bias) < 0.2/one, fmt.Sprintf("the cube root leans"+
+			" %.7f of one to one side", bias))
+		fmt.Printf("  the cube root is within %.6f of one over the whole"+
+			" i32, worst at %d, leaning %.7f\n", worst, at, bias)
+	}
+	{
+		// The whole cubes, which the bisection has to land on exactly
+		// and not one short.
+		exact := pow.PoCbrt(0) == 0 && pow.PoCbrt(65536) == 65536 &&
+			pow.PoCbrt(8*65536) == 2*65536 &&
+			pow.PoCbrt(27*65536) == 3*65536 &&
+			pow.PoCbrt(-8*65536) == -2*65536
+		ok(exact, "a cube root of a whole cube was not whole")
+		// AND IT IS ODD, which is the half of the domain `po-sqrt` does
+		// not have and OKLab needs: an LMS value goes negative for a
+		// colour outside the gamut, and nothing would be a wrong answer
+		// there rather than an absent one.
+		odd, rising := 0, 0
+		last := int32(-2147483647)
+		for v := int32(-2000000000); v < 2000000000; v += 7777771 {
+			if pow.PoCbrt(v) != -pow.PoCbrt(-v) {
+				odd++
+			}
+			if pow.PoCbrt(v) < last {
+				rising++
+			}
+			last = pow.PoCbrt(v)
+		}
+		ok(odd == 0, fmt.Sprintf("a cube root was not odd %d times", odd))
+		ok(rising == 0, fmt.Sprintf("the cube root went backwards %d"+
+			" times", rising))
+		// THE ENDS OF THE DOMAIN. The top of the type answers without
+		// wrapping -- 2147483647 is 32767.99998 of one and its cube root
+		// is 32, which is 2097152 -- and the bottom, whose magnitude is
+		// one past what `m * one * one` holds in an i64, SATURATES on
+		// the value beside it rather than wrapping to a positive.
+		ends := pow.PoCbrt(2147483647) == 2097152 &&
+			pow.PoCbrt(-2147483648) == pow.PoCbrt(-2147483647)
+		ok(ends, "the ends of the cube root's domain did not hold")
+	}
 	for _, s := range shown {
 		fmt.Println(s)
 	}

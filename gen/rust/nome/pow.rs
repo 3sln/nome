@@ -23,6 +23,86 @@ pub fn po_sqrt(v: i32) -> i32 {
     }
     return lu_root((v as i64) * (65536 as i64));
 }
+pub(crate) fn po_root3(n: i64) -> i32 {
+    // The integer nearest the cube root of a non-negative `n`.
+    // 
+    // BY BISECTION AND NOT BY A LIBRARY, for the reason SPEC §7
+    // gives and `lu-root` repeats: `cbrt` is a floating-point
+    // function and four languages round it four ways at the last
+    // bit. Twenty-one halvings settle any value this module can
+    // build.
+    if n <= (0 as i64) {
+        return 0;
+    }
+    let mut lo: i64 = 0 as i64;
+    let mut hi: i64 = 2097151 as i64;
+    // 2097151 AND NOT 2097152, because the cube of the larger is
+    // 2^63 exactly and an i64 stops one short of it -- while the
+    // smaller is already the floor of the cube root of the
+    // largest `n` a caller here can hand over.
+    while lo < hi {
+        let mid: i64 = ((lo + hi) + (1 as i64)) / (2 as i64);
+        if ((mid * mid) * mid) > n {
+            hi = mid - (1 as i64);
+        } else {
+            lo = mid;
+        }
+    }
+    // AND THEN ROUNDED RATHER THAN LEFT ON THE FLOOR, which is
+    // SPEC §7.1 rule 4 and is not what `po-sqrt` does -- that one
+    // is `lu-root`, whose contract is a floor because a layout
+    // unit wants one. A floor loses half a unit EVERY time rather
+    // than half the time, and this root is taken three times a
+    // colour with the losses in the same direction.
+    // 
+    // THE TEST IS `n >= (lo + 1/2)^3`, times eight to clear the
+    // fraction and written as a distance from `lo^3` rather than
+    // against it: the cube itself can sit within one of the top
+    // of the type, and `n - lo^3` is under `3lo^2 + 3lo + 1`
+    // whatever `n` is.
+    let sq: i64 = lo * lo;
+    let d: i64 = n - (sq * lo);
+    if (d * (8 as i64)) >= ((((12 as i64) * sq) + ((6 as i64) * lo)) + (1 as i64)) {
+        return (lo + (1 as i64)) as i32;
+    }
+    return lo as i32;
+}
+pub fn po_cbrt(v: i32) -> i32 {
+    // The cube root of a fraction, as a fraction: `cbrt(v/one)`
+    // times one is the cube root of `v * one * one`, which is an
+    // integer cube root taken in sixty-four bits.
+    // 
+    // ITS DOMAIN IS THE WHOLE OF THE TYPE, and that is the point of
+    // the function rather than an afterthought -- SPEC §7.1 rule 6.
+    // `po-pow` takes a base AT MOST ONE, which is exactly what
+    // css-images-3 §3.4.2's transition hint asks for and is useless
+    // here: Lab's `f(t)` takes `t = X/Xn`, past one for anything
+    // brighter than the white point, and OKLab's takes an LMS value
+    // that routinely is. Widening `po-pow` instead would move an
+    // answer `bb gradient` already depends on.
+    // 
+    // AND A NEGATIVE HAS A CUBE ROOT, which is why one is answered
+    // rather than held at nothing the way `po-sqrt` holds it. A
+    // cube root is odd, and OKLab's LMS goes negative for a colour
+    // outside the gamut -- so nothing would be a WRONG answer here
+    // and not an absent one.
+    let mut m: i64 = v as i64;
+    let mut sign: i32 = 1;
+    if m < (0 as i64) {
+        sign = -1;
+        m = (0 as i64) - m;
+    }
+    // ONE SHORT AT THE BOTTOM, and it is the only place the
+    // domain is not the type. The scaled cube is `m * one * one`
+    // and an i64 holds 2^63 - 1, so the largest magnitude that
+    // fits is 2147483647 -- the top of an i32 and one less than
+    // the magnitude of its bottom. That one value saturates
+    // rather than wrapping, which is the other half of rule 6.
+    if m > (2147483647 as i64) {
+        m = 2147483647 as i64;
+    }
+    return sign * po_root3((m * (65536 as i64)) * (65536 as i64));
+}
 pub fn po_log2(v: i32) -> i32 {
     // The base-two logarithm of a fraction of one, as a fraction
     // of one -- NEGATIVE for anything under one, which is every
@@ -183,6 +263,21 @@ pub fn probe() -> i32 {
         }
         b += 2311;
     }
+    // And a cube root, which unlike everything above it takes
+    // BOTH SIGNS and runs past one -- so the sweep does too. An
+    // integer root of an i64 is where four languages could part
+    // company, and the ends are walked on purpose: the top of
+    // the type, and the bottom, which is the one value the
+    // domain saturates.
+    let mut c: i32 = -2000000000;
+    while c < 2000000000 {
+        acc = (acc * 31) + (po_cbrt(c) + 1);
+        c += 97777777;
+    }
+    acc = (acc * 31) + (po_cbrt(2147483647) + 1);
+    acc = (acc * 31) + (po_cbrt((0 - 2147483647) - 1) + 1);
+    acc = (acc * 31) + (po_cbrt(65536) + 1);
+    acc = (acc * 31) + (po_cbrt(0) + 1);
     acc = (acc * 31) + (po_one() + 1);
     acc = (acc * 31) + (po_mul(40961, 21847) + 1);
     return acc;

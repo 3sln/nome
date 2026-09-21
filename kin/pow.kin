@@ -13,6 +13,21 @@
 ;; logarithm of one -- so the same number means the same thing in both
 ;; modules, and a caller mixing them needs no conversion.
 ;;
+;; AND THEN A CUBE ROOT, which css-color-4 needs and this module could not
+;; supply until it had one -- NOT FOR WANT OF ACCURACY BUT FOR WANT OF
+;; RANGE. `po-pow` takes a base at most one, which is the whole of what a
+;; transition hint is, and both cube roots in a colour conversion go past
+;; it: Lab's `f(t)` takes `t = X/Xn`, above one for anything brighter than
+;; the white point, and OKLab's takes an LMS value that routinely is. So
+;; `po-cbrt` is its own function on `po-sqrt`'s pattern -- an integer root
+;; of the value scaled twice, taken in an i64 -- rather than a widening of
+;; `po-pow`, which would move an answer `bb gradient` already depends on.
+;;
+;; EVERY FUNCTION HERE STATES ITS DOMAIN BESIDE ITS ERROR, per SPEC §7.1
+;; rule 6, which exists because that omission is what hid the paragraph
+;; above for as long as it was hidden: the accuracy was written down as a
+;; number and so it was the part that got checked.
+;;
 ;; A LOGARITHM BY SQUARING AND A POWER BY ROOTS, both without a table:
 ;;
 ;;   * log2 of a number in [1, 2) comes out a bit at a time. Square it: if
@@ -59,6 +74,80 @@
   (if (<= v 0)
     (return 0))
   (return (lu-root (* (i64 v) (i64 65536)))))
+
+(defn ^I32 po-root3 [^I64 n]
+  (comment "The integer nearest the cube root of a non-negative `n`.")
+  (comment "")
+  (comment "BY BISECTION AND NOT BY A LIBRARY, for the reason SPEC §7")
+  (comment "gives and `lu-root` repeats: `cbrt` is a floating-point")
+  (comment "function and four languages round it four ways at the last")
+  (comment "bit. Twenty-one halvings settle any value this module can")
+  (comment "build.")
+  (if (<= n (i64 0))
+    (return 0))
+  (let [^:mut ^I64 lo (i64 0)
+        ^:mut ^I64 hi (i64 2097151)]
+    (comment "2097151 AND NOT 2097152, because the cube of the larger is")
+    (comment "2^63 exactly and an i64 stops one short of it -- while the")
+    (comment "smaller is already the floor of the cube root of the")
+    (comment "largest `n` a caller here can hand over.")
+    (while (< lo hi)
+      (do (let [^I64 mid (quot (+ (+ lo hi) (i64 1)) (i64 2))]
+            (if (> (* (* mid mid) mid) n)
+              (set hi (- mid (i64 1)))
+              (set lo mid)))))
+    (comment "AND THEN ROUNDED RATHER THAN LEFT ON THE FLOOR, which is")
+    (comment "SPEC §7.1 rule 4 and is not what `po-sqrt` does -- that one")
+    (comment "is `lu-root`, whose contract is a floor because a layout")
+    (comment "unit wants one. A floor loses half a unit EVERY time rather")
+    (comment "than half the time, and this root is taken three times a")
+    (comment "colour with the losses in the same direction.")
+    (comment "")
+    (comment "THE TEST IS `n >= (lo + 1/2)^3`, times eight to clear the")
+    (comment "fraction and written as a distance from `lo^3` rather than")
+    (comment "against it: the cube itself can sit within one of the top")
+    (comment "of the type, and `n - lo^3` is under `3lo^2 + 3lo + 1`")
+    (comment "whatever `n` is.")
+    (let [^I64 sq (* lo lo)
+          ^I64 d (- n (* sq lo))]
+      (if (>= (* d (i64 8))
+              (+ (+ (* (i64 12) sq) (* (i64 6) lo)) (i64 1)))
+        (return (i32 (+ lo (i64 1))))))
+    (return (i32 lo))))
+
+(defn ^:pub ^I32 po-cbrt [^I32 v]
+  (comment "The cube root of a fraction, as a fraction: `cbrt(v/one)`")
+  (comment "times one is the cube root of `v * one * one`, which is an")
+  (comment "integer cube root taken in sixty-four bits.")
+  (comment "")
+  (comment "ITS DOMAIN IS THE WHOLE OF THE TYPE, and that is the point of")
+  (comment "the function rather than an afterthought -- SPEC §7.1 rule 6.")
+  (comment "`po-pow` takes a base AT MOST ONE, which is exactly what")
+  (comment "css-images-3 §3.4.2's transition hint asks for and is useless")
+  (comment "here: Lab's `f(t)` takes `t = X/Xn`, past one for anything")
+  (comment "brighter than the white point, and OKLab's takes an LMS value")
+  (comment "that routinely is. Widening `po-pow` instead would move an")
+  (comment "answer `bb gradient` already depends on.")
+  (comment "")
+  (comment "AND A NEGATIVE HAS A CUBE ROOT, which is why one is answered")
+  (comment "rather than held at nothing the way `po-sqrt` holds it. A")
+  (comment "cube root is odd, and OKLab's LMS goes negative for a colour")
+  (comment "outside the gamut -- so nothing would be a WRONG answer here")
+  (comment "and not an absent one.")
+  (let [^:mut ^I64 m (i64 v)
+        ^:mut ^I32 sign 1]
+    (if (< m (i64 0))
+      (do (set sign -1)
+          (set m (- (i64 0) m))))
+    (comment "ONE SHORT AT THE BOTTOM, and it is the only place the")
+    (comment "domain is not the type. The scaled cube is `m * one * one`")
+    (comment "and an i64 holds 2^63 - 1, so the largest magnitude that")
+    (comment "fits is 2147483647 -- the top of an i32 and one less than")
+    (comment "the magnitude of its bottom. That one value saturates")
+    (comment "rather than wrapping, which is the other half of rule 6.")
+    (if (> m (i64 2147483647))
+      (set m (i64 2147483647)))
+    (return (* sign (po-root3 (* (* m (i64 65536)) (i64 65536)))))))
 
 (defn ^:pub ^I32 po-log2 [^I32 v]
   (comment "The base-two logarithm of a fraction of one, as a fraction")
@@ -203,6 +292,20 @@
                 (do (set acc (+ (* acc 31) (+ (po-pow b x) 1)))
                     (set x (+ x 9973)))))
             (set b (+ b 2311)))))
+    (comment "And a cube root, which unlike everything above it takes")
+    (comment "BOTH SIGNS and runs past one -- so the sweep does too. An")
+    (comment "integer root of an i64 is where four languages could part")
+    (comment "company, and the ends are walked on purpose: the top of")
+    (comment "the type, and the bottom, which is the one value the")
+    (comment "domain saturates.")
+    (let [^:mut ^I32 c -2000000000]
+      (while (< c 2000000000)
+        (do (set acc (+ (* acc 31) (+ (po-cbrt c) 1)))
+            (set c (+ c 97777777)))))
+    (set acc (+ (* acc 31) (+ (po-cbrt 2147483647) 1)))
+    (set acc (+ (* acc 31) (+ (po-cbrt (- (- 0 2147483647) 1)) 1)))
+    (set acc (+ (* acc 31) (+ (po-cbrt 65536) 1)))
+    (set acc (+ (* acc 31) (+ (po-cbrt 0) 1)))
     (set acc (+ (* acc 31) (+ (po-one) 1)))
     (set acc (+ (* acc 31) (+ (po-mul 40961 21847) 1)))
     (return acc)))
