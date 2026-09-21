@@ -2451,9 +2451,44 @@ live with it.
             corpus's own comparison: `oklch(… 359.99999992)` and
             `oklch(… 0)` are the same angle and
             `assert_array_approx_equals` subtracts them.
-        - [ ] Relative colour syntax: `from` binds the origin colour's
-          components as keywords inside the function, which is a
-          parser change rather than an arithmetic one.
+        - [~] Relative colour syntax: `from` binds the origin colour's
+          components as keywords inside the function, which is a parser
+          change rather than an arithmetic one. **448 rows are deferred
+          in the corpus today** and 1147 more are in
+          `-relative-color.html`, which is not vendored because it would
+          yield nothing until this is done.
+          - **THE ANSWER SHAPE IS `color-mix()`'s AND IS ALREADY BUILT.**
+            `rgb(from color(xyz-d50 none 0.5 none) r g b)` is
+            `color(srgb none 0.98136351 none)` and
+            `hsl(from color(display-p3 0.50000333 0.49999445 0.49999517)
+            h s l)` is `color(srgb 0.50000533 0.49999408 0.49999507)`: a
+            relative colour in a LEGACY space computes to a non-legacy
+            sRGB one at full precision — it does NOT round to bytes —
+            and stays in its own space when a component of the result is
+            missing. That is `mix-answer`'s rule, to the letter.
+          - **AND SO IS THE CONVERSION.** The origin is converted to the
+            function's own space with the analogous carry-forward and
+            the powerless rule: `hwb(from hsl(180 50% none) h w b)` is
+            `hwb(none 0% 100%)`, because the missing lightness converts
+            as nothing, which is black, whose whiteness and blackness
+            leave the hue no room. That is `mx-carry` and `mx-into` and
+            nothing else.
+          - [ ] **What is new is the BINDING**, and the place to put it
+            is `mctx`: the arena that already carries the context a
+            value is resolved in — a font size, a viewport, a percentage
+            basis — and is already threaded through every channel reader
+            and through `eval-math`. Four values and four missing flags
+            on the end of it, saved and restored around the nested
+            parse, and `chan-slot` answers a keyword the way it answers
+            a number. THE ALTERNATIVE is a new parameter on five colour
+            functions and on `parse-color-range`, which is public and
+            has callers.
+          - [ ] **The keywords inside `calc()`** — 28 of the 448 rows.
+            They come free if the binding lives in `mctx`, since
+            `eval-math` already reads it; what they need is for the
+            shunting yard to admit an ident it would otherwise refuse.
+          - [ ] **Then `-relative-color.html` is vendored**, and its 1147
+            rows with it.
       - [ ] `contrast-color()`, 3KB — **and its rows do not constrain the
         answer**, which its own header says: *"As the algorithm for
         determining contrast is not defined, all computed values can
