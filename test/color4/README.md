@@ -19,7 +19,7 @@ in its own words, `color-mix` and relative colour syntax "perform float
 arithmetic on color channels". `extract.py` carries each row's epsilon into
 `color4.json` and `kin/scripts/color.go` compares with it; a row with none is
 compared exactly, as every row here was before one of these files arrived.
-**933 of the 7850 Color 4 rows need it**, and the widest of those uses 89% of
+**970 of the 7986 Color 4 rows need it**, and the widest of those uses 89% of
 what its own row allows.
 
 `extract.py` writes them out as `color4.json`, in the same input/expected shape
@@ -83,7 +83,7 @@ is valid, and nome already answers those through P2.11's grammar matcher: the
 colour. These files ask the question that is still open, which is what the
 channels come out as.
 
-## A gate: 8884 of 8884
+## A gate: 9020 of 9020
 
 `bb color` exits non-zero on any failure across both corpora. It gated the
 Color 3 half alone while this one was not green, which is the discipline
@@ -101,15 +101,13 @@ sees is a corpus chosen to agree with the implementation.
   `hsl(none none none)`, and `rgb(128 none none)` to
   `color(srgb 0.50196078 none none)`. Scoring one needs a missing mask on
   nome's answer *and* a serialiser for the non-legacy spaces.
-* **A relative colour whose keyword is inside a `calc()`** — 155 rows.
-  `rgb(from red calc(r + 1) g b)` needs the shunting yard to admit an
-  identifier it would otherwise refuse; the binding itself is in the math
-  context already, so `eval-math` will find it the day the parser lets it
-  through. The 448 rows whose keywords stand on their own ARE scored.
 * **`light-dark()`**, whose answer is the used colour scheme and not a parse.
   Two rows.
-* **An exponential math function** — `pow()` and its family, which the math
-  layer does not have. One row.
+* **An exponential or trigonometric math function** — `pow()`, `sqrt()`,
+  `hypot()`, `log()`, `exp()` and the six trigonometric ones, which the math
+  layer does not have. Twelve rows. It has the four arithmetic operators,
+  `min`, `max`, `clamp`, the three roundings and `abs`/`sign`; these are the
+  rest of CSS Values 4 §10 and they are their own item.
 * **A container query unit** in the input, which needs a container and so
   needs P2.19. A relative length used to be here too, and is not any more:
   38 rows are `sign(1em - 10px)` inside a channel, which the tests use

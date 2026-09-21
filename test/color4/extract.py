@@ -344,9 +344,13 @@ RELATIVE = re.compile(r"\(\s*from\s")
 # the cascade's question and not this layer's.
 LIGHT_DARK = re.compile(r"\blight-dark\(")
 
-# And CSS Values 4's exponential functions, which the math layer does not
-# have: `pow()`, `sqrt()`, `hypot()`, `log()` and `exp()`.
-EXPONENT = re.compile(r"\b(pow|sqrt|hypot|log|exp)\(")
+# And CSS Values 4's exponential and trigonometric functions, which the math
+# layer does not have: `pow()`, `sqrt()`, `hypot()`, `log()`, `exp()`, and the
+# six trigonometric ones. The shunting yard has the four arithmetic operators,
+# `min`, `max`, `clamp`, the three roundings and `abs`/`sign`; these are the
+# rest of CSS Values 4 §10 and they are their own item.
+EXPONENT = re.compile(
+    r"\b(pow|sqrt|hypot|log|exp|sin|cos|tan|asin|acos|atan|atan2)\(")
 
 
 def polar_numbers(v):
@@ -424,9 +428,6 @@ def main():
             elif EXPONENT.search(got):
                 defer("an exponential math function, which the math layer"
                       " does not have")
-            elif RELATIVE.search(got) and "calc(" in got:
-                defer("a relative colour whose keyword is inside a `calc()`,"
-                      " which the shunting yard does not admit yet")
             else:
                 row = {"in": got, "want": want}
                 if eps:

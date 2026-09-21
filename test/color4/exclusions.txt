@@ -290,3 +290,38 @@
 # through `hsl` is exact. What it costs is a colour that is both far outside
 # sRGB and within a part in seven thousand of white, asked for in hsl.
 "color(from hsl(from color(xyz-d50 0.99 0.88 0.77) h s l) xyz-d50 x y z)"
+
+# --- the same near-grey hue, asked through a calc() ----------------------
+#
+# FIVE MORE ROWS OF THE SEVENTEEN ABOVE, arriving through relative colour
+# syntax instead of `color-mix()`: `lch(from hwb(180 99.998% 0%) l
+# calc(c * 1000) h)` multiplies the chroma by a thousand before serialising
+# it, which multiplies the error by a thousand too. The colour and the
+# limit are the same; only the magnifying glass is new.
+"hsl(from oklch(0.2 0.0000041 180) h calc(s * 1000) l)"
+"lch(from hwb(180 99.998% 0%) l calc(c * 1000) h)"
+"lch(from hwb(180 49.998% 50%) l calc(c * 1000) h)"
+"oklch(from hwb(180 99.998% 0%) l calc(c * 1000) h)"
+"oklch(from lch(20 0.00151 180) l calc(c * 1000) h)"
+
+# --- ten thousand per cent -----------------------------------------------
+#
+# THREE ROWS, and the number is the reason again.
+# `color(from color(xyz 7 -20.5 100) xyz calc(x * 100%) …)` asks for a
+# component of `x * 100%` where `x` is A HUNDRED -- and a hundred, as a
+# fraction, IS ten thousand per cent.
+#
+# THE VALUE LAYER CARRIES A PERCENTAGE AT ONE PER CENT IN AN i32, so it
+# stops at 2147%. The math layer carries one as a FRACTION, which is why
+# the crossing between them multiplies by a hundred and why that multiply
+# is where it runs out. `chan-kind` refuses rather than wrapping, which is
+# SPEC §7.1 rule 2 and is the answer SPEC §7 already gives a NaN: the
+# declaration is invalid.
+#
+# IT IS THE SCALE AND NOT THE COLOUR. The same three colours are exact
+# through `calc(x * 1)`, and nothing outside relative colour syntax can
+# write a percentage that large, because nothing else multiplies a
+# resolved component by one.
+"color(from color(xyz 7 -20.5 100) xyz calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))"
+"color(from color(xyz-d50 7 -20.5 100) xyz-d50 calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))"
+"color(from color(xyz-d65 7 -20.5 100) xyz-d65 calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))"

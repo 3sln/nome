@@ -23,7 +23,7 @@ trap 'rm -rf "$work"' EXIT
 ./kin/scripts/emit > /dev/null
 for m in bundle cascade computed conds custom expand layers registry \
          shorthand sheet slots values grammar propname props media \
-         mediafeatures csstokens cssparse annot base64 selectors cssvalues lu \
+         mediafeatures csstokens cssparse annot base64 selectors cssvalues mix convert cxtable pow lu \
          colornames dom tags tree tokens entities cells limits supports \
          fixpoint ua uasheet; do
   mkdir -p "$work/$m"

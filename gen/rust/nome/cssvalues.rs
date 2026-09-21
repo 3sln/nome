@@ -269,10 +269,29 @@ pub(crate) fn mul_one(a: i32, b: i32) -> i32 {
     // Every partial fits an i32 for any `a*b` below two thousand
     // million million, and the remainders are carried rather than
     // dropped, so the answer is the exact quotient rounded once.
+    // AND `ah·bh` IS WHERE IT STOPS FITTING, which is the domain
+    // the paragraph above states and did not enforce: that partial
+    // IS the answer's whole part, so a product past two thousand
+    // million million wrapped instead of saturating. SPEC §7.1
+    // rule 2 says an i32 that overflows is a bug and not a wrap.
+    // 
+    // `lch(from blue calc((49.44 - l) * infinity) 0 0)` is what
+    // reached it: nineteen point nine times two thousand million
+    // is forty thousand million million, twenty times the domain,
+    // and the answer came back NOTHING where the corpus asks for a
+    // hundred. A multiplication by `infinity` is exactly the shape
+    // that gets there, and relative colour syntax is what made it
+    // reachable: nothing else multiplies a resolved component by
+    // one.
     let ah: i32 = a / 1000;
     let al: i32 = a % 1000;
     let bh: i32 = b / 1000;
     let bl: i32 = b % 1000;
+    if ah > 0 {
+        if bh > (2147483647 / ah) {
+            return 2147483647;
+        }
+    }
     let mid: i32 = (ah * bl) + (al * bh);
     return ((ah * bh) + (mid / 1000)) + round_div(((mid % 1000) * 1000) + (al * bl), one());
 }
@@ -353,6 +372,21 @@ pub fn lk_rad() -> i32 {
 }
 pub fn lk_turn() -> i32 {
     return 25;
+}
+pub fn lk_rel() -> i32 {
+    // NOT A UNIT AT ALL, and it is here because the `lk-` numbers
+    // are what a `pg-dim` carries: a RELATIVE COLOUR'S COMPONENT
+    // KEYWORD, whose value cell holds the LETTER rather than a
+    // number.
+    // 
+    // It has to travel as a kind because the shunting yard runs
+    // BEFORE evaluation and has no context to ask: `run-math` takes
+    // a token range and nothing else, so it cannot know whether `r`
+    // is a keyword of the bound space or a stranger. `eval-math`
+    // can, and does -- which is the same division of labour
+    // `dim-resolvable` already keeps for a length whose unit the
+    // context cannot resolve.
+    return 26;
 }
 pub fn deg_limit() -> i32 {
     return 1200000000;
@@ -1739,11 +1773,28 @@ pub(crate) fn run_math(mut prog: &mut crate::port::Cells, mut ops: &mut crate::p
                     i += 3;
                     want = 1;
                 } else {
-                    let past: i32 = take_strategy(b, toks, ops, i, n);
-                    if past < 0 {
-                        return 0;
+                    // AND A RELATIVE COLOUR'S COMPONENT
+                    // KEYWORD, which travels as a KIND with
+                    // the letter in its value cell -- see
+                    // `lk-rel`. The yard admits any single
+                    // letter and `alpha`; whether it names
+                    // a component of the bound space is
+                    // `eval-math`'s question, because the
+                    // yard has no context to ask.
+                    let code: i32 = rel_code(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2));
+                    if code >= 0 {
+                        crate::port::cells_push(prog, pg_dim());
+                        crate::port::cells_push(prog, code);
+                        crate::port::cells_push(prog, lk_rel());
+                        i += 3;
+                        want = 1;
+                    } else {
+                        let past: i32 = take_strategy(b, toks, ops, i, n);
+                        if past < 0 {
+                            return 0;
+                        }
+                        i = past;
                     }
-                    i = past;
                 }
             } else if k == ct_lparen() {
                 crate::port::cells_push(ops, mo_lparen());
@@ -1982,8 +2033,23 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
         if op == pg_dim() {
             let v: i32 = crate::port::cells_at(prog, j + 1);
             let kind: i32 = crate::port::cells_at(prog, j + 2);
+            // A RELATIVE COLOUR'S KEYWORD IS A NUMBER AND IS
+            // RESOLVED HERE, because here is where the context
+            // is. `v` holds the LETTER; which component it
+            // names depends on the space the origin was
+            // converted into, and a letter that names none of
+            // them -- or a `calc()` with no origin colour at
+            // all -- is invalid, which is the answer a length
+            // whose unit the context cannot resolve already
+            // gets.
             if kind == lk_number() {
                 push_entry(stack, ev_number(), v);
+            } else if kind == lk_rel() {
+                let slot: i32 = rel_code_slot(ctx, v);
+                if slot < 0 {
+                    return ev_invalid();
+                }
+                push_entry(stack, ev_number(), rel_bound(ctx, slot));
             } else {
                 if dim_resolvable(ctx, kind) == 0 {
                     return ev_invalid();
@@ -2673,7 +2739,27 @@ pub(crate) fn chan_kind(mut mprog: &mut crate::port::Cells, mut mops: &mut crate
     if sort == ev_number() {
         return 0;
     }
+    // A PERCENTAGE PAST 2147 PER CENT IS NOT A NUMBER HERE, and
+    // refusing is the answer rather than wrapping. The math
+    // layer carries a percentage as a FRACTION and this file
+    // carries one at ONE PER CENT, so the crossing multiplies
+    // by a hundred -- and a hundred times 21474837 is past an
+    // i32. Relative colour syntax is what reaches it:
+    // `color(from color(xyz 7 -20.5 100) xyz calc(x * 100%) …)`
+    // asks for ten thousand per cent, because `x` is a hundred
+    // and a hundred as a fraction IS ten thousand per cent.
+    // 
+    // SPEC §7.1 rule 2: an i32 that overflows is a bug and not
+    // a wrap. SPEC §7's own answer for a value it cannot carry
+    // is that the declaration is invalid, which is what a NaN
+    // already gets.
     if sort == ev_percent() {
+        if math_value(mstack) > 21474836 {
+            return -1;
+        }
+        if math_value(mstack) < -21474836 {
+            return -1;
+        }
         return 1;
     }
     return -1;
@@ -3261,97 +3347,128 @@ pub(crate) fn none_byte(k: i32) -> i32 {
     }
     return 101;
 }
-pub fn rel_slot(ctx: &mut crate::port::Cells, b: &[u8], at: i32, end: i32) -> i32 {
-    // Which of the origin colour's components an identifier names --
-    // 0, 1, 2 for the three and 3 for the alpha -- or -1 when there
-    // is no origin or the name is not one of ITS keywords.
-    if crate::port::cells_at(ctx, cx_rel_ok()) == 0 {
+pub fn rel_code(b: &[u8], at: i32, end: i32) -> i32 {
+    // An identifier read as a relative colour's component NAME: the
+    // one code point of a single letter, 1 for `alpha`, or -1 for
+    // anything else.
+    // 
+    // A CODE POINT AND NOT A SLOT, because which slot a letter names
+    // depends on the space and the shunting yard does not know the
+    // space -- see `lk-rel`. Folded, like every other name
+    // comparison here.
+    if name_eq5(b, at, end, 97, 108, 112, 104, 97) == 1 {
+        return 1;
+    }
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    let mut cp: i32 = -1;
+    while j < end {
+        if k >= 1 {
+            return -1;
+        }
+        cp = fold(name_cp(b, j, end));
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != 1 {
         return -1;
     }
-    if name_eq5(b, at, end, 97, 108, 112, 104, 97) == 1 {
+    if cp < 97 {
+        return -1;
+    }
+    if cp > 122 {
+        return -1;
+    }
+    return cp;
+}
+pub fn rel_letter(sp: i32, code: i32) -> i32 {
+    // Which component a code names in a space -- 0, 1, 2 for the
+    // three and 3 for the alpha -- or -1. `alpha` is a keyword
+    // everywhere and is code 1; every other keyword is one letter
+    // and is its own code point.
+    if code == 1 {
         return 3;
     }
-    let sp: i32 = crate::port::cells_at(ctx, cx_rel_space());
     if sp == cm_rgb() {
-        if name_eq4(b, at, end, 1, 114, -1, -1, -1) == 1 {
+        if code == 114 {
             return 0;
         }
-        if name_eq4(b, at, end, 1, 103, -1, -1, -1) == 1 {
+        if code == 103 {
             return 1;
         }
-        if name_eq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+        if code == 98 {
             return 2;
         }
         return -1;
     }
     if sp == cm_hsl() {
-        if name_eq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+        if code == 104 {
             return 0;
         }
-        if name_eq4(b, at, end, 1, 115, -1, -1, -1) == 1 {
+        if code == 115 {
             return 1;
         }
-        if name_eq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+        if code == 108 {
             return 2;
         }
         return -1;
     }
     if sp == cm_hwb() {
-        if name_eq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+        if code == 104 {
             return 0;
         }
-        if name_eq4(b, at, end, 1, 119, -1, -1, -1) == 1 {
+        if code == 119 {
             return 1;
         }
-        if name_eq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+        if code == 98 {
             return 2;
         }
         return -1;
     }
     if sp == cm_lab() {
-        if name_eq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+        if code == 108 {
             return 0;
         }
-        if name_eq4(b, at, end, 1, 97, -1, -1, -1) == 1 {
+        if code == 97 {
             return 1;
         }
-        if name_eq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+        if code == 98 {
             return 2;
         }
         return -1;
     }
     if sp == cm_oklab() {
-        if name_eq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+        if code == 108 {
             return 0;
         }
-        if name_eq4(b, at, end, 1, 97, -1, -1, -1) == 1 {
+        if code == 97 {
             return 1;
         }
-        if name_eq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+        if code == 98 {
             return 2;
         }
         return -1;
     }
     if sp == cm_lch() {
-        if name_eq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+        if code == 108 {
             return 0;
         }
-        if name_eq4(b, at, end, 1, 99, -1, -1, -1) == 1 {
+        if code == 99 {
             return 1;
         }
-        if name_eq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+        if code == 104 {
             return 2;
         }
         return -1;
     }
     if sp == cm_oklch() {
-        if name_eq4(b, at, end, 1, 108, -1, -1, -1) == 1 {
+        if code == 108 {
             return 0;
         }
-        if name_eq4(b, at, end, 1, 99, -1, -1, -1) == 1 {
+        if code == 99 {
             return 1;
         }
-        if name_eq4(b, at, end, 1, 104, -1, -1, -1) == 1 {
+        if code == 104 {
             return 2;
         }
         return -1;
@@ -3366,27 +3483,41 @@ pub fn rel_slot(ctx: &mut crate::port::Cells, b: &[u8], at: i32, end: i32) -> i3
         return -1;
     }
     if k >= 7 {
-        if name_eq4(b, at, end, 1, 120, -1, -1, -1) == 1 {
+        if code == 120 {
             return 0;
         }
-        if name_eq4(b, at, end, 1, 121, -1, -1, -1) == 1 {
+        if code == 121 {
             return 1;
         }
-        if name_eq4(b, at, end, 1, 122, -1, -1, -1) == 1 {
+        if code == 122 {
             return 2;
         }
         return -1;
     }
-    if name_eq4(b, at, end, 1, 114, -1, -1, -1) == 1 {
+    if code == 114 {
         return 0;
     }
-    if name_eq4(b, at, end, 1, 103, -1, -1, -1) == 1 {
+    if code == 103 {
         return 1;
     }
-    if name_eq4(b, at, end, 1, 98, -1, -1, -1) == 1 {
+    if code == 98 {
         return 2;
     }
     return -1;
+}
+pub fn rel_code_slot(ctx: &mut crate::port::Cells, code: i32) -> i32 {
+    // Which component a code names in the space the CONTEXT holds,
+    // or -1 when there is no origin colour bound.
+    if crate::port::cells_at(ctx, cx_rel_ok()) == 0 {
+        return -1;
+    }
+    return rel_letter(crate::port::cells_at(ctx, cx_rel_space()), code);
+}
+pub fn rel_slot(ctx: &mut crate::port::Cells, b: &[u8], at: i32, end: i32) -> i32 {
+    // Which of the origin colour's components an identifier names,
+    // or -1 when there is no origin or the name is not one of ITS
+    // keywords.
+    return rel_code_slot(ctx, rel_code(b, at, end));
 }
 pub fn rel_at(ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
     // Which component the token at `j` names, or -1. Only an IDENT

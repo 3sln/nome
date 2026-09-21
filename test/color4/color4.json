@@ -39698,6 +39698,20 @@
 "eps": 0.01
 },
 {
+"in": "hsl(from hsl(180 0.001% 50%) h calc(s * 1000) l)",
+"want": [
+"color(srgb 0.495 0.505 0.505)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(180 0.0011% 50%) h calc(s * 1000) l)",
+"want": [
+"color(srgb 0.4945 0.5055 0.5055)"
+],
+"eps": 0.01
+},
+{
 "in": "hsl(from hwb(0 25% 25%) h s l)",
 "want": [
 "color(srgb 0.75 0.25 0.25)"
@@ -39757,6 +39771,20 @@
 "in": "hsl(from hwb(180 49.998% 50%) h s l)",
 "want": [
 "color(srgb 0.49998 0.5 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hwb(180 49.999% 50%) h calc(s * 1000) l)",
+"want": [
+"hsl(none 0% 49.999%)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hwb(180 49.998% 50%) h calc(s * 1000) l)",
+"want": [
+"color(srgb 0.48999 0.50999 0.50999)"
 ],
 "eps": 0.01
 },
@@ -39824,6 +39852,20 @@
 "eps": 0.01
 },
 {
+"in": "hsl(from lch(20 0.0015 180) h calc(s * 1000) l)",
+"want": [
+"hsl(none 0% 18.93757452%)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from lch(20 0.00151 180) h calc(s * 1000) l)",
+"want": [
+"color(srgb 0.1834779 0.19526741 0.19225556)"
+],
+"eps": 0.01
+},
+{
 "in": "hsl(from oklch(0 0.2 180) h s l)",
 "want": [
 "color(srgb -0.0266189 0.00845442 0.00006795)"
@@ -39887,6 +39929,20 @@
 "eps": 0.01
 },
 {
+"in": "hsl(from oklch(0.2 0.000004 180) h calc(s * 1000) l)",
+"want": [
+"hsl(none 0% 8.61042044%)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from oklch(0.2 0.0000041 180) h calc(s * 1000) l)",
+"want": [
+"color(srgb 0.08123521 0.09096887 0.08855551)"
+],
+"eps": 0.01
+},
+{
 "in": "hsl(from rgb(0 0 0) h s l)",
 "want": [
 "hsl(none 0% 0%)"
@@ -39925,6 +39981,20 @@
 "in": "hsl(from color(display-p3 0.49999645 0.50000513 0.50000531) h s l)",
 "want": [
 "color(srgb 0.4999945 0.5000055 0.5000055)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from color(display-p3 0.50000333 0.49999445 0.49999517) h calc(s * 1000) l)",
+"want": [
+"color(srgb 0.50562515 0.49437426 0.4953641)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from color(display-p3 0.49999645 0.50000513 0.50000531) h calc(s * 1000) l)",
+"want": [
+"color(srgb 0.4944997 0.50549721 0.5055003)"
 ],
 "eps": 0.01
 },
@@ -41672,6 +41742,20 @@
 "eps": 0.01
 },
 {
+"in": "lch(from hsl(180 0.001% 50%) l calc(c * 1000) h)",
+"want": [
+"lch(53.38896474 0 none)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from hsl(180 0.0011% 50%) l calc(c * 1000) h)",
+"want": [
+"lch(53.38927006 0 none)"
+],
+"eps": 0.01
+},
+{
 "in": "lch(from hwb(0 25% 25%) l c h)",
 "want": [
 "lch(46.42043661 59.74639249 29.95665674)"
@@ -41749,6 +41833,34 @@
 "eps": 0.01
 },
 {
+"in": "lch(from hwb(180 99.999% 0%) l calc(c * 1000) h)",
+"want": [
+"lch(99.99912038 0 none)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from hwb(180 99.998% 0%) l calc(c * 1000) h)",
+"want": [
+"lch(99.99960858 1.85021709 199.69899791)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from hwb(180 49.999% 50%) l calc(c * 1000) h)",
+"want": [
+"lch(53.38796454 0 none)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from hwb(180 49.998% 50%) l calc(c * 1000) h)",
+"want": [
+"lch(53.38851967 2.1038419 199.69888976)"
+],
+"eps": 0.01
+},
+{
 "in": "lch(from lch(0 20 180) l c h)",
 "want": [
 "lch(0 20 180)"
@@ -41812,6 +41924,20 @@
 "eps": 0.01
 },
 {
+"in": "lch(from lch(20 0.0015 180) l calc(c * 1000) h)",
+"want": [
+"lch(20 1.5 180)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from lch(20 0.00151 180) l calc(c * 1000) h)",
+"want": [
+"lch(20 1.51 180)"
+],
+"eps": 0.01
+},
+{
 "in": "lch(from oklch(0 0.2 180) l c h)",
 "want": [
 "lch(0.00996014 2.6503948 181.20369565)"
@@ -41869,6 +41995,20 @@
 },
 {
 "in": "lch(from oklch(0.2 0.0000041 180) l c h)",
+"want": [
+"lch(7.22641849 0 none)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from oklch(0.2 0.000004 180) l calc(c * 1000) h)",
+"want": [
+"lch(7.22637037 0 none)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from oklch(0.2 0.0000041 180) l calc(c * 1000) h)",
 "want": [
 "lch(7.22641849 0 none)"
 ],
@@ -42589,6 +42729,20 @@
 "eps": 0.01
 },
 {
+"in": "oklch(from hsl(180 0.001% 50%) l calc(c * 1000) h)",
+"want": [
+"oklch(0.59818073 0 none)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from hsl(180 0.0011% 50%) l calc(c * 1000) h)",
+"want": [
+"oklch(0.59818306 0 none)"
+],
+"eps": 0.01
+},
+{
 "in": "oklch(from hwb(0 25% 25%) l c h)",
 "want": [
 "oklch(0.55233858 0.16366995 24.21253898)"
@@ -42648,6 +42802,20 @@
 "in": "oklch(from hwb(180 99.998% 0%) l c h)",
 "want": [
 "oklch(0.99999614 0.00000541 197.15830446)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from hwb(180 99.999% 0%) l calc(c * 1000) h)",
+"want": [
+"oklch(0.99999242 0 none)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from hwb(180 99.998% 0%) l calc(c * 1000) h)",
+"want": [
+"oklch(0.99999614 0.00540505 197.15830446)"
 ],
 "eps": 0.01
 },
@@ -42715,6 +42883,20 @@
 "eps": 0.01
 },
 {
+"in": "oklch(from lch(20 0.0015 180) l calc(c * 1000) h)",
+"want": [
+"oklch(0.31034483 0 none)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from lch(20 0.00151 180) l calc(c * 1000) h)",
+"want": [
+"oklch(0.31034434 0.00446082 179.50900432)"
+],
+"eps": 0.01
+},
+{
 "in": "oklch(from oklch(0 0.2 180) l c h)",
 "want": [
 "oklch(0 0.2 180)"
@@ -42774,6 +42956,20 @@
 "in": "oklch(from oklch(0.2 0.0000041 180) l c h)",
 "want": [
 "oklch(0.2 0.0000041 180)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from oklch(0.2 0.000004 180) l calc(c * 1000) h)",
+"want": [
+"oklch(0.2 0.004 180)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from oklch(0.2 0.0000041 180) l calc(c * 1000) h)",
+"want": [
+"oklch(0.2 0.0041 180)"
 ],
 "eps": 0.01
 },
@@ -43758,6 +43954,76 @@
 "eps": 0.01
 },
 {
+"in": "rgb(from rebeccapurple calc(r) calc(g) calc(b))",
+"want": [
+"color(srgb 0.4 0.2 0.6)"
+],
+"eps": 0.01
+},
+{
+"in": "rgb(from rebeccapurple r calc(g * 2) 10)",
+"want": [
+"color(srgb 0.4 0.4 0.0392)"
+],
+"eps": 0.01
+},
+{
+"in": "rgb(from rebeccapurple b calc(r * .5) 10)",
+"want": [
+"color(srgb 0.6 0.2 0.0392)"
+],
+"eps": 0.01
+},
+{
+"in": "rgb(from rebeccapurple r calc(g * .5 + g * .5) 10)",
+"want": [
+"color(srgb 0.4 0.2 0.0392)"
+],
+"eps": 0.01
+},
+{
+"in": "rgb(from rebeccapurple r calc(b * .5 - g * .5) 10)",
+"want": [
+"color(srgb 0.4 0.2 0.0392)"
+],
+"eps": 0.01
+},
+{
+"in": "rgb(from rgb(20%, 40%, 60%, 80%) calc(r) calc(g) calc(b) / calc(alpha))",
+"want": [
+"color(srgb 0.2 0.4 0.6 / 0.8)"
+],
+"eps": 0.01
+},
+{
+"in": "rgb(from rgb(100 110 120 / 0.8) calc(r + 1) calc(g + 1) calc(b + 1) / calc(alpha + 0.01))",
+"want": [
+"color(srgb 0.396 0.435 0.475 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "rgb(from rebeccapurple calc((r / 255) * 100%) calc((g / 255) * 100%) calc((b / 255) * 100%) / calc(alpha * 100%))",
+"want": [
+"color(srgb 0.4 0.2 0.6)"
+],
+"eps": 0.01
+},
+{
+"in": "rgb(from rgb(from rebeccapurple r g b / calc(alpha + 0.5)) r g b / calc(alpha - 0.5))",
+"want": [
+"color(srgb 0.4 0.2 0.6 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "rgb(from rgb(from rebeccapurple r g b / calc(alpha - 1.5)) r g b / calc(alpha + 0.5))",
+"want": [
+"color(srgb 0.4 0.2 0.6 / 0.5)"
+],
+"eps": 0.01
+},
+{
 "in": "rgb(from rebeccapurple none none none)",
 "want": [
 "color(srgb none none none)"
@@ -44097,6 +44363,55 @@
 "in": "hsl(from rgb(20%, 40%, 60%, 80%) h alpha alpha / alpha)",
 "want": [
 "color(srgb 0.01 0.01 0.01 / 0.8)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from rebeccapurple calc(h) calc(s) calc(l))",
+"want": [
+"color(srgb 0.4 0.2 0.6)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from rgb(20%, 40%, 60%, 80%) calc(h) calc(s) calc(l) / calc(alpha))",
+"want": [
+"color(srgb 0.2 0.4 0.6 / 0.8)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(20 30 40 / 0.8) calc(h + 1) calc(s + 1) calc(l + 1) / calc(alpha + 0.01))",
+"want": [
+"color(srgb 0.537 0.372 0.283 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from rebeccapurple calc((h / 360) * 360deg) calc((s / 100) * 100%) calc((l / 100) * 100%) / calc(alpha * 100%))",
+"want": [
+"color(srgb 0.4 0.2 0.6)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from rebeccapurple h s calc(50% * l / 100))",
+"want": [
+"color(srgb 0.2 0.1 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(from rebeccapurple h s l / calc(alpha + 0.5)) h s l / calc(alpha - 0.5))",
+"want": [
+"color(srgb 0.4 0.2 0.6 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "hsl(from hsl(from rebeccapurple h s l / calc(alpha - 1.5)) h s l / calc(alpha + 0.5))",
+"want": [
+"color(srgb 0.4 0.2 0.6 / 0.5)"
 ],
 "eps": 0.01
 },
@@ -44465,6 +44780,48 @@
 "eps": 0.01
 },
 {
+"in": "hwb(from rebeccapurple calc(h) calc(w) calc(b))",
+"want": [
+"color(srgb 0.4 0.2 0.6)"
+],
+"eps": 0.01
+},
+{
+"in": "hwb(from rgb(20%, 40%, 60%, 80%) calc(h) calc(w) calc(b) / calc(alpha))",
+"want": [
+"color(srgb 0.2 0.4 0.6 / 0.8)"
+],
+"eps": 0.01
+},
+{
+"in": "hwb(from hwb(20 30 40 / 0.8) calc(h + 1) calc(w + 1) calc(b + 1) / calc(alpha + 0.01))",
+"want": [
+"color(srgb 0.59 0.41 0.31 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "hwb(from rebeccapurple calc((h / 360) * 360deg) calc((w / 100) * 100%) calc((b / 100) * 100%) / calc(alpha * 100%))",
+"want": [
+"color(srgb 0.4 0.2 0.6)"
+],
+"eps": 0.01
+},
+{
+"in": "hwb(from hwb(from rebeccapurple h w b / calc(alpha + 0.5)) h w b / calc(alpha - 0.5))",
+"want": [
+"color(srgb 0.4 0.2 0.6 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "hwb(from hwb(from rebeccapurple h w b / calc(alpha - 1.5)) h w b / calc(alpha + 0.5))",
+"want": [
+"color(srgb 0.4 0.2 0.6 / 0.5)"
+],
+"eps": 0.01
+},
+{
 "in": "hwb(from rebeccapurple none none none)",
 "want": [
 "hwb(none none none)"
@@ -44787,6 +45144,48 @@
 "eps": 0.01
 },
 {
+"in": "lab(from lab(25 20 50) calc(l) calc(a) calc(b))",
+"want": [
+"lab(25 20 50)"
+],
+"eps": 0.01
+},
+{
+"in": "lab(from lab(25 20 50 / 40%) calc(l) calc(a) calc(b) / calc(alpha))",
+"want": [
+"lab(25 20 50 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "lab(from lab(50 5 10 / 0.8) calc(l + 1) calc(a + 1) calc(b + 1) / calc(alpha + 0.01))",
+"want": [
+"lab(51 6 11 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "lab(from lab(25 20 50) calc((l / 100) * 100%) calc((a / 125) * 100%) calc((b / 125) * 100%) / calc(alpha * 100%))",
+"want": [
+"lab(25 20 50)"
+],
+"eps": 0.01
+},
+{
+"in": "lab(from lab(from lab(25 20 50) l a b / calc(alpha + 0.5)) l a b / calc(alpha - 0.5))",
+"want": [
+"lab(25 20 50 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "lab(from lab(from lab(25 20 50) l a b / calc(alpha - 1.5)) l a b / calc(alpha + 0.5))",
+"want": [
+"lab(25 20 50 / 0.5)"
+],
+"eps": 0.01
+},
+{
 "in": "lab(from lab(25 20 50) none none none)",
 "want": [
 "lab(none none none)"
@@ -45084,6 +45483,48 @@
 "in": "oklab(from oklab(0.25 0.2 0.5 / 40%) l a a / a)",
 "want": [
 "oklab(0.25 0.2 0.2 / 0.2)"
+],
+"eps": 0.01
+},
+{
+"in": "oklab(from oklab(0.25 0.2 0.5) calc(l) calc(a) calc(b))",
+"want": [
+"oklab(0.25 0.2 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "oklab(from oklab(0.25 0.2 0.5 / 40%) calc(l) calc(a) calc(b) / calc(alpha))",
+"want": [
+"oklab(0.25 0.2 0.5 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "oklab(from oklab(0.5 .05 0.1 / 0.8) calc(l + 0.01) calc(a + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
+"want": [
+"oklab(0.51 0.06 0.11 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "oklab(from oklab(0.25 0.2 0.5) calc(l * 100%) calc((a / 0.4) * 100%) calc((b / 0.4) * 100%) / calc(alpha * 100%))",
+"want": [
+"oklab(0.25 0.2 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "oklab(from oklab(from oklab(0.25 0.2 0.5) l a b / calc(alpha + 0.5)) l a b / calc(alpha - 0.5))",
+"want": [
+"oklab(0.25 0.2 0.5 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "oklab(from oklab(from oklab(0.25 0.2 0.5) l a b / calc(alpha - 1.5)) l a b / calc(alpha + 0.5))",
+"want": [
+"oklab(0.25 0.2 0.5 / 0.5)"
 ],
 "eps": 0.01
 },
@@ -45445,6 +45886,62 @@
 "eps": 0.01
 },
 {
+"in": "lch(from lch(0.7 45 30) calc(l) calc(c) calc(h))",
+"want": [
+"lch(0.7 45 30)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from lch(0.7 45 30 / 40%) calc(l) calc(c) calc(h) / calc(alpha))",
+"want": [
+"lch(0.7 45 30 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from lch(50 5 10 / 0.8) calc(l + 1) calc(c + 1) calc(h + 1) / calc(alpha + 0.01))",
+"want": [
+"lch(51 6 11 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from lch(0.7 45 30) calc((l / 100) * 100%) calc((c / 150) * 100%) calc((h / 360) * 360deg) / calc(alpha * 100%))",
+"want": [
+"lch(0.7 45 30)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from red calc((49.44 - l) * infinity) 0 0)",
+"want": [
+"lch(0 0 0)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from blue calc((49.44 - l) * infinity) 0 0)",
+"want": [
+"lch(100 0 0)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from lch(from lch(0.7 45 30) l c h / calc(alpha + 0.5)) l c h / calc(alpha - 0.5))",
+"want": [
+"lch(0.7 45 30 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "lch(from lch(from lch(0.7 45 30) l c h / calc(alpha - 1.5)) l c h / calc(alpha + 0.5))",
+"want": [
+"lch(0.7 45 30 / 0.5)"
+],
+"eps": 0.01
+},
+{
 "in": "lch(from lch(0.7 45 30) none none none)",
 "want": [
 "lch(none none none)"
@@ -45795,6 +46292,48 @@
 "eps": 0.01
 },
 {
+"in": "oklch(from oklch(0.7 0.45 30) calc(l) calc(c) calc(h))",
+"want": [
+"oklch(0.7 0.45 30)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from oklch(0.7 0.45 30 / 40%) calc(l) calc(c) calc(h) / calc(alpha))",
+"want": [
+"oklch(0.7 0.45 30 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from oklch(0.5 .05 0.1 / 0.8) calc(l + 0.01) calc(c + 0.01) calc(h + 0.01) / calc(alpha + 0.01))",
+"want": [
+"oklch(0.51 0.06 0.11 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from oklch(0.7 0.45 30) calc(l * 100%) calc((c / 0.4) * 100%) calc((h / 360) * 360deg) / calc(alpha * 100%))",
+"want": [
+"oklch(0.7 0.45 30)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from oklch(from oklch(0.7 0.45 30) l c h / calc(alpha + 0.5)) l c h / calc(alpha - 0.5))",
+"want": [
+"oklch(0.7 0.45 30 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from oklch(from oklch(0.7 0.45 30) l c h / calc(alpha - 1.5)) l c h / calc(alpha + 0.5))",
+"want": [
+"oklch(0.7 0.45 30 / 0.5)"
+],
+"eps": 0.01
+},
+{
 "in": "oklch(from blue .5 .3 180deg)",
 "want": [
 "oklch(0.5 0.3 180)"
@@ -45809,7 +46348,49 @@
 "eps": 0.01
 },
 {
+"in": "oklch(from blue .5 .3 calc(pi * 1rad))",
+"want": [
+"oklch(0.5 0.3 180)"
+],
+"eps": 0.01
+},
+{
 "in": "oklch(from blue .5 .3 200grad)",
+"want": [
+"oklch(0.5 0.3 180)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from blue .5 .3 calc(120deg + 60deg))",
+"want": [
+"oklch(0.5 0.3 180)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from blue .5 .3 calc(90deg + (pi * 0.5rad)))",
+"want": [
+"oklch(0.5 0.3 180)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from blue .5 .3 calc(0.25turn + 100grad))",
+"want": [
+"oklch(0.5 0.3 180)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from blue .5 .3 calc(180deg))",
+"want": [
+"oklch(0.5 0.3 180)"
+],
+"eps": 0.01
+},
+{
+"in": "oklch(from blue .5 .3 calc(0.2turn + 0.3turn))",
 "want": [
 "oklch(0.5 0.3 180)"
 ],
@@ -46285,6 +46866,48 @@
 "eps": 0.01
 },
 {
+"in": "color(from color(srgb 0.7 0.5 0.3) srgb calc(r) calc(g) calc(b))",
+"want": [
+"color(srgb 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(srgb 0.7 0.5 0.3 / 40%) srgb calc(r) calc(g) calc(b) / calc(alpha))",
+"want": [
+"color(srgb 0.7 0.5 0.3 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(srgb 0.7 0.5 0.3 / 0.8) srgb calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
+"want": [
+"color(srgb 0.71 0.51 0.31 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(srgb 0.7 0.5 0.3) srgb calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
+"want": [
+"color(srgb 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(srgb 0.7 0.5 0.3) srgb r g b / calc(alpha + 0.5)) srgb r g b / calc(alpha - 0.5))",
+"want": [
+"color(srgb 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(srgb 0.7 0.5 0.3) srgb r g b / calc(alpha - 1.5)) srgb r g b / calc(alpha + 0.5))",
+"want": [
+"color(srgb 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
 "in": "color(from color(srgb 0.7 0.5 0.3) srgb none none none)",
 "want": [
 "color(srgb none none none)"
@@ -46750,6 +47373,48 @@
 "in": "color(from color(srgb-linear -0.7 -0.5 -0.3 / -40%) srgb-linear r g b / alpha)",
 "want": [
 "color(srgb-linear -0.7 -0.5 -0.3 / 0)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(srgb-linear 0.7 0.5 0.3) srgb-linear calc(r) calc(g) calc(b))",
+"want": [
+"color(srgb-linear 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(srgb-linear 0.7 0.5 0.3 / 40%) srgb-linear calc(r) calc(g) calc(b) / calc(alpha))",
+"want": [
+"color(srgb-linear 0.7 0.5 0.3 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(srgb-linear 0.7 0.5 0.3 / 0.8) srgb-linear calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
+"want": [
+"color(srgb-linear 0.71 0.51 0.31 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(srgb-linear 0.7 0.5 0.3) srgb-linear calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
+"want": [
+"color(srgb-linear 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(srgb-linear 0.7 0.5 0.3) srgb-linear r g b / calc(alpha + 0.5)) srgb-linear r g b / calc(alpha - 0.5))",
+"want": [
+"color(srgb-linear 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(srgb-linear 0.7 0.5 0.3) srgb-linear r g b / calc(alpha - 1.5)) srgb-linear r g b / calc(alpha + 0.5))",
+"want": [
+"color(srgb-linear 0.7 0.5 0.3 / 0.5)"
 ],
 "eps": 0.01
 },
@@ -47223,6 +47888,48 @@
 "eps": 0.01
 },
 {
+"in": "color(from color(a98-rgb 0.7 0.5 0.3) a98-rgb calc(r) calc(g) calc(b))",
+"want": [
+"color(a98-rgb 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(a98-rgb 0.7 0.5 0.3 / 40%) a98-rgb calc(r) calc(g) calc(b) / calc(alpha))",
+"want": [
+"color(a98-rgb 0.7 0.5 0.3 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(a98-rgb 0.7 0.5 0.3 / 0.8) a98-rgb calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
+"want": [
+"color(a98-rgb 0.71 0.51 0.31 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(a98-rgb 0.7 0.5 0.3) a98-rgb calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
+"want": [
+"color(a98-rgb 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(a98-rgb 0.7 0.5 0.3) a98-rgb r g b / calc(alpha + 0.5)) a98-rgb r g b / calc(alpha - 0.5))",
+"want": [
+"color(a98-rgb 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(a98-rgb 0.7 0.5 0.3) a98-rgb r g b / calc(alpha - 1.5)) a98-rgb r g b / calc(alpha + 0.5))",
+"want": [
+"color(a98-rgb 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
 "in": "color(from color(a98-rgb 0.7 0.5 0.3) a98-rgb none none none)",
 "want": [
 "color(a98-rgb none none none)"
@@ -47688,6 +48395,48 @@
 "in": "color(from color(rec2020 -0.7 -0.5 -0.3 / -40%) rec2020 r g b / alpha)",
 "want": [
 "color(rec2020 -0.7 -0.5 -0.3 / 0)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(rec2020 0.7 0.5 0.3) rec2020 calc(r) calc(g) calc(b))",
+"want": [
+"color(rec2020 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(rec2020 0.7 0.5 0.3 / 40%) rec2020 calc(r) calc(g) calc(b) / calc(alpha))",
+"want": [
+"color(rec2020 0.7 0.5 0.3 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(rec2020 0.7 0.5 0.3 / 0.8) rec2020 calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
+"want": [
+"color(rec2020 0.71 0.51 0.31 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(rec2020 0.7 0.5 0.3) rec2020 calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
+"want": [
+"color(rec2020 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(rec2020 0.7 0.5 0.3) rec2020 r g b / calc(alpha + 0.5)) rec2020 r g b / calc(alpha - 0.5))",
+"want": [
+"color(rec2020 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(rec2020 0.7 0.5 0.3) rec2020 r g b / calc(alpha - 1.5)) rec2020 r g b / calc(alpha + 0.5))",
+"want": [
+"color(rec2020 0.7 0.5 0.3 / 0.5)"
 ],
 "eps": 0.01
 },
@@ -48161,6 +48910,48 @@
 "eps": 0.01
 },
 {
+"in": "color(from color(prophoto-rgb 0.7 0.5 0.3) prophoto-rgb calc(r) calc(g) calc(b))",
+"want": [
+"color(prophoto-rgb 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(prophoto-rgb 0.7 0.5 0.3 / 40%) prophoto-rgb calc(r) calc(g) calc(b) / calc(alpha))",
+"want": [
+"color(prophoto-rgb 0.7 0.5 0.3 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(prophoto-rgb 0.7 0.5 0.3 / 0.8) prophoto-rgb calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
+"want": [
+"color(prophoto-rgb 0.71 0.51 0.31 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(prophoto-rgb 0.7 0.5 0.3) prophoto-rgb calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
+"want": [
+"color(prophoto-rgb 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(prophoto-rgb 0.7 0.5 0.3) prophoto-rgb r g b / calc(alpha + 0.5)) prophoto-rgb r g b / calc(alpha - 0.5))",
+"want": [
+"color(prophoto-rgb 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(prophoto-rgb 0.7 0.5 0.3) prophoto-rgb r g b / calc(alpha - 1.5)) prophoto-rgb r g b / calc(alpha + 0.5))",
+"want": [
+"color(prophoto-rgb 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
 "in": "color(from color(prophoto-rgb 0.7 0.5 0.3) prophoto-rgb none none none)",
 "want": [
 "color(prophoto-rgb none none none)"
@@ -48626,6 +49417,48 @@
 "in": "color(from color(display-p3 -0.7 -0.5 -0.3 / -40%) display-p3 r g b / alpha)",
 "want": [
 "color(display-p3 -0.7 -0.5 -0.3 / 0)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(display-p3 0.7 0.5 0.3) display-p3 calc(r) calc(g) calc(b))",
+"want": [
+"color(display-p3 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(display-p3 0.7 0.5 0.3 / 40%) display-p3 calc(r) calc(g) calc(b) / calc(alpha))",
+"want": [
+"color(display-p3 0.7 0.5 0.3 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(display-p3 0.7 0.5 0.3 / 0.8) display-p3 calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
+"want": [
+"color(display-p3 0.71 0.51 0.31 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(display-p3 0.7 0.5 0.3) display-p3 calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
+"want": [
+"color(display-p3 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(display-p3 0.7 0.5 0.3) display-p3 r g b / calc(alpha + 0.5)) display-p3 r g b / calc(alpha - 0.5))",
+"want": [
+"color(display-p3 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(display-p3 0.7 0.5 0.3) display-p3 r g b / calc(alpha - 1.5)) display-p3 r g b / calc(alpha + 0.5))",
+"want": [
+"color(display-p3 0.7 0.5 0.3 / 0.5)"
 ],
 "eps": 0.01
 },
@@ -49099,6 +49932,48 @@
 "eps": 0.01
 },
 {
+"in": "color(from color(display-p3-linear 0.7 0.5 0.3) display-p3-linear calc(r) calc(g) calc(b))",
+"want": [
+"color(display-p3-linear 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(display-p3-linear 0.7 0.5 0.3 / 40%) display-p3-linear calc(r) calc(g) calc(b) / calc(alpha))",
+"want": [
+"color(display-p3-linear 0.7 0.5 0.3 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(display-p3-linear 0.7 0.5 0.3 / 0.8) display-p3-linear calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
+"want": [
+"color(display-p3-linear 0.71 0.51 0.31 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(display-p3-linear 0.7 0.5 0.3) display-p3-linear calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
+"want": [
+"color(display-p3-linear 0.7 0.5 0.3)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(display-p3-linear 0.7 0.5 0.3) display-p3-linear r g b / calc(alpha + 0.5)) display-p3-linear r g b / calc(alpha - 0.5))",
+"want": [
+"color(display-p3-linear 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(display-p3-linear 0.7 0.5 0.3) display-p3-linear r g b / calc(alpha - 1.5)) display-p3-linear r g b / calc(alpha + 0.5))",
+"want": [
+"color(display-p3-linear 0.7 0.5 0.3 / 0.5)"
+],
+"eps": 0.01
+},
+{
 "in": "color(from color(display-p3-linear 0.7 0.5 0.3) display-p3-linear none none none)",
 "want": [
 "color(display-p3-linear none none none)"
@@ -49375,6 +50250,48 @@
 "in": "color(from color(xyz 7 -20.5 100 / 40%) xyz x x x / x)",
 "want": [
 "color(xyz-d65 7 7 7)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz 7 -20.5 100) xyz calc(x) calc(y) calc(z))",
+"want": [
+"color(xyz-d65 7 -20.5 100)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz 7 -20.5 100 / 40%) xyz calc(x) calc(y) calc(z) / calc(alpha))",
+"want": [
+"color(xyz-d65 7 -20.5 100 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz 7 -20.5 100 / 0.8) xyz calc(x + 1) calc(y + 1) calc(z + 1) / calc(alpha + 0.01))",
+"want": [
+"color(xyz-d65 8 -19.5 101 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz 7 -20.5 100) xyz calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))",
+"want": [
+"color(xyz-d65 7 -20.5 100)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(xyz 7 -20.5 100) xyz x y z / calc(alpha + 0.5)) xyz x y z / calc(alpha - 0.5))",
+"want": [
+"color(xyz-d65 7 -20.5 100 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(xyz 7 -20.5 100) xyz x y z / calc(alpha - 1.5)) xyz x y z / calc(alpha + 0.5))",
+"want": [
+"color(xyz-d65 7 -20.5 100 / 0.5)"
 ],
 "eps": 0.01
 },
@@ -49659,6 +50576,48 @@
 "eps": 0.01
 },
 {
+"in": "color(from color(xyz-d50 7 -20.5 100) xyz-d50 calc(x) calc(y) calc(z))",
+"want": [
+"color(xyz-d50 7 -20.5 100)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz-d50 7 -20.5 100 / 40%) xyz-d50 calc(x) calc(y) calc(z) / calc(alpha))",
+"want": [
+"color(xyz-d50 7 -20.5 100 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz-d50 7 -20.5 100 / 0.8) xyz-d50 calc(x + 1) calc(y + 1) calc(z + 1) / calc(alpha + 0.01))",
+"want": [
+"color(xyz-d50 8 -19.5 101 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz-d50 7 -20.5 100) xyz-d50 calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))",
+"want": [
+"color(xyz-d50 7 -20.5 100)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(xyz-d50 7 -20.5 100) xyz-d50 x y z / calc(alpha + 0.5)) xyz-d50 x y z / calc(alpha - 0.5))",
+"want": [
+"color(xyz-d50 7 -20.5 100 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(xyz-d50 7 -20.5 100) xyz-d50 x y z / calc(alpha - 1.5)) xyz-d50 x y z / calc(alpha + 0.5))",
+"want": [
+"color(xyz-d50 7 -20.5 100 / 0.5)"
+],
+"eps": 0.01
+},
+{
 "in": "color(from color(xyz-d50 7 -20.5 100) xyz-d50 none none none)",
 "want": [
 "color(xyz-d50 none none none)"
@@ -49935,6 +50894,48 @@
 "in": "color(from color(xyz-d65 7 -20.5 100 / 40%) xyz-d65 x x x / x)",
 "want": [
 "color(xyz-d65 7 7 7)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz-d65 7 -20.5 100) xyz-d65 calc(x) calc(y) calc(z))",
+"want": [
+"color(xyz-d65 7 -20.5 100)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz-d65 7 -20.5 100 / 40%) xyz-d65 calc(x) calc(y) calc(z) / calc(alpha))",
+"want": [
+"color(xyz-d65 7 -20.5 100 / 0.4)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz-d65 7 -20.5 100 / 0.8) xyz-d65 calc(x + 1) calc(y + 1) calc(z + 1) / calc(alpha + 0.01))",
+"want": [
+"color(xyz-d65 8 -19.5 101 / 0.81)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(xyz-d65 7 -20.5 100) xyz-d65 calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))",
+"want": [
+"color(xyz-d65 7 -20.5 100)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(xyz-d65 7 -20.5 100) xyz-d65 x y z / calc(alpha + 0.5)) xyz-d65 x y z / calc(alpha - 0.5))",
+"want": [
+"color(xyz-d65 7 -20.5 100 / 0.5)"
+],
+"eps": 0.01
+},
+{
+"in": "color(from color(from color(xyz-d65 7 -20.5 100) xyz-d65 x y z / calc(alpha - 1.5)) xyz-d65 x y z / calc(alpha + 0.5))",
+"want": [
+"color(xyz-d65 7 -20.5 100 / 0.5)"
 ],
 "eps": 0.01
 },
@@ -50390,6 +51391,13 @@
 "in": "rgb(from indianred 255 g b)",
 "want": [
 "color(srgb 1 0.36 0.36)"
+],
+"eps": 0.02
+},
+{
+"in": "lch(from peru calc(l * 0.8) c h)",
+"want": [
+"lch(49.8 54 63.68)"
 ],
 "eps": 0.02
 },
@@ -51150,265 +52158,47 @@
 ]
 }
 ],
-"a relative colour whose keyword is inside a `calc()`, which the shunting yard does not admit yet": [
+"a template the extractor does not evaluate": [
 {
-"in": "hsl(from hsl(180 0.001% 50%) h calc(s * 1000) l)",
+"in": "rgb(from rebeccapurple b alpha r / g)",
 "want": [
-"color(srgb 0.495 0.505 0.505)"
+"color(srgb 0.6 ${1/255} 0.4)"
 ]
 },
 {
-"in": "hsl(from hsl(180 0.0011% 50%) h calc(s * 1000) l)",
+"in": "rgb(from rebeccapurple alpha alpha alpha / alpha)",
 "want": [
-"color(srgb 0.4945 0.5055 0.5055)"
+"color(srgb ${1/255} ${1/255} ${1/255})"
 ]
 },
 {
-"in": "hsl(from hwb(180 49.999% 50%) h calc(s * 1000) l)",
+"in": "rgb(from rgb(20%, 40%, 60%, 80%) b alpha r / g)",
 "want": [
-"hsl(none 0% 49.999%)"
+"color(srgb 0.6 ${0.8/255} 0.2)"
 ]
 },
 {
-"in": "hsl(from hwb(180 49.998% 50%) h calc(s * 1000) l)",
+"in": "rgb(from rgb(20%, 40%, 60%, 80%) alpha alpha alpha / alpha)",
 "want": [
-"color(srgb 0.48999 0.50999 0.50999)"
+"color(srgb ${0.8/255} ${0.8/255} ${0.8/255} / 0.8)"
 ]
-},
+}
+],
+"`light-dark()`, which needs the used colour scheme": [
 {
-"in": "hsl(from lch(20 0.0015 180) h calc(s * 1000) l)",
-"want": [
-"hsl(none 0% 18.93757452%)"
-]
-},
-{
-"in": "hsl(from lch(20 0.00151 180) h calc(s * 1000) l)",
-"want": [
-"color(srgb 0.1834779 0.19526741 0.19225556)"
-]
-},
-{
-"in": "hsl(from oklch(0.2 0.000004 180) h calc(s * 1000) l)",
-"want": [
-"hsl(none 0% 8.61042044%)"
-]
-},
-{
-"in": "hsl(from oklch(0.2 0.0000041 180) h calc(s * 1000) l)",
-"want": [
-"color(srgb 0.08123521 0.09096887 0.08855551)"
-]
-},
-{
-"in": "hsl(from color(display-p3 0.50000333 0.49999445 0.49999517) h calc(s * 1000) l)",
-"want": [
-"color(srgb 0.50562515 0.49437426 0.4953641)"
-]
-},
-{
-"in": "hsl(from color(display-p3 0.49999645 0.50000513 0.50000531) h calc(s * 1000) l)",
-"want": [
-"color(srgb 0.4944997 0.50549721 0.5055003)"
-]
-},
-{
-"in": "lch(from hsl(180 0.001% 50%) l calc(c * 1000) h)",
-"want": [
-"lch(53.38896474 0 none)"
-]
-},
-{
-"in": "lch(from hsl(180 0.0011% 50%) l calc(c * 1000) h)",
-"want": [
-"lch(53.38927006 0 none)"
-]
-},
-{
-"in": "lch(from hwb(180 99.999% 0%) l calc(c * 1000) h)",
-"want": [
-"lch(99.99912038 0 none)"
-]
-},
-{
-"in": "lch(from hwb(180 99.998% 0%) l calc(c * 1000) h)",
-"want": [
-"lch(99.99960858 1.85021709 199.69899791)"
-]
-},
-{
-"in": "lch(from hwb(180 49.999% 50%) l calc(c * 1000) h)",
-"want": [
-"lch(53.38796454 0 none)"
-]
-},
-{
-"in": "lch(from hwb(180 49.998% 50%) l calc(c * 1000) h)",
-"want": [
-"lch(53.38851967 2.1038419 199.69888976)"
-]
-},
-{
-"in": "lch(from lch(20 0.0015 180) l calc(c * 1000) h)",
-"want": [
-"lch(20 1.5 180)"
-]
-},
-{
-"in": "lch(from lch(20 0.00151 180) l calc(c * 1000) h)",
-"want": [
-"lch(20 1.51 180)"
-]
-},
-{
-"in": "lch(from oklch(0.2 0.000004 180) l calc(c * 1000) h)",
-"want": [
-"lch(7.22637037 0 none)"
-]
-},
-{
-"in": "lch(from oklch(0.2 0.0000041 180) l calc(c * 1000) h)",
-"want": [
-"lch(7.22641849 0 none)"
-]
-},
-{
-"in": "oklch(from hsl(180 0.001% 50%) l calc(c * 1000) h)",
-"want": [
-"oklch(0.59818073 0 none)"
-]
-},
-{
-"in": "oklch(from hsl(180 0.0011% 50%) l calc(c * 1000) h)",
-"want": [
-"oklch(0.59818306 0 none)"
-]
-},
-{
-"in": "oklch(from hwb(180 99.999% 0%) l calc(c * 1000) h)",
-"want": [
-"oklch(0.99999242 0 none)"
-]
-},
-{
-"in": "oklch(from hwb(180 99.998% 0%) l calc(c * 1000) h)",
-"want": [
-"oklch(0.99999614 0.00540505 197.15830446)"
-]
-},
-{
-"in": "oklch(from lch(20 0.0015 180) l calc(c * 1000) h)",
-"want": [
-"oklch(0.31034483 0 none)"
-]
-},
-{
-"in": "oklch(from lch(20 0.00151 180) l calc(c * 1000) h)",
-"want": [
-"oklch(0.31034434 0.00446082 179.50900432)"
-]
-},
-{
-"in": "oklch(from oklch(0.2 0.000004 180) l calc(c * 1000) h)",
-"want": [
-"oklch(0.2 0.004 180)"
-]
-},
-{
-"in": "oklch(from oklch(0.2 0.0000041 180) l calc(c * 1000) h)",
-"want": [
-"oklch(0.2 0.0041 180)"
-]
-},
-{
-"in": "rgb(from rebeccapurple calc(r) calc(g) calc(b))",
+"in": "light-dark(rgb(from rebeccapurple r g b), rgb(from rebeccapurple r g b))",
 "want": [
 "color(srgb 0.4 0.2 0.6)"
 ]
 },
 {
-"in": "rgb(from rebeccapurple r calc(g * 2) 10)",
-"want": [
-"color(srgb 0.4 0.4 0.0392)"
-]
-},
-{
-"in": "rgb(from rebeccapurple b calc(r * .5) 10)",
-"want": [
-"color(srgb 0.6 0.2 0.0392)"
-]
-},
-{
-"in": "rgb(from rebeccapurple r calc(g * .5 + g * .5) 10)",
-"want": [
-"color(srgb 0.4 0.2 0.0392)"
-]
-},
-{
-"in": "rgb(from rebeccapurple r calc(b * .5 - g * .5) 10)",
-"want": [
-"color(srgb 0.4 0.2 0.0392)"
-]
-},
-{
-"in": "rgb(from rgb(20%, 40%, 60%, 80%) calc(r) calc(g) calc(b) / calc(alpha))",
-"want": [
-"color(srgb 0.2 0.4 0.6 / 0.8)"
-]
-},
-{
-"in": "rgb(from rgb(100 110 120 / 0.8) calc(r + 1) calc(g + 1) calc(b + 1) / calc(alpha + 0.01))",
-"want": [
-"color(srgb 0.396 0.435 0.475 / 0.81)"
-]
-},
-{
-"in": "rgb(from rebeccapurple calc((r / 255) * 100%) calc((g / 255) * 100%) calc((b / 255) * 100%) / calc(alpha * 100%))",
+"in": "light-dark(color-mix(in srgb, rgb(from rebeccapurple none g b), rebeccapurple), color-mix(in srgb, rgb(from rebeccapurple none g b), rebeccapurple))",
 "want": [
 "color(srgb 0.4 0.2 0.6)"
 ]
-},
-{
-"in": "rgb(from rgb(from rebeccapurple r g b / calc(alpha + 0.5)) r g b / calc(alpha - 0.5))",
-"want": [
-"color(srgb 0.4 0.2 0.6 / 0.5)"
-]
-},
-{
-"in": "rgb(from rgb(from rebeccapurple r g b / calc(alpha - 1.5)) r g b / calc(alpha + 0.5))",
-"want": [
-"color(srgb 0.4 0.2 0.6 / 0.5)"
-]
-},
-{
-"in": "hsl(from rebeccapurple calc(h) calc(s) calc(l))",
-"want": [
-"color(srgb 0.4 0.2 0.6)"
-]
-},
-{
-"in": "hsl(from rgb(20%, 40%, 60%, 80%) calc(h) calc(s) calc(l) / calc(alpha))",
-"want": [
-"color(srgb 0.2 0.4 0.6 / 0.8)"
-]
-},
-{
-"in": "hsl(from hsl(20 30 40 / 0.8) calc(h + 1) calc(s + 1) calc(l + 1) / calc(alpha + 0.01))",
-"want": [
-"color(srgb 0.537 0.372 0.283 / 0.81)"
-]
-},
-{
-"in": "hsl(from rebeccapurple calc((h / 360) * 360deg) calc((s / 100) * 100%) calc((l / 100) * 100%) / calc(alpha * 100%))",
-"want": [
-"color(srgb 0.4 0.2 0.6)"
-]
-},
-{
-"in": "hsl(from rebeccapurple h s calc(50% * l / 100))",
-"want": [
-"color(srgb 0.2 0.1 0.3)"
-]
-},
+}
+],
+"an exponential math function, which the math layer does not have": [
 {
 "in": "hsl(from hsl(50 50 50) h s calc((sin(l) + 1) * 50))",
 "want": [
@@ -51452,612 +52242,6 @@
 ]
 },
 {
-"in": "hsl(from hsl(from rebeccapurple h s l / calc(alpha + 0.5)) h s l / calc(alpha - 0.5))",
-"want": [
-"color(srgb 0.4 0.2 0.6 / 0.5)"
-]
-},
-{
-"in": "hsl(from hsl(from rebeccapurple h s l / calc(alpha - 1.5)) h s l / calc(alpha + 0.5))",
-"want": [
-"color(srgb 0.4 0.2 0.6 / 0.5)"
-]
-},
-{
-"in": "hwb(from rebeccapurple calc(h) calc(w) calc(b))",
-"want": [
-"color(srgb 0.4 0.2 0.6)"
-]
-},
-{
-"in": "hwb(from rgb(20%, 40%, 60%, 80%) calc(h) calc(w) calc(b) / calc(alpha))",
-"want": [
-"color(srgb 0.2 0.4 0.6 / 0.8)"
-]
-},
-{
-"in": "hwb(from hwb(20 30 40 / 0.8) calc(h + 1) calc(w + 1) calc(b + 1) / calc(alpha + 0.01))",
-"want": [
-"color(srgb 0.59 0.41 0.31 / 0.81)"
-]
-},
-{
-"in": "hwb(from rebeccapurple calc((h / 360) * 360deg) calc((w / 100) * 100%) calc((b / 100) * 100%) / calc(alpha * 100%))",
-"want": [
-"color(srgb 0.4 0.2 0.6)"
-]
-},
-{
-"in": "hwb(from hwb(from rebeccapurple h w b / calc(alpha + 0.5)) h w b / calc(alpha - 0.5))",
-"want": [
-"color(srgb 0.4 0.2 0.6 / 0.5)"
-]
-},
-{
-"in": "hwb(from hwb(from rebeccapurple h w b / calc(alpha - 1.5)) h w b / calc(alpha + 0.5))",
-"want": [
-"color(srgb 0.4 0.2 0.6 / 0.5)"
-]
-},
-{
-"in": "lab(from lab(25 20 50) calc(l) calc(a) calc(b))",
-"want": [
-"lab(25 20 50)"
-]
-},
-{
-"in": "lab(from lab(25 20 50 / 40%) calc(l) calc(a) calc(b) / calc(alpha))",
-"want": [
-"lab(25 20 50 / 0.4)"
-]
-},
-{
-"in": "lab(from lab(50 5 10 / 0.8) calc(l + 1) calc(a + 1) calc(b + 1) / calc(alpha + 0.01))",
-"want": [
-"lab(51 6 11 / 0.81)"
-]
-},
-{
-"in": "lab(from lab(25 20 50) calc((l / 100) * 100%) calc((a / 125) * 100%) calc((b / 125) * 100%) / calc(alpha * 100%))",
-"want": [
-"lab(25 20 50)"
-]
-},
-{
-"in": "lab(from lab(from lab(25 20 50) l a b / calc(alpha + 0.5)) l a b / calc(alpha - 0.5))",
-"want": [
-"lab(25 20 50 / 0.5)"
-]
-},
-{
-"in": "lab(from lab(from lab(25 20 50) l a b / calc(alpha - 1.5)) l a b / calc(alpha + 0.5))",
-"want": [
-"lab(25 20 50 / 0.5)"
-]
-},
-{
-"in": "oklab(from oklab(0.25 0.2 0.5) calc(l) calc(a) calc(b))",
-"want": [
-"oklab(0.25 0.2 0.5)"
-]
-},
-{
-"in": "oklab(from oklab(0.25 0.2 0.5 / 40%) calc(l) calc(a) calc(b) / calc(alpha))",
-"want": [
-"oklab(0.25 0.2 0.5 / 0.4)"
-]
-},
-{
-"in": "oklab(from oklab(0.5 .05 0.1 / 0.8) calc(l + 0.01) calc(a + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
-"want": [
-"oklab(0.51 0.06 0.11 / 0.81)"
-]
-},
-{
-"in": "oklab(from oklab(0.25 0.2 0.5) calc(l * 100%) calc((a / 0.4) * 100%) calc((b / 0.4) * 100%) / calc(alpha * 100%))",
-"want": [
-"oklab(0.25 0.2 0.5)"
-]
-},
-{
-"in": "oklab(from oklab(from oklab(0.25 0.2 0.5) l a b / calc(alpha + 0.5)) l a b / calc(alpha - 0.5))",
-"want": [
-"oklab(0.25 0.2 0.5 / 0.5)"
-]
-},
-{
-"in": "oklab(from oklab(from oklab(0.25 0.2 0.5) l a b / calc(alpha - 1.5)) l a b / calc(alpha + 0.5))",
-"want": [
-"oklab(0.25 0.2 0.5 / 0.5)"
-]
-},
-{
-"in": "lch(from lch(0.7 45 30) calc(l) calc(c) calc(h))",
-"want": [
-"lch(0.7 45 30)"
-]
-},
-{
-"in": "lch(from lch(0.7 45 30 / 40%) calc(l) calc(c) calc(h) / calc(alpha))",
-"want": [
-"lch(0.7 45 30 / 0.4)"
-]
-},
-{
-"in": "lch(from lch(50 5 10 / 0.8) calc(l + 1) calc(c + 1) calc(h + 1) / calc(alpha + 0.01))",
-"want": [
-"lch(51 6 11 / 0.81)"
-]
-},
-{
-"in": "lch(from lch(0.7 45 30) calc((l / 100) * 100%) calc((c / 150) * 100%) calc((h / 360) * 360deg) / calc(alpha * 100%))",
-"want": [
-"lch(0.7 45 30)"
-]
-},
-{
-"in": "lch(from red calc((49.44 - l) * infinity) 0 0)",
-"want": [
-"lch(0 0 0)"
-]
-},
-{
-"in": "lch(from blue calc((49.44 - l) * infinity) 0 0)",
-"want": [
-"lch(100 0 0)"
-]
-},
-{
-"in": "lch(from lch(from lch(0.7 45 30) l c h / calc(alpha + 0.5)) l c h / calc(alpha - 0.5))",
-"want": [
-"lch(0.7 45 30 / 0.5)"
-]
-},
-{
-"in": "lch(from lch(from lch(0.7 45 30) l c h / calc(alpha - 1.5)) l c h / calc(alpha + 0.5))",
-"want": [
-"lch(0.7 45 30 / 0.5)"
-]
-},
-{
-"in": "oklch(from oklch(0.7 0.45 30) calc(l) calc(c) calc(h))",
-"want": [
-"oklch(0.7 0.45 30)"
-]
-},
-{
-"in": "oklch(from oklch(0.7 0.45 30 / 40%) calc(l) calc(c) calc(h) / calc(alpha))",
-"want": [
-"oklch(0.7 0.45 30 / 0.4)"
-]
-},
-{
-"in": "oklch(from oklch(0.5 .05 0.1 / 0.8) calc(l + 0.01) calc(c + 0.01) calc(h + 0.01) / calc(alpha + 0.01))",
-"want": [
-"oklch(0.51 0.06 0.11 / 0.81)"
-]
-},
-{
-"in": "oklch(from oklch(0.7 0.45 30) calc(l * 100%) calc((c / 0.4) * 100%) calc((h / 360) * 360deg) / calc(alpha * 100%))",
-"want": [
-"oklch(0.7 0.45 30)"
-]
-},
-{
-"in": "oklch(from oklch(from oklch(0.7 0.45 30) l c h / calc(alpha + 0.5)) l c h / calc(alpha - 0.5))",
-"want": [
-"oklch(0.7 0.45 30 / 0.5)"
-]
-},
-{
-"in": "oklch(from oklch(from oklch(0.7 0.45 30) l c h / calc(alpha - 1.5)) l c h / calc(alpha + 0.5))",
-"want": [
-"oklch(0.7 0.45 30 / 0.5)"
-]
-},
-{
-"in": "oklch(from blue .5 .3 calc(pi * 1rad))",
-"want": [
-"oklch(0.5 0.3 180)"
-]
-},
-{
-"in": "oklch(from blue .5 .3 calc(120deg + 60deg))",
-"want": [
-"oklch(0.5 0.3 180)"
-]
-},
-{
-"in": "oklch(from blue .5 .3 calc(90deg + (pi * 0.5rad)))",
-"want": [
-"oklch(0.5 0.3 180)"
-]
-},
-{
-"in": "oklch(from blue .5 .3 calc(0.25turn + 100grad))",
-"want": [
-"oklch(0.5 0.3 180)"
-]
-},
-{
-"in": "oklch(from blue .5 .3 calc(180deg))",
-"want": [
-"oklch(0.5 0.3 180)"
-]
-},
-{
-"in": "oklch(from blue .5 .3 calc(0.2turn + 0.3turn))",
-"want": [
-"oklch(0.5 0.3 180)"
-]
-},
-{
-"in": "color(from color(srgb 0.7 0.5 0.3) srgb calc(r) calc(g) calc(b))",
-"want": [
-"color(srgb 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(srgb 0.7 0.5 0.3 / 40%) srgb calc(r) calc(g) calc(b) / calc(alpha))",
-"want": [
-"color(srgb 0.7 0.5 0.3 / 0.4)"
-]
-},
-{
-"in": "color(from color(srgb 0.7 0.5 0.3 / 0.8) srgb calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
-"want": [
-"color(srgb 0.71 0.51 0.31 / 0.81)"
-]
-},
-{
-"in": "color(from color(srgb 0.7 0.5 0.3) srgb calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
-"want": [
-"color(srgb 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(from color(srgb 0.7 0.5 0.3) srgb r g b / calc(alpha + 0.5)) srgb r g b / calc(alpha - 0.5))",
-"want": [
-"color(srgb 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(from color(srgb 0.7 0.5 0.3) srgb r g b / calc(alpha - 1.5)) srgb r g b / calc(alpha + 0.5))",
-"want": [
-"color(srgb 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(srgb-linear 0.7 0.5 0.3) srgb-linear calc(r) calc(g) calc(b))",
-"want": [
-"color(srgb-linear 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(srgb-linear 0.7 0.5 0.3 / 40%) srgb-linear calc(r) calc(g) calc(b) / calc(alpha))",
-"want": [
-"color(srgb-linear 0.7 0.5 0.3 / 0.4)"
-]
-},
-{
-"in": "color(from color(srgb-linear 0.7 0.5 0.3 / 0.8) srgb-linear calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
-"want": [
-"color(srgb-linear 0.71 0.51 0.31 / 0.81)"
-]
-},
-{
-"in": "color(from color(srgb-linear 0.7 0.5 0.3) srgb-linear calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
-"want": [
-"color(srgb-linear 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(from color(srgb-linear 0.7 0.5 0.3) srgb-linear r g b / calc(alpha + 0.5)) srgb-linear r g b / calc(alpha - 0.5))",
-"want": [
-"color(srgb-linear 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(from color(srgb-linear 0.7 0.5 0.3) srgb-linear r g b / calc(alpha - 1.5)) srgb-linear r g b / calc(alpha + 0.5))",
-"want": [
-"color(srgb-linear 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(a98-rgb 0.7 0.5 0.3) a98-rgb calc(r) calc(g) calc(b))",
-"want": [
-"color(a98-rgb 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(a98-rgb 0.7 0.5 0.3 / 40%) a98-rgb calc(r) calc(g) calc(b) / calc(alpha))",
-"want": [
-"color(a98-rgb 0.7 0.5 0.3 / 0.4)"
-]
-},
-{
-"in": "color(from color(a98-rgb 0.7 0.5 0.3 / 0.8) a98-rgb calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
-"want": [
-"color(a98-rgb 0.71 0.51 0.31 / 0.81)"
-]
-},
-{
-"in": "color(from color(a98-rgb 0.7 0.5 0.3) a98-rgb calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
-"want": [
-"color(a98-rgb 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(from color(a98-rgb 0.7 0.5 0.3) a98-rgb r g b / calc(alpha + 0.5)) a98-rgb r g b / calc(alpha - 0.5))",
-"want": [
-"color(a98-rgb 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(from color(a98-rgb 0.7 0.5 0.3) a98-rgb r g b / calc(alpha - 1.5)) a98-rgb r g b / calc(alpha + 0.5))",
-"want": [
-"color(a98-rgb 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(rec2020 0.7 0.5 0.3) rec2020 calc(r) calc(g) calc(b))",
-"want": [
-"color(rec2020 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(rec2020 0.7 0.5 0.3 / 40%) rec2020 calc(r) calc(g) calc(b) / calc(alpha))",
-"want": [
-"color(rec2020 0.7 0.5 0.3 / 0.4)"
-]
-},
-{
-"in": "color(from color(rec2020 0.7 0.5 0.3 / 0.8) rec2020 calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
-"want": [
-"color(rec2020 0.71 0.51 0.31 / 0.81)"
-]
-},
-{
-"in": "color(from color(rec2020 0.7 0.5 0.3) rec2020 calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
-"want": [
-"color(rec2020 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(from color(rec2020 0.7 0.5 0.3) rec2020 r g b / calc(alpha + 0.5)) rec2020 r g b / calc(alpha - 0.5))",
-"want": [
-"color(rec2020 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(from color(rec2020 0.7 0.5 0.3) rec2020 r g b / calc(alpha - 1.5)) rec2020 r g b / calc(alpha + 0.5))",
-"want": [
-"color(rec2020 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(prophoto-rgb 0.7 0.5 0.3) prophoto-rgb calc(r) calc(g) calc(b))",
-"want": [
-"color(prophoto-rgb 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(prophoto-rgb 0.7 0.5 0.3 / 40%) prophoto-rgb calc(r) calc(g) calc(b) / calc(alpha))",
-"want": [
-"color(prophoto-rgb 0.7 0.5 0.3 / 0.4)"
-]
-},
-{
-"in": "color(from color(prophoto-rgb 0.7 0.5 0.3 / 0.8) prophoto-rgb calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
-"want": [
-"color(prophoto-rgb 0.71 0.51 0.31 / 0.81)"
-]
-},
-{
-"in": "color(from color(prophoto-rgb 0.7 0.5 0.3) prophoto-rgb calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
-"want": [
-"color(prophoto-rgb 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(from color(prophoto-rgb 0.7 0.5 0.3) prophoto-rgb r g b / calc(alpha + 0.5)) prophoto-rgb r g b / calc(alpha - 0.5))",
-"want": [
-"color(prophoto-rgb 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(from color(prophoto-rgb 0.7 0.5 0.3) prophoto-rgb r g b / calc(alpha - 1.5)) prophoto-rgb r g b / calc(alpha + 0.5))",
-"want": [
-"color(prophoto-rgb 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(display-p3 0.7 0.5 0.3) display-p3 calc(r) calc(g) calc(b))",
-"want": [
-"color(display-p3 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(display-p3 0.7 0.5 0.3 / 40%) display-p3 calc(r) calc(g) calc(b) / calc(alpha))",
-"want": [
-"color(display-p3 0.7 0.5 0.3 / 0.4)"
-]
-},
-{
-"in": "color(from color(display-p3 0.7 0.5 0.3 / 0.8) display-p3 calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
-"want": [
-"color(display-p3 0.71 0.51 0.31 / 0.81)"
-]
-},
-{
-"in": "color(from color(display-p3 0.7 0.5 0.3) display-p3 calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
-"want": [
-"color(display-p3 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(from color(display-p3 0.7 0.5 0.3) display-p3 r g b / calc(alpha + 0.5)) display-p3 r g b / calc(alpha - 0.5))",
-"want": [
-"color(display-p3 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(from color(display-p3 0.7 0.5 0.3) display-p3 r g b / calc(alpha - 1.5)) display-p3 r g b / calc(alpha + 0.5))",
-"want": [
-"color(display-p3 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(display-p3-linear 0.7 0.5 0.3) display-p3-linear calc(r) calc(g) calc(b))",
-"want": [
-"color(display-p3-linear 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(display-p3-linear 0.7 0.5 0.3 / 40%) display-p3-linear calc(r) calc(g) calc(b) / calc(alpha))",
-"want": [
-"color(display-p3-linear 0.7 0.5 0.3 / 0.4)"
-]
-},
-{
-"in": "color(from color(display-p3-linear 0.7 0.5 0.3 / 0.8) display-p3-linear calc(r + 0.01) calc(g + 0.01) calc(b + 0.01) / calc(alpha + 0.01))",
-"want": [
-"color(display-p3-linear 0.71 0.51 0.31 / 0.81)"
-]
-},
-{
-"in": "color(from color(display-p3-linear 0.7 0.5 0.3) display-p3-linear calc(r * 100%) calc(g * 100%) calc(b * 100%) / calc(alpha * 100%))",
-"want": [
-"color(display-p3-linear 0.7 0.5 0.3)"
-]
-},
-{
-"in": "color(from color(from color(display-p3-linear 0.7 0.5 0.3) display-p3-linear r g b / calc(alpha + 0.5)) display-p3-linear r g b / calc(alpha - 0.5))",
-"want": [
-"color(display-p3-linear 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(from color(display-p3-linear 0.7 0.5 0.3) display-p3-linear r g b / calc(alpha - 1.5)) display-p3-linear r g b / calc(alpha + 0.5))",
-"want": [
-"color(display-p3-linear 0.7 0.5 0.3 / 0.5)"
-]
-},
-{
-"in": "color(from color(xyz 7 -20.5 100) xyz calc(x) calc(y) calc(z))",
-"want": [
-"color(xyz-d65 7 -20.5 100)"
-]
-},
-{
-"in": "color(from color(xyz 7 -20.5 100 / 40%) xyz calc(x) calc(y) calc(z) / calc(alpha))",
-"want": [
-"color(xyz-d65 7 -20.5 100 / 0.4)"
-]
-},
-{
-"in": "color(from color(xyz 7 -20.5 100 / 0.8) xyz calc(x + 1) calc(y + 1) calc(z + 1) / calc(alpha + 0.01))",
-"want": [
-"color(xyz-d65 8 -19.5 101 / 0.81)"
-]
-},
-{
-"in": "color(from color(xyz 7 -20.5 100) xyz calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))",
-"want": [
-"color(xyz-d65 7 -20.5 100)"
-]
-},
-{
-"in": "color(from color(from color(xyz 7 -20.5 100) xyz x y z / calc(alpha + 0.5)) xyz x y z / calc(alpha - 0.5))",
-"want": [
-"color(xyz-d65 7 -20.5 100 / 0.5)"
-]
-},
-{
-"in": "color(from color(from color(xyz 7 -20.5 100) xyz x y z / calc(alpha - 1.5)) xyz x y z / calc(alpha + 0.5))",
-"want": [
-"color(xyz-d65 7 -20.5 100 / 0.5)"
-]
-},
-{
-"in": "color(from color(xyz-d50 7 -20.5 100) xyz-d50 calc(x) calc(y) calc(z))",
-"want": [
-"color(xyz-d50 7 -20.5 100)"
-]
-},
-{
-"in": "color(from color(xyz-d50 7 -20.5 100 / 40%) xyz-d50 calc(x) calc(y) calc(z) / calc(alpha))",
-"want": [
-"color(xyz-d50 7 -20.5 100 / 0.4)"
-]
-},
-{
-"in": "color(from color(xyz-d50 7 -20.5 100 / 0.8) xyz-d50 calc(x + 1) calc(y + 1) calc(z + 1) / calc(alpha + 0.01))",
-"want": [
-"color(xyz-d50 8 -19.5 101 / 0.81)"
-]
-},
-{
-"in": "color(from color(xyz-d50 7 -20.5 100) xyz-d50 calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))",
-"want": [
-"color(xyz-d50 7 -20.5 100)"
-]
-},
-{
-"in": "color(from color(from color(xyz-d50 7 -20.5 100) xyz-d50 x y z / calc(alpha + 0.5)) xyz-d50 x y z / calc(alpha - 0.5))",
-"want": [
-"color(xyz-d50 7 -20.5 100 / 0.5)"
-]
-},
-{
-"in": "color(from color(from color(xyz-d50 7 -20.5 100) xyz-d50 x y z / calc(alpha - 1.5)) xyz-d50 x y z / calc(alpha + 0.5))",
-"want": [
-"color(xyz-d50 7 -20.5 100 / 0.5)"
-]
-},
-{
-"in": "color(from color(xyz-d65 7 -20.5 100) xyz-d65 calc(x) calc(y) calc(z))",
-"want": [
-"color(xyz-d65 7 -20.5 100)"
-]
-},
-{
-"in": "color(from color(xyz-d65 7 -20.5 100 / 40%) xyz-d65 calc(x) calc(y) calc(z) / calc(alpha))",
-"want": [
-"color(xyz-d65 7 -20.5 100 / 0.4)"
-]
-},
-{
-"in": "color(from color(xyz-d65 7 -20.5 100 / 0.8) xyz-d65 calc(x + 1) calc(y + 1) calc(z + 1) / calc(alpha + 0.01))",
-"want": [
-"color(xyz-d65 8 -19.5 101 / 0.81)"
-]
-},
-{
-"in": "color(from color(xyz-d65 7 -20.5 100) xyz-d65 calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))",
-"want": [
-"color(xyz-d65 7 -20.5 100)"
-]
-},
-{
-"in": "color(from color(from color(xyz-d65 7 -20.5 100) xyz-d65 x y z / calc(alpha + 0.5)) xyz-d65 x y z / calc(alpha - 0.5))",
-"want": [
-"color(xyz-d65 7 -20.5 100 / 0.5)"
-]
-},
-{
-"in": "color(from color(from color(xyz-d65 7 -20.5 100) xyz-d65 x y z / calc(alpha - 1.5)) xyz-d65 x y z / calc(alpha + 0.5))",
-"want": [
-"color(xyz-d65 7 -20.5 100 / 0.5)"
-]
-},
-{
-"in": "lch(from peru calc(l * 0.8) c h)",
-"want": [
-"lch(49.8 54 63.68)"
-]
-},
-{
 "in": "hsl(from hsl(200 50 50) h s calc(l + sin(3) * 100))",
 "want": [
 "color(srgb 0.46168 0.700933 0.82056)"
@@ -52080,45 +52264,11 @@
 "want": [
 "color(srgb 0.173763 0.405446 0.521288)"
 ]
-}
-],
-"a template the extractor does not evaluate": [
-{
-"in": "rgb(from rebeccapurple b alpha r / g)",
-"want": [
-"color(srgb 0.6 ${1/255} 0.4)"
-]
 },
 {
-"in": "rgb(from rebeccapurple alpha alpha alpha / alpha)",
+"in": "oklch(from green pow(l, 1) c h)",
 "want": [
-"color(srgb ${1/255} ${1/255} ${1/255})"
-]
-},
-{
-"in": "rgb(from rgb(20%, 40%, 60%, 80%) b alpha r / g)",
-"want": [
-"color(srgb 0.6 ${0.8/255} 0.2)"
-]
-},
-{
-"in": "rgb(from rgb(20%, 40%, 60%, 80%) alpha alpha alpha / alpha)",
-"want": [
-"color(srgb ${0.8/255} ${0.8/255} ${0.8/255} / 0.8)"
-]
-}
-],
-"`light-dark()`, which needs the used colour scheme": [
-{
-"in": "light-dark(rgb(from rebeccapurple r g b), rgb(from rebeccapurple r g b))",
-"want": [
-"color(srgb 0.4 0.2 0.6)"
-]
-},
-{
-"in": "light-dark(color-mix(in srgb, rgb(from rebeccapurple none g b), rebeccapurple), color-mix(in srgb, rgb(from rebeccapurple none g b), rebeccapurple))",
-"want": [
-"color(srgb 0.4 0.2 0.6)"
+"oklch(0.519752 0.176858 142.4953)"
 ]
 }
 ],
@@ -52211,14 +52361,6 @@
 "in": "rgb(var(--negative), 64, 128)",
 "want": [
 "rgb(0, 64, 128)"
-]
-}
-],
-"an exponential math function, which the math layer does not have": [
-{
-"in": "oklch(from green pow(l, 1) c h)",
-"want": [
-"oklch(0.519752 0.176858 142.4953)"
 ]
 }
 ]
