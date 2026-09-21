@@ -2610,6 +2610,16 @@ public final class Cssvalues {
         // `asin()`, `acos()` and `atan()`: §10.5 says they take a
         // NUMBER and answer an ANGLE, which is the same boundary read
         // the other way.
+        // 
+        // AND `asin(2)` IS NOT A COLOUR, IT IS A REFUSAL. CSS Values 4
+        // makes an argument outside [-1, 1] a NaN, and SPEC §7 has no
+        // NaN: a value that would be one makes the declaration
+        // invalid, which is the answer `calc(NaN)` and a division by
+        // zero already get. `nome.mathfn` answers the nearest end of
+        // the range, which is the right answer to the ARITHMETIC and
+        // the wrong answer to the declaration -- so the validity is
+        // decided here, where the value is parsed, and the two
+        // questions stay apart.
         if (nome.Port.cellsLen(stack) < 2) {
             return 0;
         }
@@ -2618,6 +2628,14 @@ public final class Cssvalues {
         popCells(stack, 2);
         if (t != evNumber()) {
             return 0;
+        }
+        if (op != pgAtan()) {
+            if (v > one()) {
+                return 0;
+            }
+            if (v < (0 - one())) {
+                return 0;
+            }
         }
         int rad = 0;
         if (op == pgAsin()) {
@@ -2653,7 +2671,18 @@ public final class Cssvalues {
         if (tb != evNumber()) {
             return 0;
         }
+        // AND A NEGATIVE BASE RAISED TO A FRACTION IS A REFUSAL,
+        // which is the one validity rule here that needs a test
+        // rather than a comparison: `pow(-8, 1/3)` is a real number
+        // and `pow(-8, 0.5)` is not, so what decides it is whether
+        // the exponent is a WHOLE number -- and at a million that
+        // is a remainder.
         if (op == pgPow()) {
+            if (va < 0) {
+                if ((vb % one()) != 0) {
+                    return 0;
+                }
+            }
             pushEntry(stack, evNumber(), mfUp(Mathfn.mtPow(mfDown(va), mfDown(vb))));
             return 1;
         }
@@ -2675,13 +2704,23 @@ public final class Cssvalues {
         if (t != evNumber()) {
             return 0;
         }
+        // AND `sqrt(-1)` AND `log(-1)` ARE REFUSALS for the same
+        // reason `asin(2)` is. `log(0)` is NOT: it is minus
+        // infinity, which SPEC §7 saturates rather than refusing,
+        // and which is the answer `calc(-infinity)` already gives.
         if (op == pgSqrt()) {
+            if (v < 0) {
+                return 0;
+            }
             pushEntry(stack, evNumber(), mfUp(Mathfn.mtSqrt(mfDown(v))));
             return 1;
         }
         if (op == pgExp()) {
             pushEntry(stack, evNumber(), mfUp(Mathfn.mtExp(mfDown(v))));
             return 1;
+        }
+        if (v < 0) {
+            return 0;
         }
         pushEntry(stack, evNumber(), mfUp(Mathfn.mtLog(mfDown(v))));
         return 1;
@@ -2707,6 +2746,18 @@ public final class Cssvalues {
             return 0;
         }
         if (tb != evNumber()) {
+            return 0;
+        }
+        // A BASE OF NOUGHT, OF ONE OR OF LESS IS A REFUSAL: the
+        // first two divide by a logarithm that is nothing and the
+        // third has none.
+        if (vb <= 0) {
+            return 0;
+        }
+        if (vb == one()) {
+            return 0;
+        }
+        if (va < 0) {
             return 0;
         }
         pushEntry(stack, evNumber(), mfUp(Mathfn.mtLogBase(mfDown(va), mfDown(vb))));

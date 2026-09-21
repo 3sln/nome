@@ -2613,6 +2613,16 @@ pub(crate) fn eval_arc(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     // `asin()`, `acos()` and `atan()`: §10.5 says they take a
     // NUMBER and answer an ANGLE, which is the same boundary read
     // the other way.
+    // 
+    // AND `asin(2)` IS NOT A COLOUR, IT IS A REFUSAL. CSS Values 4
+    // makes an argument outside [-1, 1] a NaN, and SPEC §7 has no
+    // NaN: a value that would be one makes the declaration
+    // invalid, which is the answer `calc(NaN)` and a division by
+    // zero already get. `nome.mathfn` answers the nearest end of
+    // the range, which is the right answer to the ARITHMETIC and
+    // the wrong answer to the declaration -- so the validity is
+    // decided here, where the value is parsed, and the two
+    // questions stay apart.
     if crate::port::cells_len(stack) < 2 {
         return 0;
     }
@@ -2621,6 +2631,14 @@ pub(crate) fn eval_arc(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     pop_cells(stack, 2);
     if t != ev_number() {
         return 0;
+    }
+    if op != pg_atan() {
+        if v > one() {
+            return 0;
+        }
+        if v < (0 - one()) {
+            return 0;
+        }
     }
     let mut rad: i32 = 0;
     if op == pg_asin() {
@@ -2656,7 +2674,18 @@ pub(crate) fn eval_two(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     if tb != ev_number() {
         return 0;
     }
+    // AND A NEGATIVE BASE RAISED TO A FRACTION IS A REFUSAL,
+    // which is the one validity rule here that needs a test
+    // rather than a comparison: `pow(-8, 1/3)` is a real number
+    // and `pow(-8, 0.5)` is not, so what decides it is whether
+    // the exponent is a WHOLE number -- and at a million that
+    // is a remainder.
     if op == pg_pow() {
+        if va < 0 {
+            if (vb % one()) != 0 {
+                return 0;
+            }
+        }
         push_entry(stack, ev_number(), mf_up(mt_pow(mf_down(va), mf_down(vb))));
         return 1;
     }
@@ -2678,13 +2707,23 @@ pub(crate) fn eval_one(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     if t != ev_number() {
         return 0;
     }
+    // AND `sqrt(-1)` AND `log(-1)` ARE REFUSALS for the same
+    // reason `asin(2)` is. `log(0)` is NOT: it is minus
+    // infinity, which SPEC §7 saturates rather than refusing,
+    // and which is the answer `calc(-infinity)` already gives.
     if op == pg_sqrt() {
+        if v < 0 {
+            return 0;
+        }
         push_entry(stack, ev_number(), mf_up(mt_sqrt(mf_down(v))));
         return 1;
     }
     if op == pg_exp() {
         push_entry(stack, ev_number(), mf_up(mt_exp(mf_down(v))));
         return 1;
+    }
+    if v < 0 {
+        return 0;
     }
     push_entry(stack, ev_number(), mf_up(mt_log(mf_down(v))));
     return 1;
@@ -2710,6 +2749,18 @@ pub(crate) fn eval_log(mut stack: &mut crate::port::Cells, argc: i32) -> i32 {
         return 0;
     }
     if tb != ev_number() {
+        return 0;
+    }
+    // A BASE OF NOUGHT, OF ONE OR OF LESS IS A REFUSAL: the
+    // first two divide by a logarithm that is nothing and the
+    // third has none.
+    if vb <= 0 {
+        return 0;
+    }
+    if vb == one() {
+        return 0;
+    }
+    if va < 0 {
         return 0;
     }
     push_entry(stack, ev_number(), mf_up(mt_log_base(mf_down(va), mf_down(vb))));

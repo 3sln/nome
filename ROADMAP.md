@@ -1597,9 +1597,17 @@ live with it.
       where the fold it replaces is within 0.00005, and the gate asserts
       the fold is measurably worse -- if it stopped being so, the list
       form would be a needless second way to ask one question.
-    - [ ] **Validity.** §10.9 makes `asin(2)` and `sqrt(-1)` invalid
-      declarations; this answers arithmetic and returns the nearest end of
-      the range, so the invalidity is decided where the value is parsed.
+    - [x] **Validity**, decided where the value is parsed, which is what
+      this line has always said it would be: `nome.mathfn` answers the
+      nearest end of the range, which is the right answer to the
+      ARITHMETIC and the wrong answer to the DECLARATION, so the five
+      evaluators in `nome.cssvalues` refuse and the two questions stay
+      apart. `asin(2)`, `acos(-3)`, `sqrt(-1)`, `log(-1)`, `log(x, 1)`,
+      `log(x, 0)` and `pow(-8, 0.5)` are refusals; `pow(-8, 3)` is not,
+      because a WHOLE exponent of a negative base is a real number, and
+      at a million that is a remainder. `log(0)` is not either: it is
+      minus infinity, which SPEC §7 saturates rather than refusing, and
+      which is the answer `calc(-infinity)` already gives. D469.
     - [x] **AND THE SHUNTING YARD DID NOT CALL ANY OF THEM**, which is a
       PARSER gap and not an arithmetic one: `nome.mathfn` had all twelve
       and `math-name` knew nine other names — `calc`, `min`, `max`,
