@@ -617,8 +617,7 @@ func main() {
 		fmt.Printf("  a98-rgb has no linear foot, so a component under"+
 			" %d units of 2^24 (%.6f of one) goes to nothing\n",
 			floor, float64(floor)/float64(one))
-	}
-	{
+
 		// THE TWO PIECES MEET, which is what Rec.2020's alpha and beta
 		// are FOR -- they are not measured constants but the solution
 		// of the curve being continuous and smooth at the join. So the
@@ -650,13 +649,55 @@ func main() {
 				gap, gname = d, j.name
 			}
 		}
+		// AND THE JOIN IS WALKED A UNIT AT A TIME EITHER SIDE, which is
+		// the only way to see a threshold that is in the wrong PLACE.
+		// Move sRGB's foot one unit of 0.04045 further and the band it
+		// wrongly covers is 839 units wide out of sixty-seven million:
+		// a geometric sweep steps over it, and inside it the two
+		// branches differ by nineteen units, because the pieces meet
+		// CONTINUOUSLY and not smoothly. So the neighbourhood is walked
+		// against the specification's own formula with a tolerance of
+		// four units rather than the sweep's ten thousand.
+		nearWrong, nearName, nearWorst := 0, "", int64(0)
+		for _, j := range joins {
+			var ref func(float64) float64
+			for _, p := range pairs {
+				if p.name+" to linear" == j.name {
+					ref = p.fto
+				}
+				if p.name+" from linear" == j.name {
+					ref = p.ffrm
+				}
+			}
+			if ref == nil {
+				continue
+			}
+			for v := j.at - 1200; v <= j.at+1200; v++ {
+				if v < 0 {
+					continue
+				}
+				got := int64(j.f(int32(v)))
+				want := int64(math.Round(ref(float64(v)/float64(one)) *
+					float64(one)))
+				if d := abs(got - want); d > 4 {
+					nearWrong++
+					if d > nearWorst {
+						nearWorst, nearName = d, j.name
+					}
+				}
+			}
+		}
+		ok(nearWrong == 0, fmt.Sprintf("a join is in the wrong place:"+
+			" %d values near one differ, worst %d units at %s",
+			nearWrong, nearWorst, nearName))
 		// TWO UNITS ACROSS TWO OF ARGUMENT. Every one of these curves
 		// has a slope of at most sixteen at its join (ProPhoto's foot),
 		// so a continuous pair cannot move further than that.
 		ok(gap <= 34, fmt.Sprintf("a transfer function jumps %d units"+
 			" at its join, at %s", gap, gname))
 		fmt.Printf("  the widest join is %d units across two of"+
-			" argument, at %s\n", gap, gname)
+			" argument, at %s, and each is walked 1200 units either"+
+			" side\n", gap, gname)
 		// AND THE TWO DECIMALS ARE WHAT css-color-4 PRINTS.
 		ok(int64(convert.CvRecAlpha()) ==
 			int64(1.09929682680944*float64(one)+0.5) &&
