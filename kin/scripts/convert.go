@@ -939,6 +939,67 @@ func main() {
 			convert.CvXyzToOklab(0, 0, 0, 0) == 0,
 			"black was not nothing in a perceptual space")
 
+		// AND Lab's STRAIGHT FOOT, WHICH THE GRID NEVER REACHES.
+		// Epsilon is 216/24389, which is 0.008856, and the grid above
+		// steps X, Y and Z by 0.043 -- so the only point it visits
+		// below epsilon is black, where everything is nothing anyway.
+		// Three mutations lived there: the threshold widened by one
+		// part in 24389, kappa one short, and the foot's divisor one
+		// out. So the foot is swept on its own and its JOIN is walked
+		// a unit at a time, which is D452's device for exactly this.
+		{
+			const eps = 216.0 / 24389.0
+			const kap = 24389.0 / 27.0
+			ref := func(t float64) float64 {
+				if t > eps {
+					return math.Cbrt(t)
+				}
+				return (kap*t + 16) / 116
+			}
+			fworst, lworst, at := 0.0, 0.0, int64(0)
+			check := func(t int64) {
+				tv := float64(t) / float64(one)
+				g := float64(convert.CvLabF(int32(t))) / float64(one)
+				if d := math.Abs(g - ref(tv)); d > fworst {
+					fworst, at = d, t
+				}
+				g = float64(convert.CvLabLight(int32(t))) / float64(one)
+				w := (116*ref(tv) - 16) / 100
+				if d := math.Abs(g - w); d > lworst {
+					lworst, at = d, t
+				}
+			}
+			for t := int64(0); t <= one/20; t += one/40000 + 1 {
+				check(t)
+			}
+			join := int64(eps*float64(one) + 0.5)
+			for t := join - 2000; t <= join+2000; t++ {
+				if t >= 0 {
+					check(t)
+				}
+			}
+			// THREE PARTS IN TEN MILLION, which is tighter than
+			// anything else in this file and is tight ON PURPOSE. The
+			// foot is a straight line and a rational one, so there is
+			// nothing in it to be wrong by more -- and the measurement
+			// is 3.0e-8 and 6.3e-8, so the bound is five times what
+			// the code needs.
+			//
+			// IT IS TIGHT BECAUSE OF WHAT IT CATCHES. Epsilon and
+			// kappa are chosen by the CIE so that the two pieces meet
+			// in VALUE AND IN SLOPE -- at epsilon both are 7.787037 --
+			// so a threshold widened by one part in 24389 diverges by
+			// only 4.9e-7 across the whole band it wrongly covers. A
+			// millionth would let that through and three ten-millionths
+			// does not.
+			ok(fworst < 0.0000003 && lworst < 0.0000003,
+				fmt.Sprintf("Lab's f is out by %.9f and its L by %.9f"+
+					" at %d", fworst, lworst, at))
+			fmt.Printf("  Lab's f is within %.9f and its L within %.9f"+
+				" across epsilon, walked a unit at a time either"+
+				" side\n", fworst, lworst)
+		}
+
 		// `f` AND ITS INVERSE, on both sides of epsilon -- the branch
 		// the grid above reaches only near black.
 		fw := 0.0
