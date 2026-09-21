@@ -2304,10 +2304,40 @@ live with it.
           **`color-mix()`** (1315 rows across three files) and
           **relative colour syntax** (1063 rows across three). The
           conversions they both stand on are done.
-        - [ ] `color-mix()`: the interpolation rules — premultiplied
+        - [~] `color-mix()`: the interpolation rules — premultiplied
           alpha, the hue shorthand (`shorter`/`longer`/`increasing`/
           `decreasing`), percentage normalisation, and `none` carried
           through as a powerless component.
+          - [x] **`hsl` and `hwb` as interpolation spaces**, which is the
+            first thing this needs and belongs to `nome.convert` rather
+            than to the mixing — see the conversions item below. D463.
+          - [ ] **The interpolation itself**, which is its own module:
+            percentage normalisation, the analogous-component
+            carry-forward, premultiplied alpha, the four hue methods, and
+            a powerless hue.
+          - [ ] **The parser**, and it is not two colours but N:
+            `color-mix(in srgb, red, green, blue)` is 3 of the 1000 rows
+            and `color-mix(in srgb, red)` is 1, and **the interpolation
+            method is OPTIONAL and defaults to OKLab** —
+            `color-mix(white, blue)` is `oklab(0.726 -0.016 -0.156)`.
+            The file's own comment says so: *"Absence of colorspace means
+            OKLab."*
+          - [ ] **The serialisation**, which the corpus settles and prose
+            would not: a mix in `hsl` or `hwb` comes out
+            `color(srgb …)` — NOT `rgb(…)` — unless a component of the
+            result is missing, and then it stays in the interpolation
+            space. `color-mix(in hsl, hsl(120deg 10% 20%), hsl(30deg 30%
+            40%))` is `color(srgb 0.33 0.36 0.24)` and
+            `color-mix(in hsl, hsl(120deg 40% 40% / none), hsl(0deg 40%
+            40% / none))` is `hsl(60 40% 40% / none)`.
+          - [ ] **And the extractor, whose loop splitter is wrong.**
+            `expand_loops` splits a `for (const X of [ … ])` on commas
+            with `str.split`, and `["", "in oklab, "]` has one INSIDE a
+            string: the two rows it makes are `color-mix(in oklaboklab(…)`
+            and a `color-mix(` with no method at all. It has to read the
+            array with `Scan` like everything else here does. Unrolled,
+            `-color-mix-function.html` states **1000** rows and not 511,
+            and `-relative-color.html` **1148** and not 617.
         - [ ] Relative colour syntax: `from` binds the origin colour's
           components as keywords inside the function, which is a
           parser change rather than an arithmetic one.
@@ -2323,7 +2353,7 @@ live with it.
         like conformance. D375 again, stated this time by WPT itself.
       - [~] **The conversions themselves** — needed for `color-mix()`,
         relative colour syntax and painting, and **not** for the 128 or
-        the 468. `kin/convert.kin`, `bb convert` — **43 of 43**.
+        the 468. `kin/convert.kin`, `bb convert` — **82 of 82**.
         - [x] **The matrix application, Lab and OKLab.** `cv-mat` dots
           one row of a `nome.cxtable` matrix with three components —
           coefficients at 2^28 and components at 2^24, which is the right
@@ -2452,13 +2482,55 @@ live with it.
             written for a parser and ordered for one, so they are
             mapped BY NAME and not by number: a shared index between two
             modules with different reasons for their order is a
-            coincidence waiting to break. `bb convert` — **70 of 70**.
+            coincidence waiting to break. `bb convert` — **82 of 82**.
             - **AND IT FOUND A MISSING SPACE.** `display-p3-linear` is
               predefined — WPT tests it seventeen times, Chrome answers
               for it, and `rec2020-linear` is not one, so it is not a
               pattern either — and `nome.convert` had twelve spaces
               rather than thirteen. The law was written to catch drift
               and caught an absence on its first run. D461.
+          - [x] **And `hsl` and `hwb` are spaces too, which css-color-5
+            is what says so** — either may be the INTERPOLATION space of
+            a `color-mix()`, so every other space has to be able to
+            become one and to come back. `cv-hsl-to-srgb`,
+            `cv-srgb-to-hsl`, `cv-hwb-to-srgb`, `cv-srgb-to-hwb` and two
+            tags; fifteen spaces now, joining the graph AT sRGB and not
+            at the hub, because neither has primaries or a white point
+            of its own. `bb convert` — **82 of 82**. D463.
+            - **css-color-4 §7 AND §8 TAKEN LITERALLY, INCLUDING THE
+              PARTS THAT ONLY MATTER OUT OF GAMUT.** A saturation comes
+              out NEGATIVE for a colour outside sRGB and the
+              specification turns it around by adding half a turn to the
+              hue; a whiteness and a blackness that leave no room give
+              the grey `w/(w + b)` rather than a division by nothing.
+              Neither is hypothetical — `color-mix(in hsl, lab(50 -20 0),
+              …)` reaches the first — so the grid goes out of gamut on
+              purpose and 199 of its 540 triples are outside.
+            - **THE SATURATION'S ERROR IS SCORED WITH ITS CONDITIONING
+              PUT BACK.** `s = (max − l)/min(l, 1 − l)`, so the error is
+              `(1 + s)·half a unit / min(l, 1 − l)` and neither factor is
+              this arithmetic's doing: a lightness a thousandth from an
+              end divides by a thousandth, and a colour far outside sRGB
+              has an `s` of three. Divided by both it is **a unit of
+              2^24**, which is the two roundings the function actually
+              does. An absolute bound there would have been a bound on
+              the lightness.
+            - **AND A SIXTH OF A TURN IS NOT A NUMBER**, which is the one
+              place this module's convention is worse than CSS's: the six
+              pure hues are the six corners of the sRGB cube exactly at
+              nothing and half a turn, and within **2 units** at the
+              other four, because 2^24 divides by six with 2796202.67
+              left over. `60deg` is exact at the value layer's million.
+            - **THE READING IS CHECKED AGAINST THE PARSER AND AGAINST AN
+              EXACT RATIONAL.** `nome.cssvalues` has written `hsl()` and
+              `hwb()` out of `m1` and `m2` since Color 3 — the other
+              formulation of the same rule — so the two are independent
+              transcriptions, and a `big.Rat` third party says which is
+              right where they differ. Over 2592 colours every byte of
+              both is within one of the exact answer and **all 64
+              disagreements are ties at a half byte**: `hwb(350deg 40%
+              40%)` is 13/30 of blue, which is 110.5 of 255 exactly, and
+              no scale settles that.
         - [x] **The gate against Chrome**, bounding rather than
           settling — `test/color4/chromeconv.json`, 324 rows written by
           `chromeconv.py`, `bb convert` — **66 of 66**. The question is
@@ -5577,6 +5649,7 @@ would rather kin stayed still).
 | [ ] | D460 | THE OVERFLOW TOOL D442 ASKED FOR WORKS, AND THE FIRST THING IT FINDS IS THE PROBES' OWN INTENDED OVERFLOW | D442 parked `-C overflow-checks=on` as the only tool that could catch an i64 overflow, since four two's-complement arms agree about one and the identity gate reports one answer. The tool is one line -- `kin/scripts/check overflow` swaps the Rust arm's flags and changes nothing else, so the module lists, the probe chain and the expected answer stay single copies, which is D442's own lesson applied to its own fix. IT PANICS AT `shape.rs:3219`, ON `acc * 31`. EVERY PROBE IN THE ENGINE HAS ONE: the identity answer is a hash accumulated across a hundred modules, and an i32 hash multiplied by 31 a few hundred times overflows by construction, wraps the same way in four languages, and is exactly why the answer fits in one integer. So the run aborts at the first INTENDED overflow and never reaches an unintended one, and the tool cannot be a gate. WHAT IS MISSING IS A WAY TO SAY `wrapping` IN kin, so that the one place an overflow is meant can be told from the places it is not -- a `kin.lang` change, in the kin repository rather than this one. THE FLAG STAYS AS A DIAGNOSTIC WITH NO `bb` TASK, because a gate that always fails is not a gate, and because whoever takes the kin change should not also have to rediscover how to ask the question. AND THE SHAPE IS THE SESSION'S AGAIN, one level up: the obstacle was not the tool or the engine but the MEASUREMENT's own machinery, which is the fifth time in this session that the thing in the way was the way of looking |
 | [ ] | D461 | A LAW WRITTEN TO CATCH DRIFT CAUGHT AN ABSENCE, AND THE ABSENCE WAS A WHOLE COLOUR SPACE | `nome.cssvalues` carries its own tags for the `color()` keywords and `nome.convert` carries its own for the spaces it converts, ordered differently because one is written for a parser and the other for arithmetic. The obvious risk is DRIFT -- a shared index between two modules with different reasons for their order is a coincidence waiting to break -- so the law maps them BY NAME: every keyword the parser knows must have a conversion, the `xyz` alias must resolve to the same tag as `xyz-d65`, and the difference between the two lists must be exactly the four perceptual spaces that have their own functions. ON ITS FIRST RUN IT REPORTED `display-p3-linear`, WHICH `nome.convert` DID NOT HAVE. It is a real space: WPT's `color-computed-color-function.html` tests it seventeen times, Chrome answers `color(display-p3-linear 1 0 0)` for it, and `rec2020-linear` is NOT one -- asked, and refused -- so it is not a pattern that could have been guessed at either. The repair is four lines, because a linear space is the same primaries with the transfer function left off and `cv-lin` already answers the identity by default: the thirteenth tag, and Display P3's matrix in `cv-rgb-mat` and its inverse. THE POINT IS THE SHAPE. The law was written to notice two lists disagreeing in the FUTURE and instead noticed one of them being short today, which is what a law comparing two independently-derived things does and what a law checking one of them against itself cannot. `bb color` had scored all 468 `color()` rows with `display-p3-linear` among them for as long as that corpus has been vendored -- because the PARSER knew it, and nothing until now asked the arithmetic |
 | [ ] | D462 | "FUZZY" IS WPT'S OWN WORD AND ITS EPSILON IS 0.01, WHICH SETTLES A QUESTION THIS ROADMAP HAD LEFT OPEN | The four remaining Color 4 files have been described here as GENUINELY FUZZY since they were first listed, as a judgement about what they would need. They are fuzzy in WPT's own vocabulary: every one of their 2376 rows calls `fuzzy_test_computed_color` rather than `test_computed_value`, and `css/support/color-testcommon.js` implements that as `assert_array_approx_equals` with an epsilon DEFAULTING TO 0.01. THE CORPUS SCORES ITSELF WITH A TOLERANCE, which is the same thing D446 and D458 concluded independently for the conversions -- that a gate against six printed digits of a browser's doubles must bound rather than settle -- and it means that conclusion was not a concession but a reading of what the corpus is. AND nome IS ALREADY INSIDE IT: the conversions measure 2.7e-4 of white for ten spaces and 8.7e-3 for the two with a steep foot, against an epsilon of 0.01, with the wider of the two having thirty-five per cent of headroom and the narrower a factor of thirty-seven. THE PRACTICAL CONSEQUENCE IS THE FIRST STEP: `extract.py` looks for `test_computed_value(` and finds none of these files, which is why all four have read as unvendored rather than as unscored. Teaching it the second call is small and is where this resumes. THE MEASUREMENT ALSO REDREW THE JOB: four files are two features, `color-mix()` at 1315 rows across three of them and relative colour syntax at 1063 across three, and the `-none` and `powerless` files are not features at all but the two existing ones asked about their edges |
+| [ ] | D463 | `hsl` AND `hwb` ARE COLOUR SPACES BECAUSE css-color-5 SAYS SO, AND THE CORPUS SAYS FOUR MORE THINGS THE PROSE DID NOT | The next item is `color-mix()`, and the first thing it needs is not the mixing: it is that `color-mix(in hsl, …)` names an INTERPOLATION SPACE, so every one of the thirteen `nome.convert` already had has to be able to become an `hsl` or an `hwb` and to come back. NEITHER HAS PRIMARIES OR A WHITE POINT, so neither joins at the hub -- each is a way of writing an sRGB colour and each has ONE edge, to sRGB, which is the whole of css-color-4 §7 and §8. Fifteen spaces now, and the law that the converter's list is the parser's `color()` keywords less the `xyz` alias plus the perceptual four had to be restated as plus SIX, with hsl and hwb named as what they are: not colour spaces in Color 4's sense at all. THREE THINGS HAD TO BE MEASURED RATHER THAN CLAIMED. (a) THE SATURATION IS ILL-CONDITIONED AND THE BOUND HAS TO SAY SO: `s = (max - l)/min(l, 1 - l)`, so the error is `(1 + s)/min(l, 1 - l)` times half a unit, and NEITHER FACTOR IS THE FUNCTION'S DOING -- a lightness a thousandth from an end divides by a thousandth and a colour far outside sRGB has an `s` of three. An absolute bound would have been a bound on the lightness; divided by both it is a unit of 2^24, which is the two roundings there actually are. (b) A SIXTH OF A TURN IS NOT A NUMBER AT 2^24, so four of the six pure hues miss their corner of the sRGB cube by two units where `60deg` is exact at the value layer's million -- the one place the turn convention is worse than CSS's, and stated rather than papered over. (c) AND THE FIRST THREE BOUNDS WERE MEASURING THE HARNESS: scoring against the unrounded tenth the loop meant, rather than against the `at(0.1)` the converter was given, called the question's own rounding an error and made hsl look three times worse than it is. That is D456's finding arriving from the other side, which is why it is written here again. AND THE READING IS CHECKED TWICE OVER, because a formula transcribed wrongly in the harness and implemented to match is self-consistent and wrong in both: `nome.cssvalues` has written `hsl()` and `hwb()` out of `m1` and `m2` since Color 3, which is the OTHER formulation of the same rule, and a `big.Rat` third party settles the difference -- every byte of both within one of the exact answer over 2592 colours, and ALL 64 DISAGREEMENTS TIES AT A HALF BYTE, `hwb(350deg 40% 40%)` being 13/30 of blue and 110.5 of 255 exactly. AND READING THE CORPUS FOR THIS FOUND FOUR THINGS THE ROADMAP HAD WRONG, all in `color-computed-color-mix-function.html`: `color-mix()` takes N COLOURS AND NOT TWO (`color-mix(in srgb, red, green, blue)`), it takes ONE (`color-mix(in srgb, red 50%)` is `color(srgb 1 0 0 / 0.5)`), THE INTERPOLATION METHOD IS OPTIONAL AND DEFAULTS TO OKLab in the file's own words, and A MIX IN `hsl` SERIALISES AS `color(srgb ...)` AND NOT AS `rgb(...)` -- unless a component of the result is missing, and then it stays `hsl(...)`. The file also states 1000 rows and not the 511 D462 counted, because `extract.py`'s loop splitter breaks on `["", "in oklab, "]`: a comma inside a string. D462's table was a count of a file this extractor cannot yet read, which is exactly the kind of number that has to be re-measured once it can |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
 | [ ] | D243 | 6.4's MAPPING IS A TABLE AND NOT A SET OF RULES, and 6.3's prose is the trap that proves it | The prose says the line-relative "top" usually corresponds to the block-start side but not always: in Mongolian typesetting, and so by default in `vertical-lr`, it corresponds to the block-END side. A careful reader stops there and writes the rule -- and the table then says `vertical-lr`'s `over` is `right`, its block-end side, while `sideways-lr`'s is `left`, its block-START side, though the prose reads exactly the same way for both. A rule derived from 6.3 gets one of the two wrong whichever way it is written. So the mapping is generated from the vendored spec, ten terms over five modes and two directions, and the mutation that makes `vertical-lr`'s `over` agree with its `block-start` -- which is what the prose alone gives -- turns four rows red. THE COLSPANS CARRY THE MEANING: a row whose answer does not vary across a mode's two directions writes one cell spanning both, so reading the cells in order without expanding them gives `block-start` three answers for four modes. And the markup has no closing tags, HTML making `</td>` optional, so a cell runs to the next cell's start tag |

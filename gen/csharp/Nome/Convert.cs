@@ -936,6 +936,153 @@ public static class Convert {
         }
         return CvMul(c, CvSin(h));
     }
+    internal static int CvMin3(int a, int b, int c) {
+        int m = a;
+        if (b < m) {
+            m = b;
+        }
+        if (c < m) {
+            m = c;
+        }
+        return m;
+    }
+    internal static int CvMax3(int a, int b, int c) {
+        int m = a;
+        if (b > m) {
+            m = b;
+        }
+        if (c > m) {
+            m = c;
+        }
+        return m;
+    }
+    internal static int CvHslF(int n, int h, int a, int lightness) {
+        // css-color-4 §7's `f(n)`, which is the whole of hsl-to-sRGB
+        // once `a` is known: `k = (n + 12h) mod 12` and
+        // `l - a·max(-1, min(k - 3, 9 - k, 1))`.
+        // 
+        // `k` IS COUNTED IN TWELFTHS AT THIS MODULE'S SCALE, so `12h`
+        // for a hue that is a fraction of a turn -- the specification
+        // writes `hue/30` because its hue is in degrees. THE
+        // REMAINDER IS TAKEN IN SIXTY-FOUR BITS: a hue is saturated
+        // at `cv-lab-max` like everything else here, and twelve of
+        // that is past an i32.
+        long k = ((((long) n) * ((long) 16777216)) + (((long) h) * ((long) 12))) % ((long) 201326592);
+        if (k < ((long) 0)) {
+            k += (long) 201326592;
+        }
+        long t = k - ((long) 50331648);
+        if ((((long) 150994944) - k) < t) {
+            t = ((long) 150994944) - k;
+        }
+        if (((long) 16777216) < t) {
+            t = (long) 16777216;
+        }
+        if (t < (((long) 0) - ((long) 16777216))) {
+            t = ((long) 0) - ((long) 16777216);
+        }
+        return CvSat(((long) lightness) - ((long) CvMul(a, (int) t)));
+    }
+    public static int CvHslToSrgb(int which, int h, int s, int lightness) {
+        // `hsl(H S L)` to sRGB, one component at a time. `a` is
+        // `s·min(l, 1 - l)`, and THE MINIMUM IS TAKEN IN SIXTY-FOUR
+        // BITS because `one - l` for an `l` at the negative end of
+        // `cv-lab-max` is exactly one past an i32.
+        long m = (long) lightness;
+        if ((((long) 16777216) - ((long) lightness)) < m) {
+            m = ((long) 16777216) - ((long) lightness);
+        }
+        int a = CvMul(s, CvSat(m));
+        if (which == 0) {
+            return CvHslF(0, h, a, lightness);
+        }
+        if (which == 1) {
+            return CvHslF(8, h, a, lightness);
+        }
+        return CvHslF(4, h, a, lightness);
+    }
+    public static int CvSrgbToHsl(int which, int r, int g, int b) {
+        // And back. `which` picks H, S or L as 0, 1 or 2.
+        // 
+        // THE SATURATION IS `(max - l)/min(l, 1 - l)` AND MAY BE
+        // NEGATIVE, which is how css-color-4 writes a colour outside
+        // sRGB: the specification adds half a turn to the hue and
+        // takes the magnitude. A lightness of exactly nothing or
+        // exactly one leaves no denominator and the saturation is
+        // nothing, which is the specification's own special case and
+        // not a guard against a division.
+        int hi = CvMax3(r, g, b);
+        int lo = CvMin3(r, g, b);
+        int lightness = CvSat(CvRat(((long) hi) + ((long) lo), (long) 1, (long) 2));
+        long d = ((long) hi) - ((long) lo);
+        if (which == 2) {
+            return lightness;
+        }
+        if (d == ((long) 0)) {
+            return 0;
+        }
+        long den = (long) lightness;
+        if ((((long) 16777216) - ((long) lightness)) < den) {
+            den = ((long) 16777216) - ((long) lightness);
+        }
+        int s = 0;
+        long k = (long) 0;
+        long num = (long) 0;
+        if (den != ((long) 0)) {
+            s = CvSat(CvRat(((long) hi) - ((long) lightness), (long) 16777216, den));
+        }
+        if (hi == r) {
+            num = ((long) g) - ((long) b);
+            if (g < b) {
+                k = (long) 6;
+            }
+        } else if (hi == g) {
+            num = ((long) b) - ((long) r);
+            k = (long) 2;
+        } else {
+            num = ((long) r) - ((long) g);
+            k = (long) 4;
+        }
+        long h = CvRat((k * d) + num, (long) 16777216, d * ((long) 6));
+        if (s < 0) {
+            h += (long) 8388608;
+            s = 0 - s;
+        }
+        if (h >= ((long) 16777216)) {
+            h -= (long) 16777216;
+        }
+        if (h < ((long) 0)) {
+            h += (long) 16777216;
+        }
+        if (which == 1) {
+            return s;
+        }
+        return (int) h;
+    }
+    public static int CvHwbToSrgb(int which, int h, int w, int bk) {
+        // `hwb(H W B)` to sRGB: the pure hue -- `hsl(H 100% 50%)` --
+        // scaled by the room the white and the black leave, with the
+        // white added back. WHEN THEY LEAVE NONE the answer is the
+        // grey `w/(w + b)`, which is css-color-4's own case and is
+        // why there is no division by nothing to guard against.
+        long sum = ((long) w) + ((long) bk);
+        if (sum >= ((long) 16777216)) {
+            return CvSat(CvRat((long) w, (long) 16777216, sum));
+        }
+        int pure = CvHslToSrgb(which, h, 16777216, 8388608);
+        return CvSat(((long) CvMul(pure, CvSat(((long) 16777216) - sum))) + ((long) w));
+    }
+    public static int CvSrgbToHwb(int which, int r, int g, int b) {
+        // And back: the hue is hsl's, the whiteness is the smallest
+        // component and the blackness is what the largest leaves.
+        if (which == 0) {
+            return CvSrgbToHsl(0, r, g, b);
+        }
+        if (which == 1) {
+            return CvMin3(r, g, b);
+        }
+        return CvSat(((long) 16777216) - ((long) CvMax3(r, g, b)));
+    }
     public static int CvSpSrgb() {
         return 0;
     }
@@ -975,8 +1122,24 @@ public static class Convert {
     public static int CvSpDisplayP3Linear() {
         return 12;
     }
+    public static int CvSpHsl() {
+        return 13;
+    }
+    public static int CvSpHwb() {
+        return 14;
+    }
     public static int CvSpCount() {
-        // THIRTEEN, and the thirteenth arrived by being missed.
+        // FIFTEEN, and the last three each arrived for their own
+        // reason.
+        // 
+        // `hsl` AND `hwb` ARE SPACES BECAUSE css-color-5 SAYS SO:
+        // either may be the interpolation space of a `color-mix()`,
+        // so a colour in any of the others has to be able to become
+        // one. They are sRGB in other clothes and join the graph
+        // through it rather than through the hub -- see the block
+        // above.
+        // 
+        // AND THE THIRTEENTH ARRIVED BY BEING MISSED.
         // `display-p3-linear` is a predefined space -- WPT tests it,
         // Chrome answers for it, and `rec2020-linear` is not one, so
         // it is not a pattern either -- and it was absent here until
@@ -990,7 +1153,7 @@ public static class Convert {
         // they meet rather than made to agree by being the same
         // number. A shared tag between two modules with different
         // reasons for their order is a coincidence waiting to break.
-        return 13;
+        return 15;
     }
     internal static int CvLin(int space, int c) {
         // A component of an RGB space to a linear-light one. The
@@ -1103,6 +1266,12 @@ public static class Convert {
                 return c2;
             }
         }
+        if (space == 13) {
+            return CvMat(Cxtable.CxSrgbToXyz(), which, CvSrgbToLinear(CvHslToSrgb(0, c0, c1, c2)), CvSrgbToLinear(CvHslToSrgb(1, c0, c1, c2)), CvSrgbToLinear(CvHslToSrgb(2, c0, c1, c2)));
+        }
+        if (space == 14) {
+            return CvMat(Cxtable.CxSrgbToXyz(), which, CvSrgbToLinear(CvHwbToSrgb(0, c0, c1, c2)), CvSrgbToLinear(CvHwbToSrgb(1, c0, c1, c2)), CvSrgbToLinear(CvHwbToSrgb(2, c0, c1, c2)));
+        }
         return CvMat(CvRgbMat(space), which, CvLin(space, c0), CvLin(space, c1), CvLin(space, c2));
     }
     internal static int CvIsD50(int space) {
@@ -1155,6 +1324,12 @@ public static class Convert {
             } else {
                 return z;
             }
+        }
+        if (space == 13) {
+            return CvSrgbToHsl(which, CvSrgbFromLinear(CvMat(Cxtable.CxXyzToSrgb(), 0, x, y, z)), CvSrgbFromLinear(CvMat(Cxtable.CxXyzToSrgb(), 1, x, y, z)), CvSrgbFromLinear(CvMat(Cxtable.CxXyzToSrgb(), 2, x, y, z)));
+        }
+        if (space == 14) {
+            return CvSrgbToHwb(which, CvSrgbFromLinear(CvMat(Cxtable.CxXyzToSrgb(), 0, x, y, z)), CvSrgbFromLinear(CvMat(Cxtable.CxXyzToSrgb(), 1, x, y, z)), CvSrgbFromLinear(CvMat(Cxtable.CxXyzToSrgb(), 2, x, y, z)));
         }
         return CvUnlin(space, CvMat(CvRgbInv(space), which, x, y, z));
     }
@@ -1356,14 +1531,60 @@ public static class Convert {
         acc = (acc * 31) + (CvCos(12582912) + 1);
         acc = (acc * 31) + (CvToPolar(0, 12345678, 1, 2) + 1);
         acc = (acc * 31) + (CvFromPolar(0, 12345678, 1, 2) + 1);
+        // And hsl and hwb, both ways. THE HUE RUNS PAST A TURN IN
+        // BOTH DIRECTIONS, which is where a remainder's sign parts
+        // four languages and is exactly what an interpolation
+        // between two hues produces; and the components go out of
+        // gamut both ways, which is where css-color-4's saturation
+        // turns negative and where the white and the black leave
+        // the hue no room.
+        int ph = -20971520;
+        while (ph <= 37748736) {
+            int pp = -4194304;
+            while (pp <= 20971520) {
+                acc = (acc * 31) + (CvHslToSrgb(0, ph, pp, pp / 3) + 1);
+                acc = (acc * 31) + (CvHslToSrgb(1, ph, pp, pp / 3) + 1);
+                acc = (acc * 31) + (CvHslToSrgb(2, ph, pp, pp / 3) + 1);
+                acc = (acc * 31) + (CvHwbToSrgb(0, ph, pp, 12582912 - pp) + 1);
+                acc = (acc * 31) + (CvHwbToSrgb(1, ph, pp, 12582912 - pp) + 1);
+                acc = (acc * 31) + (CvHwbToSrgb(2, ph, pp, 12582912 - pp) + 1);
+                pp += 524288;
+            }
+            ph += 524288;
+        }
+        int pr = -8388608;
+        while (pr <= 25165824) {
+            int pgr = -8388608;
+            while (pgr <= 25165824) {
+                acc = (acc * 31) + (CvSrgbToHsl(0, pr, pgr, pgr / 2) + 1);
+                acc = (acc * 31) + (CvSrgbToHsl(1, pr, pgr, pgr / 2) + 1);
+                acc = (acc * 31) + (CvSrgbToHsl(2, pr, pgr, pgr / 2) + 1);
+                acc = (acc * 31) + (CvSrgbToHwb(0, pr, pgr, pgr / 2) + 1);
+                acc = (acc * 31) + (CvSrgbToHwb(1, pr, pgr, pgr / 2) + 1);
+                acc = (acc * 31) + (CvSrgbToHwb(2, pr, pgr, pgr / 2) + 1);
+                pgr += 1048576;
+            }
+            pr += 1048576;
+        }
+        // And the ends: a grey, the two whites, a hue with no room
+        // at all, and every argument at the saturation limit, which
+        // is where `one - l` and `12h` leave an i32 behind.
+        acc = (acc * 31) + (CvSrgbToHsl(1, 0, 0, 0) + 1);
+        acc = (acc * 31) + (CvSrgbToHsl(1, 16777216, 16777216, 16777216) + 1);
+        acc = (acc * 31) + (CvHwbToSrgb(0, 4194304, 16777216, 16777216) + 1);
+        acc = (acc * 31) + (CvHwbToSrgb(1, 4194304, 8388608, 8388608) + 1);
+        acc = (acc * 31) + (CvHslToSrgb(0, 2130706432, 2130706432, 0 - 2130706432) + 1);
+        acc = (acc * 31) + (CvHslToSrgb(1, 0 - 2130706432, 2130706432, 2130706432) + 1);
+        acc = (acc * 31) + (CvSrgbToHsl(0, 2130706432, 0 - 2130706432, 0) + 1);
+        acc = (acc * 31) + (CvSrgbToHwb(2, 2130706432, 0 - 2130706432, 0) + 1);
         // And the space graph, every space to every other, over a
         // handful of sRGB colours -- out and back, so each one is
         // inside every gamut at the start and the end whatever
         // happens in between.
         int pf = 0;
-        while (pf < 13) {
+        while (pf < CvSpCount()) {
             int pv = 0;
-            while (pv < 13) {
+            while (pv < CvSpCount()) {
                 acc = (acc * 31) + (CvConvert(pf, pv, 0, 2796202, 11184810, 16777216) + 1);
                 acc = (acc * 31) + (CvConvert(pf, pv, 1, 2796202, 11184810, 16777216) + 1);
                 acc = (acc * 31) + (CvConvert(pf, pv, 2, 2796202, 11184810, 16777216) + 1);

@@ -935,6 +935,153 @@ pub fn cv_from_polar(which: i32, lightness: i32, c: i32, h: i32) -> i32 {
     }
     return cv_mul(c, cv_sin(h));
 }
+pub(crate) fn cv_min3(a: i32, b: i32, c: i32) -> i32 {
+    let mut m: i32 = a;
+    if b < m {
+        m = b;
+    }
+    if c < m {
+        m = c;
+    }
+    return m;
+}
+pub(crate) fn cv_max3(a: i32, b: i32, c: i32) -> i32 {
+    let mut m: i32 = a;
+    if b > m {
+        m = b;
+    }
+    if c > m {
+        m = c;
+    }
+    return m;
+}
+pub(crate) fn cv_hsl_f(n: i32, h: i32, a: i32, lightness: i32) -> i32 {
+    // css-color-4 §7's `f(n)`, which is the whole of hsl-to-sRGB
+    // once `a` is known: `k = (n + 12h) mod 12` and
+    // `l - a·max(-1, min(k - 3, 9 - k, 1))`.
+    // 
+    // `k` IS COUNTED IN TWELFTHS AT THIS MODULE'S SCALE, so `12h`
+    // for a hue that is a fraction of a turn -- the specification
+    // writes `hue/30` because its hue is in degrees. THE
+    // REMAINDER IS TAKEN IN SIXTY-FOUR BITS: a hue is saturated
+    // at `cv-lab-max` like everything else here, and twelve of
+    // that is past an i32.
+    let mut k: i64 = (((n as i64) * (16777216 as i64)) + ((h as i64) * (12 as i64))) % (201326592 as i64);
+    if k < (0 as i64) {
+        k += 201326592 as i64;
+    }
+    let mut t: i64 = k - (50331648 as i64);
+    if ((150994944 as i64) - k) < t {
+        t = (150994944 as i64) - k;
+    }
+    if (16777216 as i64) < t {
+        t = 16777216 as i64;
+    }
+    if t < ((0 as i64) - (16777216 as i64)) {
+        t = (0 as i64) - (16777216 as i64);
+    }
+    return cv_sat((lightness as i64) - (cv_mul(a, t as i32) as i64));
+}
+pub fn cv_hsl_to_srgb(which: i32, h: i32, s: i32, lightness: i32) -> i32 {
+    // `hsl(H S L)` to sRGB, one component at a time. `a` is
+    // `s·min(l, 1 - l)`, and THE MINIMUM IS TAKEN IN SIXTY-FOUR
+    // BITS because `one - l` for an `l` at the negative end of
+    // `cv-lab-max` is exactly one past an i32.
+    let mut m: i64 = lightness as i64;
+    if ((16777216 as i64) - (lightness as i64)) < m {
+        m = (16777216 as i64) - (lightness as i64);
+    }
+    let a: i32 = cv_mul(s, cv_sat(m));
+    if which == 0 {
+        return cv_hsl_f(0, h, a, lightness);
+    }
+    if which == 1 {
+        return cv_hsl_f(8, h, a, lightness);
+    }
+    return cv_hsl_f(4, h, a, lightness);
+}
+pub fn cv_srgb_to_hsl(which: i32, r: i32, g: i32, b: i32) -> i32 {
+    // And back. `which` picks H, S or L as 0, 1 or 2.
+    // 
+    // THE SATURATION IS `(max - l)/min(l, 1 - l)` AND MAY BE
+    // NEGATIVE, which is how css-color-4 writes a colour outside
+    // sRGB: the specification adds half a turn to the hue and
+    // takes the magnitude. A lightness of exactly nothing or
+    // exactly one leaves no denominator and the saturation is
+    // nothing, which is the specification's own special case and
+    // not a guard against a division.
+    let hi: i32 = cv_max3(r, g, b);
+    let lo: i32 = cv_min3(r, g, b);
+    let lightness: i32 = cv_sat(cv_rat((hi as i64) + (lo as i64), 1 as i64, 2 as i64));
+    let d: i64 = (hi as i64) - (lo as i64);
+    if which == 2 {
+        return lightness;
+    }
+    if d == (0 as i64) {
+        return 0;
+    }
+    let mut den: i64 = lightness as i64;
+    if ((16777216 as i64) - (lightness as i64)) < den {
+        den = (16777216 as i64) - (lightness as i64);
+    }
+    let mut s: i32 = 0;
+    let mut k: i64 = 0 as i64;
+    let mut num: i64 = 0 as i64;
+    if den != (0 as i64) {
+        s = cv_sat(cv_rat((hi as i64) - (lightness as i64), 16777216 as i64, den));
+    }
+    if hi == r {
+        num = (g as i64) - (b as i64);
+        if g < b {
+            k = 6 as i64;
+        }
+    } else if hi == g {
+        num = (b as i64) - (r as i64);
+        k = 2 as i64;
+    } else {
+        num = (r as i64) - (g as i64);
+        k = 4 as i64;
+    }
+    let mut h: i64 = cv_rat((k * d) + num, 16777216 as i64, d * (6 as i64));
+    if s < 0 {
+        h += 8388608 as i64;
+        s = 0 - s;
+    }
+    if h >= (16777216 as i64) {
+        h -= 16777216 as i64;
+    }
+    if h < (0 as i64) {
+        h += 16777216 as i64;
+    }
+    if which == 1 {
+        return s;
+    }
+    return h as i32;
+}
+pub fn cv_hwb_to_srgb(which: i32, h: i32, w: i32, bk: i32) -> i32 {
+    // `hwb(H W B)` to sRGB: the pure hue -- `hsl(H 100% 50%)` --
+    // scaled by the room the white and the black leave, with the
+    // white added back. WHEN THEY LEAVE NONE the answer is the
+    // grey `w/(w + b)`, which is css-color-4's own case and is
+    // why there is no division by nothing to guard against.
+    let sum: i64 = (w as i64) + (bk as i64);
+    if sum >= (16777216 as i64) {
+        return cv_sat(cv_rat(w as i64, 16777216 as i64, sum));
+    }
+    let pure: i32 = cv_hsl_to_srgb(which, h, 16777216, 8388608);
+    return cv_sat((cv_mul(pure, cv_sat((16777216 as i64) - sum)) as i64) + (w as i64));
+}
+pub fn cv_srgb_to_hwb(which: i32, r: i32, g: i32, b: i32) -> i32 {
+    // And back: the hue is hsl's, the whiteness is the smallest
+    // component and the blackness is what the largest leaves.
+    if which == 0 {
+        return cv_srgb_to_hsl(0, r, g, b);
+    }
+    if which == 1 {
+        return cv_min3(r, g, b);
+    }
+    return cv_sat((16777216 as i64) - (cv_max3(r, g, b) as i64));
+}
 pub fn cv_sp_srgb() -> i32 {
     return 0;
 }
@@ -974,8 +1121,24 @@ pub fn cv_sp_oklch() -> i32 {
 pub fn cv_sp_display_p3_linear() -> i32 {
     return 12;
 }
+pub fn cv_sp_hsl() -> i32 {
+    return 13;
+}
+pub fn cv_sp_hwb() -> i32 {
+    return 14;
+}
 pub fn cv_sp_count() -> i32 {
-    // THIRTEEN, and the thirteenth arrived by being missed.
+    // FIFTEEN, and the last three each arrived for their own
+    // reason.
+    // 
+    // `hsl` AND `hwb` ARE SPACES BECAUSE css-color-5 SAYS SO:
+    // either may be the interpolation space of a `color-mix()`,
+    // so a colour in any of the others has to be able to become
+    // one. They are sRGB in other clothes and join the graph
+    // through it rather than through the hub -- see the block
+    // above.
+    // 
+    // AND THE THIRTEENTH ARRIVED BY BEING MISSED.
     // `display-p3-linear` is a predefined space -- WPT tests it,
     // Chrome answers for it, and `rec2020-linear` is not one, so
     // it is not a pattern either -- and it was absent here until
@@ -989,7 +1152,7 @@ pub fn cv_sp_count() -> i32 {
     // they meet rather than made to agree by being the same
     // number. A shared tag between two modules with different
     // reasons for their order is a coincidence waiting to break.
-    return 13;
+    return 15;
 }
 pub(crate) fn cv_lin(space: i32, c: i32) -> i32 {
     // A component of an RGB space to a linear-light one. The
@@ -1102,6 +1265,12 @@ pub(crate) fn cv_native(space: i32, which: i32, c0: i32, c1: i32, c2: i32) -> i3
             return c2;
         }
     }
+    if space == 13 {
+        return cv_mat(cx_srgb_to_xyz(), which, cv_srgb_to_linear(cv_hsl_to_srgb(0, c0, c1, c2)), cv_srgb_to_linear(cv_hsl_to_srgb(1, c0, c1, c2)), cv_srgb_to_linear(cv_hsl_to_srgb(2, c0, c1, c2)));
+    }
+    if space == 14 {
+        return cv_mat(cx_srgb_to_xyz(), which, cv_srgb_to_linear(cv_hwb_to_srgb(0, c0, c1, c2)), cv_srgb_to_linear(cv_hwb_to_srgb(1, c0, c1, c2)), cv_srgb_to_linear(cv_hwb_to_srgb(2, c0, c1, c2)));
+    }
     return cv_mat(cv_rgb_mat(space), which, cv_lin(space, c0), cv_lin(space, c1), cv_lin(space, c2));
 }
 pub(crate) fn cv_is_d50(space: i32) -> i32 {
@@ -1154,6 +1323,12 @@ pub(crate) fn cv_from_native(space: i32, which: i32, x: i32, y: i32, z: i32) -> 
         } else {
             return z;
         }
+    }
+    if space == 13 {
+        return cv_srgb_to_hsl(which, cv_srgb_from_linear(cv_mat(cx_xyz_to_srgb(), 0, x, y, z)), cv_srgb_from_linear(cv_mat(cx_xyz_to_srgb(), 1, x, y, z)), cv_srgb_from_linear(cv_mat(cx_xyz_to_srgb(), 2, x, y, z)));
+    }
+    if space == 14 {
+        return cv_srgb_to_hwb(which, cv_srgb_from_linear(cv_mat(cx_xyz_to_srgb(), 0, x, y, z)), cv_srgb_from_linear(cv_mat(cx_xyz_to_srgb(), 1, x, y, z)), cv_srgb_from_linear(cv_mat(cx_xyz_to_srgb(), 2, x, y, z)));
     }
     return cv_unlin(space, cv_mat(cv_rgb_inv(space), which, x, y, z));
 }
@@ -1355,14 +1530,60 @@ pub fn probe() -> i32 {
     acc = (acc * 31) + (cv_cos(12582912) + 1);
     acc = (acc * 31) + (cv_to_polar(0, 12345678, 1, 2) + 1);
     acc = (acc * 31) + (cv_from_polar(0, 12345678, 1, 2) + 1);
+    // And hsl and hwb, both ways. THE HUE RUNS PAST A TURN IN
+    // BOTH DIRECTIONS, which is where a remainder's sign parts
+    // four languages and is exactly what an interpolation
+    // between two hues produces; and the components go out of
+    // gamut both ways, which is where css-color-4's saturation
+    // turns negative and where the white and the black leave
+    // the hue no room.
+    let mut ph: i32 = -20971520;
+    while ph <= 37748736 {
+        let mut pp: i32 = -4194304;
+        while pp <= 20971520 {
+            acc = (acc * 31) + (cv_hsl_to_srgb(0, ph, pp, pp / 3) + 1);
+            acc = (acc * 31) + (cv_hsl_to_srgb(1, ph, pp, pp / 3) + 1);
+            acc = (acc * 31) + (cv_hsl_to_srgb(2, ph, pp, pp / 3) + 1);
+            acc = (acc * 31) + (cv_hwb_to_srgb(0, ph, pp, 12582912 - pp) + 1);
+            acc = (acc * 31) + (cv_hwb_to_srgb(1, ph, pp, 12582912 - pp) + 1);
+            acc = (acc * 31) + (cv_hwb_to_srgb(2, ph, pp, 12582912 - pp) + 1);
+            pp += 524288;
+        }
+        ph += 524288;
+    }
+    let mut pr: i32 = -8388608;
+    while pr <= 25165824 {
+        let mut pgr: i32 = -8388608;
+        while pgr <= 25165824 {
+            acc = (acc * 31) + (cv_srgb_to_hsl(0, pr, pgr, pgr / 2) + 1);
+            acc = (acc * 31) + (cv_srgb_to_hsl(1, pr, pgr, pgr / 2) + 1);
+            acc = (acc * 31) + (cv_srgb_to_hsl(2, pr, pgr, pgr / 2) + 1);
+            acc = (acc * 31) + (cv_srgb_to_hwb(0, pr, pgr, pgr / 2) + 1);
+            acc = (acc * 31) + (cv_srgb_to_hwb(1, pr, pgr, pgr / 2) + 1);
+            acc = (acc * 31) + (cv_srgb_to_hwb(2, pr, pgr, pgr / 2) + 1);
+            pgr += 1048576;
+        }
+        pr += 1048576;
+    }
+    // And the ends: a grey, the two whites, a hue with no room
+    // at all, and every argument at the saturation limit, which
+    // is where `one - l` and `12h` leave an i32 behind.
+    acc = (acc * 31) + (cv_srgb_to_hsl(1, 0, 0, 0) + 1);
+    acc = (acc * 31) + (cv_srgb_to_hsl(1, 16777216, 16777216, 16777216) + 1);
+    acc = (acc * 31) + (cv_hwb_to_srgb(0, 4194304, 16777216, 16777216) + 1);
+    acc = (acc * 31) + (cv_hwb_to_srgb(1, 4194304, 8388608, 8388608) + 1);
+    acc = (acc * 31) + (cv_hsl_to_srgb(0, 2130706432, 2130706432, 0 - 2130706432) + 1);
+    acc = (acc * 31) + (cv_hsl_to_srgb(1, 0 - 2130706432, 2130706432, 2130706432) + 1);
+    acc = (acc * 31) + (cv_srgb_to_hsl(0, 2130706432, 0 - 2130706432, 0) + 1);
+    acc = (acc * 31) + (cv_srgb_to_hwb(2, 2130706432, 0 - 2130706432, 0) + 1);
     // And the space graph, every space to every other, over a
     // handful of sRGB colours -- out and back, so each one is
     // inside every gamut at the start and the end whatever
     // happens in between.
     let mut pf: i32 = 0;
-    while pf < 13 {
+    while pf < cv_sp_count() {
         let mut pv: i32 = 0;
-        while pv < 13 {
+        while pv < cv_sp_count() {
             acc = (acc * 31) + (cv_convert(pf, pv, 0, 2796202, 11184810, 16777216) + 1);
             acc = (acc * 31) + (cv_convert(pf, pv, 1, 2796202, 11184810, 16777216) + 1);
             acc = (acc * 31) + (cv_convert(pf, pv, 2, 2796202, 11184810, 16777216) + 1);

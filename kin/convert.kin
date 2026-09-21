@@ -1010,12 +1010,174 @@
     (return (cv-mul c (cv-cos h))))
   (return (cv-mul c (cv-sin h))))
 
+;; ------------------------------------------------------ hsl() and hwb()
+;;
+;; TWO SPACES THAT ARE sRGB IN OTHER CLOTHES, and they are here because
+;; `color-mix(in hsl, ...)` asks for them: css-color-5 lets either be the
+;; INTERPOLATION space, so a colour in any of the thirteen above has to be
+;; able to become one and to come back. Neither has a matrix, a white
+;; point or a transfer function of its own -- each is a way of writing an
+;; sRGB colour -- so both join the graph through sRGB and not through the
+;; hub.
+;;
+;; THE COMPONENTS ARE FRACTIONS AND THE HUE IS A TURN, which is this
+;; module's convention and not CSS's: `nome.cssvalues` writes a saturation
+;; as a percentage and a hue in degrees because a stylesheet does, and the
+;; two meet at the boundary with one rounded division rather than
+;; throughout. A saturation of one is `100%`; a hue of one is a full turn.
+;;
+;; css-color-4 §7 AND §8 ARE TAKEN LITERALLY, INCLUDING THE PARTS THAT
+;; ONLY MATTER OUT OF GAMUT. A saturation comes out NEGATIVE for a colour
+;; outside sRGB and the specification turns it around by adding half a
+;; turn to the hue; a whiteness and a blackness that leave no room give a
+;; GREY of `w/(w+b)` rather than a division by nothing. Neither is an edge
+;; case here -- `color-mix(in hsl, lab(50 -20 0), ...)` reaches the first
+;; and `hwb(0 60% 60%)` is a legal thing to write.
+;;
+;; AND THE HUE IS POWERLESS WHEN THE SATURATION IS NOTHING, exactly as
+;; `cv-to-polar` says of a chroma and recorded here for the same reason:
+;; `none` is not a number these can return, so the caller that cares asks
+;; the saturation.
+
+(defn ^I32 cv-min3 [^I32 a ^I32 b ^I32 c]
+  (let [^:mut ^I32 m a]
+    (if (< b m)
+      (set m b))
+    (if (< c m)
+      (set m c))
+    (return m)))
+
+(defn ^I32 cv-max3 [^I32 a ^I32 b ^I32 c]
+  (let [^:mut ^I32 m a]
+    (if (> b m)
+      (set m b))
+    (if (> c m)
+      (set m c))
+    (return m)))
+
+(defn ^I32 cv-hsl-f [^I32 n ^I32 h ^I32 a ^I32 lightness]
+  (comment "css-color-4 §7's `f(n)`, which is the whole of hsl-to-sRGB")
+  (comment "once `a` is known: `k = (n + 12h) mod 12` and")
+  (comment "`l - a·max(-1, min(k - 3, 9 - k, 1))`.")
+  (comment "")
+  (comment "`k` IS COUNTED IN TWELFTHS AT THIS MODULE'S SCALE, so `12h`")
+  (comment "for a hue that is a fraction of a turn -- the specification")
+  (comment "writes `hue/30` because its hue is in degrees. THE")
+  (comment "REMAINDER IS TAKEN IN SIXTY-FOUR BITS: a hue is saturated")
+  (comment "at `cv-lab-max` like everything else here, and twelve of")
+  (comment "that is past an i32.")
+  (let [^:mut ^I64 k (rem (+ (* (i64 n) (i64 16777216))
+                             (* (i64 h) (i64 12)))
+                          (i64 201326592))]
+    (if (< k (i64 0))
+      (set k (+ k (i64 201326592))))
+    (let [^:mut ^I64 t (- k (i64 50331648))]
+      (if (< (- (i64 150994944) k) t)
+        (set t (- (i64 150994944) k)))
+      (if (< (i64 16777216) t)
+        (set t (i64 16777216)))
+      (if (< t (- (i64 0) (i64 16777216)))
+        (set t (- (i64 0) (i64 16777216))))
+      (return (cv-sat (- (i64 lightness) (i64 (cv-mul a (i32 t)))))))))
+
+(defn ^:pub ^I32 cv-hsl-to-srgb [^I32 which ^I32 h ^I32 s ^I32 lightness]
+  (comment "`hsl(H S L)` to sRGB, one component at a time. `a` is")
+  (comment "`s·min(l, 1 - l)`, and THE MINIMUM IS TAKEN IN SIXTY-FOUR")
+  (comment "BITS because `one - l` for an `l` at the negative end of")
+  (comment "`cv-lab-max` is exactly one past an i32.")
+  (let [^:mut ^I64 m (i64 lightness)]
+    (if (< (- (i64 16777216) (i64 lightness)) m)
+      (set m (- (i64 16777216) (i64 lightness))))
+    (let [^I32 a (cv-mul s (cv-sat m))]
+      (if (== which 0)
+        (return (cv-hsl-f 0 h a lightness)))
+      (if (== which 1)
+        (return (cv-hsl-f 8 h a lightness)))
+      (return (cv-hsl-f 4 h a lightness)))))
+
+(defn ^:pub ^I32 cv-srgb-to-hsl [^I32 which ^I32 r ^I32 g ^I32 b]
+  (comment "And back. `which` picks H, S or L as 0, 1 or 2.")
+  (comment "")
+  (comment "THE SATURATION IS `(max - l)/min(l, 1 - l)` AND MAY BE")
+  (comment "NEGATIVE, which is how css-color-4 writes a colour outside")
+  (comment "sRGB: the specification adds half a turn to the hue and")
+  (comment "takes the magnitude. A lightness of exactly nothing or")
+  (comment "exactly one leaves no denominator and the saturation is")
+  (comment "nothing, which is the specification's own special case and")
+  (comment "not a guard against a division.")
+  (let [^I32 hi (cv-max3 r g b)
+        ^I32 lo (cv-min3 r g b)]
+    (let [^I32 lightness (cv-sat (cv-rat (+ (i64 hi) (i64 lo))
+                                         (i64 1) (i64 2)))
+          ^I64 d (- (i64 hi) (i64 lo))]
+      (if (== which 2)
+        (return lightness))
+      (if (== d (i64 0))
+        (return 0))
+      (let [^:mut ^I64 den (i64 lightness)]
+        (if (< (- (i64 16777216) (i64 lightness)) den)
+          (set den (- (i64 16777216) (i64 lightness))))
+        (let [^:mut ^I32 s 0
+              ^:mut ^I64 k (i64 0)
+              ^:mut ^I64 num (i64 0)]
+          (if (!= den (i64 0))
+            (set s (cv-sat (cv-rat (- (i64 hi) (i64 lightness))
+                                   (i64 16777216) den))))
+          (if (== hi r)
+            (do (set num (- (i64 g) (i64 b)))
+                (if (< g b)
+                  (set k (i64 6))))
+            (if (== hi g)
+              (do (set num (- (i64 b) (i64 r)))
+                  (set k (i64 2)))
+              (do (set num (- (i64 r) (i64 g)))
+                  (set k (i64 4)))))
+          (let [^:mut ^I64 h (cv-rat (+ (* k d) num) (i64 16777216)
+                                     (* d (i64 6)))]
+            (if (< s 0)
+              (do (set h (+ h (i64 8388608)))
+                  (set s (- 0 s))))
+            (if (>= h (i64 16777216))
+              (set h (- h (i64 16777216))))
+            (if (< h (i64 0))
+              (set h (+ h (i64 16777216))))
+            (if (== which 1)
+              (return s))
+            (return (i32 h))))))))
+
+(defn ^:pub ^I32 cv-hwb-to-srgb [^I32 which ^I32 h ^I32 w ^I32 bk]
+  (comment "`hwb(H W B)` to sRGB: the pure hue -- `hsl(H 100% 50%)` --")
+  (comment "scaled by the room the white and the black leave, with the")
+  (comment "white added back. WHEN THEY LEAVE NONE the answer is the")
+  (comment "grey `w/(w + b)`, which is css-color-4's own case and is")
+  (comment "why there is no division by nothing to guard against.")
+  (let [^I64 sum (+ (i64 w) (i64 bk))]
+    (if (>= sum (i64 16777216))
+      (return (cv-sat (cv-rat (i64 w) (i64 16777216) sum))))
+    (let [^I32 pure (cv-hsl-to-srgb which h 16777216 8388608)]
+      (return (cv-sat (+ (i64 (cv-mul pure (cv-sat (- (i64 16777216) sum))))
+                         (i64 w)))))))
+
+(defn ^:pub ^I32 cv-srgb-to-hwb [^I32 which ^I32 r ^I32 g ^I32 b]
+  (comment "And back: the hue is hsl's, the whiteness is the smallest")
+  (comment "component and the blackness is what the largest leaves.")
+  (if (== which 0)
+    (return (cv-srgb-to-hsl 0 r g b)))
+  (if (== which 1)
+    (return (cv-min3 r g b)))
+  (return (cv-sat (- (i64 16777216) (i64 (cv-max3 r g b))))))
+
 ;; -------------------------------------------------------- the space graph
 ;;
 ;; css-color-4 converts between any two spaces by going through one of
-;; them, and XYZ IS THE ONE. Twelve spaces would be a hundred and thirty-two
-;; pairs; through a hub they are twenty-four edges, and every edge is a
-;; function above.
+;; them, and XYZ IS THE ONE. Fifteen spaces would be two hundred and ten
+;; pairs; through a hub they are thirty edges, and every edge is a function
+;; above.
+;;
+;; TWO OF THE FIFTEEN JOIN AT sRGB AND NOT AT THE HUB. `hsl` and `hwb` have
+;; no primaries and no white point of their own -- each is a way of writing
+;; an sRGB colour -- so their edge is to sRGB, and a conversion out of one
+;; of them is that edge followed by sRGB's.
 ;;
 ;; THE HUB IS XYZ RELATIVE TO D65 and not to D50, which is a choice and is
 ;; the cheaper one: five of the six RGB spaces are D65 natives and so is
@@ -1042,9 +1204,21 @@
 (defn ^:pub ^I32 cv-sp-oklab [] (return 10))
 (defn ^:pub ^I32 cv-sp-oklch [] (return 11))
 (defn ^:pub ^I32 cv-sp-display-p3-linear [] (return 12))
+(defn ^:pub ^I32 cv-sp-hsl [] (return 13))
+(defn ^:pub ^I32 cv-sp-hwb [] (return 14))
 
 (defn ^:pub ^I32 cv-sp-count []
-  (comment "THIRTEEN, and the thirteenth arrived by being missed.")
+  (comment "FIFTEEN, and the last three each arrived for their own")
+  (comment "reason.")
+  (comment "")
+  (comment "`hsl` AND `hwb` ARE SPACES BECAUSE css-color-5 SAYS SO:")
+  (comment "either may be the interpolation space of a `color-mix()`,")
+  (comment "so a colour in any of the others has to be able to become")
+  (comment "one. They are sRGB in other clothes and join the graph")
+  (comment "through it rather than through the hub -- see the block")
+  (comment "above.")
+  (comment "")
+  (comment "AND THE THIRTEENTH ARRIVED BY BEING MISSED.")
   (comment "`display-p3-linear` is a predefined space -- WPT tests it,")
   (comment "Chrome answers for it, and `rec2020-linear` is not one, so")
   (comment "it is not a pattern either -- and it was absent here until")
@@ -1058,7 +1232,7 @@
   (comment "they meet rather than made to agree by being the same")
   (comment "number. A shared tag between two modules with different")
   (comment "reasons for their order is a coincidence waiting to break.")
-  (return 13))
+  (return 15))
 
 (defn ^I32 cv-lin [^I32 space ^I32 c]
   (comment "A component of an RGB space to a linear-light one. The")
@@ -1149,6 +1323,16 @@
       (if (== which 1)
         (return c1)
         (return c2))))
+  (if (== space 13)
+    (return (cv-mat (cx-srgb-to-xyz) which
+                    (cv-srgb-to-linear (cv-hsl-to-srgb 0 c0 c1 c2))
+                    (cv-srgb-to-linear (cv-hsl-to-srgb 1 c0 c1 c2))
+                    (cv-srgb-to-linear (cv-hsl-to-srgb 2 c0 c1 c2)))))
+  (if (== space 14)
+    (return (cv-mat (cx-srgb-to-xyz) which
+                    (cv-srgb-to-linear (cv-hwb-to-srgb 0 c0 c1 c2))
+                    (cv-srgb-to-linear (cv-hwb-to-srgb 1 c0 c1 c2))
+                    (cv-srgb-to-linear (cv-hwb-to-srgb 2 c0 c1 c2)))))
   (return (cv-mat (cv-rgb-mat space) which
                   (cv-lin space c0) (cv-lin space c1) (cv-lin space c2))))
 
@@ -1200,6 +1384,22 @@
       (if (== which 1)
         (return y)
         (return z))))
+  (if (== space 13)
+    (return (cv-srgb-to-hsl which
+                            (cv-srgb-from-linear
+                             (cv-mat (cx-xyz-to-srgb) 0 x y z))
+                            (cv-srgb-from-linear
+                             (cv-mat (cx-xyz-to-srgb) 1 x y z))
+                            (cv-srgb-from-linear
+                             (cv-mat (cx-xyz-to-srgb) 2 x y z)))))
+  (if (== space 14)
+    (return (cv-srgb-to-hwb which
+                            (cv-srgb-from-linear
+                             (cv-mat (cx-xyz-to-srgb) 0 x y z))
+                            (cv-srgb-from-linear
+                             (cv-mat (cx-xyz-to-srgb) 1 x y z))
+                            (cv-srgb-from-linear
+                             (cv-mat (cx-xyz-to-srgb) 2 x y z)))))
   (return (cv-unlin space (cv-mat (cv-rgb-inv space) which x y z))))
 
 (defn ^:pub ^I32 cv-from-xyz [^I32 space ^I32 which ^I32 x ^I32 y ^I32 z]
@@ -1404,14 +1604,85 @@
     (set acc (+ (* acc 31) (+ (cv-cos 12582912) 1)))
     (set acc (+ (* acc 31) (+ (cv-to-polar 0 12345678 1 2) 1)))
     (set acc (+ (* acc 31) (+ (cv-from-polar 0 12345678 1 2) 1)))
+    (comment "And hsl and hwb, both ways. THE HUE RUNS PAST A TURN IN")
+    (comment "BOTH DIRECTIONS, which is where a remainder's sign parts")
+    (comment "four languages and is exactly what an interpolation")
+    (comment "between two hues produces; and the components go out of")
+    (comment "gamut both ways, which is where css-color-4's saturation")
+    (comment "turns negative and where the white and the black leave")
+    (comment "the hue no room.")
+    (let [^:mut ^I32 ph -20971520]
+      (while (<= ph 37748736)
+        (do (let [^:mut ^I32 pp -4194304]
+              (while (<= pp 20971520)
+                (do (set acc (+ (* acc 31)
+                                (+ (cv-hsl-to-srgb 0 ph pp (quot pp 3)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-hsl-to-srgb 1 ph pp (quot pp 3)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-hsl-to-srgb 2 ph pp (quot pp 3)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-hwb-to-srgb 0 ph pp
+                                                   (- 12582912 pp)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-hwb-to-srgb 1 ph pp
+                                                   (- 12582912 pp)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-hwb-to-srgb 2 ph pp
+                                                   (- 12582912 pp)) 1)))
+                    (set pp (+ pp 524288)))))
+            (set ph (+ ph 524288)))))
+    (let [^:mut ^I32 pr -8388608]
+      (while (<= pr 25165824)
+        (do (let [^:mut ^I32 pgr -8388608]
+              (while (<= pgr 25165824)
+                (do (set acc (+ (* acc 31)
+                                (+ (cv-srgb-to-hsl 0 pr pgr
+                                                   (quot pgr 2)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-srgb-to-hsl 1 pr pgr
+                                                   (quot pgr 2)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-srgb-to-hsl 2 pr pgr
+                                                   (quot pgr 2)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-srgb-to-hwb 0 pr pgr
+                                                   (quot pgr 2)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-srgb-to-hwb 1 pr pgr
+                                                   (quot pgr 2)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cv-srgb-to-hwb 2 pr pgr
+                                                   (quot pgr 2)) 1)))
+                    (set pgr (+ pgr 1048576)))))
+            (set pr (+ pr 1048576)))))
+    (comment "And the ends: a grey, the two whites, a hue with no room")
+    (comment "at all, and every argument at the saturation limit, which")
+    (comment "is where `one - l` and `12h` leave an i32 behind.")
+    (set acc (+ (* acc 31) (+ (cv-srgb-to-hsl 1 0 0 0) 1)))
+    (set acc (+ (* acc 31)
+                (+ (cv-srgb-to-hsl 1 16777216 16777216 16777216) 1)))
+    (set acc (+ (* acc 31)
+                (+ (cv-hwb-to-srgb 0 4194304 16777216 16777216) 1)))
+    (set acc (+ (* acc 31) (+ (cv-hwb-to-srgb 1 4194304 8388608 8388608) 1)))
+    (set acc (+ (* acc 31)
+                (+ (cv-hsl-to-srgb 0 2130706432 2130706432
+                                   (- 0 2130706432)) 1)))
+    (set acc (+ (* acc 31)
+                (+ (cv-hsl-to-srgb 1 (- 0 2130706432) 2130706432
+                                   2130706432) 1)))
+    (set acc (+ (* acc 31)
+                (+ (cv-srgb-to-hsl 0 2130706432 (- 0 2130706432) 0) 1)))
+    (set acc (+ (* acc 31)
+                (+ (cv-srgb-to-hwb 2 2130706432 (- 0 2130706432) 0) 1)))
     (comment "And the space graph, every space to every other, over a")
     (comment "handful of sRGB colours -- out and back, so each one is")
     (comment "inside every gamut at the start and the end whatever")
     (comment "happens in between.")
     (let [^:mut ^I32 pf 0]
-      (while (< pf 13)
+      (while (< pf (cv-sp-count))
         (do (let [^:mut ^I32 pv 0]
-              (while (< pv 13)
+              (while (< pv (cv-sp-count))
                 (do (set acc (+ (* acc 31)
                                 (+ (cv-convert pf pv 0 2796202 11184810
                                                16777216) 1)))

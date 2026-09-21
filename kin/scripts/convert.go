@@ -22,9 +22,33 @@ import (
 	"os"
 
 	"nome/convert"
+	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/cxtable"
+	"nome/port"
 )
+
+// parsedRGB is what `nome.cssvalues` says one colour's three bytes are, or
+// nil if it does not say. It exists for ONE LAW -- that the parser's `hsl()`
+// and `hwb()`, written from `m1` and `m2` since Color 3, agree with
+// `nome.convert`'s, written from css-color-4's `f(n)` -- and it is the only
+// place this file asks the value layer a question rather than the
+// arithmetic.
+func parsedRGB(src string) []int32 {
+	b := []byte(src)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	out := port.NewCells()
+	mp, mo := port.NewCells(), port.NewCells()
+	ms, mc := port.NewCells(), port.NewCells()
+	cssvalues.CtxFill(mc, 16*64, 16*64, 0, 0, 0, 0, 0, 0, 0)
+	if cssvalues.ParseColorRange(out, mp, mo, ms, mc, b, toks, 0,
+		port.CellsLen(toks)) != cssvalues.CkRgba() {
+		return nil
+	}
+	return []int32{port.CellsAt(out, 0), port.CellsAt(out, 1),
+		port.CellsAt(out, 2)}
+}
 
 func cube(x *big.Int) *big.Int {
 	t := new(big.Int).Mul(x, x)
@@ -1242,13 +1266,452 @@ func main() {
 			" component\n", worst)
 	}
 
+	// ----------------------------------------------------- hsl and hwb
+	//
+	// TWO SPACES THAT ARE sRGB IN OTHER CLOTHES, and css-color-5 is why
+	// they are in the graph at all: either may be the interpolation
+	// space of a `color-mix()`, so every other space has to be able to
+	// become one and to come back.
+	//
+	// THE REFERENCE IS css-color-4 §7 AND §8 WRITTEN OUT AGAIN, in
+	// doubles, as every other conversion here is scored -- and with the
+	// same caveat, that a formula transcribed wrongly in both places is
+	// self-consistent and wrong in both. What answers that for these two
+	// is the last law of this block, which asks `nome.cssvalues`: the
+	// parser has written `hsl()` and `hwb()` out of `m1` and `m2` since
+	// Color 3, which is the OTHER formulation of the same rule, so a
+	// disagreement between them is a reading and not a rounding.
+	//
+	// AND THE REFERENCE IS ASKED ABOUT THE COLOUR THE CONVERTER WAS
+	// GIVEN, not about the one the loop meant. A tenth is not a number
+	// at 2^24, so `at(0.1)` is a rounding of the question before the
+	// arithmetic sees it; scoring against the unrounded tenth measured
+	// that rounding and called it error. D456 in the other direction.
+	{
+		hslRGB := func(h, s, l float64) [3]float64 {
+			h = math.Mod(h, 360)
+			if h < 0 {
+				h += 360
+			}
+			a := s * math.Min(l, 1-l)
+			f := func(n float64) float64 {
+				k := math.Mod(n+h/30, 12)
+				return l - a*math.Max(-1, math.Min(math.Min(k-3, 9-k), 1))
+			}
+			return [3]float64{f(0), f(8), f(4)}
+		}
+		rgbHSL := func(r, g, b float64) [3]float64 {
+			hi := math.Max(r, math.Max(g, b))
+			lo := math.Min(r, math.Min(g, b))
+			h, s, l := 0.0, 0.0, (lo+hi)/2
+			if d := hi - lo; d != 0 {
+				if den := math.Min(l, 1-l); den != 0 {
+					s = (hi - l) / den
+				}
+				switch hi {
+				case r:
+					h = (g - b) / d
+					if g < b {
+						h += 6
+					}
+				case g:
+					h = (b-r)/d + 2
+				default:
+					h = (r-g)/d + 4
+				}
+				h *= 60
+			}
+			if s < 0 {
+				h += 180
+				s = -s
+			}
+			if h >= 360 {
+				h -= 360
+			}
+			return [3]float64{h, s, l}
+		}
+		hwbRGB := func(h, w, bk float64) [3]float64 {
+			if w+bk >= 1 {
+				g := w / (w + bk)
+				return [3]float64{g, g, g}
+			}
+			out := hslRGB(h, 1, 0.5)
+			for i := range out {
+				out[i] = out[i]*(1-w-bk) + w
+			}
+			return out
+		}
+		at := func(v float64) int32 {
+			return int32(math.Round(v * float64(one)))
+		}
+		val := func(v int32) float64 { return float64(v) / float64(one) }
+		// The colour the converter was actually given, in the units the
+		// reference reads: a hue in degrees and two fractions.
+		asked := func(deg, x, y float64) (int32, int32, int32,
+			float64, float64, float64) {
+			h, p, q := at(deg/360), at(x), at(y)
+			return h, p, q, val(h) * 360, val(p), val(q)
+		}
+
+		// HSL TO sRGB, AND THE HUE IS A TURN HERE AND DEGREES THERE,
+		// which is the one place this module's convention and CSS's
+		// have to be written down beside each other.
+		//
+		// A UNIT OF 2^24 IS 0.0000000596, AND THE BOUND IS TWO OF THEM:
+		// `a = s·min(l, 1 - l)` rounds once and `a·t` rounds once, `t`
+		// being exact for any hue. Nothing else in `f(n)` rounds at all.
+		worst, wat := 0.0, ""
+		for hi := 0; hi < 36; hi++ {
+			for si := 0; si <= 10; si++ {
+				for li := 0; li <= 10; li++ {
+					h, s, l, hd, sv, lv := asked(float64(hi)*10,
+						float64(si)/10, float64(li)/10)
+					want := hslRGB(hd, sv, lv)
+					for i := int32(0); i < 3; i++ {
+						got := val(convert.CvHslToSrgb(i, h, s, l))
+						if d := math.Abs(got - want[i]); d > worst {
+							worst, wat = d, fmt.Sprintf("hsl(%g %g %g)",
+								hd, sv, lv)
+						}
+					}
+				}
+			}
+		}
+		ok(worst < 0.00000012, fmt.Sprintf("hsl is out by %.9f at %s",
+			worst, wat))
+		fmt.Printf("  hsl is within %.9f of one -- two units of 2^24 --"+
+			" of css-color-4's own algorithm over %d triples, worst"+
+			" %s\n", worst, 36*11*11, wat)
+
+		// AND hwb, WHOSE OWN CASE IS THE GREY. `w + b >= 1` leaves the
+		// hue no room and css-color-4 answers `w/(w + b)`, which is not
+		// a guard against a division by nothing but the specification's
+		// own arithmetic -- and the grid reaches it, since `si + bi`
+		// passes ten. One more rounding than `hsl`, for the scaling.
+		worst, wat = 0.0, ""
+		greys := 0
+		for hi := 0; hi < 36; hi++ {
+			for si := 0; si <= 10; si++ {
+				for bi := 0; bi <= 10; bi++ {
+					h, w, bk, hd, wv, kv := asked(float64(hi)*10,
+						float64(si)/10, float64(bi)/10)
+					if wv+kv >= 1 {
+						greys++
+					}
+					want := hwbRGB(hd, wv, kv)
+					for i := int32(0); i < 3; i++ {
+						got := val(convert.CvHwbToSrgb(i, h, w, bk))
+						if d := math.Abs(got - want[i]); d > worst {
+							worst, wat = d, fmt.Sprintf("hwb(%g %g %g)",
+								hd, wv, kv)
+						}
+					}
+				}
+			}
+		}
+		ok(worst < 0.00000018, fmt.Sprintf("hwb is out by %.9f at %s",
+			worst, wat))
+		ok(greys > 0, "no hwb triple left the hue no room")
+		fmt.Printf("  hwb is within %.9f of one over %d triples, of"+
+			" which %d are the grey w/(w+b), worst %s\n", worst,
+			36*11*11, greys, wat)
+
+		// AND BACK, OVER A GRID THAT GOES OUT OF GAMUT ON PURPOSE.
+		// A component outside [0,1] is what `color-mix(in hsl,
+		// lab(...), ...)` produces, and it is the case where
+		// css-color-4's saturation comes out NEGATIVE and the
+		// specification turns it around by adding half a turn to the
+		// hue. A grid that stopped at the gamut would never reach it.
+		//
+		// THE SATURATION IS SCORED WITH ITS CONDITIONING PUT BACK, and
+		// that is the whole of what rule 6 asks here. `s` is
+		// `(max - l)/min(l, 1 - l)`, and the lightness rounds once in
+		// the numerator and once in the denominator, so the error is
+		//
+		//     (1 + s) · half a unit / min(l, 1 - l)
+		//
+		// and NEITHER FACTOR IS THIS FUNCTION'S DOING. A lightness a
+		// thousandth from an end divides by a thousandth, and a colour
+		// far outside sRGB has a saturation of three; an absolute
+		// bound on `s` would be a bound on those two rather than on
+		// the arithmetic. Dividing the error by both leaves A UNIT OF
+		// 2^24, which is the two roundings this function does: the
+		// lightness once, and the division that makes `s` once. The
+		// grid reaches `s = 3` at `srgb(-0.2 -0.2 0.4)`, which is
+		// where the conditioning is widest.
+		worstA, wa := 0.0, ""
+		worstS, ws := 0.0, ""
+		outside := 0
+		for ri := -2; ri <= 12; ri++ {
+			for gi := -2; gi <= 12; gi += 3 {
+				for bi := -2; bi <= 12; bi += 3 {
+					r, g, b := at(float64(ri)/10), at(float64(gi)/10),
+						at(float64(bi)/10)
+					rv, gv, bv := val(r), val(g), val(b)
+					if rv < 0 || rv > 1 || gv < 0 || gv > 1 ||
+						bv < 0 || bv > 1 {
+						outside++
+					}
+					want := rgbHSL(rv, gv, bv)
+					name := fmt.Sprintf("srgb %g %g %g", rv, gv, bv)
+					// The hue is a turn here and degrees there, and
+					// the two ends of the wheel are the same place.
+					dh := math.Abs(val(convert.CvSrgbToHsl(0, r, g, b)) -
+						want[0]/360)
+					if dh > 0.5 {
+						dh = 1 - dh
+					}
+					if dh > worstA {
+						worstA, wa = dh, name+" hue"
+					}
+					dl := math.Abs(val(convert.CvSrgbToHsl(2, r, g, b)) -
+						want[2])
+					if dl > worstA {
+						worstA, wa = dl, name+" lightness"
+					}
+					den := math.Abs(math.Min(want[2], 1-want[2]))
+					ds := math.Abs(val(convert.CvSrgbToHsl(1, r, g, b))-
+						want[1]) * den / (1 + math.Abs(want[1]))
+					if ds > worstS {
+						worstS, ws = ds, name
+					}
+				}
+			}
+		}
+		ok(worstA < 0.00000006, fmt.Sprintf("hsl's hue or lightness is"+
+			" out by %.9f at %s", worstA, wa))
+		ok(worstS < 0.00000006, fmt.Sprintf("hsl's saturation is out"+
+			" by %.9f at %s", worstS, ws))
+		ok(outside > 0, "no sRGB triple in the grid is out of gamut")
+		fmt.Printf("  sRGB to hsl is within %.9f of a hue or a"+
+			" lightness, and %.9f -- a unit of 2^24 -- of a"+
+			" saturation once its (1+s)/min(l, 1-l) is put back, over"+
+			" %d triples, %d of them out of gamut\n", worstA, worstS,
+			15*6*6, outside)
+
+		// A GREY HAS NO SATURATION AND THEREFORE NO HUE, which is the
+		// rule `cv-to-polar` states for a chroma and is why
+		// `color-mix(in hsl, white, blue)` takes blue's hue: white
+		// converts to hsl with a saturation of nothing, so its hue is
+		// powerless and the missing component is carried forward.
+		// RECORDED RATHER THAN BAKED IN, because `none` is not a
+		// number these can return.
+		grey := 0
+		for gi := 0; gi <= 10; gi++ {
+			v := at(float64(gi) / 10)
+			if convert.CvSrgbToHsl(1, v, v, v) != 0 ||
+				convert.CvSrgbToHsl(0, v, v, v) != 0 ||
+				convert.CvSrgbToHwb(0, v, v, v) != 0 {
+				grey++
+			}
+		}
+		ok(grey == 0, fmt.Sprintf("%d greys have a saturation or a hue"+
+			" in hsl or hwb", grey))
+
+		// AND A PURE HUE IS A CORNER -- WHERE A SIXTH OF A TURN IS A
+		// NUMBER, WHICH IS AT TWO OF THE SIX. `hsl(H 100% 50%)` and
+		// `hwb(H 0% 0%)` at the six sixths are the six corners of the
+		// sRGB cube that are neither black nor white, and 2^24 divides
+		// by six with 2796202.67 left over: only nothing and half a
+		// turn are exact, and the other four carry eight units into
+		// `k`, which `a` halves into four of a component.
+		//
+		// THAT IS A COST OF THE TURN AND NOT OF THE ARITHMETIC, and it
+		// is the one place the convention this module chose is worse
+		// than CSS's: `60deg` is exact at `nome.cssvalues`'s million
+		// and a sixth of a turn is exact nowhere.
+		corners := [][3]int32{{1, 0, 0}, {1, 1, 0}, {0, 1, 0},
+			{0, 1, 1}, {0, 0, 1}, {1, 0, 1}}
+		edge, exact6 := int32(0), 0
+		for k, want := range corners {
+			h := int32((int64(k)*int64(one) + 3) / 6)
+			off := int32(0)
+			for i := int32(0); i < 3; i++ {
+				w := want[i] * int32(one)
+				a := convert.CvHslToSrgb(i, h, int32(one), int32(one/2))
+				b := convert.CvHwbToSrgb(i, h, 0, 0)
+				for _, g := range []int32{a - w, b - w} {
+					if g < 0 {
+						g = -g
+					}
+					if g > off {
+						off = g
+					}
+				}
+			}
+			if off == 0 {
+				exact6++
+			}
+			if off > edge {
+				edge = off
+			}
+		}
+		ok(exact6 == 2, fmt.Sprintf("%d of the six pure hues are exact"+
+			" corners, not two", exact6))
+		ok(edge <= 4, fmt.Sprintf("a pure hue is %d units from its"+
+			" corner", edge))
+		fmt.Printf("  a grey has no hue in hsl or hwb, and the six pure"+
+			" hues are the six corners -- two exactly, four within %d"+
+			" units, which is what a sixth of 2^24 costs\n", edge)
+
+		// AND THE PARSER AGREES, WHICH IS THE READING AND NOT THE
+		// ARITHMETIC. `nome.cssvalues` has written `hsl()` and `hwb()`
+		// out of `m1` and `m2` since Color 3 -- the other formulation
+		// of the same rule, at a scale of a million, answering a byte.
+		// Two independent transcriptions agreeing is what says the
+		// reading above is css-color-4's and not this file's.
+		//
+		// SO THE THIRD PARTY IS AN EXACT RATIONAL. Every input here is
+		// a whole number of degrees and of per cent, so the answer is
+		// a ratio of integers and `big.Rat` holds it exactly -- and
+		// the two engines are scored against THAT rather than against
+		// each other, which is what tells a disagreement from a tie.
+		//
+		// AND SEVENTY-FOUR OF THEM ARE TIES. `hwb(350deg 40% 40%)` is
+		// 13/30 of blue, which is 110.5 of 255 exactly: half away from
+		// zero says 111, the million lands a hair below the half and
+		// says 110. Neither is wrong about the colour and no scale
+		// settles it, so the law is that every disagreement is one of
+		// these -- not that there are none.
+		rat := func(n, d int64) *big.Rat { return big.NewRat(n, d) }
+		ratHSL := func(deg, s, l *big.Rat) [3]*big.Rat {
+			lo := new(big.Rat).Sub(rat(1, 1), l)
+			if lo.Cmp(l) > 0 {
+				lo.Set(l)
+			}
+			a := new(big.Rat).Mul(s, lo)
+			f := func(n int64) *big.Rat {
+				k := new(big.Rat).Add(rat(n, 1),
+					new(big.Rat).Quo(deg, rat(30, 1)))
+				for k.Cmp(rat(12, 1)) >= 0 {
+					k.Sub(k, rat(12, 1))
+				}
+				for k.Sign() < 0 {
+					k.Add(k, rat(12, 1))
+				}
+				t := new(big.Rat).Sub(k, rat(3, 1))
+				if u := new(big.Rat).Sub(rat(9, 1), k); u.Cmp(t) < 0 {
+					t.Set(u)
+				}
+				if t.Cmp(rat(1, 1)) > 0 {
+					t.SetInt64(1)
+				}
+				if t.Cmp(rat(-1, 1)) < 0 {
+					t.SetInt64(-1)
+				}
+				return new(big.Rat).Sub(l, new(big.Rat).Mul(a, t))
+			}
+			return [3]*big.Rat{f(0), f(8), f(4)}
+		}
+		ratHWB := func(deg, w, bk *big.Rat) [3]*big.Rat {
+			sum := new(big.Rat).Add(w, bk)
+			if sum.Cmp(rat(1, 1)) >= 0 {
+				g := new(big.Rat).Quo(w, sum)
+				return [3]*big.Rat{g, new(big.Rat).Set(g),
+					new(big.Rat).Set(g)}
+			}
+			room := new(big.Rat).Sub(rat(1, 1), sum)
+			out := ratHSL(deg, rat(1, 1), rat(1, 2))
+			for i := range out {
+				out[i] = new(big.Rat).Add(new(big.Rat).Mul(out[i], room), w)
+			}
+			return out
+		}
+		// The byte the exact value rounds to, half away from zero and
+		// clamped, and whether the question was a tie.
+		byteOf := func(v *big.Rat) (int32, bool) {
+			x := new(big.Rat).Mul(v, rat(255, 1))
+			if x.Sign() < 0 {
+				return 0, false
+			}
+			if x.Cmp(rat(255, 1)) > 0 {
+				return 255, false
+			}
+			twice := new(big.Rat).Mul(x, rat(2, 1))
+			tie := twice.IsInt() && !x.IsInt()
+			n := new(big.Int).Add(new(big.Int).Mul(x.Num(), big.NewInt(2)),
+				x.Denom())
+			d := new(big.Int).Mul(x.Denom(), big.NewInt(2))
+			q := new(big.Int).Div(n, d)
+			return int32(q.Int64()), tie
+		}
+		ties, off, wo := 0, 0, ""
+		bad := 0
+		for hi := 0; hi < 36; hi++ {
+			for si := 0; si <= 10; si += 2 {
+				for li := 0; li <= 10; li += 2 {
+					deg, p, q := int64(hi)*10, int64(si)*10, int64(li)*10
+					hue := int32((deg*int64(one) + 180) / 360)
+					pc := int32((p*int64(one) + 50) / 100)
+					qc := int32((q*int64(one) + 50) / 100)
+					for _, t := range []struct {
+						src  string
+						want [3]*big.Rat
+						from func(int32, int32, int32, int32) int32
+					}{
+						{fmt.Sprintf("hsl(%ddeg %d%% %d%%)", deg, p, q),
+							ratHSL(rat(deg, 1), rat(p, 100), rat(q, 100)),
+							convert.CvHslToSrgb},
+						{fmt.Sprintf("hwb(%ddeg %d%% %d%%)", deg, p, q),
+							ratHWB(rat(deg, 1), rat(p, 100), rat(q, 100)),
+							convert.CvHwbToSrgb},
+					} {
+						said := parsedRGB(t.src)
+						if said == nil {
+							bad++
+							continue
+						}
+						for i := int32(0); i < 3; i++ {
+							v := t.from(i, hue, pc, qc)
+							if v < 0 {
+								v = 0
+							}
+							if v > int32(one) {
+								v = int32(one)
+							}
+							b := int32((int64(v)*255 + int64(one)/2) /
+								int64(one))
+							w, tie := byteOf(t.want[i])
+							if b != said[i] {
+								if tie {
+									ties++
+								} else {
+									off++
+									wo = fmt.Sprintf("%s component %d:"+
+										" parser %d, converter %d,"+
+										" exactly %s", t.src, i, said[i],
+										b, t.want[i].FloatString(6))
+								}
+							}
+							if d := b - w; d > 1 || d < -1 {
+								bad++
+							}
+							if d := said[i] - w; d > 1 || d < -1 {
+								bad++
+							}
+						}
+					}
+				}
+			}
+		}
+		ok(bad == 0, fmt.Sprintf("%d bytes are more than one from the"+
+			" exact answer", bad))
+		ok(off == 0, fmt.Sprintf("the parser and the converter disagree"+
+			" %d times away from a tie -- %s", off, wo))
+		ok(ties > 0, "no colour in the grid is a tie at a half byte")
+		fmt.Printf("  and `nome.cssvalues` writes the same %d colours"+
+			" from m1 and m2, every byte within one of the exact"+
+			" rational and every one of the %d disagreements a tie at"+
+			" a half\n", 36*6*6*2, ties)
+	}
+
 	// -------------------------------------------------- the space graph
 	{
 		names := []string{"srgb", "srgb-linear", "display-p3", "a98-rgb",
 			"prophoto-rgb", "rec2020", "xyz-d50", "xyz-d65", "lab",
-			"lch", "oklab", "oklch", "display-p3-linear"}
+			"lch", "oklab", "oklch", "display-p3-linear", "hsl", "hwb"}
 		ok(int(convert.CvSpCount()) == len(names),
-			"the space graph does not have thirteen spaces")
+			"the space graph does not have fifteen spaces")
 		// EVERY SPACE RETURNS EVERY COLOUR, which is the law the whole
 		// graph rests on: a colour converted to any other space and
 		// back is the colour. It needs no reference, it catches a
@@ -1552,14 +2015,18 @@ func main() {
 		ok(byName[names[cssvalues.CsXyz()]] ==
 			byName[names[cssvalues.CsXyzD65()]],
 			"the parser's `xyz` and `xyz-d65` do not convert alike")
-		// AND THE FOUR PERCEPTUAL SPACES ARE THE DIFFERENCE. `color()`
-		// takes the predefined ones and Lab, LCH, OKLab and OKLCH have
-		// their own functions, so the converter's list is the parser's
-		// less the `xyz` alias plus those four -- and that arithmetic
-		// is the whole relationship between the two lists. IT IS
-		// SCORED rather than assumed because it is what caught
-		// `display-p3-linear` missing.
-		ok(int(convert.CvSpCount())-(len(names)-1) == 4,
+		// AND SIX SPACES ARE THE DIFFERENCE, each with its own reason
+		// for not being a `color()` keyword. `color()` takes the
+		// predefined ones; Lab, LCH, OKLab and OKLCH have functions of
+		// their own; and `hsl` and `hwb` are not colour spaces at all
+		// in Color 4's sense -- they are ways of writing an sRGB
+		// colour, and they are in the converter because css-color-5
+		// lets either be an interpolation space. So the converter's
+		// list is the parser's less the `xyz` alias plus those six,
+		// and that arithmetic is the whole relationship between the
+		// two lists. IT IS SCORED rather than assumed because it is
+		// what caught `display-p3-linear` missing.
+		ok(int(convert.CvSpCount())-(len(names)-1) == 6,
 			fmt.Sprintf("the parser knows %d spaces and the converter"+
 				" %d", len(names), convert.CvSpCount()))
 		fmt.Printf("  the parser's %d `color()` keywords all convert,"+
