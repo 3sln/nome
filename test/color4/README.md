@@ -1,6 +1,6 @@
 # Color 4 computed values
 
-Seven files from [web-platform-tests](https://github.com/web-platform-tests/wpt),
+Eight files from [web-platform-tests](https://github.com/web-platform-tests/wpt),
 `css/css-color/parsing/color-computed*.html`, vendored verbatim. Each states
 an input and what it computes to:
 
@@ -30,10 +30,15 @@ evenly is rounded; and Chrome cannot settle it, because `lab(0 0.720002% 0)`
 is a tie at 0.9000025 and Chrome's answer comes from binary floating point.
 SPEC §7.1 rule 4 says half away from zero. The four are scored against that.
 
-WPT has six more files under the same prefix and none of them is here yet:
-`color-computed-color-function.html`, `-color-mix-function.html`,
-`-relative-color.html`, `-none.html`, `-powerless.html` and
-`-contrast-color-function.html`. Those state their rows with
+`color-computed-color-function.html` is here too, and its rows are deferred
+under their own name: `color()` computes to itself like the Lab family, but
+it needs a table of ten space keywords first. Reading it is what made the
+extractor unroll `for (const X of [ … ])` loops — the file appears to state
+179 rows and actually states 468.
+
+WPT has five more files under the same prefix and none of them is here yet:
+`-color-mix-function.html`, `-relative-color.html`, `-none.html`,
+`-powerless.html` and `-contrast-color-function.html`. The first four state their rows with
 `fuzzy_test_computed_color`, which compares the numbers with an epsilon
 defaulting to **0.01** because — in WPT's own words — `color-mix` and relative
 colour syntax "perform float arithmetic on color channels". nome has no float
@@ -133,7 +138,7 @@ The files are verbatim. To take a newer WPT:
 ```sh
 for f in color-computed color-computed-hex-color color-computed-named-color \
          color-computed-rgb color-computed-hsl color-computed-hwb \
-         color-computed-lab; do
+         color-computed-lab color-computed-color-function; do
   curl -sLo test/color4/wpt/$f.html \
     https://raw.githubusercontent.com/web-platform-tests/wpt/master/css/css-color/parsing/$f.html
 done

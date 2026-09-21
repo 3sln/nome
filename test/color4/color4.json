@@ -26145,7 +26145,2697 @@
 }
 ],
 "deferred": {
+"the `color()` function, which needs a space keyword table": [
+{
+"in": "color(srgb 0% 0% 0%)",
+"want": [
+"color(srgb 0 0 0)"
+]
+},
+{
+"in": "color(srgb 10% 10% 10%)",
+"want": [
+"color(srgb 0.1 0.1 0.1)"
+]
+},
+{
+"in": "color(srgb .2 .2 25%)",
+"want": [
+"color(srgb 0.2 0.2 0.25)"
+]
+},
+{
+"in": "color(srgb 0 0 0 / 1)",
+"want": [
+"color(srgb 0 0 0)"
+]
+},
+{
+"in": "color(srgb 0% 0 0 / 0.5)",
+"want": [
+"color(srgb 0 0 0 / 0.5)"
+]
+},
+{
+"in": "color(srgb 20% 0 10/0.5)",
+"want": [
+"color(srgb 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(srgb 20% 0 10/50%)",
+"want": [
+"color(srgb 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(srgb 400% 0 10/50%)",
+"want": [
+"color(srgb 4 0 10 / 0.5)"
+]
+},
+{
+"in": "color(srgb 50% -160 160)",
+"want": [
+"color(srgb 0.5 -160 160)"
+]
+},
+{
+"in": "color(srgb 50% -200 200)",
+"want": [
+"color(srgb 0.5 -200 200)"
+]
+},
+{
+"in": "color(srgb 0 0 0 / -10%)",
+"want": [
+"color(srgb 0 0 0 / 0)"
+]
+},
+{
+"in": "color(srgb 0 0 0 / 110%)",
+"want": [
+"color(srgb 0 0 0)"
+]
+},
+{
+"in": "color(srgb 0 0 0 / 300%)",
+"want": [
+"color(srgb 0 0 0)"
+]
+},
+{
+"in": "color(srgb 200 200 200)",
+"want": [
+"color(srgb 200 200 200)"
+]
+},
+{
+"in": "color(srgb 200 200 200 / 200)",
+"want": [
+"color(srgb 200 200 200)"
+]
+},
+{
+"in": "color(srgb -200 -200 -200)",
+"want": [
+"color(srgb -200 -200 -200)"
+]
+},
+{
+"in": "color(srgb -200 -200 -200 / -200)",
+"want": [
+"color(srgb -200 -200 -200 / 0)"
+]
+},
+{
+"in": "color(srgb 200% 200% 200%)",
+"want": [
+"color(srgb 2 2 2)"
+]
+},
+{
+"in": "color(srgb 200% 200% 200% / 200%)",
+"want": [
+"color(srgb 2 2 2)"
+]
+},
+{
+"in": "color(srgb -200% -200% -200% / -200%)",
+"want": [
+"color(srgb -2 -2 -2 / 0)"
+]
+},
+{
+"in": "color(srgb calc(0.5 + 1) calc(0.5 - 1) calc(0.5) / calc(-0.5 + 1))",
+"want": [
+"color(srgb 1.5 -0.5 0.5 / 0.5)"
+]
+},
+{
+"in": "color(srgb calc(50% * 3) calc(-150% / 3) calc(50%) / calc(-50% * 3))",
+"want": [
+"color(srgb 1.5 -0.5 0.5 / 0)"
+]
+},
+{
+"in": "color(srgb none none none / none)",
+"want": [
+"color(srgb none none none / none)"
+]
+},
+{
+"in": "color(srgb none none none)",
+"want": [
+"color(srgb none none none)"
+]
+},
+{
+"in": "color(srgb 10% none none / none)",
+"want": [
+"color(srgb 0.1 none none / none)"
+]
+},
+{
+"in": "color(srgb none none none / 0.5)",
+"want": [
+"color(srgb none none none / 0.5)"
+]
+},
+{
+"in": "color(srgb 0 0 0 / none)",
+"want": [
+"color(srgb 0 0 0 / none)"
+]
+},
+{
+"in": "color(srgb calc(NaN) 0 0)",
+"want": [
+"color(srgb 0 0 0)"
+]
+},
+{
+"in": "color(srgb calc(0 / 0) 0 0)",
+"want": [
+"color(srgb 0 0 0)"
+]
+},
+{
+"in": "color(srgb calc(50% + (sign(1em - 10px) * 10%)) 0 0 / 0.5)",
+"want": [
+"color(srgb 0.6 0 0 / 0.5)"
+]
+},
+{
+"in": "color(srgb 0.5 0 0 / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"color(srgb 0.5 0 0 / 0.6)"
+]
+},
+{
+"in": "color(srgb-linear 0% 0% 0%)",
+"want": [
+"color(srgb-linear 0 0 0)"
+]
+},
+{
+"in": "color(srgb-linear 10% 10% 10%)",
+"want": [
+"color(srgb-linear 0.1 0.1 0.1)"
+]
+},
+{
+"in": "color(srgb-linear .2 .2 25%)",
+"want": [
+"color(srgb-linear 0.2 0.2 0.25)"
+]
+},
+{
+"in": "color(srgb-linear 0 0 0 / 1)",
+"want": [
+"color(srgb-linear 0 0 0)"
+]
+},
+{
+"in": "color(srgb-linear 0% 0 0 / 0.5)",
+"want": [
+"color(srgb-linear 0 0 0 / 0.5)"
+]
+},
+{
+"in": "color(srgb-linear 20% 0 10/0.5)",
+"want": [
+"color(srgb-linear 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(srgb-linear 20% 0 10/50%)",
+"want": [
+"color(srgb-linear 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(srgb-linear 400% 0 10/50%)",
+"want": [
+"color(srgb-linear 4 0 10 / 0.5)"
+]
+},
+{
+"in": "color(srgb-linear 50% -160 160)",
+"want": [
+"color(srgb-linear 0.5 -160 160)"
+]
+},
+{
+"in": "color(srgb-linear 50% -200 200)",
+"want": [
+"color(srgb-linear 0.5 -200 200)"
+]
+},
+{
+"in": "color(srgb-linear 0 0 0 / -10%)",
+"want": [
+"color(srgb-linear 0 0 0 / 0)"
+]
+},
+{
+"in": "color(srgb-linear 0 0 0 / 110%)",
+"want": [
+"color(srgb-linear 0 0 0)"
+]
+},
+{
+"in": "color(srgb-linear 0 0 0 / 300%)",
+"want": [
+"color(srgb-linear 0 0 0)"
+]
+},
+{
+"in": "color(srgb-linear 200 200 200)",
+"want": [
+"color(srgb-linear 200 200 200)"
+]
+},
+{
+"in": "color(srgb-linear 200 200 200 / 200)",
+"want": [
+"color(srgb-linear 200 200 200)"
+]
+},
+{
+"in": "color(srgb-linear -200 -200 -200)",
+"want": [
+"color(srgb-linear -200 -200 -200)"
+]
+},
+{
+"in": "color(srgb-linear -200 -200 -200 / -200)",
+"want": [
+"color(srgb-linear -200 -200 -200 / 0)"
+]
+},
+{
+"in": "color(srgb-linear 200% 200% 200%)",
+"want": [
+"color(srgb-linear 2 2 2)"
+]
+},
+{
+"in": "color(srgb-linear 200% 200% 200% / 200%)",
+"want": [
+"color(srgb-linear 2 2 2)"
+]
+},
+{
+"in": "color(srgb-linear -200% -200% -200% / -200%)",
+"want": [
+"color(srgb-linear -2 -2 -2 / 0)"
+]
+},
+{
+"in": "color(srgb-linear calc(0.5 + 1) calc(0.5 - 1) calc(0.5) / calc(-0.5 + 1))",
+"want": [
+"color(srgb-linear 1.5 -0.5 0.5 / 0.5)"
+]
+},
+{
+"in": "color(srgb-linear calc(50% * 3) calc(-150% / 3) calc(50%) / calc(-50% * 3))",
+"want": [
+"color(srgb-linear 1.5 -0.5 0.5 / 0)"
+]
+},
+{
+"in": "color(srgb-linear none none none / none)",
+"want": [
+"color(srgb-linear none none none / none)"
+]
+},
+{
+"in": "color(srgb-linear none none none)",
+"want": [
+"color(srgb-linear none none none)"
+]
+},
+{
+"in": "color(srgb-linear 10% none none / none)",
+"want": [
+"color(srgb-linear 0.1 none none / none)"
+]
+},
+{
+"in": "color(srgb-linear none none none / 0.5)",
+"want": [
+"color(srgb-linear none none none / 0.5)"
+]
+},
+{
+"in": "color(srgb-linear 0 0 0 / none)",
+"want": [
+"color(srgb-linear 0 0 0 / none)"
+]
+},
+{
+"in": "color(srgb-linear calc(NaN) 0 0)",
+"want": [
+"color(srgb-linear 0 0 0)"
+]
+},
+{
+"in": "color(srgb-linear calc(0 / 0) 0 0)",
+"want": [
+"color(srgb-linear 0 0 0)"
+]
+},
+{
+"in": "color(srgb-linear calc(50% + (sign(1em - 10px) * 10%)) 0 0 / 0.5)",
+"want": [
+"color(srgb-linear 0.6 0 0 / 0.5)"
+]
+},
+{
+"in": "color(srgb-linear 0.5 0 0 / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"color(srgb-linear 0.5 0 0 / 0.6)"
+]
+},
+{
+"in": "color(a98-rgb 0% 0% 0%)",
+"want": [
+"color(a98-rgb 0 0 0)"
+]
+},
+{
+"in": "color(a98-rgb 10% 10% 10%)",
+"want": [
+"color(a98-rgb 0.1 0.1 0.1)"
+]
+},
+{
+"in": "color(a98-rgb .2 .2 25%)",
+"want": [
+"color(a98-rgb 0.2 0.2 0.25)"
+]
+},
+{
+"in": "color(a98-rgb 0 0 0 / 1)",
+"want": [
+"color(a98-rgb 0 0 0)"
+]
+},
+{
+"in": "color(a98-rgb 0% 0 0 / 0.5)",
+"want": [
+"color(a98-rgb 0 0 0 / 0.5)"
+]
+},
+{
+"in": "color(a98-rgb 20% 0 10/0.5)",
+"want": [
+"color(a98-rgb 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(a98-rgb 20% 0 10/50%)",
+"want": [
+"color(a98-rgb 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(a98-rgb 400% 0 10/50%)",
+"want": [
+"color(a98-rgb 4 0 10 / 0.5)"
+]
+},
+{
+"in": "color(a98-rgb 50% -160 160)",
+"want": [
+"color(a98-rgb 0.5 -160 160)"
+]
+},
+{
+"in": "color(a98-rgb 50% -200 200)",
+"want": [
+"color(a98-rgb 0.5 -200 200)"
+]
+},
+{
+"in": "color(a98-rgb 0 0 0 / -10%)",
+"want": [
+"color(a98-rgb 0 0 0 / 0)"
+]
+},
+{
+"in": "color(a98-rgb 0 0 0 / 110%)",
+"want": [
+"color(a98-rgb 0 0 0)"
+]
+},
+{
+"in": "color(a98-rgb 0 0 0 / 300%)",
+"want": [
+"color(a98-rgb 0 0 0)"
+]
+},
+{
+"in": "color(a98-rgb 200 200 200)",
+"want": [
+"color(a98-rgb 200 200 200)"
+]
+},
+{
+"in": "color(a98-rgb 200 200 200 / 200)",
+"want": [
+"color(a98-rgb 200 200 200)"
+]
+},
+{
+"in": "color(a98-rgb -200 -200 -200)",
+"want": [
+"color(a98-rgb -200 -200 -200)"
+]
+},
+{
+"in": "color(a98-rgb -200 -200 -200 / -200)",
+"want": [
+"color(a98-rgb -200 -200 -200 / 0)"
+]
+},
+{
+"in": "color(a98-rgb 200% 200% 200%)",
+"want": [
+"color(a98-rgb 2 2 2)"
+]
+},
+{
+"in": "color(a98-rgb 200% 200% 200% / 200%)",
+"want": [
+"color(a98-rgb 2 2 2)"
+]
+},
+{
+"in": "color(a98-rgb -200% -200% -200% / -200%)",
+"want": [
+"color(a98-rgb -2 -2 -2 / 0)"
+]
+},
+{
+"in": "color(a98-rgb calc(0.5 + 1) calc(0.5 - 1) calc(0.5) / calc(-0.5 + 1))",
+"want": [
+"color(a98-rgb 1.5 -0.5 0.5 / 0.5)"
+]
+},
+{
+"in": "color(a98-rgb calc(50% * 3) calc(-150% / 3) calc(50%) / calc(-50% * 3))",
+"want": [
+"color(a98-rgb 1.5 -0.5 0.5 / 0)"
+]
+},
+{
+"in": "color(a98-rgb none none none / none)",
+"want": [
+"color(a98-rgb none none none / none)"
+]
+},
+{
+"in": "color(a98-rgb none none none)",
+"want": [
+"color(a98-rgb none none none)"
+]
+},
+{
+"in": "color(a98-rgb 10% none none / none)",
+"want": [
+"color(a98-rgb 0.1 none none / none)"
+]
+},
+{
+"in": "color(a98-rgb none none none / 0.5)",
+"want": [
+"color(a98-rgb none none none / 0.5)"
+]
+},
+{
+"in": "color(a98-rgb 0 0 0 / none)",
+"want": [
+"color(a98-rgb 0 0 0 / none)"
+]
+},
+{
+"in": "color(a98-rgb calc(NaN) 0 0)",
+"want": [
+"color(a98-rgb 0 0 0)"
+]
+},
+{
+"in": "color(a98-rgb calc(0 / 0) 0 0)",
+"want": [
+"color(a98-rgb 0 0 0)"
+]
+},
+{
+"in": "color(a98-rgb calc(50% + (sign(1em - 10px) * 10%)) 0 0 / 0.5)",
+"want": [
+"color(a98-rgb 0.6 0 0 / 0.5)"
+]
+},
+{
+"in": "color(a98-rgb 0.5 0 0 / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"color(a98-rgb 0.5 0 0 / 0.6)"
+]
+},
+{
+"in": "color(rec2020 0% 0% 0%)",
+"want": [
+"color(rec2020 0 0 0)"
+]
+},
+{
+"in": "color(rec2020 10% 10% 10%)",
+"want": [
+"color(rec2020 0.1 0.1 0.1)"
+]
+},
+{
+"in": "color(rec2020 .2 .2 25%)",
+"want": [
+"color(rec2020 0.2 0.2 0.25)"
+]
+},
+{
+"in": "color(rec2020 0 0 0 / 1)",
+"want": [
+"color(rec2020 0 0 0)"
+]
+},
+{
+"in": "color(rec2020 0% 0 0 / 0.5)",
+"want": [
+"color(rec2020 0 0 0 / 0.5)"
+]
+},
+{
+"in": "color(rec2020 20% 0 10/0.5)",
+"want": [
+"color(rec2020 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(rec2020 20% 0 10/50%)",
+"want": [
+"color(rec2020 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(rec2020 400% 0 10/50%)",
+"want": [
+"color(rec2020 4 0 10 / 0.5)"
+]
+},
+{
+"in": "color(rec2020 50% -160 160)",
+"want": [
+"color(rec2020 0.5 -160 160)"
+]
+},
+{
+"in": "color(rec2020 50% -200 200)",
+"want": [
+"color(rec2020 0.5 -200 200)"
+]
+},
+{
+"in": "color(rec2020 0 0 0 / -10%)",
+"want": [
+"color(rec2020 0 0 0 / 0)"
+]
+},
+{
+"in": "color(rec2020 0 0 0 / 110%)",
+"want": [
+"color(rec2020 0 0 0)"
+]
+},
+{
+"in": "color(rec2020 0 0 0 / 300%)",
+"want": [
+"color(rec2020 0 0 0)"
+]
+},
+{
+"in": "color(rec2020 200 200 200)",
+"want": [
+"color(rec2020 200 200 200)"
+]
+},
+{
+"in": "color(rec2020 200 200 200 / 200)",
+"want": [
+"color(rec2020 200 200 200)"
+]
+},
+{
+"in": "color(rec2020 -200 -200 -200)",
+"want": [
+"color(rec2020 -200 -200 -200)"
+]
+},
+{
+"in": "color(rec2020 -200 -200 -200 / -200)",
+"want": [
+"color(rec2020 -200 -200 -200 / 0)"
+]
+},
+{
+"in": "color(rec2020 200% 200% 200%)",
+"want": [
+"color(rec2020 2 2 2)"
+]
+},
+{
+"in": "color(rec2020 200% 200% 200% / 200%)",
+"want": [
+"color(rec2020 2 2 2)"
+]
+},
+{
+"in": "color(rec2020 -200% -200% -200% / -200%)",
+"want": [
+"color(rec2020 -2 -2 -2 / 0)"
+]
+},
+{
+"in": "color(rec2020 calc(0.5 + 1) calc(0.5 - 1) calc(0.5) / calc(-0.5 + 1))",
+"want": [
+"color(rec2020 1.5 -0.5 0.5 / 0.5)"
+]
+},
+{
+"in": "color(rec2020 calc(50% * 3) calc(-150% / 3) calc(50%) / calc(-50% * 3))",
+"want": [
+"color(rec2020 1.5 -0.5 0.5 / 0)"
+]
+},
+{
+"in": "color(rec2020 none none none / none)",
+"want": [
+"color(rec2020 none none none / none)"
+]
+},
+{
+"in": "color(rec2020 none none none)",
+"want": [
+"color(rec2020 none none none)"
+]
+},
+{
+"in": "color(rec2020 10% none none / none)",
+"want": [
+"color(rec2020 0.1 none none / none)"
+]
+},
+{
+"in": "color(rec2020 none none none / 0.5)",
+"want": [
+"color(rec2020 none none none / 0.5)"
+]
+},
+{
+"in": "color(rec2020 0 0 0 / none)",
+"want": [
+"color(rec2020 0 0 0 / none)"
+]
+},
+{
+"in": "color(rec2020 calc(NaN) 0 0)",
+"want": [
+"color(rec2020 0 0 0)"
+]
+},
+{
+"in": "color(rec2020 calc(0 / 0) 0 0)",
+"want": [
+"color(rec2020 0 0 0)"
+]
+},
+{
+"in": "color(rec2020 calc(50% + (sign(1em - 10px) * 10%)) 0 0 / 0.5)",
+"want": [
+"color(rec2020 0.6 0 0 / 0.5)"
+]
+},
+{
+"in": "color(rec2020 0.5 0 0 / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"color(rec2020 0.5 0 0 / 0.6)"
+]
+},
+{
+"in": "color(prophoto-rgb 0% 0% 0%)",
+"want": [
+"color(prophoto-rgb 0 0 0)"
+]
+},
+{
+"in": "color(prophoto-rgb 10% 10% 10%)",
+"want": [
+"color(prophoto-rgb 0.1 0.1 0.1)"
+]
+},
+{
+"in": "color(prophoto-rgb .2 .2 25%)",
+"want": [
+"color(prophoto-rgb 0.2 0.2 0.25)"
+]
+},
+{
+"in": "color(prophoto-rgb 0 0 0 / 1)",
+"want": [
+"color(prophoto-rgb 0 0 0)"
+]
+},
+{
+"in": "color(prophoto-rgb 0% 0 0 / 0.5)",
+"want": [
+"color(prophoto-rgb 0 0 0 / 0.5)"
+]
+},
+{
+"in": "color(prophoto-rgb 20% 0 10/0.5)",
+"want": [
+"color(prophoto-rgb 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(prophoto-rgb 20% 0 10/50%)",
+"want": [
+"color(prophoto-rgb 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(prophoto-rgb 400% 0 10/50%)",
+"want": [
+"color(prophoto-rgb 4 0 10 / 0.5)"
+]
+},
+{
+"in": "color(prophoto-rgb 50% -160 160)",
+"want": [
+"color(prophoto-rgb 0.5 -160 160)"
+]
+},
+{
+"in": "color(prophoto-rgb 50% -200 200)",
+"want": [
+"color(prophoto-rgb 0.5 -200 200)"
+]
+},
+{
+"in": "color(prophoto-rgb 0 0 0 / -10%)",
+"want": [
+"color(prophoto-rgb 0 0 0 / 0)"
+]
+},
+{
+"in": "color(prophoto-rgb 0 0 0 / 110%)",
+"want": [
+"color(prophoto-rgb 0 0 0)"
+]
+},
+{
+"in": "color(prophoto-rgb 0 0 0 / 300%)",
+"want": [
+"color(prophoto-rgb 0 0 0)"
+]
+},
+{
+"in": "color(prophoto-rgb 200 200 200)",
+"want": [
+"color(prophoto-rgb 200 200 200)"
+]
+},
+{
+"in": "color(prophoto-rgb 200 200 200 / 200)",
+"want": [
+"color(prophoto-rgb 200 200 200)"
+]
+},
+{
+"in": "color(prophoto-rgb -200 -200 -200)",
+"want": [
+"color(prophoto-rgb -200 -200 -200)"
+]
+},
+{
+"in": "color(prophoto-rgb -200 -200 -200 / -200)",
+"want": [
+"color(prophoto-rgb -200 -200 -200 / 0)"
+]
+},
+{
+"in": "color(prophoto-rgb 200% 200% 200%)",
+"want": [
+"color(prophoto-rgb 2 2 2)"
+]
+},
+{
+"in": "color(prophoto-rgb 200% 200% 200% / 200%)",
+"want": [
+"color(prophoto-rgb 2 2 2)"
+]
+},
+{
+"in": "color(prophoto-rgb -200% -200% -200% / -200%)",
+"want": [
+"color(prophoto-rgb -2 -2 -2 / 0)"
+]
+},
+{
+"in": "color(prophoto-rgb calc(0.5 + 1) calc(0.5 - 1) calc(0.5) / calc(-0.5 + 1))",
+"want": [
+"color(prophoto-rgb 1.5 -0.5 0.5 / 0.5)"
+]
+},
+{
+"in": "color(prophoto-rgb calc(50% * 3) calc(-150% / 3) calc(50%) / calc(-50% * 3))",
+"want": [
+"color(prophoto-rgb 1.5 -0.5 0.5 / 0)"
+]
+},
+{
+"in": "color(prophoto-rgb none none none / none)",
+"want": [
+"color(prophoto-rgb none none none / none)"
+]
+},
+{
+"in": "color(prophoto-rgb none none none)",
+"want": [
+"color(prophoto-rgb none none none)"
+]
+},
+{
+"in": "color(prophoto-rgb 10% none none / none)",
+"want": [
+"color(prophoto-rgb 0.1 none none / none)"
+]
+},
+{
+"in": "color(prophoto-rgb none none none / 0.5)",
+"want": [
+"color(prophoto-rgb none none none / 0.5)"
+]
+},
+{
+"in": "color(prophoto-rgb 0 0 0 / none)",
+"want": [
+"color(prophoto-rgb 0 0 0 / none)"
+]
+},
+{
+"in": "color(prophoto-rgb calc(NaN) 0 0)",
+"want": [
+"color(prophoto-rgb 0 0 0)"
+]
+},
+{
+"in": "color(prophoto-rgb calc(0 / 0) 0 0)",
+"want": [
+"color(prophoto-rgb 0 0 0)"
+]
+},
+{
+"in": "color(prophoto-rgb calc(50% + (sign(1em - 10px) * 10%)) 0 0 / 0.5)",
+"want": [
+"color(prophoto-rgb 0.6 0 0 / 0.5)"
+]
+},
+{
+"in": "color(prophoto-rgb 0.5 0 0 / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"color(prophoto-rgb 0.5 0 0 / 0.6)"
+]
+},
+{
+"in": "color(display-p3 0% 0% 0%)",
+"want": [
+"color(display-p3 0 0 0)"
+]
+},
+{
+"in": "color(display-p3 10% 10% 10%)",
+"want": [
+"color(display-p3 0.1 0.1 0.1)"
+]
+},
+{
+"in": "color(display-p3 .2 .2 25%)",
+"want": [
+"color(display-p3 0.2 0.2 0.25)"
+]
+},
+{
+"in": "color(display-p3 0 0 0 / 1)",
+"want": [
+"color(display-p3 0 0 0)"
+]
+},
+{
+"in": "color(display-p3 0% 0 0 / 0.5)",
+"want": [
+"color(display-p3 0 0 0 / 0.5)"
+]
+},
+{
+"in": "color(display-p3 20% 0 10/0.5)",
+"want": [
+"color(display-p3 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(display-p3 20% 0 10/50%)",
+"want": [
+"color(display-p3 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(display-p3 400% 0 10/50%)",
+"want": [
+"color(display-p3 4 0 10 / 0.5)"
+]
+},
+{
+"in": "color(display-p3 50% -160 160)",
+"want": [
+"color(display-p3 0.5 -160 160)"
+]
+},
+{
+"in": "color(display-p3 50% -200 200)",
+"want": [
+"color(display-p3 0.5 -200 200)"
+]
+},
+{
+"in": "color(display-p3 0 0 0 / -10%)",
+"want": [
+"color(display-p3 0 0 0 / 0)"
+]
+},
+{
+"in": "color(display-p3 0 0 0 / 110%)",
+"want": [
+"color(display-p3 0 0 0)"
+]
+},
+{
+"in": "color(display-p3 0 0 0 / 300%)",
+"want": [
+"color(display-p3 0 0 0)"
+]
+},
+{
+"in": "color(display-p3 200 200 200)",
+"want": [
+"color(display-p3 200 200 200)"
+]
+},
+{
+"in": "color(display-p3 200 200 200 / 200)",
+"want": [
+"color(display-p3 200 200 200)"
+]
+},
+{
+"in": "color(display-p3 -200 -200 -200)",
+"want": [
+"color(display-p3 -200 -200 -200)"
+]
+},
+{
+"in": "color(display-p3 -200 -200 -200 / -200)",
+"want": [
+"color(display-p3 -200 -200 -200 / 0)"
+]
+},
+{
+"in": "color(display-p3 200% 200% 200%)",
+"want": [
+"color(display-p3 2 2 2)"
+]
+},
+{
+"in": "color(display-p3 200% 200% 200% / 200%)",
+"want": [
+"color(display-p3 2 2 2)"
+]
+},
+{
+"in": "color(display-p3 -200% -200% -200% / -200%)",
+"want": [
+"color(display-p3 -2 -2 -2 / 0)"
+]
+},
+{
+"in": "color(display-p3 calc(0.5 + 1) calc(0.5 - 1) calc(0.5) / calc(-0.5 + 1))",
+"want": [
+"color(display-p3 1.5 -0.5 0.5 / 0.5)"
+]
+},
+{
+"in": "color(display-p3 calc(50% * 3) calc(-150% / 3) calc(50%) / calc(-50% * 3))",
+"want": [
+"color(display-p3 1.5 -0.5 0.5 / 0)"
+]
+},
+{
+"in": "color(display-p3 none none none / none)",
+"want": [
+"color(display-p3 none none none / none)"
+]
+},
+{
+"in": "color(display-p3 none none none)",
+"want": [
+"color(display-p3 none none none)"
+]
+},
+{
+"in": "color(display-p3 10% none none / none)",
+"want": [
+"color(display-p3 0.1 none none / none)"
+]
+},
+{
+"in": "color(display-p3 none none none / 0.5)",
+"want": [
+"color(display-p3 none none none / 0.5)"
+]
+},
+{
+"in": "color(display-p3 0 0 0 / none)",
+"want": [
+"color(display-p3 0 0 0 / none)"
+]
+},
+{
+"in": "color(display-p3 calc(NaN) 0 0)",
+"want": [
+"color(display-p3 0 0 0)"
+]
+},
+{
+"in": "color(display-p3 calc(0 / 0) 0 0)",
+"want": [
+"color(display-p3 0 0 0)"
+]
+},
+{
+"in": "color(display-p3 calc(50% + (sign(1em - 10px) * 10%)) 0 0 / 0.5)",
+"want": [
+"color(display-p3 0.6 0 0 / 0.5)"
+]
+},
+{
+"in": "color(display-p3 0.5 0 0 / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"color(display-p3 0.5 0 0 / 0.6)"
+]
+},
+{
+"in": "color(display-p3-linear 0% 0% 0%)",
+"want": [
+"color(display-p3-linear 0 0 0)"
+]
+},
+{
+"in": "color(display-p3-linear 10% 10% 10%)",
+"want": [
+"color(display-p3-linear 0.1 0.1 0.1)"
+]
+},
+{
+"in": "color(display-p3-linear .2 .2 25%)",
+"want": [
+"color(display-p3-linear 0.2 0.2 0.25)"
+]
+},
+{
+"in": "color(display-p3-linear 0 0 0 / 1)",
+"want": [
+"color(display-p3-linear 0 0 0)"
+]
+},
+{
+"in": "color(display-p3-linear 0% 0 0 / 0.5)",
+"want": [
+"color(display-p3-linear 0 0 0 / 0.5)"
+]
+},
+{
+"in": "color(display-p3-linear 20% 0 10/0.5)",
+"want": [
+"color(display-p3-linear 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(display-p3-linear 20% 0 10/50%)",
+"want": [
+"color(display-p3-linear 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(display-p3-linear 400% 0 10/50%)",
+"want": [
+"color(display-p3-linear 4 0 10 / 0.5)"
+]
+},
+{
+"in": "color(display-p3-linear 50% -160 160)",
+"want": [
+"color(display-p3-linear 0.5 -160 160)"
+]
+},
+{
+"in": "color(display-p3-linear 50% -200 200)",
+"want": [
+"color(display-p3-linear 0.5 -200 200)"
+]
+},
+{
+"in": "color(display-p3-linear 0 0 0 / -10%)",
+"want": [
+"color(display-p3-linear 0 0 0 / 0)"
+]
+},
+{
+"in": "color(display-p3-linear 0 0 0 / 110%)",
+"want": [
+"color(display-p3-linear 0 0 0)"
+]
+},
+{
+"in": "color(display-p3-linear 0 0 0 / 300%)",
+"want": [
+"color(display-p3-linear 0 0 0)"
+]
+},
+{
+"in": "color(display-p3-linear 200 200 200)",
+"want": [
+"color(display-p3-linear 200 200 200)"
+]
+},
+{
+"in": "color(display-p3-linear 200 200 200 / 200)",
+"want": [
+"color(display-p3-linear 200 200 200)"
+]
+},
+{
+"in": "color(display-p3-linear -200 -200 -200)",
+"want": [
+"color(display-p3-linear -200 -200 -200)"
+]
+},
+{
+"in": "color(display-p3-linear -200 -200 -200 / -200)",
+"want": [
+"color(display-p3-linear -200 -200 -200 / 0)"
+]
+},
+{
+"in": "color(display-p3-linear 200% 200% 200%)",
+"want": [
+"color(display-p3-linear 2 2 2)"
+]
+},
+{
+"in": "color(display-p3-linear 200% 200% 200% / 200%)",
+"want": [
+"color(display-p3-linear 2 2 2)"
+]
+},
+{
+"in": "color(display-p3-linear -200% -200% -200% / -200%)",
+"want": [
+"color(display-p3-linear -2 -2 -2 / 0)"
+]
+},
+{
+"in": "color(display-p3-linear calc(0.5 + 1) calc(0.5 - 1) calc(0.5) / calc(-0.5 + 1))",
+"want": [
+"color(display-p3-linear 1.5 -0.5 0.5 / 0.5)"
+]
+},
+{
+"in": "color(display-p3-linear calc(50% * 3) calc(-150% / 3) calc(50%) / calc(-50% * 3))",
+"want": [
+"color(display-p3-linear 1.5 -0.5 0.5 / 0)"
+]
+},
+{
+"in": "color(display-p3-linear none none none / none)",
+"want": [
+"color(display-p3-linear none none none / none)"
+]
+},
+{
+"in": "color(display-p3-linear none none none)",
+"want": [
+"color(display-p3-linear none none none)"
+]
+},
+{
+"in": "color(display-p3-linear 10% none none / none)",
+"want": [
+"color(display-p3-linear 0.1 none none / none)"
+]
+},
+{
+"in": "color(display-p3-linear none none none / 0.5)",
+"want": [
+"color(display-p3-linear none none none / 0.5)"
+]
+},
+{
+"in": "color(display-p3-linear 0 0 0 / none)",
+"want": [
+"color(display-p3-linear 0 0 0 / none)"
+]
+},
+{
+"in": "color(display-p3-linear calc(NaN) 0 0)",
+"want": [
+"color(display-p3-linear 0 0 0)"
+]
+},
+{
+"in": "color(display-p3-linear calc(0 / 0) 0 0)",
+"want": [
+"color(display-p3-linear 0 0 0)"
+]
+},
+{
+"in": "color(display-p3-linear calc(50% + (sign(1em - 10px) * 10%)) 0 0 / 0.5)",
+"want": [
+"color(display-p3-linear 0.6 0 0 / 0.5)"
+]
+},
+{
+"in": "color(display-p3-linear 0.5 0 0 / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"color(display-p3-linear 0.5 0 0 / 0.6)"
+]
+},
+{
+"in": "color(xyz 0 0 0)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz 0 0 0 / 1)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz 1 1 1)",
+"want": [
+"color(xyz-d65 1 1 1)"
+]
+},
+{
+"in": "color(xyz 1 1 1 / 1)",
+"want": [
+"color(xyz-d65 1 1 1)"
+]
+},
+{
+"in": "color(xyz -1 -1 -1)",
+"want": [
+"color(xyz-d65 -1 -1 -1)"
+]
+},
+{
+"in": "color(xyz 0.1 0.1 0.1)",
+"want": [
+"color(xyz-d65 0.1 0.1 0.1)"
+]
+},
+{
+"in": "color(xyz 10 10 10)",
+"want": [
+"color(xyz-d65 10 10 10)"
+]
+},
+{
+"in": "color(xyz .2 .2 .25)",
+"want": [
+"color(xyz-d65 0.2 0.2 0.25)"
+]
+},
+{
+"in": "color(xyz 0 0 0 / 0.5)",
+"want": [
+"color(xyz-d65 0 0 0 / 0.5)"
+]
+},
+{
+"in": "color(xyz .20 0 10/0.5)",
+"want": [
+"color(xyz-d65 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(xyz .20 0 10/50%)",
+"want": [
+"color(xyz-d65 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(xyz 0 0 0 / -10%)",
+"want": [
+"color(xyz-d65 0 0 0 / 0)"
+]
+},
+{
+"in": "color(xyz 0 0 0 / 110%)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz 0 0 0 / 300%)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz calc(0.5 + 1) calc(0.5 - 1) calc(0.5) / calc(-0.5 + 1))",
+"want": [
+"color(xyz-d65 1.5 -0.5 0.5 / 0.5)"
+]
+},
+{
+"in": "color(xyz none none none / none)",
+"want": [
+"color(xyz-d65 none none none / none)"
+]
+},
+{
+"in": "color(xyz none none none)",
+"want": [
+"color(xyz-d65 none none none)"
+]
+},
+{
+"in": "color(xyz 0.2 none none / none)",
+"want": [
+"color(xyz-d65 0.2 none none / none)"
+]
+},
+{
+"in": "color(xyz none none none / 0.5)",
+"want": [
+"color(xyz-d65 none none none / 0.5)"
+]
+},
+{
+"in": "color(xyz 0 0 0 / none)",
+"want": [
+"color(xyz-d65 0 0 0 / none)"
+]
+},
+{
+"in": "color(xyz calc(NaN) 0 0)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz calc(0 / 0) 0 0)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz calc(0.5 + (sign(1em - 10px) * 0.1)) 0 0 / 0.5)",
+"want": [
+"color(xyz-d65 0.6 0 0 / 0.5)"
+]
+},
+{
+"in": "color(xyz 0.5 0 0 / calc(0.5 + (sign(1em - 10px) * 0.1)))",
+"want": [
+"color(xyz-d65 0.5 0 0 / 0.6)"
+]
+},
+{
+"in": "color(xyz-d50 0 0 0)",
+"want": [
+"color(xyz-d50 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d50 0 0 0 / 1)",
+"want": [
+"color(xyz-d50 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d50 1 1 1)",
+"want": [
+"color(xyz-d50 1 1 1)"
+]
+},
+{
+"in": "color(xyz-d50 1 1 1 / 1)",
+"want": [
+"color(xyz-d50 1 1 1)"
+]
+},
+{
+"in": "color(xyz-d50 -1 -1 -1)",
+"want": [
+"color(xyz-d50 -1 -1 -1)"
+]
+},
+{
+"in": "color(xyz-d50 0.1 0.1 0.1)",
+"want": [
+"color(xyz-d50 0.1 0.1 0.1)"
+]
+},
+{
+"in": "color(xyz-d50 10 10 10)",
+"want": [
+"color(xyz-d50 10 10 10)"
+]
+},
+{
+"in": "color(xyz-d50 .2 .2 .25)",
+"want": [
+"color(xyz-d50 0.2 0.2 0.25)"
+]
+},
+{
+"in": "color(xyz-d50 0 0 0 / 0.5)",
+"want": [
+"color(xyz-d50 0 0 0 / 0.5)"
+]
+},
+{
+"in": "color(xyz-d50 .20 0 10/0.5)",
+"want": [
+"color(xyz-d50 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(xyz-d50 .20 0 10/50%)",
+"want": [
+"color(xyz-d50 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(xyz-d50 0 0 0 / -10%)",
+"want": [
+"color(xyz-d50 0 0 0 / 0)"
+]
+},
+{
+"in": "color(xyz-d50 0 0 0 / 110%)",
+"want": [
+"color(xyz-d50 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d50 0 0 0 / 300%)",
+"want": [
+"color(xyz-d50 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d50 calc(0.5 + 1) calc(0.5 - 1) calc(0.5) / calc(-0.5 + 1))",
+"want": [
+"color(xyz-d50 1.5 -0.5 0.5 / 0.5)"
+]
+},
+{
+"in": "color(xyz-d50 none none none / none)",
+"want": [
+"color(xyz-d50 none none none / none)"
+]
+},
+{
+"in": "color(xyz-d50 none none none)",
+"want": [
+"color(xyz-d50 none none none)"
+]
+},
+{
+"in": "color(xyz-d50 0.2 none none / none)",
+"want": [
+"color(xyz-d50 0.2 none none / none)"
+]
+},
+{
+"in": "color(xyz-d50 none none none / 0.5)",
+"want": [
+"color(xyz-d50 none none none / 0.5)"
+]
+},
+{
+"in": "color(xyz-d50 0 0 0 / none)",
+"want": [
+"color(xyz-d50 0 0 0 / none)"
+]
+},
+{
+"in": "color(xyz-d50 calc(NaN) 0 0)",
+"want": [
+"color(xyz-d50 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d50 calc(0 / 0) 0 0)",
+"want": [
+"color(xyz-d50 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d50 calc(0.5 + (sign(1em - 10px) * 0.1)) 0 0 / 0.5)",
+"want": [
+"color(xyz-d50 0.6 0 0 / 0.5)"
+]
+},
+{
+"in": "color(xyz-d50 0.5 0 0 / calc(0.5 + (sign(1em - 10px) * 0.1)))",
+"want": [
+"color(xyz-d50 0.5 0 0 / 0.6)"
+]
+},
+{
+"in": "color(xyz-d65 0 0 0)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d65 0 0 0 / 1)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d65 1 1 1)",
+"want": [
+"color(xyz-d65 1 1 1)"
+]
+},
+{
+"in": "color(xyz-d65 1 1 1 / 1)",
+"want": [
+"color(xyz-d65 1 1 1)"
+]
+},
+{
+"in": "color(xyz-d65 -1 -1 -1)",
+"want": [
+"color(xyz-d65 -1 -1 -1)"
+]
+},
+{
+"in": "color(xyz-d65 0.1 0.1 0.1)",
+"want": [
+"color(xyz-d65 0.1 0.1 0.1)"
+]
+},
+{
+"in": "color(xyz-d65 10 10 10)",
+"want": [
+"color(xyz-d65 10 10 10)"
+]
+},
+{
+"in": "color(xyz-d65 .2 .2 .25)",
+"want": [
+"color(xyz-d65 0.2 0.2 0.25)"
+]
+},
+{
+"in": "color(xyz-d65 0 0 0 / 0.5)",
+"want": [
+"color(xyz-d65 0 0 0 / 0.5)"
+]
+},
+{
+"in": "color(xyz-d65 .20 0 10/0.5)",
+"want": [
+"color(xyz-d65 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(xyz-d65 .20 0 10/50%)",
+"want": [
+"color(xyz-d65 0.2 0 10 / 0.5)"
+]
+},
+{
+"in": "color(xyz-d65 0 0 0 / -10%)",
+"want": [
+"color(xyz-d65 0 0 0 / 0)"
+]
+},
+{
+"in": "color(xyz-d65 0 0 0 / 110%)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d65 0 0 0 / 300%)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d65 calc(0.5 + 1) calc(0.5 - 1) calc(0.5) / calc(-0.5 + 1))",
+"want": [
+"color(xyz-d65 1.5 -0.5 0.5 / 0.5)"
+]
+},
+{
+"in": "color(xyz-d65 none none none / none)",
+"want": [
+"color(xyz-d65 none none none / none)"
+]
+},
+{
+"in": "color(xyz-d65 none none none)",
+"want": [
+"color(xyz-d65 none none none)"
+]
+},
+{
+"in": "color(xyz-d65 0.2 none none / none)",
+"want": [
+"color(xyz-d65 0.2 none none / none)"
+]
+},
+{
+"in": "color(xyz-d65 none none none / 0.5)",
+"want": [
+"color(xyz-d65 none none none / 0.5)"
+]
+},
+{
+"in": "color(xyz-d65 0 0 0 / none)",
+"want": [
+"color(xyz-d65 0 0 0 / none)"
+]
+},
+{
+"in": "color(xyz-d65 calc(NaN) 0 0)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d65 calc(0 / 0) 0 0)",
+"want": [
+"color(xyz-d65 0 0 0)"
+]
+},
+{
+"in": "color(xyz-d65 calc(0.5 + (sign(1em - 10px) * 0.1)) 0 0 / 0.5)",
+"want": [
+"color(xyz-d65 0.6 0 0 / 0.5)"
+]
+},
+{
+"in": "color(xyz-d65 0.5 0 0 / calc(0.5 + (sign(1em - 10px) * 0.1)))",
+"want": [
+"color(xyz-d65 0.5 0 0 / 0.6)"
+]
+},
+{
+"in": "color(srgb 1.00 0.50 0.200)",
+"want": [
+"color(srgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(srgb 100% 50% 20%)",
+"want": [
+"color(srgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(srgb 100% 0.5 20%)",
+"want": [
+"color(srgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(srgb 1.00 50% 0.2)",
+"want": [
+"color(srgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(srgb 1.00 none 0.2)",
+"want": [
+"color(srgb 1 none 0.2)"
+]
+},
+{
+"in": "color(srgb 100% none 20%)",
+"want": [
+"color(srgb 1 none 0.2)"
+]
+},
+{
+"in": "color(srgb 100% none 0.2)",
+"want": [
+"color(srgb 1 none 0.2)"
+]
+},
+{
+"in": "color(srgb 1.00 0.50 0.200 / 0.6)",
+"want": [
+"color(srgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(srgb 100% 50% 20% / 60%)",
+"want": [
+"color(srgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(srgb 100% 0.5 20% / 0.6)",
+"want": [
+"color(srgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(srgb 1.00 50% 0.2 / 60%)",
+"want": [
+"color(srgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(srgb 1.00 none 0.2 / none)",
+"want": [
+"color(srgb 1 none 0.2 / none)"
+]
+},
+{
+"in": "color(srgb 100% none 20% / 30%)",
+"want": [
+"color(srgb 1 none 0.2 / 0.3)"
+]
+},
+{
+"in": "color(srgb 100% none 0.2 / 23.7%)",
+"want": [
+"color(srgb 1 none 0.2 / 0.237)"
+]
+},
+{
+"in": "color(srgb-linear 1.00 0.50 0.200)",
+"want": [
+"color(srgb-linear 1 0.5 0.2)"
+]
+},
+{
+"in": "color(srgb-linear 100% 50% 20%)",
+"want": [
+"color(srgb-linear 1 0.5 0.2)"
+]
+},
+{
+"in": "color(srgb-linear 100% 0.5 20%)",
+"want": [
+"color(srgb-linear 1 0.5 0.2)"
+]
+},
+{
+"in": "color(srgb-linear 1.00 50% 0.2)",
+"want": [
+"color(srgb-linear 1 0.5 0.2)"
+]
+},
+{
+"in": "color(srgb-linear 1.00 none 0.2)",
+"want": [
+"color(srgb-linear 1 none 0.2)"
+]
+},
+{
+"in": "color(srgb-linear 100% none 20%)",
+"want": [
+"color(srgb-linear 1 none 0.2)"
+]
+},
+{
+"in": "color(srgb-linear 100% none 0.2)",
+"want": [
+"color(srgb-linear 1 none 0.2)"
+]
+},
+{
+"in": "color(srgb-linear 1.00 0.50 0.200 / 0.6)",
+"want": [
+"color(srgb-linear 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(srgb-linear 100% 50% 20% / 60%)",
+"want": [
+"color(srgb-linear 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(srgb-linear 100% 0.5 20% / 0.6)",
+"want": [
+"color(srgb-linear 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(srgb-linear 1.00 50% 0.2 / 60%)",
+"want": [
+"color(srgb-linear 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(srgb-linear 1.00 none 0.2 / none)",
+"want": [
+"color(srgb-linear 1 none 0.2 / none)"
+]
+},
+{
+"in": "color(srgb-linear 100% none 20% / 30%)",
+"want": [
+"color(srgb-linear 1 none 0.2 / 0.3)"
+]
+},
+{
+"in": "color(srgb-linear 100% none 0.2 / 23.7%)",
+"want": [
+"color(srgb-linear 1 none 0.2 / 0.237)"
+]
+},
+{
+"in": "color(display-p3 1.00 0.50 0.200)",
+"want": [
+"color(display-p3 1 0.5 0.2)"
+]
+},
+{
+"in": "color(display-p3 100% 50% 20%)",
+"want": [
+"color(display-p3 1 0.5 0.2)"
+]
+},
+{
+"in": "color(display-p3 100% 0.5 20%)",
+"want": [
+"color(display-p3 1 0.5 0.2)"
+]
+},
+{
+"in": "color(display-p3 1.00 50% 0.2)",
+"want": [
+"color(display-p3 1 0.5 0.2)"
+]
+},
+{
+"in": "color(display-p3 1.00 none 0.2)",
+"want": [
+"color(display-p3 1 none 0.2)"
+]
+},
+{
+"in": "color(display-p3 100% none 20%)",
+"want": [
+"color(display-p3 1 none 0.2)"
+]
+},
+{
+"in": "color(display-p3 100% none 0.2)",
+"want": [
+"color(display-p3 1 none 0.2)"
+]
+},
+{
+"in": "color(display-p3 1.00 0.50 0.200 / 0.6)",
+"want": [
+"color(display-p3 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(display-p3 100% 50% 20% / 60%)",
+"want": [
+"color(display-p3 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(display-p3 100% 0.5 20% / 0.6)",
+"want": [
+"color(display-p3 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(display-p3 1.00 50% 0.2 / 60%)",
+"want": [
+"color(display-p3 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(display-p3 1.00 none 0.2 / none)",
+"want": [
+"color(display-p3 1 none 0.2 / none)"
+]
+},
+{
+"in": "color(display-p3 100% none 20% / 30%)",
+"want": [
+"color(display-p3 1 none 0.2 / 0.3)"
+]
+},
+{
+"in": "color(display-p3 100% none 0.2 / 23.7%)",
+"want": [
+"color(display-p3 1 none 0.2 / 0.237)"
+]
+},
+{
+"in": "color(display-p3-linear 1.00 0.50 0.200)",
+"want": [
+"color(display-p3-linear 1 0.5 0.2)"
+]
+},
+{
+"in": "color(display-p3-linear 100% 50% 20%)",
+"want": [
+"color(display-p3-linear 1 0.5 0.2)"
+]
+},
+{
+"in": "color(display-p3-linear 100% 0.5 20%)",
+"want": [
+"color(display-p3-linear 1 0.5 0.2)"
+]
+},
+{
+"in": "color(display-p3-linear 1.00 50% 0.2)",
+"want": [
+"color(display-p3-linear 1 0.5 0.2)"
+]
+},
+{
+"in": "color(display-p3-linear 1.00 none 0.2)",
+"want": [
+"color(display-p3-linear 1 none 0.2)"
+]
+},
+{
+"in": "color(display-p3-linear 100% none 20%)",
+"want": [
+"color(display-p3-linear 1 none 0.2)"
+]
+},
+{
+"in": "color(display-p3-linear 100% none 0.2)",
+"want": [
+"color(display-p3-linear 1 none 0.2)"
+]
+},
+{
+"in": "color(display-p3-linear 1.00 0.50 0.200 / 0.6)",
+"want": [
+"color(display-p3-linear 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(display-p3-linear 100% 50% 20% / 60%)",
+"want": [
+"color(display-p3-linear 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(display-p3-linear 100% 0.5 20% / 0.6)",
+"want": [
+"color(display-p3-linear 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(display-p3-linear 1.00 50% 0.2 / 60%)",
+"want": [
+"color(display-p3-linear 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(display-p3-linear 1.00 none 0.2 / none)",
+"want": [
+"color(display-p3-linear 1 none 0.2 / none)"
+]
+},
+{
+"in": "color(display-p3-linear 100% none 20% / 30%)",
+"want": [
+"color(display-p3-linear 1 none 0.2 / 0.3)"
+]
+},
+{
+"in": "color(display-p3-linear 100% none 0.2 / 23.7%)",
+"want": [
+"color(display-p3-linear 1 none 0.2 / 0.237)"
+]
+},
+{
+"in": "color(a98-rgb 1.00 0.50 0.200)",
+"want": [
+"color(a98-rgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(a98-rgb 100% 50% 20%)",
+"want": [
+"color(a98-rgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(a98-rgb 100% 0.5 20%)",
+"want": [
+"color(a98-rgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(a98-rgb 1.00 50% 0.2)",
+"want": [
+"color(a98-rgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(a98-rgb 1.00 none 0.2)",
+"want": [
+"color(a98-rgb 1 none 0.2)"
+]
+},
+{
+"in": "color(a98-rgb 100% none 20%)",
+"want": [
+"color(a98-rgb 1 none 0.2)"
+]
+},
+{
+"in": "color(a98-rgb 100% none 0.2)",
+"want": [
+"color(a98-rgb 1 none 0.2)"
+]
+},
+{
+"in": "color(a98-rgb 1.00 0.50 0.200 / 0.6)",
+"want": [
+"color(a98-rgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(a98-rgb 100% 50% 20% / 60%)",
+"want": [
+"color(a98-rgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(a98-rgb 100% 0.5 20% / 0.6)",
+"want": [
+"color(a98-rgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(a98-rgb 1.00 50% 0.2 / 60%)",
+"want": [
+"color(a98-rgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(a98-rgb 1.00 none 0.2 / none)",
+"want": [
+"color(a98-rgb 1 none 0.2 / none)"
+]
+},
+{
+"in": "color(a98-rgb 100% none 20% / 30%)",
+"want": [
+"color(a98-rgb 1 none 0.2 / 0.3)"
+]
+},
+{
+"in": "color(a98-rgb 100% none 0.2 / 23.7%)",
+"want": [
+"color(a98-rgb 1 none 0.2 / 0.237)"
+]
+},
+{
+"in": "color(prophoto-rgb 1.00 0.50 0.200)",
+"want": [
+"color(prophoto-rgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(prophoto-rgb 100% 50% 20%)",
+"want": [
+"color(prophoto-rgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(prophoto-rgb 100% 0.5 20%)",
+"want": [
+"color(prophoto-rgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(prophoto-rgb 1.00 50% 0.2)",
+"want": [
+"color(prophoto-rgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(prophoto-rgb 1.00 none 0.2)",
+"want": [
+"color(prophoto-rgb 1 none 0.2)"
+]
+},
+{
+"in": "color(prophoto-rgb 100% none 20%)",
+"want": [
+"color(prophoto-rgb 1 none 0.2)"
+]
+},
+{
+"in": "color(prophoto-rgb 100% none 0.2)",
+"want": [
+"color(prophoto-rgb 1 none 0.2)"
+]
+},
+{
+"in": "color(prophoto-rgb 1.00 0.50 0.200 / 0.6)",
+"want": [
+"color(prophoto-rgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(prophoto-rgb 100% 50% 20% / 60%)",
+"want": [
+"color(prophoto-rgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(prophoto-rgb 100% 0.5 20% / 0.6)",
+"want": [
+"color(prophoto-rgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(prophoto-rgb 1.00 50% 0.2 / 60%)",
+"want": [
+"color(prophoto-rgb 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(prophoto-rgb 1.00 none 0.2 / none)",
+"want": [
+"color(prophoto-rgb 1 none 0.2 / none)"
+]
+},
+{
+"in": "color(prophoto-rgb 100% none 20% / 30%)",
+"want": [
+"color(prophoto-rgb 1 none 0.2 / 0.3)"
+]
+},
+{
+"in": "color(prophoto-rgb 100% none 0.2 / 23.7%)",
+"want": [
+"color(prophoto-rgb 1 none 0.2 / 0.237)"
+]
+},
+{
+"in": "color(rec2020 1.00 0.50 0.200)",
+"want": [
+"color(rec2020 1 0.5 0.2)"
+]
+},
+{
+"in": "color(rec2020 100% 50% 20%)",
+"want": [
+"color(rec2020 1 0.5 0.2)"
+]
+},
+{
+"in": "color(rec2020 100% 0.5 20%)",
+"want": [
+"color(rec2020 1 0.5 0.2)"
+]
+},
+{
+"in": "color(rec2020 1.00 50% 0.2)",
+"want": [
+"color(rec2020 1 0.5 0.2)"
+]
+},
+{
+"in": "color(rec2020 1.00 none 0.2)",
+"want": [
+"color(rec2020 1 none 0.2)"
+]
+},
+{
+"in": "color(rec2020 100% none 20%)",
+"want": [
+"color(rec2020 1 none 0.2)"
+]
+},
+{
+"in": "color(rec2020 100% none 0.2)",
+"want": [
+"color(rec2020 1 none 0.2)"
+]
+},
+{
+"in": "color(rec2020 1.00 0.50 0.200 / 0.6)",
+"want": [
+"color(rec2020 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(rec2020 100% 50% 20% / 60%)",
+"want": [
+"color(rec2020 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(rec2020 100% 0.5 20% / 0.6)",
+"want": [
+"color(rec2020 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(rec2020 1.00 50% 0.2 / 60%)",
+"want": [
+"color(rec2020 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(rec2020 1.00 none 0.2 / none)",
+"want": [
+"color(rec2020 1 none 0.2 / none)"
+]
+},
+{
+"in": "color(rec2020 100% none 20% / 30%)",
+"want": [
+"color(rec2020 1 none 0.2 / 0.3)"
+]
+},
+{
+"in": "color(rec2020 100% none 0.2 / 23.7%)",
+"want": [
+"color(rec2020 1 none 0.2 / 0.237)"
+]
+},
+{
+"in": "color(xyz-d50 1.00 0.50 0.200)",
+"want": [
+"color(xyz-d50 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz-d50 100% 50% 20%)",
+"want": [
+"color(xyz-d50 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz-d50 100% 0.5 20%)",
+"want": [
+"color(xyz-d50 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz-d50 1.00 50% 0.2)",
+"want": [
+"color(xyz-d50 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz-d50 1.00 none 0.2)",
+"want": [
+"color(xyz-d50 1 none 0.2)"
+]
+},
+{
+"in": "color(xyz-d50 100% none 20%)",
+"want": [
+"color(xyz-d50 1 none 0.2)"
+]
+},
+{
+"in": "color(xyz-d50 100% none 0.2)",
+"want": [
+"color(xyz-d50 1 none 0.2)"
+]
+},
+{
+"in": "color(xyz-d50 1.00 0.50 0.200 / 0.6)",
+"want": [
+"color(xyz-d50 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz-d50 100% 50% 20% / 60%)",
+"want": [
+"color(xyz-d50 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz-d50 100% 0.5 20% / 0.6)",
+"want": [
+"color(xyz-d50 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz-d50 1.00 50% 0.2 / 60%)",
+"want": [
+"color(xyz-d50 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz-d50 1.00 none 0.2 / none)",
+"want": [
+"color(xyz-d50 1 none 0.2 / none)"
+]
+},
+{
+"in": "color(xyz-d50 100% none 20% / 30%)",
+"want": [
+"color(xyz-d50 1 none 0.2 / 0.3)"
+]
+},
+{
+"in": "color(xyz-d50 100% none 0.2 / 23.7%)",
+"want": [
+"color(xyz-d50 1 none 0.2 / 0.237)"
+]
+},
+{
+"in": "color(xyz-d65 1.00 0.50 0.200)",
+"want": [
+"color(xyz-d65 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz-d65 100% 50% 20%)",
+"want": [
+"color(xyz-d65 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz-d65 100% 0.5 20%)",
+"want": [
+"color(xyz-d65 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz-d65 1.00 50% 0.2)",
+"want": [
+"color(xyz-d65 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz-d65 1.00 none 0.2)",
+"want": [
+"color(xyz-d65 1 none 0.2)"
+]
+},
+{
+"in": "color(xyz-d65 100% none 20%)",
+"want": [
+"color(xyz-d65 1 none 0.2)"
+]
+},
+{
+"in": "color(xyz-d65 100% none 0.2)",
+"want": [
+"color(xyz-d65 1 none 0.2)"
+]
+},
+{
+"in": "color(xyz-d65 1.00 0.50 0.200 / 0.6)",
+"want": [
+"color(xyz-d65 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz-d65 100% 50% 20% / 60%)",
+"want": [
+"color(xyz-d65 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz-d65 100% 0.5 20% / 0.6)",
+"want": [
+"color(xyz-d65 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz-d65 1.00 50% 0.2 / 60%)",
+"want": [
+"color(xyz-d65 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz-d65 1.00 none 0.2 / none)",
+"want": [
+"color(xyz-d65 1 none 0.2 / none)"
+]
+},
+{
+"in": "color(xyz-d65 100% none 20% / 30%)",
+"want": [
+"color(xyz-d65 1 none 0.2 / 0.3)"
+]
+},
+{
+"in": "color(xyz-d65 100% none 0.2 / 23.7%)",
+"want": [
+"color(xyz-d65 1 none 0.2 / 0.237)"
+]
+},
+{
+"in": "color(xyz 1.00 0.50 0.200)",
+"want": [
+"color(xyz-d65 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz 100% 50% 20%)",
+"want": [
+"color(xyz-d65 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz 100% 0.5 20%)",
+"want": [
+"color(xyz-d65 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz 1.00 50% 0.2)",
+"want": [
+"color(xyz-d65 1 0.5 0.2)"
+]
+},
+{
+"in": "color(xyz 1.00 none 0.2)",
+"want": [
+"color(xyz-d65 1 none 0.2)"
+]
+},
+{
+"in": "color(xyz 100% none 20%)",
+"want": [
+"color(xyz-d65 1 none 0.2)"
+]
+},
+{
+"in": "color(xyz 100% none 0.2)",
+"want": [
+"color(xyz-d65 1 none 0.2)"
+]
+},
+{
+"in": "color(xyz 1.00 0.50 0.200 / 0.6)",
+"want": [
+"color(xyz-d65 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz 100% 50% 20% / 60%)",
+"want": [
+"color(xyz-d65 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz 100% 0.5 20% / 0.6)",
+"want": [
+"color(xyz-d65 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz 1.00 50% 0.2 / 60%)",
+"want": [
+"color(xyz-d65 1 0.5 0.2 / 0.6)"
+]
+},
+{
+"in": "color(xyz 1.00 none 0.2 / none)",
+"want": [
+"color(xyz-d65 1 none 0.2 / none)"
+]
+},
+{
+"in": "color(xyz 100% none 20% / 30%)",
+"want": [
+"color(xyz-d65 1 none 0.2 / 0.3)"
+]
+},
+{
+"in": "color(xyz 100% none 0.2 / 23.7%)",
+"want": [
+"color(xyz-d65 1 none 0.2 / 0.237)"
+]
+},
+{
+"in": "color(srgb 1 1 1)",
+"want": [
+"color(srgb 1 1 1)"
+]
+},
+{
+"in": "color(    srgb         1      1 1       )",
+"want": [
+"color(srgb 1 1 1)"
+]
+},
+{
+"in": "color(srgb 0.25 0.5 0.75)",
+"want": [
+"color(srgb 0.25 0.5 0.75)"
+]
+},
+{
+"in": "color(SrGb 0.25 0.5 0.75)",
+"want": [
+"color(srgb 0.25 0.5 0.75)"
+]
+},
+{
+"in": "color(srgb 1.00000 0.500000 0.20)",
+"want": [
+"color(srgb 1 0.5 0.2)"
+]
+},
+{
+"in": "color(srgb 1 1 1 / 0.5)",
+"want": [
+"color(srgb 1 1 1 / 0.5)"
+]
+},
+{
+"in": "color(srgb 1 1 1 / 0)",
+"want": [
+"color(srgb 1 1 1 / 0)"
+]
+},
+{
+"in": "color(srgb 1 1 1 / 50%)",
+"want": [
+"color(srgb 1 1 1 / 0.5)"
+]
+},
+{
+"in": "color(srgb 1 1 1 / 0%)",
+"want": [
+"color(srgb 1 1 1 / 0)"
+]
+},
+{
+"in": "color(display-p3 0.6 0.7 0.8)",
+"want": [
+"color(display-p3 0.6 0.7 0.8)"
+]
+},
+{
+"in": "color(dIspLaY-P3 0.6 0.7 0.8)",
+"want": [
+"color(display-p3 0.6 0.7 0.8)"
+]
+},
+{
+"in": "color(srgb -0.25 0.5 0.75)",
+"want": [
+"color(srgb -0.25 0.5 0.75)"
+]
+},
+{
+"in": "color(srgb 0.25 1.5 0.75)",
+"want": [
+"color(srgb 0.25 1.5 0.75)"
+]
+},
+{
+"in": "color(display-p3 0.5 -199 0.75)",
+"want": [
+"color(display-p3 0.5 -199 0.75)"
+]
+},
+{
+"in": "color(display-p3 184 1.00001 1103)",
+"want": [
+"color(display-p3 184 1.00001 1103)"
+]
+},
+{
+"in": "color(srgb 0.1 0.2 0.3 / 1.9)",
+"want": [
+"color(srgb 0.1 0.2 0.3)"
+]
+},
+{
+"in": "color(srgb 1 1 1 / -0.2)",
+"want": [
+"color(srgb 1 1 1 / 0)"
+]
+}
+],
 "a container unit, which needs P2.19": [
+{
+"in": "color(srgb calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0 0 / 0.51)",
+"want": [
+"color(srgb 0.6 0 0 / 0.51)"
+]
+},
+{
+"in": "color(srgb calc(0.5 + (sign(2cqw - 10px) * 0.1)) 0 0 / 0.52)",
+"want": [
+"color(srgb 0.4 0 0 / 0.52)"
+]
+},
 {
 "in": "hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 51%)",
 "want": [

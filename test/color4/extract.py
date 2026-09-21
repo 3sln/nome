@@ -140,6 +140,70 @@ class Scan:
         return None
 
 
+# A `for (const X of [ … ]) { … }` LOOP, which several of these files use to
+# say the same thirty rows about seven colour spaces. Until this existed the
+# extractor walked straight past them: `color-computed-color-function.html`
+# offered 179 rows and actually states 468, and the three biggest files left
+# are built the same way.
+#
+# THE EXPANSION IS TEXTUAL AND DELIBERATELY NARROW. It repeats the body once
+# per item with `${X}` replaced, and it evaluates ONE other form, because one
+# other form is present:
+#
+#     const resultColorSpace = colorSpace == "xyz" ? "xyz-d65" : colorSpace;
+#
+# That line is not decoration -- it is where the corpus says `color(xyz …)`
+# SERIALISES AS `color(xyz-d65 …)`, the `xyz` keyword being an alias. Dropping
+# the loop would have dropped the only statement of that rule along with 72
+# rows.
+#
+# AND ANYTHING ELSE IS LEFT UNSUBSTITUTED ON PURPOSE. A row that still holds a
+# `${…}` after this is not a row; `main` drops it and counts it by name. The
+# alternative -- emitting `color(${resultColorSpace} 0 0 0)` as a literal --
+# would put a string that is not CSS into the corpus and score nome on
+# whatever it happened to do with nonsense.
+LOOP = re.compile(r"for\s*\(\s*const\s+(\w+)\s+of\s*\[(.*?)\]\s*\)\s*\{")
+TERNARY = re.compile(
+    r"""\s*const\s+(\w+)\s*=\s*(\w+)\s*==\s*(["'])(.*?)\3\s*\?"""
+    r"""\s*(["'])(.*?)\5\s*:\s*(\w+)\s*;?\s*""")
+
+
+def block_at(text, open_brace):
+    """The text between `open_brace` and the `}` that closes it."""
+    depth, i = 0, open_brace
+    while i < len(text):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_brace + 1:i], i + 1
+        i += 1
+    return text[open_brace + 1:], len(text)
+
+
+def expand_loops(text):
+    """Every `for (const X of [ … ])` unrolled, innermost text untouched."""
+    out, at = [], 0
+    while True:
+        m = LOOP.search(text, at)
+        if not m:
+            out.append(text[at:])
+            return "".join(out)
+        out.append(text[at:m.start()])
+        body, after = block_at(text, m.end() - 1)
+        items = [x.strip().strip("\"'") for x in m.group(2).split(",")
+                 if x.strip()]
+        for item in items:
+            piece = body
+            t = TERNARY.match(piece)
+            if t and t.group(2) == m.group(1) and t.group(7) == m.group(1):
+                other = t.group(6) if item == t.group(4) else item
+                piece = piece[t.end():].replace("${%s}" % t.group(1), other)
+            out.append(piece.replace("${%s}" % m.group(1), item))
+        at = after
+
+
 def want_of(v):
     """An expectation, as the list of serialisations WPT will accept."""
     if v is None:
@@ -266,9 +330,13 @@ def main():
     for name in sorted(os.listdir(WPT)):
         if not name.endswith(".html"):
             continue
-        text = open(os.path.join(WPT, name), encoding="utf-8").read()
+        text = expand_loops(open(os.path.join(WPT, name),
+                                 encoding="utf-8").read())
         for got, want in rows_of(text):
             if not want or got in seen:
+                continue
+            if "${" in got or any("${" in w for w in want):
+                defer("a template the extractor does not evaluate")
                 continue
             seen.add(got)
             joined = got + " " + " ".join(want)
@@ -278,6 +346,15 @@ def main():
                 defer("`currentcolor`, whose answer is the inherited colour")
             elif "var(" in got:
                 defer("`var()`, which needs P2.18")
+            elif got.lstrip().lower().startswith("color("):
+                # AN EXPECTATION OF `color(srgb …)` IS ANSWERED AND AN INPUT
+                # OF ONE IS NOT, which is why this asks about the INPUT and
+                # `OTHER_SPACE` asks about both. `rgb(128 none none)`
+                # computes to `color(srgb 0.50196078 none none)` and has
+                # since the `none` work; `color(srgb 10% 10% 10%)` is the
+                # function itself and needs its space keywords.
+                defer("the `color()` function, which needs a space keyword "
+                      "table")
             elif OTHER_SPACE.search(joined):
                 defer("another colour space, which needs the conversions")
             else:
