@@ -2,6 +2,7 @@
 # Generate, COMPILE and RUN every target, and require the same answer.
 #
 #     kin/scripts/check
+#     kin/scripts/check overflow    and the Rust arm with overflow checks
 #
 # THE FIRST GATE, and the one the others are built on. kin makes it easy to
 # generate four files that all look plausible; only compiling and running them
@@ -14,6 +15,33 @@
 # while the other fails -- four identically wrong answers agree perfectly.
 set -e
 cd "$(dirname "$0")/../.."
+
+# ONE ARGUMENT, AND IT IS ABOUT OVERFLOW. Every arm here is two's complement
+# and the Rust one is built with `-O`, so an i64 that overflows agrees with
+# itself in four languages and this gate reports one answer -- which is
+# exactly what it exists to report, and is why it cannot see an overflow
+# (D442). `-C overflow-checks=on` turns that whole class into a panic across
+# the engine at once, and it is the only tool that can: no corpus and no
+# oracle can tell an answer that is right by cancellation from one that is
+# right.
+#
+# IT IS A SEPARATE RUN AND NOT A SECOND BUILD IN THE DEFAULT ONE, because
+# this is already the slowest gate there is and the cost belongs to whoever
+# asks. The module lists, the probe chain and the expected answer are the
+# same ones -- two copies of those would be D442's own lesson in miniature.
+#
+# AND IT IS A DIAGNOSTIC RATHER THAN A GATE, WHICH IS WHAT TRYING IT FOUND.
+# The first thing it reports is `shape.rs`'s `acc * 31`, and every probe in
+# the engine has one: a hash accumulator that OVERFLOWS ON PURPOSE, wraps
+# the same way in four languages, and is the whole reason the identity
+# answer is a single i32. So the run aborts at the first intended overflow
+# and never reaches an unintended one. There is no `bb` task for it,
+# because a gate that always fails is not a gate -- see the parking lot.
+rustflags="-O"
+if [ "$1" = overflow ]; then
+  rustflags="-O -C overflow-checks=on"
+  echo "  .. the Rust arm with overflow checks on"
+fi
 
 expected="6 21 6 88 2 99577 749 181914120 497719067 2067684852 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 -1703660848 803695758 592499633 722454654 1725650709 -1207799967 775677115 -1485627141 33366798 -1811524877 91397331 1389029214 1209697884 -1867003084 1237076860 1447654505 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 126833859 56408833 -1441332407 1692839837 2055899160 -1244435155 430385788 -1137427753 -261291881 -1102518436 1057520467 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 -445248065 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -2134032540 1416346584 -2049063578 -1703920969 -1980966942 -129366721 1520684008 -941618094 204739326 -1854957361 1922336116 1045418829 -1854438600 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
@@ -825,7 +853,7 @@ fn gpos_kern(font: &[u8]) -> i32 {
                cmap::glyph_for(font, 65), cmap::glyph_for(font, 86))
 }
 MAIN
-if build=$(cd "$work/rust" && rustc -O -o prog main.rs 2>&1); then
+if build=$(cd "$work/rust" && rustc $rustflags -o prog main.rs 2>&1); then
   report "rust   " "$(cd "$work/rust" && ./prog "$font" "$jpg" "$pic")"
 else
   refused rust "$build"
