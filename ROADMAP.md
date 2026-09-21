@@ -1929,6 +1929,80 @@ live with it.
         - The percentage references differ per space and per component,
           which is five numbers to get right and the likeliest place to be
           wrong.
+      - [x] **`lab()`, `lch()`, `oklab()` and `oklch()`.** `bb color` —
+        **5382 of 5382**, all 128 rows answered: 110 scored, 18 excluded
+        by name. Four functions and one body, because the corpus says they
+        differ in three numbers and nothing else.
+
+        **A COLOUR THAT IS NOT sRGB GETS ITS OWN KIND.** `ck-space`, and
+        the alternative was silent: `lab(50 -20 0)` has no r, g and b
+        until there is a conversion, so answering `ck-rgba` with zeros
+        would have made it paint BLACK with nothing anywhere saying so. A
+        kind a caller has to handle is a caller that cannot get it wrong
+        by doing nothing. The cells are the `none` work's nine, with 0..2
+        holding nothing meaningful — which is the whole difference.
+
+        **SIX SIGNIFICANT DIGITS, AND THE CORPUS COULD NOT SETTLE IT.**
+        Its one revealing row, `lch(10 20 1.28rad)` → `73.3386`, reads
+        equally well as six significant digits or as four decimal places.
+        Chrome was asked directly — `--headless --dump-dom` over a page
+        that sets a colour and reads `getComputedStyle` back — and
+        `lch(50 123.456789 12.3456789)` computes to `lch(50 123.457
+        12.3457)`. Six significant digits.
+
+        **AND THE SCALE DIVERGES BELOW A MILLIONTH.** A component is
+        carried at `one`, so its resolution is ABSOLUTE where Chrome's is
+        relative: Chrome serialises `lch(10 20 0.001rad)` as `0.0572958`
+        and nome has only `0.057296` to serialise. No row goes near it.
+        Stated in `sixSig` so the first one that does is recognised
+        rather than puzzled over.
+
+        **EIGHTEEN ROWS ARE THE NaN AND INFINITY DIVERGENCE**, twelve of
+        the first and six of the second — and the second is new. SPEC §7's
+        infinity rule was free while every channel was an sRGB one, which
+        clamps to 255 and agrees with CSS. A CHROMA HAS NO CEILING:
+        `lch(50 calc(infinity) 0)` keeps its `calc(infinity)` unresolved
+        in Chrome and saturates at `lu-limit` in nome, which is 1200. AND
+        A HUE WRAPS RATHER THAN CLAMPS: `lch(50 10 calc(infinity))` is
+        hue 0 in Chrome and 120 in nome, `lu-limit` modulo a turn. A wrap
+        has no way to agree with a clamp about a value that is not a
+        number. Both are visible and neither is silent, which is what
+        SPEC §7 asks — but they are not the same string.
+
+        **THE MUTATION PASS: thirteen, twelve caught.** The five
+        percentage references are each held by one row and die
+        separately; so do the clamps, the hue-versus-`b` split, the
+        comma refusal and the missing-component bit. Two apparent
+        survivors were MY OWN BROKEN PATTERNS — a template copied
+        without its third header, so the mutant body was inserted under
+        a fresh name and the real function never changed. A driver whose
+        mutation does nothing reports a survivor and looks exactly like
+        a gap in the corpus. See D432.
+
+        **ONE REAL SURVIVOR BECAME A LAW.** Every percentage in the
+        corpus scales EXACTLY — `lab(20% -50% 90%)` is -50 times five
+        quarters, no remainder anywhere in the file — so truncating
+        instead of rounding half away from zero changed no score. And
+        Chrome cannot settle it either: `lab(0 0.720002% 0)` is
+        0.9000025 exactly, a tie, and Chrome answers 0.900002 because its
+        arithmetic is binary floating point. SPEC §7.1 rule 4 says half
+        away from zero, so four ties are scored AGAINST THE SPEC and the
+        divergence from Chrome is stated rather than inherited — D375
+        again.
+
+        **ONE SURVIVES ON PURPOSE**, the same shape as the `none` work's:
+        `lab-zero` returning the value instead of zero for a missing
+        third component is invisible, because both paths that feed it
+        already answer zero. It stays, so the rule is stated here rather
+        than resting on what `hue-or-zero` happens to return for input it
+        was not designed to take.
+
+        **AND IT IS IN THE IDENTITY GATE.** `oklch(60% 80% 1.28rad /
+        40%)` is a fifth colour probe, chosen because every component
+        needs converting and because the i64 multiply that scales a
+        percentage against a range with no clamp is the one arithmetic
+        here where four languages could plausibly part company. They do
+        not.
       - [ ] The remaining six files, which are the fuzzy ones.
       - [ ] The conversions themselves, on `nome.pow`'s roots — needed for
         `color-mix()`, relative colour syntax and painting, and **not** for
@@ -4982,6 +5056,7 @@ would rather kin stayed still).
 | [ ] | D429 | TWO CLAIMS THE MATH LAYER'S WIDENING HAD ALREADY MADE FALSE | Two colour sub-items were open on the strength of sentences that had stopped being true. THE FIRST said a percentage inside a `calc()` in a channel is refused because the math layer has two sorts and a channel has no basis to offer, and that a `calc()` hue is refused for want of an angle type, and that NOTHING IN THE CORPUS REACHES EITHER. D424's widening gave the math layer a percentage and an angle; sixteen corpus rows exercise them and pass, and a direct probe answers `rgb(calc(50%), 0%, 0%)` as `rgb(128, 0, 0)` and `hwb(120 calc(50%) 0%)` as `rgb(128, 255, 128)`. THE SECOND said nothing in the corpus reaches a mixed number-and-percentage `rgb()` in the space syntax, when `rgb-function`'s own comment already credited a WPT row with finding that bug -- the comment and the roadmap contradicted each other and the roadmap was the stale one. ONE ROW IS THIN, so it was mutated rather than trusted: applying the kind-agreement rule to both syntaxes costs 18 of 5268, every `none` row being mixed-kind as well. THE PATTERN IS THE ONE `bb scores` WAS BUILT FOR AND DOES NOT CATCH: the score was right, so nothing disagreed -- what was stale was a sentence about what the code REFUSES and what the corpus REACHES, and no gate reads prose. A claim that something is not covered is the kind that rots silently, because the work that covers it is done somewhere else and never comes back to say so |
 | [ ] | D430 | THE COLOUR SPACES WERE NEVER BLOCKED ON SPEC, AND THE CORPUS THAT WOULD GRADE THEM IS A FUZZY ONE | The roadmap held `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, `color-mix()` and relative colour syntax behind `a cube root and the sRGB transfer function's 2.4 power specified float-free, which is SPEC §10 work before it is code`. SPEC §10 is PERFORMANCE. The rule for arithmetic that is not a ratio of polynomials is §7.1, which D422 wrote three items ago, and `nome.pow` has had the logarithm, the exponential and the power since D418 -- a cube root is a power and so is 2.4. NOTHING IN SPEC IS IN FRONT OF THIS. What IS in front of it is a corpus: none of the six vendored WPT files contains a single `lab(`, `lch(`, `oklab(`, `oklch(` or `color-mix(`. AND THE CORPUS THAT DOES IS A ±0.01 ORACLE. WPT states those rows with `fuzzy_test_computed_color`, which strips the numbers from both serialisations, compares the skeleton exactly and the numbers with an epsilon defaulting to 0.01, because -- in the file's own comment -- `color-mix` and relative colour syntax `perform float arithmetic on color channels`. nome has no float and answers exactly, so this corpus can BOUND its error but cannot settle its last digits, and a gate built on it must say which of the two it is doing. That is D375 one step on: a corpus whose authority is another implementation cannot settle what that implementation is itself approximating. THE EPSILON IS ALSO NOT ONE ACCURACY: it is applied to the serialised number, and 0.01 is a part in a hundred of an sRGB component, a part in ten thousand of Lab's `L`, and a part in thirty-six thousand of a hue in degrees. AND ONE FILE IS MISNAMED FOR THIS PURPOSE: `color-computed-none.html` was fetched on the theory that the `none` work had been graded by only 32 incidental rows, and all 678 of its rows turn out to be relative colour syntax or `color-mix()` -- it tests no `none` parsing at all. It was removed rather than left in `wpt/` contributing nothing, because a vendored file that silently yields no rows is the same failure as an invisible exclusion |
 | [ ] | D431 | A MUTATION PASS RESTORES THE SOURCE AND NOT THE EMIT, AND `bb check` CANNOT TELL | Every driver in this project writes a mutant over a `kin/*.kin` file, runs `kin/scripts/emit`, scores a gate, and writes the original back. What it does not write back is `gen/`, which at the end of a pass still holds THE LAST MUTANT'S OUTPUT while `kin/` holds the real source. This was found by `git status` after a pass, four generated files modified with nothing in `kin/` to explain them -- one commit later and the repository would have carried an engine that no source produces. AND THE IDENTITY GATE WOULD NOT HAVE CAUGHT IT: `bb check` compares the four arms with each other, and all four were emitted from the same mutant, so they agree perfectly. Nor would the module's own gate, which is compiled from the same `gen/`. The check that catches it is `bb drift`, which asks whether the committed generated code is what the sources say -- so the law is that A MUTATION PASS IS FOLLOWED BY `bb drift` OR A RE-EMIT, BEFORE ANYTHING IS COMMITTED, and the drivers now re-emit as their last act rather than leaving it to be remembered. SAME SHAPE AS D420'S TIMEOUT: a driver that tidies up almost everything is more dangerous than one that tidies up nothing, because the tree LOOKS clean. The general rule is that a tool which mutates a generated pipeline must restore every stage it touched or none of them |
+| [ ] | D432 | A MUTATION THAT DOES NOTHING REPORTS A SURVIVOR, AND A CORPUS THAT NEVER DIVIDES CANNOT SAY HOW IT ROUNDS | `lab()`, `lch()`, `oklab()` and `oklch()` COMPUTE TO THEMSELVES -- all 128 rows of `color-computed-lab.html` have their expectation in the space their input was written in -- so the item's long-standing claim that they need a cube root and the sRGB transfer function was wrong for the computed value entirely. What they need is a colour CARRIED in a space that is not sRGB, and that gets ITS OWN KIND: `ck-space`, because answering `ck-rgba` with zeroed channels would make a lab colour paint BLACK and say nothing. SIX SIGNIFICANT DIGITS, SETTLED BY ASKING CHROME rather than by reading the corpus: the only revealing row, `lch(10 20 1.28rad)` -> `73.3386`, fits six significant digits and four decimal places equally, and `--headless --dump-dom` over a page that reads `getComputedStyle` back answers `lch(50 123.457 12.3457)`. AND THE SCALE DIVERGES BELOW A MILLIONTH, a component being carried at `one` -- absolute resolution where Chrome's is relative -- which no row reaches and which is stated in `sixSig` rather than waited for. TWO OF THE THREE MUTATION SURVIVORS WERE MY OWN BROKEN PATTERNS: a driver template was copied without its third header, so the mutant body went in under a fresh name and the function under test never changed. A mutation that does nothing reports SURVIVED and is indistinguishable, in the output, from a real gap in the corpus -- the lesson being that a survivor is a claim about the CORPUS and has to be confirmed as a claim about the MUTANT first. THE THIRD WAS REAL AND BECAME A LAW. Every percentage in the file scales exactly -- `lab(20% -50% 90%)` is -50 times five quarters, no remainder anywhere -- so truncating instead of rounding half away from zero cost nothing. Chrome cannot settle it either: `lab(0 0.720002% 0)` is 0.9000025 EXACTLY, a tie, and Chrome answers 0.900002 on the positive and -0.900002 on the negative, because its arithmetic is binary floating point and the tie lands wherever the nearest double does. SPEC 7.1 rule 4 says half away from zero, so four ties are scored AGAINST THE SPEC and Chrome's answer is recorded as a divergence rather than adopted -- D375 one more time, and the first case in this file where the oracle is wrong rather than merely absent |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
 | [ ] | D243 | 6.4's MAPPING IS A TABLE AND NOT A SET OF RULES, and 6.3's prose is the trap that proves it | The prose says the line-relative "top" usually corresponds to the block-start side but not always: in Mongolian typesetting, and so by default in `vertical-lr`, it corresponds to the block-END side. A careful reader stops there and writes the rule -- and the table then says `vertical-lr`'s `over` is `right`, its block-end side, while `sideways-lr`'s is `left`, its block-START side, though the prose reads exactly the same way for both. A rule derived from 6.3 gets one of the two wrong whichever way it is written. So the mapping is generated from the vendored spec, ten terms over five modes and two directions, and the mutation that makes `vertical-lr`'s `over` agree with its `block-start` -- which is what the prose alone gives -- turns four rows red. THE COLSPANS CARRY THE MEANING: a row whose answer does not vary across a mode's two directions writes one cell spanning both, so reading the cells in order without expanding them gives `block-start` three answers for four modes. And the markup has no closing tags, HTML making `</td>` optional, so a cell runs to the next cell's start tag |

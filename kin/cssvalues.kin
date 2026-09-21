@@ -10,7 +10,7 @@
 ;; quarter is 25000 at a scale of a hundred thousand. Nothing here ever holds
 ;; a float, which is why `12.5%` of 255 comes out 32 in all four.
 (ns nome.cssvalues
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
             [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.colornames :refer [color-byte color-at color-count]]
@@ -112,6 +112,10 @@
 (declarefn hwb-amount)
 (declarefn hwb-chan)
 (declarefn name-eq4)
+(declarefn name-eq5)
+(declarefn lab-function)
+(declarefn lab-second)
+(declarefn lab-zero)
 (declarefn scaled-quot)
 (declarefn small-quot)
 (declarefn mul-div)
@@ -340,6 +344,13 @@
   (let [^I32 at (cells-at toks (+ i 1))]
     (return (name-eq4 b at (- (+ at (cells-at toks (+ i 2))) 1)
                       want a c d e))))
+
+(defn ^I32 fn-name-is5 [^Blob b ^Cells toks ^I32 i ^I32 a ^I32 c ^I32 d
+                        ^I32 e ^I32 f]
+  (comment "`fn-name-is` for a five-code-point name.")
+  (let [^I32 at (cells-at toks (+ i 1))]
+    (return (name-eq5 b at (- (+ at (cells-at toks (+ i 2))) 1)
+                      a c d e f))))
 
 (defn ^I32 mul-one [^I32 a ^I32 b]
   (comment "`a * b / one`, rounded, for nonnegative `a` and `b`, without a")
@@ -1872,6 +1883,20 @@
 (defn ^:pub ^I32 ck-rgba [] (return 1))
 (defn ^:pub ^I32 ck-current [] (return 2))
 
+(defn ^:pub ^I32 ck-space [] (return 3))
+;; A COLOUR THAT IS NOT sRGB GETS ITS OWN KIND, and the reason is that the
+;; alternative is silent. `lab(50 -20 0)` has no r, g and b until there is a
+;; conversion to compute them; answering `ck-rgba` with zeros would make it
+;; paint BLACK, and paint it without anything anywhere saying so. A kind a
+;; caller has to handle is a caller that cannot get it wrong by doing
+;; nothing.
+;;
+;; THE CELLS ARE THE SAME NINE `push-missing` writes -- mask, space, and the
+;; three components the space is written from -- with 0, 1 and 2 holding
+;; NOTHING MEANINGFUL, which is the whole difference. When the conversions
+;; land they fill those three in and the kind can become an ordinary rgba;
+;; until then the answer says what it is.
+
 (defn ^I32 clamp255 [^I32 v]
   (if (< v 0) (return 0))
   (if (> v 255) (return 255))
@@ -2040,6 +2065,10 @@
 (defn ^:pub ^I32 cm-rgb [] (return 0))
 (defn ^:pub ^I32 cm-hsl [] (return 1))
 (defn ^:pub ^I32 cm-hwb [] (return 2))
+(defn ^:pub ^I32 cm-lab [] (return 3))
+(defn ^:pub ^I32 cm-lch [] (return 4))
+(defn ^:pub ^I32 cm-oklab [] (return 5))
+(defn ^:pub ^I32 cm-oklch [] (return 6))
 
 (defn ^:pub ^I32 cm-first [] (return 1))
 (defn ^:pub ^I32 cm-second [] (return 2))
@@ -2067,6 +2096,27 @@
   (cells-push out c1)
   (cells-push out c2)
   (return (ck-rgba)))
+
+(defn ^I32 push-space [^:mut ^Cells out ^I32 a ^I32 mask ^I32 space
+                       ^I32 c0 ^I32 c1 ^I32 c2]
+  (comment "A colour in a space this build does not convert. The same nine")
+  (comment "cells, and the first three are NOT r, g and b -- see")
+  (comment "`ck-space`, which is what says so.")
+  (comment "")
+  (comment "THE MASK MAY BE ZERO HERE, unlike `push-missing`'s. A lab")
+  (comment "colour is written from its own components whether or not one")
+  (comment "of them is missing, so the long answer is not the flag it is")
+  (comment "for sRGB -- the KIND is.")
+  (cells-push out 0)
+  (cells-push out 0)
+  (cells-push out 0)
+  (cells-push out a)
+  (cells-push out mask)
+  (cells-push out space)
+  (cells-push out c0)
+  (cells-push out c1)
+  (cells-push out c2)
+  (return (ck-space)))
 
 ;; ------------------------------------------------------- rgb() and hsl()
 
@@ -2425,6 +2475,32 @@
       (return 0))
     (return 1)))
 
+(defn ^I32 name-eq5 [^Blob b ^I32 at ^I32 end ^I32 a ^I32 c ^I32 d ^I32 e
+                     ^I32 f]
+  (comment "The same as `name-eq4` for a name of exactly FIVE code points,")
+  (comment "which `oklab` and `oklch` are and nothing else in this file is.")
+  (comment "")
+  (comment "A SEPARATE FUNCTION RATHER THAN A WIDER ONE: `name-eq4` has")
+  (comment "eleven callers and every one of them would have to grow an")
+  (comment "argument it has no use for. Five is the only other arity this")
+  (comment "file needs, so there are two functions and no variadic door.")
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k 5)
+            (return 0))
+          (let [^I32 cp (fold (name-cp b j end))]
+            (if (== k 0) (if (!= cp a) (return 0)))
+            (if (== k 1) (if (!= cp c) (return 0)))
+            (if (== k 2) (if (!= cp d) (return 0)))
+            (if (== k 3) (if (!= cp e) (return 0)))
+            (if (== k 4) (if (!= cp f) (return 0))))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k 5)
+      (return 0))
+    (return 1)))
+
 (defn ^I32 matching-paren [^Cells toks ^I32 i ^I32 n]
   (comment "The `)` that closes the function token at `i`, or -1.")
   (comment "")
@@ -2524,6 +2600,15 @@
                 (return (hsl-function out mprog mops mstack mctx b toks (+ i 3) shut)))
               (if (== (fn-name-is b toks i 3 104 119 98 -1) 1)
                 (return (hwb-function out mprog mops mstack mctx b toks (+ i 3) shut)))
+              ;; `lab` `lch` `oklab` `oklch` -- one body, four references.
+              (if (== (fn-name-is b toks i 3 108 97 98 -1) 1)
+                (return (lab-function out mprog mops mstack mctx b toks (+ i 3) shut (cm-lab))))
+              (if (== (fn-name-is b toks i 3 108 99 104 -1) 1)
+                (return (lab-function out mprog mops mstack mctx b toks (+ i 3) shut (cm-lch))))
+              (if (== (fn-name-is5 b toks i 111 107 108 97 98) 1)
+                (return (lab-function out mprog mops mstack mctx b toks (+ i 3) shut (cm-oklab))))
+              (if (== (fn-name-is5 b toks i 111 107 108 99 104) 1)
+                (return (lab-function out mprog mops mstack mctx b toks (+ i 3) shut (cm-oklch))))
               (return (ck-none)))))
       (return (ck-none)))))
 
@@ -2978,6 +3063,207 @@
         ^I32 room (- (one) (+ w bk))]
     (return (clamp255 (round-div (* (+ (mul-one pure room) w) 255) (one))))))
 
+;; -------------------------------------------- lab() lch() oklab() oklch()
+;;
+;; FOUR FUNCTIONS AND ONE BODY, because the corpus says they differ in three
+;; numbers and nothing else. All 128 rows of `color-computed-lab.html` have
+;; their expectation IN THE SAME SPACE AS THEIR INPUT -- `lab(50 -20 0)`
+;; computes to `lab(50 -20 0)`, `oklch(0.1 0.2 1.28rad)` to
+;; `oklch(0.1 0.2 73.3386)` -- so not one of them needs a conversion, a cube
+;; root or the sRGB transfer function. What they need is a colour CARRIED in
+;; a space that is not sRGB, which is `ck-space` and the nine cells above.
+;;
+;; WHAT DIFFERS IS THE PERCENTAGE REFERENCES, and there are five of them:
+;;
+;;   L      100 in lab and lch, 1 in oklab and oklch
+;;   a, b   125 in lab, 0.4 in oklab, and NOT clamped either way
+;;   C      150 in lch, 0.4 in oklch, clamped at zero BELOW ONLY
+;;
+;; `lab(20% -50% 90%)` is `lab(20 -62.5 112.5)` and `oklab(20% 70% -80%)` is
+;; `oklab(0.2 0.28 -0.32)`, which is the whole of it. A percentage arrives
+;; here at ONE PER CENT -- `chan-value`'s scale -- so lab's `L` needs no
+;; conversion at all: one per cent of a hundred is one unit.
+;;
+;; AND A HUE IS A HUE. `lch()` and `oklch()` take the same angle-or-number
+;; `hsl()` does, wrapped into a turn by `hue-degrees`, so 380, -340, 740 and
+;; -700 all come out 20.
+;;
+;; SPACE-SEPARATED ONLY. These arrived in Color 4, long after the comma form
+;; was legacy, so a comma is refused rather than parsed.
+
+(defn ^I32 lab-ok [^I32 space]
+  (comment "Whether the space is one of the OK pair, whose ranges are a")
+  (comment "unit and four tenths rather than a hundred and a hundred and")
+  (comment "a quarter.")
+  (if (== space (cm-oklab)) (return 1))
+  (if (== space (cm-oklch)) (return 1))
+  (return 0))
+
+(defn ^I32 lab-polar [^I32 space]
+  (comment "Whether the third component is a HUE rather than a `b`.")
+  (if (== space (cm-lch)) (return 1))
+  (if (== space (cm-oklch)) (return 1))
+  (return 0))
+
+(defn ^I32 lab-mul [^I32 v ^I32 num ^I32 den]
+  (comment "`v * num / den`, rounded half away from zero, THROUGH AN I64.")
+  (comment "")
+  (comment "An rgb channel can clamp before it multiplies, because its")
+  (comment "range is closed -- `channel-from-percent` says so. A lab `a`")
+  (comment "has NO range, so `500%` is a legal thing to write and")
+  (comment "`500 * one * 5` is not an i32. The widening is the whole")
+  (comment "reason this is a function rather than an expression.")
+  (let [^I64 p (* (i64 v) (i64 num))
+        ^I64 d (i64 den)]
+    (if (< p (i64 0))
+      (return (i32 (quot (- p (quot d (i64 2))) d))))
+    (return (i32 (quot (+ p (quot d (i64 2))) d)))))
+
+(defn ^I32 lab-floor [^I32 v]
+  (comment "A chroma is clamped at zero BELOW AND NOT ABOVE:")
+  (comment "`lch(20 -20 0)` is `lch(20 0 0)` and `oklch(1 2.3 0)` keeps")
+  (comment "its 2.3.")
+  (if (< v 0) (return 0))
+  (return v))
+
+(defn ^I32 lab-light [^I32 v ^I32 kind ^I32 space]
+  (comment "`L`, clamped to its range. A percentage arrives at one per")
+  (comment "cent, so against a range of A HUNDRED it is already the")
+  (comment "number it means and lab and lch convert nothing; against a")
+  (comment "range of ONE it is divided by a hundred.")
+  (if (== kind -2)
+    (return 0))
+  (if (== (lab-ok space) 1)
+    (do (if (== kind 1)
+          (return (clamp-one (round-div v 100))))
+        (return (clamp-one v))))
+  (if (< v 0)
+    (return 0))
+  (if (> v (* 100 (one)))
+    (return (* 100 (one))))
+  (return v))
+
+(defn ^I32 lab-ab [^I32 v ^I32 kind ^I32 space]
+  (comment "`a` or `b`, which is NOT clamped -- `lab(50 -200 200)` stays.")
+  (comment "A percentage is against 125, which is five quarters, or")
+  (comment "against four tenths, which is one two-hundred-and-fiftieth.")
+  (if (== kind -2)
+    (return 0))
+  (if (!= kind 1)
+    (return v))
+  (if (== (lab-ok space) 1)
+    (return (lab-mul v 1 250)))
+  (return (lab-mul v 5 4)))
+
+(defn ^I32 lab-chroma [^I32 v ^I32 kind ^I32 space]
+  (comment "`C`, against 150 or four tenths, and floored at zero.")
+  (if (== kind -2)
+    (return 0))
+  (if (!= kind 1)
+    (return (lab-floor v)))
+  (if (== (lab-ok space) 1)
+    (return (lab-floor (lab-mul v 1 250))))
+  (return (lab-floor (lab-mul v 3 2))))
+
+(defn ^I32 lab-third [^:mut ^Cells mprog ^:mut ^Cells mops ^:mut ^Cells mstack
+                      ^Cells mctx ^Blob b ^Cells toks ^I32 j ^I32 n
+                      ^I32 space]
+  (comment "The third component's VALUE: a hue for lch and oklch, a `b`")
+  (comment "for the other two.")
+  (if (== (lab-polar space) 1)
+    (return (hue-or-zero mprog mops mstack mctx b toks j n)))
+  (return (lab-ab (chan-value mprog mops mstack mctx b toks j n)
+                  (chan-slot mprog mops mstack mctx b toks j n) space)))
+
+(defn ^I32 lab-third-slot [^:mut ^Cells mprog ^:mut ^Cells mops
+                           ^:mut ^Cells mstack ^Cells mctx ^Blob b
+                           ^Cells toks ^I32 j ^I32 n ^I32 space]
+  (comment "And its KIND, which for a hue is only the `none` question --")
+  (comment "an angle and a number are both hues and `hue-degrees` takes")
+  (comment "either.")
+  (if (== (lab-polar space) 1)
+    (return (hue-slot b toks j)))
+  (return (chan-slot mprog mops mstack mctx b toks j n)))
+
+(defn ^:pub ^I32 lab-function [^:mut ^Cells out ^:mut ^Cells mprog
+                               ^:mut ^Cells mops ^:mut ^Cells mstack
+                               ^Cells mctx ^Blob b ^Cells toks ^I32 i
+                               ^I32 n ^I32 space]
+  (comment "`lab()`, `lch()`, `oklab()` and `oklch()`. Answers `ck-space`")
+  (comment "and pushes the nine cells `push-space` describes.")
+  (let [^I32 a1 (no-space toks i n)]
+    (if (>= a1 n)
+      (return (ck-none)))
+    (let [^I32 k1 (chan-slot mprog mops mstack mctx b toks a1 n)]
+      (if (== k1 -1)
+        (return (ck-none)))
+      (let [^I32 c0 (lab-light (chan-value mprog mops mstack mctx b toks a1 n)
+                               k1 space)
+            ^I32 e1 (comp-end toks a1 n)]
+        (comment "NO COMMA FORM. These four arrived after the comma")
+        (comment "syntax was already legacy, so a comma is not an")
+        (comment "alternative spelling here -- it is a refusal.")
+        (if (>= (comma-at toks e1 n) 0)
+          (return (ck-none)))
+        (let [^I32 a2 (next-channel toks e1 n -1 0)]
+          (if (< a2 0)
+            (return (ck-none)))
+          (let [^I32 k2 (chan-slot mprog mops mstack mctx b toks a2 n)]
+            (if (== k2 -1)
+              (return (ck-none)))
+            (let [^I32 raw (chan-value mprog mops mstack mctx b toks a2 n)
+                  ^I32 e2 (comp-end toks a2 n)]
+              (if (>= (comma-at toks e2 n) 0)
+                (return (ck-none)))
+              (let [^I32 c1 (lab-second raw k2 space)
+                    ^I32 a3 (next-channel toks e2 n -1 0)]
+                (if (< a3 0)
+                  (return (ck-none)))
+                (let [^I32 k3 (lab-third-slot mprog mops mstack mctx b toks
+                                              a3 n space)]
+                  (if (== k3 -1)
+                    (return (ck-none)))
+                  (let [^I32 c2 (lab-third mprog mops mstack mctx b toks a3 n
+                                           space)]
+                    (comment "A REFUSED HUE IS -1 AND A NEGATIVE `b` IS")
+                    (comment "ORDINARY, so the test is only for the polar")
+                    (comment "pair. Applying it to all four refused")
+                    (comment "`lab(50 0 -20)`, which is a colour.")
+                    (if (== (lab-polar space) 1)
+                      (if (< c2 0)
+                        (return (ck-none))))
+                    (let [^I32 e3 (comp-end toks a3 n)]
+                      (if (>= (comma-at toks e3 n) 0)
+                        (return (ck-none)))
+                      (let [^I32 alpha (tail-alpha mprog mops mstack mctx b
+                                                   toks e3 n -1)]
+                        (if (== alpha -1)
+                          (return (ck-none)))
+                        (let [^I32 mask (+ (+ (missing-bit k1 (cm-first))
+                                              (missing-bit k2 (cm-second)))
+                                           (+ (missing-bit k3 (cm-third))
+                                              (missing-bit alpha
+                                                           (cm-alpha))))]
+                          (return (push-space out (alpha-or-zero alpha)
+                                              mask space c0 c1
+                                              (lab-zero c2 k3))))))))))))))))
+
+(defn ^I32 lab-zero [^I32 v ^I32 kind]
+  (comment "A missing third component carries nothing, the same rule")
+  (comment "`to-polar` states for a saturation -- and stated here rather")
+  (comment "than leaned on, since `hue-or-zero` answers zero for a")
+  (comment "`none` hue only because it was written to.")
+  (if (== kind -2)
+    (return 0))
+  (return v))
+
+(defn ^I32 lab-second [^I32 v ^I32 kind ^I32 space]
+  (comment "The second component: a chroma for the polar pair, an `a` for")
+  (comment "the other two.")
+  (if (== (lab-polar space) 1)
+    (return (lab-chroma v kind space)))
+  (return (lab-ab v kind space)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells mprog
@@ -2993,6 +3279,17 @@
   (comment "caught by one line of output rather than by a corpus run the")
   (comment "other three targets cannot do.")
   (let [^I32 k (parse-color out mprog mops mstack mctx b toks)]
+    (comment "A COLOUR IN ANOTHER SPACE FOLDS ITS OWN CELLS. `ck-space`")
+    (comment "is a constant and would make a probe that proves nothing;")
+    (comment "the three components and the alpha are where the new")
+    (comment "arithmetic is -- an i64 multiply narrowed back to an i32,")
+    (comment "which is the one operation in this file where four")
+    (comment "languages could plausibly disagree.")
+    (if (== k (ck-space))
+      (return (+ (* (+ (* (+ (* (+ (* k 31) (cells-at out 6)) 31)
+                             (cells-at out 7)) 31)
+                       (cells-at out 8)) 31)
+                 (+ (* (cells-at out 3) 31) (cells-at out 4)))))
     (if (!= k (ck-rgba))
       (return k))
     (return (+ (* (+ (* (+ (* (+ (* k 31) (cells-at out 0)) 31)

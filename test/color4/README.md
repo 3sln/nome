@@ -20,7 +20,15 @@ stating: the Lab and OKLab families **compute to themselves**. All 128 of its
 rows have their expectation in the same space as their input — `lab(50 -20 0)`
 computes to `lab(50 -20 0)` — so not one of them needs a conversion, a cube
 root, or the sRGB transfer function. What they need is a colour carried in a
-space that is not sRGB. They are deferred by that name until there is one.
+space that is not sRGB, which `ck-space` now is: 110 of the 128 are scored and
+18 are excluded by name as the NaN and infinity divergence.
+
+Four rows beside the corpus are LAWS rather than rows, and they are here
+because the corpus cannot state what they state. Every percentage in the file
+scales exactly, so nothing in it says how a scaling that does not divide
+evenly is rounded; and Chrome cannot settle it, because `lab(0 0.720002% 0)`
+is a tie at 0.9000025 and Chrome's answer comes from binary floating point.
+SPEC §7.1 rule 4 says half away from zero. The four are scored against that.
 
 WPT has six more files under the same prefix and none of them is here yet:
 `color-computed-color-function.html`, `-color-mix-function.html`,
@@ -44,7 +52,7 @@ is valid, and nome already answers those through P2.11's grammar matcher: the
 colour. These files ask the question that is still open, which is what the
 channels come out as.
 
-## A gate: 5268 of 5268
+## A gate: 5382 of 5382
 
 `bb color` exits non-zero on any failure across both corpora. It gated the
 Color 3 half alone while this one was not green, which is the discipline

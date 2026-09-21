@@ -268,6 +268,12 @@ func fnNameIs(b []byte, toks *port.Cells, i int32, want int32, a int32, c int32,
 	return nameEq4(b, at, (at+port.CellsAt(toks, i+2))-1, want, a, c, d, e)
 }
 
+func fnNameIs5(b []byte, toks *port.Cells, i int32, a int32, c int32, d int32, e int32, f int32) int32 {
+	// `fn-name-is` for a five-code-point name.
+	var at int32 = port.CellsAt(toks, i+1)
+	return nameEq5(b, at, (at+port.CellsAt(toks, i+2))-1, a, c, d, e, f)
+}
+
 func mulOne(a int32, b int32) int32 {
 	// `a * b / one`, rounded, for nonnegative `a` and `b`, without a
 	// 64-bit intermediate.
@@ -2481,6 +2487,10 @@ func CkCurrent() int32 {
 	return 2
 }
 
+func CkSpace() int32 {
+	return 3
+}
+
 func clamp255(v int32) int32 {
 	if v < 0 {
 		return 0
@@ -2682,6 +2692,22 @@ func CmHwb() int32 {
 	return 2
 }
 
+func CmLab() int32 {
+	return 3
+}
+
+func CmLch() int32 {
+	return 4
+}
+
+func CmOklab() int32 {
+	return 5
+}
+
+func CmOklch() int32 {
+	return 6
+}
+
 func CmFirst() int32 {
 	return 1
 }
@@ -2720,6 +2746,27 @@ func pushMissing(out *port.Cells, r int32, g int32, bl int32, a int32, mask int3
 	port.CellsPush(out, c1)
 	port.CellsPush(out, c2)
 	return CkRgba()
+}
+
+func pushSpace(out *port.Cells, a int32, mask int32, space int32, c0 int32, c1 int32, c2 int32) int32 {
+	// A colour in a space this build does not convert. The same nine
+	// cells, and the first three are NOT r, g and b -- see
+	// `ck-space`, which is what says so.
+	//
+	// THE MASK MAY BE ZERO HERE, unlike `push-missing`'s. A lab
+	// colour is written from its own components whether or not one
+	// of them is missing, so the long answer is not the flag it is
+	// for sRGB -- the KIND is.
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, a)
+	port.CellsPush(out, mask)
+	port.CellsPush(out, space)
+	port.CellsPush(out, c0)
+	port.CellsPush(out, c1)
+	port.CellsPush(out, c2)
+	return CkSpace()
 }
 
 func commaAt(toks *port.Cells, i int32, n int32) int32 {
@@ -3145,6 +3192,55 @@ func nameEq4(b []byte, at int32, end int32, want int32, a int32, c int32, d int3
 	return 1
 }
 
+func nameEq5(b []byte, at int32, end int32, a int32, c int32, d int32, e int32, f int32) int32 {
+	// The same as `name-eq4` for a name of exactly FIVE code points,
+	// which `oklab` and `oklch` are and nothing else in this file is.
+	//
+	// A SEPARATE FUNCTION RATHER THAN A WIDER ONE: `name-eq4` has
+	// eleven callers and every one of them would have to grow an
+	// argument it has no use for. Five is the only other arity this
+	// file needs, so there are two functions and no variadic door.
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= 5 {
+			return 0
+		}
+		var cp int32 = fold(csstokens.NameCp(b, j, end))
+		if k == 0 {
+			if cp != a {
+				return 0
+			}
+		}
+		if k == 1 {
+			if cp != c {
+				return 0
+			}
+		}
+		if k == 2 {
+			if cp != d {
+				return 0
+			}
+		}
+		if k == 3 {
+			if cp != e {
+				return 0
+			}
+		}
+		if k == 4 {
+			if cp != f {
+				return 0
+			}
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k != 5 {
+		return 0
+	}
+	return 1
+}
+
 func matchingParen(toks *port.Cells, i int32, n int32) int32 {
 	// The `)` that closes the function token at `i`, or -1.
 	//
@@ -3254,6 +3350,18 @@ func ParseColorRange(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstac
 		}
 		if fnNameIs(b, toks, i, 3, 104, 119, 98, -1) == 1 {
 			return HwbFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
+		}
+		if fnNameIs(b, toks, i, 3, 108, 97, 98, -1) == 1 {
+			return LabFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmLab())
+		}
+		if fnNameIs(b, toks, i, 3, 108, 99, 104, -1) == 1 {
+			return LabFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmLch())
+		}
+		if fnNameIs5(b, toks, i, 111, 107, 108, 97, 98) == 1 {
+			return LabFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmOklab())
+		}
+		if fnNameIs5(b, toks, i, 111, 107, 108, 99, 104) == 1 {
+			return LabFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, CmOklch())
 		}
 		return CkNone()
 	}
@@ -3740,6 +3848,211 @@ func hwbChan(w int32, bk int32, h int32) int32 {
 	return clamp255(lu.RoundDiv((mulOne(pure, room)+w)*255, One()))
 }
 
+func labOk(space int32) int32 {
+	// Whether the space is one of the OK pair, whose ranges are a
+	// unit and four tenths rather than a hundred and a hundred and
+	// a quarter.
+	if space == CmOklab() {
+		return 1
+	}
+	if space == CmOklch() {
+		return 1
+	}
+	return 0
+}
+
+func labPolar(space int32) int32 {
+	// Whether the third component is a HUE rather than a `b`.
+	if space == CmLch() {
+		return 1
+	}
+	if space == CmOklch() {
+		return 1
+	}
+	return 0
+}
+
+func labMul(v int32, num int32, den int32) int32 {
+	// `v * num / den`, rounded half away from zero, THROUGH AN I64.
+	//
+	// An rgb channel can clamp before it multiplies, because its
+	// range is closed -- `channel-from-percent` says so. A lab `a`
+	// has NO range, so `500%` is a legal thing to write and
+	// `500 * one * 5` is not an i32. The widening is the whole
+	// reason this is a function rather than an expression.
+	var p int64 = int64(v) * int64(num)
+	var d int64 = int64(den)
+	if p < int64(0) {
+		return int32((p - (d / int64(2))) / d)
+	}
+	return int32((p + (d / int64(2))) / d)
+}
+
+func labFloor(v int32) int32 {
+	// A chroma is clamped at zero BELOW AND NOT ABOVE:
+	// `lch(20 -20 0)` is `lch(20 0 0)` and `oklch(1 2.3 0)` keeps
+	// its 2.3.
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
+func labLight(v int32, kind int32, space int32) int32 {
+	// `L`, clamped to its range. A percentage arrives at one per
+	// cent, so against a range of A HUNDRED it is already the
+	// number it means and lab and lch convert nothing; against a
+	// range of ONE it is divided by a hundred.
+	if kind == -2 {
+		return 0
+	}
+	if labOk(space) == 1 {
+		if kind == 1 {
+			return clampOne(lu.RoundDiv(v, 100))
+		}
+		return clampOne(v)
+	}
+	if v < 0 {
+		return 0
+	}
+	if v > (100 * One()) {
+		return 100 * One()
+	}
+	return v
+}
+
+func labAb(v int32, kind int32, space int32) int32 {
+	// `a` or `b`, which is NOT clamped -- `lab(50 -200 200)` stays.
+	// A percentage is against 125, which is five quarters, or
+	// against four tenths, which is one two-hundred-and-fiftieth.
+	if kind == -2 {
+		return 0
+	}
+	if kind != 1 {
+		return v
+	}
+	if labOk(space) == 1 {
+		return labMul(v, 1, 250)
+	}
+	return labMul(v, 5, 4)
+}
+
+func labChroma(v int32, kind int32, space int32) int32 {
+	// `C`, against 150 or four tenths, and floored at zero.
+	if kind == -2 {
+		return 0
+	}
+	if kind != 1 {
+		return labFloor(v)
+	}
+	if labOk(space) == 1 {
+		return labFloor(labMul(v, 1, 250))
+	}
+	return labFloor(labMul(v, 3, 2))
+}
+
+func labThird(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32, space int32) int32 {
+	// The third component's VALUE: a hue for lch and oklch, a `b`
+	// for the other two.
+	if labPolar(space) == 1 {
+		return hueOrZero(mprog, mops, mstack, mctx, b, toks, j, n)
+	}
+	return labAb(chanValue(mprog, mops, mstack, mctx, b, toks, j, n), chanSlot(mprog, mops, mstack, mctx, b, toks, j, n), space)
+}
+
+func labThirdSlot(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32, space int32) int32 {
+	// And its KIND, which for a hue is only the `none` question --
+	// an angle and a number are both hues and `hue-degrees` takes
+	// either.
+	if labPolar(space) == 1 {
+		return hueSlot(b, toks, j)
+	}
+	return chanSlot(mprog, mops, mstack, mctx, b, toks, j, n)
+}
+
+func LabFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32, space int32) int32 {
+	// `lab()`, `lch()`, `oklab()` and `oklch()`. Answers `ck-space`
+	// and pushes the nine cells `push-space` describes.
+	var a1 int32 = noSpace(toks, i, n)
+	if a1 >= n {
+		return CkNone()
+	}
+	var k1 int32 = chanSlot(mprog, mops, mstack, mctx, b, toks, a1, n)
+	if k1 == -1 {
+		return CkNone()
+	}
+	var c0 int32 = labLight(chanValue(mprog, mops, mstack, mctx, b, toks, a1, n), k1, space)
+	var e1 int32 = compEnd(toks, a1, n)
+	// NO COMMA FORM. These four arrived after the comma
+	// syntax was already legacy, so a comma is not an
+	// alternative spelling here -- it is a refusal.
+	if commaAt(toks, e1, n) >= 0 {
+		return CkNone()
+	}
+	var a2 int32 = nextChannel(toks, e1, n, -1, 0)
+	if a2 < 0 {
+		return CkNone()
+	}
+	var k2 int32 = chanSlot(mprog, mops, mstack, mctx, b, toks, a2, n)
+	if k2 == -1 {
+		return CkNone()
+	}
+	var raw int32 = chanValue(mprog, mops, mstack, mctx, b, toks, a2, n)
+	var e2 int32 = compEnd(toks, a2, n)
+	if commaAt(toks, e2, n) >= 0 {
+		return CkNone()
+	}
+	var c1 int32 = labSecond(raw, k2, space)
+	var a3 int32 = nextChannel(toks, e2, n, -1, 0)
+	if a3 < 0 {
+		return CkNone()
+	}
+	var k3 int32 = labThirdSlot(mprog, mops, mstack, mctx, b, toks, a3, n, space)
+	if k3 == -1 {
+		return CkNone()
+	}
+	var c2 int32 = labThird(mprog, mops, mstack, mctx, b, toks, a3, n, space)
+	// A REFUSED HUE IS -1 AND A NEGATIVE `b` IS
+	// ORDINARY, so the test is only for the polar
+	// pair. Applying it to all four refused
+	// `lab(50 0 -20)`, which is a colour.
+	if labPolar(space) == 1 {
+		if c2 < 0 {
+			return CkNone()
+		}
+	}
+	var e3 int32 = compEnd(toks, a3, n)
+	if commaAt(toks, e3, n) >= 0 {
+		return CkNone()
+	}
+	var alpha int32 = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, -1)
+	if alpha == -1 {
+		return CkNone()
+	}
+	var mask int32 = (missingBit(k1, CmFirst()) + missingBit(k2, CmSecond())) + (missingBit(k3, CmThird()) + missingBit(alpha, CmAlpha()))
+	return pushSpace(out, alphaOrZero(alpha), mask, space, c0, c1, labZero(c2, k3))
+}
+
+func labZero(v int32, kind int32) int32 {
+	// A missing third component carries nothing, the same rule
+	// `to-polar` states for a saturation -- and stated here rather
+	// than leaned on, since `hue-or-zero` answers zero for a
+	// `none` hue only because it was written to.
+	if kind == -2 {
+		return 0
+	}
+	return v
+}
+
+func labSecond(v int32, kind int32, space int32) int32 {
+	// The second component: a chroma for the polar pair, an `a` for
+	// the other two.
+	if labPolar(space) == 1 {
+		return labChroma(v, kind, space)
+	}
+	return labAb(v, kind, space)
+}
+
 func Probe(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells) int32 {
 	// One number for the identity gate: the kind and all four channels
 	// of whatever colour the caller's source is.
@@ -3751,6 +4064,15 @@ func Probe(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Ce
 	// caught by one line of output rather than by a corpus run the
 	// other three targets cannot do.
 	var k int32 = ParseColor(out, mprog, mops, mstack, mctx, b, toks)
+	// A COLOUR IN ANOTHER SPACE FOLDS ITS OWN CELLS. `ck-space`
+	// is a constant and would make a probe that proves nothing;
+	// the three components and the alpha are where the new
+	// arithmetic is -- an i64 multiply narrowed back to an i32,
+	// which is the one operation in this file where four
+	// languages could plausibly disagree.
+	if k == CkSpace() {
+		return (((((((k * 31) + port.CellsAt(out, 6)) * 31) + port.CellsAt(out, 7)) * 31) + port.CellsAt(out, 8)) * 31) + ((port.CellsAt(out, 3) * 31) + port.CellsAt(out, 4))
+	}
 	if k != CkRgba() {
 		return k
 	}

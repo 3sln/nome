@@ -47,6 +47,8 @@ func answer(src string) string {
 		port.CellsLen(toks)) {
 	case cssvalues.CkCurrent():
 		return "currentcolor"
+	case cssvalues.CkSpace():
+		return space(out)
 	case cssvalues.CkRgba():
 		r := port.CellsAt(out, 0)
 		g := port.CellsAt(out, 1)
@@ -107,6 +109,89 @@ func missing(out *port.Cells) string {
 		srgb(gone(cssvalues.CmFirst()), port.CellsAt(out, 0)),
 		srgb(gone(cssvalues.CmSecond()), port.CellsAt(out, 1)),
 		srgb(gone(cssvalues.CmThird()), port.CellsAt(out, 2)), tail)
+}
+
+// space spells a colour that is not sRGB. The nine cells are the ones
+// `push-space` writes, and the first three are NOT r, g and b -- a lab
+// colour has none until there is a conversion, which is exactly what its own
+// kind exists to say.
+func space(out *port.Cells) string {
+	mask := port.CellsAt(out, 4)
+	gone := func(bit int32) bool { return mask&bit != 0 }
+	name, polar := "lab", false
+	switch port.CellsAt(out, 5) {
+	case cssvalues.CmLch():
+		name, polar = "lch", true
+	case cssvalues.CmOklab():
+		name = "oklab"
+	case cssvalues.CmOklch():
+		name, polar = "oklch", true
+	}
+	_ = polar
+	tail := ""
+	if gone(cssvalues.CmAlpha()) {
+		tail = " / none"
+	} else if port.CellsAt(out, 3) != cssvalues.AlphaOne() {
+		tail = " / " + alpha(port.CellsAt(out, 3))
+	}
+	return fmt.Sprintf("%s(%s %s %s%s)", name,
+		sixSig(gone(cssvalues.CmFirst()), port.CellsAt(out, 6)),
+		sixSig(gone(cssvalues.CmSecond()), port.CellsAt(out, 7)),
+		sixSig(gone(cssvalues.CmThird()), port.CellsAt(out, 8)), tail)
+}
+
+// sixSig spells a value at `one` to SIX SIGNIFICANT DIGITS, which is what
+// Chrome does and what the corpus therefore states. The corpus alone could
+// not settle it: its one revealing row, `lch(10 20 1.28rad)` -> `73.3386`,
+// reads equally well as six significant digits or as four decimal places.
+// Chrome was asked directly -- `lch(50 123.456789 12.3456789)` computes to
+// `lch(50 123.457 12.3457)` and `lab(33.3333333 …)` to `lab(33.3333 …)` --
+// and six significant digits is the rule.
+//
+// WHAT NOME CANNOT MATCH IS BELOW A MILLIONTH, and that is a property of the
+// scale rather than of this function. A component is carried at `one`, so
+// its resolution is absolute (1e-6) where Chrome's is relative: Chrome
+// serialises `lch(10 20 0.001rad)` as `0.0572958` and nome has only
+// `0.057296` to serialise. No row in the corpus goes near it; the divergence
+// is stated here so that the first one that does is recognised rather than
+// puzzled over.
+func sixSig(gone bool, v int32) string {
+	if gone {
+		return "none"
+	}
+	neg := ""
+	if v < 0 {
+		neg, v = "-", -v
+	}
+	one := cssvalues.One()
+	// The digits before the point decide how many are left for after it.
+	places := 6
+	for w := v / one; w > 0; w /= 10 {
+		places--
+	}
+	if places < 0 {
+		places = 0
+	}
+	if places > 6 {
+		places = 6
+	}
+	// Round away the digits that do not fit, half away from zero, then
+	// print what is left. Integer arithmetic throughout: the harness is
+	// allowed a float by SPEC 7.1 rule 5 and does not need one here.
+	drop := int32(1)
+	for i := 0; i < 6-places; i++ {
+		drop *= 10
+	}
+	v = (v + drop/2) / drop
+	whole, frac := v/(one/drop), v%(one/drop)
+	if places == 0 {
+		return neg + fmt.Sprintf("%d", whole)
+	}
+	digits := strings.TrimRight(fmt.Sprintf("%0*d", places, frac), "0")
+	if digits == "" {
+		return neg + fmt.Sprintf("%d", whole)
+	}
+	return neg + fmt.Sprintf("%d.%s", whole, digits)
 }
 
 // srgb spells one sRGB component as a fraction: the byte over 255, to eight
@@ -252,6 +337,30 @@ func main() {
 		"hsl(none, none, none)",
 		"hwb(none, none, none)",
 	}
+	// THE ROUNDING RULE IS A LAW AND NOT A ROW, because the corpus cannot
+	// state it and Chrome cannot settle it.
+	//
+	// Every percentage in `color-computed-lab.html` scales EXACTLY --
+	// `lab(20% -50% 90%)` is -50 times five quarters and there is no
+	// remainder anywhere in the file -- so a mutation that truncated
+	// instead of rounding half away from zero changed no score at all.
+	//
+	// AND CHROME IS NOT THE AUTHORITY HERE. `lab(0 0.720002% 0)` is
+	// 0.00720002 times 125, which is 0.9000025 EXACTLY -- a tie. SPEC 7.1
+	// rule 4 says nome rounds half away from zero, so nome answers
+	// 0.900003; Chrome answers 0.900002, and does so on the negative too,
+	// because its arithmetic is binary floating point and the tie lands
+	// wherever the nearest double does. That is D375's rule: a corpus
+	// whose authority is another implementation cannot settle behaviour
+	// that implementation is itself choosing. So these four are scored
+	// against THE SPEC, and the divergence from Chrome is stated rather
+	// than inherited.
+	laws := []struct{ In, Want string }{
+		{"lab(0 0.720002% 0)", "lab(0 0.900003 0)"},
+		{"lab(0 -0.720002% 0)", "lab(0 -0.900003 0)"},
+		{"lab(0 0 0.720002%)", "lab(0 0 0.900003)"},
+		{"lch(0 0.600001% 0)", "lch(0 0.900002 0)"},
+	}
 	score := func(in string, want ...string) {
 		if filter != "" && !strings.Contains(in, filter) {
 			return
@@ -317,6 +426,9 @@ func main() {
 	// And the refusals the corpus has no place for.
 	for _, in := range refusals {
 		score(in, "")
+	}
+	for _, l := range laws {
+		score(l.In, l.Want)
 	}
 	total := pass + fail
 	fmt.Printf("  colour: %d of %d (%.1f%%)\n", pass, total,

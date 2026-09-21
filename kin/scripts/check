@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 181914120 497719067 2067684852 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 1655906856 592499633 722454654 1725650709 -1207799967 775677115 -1485627141 33366798 -1811524877 91397331 1389029214 1209697884 -1867003084 1237076860 1447654505 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 126833859 56408833 -1441332407 1692839837 2055899160 -1244435155 430385788 -1137427753 -261291881 -1102518436 1057520467 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 -445248065 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -2134032540 1416346584 -2049063578 -1703920969 -1980966942 -129366721 1520684008 -941618094 204739326 -1854957361 1922336116 1045418829 -1854438600 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 181914120 497719067 2067684852 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 1655906856 592499633 722454654 1725650709 -1207799967 775677115 -1485627141 33366798 -1811524877 91397331 1389029214 1209697884 -1867003084 1237076860 1447654505 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 126833859 56408833 -1441332407 1692839837 2055899160 -1244435155 430385788 -1137427753 -261291881 -1102518436 1057520467 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 -445248065 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -2134032540 1416346584 -2049063578 -1703920969 -1980966942 -129366721 1520684008 -941618094 204739326 -1854957361 1922336116 1045418829 -1854438600 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -280,6 +280,14 @@ const COLOR: &[u8] = b"hsla(2.0943951024rad, 75%, 50%, 0.8)";
 // thirty and fifty percent `hwb(120 30% 50% / 0.8)` would have written, so
 // the number below is the number that colour answers.
 const COLOR2: &[u8] = b"hwb(120 calc(10 + 20) calc(100 / 2) / 0.8)";
+// AND A THIRD, IN A SPACE THAT IS NOT sRGB. `oklch()` is the only colour in
+// this gate whose answer is not r, g and b: it walks the i64 multiply that
+// scales a percentage against a range with no clamp to make an overflow
+// unreachable, which is the one arithmetic in `nome.cssvalues` where four
+// languages could plausibly part company. Every component is written in the
+// form that needs converting -- the lightness a per cent of one, the chroma
+// a per cent of four tenths, the hue in RADIANS, the alpha a per cent.
+const COLOR3: &[u8] = b"oklch(60% 80% 1.28rad / 40%)";
 const LEN: &[u8] = b"2.54cm";
 const PROP: &[u8] = b"border";
 // THE REGISTRY PROBE'S INPUT: two tag names, a reserved one, and two
@@ -344,7 +352,7 @@ fn main() {
         tree::build(SLOTS, &mut sn, &mut sa, &mut stx, &mut k1, &mut k2,
                     &mut k3, &mut k4);
     }
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), pagespike::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -618,6 +626,13 @@ fn main() {
                  cssvalues::probe(&mut port::Cells::new(), &mut port::Cells::new(),
                                   &mut port::Cells::new(), &mut port::Cells::new(),
                                   &mut port::Cells::new(), COLOR2, &mut ct)
+             },
+             {
+                 let mut ct = port::Cells::new();
+                 csstokens::css_tokenize(&mut ct, COLOR3);
+                 cssvalues::probe(&mut port::Cells::new(), &mut port::Cells::new(),
+                                  &mut port::Cells::new(), &mut port::Cells::new(),
+                                  &mut port::Cells::new(), COLOR3, &mut ct)
              },
              {
                  let mut lt = port::Cells::new();
@@ -1192,6 +1207,8 @@ const colorSrc = "hsla(2.0943951024rad, 75%, 50%, 0.8)"
 
 const colorSrc2 = "hwb(120 calc(10 + 20) calc(100 / 2) / 0.8)"
 
+const colorSrc3 = "oklch(60% 80% 1.28rad / 40%)"
+
 const sheetSrc = `@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}`
 
 func sheetDump(sh *strings.Builder) {
@@ -1330,6 +1347,13 @@ func colorProbe2() int32 {
 	csstokens.CssTokenize(ct, []byte(colorSrc2))
 	return cssvalues.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), []byte(colorSrc2), ct)
+}
+
+func colorProbe3() int32 {
+	ct := port.NewCells()
+	csstokens.CssTokenize(ct, []byte(colorSrc3))
+	return cssvalues.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), []byte(colorSrc3), ct)
 }
 
 func colorProbe() int32 {
@@ -1522,6 +1546,7 @@ func main() {
 		selProbe(),
 		colorProbe(),
 		colorProbe2(),
+		colorProbe3(),
 		lengthProbe(),
 		mathProbe(),
 		mqProbe(),
@@ -1699,6 +1724,8 @@ public class Main {
 
     static final String COLOR2 = "hwb(120 calc(10 + 20) calc(100 / 2) / 0.8)";
 
+    static final String COLOR3 = "oklch(60% 80% 1.28rad / 40%)";
+
     static int colorProbe() {
         byte[] cb = COLOR.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         nome.Port.Cells ct = nome.Port.newCells();
@@ -1710,6 +1737,15 @@ public class Main {
 
     static int colorProbe2() {
         byte[] cb = COLOR2.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells ct = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(ct, cb);
+        return nome.Cssvalues.probe(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            cb, ct);
+    }
+
+    static int colorProbe3() {
+        byte[] cb = COLOR3.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         nome.Port.Cells ct = nome.Port.newCells();
         nome.Csstokens.cssTokenize(ct, cb);
         return nome.Cssvalues.probe(nome.Port.newCells(), nome.Port.newCells(),
@@ -2045,6 +2081,7 @@ public class Main {
                            + " " + selProbe()
                            + " " + colorProbe()
                            + " " + colorProbe2()
+                           + " " + colorProbe3()
                            + " " + lengthProbe()
                            + " " + mathProbe()
                            + " " + mqProbe()
@@ -2290,6 +2327,7 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + SelProbe()
                          + " " + ColorProbe()
                          + " " + ColorProbe2()
+                         + " " + ColorProbe3()
                          + " " + LengthProbe()
                          + " " + MathProbe()
                          + " " + MqProbe()
@@ -2447,6 +2485,15 @@ static int RegProbe() {
 }
 static int ColorProbe2() {
     byte[] cb = System.Text.Encoding.UTF8.GetBytes("hwb(120 calc(10 + 20) calc(100 / 2) / 0.8)");
+    var ct = nome.Port.NewCells();
+    nome.Csstokens.CssTokenize(ct, cb);
+    return nome.Cssvalues.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        cb, ct);
+}
+
+static int ColorProbe3() {
+    byte[] cb = System.Text.Encoding.UTF8.GetBytes("oklch(60% 80% 1.28rad / 40%)");
     var ct = nome.Port.NewCells();
     nome.Csstokens.CssTokenize(ct, cb);
     return nome.Cssvalues.Probe(nome.Port.NewCells(), nome.Port.NewCells(),

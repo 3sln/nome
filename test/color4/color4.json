@@ -22939,6 +22939,774 @@
 ]
 },
 {
+"in": "lab(0 0 0)",
+"want": [
+"lab(0 0 0)"
+]
+},
+{
+"in": "lab(0 0 0 / 1)",
+"want": [
+"lab(0 0 0)"
+]
+},
+{
+"in": "lab(0 0 0 / 0.5)",
+"want": [
+"lab(0 0 0 / 0.5)"
+]
+},
+{
+"in": "lab(20 0 10/0.5)",
+"want": [
+"lab(20 0 10 / 0.5)"
+]
+},
+{
+"in": "lab(20 0 10/50%)",
+"want": [
+"lab(20 0 10 / 0.5)"
+]
+},
+{
+"in": "lab(400 0 10/50%)",
+"want": [
+"lab(100 0 10 / 0.5)"
+]
+},
+{
+"in": "lab(50 -160 160)",
+"want": [
+"lab(50 -160 160)"
+]
+},
+{
+"in": "lab(50 -200 200)",
+"want": [
+"lab(50 -200 200)"
+]
+},
+{
+"in": "lab(0 0 0 / -10%)",
+"want": [
+"lab(0 0 0 / 0)"
+]
+},
+{
+"in": "lab(0 0 0 / 110%)",
+"want": [
+"lab(0 0 0)"
+]
+},
+{
+"in": "lab(0 0 0 / 300%)",
+"want": [
+"lab(0 0 0)"
+]
+},
+{
+"in": "lab(-40 0 0)",
+"want": [
+"lab(0 0 0)"
+]
+},
+{
+"in": "lab(50 -20 0)",
+"want": [
+"lab(50 -20 0)"
+]
+},
+{
+"in": "lab(50 0 -20)",
+"want": [
+"lab(50 0 -20)"
+]
+},
+{
+"in": "lab(calc(50 * 3) calc(0.5 - 1) calc(1.5) / calc(-0.5 + 1))",
+"want": [
+"lab(100 -0.5 1.5 / 0.5)"
+]
+},
+{
+"in": "lab(calc(-50 * 3) calc(0.5 + 1) calc(-1.5) / calc(-0.5 * 2))",
+"want": [
+"lab(0 1.5 -1.5 / 0)"
+]
+},
+{
+"in": "lab(none none none / none)",
+"want": [
+"lab(none none none / none)"
+]
+},
+{
+"in": "lab(none none none)",
+"want": [
+"lab(none none none)"
+]
+},
+{
+"in": "lab(20 none none / none)",
+"want": [
+"lab(20 none none / none)"
+]
+},
+{
+"in": "lab(none none none / 0.5)",
+"want": [
+"lab(none none none / 0.5)"
+]
+},
+{
+"in": "lab(0 0 0 / none)",
+"want": [
+"lab(0 0 0 / none)"
+]
+},
+{
+"in": "lab(calc(NaN) 0 0)",
+"want": [
+"lab(0 0 0)"
+]
+},
+{
+"in": "lab(calc(0 / 0) 0 0)",
+"want": [
+"lab(0 0 0)"
+]
+},
+{
+"in": "oklab(0 0 0)",
+"want": [
+"oklab(0 0 0)"
+]
+},
+{
+"in": "oklab(0 0 0 / 1)",
+"want": [
+"oklab(0 0 0)"
+]
+},
+{
+"in": "oklab(0 0 0 / 0.5)",
+"want": [
+"oklab(0 0 0 / 0.5)"
+]
+},
+{
+"in": "oklab(0.2 0 0.1/0.5)",
+"want": [
+"oklab(0.2 0 0.1 / 0.5)"
+]
+},
+{
+"in": "oklab(0.2 0 0.1/50%)",
+"want": [
+"oklab(0.2 0 0.1 / 0.5)"
+]
+},
+{
+"in": "oklab(4 0 0.1/50%)",
+"want": [
+"oklab(1 0 0.1 / 0.5)"
+]
+},
+{
+"in": "oklab(0.5 -1.6 1.6)",
+"want": [
+"oklab(0.5 -1.6 1.6)"
+]
+},
+{
+"in": "oklab(0.5 -2 2)",
+"want": [
+"oklab(0.5 -2 2)"
+]
+},
+{
+"in": "oklab(0 0 0 / -10%)",
+"want": [
+"oklab(0 0 0 / 0)"
+]
+},
+{
+"in": "oklab(0 0 0 / 110%)",
+"want": [
+"oklab(0 0 0)"
+]
+},
+{
+"in": "oklab(0 0 0 / 300%)",
+"want": [
+"oklab(0 0 0)"
+]
+},
+{
+"in": "oklab(-0.4 0 0)",
+"want": [
+"oklab(0 0 0)"
+]
+},
+{
+"in": "oklab(0.5 -0.2 0)",
+"want": [
+"oklab(0.5 -0.2 0)"
+]
+},
+{
+"in": "oklab(0.5 0 -0.2)",
+"want": [
+"oklab(0.5 0 -0.2)"
+]
+},
+{
+"in": "oklab(calc(0.5 * 3) calc(0.5 - 1) calc(1.5) / calc(-0.5 + 1))",
+"want": [
+"oklab(1 -0.5 1.5 / 0.5)"
+]
+},
+{
+"in": "oklab(calc(-0.5 * 3) calc(0.5 + 1) calc(-1.5) / calc(-0.5 * 2))",
+"want": [
+"oklab(0 1.5 -1.5 / 0)"
+]
+},
+{
+"in": "oklab(none none none / none)",
+"want": [
+"oklab(none none none / none)"
+]
+},
+{
+"in": "oklab(none none none)",
+"want": [
+"oklab(none none none)"
+]
+},
+{
+"in": "oklab(0.2 none none / none)",
+"want": [
+"oklab(0.2 none none / none)"
+]
+},
+{
+"in": "oklab(none none none / 0.5)",
+"want": [
+"oklab(none none none / 0.5)"
+]
+},
+{
+"in": "oklab(0 0 0 / none)",
+"want": [
+"oklab(0 0 0 / none)"
+]
+},
+{
+"in": "lab(20% -50% 90%/0.5)",
+"want": [
+"lab(20 -62.5 112.5 / 0.5)"
+]
+},
+{
+"in": "oklab(20% 70% -80%/0.5)",
+"want": [
+"oklab(0.2 0.28 -0.32 / 0.5)"
+]
+},
+{
+"in": "oklab(calc(NaN) 0 0)",
+"want": [
+"oklab(0 0 0)"
+]
+},
+{
+"in": "oklab(calc(0 / 0) 0 0)",
+"want": [
+"oklab(0 0 0)"
+]
+},
+{
+"in": "lch(0 0 0deg)",
+"want": [
+"lch(0 0 0)"
+]
+},
+{
+"in": "lch(0 0 0deg / 1)",
+"want": [
+"lch(0 0 0)"
+]
+},
+{
+"in": "lch(0 0 0deg / 0.5)",
+"want": [
+"lch(0 0 0 / 0.5)"
+]
+},
+{
+"in": "lch(100 230 0deg / 0.5)",
+"want": [
+"lch(100 230 0 / 0.5)"
+]
+},
+{
+"in": "lch(20 50 20deg/0.5)",
+"want": [
+"lch(20 50 20 / 0.5)"
+]
+},
+{
+"in": "lch(20 50 20deg/50%)",
+"want": [
+"lch(20 50 20 / 0.5)"
+]
+},
+{
+"in": "lch(10 20 20deg / -10%)",
+"want": [
+"lch(10 20 20 / 0)"
+]
+},
+{
+"in": "lch(10 20 20deg / 110%)",
+"want": [
+"lch(10 20 20)"
+]
+},
+{
+"in": "lch(10 20 1.28rad)",
+"want": [
+"lch(10 20 73.3386)"
+]
+},
+{
+"in": "lch(10 20 380deg)",
+"want": [
+"lch(10 20 20)"
+]
+},
+{
+"in": "lch(10 20 -340deg)",
+"want": [
+"lch(10 20 20)"
+]
+},
+{
+"in": "lch(10 20 740deg)",
+"want": [
+"lch(10 20 20)"
+]
+},
+{
+"in": "lch(10 20 -700deg)",
+"want": [
+"lch(10 20 20)"
+]
+},
+{
+"in": "lch(-40 0 0)",
+"want": [
+"lch(0 0 0)"
+]
+},
+{
+"in": "lch(20 -20 0)",
+"want": [
+"lch(20 0 0)"
+]
+},
+{
+"in": "lch(0 0 0 / 0.5)",
+"want": [
+"lch(0 0 0 / 0.5)"
+]
+},
+{
+"in": "lch(10 20 20 / 110%)",
+"want": [
+"lch(10 20 20)"
+]
+},
+{
+"in": "lch(10 20 -700)",
+"want": [
+"lch(10 20 20)"
+]
+},
+{
+"in": "lch(calc(50 * 3) calc(0.5 - 1) calc(20deg * 2) / calc(-0.5 + 1))",
+"want": [
+"lch(100 0 40 / 0.5)"
+]
+},
+{
+"in": "lch(calc(-50 * 3) calc(0.5 + 1) calc(-20deg * 2) / calc(-0.5 * 2))",
+"want": [
+"lch(0 1.5 320 / 0)"
+]
+},
+{
+"in": "lch(none none none / none)",
+"want": [
+"lch(none none none / none)"
+]
+},
+{
+"in": "lch(none none none)",
+"want": [
+"lch(none none none)"
+]
+},
+{
+"in": "lch(20 none none / none)",
+"want": [
+"lch(20 none none / none)"
+]
+},
+{
+"in": "lch(none none none / 0.5)",
+"want": [
+"lch(none none none / 0.5)"
+]
+},
+{
+"in": "lch(0 0 0 / none)",
+"want": [
+"lch(0 0 0 / none)"
+]
+},
+{
+"in": "lch(calc(infinity) 0 0)",
+"want": [
+"lch(100 0 0)"
+]
+},
+{
+"in": "lch(calc(-infinity) 0 0)",
+"want": [
+"lch(0 0 0)"
+]
+},
+{
+"in": "lch(50 calc(infinity) 0)",
+"want": [
+"lch(50 calc(infinity) 0)"
+]
+},
+{
+"in": "lch(50 calc(-infinity) 0)",
+"want": [
+"lch(50 0 0)"
+]
+},
+{
+"in": "lch(50 10 calc(infinity))",
+"want": [
+"lch(50 10 0)"
+]
+},
+{
+"in": "lch(50 10 calc(-infinity))",
+"want": [
+"lch(50 10 0)"
+]
+},
+{
+"in": "lch(calc(NaN) 0 0)",
+"want": [
+"lch(0 0 0)"
+]
+},
+{
+"in": "lch(calc(0 / 0) 0 0)",
+"want": [
+"lch(0 0 0)"
+]
+},
+{
+"in": "lch(50 10 calc(0 / 0))",
+"want": [
+"lch(50 10 0)"
+]
+},
+{
+"in": "lch(50 10 calc(NaN))",
+"want": [
+"lch(50 10 0)"
+]
+},
+{
+"in": "oklch(0 0 0deg)",
+"want": [
+"oklch(0 0 0)"
+]
+},
+{
+"in": "oklch(0 0 0deg / 1)",
+"want": [
+"oklch(0 0 0)"
+]
+},
+{
+"in": "oklch(0 0 0deg / 0.5)",
+"want": [
+"oklch(0 0 0 / 0.5)"
+]
+},
+{
+"in": "oklch(1 2.3 0deg / 0.5)",
+"want": [
+"oklch(1 2.3 0 / 0.5)"
+]
+},
+{
+"in": "oklch(0.2 0.5 20deg/0.5)",
+"want": [
+"oklch(0.2 0.5 20 / 0.5)"
+]
+},
+{
+"in": "oklch(0.2 0.5 20deg/50%)",
+"want": [
+"oklch(0.2 0.5 20 / 0.5)"
+]
+},
+{
+"in": "oklch(0.1 0.2 20deg / -10%)",
+"want": [
+"oklch(0.1 0.2 20 / 0)"
+]
+},
+{
+"in": "oklch(0.1 0.2 20deg / 110%)",
+"want": [
+"oklch(0.1 0.2 20)"
+]
+},
+{
+"in": "oklch(0.1 0.2 1.28rad)",
+"want": [
+"oklch(0.1 0.2 73.3386)"
+]
+},
+{
+"in": "oklch(0.1 0.2 380deg)",
+"want": [
+"oklch(0.1 0.2 20)"
+]
+},
+{
+"in": "oklch(0.1 0.2 -340deg)",
+"want": [
+"oklch(0.1 0.2 20)"
+]
+},
+{
+"in": "oklch(0.1 0.2 740deg)",
+"want": [
+"oklch(0.1 0.2 20)"
+]
+},
+{
+"in": "oklch(0.1 0.2 -700deg)",
+"want": [
+"oklch(0.1 0.2 20)"
+]
+},
+{
+"in": "oklch(-0.4 0 0)",
+"want": [
+"oklch(0 0 0)"
+]
+},
+{
+"in": "oklch(0.2 -0.2 0)",
+"want": [
+"oklch(0.2 0 0)"
+]
+},
+{
+"in": "oklch(0 0 0 / 0.5)",
+"want": [
+"oklch(0 0 0 / 0.5)"
+]
+},
+{
+"in": "oklch(0.1 0.2 20 / 110%)",
+"want": [
+"oklch(0.1 0.2 20)"
+]
+},
+{
+"in": "oklch(0.1 0.2 -700)",
+"want": [
+"oklch(0.1 0.2 20)"
+]
+},
+{
+"in": "oklch(calc(0.5 * 3) calc(0.5 - 1) calc(20deg * 2) / calc(-0.5 + 1))",
+"want": [
+"oklch(1 0 40 / 0.5)"
+]
+},
+{
+"in": "oklch(calc(-0.5 * 3) calc(0.5 + 1) calc(-20deg * 2) / calc(-0.5 * 2))",
+"want": [
+"oklch(0 1.5 320 / 0)"
+]
+},
+{
+"in": "oklch(none none none / none)",
+"want": [
+"oklch(none none none / none)"
+]
+},
+{
+"in": "oklch(none none none)",
+"want": [
+"oklch(none none none)"
+]
+},
+{
+"in": "oklch(0.2 none none / none)",
+"want": [
+"oklch(0.2 none none / none)"
+]
+},
+{
+"in": "oklch(none none none / 0.5)",
+"want": [
+"oklch(none none none / 0.5)"
+]
+},
+{
+"in": "oklch(0 0 0 / none)",
+"want": [
+"oklch(0 0 0 / none)"
+]
+},
+{
+"in": "lch(20% 80% 10/0.5)",
+"want": [
+"lch(20 120 10 / 0.5)"
+]
+},
+{
+"in": "oklch(20% 60% 10/0.5)",
+"want": [
+"oklch(0.2 0.24 10 / 0.5)"
+]
+},
+{
+"in": "oklch(calc(infinity) 0 0)",
+"want": [
+"oklch(1 0 0)"
+]
+},
+{
+"in": "oklch(calc(-infinity) 0 0)",
+"want": [
+"oklch(0 0 0)"
+]
+},
+{
+"in": "oklch(0.5 calc(infinity) 0)",
+"want": [
+"oklch(0.5 calc(infinity) 0)"
+]
+},
+{
+"in": "oklch(0.5 calc(-infinity) 0)",
+"want": [
+"oklch(0.5 0 0)"
+]
+},
+{
+"in": "oklch(0.5 0.1 calc(infinity))",
+"want": [
+"oklch(0.5 0.1 0)"
+]
+},
+{
+"in": "oklch(0.5 0.1 calc(-infinity))",
+"want": [
+"oklch(0.5 0.1 0)"
+]
+},
+{
+"in": "oklch(calc(NaN) 0 0)",
+"want": [
+"oklch(0 0 0)"
+]
+},
+{
+"in": "oklch(calc(0 / 0) 0 0)",
+"want": [
+"oklch(0 0 0)"
+]
+},
+{
+"in": "oklch(0.5 0.1 calc(0 / 0))",
+"want": [
+"oklch(0.5 0.1 0)"
+]
+},
+{
+"in": "oklch(0.5 0.1 calc(NaN))",
+"want": [
+"oklch(0.5 0.1 0)"
+]
+},
+{
+"in": "lab(calc(50 + (sign(1em - 10px) * 10)) 30 50 / 50%)",
+"want": [
+"lab(60 30 50 / 0.5)"
+]
+},
+{
+"in": "oklab(calc(0.5 + (sign(1em - 10px) * 0.1)) 0.3 0.5 / 50%)",
+"want": [
+"oklab(0.6 0.3 0.5 / 0.5)"
+]
+},
+{
+"in": "lab(60 30 50 / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"lab(60 30 50 / 0.6)"
+]
+},
+{
+"in": "oklab(0.6 0.3 0.5 / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"oklab(0.6 0.3 0.5 / 0.6)"
+]
+},
+{
+"in": "lch(calc(50 + (sign(1em - 10px) * 10)) 30 50deg / 50%)",
+"want": [
+"lch(60 30 50 / 0.5)"
+]
+},
+{
+"in": "oklch(calc(0.5 + (sign(1em - 10px) * 0.1)) 0.3 50deg / 50%)",
+"want": [
+"oklch(0.6 0.3 50 / 0.5)"
+]
+},
+{
+"in": "lch(60 30 50deg / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"lch(60 30 50 / 0.6)"
+]
+},
+{
+"in": "oklch(0.6 0.3 50deg / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"oklch(0.6 0.3 50 / 0.6)"
+]
+},
+{
 "in": "/**/transparent",
 "want": [
 "rgba(0, 0, 0, 0)"
@@ -25460,776 +26228,6 @@
 "in": "rgba(calc(50% + (sign(2cqw - 10px) * 10%)), 0%, 0%, 52%)",
 "want": [
 "rgba(102, 0, 0, 0.52)"
-]
-}
-],
-"the Lab and OKLab families, which need a colour carried in a space that is not sRGB": [
-{
-"in": "lab(0 0 0)",
-"want": [
-"lab(0 0 0)"
-]
-},
-{
-"in": "lab(0 0 0 / 1)",
-"want": [
-"lab(0 0 0)"
-]
-},
-{
-"in": "lab(0 0 0 / 0.5)",
-"want": [
-"lab(0 0 0 / 0.5)"
-]
-},
-{
-"in": "lab(20 0 10/0.5)",
-"want": [
-"lab(20 0 10 / 0.5)"
-]
-},
-{
-"in": "lab(20 0 10/50%)",
-"want": [
-"lab(20 0 10 / 0.5)"
-]
-},
-{
-"in": "lab(400 0 10/50%)",
-"want": [
-"lab(100 0 10 / 0.5)"
-]
-},
-{
-"in": "lab(50 -160 160)",
-"want": [
-"lab(50 -160 160)"
-]
-},
-{
-"in": "lab(50 -200 200)",
-"want": [
-"lab(50 -200 200)"
-]
-},
-{
-"in": "lab(0 0 0 / -10%)",
-"want": [
-"lab(0 0 0 / 0)"
-]
-},
-{
-"in": "lab(0 0 0 / 110%)",
-"want": [
-"lab(0 0 0)"
-]
-},
-{
-"in": "lab(0 0 0 / 300%)",
-"want": [
-"lab(0 0 0)"
-]
-},
-{
-"in": "lab(-40 0 0)",
-"want": [
-"lab(0 0 0)"
-]
-},
-{
-"in": "lab(50 -20 0)",
-"want": [
-"lab(50 -20 0)"
-]
-},
-{
-"in": "lab(50 0 -20)",
-"want": [
-"lab(50 0 -20)"
-]
-},
-{
-"in": "lab(calc(50 * 3) calc(0.5 - 1) calc(1.5) / calc(-0.5 + 1))",
-"want": [
-"lab(100 -0.5 1.5 / 0.5)"
-]
-},
-{
-"in": "lab(calc(-50 * 3) calc(0.5 + 1) calc(-1.5) / calc(-0.5 * 2))",
-"want": [
-"lab(0 1.5 -1.5 / 0)"
-]
-},
-{
-"in": "lab(none none none / none)",
-"want": [
-"lab(none none none / none)"
-]
-},
-{
-"in": "lab(none none none)",
-"want": [
-"lab(none none none)"
-]
-},
-{
-"in": "lab(20 none none / none)",
-"want": [
-"lab(20 none none / none)"
-]
-},
-{
-"in": "lab(none none none / 0.5)",
-"want": [
-"lab(none none none / 0.5)"
-]
-},
-{
-"in": "lab(0 0 0 / none)",
-"want": [
-"lab(0 0 0 / none)"
-]
-},
-{
-"in": "lab(calc(NaN) 0 0)",
-"want": [
-"lab(0 0 0)"
-]
-},
-{
-"in": "lab(calc(0 / 0) 0 0)",
-"want": [
-"lab(0 0 0)"
-]
-},
-{
-"in": "oklab(0 0 0)",
-"want": [
-"oklab(0 0 0)"
-]
-},
-{
-"in": "oklab(0 0 0 / 1)",
-"want": [
-"oklab(0 0 0)"
-]
-},
-{
-"in": "oklab(0 0 0 / 0.5)",
-"want": [
-"oklab(0 0 0 / 0.5)"
-]
-},
-{
-"in": "oklab(0.2 0 0.1/0.5)",
-"want": [
-"oklab(0.2 0 0.1 / 0.5)"
-]
-},
-{
-"in": "oklab(0.2 0 0.1/50%)",
-"want": [
-"oklab(0.2 0 0.1 / 0.5)"
-]
-},
-{
-"in": "oklab(4 0 0.1/50%)",
-"want": [
-"oklab(1 0 0.1 / 0.5)"
-]
-},
-{
-"in": "oklab(0.5 -1.6 1.6)",
-"want": [
-"oklab(0.5 -1.6 1.6)"
-]
-},
-{
-"in": "oklab(0.5 -2 2)",
-"want": [
-"oklab(0.5 -2 2)"
-]
-},
-{
-"in": "oklab(0 0 0 / -10%)",
-"want": [
-"oklab(0 0 0 / 0)"
-]
-},
-{
-"in": "oklab(0 0 0 / 110%)",
-"want": [
-"oklab(0 0 0)"
-]
-},
-{
-"in": "oklab(0 0 0 / 300%)",
-"want": [
-"oklab(0 0 0)"
-]
-},
-{
-"in": "oklab(-0.4 0 0)",
-"want": [
-"oklab(0 0 0)"
-]
-},
-{
-"in": "oklab(0.5 -0.2 0)",
-"want": [
-"oklab(0.5 -0.2 0)"
-]
-},
-{
-"in": "oklab(0.5 0 -0.2)",
-"want": [
-"oklab(0.5 0 -0.2)"
-]
-},
-{
-"in": "oklab(calc(0.5 * 3) calc(0.5 - 1) calc(1.5) / calc(-0.5 + 1))",
-"want": [
-"oklab(1 -0.5 1.5 / 0.5)"
-]
-},
-{
-"in": "oklab(calc(-0.5 * 3) calc(0.5 + 1) calc(-1.5) / calc(-0.5 * 2))",
-"want": [
-"oklab(0 1.5 -1.5 / 0)"
-]
-},
-{
-"in": "oklab(none none none / none)",
-"want": [
-"oklab(none none none / none)"
-]
-},
-{
-"in": "oklab(none none none)",
-"want": [
-"oklab(none none none)"
-]
-},
-{
-"in": "oklab(0.2 none none / none)",
-"want": [
-"oklab(0.2 none none / none)"
-]
-},
-{
-"in": "oklab(none none none / 0.5)",
-"want": [
-"oklab(none none none / 0.5)"
-]
-},
-{
-"in": "oklab(0 0 0 / none)",
-"want": [
-"oklab(0 0 0 / none)"
-]
-},
-{
-"in": "lab(20% -50% 90%/0.5)",
-"want": [
-"lab(20 -62.5 112.5 / 0.5)"
-]
-},
-{
-"in": "oklab(20% 70% -80%/0.5)",
-"want": [
-"oklab(0.2 0.28 -0.32 / 0.5)"
-]
-},
-{
-"in": "oklab(calc(NaN) 0 0)",
-"want": [
-"oklab(0 0 0)"
-]
-},
-{
-"in": "oklab(calc(0 / 0) 0 0)",
-"want": [
-"oklab(0 0 0)"
-]
-},
-{
-"in": "lch(0 0 0deg)",
-"want": [
-"lch(0 0 0)"
-]
-},
-{
-"in": "lch(0 0 0deg / 1)",
-"want": [
-"lch(0 0 0)"
-]
-},
-{
-"in": "lch(0 0 0deg / 0.5)",
-"want": [
-"lch(0 0 0 / 0.5)"
-]
-},
-{
-"in": "lch(100 230 0deg / 0.5)",
-"want": [
-"lch(100 230 0 / 0.5)"
-]
-},
-{
-"in": "lch(20 50 20deg/0.5)",
-"want": [
-"lch(20 50 20 / 0.5)"
-]
-},
-{
-"in": "lch(20 50 20deg/50%)",
-"want": [
-"lch(20 50 20 / 0.5)"
-]
-},
-{
-"in": "lch(10 20 20deg / -10%)",
-"want": [
-"lch(10 20 20 / 0)"
-]
-},
-{
-"in": "lch(10 20 20deg / 110%)",
-"want": [
-"lch(10 20 20)"
-]
-},
-{
-"in": "lch(10 20 1.28rad)",
-"want": [
-"lch(10 20 73.3386)"
-]
-},
-{
-"in": "lch(10 20 380deg)",
-"want": [
-"lch(10 20 20)"
-]
-},
-{
-"in": "lch(10 20 -340deg)",
-"want": [
-"lch(10 20 20)"
-]
-},
-{
-"in": "lch(10 20 740deg)",
-"want": [
-"lch(10 20 20)"
-]
-},
-{
-"in": "lch(10 20 -700deg)",
-"want": [
-"lch(10 20 20)"
-]
-},
-{
-"in": "lch(-40 0 0)",
-"want": [
-"lch(0 0 0)"
-]
-},
-{
-"in": "lch(20 -20 0)",
-"want": [
-"lch(20 0 0)"
-]
-},
-{
-"in": "lch(0 0 0 / 0.5)",
-"want": [
-"lch(0 0 0 / 0.5)"
-]
-},
-{
-"in": "lch(10 20 20 / 110%)",
-"want": [
-"lch(10 20 20)"
-]
-},
-{
-"in": "lch(10 20 -700)",
-"want": [
-"lch(10 20 20)"
-]
-},
-{
-"in": "lch(calc(50 * 3) calc(0.5 - 1) calc(20deg * 2) / calc(-0.5 + 1))",
-"want": [
-"lch(100 0 40 / 0.5)"
-]
-},
-{
-"in": "lch(calc(-50 * 3) calc(0.5 + 1) calc(-20deg * 2) / calc(-0.5 * 2))",
-"want": [
-"lch(0 1.5 320 / 0)"
-]
-},
-{
-"in": "lch(none none none / none)",
-"want": [
-"lch(none none none / none)"
-]
-},
-{
-"in": "lch(none none none)",
-"want": [
-"lch(none none none)"
-]
-},
-{
-"in": "lch(20 none none / none)",
-"want": [
-"lch(20 none none / none)"
-]
-},
-{
-"in": "lch(none none none / 0.5)",
-"want": [
-"lch(none none none / 0.5)"
-]
-},
-{
-"in": "lch(0 0 0 / none)",
-"want": [
-"lch(0 0 0 / none)"
-]
-},
-{
-"in": "lch(calc(infinity) 0 0)",
-"want": [
-"lch(100 0 0)"
-]
-},
-{
-"in": "lch(calc(-infinity) 0 0)",
-"want": [
-"lch(0 0 0)"
-]
-},
-{
-"in": "lch(50 calc(infinity) 0)",
-"want": [
-"lch(50 calc(infinity) 0)"
-]
-},
-{
-"in": "lch(50 calc(-infinity) 0)",
-"want": [
-"lch(50 0 0)"
-]
-},
-{
-"in": "lch(50 10 calc(infinity))",
-"want": [
-"lch(50 10 0)"
-]
-},
-{
-"in": "lch(50 10 calc(-infinity))",
-"want": [
-"lch(50 10 0)"
-]
-},
-{
-"in": "lch(calc(NaN) 0 0)",
-"want": [
-"lch(0 0 0)"
-]
-},
-{
-"in": "lch(calc(0 / 0) 0 0)",
-"want": [
-"lch(0 0 0)"
-]
-},
-{
-"in": "lch(50 10 calc(0 / 0))",
-"want": [
-"lch(50 10 0)"
-]
-},
-{
-"in": "lch(50 10 calc(NaN))",
-"want": [
-"lch(50 10 0)"
-]
-},
-{
-"in": "oklch(0 0 0deg)",
-"want": [
-"oklch(0 0 0)"
-]
-},
-{
-"in": "oklch(0 0 0deg / 1)",
-"want": [
-"oklch(0 0 0)"
-]
-},
-{
-"in": "oklch(0 0 0deg / 0.5)",
-"want": [
-"oklch(0 0 0 / 0.5)"
-]
-},
-{
-"in": "oklch(1 2.3 0deg / 0.5)",
-"want": [
-"oklch(1 2.3 0 / 0.5)"
-]
-},
-{
-"in": "oklch(0.2 0.5 20deg/0.5)",
-"want": [
-"oklch(0.2 0.5 20 / 0.5)"
-]
-},
-{
-"in": "oklch(0.2 0.5 20deg/50%)",
-"want": [
-"oklch(0.2 0.5 20 / 0.5)"
-]
-},
-{
-"in": "oklch(0.1 0.2 20deg / -10%)",
-"want": [
-"oklch(0.1 0.2 20 / 0)"
-]
-},
-{
-"in": "oklch(0.1 0.2 20deg / 110%)",
-"want": [
-"oklch(0.1 0.2 20)"
-]
-},
-{
-"in": "oklch(0.1 0.2 1.28rad)",
-"want": [
-"oklch(0.1 0.2 73.3386)"
-]
-},
-{
-"in": "oklch(0.1 0.2 380deg)",
-"want": [
-"oklch(0.1 0.2 20)"
-]
-},
-{
-"in": "oklch(0.1 0.2 -340deg)",
-"want": [
-"oklch(0.1 0.2 20)"
-]
-},
-{
-"in": "oklch(0.1 0.2 740deg)",
-"want": [
-"oklch(0.1 0.2 20)"
-]
-},
-{
-"in": "oklch(0.1 0.2 -700deg)",
-"want": [
-"oklch(0.1 0.2 20)"
-]
-},
-{
-"in": "oklch(-0.4 0 0)",
-"want": [
-"oklch(0 0 0)"
-]
-},
-{
-"in": "oklch(0.2 -0.2 0)",
-"want": [
-"oklch(0.2 0 0)"
-]
-},
-{
-"in": "oklch(0 0 0 / 0.5)",
-"want": [
-"oklch(0 0 0 / 0.5)"
-]
-},
-{
-"in": "oklch(0.1 0.2 20 / 110%)",
-"want": [
-"oklch(0.1 0.2 20)"
-]
-},
-{
-"in": "oklch(0.1 0.2 -700)",
-"want": [
-"oklch(0.1 0.2 20)"
-]
-},
-{
-"in": "oklch(calc(0.5 * 3) calc(0.5 - 1) calc(20deg * 2) / calc(-0.5 + 1))",
-"want": [
-"oklch(1 0 40 / 0.5)"
-]
-},
-{
-"in": "oklch(calc(-0.5 * 3) calc(0.5 + 1) calc(-20deg * 2) / calc(-0.5 * 2))",
-"want": [
-"oklch(0 1.5 320 / 0)"
-]
-},
-{
-"in": "oklch(none none none / none)",
-"want": [
-"oklch(none none none / none)"
-]
-},
-{
-"in": "oklch(none none none)",
-"want": [
-"oklch(none none none)"
-]
-},
-{
-"in": "oklch(0.2 none none / none)",
-"want": [
-"oklch(0.2 none none / none)"
-]
-},
-{
-"in": "oklch(none none none / 0.5)",
-"want": [
-"oklch(none none none / 0.5)"
-]
-},
-{
-"in": "oklch(0 0 0 / none)",
-"want": [
-"oklch(0 0 0 / none)"
-]
-},
-{
-"in": "lch(20% 80% 10/0.5)",
-"want": [
-"lch(20 120 10 / 0.5)"
-]
-},
-{
-"in": "oklch(20% 60% 10/0.5)",
-"want": [
-"oklch(0.2 0.24 10 / 0.5)"
-]
-},
-{
-"in": "oklch(calc(infinity) 0 0)",
-"want": [
-"oklch(1 0 0)"
-]
-},
-{
-"in": "oklch(calc(-infinity) 0 0)",
-"want": [
-"oklch(0 0 0)"
-]
-},
-{
-"in": "oklch(0.5 calc(infinity) 0)",
-"want": [
-"oklch(0.5 calc(infinity) 0)"
-]
-},
-{
-"in": "oklch(0.5 calc(-infinity) 0)",
-"want": [
-"oklch(0.5 0 0)"
-]
-},
-{
-"in": "oklch(0.5 0.1 calc(infinity))",
-"want": [
-"oklch(0.5 0.1 0)"
-]
-},
-{
-"in": "oklch(0.5 0.1 calc(-infinity))",
-"want": [
-"oklch(0.5 0.1 0)"
-]
-},
-{
-"in": "oklch(calc(NaN) 0 0)",
-"want": [
-"oklch(0 0 0)"
-]
-},
-{
-"in": "oklch(calc(0 / 0) 0 0)",
-"want": [
-"oklch(0 0 0)"
-]
-},
-{
-"in": "oklch(0.5 0.1 calc(0 / 0))",
-"want": [
-"oklch(0.5 0.1 0)"
-]
-},
-{
-"in": "oklch(0.5 0.1 calc(NaN))",
-"want": [
-"oklch(0.5 0.1 0)"
-]
-},
-{
-"in": "lab(calc(50 + (sign(1em - 10px) * 10)) 30 50 / 50%)",
-"want": [
-"lab(60 30 50 / 0.5)"
-]
-},
-{
-"in": "oklab(calc(0.5 + (sign(1em - 10px) * 0.1)) 0.3 0.5 / 50%)",
-"want": [
-"oklab(0.6 0.3 0.5 / 0.5)"
-]
-},
-{
-"in": "lab(60 30 50 / calc(50% + (sign(1em - 10px) * 10%)))",
-"want": [
-"lab(60 30 50 / 0.6)"
-]
-},
-{
-"in": "oklab(0.6 0.3 0.5 / calc(50% + (sign(1em - 10px) * 10%)))",
-"want": [
-"oklab(0.6 0.3 0.5 / 0.6)"
-]
-},
-{
-"in": "lch(calc(50 + (sign(1em - 10px) * 10)) 30 50deg / 50%)",
-"want": [
-"lch(60 30 50 / 0.5)"
-]
-},
-{
-"in": "oklch(calc(0.5 + (sign(1em - 10px) * 0.1)) 0.3 50deg / 50%)",
-"want": [
-"oklch(0.6 0.3 50 / 0.5)"
-]
-},
-{
-"in": "lch(60 30 50deg / calc(50% + (sign(1em - 10px) * 10%)))",
-"want": [
-"lch(60 30 50 / 0.6)"
-]
-},
-{
-"in": "oklch(0.6 0.3 50deg / calc(50% + (sign(1em - 10px) * 10%)))",
-"want": [
-"oklch(0.6 0.3 50 / 0.6)"
 ]
 }
 ],

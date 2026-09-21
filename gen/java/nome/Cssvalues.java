@@ -249,6 +249,11 @@ public final class Cssvalues {
         int at = nome.Port.cellsAt(toks, i + 1);
         return nameEq4(b, at, (at + nome.Port.cellsAt(toks, i + 2)) - 1, want, a, c, d, e);
     }
+    public static int fnNameIs5(byte[] b, nome.Port.Cells toks, int i, int a, int c, int d, int e, int f) {
+        // `fn-name-is` for a five-code-point name.
+        int at = nome.Port.cellsAt(toks, i + 1);
+        return nameEq5(b, at, (at + nome.Port.cellsAt(toks, i + 2)) - 1, a, c, d, e, f);
+    }
     public static int mulOne(int a, int b) {
         // `a * b / one`, rounded, for nonnegative `a` and `b`, without a
         // 64-bit intermediate.
@@ -2308,6 +2313,9 @@ public final class Cssvalues {
     public static int ckCurrent() {
         return 2;
     }
+    public static int ckSpace() {
+        return 3;
+    }
     public static int clamp255(int v) {
         if (v < 0) {
             return 0;
@@ -2493,6 +2501,18 @@ public final class Cssvalues {
     public static int cmHwb() {
         return 2;
     }
+    public static int cmLab() {
+        return 3;
+    }
+    public static int cmLch() {
+        return 4;
+    }
+    public static int cmOklab() {
+        return 5;
+    }
+    public static int cmOklch() {
+        return 6;
+    }
     public static int cmFirst() {
         return 1;
     }
@@ -2526,6 +2546,26 @@ public final class Cssvalues {
         nome.Port.cellsPush(out, c1);
         nome.Port.cellsPush(out, c2);
         return ckRgba();
+    }
+    public static int pushSpace(nome.Port.Cells out, int a, int mask, int space, int c0, int c1, int c2) {
+        // A colour in a space this build does not convert. The same nine
+        // cells, and the first three are NOT r, g and b -- see
+        // `ck-space`, which is what says so.
+        // 
+        // THE MASK MAY BE ZERO HERE, unlike `push-missing`'s. A lab
+        // colour is written from its own components whether or not one
+        // of them is missing, so the long answer is not the flag it is
+        // for sRGB -- the KIND is.
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, a);
+        nome.Port.cellsPush(out, mask);
+        nome.Port.cellsPush(out, space);
+        nome.Port.cellsPush(out, c0);
+        nome.Port.cellsPush(out, c1);
+        nome.Port.cellsPush(out, c2);
+        return ckSpace();
     }
     public static int commaAt(nome.Port.Cells toks, int i, int n) {
         // Past a comma, or -1. The LEGACY syntax uses them and the modern
@@ -2931,6 +2971,54 @@ public final class Cssvalues {
         }
         return 1;
     }
+    public static int nameEq5(byte[] b, int at, int end, int a, int c, int d, int e, int f) {
+        // The same as `name-eq4` for a name of exactly FIVE code points,
+        // which `oklab` and `oklch` are and nothing else in this file is.
+        // 
+        // A SEPARATE FUNCTION RATHER THAN A WIDER ONE: `name-eq4` has
+        // eleven callers and every one of them would have to grow an
+        // argument it has no use for. Five is the only other arity this
+        // file needs, so there are two functions and no variadic door.
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= 5) {
+                return 0;
+            }
+            int cp = fold(Csstokens.nameCp(b, j, end));
+            if (k == 0) {
+                if (cp != a) {
+                    return 0;
+                }
+            }
+            if (k == 1) {
+                if (cp != c) {
+                    return 0;
+                }
+            }
+            if (k == 2) {
+                if (cp != d) {
+                    return 0;
+                }
+            }
+            if (k == 3) {
+                if (cp != e) {
+                    return 0;
+                }
+            }
+            if (k == 4) {
+                if (cp != f) {
+                    return 0;
+                }
+            }
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        if (k != 5) {
+            return 0;
+        }
+        return 1;
+    }
     public static int matchingParen(nome.Port.Cells toks, int i, int n) {
         // The `)` that closes the function token at `i`, or -1.
         // 
@@ -3038,6 +3126,18 @@ public final class Cssvalues {
             }
             if (fnNameIs(b, toks, i, 3, 104, 119, 98, -1) == 1) {
                 return hwbFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+            }
+            if (fnNameIs(b, toks, i, 3, 108, 97, 98, -1) == 1) {
+                return labFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmLab());
+            }
+            if (fnNameIs(b, toks, i, 3, 108, 99, 104, -1) == 1) {
+                return labFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmLch());
+            }
+            if (fnNameIs5(b, toks, i, 111, 107, 108, 97, 98) == 1) {
+                return labFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmOklab());
+            }
+            if (fnNameIs5(b, toks, i, 111, 107, 108, 99, 104) == 1) {
+                return labFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cmOklch());
             }
             return ckNone();
         }
@@ -3505,6 +3605,199 @@ public final class Cssvalues {
         int room = one() - (w + bk);
         return clamp255(Lu.roundDiv((mulOne(pure, room) + w) * 255, one()));
     }
+    public static int labOk(int space) {
+        // Whether the space is one of the OK pair, whose ranges are a
+        // unit and four tenths rather than a hundred and a hundred and
+        // a quarter.
+        if (space == cmOklab()) {
+            return 1;
+        }
+        if (space == cmOklch()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int labPolar(int space) {
+        // Whether the third component is a HUE rather than a `b`.
+        if (space == cmLch()) {
+            return 1;
+        }
+        if (space == cmOklch()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int labMul(int v, int num, int den) {
+        // `v * num / den`, rounded half away from zero, THROUGH AN I64.
+        // 
+        // An rgb channel can clamp before it multiplies, because its
+        // range is closed -- `channel-from-percent` says so. A lab `a`
+        // has NO range, so `500%` is a legal thing to write and
+        // `500 * one * 5` is not an i32. The widening is the whole
+        // reason this is a function rather than an expression.
+        long p = ((long) v) * ((long) num);
+        long d = (long) den;
+        if (p < ((long) 0)) {
+            return (int) ((p - (d / ((long) 2))) / d);
+        }
+        return (int) ((p + (d / ((long) 2))) / d);
+    }
+    public static int labFloor(int v) {
+        // A chroma is clamped at zero BELOW AND NOT ABOVE:
+        // `lch(20 -20 0)` is `lch(20 0 0)` and `oklch(1 2.3 0)` keeps
+        // its 2.3.
+        if (v < 0) {
+            return 0;
+        }
+        return v;
+    }
+    public static int labLight(int v, int kind, int space) {
+        // `L`, clamped to its range. A percentage arrives at one per
+        // cent, so against a range of A HUNDRED it is already the
+        // number it means and lab and lch convert nothing; against a
+        // range of ONE it is divided by a hundred.
+        if (kind == -2) {
+            return 0;
+        }
+        if (labOk(space) == 1) {
+            if (kind == 1) {
+                return clampOne(Lu.roundDiv(v, 100));
+            }
+            return clampOne(v);
+        }
+        if (v < 0) {
+            return 0;
+        }
+        if (v > (100 * one())) {
+            return 100 * one();
+        }
+        return v;
+    }
+    public static int labAb(int v, int kind, int space) {
+        // `a` or `b`, which is NOT clamped -- `lab(50 -200 200)` stays.
+        // A percentage is against 125, which is five quarters, or
+        // against four tenths, which is one two-hundred-and-fiftieth.
+        if (kind == -2) {
+            return 0;
+        }
+        if (kind != 1) {
+            return v;
+        }
+        if (labOk(space) == 1) {
+            return labMul(v, 1, 250);
+        }
+        return labMul(v, 5, 4);
+    }
+    public static int labChroma(int v, int kind, int space) {
+        // `C`, against 150 or four tenths, and floored at zero.
+        if (kind == -2) {
+            return 0;
+        }
+        if (kind != 1) {
+            return labFloor(v);
+        }
+        if (labOk(space) == 1) {
+            return labFloor(labMul(v, 1, 250));
+        }
+        return labFloor(labMul(v, 3, 2));
+    }
+    public static int labThird(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n, int space) {
+        // The third component's VALUE: a hue for lch and oklch, a `b`
+        // for the other two.
+        if (labPolar(space) == 1) {
+            return hueOrZero(mprog, mops, mstack, mctx, b, toks, j, n);
+        }
+        return labAb(chanValue(mprog, mops, mstack, mctx, b, toks, j, n), chanSlot(mprog, mops, mstack, mctx, b, toks, j, n), space);
+    }
+    public static int labThirdSlot(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n, int space) {
+        // And its KIND, which for a hue is only the `none` question --
+        // an angle and a number are both hues and `hue-degrees` takes
+        // either.
+        if (labPolar(space) == 1) {
+            return hueSlot(b, toks, j);
+        }
+        return chanSlot(mprog, mops, mstack, mctx, b, toks, j, n);
+    }
+    public static int labFunction(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n, int space) {
+        // `lab()`, `lch()`, `oklab()` and `oklch()`. Answers `ck-space`
+        // and pushes the nine cells `push-space` describes.
+        int a1 = noSpace(toks, i, n);
+        if (a1 >= n) {
+            return ckNone();
+        }
+        int k1 = chanSlot(mprog, mops, mstack, mctx, b, toks, a1, n);
+        if (k1 == -1) {
+            return ckNone();
+        }
+        int c0 = labLight(chanValue(mprog, mops, mstack, mctx, b, toks, a1, n), k1, space);
+        int e1 = compEnd(toks, a1, n);
+        // NO COMMA FORM. These four arrived after the comma
+        // syntax was already legacy, so a comma is not an
+        // alternative spelling here -- it is a refusal.
+        if (commaAt(toks, e1, n) >= 0) {
+            return ckNone();
+        }
+        int a2 = nextChannel(toks, e1, n, -1, 0);
+        if (a2 < 0) {
+            return ckNone();
+        }
+        int k2 = chanSlot(mprog, mops, mstack, mctx, b, toks, a2, n);
+        if (k2 == -1) {
+            return ckNone();
+        }
+        int raw = chanValue(mprog, mops, mstack, mctx, b, toks, a2, n);
+        int e2 = compEnd(toks, a2, n);
+        if (commaAt(toks, e2, n) >= 0) {
+            return ckNone();
+        }
+        int c1 = labSecond(raw, k2, space);
+        int a3 = nextChannel(toks, e2, n, -1, 0);
+        if (a3 < 0) {
+            return ckNone();
+        }
+        int k3 = labThirdSlot(mprog, mops, mstack, mctx, b, toks, a3, n, space);
+        if (k3 == -1) {
+            return ckNone();
+        }
+        int c2 = labThird(mprog, mops, mstack, mctx, b, toks, a3, n, space);
+        // A REFUSED HUE IS -1 AND A NEGATIVE `b` IS
+        // ORDINARY, so the test is only for the polar
+        // pair. Applying it to all four refused
+        // `lab(50 0 -20)`, which is a colour.
+        if (labPolar(space) == 1) {
+            if (c2 < 0) {
+                return ckNone();
+            }
+        }
+        int e3 = compEnd(toks, a3, n);
+        if (commaAt(toks, e3, n) >= 0) {
+            return ckNone();
+        }
+        int alpha = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, -1);
+        if (alpha == -1) {
+            return ckNone();
+        }
+        int mask = (missingBit(k1, cmFirst()) + missingBit(k2, cmSecond())) + (missingBit(k3, cmThird()) + missingBit(alpha, cmAlpha()));
+        return pushSpace(out, alphaOrZero(alpha), mask, space, c0, c1, labZero(c2, k3));
+    }
+    public static int labZero(int v, int kind) {
+        // A missing third component carries nothing, the same rule
+        // `to-polar` states for a saturation -- and stated here rather
+        // than leaned on, since `hue-or-zero` answers zero for a
+        // `none` hue only because it was written to.
+        if (kind == -2) {
+            return 0;
+        }
+        return v;
+    }
+    public static int labSecond(int v, int kind, int space) {
+        // The second component: a chroma for the polar pair, an `a` for
+        // the other two.
+        if (labPolar(space) == 1) {
+            return labChroma(v, kind, space);
+        }
+        return labAb(v, kind, space);
+    }
     public static int probe(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
         // One number for the identity gate: the kind and all four channels
         // of whatever colour the caller's source is.
@@ -3516,6 +3809,15 @@ public final class Cssvalues {
         // caught by one line of output rather than by a corpus run the
         // other three targets cannot do.
         int k = parseColor(out, mprog, mops, mstack, mctx, b, toks);
+        // A COLOUR IN ANOTHER SPACE FOLDS ITS OWN CELLS. `ck-space`
+        // is a constant and would make a probe that proves nothing;
+        // the three components and the alpha are where the new
+        // arithmetic is -- an i64 multiply narrowed back to an i32,
+        // which is the one operation in this file where four
+        // languages could plausibly disagree.
+        if (k == ckSpace()) {
+            return (((((((k * 31) + nome.Port.cellsAt(out, 6)) * 31) + nome.Port.cellsAt(out, 7)) * 31) + nome.Port.cellsAt(out, 8)) * 31) + ((nome.Port.cellsAt(out, 3) * 31) + nome.Port.cellsAt(out, 4));
+        }
         if (k != ckRgba()) {
             return k;
         }

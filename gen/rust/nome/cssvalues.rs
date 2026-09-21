@@ -249,6 +249,11 @@ pub(crate) fn fn_name_is(b: &[u8], toks: &mut crate::port::Cells, i: i32, want: 
     let at: i32 = crate::port::cells_at(toks, i + 1);
     return name_eq4(b, at, (at + crate::port::cells_at(toks, i + 2)) - 1, want, a, c, d, e);
 }
+pub(crate) fn fn_name_is5(b: &[u8], toks: &mut crate::port::Cells, i: i32, a: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {
+    // `fn-name-is` for a five-code-point name.
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    return name_eq5(b, at, (at + crate::port::cells_at(toks, i + 2)) - 1, a, c, d, e, f);
+}
 pub(crate) fn mul_one(a: i32, b: i32) -> i32 {
     // `a * b / one`, rounded, for nonnegative `a` and `b`, without a
     // 64-bit intermediate.
@@ -2308,6 +2313,9 @@ pub fn ck_rgba() -> i32 {
 pub fn ck_current() -> i32 {
     return 2;
 }
+pub fn ck_space() -> i32 {
+    return 3;
+}
 pub(crate) fn clamp255(v: i32) -> i32 {
     if v < 0 {
         return 0;
@@ -2493,6 +2501,18 @@ pub fn cm_hsl() -> i32 {
 pub fn cm_hwb() -> i32 {
     return 2;
 }
+pub fn cm_lab() -> i32 {
+    return 3;
+}
+pub fn cm_lch() -> i32 {
+    return 4;
+}
+pub fn cm_oklab() -> i32 {
+    return 5;
+}
+pub fn cm_oklch() -> i32 {
+    return 6;
+}
 pub fn cm_first() -> i32 {
     return 1;
 }
@@ -2526,6 +2546,26 @@ pub(crate) fn push_missing(mut out: &mut crate::port::Cells, r: i32, g: i32, bl:
     crate::port::cells_push(out, c1);
     crate::port::cells_push(out, c2);
     return ck_rgba();
+}
+pub(crate) fn push_space(mut out: &mut crate::port::Cells, a: i32, mask: i32, space: i32, c0: i32, c1: i32, c2: i32) -> i32 {
+    // A colour in a space this build does not convert. The same nine
+    // cells, and the first three are NOT r, g and b -- see
+    // `ck-space`, which is what says so.
+    // 
+    // THE MASK MAY BE ZERO HERE, unlike `push-missing`'s. A lab
+    // colour is written from its own components whether or not one
+    // of them is missing, so the long answer is not the flag it is
+    // for sRGB -- the KIND is.
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, a);
+    crate::port::cells_push(out, mask);
+    crate::port::cells_push(out, space);
+    crate::port::cells_push(out, c0);
+    crate::port::cells_push(out, c1);
+    crate::port::cells_push(out, c2);
+    return ck_space();
 }
 pub(crate) fn comma_at(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
     // Past a comma, or -1. The LEGACY syntax uses them and the modern
@@ -2931,6 +2971,54 @@ pub(crate) fn name_eq4(b: &[u8], at: i32, end: i32, want: i32, a: i32, c: i32, d
     }
     return 1;
 }
+pub(crate) fn name_eq5(b: &[u8], at: i32, end: i32, a: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {
+    // The same as `name-eq4` for a name of exactly FIVE code points,
+    // which `oklab` and `oklch` are and nothing else in this file is.
+    // 
+    // A SEPARATE FUNCTION RATHER THAN A WIDER ONE: `name-eq4` has
+    // eleven callers and every one of them would have to grow an
+    // argument it has no use for. Five is the only other arity this
+    // file needs, so there are two functions and no variadic door.
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= 5 {
+            return 0;
+        }
+        let cp: i32 = fold(name_cp(b, j, end));
+        if k == 0 {
+            if cp != a {
+                return 0;
+            }
+        }
+        if k == 1 {
+            if cp != c {
+                return 0;
+            }
+        }
+        if k == 2 {
+            if cp != d {
+                return 0;
+            }
+        }
+        if k == 3 {
+            if cp != e {
+                return 0;
+            }
+        }
+        if k == 4 {
+            if cp != f {
+                return 0;
+            }
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != 5 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn matching_paren(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
     // The `)` that closes the function token at `i`, or -1.
     // 
@@ -3038,6 +3126,18 @@ pub fn parse_color_range(mut out: &mut crate::port::Cells, mut mprog: &mut crate
         }
         if fn_name_is(b, toks, i, 3, 104, 119, 98, -1) == 1 {
             return hwb_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+        }
+        if fn_name_is(b, toks, i, 3, 108, 97, 98, -1) == 1 {
+            return lab_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_lab());
+        }
+        if fn_name_is(b, toks, i, 3, 108, 99, 104, -1) == 1 {
+            return lab_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_lch());
+        }
+        if fn_name_is5(b, toks, i, 111, 107, 108, 97, 98) == 1 {
+            return lab_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_oklab());
+        }
+        if fn_name_is5(b, toks, i, 111, 107, 108, 99, 104) == 1 {
+            return lab_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, cm_oklch());
         }
         return ck_none();
     }
@@ -3505,6 +3605,199 @@ pub(crate) fn hwb_chan(w: i32, bk: i32, h: i32) -> i32 {
     let room: i32 = one() - (w + bk);
     return clamp255(round_div((mul_one(pure, room) + w) * 255, one()));
 }
+pub(crate) fn lab_ok(space: i32) -> i32 {
+    // Whether the space is one of the OK pair, whose ranges are a
+    // unit and four tenths rather than a hundred and a hundred and
+    // a quarter.
+    if space == cm_oklab() {
+        return 1;
+    }
+    if space == cm_oklch() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn lab_polar(space: i32) -> i32 {
+    // Whether the third component is a HUE rather than a `b`.
+    if space == cm_lch() {
+        return 1;
+    }
+    if space == cm_oklch() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn lab_mul(v: i32, num: i32, den: i32) -> i32 {
+    // `v * num / den`, rounded half away from zero, THROUGH AN I64.
+    // 
+    // An rgb channel can clamp before it multiplies, because its
+    // range is closed -- `channel-from-percent` says so. A lab `a`
+    // has NO range, so `500%` is a legal thing to write and
+    // `500 * one * 5` is not an i32. The widening is the whole
+    // reason this is a function rather than an expression.
+    let p: i64 = (v as i64) * (num as i64);
+    let d: i64 = den as i64;
+    if p < (0 as i64) {
+        return ((p - (d / (2 as i64))) / d) as i32;
+    }
+    return ((p + (d / (2 as i64))) / d) as i32;
+}
+pub(crate) fn lab_floor(v: i32) -> i32 {
+    // A chroma is clamped at zero BELOW AND NOT ABOVE:
+    // `lch(20 -20 0)` is `lch(20 0 0)` and `oklch(1 2.3 0)` keeps
+    // its 2.3.
+    if v < 0 {
+        return 0;
+    }
+    return v;
+}
+pub(crate) fn lab_light(v: i32, kind: i32, space: i32) -> i32 {
+    // `L`, clamped to its range. A percentage arrives at one per
+    // cent, so against a range of A HUNDRED it is already the
+    // number it means and lab and lch convert nothing; against a
+    // range of ONE it is divided by a hundred.
+    if kind == -2 {
+        return 0;
+    }
+    if lab_ok(space) == 1 {
+        if kind == 1 {
+            return clamp_one(round_div(v, 100));
+        }
+        return clamp_one(v);
+    }
+    if v < 0 {
+        return 0;
+    }
+    if v > (100 * one()) {
+        return 100 * one();
+    }
+    return v;
+}
+pub(crate) fn lab_ab(v: i32, kind: i32, space: i32) -> i32 {
+    // `a` or `b`, which is NOT clamped -- `lab(50 -200 200)` stays.
+    // A percentage is against 125, which is five quarters, or
+    // against four tenths, which is one two-hundred-and-fiftieth.
+    if kind == -2 {
+        return 0;
+    }
+    if kind != 1 {
+        return v;
+    }
+    if lab_ok(space) == 1 {
+        return lab_mul(v, 1, 250);
+    }
+    return lab_mul(v, 5, 4);
+}
+pub(crate) fn lab_chroma(v: i32, kind: i32, space: i32) -> i32 {
+    // `C`, against 150 or four tenths, and floored at zero.
+    if kind == -2 {
+        return 0;
+    }
+    if kind != 1 {
+        return lab_floor(v);
+    }
+    if lab_ok(space) == 1 {
+        return lab_floor(lab_mul(v, 1, 250));
+    }
+    return lab_floor(lab_mul(v, 3, 2));
+}
+pub(crate) fn lab_third(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32, space: i32) -> i32 {
+    // The third component's VALUE: a hue for lch and oklch, a `b`
+    // for the other two.
+    if lab_polar(space) == 1 {
+        return hue_or_zero(mprog, mops, mstack, mctx, b, toks, j, n);
+    }
+    return lab_ab(chan_value(mprog, mops, mstack, mctx, b, toks, j, n), chan_slot(mprog, mops, mstack, mctx, b, toks, j, n), space);
+}
+pub(crate) fn lab_third_slot(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32, space: i32) -> i32 {
+    // And its KIND, which for a hue is only the `none` question --
+    // an angle and a number are both hues and `hue-degrees` takes
+    // either.
+    if lab_polar(space) == 1 {
+        return hue_slot(b, toks, j);
+    }
+    return chan_slot(mprog, mops, mstack, mctx, b, toks, j, n);
+}
+pub fn lab_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, space: i32) -> i32 {
+    // `lab()`, `lch()`, `oklab()` and `oklch()`. Answers `ck-space`
+    // and pushes the nine cells `push-space` describes.
+    let a1: i32 = no_space(toks, i, n);
+    if a1 >= n {
+        return ck_none();
+    }
+    let k1: i32 = chan_slot(mprog, mops, mstack, mctx, b, toks, a1, n);
+    if k1 == -1 {
+        return ck_none();
+    }
+    let c0: i32 = lab_light(chan_value(mprog, mops, mstack, mctx, b, toks, a1, n), k1, space);
+    let e1: i32 = comp_end(toks, a1, n);
+    // NO COMMA FORM. These four arrived after the comma
+    // syntax was already legacy, so a comma is not an
+    // alternative spelling here -- it is a refusal.
+    if comma_at(toks, e1, n) >= 0 {
+        return ck_none();
+    }
+    let a2: i32 = next_channel(toks, e1, n, -1, 0);
+    if a2 < 0 {
+        return ck_none();
+    }
+    let k2: i32 = chan_slot(mprog, mops, mstack, mctx, b, toks, a2, n);
+    if k2 == -1 {
+        return ck_none();
+    }
+    let raw: i32 = chan_value(mprog, mops, mstack, mctx, b, toks, a2, n);
+    let e2: i32 = comp_end(toks, a2, n);
+    if comma_at(toks, e2, n) >= 0 {
+        return ck_none();
+    }
+    let c1: i32 = lab_second(raw, k2, space);
+    let a3: i32 = next_channel(toks, e2, n, -1, 0);
+    if a3 < 0 {
+        return ck_none();
+    }
+    let k3: i32 = lab_third_slot(mprog, mops, mstack, mctx, b, toks, a3, n, space);
+    if k3 == -1 {
+        return ck_none();
+    }
+    let c2: i32 = lab_third(mprog, mops, mstack, mctx, b, toks, a3, n, space);
+    // A REFUSED HUE IS -1 AND A NEGATIVE `b` IS
+    // ORDINARY, so the test is only for the polar
+    // pair. Applying it to all four refused
+    // `lab(50 0 -20)`, which is a colour.
+    if lab_polar(space) == 1 {
+        if c2 < 0 {
+            return ck_none();
+        }
+    }
+    let e3: i32 = comp_end(toks, a3, n);
+    if comma_at(toks, e3, n) >= 0 {
+        return ck_none();
+    }
+    let alpha: i32 = tail_alpha(mprog, mops, mstack, mctx, b, toks, e3, n, -1);
+    if alpha == -1 {
+        return ck_none();
+    }
+    let mask: i32 = (missing_bit(k1, cm_first()) + missing_bit(k2, cm_second())) + (missing_bit(k3, cm_third()) + missing_bit(alpha, cm_alpha()));
+    return push_space(out, alpha_or_zero(alpha), mask, space, c0, c1, lab_zero(c2, k3));
+}
+pub(crate) fn lab_zero(v: i32, kind: i32) -> i32 {
+    // A missing third component carries nothing, the same rule
+    // `to-polar` states for a saturation -- and stated here rather
+    // than leaned on, since `hue-or-zero` answers zero for a
+    // `none` hue only because it was written to.
+    if kind == -2 {
+        return 0;
+    }
+    return v;
+}
+pub(crate) fn lab_second(v: i32, kind: i32, space: i32) -> i32 {
+    // The second component: a chroma for the polar pair, an `a` for
+    // the other two.
+    if lab_polar(space) == 1 {
+        return lab_chroma(v, kind, space);
+    }
+    return lab_ab(v, kind, space);
+}
 pub fn probe(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // One number for the identity gate: the kind and all four channels
     // of whatever colour the caller's source is.
@@ -3516,6 +3809,15 @@ pub fn probe(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cell
     // caught by one line of output rather than by a corpus run the
     // other three targets cannot do.
     let k: i32 = parse_color(out, mprog, mops, mstack, mctx, b, toks);
+    // A COLOUR IN ANOTHER SPACE FOLDS ITS OWN CELLS. `ck-space`
+    // is a constant and would make a probe that proves nothing;
+    // the three components and the alpha are where the new
+    // arithmetic is -- an i64 multiply narrowed back to an i32,
+    // which is the one operation in this file where four
+    // languages could plausibly disagree.
+    if k == ck_space() {
+        return (((((((k * 31) + crate::port::cells_at(out, 6)) * 31) + crate::port::cells_at(out, 7)) * 31) + crate::port::cells_at(out, 8)) * 31) + ((crate::port::cells_at(out, 3) * 31) + crate::port::cells_at(out, 4));
+    }
     if k != ck_rgba() {
         return k;
     }
