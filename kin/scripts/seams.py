@@ -1,0 +1,140 @@
+"""Does the host hand kin an arena that was never filled?
+
+Two bugs in two days had the same shape, and neither gate saw either: a kin
+module that is right, a host that is right, and a seam between them nobody
+asked about.
+
+  * `:defined` was asked against `port.NewCells()` -- an EMPTY registry -- so
+    every custom element read as undefined however it was registered, and
+    `x-card:not(:defined)` hid a card the engine had just expanded (D514).
+  * The staleness rule read `was` out of the registry comment the engine had
+    just prepended, so every token matched itself (D515).
+
+The first is what this finds. A kin parameter that is not `^:mut` is one the
+callee READS, so handing it an arena nothing ever put anything into is either
+a mistake or a placeholder -- and the two are indistinguishable from the call
+site, which is exactly why one sat there unnoticed.
+
+WHY A CHECKER AND NOT A ROW: a row can only ask about a seam somebody thought
+of. There are some six hundred kin entry points and the host reaches a large
+number of them; this asks about all of them at once and costs nothing to keep
+asking.
+
+SCOPED TO A FUNCTION BODY, because a name is. The first draft matched names
+across a whole file and reported `reg` in the expansion driver -- a different
+`reg`, filled by a helper -- because the cascade's `reg` two hundred lines
+away happened to share the spelling.
+"""
+
+import glob
+import os
+import re
+import sys
+
+KIN = "kin/*.kin"
+HOSTS = "host/go/**/*.go"
+
+DEFN = re.compile(
+    r"\(defn\s+\^:pub\s+\^I32\s+([a-z0-9\-?*/+]+)\s*\[(.*?)\]", re.S)
+PARAM = re.compile(
+    r"(\^:mut\s+)?\^(?:I32|I64|Blob|Cells|Sink)\s+([a-z0-9\-?*]+)")
+CALL = re.compile(r"\b(\w+)\.([A-Z]\w+)\(")
+FUNC = re.compile(r"^func\s", re.M)
+FRESH = re.compile(r"\b(\w+)\s*:?=\s*port\.NewCells\(\)")
+WROTE = re.compile(r"port\.Cells(?:Push|Set|Drop)\((\w+)")
+
+
+def kin_params():
+    """Every public kin entry point, as a Go name to its parameter list."""
+    out = {}
+    for path in sorted(glob.glob(KIN)):
+        src = open(path).read()
+        for m in DEFN.finditer(src):
+            name, sig = m.group(1), m.group(2)
+            ps = [(p.group(2), bool(p.group(1))) for p in PARAM.finditer(sig)]
+            go = "".join(w.capitalize() for w in name.split("-"))
+            out[go] = (os.path.basename(path), name, ps)
+    return out
+
+
+def args_at(src, end):
+    """The argument list of a call whose open paren ends at `end`."""
+    i, depth = end, 1
+    while i < len(src) and depth:
+        if src[i] == "(":
+            depth += 1
+        elif src[i] == ")":
+            depth -= 1
+        i += 1
+    inner, parts, d, cur = src[end:i - 1], [], 0, ""
+    for ch in inner:
+        if ch in "([{":
+            d += 1
+        if ch in ")]}":
+            d -= 1
+        if ch == "," and d == 0:
+            parts.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        parts.append(cur.strip())
+    return parts
+
+
+def bodies(src):
+    """Each top-level func body, with the line it starts on."""
+    starts = [m.start() for m in FUNC.finditer(src)]
+    for n, s in enumerate(starts):
+        e = starts[n + 1] if n + 1 < len(starts) else len(src)
+        yield src[:s].count("\n") + 1, src[s:e]
+
+
+def main():
+    params = kin_params()
+    found = []
+    files = sorted(glob.glob(HOSTS, recursive=True))
+    for path in files:
+        src = open(path).read()
+        for base, body in bodies(src):
+            fresh = set(FRESH.findall(body))
+            if not fresh:
+                continue
+            filled = set(WROTE.findall(body))
+            # A name handed to a `^:mut` parameter is one the callee fills.
+            for m in CALL.finditer(body):
+                fn = m.group(2)
+                if fn not in params:
+                    continue
+                ps = params[fn][2]
+                for i, a in enumerate(args_at(body, m.end())):
+                    if i < len(ps) and ps[i][1] and a in fresh:
+                        filled.add(a)
+            suspect = fresh - filled
+            if not suspect:
+                continue
+            for m in CALL.finditer(body):
+                fn = m.group(2)
+                if fn not in params:
+                    continue
+                kfile, kname, ps = params[fn]
+                for i, a in enumerate(args_at(body, m.end())):
+                    if i >= len(ps) or ps[i][1] or a not in suspect:
+                        continue
+                    found.append((path, base + body[:m.start()].count("\n"),
+                                  a, fn, i, ps[i][0], kfile, kname))
+    for path, line, var, fn, i, pname, kfile, kname in found:
+        print("  FAIL %s:%d" % (path, line))
+        print("    `%s` is an arena nothing fills, and %s reads it as `%s`"
+              % (var, fn, pname))
+        print("    (%s/%s, parameter %d, not `^:mut`)" % (kfile, kname, i))
+    print("  %d host files, %d kin entry points, %d seams%s"
+          % (len(files), len(params), len(found),
+             "" if found else " -- none handed an empty arena"))
+    if found:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    main()

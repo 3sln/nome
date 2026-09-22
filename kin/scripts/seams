@@ -1,0 +1,13 @@
+#!/bin/sh
+# Does the host hand kin an arena that was never filled?
+#
+#     kin/scripts/seams
+#
+# A gate: it exits non-zero on any seam it finds. `kin/scripts/seams.py` says
+# which two bugs had this shape and why a checker rather than a row.
+
+set -e
+cd "$(dirname "$0")/../.."
+
+command -v python3 > /dev/null || { echo "  SKIP python3 not on PATH"; exit 0; }
+exec python3 kin/scripts/seams.py
