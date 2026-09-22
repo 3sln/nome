@@ -809,7 +809,7 @@ func WhichWide(b []byte, toks *port.Cells, t int32) int32 {
 	return -1
 }
 
-func WhichWideOn(b []byte, toks *port.Cells, t int32, prop int32, colorProp int32) int32 {
+func WhichWideOn(b []byte, toks *port.Cells, t int32, prop int32) int32 {
 	// WHICH CSS-wide keyword the token at `t` is when it is written
 	// on `prop`, or -1. The five are the five wherever they appear;
 	// the sixth word is `currentcolor`, and it counts only on
@@ -838,7 +838,7 @@ func WhichWideOn(b []byte, toks *port.Cells, t int32, prop int32, colorProp int3
 	if w >= 0 {
 		return w
 	}
-	if prop != colorProp {
+	if prop != propname.RowColor() {
 		return -1
 	}
 	if port.CellsAt(toks, t) != csstokens.CtIdent() {
@@ -851,7 +851,7 @@ func WhichWideOn(b []byte, toks *port.Cells, t int32, prop int32, colorProp int3
 	return -1
 }
 
-func DeclWide(b []byte, toks *port.Cells, from int32, to int32, prop int32, colorProp int32) int32 {
+func DeclWide(b []byte, toks *port.Cells, from int32, to int32, prop int32) int32 {
 	// WHICH CSS-wide keyword one declaration's whole value is, or -1
 	// for an ordinary value. The cascade stores the answer once, when
 	// the row is added, so this is the only place that reads the bytes
@@ -900,7 +900,7 @@ func DeclWide(b []byte, toks *port.Cells, from int32, to int32, prop int32, colo
 	if count != 1 {
 		return -1
 	}
-	return WhichWideOn(b, toks, first, prop, colorProp)
+	return WhichWideOn(b, toks, first, prop)
 }
 
 func nameIs(b []byte, toks *port.Cells, t int32, off int32, size int32) int32 {

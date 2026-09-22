@@ -67,7 +67,8 @@ public static class Shorthand {
     }
     internal static int Fits(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int lh, int at, int want) {
         // Can longhand `lh`'s own grammar consume components `at` up to
-        // `want` -- no more and no fewer?
+        // `want` -- no more and no fewer? 1 for yes, 0 for no, and -1 for
+        // CANNOT SAY.
         // 
         // THE MATCHER ALREADY ANSWERS THIS. `match-node` replaces a SET of
         // input positions with the set reachable from it, so starting it
@@ -75,11 +76,23 @@ public static class Shorthand {
         // back is the entire question. `check-value` asks the same thing
         // from position nought about the whole value.
         // 
-        // AN UNCHECKED TERMINAL IS A NO. `flags` comes back set when the
-        // grammar reached a type nome cannot decide, and a run that
-        // MIGHT belong to this longhand is not a run that does -- the
-        // whole expansion is refused rather than guessed, which is the
-        // same answer `vr-unknown` gets everywhere else.
+        // AN UNCHECKED TERMINAL IS NOT A NO, IT IS A CANNOT SAY. `flags`
+        // comes back set when the grammar reached a type nome cannot
+        // decide, and a run that MIGHT belong to this longhand changes
+        // HOW MANY READINGS THERE ARE -- which is the thing being
+        // counted, so it poisons the whole expansion rather than ruling
+        // the longhand out.
+        // 
+        // A REACHED POSITION STILL WINS, which is the order `check-value`
+        // reads the same two answers in: if `want` came back then a
+        // DEFINITE match exists and whatever was uncertain was on some
+        // other path. NO ROW IN THE CORPUS REACHES EITHER TODAY -- the
+        // seven unchecked terminals are `attr-name`, `attr-unit`,
+        // `autospace`, `intrinsic-size-keyword`, `syntax`, `x` and `y`,
+        // and none of the eleven `||` shorthands has a longhand whose
+        // grammar reaches one. Swapping the two tests turns nothing red.
+        // It is written this way round because the other way is wrong
+        // the moment one of them does.
         int entry = Grammar.PropGrammar[lh];
         if (entry < 0) {
             return 0;
@@ -90,9 +103,6 @@ public static class Shorthand {
         nome.Port.CellsPush(flags, 0);
         nome.Port.CellsPush(work, at);
         int got = Values.MatchNode(work, accs, 1, vals, n, b, toks, Grammar.GramEntries[entry * 4 + 3], flags, mprog, mops, mstack, mctx, -1);
-        if (nome.Port.CellsAt(flags, 0) == 1) {
-            return 0;
-        }
         int @base = nome.Port.CellsLen(work) - got;
         int i = 0;
         while (i < got) {
@@ -100,6 +110,9 @@ public static class Shorthand {
                 return 1;
             }
             i += 1;
+        }
+        if (nome.Port.CellsAt(flags, 0) == 1) {
+            return -1;
         }
         return 0;
     }
@@ -120,6 +133,10 @@ public static class Shorthand {
         // IT TERMINATES because every step consumes at least one
         // component and marks one more longhand used, and there are at
         // most five of each.
+        // 
+        // AND A CANNOT SAY FROM THE MATCHER IS ANSWERED "more than one",
+        // which is the refusal: nome does not know how many readings
+        // there are, so it does not get to pick one.
         if (at == n) {
             return 1;
         }
@@ -130,7 +147,11 @@ public static class Shorthand {
                 int lh = Propname.LonghandAt(prop, k);
                 int end = at + 1;
                 while (end <= n) {
-                    if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end) == 1) {
+                    int ok = Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end);
+                    if (ok < 0) {
+                        return 2;
+                    }
+                    if (ok == 1) {
                         int sub = Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, used | BitOf(k), got);
                         if (sub > 0) {
                             if (total == 0) {
@@ -177,6 +198,67 @@ public static class Shorthand {
         Sheet.DropDecl(rules, decls, d);
         return head;
     }
+    internal static int ListStyleRule(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int nk, nome.Port.Cells got) {
+        // THE ONE SENTENCE css-lists HAS THAT THE GRAMMAR DOES NOT, and
+        // the only per-property rule in this file: a value of `none` for
+        // `list-style` sets BOTH `list-style-type` and `list-style-image`
+        // to `none`. Answers 1 when it settled the expansion.
+        // 
+        // WHY IT IS NEEDED AT ALL: `none` is a `<'list-style-type'>` and
+        // it is a `<'list-style-image'>`, so the generic search finds two
+        // readings and they differ in what the OTHER longhand gets --
+        // under one, `list-style-type` is left at `disc`. The grammar
+        // cannot choose; the spec does.
+        // 
+        // IT IS WRITTEN AS THE SPEC'S SENTENCE AND NOT AS A TIE-BREAK.
+        // The search is re-run with `list-style-image` RULED OUT, which
+        // is what forces the `none` onto the type; and then the image is
+        // given the same run back, but only if the image's own grammar
+        // accepts it -- so `list-style: disc` leaves the image alone and
+        // only a value both could have taken goes to both.
+        // 
+        // ONLY WHEN THE GENERIC SEARCH WAS AMBIGUOUS. `list-style:
+        // url(x) none` has one reading and never reaches here.
+        if (prop != Propname.RowListStyle()) {
+            return 0;
+        }
+        int img = -1;
+        int k = 0;
+        while (k < nk) {
+            if (Propname.LonghandAt(prop, k) == Propname.RowListStyleImage()) {
+                img = k;
+            }
+            k += 1;
+        }
+        if (img < 0) {
+            return 0;
+        }
+        int i = 0;
+        while (i < (nk * 2)) {
+            nome.Port.CellsSet(got, i, -1);
+            i += 1;
+        }
+        if (Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, BitOf(img), got) != 1) {
+            return 0;
+        }
+        int lh = Propname.LonghandAt(prop, img);
+        int j = 0;
+        while (j < nk) {
+            if (j != img) {
+                int p = nome.Port.CellsAt(got, j * 2);
+                int q = nome.Port.CellsAt(got, (j * 2) + 1);
+                if (p >= 0) {
+                    if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) == 1) {
+                        nome.Port.CellsSet(got, img * 2, p);
+                        nome.Port.CellsSet(got, (img * 2) + 1, q);
+                        return 1;
+                    }
+                }
+            }
+            j += 1;
+        }
+        return 1;
+    }
     internal static int ExpandAny(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d, int prop, int nk, int n) {
         // One `||` shorthand spread over its longhands, or -1 when there
         // is not exactly one way to do it.
@@ -187,7 +269,9 @@ public static class Shorthand {
             i += 1;
         }
         if (Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1) {
-            return -1;
+            if (ListStyleRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got) != 1) {
+                return -1;
+            }
         }
         int name = Sheet.DeclAt(decls, d, Sheet.DfName());
         int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());

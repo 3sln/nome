@@ -155,6 +155,18 @@ func InitialChar(i int32) int32 {
 	return props.InitialBytes[i]
 }
 
+func RowColor() int32 {
+	return props.PropColor()
+}
+
+func RowListStyle() int32 {
+	return props.PropListStyle()
+}
+
+func RowListStyleImage() int32 {
+	return props.PropListStyleImage()
+}
+
 func ShNone() int32 {
 	return 0
 }

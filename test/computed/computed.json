@@ -1024,7 +1024,7 @@
    "vh": 38400
   },
   {
-   "name": "an ambiguous `||` value is left alone",
+   "name": "list-style: none sets BOTH the type and the image",
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
@@ -1035,7 +1035,65 @@
    ],
    "on": "c",
    "want": {
-    "list-style-type": "disc"
+    "list-style-type": "none",
+    "list-style-image": "none",
+    "list-style-position": "outside"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and it still sets both beside another component",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { list-style: none inside }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "list-style-type": "none",
+    "list-style-image": "none",
+    "list-style-position": "inside"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a list-style value only one longhand takes goes only there",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { list-style-image: url(x.png); list-style: square }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "list-style-type": "square",
+    "list-style-image": "none"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and the rule does not fire when there is nothing ambiguous",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { list-style: square inside }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "list-style-type": "square",
+    "list-style-position": "inside",
+    "list-style-image": "none"
    },
    "vw": 51200,
    "vh": 38400

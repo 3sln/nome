@@ -1104,3 +1104,12 @@ pub static LONGHAND_ROWS: [i32; 252] = [
     387, 392, 391, 410, 411, 412, 413, 414, 415, 416, 428, 432, 430, 437, 435, 458,
     459, 452, 455, 454, 453, 457, 456, 468, 469, 470, 471, 467
 ];
+pub fn prop_color() -> i32 {
+    return 114;
+}
+pub fn prop_list_style() -> i32 {
+    return 259;
+}
+pub fn prop_list_style_image() -> i32 {
+    return 260;
+}

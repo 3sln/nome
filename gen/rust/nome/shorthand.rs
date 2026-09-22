@@ -68,7 +68,8 @@ pub(crate) fn bit_of(k: i32) -> i32 {
 }
 pub(crate) fn fits(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, lh: i32, at: i32, want: i32) -> i32 {
     // Can longhand `lh`'s own grammar consume components `at` up to
-    // `want` -- no more and no fewer?
+    // `want` -- no more and no fewer? 1 for yes, 0 for no, and -1 for
+    // CANNOT SAY.
     // 
     // THE MATCHER ALREADY ANSWERS THIS. `match-node` replaces a SET of
     // input positions with the set reachable from it, so starting it
@@ -76,11 +77,23 @@ pub(crate) fn fits(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
     // back is the entire question. `check-value` asks the same thing
     // from position nought about the whole value.
     // 
-    // AN UNCHECKED TERMINAL IS A NO. `flags` comes back set when the
-    // grammar reached a type nome cannot decide, and a run that
-    // MIGHT belong to this longhand is not a run that does -- the
-    // whole expansion is refused rather than guessed, which is the
-    // same answer `vr-unknown` gets everywhere else.
+    // AN UNCHECKED TERMINAL IS NOT A NO, IT IS A CANNOT SAY. `flags`
+    // comes back set when the grammar reached a type nome cannot
+    // decide, and a run that MIGHT belong to this longhand changes
+    // HOW MANY READINGS THERE ARE -- which is the thing being
+    // counted, so it poisons the whole expansion rather than ruling
+    // the longhand out.
+    // 
+    // A REACHED POSITION STILL WINS, which is the order `check-value`
+    // reads the same two answers in: if `want` came back then a
+    // DEFINITE match exists and whatever was uncertain was on some
+    // other path. NO ROW IN THE CORPUS REACHES EITHER TODAY -- the
+    // seven unchecked terminals are `attr-name`, `attr-unit`,
+    // `autospace`, `intrinsic-size-keyword`, `syntax`, `x` and `y`,
+    // and none of the eleven `||` shorthands has a longhand whose
+    // grammar reaches one. Swapping the two tests turns nothing red.
+    // It is written this way round because the other way is wrong
+    // the moment one of them does.
     let entry: i32 = PROP_GRAMMAR[(lh) as usize];
     if entry < 0 {
         return 0;
@@ -91,9 +104,6 @@ pub(crate) fn fits(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
     crate::port::cells_push(flags, 0);
     crate::port::cells_push(work, at);
     let got: i32 = match_node(work, accs, 1, vals, n, b, toks, GRAM_ENTRIES[(entry * 4 + 3) as usize], flags, mprog, mops, mstack, mctx, -1);
-    if crate::port::cells_at(flags, 0) == 1 {
-        return 0;
-    }
     let base: i32 = crate::port::cells_len(work) - got;
     let mut i: i32 = 0;
     while i < got {
@@ -101,6 +111,9 @@ pub(crate) fn fits(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
             return 1;
         }
         i += 1;
+    }
+    if crate::port::cells_at(flags, 0) == 1 {
+        return -1;
     }
     return 0;
 }
@@ -121,6 +134,10 @@ pub(crate) fn solve(mut work: &mut crate::port::Cells, mut accs: &mut crate::por
     // IT TERMINATES because every step consumes at least one
     // component and marks one more longhand used, and there are at
     // most five of each.
+    // 
+    // AND A CANNOT SAY FROM THE MATCHER IS ANSWERED "more than one",
+    // which is the refusal: nome does not know how many readings
+    // there are, so it does not get to pick one.
     if at == n {
         return 1;
     }
@@ -131,7 +148,11 @@ pub(crate) fn solve(mut work: &mut crate::port::Cells, mut accs: &mut crate::por
             let lh: i32 = longhand_at(prop, k);
             let mut end: i32 = at + 1;
             while end <= n {
-                if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end) == 1 {
+                let ok: i32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end);
+                if ok < 0 {
+                    return 2;
+                }
+                if ok == 1 {
                     let sub: i32 = solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, used | bit_of(k), got);
                     if sub > 0 {
                         if total == 0 {
@@ -178,6 +199,67 @@ pub(crate) fn spread_empty(mut rules: &mut crate::port::Cells, mut decls: &mut c
     drop_decl(rules, decls, d);
     return head;
 }
+pub(crate) fn list_style_rule(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, prop: i32, nk: i32, mut got: &mut crate::port::Cells) -> i32 {
+    // THE ONE SENTENCE css-lists HAS THAT THE GRAMMAR DOES NOT, and
+    // the only per-property rule in this file: a value of `none` for
+    // `list-style` sets BOTH `list-style-type` and `list-style-image`
+    // to `none`. Answers 1 when it settled the expansion.
+    // 
+    // WHY IT IS NEEDED AT ALL: `none` is a `<'list-style-type'>` and
+    // it is a `<'list-style-image'>`, so the generic search finds two
+    // readings and they differ in what the OTHER longhand gets --
+    // under one, `list-style-type` is left at `disc`. The grammar
+    // cannot choose; the spec does.
+    // 
+    // IT IS WRITTEN AS THE SPEC'S SENTENCE AND NOT AS A TIE-BREAK.
+    // The search is re-run with `list-style-image` RULED OUT, which
+    // is what forces the `none` onto the type; and then the image is
+    // given the same run back, but only if the image's own grammar
+    // accepts it -- so `list-style: disc` leaves the image alone and
+    // only a value both could have taken goes to both.
+    // 
+    // ONLY WHEN THE GENERIC SEARCH WAS AMBIGUOUS. `list-style:
+    // url(x) none` has one reading and never reaches here.
+    if prop != row_list_style() {
+        return 0;
+    }
+    let mut img: i32 = -1;
+    let mut k: i32 = 0;
+    while k < nk {
+        if longhand_at(prop, k) == row_list_style_image() {
+            img = k;
+        }
+        k += 1;
+    }
+    if img < 0 {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < (nk * 2) {
+        crate::port::cells_set(got, i, -1);
+        i += 1;
+    }
+    if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, bit_of(img), got) != 1 {
+        return 0;
+    }
+    let lh: i32 = longhand_at(prop, img);
+    let mut j: i32 = 0;
+    while j < nk {
+        if j != img {
+            let p: i32 = crate::port::cells_at(got, j * 2);
+            let q: i32 = crate::port::cells_at(got, (j * 2) + 1);
+            if p >= 0 {
+                if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) == 1 {
+                    crate::port::cells_set(got, img * 2, p);
+                    crate::port::cells_set(got, (img * 2) + 1, q);
+                    return 1;
+                }
+            }
+        }
+        j += 1;
+    }
+    return 1;
+}
 pub(crate) fn expand_any(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, mut got: &mut crate::port::Cells, d: i32, prop: i32, nk: i32, n: i32) -> i32 {
     // One `||` shorthand spread over its longhands, or -1 when there
     // is not exactly one way to do it.
@@ -188,7 +270,9 @@ pub(crate) fn expand_any(mut rules: &mut crate::port::Cells, mut decls: &mut cra
         i += 1;
     }
     if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1 {
-        return -1;
+        if list_style_rule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got) != 1 {
+            return -1;
+        }
     }
     let name: i32 = decl_at(decls, d, df_name());
     let imp: i32 = decl_at(decls, d, df_important());

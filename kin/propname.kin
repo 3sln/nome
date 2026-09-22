@@ -16,7 +16,8 @@
                                cells-drop]]
             [nome.csstokens :refer [ct-ident name-cp name-next]]
             [nome.props :refer [prop-byte prop-at prop-count initial-byte
-                                longhand-row]]
+                                longhand-row prop-color prop-list-style
+                                prop-list-style-image]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot]]))
 
@@ -118,6 +119,19 @@
 
 (defn ^:pub ^I32 initial-char [^I32 i]
   (return (initial-byte 0 i)))
+
+;; ----------------------------------------------------- the rows by name
+;;
+;; A few rules in kin are about ONE property -- `currentcolor` means something
+;; different on `color`, and css-lists has a sentence about `none` in
+;; `list-style` that no grammar carries -- and kin has no string literal to
+;; look a row up with. `properties.py` emits them by name, so the numbers stay
+;; a derived fact rather than a typed one; these re-export them so a caller
+;; needs only this namespace.
+
+(defn ^:pub ^I32 row-color [] (return (prop-color)))
+(defn ^:pub ^I32 row-list-style [] (return (prop-list-style)))
+(defn ^:pub ^I32 row-list-style-image [] (return (prop-list-style-image)))
 
 (defn ^:pub ^I32 sh-none [] (return 0))
 (defn ^:pub ^I32 sh-box [] (return 1))

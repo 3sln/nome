@@ -730,7 +730,7 @@ pub fn which_wide(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
     }
     return -1;
 }
-pub fn which_wide_on(b: &[u8], toks: &mut crate::port::Cells, t: i32, prop: i32, color_prop: i32) -> i32 {
+pub fn which_wide_on(b: &[u8], toks: &mut crate::port::Cells, t: i32, prop: i32) -> i32 {
     // WHICH CSS-wide keyword the token at `t` is when it is written
     // on `prop`, or -1. The five are the five wherever they appear;
     // the sixth word is `currentcolor`, and it counts only on
@@ -759,7 +759,7 @@ pub fn which_wide_on(b: &[u8], toks: &mut crate::port::Cells, t: i32, prop: i32,
     if w >= 0 {
         return w;
     }
-    if prop != color_prop {
+    if prop != row_color() {
         return -1;
     }
     if crate::port::cells_at(toks, t) != ct_ident() {
@@ -771,7 +771,7 @@ pub fn which_wide_on(b: &[u8], toks: &mut crate::port::Cells, t: i32, prop: i32,
     }
     return -1;
 }
-pub fn decl_wide(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, prop: i32, color_prop: i32) -> i32 {
+pub fn decl_wide(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, prop: i32) -> i32 {
     // WHICH CSS-wide keyword one declaration's whole value is, or -1
     // for an ordinary value. The cascade stores the answer once, when
     // the row is added, so this is the only place that reads the bytes
@@ -820,7 +820,7 @@ pub fn decl_wide(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, pr
     if count != 1 {
         return -1;
     }
-    return which_wide_on(b, toks, first, prop, color_prop);
+    return which_wide_on(b, toks, first, prop);
 }
 pub(crate) fn name_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, off: i32, size: i32) -> i32 {
     // A token's name against a span of the grammar's name blob,

@@ -1107,4 +1107,13 @@ public static class Props {
         387, 392, 391, 410, 411, 412, 413, 414, 415, 416, 428, 432, 430, 437, 435, 458,
         459, 452, 455, 454, 453, 457, 456, 468, 469, 470, 471, 467
     };
+    public static int PropColor() {
+        return 114;
+    }
+    public static int PropListStyle() {
+        return 259;
+    }
+    public static int PropListStyleImage() {
+        return 260;
+    }
 }

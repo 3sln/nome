@@ -169,7 +169,10 @@ whole of the rule, and there is no second opinion anywhere about what a
 | `which beats an EARLIER longhand rather than leaving it standing` | the point of the previous row: `border-top-width: 5px; border-top: solid` is `medium` |
 | `and loses to a LATER one` | and the other side of it |
 | `a ||` shorthand of shorthands reaches the sides` | `border: 2px dashed` — `border-width` is itself a box shorthand |
-| `an ambiguous ||` value is left alone` | `list-style: none` |
+| `list-style: none sets BOTH the type and the image` | the one sentence css-lists has that the grammar does not |
+| `and it still sets both beside another component` | `list-style: none inside` |
+| `a list-style value only one longhand takes goes only there` | `square` is a `<'list-style-type'>` and nothing else |
+| `and the rule does not fire when there is nothing ambiguous` | `list-style: square inside` has one reading and never reaches it |
 
 **An omitted longhand is a declaration, not an absence**, and that is the row
 that earns the empty value range. `border-top: solid` has to *beat* an earlier
@@ -185,13 +188,28 @@ write, WPT asks about it, and it is invalid — and the expansion that makes
 empty ranges runs after that pass has pruned. No declaration is ever read both
 ways.
 
-**An ambiguous value is left alone.** `none` is a `<'list-style-type'>` and it
-is a `<'list-style-image'>`, and the two readings differ in what the *other*
-longhand gets, so there is no answer to pick: `solve` counts the partitions
-rather than stopping at the first, and expands only when there is exactly one.
-Taking the first instead turns that row red. css-lists has a sentence about
-`list-style: none` that this generic rule does not have; until a per-property
-expander says it, the declaration stays a shorthand nobody asks about.
+**An ambiguous value is left alone**, and `solve` counts the partitions rather
+than stopping at the first so that it can tell. Taking the first instead turns
+a row red.
+
+**Except where a spec has a sentence about it**, which so far is one:
+`list-style: none` sets *both* `list-style-type` and `list-style-image` to
+`none`. `none` matches both grammars and the two readings differ in what the
+other longhand gets — under one of them the type is left at `disc` — so the
+grammar cannot choose and css-lists does. It is written as the spec's sentence
+rather than as a tie-break: the search is re-run with `list-style-image` ruled
+out, which is what forces the `none` onto the type, and the image is then
+given the same run back *only if its own grammar accepts it*. So
+`list-style: square` leaves the image alone, and only a value both could have
+taken goes to both. Turning the rule off turns three rows red.
+
+**A "cannot say" from the matcher refuses the whole expansion.** An unchecked
+terminal means nome does not know how many readings there are, and how many
+readings there are is the thing being counted — so it is not a clean no.
+No row reaches it today: none of the eleven `||` shorthands has a longhand
+whose grammar touches one of the seven unchecked terminals, and swapping the
+two tests turns nothing red. It is written that way round because the other
+way is wrong the moment one of them does.
 
 **Where the longhands land is the whole difficulty**, and three rows are about
 nothing else: `a longhand after a shorthand wins`,

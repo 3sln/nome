@@ -131,6 +131,15 @@ pub fn initial_len(row: i32) -> i32 {
 pub fn initial_char(i: i32) -> i32 {
     return INITIAL_BYTES[(i) as usize];
 }
+pub fn row_color() -> i32 {
+    return prop_color();
+}
+pub fn row_list_style() -> i32 {
+    return prop_list_style();
+}
+pub fn row_list_style_image() -> i32 {
+    return prop_list_style_image();
+}
 pub fn sh_none() -> i32 {
     return 0;
 }

@@ -126,7 +126,7 @@ func (b built) wide(d int32) int32 {
 	return values.DeclWide(b.src, b.toks,
 		sheet.DeclAt(b.decls, d, sheet.DfValue()),
 		sheet.DeclAt(b.decls, d, sheet.DfValueEnd()),
-		sheet.DeclAt(b.decls, d, sheet.DfProp()), colorRow())
+		sheet.DeclAt(b.decls, d, sheet.DfProp()))
 }
 
 func main() {

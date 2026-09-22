@@ -737,16 +737,7 @@ fn wide_of(d: &mut Document, which: i32, decl: i32) -> i32 {
     let from = sheet::decl_at(&mut s.decls, decl, sheet::df_value());
     let to = sheet::decl_at(&mut s.decls, decl, sheet::df_value_end());
     let prop = sheet::decl_at(&mut s.decls, decl, sheet::df_prop());
-    values::decl_wide(&mut s.src, &mut s.toks, from, to, prop, color_row())
-}
-
-/// The `color` property's row in the property table, which is the one
-/// property `currentcolor` means something different on (CSS Color 4 §6.2).
-/// Looked up rather than written down: the table is generated and a row index
-/// is nobody's constant.
-fn color_row() -> i32 {
-    let nb = b"color";
-    propname::property_row(&mut nb.to_vec(), 0, nb.len() as i32)
+    values::decl_wide(&mut s.src, &mut s.toks, from, to, prop)
 }
 
 impl Document {

@@ -37,7 +37,8 @@
                                 df-value-end df-important df-prop
                                 insert-decl drop-decl]]
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
-                                   sh-pair sh-any]]
+                                   sh-pair sh-any row-list-style
+                                   row-list-style-image]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
             [nome.values :refer [values-of value-start value-end match-node
                                  math-context]]
@@ -51,6 +52,7 @@
 (declarefn bit-of)
 (declarefn expand-any)
 (declarefn spread-empty)
+(declarefn list-style-rule)
 
 ;; ------------------------------------------------------------- the spread
 ;;
@@ -125,7 +127,8 @@
                  ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx
                  ^I32 lh ^I32 at ^I32 want]
   (comment "Can longhand `lh`'s own grammar consume components `at` up to")
-  (comment "`want` -- no more and no fewer?")
+  (comment "`want` -- no more and no fewer? 1 for yes, 0 for no, and -1 for")
+  (comment "CANNOT SAY.")
   (comment "")
   (comment "THE MATCHER ALREADY ANSWERS THIS. `match-node` replaces a SET of")
   (comment "input positions with the set reachable from it, so starting it")
@@ -133,11 +136,23 @@
   (comment "back is the entire question. `check-value` asks the same thing")
   (comment "from position nought about the whole value.")
   (comment "")
-  (comment "AN UNCHECKED TERMINAL IS A NO. `flags` comes back set when the")
-  (comment "grammar reached a type nome cannot decide, and a run that")
-  (comment "MIGHT belong to this longhand is not a run that does -- the")
-  (comment "whole expansion is refused rather than guessed, which is the")
-  (comment "same answer `vr-unknown` gets everywhere else.")
+  (comment "AN UNCHECKED TERMINAL IS NOT A NO, IT IS A CANNOT SAY. `flags`")
+  (comment "comes back set when the grammar reached a type nome cannot")
+  (comment "decide, and a run that MIGHT belong to this longhand changes")
+  (comment "HOW MANY READINGS THERE ARE -- which is the thing being")
+  (comment "counted, so it poisons the whole expansion rather than ruling")
+  (comment "the longhand out.")
+  (comment "")
+  (comment "A REACHED POSITION STILL WINS, which is the order `check-value`")
+  (comment "reads the same two answers in: if `want` came back then a")
+  (comment "DEFINITE match exists and whatever was uncertain was on some")
+  (comment "other path. NO ROW IN THE CORPUS REACHES EITHER TODAY -- the")
+  (comment "seven unchecked terminals are `attr-name`, `attr-unit`,")
+  (comment "`autospace`, `intrinsic-size-keyword`, `syntax`, `x` and `y`,")
+  (comment "and none of the eleven `||` shorthands has a longhand whose")
+  (comment "grammar reaches one. Swapping the two tests turns nothing red.")
+  (comment "It is written this way round because the other way is wrong")
+  (comment "the moment one of them does.")
   (let [^I32 entry (prop-grammar-at 0 lh)]
     (if (< entry 0)
       (return 0))
@@ -149,15 +164,15 @@
     (let [^I32 got (match-node work accs 1 vals n b toks
                                (gram-entry 0 entry 3) flags mprog mops
                                mstack mctx -1)]
-      (if (== (cells-at flags 0) 1)
-        (return 0))
       (let [^I32 base (- (cells-len work) got)
             ^:mut ^I32 i 0]
         (while (< i got)
           (do (if (== (cells-at work (+ base i)) want)
                 (return 1))
-              (set i (+ i 1))))
-        (return 0)))))
+              (set i (+ i 1)))))
+      (if (== (cells-at flags 0) 1)
+        (return -1))
+      (return 0))))
 
 (defn ^I32 solve [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals ^I32 n
                   ^Blob b ^Cells toks ^:mut ^Cells flags ^:mut ^Cells mprog
@@ -179,6 +194,10 @@
   (comment "IT TERMINATES because every step consumes at least one")
   (comment "component and marks one more longhand used, and there are at")
   (comment "most five of each.")
+  (comment "")
+  (comment "AND A CANNOT SAY FROM THE MATCHER IS ANSWERED \"more than one\",")
+  (comment "which is the refusal: nome does not know how many readings")
+  (comment "there are, so it does not get to pick one.")
   (if (== at n)
     (return 1))
   (let [^:mut ^I32 total 0
@@ -188,18 +207,22 @@
             (let [^I32 lh (longhand-at prop k)
                   ^:mut ^I32 end (+ at 1)]
               (while (<= end n)
-                (do (if (== (fits work accs vals n b toks flags mprog mops
-                                  mstack mctx lh at end) 1)
-                      (let [^I32 sub (solve work accs vals n b toks flags
-                                            mprog mops mstack mctx prop nk end
-                                            (bit-or used (bit-of k)) got)]
-                        (if (> sub 0)
-                          (do (if (== total 0)
-                                (do (cells-set got (* k 2) at)
-                                    (cells-set got (+ (* k 2) 1) end)))
-                              (set total (+ total sub))
-                              (if (> total 1)
-                                (set total 2))))))
+                (do (let [^I32 ok (fits work accs vals n b toks flags mprog
+                                        mops mstack mctx lh at end)]
+                      (if (< ok 0)
+                        (return 2))
+                      (if (== ok 1)
+                        (let [^I32 sub (solve work accs vals n b toks flags
+                                              mprog mops mstack mctx prop nk
+                                              end (bit-or used (bit-of k))
+                                              got)]
+                          (if (> sub 0)
+                            (do (if (== total 0)
+                                  (do (cells-set got (* k 2) at)
+                                      (cells-set got (+ (* k 2) 1) end)))
+                                (set total (+ total sub))
+                                (if (> total 1)
+                                  (set total 2)))))))
                     (set end (+ end 1))))))
           (set k (+ k 1))))
     (return total)))
@@ -231,6 +254,63 @@
     (drop-decl rules decls d)
     (return head)))
 
+(defn ^I32 list-style-rule [^:mut ^Cells work ^:mut ^Cells accs
+                            ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks
+                            ^:mut ^Cells flags ^:mut ^Cells mprog
+                            ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx
+                            ^I32 prop ^I32 nk ^:mut ^Cells got]
+  (comment "THE ONE SENTENCE css-lists HAS THAT THE GRAMMAR DOES NOT, and")
+  (comment "the only per-property rule in this file: a value of `none` for")
+  (comment "`list-style` sets BOTH `list-style-type` and `list-style-image`")
+  (comment "to `none`. Answers 1 when it settled the expansion.")
+  (comment "")
+  (comment "WHY IT IS NEEDED AT ALL: `none` is a `<'list-style-type'>` and")
+  (comment "it is a `<'list-style-image'>`, so the generic search finds two")
+  (comment "readings and they differ in what the OTHER longhand gets --")
+  (comment "under one, `list-style-type` is left at `disc`. The grammar")
+  (comment "cannot choose; the spec does.")
+  (comment "")
+  (comment "IT IS WRITTEN AS THE SPEC'S SENTENCE AND NOT AS A TIE-BREAK.")
+  (comment "The search is re-run with `list-style-image` RULED OUT, which")
+  (comment "is what forces the `none` onto the type; and then the image is")
+  (comment "given the same run back, but only if the image's own grammar")
+  (comment "accepts it -- so `list-style: disc` leaves the image alone and")
+  (comment "only a value both could have taken goes to both.")
+  (comment "")
+  (comment "ONLY WHEN THE GENERIC SEARCH WAS AMBIGUOUS. `list-style:")
+  (comment "url(x) none` has one reading and never reaches here.")
+  (if (!= prop (row-list-style))
+    (return 0))
+  (let [^:mut ^I32 img -1
+        ^:mut ^I32 k 0]
+    (while (< k nk)
+      (do (if (== (longhand-at prop k) (row-list-style-image))
+            (set img k))
+          (set k (+ k 1))))
+    (if (< img 0)
+      (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i (* nk 2))
+        (do (cells-set got i -1)
+            (set i (+ i 1)))))
+    (if (!= (solve work accs vals n b toks flags mprog mops mstack mctx prop
+                   nk 0 (bit-of img) got) 1)
+      (return 0))
+    (let [^I32 lh (longhand-at prop img)
+          ^:mut ^I32 j 0]
+      (while (< j nk)
+        (do (if (!= j img)
+              (let [^I32 p (cells-at got (* j 2))
+                    ^I32 q (cells-at got (+ (* j 2) 1))]
+                (if (>= p 0)
+                  (if (== (fits work accs vals n b toks flags mprog mops
+                                mstack mctx lh p q) 1)
+                    (do (cells-set got (* img 2) p)
+                        (cells-set got (+ (* img 2) 1) q)
+                        (return 1))))))
+            (set j (+ j 1)))))
+    (return 1)))
+
 (defn ^I32 expand-any [^:mut ^Cells rules ^:mut ^Cells decls
                        ^:mut ^Cells vals ^Cells toks ^Blob b
                        ^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells flags
@@ -246,7 +326,9 @@
           (set i (+ i 1)))))
   (if (!= (solve work accs vals n b toks flags mprog mops mstack mctx prop nk
                  0 0 got) 1)
-    (return -1))
+    (if (!= (list-style-rule work accs vals n b toks flags mprog mops mstack
+                             mctx prop nk got) 1)
+      (return -1)))
   (let [^I32 name (decl-at decls d (df-name))
         ^I32 imp (decl-at decls d (df-important))
         ^I32 none (decl-at decls d (df-value))

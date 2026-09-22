@@ -224,6 +224,21 @@ def flat(xs, per=16, ind="         "):
     return "\n".join(out)[len(ind):]
 
 
+# --- the rows kin has to NAME -----------------------------------------------
+#
+# A row index is not a constant anyone writes: the table is generated, and a
+# new standard property shifts every row after it. But a few rules in kin are
+# ABOUT ONE PROPERTY -- `currentcolor` means something different on `color`,
+# and css-lists has a sentence about `none` in `list-style` that no grammar
+# carries -- and kin has no string literal to look one up with. So the
+# generator emits the handful of rows by name, which keeps the numbers a
+# derived fact rather than a typed one.
+WELL_KNOWN = ["color", "list-style", "list-style-image"]
+for n in WELL_KNOWN:
+    assert n in index, n
+known = "\n".join(
+    f"(defn ^:pub ^I32 prop-{n} [] (return {index[n]}))" for n in WELL_KNOWN)
+
 shorthands = sum(1 for n in order if longhands(n))
 inheriting = sum(1 for n in order if raw[n].get("inherited"))
 
@@ -268,7 +283,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;; states and asserts. See `kin/scripts/properties.py`.
 (ns nome.props
   (:require [nome.lang :refer [I32]]
-            [kin.lang :refer [defdata]]))
+            [kin.lang :refer [defdata defn return]]))
 
 (defdata ^:pub prop-name-bytes
   :emitter kin.lang/flat-array
@@ -293,4 +308,11 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
   :emitter kin.lang/flat-array
   :data [{flat(lh)}]
   :accessors {{^I32 longhand-total [^I32 ignored]
-              ^I32 longhand-row [^I32 ignored ^I32 i]}})''')
+              ^I32 longhand-row [^I32 ignored ^I32 i]}})
+
+;; THE ROWS KIN HAS TO NAME. A row index is not a constant anyone writes --
+;; the table is generated and a new standard property shifts every row after
+;; it -- but a few rules in kin are about ONE property, and kin has no string
+;; literal to look one up with. These are emitted by name so the numbers stay
+;; a derived fact. `nome.propname` re-exports them.
+{known}''')

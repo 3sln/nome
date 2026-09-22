@@ -132,6 +132,15 @@ public static class Propname {
     public static int InitialChar(int i) {
         return Props.InitialBytes[i];
     }
+    public static int RowColor() {
+        return Props.PropColor();
+    }
+    public static int RowListStyle() {
+        return Props.PropListStyle();
+    }
+    public static int RowListStyleImage() {
+        return Props.PropListStyleImage();
+    }
     public static int ShNone() {
         return 0;
     }

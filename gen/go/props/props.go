@@ -1109,3 +1109,15 @@ var LonghandRows [252]int32 = [252]int32{
 	387, 392, 391, 410, 411, 412, 413, 414, 415, 416, 428, 432, 430, 437, 435, 458,
 	459, 452, 455, 454, 453, 457, 456, 468, 469, 470, 471, 467,
 }
+
+func PropColor() int32 {
+	return 114
+}
+
+func PropListStyle() int32 {
+	return 259
+}
+
+func PropListStyleImage() int32 {
+	return 260
+}

@@ -132,6 +132,15 @@ public final class Propname {
     public static int initialChar(int i) {
         return Props.INITIAL_BYTES[i];
     }
+    public static int rowColor() {
+        return Props.propColor();
+    }
+    public static int rowListStyle() {
+        return Props.propListStyle();
+    }
+    public static int rowListStyleImage() {
+        return Props.propListStyleImage();
+    }
     public static int shNone() {
         return 0;
     }

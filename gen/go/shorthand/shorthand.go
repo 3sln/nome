@@ -75,7 +75,8 @@ func bitOf(k int32) int32 {
 
 func fits(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, lh int32, at int32, want int32) int32 {
 	// Can longhand `lh`'s own grammar consume components `at` up to
-	// `want` -- no more and no fewer?
+	// `want` -- no more and no fewer? 1 for yes, 0 for no, and -1 for
+	// CANNOT SAY.
 	//
 	// THE MATCHER ALREADY ANSWERS THIS. `match-node` replaces a SET of
 	// input positions with the set reachable from it, so starting it
@@ -83,11 +84,23 @@ func fits(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byt
 	// back is the entire question. `check-value` asks the same thing
 	// from position nought about the whole value.
 	//
-	// AN UNCHECKED TERMINAL IS A NO. `flags` comes back set when the
-	// grammar reached a type nome cannot decide, and a run that
-	// MIGHT belong to this longhand is not a run that does -- the
-	// whole expansion is refused rather than guessed, which is the
-	// same answer `vr-unknown` gets everywhere else.
+	// AN UNCHECKED TERMINAL IS NOT A NO, IT IS A CANNOT SAY. `flags`
+	// comes back set when the grammar reached a type nome cannot
+	// decide, and a run that MIGHT belong to this longhand changes
+	// HOW MANY READINGS THERE ARE -- which is the thing being
+	// counted, so it poisons the whole expansion rather than ruling
+	// the longhand out.
+	//
+	// A REACHED POSITION STILL WINS, which is the order `check-value`
+	// reads the same two answers in: if `want` came back then a
+	// DEFINITE match exists and whatever was uncertain was on some
+	// other path. NO ROW IN THE CORPUS REACHES EITHER TODAY -- the
+	// seven unchecked terminals are `attr-name`, `attr-unit`,
+	// `autospace`, `intrinsic-size-keyword`, `syntax`, `x` and `y`,
+	// and none of the eleven `||` shorthands has a longhand whose
+	// grammar reaches one. Swapping the two tests turns nothing red.
+	// It is written this way round because the other way is wrong
+	// the moment one of them does.
 	var entry int32 = grammar.PropGrammar[lh]
 	if entry < 0 {
 		return 0
@@ -98,9 +111,6 @@ func fits(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byt
 	port.CellsPush(flags, 0)
 	port.CellsPush(work, at)
 	var got int32 = values.MatchNode(work, accs, 1, vals, n, b, toks, grammar.GramEntries[entry*4+3], flags, mprog, mops, mstack, mctx, -1)
-	if port.CellsAt(flags, 0) == 1 {
-		return 0
-	}
 	var base int32 = port.CellsLen(work) - got
 	var i int32 = 0
 	for i < got {
@@ -108,6 +118,9 @@ func fits(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byt
 			return 1
 		}
 		i += 1
+	}
+	if port.CellsAt(flags, 0) == 1 {
+		return -1
 	}
 	return 0
 }
@@ -129,6 +142,10 @@ func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []by
 	// IT TERMINATES because every step consumes at least one
 	// component and marks one more longhand used, and there are at
 	// most five of each.
+	//
+	// AND A CANNOT SAY FROM THE MATCHER IS ANSWERED "more than one",
+	// which is the refusal: nome does not know how many readings
+	// there are, so it does not get to pick one.
 	if at == n {
 		return 1
 	}
@@ -139,7 +156,11 @@ func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []by
 			var lh int32 = propname.LonghandAt(prop, k)
 			var end int32 = at + 1
 			for end <= n {
-				if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end) == 1 {
+				var ok int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end)
+				if ok < 0 {
+					return 2
+				}
+				if ok == 1 {
 					var sub int32 = solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, used|bitOf(k), got)
 					if sub > 0 {
 						if total == 0 {
@@ -188,6 +209,68 @@ func spreadEmpty(rules *port.Cells, decls *port.Cells, d int32, prop int32, n in
 	return head
 }
 
+func listStyleRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, got *port.Cells) int32 {
+	// THE ONE SENTENCE css-lists HAS THAT THE GRAMMAR DOES NOT, and
+	// the only per-property rule in this file: a value of `none` for
+	// `list-style` sets BOTH `list-style-type` and `list-style-image`
+	// to `none`. Answers 1 when it settled the expansion.
+	//
+	// WHY IT IS NEEDED AT ALL: `none` is a `<'list-style-type'>` and
+	// it is a `<'list-style-image'>`, so the generic search finds two
+	// readings and they differ in what the OTHER longhand gets --
+	// under one, `list-style-type` is left at `disc`. The grammar
+	// cannot choose; the spec does.
+	//
+	// IT IS WRITTEN AS THE SPEC'S SENTENCE AND NOT AS A TIE-BREAK.
+	// The search is re-run with `list-style-image` RULED OUT, which
+	// is what forces the `none` onto the type; and then the image is
+	// given the same run back, but only if the image's own grammar
+	// accepts it -- so `list-style: disc` leaves the image alone and
+	// only a value both could have taken goes to both.
+	//
+	// ONLY WHEN THE GENERIC SEARCH WAS AMBIGUOUS. `list-style:
+	// url(x) none` has one reading and never reaches here.
+	if prop != propname.RowListStyle() {
+		return 0
+	}
+	var img int32 = -1
+	var k int32 = 0
+	for k < nk {
+		if propname.LonghandAt(prop, k) == propname.RowListStyleImage() {
+			img = k
+		}
+		k += 1
+	}
+	if img < 0 {
+		return 0
+	}
+	var i int32 = 0
+	for i < (nk * 2) {
+		port.CellsSet(got, i, -1)
+		i += 1
+	}
+	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, bitOf(img), got) != 1 {
+		return 0
+	}
+	var lh int32 = propname.LonghandAt(prop, img)
+	var j int32 = 0
+	for j < nk {
+		if j != img {
+			var p int32 = port.CellsAt(got, j*2)
+			var q int32 = port.CellsAt(got, (j*2)+1)
+			if p >= 0 {
+				if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) == 1 {
+					port.CellsSet(got, img*2, p)
+					port.CellsSet(got, (img*2)+1, q)
+					return 1
+				}
+			}
+		}
+		j += 1
+	}
+	return 1
+}
+
 func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
 	// One `||` shorthand spread over its longhands, or -1 when there
 	// is not exactly one way to do it.
@@ -198,7 +281,9 @@ func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *por
 		i += 1
 	}
 	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1 {
-		return -1
+		if listStyleRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got) != 1 {
+			return -1
+		}
 	}
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
 	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())

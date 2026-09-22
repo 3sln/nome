@@ -25,7 +25,7 @@
                                     ct-lparen ct-rparen ct-lbracket
                                     ct-rbracket ct-lbrace ct-rbrace ct-unit
                                     ct-integer name-cp name-next]]
-            [nome.propname :refer [property-row dashed]]
+            [nome.propname :refer [property-row dashed row-color]]
             [nome.sheet :refer [decl-at decl-count df-name df-prop df-value
                                 df-value-end prune rf-kind rk-at rule-at df-owner]]
             [nome.grammar :refer [gram-at gram-name-byte gram-entry gram-term
@@ -495,8 +495,7 @@
           (set w (+ w 1)))))
   (return -1))
 
-(defn ^:pub ^I32 which-wide-on [^Blob b ^Cells toks ^I32 t ^I32 prop
-                                ^I32 color-prop]
+(defn ^:pub ^I32 which-wide-on [^Blob b ^Cells toks ^I32 t ^I32 prop]
   (comment "WHICH CSS-wide keyword the token at `t` is when it is written")
   (comment "on `prop`, or -1. The five are the five wherever they appear;")
   (comment "the sixth word is `currentcolor`, and it counts only on")
@@ -524,7 +523,7 @@
   (let [^I32 w (which-wide b toks t)]
     (if (>= w 0)
       (return w))
-    (if (!= prop color-prop)
+    (if (!= prop (row-color))
       (return -1))
     (if (!= (cells-at toks t) (ct-ident))
       (return -1))
@@ -533,8 +532,8 @@
         (return (wk-inherit))))
     (return -1)))
 
-(defn ^:pub ^I32 decl-wide [^Blob b ^Cells toks ^I32 from ^I32 to ^I32 prop
-                            ^I32 color-prop]
+(defn ^:pub ^I32 decl-wide [^Blob b ^Cells toks ^I32 from ^I32 to
+                            ^I32 prop]
   (comment "WHICH CSS-wide keyword one declaration's whole value is, or -1")
   (comment "for an ordinary value. The cascade stores the answer once, when")
   (comment "the row is added, so this is the only place that reads the bytes")
@@ -576,7 +575,7 @@
       (return -1))
     (if (!= count 1)
       (return -1))
-    (return (which-wide-on b toks first prop color-prop))))
+    (return (which-wide-on b toks first prop))))
 
 (defn ^I32 name-is [^Blob b ^Cells toks ^I32 t ^I32 off ^I32 size]
   (comment "A token's name against a span of the grammar's name blob,")

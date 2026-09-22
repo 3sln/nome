@@ -728,7 +728,7 @@ public static class Values {
         }
         return -1;
     }
-    public static int WhichWideOn(byte[] b, nome.Port.Cells toks, int t, int prop, int colorProp) {
+    public static int WhichWideOn(byte[] b, nome.Port.Cells toks, int t, int prop) {
         // WHICH CSS-wide keyword the token at `t` is when it is written
         // on `prop`, or -1. The five are the five wherever they appear;
         // the sixth word is `currentcolor`, and it counts only on
@@ -757,7 +757,7 @@ public static class Values {
         if (w >= 0) {
             return w;
         }
-        if (prop != colorProp) {
+        if (prop != Propname.RowColor()) {
             return -1;
         }
         if (nome.Port.CellsAt(toks, t) != Csstokens.CtIdent()) {
@@ -769,7 +769,7 @@ public static class Values {
         }
         return -1;
     }
-    public static int DeclWide(byte[] b, nome.Port.Cells toks, int from, int to, int prop, int colorProp) {
+    public static int DeclWide(byte[] b, nome.Port.Cells toks, int from, int to, int prop) {
         // WHICH CSS-wide keyword one declaration's whole value is, or -1
         // for an ordinary value. The cascade stores the answer once, when
         // the row is added, so this is the only place that reads the bytes
@@ -818,7 +818,7 @@ public static class Values {
         if (count != 1) {
             return -1;
         }
-        return WhichWideOn(b, toks, first, prop, colorProp);
+        return WhichWideOn(b, toks, first, prop);
     }
     internal static int NameIs(byte[] b, nome.Port.Cells toks, int t, int off, int size) {
         // A token's name against a span of the grammar's name blob,
