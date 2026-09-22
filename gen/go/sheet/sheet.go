@@ -315,6 +315,21 @@ func atWord(which int32, k int32) int32 {
 	if which == 8 {
 		return urlByte(k)
 	}
+	// AND THREE MORE THE RESOLVE PHASE NEEDS: the at-rule `font-face`
+	// and the two descriptors in it a fetch reads -- `src`, which
+	// says what to fetch, and `font-family`, which says what the
+	// result is called. A descriptor is NOT a property (D220), so
+	// there is no property row to compare against and a name has to
+	// be spelled out like an at-rule's.
+	if which == 9 {
+		return fontFaceByte(k)
+	}
+	if which == 10 {
+		return srcByte(k)
+	}
+	if which == 11 {
+		return fontFamilyByte(k)
+	}
 	// AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
 	// for its NAME and not for its body -- `at-name-is` is the only
 	// decoder there is, and `body-mode` never asks about a rule with
@@ -452,6 +467,78 @@ func urlByte(k int32) int32 {
 	return 108
 }
 
+func fontFaceByte(k int32) int32 {
+	if k == 0 {
+		return 102
+	}
+	if k == 1 {
+		return 111
+	}
+	if k == 2 {
+		return 110
+	}
+	if k == 3 {
+		return 116
+	}
+	if k == 4 {
+		return 45
+	}
+	if k == 5 {
+		return 102
+	}
+	if k == 6 {
+		return 97
+	}
+	if k == 7 {
+		return 99
+	}
+	return 101
+}
+
+func srcByte(k int32) int32 {
+	if k == 0 {
+		return 115
+	}
+	if k == 1 {
+		return 114
+	}
+	return 99
+}
+
+func fontFamilyByte(k int32) int32 {
+	if k == 0 {
+		return 102
+	}
+	if k == 1 {
+		return 111
+	}
+	if k == 2 {
+		return 110
+	}
+	if k == 3 {
+		return 116
+	}
+	if k == 4 {
+		return 45
+	}
+	if k == 5 {
+		return 102
+	}
+	if k == 6 {
+		return 97
+	}
+	if k == 7 {
+		return 109
+	}
+	if k == 8 {
+		return 105
+	}
+	if k == 9 {
+		return 108
+	}
+	return 121
+}
+
 func fold(c int32) int32 {
 	if c >= 65 {
 		if c <= 90 {
@@ -492,6 +579,19 @@ func AtIsMedia(b []byte, toks *port.Cells, i int32) int32 {
 func AtIsSupports(b []byte, toks *port.Cells, i int32) int32 {
 	// And `@supports`.
 	return atNameIs(b, toks, i, 8, 1)
+}
+
+func AtIsFontFace(b []byte, toks *port.Cells, i int32) int32 {
+	// Is the at-keyword at token `i` `@font-face`?
+	return atNameIs(b, toks, i, 9, 9)
+}
+
+func DsSrc() int32 {
+	return 10
+}
+
+func DsFamily() int32 {
+	return 11
 }
 
 func AtIsImport(b []byte, toks *port.Cells, i int32) int32 {
@@ -777,16 +877,16 @@ func groupEnd(toks *port.Cells, i int32, to int32) int32 {
 func wordIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
 	// An IDENT token against one of the spelled-out words.
 	var at int32 = port.CellsAt(toks, i+1)
-	return spanWord(b, at, at+port.CellsAt(toks, i+2), size, which)
+	return SpanWord(b, at, at+port.CellsAt(toks, i+2), size, which)
 }
 
 func fnIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
 	// A FUNCTION token's name -- its span less the `(`.
 	var at int32 = port.CellsAt(toks, i+1)
-	return spanWord(b, at, (at+port.CellsAt(toks, i+2))-1, size, which)
+	return SpanWord(b, at, (at+port.CellsAt(toks, i+2))-1, size, which)
 }
 
-func spanWord(b []byte, at int32, end int32, size int32, which int32) int32 {
+func SpanWord(b []byte, at int32, end int32, size int32, which int32) int32 {
 	// A decoded name against one of the at-words, folded.
 	var j int32 = at
 	var k int32 = 0

@@ -25,11 +25,13 @@ use crate::nome::cssvalues;
 use crate::nome::custom;
 use crate::nome::docurl;
 use crate::nome::dom;
+use crate::nome::fontface;
 use crate::nome::imageset;
 use crate::nome::expand;
 use crate::nome::jpeg;
 use crate::nome::layers;
 use crate::nome::media;
+use crate::nome::metrics;
 use crate::nome::pngread;
 use crate::nome::propname;
 use crate::nome::registry;
@@ -42,6 +44,7 @@ use crate::nome::tree;
 use crate::nome::url;
 use crate::nome::ua;
 use crate::nome::values;
+use crate::nome::woff;
 use crate::port;
 use crate::resources;
 
@@ -292,6 +295,11 @@ pub struct Document {
     /// How dense each of those is, at `srcset::ss_one()`. Only an
     /// `image-set()` ever makes it anything but one times.
     css_density: HashMap<(i32, i32, i32), i32>,
+    /// Every `@font-face` the resolve phase reached, in the order the
+    /// document declared them, and the same answers by RESOLVED URL — SPEC
+    /// §5.3 rule 7 for a parsed font.
+    faces: Vec<Face>,
+    face_by_url: HashMap<String, Face>,
     ords: Vec<(i32, port::Cells)>,
     cfg: Config,
 }
@@ -386,6 +394,8 @@ impl Document {
             img_density: HashMap::new(),
             css_images: HashMap::new(),
             css_density: HashMap::new(),
+            faces: Vec::new(),
+            face_by_url: HashMap::new(),
             ords: Vec::new(),
             cfg,
         }
@@ -944,6 +954,83 @@ fn size_start(toks: &mut port::Cells, from: i32, to: i32) -> i32 {
     -1
 }
 
+/// One `@font-face` the resolve phase filled: what the page calls it, the
+/// sfnt bytes stage 2 will shape with, and the one number it needs before it
+/// can scale any of them.
+///
+/// THE BYTES AND NOT JUST A HEADER, which is where a font differs from an
+/// image: stage 2 cannot lay a line out without the font's own tables.
+pub struct Face {
+    pub family: String,
+    pub sfnt: Vec<u8>,
+    /// "sfnt" or "woff" — WHICH CONTAINER it came in, not what it is now.
+    /// Empty for bytes that were fetched and are not a font this build
+    /// reads.
+    pub kind: String,
+    pub units_per_em: i32,
+}
+
+/// Whether this build can turn a `format()` code into an sfnt.
+///
+/// THE HINT IS FOR PRUNING BEFORE THE FETCH, which is the whole of what
+/// `format()` is for. `fontface/format-code` answers a CODE and leaves this
+/// to a caller, because what nome can decode is a fact about nome and it
+/// moves — WOFF2 arrives when something decodes Brotli. D221 is that
+/// argument; this function is the caller it named.
+fn decodes(code: i32) -> bool {
+    code == fontface::fmt_none()
+        || code == fontface::fmt_truetype()
+        || code == fontface::fmt_opentype()
+        || code == fontface::fmt_woff()
+}
+
+/// Fetched bytes as an sfnt, and which container they came in — or an empty
+/// kind for bytes that are not a font this build reads.
+fn sfnt_of(b: &[u8]) -> (Vec<u8>, String) {
+    if b.len() >= 4 && b[0] == b'w' && b[1] == b'O' && b[2] == b'F'
+        && b[3] == b'F'
+    {
+        let mut src = port::Cells::new();
+        for c in b {
+            port::cells_push(&mut src, *c as i32);
+        }
+        let mut out = port::Cells::new();
+        let mut a1 = port::Cells::new();
+        let mut a2 = port::Cells::new();
+        let mut a3 = port::Cells::new();
+        let mut a4 = port::Cells::new();
+        let mut a5 = port::Cells::new();
+        let mut a6 = port::Cells::new();
+        let mut a7 = port::Cells::new();
+        let mut a8 = port::Cells::new();
+        let mut a9 = port::Cells::new();
+        let mut a10 = port::Cells::new();
+        if woff::wo_unwrap(&mut src, &mut out, &mut a1, &mut a2, &mut a3,
+                           &mut a4, &mut a5, &mut a6, &mut a7, &mut a8,
+                           &mut a9, &mut a10) != woff::wo_ok()
+        {
+            return (Vec::new(), String::new());
+        }
+        let n = port::cells_len(&mut out);
+        let mut sfnt = Vec::with_capacity(n as usize);
+        for i in 0..n {
+            sfnt.push(port::cells_at(&mut out, i) as u8);
+        }
+        return (sfnt, "woff".to_string());
+    }
+    // AN sfnt IS ITS VERSION TAG: `   ` for TrueType outlines, `OTTO`
+    // for CFF ones, `true` for the old Apple spelling.
+    if b.len() >= 4 {
+        let ok = (b[0] == 0 && b[1] == 1 && b[2] == 0 && b[3] == 0)
+            || &b[0..4] == b"OTTO"
+            || &b[0..4] == b"true";
+        if ok {
+            return (b.to_vec(), "sfnt".to_string());
+        }
+    }
+    (Vec::new(), String::new())
+}
+
 /// A length in image pixels as a length in CSS pixels, rounded to nearest.
 /// In sixty-four bits, because a picture's width times a million leaves an
 /// i32 at three thousand pixels across.
@@ -1424,6 +1511,7 @@ impl Document {
         }
         loaded += self.resolve_images(&mut res);
         loaded += self.resolve_css_images(&mut res);
+        loaded += self.resolve_fonts(&mut res);
         loaded
     }
 
@@ -1774,6 +1862,179 @@ impl Document {
         }
         self.img_by_url.insert(u, im.clone());
         Some(im)
+    }
+
+    /// How many `@font-face` rules the resolve phase filled.
+    pub fn face_count(&mut self) -> usize { self.faces.len() }
+
+    /// One of them, in the order the document declared them.
+    pub fn face_at(&mut self, i: usize) -> (String, i32, String) {
+        match self.faces.get(i) {
+            Some(f) => (f.family.clone(), f.units_per_em, f.kind.clone()),
+            None => (String::new(), 0, String::new()),
+        }
+    }
+
+    /// The sfnt of the ith face, which is what stage 2 shapes with.
+    pub fn face_bytes(&mut self, i: usize) -> Vec<u8> {
+        match self.faces.get(i) {
+            Some(f) => f.sfnt.clone(),
+            None => Vec::new(),
+        }
+    }
+
+    /// The token index of the named descriptor in an at-rule, or -1. A
+    /// DESCRIPTOR IS NOT A PROPERTY (D220), so the name is compared as a
+    /// spelled-out word.
+    fn descriptor_of(&mut self, i: usize, rule: i32, which: i32) -> i32 {
+        let src = self.sheets[i].src.clone();
+        let mut d = sheet::rule_at(&mut self.sheets[i].rules, rule,
+                                   sheet::rf_first_decl());
+        while d >= 0 {
+            let next = sheet::decl_at(&mut self.sheets[i].decls, d,
+                                      sheet::df_next());
+            let t = sheet::decl_at(&mut self.sheets[i].decls, d,
+                                   sheet::df_name());
+            if t >= 0 {
+                let at = port::cells_at(&mut self.sheets[i].toks, t + 1);
+                let span = port::cells_at(&mut self.sheets[i].toks, t + 2);
+                let size = if which == sheet::ds_family() { 11 } else { 3 };
+                if sheet::span_word(&src, at, at + span, size, which) == 1 {
+                    return d;
+                }
+            }
+            d = next;
+        }
+        -1
+    }
+
+    /// Fills the font set SPEC §2.1 asks for: every `@font-face` the
+    /// document declares, with the bytes stage 2 will need.
+    fn resolve_fonts(&mut self, res: &mut resources::Resources) -> i32 {
+        let mut jobs: Vec<(usize, i32)> = Vec::new();
+        for i in 0..self.sheets.len() {
+            if !self.sheets[i].loaded || self.sheets[i].src.is_empty() {
+                continue;
+            }
+            let src = self.sheets[i].src.clone();
+            let n = sheet::rule_count(&mut self.sheets[i].rules);
+            for r in 0..n {
+                if sheet::rule_at(&mut self.sheets[i].rules, r,
+                                  sheet::rf_kind()) != sheet::rk_at() {
+                    continue;
+                }
+                let name = sheet::rule_at(&mut self.sheets[i].rules, r,
+                                          sheet::rf_name());
+                if name < 0 {
+                    continue;
+                }
+                if sheet::at_is_font_face(&src, &mut self.sheets[i].toks, name)
+                    == 1
+                {
+                    jobs.push((i, r));
+                }
+            }
+        }
+        let mut got = 0;
+        for (i, r) in jobs {
+            let base = self.inner_base(i);
+            if let Some(f) = self.face_from(res, i, r, &base) {
+                self.faces.push(f);
+                got += 1;
+            }
+        }
+        got
+    }
+
+    /// One `@font-face` rule filled, or None when nothing in its `src` could
+    /// be had.
+    ///
+    /// THE SOURCES ARE TRIED IN WRITTEN ORDER AND THE FIRST THAT WORKS WINS,
+    /// which is what the `src` list IS. A source pruned by `format()` costs
+    /// no fetch at all, and one that turns out not to be a font does not end
+    /// the list either.
+    fn face_from(&mut self, res: &mut resources::Resources, i: usize, r: i32,
+                 base: &str) -> Option<Face> {
+        let sd = self.descriptor_of(i, r, sheet::ds_src());
+        if sd < 0 {
+            return None;
+        }
+        let fd = self.descriptor_of(i, r, sheet::ds_family());
+        let family = if fd >= 0 {
+            self.decl_text(i as i32, fd)
+        } else {
+            String::new()
+        };
+        let src = self.sheets[i].src.clone();
+        let from = sheet::decl_at(&mut self.sheets[i].decls, sd,
+                                  sheet::df_value());
+        let to = sheet::decl_at(&mut self.sheets[i].decls, sd,
+                                sheet::df_value_end());
+        let mut list = port::Cells::new();
+        let count = fontface::ff_src(&mut list, &src,
+                                     &mut self.sheets[i].toks, from, to);
+        for k in 0..count {
+            if fontface::src_at(&mut list, k, fontface::sf_ok()) != 1 {
+                continue;
+            }
+            // A `local()` IS NOT A FETCH AND IS NOT DONE: it names a face
+            // the SYSTEM has, and nome has no system font source yet.
+            if fontface::src_at(&mut list, k, fontface::sf_kind())
+                != fontface::sk_url()
+            {
+                continue;
+            }
+            if !decodes(fontface::src_at(&mut list, k, fontface::sf_format())) {
+                continue;
+            }
+            let t = fontface::src_at(&mut list, k, fontface::sf_at());
+            if t < 0 {
+                continue;
+            }
+            let at = fontface::text_at(&mut self.sheets[i].toks, t);
+            let span = fontface::text_span(&mut self.sheets[i].toks, t);
+            if span <= 0 {
+                continue;
+            }
+            let reference = String::from_utf8_lossy(
+                &src[at as usize..(at + span) as usize]).to_string();
+            let u = match res.resolve_against(base, &reference) {
+                Some((u, _)) => u,
+                None => continue,
+            };
+            if let Some(hit) = self.face_by_url.get(&u) {
+                if hit.kind.is_empty() {
+                    continue;
+                }
+                return Some(Face {
+                    family,
+                    sfnt: hit.sfnt.clone(),
+                    kind: hit.kind.clone(),
+                    units_per_em: hit.units_per_em,
+                });
+            }
+            let bytes = match res.get(&u) {
+                resources::Outcome::Found(b) => b,
+                _ => continue,
+            };
+            let (sfnt, kind) = sfnt_of(&bytes);
+            let upem = if kind.is_empty() {
+                0
+            } else {
+                metrics::units_per_em(&sfnt)
+            };
+            self.face_by_url.insert(u, Face {
+                family: String::new(),
+                sfnt: sfnt.clone(),
+                kind: kind.clone(),
+                units_per_em: upem,
+            });
+            if kind.is_empty() {
+                continue;
+            }
+            return Some(Face { family, sfnt, kind, units_per_em: upem });
+        }
+        None
     }
 
     /// Fetches every `<img src>` and reads its header.

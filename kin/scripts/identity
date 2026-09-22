@@ -33,6 +33,7 @@ cat > "$work/doc.html" <<'HTML'
 @layer theme { p { color: blue } }
 @layer base { p { color: red } }
 @property --k { syntax: "<length>"; inherits: false; initial-value: 9px }
+@font-face { font-family: Acme; src: url(x.woff2) format("woff2"), url(face.ttf) }
 #a .x, p > b { margin: 1px 2px; --k: 3px }
 </style><link rel=stylesheet href=css/extra.css><style>
 @media print { i { color: green } }
@@ -109,6 +110,9 @@ func main() {
 		case "https://example.org/d/css/dot.png":
 			return resources.Outcome{Kind: resources.Found,
 				Bytes: []byte{137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0, 150, 251, 200, 116}}
+		case "https://example.org/d/face.ttf":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte{0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 104, 101, 97, 100, 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 54, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 232, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
 		case "https://example.org/d/pic.png":
 			return resources.Outcome{Kind: resources.Found,
 				Bytes: []byte{137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 7, 0, 0, 0, 11, 8, 0, 0, 0, 0, 150, 251, 200, 116}}
@@ -124,6 +128,13 @@ func main() {
 	// layer. The bundle agreeing says the kin agreed; this says the two
 	// hand-written halves agree about substitution, the fallback, the
 	// cycle, the re-check and `unset`.
+	// AND THE FONT SET, which is written twice like everything else in
+	// the host layer.
+	for i := 0; i < d.FaceCount(); i++ {
+		fam, upem, kind := d.FaceAt(i)
+		fmt.Printf("face %d %s %d %s %d\n", i, fam, upem, kind,
+			len(d.FaceBytes(i)))
+	}
 	for _, el := range d.Elements() {
 		for _, p := range []string{"width", "color", "margin-top", "--k",
 			"--gone", "font-size", "letter-spacing"} {
@@ -171,6 +182,9 @@ fn main() {
             return resources::Outcome::Found(
                 b"b{color:navy;letter-spacing:2px}".to_vec());
         }
+        if u == "https://example.org/d/face.ttf" {
+            return resources::Outcome::Found(vec![0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 104, 101, 97, 100, 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 54, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 232, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        }
         if u == "https://example.org/d/css/dot.png" {
             return resources::Outcome::Found(vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0, 150, 251, 200, 116]);
         }
@@ -183,6 +197,11 @@ fn main() {
     let mut d = eng.expand(&src);
     println!("resolved {}", d.resolve(&eng));
     print!("{}", d.marshal());
+    for i in 0..d.face_count() {
+        let (fam, upem, kind) = d.face_at(i);
+        println!("face {} {} {} {} {}", i, fam, upem, kind,
+                 d.face_bytes(i).len());
+    }
     for el in d.elements() {
         for p in ["width", "color", "margin-top", "--k", "--gone",
                   "font-size", "letter-spacing"] {

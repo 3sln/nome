@@ -13,12 +13,14 @@ import (
 	"nome/cssvalues"
 	"nome/custom"
 	"nome/dom"
+	"nome/fontface"
 	"nome/imageset"
 	"nome/docurl"
 	"nome/expand"
 	"nome/layers"
 	"nome/jpeg"
 	"nome/media"
+	"nome/metrics"
 	"nome/pngread"
 	"nome/port"
 	"nome/propname"
@@ -31,6 +33,7 @@ import (
 	"nome/srcset"
 	"nome/tree"
 	"nome/values"
+	"nome/woff"
 )
 
 // A Document is stage 1's value: the DOM, the stylesheets, and the cascade's
@@ -83,6 +86,12 @@ type Document struct {
 	// same argument `imgDensity` makes: the Image is keyed by URL and
 	// shared, and the density belongs to the place that chose it.
 	cssDensity map[imgKey]int32
+	// faces is every `@font-face` the resolve phase reached, in the order
+	// the document declared them, and `faceByURL` is the same answers by
+	// RESOLVED URL -- SPEC §5.3 rule 7 for a parsed font. Two faces at one
+	// URL unwrap it once.
+	faces     []*Face
+	faceByURL map[string]*Face
 	cfg    *Config
 }
 
@@ -218,6 +227,7 @@ func (e *Engine) Expand(source string) *Document {
 		imgDensity: map[int32]int32{},
 		cssImages:  map[imgKey]*Image{},
 		cssDensity: map[imgKey]int32{},
+		faceByURL:  map[string]*Face{},
 	}
 	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
@@ -446,6 +456,7 @@ func (d *Document) Resolve(e *Engine) int {
 	}
 	loaded += d.resolveImages(res)
 	loaded += d.resolveCSSImages(res)
+	loaded += d.resolveFonts(res)
 	return loaded
 }
 
@@ -1048,6 +1059,239 @@ func hasOneTimes(out *port.Cells, n int32) bool {
 		}
 	}
 	return false
+}
+
+// A Face is one `@font-face` the resolve phase filled: what the page calls
+// it, the sfnt bytes stage 2 will shape with, and the one number it needs
+// before it can scale any of them.
+//
+// THE BYTES AND NOT JUST A HEADER, which is where a font differs from an
+// image. Stage 2 does not need an image's pixels -- a replaced element is
+// sized from two numbers and the decode is the painter's -- but it cannot
+// lay a line out without the font's own tables: the advance of every glyph
+// is in `hmtx`, and there is no summary of that. So the closure SPEC §2.1
+// asks for is the bytes.
+type Face struct {
+	// Family: the `font-family` descriptor as written, and "" when the
+	// rule named none -- which is a face nothing can match and is kept so
+	// that a caller can say so.
+	Family string
+	// Sfnt: the font, unwrapped from whatever container it arrived in.
+	Sfnt []byte
+	// Kind: "sfnt" or "woff" -- WHICH CONTAINER IT CAME IN, not what it
+	// is now, because what it is now is always an sfnt. "" is bytes that
+	// were fetched and are not a font this build reads.
+	Kind string
+	// UnitsPerEm: the `head` table's, which is the font's own scale and
+	// the analogue of an image's intrinsic size -- nothing about the font
+	// means anything in pixels until it is divided by this.
+	UnitsPerEm int32
+}
+
+// FaceCount is how many `@font-face` rules the resolve phase filled.
+func (d *Document) FaceCount() int { return len(d.faces) }
+
+// FaceAt is one of them, in the order the document declared them.
+func (d *Document) FaceAt(i int) (family string, upem int32, kind string) {
+	if i < 0 || i >= len(d.faces) {
+		return "", 0, ""
+	}
+	f := d.faces[i]
+	return f.Family, f.UnitsPerEm, f.Kind
+}
+
+// FaceBytes is the sfnt of the ith face, which is what stage 2 shapes with.
+func (d *Document) FaceBytes(i int) []byte {
+	if i < 0 || i >= len(d.faces) {
+		return nil
+	}
+	return d.faces[i].Sfnt
+}
+
+// decodes is whether this build can turn a `format()` code into an sfnt.
+//
+// THE HINT IS FOR PRUNING BEFORE THE FETCH, which is the whole of what
+// `format()` is for: `url(a.woff2) format("woff2")` may be skipped without
+// downloading it. `fontface/format-code` deliberately answers a CODE and
+// leaves this decision to a caller, because what nome can decode is a fact
+// about nome and it moves -- WOFF2 arrives when something decodes Brotli
+// (P2.21b). D221 is that argument; this function is the caller it named.
+func decodes(code int32) bool {
+	switch code {
+	case fontface.FmtNone(), fontface.FmtTruetype(), fontface.FmtOpentype(),
+		fontface.FmtWoff():
+		return true
+	}
+	// AND AN UNRECOGNISED FORMAT IS SKIPPED RATHER THAN TRIED, which is
+	// CSS Fonts' own rule: a `format()` naming something the engine does
+	// not know makes that source invalid. `fmt-unknown` lands here, and so
+	// do woff2, collection, embedded and svg.
+	return false
+}
+
+// sfntOf turns fetched bytes into an sfnt and says which container they came
+// in, or "" for bytes that are not a font this build reads.
+func sfntOf(b []byte) ([]byte, string) {
+	if len(b) >= 4 && b[0] == 'w' && b[1] == 'O' && b[2] == 'F' && b[3] == 'F' {
+		src := port.NewCells()
+		for _, c := range b {
+			port.CellsPush(src, int32(c))
+		}
+		out := port.NewCells()
+		if woff.WoUnwrap(src, out, port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells()) != woff.WoOk() {
+			return nil, ""
+		}
+		n := port.CellsLen(out)
+		sfnt := make([]byte, n)
+		for i := int32(0); i < n; i++ {
+			sfnt[i] = byte(port.CellsAt(out, i))
+		}
+		return sfnt, "woff"
+	}
+	// AN sfnt IS ITS VERSION TAG: `\0\1\0\0` for TrueType outlines,
+	// `OTTO` for CFF ones, `true` for the old Apple spelling. Anything
+	// else is not one, which is the same answer `pngread` gives for bytes
+	// that are not a PNG.
+	if len(b) >= 4 {
+		if b[0] == 0 && b[1] == 1 && b[2] == 0 && b[3] == 0 {
+			return b, "sfnt"
+		}
+		if b[0] == 'O' && b[1] == 'T' && b[2] == 'T' && b[3] == 'O' {
+			return b, "sfnt"
+		}
+		if b[0] == 't' && b[1] == 'r' && b[2] == 'u' && b[3] == 'e' {
+			return b, "sfnt"
+		}
+	}
+	return nil, ""
+}
+
+// descriptorOf is the token index of the named descriptor in an at-rule, or
+// -1. A DESCRIPTOR IS NOT A PROPERTY (D220), so there is no property row to
+// match and the name is compared as a spelled-out word.
+func (s *Sheet) descriptorOf(rule, which int32) int32 {
+	for d := sheet.RuleAt(s.Rules, rule, sheet.RfFirstDecl()); d >= 0; d = sheet.DeclAt(s.Decls, d, sheet.DfNext()) {
+		t := sheet.DeclAt(s.Decls, d, sheet.DfName())
+		if t < 0 {
+			continue
+		}
+		at := port.CellsAt(s.Toks, t+1)
+		end := at + port.CellsAt(s.Toks, t+2)
+		size := int32(3)
+		if which == sheet.DsFamily() {
+			size = 11
+		}
+		if sheet.SpanWord(s.Src, at, end, size, which) == 1 {
+			return d
+		}
+	}
+	return -1
+}
+
+// resolveFonts fills the font set SPEC §2.1 asks for: every `@font-face` the
+// document declares, with the bytes stage 2 will need, so that stage 2 never
+// has to fetch.
+//
+// THE SOURCES ARE TRIED IN WRITTEN ORDER AND THE FIRST THAT WORKS WINS,
+// which is what the `src` list IS -- a preference order, which is why
+// `fontface` records no rank beside it. A source pruned by `format()` costs
+// no fetch at all, and one that is fetched and turns out not to be a font
+// does not end the list either.
+func (d *Document) resolveFonts(res *resources.Resources) int {
+	got := 0
+	for _, s := range d.sheets {
+		if !s.Loaded || s.Src == nil {
+			continue
+		}
+		base := d.innerBase(s)
+		n := sheet.RuleCount(s.Rules)
+		for r := int32(0); r < n; r++ {
+			if sheet.RuleAt(s.Rules, r, sheet.RfKind()) != sheet.RkAt() {
+				continue
+			}
+			name := sheet.RuleAt(s.Rules, r, sheet.RfName())
+			if name < 0 || sheet.AtIsFontFace(s.Src, s.Toks, name) != 1 {
+				continue
+			}
+			if f := d.faceFrom(res, s, r, base); f != nil {
+				d.faces = append(d.faces, f)
+				got++
+			}
+		}
+	}
+	return got
+}
+
+// faceFrom is one `@font-face` rule filled, or nil when nothing in its `src`
+// could be had.
+func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base string) *Face {
+	sd := s.descriptorOf(r, sheet.DsSrc())
+	if sd < 0 {
+		return nil
+	}
+	family := ""
+	if fd := s.descriptorOf(r, sheet.DsFamily()); fd >= 0 {
+		family = s.declText(fd)
+	}
+	list := port.NewCells()
+	count := fontface.FfSrc(list, s.Src, s.Toks,
+		sheet.DeclAt(s.Decls, sd, sheet.DfValue()),
+		sheet.DeclAt(s.Decls, sd, sheet.DfValueEnd()))
+	for i := int32(0); i < count; i++ {
+		if fontface.SrcAt(list, i, fontface.SfOk()) != 1 {
+			continue
+		}
+		// A `local()` IS NOT A FETCH AND IS NOT DONE, and skipping it is
+		// the honest answer rather than the convenient one: it names a
+		// face the SYSTEM has, and nome has no system font source yet
+		// (P2.23). A page that writes `local(X), url(y)` gets `y`, which
+		// is the fallback it wrote.
+		if fontface.SrcAt(list, i, fontface.SfKind()) != fontface.SkUrl() {
+			continue
+		}
+		if !decodes(fontface.SrcAt(list, i, fontface.SfFormat())) {
+			continue
+		}
+		t := fontface.SrcAt(list, i, fontface.SfAt())
+		if t < 0 {
+			continue
+		}
+		at := fontface.TextAt(s.Toks, t)
+		span := fontface.TextSpan(s.Toks, t)
+		if span <= 0 {
+			continue
+		}
+		ref := string(s.Src[at : at+span])
+		u, _, ok := res.ResolveAgainst(base, ref)
+		if !ok {
+			continue
+		}
+		if hit, seen := d.faceByURL[u]; seen {
+			if hit.Kind == "" {
+				continue
+			}
+			return &Face{Family: family, Sfnt: hit.Sfnt, Kind: hit.Kind,
+				UnitsPerEm: hit.UnitsPerEm}
+		}
+		out := res.Get(u)
+		if out.Kind != resources.Found {
+			continue
+		}
+		sfnt, kind := sfntOf(out.Bytes)
+		f := &Face{Family: family, Sfnt: sfnt, Kind: kind}
+		if kind != "" {
+			f.UnitsPerEm = metrics.UnitsPerEm(sfnt)
+		}
+		d.faceByURL[u] = f
+		if kind == "" {
+			continue
+		}
+		return f
+	}
+	return nil
 }
 
 // resolveImages fetches every `<img src>` and reads its header.

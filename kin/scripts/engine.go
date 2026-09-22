@@ -745,6 +745,107 @@ func main() {
 	check("an `<img>` and a CSS image at one URL are one fetch",
 		fmt.Sprint(mcalls), "1")
 
+	// --- fonts: the closure SPEC §2.1 asks for
+	//
+	// A FONT IS ITS BYTES AND AN IMAGE IS TWO NUMBERS, which is the one
+	// place the two walks differ: stage 2 can size a replaced element from
+	// an intrinsic width, and it cannot lay a line out without `hmtx`.
+	fcalls := map[string]int{}
+	cfgF := nomeapi.NewConfig()
+	cfgF.BaseURL = "https://example.org/f/"
+	cfgF.Resolver("https", func(u string) resources.Outcome {
+		fcalls[u]++
+		switch u {
+		case "https://example.org/f/a.ttf", "https://example.org/f/b.ttf":
+			return resources.Outcome{Kind: resources.Found, Bytes: oneSfnt(1000)}
+		case "https://example.org/f/half.ttf":
+			return resources.Outcome{Kind: resources.Found, Bytes: oneSfnt(2048)}
+		case "https://example.org/f/notafont":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte("hello there")}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	engF := nomeapi.New(cfgF)
+
+	faces := func(doc *nomeapi.Document) string {
+		var out []string
+		for i := 0; i < doc.FaceCount(); i++ {
+			fam, upem, kind := doc.FaceAt(i)
+			out = append(out, fmt.Sprintf("%s %d %s", fam, upem, kind))
+		}
+		return strings.Join(out, " | ")
+	}
+
+	fcalls = map[string]int{}
+	d = engF.Expand(`<html><head><style>` +
+		`@font-face { font-family: Acme; src: url(a.ttf) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engF)
+	check("the resolve phase fills the font set", faces(d), "Acme 1000 sfnt")
+
+	// THE `format()` HINT PRUNES BEFORE THE FETCH, which is the whole of
+	// what it is for -- and `woff2` is what this build cannot decode,
+	// because nothing decodes Brotli yet (P2.21b).
+	fcalls = map[string]int{}
+	d = engF.Expand(`<html><head><style>` +
+		`@font-face { font-family: Acme;` +
+		` src: url(gone.woff2) format("woff2"), url(a.ttf) format("truetype") }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engF)
+	check("a format this build cannot decode is skipped without fetching",
+		fmt.Sprintf("%d %s", fcalls["https://example.org/f/gone.woff2"],
+			faces(d)), "0 Acme 1000 sfnt")
+
+	// THE FIRST SOURCE THAT WORKS WINS AND THE REST ARE NOT FETCHED, which
+	// is what a `src` LIST is: a preference order.
+	fcalls = map[string]int{}
+	d = engF.Expand(`<html><head><style>` +
+		`@font-face { font-family: Acme; src: url(a.ttf), url(b.ttf) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engF)
+	check("the first source that works wins, and the rest are not fetched",
+		fmt.Sprint(fcalls["https://example.org/f/b.ttf"]), "0")
+
+	// AND ONE THAT FAILS DOES NOT END THE LIST -- neither a fetch that
+	// does not resolve nor bytes that are not a font.
+	d = engF.Expand(`<html><head><style>` +
+		`@font-face { font-family: Acme;` +
+		` src: url(gone.ttf), url(notafont), url(half.ttf) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engF)
+	check("a source that fails does not end the list",
+		faces(d), "Acme 2048 sfnt")
+
+	// A `local()` IS SKIPPED, which is a stated gap and not a silent one:
+	// it names a face the SYSTEM has, and nome has no system font source.
+	d = engF.Expand(`<html><head><style>` +
+		`@font-face { font-family: Acme; src: local(Whatever), url(a.ttf) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engF)
+	check("a `local()` is skipped and the url after it is used",
+		faces(d), "Acme 1000 sfnt")
+
+	// A FACE WHOSE EVERY SOURCE FAILS IS NOT A FACE, which is a different
+	// answer from one that was never declared.
+	d = engF.Expand(`<html><head><style>` +
+		`@font-face { font-family: Acme; src: url(gone.ttf) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engF)
+	check("a face whose every source fails is not a face",
+		fmt.Sprint(d.FaceCount()), "0")
+
+	// AND RULE 7: two faces at one URL unwrap it once.
+	fcalls = map[string]int{}
+	d = engF.Expand(`<html><head><style>` +
+		`@font-face { font-family: One; src: url(a.ttf) }` +
+		`@font-face { font-family: Two; src: url(a.ttf) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engF)
+	check("two faces at one URL are one fetch",
+		fmt.Sprintf("%d %s", fcalls["https://example.org/f/a.ttf"], faces(d)),
+		"1 One 1000 sfnt | Two 1000 sfnt")
+
 	// --- a config is copied, so an engine does not change under an embedder
 	cfg3 := nomeapi.NewConfig()
 	cfg3.Expander("x-a", func(c *nomeapi.Context) nomeapi.Answer {
@@ -821,6 +922,30 @@ func firstText(d *nomeapi.Document, el int32) string {
 func pngOrJpeg(d *nomeapi.Document, el int32, prop string) int32 {
 	w, _, _ := d.ImageIn(el, prop, 0)
 	return w
+}
+
+// oneSfnt is the smallest font with a readable `head`: a TrueType version
+// tag, a one-entry table directory and a `head` table whose only field that
+// matters here is `unitsPerEm`.
+//
+// A REAL FONT WOULD BE A CORPUS AND THIS IS A GATE ABOUT THE PHASE. What is
+// under test is that the bytes were fetched, recognised and measured -- the
+// fonts themselves are `bb metrics`' and `bb woff`'s subject, against real
+// files.
+func oneSfnt(upem int32) []byte {
+	head := make([]byte, 54)
+	head[0], head[3] = 0, 1 // version 1.0
+	head[18] = byte(upem >> 8)
+	head[19] = byte(upem)
+	b := make([]byte, 0, 12+16+len(head))
+	b = append(b, 0, 1, 0, 0) // sfnt version
+	b = append(b, 0, 1)       // numTables
+	b = append(b, 0, 16, 0, 0, 0, 0)
+	b = append(b, 'h', 'e', 'a', 'd')
+	b = append(b, 0, 0, 0, 0) // checksum
+	b = append(b, 0, 0, 0, 28)
+	b = append(b, 0, 0, 0, byte(len(head)))
+	return append(b, head...)
 }
 
 // onePNG is the smallest PNG with a readable header: the signature and an

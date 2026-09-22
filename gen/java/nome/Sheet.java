@@ -272,6 +272,21 @@ public final class Sheet {
         if (which == 8) {
             return urlByte(k);
         }
+        // AND THREE MORE THE RESOLVE PHASE NEEDS: the at-rule `font-face`
+        // and the two descriptors in it a fetch reads -- `src`, which
+        // says what to fetch, and `font-family`, which says what the
+        // result is called. A descriptor is NOT a property (D220), so
+        // there is no property row to compare against and a name has to
+        // be spelled out like an at-rule's.
+        if (which == 9) {
+            return fontFaceByte(k);
+        }
+        if (which == 10) {
+            return srcByte(k);
+        }
+        if (which == 11) {
+            return fontFamilyByte(k);
+        }
         // AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
         // for its NAME and not for its body -- `at-name-is` is the only
         // decoder there is, and `body-mode` never asks about a rule with
@@ -401,6 +416,75 @@ public final class Sheet {
         }
         return 108;
     }
+    public static int fontFaceByte(int k) {
+        if (k == 0) {
+            return 102;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 110;
+        }
+        if (k == 3) {
+            return 116;
+        }
+        if (k == 4) {
+            return 45;
+        }
+        if (k == 5) {
+            return 102;
+        }
+        if (k == 6) {
+            return 97;
+        }
+        if (k == 7) {
+            return 99;
+        }
+        return 101;
+    }
+    public static int srcByte(int k) {
+        if (k == 0) {
+            return 115;
+        }
+        if (k == 1) {
+            return 114;
+        }
+        return 99;
+    }
+    public static int fontFamilyByte(int k) {
+        if (k == 0) {
+            return 102;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 110;
+        }
+        if (k == 3) {
+            return 116;
+        }
+        if (k == 4) {
+            return 45;
+        }
+        if (k == 5) {
+            return 102;
+        }
+        if (k == 6) {
+            return 97;
+        }
+        if (k == 7) {
+            return 109;
+        }
+        if (k == 8) {
+            return 105;
+        }
+        if (k == 9) {
+            return 108;
+        }
+        return 121;
+    }
     public static int fold(int c) {
         if (c >= 65) {
             if (c <= 90) {
@@ -438,6 +522,16 @@ public final class Sheet {
     public static int atIsSupports(byte[] b, nome.Port.Cells toks, int i) {
         // And `@supports`.
         return atNameIs(b, toks, i, 8, 1);
+    }
+    public static int atIsFontFace(byte[] b, nome.Port.Cells toks, int i) {
+        // Is the at-keyword at token `i` `@font-face`?
+        return atNameIs(b, toks, i, 9, 9);
+    }
+    public static int dsSrc() {
+        return 10;
+    }
+    public static int dsFamily() {
+        return 11;
     }
     public static int atIsImport(byte[] b, nome.Port.Cells toks, int i) {
         // Is the at-keyword at token `i` `@import`?

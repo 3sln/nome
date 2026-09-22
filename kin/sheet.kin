@@ -53,6 +53,9 @@
 (declarefn scope-byte)
 (declarefn import-byte)
 (declarefn url-byte)
+(declarefn font-face-byte)
+(declarefn src-byte)
+(declarefn font-family-byte)
 (declarefn url-here)
 (declarefn string-after)
 (declarefn space-from)
@@ -273,6 +276,15 @@
   (comment "one more of them -- a `url(` function token, which is how a")
   (comment "QUOTED url is written and is the only spelling that has a name.")
   (if (== which 8) (return (url-byte k)))
+  (comment "AND THREE MORE THE RESOLVE PHASE NEEDS: the at-rule `font-face`")
+  (comment "and the two descriptors in it a fetch reads -- `src`, which")
+  (comment "says what to fetch, and `font-family`, which says what the")
+  (comment "result is called. A descriptor is NOT a property (D220), so")
+  (comment "there is no property row to compare against and a name has to")
+  (comment "be spelled out like an at-rule's.")
+  (if (== which 9) (return (font-face-byte k)))
+  (if (== which 10) (return (src-byte k)))
+  (if (== which 11) (return (font-family-byte k)))
   (comment "AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table")
   (comment "for its NAME and not for its body -- `at-name-is` is the only")
   (comment "decoder there is, and `body-mode` never asks about a rule with")
@@ -334,6 +346,35 @@
   (if (== k 1) (return 114))
   (return 108))
 
+(defn ^I32 font-face-byte [^I32 k]
+  (if (== k 0) (return 102))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 110))
+  (if (== k 3) (return 116))
+  (if (== k 4) (return 45))
+  (if (== k 5) (return 102))
+  (if (== k 6) (return 97))
+  (if (== k 7) (return 99))
+  (return 101))
+
+(defn ^I32 src-byte [^I32 k]
+  (if (== k 0) (return 115))
+  (if (== k 1) (return 114))
+  (return 99))
+
+(defn ^I32 font-family-byte [^I32 k]
+  (if (== k 0) (return 102))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 110))
+  (if (== k 3) (return 116))
+  (if (== k 4) (return 45))
+  (if (== k 5) (return 102))
+  (if (== k 6) (return 97))
+  (if (== k 7) (return 109))
+  (if (== k 8) (return 105))
+  (if (== k 9) (return 108))
+  (return 121))
+
 (defn ^I32 fold [^I32 c]
   (if (>= c 65)
     (if (<= c 90)
@@ -365,6 +406,13 @@
 (defn ^:pub ^I32 at-is-supports [^Blob b ^Cells toks ^I32 i]
   (comment "And `@supports`.")
   (return (at-name-is b toks i 8 1)))
+
+(defn ^:pub ^I32 at-is-font-face [^Blob b ^Cells toks ^I32 i]
+  (comment "Is the at-keyword at token `i` `@font-face`?")
+  (return (at-name-is b toks i 9 9)))
+
+(defn ^:pub ^I32 ds-src [] (return 10))
+(defn ^:pub ^I32 ds-family [] (return 11))
 
 (defn ^:pub ^I32 at-is-import [^Blob b ^Cells toks ^I32 i]
   (comment "Is the at-keyword at token `i` `@import`?")
@@ -588,7 +636,7 @@
     (return (span-word b at (- (+ at (cells-at toks (+ i 2))) 1)
                        size which))))
 
-(defn ^I32 span-word [^Blob b ^I32 at ^I32 end ^I32 size ^I32 which]
+(defn ^:pub ^I32 span-word [^Blob b ^I32 at ^I32 end ^I32 size ^I32 which]
   (comment "A decoded name against one of the at-words, folded.")
   (let [^:mut ^I32 j at
         ^:mut ^I32 k 0]

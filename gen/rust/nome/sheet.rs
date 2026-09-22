@@ -273,6 +273,21 @@ pub(crate) fn at_word(which: i32, k: i32) -> i32 {
     if which == 8 {
         return url_byte(k);
     }
+    // AND THREE MORE THE RESOLVE PHASE NEEDS: the at-rule `font-face`
+    // and the two descriptors in it a fetch reads -- `src`, which
+    // says what to fetch, and `font-family`, which says what the
+    // result is called. A descriptor is NOT a property (D220), so
+    // there is no property row to compare against and a name has to
+    // be spelled out like an at-rule's.
+    if which == 9 {
+        return font_face_byte(k);
+    }
+    if which == 10 {
+        return src_byte(k);
+    }
+    if which == 11 {
+        return font_family_byte(k);
+    }
     // AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
     // for its NAME and not for its body -- `at-name-is` is the only
     // decoder there is, and `body-mode` never asks about a rule with
@@ -402,6 +417,75 @@ pub(crate) fn url_byte(k: i32) -> i32 {
     }
     return 108;
 }
+pub(crate) fn font_face_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 102;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 110;
+    }
+    if k == 3 {
+        return 116;
+    }
+    if k == 4 {
+        return 45;
+    }
+    if k == 5 {
+        return 102;
+    }
+    if k == 6 {
+        return 97;
+    }
+    if k == 7 {
+        return 99;
+    }
+    return 101;
+}
+pub(crate) fn src_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 115;
+    }
+    if k == 1 {
+        return 114;
+    }
+    return 99;
+}
+pub(crate) fn font_family_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 102;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 110;
+    }
+    if k == 3 {
+        return 116;
+    }
+    if k == 4 {
+        return 45;
+    }
+    if k == 5 {
+        return 102;
+    }
+    if k == 6 {
+        return 97;
+    }
+    if k == 7 {
+        return 109;
+    }
+    if k == 8 {
+        return 105;
+    }
+    if k == 9 {
+        return 108;
+    }
+    return 121;
+}
 pub(crate) fn fold(c: i32) -> i32 {
     if c >= 65 {
         if c <= 90 {
@@ -439,6 +523,16 @@ pub fn at_is_media(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
 pub fn at_is_supports(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // And `@supports`.
     return at_name_is(b, toks, i, 8, 1);
+}
+pub fn at_is_font_face(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // Is the at-keyword at token `i` `@font-face`?
+    return at_name_is(b, toks, i, 9, 9);
+}
+pub fn ds_src() -> i32 {
+    return 10;
+}
+pub fn ds_family() -> i32 {
+    return 11;
 }
 pub fn at_is_import(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // Is the at-keyword at token `i` `@import`?
@@ -714,7 +808,7 @@ pub(crate) fn fn_is(b: &[u8], toks: &mut crate::port::Cells, i: i32, size: i32, 
     let at: i32 = crate::port::cells_at(toks, i + 1);
     return span_word(b, at, (at + crate::port::cells_at(toks, i + 2)) - 1, size, which);
 }
-pub(crate) fn span_word(b: &[u8], at: i32, end: i32, size: i32, which: i32) -> i32 {
+pub fn span_word(b: &[u8], at: i32, end: i32, size: i32, which: i32) -> i32 {
     // A decoded name against one of the at-words, folded.
     let mut j: i32 = at;
     let mut k: i32 = 0;
