@@ -4,6 +4,8 @@
 package fontmatch
 
 import (
+	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/port"
 )
 
@@ -405,4 +407,322 @@ func FmPick(faces *port.Cells, stretch int32, style int32, angle int32, weight i
 		j += 1
 	}
 	return -1
+}
+
+func fold(c int32) int32 {
+	if c >= 65 {
+		if c <= 90 {
+			return c + 32
+		}
+	}
+	return c
+}
+
+func spelled(b []byte, at int32, end int32, size int32, a int32, c int32, d int32, e int32) int32 {
+	// A name against a LENGTH and its first four code points, which
+	// is `fontface/spelled`'s trick and tells every keyword here
+	// apart: `semi-condensed` and `semi-expanded` share four letters
+	// and differ in length, `extra-` and `ultra-condensed` share a
+	// length and differ in the first. Spelling all fifteen of
+	// `ultra-condensed` out would be fifteen chances to mistype one.
+	var p int32 = at
+	var k int32 = 0
+	for p < end {
+		var cp int32 = fold(csstokens.NameCp(b, p, end))
+		if k == 0 {
+			if cp != a {
+				return 0
+			}
+		}
+		if k == 1 {
+			if cp != c {
+				return 0
+			}
+		}
+		if k == 2 {
+			if cp != d {
+				return 0
+			}
+		}
+		if k == 3 {
+			if cp != e {
+				return 0
+			}
+		}
+		p = csstokens.NameNext(b, p, end)
+		k += 1
+	}
+	if k != size {
+		return 0
+	}
+	return 1
+}
+
+func nextValue(toks *port.Cells, i int32, to int32) int32 {
+	// The next token that is a component value, or -1.
+	//
+	// KIND 25 AND UP IS SKIPPED HERE TOO, which is what makes the
+	// caller's `i + 3` correct for a dimension: `100 900` is two
+	// numbers and four tokens, because each carries an integer flag
+	// behind it, and a walk that counted tokens would read the flag
+	// as the range's end.
+	var j int32 = i
+	for j < to {
+		var k int32 = port.CellsAt(toks, j)
+		if k < 25 {
+			if k != csstokens.CtWhitespace() {
+				if k != csstokens.CtComment() {
+					return j
+				}
+			}
+		}
+		j += 3
+	}
+	return -1
+}
+
+func oneNumber(work *port.Cells, b []byte, toks *port.Cells, i int32, want int32) int32 {
+	// One component value as a number at `one`, when it is of the
+	// kind `want`, or the smallest i32 when it is not -- which is
+	// not a value any of these descriptors can hold, so it doubles
+	// as the refusal without a second answer to check.
+	port.CellsDrop(work, 0)
+	var kind int32 = cssvalues.DimensionKind(work, b, toks, i)
+	if kind != want {
+		return -2147483648
+	}
+	if port.CellsLen(work) == 0 {
+		return -2147483648
+	}
+	return port.CellsAt(work, 0)
+}
+
+func weightValue(work *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
+	// `normal`, `bold` or a number. NOT `bolder` or `lighter`:
+	// those are relative to an inherited value and a FACE has no
+	// parent to be relative to, which is why Fonts 4 leaves them out
+	// of the descriptor.
+	if port.CellsAt(toks, i) == csstokens.CtIdent() {
+		var at int32 = port.CellsAt(toks, i+1)
+		var end int32 = at + port.CellsAt(toks, i+2)
+		if spelled(b, at, end, 6, 110, 111, 114, 109) == 1 {
+			return 400 * FmOne()
+		}
+		if spelled(b, at, end, 4, 98, 111, 108, 100) == 1 {
+			return 700 * FmOne()
+		}
+		return -2147483648
+	}
+	return oneNumber(work, b, toks, i, cssvalues.LkNumber())
+}
+
+func stretchValue(work *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
+	// A percentage or one of the nine keywords, which are a PREFIX
+	// and a STEM and are read as such: `condensed` and `expanded`
+	// with nothing, `semi-`, `extra-` or `ultra-` in front, plus
+	// `normal` for the middle. Writing nine independent words would
+	// hide that they are two scales walking outward from 100%.
+	if port.CellsAt(toks, i) == csstokens.CtIdent() {
+		var at int32 = port.CellsAt(toks, i+1)
+		var end int32 = at + port.CellsAt(toks, i+2)
+		if spelled(b, at, end, 6, 110, 111, 114, 109) == 1 {
+			return FmOne()
+		}
+		if spelled(b, at, end, 9, 99, 111, 110, 100) == 1 {
+			return 750000
+		}
+		if spelled(b, at, end, 8, 101, 120, 112, 97) == 1 {
+			return 1250000
+		}
+		if spelled(b, at, end, 14, 115, 101, 109, 105) == 1 {
+			return 875000
+		}
+		if spelled(b, at, end, 13, 115, 101, 109, 105) == 1 {
+			return 1125000
+		}
+		if spelled(b, at, end, 15, 101, 120, 116, 114) == 1 {
+			return 625000
+		}
+		if spelled(b, at, end, 14, 101, 120, 116, 114) == 1 {
+			return 1500000
+		}
+		if spelled(b, at, end, 15, 117, 108, 116, 114) == 1 {
+			return 500000
+		}
+		if spelled(b, at, end, 14, 117, 108, 116, 114) == 1 {
+			return 2000000
+		}
+		return -2147483648
+	}
+	return oneNumber(work, b, toks, i, cssvalues.LkPercent())
+}
+
+func angleValue(work *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
+	// An `<angle>` in degrees at `one`. A ZERO WITH NO UNIT IS NOT
+	// ONE, which is `dimension-kind`'s rule and the right one here:
+	// `oblique 0` is not a valid descriptor and `oblique 0deg` is.
+	if port.CellsAt(toks, i) != csstokens.CtDimension() {
+		return -2147483648
+	}
+	if (i + 3) >= port.CellsLen(toks) {
+		return -2147483648
+	}
+	if port.CellsAt(toks, i+3) != csstokens.CtUnit() {
+		return -2147483648
+	}
+	var uat int32 = port.CellsAt(toks, i+4)
+	var uend int32 = uat + port.CellsAt(toks, i+5)
+	var kind int32 = cssvalues.UnitKind(b, uat, uend)
+	if cssvalues.IsAngle(kind) != 1 {
+		return -2147483648
+	}
+	port.CellsDrop(work, 0)
+	if cssvalues.DimensionKind(work, b, toks, i) != kind {
+		return -2147483648
+	}
+	if port.CellsLen(work) == 0 {
+		return -2147483648
+	}
+	return cssvalues.AngleOf(kind, port.CellsAt(work, 0))
+}
+
+func FmWeight(out *port.Cells, work *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// `font-weight: 100 900` as a range onto `out`. 1 on success.
+	var i int32 = nextValue(toks, from, to)
+	if i < 0 {
+		return 0
+	}
+	var a int32 = weightValue(work, b, toks, i)
+	var j int32 = nextValue(toks, i+3, to)
+	if a == -2147483648 {
+		return 0
+	}
+	if j < 0 {
+		port.CellsPush(out, a)
+		port.CellsPush(out, a)
+		return 1
+	}
+	var c int32 = weightValue(work, b, toks, j)
+	if c == -2147483648 {
+		return 0
+	}
+	// A THIRD VALUE IS NOT A WIDER RANGE, it is a mistake, and
+	// the descriptor goes rather than the extra value.
+	if nextValue(toks, j+3, to) >= 0 {
+		return 0
+	}
+	if a <= c {
+		port.CellsPush(out, a)
+		port.CellsPush(out, c)
+		return 1
+	}
+	port.CellsPush(out, c)
+	port.CellsPush(out, a)
+	return 1
+}
+
+func FmStretch(out *port.Cells, work *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// `font-stretch: 75% 125%` as a range onto `out`. 1 on success.
+	var i int32 = nextValue(toks, from, to)
+	if i < 0 {
+		return 0
+	}
+	var a int32 = stretchValue(work, b, toks, i)
+	var j int32 = nextValue(toks, i+3, to)
+	if a == -2147483648 {
+		return 0
+	}
+	if j < 0 {
+		port.CellsPush(out, a)
+		port.CellsPush(out, a)
+		return 1
+	}
+	var c int32 = stretchValue(work, b, toks, j)
+	if c == -2147483648 {
+		return 0
+	}
+	if nextValue(toks, j+3, to) >= 0 {
+		return 0
+	}
+	if a <= c {
+		port.CellsPush(out, a)
+		port.CellsPush(out, c)
+		return 1
+	}
+	port.CellsPush(out, c)
+	port.CellsPush(out, a)
+	return 1
+}
+
+func FmStyle(out *port.Cells, work *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// `font-style: oblique 20deg 60deg` as a kind and an angle range
+	// onto `out`. 1 on success.
+	//
+	// `oblique` WITH NO ANGLE IS 14 DEGREES, which Fonts 4 states
+	// outright -- so the keyword alone is a range with both ends
+	// there and the sort needs no case for an absent one.
+	var i int32 = nextValue(toks, from, to)
+	if i < 0 {
+		return 0
+	}
+	if port.CellsAt(toks, i) != csstokens.CtIdent() {
+		return 0
+	}
+	var at int32 = port.CellsAt(toks, i+1)
+	var end int32 = at + port.CellsAt(toks, i+2)
+	if spelled(b, at, end, 6, 110, 111, 114, 109) == 1 {
+		if nextValue(toks, i+3, to) >= 0 {
+			return 0
+		}
+		port.CellsPush(out, FsNormal())
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return 1
+	}
+	if spelled(b, at, end, 6, 105, 116, 97, 108) == 1 {
+		if nextValue(toks, i+3, to) >= 0 {
+			return 0
+		}
+		port.CellsPush(out, FsItalic())
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return 1
+	}
+	if spelled(b, at, end, 7, 111, 98, 108, 105) != 1 {
+		return 0
+	}
+	var j int32 = nextValue(toks, i+3, to)
+	if j < 0 {
+		port.CellsPush(out, FsOblique())
+		port.CellsPush(out, FmDefaultOblique())
+		port.CellsPush(out, FmDefaultOblique())
+		return 1
+	}
+	var a int32 = angleValue(work, b, toks, j)
+	if a == -2147483648 {
+		return 0
+	}
+	var k int32 = nextValue(toks, j+3, to)
+	if k < 0 {
+		port.CellsPush(out, FsOblique())
+		port.CellsPush(out, a)
+		port.CellsPush(out, a)
+		return 1
+	}
+	var c int32 = angleValue(work, b, toks, k)
+	if c == -2147483648 {
+		return 0
+	}
+	if nextValue(toks, k+3, to) >= 0 {
+		return 0
+	}
+	port.CellsPush(out, FsOblique())
+	if a <= c {
+		port.CellsPush(out, a)
+		port.CellsPush(out, c)
+		return 1
+	}
+	port.CellsPush(out, c)
+	port.CellsPush(out, a)
+	return 1
 }

@@ -4,7 +4,12 @@
     @font-face { font-family: X; font-weight: 400; font-style: italic }
     p { font-family: X; font-weight: 600; font-style: italic }
 
-`bb fontmatch` exits non-zero on any failure. 29 cases, in `fontmatch.json`.
+`bb fontmatch` exits non-zero on any failure. 60 cases, in `fontmatch.json`.
+
+The corpus has two halves. A case with `faces` and `want` is about **choosing**
+between candidates; a case with `css` is about **reading** one `@font-face`
+descriptor into the numbers the choice sorts. The second half is what gave the
+first its callers.
 
 ## Three sorts in a fixed order, and not one score
 
@@ -70,6 +75,41 @@ says the *last* `@font-face` with a given family wins a tie, and that is the
 caller's to arrange by the order it fills the arena — putting the tie-break
 here would put it in the wrong file to be audited.
 
-**Filling the rows from descriptors.** `font-weight: 100 900` and
-`font-stretch: condensed` still have to be parsed into the numbers this file
-sorts.
+**`unicode-range`**, which is the other half of "which faces are candidates":
+`nome.urange` reads it and `ur-covers` answers, and nothing yet asks.
+
+## Reading the descriptors
+
+Every one of `font-weight`, `font-stretch` and `font-style` is **one value or
+two, never three**, and the second is the end of a range rather than a second
+declaration. That is the whole of the Fonts 4 grammar for the three of them,
+which is why one shape of reader serves all of them — and why a third value
+is a *mistake* that costs the descriptor rather than an extra that is
+ignored. A range written backwards is the same range.
+
+**The nine stretch keywords are a prefix and a stem**: `condensed` and
+`expanded` with nothing, `semi-`, `extra-` or `ultra-` in front, plus
+`normal` for the middle. Writing nine independent words would hide that they
+are two scales walking outward from 100%. They are told apart by length and
+first four code points — `fontface/spelled`'s trick — because
+`semi-condensed` and `semi-expanded` share four letters and differ in length,
+while `extra-` and `ultra-condensed` share a length and differ in the first.
+
+**`bolder` and `lighter` are not weights a face can have.** They are relative
+to an inherited value, and a face has no parent to be relative to, which is
+why Fonts 4 leaves them out of the descriptor.
+
+**`oblique` with no angle is 14 degrees**, which Fonts 4 states outright — so
+the bare keyword is a range with both ends there and the sort needs no case
+for an absent one. A bare `0` is not an angle: `oblique 0deg` is valid and
+`oblique 0` is not.
+
+The six mutations run against this half all redden: a note token read as a
+value (49 of 60), `semi-` pointing the wrong way (58), nothing spelled as an
+angle (55), a third weight accepted (59), any number accepted as a weight
+(59), and a backwards range left in the order it was written (58).
+
+And the reader skips **kind 25 and up** the same way the value walks do:
+`100 900` is two numbers and four tokens, because each number carries an
+integer flag behind it, and a walk that counted tokens would read the flag as
+the range's end.

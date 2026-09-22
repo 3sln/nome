@@ -22,9 +22,14 @@
 ;; That is in the spec because 500 is the last weight a reader would call
 ;; "regular", so a page asking for 450 would rather be given 500 than 300.
 (ns nome.fontmatch
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
+            [nome.csstokens :refer [ct-ident ct-number ct-percentage
+                                    ct-dimension ct-whitespace ct-comment
+                                    ct-unit name-cp name-next]]
+            [nome.cssvalues :refer [dimension-kind lk-number lk-percent
+                                    is-angle angle-of unit-kind]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -36,6 +41,13 @@
 (declarefn rank-of)
 (declarefn rank-for)
 (declarefn fc-at)
+(declarefn fold)
+(declarefn spelled)
+(declarefn next-value)
+(declarefn one-number)
+(declarefn weight-value)
+(declarefn stretch-value)
+(declarefn angle-value)
 
 ;; ------------------------------------------------------------- the records
 ;;
@@ -353,3 +365,258 @@
               (return j))
             (set j (+ j 1)))))
     (return -1)))
+
+;; ------------------------------------------------------- reading them back
+;;
+;; THE DESCRIPTORS THAT FILL THE ROWS ABOVE, which is where this file's two
+;; halves meet: `font-weight: 100 900` on a face is the range the sort reads,
+;; and until something turned the tokens into numbers the sort had no callers
+;; but a gate.
+;;
+;; EVERY ONE OF THEM IS ONE VALUE OR TWO, never three, and the second is the
+;; end of a range rather than a second declaration. That is the whole of the
+;; Fonts 4 grammar for these three and is why one shape of reader serves all
+;; of them.
+
+(defn ^I32 fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 spelled [^Blob b ^I32 at ^I32 end ^I32 size ^I32 a ^I32 c ^I32 d
+                    ^I32 e]
+  (comment "A name against a LENGTH and its first four code points, which")
+  (comment "is `fontface/spelled`'s trick and tells every keyword here")
+  (comment "apart: `semi-condensed` and `semi-expanded` share four letters")
+  (comment "and differ in length, `extra-` and `ultra-condensed` share a")
+  (comment "length and differ in the first. Spelling all fifteen of")
+  (comment "`ultra-condensed` out would be fifteen chances to mistype one.")
+  (let [^:mut ^I32 p at
+        ^:mut ^I32 k 0]
+    (while (< p end)
+      (do (let [^I32 cp (fold (name-cp b p end))]
+            (if (== k 0) (if (!= cp a) (return 0)))
+            (if (== k 1) (if (!= cp c) (return 0)))
+            (if (== k 2) (if (!= cp d) (return 0)))
+            (if (== k 3) (if (!= cp e) (return 0))))
+          (set p (name-next b p end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 next-value [^Cells toks ^I32 i ^I32 to]
+  (comment "The next token that is a component value, or -1.")
+  (comment "")
+  (comment "KIND 25 AND UP IS SKIPPED HERE TOO, which is what makes the")
+  (comment "caller's `i + 3` correct for a dimension: `100 900` is two")
+  (comment "numbers and four tokens, because each carries an integer flag")
+  (comment "behind it, and a walk that counted tokens would read the flag")
+  (comment "as the range's end.")
+  (let [^:mut ^I32 j i]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (< k 25)
+              (if (!= k (ct-whitespace))
+                (if (!= k (ct-comment))
+                  (return j)))))
+          (set j (+ j 3))))
+    (return -1)))
+
+(defn ^I32 one-number [^:mut ^Cells work ^Blob b ^Cells toks ^I32 i
+                       ^I32 want]
+  (comment "One component value as a number at `one`, when it is of the")
+  (comment "kind `want`, or the smallest i32 when it is not -- which is")
+  (comment "not a value any of these descriptors can hold, so it doubles")
+  (comment "as the refusal without a second answer to check.")
+  (cells-drop work 0)
+  (let [^I32 kind (dimension-kind work b toks i)]
+    (if (!= kind want)
+      (return -2147483648))
+    (if (== (cells-len work) 0)
+      (return -2147483648))
+    (return (cells-at work 0))))
+
+(defn ^I32 weight-value [^:mut ^Cells work ^Blob b ^Cells toks ^I32 i]
+  (comment "`normal`, `bold` or a number. NOT `bolder` or `lighter`:")
+  (comment "those are relative to an inherited value and a FACE has no")
+  (comment "parent to be relative to, which is why Fonts 4 leaves them out")
+  (comment "of the descriptor.")
+  (if (== (cells-at toks i) (ct-ident))
+    (do (let [^I32 at (cells-at toks (+ i 1))
+              ^I32 end (+ at (cells-at toks (+ i 2)))]
+          (if (== (spelled b at end 6 110 111 114 109) 1)
+            (return (* 400 (fm-one))))
+          (if (== (spelled b at end 4 98 111 108 100) 1)
+            (return (* 700 (fm-one))))
+          (return -2147483648))))
+  (return (one-number work b toks i (lk-number))))
+
+(defn ^I32 stretch-value [^:mut ^Cells work ^Blob b ^Cells toks ^I32 i]
+  (comment "A percentage or one of the nine keywords, which are a PREFIX")
+  (comment "and a STEM and are read as such: `condensed` and `expanded`")
+  (comment "with nothing, `semi-`, `extra-` or `ultra-` in front, plus")
+  (comment "`normal` for the middle. Writing nine independent words would")
+  (comment "hide that they are two scales walking outward from 100%.")
+  (if (== (cells-at toks i) (ct-ident))
+    (do (let [^I32 at (cells-at toks (+ i 1))
+              ^I32 end (+ at (cells-at toks (+ i 2)))]
+          (if (== (spelled b at end 6 110 111 114 109) 1)
+            (return (fm-one)))
+          (if (== (spelled b at end 9 99 111 110 100) 1)
+            (return 750000))
+          (if (== (spelled b at end 8 101 120 112 97) 1)
+            (return 1250000))
+          (if (== (spelled b at end 14 115 101 109 105) 1)
+            (return 875000))
+          (if (== (spelled b at end 13 115 101 109 105) 1)
+            (return 1125000))
+          (if (== (spelled b at end 15 101 120 116 114) 1)
+            (return 625000))
+          (if (== (spelled b at end 14 101 120 116 114) 1)
+            (return 1500000))
+          (if (== (spelled b at end 15 117 108 116 114) 1)
+            (return 500000))
+          (if (== (spelled b at end 14 117 108 116 114) 1)
+            (return 2000000))
+          (return -2147483648))))
+  (return (one-number work b toks i (lk-percent))))
+
+(defn ^I32 angle-value [^:mut ^Cells work ^Blob b ^Cells toks ^I32 i]
+  (comment "An `<angle>` in degrees at `one`. A ZERO WITH NO UNIT IS NOT")
+  (comment "ONE, which is `dimension-kind`'s rule and the right one here:")
+  (comment "`oblique 0` is not a valid descriptor and `oblique 0deg` is.")
+  (if (!= (cells-at toks i) (ct-dimension))
+    (return -2147483648))
+  (if (>= (+ i 3) (cells-len toks))
+    (return -2147483648))
+  (if (!= (cells-at toks (+ i 3)) (ct-unit))
+    (return -2147483648))
+  (let [^I32 uat (cells-at toks (+ i 4))
+        ^I32 uend (+ uat (cells-at toks (+ i 5)))
+        ^I32 kind (unit-kind b uat uend)]
+    (if (!= (is-angle kind) 1)
+      (return -2147483648))
+    (cells-drop work 0)
+    (if (!= (dimension-kind work b toks i) kind)
+      (return -2147483648))
+    (if (== (cells-len work) 0)
+      (return -2147483648))
+    (return (angle-of kind (cells-at work 0)))))
+
+(defn ^:pub ^I32 fm-weight [^:mut ^Cells out ^:mut ^Cells work ^Blob b
+                            ^Cells toks ^I32 from ^I32 to]
+  (comment "`font-weight: 100 900` as a range onto `out`. 1 on success.")
+  (let [^I32 i (next-value toks from to)]
+    (if (< i 0)
+      (return 0))
+    (let [^I32 a (weight-value work b toks i)
+          ^I32 j (next-value toks (+ i 3) to)]
+      (if (== a -2147483648)
+        (return 0))
+      (if (< j 0)
+        (do (cells-push out a)
+            (cells-push out a)
+            (return 1)))
+      (let [^I32 c (weight-value work b toks j)]
+        (if (== c -2147483648)
+          (return 0))
+        (comment "A THIRD VALUE IS NOT A WIDER RANGE, it is a mistake, and")
+        (comment "the descriptor goes rather than the extra value.")
+        (if (>= (next-value toks (+ j 3) to) 0)
+          (return 0))
+        (if (<= a c)
+          (do (cells-push out a)
+              (cells-push out c)
+              (return 1)))
+        (cells-push out c)
+        (cells-push out a)
+        (return 1)))))
+
+(defn ^:pub ^I32 fm-stretch [^:mut ^Cells out ^:mut ^Cells work ^Blob b
+                             ^Cells toks ^I32 from ^I32 to]
+  (comment "`font-stretch: 75% 125%` as a range onto `out`. 1 on success.")
+  (let [^I32 i (next-value toks from to)]
+    (if (< i 0)
+      (return 0))
+    (let [^I32 a (stretch-value work b toks i)
+          ^I32 j (next-value toks (+ i 3) to)]
+      (if (== a -2147483648)
+        (return 0))
+      (if (< j 0)
+        (do (cells-push out a)
+            (cells-push out a)
+            (return 1)))
+      (let [^I32 c (stretch-value work b toks j)]
+        (if (== c -2147483648)
+          (return 0))
+        (if (>= (next-value toks (+ j 3) to) 0)
+          (return 0))
+        (if (<= a c)
+          (do (cells-push out a)
+              (cells-push out c)
+              (return 1)))
+        (cells-push out c)
+        (cells-push out a)
+        (return 1)))))
+
+(defn ^:pub ^I32 fm-style [^:mut ^Cells out ^:mut ^Cells work ^Blob b
+                           ^Cells toks ^I32 from ^I32 to]
+  (comment "`font-style: oblique 20deg 60deg` as a kind and an angle range")
+  (comment "onto `out`. 1 on success.")
+  (comment "")
+  (comment "`oblique` WITH NO ANGLE IS 14 DEGREES, which Fonts 4 states")
+  (comment "outright -- so the keyword alone is a range with both ends")
+  (comment "there and the sort needs no case for an absent one.")
+  (let [^I32 i (next-value toks from to)]
+    (if (< i 0)
+      (return 0))
+    (if (!= (cells-at toks i) (ct-ident))
+      (return 0))
+    (let [^I32 at (cells-at toks (+ i 1))
+          ^I32 end (+ at (cells-at toks (+ i 2)))]
+      (if (== (spelled b at end 6 110 111 114 109) 1)
+        (do (if (>= (next-value toks (+ i 3) to) 0)
+              (return 0))
+            (cells-push out (fs-normal))
+            (cells-push out 0)
+            (cells-push out 0)
+            (return 1)))
+      (if (== (spelled b at end 6 105 116 97 108) 1)
+        (do (if (>= (next-value toks (+ i 3) to) 0)
+              (return 0))
+            (cells-push out (fs-italic))
+            (cells-push out 0)
+            (cells-push out 0)
+            (return 1)))
+      (if (!= (spelled b at end 7 111 98 108 105) 1)
+        (return 0))
+      (let [^I32 j (next-value toks (+ i 3) to)]
+        (if (< j 0)
+          (do (cells-push out (fs-oblique))
+              (cells-push out (fm-default-oblique))
+              (cells-push out (fm-default-oblique))
+              (return 1)))
+        (let [^I32 a (angle-value work b toks j)]
+          (if (== a -2147483648)
+            (return 0))
+          (let [^I32 k (next-value toks (+ j 3) to)]
+            (if (< k 0)
+              (do (cells-push out (fs-oblique))
+                  (cells-push out a)
+                  (cells-push out a)
+                  (return 1)))
+            (let [^I32 c (angle-value work b toks k)]
+              (if (== c -2147483648)
+                (return 0))
+              (if (>= (next-value toks (+ k 3) to) 0)
+                (return 0))
+              (cells-push out (fs-oblique))
+              (if (<= a c)
+                (do (cells-push out a)
+                    (cells-push out c)
+                    (return 1)))
+              (cells-push out c)
+              (cells-push out a)
+              (return 1))))))))

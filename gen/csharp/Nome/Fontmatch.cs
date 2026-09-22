@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Fontmatch {
     public static int FcStride() {
         return 7;
@@ -378,5 +379,313 @@ public static class Fontmatch {
             j += 1;
         }
         return -1;
+    }
+    internal static int Fold(int c) {
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    internal static int Spelled(byte[] b, int at, int end, int size, int a, int c, int d, int e) {
+        // A name against a LENGTH and its first four code points, which
+        // is `fontface/spelled`'s trick and tells every keyword here
+        // apart: `semi-condensed` and `semi-expanded` share four letters
+        // and differ in length, `extra-` and `ultra-condensed` share a
+        // length and differ in the first. Spelling all fifteen of
+        // `ultra-condensed` out would be fifteen chances to mistype one.
+        int p = at;
+        int k = 0;
+        while (p < end) {
+            int cp = Fold(Csstokens.NameCp(b, p, end));
+            if (k == 0) {
+                if (cp != a) {
+                    return 0;
+                }
+            }
+            if (k == 1) {
+                if (cp != c) {
+                    return 0;
+                }
+            }
+            if (k == 2) {
+                if (cp != d) {
+                    return 0;
+                }
+            }
+            if (k == 3) {
+                if (cp != e) {
+                    return 0;
+                }
+            }
+            p = Csstokens.NameNext(b, p, end);
+            k += 1;
+        }
+        if (k != size) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int NextValue(nome.Port.Cells toks, int i, int to) {
+        // The next token that is a component value, or -1.
+        // 
+        // KIND 25 AND UP IS SKIPPED HERE TOO, which is what makes the
+        // caller's `i + 3` correct for a dimension: `100 900` is two
+        // numbers and four tokens, because each carries an integer flag
+        // behind it, and a walk that counted tokens would read the flag
+        // as the range's end.
+        int j = i;
+        while (j < to) {
+            int k = nome.Port.CellsAt(toks, j);
+            if (k < 25) {
+                if (k != Csstokens.CtWhitespace()) {
+                    if (k != Csstokens.CtComment()) {
+                        return j;
+                    }
+                }
+            }
+            j += 3;
+        }
+        return -1;
+    }
+    internal static int OneNumber(nome.Port.Cells work, byte[] b, nome.Port.Cells toks, int i, int want) {
+        // One component value as a number at `one`, when it is of the
+        // kind `want`, or the smallest i32 when it is not -- which is
+        // not a value any of these descriptors can hold, so it doubles
+        // as the refusal without a second answer to check.
+        nome.Port.CellsDrop(work, 0);
+        int kind = Cssvalues.DimensionKind(work, b, toks, i);
+        if (kind != want) {
+            return -2147483648;
+        }
+        if (nome.Port.CellsLen(work) == 0) {
+            return -2147483648;
+        }
+        return nome.Port.CellsAt(work, 0);
+    }
+    internal static int WeightValue(nome.Port.Cells work, byte[] b, nome.Port.Cells toks, int i) {
+        // `normal`, `bold` or a number. NOT `bolder` or `lighter`:
+        // those are relative to an inherited value and a FACE has no
+        // parent to be relative to, which is why Fonts 4 leaves them out
+        // of the descriptor.
+        if (nome.Port.CellsAt(toks, i) == Csstokens.CtIdent()) {
+            int at = nome.Port.CellsAt(toks, i + 1);
+            int end = at + nome.Port.CellsAt(toks, i + 2);
+            if (Spelled(b, at, end, 6, 110, 111, 114, 109) == 1) {
+                return 400 * FmOne();
+            }
+            if (Spelled(b, at, end, 4, 98, 111, 108, 100) == 1) {
+                return 700 * FmOne();
+            }
+            return -2147483648;
+        }
+        return OneNumber(work, b, toks, i, Cssvalues.LkNumber());
+    }
+    internal static int StretchValue(nome.Port.Cells work, byte[] b, nome.Port.Cells toks, int i) {
+        // A percentage or one of the nine keywords, which are a PREFIX
+        // and a STEM and are read as such: `condensed` and `expanded`
+        // with nothing, `semi-`, `extra-` or `ultra-` in front, plus
+        // `normal` for the middle. Writing nine independent words would
+        // hide that they are two scales walking outward from 100%.
+        if (nome.Port.CellsAt(toks, i) == Csstokens.CtIdent()) {
+            int at = nome.Port.CellsAt(toks, i + 1);
+            int end = at + nome.Port.CellsAt(toks, i + 2);
+            if (Spelled(b, at, end, 6, 110, 111, 114, 109) == 1) {
+                return FmOne();
+            }
+            if (Spelled(b, at, end, 9, 99, 111, 110, 100) == 1) {
+                return 750000;
+            }
+            if (Spelled(b, at, end, 8, 101, 120, 112, 97) == 1) {
+                return 1250000;
+            }
+            if (Spelled(b, at, end, 14, 115, 101, 109, 105) == 1) {
+                return 875000;
+            }
+            if (Spelled(b, at, end, 13, 115, 101, 109, 105) == 1) {
+                return 1125000;
+            }
+            if (Spelled(b, at, end, 15, 101, 120, 116, 114) == 1) {
+                return 625000;
+            }
+            if (Spelled(b, at, end, 14, 101, 120, 116, 114) == 1) {
+                return 1500000;
+            }
+            if (Spelled(b, at, end, 15, 117, 108, 116, 114) == 1) {
+                return 500000;
+            }
+            if (Spelled(b, at, end, 14, 117, 108, 116, 114) == 1) {
+                return 2000000;
+            }
+            return -2147483648;
+        }
+        return OneNumber(work, b, toks, i, Cssvalues.LkPercent());
+    }
+    internal static int AngleValue(nome.Port.Cells work, byte[] b, nome.Port.Cells toks, int i) {
+        // An `<angle>` in degrees at `one`. A ZERO WITH NO UNIT IS NOT
+        // ONE, which is `dimension-kind`'s rule and the right one here:
+        // `oblique 0` is not a valid descriptor and `oblique 0deg` is.
+        if (nome.Port.CellsAt(toks, i) != Csstokens.CtDimension()) {
+            return -2147483648;
+        }
+        if ((i + 3) >= nome.Port.CellsLen(toks)) {
+            return -2147483648;
+        }
+        if (nome.Port.CellsAt(toks, i + 3) != Csstokens.CtUnit()) {
+            return -2147483648;
+        }
+        int uat = nome.Port.CellsAt(toks, i + 4);
+        int uend = uat + nome.Port.CellsAt(toks, i + 5);
+        int kind = Cssvalues.UnitKind(b, uat, uend);
+        if (Cssvalues.IsAngle(kind) != 1) {
+            return -2147483648;
+        }
+        nome.Port.CellsDrop(work, 0);
+        if (Cssvalues.DimensionKind(work, b, toks, i) != kind) {
+            return -2147483648;
+        }
+        if (nome.Port.CellsLen(work) == 0) {
+            return -2147483648;
+        }
+        return Cssvalues.AngleOf(kind, nome.Port.CellsAt(work, 0));
+    }
+    public static int FmWeight(nome.Port.Cells @out, nome.Port.Cells work, byte[] b, nome.Port.Cells toks, int from, int to) {
+        // `font-weight: 100 900` as a range onto `out`. 1 on success.
+        int i = NextValue(toks, from, to);
+        if (i < 0) {
+            return 0;
+        }
+        int a = WeightValue(work, b, toks, i);
+        int j = NextValue(toks, i + 3, to);
+        if (a == -2147483648) {
+            return 0;
+        }
+        if (j < 0) {
+            nome.Port.CellsPush(@out, a);
+            nome.Port.CellsPush(@out, a);
+            return 1;
+        }
+        int c = WeightValue(work, b, toks, j);
+        if (c == -2147483648) {
+            return 0;
+        }
+        // A THIRD VALUE IS NOT A WIDER RANGE, it is a mistake, and
+        // the descriptor goes rather than the extra value.
+        if (NextValue(toks, j + 3, to) >= 0) {
+            return 0;
+        }
+        if (a <= c) {
+            nome.Port.CellsPush(@out, a);
+            nome.Port.CellsPush(@out, c);
+            return 1;
+        }
+        nome.Port.CellsPush(@out, c);
+        nome.Port.CellsPush(@out, a);
+        return 1;
+    }
+    public static int FmStretch(nome.Port.Cells @out, nome.Port.Cells work, byte[] b, nome.Port.Cells toks, int from, int to) {
+        // `font-stretch: 75% 125%` as a range onto `out`. 1 on success.
+        int i = NextValue(toks, from, to);
+        if (i < 0) {
+            return 0;
+        }
+        int a = StretchValue(work, b, toks, i);
+        int j = NextValue(toks, i + 3, to);
+        if (a == -2147483648) {
+            return 0;
+        }
+        if (j < 0) {
+            nome.Port.CellsPush(@out, a);
+            nome.Port.CellsPush(@out, a);
+            return 1;
+        }
+        int c = StretchValue(work, b, toks, j);
+        if (c == -2147483648) {
+            return 0;
+        }
+        if (NextValue(toks, j + 3, to) >= 0) {
+            return 0;
+        }
+        if (a <= c) {
+            nome.Port.CellsPush(@out, a);
+            nome.Port.CellsPush(@out, c);
+            return 1;
+        }
+        nome.Port.CellsPush(@out, c);
+        nome.Port.CellsPush(@out, a);
+        return 1;
+    }
+    public static int FmStyle(nome.Port.Cells @out, nome.Port.Cells work, byte[] b, nome.Port.Cells toks, int from, int to) {
+        // `font-style: oblique 20deg 60deg` as a kind and an angle range
+        // onto `out`. 1 on success.
+        // 
+        // `oblique` WITH NO ANGLE IS 14 DEGREES, which Fonts 4 states
+        // outright -- so the keyword alone is a range with both ends
+        // there and the sort needs no case for an absent one.
+        int i = NextValue(toks, from, to);
+        if (i < 0) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(toks, i) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(toks, i + 1);
+        int end = at + nome.Port.CellsAt(toks, i + 2);
+        if (Spelled(b, at, end, 6, 110, 111, 114, 109) == 1) {
+            if (NextValue(toks, i + 3, to) >= 0) {
+                return 0;
+            }
+            nome.Port.CellsPush(@out, FsNormal());
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 0);
+            return 1;
+        }
+        if (Spelled(b, at, end, 6, 105, 116, 97, 108) == 1) {
+            if (NextValue(toks, i + 3, to) >= 0) {
+                return 0;
+            }
+            nome.Port.CellsPush(@out, FsItalic());
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 0);
+            return 1;
+        }
+        if (Spelled(b, at, end, 7, 111, 98, 108, 105) != 1) {
+            return 0;
+        }
+        int j = NextValue(toks, i + 3, to);
+        if (j < 0) {
+            nome.Port.CellsPush(@out, FsOblique());
+            nome.Port.CellsPush(@out, FmDefaultOblique());
+            nome.Port.CellsPush(@out, FmDefaultOblique());
+            return 1;
+        }
+        int a = AngleValue(work, b, toks, j);
+        if (a == -2147483648) {
+            return 0;
+        }
+        int k = NextValue(toks, j + 3, to);
+        if (k < 0) {
+            nome.Port.CellsPush(@out, FsOblique());
+            nome.Port.CellsPush(@out, a);
+            nome.Port.CellsPush(@out, a);
+            return 1;
+        }
+        int c = AngleValue(work, b, toks, k);
+        if (c == -2147483648) {
+            return 0;
+        }
+        if (NextValue(toks, k + 3, to) >= 0) {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, FsOblique());
+        if (a <= c) {
+            nome.Port.CellsPush(@out, a);
+            nome.Port.CellsPush(@out, c);
+            return 1;
+        }
+        nome.Port.CellsPush(@out, c);
+        nome.Port.CellsPush(@out, a);
+        return 1;
     }
 }

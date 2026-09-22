@@ -18,7 +18,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-fontmatch.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in fontmatch; do
+# EVERY MODULE THERE IS, derived rather than listed -- D487. The descriptor
+# half reads real CSS, so it reaches the sheet builder and half the parser.
+for m in $(ls gen/go); do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

@@ -17,8 +17,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nome/csstokens"
 	"nome/fontmatch"
 	"nome/port"
+	"nome/sheet"
+	"nome/values"
 )
 
 type face struct {
@@ -41,7 +44,54 @@ type corpus struct {
 		Faces []face  `json:"faces"`
 		Want  request `json:"want"`
 		Pick  int32   `json:"pick"`
+		// A case with a `css` is about READING a descriptor rather than
+		// choosing between faces: the two halves of the file, and the
+		// second one is what gave the first its callers.
+		CSS  string  `json:"css"`
+		Desc string  `json:"desc"`
+		Out  []int32 `json:"out"`
+		Bad  bool    `json:"bad"`
 	} `json:"cases"`
+}
+
+// descriptor reads one `@font-face` descriptor out of real CSS.
+func descriptor(css, which string) ([]int32, bool) {
+	b := []byte("@font-face { " + css + " }")
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	rules, decls := port.NewCells(), port.NewCells()
+	sheet.Build(rules, decls, port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), b, toks)
+	values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(),
+		rules, decls, b, toks)
+	// The `@font-face` is rule 1; rule 0 is the sheet.
+	d := sheet.RuleAt(rules, 1, sheet.RfFirstDecl())
+	if d < 0 {
+		return nil, false
+	}
+	from := sheet.DeclAt(decls, d, sheet.DfValue())
+	to := sheet.DeclAt(decls, d, sheet.DfValueEnd())
+	out, work := port.NewCells(), port.NewCells()
+	var ok int32
+	switch which {
+	case "weight":
+		ok = fontmatch.FmWeight(out, work, b, toks, from, to)
+	case "stretch":
+		ok = fontmatch.FmStretch(out, work, b, toks, from, to)
+	default:
+		ok = fontmatch.FmStyle(out, work, b, toks, from, to)
+	}
+	if ok != 1 {
+		return nil, false
+	}
+	n := port.CellsLen(out)
+	got := make([]int32, 0, n)
+	for i := int32(0); i < n; i++ {
+		got = append(got, port.CellsAt(out, i))
+	}
+	return got, true
 }
 
 // pct is a percentage written the way CSS writes it, at `one`.
@@ -73,6 +123,30 @@ func main() {
 	pass, fail := 0, 0
 	for _, cs := range c.Cases {
 		if filter != "" && !strings.Contains(cs.Name, filter) {
+			continue
+		}
+		if cs.CSS != "" {
+			// THROUGH THE REAL SHEET BUILDER, for `bb fontface`'s reason:
+			// a descriptor the validity pass drops never reaches this
+			// parser at all, and that is the bug D220 was.
+			got, ok := descriptor(cs.CSS, cs.Desc)
+			want := "invalid"
+			if !cs.Bad {
+				want = fmt.Sprint(cs.Out)
+			}
+			have := "invalid"
+			if ok {
+				have = fmt.Sprint(got)
+			}
+			if have == want {
+				pass++
+				continue
+			}
+			fail++
+			if verbose == "-v" {
+				fmt.Printf("    %s\n      want %s\n      got  %s\n",
+					cs.Name, want, have)
+			}
 			continue
 		}
 		faces := port.NewCells()
