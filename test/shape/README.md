@@ -181,7 +181,7 @@ left, which is how it was found.
 Each mutation is a single edit to `kin/shape.kin` or `kin/igtable.kin`, run
 against the whole gate: forty-five over the shaper the four Latin and Hebrew
 fonts reach, and ten more over the joining shaper. Forty-seven of fifty-five
-are caught. The eight that survive are worth listing, because **every one of
+are caught. The nine that survive are worth listing, because **every one of
 them names a thing this font or this corpus cannot express** — which is a
 sharper statement of the limits than prose.
 
@@ -195,6 +195,17 @@ sharper statement of the limits than prose.
 | M29 | the mark attachment class filter is ignored | the lookups' own coverages already exclude the other class |
 | M37 | a class pair table is indexed by the wrong stride | the font kerns by glyph pairs, never by classes |
 | A7 | the seven joining features share one stage | no corpus font makes one joining feature's output the input of another's — that is what Syriac's `fin2` and `fin3` are for |
+| M45 | `sh-ccc`'s Telugu, Thai and Tibetan rows are deleted | no corpus font covers those scripts, so the five classes they permute never reach a glyph that differs from another |
+
+**M45 was found by deleting rather than by mutating a rule.** The Arabic rows
+of the same table were in exactly this position until five cases reached them
+(above), and the only way to tell a mechanism nothing reaches from one that is
+not there is to take it out and see whether anything notices. The Hebrew rows
+of that table redden 50 cases; the Arabic rows redden 5; the Telugu, Thai and
+Tibetan rows redden none, and will until a font covering one of those scripts
+is in `test/fonts/`. Reordering marks is invisible when they all map to glyph
+0, so a font that merely *contains* the code points is not enough — it has to
+draw them differently.
 
 Two more used to be on that list and are not: the font-aware half of
 normalization — decompose only what the font lacks, compose only what it has —

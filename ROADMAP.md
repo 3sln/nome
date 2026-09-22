@@ -5033,6 +5033,23 @@ is worth looking at.
       glyphs a lookup may touch, the stage is a barrier, and for every other
       script every mask is 1 and nothing moved. Ten mutations on top of the
       shaper's forty-five, one surviving. See D301, D302.
+    - [ ] **THE FONT-DEPENDENT LEAVES BELOW NEED A FONT THIS CHECKOUT
+      CANNOT MAKE OR OBTAIN**, which is worth stating once rather than
+      rediscovering per leaf. `test/fonts` is VENDORED and OFL by policy
+      (see its README: bundled rather than resolved, so four targets read
+      one font), and the two built fonts were made with `fontTools` —
+      `kin/scripts/joinorder.py` imports it — which is not installed here.
+      So Syriac, the Telugu/Thai/Tibetan rows and the class-based context
+      formats are blocked on *obtaining or building a font*, not on the
+      code that would use it.
+    - [ ] **`sh-ccc`'s Telugu, Thai and Tibetan rows are reached by
+      nothing**, which was measured the way D524's Arabic rows were:
+      deleting all five changes no answer in 1,116,739 assertions, where
+      deleting the Hebrew rows reddens 50 and the Arabic rows 5. No corpus
+      font covers those scripts. It is listed as survivor M45 in
+      `test/shape/README.md` rather than left as a belief — and a font that
+      merely holds the code points will not do, because reordering marks is
+      invisible when they all map to glyph 0.
     - [ ] **Syriac**, which the state machine already has the two columns for
       -- ALAPH and DALATH RISH -- but whose feature set (`fin2`, `fin3`,
       `med2`, `stch`) nothing exercises. It wants a Syriac font. It would also
