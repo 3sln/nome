@@ -187,3 +187,43 @@
 |         slot="a"
 |         "A"
 |       "t"
+
+#data
+<div><template shadowrootmode=open><slot>fallback</slot></template>hello</div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         <slot>
+|           assigned
+|             "hello"
+|           "fallback"
+|       "hello"
+#flat
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       "hello"
+
+#data
+<div><template shadowrootmode=open shadowrootslotassignment=manual><slot>fallback</slot></template>hello</div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open manualslots
+|         <slot>
+|           "fallback"
+|       "hello"
+#flat
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       "fallback"

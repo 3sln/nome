@@ -305,6 +305,51 @@ public final class Registry {
         }
         return 1;
     }
+    public static int nullRegistry(nome.Port.Cells nodes, int el) {
+        // Is this element's custom element registry NULL -- that is, is it
+        // inside a shadow tree whose root carried
+        // `shadowrootcustomelementregistry`? The attribute sets the root's
+        // registry to null rather than the document's, so that script may
+        // install a SCOPED one later. nome runs no script (SPEC 4), so
+        // later never comes and the registry stays null for the life of
+        // the document.
+        // 
+        // ANY SHADOW ROOT UP THE CHAIN, not just the nearest, because a
+        // registry is INHERITED at creation: an element's registry is its
+        // root's, and a shadow root that did not ask for a scoped one
+        // takes its HOST's -- which is inside the outer tree. So one null
+        // root above makes every tree below it null, however many roots
+        // are nested in between.
+        // 
+        // AND THE WALK CROSSES SHADOW BOUNDARIES BY ITSELF, because
+        // `nf-parent` on a shadow root is its HOST (D80) -- the same edge
+        // that makes a shadow root unreachable from `first-child` makes
+        // the way out of one an ordinary step up.
+        int n = el;
+        while (n >= 0) {
+            if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkShadow()) {
+                if ((Dom.nodeAt(nodes, n, Dom.nfShadowFlags()) & Dom.srScopedRegistry()) != 0) {
+                    return 1;
+                }
+            }
+            n = Dom.nodeAt(nodes, n, Dom.nfParent());
+        }
+        return 0;
+    }
+    public static int lookUp(nome.Port.Cells reg, nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // HTML's "look up a custom element definition", which begins:
+        // "If registry is null, then return null." That first step is
+        // the whole of what a scoped registry means to an engine that
+        // cannot fill one -- nothing inside the tree is ever defined, and
+        // nothing inside it is ever expanded.
+        // 
+        // The rest of the algorithm is `reg-find`: nome's registry holds
+        // one namespace and no `is`, so the name is the whole key.
+        if (nullRegistry(nodes, el) == 1) {
+            return -1;
+        }
+        return regFind(reg, text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()));
+    }
     public static int defined(nome.Port.Cells reg, nome.Port.Cells nodes, nome.Port.Cells text, int el) {
         // Does `:defined` match this element?
         // 
@@ -329,7 +374,7 @@ public final class Registry {
         if (customName(text, at, span) == 0) {
             return 1;
         }
-        if (regFind(reg, text, at, span) >= 0) {
+        if (lookUp(reg, nodes, text, el) >= 0) {
             return 1;
         }
         return 0;

@@ -325,7 +325,7 @@ public final class Expand {
         if (hasPart(flags, xaShadow()) == 1) {
             int root = Tree.buildFragment(shadow, nodes, attrs, text, stack, st, afe, toks, tag, space, 0, 1);
             int sh = Dom.newNode(nodes, Dom.nkShadow(), 0, 0);
-            Dom.nodePut(nodes, sh, Dom.nfShadowMode(), Tree.srOpen());
+            Dom.nodePut(nodes, sh, Dom.nfShadowMode(), Dom.srOpen());
             Dom.nodePut(nodes, sh, Dom.nfParent(), el);
             Dom.nodePut(nodes, el, Dom.nfShadow(), sh);
             moveChildren(nodes, root, sh);

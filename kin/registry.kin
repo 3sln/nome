@@ -23,11 +23,13 @@
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.dom :refer [nf-kind nf-start nf-span nk-element node-at
+            [nome.dom :refer [nf-kind nf-start nf-span nf-parent
+                              nf-shadow-flags sr-scoped-registry
+                              nk-element nk-shadow node-at
                               lower-cp text-span text-len text-eq]]
             [nome.tags :refer [reserved-name]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot bit-and]]))
 
 (declarefn reg-find)
 
@@ -252,6 +254,51 @@
     (return 0))
   (return 1))
 
+;; -------------------------------------------------- the lookup, and null
+
+(defn ^:pub ^I32 null-registry [^Cells nodes ^I32 el]
+  (comment "Is this element's custom element registry NULL -- that is, is it")
+  (comment "inside a shadow tree whose root carried")
+  (comment "`shadowrootcustomelementregistry`? The attribute sets the root's")
+  (comment "registry to null rather than the document's, so that script may")
+  (comment "install a SCOPED one later. nome runs no script (SPEC 4), so")
+  (comment "later never comes and the registry stays null for the life of")
+  (comment "the document.")
+  (comment "")
+  (comment "ANY SHADOW ROOT UP THE CHAIN, not just the nearest, because a")
+  (comment "registry is INHERITED at creation: an element's registry is its")
+  (comment "root's, and a shadow root that did not ask for a scoped one")
+  (comment "takes its HOST's -- which is inside the outer tree. So one null")
+  (comment "root above makes every tree below it null, however many roots")
+  (comment "are nested in between.")
+  (comment "")
+  (comment "AND THE WALK CROSSES SHADOW BOUNDARIES BY ITSELF, because")
+  (comment "`nf-parent` on a shadow root is its HOST (D80) -- the same edge")
+  (comment "that makes a shadow root unreachable from `first-child` makes")
+  (comment "the way out of one an ordinary step up.")
+  (let [^:mut ^I32 n el]
+    (while (>= n 0)
+      (do (if (== (node-at nodes n (nf-kind)) (nk-shadow))
+            (if (!= (bit-and (node-at nodes n (nf-shadow-flags))
+                             (sr-scoped-registry)) 0)
+              (return 1)))
+          (set n (node-at nodes n (nf-parent)))))
+    (return 0)))
+
+(defn ^:pub ^I32 look-up [^Cells reg ^Cells nodes ^Cells text ^I32 el]
+  (comment "HTML's \"look up a custom element definition\", which begins:")
+  (comment "\"If registry is null, then return null.\" That first step is")
+  (comment "the whole of what a scoped registry means to an engine that")
+  (comment "cannot fill one -- nothing inside the tree is ever defined, and")
+  (comment "nothing inside it is ever expanded.")
+  (comment "")
+  (comment "The rest of the algorithm is `reg-find`: nome's registry holds")
+  (comment "one namespace and no `is`, so the name is the whole key.")
+  (if (== (null-registry nodes el) 1)
+    (return -1))
+  (return (reg-find reg text (node-at nodes el (nf-start))
+                    (node-at nodes el (nf-span)))))
+
 ;; ------------------------------------------------------------- `:defined`
 
 (defn ^:pub ^I32 defined [^Cells reg ^Cells nodes ^Cells text ^I32 el]
@@ -276,7 +323,7 @@
         ^I32 span (node-at nodes el (nf-span))]
     (if (== (custom-name text at span) 0)
       (return 1))
-    (if (>= (reg-find reg text at span) 0)
+    (if (>= (look-up reg nodes text el) 0)
       (return 1))
     (return 0)))
 

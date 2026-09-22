@@ -1879,30 +1879,6 @@ func AdjustedCurrent(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32
 	return Current(stack)
 }
 
-func SrOpen() int32 {
-	return 1
-}
-
-func SrClosed() int32 {
-	return 2
-}
-
-func SrDelegatesFocus() int32 {
-	return 1
-}
-
-func SrSerializable() int32 {
-	return 2
-}
-
-func SrClonable() int32 {
-	return 4
-}
-
-func SrManualSlots() int32 {
-	return 8
-}
-
 func hyphenated(text *port.Cells, at int32, span int32) int32 {
 	// Does this name have a hyphen in it? That is what makes a CUSTOM
 	// ELEMENT name, and custom elements may host a shadow root -- so
@@ -1963,20 +1939,39 @@ func allowsShadow(nodes *port.Cells, text *port.Cells, stack *port.Cells, st *po
 }
 
 func shadowFlags(b []byte, toks *port.Cells, from int32, to int32) int32 {
-	// The four boolean-ish attributes, as one bitset.
+	// The five attributes beyond the mode, as one bitset.
+	//
+	// FOUR ARE BOOLEAN AND THE FIFTH IS NOT.
+	// `shadowrootslotassignment` is an ENUMERATED attribute whose
+	// values are `named` and `manual`, so presence is not the
+	// question -- `shadowrootslotassignment=named` is the default
+	// said out loud, and an invalid value is `named` too. Only
+	// `manual` sets a bit.
 	var f int32 = 0
 	var i int32 = from
 	for i < to {
 		if port.CellsAt(toks, i) == tAttr() {
 			var id int32 = tags.ShadowAttrId(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2))
 			if id == tags.SaDelegatesFocus() {
-				f |= SrDelegatesFocus()
+				f |= dom.SrDelegatesFocus()
 			}
 			if id == tags.SaSerializable() {
-				f |= SrSerializable()
+				f |= dom.SrSerializable()
 			}
 			if id == tags.SaClonable() {
-				f |= SrClonable()
+				f |= dom.SrClonable()
+			}
+			if id == tags.SaRegistry() {
+				f |= dom.SrScopedRegistry()
+			}
+			if id == tags.SaSlotAssignment() {
+				if (i + 5) < to {
+					if port.CellsAt(toks, i+3) == tValue() {
+						if spanIs(b, port.CellsAt(toks, i+4), port.CellsAt(toks, i+5), 6, 109, 97, 110, 117, 97, 108) == 1 {
+							f |= dom.SrManualSlots()
+						}
+					}
+				}
 			}
 		}
 		i += 3
@@ -1996,10 +1991,10 @@ func shadowModeOf(b []byte, toks *port.Cells, from int32, to int32) int32 {
 				if (i + 5) < to {
 					if port.CellsAt(toks, i+3) == tValue() {
 						if spanIs(b, port.CellsAt(toks, i+4), port.CellsAt(toks, i+5), 4, 111, 112, 101, 110, -1, -1) == 1 {
-							return SrOpen()
+							return dom.SrOpen()
 						}
 						if spanIs(b, port.CellsAt(toks, i+4), port.CellsAt(toks, i+5), 6, 99, 108, 111, 115, 101, 100) == 1 {
-							return SrClosed()
+							return dom.SrClosed()
 						}
 						return 0
 					}

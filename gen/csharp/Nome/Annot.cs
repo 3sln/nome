@@ -491,7 +491,7 @@ public static class Annot {
         // re-expanded.
         int at = Dom.NodeAt(nodes, el, Dom.NfStart());
         int span = Dom.NodeAt(nodes, el, Dom.NfSpan());
-        int live = Registry.RegFind(reg, text, at, span);
+        int live = Registry.LookUp(reg, nodes, text, el);
         int ann = ExpandedAt(nodes, text, el);
         if (ann < 0) {
             if (live >= 0) {

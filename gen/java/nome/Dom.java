@@ -35,6 +35,27 @@ public final class Dom {
     public static int nfShadowFlags() {
         return 2;
     }
+    public static int srOpen() {
+        return 1;
+    }
+    public static int srClosed() {
+        return 2;
+    }
+    public static int srDelegatesFocus() {
+        return 1;
+    }
+    public static int srSerializable() {
+        return 2;
+    }
+    public static int srClonable() {
+        return 4;
+    }
+    public static int srManualSlots() {
+        return 8;
+    }
+    public static int srScopedRegistry() {
+        return 16;
+    }
     public static int nfData() {
         return 4;
     }

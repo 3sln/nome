@@ -136,7 +136,7 @@ func (d doc) walk(n, depth int32, out *strings.Builder) {
 	// A SLOT PRINTS WHAT WAS ASSIGNED TO IT, by reference. The assignment is
 	// not tree structure -- the nodes are still the host's children and are
 	// printed there too -- so nome's notation puts them under an `assigned`
-	// line beneath the slot. See test/shadow/README.md.
+	// line beneath the slot. See test/shadowdom/README.md.
 	if d.field(n, dom.NfKind()) == dom.NkElement() && d.slotof != nil {
 		if kids := d.assignedTo(n); len(kids) > 0 {
 			fmt.Fprintf(out, "| %sassigned\n",
@@ -221,10 +221,26 @@ func (d doc) self(n, depth int32, out *strings.Builder) {
 		fmt.Fprintf(out, "%scontent\n", pad)
 	case dom.NkShadow():
 		// nome's own notation: html5lib has none for a shadow root, so the
-		// mode is spelled out. See test/shadow/README.md.
+		// mode is spelled out, and the flags after it. See
+		// test/shadowdom/README.md.
 		mode := "open"
-		if d.field(n, dom.NfShadowMode()) == 2 {
+		if d.field(n, dom.NfShadowMode()) == dom.SrClosed() {
 			mode = "closed"
+		}
+		flags := d.field(n, dom.NfShadowFlags())
+		for _, f := range []struct {
+			bit  int32
+			name string
+		}{
+			{dom.SrDelegatesFocus(), "delegatesfocus"},
+			{dom.SrSerializable(), "serializable"},
+			{dom.SrClonable(), "clonable"},
+			{dom.SrManualSlots(), "manualslots"},
+			{dom.SrScopedRegistry(), "scopedregistry"},
+		} {
+			if flags&f.bit != 0 {
+				mode += " " + f.name
+			}
 		}
 		fmt.Fprintf(out, "%sshadow %s\n", pad, mode)
 	}
@@ -240,7 +256,7 @@ type tcase struct {
 // flatWalk prints the FLATTENED tree -- what layout walks, where a host is
 // replaced by its shadow tree and a slot by what was assigned to it, or by
 // its own children when nothing was. nome's notation: html5lib has none,
-// because html5lib predates shadow trees. See test/shadow/README.md.
+// because html5lib predates shadow trees. See test/shadowdom/README.md.
 func (d doc) flatWalk(n, depth int32, out *strings.Builder) {
 	if d.field(n, dom.NfKind()) != dom.NkDocument() {
 		d.self(n, depth, out)

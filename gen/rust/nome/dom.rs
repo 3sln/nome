@@ -33,6 +33,27 @@ pub fn nf_shadow_mode() -> i32 {
 pub fn nf_shadow_flags() -> i32 {
     return 2;
 }
+pub fn sr_open() -> i32 {
+    return 1;
+}
+pub fn sr_closed() -> i32 {
+    return 2;
+}
+pub fn sr_delegates_focus() -> i32 {
+    return 1;
+}
+pub fn sr_serializable() -> i32 {
+    return 2;
+}
+pub fn sr_clonable() -> i32 {
+    return 4;
+}
+pub fn sr_manual_slots() -> i32 {
+    return 8;
+}
+pub fn sr_scoped_registry() -> i32 {
+    return 16;
+}
 pub fn nf_data() -> i32 {
     return 4;
 }

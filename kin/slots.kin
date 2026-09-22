@@ -15,12 +15,13 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set]]
             [nome.dom :refer [nf-kind nf-parent nf-first nf-next nf-attrs
-                              nf-tag nf-shadow nk-element nk-text nk-shadow
+                              nf-tag nf-shadow nf-shadow-flags sr-manual-slots
+                              nk-element nk-text nk-shadow
                               node-at node-count attr-at af-name af-name-span
                               af-value af-value-span first-child]]
             [nome.tags :refer [tag-slot]]
             [kin.lang :refer [defn declarefn return let set while if comment
-                              do + - * < > <= >= == != quot]]))
+                              do + - * < > <= >= == != quot bit-and]]))
 
 (declarefn find-slot)
 (declarefn named-attr)
@@ -157,8 +158,19 @@
             (let [^I32 sh (node-at nodes i (nf-shadow))]
               (if (>= sh 0)
                 (if (== (node-at nodes sh (nf-kind)) (nk-shadow))
-                  (set count (+ count
-                                (assign-host slotof nodes attrs text i sh)))))))
+                  ;; MANUAL SLOT ASSIGNMENT IS NO ASSIGNMENT AT ALL HERE.
+                  ;; `shadowrootslotassignment=manual` says the slots are
+                  ;; assigned by `HTMLSlotElement.assign()` and not by name,
+                  ;; and nome runs no script -- so nothing is ever assigned
+                  ;; and every slot in the tree shows its fallback content.
+                  ;; That is the attribute's whole observable effect in a
+                  ;; print engine, and it is the DEFAULT `named` behaviour
+                  ;; being switched OFF rather than a second algorithm.
+                  (if (== (bit-and (node-at nodes sh (nf-shadow-flags))
+                                   (sr-manual-slots)) 0)
+                    (set count (+ count
+                                  (assign-host slotof nodes attrs text
+                                               i sh))))))))
           (set i (+ i 1))))
     (return count)))
 

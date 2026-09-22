@@ -1,0 +1,24 @@
+{
+ "note": "Transcribed, not vendored. See README.md. `shadowrootcustomelementregistry` sets the shadow root's custom element registry to NULL rather than the document's, so that script may install a scoped one later; nome runs no script, so later never comes. HTML's `look up a custom element definition` begins `if registry is null, then return null`, which makes every custom element name inside such a tree undefined -- and undefined is a fact `:defined` is allowed to see. The registry is INHERITED at creation, so the nesting rows are the interesting ones: a plain shadow root inside a null one takes its host's registry, which is the null one.",
+ "document": "<x-card id=light>l</x-card><div id=plainhost><template shadowrootmode=open><x-card id=inplain>a</x-card></template></div><div id=scopedhost><template shadowrootmode=open shadowrootcustomelementregistry><x-card id=inscoped>b</x-card><div id=innerhost><template shadowrootmode=open><x-card id=innested>c</x-card></template></div></template></div><div id=outerhost><template shadowrootmode=open><x-card id=inouter>d</x-card><div id=innerscoped><template shadowrootmode=open shadowrootcustomelementregistry><x-card id=ininnerscoped>e</x-card></template></div></template></div>",
+ "register": [["x-card", null]],
+ "rows": [
+  {"selector": "x-card:defined", "expect": ["light", "inplain", "inouter"]},
+  {"selector": "x-card:not(:defined)", "expect": ["inscoped", "innested", "ininnerscoped"]},
+
+  {"selector": "#inplain:defined", "expect": ["inplain"]},
+  {"selector": "#inscoped:defined", "expect": []},
+  {"selector": "#inscoped:not(:defined)", "expect": ["inscoped"]},
+
+  {"selector": "#innested:defined", "expect": []},
+  {"selector": "#innested:not(:defined)", "expect": ["innested"]},
+
+  {"selector": "#inouter:defined", "expect": ["inouter"]},
+  {"selector": "#ininnerscoped:defined", "expect": []},
+  {"selector": "#ininnerscoped:not(:defined)", "expect": ["ininnerscoped"]},
+
+  {"selector": "#innerhost:defined", "expect": ["innerhost"]},
+  {"selector": "#scopedhost:defined", "expect": ["scopedhost"]},
+  {"selector": "#light:defined", "expect": ["light"]}
+ ]
+}

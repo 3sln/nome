@@ -150,7 +150,9 @@ pub fn assign(mut slotof: &mut crate::port::Cells, nodes: &mut crate::port::Cell
             let sh: i32 = node_at(nodes, i, nf_shadow());
             if sh >= 0 {
                 if node_at(nodes, sh, nf_kind()) == nk_shadow() {
-                    count += assign_host(slotof, nodes, attrs, text, i, sh);
+                    if (node_at(nodes, sh, nf_shadow_flags()) & sr_manual_slots()) == 0 {
+                        count += assign_host(slotof, nodes, attrs, text, i, sh);
+                    }
                 }
             }
         }

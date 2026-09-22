@@ -25,7 +25,7 @@
                               nk-element node-at first-child text-eq]]
             [nome.base64 :refer [encode decode]]
             [nome.registry :refer [reg-count reg-at gf-name gf-name-len
-                                   gf-token gf-token-len reg-find
+                                   gf-token gf-token-len reg-find look-up
                                    register-at token-matches]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -427,7 +427,11 @@
   (comment "re-expanded.")
   (let [^I32 at (node-at nodes el (nf-start))
         ^I32 span (node-at nodes el (nf-span))
-        ^I32 live (reg-find reg text at span)
+        ;; THROUGH `look-up` AND NOT `reg-find`, because a registry can be
+        ;; null: an element inside a shadow root that carried
+        ;; `shadowrootcustomelementregistry` has no registry to be defined
+        ;; by, so nothing there is ever run and nothing there is ever stale.
+        ^I32 live (look-up reg nodes text el)
         ^I32 ann (expanded-at nodes text el)]
     (if (< ann 0)
       (do (if (>= live 0)

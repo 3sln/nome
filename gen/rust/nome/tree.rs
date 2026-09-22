@@ -1721,24 +1721,6 @@ pub fn adjusted_current(nodes: &mut crate::port::Cells, stack: &mut crate::port:
     }
     return current(stack);
 }
-pub fn sr_open() -> i32 {
-    return 1;
-}
-pub fn sr_closed() -> i32 {
-    return 2;
-}
-pub fn sr_delegates_focus() -> i32 {
-    return 1;
-}
-pub fn sr_serializable() -> i32 {
-    return 2;
-}
-pub fn sr_clonable() -> i32 {
-    return 4;
-}
-pub fn sr_manual_slots() -> i32 {
-    return 8;
-}
 pub(crate) fn hyphenated(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
     // Does this name have a hyphen in it? That is what makes a CUSTOM
     // ELEMENT name, and custom elements may host a shadow root -- so
@@ -1796,7 +1778,14 @@ pub(crate) fn allows_shadow(nodes: &mut crate::port::Cells, text: &mut crate::po
     return can_host_shadow(nodes, text, host);
 }
 pub(crate) fn shadow_flags(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
-    // The four boolean-ish attributes, as one bitset.
+    // The five attributes beyond the mode, as one bitset.
+    // 
+    // FOUR ARE BOOLEAN AND THE FIFTH IS NOT.
+    // `shadowrootslotassignment` is an ENUMERATED attribute whose
+    // values are `named` and `manual`, so presence is not the
+    // question -- `shadowrootslotassignment=named` is the default
+    // said out loud, and an invalid value is `named` too. Only
+    // `manual` sets a bit.
     let mut f: i32 = 0;
     let mut i: i32 = from;
     while i < to {
@@ -1810,6 +1799,18 @@ pub(crate) fn shadow_flags(b: &[u8], toks: &mut crate::port::Cells, from: i32, t
             }
             if id == sa_clonable() {
                 f |= sr_clonable();
+            }
+            if id == sa_registry() {
+                f |= sr_scoped_registry();
+            }
+            if id == sa_slot_assignment() {
+                if (i + 5) < to {
+                    if crate::port::cells_at(toks, i + 3) == t_value() {
+                        if span_is(b, crate::port::cells_at(toks, i + 4), crate::port::cells_at(toks, i + 5), 6, 109, 97, 110, 117, 97, 108) == 1 {
+                            f |= sr_manual_slots();
+                        }
+                    }
+                }
             }
         }
         i += 3;

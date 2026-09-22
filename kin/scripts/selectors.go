@@ -616,7 +616,8 @@ func main() {
 	// neither is reachable from a corpus that builds its tree with script or
 	// asks its questions through `querySelectorAll`.
 	for _, own := range []string{"shadow.json", "nested.json", "parts.json",
-		"pseudoelements.json", "defined.json", "expand.json"} {
+		"pseudoelements.json", "defined.json", "definedscoped.json",
+		"expand.json"} {
 		raw, err := os.ReadFile(filepath.Join(dir, own))
 		if err != nil {
 			continue

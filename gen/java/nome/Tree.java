@@ -1720,24 +1720,6 @@ public final class Tree {
         }
         return current(stack);
     }
-    public static int srOpen() {
-        return 1;
-    }
-    public static int srClosed() {
-        return 2;
-    }
-    public static int srDelegatesFocus() {
-        return 1;
-    }
-    public static int srSerializable() {
-        return 2;
-    }
-    public static int srClonable() {
-        return 4;
-    }
-    public static int srManualSlots() {
-        return 8;
-    }
     public static int hyphenated(nome.Port.Cells text, int at, int span) {
         // Does this name have a hyphen in it? That is what makes a CUSTOM
         // ELEMENT name, and custom elements may host a shadow root -- so
@@ -1795,20 +1777,39 @@ public final class Tree {
         return canHostShadow(nodes, text, host);
     }
     public static int shadowFlags(byte[] b, nome.Port.Cells toks, int from, int to) {
-        // The four boolean-ish attributes, as one bitset.
+        // The five attributes beyond the mode, as one bitset.
+        // 
+        // FOUR ARE BOOLEAN AND THE FIFTH IS NOT.
+        // `shadowrootslotassignment` is an ENUMERATED attribute whose
+        // values are `named` and `manual`, so presence is not the
+        // question -- `shadowrootslotassignment=named` is the default
+        // said out loud, and an invalid value is `named` too. Only
+        // `manual` sets a bit.
         int f = 0;
         int i = from;
         while (i < to) {
             if (nome.Port.cellsAt(toks, i) == tAttr()) {
                 int id = Tags.shadowAttrId(b, nome.Port.cellsAt(toks, i + 1), nome.Port.cellsAt(toks, i + 2));
                 if (id == Tags.saDelegatesFocus()) {
-                    f |= srDelegatesFocus();
+                    f |= Dom.srDelegatesFocus();
                 }
                 if (id == Tags.saSerializable()) {
-                    f |= srSerializable();
+                    f |= Dom.srSerializable();
                 }
                 if (id == Tags.saClonable()) {
-                    f |= srClonable();
+                    f |= Dom.srClonable();
+                }
+                if (id == Tags.saRegistry()) {
+                    f |= Dom.srScopedRegistry();
+                }
+                if (id == Tags.saSlotAssignment()) {
+                    if ((i + 5) < to) {
+                        if (nome.Port.cellsAt(toks, i + 3) == tValue()) {
+                            if (spanIs(b, nome.Port.cellsAt(toks, i + 4), nome.Port.cellsAt(toks, i + 5), 6, 109, 97, 110, 117, 97, 108) == 1) {
+                                f |= Dom.srManualSlots();
+                            }
+                        }
+                    }
                 }
             }
             i += 3;
@@ -1827,10 +1828,10 @@ public final class Tree {
                     if ((i + 5) < to) {
                         if (nome.Port.cellsAt(toks, i + 3) == tValue()) {
                             if (spanIs(b, nome.Port.cellsAt(toks, i + 4), nome.Port.cellsAt(toks, i + 5), 4, 111, 112, 101, 110, -1, -1) == 1) {
-                                return srOpen();
+                                return Dom.srOpen();
                             }
                             if (spanIs(b, nome.Port.cellsAt(toks, i + 4), nome.Port.cellsAt(toks, i + 5), 6, 99, 108, 111, 115, 101, 100) == 1) {
-                                return srClosed();
+                                return Dom.srClosed();
                             }
                             return 0;
                         }

@@ -48,6 +48,34 @@ func NfShadowFlags() int32 {
 	return 2
 }
 
+func SrOpen() int32 {
+	return 1
+}
+
+func SrClosed() int32 {
+	return 2
+}
+
+func SrDelegatesFocus() int32 {
+	return 1
+}
+
+func SrSerializable() int32 {
+	return 2
+}
+
+func SrClonable() int32 {
+	return 4
+}
+
+func SrManualSlots() int32 {
+	return 8
+}
+
+func SrScopedRegistry() int32 {
+	return 16
+}
+
 func NfData() int32 {
 	return 4
 }

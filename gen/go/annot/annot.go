@@ -523,7 +523,7 @@ func Decide(reg *port.Cells, was *port.Cells, nodes *port.Cells, text *port.Cell
 	// re-expanded.
 	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
 	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
-	var live int32 = registry.RegFind(reg, text, at, span)
+	var live int32 = registry.LookUp(reg, nodes, text, el)
 	var ann int32 = ExpandedAt(nodes, text, el)
 	if ann < 0 {
 		if live >= 0 {

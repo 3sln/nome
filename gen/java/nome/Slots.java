@@ -151,7 +151,9 @@ public final class Slots {
                 int sh = Dom.nodeAt(nodes, i, Dom.nfShadow());
                 if (sh >= 0) {
                     if (Dom.nodeAt(nodes, sh, Dom.nfKind()) == Dom.nkShadow()) {
-                        count += assignHost(slotof, nodes, attrs, text, i, sh);
+                        if ((Dom.nodeAt(nodes, sh, Dom.nfShadowFlags()) & Dom.srManualSlots()) == 0) {
+                            count += assignHost(slotof, nodes, attrs, text, i, sh);
+                        }
                     }
                 }
             }

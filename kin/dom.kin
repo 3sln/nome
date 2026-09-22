@@ -47,6 +47,39 @@
 ;; A shadow root's own fields, in the cells a node with no name has spare.
 (defn ^:pub ^I32 nf-shadow-mode [] (return 1))
 (defn ^:pub ^I32 nf-shadow-flags [] (return 2))
+;; WHAT THOSE TWO FIELDS HOLD. They are here rather than in `nome.tree`
+;; because a shadow root's mode and flags are facts about the NODE and not
+;; about the parse that made one: `nome.slots` and `nome.registry` both have
+;; to read them, and neither has any business importing the tree builder.
+;;
+;; `nf-shadow-mode` is one of two values, and 0 on a node that is not a
+;; shadow root.
+(defn ^:pub ^I32 sr-open [] (return 1))
+(defn ^:pub ^I32 sr-closed [] (return 2))
+;; `nf-shadow-flags` is a bitset of the five declarative attributes beyond the
+;; mode. THREE OF THEM ARE RECORDED AND NOTHING READS THEM, which is a
+;; deliberate state rather than an oversight: `shadowrootdelegatesfocus` is
+;; about focus, `shadowrootclonable` about `cloneNode` and
+;; `shadowrootserializable` about `getHTML()`, and nome has no focus, no
+;; script and no DOM API. They are kept because a parse that dropped them
+;; could not be round-tripped, and because a flag nothing reads is cheaper to
+;; keep than to re-derive.
+;;
+;; THE OTHER TWO ARE OBSERVABLE HERE, and observable *because* there is no
+;; script: each one says "this will be supplied later", and later never
+;; comes.
+(defn ^:pub ^I32 sr-delegates-focus [] (return 1))
+(defn ^:pub ^I32 sr-serializable [] (return 2))
+(defn ^:pub ^I32 sr-clonable [] (return 4))
+;; `shadowrootslotassignment=manual`: slots are assigned by script alone, so
+;; nothing in this tree is ever assigned and every slot shows its fallback.
+(defn ^:pub ^I32 sr-manual-slots [] (return 8))
+;; `shadowrootcustomelementregistry`: the root's custom element registry is
+;; NULL rather than the document's, waiting for a scoped one that script
+;; would install. HTML's "look up a custom element definition" begins "if
+;; registry is null, then return null", so nothing inside such a tree is ever
+;; a defined custom element.
+(defn ^:pub ^I32 sr-scoped-registry [] (return 16))
 (defn ^:pub ^I32 nf-data [] (return 4))
 (defn ^:pub ^I32 nf-data-span [] (return 5))
 

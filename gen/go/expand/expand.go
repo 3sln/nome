@@ -351,7 +351,7 @@ func ApplyAnswer(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *
 	if hasPart(flags, XaShadow()) == 1 {
 		var root int32 = tree.BuildFragment(shadow, nodes, attrs, text, stack, st, afe, toks, tag, space, 0, 1)
 		var sh int32 = dom.NewNode(nodes, dom.NkShadow(), 0, 0)
-		dom.NodePut(nodes, sh, dom.NfShadowMode(), tree.SrOpen())
+		dom.NodePut(nodes, sh, dom.NfShadowMode(), dom.SrOpen())
 		dom.NodePut(nodes, sh, dom.NfParent(), el)
 		dom.NodePut(nodes, el, dom.NfShadow(), sh)
 		moveChildren(nodes, root, sh)

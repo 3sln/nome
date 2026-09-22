@@ -325,7 +325,7 @@ public static class Expand {
         if (HasPart(flags, XaShadow()) == 1) {
             int root = Tree.BuildFragment(shadow, nodes, attrs, text, stack, st, afe, toks, tag, space, 0, 1);
             int sh = Dom.NewNode(nodes, Dom.NkShadow(), 0, 0);
-            Dom.NodePut(nodes, sh, Dom.NfShadowMode(), Tree.SrOpen());
+            Dom.NodePut(nodes, sh, Dom.NfShadowMode(), Dom.SrOpen());
             Dom.NodePut(nodes, sh, Dom.NfParent(), el);
             Dom.NodePut(nodes, el, Dom.NfShadow(), sh);
             MoveChildren(nodes, root, sh);

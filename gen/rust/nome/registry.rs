@@ -304,6 +304,51 @@ pub fn custom_name(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
     }
     return 1;
 }
+pub fn null_registry(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // Is this element's custom element registry NULL -- that is, is it
+    // inside a shadow tree whose root carried
+    // `shadowrootcustomelementregistry`? The attribute sets the root's
+    // registry to null rather than the document's, so that script may
+    // install a SCOPED one later. nome runs no script (SPEC 4), so
+    // later never comes and the registry stays null for the life of
+    // the document.
+    // 
+    // ANY SHADOW ROOT UP THE CHAIN, not just the nearest, because a
+    // registry is INHERITED at creation: an element's registry is its
+    // root's, and a shadow root that did not ask for a scoped one
+    // takes its HOST's -- which is inside the outer tree. So one null
+    // root above makes every tree below it null, however many roots
+    // are nested in between.
+    // 
+    // AND THE WALK CROSSES SHADOW BOUNDARIES BY ITSELF, because
+    // `nf-parent` on a shadow root is its HOST (D80) -- the same edge
+    // that makes a shadow root unreachable from `first-child` makes
+    // the way out of one an ordinary step up.
+    let mut n: i32 = el;
+    while n >= 0 {
+        if node_at(nodes, n, nf_kind()) == nk_shadow() {
+            if (node_at(nodes, n, nf_shadow_flags()) & sr_scoped_registry()) != 0 {
+                return 1;
+            }
+        }
+        n = node_at(nodes, n, nf_parent());
+    }
+    return 0;
+}
+pub fn look_up(reg: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // HTML's "look up a custom element definition", which begins:
+    // "If registry is null, then return null." That first step is
+    // the whole of what a scoped registry means to an engine that
+    // cannot fill one -- nothing inside the tree is ever defined, and
+    // nothing inside it is ever expanded.
+    // 
+    // The rest of the algorithm is `reg-find`: nome's registry holds
+    // one namespace and no `is`, so the name is the whole key.
+    if null_registry(nodes, el) == 1 {
+        return -1;
+    }
+    return reg_find(reg, text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()));
+}
 pub fn defined(reg: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     // Does `:defined` match this element?
     // 
@@ -328,7 +373,7 @@ pub fn defined(reg: &mut crate::port::Cells, nodes: &mut crate::port::Cells, tex
     if custom_name(text, at, span) == 0 {
         return 1;
     }
-    if reg_find(reg, text, at, span) >= 0 {
+    if look_up(reg, nodes, text, el) >= 0 {
         return 1;
     }
     return 0;

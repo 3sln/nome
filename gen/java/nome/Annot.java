@@ -491,7 +491,7 @@ public final class Annot {
         // re-expanded.
         int at = Dom.nodeAt(nodes, el, Dom.nfStart());
         int span = Dom.nodeAt(nodes, el, Dom.nfSpan());
-        int live = Registry.regFind(reg, text, at, span);
+        int live = Registry.lookUp(reg, nodes, text, el);
         int ann = expandedAt(nodes, text, el);
         if (ann < 0) {
             if (live >= 0) {

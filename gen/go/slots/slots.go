@@ -162,7 +162,9 @@ func Assign(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 			var sh int32 = dom.NodeAt(nodes, i, dom.NfShadow())
 			if sh >= 0 {
 				if dom.NodeAt(nodes, sh, dom.NfKind()) == dom.NkShadow() {
-					count += assignHost(slotof, nodes, attrs, text, i, sh)
+					if (dom.NodeAt(nodes, sh, dom.NfShadowFlags()) & dom.SrManualSlots()) == 0 {
+						count += assignHost(slotof, nodes, attrs, text, i, sh)
+					}
 				}
 			}
 		}

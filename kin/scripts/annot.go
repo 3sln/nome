@@ -614,6 +614,13 @@ func byId(nodes, attrs, text *port.Cells, root int32, want string) int32 {
 				}
 			}
 		}
+		// THROUGH THE SHADOW EDGE TOO, because a fixture that asks about an
+		// element inside a declarative shadow root has to be able to name
+		// it. `nf-shadow` is a second edge out of an element (D80), so a
+		// walk over `first-child` alone never sees one.
+		if sh := dom.NodeAt(nodes, n, dom.NfShadow()); sh >= 0 {
+			walk(sh)
+		}
 		for c := dom.FirstChild(nodes, n); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
 			walk(c)
 		}

@@ -29,7 +29,7 @@
             [nome.port :refer [blob-len cells-len cells-at cells-push
                                cells-drop cells-set limit-of limit-breach]]
             [nome.dom :refer [nf-kind nf-parent nf-first nf-next nf-shadow
-                              nf-shadow-mode nf-start nf-span nf-tag nf-ns
+                              nf-shadow-mode sr-open nf-start nf-span nf-tag nf-ns
                               nk-comment
                               nk-element nk-document nk-fragment nk-shadow
                               node-at node-count node-put new-node first-child
@@ -42,7 +42,7 @@
                                 payload-at payload-len]]
             [nome.registry :refer [register]]
             [nome.annot :refer [write-expanded expanded-at]]
-            [nome.tree :refer [build-fragment sr-open]]
+            [nome.tree :refer [build-fragment]]
             [nome.limits :refer [lk-depth lk-expansions]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))

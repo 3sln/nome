@@ -491,7 +491,7 @@ pub fn decide(reg: &mut crate::port::Cells, was: &mut crate::port::Cells, nodes:
     // re-expanded.
     let at: i32 = node_at(nodes, el, nf_start());
     let span: i32 = node_at(nodes, el, nf_span());
-    let live: i32 = reg_find(reg, text, at, span);
+    let live: i32 = look_up(reg, nodes, text, el);
     let ann: i32 = expanded_at(nodes, text, el);
     if ann < 0 {
         if live >= 0 {

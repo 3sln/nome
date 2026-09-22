@@ -151,7 +151,9 @@ public static class Slots {
                 int sh = Dom.NodeAt(nodes, i, Dom.NfShadow());
                 if (sh >= 0) {
                     if (Dom.NodeAt(nodes, sh, Dom.NfKind()) == Dom.NkShadow()) {
-                        count += AssignHost(slotof, nodes, attrs, text, i, sh);
+                        if ((Dom.NodeAt(nodes, sh, Dom.NfShadowFlags()) & Dom.SrManualSlots()) == 0) {
+                            count += AssignHost(slotof, nodes, attrs, text, i, sh);
+                        }
                     }
                 }
             }

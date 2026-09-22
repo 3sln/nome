@@ -86,3 +86,69 @@ div
 |     shadowrootmode="open"
 |     content
 |       "x"
+
+#data
+<div><template shadowrootmode=open shadowrootdelegatesfocus shadowrootserializable shadowrootclonable shadowrootslotassignment=manual shadowrootcustomelementregistry>x</template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open delegatesfocus serializable clonable manualslots scopedregistry
+|         "x"
+
+#data
+<div><template shadowrootmode=open shadowrootslotassignment=named>x</template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         "x"
+
+#data
+<div><template shadowrootmode=open shadowrootslotassignment=bogus>x</template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         "x"
+
+#data
+<div><template shadowrootmode=open shadowrootslotassignment>x</template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         "x"
+
+#data
+<div><template shadowrootmode=open shadowrootslotassignment=MANUAL>x</template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open manualslots
+|         "x"
+
+#data
+<div><template shadowrootmode=open shadowrootcustomelementregistry=anything>x</template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open scopedregistry
+|         "x"

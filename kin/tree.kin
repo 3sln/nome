@@ -22,6 +22,9 @@
             [nome.dom :refer [nk-document nk-element nk-text nk-comment
                               nk-doctype nk-fragment nk-pi nk-shadow
                               nf-shadow-mode nf-shadow-flags
+                              sr-open sr-closed sr-delegates-focus
+                              sr-serializable sr-clonable sr-manual-slots
+                              sr-scoped-registry
                               lower-cp nf-public
                               nf-public-span nf-system nf-system-span nf-data
                               nf-data-span ns-mathml ns-svg nf-kind nf-start nf-span nf-parent
@@ -65,7 +68,7 @@
                                attr-case-find attr-case-byte
                                shadow-attr-id sa-mode sa-delegates-focus
                                sa-serializable sa-clonable
-                               sa-slot-assignment tag-xmp tag-iframe tag-area tag-embed tag-wbr]]
+                               sa-slot-assignment sa-registry tag-xmp tag-iframe tag-area tag-embed tag-wbr]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               bit-or + - * < > <= >= == !=]]))
 
@@ -1497,13 +1500,6 @@
         (return ctx))))
   (return (current stack)))
 
-(defn ^:pub ^I32 sr-open [] (return 1))
-(defn ^:pub ^I32 sr-closed [] (return 2))
-(defn ^:pub ^I32 sr-delegates-focus [] (return 1))
-(defn ^:pub ^I32 sr-serializable [] (return 2))
-(defn ^:pub ^I32 sr-clonable [] (return 4))
-(defn ^:pub ^I32 sr-manual-slots [] (return 8))
-
 (defn ^I32 hyphenated [^Cells text ^I32 at ^I32 span]
   (comment "Does this name have a hyphen in it? That is what makes a CUSTOM")
   (comment "ELEMENT name, and custom elements may host a shadow root -- so")
@@ -1553,7 +1549,14 @@
     (return (can-host-shadow nodes text host))))
 
 (defn ^I32 shadow-flags [^Blob b ^Cells toks ^I32 from ^I32 to]
-  (comment "The four boolean-ish attributes, as one bitset.")
+  (comment "The five attributes beyond the mode, as one bitset.")
+  (comment "")
+  (comment "FOUR ARE BOOLEAN AND THE FIFTH IS NOT.")
+  (comment "`shadowrootslotassignment` is an ENUMERATED attribute whose")
+  (comment "values are `named` and `manual`, so presence is not the")
+  (comment "question -- `shadowrootslotassignment=named` is the default")
+  (comment "said out loud, and an invalid value is `named` too. Only")
+  (comment "`manual` sets a bit.")
   (let [^:mut ^I32 f 0
         ^:mut ^I32 i from]
     (while (< i to)
@@ -1565,7 +1568,16 @@
               (if (== id (sa-serializable))
                 (set f (bit-or f (sr-serializable))))
               (if (== id (sa-clonable))
-                (set f (bit-or f (sr-clonable))))))
+                (set f (bit-or f (sr-clonable))))
+              (if (== id (sa-registry))
+                (set f (bit-or f (sr-scoped-registry))))
+              (if (== id (sa-slot-assignment))
+                (if (< (+ i 5) to)
+                  (if (== (cells-at toks (+ i 3)) (t-value))
+                    (if (== (span-is b (cells-at toks (+ i 4))
+                                     (cells-at toks (+ i 5))
+                                     6 109 97 110 117 97 108) 1)
+                      (set f (bit-or f (sr-manual-slots)))))))))
           (set i (+ i 3))))
     (return f)))
 

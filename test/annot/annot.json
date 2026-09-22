@@ -298,6 +298,42 @@
    ],
    "on": "card",
    "want": "skip"
+  },
+  {
+   "name": "inside an ordinary shadow root, registered",
+   "html": "<!--nome:registry x-card@v3--><html><body><div id=host><template shadowrootmode=open><x-card id=card>c</x-card></template></div></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ]
+   ],
+   "on": "card",
+   "want": "run"
+  },
+  {
+   "name": "inside a null registry, registered anyway",
+   "html": "<!--nome:registry x-card@v3--><html><body><div id=host><template shadowrootmode=open shadowrootcustomelementregistry><x-card id=card>c</x-card></template></div></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ]
+   ],
+   "on": "card",
+   "want": "untouched"
+  },
+  {
+   "name": "inside a null registry, and annotated",
+   "html": "<!--nome:registry x-card@v3--><html><body><div id=host><template shadowrootmode=open shadowrootcustomelementregistry><x-card id=card><!--nome:expanded-->c</x-card></template></div></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ]
+   ],
+   "on": "card",
+   "want": "skip"
   }
  ],
  "walks": [
@@ -489,6 +525,28 @@
    "html": "<html><body><x-card id=a></x-card></body></html>",
    "register": [],
    "batch": []
+  },
+  {
+   "name": "the walk enters an ordinary shadow root",
+   "html": "<!--nome:registry x-card@v3--><html><body><div id=host><template shadowrootmode=open><x-card id=card>c</x-card></template></div></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ]
+   ],
+   "next": "card"
+  },
+  {
+   "name": "and does not enter a null registry",
+   "html": "<!--nome:registry x-card@v3--><html><body><div id=host><template shadowrootmode=open shadowrootcustomelementregistry><x-card id=card>c</x-card></template></div></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ]
+   ],
+   "next": ""
   }
  ],
  "applies": [
