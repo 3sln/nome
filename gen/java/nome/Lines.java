@@ -114,14 +114,21 @@ public final class Lines {
         }
         return 1;
     }
-    public static int lnHyphens(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells out, int left, int right) {
+    public static int lnHyphens(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells out, int left, int right, int mode) {
         // Every hyphenation point in the text, as an index into it --
         // ascending, and each one a position a line may END at.
         // 
         // `left` and `right` are `hyphenate-limit-chars`, which is the
         // caller's for `hy-breaks`'s reason: American English wants two
         // and three and a stylesheet may say otherwise.
+        // 
+        // AND NOTHING AT ALL UNLESS `hyphens` IS `auto`: the patterns are
+        // what `auto` adds, and a caller in `manual` gets the author's own
+        // characters from the line breaker without asking here.
         nome.Port.cellsDrop(out, 0);
+        if (mode != lnHyAuto()) {
+            return 0;
+        }
         int n = nome.Port.cellsLen(text);
         int i = 0;
         while (i < n) {
@@ -163,13 +170,45 @@ public final class Lines {
         }
         return 0;
     }
+    public static int lnHyNone() {
+        return 0;
+    }
+    public static int lnHyManual() {
+        return 1;
+    }
+    public static int lnHyAuto() {
+        return 2;
+    }
+    public static int lnSuggests(int cp) {
+        // Is this a character inside a word that SUGGESTS a break, in CSS
+        // Text 3's words? Those are what `hyphens: none` takes away.
+        // 
+        // FOUR AND NOT TWO: the soft hyphen and the hyphen are the obvious
+        // pair, and the Armenian hyphen and the double oblique hyphen are
+        // the same thing in scripts that write it differently. A dash is
+        // NOT one -- an en dash breaks because it is punctuation between
+        // words, not because it is a hyphen inside one.
+        if (cp == 173) {
+            return 1;
+        }
+        if (cp == 1418) {
+            return 1;
+        }
+        if (cp == 8208) {
+            return 1;
+        }
+        if (cp == 11799) {
+            return 1;
+        }
+        return 0;
+    }
     public static int lhStride() {
         return 4;
     }
     public static int lhHyphen() {
         return 3;
     }
-    public static int lnFitHyphens(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, nome.Port.Cells out) {
+    public static int lnFitHyphens(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells out) {
         // The fit loop with the hyphenator's opportunities in it. Rows of
         // (START, END, WIDTH, HYPHEN), where the fourth cell says the line
         // ends mid-word and a hyphen has to be drawn.
@@ -199,6 +238,13 @@ public final class Lines {
                 } else {
                     int b = Linebreak.lbBreakBetween(text, i);
                     int end = i + 1;
+                    if (b == 1) {
+                        if (mode == lnHyNone()) {
+                            if (lnSuggests(nome.Port.cellsAt(text, i)) == 1) {
+                                b = 0;
+                            }
+                        }
+                    }
                     if (b > 0) {
                         int w = lnWidth(text, buf, start, end);
                         if (w <= avail) {

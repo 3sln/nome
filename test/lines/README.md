@@ -173,4 +173,39 @@ green until the rows that reach them were added — the recorded width was
 asserted by nothing, and `digits are not a word` could not tell a non-letter
 apart because the dictionary finds nothing in digits either way.
 
+## `hyphens`
+
+CSS Text 3's property. All three values are about which break opportunities
+**inside a word** count, and only one of them takes something away.
+
+| case | what it says |
+| --- | --- |
+| `` `auto` breaks a word the patterns know `` | |
+| `and `manual` leaves it whole and overflowing` | |
+| `` `manual` breaks at a soft hyphen the author wrote `` | |
+| `` `none` does not break there at all `` | |
+| `and `none` finds no patterns either` | |
+| `` `none` suppresses a written hyphen as well `` | |
+| `but a space still breaks under `none`` | |
+
+**`manual` is already what the line breaker does**, which is why it is the
+initial value and why the property's only work is at the two ends. UAX #14
+classes SOFT HYPHEN and HYPHEN as BA, so `lb-break-between` answers 1 after
+either without anyone asking. `auto` adds the patterns; `none` takes the
+author's own characters away.
+
+**Four characters suggest a break, not two.** The soft hyphen and the hyphen
+are the obvious pair; the Armenian hyphen and the double oblique hyphen are
+the same thing in scripts that write it differently. A dash is *not* one — an
+en dash breaks because it is punctuation between words, not because it is a
+hyphen inside one. And a space is not one either: `none` stops words being
+broken, not lines being made, which is the last row.
+
+Six mutations, five red. The sixth cannot be killed and says so in the source:
+the guard that keeps a **mandatory** break from being suppressed is
+unreachable, because all four suggestive characters are class BA and none of
+them ever carries one. `(> b 0)` would answer the same as `(== b 1)` for every
+input there is. It is written the narrow way because that is the rule — a
+newline is not a character inside a word — not because a row reaches it.
+
 ## What it does not cover

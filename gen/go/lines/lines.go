@@ -124,14 +124,21 @@ func lnLetter(cp int32) int32 {
 	return 1
 }
 
-func LnHyphens(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, left int32, right int32) int32 {
+func LnHyphens(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, left int32, right int32, mode int32) int32 {
 	// Every hyphenation point in the text, as an index into it --
 	// ascending, and each one a position a line may END at.
 	//
 	// `left` and `right` are `hyphenate-limit-chars`, which is the
 	// caller's for `hy-breaks`'s reason: American English wants two
 	// and three and a stylesheet may say otherwise.
+	//
+	// AND NOTHING AT ALL UNLESS `hyphens` IS `auto`: the patterns are
+	// what `auto` adds, and a caller in `manual` gets the author's own
+	// characters from the line breaker without asking here.
 	port.CellsDrop(out, 0)
+	if mode != LnHyAuto() {
+		return 0
+	}
 	var n int32 = port.CellsLen(text)
 	var i int32 = 0
 	for i < n {
@@ -175,6 +182,42 @@ func lnHasPoint(hyps *port.Cells, at int32) int32 {
 	return 0
 }
 
+func LnHyNone() int32 {
+	return 0
+}
+
+func LnHyManual() int32 {
+	return 1
+}
+
+func LnHyAuto() int32 {
+	return 2
+}
+
+func lnSuggests(cp int32) int32 {
+	// Is this a character inside a word that SUGGESTS a break, in CSS
+	// Text 3's words? Those are what `hyphens: none` takes away.
+	//
+	// FOUR AND NOT TWO: the soft hyphen and the hyphen are the obvious
+	// pair, and the Armenian hyphen and the double oblique hyphen are
+	// the same thing in scripts that write it differently. A dash is
+	// NOT one -- an en dash breaks because it is punctuation between
+	// words, not because it is a hyphen inside one.
+	if cp == 173 {
+		return 1
+	}
+	if cp == 1418 {
+		return 1
+	}
+	if cp == 8208 {
+		return 1
+	}
+	if cp == 11799 {
+		return 1
+	}
+	return 0
+}
+
 func LhStride() int32 {
 	return 4
 }
@@ -183,7 +226,7 @@ func LhHyphen() int32 {
 	return 3
 }
 
-func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, out *port.Cells) int32 {
+func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, out *port.Cells) int32 {
 	// The fit loop with the hyphenator's opportunities in it. Rows of
 	// (START, END, WIDTH, HYPHEN), where the fourth cell says the line
 	// ends mid-word and a hyphen has to be drawn.
@@ -213,6 +256,13 @@ func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cel
 			} else {
 				var b int32 = linebreak.LbBreakBetween(text, i)
 				var end int32 = i + 1
+				if b == 1 {
+					if mode == LnHyNone() {
+						if lnSuggests(port.CellsAt(text, i)) == 1 {
+							b = 0
+						}
+					}
+				}
 				if b > 0 {
 					var w int32 = LnWidth(text, buf, start, end)
 					if w <= avail {

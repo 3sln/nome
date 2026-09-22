@@ -28,6 +28,9 @@
 
 (declarefn ln-letter)
 (declarefn ln-has-point)
+(declarefn ln-hy-none)
+(declarefn ln-hy-auto)
+(declarefn ln-suggests)
 
 (defn ^:pub ^I32 ln-unmeasured [^I32 cp]
   (comment "Is this character, at the END of a line, left out of what the")
@@ -134,14 +137,20 @@
 
 (defn ^:pub ^I32 ln-hyphens [^Cells text ^:mut ^Cells word ^:mut ^Cells dotted
                              ^:mut ^Cells got ^:mut ^Cells out
-                             ^I32 left ^I32 right]
+                             ^I32 left ^I32 right ^I32 mode]
   (comment "Every hyphenation point in the text, as an index into it --")
   (comment "ascending, and each one a position a line may END at.")
   (comment "")
   (comment "`left` and `right` are `hyphenate-limit-chars`, which is the")
   (comment "caller's for `hy-breaks`'s reason: American English wants two")
   (comment "and three and a stylesheet may say otherwise.")
+  (comment "")
+  (comment "AND NOTHING AT ALL UNLESS `hyphens` IS `auto`: the patterns are")
+  (comment "what `auto` adds, and a caller in `manual` gets the author's own")
+  (comment "characters from the line breaker without asking here.")
   (cells-drop out 0)
+  (if (!= mode (ln-hy-auto))
+    (return 0))
   (let [^I32 n (cells-len text)
         ^:mut ^I32 i 0]
     (while (< i n)
@@ -174,11 +183,47 @@
           (set i (+ i 1))))
     (return 0)))
 
+;; ------------------------------------------------------ `hyphens`
+;;
+;; CSS Text 3's property, and all three of its values are about which break
+;; opportunities INSIDE a word count.
+;;
+;;   none    not broken at all, "even if characters inside the word suggest
+;;           line break points" -- so the soft hyphen's own opportunity is
+;;           suppressed, which is the only value that takes something away
+;;   manual  only where the author put a character that suggests one
+;;   auto    and wherever the patterns find one
+;;
+;; MANUAL IS ALREADY WHAT THE LINE BREAKER DOES. UAX #14 classes SOFT HYPHEN
+;; and HYPHEN as BA, so `lb-break-between` answers 1 after either without
+;; anyone asking -- which is why `manual` is the initial value and why the
+;; property's only work is at the two ends.
+
+(defn ^:pub ^I32 ln-hy-none [] (return 0))
+(defn ^:pub ^I32 ln-hy-manual [] (return 1))
+(defn ^:pub ^I32 ln-hy-auto [] (return 2))
+
+(defn ^I32 ln-suggests [^I32 cp]
+  (comment "Is this a character inside a word that SUGGESTS a break, in CSS")
+  (comment "Text 3's words? Those are what `hyphens: none` takes away.")
+  (comment "")
+  (comment "FOUR AND NOT TWO: the soft hyphen and the hyphen are the obvious")
+  (comment "pair, and the Armenian hyphen and the double oblique hyphen are")
+  (comment "the same thing in scripts that write it differently. A dash is")
+  (comment "NOT one -- an en dash breaks because it is punctuation between")
+  (comment "words, not because it is a hyphen inside one.")
+  (if (== cp 173) (return 1))
+  (if (== cp 1418) (return 1))
+  (if (== cp 8208) (return 1))
+  (if (== cp 11799) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 lh-stride [] (return 4))
 (defn ^:pub ^I32 lh-hyphen [] (return 3))
 
 (defn ^:pub ^I32 ln-fit-hyphens [^Cells text ^Cells buf ^I32 avail
-                                 ^Cells hyps ^I32 hyw ^:mut ^Cells out]
+                                 ^Cells hyps ^I32 hyw ^I32 mode
+                                 ^:mut ^Cells out]
   (comment "The fit loop with the hyphenator's opportunities in it. Rows of")
   (comment "(START, END, WIDTH, HYPHEN), where the fourth cell says the line")
   (comment "ends mid-word and a hyphen has to be drawn.")
@@ -204,8 +249,26 @@
             (while (== going 1)
               (do (if (>= i n)
                     (set going 0)
-                    (let [^I32 b (lb-break-between text i)
+                    (let [^:mut ^I32 b (lb-break-between text i)
                           ^I32 end (+ i 1)]
+                      ;; `hyphens: none` TAKES ONE AWAY, which no other
+                      ;; value does: a break the line breaker offers
+                      ;; because the author wrote a soft hyphen is not
+                      ;; one when the property says the word is not to
+                      ;; be broken.
+                      ;;
+                      ;; A MANDATORY BREAK IS NEVER SUPPRESSED, and that
+                      ;; guard cannot be killed: all four suggestive
+                      ;; characters are UAX #14 class BA, so none of them
+                      ;; ever carries a mandatory break, and `(> b 0)`
+                      ;; answers the same as `(== b 1)` for every input
+                      ;; there is. It is written the narrow way because
+                      ;; that is the rule -- a newline is not a character
+                      ;; inside a word -- not because a row reaches it.
+                      (if (== b 1)
+                        (if (== mode (ln-hy-none))
+                          (if (== (ln-suggests (cells-at text i)) 1)
+                            (set b 0))))
                       (if (> b 0)
                         (let [^I32 w (ln-width text buf start end)]
                           (if (<= w avail)

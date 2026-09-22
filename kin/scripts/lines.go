@@ -386,7 +386,8 @@ func main() {
 	}
 	points := func(t string, left, right int32) string {
 		setText(t)
-		lines.LnHyphens(hyText, hyWord, hyDot, hyGot, hyPts, left, right)
+		lines.LnHyphens(hyText, hyWord, hyDot, hyGot, hyPts, left, right,
+			lines.LnHyAuto())
 		var ps []string
 		for i := int32(0); i < port.CellsLen(hyPts); i++ {
 			ps = append(ps, fmt.Sprint(port.CellsAt(hyPts, i)))
@@ -419,8 +420,10 @@ func main() {
 
 	fitH := func(t string, avail, hyw int32) string {
 		setText(t)
-		lines.LnHyphens(hyText, hyWord, hyDot, hyGot, hyPts, 2, 3)
-		lines.LnFitHyphens(hyText, hyBuf, avail, hyPts, hyw, hyOut)
+		lines.LnHyphens(hyText, hyWord, hyDot, hyGot, hyPts, 2, 3,
+			lines.LnHyAuto())
+		lines.LnFitHyphens(hyText, hyBuf, avail, hyPts, hyw,
+			lines.LnHyAuto(), hyOut)
 		var rows []string
 		st := lines.LhStride()
 		for i := int32(0); i < port.CellsLen(hyOut)/st; i++ {
@@ -440,8 +443,10 @@ func main() {
 	// hyphen out would break every alignment downstream by one glyph.
 	widthAt := func(t string, avail, hyw, line int32) int32 {
 		setText(t)
-		lines.LnHyphens(hyText, hyWord, hyDot, hyGot, hyPts, 2, 3)
-		lines.LnFitHyphens(hyText, hyBuf, avail, hyPts, hyw, hyOut)
+		lines.LnHyphens(hyText, hyWord, hyDot, hyGot, hyPts, 2, 3,
+			lines.LnHyAuto())
+		lines.LnFitHyphens(hyText, hyBuf, avail, hyPts, hyw,
+			lines.LnHyAuto(), hyOut)
 		return port.CellsAt(hyOut, line*lines.LhStride()+2)
 	}
 	setText("hyphenation")
@@ -469,6 +474,47 @@ func main() {
 	hcheck("a hyphenated line measures with the hyphen in it",
 		fmt.Sprint(widthAt("hyphenation", narrow, fits, 0)),
 		fmt.Sprint(lines.LnWidth(hyText, hyBuf, 0, 6)+fits))
+
+	// --- `hyphens`, CSS Text 3. All three values are about which break
+	// --- opportunities INSIDE a word count, and only one of them takes
+	// --- something away.
+	fitMode := func(t string, avail, mode int32) string {
+		setText(t)
+		lines.LnHyphens(hyText, hyWord, hyDot, hyGot, hyPts, 2, 3, mode)
+		lines.LnFitHyphens(hyText, hyBuf, avail, hyPts, 0, mode, hyOut)
+		var rows []string
+		st := lines.LhStride()
+		for i := int32(0); i < port.CellsLen(hyOut)/st; i++ {
+			from := port.CellsAt(hyOut, i*st)
+			to := port.CellsAt(hyOut, i*st+1)
+			rows = append(rows, string([]rune(t)[from:to]))
+		}
+		return strings.Join(rows, " | ")
+	}
+	// `auto` FINDS THE PATTERNS AND `manual` DOES NOT, which is the whole
+	// of what `auto` adds -- the same column, the same word, two answers.
+	hcheck("`auto` breaks a word the patterns know",
+		fitMode("hyphenation", narrow, lines.LnHyAuto()), "hyphen | ation")
+	hcheck("and `manual` leaves it whole and overflowing",
+		fitMode("hyphenation", narrow, lines.LnHyManual()), "hyphenation")
+	// A SOFT HYPHEN IS THE AUTHOR'S, and `manual` is what honours it. The
+	// line breaker offers it already (UAX #14 classes it BA), which is
+	// why `manual` needs no code of its own.
+	shy := "hy­phenation"
+	hcheck("`manual` breaks at a soft hyphen the author wrote",
+		fitMode(shy, narrow, lines.LnHyManual()), "hy­ | phenation")
+	// AND `none` TAKES IT AWAY, which no other value does.
+	hcheck("`none` does not break there at all",
+		fitMode(shy, narrow, lines.LnHyNone()), "hy­phenation")
+	hcheck("and `none` finds no patterns either",
+		fitMode("hyphenation", narrow, lines.LnHyNone()), "hyphenation")
+	// A REAL HYPHEN IS SUPPRESSED TOO, because CSS says "characters", and
+	// a SPACE is not one of them -- `none` stops words being broken, not
+	// lines being made.
+	hcheck("`none` suppresses a written hyphen as well",
+		fitMode("co\u2010operate", narrow, lines.LnHyNone()), "co\u2010operate")
+	hcheck("but a space still breaks under `none`",
+		fitMode("aa bb", 1, lines.LnHyNone()), "aa  | bb")
 
 	for _, sh := range shown {
 		fmt.Println(sh)

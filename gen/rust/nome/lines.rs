@@ -114,14 +114,21 @@ pub(crate) fn ln_letter(cp: i32) -> i32 {
     }
     return 1;
 }
-pub fn ln_hyphens(text: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut out: &mut crate::port::Cells, left: i32, right: i32) -> i32 {
+pub fn ln_hyphens(text: &mut crate::port::Cells, mut word: &mut crate::port::Cells, mut dotted: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut out: &mut crate::port::Cells, left: i32, right: i32, mode: i32) -> i32 {
     // Every hyphenation point in the text, as an index into it --
     // ascending, and each one a position a line may END at.
     // 
     // `left` and `right` are `hyphenate-limit-chars`, which is the
     // caller's for `hy-breaks`'s reason: American English wants two
     // and three and a stylesheet may say otherwise.
+    // 
+    // AND NOTHING AT ALL UNLESS `hyphens` IS `auto`: the patterns are
+    // what `auto` adds, and a caller in `manual` gets the author's own
+    // characters from the line breaker without asking here.
     crate::port::cells_drop(out, 0);
+    if mode != ln_hy_auto() {
+        return 0;
+    }
     let n: i32 = crate::port::cells_len(text);
     let mut i: i32 = 0;
     while i < n {
@@ -163,13 +170,45 @@ pub(crate) fn ln_has_point(hyps: &mut crate::port::Cells, at: i32) -> i32 {
     }
     return 0;
 }
+pub fn ln_hy_none() -> i32 {
+    return 0;
+}
+pub fn ln_hy_manual() -> i32 {
+    return 1;
+}
+pub fn ln_hy_auto() -> i32 {
+    return 2;
+}
+pub(crate) fn ln_suggests(cp: i32) -> i32 {
+    // Is this a character inside a word that SUGGESTS a break, in CSS
+    // Text 3's words? Those are what `hyphens: none` takes away.
+    // 
+    // FOUR AND NOT TWO: the soft hyphen and the hyphen are the obvious
+    // pair, and the Armenian hyphen and the double oblique hyphen are
+    // the same thing in scripts that write it differently. A dash is
+    // NOT one -- an en dash breaks because it is punctuation between
+    // words, not because it is a hyphen inside one.
+    if cp == 173 {
+        return 1;
+    }
+    if cp == 1418 {
+        return 1;
+    }
+    if cp == 8208 {
+        return 1;
+    }
+    if cp == 11799 {
+        return 1;
+    }
+    return 0;
+}
 pub fn lh_stride() -> i32 {
     return 4;
 }
 pub fn lh_hyphen() -> i32 {
     return 3;
 }
-pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The fit loop with the hyphenator's opportunities in it. Rows of
     // (START, END, WIDTH, HYPHEN), where the fourth cell says the line
     // ends mid-word and a hyphen has to be drawn.
@@ -197,8 +236,15 @@ pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
             if i >= n {
                 going = 0;
             } else {
-                let b: i32 = lb_break_between(text, i);
+                let mut b: i32 = lb_break_between(text, i);
                 let end: i32 = i + 1;
+                if b == 1 {
+                    if mode == ln_hy_none() {
+                        if ln_suggests(crate::port::cells_at(text, i)) == 1 {
+                            b = 0;
+                        }
+                    }
+                }
                 if b > 0 {
                     let w: i32 = ln_width(text, buf, start, end);
                     if w <= avail {
