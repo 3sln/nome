@@ -30,6 +30,7 @@ import (
 
 	"nome/annot"
 	"nome/dom"
+	"nome/expand"
 	"nome/port"
 	"nome/registry"
 	"nome/resources"
@@ -69,6 +70,193 @@ type Answer struct {
 type Context struct {
 	doc *Document
 	el  int32
+	run *run
+}
+
+// An Outcome is what `ctx.Expand` found -- SPEC §2.0.2's four, plus one SPEC
+// does not list and needs.
+type Outcome int
+
+const (
+	// Expanded: it was waiting, and it has now run.
+	Expanded Outcome = iota
+	// AlreadyExpanded: it had run before this call, in this run or a
+	// previous one whose annotation is still trusted.
+	AlreadyExpanded
+	// NoExpander: a custom element name with nothing registered for it.
+	NoExpander
+	// NotCustom: not a custom element name at all (HTML's `PCENChar`).
+	NotCustom
+)
+
+// A CYCLE IS NOT AN OUTCOME. SPEC §2.0.2 lists four and stops there, and the
+// section above it says why: a cycle "is refused with an error naming every
+// element on the path", not broken and not quietly answered. Adding a fifth
+// outcome would have made it a value an expander could ignore, and letting it
+// answer `already-expanded` would be exactly the "absent" SPEC rules out --
+// either makes the output depend on which element the traversal reached
+// first. So it raises, carrying the path, the way a limit breach does.
+
+func (o Outcome) String() string {
+	switch o {
+	case Expanded:
+		return "expanded"
+	case AlreadyExpanded:
+		return "already-expanded"
+	case NoExpander:
+		return "no-expander"
+	}
+	return "not-custom"
+}
+
+// A Result is what `ctx.expand`'s continuation is handed -- SPEC §2.0.2's
+// `{ outcome, state, live }`. A result and not a value, because the
+// interesting answer is often that the CALLER is gone.
+type Result struct {
+	Outcome Outcome
+	// State is the callee's recorded state.
+	//
+	// ABSENT IS NOT EMPTY, which the annotation is careful about and so is
+	// this: an expander that recorded nothing and one that recorded the
+	// empty string are different facts, so `HasState` is the first and the
+	// string alone cannot say.
+	State    string
+	HasState bool
+	// Live is whether the CALLER is still in the tree. False means stop:
+	// anything computed now is discarded, and that is a rule rather than a
+	// courtesy (SPEC §2.0.2).
+	Live bool
+}
+
+// Document is the document being expanded. Exposed because `ctx.expand`
+// takes a node and an expander has no other way to find one -- the queries
+// that name nodes are the document's.
+func (c *Context) Document() *Document { return c.doc }
+
+// Live is `ctx.live()`: am I still in the tree?
+//
+// ASKED BY WALKING UP TO THE ROOT rather than by a flag, because there is no
+// moment at which something could set one -- an expander disconnects a
+// requester by replacing its own children, which detaches a subtree without
+// touching anything inside it.
+func (c *Context) Live() bool {
+	return expand.Live(c.doc.Nodes, c.el, c.doc.Root) == 1
+}
+
+// Expand is `ctx.expand(node, k)`: force a node's expansion, and answer what
+// happened along with whether the caller survived it.
+//
+// OUTERMOST FIRST (SPEC §2.0.2, amended), which `expand/xd-force` owns:
+// forcing a deep element expands the chain above it rather than reaching
+// under it, so an expansion never lands inside a parent that has not run.
+// That is also why disconnection is nearly unreachable rather than common --
+// the rewrite that would orphan a requester has usually already happened.
+func (c *Context) Expand(node int32) Result {
+	d := c.doc
+	r := Result{Live: c.Live()}
+	if node < 0 {
+		r.Outcome = NotCustom
+		return r
+	}
+	at := dom.NodeAt(d.Nodes, node, dom.NfStart())
+	span := dom.NodeAt(d.Nodes, node, dom.NfSpan())
+	if dom.NodeAt(d.Nodes, node, dom.NfKind()) != dom.NkElement() ||
+		registry.CustomName(d.Text, at, span) == 0 {
+		r.Outcome = NotCustom
+		return r
+	}
+	rn := c.run
+	if rn == nil {
+		// Outside a run there is no path to push onto and nothing to
+		// force. The element's own state is still a fair answer.
+		r.Outcome = AlreadyExpanded
+		r.State, r.HasState = d.recordedState(node)
+		return r
+	}
+	if registry.RegFind(rn.reg, d.Text, at, span) < 0 {
+		r.Outcome = NoExpander
+		r.State, r.HasState = d.recordedState(node)
+		return r
+	}
+	if expand.Pending(rn.reg, rn.was, d.Nodes, d.Text, node) == 0 {
+		r.Outcome = AlreadyExpanded
+		r.State, r.HasState = d.recordedState(node)
+		return r
+	}
+	// FORCED TO COMPLETION BEFORE THE REQUESTER RESUMES (SPEC §2.0.2), and
+	// a loop because `xd-force` names ONE element -- the outermost still
+	// waiting -- so the chain above the target runs an element at a time.
+	for expand.Pending(rn.reg, rn.was, d.Nodes, d.Text, node) == 1 {
+		want := expand.XdForce(rn.state, rn.reg, rn.was, d.Nodes,
+			d.Text, node)
+		if want == expand.XdCycle() {
+			panic(cycleMessage(d, rn, node))
+		}
+		if want < 0 {
+			break
+		}
+		rn.step(d, want)
+	}
+	r.Outcome = Expanded
+	r.State, r.HasState = d.recordedState(node)
+	// ASKED AGAIN AFTER THE EXPANSION AND NOT BEFORE IT: the whole point
+	// of the flag is that what just ran may have orphaned the caller.
+	r.Live = expand.Live(d.Nodes, c.el, d.Root) == 1
+	return r
+}
+
+// cycleMessage names every element on the path, which is the whole of what
+// SPEC §2.0.2 asks a cycle to report: the path IS the stack, and `xd-force`
+// left it in place rather than unwinding it precisely so this can read it.
+//
+// kin DETECTS AND THE HOST WORDS IT, which is where `limit-breach`'s wording
+// lives too -- a sentence is not something four languages should have to
+// agree about character for character.
+func cycleMessage(d *Document, rn *run, want int32) string {
+	var sb strings.Builder
+	sb.WriteString("expanding <")
+	sb.WriteString(d.TagName(want))
+	sb.WriteString("> would re-enter an expansion already running. The path is: ")
+	n := expand.XdDepth(rn.state)
+	for i := int32(0); i < n; i++ {
+		if i > 0 {
+			sb.WriteString(" -> ")
+		}
+		sb.WriteString("<")
+		sb.WriteString(d.TagName(expand.XdAt(rn.state, i)))
+		sb.WriteString(">")
+	}
+	sb.WriteString(" -> <")
+	sb.WriteString(d.TagName(want))
+	sb.WriteString(">. A cycle is refused rather than broken, because " +
+		"breaking one arbitrarily would make the output depend on which " +
+		"element the traversal reached first.")
+	return sb.String()
+}
+
+// recordedState reads back what an expander recorded on an element, out of
+// the `nome:expanded` annotation where `apply-answer` put it.
+func (d *Document) recordedState(el int32) (string, bool) {
+	n := annot.ExpandedAt(d.Nodes, d.Text, el)
+	if n < 0 {
+		return "", false
+	}
+	at := annot.CommentAt(d.Nodes, n)
+	span := annot.CommentLen(d.Nodes, n)
+	plen := annot.PayloadLen(span)
+	if plen < 0 {
+		return "", false
+	}
+	out := port.NewCells()
+	if annot.ReadPayload(out, d.Text, annot.PayloadAt(d.Text, at, span),
+		plen) != 1 {
+		return "", false
+	}
+	var sb strings.Builder
+	for i := int32(0); i < port.CellsLen(out); i++ {
+		sb.WriteRune(rune(port.CellsAt(out, i)))
+	}
+	return sb.String(), true
 }
 
 // A Provider is the embedder's, and is dependency injection for expanders

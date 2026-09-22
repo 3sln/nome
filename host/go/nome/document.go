@@ -97,7 +97,10 @@ type Document struct {
 	// this run, in the order it was taken -- SPEC §2.0.2's lifecycle. It
 	// is swept in reverse when the run ends.
 	acquired []*acquisition
-	cfg      *Config
+	// run is the driver's state while an expansion is in progress, and nil
+	// outside one -- `ctx.expand` needs it and nothing else does.
+	run *run
+	cfg *Config
 }
 
 // A Sheet is one stylesheet, with the arenas that hold it. They travel
@@ -256,6 +259,52 @@ func (e *Engine) Expand(source string) *Document {
 	return d
 }
 
+// a run is the driver's state for one expansion, which `ctx.expand` needs to
+// reach: forcing an element means pushing it onto the SAME path the fixpoint
+// is walking, or the cycle check would have nothing to check against.
+type run struct {
+	e        *Engine
+	reg, was *port.Cells
+	state    *port.Cells
+}
+
+// step runs one element's expander and applies its answer -- the body the
+// fixpoint loop and `ctx.expand` share, so that neither can expand out of
+// turn, skip the cycle check or forget to count (D190).
+//
+// AN ANSWER FROM A DISCONNECTED EXPANDER IS DISCARDED, IN FULL (SPEC §2.0.2).
+// The element it describes is no longer in the document, so applying it would
+// write into a tree nothing can reach -- and silently keeping it would make
+// the output depend on the traversal order that orphaned it. The element is
+// still applied with NO parts, because that is what pops it off the path and
+// counts it: discarding the answer is not the same as pretending the step
+// never happened.
+func (r *run) step(d *Document, el int32) {
+	ctx := &Context{doc: d, el: el, run: r}
+	fn := r.e.byName[ctx.TagName()]
+	a := Answer{Declined: true}
+	if fn != nil {
+		a = fn(ctx)
+	}
+	if !ctx.Live() {
+		a = Answer{Declined: true}
+	}
+	flags := int32(0)
+	if a.Shadow != "" {
+		flags |= expand.XaShadow()
+	}
+	if a.Children != "" {
+		flags |= expand.XaChildren()
+	}
+	if a.State != "" {
+		flags |= expand.XaState()
+	}
+	expand.XdApply(r.state, d.Nodes, d.Attrs, d.Text, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), el, flags, []byte(a.Shadow),
+		[]byte(a.Children), []byte(a.State))
+}
+
 // runFixpoint steps the driver until it says there is nothing waiting.
 func (e *Engine) runFixpoint(d *Document) {
 	if len(e.byName) == 0 {
@@ -274,31 +323,15 @@ func (e *Engine) runFixpoint(d *Document) {
 	}
 	state := port.NewCells()
 	expand.XdInit(state, d.Root)
+	r := &run{e: e, reg: reg, was: was, state: state}
+	d.run = r
+	defer func() { d.run = nil }()
 	for {
 		el := expand.XdNext(state, reg, was, d.Nodes, d.Text)
 		if el < 0 {
 			return
 		}
-		ctx := &Context{doc: d, el: el}
-		fn := e.byName[ctx.TagName()]
-		a := Answer{Declined: true}
-		if fn != nil {
-			a = fn(ctx)
-		}
-		flags := int32(0)
-		if a.Shadow != "" {
-			flags |= expand.XaShadow()
-		}
-		if a.Children != "" {
-			flags |= expand.XaChildren()
-		}
-		if a.State != "" {
-			flags |= expand.XaState()
-		}
-		expand.XdApply(state, d.Nodes, d.Attrs, d.Text, port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), el, flags, []byte(a.Shadow),
-			[]byte(a.Children), []byte(a.State))
+		r.step(d, el)
 	}
 }
 

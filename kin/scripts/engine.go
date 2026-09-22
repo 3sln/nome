@@ -1130,6 +1130,128 @@ func main() {
 	check("a run that ends in an error still releases",
 		strings.Join(log, " "), "acquire a <nil> release a/<nil>")
 
+	// --- `ctx.expand`, `ctx.live` and the disconnection result shape,
+	// --- SPEC §2.0.2's `{ outcome, state, live }`.
+	find := func(d *nomeapi.Document, tag string) int32 { return byID2(d, tag) }
+
+	// FORCING RUNS THE CALLEE TO COMPLETION BEFORE THE REQUESTER RESUMES,
+	// and its recorded state comes back with the outcome.
+	cfgX1 := nomeapi.NewConfig()
+	cfgX1.Expander("x-outer", func(c *nomeapi.Context) nomeapi.Answer {
+		return nomeapi.Answer{Children: "outer", State: "OS"}
+	})
+	cfgX1.Expander("x-inner", func(c *nomeapi.Context) nomeapi.Answer {
+		r := c.Expand(find(c.Document(), "x-sib"))
+		return nomeapi.Answer{Children: fmt.Sprintf("%v/%q/%v/%v",
+			r.Outcome, r.State, r.HasState, r.Live)}
+	})
+	cfgX1.Expander("x-sib", func(c *nomeapi.Context) nomeapi.Answer {
+		return nomeapi.Answer{Children: "sib", State: "SS"}
+	})
+	engX1 := nomeapi.New(cfgX1)
+	d = engX1.Expand(`<html><body><x-inner></x-inner>` +
+		`<x-sib></x-sib></body></html>`)
+	check("`ctx.expand` forces a sibling and answers its state",
+		strings.TrimSpace(d.ChildText(find(d, "x-inner"))),
+		`expanded/"SS"/true/true`)
+
+	// THE FOUR OUTCOMES, each from a node that really is that case.
+	cfgX2 := nomeapi.NewConfig()
+	var outcomes []string
+	cfgX2.Expander("x-ask", func(c *nomeapi.Context) nomeapi.Answer {
+		doc := c.Document()
+		for _, tag := range []string{"x-done", "x-none", "div"} {
+			outcomes = append(outcomes,
+				fmt.Sprint(c.Expand(find(doc, tag)).Outcome))
+		}
+		return nomeapi.Answer{Children: "ok"}
+	})
+	cfgX2.Expander("x-done", func(c *nomeapi.Context) nomeapi.Answer {
+		return nomeapi.Answer{Children: "done"}
+	})
+	engX2 := nomeapi.New(cfgX2)
+	engX2.Expand(`<html><body><x-done></x-done><x-ask></x-ask>` +
+		`<x-none></x-none><div id=d></div></body></html>`)
+	check("the outcomes tell already-expanded, no-expander and not-custom apart",
+		strings.Join(outcomes, " "),
+		"already-expanded no-expander not-custom")
+
+	// AN ELEMENT ITS PARENT ORPHANED NEVER RUNS, which is the measurable
+	// half of disconnection and the reason SPEC calls `live: false`
+	// nearly unreachable. Outermost-first means the parent's rewrite has
+	// already happened by the time the walk would reach the child, and
+	// the walk starts from the ROOT each time, so a detached subtree is
+	// not somewhere it can go.
+	//
+	// The counter is what says so. Checking only the parent's text would
+	// pass just as well if the child had run and written nothing.
+	ran := 0
+	cfgX3 := nomeapi.NewConfig()
+	cfgX3.Expander("x-parent", func(c *nomeapi.Context) nomeapi.Answer {
+		return nomeapi.Answer{Children: "<b>replaced</b>"}
+	})
+	cfgX3.Expander("x-child", func(c *nomeapi.Context) nomeapi.Answer {
+		ran++
+		return nomeapi.Answer{Children: "SHOULD NOT BE HERE"}
+	})
+	engX3 := nomeapi.New(cfgX3)
+	d = engX3.Expand(`<html><body><x-parent><x-child></x-child>` +
+		`</x-parent></body></html>`)
+	check("an element its parent orphaned never runs",
+		fmt.Sprintf("%d %s", ran,
+			strings.TrimSpace(d.ChildText(find(d, "x-parent")))),
+		"0 replaced")
+	// AND ONE THE PARENT KEPT DOES RUN, so the row above is not passing
+	// because `x-child` is never reached under any parent at all.
+	ran = 0
+	cfgX3b := nomeapi.NewConfig()
+	cfgX3b.Expander("x-parent", func(c *nomeapi.Context) nomeapi.Answer {
+		return nomeapi.Answer{Shadow: "<slot></slot>"}
+	})
+	cfgX3b.Expander("x-child", func(c *nomeapi.Context) nomeapi.Answer {
+		ran++
+		return nomeapi.Answer{Children: "here"}
+	})
+	engX3b := nomeapi.New(cfgX3b)
+	engX3b.Expand(`<html><body><x-parent><x-child></x-child>` +
+		`</x-parent></body></html>`)
+	check("and one the parent kept does run", fmt.Sprint(ran), "1")
+
+	// `ctx.live()` ON AN ELEMENT THAT IS STILL THERE, so that the row
+	// above is not passing because `Live` is always false.
+	var sawLive string
+	cfgX4 := nomeapi.NewConfig()
+	cfgX4.Expander("x-alive", func(c *nomeapi.Context) nomeapi.Answer {
+		sawLive = fmt.Sprint(c.Live())
+		return nomeapi.Answer{Children: "ok"}
+	})
+	engX4 := nomeapi.New(cfgX4)
+	engX4.Expand(`<html><body><x-alive></x-alive></body></html>`)
+	check("`ctx.live` is true for an element still in the tree", sawLive, "true")
+
+	// A CYCLE IS REFUSED AND NAMES THE PATH -- an error rather than an
+	// outcome, because a refusal an expander cannot tell from a success
+	// is not a refusal.
+	cfgX5 := nomeapi.NewConfig()
+	cfgX5.Expander("x-loop", func(c *nomeapi.Context) nomeapi.Answer {
+		c.Expand(c.Element())
+		return nomeapi.Answer{Children: "unreachable"}
+	})
+	engX5 := nomeapi.New(cfgX5)
+	cycleSaid := ""
+	func() {
+		defer func() {
+			if v := recover(); v != nil {
+				cycleSaid = fmt.Sprint(v)
+			}
+		}()
+		engX5.Expand(`<html><body><x-loop></x-loop></body></html>`)
+	}()
+	check("a cycle is refused and names the path",
+		fmt.Sprint(strings.Contains(cycleSaid, "<x-loop> -> <x-loop>"),
+			strings.Contains(cycleSaid, "refused rather than broken")),
+		"true true")
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

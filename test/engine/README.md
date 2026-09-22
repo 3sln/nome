@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 108 checks.
+`bb engine` exits non-zero on any failure. 114 checks.
 
 ## The resolve phase
 
@@ -347,6 +347,58 @@ identity of the underlying object is the only answer there is. That is not the
 address-dependent behaviour SPEC §7 forbids: that rule is about nome's
 *output*, and which release call matches which acquisition changes nothing
 emitted. The end-of-run sweep is ordered by acquisition, never by address.
+
+## `ctx.expand`, `ctx.live` and the disconnection result
+
+SPEC §2.0.2 hands `ctx.expand`'s continuation a **result, not a value**:
+`{ outcome, state, live }`. The interesting answer is often that the *caller*
+is gone.
+
+| case | what it says |
+| --- | --- |
+| `` `ctx.expand` forces a sibling and answers its state `` | run to completion before the requester resumes |
+| `the outcomes tell already-expanded, no-expander and not-custom apart` | |
+| `an element its parent orphaned never runs` | |
+| `and one the parent kept does run` | so the row above is not passing vacuously |
+| `` `ctx.live` is true for an element still in the tree `` | |
+| `a cycle is refused and names the path` | |
+
+**Absent is not empty** in the state, which the annotation is already careful
+about: an expander that recorded nothing and one that recorded the empty
+string are different facts, so `HasState` is the first and the string alone
+cannot say.
+
+**A cycle is not an outcome.** SPEC lists four and stops there, and the
+section above it says why — a cycle "is refused with an error naming every
+element on the path", not broken and not quietly answered. A fifth outcome
+would have made it a value an expander could ignore, and letting it answer
+`already-expanded` would be precisely the "absent" SPEC rules out: either
+makes the output depend on which element the traversal reached first. So it
+raises, carrying the path, the way a limit breach does. kin detects and the
+host words it.
+
+### Two guards that cannot be killed, and why that is the design working
+
+Eight mutations, six red: a cycle not refused, `not-custom` not told apart,
+`no-expander` reading as `already-expanded`, the callee not forced, the state
+not read back, and the parent's rewrite not detaching (that last one in kin,
+which is what proves the orphan row is not vacuous).
+
+Two stayed green, and for one structural reason: **`live: false` is
+unreachable**. An expander can only be orphaned by an ancestor rewriting its
+children, the walk always takes the outermost pending element first, and it
+restarts from the root — so by the time a descendant is reached, every pending
+ancestor has already run, and a descendant an ancestor dropped is no longer
+anywhere the walk can go. No expander ever runs while disconnected.
+
+That is not a gap in the corpus. It is what SPEC designed the ordering to
+achieve, in its own words: "outermost-first makes that nearly unreachable,
+which is most of why the order is specified." So discarding a disconnected
+expander's answer, and re-asking `live` after an expansion rather than before,
+are guards against a state the ordering rules out — kept because SPEC states
+the rule independently of the ordering that makes it moot, and because an
+ordering is a thing that can change. They are recorded as unkillable rather
+than deleted or claimed as covered.
 
 ## What it does not cover
 
