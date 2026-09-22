@@ -211,7 +211,14 @@ pub fn ly_slot(ord: &mut crate::port::Cells, y: i32) -> i32 {
     }
     return slot;
 }
-pub(crate) fn read_path(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, parent: i32) -> i32 {
+pub fn ly_anon(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cells, b: &[u8], parent: i32) -> i32 {
+    // A NEW anonymous layer under `parent`, which is what
+    // `@import url(a.css) layer;` declares -- and a new one every
+    // time, because there is no name for a second to be found under.
+    // The same rule `@layer { }` follows, and the same function.
+    return ly_add(ly, text, b, 0, 0, parent);
+}
+pub fn ly_path(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, parent: i32) -> i32 {
     // One dotted layer name -- `a.b.c` -- interned under `parent`,
     // answering the DEEPEST layer. Stops at a comma or the end.
     // 
@@ -259,7 +266,7 @@ pub fn ly_statement(mut ly: &mut crate::port::Cells, mut text: &mut crate::port:
             cut = 1;
         }
         if cut == 1 {
-            if read_path(ly, text, b, toks, start, i, parent) >= 0 {
+            if ly_path(ly, text, b, toks, start, i, parent) >= 0 {
                 seen += 1;
             }
             start = i + 3;
@@ -268,7 +275,7 @@ pub fn ly_statement(mut ly: &mut crate::port::Cells, mut text: &mut crate::port:
     }
     return seen;
 }
-pub fn ly_scan(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, rules: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+pub fn ly_scan(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, rules: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, outer: i32) -> i32 {
     // Every `@layer` in one sheet, declared in document order, and
     // every rule's enclosing layer written into `owner`. Answers how
     // many rules were recorded.
@@ -276,6 +283,14 @@ pub fn ly_scan(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cell
     // `owner` IS INDEXED BY RULE and holds -1 for a rule outside every
     // layer. It is per sheet, because a rule index is; `ly` is per
     // ORIGIN, because a layer name is.
+    // 
+    // `outer` IS THE LAYER EVERY TOP-LEVEL RULE BELONGS TO, and -1 is
+    // the ordinary case of a sheet that is nobody's import. An
+    // `@import … layer(a)` brings a whole stylesheet into a layer the
+    // IMPORTING sheet declared, and the rules inside it are in `a`
+    // without saying so -- including a nested `@layer b`, which is
+    // `a.b` and not `b`, because a layer name is a path and the
+    // parent is what `ly-intern` is given.
     // 
     // IN DOCUMENT ORDER, for the same reason the cascade is (D198): a
     // layer's position is where it was first NAMED, and the arena
@@ -286,7 +301,7 @@ pub fn ly_scan(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cell
     let mut i: i32 = 0;
     crate::port::cells_drop(owner, 0);
     while i < n {
-        crate::port::cells_push(owner, -1);
+        crate::port::cells_push(owner, outer);
         i += 1;
     }
     if n <= 0 {
@@ -295,7 +310,7 @@ pub fn ly_scan(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cell
     let mut r: i32 = rule_at(rules, 0, rf_first_kid());
     while r >= 0 {
         let parent: i32 = rule_at(rules, r, rf_parent());
-        let mut mine: i32 = -1;
+        let mut mine: i32 = outer;
         if parent >= 0 {
             mine = crate::port::cells_at(owner, parent);
         }
@@ -304,7 +319,7 @@ pub fn ly_scan(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cell
                 let pre: i32 = rule_at(rules, r, rf_prelude());
                 let end: i32 = rule_at(rules, r, rf_prelude_end());
                 if has_block(toks, end) == 1 {
-                    let named: i32 = read_path(ly, text, b, toks, pre, end, mine);
+                    let named: i32 = ly_path(ly, text, b, toks, pre, end, mine);
                     if named >= 0 {
                         mine = named;
                     } else {
@@ -354,7 +369,7 @@ pub fn probe(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cells,
     crate::port::cells_drop(ly, 0);
     crate::port::cells_drop(text, 0);
     build(rules, decls, sels, jobs, ev, stack, b, toks);
-    ly_scan(ly, text, owner, rules, b, toks);
+    ly_scan(ly, text, owner, rules, b, toks, -1);
     let used: i32 = ly_order(ly, ord);
     let n: i32 = ly_count(ly);
     let rn: i32 = crate::port::cells_len(owner);

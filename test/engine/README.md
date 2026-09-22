@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 30 checks.
+`bb engine` exits non-zero on any failure. 35 checks.
 
 ## The resolve phase
 
@@ -58,6 +58,26 @@ position in the sheet list, so "before" is a splice and not a rule.
 All three spellings are read — `@import "a.css"`, `@import url(a.css)` and
 `@import url("a.css")`, the last being a *function* token with a string inside
 it, because a quoted url is not a url token at all.
+
+**A cycle is ignored, not bounded.** A sheet carries the chain of resolved
+URLs it was reached through, and an `@import` naming one already in it is not
+performed — which is CSS's own rule. A limit on how many sheets a document may
+have would stop `a.css` importing itself at the wrong place, for the wrong
+reason, and with a number somebody had to choose.
+
+### `@import … layer(name)`
+
+Brings a whole stylesheet into a layer the *importing* sheet declares, which
+is one parameter: `ly-scan` gained an `outer`, the layer every top-level rule
+of a sheet belongs to. Everything else falls out of it.
+
+| case | what it says |
+| --- | --- |
+| `an import into a layer loses to the unlayered sheet that named it` | a layer loses to the unlayered, so the import's `red` is behind the importer's `blue` |
+| `and the import names the same layer a @layer block does` | one layer, two places |
+| `a layer inside an imported sheet is a sub-layer of it` | `@layer inner` inside a sheet imported into `outer` is `outer.inner`, because a layer name is a path |
+| `and the rest of the imported sheet is still there` | |
+| `layer() with no name is a malformed import and is dropped` | not imported unlayered |
 
 **The cascade runs again at the end**, which is the opposite of what
 `AddSheet` does and is right for the same reason `AddSheet` is: a *stage* ends

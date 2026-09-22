@@ -233,7 +233,15 @@ func LySlot(ord *port.Cells, y int32) int32 {
 	return slot
 }
 
-func readPath(ly *port.Cells, text *port.Cells, b []byte, toks *port.Cells, from int32, to int32, parent int32) int32 {
+func LyAnon(ly *port.Cells, text *port.Cells, b []byte, parent int32) int32 {
+	// A NEW anonymous layer under `parent`, which is what
+	// `@import url(a.css) layer;` declares -- and a new one every
+	// time, because there is no name for a second to be found under.
+	// The same rule `@layer { }` follows, and the same function.
+	return lyAdd(ly, text, b, 0, 0, parent)
+}
+
+func LyPath(ly *port.Cells, text *port.Cells, b []byte, toks *port.Cells, from int32, to int32, parent int32) int32 {
 	// One dotted layer name -- `a.b.c` -- interned under `parent`,
 	// answering the DEEPEST layer. Stops at a comma or the end.
 	//
@@ -282,7 +290,7 @@ func LyStatement(ly *port.Cells, text *port.Cells, b []byte, toks *port.Cells, f
 			cut = 1
 		}
 		if cut == 1 {
-			if readPath(ly, text, b, toks, start, i, parent) >= 0 {
+			if LyPath(ly, text, b, toks, start, i, parent) >= 0 {
 				seen += 1
 			}
 			start = i + 3
@@ -292,7 +300,7 @@ func LyStatement(ly *port.Cells, text *port.Cells, b []byte, toks *port.Cells, f
 	return seen
 }
 
-func LyScan(ly *port.Cells, text *port.Cells, owner *port.Cells, rules *port.Cells, b []byte, toks *port.Cells) int32 {
+func LyScan(ly *port.Cells, text *port.Cells, owner *port.Cells, rules *port.Cells, b []byte, toks *port.Cells, outer int32) int32 {
 	// Every `@layer` in one sheet, declared in document order, and
 	// every rule's enclosing layer written into `owner`. Answers how
 	// many rules were recorded.
@@ -300,6 +308,14 @@ func LyScan(ly *port.Cells, text *port.Cells, owner *port.Cells, rules *port.Cel
 	// `owner` IS INDEXED BY RULE and holds -1 for a rule outside every
 	// layer. It is per sheet, because a rule index is; `ly` is per
 	// ORIGIN, because a layer name is.
+	//
+	// `outer` IS THE LAYER EVERY TOP-LEVEL RULE BELONGS TO, and -1 is
+	// the ordinary case of a sheet that is nobody's import. An
+	// `@import … layer(a)` brings a whole stylesheet into a layer the
+	// IMPORTING sheet declared, and the rules inside it are in `a`
+	// without saying so -- including a nested `@layer b`, which is
+	// `a.b` and not `b`, because a layer name is a path and the
+	// parent is what `ly-intern` is given.
 	//
 	// IN DOCUMENT ORDER, for the same reason the cascade is (D198): a
 	// layer's position is where it was first NAMED, and the arena
@@ -310,7 +326,7 @@ func LyScan(ly *port.Cells, text *port.Cells, owner *port.Cells, rules *port.Cel
 	var i int32 = 0
 	port.CellsDrop(owner, 0)
 	for i < n {
-		port.CellsPush(owner, -1)
+		port.CellsPush(owner, outer)
 		i += 1
 	}
 	if n <= 0 {
@@ -319,7 +335,7 @@ func LyScan(ly *port.Cells, text *port.Cells, owner *port.Cells, rules *port.Cel
 	var r int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
 	for r >= 0 {
 		var parent int32 = sheet.RuleAt(rules, r, sheet.RfParent())
-		var mine int32 = -1
+		var mine int32 = outer
 		if parent >= 0 {
 			mine = port.CellsAt(owner, parent)
 		}
@@ -328,7 +344,7 @@ func LyScan(ly *port.Cells, text *port.Cells, owner *port.Cells, rules *port.Cel
 				var pre int32 = sheet.RuleAt(rules, r, sheet.RfPrelude())
 				var end int32 = sheet.RuleAt(rules, r, sheet.RfPreludeEnd())
 				if hasBlock(toks, end) == 1 {
-					var named int32 = readPath(ly, text, b, toks, pre, end, mine)
+					var named int32 = LyPath(ly, text, b, toks, pre, end, mine)
 					if named >= 0 {
 						mine = named
 					} else {
@@ -380,7 +396,7 @@ func Probe(ly *port.Cells, text *port.Cells, ord *port.Cells, rules *port.Cells,
 	port.CellsDrop(ly, 0)
 	port.CellsDrop(text, 0)
 	sheet.Build(rules, decls, sels, jobs, ev, stack, b, toks)
-	LyScan(ly, text, owner, rules, b, toks)
+	LyScan(ly, text, owner, rules, b, toks, -1)
 	var used int32 = LyOrder(ly, ord)
 	var n int32 = LyCount(ly)
 	var rn int32 = port.CellsLen(owner)

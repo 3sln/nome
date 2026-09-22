@@ -47,7 +47,14 @@ type Document struct {
 	styleIndex *port.Cells
 	cnames     *port.Cells
 	ctext  *port.Cells
-	lys    map[int32]*port.Cells
+	lys map[int32]*port.Cells
+	// lyText is where a layer's NAME is copied, per origin -- and it has to
+	// be per origin rather than per sheet, because `@layer a` in two sheets
+	// of one origin is ONE layer (D199). A fresh arena per sheet made them
+	// two, and made a row point past the end of the arena the next scan was
+	// given; nothing noticed until an `@import … layer(a)` declared a name
+	// in one arena and `ly-scan` looked for it in another.
+	lyText map[int32]*port.Cells
 	ords   map[int32]*port.Cells
 	cfg    *Config
 }
@@ -72,6 +79,21 @@ type Sheet struct {
 	Href string
 	// Loaded: whether the resolve phase has filled it.
 	Loaded bool
+	// Layer: the layer row every top-level rule of this sheet belongs to,
+	// and -1 for a sheet that is nobody's import. `@import … layer(a)`
+	// brings a whole stylesheet into a layer the IMPORTING sheet declared.
+	Layer int32
+	// Media: the media query list an `@import` carried, and "" for none.
+	// A sheet whose list does not match contributes nothing -- but it is
+	// still parsed and still in the list, because the medium is not a
+	// property of a sheet (D216).
+	Media string
+	// Scanned: whether this sheet's own `@import`s have been spliced in.
+	Scanned bool
+	// Chain: the resolved URLs of the sheets this one was imported
+	// THROUGH, itself last. CSS ignores an `@import` that names a sheet
+	// already in that chain, which is what stops `a.css` importing itself.
+	Chain []string
 }
 
 func (d *Document) text(at, span int32) string {
@@ -149,7 +171,8 @@ func (e *Engine) Expand(source string) *Document {
 		style: port.NewCells(), styleIndex: port.NewCells(),
 		cnames: port.NewCells(),
 		ctext: port.NewCells(), cfg: e.cfg,
-		lys: map[int32]*port.Cells{}, ords: map[int32]*port.Cells{},
+		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
+		ords: map[int32]*port.Cells{},
 	}
 	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
@@ -249,6 +272,7 @@ func (e *Engine) collectSheets(d *Document) {
 				Sels: port.NewCells(), Toks: port.NewCells(),
 				Owner: port.NewCells(), Applies: port.NewCells(),
 				Origin: cascade.OrAuthor(), Ctx: 0, Href: href,
+				Layer: -1,
 			})
 		}
 	}
@@ -305,51 +329,63 @@ func (d *Document) Resolve(e *Engine) int {
 	// not been looked at, so the loop starts again rather than ending. The
 	// bound is SHEETS, which is what a cycle of imports would otherwise
 	// grow without limit -- `a.css` importing itself is legal CSS to write.
-	for round := 0; round < maxSheets; round++ {
-		grew := false
-		for i := 0; i < len(d.sheets); i++ {
-			s := d.sheets[i]
-			if s.Href == "" || s.Loaded {
-				continue
-			}
-			grew = true
+	// ONE PASS AND NO ROUNDS, because an import is spliced in FRONT of the
+	// sheet that named it: the walk has not reached those positions yet, so
+	// it meets them next and the nesting unwinds on the way through.
+	for i := 0; i < len(d.sheets); i++ {
+		s := d.sheets[i]
+		if s.Href != "" && !s.Loaded {
 			u, _, ok := res.Resolve(s.Href)
 			if !ok {
-				s.Loaded = true
+				s.Loaded, s.Scanned = true, true
 				continue
 			}
 			if hit, seen := parsed[u]; seen {
 				// THE SAME ARENAS AND NOT A COPY, which is the whole
 				// point: two `<link>`s to one URL are two positions in
-				// the cascade over one parsed sheet. Nothing
-				// per-position lives in a `Sheet`.
-				d.sheets[i] = hit
+				// the cascade over one parsed sheet. It keeps its own
+				// CHAIN, because the same sheet reached two ways has two
+				// sets of ancestors.
+				copy := *hit
+				copy.Chain = s.Chain
+				copy.Scanned = false
+				d.sheets[i] = &copy
+				s = &copy
 				loaded++
+			} else if s.Layer == -2 {
+				// A MALFORMED `@import` IS DROPPED, not imported
+				// unlayered: `layer()` with no name is not a layer, and
+				// CSS drops the rule rather than guessing at it.
+				s.Loaded, s.Scanned = true, true
 				continue
-			}
-			out := res.Get(s.Href)
-			if out.Kind != resources.Found {
-				// MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
-				// that failed is not tried again on the next round. The
-				// placeholder stays empty and contributes nothing.
+			} else if out := res.Get(s.Href); out.Kind == resources.Found {
+				s.Src = out.Bytes
+				d.buildSheet(e, s)
 				s.Loaded = true
+				parsed[u] = s
+				loaded++
+			} else {
+				// MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
+				// that failed is not tried again. The placeholder stays
+				// empty and contributes nothing.
+				s.Loaded, s.Scanned = true, true
 				continue
 			}
-			s.Src = out.Bytes
-			d.buildSheet(e, s)
-			s.Loaded = true
-			parsed[u] = s
-			loaded++
+		}
+		if s.Loaded && !s.Scanned {
+			s.Scanned = true
 			// AND WHAT IT IMPORTS GOES BEFORE IT. CSS says an `@import`'s
 			// rules act as though written where the `@import` is, and an
-			// `@import` may only precede the sheet's other rules -- so
-			// the imported sheet's rules come before every rule of the
-			// sheet that named it, which in this model is a position in
-			// the list.
-			d.spliceImports(i, s)
-		}
-		if !grew {
-			break
+			// `@import` may only precede the sheet's other rules -- so the
+			// imported sheet's rules come before every rule of the sheet
+			// that named it, which in this model is a position in the
+			// list.
+			//
+			// AND THE WALK STAYS WHERE IT IS, because what was just put in
+			// front of `i` is what it should look at next.
+			if d.spliceImports(res, i, s) > 0 {
+				i--
+			}
 		}
 	}
 	if loaded > 0 {
@@ -358,14 +394,11 @@ func (d *Document) Resolve(e *Engine) int {
 	return loaded
 }
 
-// maxSheets bounds the import walk. A cycle of `@import`s is legal CSS to
-// write and an engine that followed it would not stop.
-const maxSheets = 256
-
 // spliceImports puts a placeholder in front of `at` for every `@import` the
 // sheet names, in the order it named them.
-func (d *Document) spliceImports(at int, s *Sheet) {
-	var refs []string
+func (d *Document) spliceImports(res *resources.Resources, at int,
+	s *Sheet) int {
+	var made []*Sheet
 	for r := int32(0); r < sheet.RuleCount(s.Rules); r++ {
 		if sheet.RuleAt(s.Rules, r, sheet.RfKind()) != sheet.RkAt() {
 			continue
@@ -382,22 +415,84 @@ func (d *Document) spliceImports(at int, s *Sheet) {
 			continue
 		}
 		start := sheet.RefAt(s.Src, s.Toks, t)
-		refs = append(refs, string(s.Src[start:start+span]))
-	}
-	if len(refs) == 0 {
-		return
-	}
-	made := make([]*Sheet, 0, len(refs))
-	for _, ref := range refs {
+		ref := string(s.Src[start : start+span])
+		// A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own rule: an
+		// `@import` naming a sheet already in the chain this one was
+		// reached through is not performed. `a.css` importing itself is
+		// legal CSS to WRITE, and a bound on how many sheets a document may
+		// have would stop it at the wrong place and for the wrong reason.
+		if u, _, ok := res.Resolve(ref); ok && inChain(s.Chain, u) {
+			continue
+		}
+		chain := s.Chain
+		if u, _, ok := res.Resolve(ref); ok {
+			chain = append(append([]string{}, s.Chain...), u)
+		}
 		made = append(made, &Sheet{
 			Rules: port.NewCells(), Decls: port.NewCells(),
 			Sels: port.NewCells(), Toks: port.NewCells(),
 			Owner: port.NewCells(), Applies: port.NewCells(),
-			Origin: s.Origin, Ctx: s.Ctx, Href: ref,
+			Origin: s.Origin, Ctx: s.Ctx,
+			Href:  ref,
+			Layer: d.importLayer(s, r),
+			Chain: chain,
 		})
+	}
+	if len(made) == 0 {
+		return 0
 	}
 	rest := append([]*Sheet{}, d.sheets[at:]...)
 	d.sheets = append(append(d.sheets[:at], made...), rest...)
+	return len(made)
+}
+
+func inChain(chain []string, u string) bool {
+	for _, c := range chain {
+		if c == u {
+			return true
+		}
+	}
+	return false
+}
+
+// importLayer is the layer an `@import` brings its sheet into: -1 for none,
+// a fresh anonymous one for `layer`, and the named path for `layer(a.b)`.
+//
+// DECLARED IN THE IMPORTING SHEET'S ORIGIN, under the layer the `@import`
+// itself is in -- which for a top-level `@import` is the sheet's own, and a
+// sheet that is nobody's import has none. That is the whole of what
+// "declares a layer from the importing sheet" means: the name is the
+// importer's to give and the imported rules are inside it without saying so.
+func (d *Document) importLayer(s *Sheet, r int32) int32 {
+	kind := sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpLayerKind())
+	if kind == 0 {
+		return -1
+	}
+	d.layerArenas(s.Origin)
+	parent := s.Layer
+	if kind == 1 {
+		return layers.LyAnon(d.lys[s.Origin], d.lyText[s.Origin], s.Src,
+			parent)
+	}
+	from := sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpLayerAt())
+	to := sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpLayerEnd())
+	if from < 0 || to <= from {
+		// `layer()` WITH NOTHING IN IT IS NOT A LAYER. The grammar wants a
+		// name, so this is a malformed `@import` -- and CSS drops one of
+		// those entirely rather than importing it unlayered.
+		return -2
+	}
+	return layers.LyPath(d.lys[s.Origin], d.lyText[s.Origin], s.Src, s.Toks,
+		from, to, parent)
+}
+
+// layerArenas makes an origin's layer registry if it has none.
+func (d *Document) layerArenas(origin int32) {
+	if d.lys[origin] == nil {
+		d.lys[origin] = port.NewCells()
+		d.lyText[origin] = port.NewCells()
+		d.ords[origin] = port.NewCells()
+	}
 }
 
 // baseURL is what a relative reference resolves against: the `<base href>`
@@ -443,7 +538,7 @@ func (d *Document) addSheet(e *Engine, src []byte, origin, ctx int32) *Sheet {
 		Src: src, Rules: port.NewCells(), Decls: port.NewCells(),
 		Sels: port.NewCells(), Toks: port.NewCells(),
 		Owner: port.NewCells(), Applies: port.NewCells(),
-		Origin: origin, Ctx: ctx, Loaded: true,
+		Origin: origin, Ctx: ctx, Loaded: true, Layer: -1,
 	}
 	d.buildSheet(e, s)
 	d.sheets = append(d.sheets, s)
@@ -485,11 +580,9 @@ func (d *Document) buildSheet(e *Engine, s *Sheet) {
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
-	if d.lys[origin] == nil {
-		d.lys[origin] = port.NewCells()
-		d.ords[origin] = port.NewCells()
-	}
-	layers.LyScan(d.lys[origin], port.NewCells(), s.Owner, s.Rules, src, s.Toks)
+	d.layerArenas(origin)
+	layers.LyScan(d.lys[origin], d.lyText[origin], s.Owner, s.Rules,
+		src, s.Toks, s.Layer)
 }
 
 func (d *Document) medium() *port.Cells {
@@ -747,7 +840,8 @@ func Unmarshal(text string) (*Document, error) {
 		style: port.NewCells(), styleIndex: port.NewCells(),
 		cnames: port.NewCells(),
 		ctext: port.NewCells(), cfg: NewConfig(),
-		lys: map[int32]*port.Cells{}, ords: map[int32]*port.Cells{},
+		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
+		ords: map[int32]*port.Cells{},
 	}
 	bundle.BnLoad(d.Nodes, in, bundle.ScNodes(), 0)
 	bundle.BnLoad(d.Attrs, in, bundle.ScAttrs(), 0)

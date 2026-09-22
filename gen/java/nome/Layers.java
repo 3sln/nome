@@ -212,7 +212,14 @@ public final class Layers {
         }
         return slot;
     }
-    public static int readPath(nome.Port.Cells ly, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int from, int to, int parent) {
+    public static int lyAnon(nome.Port.Cells ly, nome.Port.Cells text, byte[] b, int parent) {
+        // A NEW anonymous layer under `parent`, which is what
+        // `@import url(a.css) layer;` declares -- and a new one every
+        // time, because there is no name for a second to be found under.
+        // The same rule `@layer { }` follows, and the same function.
+        return lyAdd(ly, text, b, 0, 0, parent);
+    }
+    public static int lyPath(nome.Port.Cells ly, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int from, int to, int parent) {
         // One dotted layer name -- `a.b.c` -- interned under `parent`,
         // answering the DEEPEST layer. Stops at a comma or the end.
         // 
@@ -260,7 +267,7 @@ public final class Layers {
                 cut = 1;
             }
             if (cut == 1) {
-                if (readPath(ly, text, b, toks, start, i, parent) >= 0) {
+                if (lyPath(ly, text, b, toks, start, i, parent) >= 0) {
                     seen += 1;
                 }
                 start = i + 3;
@@ -269,7 +276,7 @@ public final class Layers {
         }
         return seen;
     }
-    public static int lyScan(nome.Port.Cells ly, nome.Port.Cells text, nome.Port.Cells owner, nome.Port.Cells rules, byte[] b, nome.Port.Cells toks) {
+    public static int lyScan(nome.Port.Cells ly, nome.Port.Cells text, nome.Port.Cells owner, nome.Port.Cells rules, byte[] b, nome.Port.Cells toks, int outer) {
         // Every `@layer` in one sheet, declared in document order, and
         // every rule's enclosing layer written into `owner`. Answers how
         // many rules were recorded.
@@ -277,6 +284,14 @@ public final class Layers {
         // `owner` IS INDEXED BY RULE and holds -1 for a rule outside every
         // layer. It is per sheet, because a rule index is; `ly` is per
         // ORIGIN, because a layer name is.
+        // 
+        // `outer` IS THE LAYER EVERY TOP-LEVEL RULE BELONGS TO, and -1 is
+        // the ordinary case of a sheet that is nobody's import. An
+        // `@import … layer(a)` brings a whole stylesheet into a layer the
+        // IMPORTING sheet declared, and the rules inside it are in `a`
+        // without saying so -- including a nested `@layer b`, which is
+        // `a.b` and not `b`, because a layer name is a path and the
+        // parent is what `ly-intern` is given.
         // 
         // IN DOCUMENT ORDER, for the same reason the cascade is (D198): a
         // layer's position is where it was first NAMED, and the arena
@@ -287,7 +302,7 @@ public final class Layers {
         int i = 0;
         nome.Port.cellsDrop(owner, 0);
         while (i < n) {
-            nome.Port.cellsPush(owner, -1);
+            nome.Port.cellsPush(owner, outer);
             i += 1;
         }
         if (n <= 0) {
@@ -296,7 +311,7 @@ public final class Layers {
         int r = Sheet.ruleAt(rules, 0, Sheet.rfFirstKid());
         while (r >= 0) {
             int parent = Sheet.ruleAt(rules, r, Sheet.rfParent());
-            int mine = -1;
+            int mine = outer;
             if (parent >= 0) {
                 mine = nome.Port.cellsAt(owner, parent);
             }
@@ -305,7 +320,7 @@ public final class Layers {
                     int pre = Sheet.ruleAt(rules, r, Sheet.rfPrelude());
                     int end = Sheet.ruleAt(rules, r, Sheet.rfPreludeEnd());
                     if (hasBlock(toks, end) == 1) {
-                        int named = readPath(ly, text, b, toks, pre, end, mine);
+                        int named = lyPath(ly, text, b, toks, pre, end, mine);
                         if (named >= 0) {
                             mine = named;
                         } else {
@@ -355,7 +370,7 @@ public final class Layers {
         nome.Port.cellsDrop(ly, 0);
         nome.Port.cellsDrop(text, 0);
         Sheet.build(rules, decls, sels, jobs, ev, stack, b, toks);
-        lyScan(ly, text, owner, rules, b, toks);
+        lyScan(ly, text, owner, rules, b, toks, -1);
         int used = lyOrder(ly, ord);
         int n = lyCount(ly);
         int rn = nome.Port.cellsLen(owner);

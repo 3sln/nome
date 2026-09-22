@@ -295,6 +295,19 @@ func atWord(which int32, k int32) int32 {
 	if which == 4 {
 		return scopeByte(k)
 	}
+	if which == 5 {
+		return importByte(k)
+	}
+	// AND TWO MORE AN `@import`'s PRELUDE NAMES: `layer`, which is
+	// already here as an at-rule, and `supports`, which is too. The
+	// table is the words this file can spell, and three readers now
+	// share it.
+	if which == 6 {
+		return layerByte(k)
+	}
+	if which == 7 {
+		return supportsByte(k)
+	}
 	// AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
 	// for its NAME and not for its body -- `at-name-is` is the only
 	// decoder there is, and `body-mode` never asks about a rule with
@@ -524,6 +537,205 @@ func stringAfter(b []byte, toks *port.Cells, from int32, to int32) int32 {
 		i += 3
 	}
 	return -1
+}
+
+func IpLayerKind() int32 {
+	return 0
+}
+
+func IpLayerAt() int32 {
+	return 1
+}
+
+func IpLayerEnd() int32 {
+	return 2
+}
+
+func IpSupportsAt() int32 {
+	return 3
+}
+
+func IpSupportsEnd() int32 {
+	return 4
+}
+
+func IpMediaAt() int32 {
+	return 5
+}
+
+func IpMediaEnd() int32 {
+	return 6
+}
+
+func ImportPart(b []byte, toks *port.Cells, rules *port.Cells, r int32, what int32) int32 {
+	// Where one part of an `@import`'s prelude begins or ends, in
+	// TOKEN indices -- or -1 when the part is not there. `layer-kind`
+	// is 0 for no layer, 1 for the anonymous `layer`, 2 for
+	// `layer(name)`.
+	//
+	// AN ANONYMOUS `layer` IS AN IDENT AND A NAMED ONE IS A FUNCTION,
+	// which the tokenizer decides and this only reads: `layer(a.b)`
+	// opens a function token because the parenthesis follows the name
+	// with nothing between.
+	var to int32 = RuleAt(rules, r, RfPreludeEnd())
+	var i int32 = afterRef(b, toks, rules, r)
+	var kind int32 = 0
+	var lat int32 = -1
+	var lend int32 = -1
+	var sat int32 = -1
+	var send int32 = -1
+	if i < 0 {
+		return -1
+	}
+	i = skipSpace(toks, i, to)
+	if i < to {
+		if port.CellsAt(toks, i) == csstokens.CtIdent() {
+			if wordIs(b, toks, i, 5, 6) == 1 {
+				kind = 1
+				i += 3
+			}
+		}
+		if kind == 0 {
+			if port.CellsAt(toks, i) == csstokens.CtFunction() {
+				if fnIs(b, toks, i, 5, 6) == 1 {
+					var shut int32 = groupEnd(toks, i+3, to)
+					kind = 2
+					lat = i + 3
+					lend = shut - 3
+					i = shut
+				}
+			}
+		}
+	}
+	i = skipSpace(toks, i, to)
+	if i < to {
+		if port.CellsAt(toks, i) == csstokens.CtFunction() {
+			if fnIs(b, toks, i, 8, 7) == 1 {
+				var shut int32 = groupEnd(toks, i+3, to)
+				sat = i + 3
+				send = shut - 3
+				i = shut
+			}
+		}
+	}
+	i = skipSpace(toks, i, to)
+	if what == IpLayerKind() {
+		return kind
+	}
+	if what == IpLayerAt() {
+		return lat
+	}
+	if what == IpLayerEnd() {
+		return lend
+	}
+	if what == IpSupportsAt() {
+		return sat
+	}
+	if what == IpSupportsEnd() {
+		return send
+	}
+	if what == IpMediaAt() {
+		if i >= to {
+			return -1
+		}
+		return i
+	}
+	if i >= to {
+		return -1
+	}
+	return to
+}
+
+func afterRef(b []byte, toks *port.Cells, rules *port.Cells, r int32) int32 {
+	// One past the reference: a string or a url token is one token,
+	// and a `url("…")` is a function group.
+	var from int32 = RuleAt(rules, r, RfPrelude())
+	var to int32 = RuleAt(rules, r, RfPreludeEnd())
+	var i int32 = skipSpace(toks, from, to)
+	if i >= to {
+		return -1
+	}
+	var k int32 = port.CellsAt(toks, i)
+	if k == csstokens.CtString() {
+		return i + 3
+	}
+	if k == csstokens.CtUrl() {
+		return i + 3
+	}
+	if k == csstokens.CtFunction() {
+		return groupEnd(toks, i+3, to)
+	}
+	return -1
+}
+
+func skipSpace(toks *port.Cells, i int32, to int32) int32 {
+	// Past whitespace and comments.
+	var j int32 = i
+	for j < to {
+		var k int32 = port.CellsAt(toks, j)
+		if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				return j
+			}
+		}
+		j += 3
+	}
+	return to
+}
+
+func groupEnd(toks *port.Cells, i int32, to int32) int32 {
+	// One past the `)` that closes the group opened before `i`.
+	var j int32 = i
+	var depth int32 = 1
+	for j < to {
+		var k int32 = port.CellsAt(toks, j)
+		if k == csstokens.CtRparen() {
+			depth -= 1
+			if depth == 0 {
+				return j + 3
+			}
+		}
+		if k == csstokens.CtFunction() {
+			depth += 1
+		}
+		if k == csstokens.CtLparen() {
+			depth += 1
+		}
+		j += 3
+	}
+	return to
+}
+
+func wordIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
+	// An IDENT token against one of the spelled-out words.
+	var at int32 = port.CellsAt(toks, i+1)
+	return spanWord(b, at, at+port.CellsAt(toks, i+2), size, which)
+}
+
+func fnIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
+	// A FUNCTION token's name -- its span less the `(`.
+	var at int32 = port.CellsAt(toks, i+1)
+	return spanWord(b, at, (at+port.CellsAt(toks, i+2))-1, size, which)
+}
+
+func spanWord(b []byte, at int32, end int32, size int32, which int32) int32 {
+	// A decoded name against one of the at-words, folded.
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= size {
+			return 0
+		}
+		if fold(csstokens.NameCp(b, j, end)) != atWord(which, k) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k != size {
+		return 0
+	}
+	return 1
 }
 
 func RefAt(b []byte, toks *port.Cells, t int32) int32 {

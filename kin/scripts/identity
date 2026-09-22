@@ -86,7 +86,8 @@ func main() {
 		switch u {
 		case "https://example.org/d/extra.css":
 			return resources.Outcome{Kind: resources.Found,
-				Bytes: []byte(`@import "more.css"; p{width:7px}i{color:olive}`)}
+				Bytes: []byte(`@import url(more.css) layer(brought);` +
+					` p{width:7px}i{color:olive}`)}
 		case "https://example.org/d/more.css":
 			return resources.Outcome{Kind: resources.Found,
 				Bytes: []byte("b{color:navy;letter-spacing:2px}")}
@@ -136,7 +137,8 @@ fn main() {
     cfg.resolver("https", |u: &str| {
         if u == "https://example.org/d/extra.css" {
             return resources::Outcome::Found(
-                b"@import \"more.css\"; p{width:7px}i{color:olive}".to_vec());
+                b"@import url(more.css) layer(brought); p{width:7px}i{color:olive}"
+                    .to_vec());
         }
         if u == "https://example.org/d/more.css" {
             return resources::Outcome::Found(

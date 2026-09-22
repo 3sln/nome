@@ -209,6 +209,57 @@ func main() {
 	check("and so is what an import's import declares",
 		d.Value(byID(d, "t"), "height"), "3px")
 
+	// --- `@import ... layer(name)`, which declares a layer from the
+	// --- IMPORTING sheet.
+	cfgL := nomeapi.NewConfig()
+	cfgL.BaseURL = "https://example.org/a/"
+	cfgL.Resolver("https", func(u string) resources.Outcome {
+		switch u {
+		case "https://example.org/a/base.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte("p{color:red}")}
+		case "https://example.org/a/nest.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte("@layer inner { p{color:teal} } p{width:9px}")}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	engL := nomeapi.New(cfgL)
+	// A LAYER LOSES TO THE UNLAYERED, which is what puts the imported
+	// sheet's `red` behind the importing sheet's `blue` even though the
+	// import comes first.
+	d = engL.Expand(`<html><head><style>` +
+		`@import url(base.css) layer(theme); p{color:blue}` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engL)
+	check("an import into a layer loses to the unlayered sheet that named it",
+		d.Value(byID(d, "t"), "color"), "blue")
+
+	d = engL.Expand(`<html><head><style>` +
+		`@layer theme { p{color:lime} } @import url(base.css) layer(theme);` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engL)
+	// ONE LAYER, TWO PLACES: the `@layer theme` block and the import name
+	// the same layer, so the later of the two wins -- and the import's
+	// rules come BEFORE the sheet that named it, so `lime` is later.
+	check("and the import names the same layer a @layer block does",
+		d.Value(byID(d, "t"), "color"), "lime")
+
+	d = engL.Expand(`<html><head><style>` +
+		`@import url(nest.css) layer(outer); @layer outer.inner { p{color:navy} }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engL)
+	check("a layer inside an imported sheet is a sub-layer of it",
+		d.Value(byID(d, "t"), "color"), "navy")
+	check("and the rest of the imported sheet is still there",
+		d.Value(byID(d, "t"), "width"), "9px")
+
+	d = engL.Expand(`<html><head><style>` +
+		`@import url(base.css) layer();` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	check("layer() with no name is a malformed import and is dropped",
+		fmt.Sprint(d.Resolve(engL)), "0")
+
 	icalls = 0
 	d = engI.Expand(`<html><head><link rel=stylesheet href=loop.css>` +
 		`</head><body><p id=t>hi</p></body></html>`)

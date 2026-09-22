@@ -225,6 +225,17 @@ pub struct Sheet {
     pub href: String,
     /// Whether the resolve phase has filled it.
     pub loaded: bool,
+    /// The layer row every top-level rule belongs to, and -1 for a sheet
+    /// that is nobody's import.
+    pub layer: i32,
+    /// The media query list an `@import` carried, and empty for none.
+    pub media: String,
+    /// Whether this sheet's own `@import`s have been spliced in.
+    pub scanned: bool,
+    /// The resolved URLs of the sheets this one was imported THROUGH,
+    /// itself last. CSS ignores an `@import` naming a sheet already in that
+    /// chain, which is what stops `a.css` importing itself.
+    pub chain: Vec<String>,
 }
 
 /// Stage 1's value: the DOM, the stylesheets, and the cascade's answers.
@@ -242,6 +253,10 @@ pub struct Document {
     cnames: port::Cells,
     ctext: port::Cells,
     lys: Vec<(i32, port::Cells)>,
+    /// Where a layer's NAME is copied, per origin -- the Go half's comment
+    /// is the argument: `@layer a` in two sheets of one origin is ONE layer,
+    /// and a fresh arena per sheet made them two.
+    ly_text: Vec<(i32, port::Cells)>,
     ords: Vec<(i32, port::Cells)>,
     cfg: Config,
 }
@@ -326,6 +341,7 @@ impl Document {
             cnames: port::Cells::new(),
             ctext: port::Cells::new(),
             lys: Vec::new(),
+            ly_text: Vec::new(),
             ords: Vec::new(),
             cfg,
         }
@@ -407,6 +423,7 @@ impl Document {
             return i;
         }
         self.lys.push((origin, port::Cells::new()));
+        self.ly_text.push((origin, port::Cells::new()));
         self.ords.push((origin, port::Cells::new()));
         self.lys.len() - 1
     }
@@ -672,19 +689,48 @@ impl Engine {
                     ctx: 0,
                     href,
                     loaded: false,
+                    layer: -1,
+                    media: String::new(),
+                    scanned: false,
+                    chain: Vec::new(),
                 }),
             }
         }
     }
 }
 
-/// Bounds the import walk. A cycle of `@import`s is legal CSS to write and
-/// an engine that followed it would not stop.
-const MAX_SHEETS: usize = 256;
+/// The layer an `@import` brings its sheet into: -1 for none, a fresh
+/// anonymous one for `layer`, the named path for `layer(a.b)`, and -2 for a
+/// `layer()` with nothing in it -- which is a malformed `@import` and is
+/// dropped rather than imported unlayered.
+fn import_layer(d: &mut Document, s: &mut Sheet, r: i32) -> i32 {
+    let src = s.src.clone();
+    let kind = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
+                                  sheet::ip_layer_kind());
+    if kind == 0 {
+        return -1;
+    }
+    let i = d.ord_for(s.origin);
+    let parent = s.layer;
+    if kind == 1 {
+        return layers::ly_anon(&mut d.lys[i].1, &mut d.ly_text[i].1, &src,
+                               parent);
+    }
+    let from = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
+                                  sheet::ip_layer_at());
+    let to = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
+                                sheet::ip_layer_end());
+    if from < 0 || to <= from {
+        return -2;
+    }
+    let (lys, ly_text) = (&mut d.lys, &mut d.ly_text);
+    layers::ly_path(&mut lys[i].1, &mut ly_text[i].1, &src, &mut s.toks,
+                    from, to, parent)
+}
 
 /// Every reference a sheet's `@import` rules name, in the order it named
 /// them.
-fn import_refs(s: &mut Sheet) -> Vec<String> {
+fn import_refs(s: &mut Sheet) -> Vec<(i32, String)> {
     let src = s.src.clone();
     let mut out = Vec::new();
     let n = sheet::rule_count(&mut s.rules);
@@ -705,8 +751,8 @@ fn import_refs(s: &mut Sheet) -> Vec<String> {
             continue;
         }
         let at = sheet::ref_at(&src, &mut s.toks, t) as usize;
-        out.push(String::from_utf8_lossy(&src[at..at + span as usize])
-            .to_string());
+        out.push((r, String::from_utf8_lossy(&src[at..at + span as usize])
+            .to_string()));
     }
     out
 }
@@ -726,6 +772,10 @@ fn placeholder() -> Sheet {
         ctx: 0,
         href: String::new(),
         loaded: false,
+        layer: -1,
+        media: String::new(),
+        scanned: false,
+        chain: Vec::new(),
     }
 }
 
@@ -746,6 +796,10 @@ fn clone_sheet(s: &Sheet) -> Sheet {
         ctx: s.ctx,
         href: s.href.clone(),
         loaded: true,
+        layer: s.layer,
+        media: s.media.clone(),
+        scanned: false,
+        chain: s.chain.clone(),
     }
 }
 
@@ -783,6 +837,10 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
         ctx,
         href: String::new(),
         loaded: true,
+        layer: -1,
+        media: String::new(),
+        scanned: false,
+        chain: Vec::new(),
     };
     let s = build_sheet(d, s);
     d.sheets.push(s);
@@ -849,8 +907,13 @@ fn build_sheet(d: &mut Document, mut s: Sheet) -> Sheet {
         &mut port::Cells::new(),
     );
     let i = d.ord_for(origin);
-    layers::ly_scan(&mut d.lys[i].1, &mut port::Cells::new(), &mut s.owner,
-                    &mut s.rules, src, &mut s.toks);
+    let outer = s.layer;
+    // THE ARENAS ARE TAKEN APART because `ly_scan` wants two of the
+    // document's fields at once and indexing twice is two overlapping
+    // borrows. The Go half indexes and never has to say so.
+    let (lys, ly_text) = (&mut d.lys, &mut d.ly_text);
+    layers::ly_scan(&mut lys[i].1, &mut ly_text[i].1, &mut s.owner,
+                    &mut s.rules, src, &mut s.toks, outer);
     s
 }
 
@@ -1048,81 +1111,114 @@ impl Document {
         // rather than of the work.
         let mut parsed: HashMap<String, usize> = HashMap::new();
         let mut loaded = 0;
-        // A BOUNDED WALK RATHER THAN A RECURSION, because an imported sheet
-        // may import: a sheet appears in the list that has not been looked
-        // at, so the loop starts again rather than ending. The bound is
-        // SHEETS, which is what a cycle of imports would otherwise grow
-        // without limit -- a sheet importing itself is legal CSS to write.
-        for _ in 0..MAX_SHEETS {
-            let mut grew = false;
-            let mut i = 0;
-            while i < self.sheets.len() {
-                if self.sheets[i].href.is_empty() || self.sheets[i].loaded {
-                    i += 1;
-                    continue;
-                }
-                grew = true;
+        // ONE PASS AND NO ROUNDS, because an import is spliced in FRONT of
+        // the sheet that named it: the walk has not reached those positions
+        // yet, so it meets them next and the nesting unwinds on the way
+        // through.
+        let mut i = 0;
+        while i < self.sheets.len() {
+            if !self.sheets[i].href.is_empty() && !self.sheets[i].loaded {
                 let href = self.sheets[i].href.clone();
                 let u = match res.resolve(&href) {
                     Some((u, _)) => u,
                     None => {
                         self.sheets[i].loaded = true;
+                        self.sheets[i].scanned = true;
                         i += 1;
                         continue;
                     }
                 };
                 if let Some(&j) = parsed.get(&u) {
-                    let copy = clone_sheet(&self.sheets[j]);
+                    // THE ARENAS ARE COPIED AND THE WORK IS NOT -- D489.
+                    // The chain is the new position's, because the same
+                    // sheet reached two ways has two sets of ancestors.
+                    let chain = self.sheets[i].chain.clone();
+                    let mut copy = clone_sheet(&self.sheets[j]);
+                    copy.chain = chain;
                     self.sheets[i] = copy;
                     loaded += 1;
+                } else if self.sheets[i].layer == -2 {
+                    // A MALFORMED `@import` IS DROPPED, not imported
+                    // unlayered: `layer()` with no name is not a layer.
+                    self.sheets[i].loaded = true;
+                    self.sheets[i].scanned = true;
+                    i += 1;
+                    continue;
+                } else if let resources::Outcome::Found(bytes) = res.get(&href) {
+                    let mut s =
+                        std::mem::replace(&mut self.sheets[i], placeholder());
+                    s.src = bytes;
+                    s.loaded = true;
+                    let s = build_sheet(self, s);
+                    self.sheets[i] = s;
+                    parsed.insert(u, i);
+                    loaded += 1;
+                } else {
+                    // MARKED LOADED EVEN THOUGH IT IS NOT, so a fetch that
+                    // failed is not tried again. The placeholder stays
+                    // empty and contributes nothing.
+                    self.sheets[i].loaded = true;
+                    self.sheets[i].scanned = true;
                     i += 1;
                     continue;
                 }
-                let bytes = match res.get(&href) {
-                    resources::Outcome::Found(b) => b,
-                    _ => {
-                        // MARKED LOADED EVEN THOUGH IT IS NOT, so a fetch
-                        // that failed is not tried again on the next
-                        // round. The placeholder stays empty.
-                        self.sheets[i].loaded = true;
-                        i += 1;
-                        continue;
-                    }
-                };
-                let mut s = std::mem::replace(&mut self.sheets[i], placeholder());
-                s.src = bytes;
-                s.loaded = true;
-                let mut s = build_sheet(self, s);
-                let origin = s.origin;
-                let ctx = s.ctx;
-                let refs = import_refs(&mut s);
-                self.sheets[i] = s;
-                parsed.insert(u, i);
-                loaded += 1;
-                // AND WHAT IT IMPORTS GOES BEFORE IT. CSS says an
-                // `@import`'s rules act as though written where the
-                // `@import` is, and an `@import` may only precede the
-                // sheet's other rules -- so the imported sheet's rules come
-                // before every rule of the sheet that named it, which in
-                // this model is a position in the list.
-                let made = refs.len();
-                for (k, r) in refs.into_iter().enumerate() {
-                    let mut p = placeholder();
-                    p.origin = origin;
-                    p.ctx = ctx;
-                    p.href = r;
-                    self.sheets.insert(i + k, p);
+            }
+            if self.sheets[i].loaded && !self.sheets[i].scanned {
+                self.sheets[i].scanned = true;
+                // AND WHAT IT IMPORTS GOES BEFORE IT, so the walk stays
+                // where it is: what was just put in front of `i` is what it
+                // should look at next.
+                if self.splice_imports(&mut res, i) > 0 {
+                    continue;
                 }
-                i += made + 1;
             }
-            if !grew {
-                break;
-            }
+            i += 1;
         }
         if loaded > 0 {
             e.cascade(self);
         }
         loaded
+    }
+
+    /// Puts a placeholder in front of `at` for every `@import` the sheet
+    /// there names, in the order it named them. Answers how many.
+    ///
+    /// THE SHEET IS TAKEN OUT AND PUT BACK, because reading its rules
+    /// borrows it while declaring a layer borrows the document it lives in.
+    fn splice_imports(&mut self, res: &mut resources::Resources,
+                      at: usize) -> usize {
+        let mut s = std::mem::replace(&mut self.sheets[at], placeholder());
+        let refs = import_refs(&mut s);
+        let mut made: Vec<Sheet> = Vec::new();
+        for (r, reference) in refs {
+            let u = res.resolve(&reference).map(|(u, _)| u);
+            if let Some(ref u) = u {
+                // A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own
+                // rule: an `@import` naming a sheet already in the chain
+                // this one was reached through is not performed.
+                if s.chain.iter().any(|c| c == u) {
+                    continue;
+                }
+            }
+            let mut chain = s.chain.clone();
+            if let Some(u) = u {
+                chain.push(u);
+            }
+            let layer = import_layer(self, &mut s, r);
+            let mut p = placeholder();
+            p.origin = s.origin;
+            p.ctx = s.ctx;
+            p.href = reference;
+            p.layer = layer;
+            p.chain = chain;
+            made.push(p);
+        }
+        self.sheets[at] = s;
+        let n = made.len();
+        for (k, p) in made.into_iter().enumerate() {
+            self.sheets.insert(at + k, p);
+        }
+        n
     }
 
     /// What a relative reference resolves against: the `<base href>` the

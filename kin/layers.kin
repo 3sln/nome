@@ -45,7 +45,7 @@
 (declarefn deepest-first)
 (declarefn name-eq)
 (declarefn ly-add)
-(declarefn read-path)
+(declarefn ly-path)
 (declarefn has-block)
 
 ;; ------------------------------------------------------------- the records
@@ -251,8 +251,16 @@
 
 ;; ------------------------------------------------------------- scanning
 
-(defn ^I32 read-path [^:mut ^Cells ly ^:mut ^Cells text ^Blob b ^Cells toks
-                      ^I32 from ^I32 to ^I32 parent]
+(defn ^:pub ^I32 ly-anon [^:mut ^Cells ly ^:mut ^Cells text ^Blob b
+                         ^I32 parent]
+  (comment "A NEW anonymous layer under `parent`, which is what")
+  (comment "`@import url(a.css) layer;` declares -- and a new one every")
+  (comment "time, because there is no name for a second to be found under.")
+  (comment "The same rule `@layer { }` follows, and the same function.")
+  (return (ly-add ly text b 0 0 parent)))
+
+(defn ^:pub ^I32 ly-path [^:mut ^Cells ly ^:mut ^Cells text ^Blob b
+                         ^Cells toks ^I32 from ^I32 to ^I32 parent]
   (comment "One dotted layer name -- `a.b.c` -- interned under `parent`,")
   (comment "answering the DEEPEST layer. Stops at a comma or the end.")
   (comment "")
@@ -297,14 +305,15 @@
               (if (== (cells-at toks i) (ct-comma))
                 (set cut 1)))
             (if (== cut 1)
-              (do (if (>= (read-path ly text b toks start i parent) 0)
+              (do (if (>= (ly-path ly text b toks start i parent) 0)
                     (set seen (+ seen 1)))
                   (set start (+ i 3)))))
           (set i (+ i 3))))
     (return seen)))
 
 (defn ^:pub ^I32 ly-scan [^:mut ^Cells ly ^:mut ^Cells text
-                          ^:mut ^Cells owner ^Cells rules ^Blob b ^Cells toks]
+                          ^:mut ^Cells owner ^Cells rules ^Blob b ^Cells toks
+                          ^I32 outer]
   (comment "Every `@layer` in one sheet, declared in document order, and")
   (comment "every rule's enclosing layer written into `owner`. Answers how")
   (comment "many rules were recorded.")
@@ -312,6 +321,14 @@
   (comment "`owner` IS INDEXED BY RULE and holds -1 for a rule outside every")
   (comment "layer. It is per sheet, because a rule index is; `ly` is per")
   (comment "ORIGIN, because a layer name is.")
+  (comment "")
+  (comment "`outer` IS THE LAYER EVERY TOP-LEVEL RULE BELONGS TO, and -1 is")
+  (comment "the ordinary case of a sheet that is nobody's import. An")
+  (comment "`@import … layer(a)` brings a whole stylesheet into a layer the")
+  (comment "IMPORTING sheet declared, and the rules inside it are in `a`")
+  (comment "without saying so -- including a nested `@layer b`, which is")
+  (comment "`a.b` and not `b`, because a layer name is a path and the")
+  (comment "parent is what `ly-intern` is given.")
   (comment "")
   (comment "IN DOCUMENT ORDER, for the same reason the cascade is (D198): a")
   (comment "layer's position is where it was first NAMED, and the arena")
@@ -322,14 +339,14 @@
         ^:mut ^I32 i 0]
     (cells-drop owner 0)
     (while (< i n)
-      (do (cells-push owner -1)
+      (do (cells-push owner outer)
           (set i (+ i 1))))
     (if (<= n 0)
       (return 0))
     (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
       (while (>= r 0)
         (do (let [^I32 parent (rule-at rules r (rf-parent))
-                  ^:mut ^I32 mine -1]
+                  ^:mut ^I32 mine outer]
               (if (>= parent 0)
                 (set mine (cells-at owner parent)))
               (if (== (rule-at rules r (rf-kind)) (rk-at))
@@ -350,7 +367,7 @@
                       ;; `ly-statement` -- where `@layer ;` is invalid and
                       ;; declares nothing -- does not get an anonymous layer
                       ;; out of a syntax error.
-                      (let [^I32 named (read-path ly text b toks pre end
+                      (let [^I32 named (ly-path ly text b toks pre end
                                                   mine)]
                         (if (>= named 0)
                           (set mine named)
@@ -399,7 +416,7 @@
   (cells-drop ly 0)
   (cells-drop text 0)
   (build rules decls sels jobs ev stack b toks)
-  (ly-scan ly text owner rules b toks)
+  (ly-scan ly text owner rules b toks -1)
   (let [^I32 used (ly-order ly ord)
         ^I32 n (ly-count ly)
         ^I32 rn (cells-len owner)

@@ -253,6 +253,19 @@ pub(crate) fn at_word(which: i32, k: i32) -> i32 {
     if which == 4 {
         return scope_byte(k);
     }
+    if which == 5 {
+        return import_byte(k);
+    }
+    // AND TWO MORE AN `@import`'s PRELUDE NAMES: `layer`, which is
+    // already here as an at-rule, and `supports`, which is too. The
+    // table is the words this file can spell, and three readers now
+    // share it.
+    if which == 6 {
+        return layer_byte(k);
+    }
+    if which == 7 {
+        return supports_byte(k);
+    }
     // AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
     // for its NAME and not for its body -- `at-name-is` is the only
     // decoder there is, and `body-mode` never asks about a rule with
@@ -469,6 +482,191 @@ pub(crate) fn string_after(b: &[u8], toks: &mut crate::port::Cells, from: i32, t
         i += 3;
     }
     return -1;
+}
+pub fn ip_layer_kind() -> i32 {
+    return 0;
+}
+pub fn ip_layer_at() -> i32 {
+    return 1;
+}
+pub fn ip_layer_end() -> i32 {
+    return 2;
+}
+pub fn ip_supports_at() -> i32 {
+    return 3;
+}
+pub fn ip_supports_end() -> i32 {
+    return 4;
+}
+pub fn ip_media_at() -> i32 {
+    return 5;
+}
+pub fn ip_media_end() -> i32 {
+    return 6;
+}
+pub fn import_part(b: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::port::Cells, r: i32, what: i32) -> i32 {
+    // Where one part of an `@import`'s prelude begins or ends, in
+    // TOKEN indices -- or -1 when the part is not there. `layer-kind`
+    // is 0 for no layer, 1 for the anonymous `layer`, 2 for
+    // `layer(name)`.
+    // 
+    // AN ANONYMOUS `layer` IS AN IDENT AND A NAMED ONE IS A FUNCTION,
+    // which the tokenizer decides and this only reads: `layer(a.b)`
+    // opens a function token because the parenthesis follows the name
+    // with nothing between.
+    let to: i32 = rule_at(rules, r, rf_prelude_end());
+    let mut i: i32 = after_ref(b, toks, rules, r);
+    let mut kind: i32 = 0;
+    let mut lat: i32 = -1;
+    let mut lend: i32 = -1;
+    let mut sat: i32 = -1;
+    let mut send: i32 = -1;
+    if i < 0 {
+        return -1;
+    }
+    i = skip_space(toks, i, to);
+    if i < to {
+        if crate::port::cells_at(toks, i) == ct_ident() {
+            if word_is(b, toks, i, 5, 6) == 1 {
+                kind = 1;
+                i += 3;
+            }
+        }
+        if kind == 0 {
+            if crate::port::cells_at(toks, i) == ct_function() {
+                if fn_is(b, toks, i, 5, 6) == 1 {
+                    let shut: i32 = group_end(toks, i + 3, to);
+                    kind = 2;
+                    lat = i + 3;
+                    lend = shut - 3;
+                    i = shut;
+                }
+            }
+        }
+    }
+    i = skip_space(toks, i, to);
+    if i < to {
+        if crate::port::cells_at(toks, i) == ct_function() {
+            if fn_is(b, toks, i, 8, 7) == 1 {
+                let shut: i32 = group_end(toks, i + 3, to);
+                sat = i + 3;
+                send = shut - 3;
+                i = shut;
+            }
+        }
+    }
+    i = skip_space(toks, i, to);
+    if what == ip_layer_kind() {
+        return kind;
+    }
+    if what == ip_layer_at() {
+        return lat;
+    }
+    if what == ip_layer_end() {
+        return lend;
+    }
+    if what == ip_supports_at() {
+        return sat;
+    }
+    if what == ip_supports_end() {
+        return send;
+    }
+    if what == ip_media_at() {
+        if i >= to {
+            return -1;
+        }
+        return i;
+    }
+    if i >= to {
+        return -1;
+    }
+    return to;
+}
+pub(crate) fn after_ref(b: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::port::Cells, r: i32) -> i32 {
+    // One past the reference: a string or a url token is one token,
+    // and a `url("…")` is a function group.
+    let from: i32 = rule_at(rules, r, rf_prelude());
+    let to: i32 = rule_at(rules, r, rf_prelude_end());
+    let mut i: i32 = skip_space(toks, from, to);
+    if i >= to {
+        return -1;
+    }
+    let k: i32 = crate::port::cells_at(toks, i);
+    if k == ct_string() {
+        return i + 3;
+    }
+    if k == ct_url() {
+        return i + 3;
+    }
+    if k == ct_function() {
+        return group_end(toks, i + 3, to);
+    }
+    return -1;
+}
+pub(crate) fn skip_space(toks: &mut crate::port::Cells, i: i32, to: i32) -> i32 {
+    // Past whitespace and comments.
+    let mut j: i32 = i;
+    while j < to {
+        let k: i32 = crate::port::cells_at(toks, j);
+        if k != ct_whitespace() {
+            if k != ct_comment() {
+                return j;
+            }
+        }
+        j += 3;
+    }
+    return to;
+}
+pub(crate) fn group_end(toks: &mut crate::port::Cells, i: i32, to: i32) -> i32 {
+    // One past the `)` that closes the group opened before `i`.
+    let mut j: i32 = i;
+    let mut depth: i32 = 1;
+    while j < to {
+        let k: i32 = crate::port::cells_at(toks, j);
+        if k == ct_rparen() {
+            depth -= 1;
+            if depth == 0 {
+                return j + 3;
+            }
+        }
+        if k == ct_function() {
+            depth += 1;
+        }
+        if k == ct_lparen() {
+            depth += 1;
+        }
+        j += 3;
+    }
+    return to;
+}
+pub(crate) fn word_is(b: &[u8], toks: &mut crate::port::Cells, i: i32, size: i32, which: i32) -> i32 {
+    // An IDENT token against one of the spelled-out words.
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    return span_word(b, at, at + crate::port::cells_at(toks, i + 2), size, which);
+}
+pub(crate) fn fn_is(b: &[u8], toks: &mut crate::port::Cells, i: i32, size: i32, which: i32) -> i32 {
+    // A FUNCTION token's name -- its span less the `(`.
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    return span_word(b, at, (at + crate::port::cells_at(toks, i + 2)) - 1, size, which);
+}
+pub(crate) fn span_word(b: &[u8], at: i32, end: i32, size: i32, which: i32) -> i32 {
+    // A decoded name against one of the at-words, folded.
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= size {
+            return 0;
+        }
+        if fold(name_cp(b, j, end)) != at_word(which, k) {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != size {
+        return 0;
+    }
+    return 1;
 }
 pub fn ref_at(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
     // The first byte of what a reference token REFERS TO -- inside

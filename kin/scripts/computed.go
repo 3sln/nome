@@ -204,7 +204,7 @@ func main() {
 				lys[o], lyText[o], ords[o] = port.NewCells(), port.NewCells(),
 					port.NewCells()
 			}
-			layers.LyScan(lys[o], lyText[o], b.owner, b.rules, sb, b.toks)
+			layers.LyScan(lys[o], lyText[o], b.owner, b.rules, sb, b.toks, -1)
 			sheets = append(sheets, b)
 		}
 		for o, ly := range lys {

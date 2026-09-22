@@ -56,6 +56,18 @@
 (declarefn space-from)
 (declarefn space-back)
 (declarefn ref-at)
+(declarefn after-ref)
+(declarefn skip-space)
+(declarefn group-end)
+(declarefn word-is)
+(declarefn fn-is)
+(declarefn span-word)
+(declarefn ip-layer-kind)
+(declarefn ip-layer-at)
+(declarefn ip-layer-end)
+(declarefn ip-supports-at)
+(declarefn ip-supports-end)
+(declarefn ip-media-at)
 (declarefn fold)
 (declarefn rule-set)
 (declarefn decl-set)
@@ -247,6 +259,13 @@
   (if (== which 2) (return (layer-byte k)))
   (if (== which 3) (return (container-byte k)))
   (if (== which 4) (return (scope-byte k)))
+  (if (== which 5) (return (import-byte k)))
+  (comment "AND TWO MORE AN `@import`'s PRELUDE NAMES: `layer`, which is")
+  (comment "already here as an at-rule, and `supports`, which is too. The")
+  (comment "table is the words this file can spell, and three readers now")
+  (comment "share it.")
+  (if (== which 6) (return (layer-byte k)))
+  (if (== which 7) (return (supports-byte k)))
   (comment "AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table")
   (comment "for its NAME and not for its body -- `at-name-is` is the only")
   (comment "decoder there is, and `body-mode` never asks about a rule with")
@@ -383,6 +402,151 @@
                 (return -1))))
           (set i (+ i 3))))
     (return -1)))
+
+;; ------------------------------------------------- the rest of an @import
+;;
+;; `@import <url> [ layer | layer(<name>) ]? [ supports(<cond>) ]?
+;;  <media-query-list>?` -- four things in one prelude, each optional and each
+;; answered by somebody else: the layer by `nome.layers`, the condition by
+;; `nome.supports`, the media list by `nome.media`. What is decided HERE is
+;; only WHERE each of them starts and stops, which is a question about tokens.
+;;
+;; ONE FUNCTION AND A `what`, rather than seven. The scan that finds any one
+;; boundary finds them all -- they are in a fixed order and each begins where
+;; the last ended -- so seven entry points would be seven copies of one walk.
+
+(defn ^:pub ^I32 ip-layer-kind [] (return 0))
+(defn ^:pub ^I32 ip-layer-at [] (return 1))
+(defn ^:pub ^I32 ip-layer-end [] (return 2))
+(defn ^:pub ^I32 ip-supports-at [] (return 3))
+(defn ^:pub ^I32 ip-supports-end [] (return 4))
+(defn ^:pub ^I32 ip-media-at [] (return 5))
+(defn ^:pub ^I32 ip-media-end [] (return 6))
+
+(defn ^:pub ^I32 import-part [^Blob b ^Cells toks ^Cells rules ^I32 r
+                              ^I32 what]
+  (comment "Where one part of an `@import`'s prelude begins or ends, in")
+  (comment "TOKEN indices -- or -1 when the part is not there. `layer-kind`")
+  (comment "is 0 for no layer, 1 for the anonymous `layer`, 2 for")
+  (comment "`layer(name)`.")
+  (comment "")
+  (comment "AN ANONYMOUS `layer` IS AN IDENT AND A NAMED ONE IS A FUNCTION,")
+  (comment "which the tokenizer decides and this only reads: `layer(a.b)`")
+  (comment "opens a function token because the parenthesis follows the name")
+  (comment "with nothing between.")
+  (let [^I32 to (rule-at rules r (rf-prelude-end))
+        ^:mut ^I32 i (after-ref b toks rules r)
+        ^:mut ^I32 kind 0
+        ^:mut ^I32 lat -1
+        ^:mut ^I32 lend -1
+        ^:mut ^I32 sat -1
+        ^:mut ^I32 send -1]
+    (if (< i 0)
+      (return -1))
+    (set i (skip-space toks i to))
+    (if (< i to)
+      (do (if (== (cells-at toks i) (ct-ident))
+            (if (== (word-is b toks i 5 6) 1)
+              (do (set kind 1)
+                  (set i (+ i 3)))))
+          (if (== kind 0)
+            (if (== (cells-at toks i) (ct-function))
+              (if (== (fn-is b toks i 5 6) 1)
+                (let [^I32 shut (group-end toks (+ i 3) to)]
+                  (set kind 2)
+                  (set lat (+ i 3))
+                  (set lend (- shut 3))
+                  (set i shut)))))))
+    (set i (skip-space toks i to))
+    (if (< i to)
+      (if (== (cells-at toks i) (ct-function))
+        (if (== (fn-is b toks i 8 7) 1)
+          (let [^I32 shut (group-end toks (+ i 3) to)]
+            (set sat (+ i 3))
+            (set send (- shut 3))
+            (set i shut)))))
+    (set i (skip-space toks i to))
+    (if (== what (ip-layer-kind)) (return kind))
+    (if (== what (ip-layer-at)) (return lat))
+    (if (== what (ip-layer-end)) (return lend))
+    (if (== what (ip-supports-at)) (return sat))
+    (if (== what (ip-supports-end)) (return send))
+    (if (== what (ip-media-at))
+      (do (if (>= i to) (return -1))
+          (return i)))
+    (if (>= i to) (return -1))
+    (return to)))
+
+(defn ^I32 after-ref [^Blob b ^Cells toks ^Cells rules ^I32 r]
+  (comment "One past the reference: a string or a url token is one token,")
+  (comment "and a `url(\"…\")` is a function group.")
+  (let [^I32 from (rule-at rules r (rf-prelude))
+        ^I32 to (rule-at rules r (rf-prelude-end))
+        ^:mut ^I32 i (skip-space toks from to)]
+    (if (>= i to)
+      (return -1))
+    (let [^I32 k (cells-at toks i)]
+      (if (== k (ct-string))
+        (return (+ i 3)))
+      (if (== k (ct-url))
+        (return (+ i 3)))
+      (if (== k (ct-function))
+        (return (group-end toks (+ i 3) to)))
+      (return -1))))
+
+(defn ^I32 skip-space [^Cells toks ^I32 i ^I32 to]
+  (comment "Past whitespace and comments.")
+  (let [^:mut ^I32 j i]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (return j))))
+          (set j (+ j 3))))
+    (return to)))
+
+(defn ^I32 group-end [^Cells toks ^I32 i ^I32 to]
+  (comment "One past the `)` that closes the group opened before `i`.")
+  (let [^:mut ^I32 j i
+        ^:mut ^I32 depth 1]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== k (ct-rparen))
+              (do (set depth (- depth 1))
+                  (if (== depth 0)
+                    (return (+ j 3)))))
+            (if (== k (ct-function))
+              (set depth (+ depth 1)))
+            (if (== k (ct-lparen))
+              (set depth (+ depth 1))))
+          (set j (+ j 3))))
+    (return to)))
+
+(defn ^I32 word-is [^Blob b ^Cells toks ^I32 i ^I32 size ^I32 which]
+  (comment "An IDENT token against one of the spelled-out words.")
+  (let [^I32 at (cells-at toks (+ i 1))]
+    (return (span-word b at (+ at (cells-at toks (+ i 2))) size which))))
+
+(defn ^I32 fn-is [^Blob b ^Cells toks ^I32 i ^I32 size ^I32 which]
+  (comment "A FUNCTION token's name -- its span less the `(`.")
+  (let [^I32 at (cells-at toks (+ i 1))]
+    (return (span-word b at (- (+ at (cells-at toks (+ i 2))) 1)
+                       size which))))
+
+(defn ^I32 span-word [^Blob b ^I32 at ^I32 end ^I32 size ^I32 which]
+  (comment "A decoded name against one of the at-words, folded.")
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (at-word which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
 
 (defn ^:pub ^I32 ref-at [^Blob b ^Cells toks ^I32 t]
   (comment "The first byte of what a reference token REFERS TO -- inside")

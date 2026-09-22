@@ -252,6 +252,19 @@ public static class Sheet {
         if (which == 4) {
             return ScopeByte(k);
         }
+        if (which == 5) {
+            return ImportByte(k);
+        }
+        // AND TWO MORE AN `@import`'s PRELUDE NAMES: `layer`, which is
+        // already here as an at-rule, and `supports`, which is too. The
+        // table is the words this file can spell, and three readers now
+        // share it.
+        if (which == 6) {
+            return LayerByte(k);
+        }
+        if (which == 7) {
+            return SupportsByte(k);
+        }
         // AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
         // for its NAME and not for its body -- `at-name-is` is the only
         // decoder there is, and `body-mode` never asks about a rule with
@@ -468,6 +481,191 @@ public static class Sheet {
             i += 3;
         }
         return -1;
+    }
+    public static int IpLayerKind() {
+        return 0;
+    }
+    public static int IpLayerAt() {
+        return 1;
+    }
+    public static int IpLayerEnd() {
+        return 2;
+    }
+    public static int IpSupportsAt() {
+        return 3;
+    }
+    public static int IpSupportsEnd() {
+        return 4;
+    }
+    public static int IpMediaAt() {
+        return 5;
+    }
+    public static int IpMediaEnd() {
+        return 6;
+    }
+    public static int ImportPart(byte[] b, nome.Port.Cells toks, nome.Port.Cells rules, int r, int what) {
+        // Where one part of an `@import`'s prelude begins or ends, in
+        // TOKEN indices -- or -1 when the part is not there. `layer-kind`
+        // is 0 for no layer, 1 for the anonymous `layer`, 2 for
+        // `layer(name)`.
+        // 
+        // AN ANONYMOUS `layer` IS AN IDENT AND A NAMED ONE IS A FUNCTION,
+        // which the tokenizer decides and this only reads: `layer(a.b)`
+        // opens a function token because the parenthesis follows the name
+        // with nothing between.
+        int to = RuleAt(rules, r, RfPreludeEnd());
+        int i = AfterRef(b, toks, rules, r);
+        int kind = 0;
+        int lat = -1;
+        int lend = -1;
+        int sat = -1;
+        int send = -1;
+        if (i < 0) {
+            return -1;
+        }
+        i = SkipSpace(toks, i, to);
+        if (i < to) {
+            if (nome.Port.CellsAt(toks, i) == Csstokens.CtIdent()) {
+                if (WordIs(b, toks, i, 5, 6) == 1) {
+                    kind = 1;
+                    i += 3;
+                }
+            }
+            if (kind == 0) {
+                if (nome.Port.CellsAt(toks, i) == Csstokens.CtFunction()) {
+                    if (FnIs(b, toks, i, 5, 6) == 1) {
+                        int shut = GroupEnd(toks, i + 3, to);
+                        kind = 2;
+                        lat = i + 3;
+                        lend = shut - 3;
+                        i = shut;
+                    }
+                }
+            }
+        }
+        i = SkipSpace(toks, i, to);
+        if (i < to) {
+            if (nome.Port.CellsAt(toks, i) == Csstokens.CtFunction()) {
+                if (FnIs(b, toks, i, 8, 7) == 1) {
+                    int shut = GroupEnd(toks, i + 3, to);
+                    sat = i + 3;
+                    send = shut - 3;
+                    i = shut;
+                }
+            }
+        }
+        i = SkipSpace(toks, i, to);
+        if (what == IpLayerKind()) {
+            return kind;
+        }
+        if (what == IpLayerAt()) {
+            return lat;
+        }
+        if (what == IpLayerEnd()) {
+            return lend;
+        }
+        if (what == IpSupportsAt()) {
+            return sat;
+        }
+        if (what == IpSupportsEnd()) {
+            return send;
+        }
+        if (what == IpMediaAt()) {
+            if (i >= to) {
+                return -1;
+            }
+            return i;
+        }
+        if (i >= to) {
+            return -1;
+        }
+        return to;
+    }
+    internal static int AfterRef(byte[] b, nome.Port.Cells toks, nome.Port.Cells rules, int r) {
+        // One past the reference: a string or a url token is one token,
+        // and a `url("…")` is a function group.
+        int from = RuleAt(rules, r, RfPrelude());
+        int to = RuleAt(rules, r, RfPreludeEnd());
+        int i = SkipSpace(toks, from, to);
+        if (i >= to) {
+            return -1;
+        }
+        int k = nome.Port.CellsAt(toks, i);
+        if (k == Csstokens.CtString()) {
+            return i + 3;
+        }
+        if (k == Csstokens.CtUrl()) {
+            return i + 3;
+        }
+        if (k == Csstokens.CtFunction()) {
+            return GroupEnd(toks, i + 3, to);
+        }
+        return -1;
+    }
+    internal static int SkipSpace(nome.Port.Cells toks, int i, int to) {
+        // Past whitespace and comments.
+        int j = i;
+        while (j < to) {
+            int k = nome.Port.CellsAt(toks, j);
+            if (k != Csstokens.CtWhitespace()) {
+                if (k != Csstokens.CtComment()) {
+                    return j;
+                }
+            }
+            j += 3;
+        }
+        return to;
+    }
+    internal static int GroupEnd(nome.Port.Cells toks, int i, int to) {
+        // One past the `)` that closes the group opened before `i`.
+        int j = i;
+        int depth = 1;
+        while (j < to) {
+            int k = nome.Port.CellsAt(toks, j);
+            if (k == Csstokens.CtRparen()) {
+                depth -= 1;
+                if (depth == 0) {
+                    return j + 3;
+                }
+            }
+            if (k == Csstokens.CtFunction()) {
+                depth += 1;
+            }
+            if (k == Csstokens.CtLparen()) {
+                depth += 1;
+            }
+            j += 3;
+        }
+        return to;
+    }
+    internal static int WordIs(byte[] b, nome.Port.Cells toks, int i, int size, int which) {
+        // An IDENT token against one of the spelled-out words.
+        int at = nome.Port.CellsAt(toks, i + 1);
+        return SpanWord(b, at, at + nome.Port.CellsAt(toks, i + 2), size, which);
+    }
+    internal static int FnIs(byte[] b, nome.Port.Cells toks, int i, int size, int which) {
+        // A FUNCTION token's name -- its span less the `(`.
+        int at = nome.Port.CellsAt(toks, i + 1);
+        return SpanWord(b, at, (at + nome.Port.CellsAt(toks, i + 2)) - 1, size, which);
+    }
+    internal static int SpanWord(byte[] b, int at, int end, int size, int which) {
+        // A decoded name against one of the at-words, folded.
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= size) {
+                return 0;
+            }
+            if (Fold(Csstokens.NameCp(b, j, end)) != AtWord(which, k)) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            k += 1;
+        }
+        if (k != size) {
+            return 0;
+        }
+        return 1;
     }
     public static int RefAt(byte[] b, nome.Port.Cells toks, int t) {
         // The first byte of what a reference token REFERS TO -- inside
