@@ -58,16 +58,97 @@ pub fn sv_add(mut style: &mut crate::port::Cells, el: i32, prop: i32, origin: i3
     crate::port::cells_push(style, rank);
     return r;
 }
-pub fn sv_find(style: &mut crate::port::Cells, el: i32, prop: i32, origin: i32, overall: i32) -> i32 {
+pub(crate) fn sv_bucket(el: i32, prop: i32, buckets: i32) -> i32 {
+    // Which chain an (element, property) belongs to.
+    // 
+    // A PROPERTY KEY CAN BE NEGATIVE -- a custom property's is (see
+    // `nome.custom`) -- so the hash can be, and the mask is what
+    // makes it a bucket anyway: `bit-and` against a power of two less
+    // one keeps the low bits of a two's-complement integer, which is
+    // the same answer in all four languages and is why the bucket
+    // count is a power of two rather than a prime.
+    return ((el * 31) + prop) & (buckets - 1);
+}
+pub fn sv_index(style: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
+    // Build the chains. The caller passes the same arena to every
+    // reader afterwards; passing an empty one instead is the scan.
+    crate::port::cells_drop(index, 0);
+    let n: i32 = sv_count(style);
+    if n == 0 {
+        return 0;
+    }
+    // A POWER OF TWO AT LEAST AS BIG AS THE ARENA, and bounded
+    // rather than open: seventeen doublings from sixteen is two
+    // million buckets, and a style arena past that gets a fuller
+    // chain rather than an overflowed multiply. The loop runs a
+    // fixed number of times so there is no size that makes it
+    // wrong.
+    let mut buckets: i32 = 16;
+    let mut k: i32 = 0;
+    while k < 17 {
+        if buckets < n {
+            buckets *= 2;
+        }
+        k += 1;
+    }
+    crate::port::cells_push(index, buckets);
+    let mut i: i32 = 0;
+    while i < (buckets + n) {
+        crate::port::cells_push(index, -1);
+        i += 1;
+    }
+    // BACKWARDS, so the chain comes out in ARENA ORDER. Every
+    // insertion is at the head, so walking the rows from the last
+    // to the first leaves the smallest row index at the front --
+    // and a reader that meets two rows with the same key meets
+    // them in the order a scan would. Nothing should ever add two
+    // rows with the same key, but "should" is not a reason for
+    // the two traversals to differ.
+    let mut r: i32 = n - 1;
+    while r >= 0 {
+        let h: i32 = sv_bucket(sv_at(style, r, vf_el()), sv_at(style, r, vf_prop()), buckets) + 1;
+        crate::port::cells_set(index, (buckets + 1) + r, crate::port::cells_at(index, h));
+        crate::port::cells_set(index, h, r);
+        r -= 1;
+    }
+    return 0;
+}
+pub(crate) fn sv_first(style: &mut crate::port::Cells, index: &mut crate::port::Cells, el: i32, prop: i32) -> i32 {
+    // The first candidate row for this key, or -1. With no index that
+    // is row nought and every row is a candidate.
+    if crate::port::cells_len(index) == 0 {
+        if sv_count(style) == 0 {
+            return -1;
+        }
+        return 0;
+    }
+    return crate::port::cells_at(index, sv_bucket(el, prop, crate::port::cells_at(index, 0)) + 1);
+}
+pub(crate) fn sv_step(style: &mut crate::port::Cells, index: &mut crate::port::Cells, r: i32) -> i32 {
+    // And the next one.
+    if crate::port::cells_len(index) == 0 {
+        if (r + 1) >= sv_count(style) {
+            return -1;
+        }
+        return r + 1;
+    }
+    return crate::port::cells_at(index, (crate::port::cells_at(index, 0) + 1) + r);
+}
+pub fn sv_find(style: &mut crate::port::Cells, index: &mut crate::port::Cells, el: i32, prop: i32, origin: i32, overall: i32) -> i32 {
     // The row for this element, property, origin and kind, or -1.
     // 
-    // A SCAN. The arena is keyed by three things and kin has no map, so
-    // an index would be another arena with its own invariant; a
-    // document large enough for this to matter wants one, and it can be
-    // added without any caller noticing. See the parking lot.
-    let n: i32 = sv_count(style);
-    let mut r: i32 = 0;
-    while r < n {
+    // ONE LOOP FOR BOTH TRAVERSALS. `sv-first` and `sv-step` are the
+    // only difference between the scan and the chain, and the body
+    // re-checks the element and the property either way -- which the
+    // chain needs because two keys can share a bucket and the scan
+    // needs because every row is a candidate. Writing the two loops
+    // out separately would be two chances to answer differently.
+    // 
+    // THE MATCH IS UNIQUE, which is why the order does not matter:
+    // the caller adds at most one row per (element, property) for the
+    // cascade's winner, one per origin, and one per rank.
+    let mut r: i32 = sv_first(style, index, el, prop);
+    while r >= 0 {
         if sv_at(style, r, vf_el()) == el {
             if sv_at(style, r, vf_prop()) == prop {
                 if sv_at(style, r, vf_overall()) == overall {
@@ -79,11 +160,11 @@ pub fn sv_find(style: &mut crate::port::Cells, el: i32, prop: i32, origin: i32, 
                 }
             }
         }
-        r += 1;
+        r = sv_step(style, index, r);
     }
     return -1;
 }
-pub(crate) fn layer_below(style: &mut crate::port::Cells, el: i32, prop: i32, rank: i32) -> i32 {
+pub(crate) fn layer_below(style: &mut crate::port::Cells, index: &mut crate::port::Cells, el: i32, prop: i32, rank: i32) -> i32 {
     // The winner of the nearest EARLIER cascade layer -- the same
     // origin, the same importance, the same context and the same
     // tier, one layer down -- or -1 when there is no layer below this
@@ -104,11 +185,10 @@ pub(crate) fn layer_below(style: &mut crate::port::Cells, el: i32, prop: i32, ra
     // same sentence the cascade order is already built on.
     let above: i32 = cc_rank_above(rank);
     let lay: i32 = cc_rank_layer(rank);
-    let n: i32 = sv_count(style);
-    let mut i: i32 = 0;
+    let mut i: i32 = sv_first(style, index, el, prop);
     let mut best: i32 = -1;
     let mut seen: i32 = -1;
-    while i < n {
+    while i >= 0 {
         if sv_at(style, i, vf_overall()) == 2 {
             if sv_at(style, i, vf_el()) == el {
                 if sv_at(style, i, vf_prop()) == prop {
@@ -125,11 +205,11 @@ pub(crate) fn layer_below(style: &mut crate::port::Cells, el: i32, prop: i32, ra
                 }
             }
         }
-        i += 1;
+        i = sv_step(style, index, i);
     }
     return best;
 }
-pub(crate) fn pick(style: &mut crate::port::Cells, el: i32, prop: i32, ceiling: i32, lrank: i32) -> i32 {
+pub(crate) fn pick(style: &mut crate::port::Cells, index: &mut crate::port::Cells, el: i32, prop: i32, ceiling: i32, lrank: i32) -> i32 {
     // The row this element's specified value should be read from: the
     // cascade's winner when neither ceiling is set, the winner of the
     // nearest earlier LAYER when `lrank` is, and otherwise the winner
@@ -146,14 +226,14 @@ pub(crate) fn pick(style: &mut crate::port::Cells, el: i32, prop: i32, ceiling: 
     // row it can reach shares the reverting declaration's rank above
     // the layer, and the origin is part of that.
     if lrank >= 0 {
-        return layer_below(style, el, prop, lrank);
+        return layer_below(style, index, el, prop, lrank);
     }
     if ceiling < 0 {
-        return sv_find(style, el, prop, -1, 1);
+        return sv_find(style, index, el, prop, -1, 1);
     }
     let mut o: i32 = ceiling - 1;
     while o >= 0 {
-        let r: i32 = sv_find(style, el, prop, o, 0);
+        let r: i32 = sv_find(style, index, el, prop, o, 0);
         if r >= 0 {
             return r;
         }
@@ -161,7 +241,7 @@ pub(crate) fn pick(style: &mut crate::port::Cells, el: i32, prop: i32, ceiling: 
     }
     return -1;
 }
-pub fn cv_specified(style: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, prop: i32) -> i32 {
+pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, prop: i32) -> i32 {
     // The style row whose declaration is this element's specified value
     // for this property, or `cv-initial` when the answer is the
     // property's initial value.
@@ -200,7 +280,7 @@ pub fn cv_specified(style: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let mut ceiling: i32 = -1;
     let mut lrank: i32 = -1;
     while at >= 0 {
-        let row: i32 = pick(style, at, prop, ceiling, lrank);
+        let row: i32 = pick(style, index, at, prop, ceiling, lrank);
         if row < 0 {
             if inh == 0 {
                 return cv_initial();
@@ -218,7 +298,7 @@ pub fn cv_specified(style: &mut crate::port::Cells, nodes: &mut crate::port::Cel
             }
             if w == wk_revert_layer() {
                 let k: i32 = sv_at(style, row, vf_rank());
-                if layer_below(style, at, prop, k) >= 0 {
+                if layer_below(style, index, at, prop, k) >= 0 {
                     lrank = k;
                 } else {
                     let o: i32 = sv_at(style, row, vf_origin());
@@ -288,9 +368,39 @@ pub(crate) fn below(origin: i32, ceiling: i32) -> i32 {
     }
     return 0;
 }
-pub fn probe(mut style: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells) -> i32 {
+pub fn sv_agree(style: &mut crate::port::Cells, index: &mut crate::port::Cells, blank: &mut crate::port::Cells, nodes: &mut crate::port::Cells) -> i32 {
+    // Does the indexed walk answer what the scan answers, for every
+    // key the arena holds? 1 for yes.
+    // 
+    // THIS IS WHAT MAKES THE INDEX AN OPTIMISATION RATHER THAN A
+    // SECOND MEANING. The scan is the definition; `blank` is an empty
+    // arena, which is how a caller asks for it. A gate that only ran
+    // the indexed path would be a gate for whatever the index
+    // happened to do.
+    // 
+    // IT IS QUADRATIC and says so: it is for a harness and a probe,
+    // not for a render.
+    let n: i32 = sv_count(style);
+    let mut i: i32 = 0;
+    while i < n {
+        let el: i32 = sv_at(style, i, vf_el());
+        let p: i32 = sv_at(style, i, vf_prop());
+        if cv_specified(style, index, nodes, el, p) != cv_specified(style, blank, nodes, el, p) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn probe(mut style: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut index: &mut crate::port::Cells, blank: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a three-deep chain of elements and
     // every keyword resolved against it.
+    // 
+    // EVERY ANSWER IS ASKED TWICE, through the index and through the
+    // scan, and `sv-agree` is mixed in beside it -- so four languages
+    // agree on the bucket arithmetic as well as on the walk. That is
+    // the one part of the index that could differ between them:
+    // `sv-bucket` masks a hash that a custom property makes NEGATIVE.
     // 
     // THE RANKS ARE WRITTEN OUT AS NUMBERS, because what is under
     // test here is the WALK. `cc-rank` packs the layer into the
@@ -322,27 +432,32 @@ pub fn probe(mut style: &mut crate::port::Cells, mut nodes: &mut crate::port::Ce
         sv_add(style, 0, p, 2, 0, 0, 100, -1, 7180);
         let mut w: i32 = 0;
         while w < 5 {
-            let n: i32 = sv_count(style);
+            let n: i32 = crate::port::cells_len(style);
             sv_add(style, 2, p, 2, 1, 0, 200, w, 7180);
             sv_add(style, 2, p, 2, 0, 0, 200, w, 7180);
             sv_add(style, 2, p, 2, 2, 0, 200, w, 7180);
             sv_add(style, 2, p, 2, 2, 0, 201, -1, 7174);
             sv_add(style, 2, p, 2, 2, 0, 202, -1, 7169);
             sv_add(style, 2, p, 1, 0, 0, 300, -1, 5120);
-            acc = (acc * 31) + (cv_specified(style, nodes, 2, p) + 3);
+            sv_index(style, index);
+            acc = (acc * 31) + (cv_specified(style, index, nodes, 2, p) + 3);
+            acc = (acc * 3) + sv_agree(style, index, blank, nodes);
             crate::port::cells_drop(style, n);
             w += 1;
         }
-        let first: i32 = sv_count(style);
+        let first: i32 = crate::port::cells_len(style);
         sv_add(style, 2, p, 2, 1, 0, 400, wk_revert_layer(), 7169);
         sv_add(style, 2, p, 2, 0, 0, 400, wk_revert_layer(), 7169);
         sv_add(style, 2, p, 2, 2, 0, 400, wk_revert_layer(), 7169);
         sv_add(style, 2, p, 1, 0, 0, 300, -1, 5120);
-        acc = (acc * 17) + (cv_specified(style, nodes, 2, p) + 3);
+        sv_index(style, index);
+        acc = (acc * 17) + (cv_specified(style, index, nodes, 2, p) + 3);
+        acc = (acc * 3) + sv_agree(style, index, blank, nodes);
         crate::port::cells_drop(style, first);
-        acc = (acc * 31) + (cv_specified(style, nodes, 2, p) + 3);
-        acc = (acc * 7) + (cv_specified(style, nodes, 1, p) + 3);
-        acc = (acc * 5) + (cv_specified(style, nodes, 0, p) + 3);
+        sv_index(style, index);
+        acc = (acc * 31) + (cv_specified(style, index, nodes, 2, p) + 3);
+        acc = (acc * 7) + (cv_specified(style, index, nodes, 1, p) + 3);
+        acc = (acc * 5) + (cv_specified(style, index, nodes, 0, p) + 3);
         p += 1;
     }
     return acc;

@@ -76,16 +76,101 @@ func SvAdd(style *port.Cells, el int32, prop int32, origin int32, overall int32,
 	return r
 }
 
-func SvFind(style *port.Cells, el int32, prop int32, origin int32, overall int32) int32 {
+func svBucket(el int32, prop int32, buckets int32) int32 {
+	// Which chain an (element, property) belongs to.
+	//
+	// A PROPERTY KEY CAN BE NEGATIVE -- a custom property's is (see
+	// `nome.custom`) -- so the hash can be, and the mask is what
+	// makes it a bucket anyway: `bit-and` against a power of two less
+	// one keeps the low bits of a two's-complement integer, which is
+	// the same answer in all four languages and is why the bucket
+	// count is a power of two rather than a prime.
+	return ((el * 31) + prop) & (buckets - 1)
+}
+
+func SvIndex(style *port.Cells, index *port.Cells) int32 {
+	// Build the chains. The caller passes the same arena to every
+	// reader afterwards; passing an empty one instead is the scan.
+	port.CellsDrop(index, 0)
+	var n int32 = SvCount(style)
+	if n == 0 {
+		return 0
+	}
+	// A POWER OF TWO AT LEAST AS BIG AS THE ARENA, and bounded
+	// rather than open: seventeen doublings from sixteen is two
+	// million buckets, and a style arena past that gets a fuller
+	// chain rather than an overflowed multiply. The loop runs a
+	// fixed number of times so there is no size that makes it
+	// wrong.
+	var buckets int32 = 16
+	var k int32 = 0
+	for k < 17 {
+		if buckets < n {
+			buckets *= 2
+		}
+		k += 1
+	}
+	port.CellsPush(index, buckets)
+	var i int32 = 0
+	for i < (buckets + n) {
+		port.CellsPush(index, -1)
+		i += 1
+	}
+	// BACKWARDS, so the chain comes out in ARENA ORDER. Every
+	// insertion is at the head, so walking the rows from the last
+	// to the first leaves the smallest row index at the front --
+	// and a reader that meets two rows with the same key meets
+	// them in the order a scan would. Nothing should ever add two
+	// rows with the same key, but "should" is not a reason for
+	// the two traversals to differ.
+	var r int32 = n - 1
+	for r >= 0 {
+		var h int32 = svBucket(SvAt(style, r, VfEl()), SvAt(style, r, VfProp()), buckets) + 1
+		port.CellsSet(index, (buckets+1)+r, port.CellsAt(index, h))
+		port.CellsSet(index, h, r)
+		r -= 1
+	}
+	return 0
+}
+
+func svFirst(style *port.Cells, index *port.Cells, el int32, prop int32) int32 {
+	// The first candidate row for this key, or -1. With no index that
+	// is row nought and every row is a candidate.
+	if port.CellsLen(index) == 0 {
+		if SvCount(style) == 0 {
+			return -1
+		}
+		return 0
+	}
+	return port.CellsAt(index, svBucket(el, prop, port.CellsAt(index, 0))+1)
+}
+
+func svStep(style *port.Cells, index *port.Cells, r int32) int32 {
+	// And the next one.
+	if port.CellsLen(index) == 0 {
+		if (r + 1) >= SvCount(style) {
+			return -1
+		}
+		return r + 1
+	}
+	return port.CellsAt(index, (port.CellsAt(index, 0)+1)+r)
+}
+
+func SvFind(style *port.Cells, index *port.Cells, el int32, prop int32, origin int32, overall int32) int32 {
 	// The row for this element, property, origin and kind, or -1.
 	//
-	// A SCAN. The arena is keyed by three things and kin has no map, so
-	// an index would be another arena with its own invariant; a
-	// document large enough for this to matter wants one, and it can be
-	// added without any caller noticing. See the parking lot.
-	var n int32 = SvCount(style)
-	var r int32 = 0
-	for r < n {
+	// ONE LOOP FOR BOTH TRAVERSALS. `sv-first` and `sv-step` are the
+	// only difference between the scan and the chain, and the body
+	// re-checks the element and the property either way -- which the
+	// chain needs because two keys can share a bucket and the scan
+	// needs because every row is a candidate. Writing the two loops
+	// out separately would be two chances to answer differently.
+	//
+	// THE MATCH IS UNIQUE, which is why the order does not matter:
+	// the caller adds at most one row per (element, property) for the
+	// cascade's winner, one per origin, and one per rank.
+	var r int32 = svFirst(style, index, el, prop)
+	for r >= 0 {
 		if SvAt(style, r, VfEl()) == el {
 			if SvAt(style, r, VfProp()) == prop {
 				if SvAt(style, r, VfOverall()) == overall {
@@ -97,12 +182,12 @@ func SvFind(style *port.Cells, el int32, prop int32, origin int32, overall int32
 				}
 			}
 		}
-		r += 1
+		r = svStep(style, index, r)
 	}
 	return -1
 }
 
-func layerBelow(style *port.Cells, el int32, prop int32, rank int32) int32 {
+func layerBelow(style *port.Cells, index *port.Cells, el int32, prop int32, rank int32) int32 {
 	// The winner of the nearest EARLIER cascade layer -- the same
 	// origin, the same importance, the same context and the same
 	// tier, one layer down -- or -1 when there is no layer below this
@@ -123,11 +208,10 @@ func layerBelow(style *port.Cells, el int32, prop int32, rank int32) int32 {
 	// same sentence the cascade order is already built on.
 	var above int32 = cascade.CcRankAbove(rank)
 	var lay int32 = cascade.CcRankLayer(rank)
-	var n int32 = SvCount(style)
-	var i int32 = 0
+	var i int32 = svFirst(style, index, el, prop)
 	var best int32 = -1
 	var seen int32 = -1
-	for i < n {
+	for i >= 0 {
 		if SvAt(style, i, VfOverall()) == 2 {
 			if SvAt(style, i, VfEl()) == el {
 				if SvAt(style, i, VfProp()) == prop {
@@ -144,12 +228,12 @@ func layerBelow(style *port.Cells, el int32, prop int32, rank int32) int32 {
 				}
 			}
 		}
-		i += 1
+		i = svStep(style, index, i)
 	}
 	return best
 }
 
-func pick(style *port.Cells, el int32, prop int32, ceiling int32, lrank int32) int32 {
+func pick(style *port.Cells, index *port.Cells, el int32, prop int32, ceiling int32, lrank int32) int32 {
 	// The row this element's specified value should be read from: the
 	// cascade's winner when neither ceiling is set, the winner of the
 	// nearest earlier LAYER when `lrank` is, and otherwise the winner
@@ -166,14 +250,14 @@ func pick(style *port.Cells, el int32, prop int32, ceiling int32, lrank int32) i
 	// row it can reach shares the reverting declaration's rank above
 	// the layer, and the origin is part of that.
 	if lrank >= 0 {
-		return layerBelow(style, el, prop, lrank)
+		return layerBelow(style, index, el, prop, lrank)
 	}
 	if ceiling < 0 {
-		return SvFind(style, el, prop, -1, 1)
+		return SvFind(style, index, el, prop, -1, 1)
 	}
 	var o int32 = ceiling - 1
 	for o >= 0 {
-		var r int32 = SvFind(style, el, prop, o, 0)
+		var r int32 = SvFind(style, index, el, prop, o, 0)
 		if r >= 0 {
 			return r
 		}
@@ -182,7 +266,7 @@ func pick(style *port.Cells, el int32, prop int32, ceiling int32, lrank int32) i
 	return -1
 }
 
-func CvSpecified(style *port.Cells, nodes *port.Cells, el int32, prop int32) int32 {
+func CvSpecified(style *port.Cells, index *port.Cells, nodes *port.Cells, el int32, prop int32) int32 {
 	// The style row whose declaration is this element's specified value
 	// for this property, or `cv-initial` when the answer is the
 	// property's initial value.
@@ -221,7 +305,7 @@ func CvSpecified(style *port.Cells, nodes *port.Cells, el int32, prop int32) int
 	var ceiling int32 = -1
 	var lrank int32 = -1
 	for at >= 0 {
-		var row int32 = pick(style, at, prop, ceiling, lrank)
+		var row int32 = pick(style, index, at, prop, ceiling, lrank)
 		if row < 0 {
 			if inh == 0 {
 				return CvInitial()
@@ -239,7 +323,7 @@ func CvSpecified(style *port.Cells, nodes *port.Cells, el int32, prop int32) int
 			}
 			if w == values.WkRevertLayer() {
 				var k int32 = SvAt(style, row, VfRank())
-				if layerBelow(style, at, prop, k) >= 0 {
+				if layerBelow(style, index, at, prop, k) >= 0 {
 					lrank = k
 				} else {
 					var o int32 = SvAt(style, row, VfOrigin())
@@ -312,9 +396,40 @@ func below(origin int32, ceiling int32) int32 {
 	return 0
 }
 
-func Probe(style *port.Cells, nodes *port.Cells) int32 {
+func SvAgree(style *port.Cells, index *port.Cells, blank *port.Cells, nodes *port.Cells) int32 {
+	// Does the indexed walk answer what the scan answers, for every
+	// key the arena holds? 1 for yes.
+	//
+	// THIS IS WHAT MAKES THE INDEX AN OPTIMISATION RATHER THAN A
+	// SECOND MEANING. The scan is the definition; `blank` is an empty
+	// arena, which is how a caller asks for it. A gate that only ran
+	// the indexed path would be a gate for whatever the index
+	// happened to do.
+	//
+	// IT IS QUADRATIC and says so: it is for a harness and a probe,
+	// not for a render.
+	var n int32 = SvCount(style)
+	var i int32 = 0
+	for i < n {
+		var el int32 = SvAt(style, i, VfEl())
+		var p int32 = SvAt(style, i, VfProp())
+		if CvSpecified(style, index, nodes, el, p) != CvSpecified(style, blank, nodes, el, p) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func Probe(style *port.Cells, nodes *port.Cells, index *port.Cells, blank *port.Cells) int32 {
 	// Through the identity gate: a three-deep chain of elements and
 	// every keyword resolved against it.
+	//
+	// EVERY ANSWER IS ASKED TWICE, through the index and through the
+	// scan, and `sv-agree` is mixed in beside it -- so four languages
+	// agree on the bucket arithmetic as well as on the walk. That is
+	// the one part of the index that could differ between them:
+	// `sv-bucket` masks a hash that a custom property makes NEGATIVE.
 	//
 	// THE RANKS ARE WRITTEN OUT AS NUMBERS, because what is under
 	// test here is the WALK. `cc-rank` packs the layer into the
@@ -346,27 +461,32 @@ func Probe(style *port.Cells, nodes *port.Cells) int32 {
 		SvAdd(style, 0, p, 2, 0, 0, 100, -1, 7180)
 		var w int32 = 0
 		for w < 5 {
-			var n int32 = SvCount(style)
+			var n int32 = port.CellsLen(style)
 			SvAdd(style, 2, p, 2, 1, 0, 200, w, 7180)
 			SvAdd(style, 2, p, 2, 0, 0, 200, w, 7180)
 			SvAdd(style, 2, p, 2, 2, 0, 200, w, 7180)
 			SvAdd(style, 2, p, 2, 2, 0, 201, -1, 7174)
 			SvAdd(style, 2, p, 2, 2, 0, 202, -1, 7169)
 			SvAdd(style, 2, p, 1, 0, 0, 300, -1, 5120)
-			acc = (acc * 31) + (CvSpecified(style, nodes, 2, p) + 3)
+			SvIndex(style, index)
+			acc = (acc * 31) + (CvSpecified(style, index, nodes, 2, p) + 3)
+			acc = (acc * 3) + SvAgree(style, index, blank, nodes)
 			port.CellsDrop(style, n)
 			w += 1
 		}
-		var first int32 = SvCount(style)
+		var first int32 = port.CellsLen(style)
 		SvAdd(style, 2, p, 2, 1, 0, 400, values.WkRevertLayer(), 7169)
 		SvAdd(style, 2, p, 2, 0, 0, 400, values.WkRevertLayer(), 7169)
 		SvAdd(style, 2, p, 2, 2, 0, 400, values.WkRevertLayer(), 7169)
 		SvAdd(style, 2, p, 1, 0, 0, 300, -1, 5120)
-		acc = (acc * 17) + (CvSpecified(style, nodes, 2, p) + 3)
+		SvIndex(style, index)
+		acc = (acc * 17) + (CvSpecified(style, index, nodes, 2, p) + 3)
+		acc = (acc * 3) + SvAgree(style, index, blank, nodes)
 		port.CellsDrop(style, first)
-		acc = (acc * 31) + (CvSpecified(style, nodes, 2, p) + 3)
-		acc = (acc * 7) + (CvSpecified(style, nodes, 1, p) + 3)
-		acc = (acc * 5) + (CvSpecified(style, nodes, 0, p) + 3)
+		SvIndex(style, index)
+		acc = (acc * 31) + (CvSpecified(style, index, nodes, 2, p) + 3)
+		acc = (acc * 7) + (CvSpecified(style, index, nodes, 1, p) + 3)
+		acc = (acc * 5) + (CvSpecified(style, index, nodes, 0, p) + 3)
 		p += 1
 	}
 	return acc

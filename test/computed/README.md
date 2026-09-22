@@ -82,6 +82,42 @@ other four keywords: it moves *down an origin* rather than *up the tree*.
 | `revert in the ua origin has nothing below it` | the bottom of the stack |
 | `revert to a declaration that is itself inherit` | what it rolls back to is a declaration like any other, so the walk re-enters |
 
+## The index, which is an optimisation and not a meaning
+
+Every lookup in the style arena fixes an element and a property, and there is
+one lookup per (element, property) per step of the walk — so a scan over the
+whole arena makes the cascade quadratic in the document. `sv-index` builds a
+chain per (element, property), which is the only key any reader has.
+
+**The scan is the definition.** An empty index arena means "scan", every
+reader goes through the *same loop* either way — `sv-first` and `sv-step` are
+the only difference between the two traversals — and `sv-agree` asserts they
+answer identically for every key the arena holds. The harness calls it on
+every case, so the index can never quietly become the meaning. That is also
+what makes it true that it was "added without any caller noticing": a caller
+that passes an empty arena gets exactly the old behaviour.
+
+**It found a duplicate the scan had been hiding.** The harness collected every
+custom property twice — once because the case asked about it, once because
+every custom property is collected for `var()` — so two rows in the arena
+shared a key. The walk took the first and the index took the other, and
+`sv-agree` said so on the first run. The arena's contract is one row per key;
+the harness now keeps it.
+
+**And a probe that was mixing a misaligned arena.** `cells-drop` takes a cell
+count and `sv-count` answers rows, so the identity probe had been restoring
+the arena to *one eighth* of its intended length and every row after the
+first straddled two. Four languages agreed on the resulting number, which is
+all the probe was ever asked, so nothing went red — `sv-agree` walks the arena
+row by row, read a rank where a property goes, and indexed off the end of the
+property table in all four.
+
+The bucket count is a power of two and the hash is masked, because **a custom
+property's key is negative**: `bit-and` against a power of two less one keeps
+the low bits of a two's-complement integer, which is the same answer in all
+four languages. That is the one part of the index that could differ between
+them, so the probe asks it.
+
 `revert` is why the style arena holds **more than one kind of row**: the
 cascade's winner for an element and property, each origin's *own* winner, and
 — for `revert-layer`, below — each *layer's* own winner. The second and third

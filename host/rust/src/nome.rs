@@ -202,6 +202,9 @@ pub struct Document {
     pub root: i32,
     sheets: Vec<Sheet>,
     style: port::Cells,
+    /// A chain per (element, property) over `style`, built once the arena
+    /// is finished. An empty one means "scan".
+    style_index: port::Cells,
     cnames: port::Cells,
     ctext: port::Cells,
     lys: Vec<(i32, port::Cells)>,
@@ -227,6 +230,7 @@ impl Document {
             root: 0,
             sheets: Vec::new(),
             style: port::Cells::new(),
+            style_index: port::Cells::new(),
             cnames: port::Cells::new(),
             ctext: port::Cells::new(),
             lys: Vec::new(),
@@ -711,6 +715,7 @@ impl Engine {
             computed::sv_add(&mut d.style, el, row, origin, overall, which,
                              decl, wide, rank);
         }
+        computed::sv_index(&mut d.style, &mut d.style_index);
     }
 }
 
@@ -784,7 +789,8 @@ impl Document {
             }
             r
         };
-        let r = computed::cv_specified(&mut self.style, &mut self.nodes, el, row);
+        let r = computed::cv_specified(&mut self.style, &mut self.style_index,
+                                       &mut self.nodes, el, row);
         if r == computed::cv_initial() {
             if custom::cp_is_custom(row) == 1 {
                 return String::new();

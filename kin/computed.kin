@@ -37,7 +37,7 @@
             [nome.values :refer [wk-inherit wk-initial wk-unset wk-revert
                                  wk-revert-layer]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot bit-and]]))
 
 (declarefn sv-at)
 (declarefn sv-count)
@@ -45,6 +45,9 @@
 (declarefn below)
 (declarefn inherited)
 (declarefn layer-below)
+(declarefn sv-bucket)
+(declarefn sv-first)
+(declarefn sv-step)
 
 ;; ------------------------------------------------------------- the answers
 
@@ -107,17 +110,111 @@
     (cells-push style rank)
     (return r)))
 
-(defn ^:pub ^I32 sv-find [^Cells style ^I32 el ^I32 prop ^I32 origin
-                          ^I32 overall]
+;; ------------------------------------------------------------- the index
+;;
+;; EVERY LOOKUP FIXES AN ELEMENT AND A PROPERTY, and there is one lookup per
+;; (element, property) per step of the walk -- so a scan over the whole arena
+;; makes the cascade quadratic in the document. The index is a chain per
+;; (element, property), which is the only key any reader has.
+;;
+;; IT IS AN OPTIMISATION AND THE SCAN IS THE DEFINITION. An empty index arena
+;; means "scan", every reader goes through the same loop either way, and
+;; `sv-agree` asserts the two answer the same thing for every key the arena
+;; holds -- so the index can never quietly become the meaning. That is also
+;; what makes it true that it was "added without any caller noticing": a
+;; caller that passes an empty arena gets exactly the old behaviour.
+;;
+;; THE ARENA IS: bucket count, then one head per bucket, then one link per
+;; row. Built once, AFTER the caller has finished adding -- a row added later
+;; is a row the index does not have, and there is no way to notice that here,
+;; so it is the contract rather than a check.
+
+(defn ^I32 sv-bucket [^I32 el ^I32 prop ^I32 buckets]
+  (comment "Which chain an (element, property) belongs to.")
+  (comment "")
+  (comment "A PROPERTY KEY CAN BE NEGATIVE -- a custom property's is (see")
+  (comment "`nome.custom`) -- so the hash can be, and the mask is what")
+  (comment "makes it a bucket anyway: `bit-and` against a power of two less")
+  (comment "one keeps the low bits of a two's-complement integer, which is")
+  (comment "the same answer in all four languages and is why the bucket")
+  (comment "count is a power of two rather than a prime.")
+  (return (bit-and (+ (* el 31) prop) (- buckets 1))))
+
+(defn ^:pub ^I32 sv-index [^Cells style ^:mut ^Cells index]
+  (comment "Build the chains. The caller passes the same arena to every")
+  (comment "reader afterwards; passing an empty one instead is the scan.")
+  (cells-drop index 0)
+  (let [^I32 n (sv-count style)]
+    (if (== n 0)
+      (return 0))
+    (comment "A POWER OF TWO AT LEAST AS BIG AS THE ARENA, and bounded")
+    (comment "rather than open: seventeen doublings from sixteen is two")
+    (comment "million buckets, and a style arena past that gets a fuller")
+    (comment "chain rather than an overflowed multiply. The loop runs a")
+    (comment "fixed number of times so there is no size that makes it")
+    (comment "wrong.")
+    (let [^:mut ^I32 buckets 16
+          ^:mut ^I32 k 0]
+      (while (< k 17)
+        (do (if (< buckets n)
+              (set buckets (* buckets 2)))
+            (set k (+ k 1))))
+      (cells-push index buckets)
+      (let [^:mut ^I32 i 0]
+        (while (< i (+ buckets n))
+          (do (cells-push index -1)
+              (set i (+ i 1)))))
+      (comment "BACKWARDS, so the chain comes out in ARENA ORDER. Every")
+      (comment "insertion is at the head, so walking the rows from the last")
+      (comment "to the first leaves the smallest row index at the front --")
+      (comment "and a reader that meets two rows with the same key meets")
+      (comment "them in the order a scan would. Nothing should ever add two")
+      (comment "rows with the same key, but \"should\" is not a reason for")
+      (comment "the two traversals to differ.")
+      (let [^:mut ^I32 r (- n 1)]
+        (while (>= r 0)
+          (do (let [^I32 h (+ (sv-bucket (sv-at style r (vf-el))
+                                         (sv-at style r (vf-prop))
+                                         buckets)
+                              1)]
+                (cells-set index (+ (+ buckets 1) r) (cells-at index h))
+                (cells-set index h r))
+              (set r (- r 1)))))))
+  (return 0))
+
+(defn ^I32 sv-first [^Cells style ^Cells index ^I32 el ^I32 prop]
+  (comment "The first candidate row for this key, or -1. With no index that")
+  (comment "is row nought and every row is a candidate.")
+  (if (== (cells-len index) 0)
+    (do (if (== (sv-count style) 0)
+          (return -1))
+        (return 0)))
+  (return (cells-at index (+ (sv-bucket el prop (cells-at index 0)) 1))))
+
+(defn ^I32 sv-step [^Cells style ^Cells index ^I32 r]
+  (comment "And the next one.")
+  (if (== (cells-len index) 0)
+    (do (if (>= (+ r 1) (sv-count style))
+          (return -1))
+        (return (+ r 1))))
+  (return (cells-at index (+ (+ (cells-at index 0) 1) r))))
+
+(defn ^:pub ^I32 sv-find [^Cells style ^Cells index ^I32 el ^I32 prop
+                          ^I32 origin ^I32 overall]
   (comment "The row for this element, property, origin and kind, or -1.")
   (comment "")
-  (comment "A SCAN. The arena is keyed by three things and kin has no map, so")
-  (comment "an index would be another arena with its own invariant; a")
-  (comment "document large enough for this to matter wants one, and it can be")
-  (comment "added without any caller noticing. See the parking lot.")
-  (let [^I32 n (sv-count style)
-        ^:mut ^I32 r 0]
-    (while (< r n)
+  (comment "ONE LOOP FOR BOTH TRAVERSALS. `sv-first` and `sv-step` are the")
+  (comment "only difference between the scan and the chain, and the body")
+  (comment "re-checks the element and the property either way -- which the")
+  (comment "chain needs because two keys can share a bucket and the scan")
+  (comment "needs because every row is a candidate. Writing the two loops")
+  (comment "out separately would be two chances to answer differently.")
+  (comment "")
+  (comment "THE MATCH IS UNIQUE, which is why the order does not matter:")
+  (comment "the caller adds at most one row per (element, property) for the")
+  (comment "cascade's winner, one per origin, and one per rank.")
+  (let [^:mut ^I32 r (sv-first style index el prop)]
+    (while (>= r 0)
       (do (if (== (sv-at style r (vf-el)) el)
             (if (== (sv-at style r (vf-prop)) prop)
               (if (== (sv-at style r (vf-overall)) overall)
@@ -125,12 +222,13 @@
                   (return r)
                   (if (== (sv-at style r (vf-origin)) origin)
                     (return r))))))
-          (set r (+ r 1))))
+          (set r (sv-step style index r))))
     (return -1)))
 
 ;; --------------------------------------------------------------- the walk
 
-(defn ^I32 layer-below [^Cells style ^I32 el ^I32 prop ^I32 rank]
+(defn ^I32 layer-below [^Cells style ^Cells index ^I32 el ^I32 prop
+                        ^I32 rank]
   (comment "The winner of the nearest EARLIER cascade layer -- the same")
   (comment "origin, the same importance, the same context and the same")
   (comment "tier, one layer down -- or -1 when there is no layer below this")
@@ -151,11 +249,10 @@
   (comment "same sentence the cascade order is already built on.")
   (let [^I32 above (cc-rank-above rank)
         ^I32 lay (cc-rank-layer rank)
-        ^I32 n (sv-count style)
-        ^:mut ^I32 i 0
+        ^:mut ^I32 i (sv-first style index el prop)
         ^:mut ^I32 best -1
         ^:mut ^I32 seen -1]
-    (while (< i n)
+    (while (>= i 0)
       (do (if (== (sv-at style i (vf-overall)) 2)
             (if (== (sv-at style i (vf-el)) el)
               (if (== (sv-at style i (vf-prop)) prop)
@@ -166,10 +263,11 @@
                         (if (> l seen)
                           (do (set seen l)
                               (set best i))))))))))
-          (set i (+ i 1))))
+          (set i (sv-step style index i))))
     (return best)))
 
-(defn ^I32 pick [^Cells style ^I32 el ^I32 prop ^I32 ceiling ^I32 lrank]
+(defn ^I32 pick [^Cells style ^Cells index ^I32 el ^I32 prop ^I32 ceiling
+                 ^I32 lrank]
   (comment "The row this element's specified value should be read from: the")
   (comment "cascade's winner when neither ceiling is set, the winner of the")
   (comment "nearest earlier LAYER when `lrank` is, and otherwise the winner")
@@ -186,18 +284,19 @@
   (comment "row it can reach shares the reverting declaration's rank above")
   (comment "the layer, and the origin is part of that.")
   (if (>= lrank 0)
-    (return (layer-below style el prop lrank)))
+    (return (layer-below style index el prop lrank)))
   (if (< ceiling 0)
-    (return (sv-find style el prop -1 1)))
+    (return (sv-find style index el prop -1 1)))
   (let [^:mut ^I32 o (- ceiling 1)]
     (while (>= o 0)
-      (do (let [^I32 r (sv-find style el prop o 0)]
+      (do (let [^I32 r (sv-find style index el prop o 0)]
             (if (>= r 0)
               (return r)))
           (set o (- o 1)))))
   (return -1))
 
-(defn ^:pub ^I32 cv-specified [^Cells style ^Cells nodes ^I32 el ^I32 prop]
+(defn ^:pub ^I32 cv-specified [^Cells style ^Cells index ^Cells nodes
+                               ^I32 el ^I32 prop]
   (comment "The style row whose declaration is this element's specified value")
   (comment "for this property, or `cv-initial` when the answer is the")
   (comment "property's initial value.")
@@ -236,7 +335,7 @@
         ^:mut ^I32 ceiling -1
         ^:mut ^I32 lrank -1]
     (while (>= at 0)
-      (do (let [^I32 row (pick style at prop ceiling lrank)]
+      (do (let [^I32 row (pick style index at prop ceiling lrank)]
             (if (< row 0)
               (do (if (== inh 0)
                     (return (cv-initial)))
@@ -260,7 +359,7 @@
                   ;; of the two moves this is, and the row that named the
                   ;; origin is in hand only now.
                   (let [^I32 k (sv-at style row (vf-rank))]
-                    (if (>= (layer-below style at prop k) 0)
+                    (if (>= (layer-below style index at prop k) 0)
                       (set lrank k)
                       (let [^I32 o (sv-at style row (vf-origin))]
                         (if (== (below o ceiling) 1)
@@ -330,11 +429,42 @@
     (return 1))
   (return 0))
 
+(defn ^:pub ^I32 sv-agree [^Cells style ^Cells index ^Cells blank
+                           ^Cells nodes]
+  (comment "Does the indexed walk answer what the scan answers, for every")
+  (comment "key the arena holds? 1 for yes.")
+  (comment "")
+  (comment "THIS IS WHAT MAKES THE INDEX AN OPTIMISATION RATHER THAN A")
+  (comment "SECOND MEANING. The scan is the definition; `blank` is an empty")
+  (comment "arena, which is how a caller asks for it. A gate that only ran")
+  (comment "the indexed path would be a gate for whatever the index")
+  (comment "happened to do.")
+  (comment "")
+  (comment "IT IS QUADRATIC and says so: it is for a harness and a probe,")
+  (comment "not for a render.")
+  (let [^I32 n (sv-count style)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 el (sv-at style i (vf-el))
+                ^I32 p (sv-at style i (vf-prop))]
+            (if (!= (cv-specified style index nodes el p)
+                    (cv-specified style blank nodes el p))
+              (return 0)))
+          (set i (+ i 1))))
+    (return 1)))
+
 ;; ------------------------------------------------------------- the probe
 
-(defn ^:pub ^I32 probe [^:mut ^Cells style ^:mut ^Cells nodes]
+(defn ^:pub ^I32 probe [^:mut ^Cells style ^:mut ^Cells nodes
+                        ^:mut ^Cells index ^Cells blank]
   (comment "Through the identity gate: a three-deep chain of elements and")
   (comment "every keyword resolved against it.")
+  (comment "")
+  (comment "EVERY ANSWER IS ASKED TWICE, through the index and through the")
+  (comment "scan, and `sv-agree` is mixed in beside it -- so four languages")
+  (comment "agree on the bucket arithmetic as well as on the walk. That is")
+  (comment "the one part of the index that could differ between them:")
+  (comment "`sv-bucket` masks a hash that a custom property makes NEGATIVE.")
   (comment "")
   (comment "THE RANKS ARE WRITTEN OUT AS NUMBERS, because what is under")
   (comment "test here is the WALK. `cc-rank` packs the layer into the")
@@ -374,29 +504,43 @@
           ;; that confused them would say so.
           (let [^:mut ^I32 w 0]
             (while (< w 5)
-              (do (let [^I32 n (sv-count style)]
+              ;; A CELL COUNT AND NOT A ROW COUNT, which this said for as
+              ;; long as it has existed and was wrong: `cells-drop` takes
+              ;; cells, `sv-count` answers rows, and the arena came back from
+              ;; each turn of this loop MISALIGNED -- every row after the
+              ;; first straddling two. The probe still answered the same
+              ;; number in four languages, which is all it was asked, so
+              ;; nothing went red; `sv-agree` walks the arena ROW BY ROW and
+              ;; read a rank where a property goes, which is what found it.
+              (do (let [^I32 n (cells-len style)]
                     (sv-add style 2 p 2 1 0 200 w 7180)
                     (sv-add style 2 p 2 0 0 200 w 7180)
                     (sv-add style 2 p 2 2 0 200 w 7180)
                     (sv-add style 2 p 2 2 0 201 -1 7174)
                     (sv-add style 2 p 2 2 0 202 -1 7169)
                     (sv-add style 2 p 1 0 0 300 -1 5120)
+                    (sv-index style index)
                     (set acc (+ (* acc 31)
-                                (+ (cv-specified style nodes 2 p) 3)))
+                                (+ (cv-specified style index nodes 2 p) 3)))
+                    (set acc (+ (* acc 3) (sv-agree style index blank nodes)))
                     (cells-drop style n))
                   (set w (+ w 1)))))
           ;; and a `revert-layer` in the FIRST layer, which has no layer
           ;; below it and so is a `revert`
-          (let [^I32 first (sv-count style)]
+          (let [^I32 first (cells-len style)]
             (sv-add style 2 p 2 1 0 400 (wk-revert-layer) 7169)
             (sv-add style 2 p 2 0 0 400 (wk-revert-layer) 7169)
             (sv-add style 2 p 2 2 0 400 (wk-revert-layer) 7169)
             (sv-add style 2 p 1 0 0 300 -1 5120)
-            (set acc (+ (* acc 17) (+ (cv-specified style nodes 2 p) 3)))
+            (sv-index style index)
+            (set acc (+ (* acc 17)
+                        (+ (cv-specified style index nodes 2 p) 3)))
+            (set acc (+ (* acc 3) (sv-agree style index blank nodes)))
             (cells-drop style first))
           ;; and with nothing on the grandchild at all
-          (set acc (+ (* acc 31) (+ (cv-specified style nodes 2 p) 3)))
-          (set acc (+ (* acc 7) (+ (cv-specified style nodes 1 p) 3)))
-          (set acc (+ (* acc 5) (+ (cv-specified style nodes 0 p) 3)))
+          (sv-index style index)
+          (set acc (+ (* acc 31) (+ (cv-specified style index nodes 2 p) 3)))
+          (set acc (+ (* acc 7) (+ (cv-specified style index nodes 1 p) 3)))
+          (set acc (+ (* acc 5) (+ (cv-specified style index nodes 0 p) 3)))
           (set p (+ p 1))))
     (return acc)))

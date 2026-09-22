@@ -37,8 +37,12 @@ type Document struct {
 	// style is the cascade's answer per (element, property, origin). One
 	// arena for the whole document, because `computed/cv-specified` reads
 	// across elements.
-	style  *port.Cells
-	cnames *port.Cells
+	style *port.Cells
+	// styleIndex is a chain per (element, property) over `style`, built
+	// once the arena is finished. An empty one means "scan", which is what
+	// `computed/sv-agree` compares the indexed answers against.
+	styleIndex *port.Cells
+	cnames     *port.Cells
 	ctext  *port.Cells
 	lys    map[int32]*port.Cells
 	ords   map[int32]*port.Cells
@@ -128,7 +132,8 @@ func (e *Engine) Expand(source string) *Document {
 	d := &Document{
 		Nodes: port.NewCells(), Attrs: port.NewCells(),
 		Text: port.NewCells(), SlotOf: port.NewCells(),
-		style: port.NewCells(), cnames: port.NewCells(),
+		style: port.NewCells(), styleIndex: port.NewCells(),
+		cnames: port.NewCells(),
 		ctext: port.NewCells(), cfg: e.cfg,
 		lys: map[int32]*port.Cells{}, ords: map[int32]*port.Cells{},
 	}
@@ -337,6 +342,7 @@ func (e *Engine) cascade(d *Document) {
 			}
 		}
 	}
+	computed.SvIndex(d.style, d.styleIndex)
 }
 
 // declaredProperties is every property key any sheet mentions. Collecting
@@ -396,7 +402,7 @@ func (d *Document) Value(el int32, property string) string {
 			return ""
 		}
 	}
-	r := computed.CvSpecified(d.style, d.Nodes, el, row)
+	r := computed.CvSpecified(d.style, d.styleIndex, d.Nodes, el, row)
 	if r == computed.CvInitial() {
 		if custom.CpIsCustom(row) == 1 {
 			return ""
@@ -479,7 +485,8 @@ func Unmarshal(text string) (*Document, error) {
 	d := &Document{
 		Nodes: port.NewCells(), Attrs: port.NewCells(),
 		Text: port.NewCells(), SlotOf: port.NewCells(),
-		style: port.NewCells(), cnames: port.NewCells(),
+		style: port.NewCells(), styleIndex: port.NewCells(),
+		cnames: port.NewCells(),
 		ctext: port.NewCells(), cfg: NewConfig(),
 		lys: map[int32]*port.Cells{}, ords: map[int32]*port.Cells{},
 	}
@@ -487,6 +494,7 @@ func Unmarshal(text string) (*Document, error) {
 	bundle.BnLoad(d.Attrs, in, bundle.ScAttrs(), 0)
 	bundle.BnLoad(d.Text, in, bundle.ScText(), 0)
 	bundle.BnLoad(d.style, in, bundle.ScStyle(), 0)
+	computed.SvIndex(d.style, d.styleIndex)
 	for n := int32(0); n < bundle.BnCount(in, bundle.ScSource()); n++ {
 		s := &Sheet{
 			Rules: port.NewCells(), Decls: port.NewCells(),

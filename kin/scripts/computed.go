@@ -233,13 +233,26 @@ func main() {
 		// The same shape as `bb absolute` always collecting `font-size`: a
 		// style arena holding only what was asked about cannot answer a
 		// question that reaches sideways.
+		// ONCE EACH. A custom property the case asks about is already in
+		// `rows`, so appending every one of them again put two rows in the
+		// style arena for the same key -- which the walk survived by taking
+		// the first and the index caught by taking the other. The arena's
+		// contract is one row per key; this is what keeps it.
 		collect := append([]int32{}, rows...)
+		seenKey := map[int32]bool{}
+		for _, r := range collect {
+			seenKey[r] = true
+		}
 		for i := int32(0); i < custom.CnCount(cnames); i++ {
-			collect = append(collect, custom.CpKey(i))
+			if k := custom.CpKey(i); !seenKey[k] {
+				seenKey[k] = true
+				collect = append(collect, k)
+			}
 		}
 
 		// EVERY ELEMENT, because inheritance reads across them.
 		style := port.NewCells()
+		styleIndex := port.NewCells()
 		reg := port.NewCells()
 		for _, e := range elements(nodes, root) {
 			cand := port.NewCells()
@@ -288,6 +301,15 @@ func main() {
 				}
 			}
 		}
+		// THE INDEX, BUILT ONCE THE ARENA IS FINISHED. It is an
+		// optimisation and the scan is the definition, so the harness
+		// asserts they agree rather than trusting the faster one.
+		computed.SvIndex(style, styleIndex)
+		if computed.SvAgree(style, styleIndex, port.NewCells(), nodes) != 1 {
+			fmt.Printf("    %s: the style index and the scan disagree\n",
+				cs.Name)
+			os.Exit(1)
+		}
 
 		// SUBSTITUTION IS TEXT SURGERY AND IT IS THE HOST'S. A `var()` in one
 		// sheet may name a custom property declared in another, so the
@@ -302,7 +324,7 @@ func main() {
 		// time, which is what the empty answer here means.
 		var substitute func(el int32, src string, depth int) (string, bool)
 		valueOf := func(el, row int32, depth int) (string, bool) {
-			r := computed.CvSpecified(style, nodes, el, row)
+			r := computed.CvSpecified(style, styleIndex, nodes, el, row)
 			if r < 0 {
 				return "", false
 			}
@@ -362,7 +384,7 @@ func main() {
 			row := rows[k]
 			got := "?unknown property"
 			if row >= 0 || custom.CpIsCustom(row) == 1 {
-				r := computed.CvSpecified(style, nodes, el, row)
+				r := computed.CvSpecified(style, styleIndex, nodes, el, row)
 				switch {
 				case r == computed.CvInitial():
 					got = initialOf(row)

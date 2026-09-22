@@ -56,16 +56,97 @@ public static class Computed {
         nome.Port.CellsPush(style, rank);
         return r;
     }
-    public static int SvFind(nome.Port.Cells style, int el, int prop, int origin, int overall) {
+    internal static int SvBucket(int el, int prop, int buckets) {
+        // Which chain an (element, property) belongs to.
+        // 
+        // A PROPERTY KEY CAN BE NEGATIVE -- a custom property's is (see
+        // `nome.custom`) -- so the hash can be, and the mask is what
+        // makes it a bucket anyway: `bit-and` against a power of two less
+        // one keeps the low bits of a two's-complement integer, which is
+        // the same answer in all four languages and is why the bucket
+        // count is a power of two rather than a prime.
+        return ((el * 31) + prop) & (buckets - 1);
+    }
+    public static int SvIndex(nome.Port.Cells style, nome.Port.Cells index) {
+        // Build the chains. The caller passes the same arena to every
+        // reader afterwards; passing an empty one instead is the scan.
+        nome.Port.CellsDrop(index, 0);
+        int n = SvCount(style);
+        if (n == 0) {
+            return 0;
+        }
+        // A POWER OF TWO AT LEAST AS BIG AS THE ARENA, and bounded
+        // rather than open: seventeen doublings from sixteen is two
+        // million buckets, and a style arena past that gets a fuller
+        // chain rather than an overflowed multiply. The loop runs a
+        // fixed number of times so there is no size that makes it
+        // wrong.
+        int buckets = 16;
+        int k = 0;
+        while (k < 17) {
+            if (buckets < n) {
+                buckets *= 2;
+            }
+            k += 1;
+        }
+        nome.Port.CellsPush(index, buckets);
+        int i = 0;
+        while (i < (buckets + n)) {
+            nome.Port.CellsPush(index, -1);
+            i += 1;
+        }
+        // BACKWARDS, so the chain comes out in ARENA ORDER. Every
+        // insertion is at the head, so walking the rows from the last
+        // to the first leaves the smallest row index at the front --
+        // and a reader that meets two rows with the same key meets
+        // them in the order a scan would. Nothing should ever add two
+        // rows with the same key, but "should" is not a reason for
+        // the two traversals to differ.
+        int r = n - 1;
+        while (r >= 0) {
+            int h = SvBucket(SvAt(style, r, VfEl()), SvAt(style, r, VfProp()), buckets) + 1;
+            nome.Port.CellsSet(index, (buckets + 1) + r, nome.Port.CellsAt(index, h));
+            nome.Port.CellsSet(index, h, r);
+            r -= 1;
+        }
+        return 0;
+    }
+    internal static int SvFirst(nome.Port.Cells style, nome.Port.Cells index, int el, int prop) {
+        // The first candidate row for this key, or -1. With no index that
+        // is row nought and every row is a candidate.
+        if (nome.Port.CellsLen(index) == 0) {
+            if (SvCount(style) == 0) {
+                return -1;
+            }
+            return 0;
+        }
+        return nome.Port.CellsAt(index, SvBucket(el, prop, nome.Port.CellsAt(index, 0)) + 1);
+    }
+    internal static int SvStep(nome.Port.Cells style, nome.Port.Cells index, int r) {
+        // And the next one.
+        if (nome.Port.CellsLen(index) == 0) {
+            if ((r + 1) >= SvCount(style)) {
+                return -1;
+            }
+            return r + 1;
+        }
+        return nome.Port.CellsAt(index, (nome.Port.CellsAt(index, 0) + 1) + r);
+    }
+    public static int SvFind(nome.Port.Cells style, nome.Port.Cells index, int el, int prop, int origin, int overall) {
         // The row for this element, property, origin and kind, or -1.
         // 
-        // A SCAN. The arena is keyed by three things and kin has no map, so
-        // an index would be another arena with its own invariant; a
-        // document large enough for this to matter wants one, and it can be
-        // added without any caller noticing. See the parking lot.
-        int n = SvCount(style);
-        int r = 0;
-        while (r < n) {
+        // ONE LOOP FOR BOTH TRAVERSALS. `sv-first` and `sv-step` are the
+        // only difference between the scan and the chain, and the body
+        // re-checks the element and the property either way -- which the
+        // chain needs because two keys can share a bucket and the scan
+        // needs because every row is a candidate. Writing the two loops
+        // out separately would be two chances to answer differently.
+        // 
+        // THE MATCH IS UNIQUE, which is why the order does not matter:
+        // the caller adds at most one row per (element, property) for the
+        // cascade's winner, one per origin, and one per rank.
+        int r = SvFirst(style, index, el, prop);
+        while (r >= 0) {
             if (SvAt(style, r, VfEl()) == el) {
                 if (SvAt(style, r, VfProp()) == prop) {
                     if (SvAt(style, r, VfOverall()) == overall) {
@@ -77,11 +158,11 @@ public static class Computed {
                     }
                 }
             }
-            r += 1;
+            r = SvStep(style, index, r);
         }
         return -1;
     }
-    internal static int LayerBelow(nome.Port.Cells style, int el, int prop, int rank) {
+    internal static int LayerBelow(nome.Port.Cells style, nome.Port.Cells index, int el, int prop, int rank) {
         // The winner of the nearest EARLIER cascade layer -- the same
         // origin, the same importance, the same context and the same
         // tier, one layer down -- or -1 when there is no layer below this
@@ -102,11 +183,10 @@ public static class Computed {
         // same sentence the cascade order is already built on.
         int above = Cascade.CcRankAbove(rank);
         int lay = Cascade.CcRankLayer(rank);
-        int n = SvCount(style);
-        int i = 0;
+        int i = SvFirst(style, index, el, prop);
         int best = -1;
         int seen = -1;
-        while (i < n) {
+        while (i >= 0) {
             if (SvAt(style, i, VfOverall()) == 2) {
                 if (SvAt(style, i, VfEl()) == el) {
                     if (SvAt(style, i, VfProp()) == prop) {
@@ -123,11 +203,11 @@ public static class Computed {
                     }
                 }
             }
-            i += 1;
+            i = SvStep(style, index, i);
         }
         return best;
     }
-    internal static int Pick(nome.Port.Cells style, int el, int prop, int ceiling, int lrank) {
+    internal static int Pick(nome.Port.Cells style, nome.Port.Cells index, int el, int prop, int ceiling, int lrank) {
         // The row this element's specified value should be read from: the
         // cascade's winner when neither ceiling is set, the winner of the
         // nearest earlier LAYER when `lrank` is, and otherwise the winner
@@ -144,14 +224,14 @@ public static class Computed {
         // row it can reach shares the reverting declaration's rank above
         // the layer, and the origin is part of that.
         if (lrank >= 0) {
-            return LayerBelow(style, el, prop, lrank);
+            return LayerBelow(style, index, el, prop, lrank);
         }
         if (ceiling < 0) {
-            return SvFind(style, el, prop, -1, 1);
+            return SvFind(style, index, el, prop, -1, 1);
         }
         int o = ceiling - 1;
         while (o >= 0) {
-            int r = SvFind(style, el, prop, o, 0);
+            int r = SvFind(style, index, el, prop, o, 0);
             if (r >= 0) {
                 return r;
             }
@@ -159,7 +239,7 @@ public static class Computed {
         }
         return -1;
     }
-    public static int CvSpecified(nome.Port.Cells style, nome.Port.Cells nodes, int el, int prop) {
+    public static int CvSpecified(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, int el, int prop) {
         // The style row whose declaration is this element's specified value
         // for this property, or `cv-initial` when the answer is the
         // property's initial value.
@@ -198,7 +278,7 @@ public static class Computed {
         int ceiling = -1;
         int lrank = -1;
         while (at >= 0) {
-            int row = Pick(style, at, prop, ceiling, lrank);
+            int row = Pick(style, index, at, prop, ceiling, lrank);
             if (row < 0) {
                 if (inh == 0) {
                     return CvInitial();
@@ -216,7 +296,7 @@ public static class Computed {
                 }
                 if (w == Values.WkRevertLayer()) {
                     int k = SvAt(style, row, VfRank());
-                    if (LayerBelow(style, at, prop, k) >= 0) {
+                    if (LayerBelow(style, index, at, prop, k) >= 0) {
                         lrank = k;
                     } else {
                         int o = SvAt(style, row, VfOrigin());
@@ -286,9 +366,39 @@ public static class Computed {
         }
         return 0;
     }
-    public static int Probe(nome.Port.Cells style, nome.Port.Cells nodes) {
+    public static int SvAgree(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells blank, nome.Port.Cells nodes) {
+        // Does the indexed walk answer what the scan answers, for every
+        // key the arena holds? 1 for yes.
+        // 
+        // THIS IS WHAT MAKES THE INDEX AN OPTIMISATION RATHER THAN A
+        // SECOND MEANING. The scan is the definition; `blank` is an empty
+        // arena, which is how a caller asks for it. A gate that only ran
+        // the indexed path would be a gate for whatever the index
+        // happened to do.
+        // 
+        // IT IS QUADRATIC and says so: it is for a harness and a probe,
+        // not for a render.
+        int n = SvCount(style);
+        int i = 0;
+        while (i < n) {
+            int el = SvAt(style, i, VfEl());
+            int p = SvAt(style, i, VfProp());
+            if (CvSpecified(style, index, nodes, el, p) != CvSpecified(style, blank, nodes, el, p)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int Probe(nome.Port.Cells style, nome.Port.Cells nodes, nome.Port.Cells index, nome.Port.Cells blank) {
         // Through the identity gate: a three-deep chain of elements and
         // every keyword resolved against it.
+        // 
+        // EVERY ANSWER IS ASKED TWICE, through the index and through the
+        // scan, and `sv-agree` is mixed in beside it -- so four languages
+        // agree on the bucket arithmetic as well as on the walk. That is
+        // the one part of the index that could differ between them:
+        // `sv-bucket` masks a hash that a custom property makes NEGATIVE.
         // 
         // THE RANKS ARE WRITTEN OUT AS NUMBERS, because what is under
         // test here is the WALK. `cc-rank` packs the layer into the
@@ -320,27 +430,32 @@ public static class Computed {
             SvAdd(style, 0, p, 2, 0, 0, 100, -1, 7180);
             int w = 0;
             while (w < 5) {
-                int n = SvCount(style);
+                int n = nome.Port.CellsLen(style);
                 SvAdd(style, 2, p, 2, 1, 0, 200, w, 7180);
                 SvAdd(style, 2, p, 2, 0, 0, 200, w, 7180);
                 SvAdd(style, 2, p, 2, 2, 0, 200, w, 7180);
                 SvAdd(style, 2, p, 2, 2, 0, 201, -1, 7174);
                 SvAdd(style, 2, p, 2, 2, 0, 202, -1, 7169);
                 SvAdd(style, 2, p, 1, 0, 0, 300, -1, 5120);
-                acc = (acc * 31) + (CvSpecified(style, nodes, 2, p) + 3);
+                SvIndex(style, index);
+                acc = (acc * 31) + (CvSpecified(style, index, nodes, 2, p) + 3);
+                acc = (acc * 3) + SvAgree(style, index, blank, nodes);
                 nome.Port.CellsDrop(style, n);
                 w += 1;
             }
-            int first = SvCount(style);
+            int first = nome.Port.CellsLen(style);
             SvAdd(style, 2, p, 2, 1, 0, 400, Values.WkRevertLayer(), 7169);
             SvAdd(style, 2, p, 2, 0, 0, 400, Values.WkRevertLayer(), 7169);
             SvAdd(style, 2, p, 2, 2, 0, 400, Values.WkRevertLayer(), 7169);
             SvAdd(style, 2, p, 1, 0, 0, 300, -1, 5120);
-            acc = (acc * 17) + (CvSpecified(style, nodes, 2, p) + 3);
+            SvIndex(style, index);
+            acc = (acc * 17) + (CvSpecified(style, index, nodes, 2, p) + 3);
+            acc = (acc * 3) + SvAgree(style, index, blank, nodes);
             nome.Port.CellsDrop(style, first);
-            acc = (acc * 31) + (CvSpecified(style, nodes, 2, p) + 3);
-            acc = (acc * 7) + (CvSpecified(style, nodes, 1, p) + 3);
-            acc = (acc * 5) + (CvSpecified(style, nodes, 0, p) + 3);
+            SvIndex(style, index);
+            acc = (acc * 31) + (CvSpecified(style, index, nodes, 2, p) + 3);
+            acc = (acc * 7) + (CvSpecified(style, index, nodes, 1, p) + 3);
+            acc = (acc * 5) + (CvSpecified(style, index, nodes, 0, p) + 3);
             p += 1;
         }
         return acc;

@@ -258,6 +258,7 @@ func main() {
 
 		// EVERY ELEMENT, because inheritance reads across them.
 		style := port.NewCells()
+		styleIndex := port.NewCells()
 		reg := port.NewCells()
 		for _, e := range elements(nodes, root) {
 			cand := port.NewCells()
@@ -303,6 +304,15 @@ func main() {
 				}
 			}
 		}
+		// THE INDEX, BUILT ONCE THE ARENA IS FINISHED. It is an
+		// optimisation and the scan is the definition, so the harness
+		// asserts they agree rather than trusting the faster one.
+		computed.SvIndex(style, styleIndex)
+		if computed.SvAgree(style, styleIndex, port.NewCells(), nodes) != 1 {
+			fmt.Printf("    %s: the style index and the scan disagree\n",
+				cs.Name)
+			os.Exit(1)
+		}
 
 		// FONT SIZE FIRST, top-down, because `em` and `%` on `font-size`
 		// are against the PARENT's computed size.
@@ -315,7 +325,7 @@ func main() {
 				base = rootPx
 			}
 			fontOf[e] = base
-			r := computed.CvSpecified(style, nodes, e, fsRow)
+			r := computed.CvSpecified(style, styleIndex, nodes, e, fsRow)
 			if r < 0 {
 				// No declaration: `font-size` inherits, so the parent's
 				// answer stands -- which `cv-specified` would have said
@@ -381,7 +391,7 @@ func main() {
 			got := "?unknown property"
 			if row >= 0 {
 				got = "?no length"
-				r := computed.CvSpecified(style, nodes, el, row)
+				r := computed.CvSpecified(style, styleIndex, nodes, el, row)
 				if r == computed.CvInitial() {
 					// THE PROPERTY TABLE'S OWN INITIAL VALUE, not a
 					// placeholder saying there was one. `height` is `auto`
