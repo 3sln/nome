@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 35 checks.
+`bb engine` exits non-zero on any failure. 42 checks.
 
 ## The resolve phase
 
@@ -64,6 +64,37 @@ URLs it was reached through, and an `@import` naming one already in it is not
 performed — which is CSS's own rule. A limit on how many sheets a document may
 have would stop `a.css` importing itself at the wrong place, for the wrong
 reason, and with a number somebody had to choose.
+
+### `supports()` and a media list, which are opposite kinds of condition
+
+A `supports()` is **static** — what an engine supports does not change between
+renders — so a false one means the import is never *performed*: nothing is
+fetched and nothing is kept. A media list is **not** static, so it **marks**
+rather than prunes, which is D216's rule one level up: the medium is no more a
+property of a sheet than of a rule. A sheet whose media list does not match is
+fetched, parsed, in the list, in the cascade's order — and applies nothing.
+
+| case | what it says |
+| --- | --- |
+| `a supports() an engine satisfies performs the import` | |
+| `one it does not is never performed` | and |
+| `and nothing was fetched for it` | which is the half that makes it different from a media list |
+| `a media list that matches lets the import apply` | |
+| `one that does not is still LOADED` | and |
+| `and applies nothing` | but |
+| `but it was fetched, because the medium is not a property of a sheet` | D216 |
+
+**The medium is `print`**, and the gate is what said so: these rows were
+written the obvious way round, with `screen` as the one that matches, and the
+gate answered the other way. nome is a print engine and its default config
+says `print`.
+
+**`supports()` has two grammars.** css-cascade writes it
+`supports( [ <supports-condition> | <declaration> ] )`, so
+`supports(display: flex)` is a *bare declaration* where
+`@supports (display: flex)` is a parenthesised condition. The condition parser
+refuses the bare form — correctly, it is not one — so "does not parse" is what
+selects the other.
 
 ### `@import … layer(name)`
 

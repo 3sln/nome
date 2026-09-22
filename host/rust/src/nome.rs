@@ -33,6 +33,7 @@ use crate::nome::registry;
 use crate::nome::sheet;
 use crate::nome::shorthand;
 use crate::nome::slots;
+use crate::nome::supports;
 use crate::nome::tree;
 use crate::nome::url;
 use crate::nome::ua;
@@ -426,6 +427,23 @@ impl Document {
         self.ly_text.push((origin, port::Cells::new()));
         self.ords.push((origin, port::Cells::new()));
         self.lys.len() - 1
+    }
+
+    /// Does a media query list match this document's medium? A list that
+    /// does not parse becomes `not all` — Media Queries 4 says so in those
+    /// words — which does not match.
+    fn media_matches(&mut self, list: &str) -> bool {
+        let mb = list.as_bytes().to_vec();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &mb);
+        let n = port::cells_len(&mut toks);
+        let mut prog = port::Cells::new();
+        media::parse_media(&mut prog, &mut port::Cells::new(),
+                           &mut port::Cells::new(), &mb, &mut toks, 0, n);
+        let mut medium = self.medium();
+        let mut lctx = self.length_context();
+        media::matches(&mut port::Cells::new(), &mut prog, &mut medium,
+                       &mut lctx) == 1
     }
 
     fn medium(&mut self) -> port::Cells {
@@ -914,7 +932,67 @@ fn build_sheet(d: &mut Document, mut s: Sheet) -> Sheet {
     let (lys, ly_text) = (&mut d.lys, &mut d.ly_text);
     layers::ly_scan(&mut lys[i].1, &mut ly_text[i].1, &mut s.owner,
                     &mut s.rules, src, &mut s.toks, outer);
+    // AN `@import`'s MEDIA LIST IS A MARK AND NOT A PRUNE, which is D216's
+    // rule one level up: the medium is not a property of a SHEET either, so
+    // a sheet whose list does not match is still parsed, still in the list
+    // and still in the cascade's order -- it simply applies nothing.
+    if !s.media.is_empty() && !d.media_matches(&s.media.clone()) {
+        let n = port::cells_len(&mut s.applies);
+        for k in 0..n {
+            port::cells_set(&mut s.applies, k, 0);
+        }
+    }
     s
+}
+
+/// An `@import`'s `supports()`: 1, 0, or -1 for one that does not parse.
+///
+/// TWO GRAMMARS AND NOT ONE. css-cascade writes it
+/// `supports( [ <supports-condition> | <declaration> ] )`, so
+/// `supports(display: flex)` is a BARE declaration where
+/// `@supports (display: flex)` is a parenthesised condition — and the
+/// condition parser refuses the bare form, correctly.
+fn supports_ok(src: &[u8], toks: &mut port::Cells, from: i32, to: i32) -> i32 {
+    let got = supports::supports_condition(
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        src, toks, from, to,
+    );
+    if got >= 0 {
+        return got;
+    }
+    supports::decl_value(
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        src, toks, from, to,
+    )
+}
+
+/// The source a token range covers, or empty.
+fn token_text(src: &[u8], toks: &mut port::Cells, from: i32, to: i32) -> String {
+    if from < 0 || to <= from {
+        return String::new();
+    }
+    let start = port::cells_at(toks, from + 1);
+    let mut end = start;
+    let mut i = from;
+    while i < to {
+        let e = port::cells_at(toks, i + 1) + port::cells_at(toks, i + 2);
+        if e > end {
+            end = e;
+        }
+        i += 3;
+    }
+    String::from_utf8_lossy(&src[start as usize..end as usize])
+        .trim()
+        .to_string()
 }
 
 impl Engine {
@@ -1191,6 +1269,25 @@ impl Document {
         let refs = import_refs(&mut s);
         let mut made: Vec<Sheet> = Vec::new();
         for (r, reference) in refs {
+            // `supports()` IS STATIC, so a false one means the import is
+            // never PERFORMED -- there is nothing to fetch and nothing to
+            // keep. A condition that does not parse invalidates the whole
+            // rule, which is the same action for a different reason.
+            let src = s.src.clone();
+            let sat = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
+                                         sheet::ip_supports_at());
+            if sat >= 0 {
+                let send = sheet::import_part(&src, &mut s.toks, &mut s.rules,
+                                              r, sheet::ip_supports_end());
+                if supports_ok(&src, &mut s.toks, sat, send) != 1 {
+                    continue;
+                }
+            }
+            let mat = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
+                                         sheet::ip_media_at());
+            let mend = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
+                                          sheet::ip_media_end());
+            let media = token_text(&src, &mut s.toks, mat, mend);
             let u = res.resolve(&reference).map(|(u, _)| u);
             if let Some(ref u) = u {
                 // A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own
@@ -1210,6 +1307,7 @@ impl Document {
             p.ctx = s.ctx;
             p.href = reference;
             p.layer = layer;
+            p.media = media;
             p.chain = chain;
             made.push(p);
         }

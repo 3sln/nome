@@ -260,6 +260,59 @@ func main() {
 	check("layer() with no name is a malformed import and is dropped",
 		fmt.Sprint(d.Resolve(engL)), "0")
 
+	// --- `supports()` and a media query list on an `@import`
+	cfgC := nomeapi.NewConfig()
+	cfgC.BaseURL = "https://example.org/a/"
+	ccalls := 0
+	cfgC.Resolver("https", func(u string) resources.Outcome {
+		ccalls++
+		if u == "https://example.org/a/cond.css" {
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte("p{color:olive}")}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	engC := nomeapi.New(cfgC)
+	d = engC.Expand(`<html><head><style>` +
+		`@import url(cond.css) supports(display: flex);` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engC)
+	check("a supports() an engine satisfies performs the import",
+		d.Value(byID(d, "t"), "color"), "olive")
+
+	ccalls = 0
+	d = engC.Expand(`<html><head><style>` +
+		`@import url(cond.css) supports(display: zonk);` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	check("one it does not is never performed",
+		fmt.Sprint(d.Resolve(engC)), "0")
+	// AND NOTHING WAS FETCHED, which is the difference between a
+	// `supports()` and a media list: a static condition means there is
+	// nothing to fetch, not a sheet that applies nothing.
+	check("and nothing was fetched for it", fmt.Sprint(ccalls), "0")
+
+	// PRINT IS THE MEDIUM, because nome is a print engine and its config
+	// says so -- which is what makes this pair the right way round and is
+	// worth stating, because the obvious guess is the other one.
+	d = engC.Expand(`<html><head><style>` +
+		`@import url(cond.css) print;` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engC)
+	check("a media list that matches lets the import apply",
+		d.Value(byID(d, "t"), "color"), "olive")
+
+	ccalls = 0
+	d = engC.Expand(`<html><head><style>` +
+		`@import url(cond.css) screen;` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	check("one that does not is still LOADED", fmt.Sprint(d.Resolve(engC)), "1")
+	check("and applies nothing", d.Value(byID(d, "t"), "color"), "canvastext")
+	// A MARK AND NOT A PRUNE (D216): the sheet was fetched and parsed, and
+	// what did not happen is its rules applying. The medium is not a
+	// property of a sheet.
+	check("but it was fetched, because the medium is not a property of a sheet",
+		fmt.Sprint(ccalls), "1")
+
 	icalls = 0
 	d = engI.Expand(`<html><head><link rel=stylesheet href=loop.css>` +
 		`</head><body><p id=t>hi</p></body></html>`)

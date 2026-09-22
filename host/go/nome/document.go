@@ -22,6 +22,7 @@ import (
 	"nome/resources"
 	"nome/url"
 	"nome/sheet"
+	"nome/supports"
 	"nome/shorthand"
 	"nome/slots"
 	"nome/tree"
@@ -414,6 +415,18 @@ func (d *Document) spliceImports(res *resources.Resources, at int,
 		if span <= 0 {
 			continue
 		}
+		// `supports()` IS STATIC, so a false one means the import is never
+		// PERFORMED -- there is nothing to fetch and nothing to keep. A
+		// condition that does not parse invalidates the whole rule, which
+		// is the same action for a different reason.
+		if sat := sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
+			sheet.IpSupportsAt()); sat >= 0 {
+			send := sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
+				sheet.IpSupportsEnd())
+			if supportsOK(s.Src, s.Toks, sat, send) != 1 {
+				continue
+			}
+		}
 		start := sheet.RefAt(s.Src, s.Toks, t)
 		ref := string(s.Src[start : start+span])
 		// A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own rule: an
@@ -435,6 +448,9 @@ func (d *Document) spliceImports(res *resources.Resources, at int,
 			Origin: s.Origin, Ctx: s.Ctx,
 			Href:  ref,
 			Layer: d.importLayer(s, r),
+			Media: tokenText(s.Src, s.Toks,
+				sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpMediaAt()),
+				sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpMediaEnd())),
 			Chain: chain,
 		})
 	}
@@ -444,6 +460,43 @@ func (d *Document) spliceImports(res *resources.Resources, at int,
 	rest := append([]*Sheet{}, d.sheets[at:]...)
 	d.sheets = append(append(d.sheets[:at], made...), rest...)
 	return len(made)
+}
+
+// supportsOK answers an `@import`'s `supports()`: 1, 0, or -1 for one that
+// does not parse.
+//
+// TWO GRAMMARS AND NOT ONE. css-cascade writes it
+// `supports( [ <supports-condition> | <declaration> ] )`, so
+// `supports(display: flex)` is a BARE declaration where
+// `@supports (display: flex)` is a parenthesised condition -- and the
+// condition parser refuses the bare form, correctly. So the condition is
+// tried first and a declaration is what "does not parse" means here.
+func supportsOK(src []byte, toks *port.Cells, from, to int32) int32 {
+	if got := supports.SupportsCondition(port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), src, toks, from, to); got >= 0 {
+		return got
+	}
+	return supports.DeclValue(port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		src, toks, from, to)
+}
+
+// tokenText is the source a token range covers, or "".
+func tokenText(src []byte, toks *port.Cells, from, to int32) string {
+	if from < 0 || to <= from {
+		return ""
+	}
+	start := port.CellsAt(toks, from+1)
+	end := start
+	for i := from; i < to; i += 3 {
+		if e := port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2); e > end {
+			end = e
+		}
+	}
+	return strings.TrimSpace(string(src[start:end]))
 }
 
 func inChain(chain []string, u string) bool {
@@ -484,6 +537,20 @@ func (d *Document) importLayer(s *Sheet, r int32) int32 {
 	}
 	return layers.LyPath(d.lys[s.Origin], d.lyText[s.Origin], s.Src, s.Toks,
 		from, to, parent)
+}
+
+// mediaMatches asks whether a media query list matches this document's
+// medium. A list that does not parse becomes `not all` -- Media Queries 4
+// says so in those words -- which does not match.
+func (d *Document) mediaMatches(list string) bool {
+	mb := []byte(list)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, mb)
+	prog := port.NewCells()
+	media.ParseMedia(prog, port.NewCells(), port.NewCells(), mb, toks, 0,
+		port.CellsLen(toks))
+	return media.Matches(port.NewCells(), prog, d.medium(),
+		d.lengthContext()) == 1
 }
 
 // layerArenas makes an origin's layer registry if it has none.
@@ -583,6 +650,17 @@ func (d *Document) buildSheet(e *Engine, s *Sheet) {
 	d.layerArenas(origin)
 	layers.LyScan(d.lys[origin], d.lyText[origin], s.Owner, s.Rules,
 		src, s.Toks, s.Layer)
+	// AN `@import`'s MEDIA LIST IS A MARK AND NOT A PRUNE, which is D216's
+	// rule one level up: the medium is not a property of a SHEET either, so
+	// a sheet whose list does not match is still parsed, still in the list
+	// and still in the cascade's order -- it simply applies nothing. The
+	// same parsed stylesheet asked about a page and a screen is the case
+	// this protects.
+	if s.Media != "" && !d.mediaMatches(s.Media) {
+		for i := int32(0); i < port.CellsLen(s.Applies); i++ {
+			port.CellsSet(s.Applies, i, 0)
+		}
+	}
 }
 
 func (d *Document) medium() *port.Cells {
