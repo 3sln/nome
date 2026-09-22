@@ -198,6 +198,58 @@ public final class Floats {
         nome.Port.cellsPush(floats, at + height);
         return 0;
     }
+    public static int flNextBottom(nome.Port.Cells floats, int after) {
+        // The nearest float bottom strictly below `after`, or -1. The band
+        // only changes where a float begins or ends, so these are the only
+        // offsets a search has to try.
+        int n = flN(floats);
+        int best = -1;
+        int i = 0;
+        while (i < n) {
+            int b = flBlockEnd(floats, i);
+            if (b > after) {
+                if (best < 0) {
+                    best = b;
+                } else if (b < best) {
+                    best = b;
+                }
+            }
+            i += 1;
+        }
+        return best;
+    }
+    public static int flFit(nome.Port.Cells floats, int top, int need, int avail) {
+        // The first block offset at or below `top` where a box `need`
+        // wide fits beside the floats -- CSS 2.1 §9.5's own sentence for
+        // a box that establishes a block formatting context: its border
+        // box must not overlap a float's margin box, and "if necessary,
+        // implementations should clear the said element by placing it
+        // below any preceding floats".
+        // 
+        // A LOOP OVER FLOAT BOTTOMS AND NOT A SCAN DOWN THE PAGE, because
+        // the band is constant between them: an offset that does not fit
+        // cannot start fitting until a float ends.
+        // 
+        // AND IT GIVES UP RATHER THAN RUNNING OFF THE PAGE. A box wider
+        // than the container fits nowhere, and the answer is the last
+        // offset tried -- below every float, which is what a browser does
+        // and is the only answer that makes progress.
+        int at = top;
+        int going = 1;
+        while (going == 1) {
+            if (flBandWidth(floats, at, at + 1, avail) >= need) {
+                going = 0;
+            } else {
+                int nxt = flNextBottom(floats, at);
+                if (nxt < 0) {
+                    going = 0;
+                } else {
+                    at = nxt;
+                }
+            }
+        }
+        return at;
+    }
     public static int flClear(nome.Port.Cells floats, int which, int top) {
         // Where a box with `clear` may begin: below every float on the
         // side or sides it names. `which` is 0 for the start side, 1 for

@@ -203,6 +203,51 @@
     (cells-push floats (+ at height)))
   (return 0))
 
+(defn ^:pub ^I32 fl-next-bottom [^Cells floats ^I32 after]
+  (comment "The nearest float bottom strictly below `after`, or -1. The band")
+  (comment "only changes where a float begins or ends, so these are the only")
+  (comment "offsets a search has to try.")
+  (let [^I32 n (fl-n floats)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 b (fl-block-end floats i)]
+            (if (> b after)
+              (if (< best 0)
+                (set best b)
+                (if (< b best)
+                  (set best b)))))
+          (set i (+ i 1))))
+    (return best)))
+
+(defn ^:pub ^I32 fl-fit [^Cells floats ^I32 top ^I32 need ^I32 avail]
+  (comment "The first block offset at or below `top` where a box `need`")
+  (comment "wide fits beside the floats -- CSS 2.1 §9.5's own sentence for")
+  (comment "a box that establishes a block formatting context: its border")
+  (comment "box must not overlap a float's margin box, and \"if necessary,")
+  (comment "implementations should clear the said element by placing it")
+  (comment "below any preceding floats\".")
+  (comment "")
+  (comment "A LOOP OVER FLOAT BOTTOMS AND NOT A SCAN DOWN THE PAGE, because")
+  (comment "the band is constant between them: an offset that does not fit")
+  (comment "cannot start fitting until a float ends.")
+  (comment "")
+  (comment "AND IT GIVES UP RATHER THAN RUNNING OFF THE PAGE. A box wider")
+  (comment "than the container fits nowhere, and the answer is the last")
+  (comment "offset tried -- below every float, which is what a browser does")
+  (comment "and is the only answer that makes progress.")
+  (let [^:mut ^I32 at top
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (>= (fl-band-width floats at (+ at 1) avail) need)
+            (set going 0)
+            (let [^I32 nxt (fl-next-bottom floats at)]
+              (if (< nxt 0)
+                (set going 0)
+                (set at nxt)))))
+      )
+    (return at)))
+
 (defn ^:pub ^I32 fl-clear [^Cells floats ^I32 which ^I32 top]
   (comment "Where a box with `clear` may begin: below every float on the")
   (comment "side or sides it names. `which` is 0 for the start side, 1 for")

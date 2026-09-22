@@ -377,6 +377,51 @@ func main() {
 		fmt.Printf("  FAIL only %d containers\n", len(rows))
 		fail++
 	}
+	// --- THE BAND SEARCH, which is what a block formatting context asks
+	// --- before it is placed: §9.5 says its border box must not overlap
+	// --- a float's margin box, and "if necessary, implementations should
+	// --- clear the said element by placing it below any preceding
+	// --- floats". `fl-fit` composes `fl-band-width` into that search.
+	fcheck := func(name string, got, want int32) {
+		if got == want {
+			pass++
+			return
+		}
+		note(fmt.Sprintf("%s: %d, wanted %d", name, got, want))
+	}
+	// One start-side float, 2000 wide and 3000 deep, in a 10000 container.
+	fitFs := port.NewCells()
+	floats.FlAdd(fitFs, floats.FlSideStart(), 2000, 3000, 0, 10000)
+	fcheck("a box that fits beside a float stays where it is",
+		floats.FlFit(fitFs, 0, 7000, 10000), 0)
+	fcheck("and one that does not goes below it",
+		floats.FlFit(fitFs, 0, 9000, 10000), 3000)
+	// THE BOUNDARY IS THE BAND ITSELF: 8000 is exactly what is left.
+	fcheck("a box exactly as wide as the band fits",
+		floats.FlFit(fitFs, 0, 8000, 10000), 0)
+	fcheck("and one unit wider does not",
+		floats.FlFit(fitFs, 0, 8001, 10000), 3000)
+	// A SEARCH STARTS WHERE IT IS TOLD, and below the float everything
+	// fits.
+	fcheck("a search starting below the float finds room at once",
+		floats.FlFit(fitFs, 3000, 10000, 10000), 3000)
+	// A BOX WIDER THAN THE CONTAINER FITS NOWHERE, and the answer is
+	// below every float rather than an endless search.
+	fcheck("a box wider than the container lands below every float",
+		floats.FlFit(fitFs, 0, 20000, 10000), 3000)
+	// TWO FLOATS AT DIFFERENT DEPTHS are two steps: 2000 more comes free
+	// at 1500 and the rest at 3000.
+	f2 := port.NewCells()
+	floats.FlAdd(f2, floats.FlSideStart(), 2000, 3000, 0, 10000)
+	floats.FlAdd(f2, floats.FlSideEnd(), 2000, 1500, 0, 10000)
+	fcheck("two floats leave the narrowest band between them",
+		floats.FlFit(f2, 0, 7000, 10000), 1500)
+	fcheck("and the widest box waits for both to end",
+		floats.FlFit(f2, 0, 9000, 10000), 3000)
+	// AND NO FLOATS MEANS NO SEARCH.
+	fcheck("with no floats a box fits where it is asked",
+		floats.FlFit(port.NewCells(), 700, 10000, 10000), 700)
+
 	for _, sh := range shown {
 		fmt.Println(sh)
 	}

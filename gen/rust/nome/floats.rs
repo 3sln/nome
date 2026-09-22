@@ -195,6 +195,58 @@ pub fn fl_add(mut floats: &mut crate::port::Cells, side: i32, width: i32, height
     crate::port::cells_push(floats, at + height);
     return 0;
 }
+pub fn fl_next_bottom(floats: &mut crate::port::Cells, after: i32) -> i32 {
+    // The nearest float bottom strictly below `after`, or -1. The band
+    // only changes where a float begins or ends, so these are the only
+    // offsets a search has to try.
+    let n: i32 = fl_n(floats);
+    let mut best: i32 = -1;
+    let mut i: i32 = 0;
+    while i < n {
+        let b: i32 = fl_block_end(floats, i);
+        if b > after {
+            if best < 0 {
+                best = b;
+            } else if b < best {
+                best = b;
+            }
+        }
+        i += 1;
+    }
+    return best;
+}
+pub fn fl_fit(floats: &mut crate::port::Cells, top: i32, need: i32, avail: i32) -> i32 {
+    // The first block offset at or below `top` where a box `need`
+    // wide fits beside the floats -- CSS 2.1 §9.5's own sentence for
+    // a box that establishes a block formatting context: its border
+    // box must not overlap a float's margin box, and "if necessary,
+    // implementations should clear the said element by placing it
+    // below any preceding floats".
+    // 
+    // A LOOP OVER FLOAT BOTTOMS AND NOT A SCAN DOWN THE PAGE, because
+    // the band is constant between them: an offset that does not fit
+    // cannot start fitting until a float ends.
+    // 
+    // AND IT GIVES UP RATHER THAN RUNNING OFF THE PAGE. A box wider
+    // than the container fits nowhere, and the answer is the last
+    // offset tried -- below every float, which is what a browser does
+    // and is the only answer that makes progress.
+    let mut at: i32 = top;
+    let mut going: i32 = 1;
+    while going == 1 {
+        if fl_band_width(floats, at, at + 1, avail) >= need {
+            going = 0;
+        } else {
+            let nxt: i32 = fl_next_bottom(floats, at);
+            if nxt < 0 {
+                going = 0;
+            } else {
+                at = nxt;
+            }
+        }
+    }
+    return at;
+}
 pub fn fl_clear(floats: &mut crate::port::Cells, which: i32, top: i32) -> i32 {
     // Where a box with `clear` may begin: below every float on the
     // side or sides it names. `which` is 0 for the start side, 1 for

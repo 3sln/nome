@@ -217,6 +217,60 @@ func FlAdd(floats *port.Cells, side int32, width int32, height int32, top int32,
 	return 0
 }
 
+func FlNextBottom(floats *port.Cells, after int32) int32 {
+	// The nearest float bottom strictly below `after`, or -1. The band
+	// only changes where a float begins or ends, so these are the only
+	// offsets a search has to try.
+	var n int32 = FlN(floats)
+	var best int32 = -1
+	var i int32 = 0
+	for i < n {
+		var b int32 = FlBlockEnd(floats, i)
+		if b > after {
+			if best < 0 {
+				best = b
+			} else if b < best {
+				best = b
+			}
+		}
+		i += 1
+	}
+	return best
+}
+
+func FlFit(floats *port.Cells, top int32, need int32, avail int32) int32 {
+	// The first block offset at or below `top` where a box `need`
+	// wide fits beside the floats -- CSS 2.1 §9.5's own sentence for
+	// a box that establishes a block formatting context: its border
+	// box must not overlap a float's margin box, and "if necessary,
+	// implementations should clear the said element by placing it
+	// below any preceding floats".
+	//
+	// A LOOP OVER FLOAT BOTTOMS AND NOT A SCAN DOWN THE PAGE, because
+	// the band is constant between them: an offset that does not fit
+	// cannot start fitting until a float ends.
+	//
+	// AND IT GIVES UP RATHER THAN RUNNING OFF THE PAGE. A box wider
+	// than the container fits nowhere, and the answer is the last
+	// offset tried -- below every float, which is what a browser does
+	// and is the only answer that makes progress.
+	var at int32 = top
+	var going int32 = 1
+	for going == 1 {
+		if FlBandWidth(floats, at, at+1, avail) >= need {
+			going = 0
+		} else {
+			var nxt int32 = FlNextBottom(floats, at)
+			if nxt < 0 {
+				going = 0
+			} else {
+				at = nxt
+			}
+		}
+	}
+	return at
+}
+
 func FlClear(floats *port.Cells, which int32, top int32) int32 {
 	// Where a box with `clear` may begin: below every float on the
 	// side or sides it names. `which` is 0 for the start side, 1 for
