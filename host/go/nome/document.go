@@ -386,13 +386,26 @@ func (d *Document) wideOf(which, decl int32) int32 {
 		sheet.DeclAt(s.Decls, decl, sheet.DfProp()))
 }
 
-// Value is the specified value of a property on an element, as the CSS that
-// was written -- or the property's initial value when nothing declared it.
+// Value is the computed value of a property on an element, as CSS text -- or
+// the property's initial value when nothing declared it.
 //
 // A STRING, because a computed value is not one thing: a length is a number,
-// a colour is four, a keyword is itself. Answering the declaration's text is
-// what every stage before layout actually wants, and turning it into a number
-// is `cssvalues`' job with a context the caller has.
+// a colour is four, a keyword is itself. Answering the value as text is what
+// every stage before layout actually wants, and turning it into a number is
+// `cssvalues`' job with a context the caller has.
+//
+// WITH `var()` GONE, which is what makes it a COMPUTED value rather than a
+// declared one. It had been answering the declaration's text, so
+// `width: var(--w)` came back as `var(--w)` -- the one thing a caller cannot
+// use. `ResolverFor` is the substitution and everything that hangs off it:
+// the fallback, the cycle, the re-check against the property's grammar, the
+// registered syntax, and `unset` for a declaration invalid at computed-value
+// time.
+//
+// AND NO LENGTH COERCION, for the reason `bb computed` gives: a registered
+// `<length>` computes to an ABSOLUTE length, which wants a font-size chain
+// this layer does not build. A caller with a context resolves the text it
+// gets; one without would have got `var(--w)`.
 func (d *Document) Value(el int32, property string) string {
 	nb := []byte(property)
 	var row int32
@@ -408,24 +421,32 @@ func (d *Document) Value(el int32, property string) string {
 			return ""
 		}
 	}
-	r := computed.CvSpecified(d.style, d.styleIndex, d.cnames, d.Nodes, el, row)
-	if r == computed.CvInitial() {
-		if custom.CpIsCustom(row) == 1 {
-			return ""
-		}
-		at, span := propname.InitialAt(row), propname.InitialLen(row)
-		var sb strings.Builder
-		for i := at; i < at+span; i++ {
-			sb.WriteByte(byte(propname.InitialChar(i)))
-		}
-		return sb.String()
+	v := d.resolver()(el, row, 0)
+	if !v.Initial {
+		return v.Text
 	}
-	if r < 0 {
+	if custom.CpIsCustom(row) == 1 {
 		return ""
 	}
-	s := d.sheets[computed.SvAt(d.style, r, computed.VfSheet())]
-	decl := computed.SvAt(d.style, r, computed.VfDecl())
-	return s.declText(decl)
+	at, span := propname.InitialAt(row), propname.InitialLen(row)
+	var sb strings.Builder
+	for i := at; i < at+span; i++ {
+		sb.WriteByte(byte(propname.InitialChar(i)))
+	}
+	return sb.String()
+}
+
+// resolver is the substitution bound to this document's arenas.
+//
+// BUILT PER CALL rather than kept, because it closes over the style arena and
+// the arena is rebuilt whenever the cascade runs. A kept one would answer
+// against a document that no longer exists, which is the kind of staleness
+// nothing would notice.
+func (d *Document) resolver() func(el, row int32, depth int) Resolved {
+	return ResolverFor(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
+		func(which, decl int32) string {
+			return d.sheets[which].declText(decl)
+		}, nil)
 }
 
 func (s *Sheet) declText(decl int32) string {

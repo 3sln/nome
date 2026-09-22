@@ -32,6 +32,7 @@ cat > "$work/doc.html" <<'HTML'
 @layer base, theme;
 @layer theme { p { color: blue } }
 @layer base { p { color: red } }
+@property --k { syntax: "<length>"; inherits: false; initial-value: 9px }
 #a .x, p > b { margin: 1px 2px; --k: 3px }
 @media print { i { color: green } }
 @media screen { u { color: teal } }
@@ -70,7 +71,19 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Print(nomeapi.New(nil).Expand(string(src)).Marshal())
+	d := nomeapi.New(nil).Expand(string(src))
+	fmt.Print(d.Marshal())
+	// AND EVERY ELEMENT'S COMPUTED VALUES, because the bundle is the
+	// ARENAS and `Value` is a rule written twice -- once in each host
+	// layer. The bundle agreeing says the kin agreed; this says the two
+	// hand-written halves agree about substitution, the fallback, the
+	// cycle, the re-check and `unset`.
+	for _, el := range d.Elements() {
+		for _, p := range []string{"width", "color", "margin-top", "--k",
+			"--gone", "font-size"} {
+			fmt.Printf("%d %s = %q\n", el, p, d.Value(el, p))
+		}
+	}
 }
 GO
 (cd "$work/go" && go run . "$work/doc.html" > "$work/go.bundle")
@@ -94,7 +107,14 @@ fn main() {
     let src = std::fs::read_to_string(path).unwrap();
     let cfg = nome_api::Config::new();
     let eng = nome_api::Engine::new(&cfg);
-    print!("{}", eng.expand(&src).marshal());
+    let mut d = eng.expand(&src);
+    print!("{}", d.marshal());
+    for el in d.elements() {
+        for p in ["width", "color", "margin-top", "--k", "--gone",
+                  "font-size"] {
+            println!("{} {} = {:?}", el, p, d.value(el, p));
+        }
+    }
 }
 RS
 ) > "$work/rust/main.rs"

@@ -212,6 +212,64 @@ pub struct Document {
     cfg: Config,
 }
 
+/// A property's computed value: the text, or its initial value.
+struct Resolved {
+    initial: bool,
+    text: String,
+}
+
+impl Resolved {
+    fn initial() -> Resolved {
+        Resolved { initial: true, text: String::new() }
+    }
+}
+
+/// Does a value mention a `var()` at all? Through `custom/var-at`, which is
+/// the same test the substitution uses — a function name is
+/// case-insensitive, so `VAR(--a)` is one.
+fn has_var(src: &str) -> bool {
+    let sb = src.as_bytes().to_vec();
+    let mut toks = port::Cells::new();
+    csstokens::css_tokenize(&mut toks, &sb);
+    // A LOCAL AND NOT AN ARGUMENT TO THE SAME CALL, which is Rust's rule:
+    // `f(&mut toks, g(&mut toks))` borrows the arena twice at once and the
+    // other three targets do not care.
+    let n = port::cells_len(&mut toks);
+    custom::var_at(&sb, &mut toks, 0, n) >= 0
+}
+
+/// A substituted value against its property's grammar. CSS Variables assumes
+/// a declaration containing a `var()` valid at parse time and syntax-checks
+/// it at computed-value time instead.
+fn check_text(row: i32, src: &str) -> i32 {
+    let sb = src.as_bytes().to_vec();
+    let mut toks = port::Cells::new();
+    csstokens::css_tokenize(&mut toks, &sb);
+    let n = port::cells_len(&mut toks);
+    values::check_value(
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &sb, &mut toks, 0, n, row,
+    )
+}
+
+/// And against a grammar NODE, which is `@property`'s question.
+fn check_node(node: i32, src: &str) -> i32 {
+    let sb = src.as_bytes().to_vec();
+    let mut toks = port::Cells::new();
+    csstokens::css_tokenize(&mut toks, &sb);
+    let n = port::cells_len(&mut toks);
+    values::check_node(
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &sb, &mut toks, 0, n, node,
+    )
+}
+
 fn cells_of(b: &[u8]) -> port::Cells {
     let mut c = port::Cells::new();
     for &x in b {
@@ -776,8 +834,13 @@ impl Document {
             .to_string()
     }
 
-    /// The specified value of a property on an element, as the CSS that was
-    /// written — or the property's initial value when nothing declared it.
+    /// The computed value of a property on an element, as CSS text — or the
+    /// property's initial value when nothing declared it.
+    ///
+    /// WITH `var()` GONE, which is what makes it a COMPUTED value rather than
+    /// a declared one. The Go half's comment is the argument; this is the
+    /// same rule written twice because the host layer is written per
+    /// language, and `bb identity` is what keeps the two honest.
     pub fn value(&mut self, el: i32, property: &str) -> String {
         let nb = property.as_bytes();
         let row = if property.starts_with("--") {
@@ -794,27 +857,190 @@ impl Document {
             }
             r
         };
+        let v = self.resolved(el, row, 0);
+        if !v.initial {
+            return v.text;
+        }
+        if custom::cp_is_custom(row) == 1 {
+            return String::new();
+        }
+        let at = propname::initial_at(row);
+        let span = propname::initial_len(row);
+        let mut s = String::new();
+        for i in at..at + span {
+            s.push(propname::initial_char(i) as u8 as char);
+        }
+        s
+    }
+
+    /// A property's computed value on an element, with `var()` gone and the
+    /// result re-checked.
+    ///
+    /// AN INVALID SUBSTITUTION IS `unset`, which CSS Variables says in those
+    /// terms: the property's inherited value if it inherits and its initial
+    /// value otherwise. Three things reach it — a cycle, a `var()` naming
+    /// nothing with no fallback, and a substitution the grammar refuses.
+    ///
+    /// NO LENGTH COERCION HERE, for the reason the Go half gives: a
+    /// registered `<length>` computes to an absolute length, which wants a
+    /// font-size chain this layer does not build.
+    fn resolved(&mut self, el: i32, row: i32, depth: i32) -> Resolved {
+        if depth > 32 {
+            return Resolved::initial();
+        }
         let r = computed::cv_specified(&mut self.style, &mut self.style_index,
                                        &mut self.cnames, &mut self.nodes,
                                        el, row);
-        if r == computed::cv_initial() {
-            if custom::cp_is_custom(row) == 1 {
-                return String::new();
-            }
-            let at = propname::initial_at(row);
-            let span = propname::initial_len(row);
-            let mut s = String::new();
-            for i in at..at + span {
-                s.push(propname::initial_char(i) as u8 as char);
-            }
-            return s;
-        }
         if r < 0 {
-            return String::new();
+            if custom::cp_is_custom(row) == 1 {
+                if let Some(t) = self.registered_initial(row) {
+                    return Resolved { initial: false, text: t };
+                }
+            }
+            return Resolved::initial();
         }
+        let at = computed::sv_at(&mut self.style, r, computed::vf_el());
         let which = computed::sv_at(&mut self.style, r, computed::vf_sheet());
         let decl = computed::sv_at(&mut self.style, r, computed::vf_decl());
-        self.decl_text(which, decl)
+        let raw = self.decl_text(which, decl);
+        if !has_var(&raw) {
+            // A REGISTERED SYNTAX IS CHECKED WHETHER OR NOT THERE WAS A
+            // `var()`: a custom property has no grammar at parse time, so
+            // this is the only place its syntax can be asked.
+            if !self.registered_ok(row, &raw) {
+                return self.unset_value(el, row, depth);
+            }
+            return Resolved { initial: false, text: raw };
+        }
+        let out = match self.substitute(at, &raw, depth) {
+            Some(t) => t,
+            None => return self.unset_value(el, row, depth),
+        };
+        if custom::cp_is_custom(row) != 1
+            && check_text(row, &out) == values::vr_invalid()
+        {
+            return self.unset_value(el, row, depth);
+        }
+        if !self.registered_ok(row, &out) {
+            return self.unset_value(el, row, depth);
+        }
+        Resolved { initial: false, text: out }
+    }
+
+    /// What a declaration invalid at computed-value time becomes.
+    fn unset_value(&mut self, el: i32, row: i32, depth: i32) -> Resolved {
+        // THE CUSTOM TEST COMES FIRST, because a custom property's key is
+        // negative and `propname/inherits` would index the property table
+        // with it.
+        if custom::cp_is_custom(row) == 1 || propname::inherits(row) == 1 {
+            let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+            if p >= 0 {
+                return self.resolved(p, row, depth + 1);
+            }
+        }
+        if custom::cp_is_custom(row) == 1 {
+            if let Some(t) = self.registered_initial(row) {
+                return Resolved { initial: false, text: t };
+            }
+        }
+        Resolved::initial()
+    }
+
+    /// A registered custom property's `initial-value`, and None when nothing
+    /// registered one — which is the guaranteed-invalid value.
+    fn registered_initial(&mut self, row: i32) -> Option<String> {
+        let i = custom::cp_index(row);
+        if i < 0 || i >= custom::cn_count(&mut self.cnames) {
+            return None;
+        }
+        let at = custom::cn_at(&mut self.cnames, i, custom::nf_init_at());
+        let span = custom::cn_at(&mut self.cnames, i, custom::nf_init_span());
+        if at < 0 || span <= 0 {
+            return None;
+        }
+        let mut s = String::new();
+        for k in 0..span {
+            s.push(port::cells_at(&mut self.ctext, at + k) as u8 as char);
+        }
+        Some(s)
+    }
+
+    /// Does a registered custom property's own syntax accept this value?
+    /// True for everything unregistered, for the universal syntax, and for a
+    /// syntax nome cannot turn into one grammar node — a cannot say and not
+    /// a refusal.
+    fn registered_ok(&mut self, row: i32, src: &str) -> bool {
+        if custom::cp_is_custom(row) != 1 {
+            return true;
+        }
+        let node = custom::cn_syntax_node(&mut self.cnames, &mut self.ctext,
+                                          row);
+        if node < 0 {
+            return true;
+        }
+        check_node(node, src) != values::vr_invalid()
+    }
+
+    /// Every `var()` in a value replaced, or None when the result is invalid
+    /// at computed-value time.
+    ///
+    /// THE DEPTH TRAVELS, which is what ends a cycle: this and `resolved`
+    /// call each other, and a substitution that started its own count at
+    /// nought would go round for ever.
+    fn substitute(&mut self, el: i32, src: &str, depth: i32) -> Option<String> {
+        if depth > 16 {
+            return None;
+        }
+        let mut cur = src.to_string();
+        loop {
+            let sb = cur.clone().into_bytes();
+            let mut toks = port::Cells::new();
+            csstokens::css_tokenize(&mut toks, &sb);
+            let n = port::cells_len(&mut toks);
+            let j = custom::var_at(&sb, &mut toks, 0, n);
+            if j < 0 {
+                return Some(cur);
+            }
+            let shut = custom::var_fallback_end(&mut toks, j, n);
+            let from = port::cells_at(&mut toks, j + 1) as usize;
+            let to = (port::cells_at(&mut toks, shut + 1)
+                      + port::cells_at(&mut toks, shut + 2)) as usize;
+            let mut rep: Option<String> = None;
+            let arg = custom::var_arg(&mut toks, j, n);
+            if arg >= 0 {
+                let at = port::cells_at(&mut toks, arg + 1) as usize;
+                let ln = port::cells_at(&mut toks, arg + 2) as usize;
+                let nb = cur[at..at + ln].as_bytes().to_vec();
+                let i = custom::cn_find(&mut self.cnames, &mut self.ctext,
+                                        &nb, 0, nb.len() as i32);
+                if i >= 0 {
+                    let v = self.resolved(el, custom::cp_key(i), depth + 1);
+                    if !v.initial {
+                        rep = Some(v.text);
+                    }
+                }
+            }
+            let rep = match rep {
+                Some(t) if !t.trim().is_empty() => t,
+                _ => {
+                    // THE FALLBACK. CSS Variables uses it when the custom
+                    // property is missing or its value is the
+                    // guaranteed-invalid one.
+                    let fb = custom::var_fallback(&mut toks, j, n);
+                    if fb < 0 {
+                        return None;
+                    }
+                    let a = port::cells_at(&mut toks, fb + 1) as usize;
+                    let b = port::cells_at(&mut toks, shut + 1) as usize;
+                    let inner = cur[a..b].trim().to_string();
+                    match self.substitute(el, &inner, depth + 1) {
+                        Some(t) => t,
+                        None => return None,
+                    }
+                }
+            };
+            cur = format!("{}{}{}", &cur[..from], rep, &cur[to..]);
+        }
     }
 
     /// What the document records about the registry it was expanded under.

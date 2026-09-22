@@ -34,6 +34,7 @@ import (
 	"nome/conds"
 	"nome/cmap"
 	"nome/dom"
+	nomeapi "nome/nome"
 	"nome/fontctx"
 	"nome/grammar"
 	"nome/metrics"
@@ -411,7 +412,7 @@ func main() {
 			}
 			return src
 		}
-		resolve := resolverFor(style, styleIndex, nodes, cnames, ctext,
+		resolve := nomeapi.ResolverFor(style, styleIndex, nodes, cnames, ctext,
 			func(which, decl int32) string {
 				return sheets[which].value(decl)
 			}, coerceType)
@@ -420,15 +421,15 @@ func main() {
 		// tokenized again before the math layer can be asked about it. A
 		// declaration with no `var()` keeps the sheet's own arenas, which is
 		// both cheaper and the proof that nothing changed for it.
-		tokensOf := func(v resolved) ([]byte, *port.Cells, int32, int32) {
-			if !v.fresh {
-				b := sheets[computed.SvAt(style, v.row, computed.VfSheet())]
-				d := computed.SvAt(style, v.row, computed.VfDecl())
+		tokensOf := func(v nomeapi.Resolved) ([]byte, *port.Cells, int32, int32) {
+			if !v.Fresh {
+				b := sheets[computed.SvAt(style, v.Row, computed.VfSheet())]
+				d := computed.SvAt(style, v.Row, computed.VfDecl())
 				return b.src, b.toks,
 					sheet.DeclAt(b.decls, d, sheet.DfValue()),
 					sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
 			}
-			nb := []byte(v.text)
+			nb := []byte(v.Text)
 			tk := port.NewCells()
 			csstokens.CssTokenize(tk, nb)
 			return nb, tk, 0, port.CellsLen(tk)
@@ -444,7 +445,7 @@ func main() {
 			}
 			fontOf[e] = base
 			v := resolve(e, fsRow, 0)
-			if v.initial {
+			if v.Initial {
 				// No declaration anywhere above: `font-size` inherits, and
 				// its initial value is the same sixteen pixels `base`
 				// already holds -- so the parent's answer stands, which is
@@ -483,14 +484,14 @@ func main() {
 			if row >= 0 {
 				got = "?no length"
 				v := resolve(el, row, 0)
-				if v.initial {
+				if v.Initial {
 					// THE PROPERTY TABLE'S OWN INITIAL VALUE, not a
 					// placeholder saying there was one. `height` is `auto`
 					// and the table is what says so, so printing it is one
 					// more thing the gate reads end to end.
 					got = initialOf(row)
 				} else {
-					ctx := ctxOf(v.at)
+					ctx := ctxOf(v.At)
 					src, tk, from, to := tokensOf(v)
 					stack := port.NewCells()
 					switch cssvalues.AbsLength(port.NewCells(),

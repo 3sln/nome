@@ -1,6 +1,6 @@
-package main
+package nome
 
-// `var()` substitution, shared by `bb computed` and `bb absolute`.
+// `var()` substitution, and the computed value of a custom property.
 //
 // SUBSTITUTION IS TEXT SURGERY AND IT IS THE HOST'S, for the D190 reason: a
 // `var()` in one sheet may name a custom property declared in another, so the
@@ -8,11 +8,13 @@ package main
 // offset into one. kin says which `var()`, what it names and where its
 // fallback is; this splices and re-tokenizes.
 //
-// ONE COPY, because the two gates ask the same question of the same arenas:
-// `bb computed` prints the substituted text and `bb absolute` computes it,
-// and a second copy would be a second set of rules about cycles and
-// fallbacks. The only thing they differ in is how to read a declaration's
-// text, so that is the parameter.
+// IN THE HOST LAYER RATHER THAN IN A HARNESS, because that is whose work it
+// is: `Document.Value` answers a computed value and cannot answer one without
+// this. `bb computed` and `bb absolute` build their own stylesheet pipelines
+// rather than a `Document`, so they copy this one file and call the same
+// functions -- one implementation, three callers, and the only thing the
+// three differ in is how to read a declaration's text and whether they can
+// coerce a length. Those are the two parameters.
 
 import (
 	"nome/computed"
@@ -83,13 +85,13 @@ func substituter(cnames, ctext *port.Cells,
 	return substitute
 }
 
-// hasVar answers whether a declaration's text contains a `var()` at all.
+// HasVar answers whether a declaration's text contains a `var()` at all.
 //
 // THROUGH `custom/var-at`, which is the same test the substitution itself
 // uses. Looking for the three letters instead would be a second rule and a
 // wrong one: a function name is case-INSENSITIVE, so `VAR(--a)` is a `var()`
 // and `width: VAR(--a)` substitutes.
-func hasVar(src string) bool {
+func HasVar(src string) bool {
 	sb := []byte(src)
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, sb)
@@ -156,24 +158,24 @@ func checkText(row int32, src string) int32 {
 		port.CellsLen(toks), row)
 }
 
-// A resolved value: a property's computed value on an element, with `var()`
+// A Resolved value: a property's computed value on an element, with `var()`
 // gone and the result re-checked.
-type resolved struct {
-	// initial: the property's initial value, and nothing else is set.
-	initial bool
-	// text: the value, with every `var()` replaced.
-	text string
-	// fresh: whether `text` differs from the sheet's own -- so a caller that
+type Resolved struct {
+	// Initial: the property's initial value, and nothing else is set.
+	Initial bool
+	// Text: the value, with every `var()` replaced.
+	Text string
+	// Fresh: whether `Text` differs from the sheet's own -- so a caller that
 	// wants TOKENS knows whether it has to make them.
-	fresh bool
-	// at: the element the winning declaration was written on, which is what
+	Fresh bool
+	// At: the element the winning declaration was written on, which is what
 	// a relative length resolves against (D209).
-	at int32
-	// row: the style row, or -1 when `initial`.
-	row int32
+	At int32
+	// Row: the style row, or -1 when `Initial`.
+	Row int32
 }
 
-// resolverFor answers a function from (element, property) to that.
+// ResolverFor answers a function from (element, property) to that.
 //
 // AN INVALID SUBSTITUTION IS `unset`, WHICH IS THE WHOLE OF THE RULE. CSS
 // Variables says a declaration invalid at computed-value time takes the
@@ -190,11 +192,11 @@ type resolved struct {
 // AND IT IS THE HOST'S, like the substitution itself. The specified-value
 // walk cannot know: substitution is text surgery across sheets, so whether a
 // declaration survives it is not a question the walk can be asked.
-func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
+func ResolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 	text func(which, decl int32) string,
 	coerce func(row, at int32, src string) string,
-) func(el, row int32, depth int) resolved {
-	var value, unset func(el, row int32, depth int) resolved
+) func(el, row int32, depth int) Resolved {
+	var value, unset func(el, row int32, depth int) Resolved
 	// THE `var()` A CUSTOM PROPERTY READS IS ITS COMPUTED VALUE, which is
 	// this same walk and not a shortcut past it. The first draft read the
 	// declaration's text straight out of the sheet, which skipped the
@@ -204,31 +206,31 @@ func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 	substitute := substituter(cnames, ctext,
 		func(el, row int32, depth int) (string, bool) {
 			v := value(el, row, depth)
-			if v.initial {
+			if v.Initial {
 				// THE GUARANTEED-INVALID VALUE, which is what an
 				// unregistered custom property's initial value is -- so a
 				// `var()` reading it takes its fallback.
 				return "", false
 			}
-			return v.text, true
+			return v.Text, true
 		})
-	value = func(el, row int32, depth int) resolved {
+	value = func(el, row int32, depth int) Resolved {
 		if depth > 32 {
-			return resolved{initial: true, row: -1}
+			return Resolved{Initial: true, Row: -1}
 		}
 		r := computed.CvSpecified(style, styleIndex, cnames, nodes, el, row)
 		if r < 0 {
 			if custom.CpIsCustom(row) == 1 {
 				if t, ok := registeredInitial(cnames, ctext, row); ok {
-					return resolved{text: t, fresh: true, at: el, row: -1}
+					return Resolved{Text: t, Fresh: true, At: el, Row: -1}
 				}
 			}
-			return resolved{initial: true, row: -1}
+			return Resolved{Initial: true, Row: -1}
 		}
 		at := computed.SvAt(style, r, computed.VfEl())
 		raw := text(computed.SvAt(style, r, computed.VfSheet()),
 			computed.SvAt(style, r, computed.VfDecl()))
-		if !hasVar(raw) {
+		if !HasVar(raw) {
 			// A REGISTERED SYNTAX IS CHECKED WHETHER OR NOT THERE WAS A
 			// `var()`. The parse-time assumption CSS Variables makes is
 			// about a PROPERTY's grammar; a registered custom property has
@@ -239,9 +241,9 @@ func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 				return unset(el, row, depth)
 			}
 			if t := coerced(coerce, row, at, raw); t != raw {
-				return resolved{text: t, fresh: true, at: at, row: r}
+				return Resolved{Text: t, Fresh: true, At: at, Row: r}
 			}
-			return resolved{text: raw, at: at, row: r}
+			return Resolved{Text: raw, At: at, Row: r}
 		}
 		// THE DEPTH TRAVELS, which is what ends a cycle: `--a: var(--b)`
 		// with `--b: var(--a)` walks value -> substitute -> value, and a
@@ -258,14 +260,14 @@ func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 		if !ok {
 			return unset(el, row, depth)
 		}
-		return resolved{text: coerced(coerce, row, at, out), fresh: true,
-			at: at, row: r}
+		return Resolved{Text: coerced(coerce, row, at, out), Fresh: true,
+			At: at, Row: r}
 	}
 	// unset is what a declaration invalid at computed-value time becomes:
 	// the property's inherited value if it inherits, its initial value
 	// otherwise -- and for a REGISTERED custom property the initial value is
 	// the one `@property` gave it.
-	unset = func(el, row int32, depth int) resolved {
+	unset = func(el, row int32, depth int) Resolved {
 		// THE CUSTOM TEST COMES FIRST, because a custom property's key is
 		// NEGATIVE and `propname/inherits` indexes the property table with
 		// it -- which reads off the front of the table rather than
@@ -277,10 +279,10 @@ func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 		}
 		if custom.CpIsCustom(row) == 1 {
 			if t, ok := registeredInitial(cnames, ctext, row); ok {
-				return resolved{text: t, fresh: true, at: el, row: -1}
+				return Resolved{Text: t, Fresh: true, At: el, Row: -1}
 			}
 		}
-		return resolved{initial: true, row: -1}
+		return Resolved{Initial: true, Row: -1}
 	}
 	return value
 }

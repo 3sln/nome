@@ -29,6 +29,7 @@ import (
 	"nome/custom"
 	"nome/conds"
 	"nome/dom"
+	nomeapi "nome/nome"
 	"nome/layers"
 	"nome/media"
 	"nome/port"
@@ -317,7 +318,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		resolve := resolverFor(style, styleIndex, nodes, cnames, ctext,
+		resolve := nomeapi.ResolverFor(style, styleIndex, nodes, cnames, ctext,
 			func(which, decl int32) string {
 				sh := sheets[which]
 				return sh.text(
@@ -336,10 +337,10 @@ func main() {
 			row := rows[k]
 			got := "?unknown property"
 			if row >= 0 || custom.CpIsCustom(row) == 1 {
-				if v := resolve(el, row, 0); v.initial {
+				if v := resolve(el, row, 0); v.Initial {
 					got = initialOf(row)
 				} else {
-					got = v.text
+					got = v.Text
 				}
 			}
 			if got == cs.Want[name] {
