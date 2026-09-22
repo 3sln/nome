@@ -555,6 +555,34 @@ public static class Media {
         }
         return -1;
     }
+    public static int KeywordCode(byte[] b, int at, int end, int row) {
+        // Which of a feature's keywords a SPELLED name is, or -1 -- the
+        // same answer `keyword-index` gives for a token, for a caller that
+        // has bytes rather than a tokenized query.
+        // 
+        // THE HOST DESCRIBING A MEDIUM IS THAT CALLER. A medium names a
+        // value by POSITION in the spec's own list, which is what keeps a
+        // keyword from being spelled on both sides -- but it left the host
+        // writing the positions, and a position typed by hand is a
+        // position that can drift from the table the moment webref
+        // reorders an alternative. So the host spells `landscape` and this
+        // answers where the spec put it.
+        int from = Mediafeatures.FeatureRows[row * 7 + FfWords()];
+        int count = Mediafeatures.FeatureRows[row * 7 + FfWordCount()];
+        int k = 0;
+        while (k < count) {
+            if (KwCmp(b, at, end, from + k) == 1) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int FeatureKind(int row) {
+        // What kind of value a feature takes, so a caller supplying one
+        // can tell a keyword from a number without a second table.
+        return Mediafeatures.FeatureRows[row * 7 + FfKind()];
+    }
     internal static int ReadValue(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int to, int row) {
         // One `<mf-value>`, in the shape the feature's kind calls for.
         // Pushes `vk a b` and answers where it ended, or -1.

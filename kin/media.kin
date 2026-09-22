@@ -465,6 +465,32 @@
           (set k (+ k 1))))
     (return -1)))
 
+(defn ^:pub ^I32 keyword-code [^Blob b ^I32 at ^I32 end ^I32 row]
+  (comment "Which of a feature's keywords a SPELLED name is, or -1 -- the")
+  (comment "same answer `keyword-index` gives for a token, for a caller that")
+  (comment "has bytes rather than a tokenized query.")
+  (comment "")
+  (comment "THE HOST DESCRIBING A MEDIUM IS THAT CALLER. A medium names a")
+  (comment "value by POSITION in the spec's own list, which is what keeps a")
+  (comment "keyword from being spelled on both sides -- but it left the host")
+  (comment "writing the positions, and a position typed by hand is a")
+  (comment "position that can drift from the table the moment webref")
+  (comment "reorders an alternative. So the host spells `landscape` and this")
+  (comment "answers where the spec put it.")
+  (let [^I32 from (feature-at 0 row (ff-words))
+        ^I32 count (feature-at 0 row (ff-word-count))
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (if (== (kw-cmp b at end (+ from k)) 1)
+            (return k))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 feature-kind [^I32 row]
+  (comment "What kind of value a feature takes, so a caller supplying one")
+  (comment "can tell a keyword from a number without a second table.")
+  (return (feature-at 0 row (ff-kind))))
+
 (defn ^I32 read-value [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 to
                        ^I32 row]
   (comment "One `<mf-value>`, in the shape the feature's kind calls for.")

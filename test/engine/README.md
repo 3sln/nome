@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 129 checks.
+`bb engine` exits non-zero on any failure. 138 checks.
 
 ## The resolve phase
 
@@ -529,6 +529,61 @@ recording a tag without its token all end in the expansion budget or the
 two-comment refusal. That is worth noticing — this mechanism is load-bearing
 enough that breaking it does not change an answer, it stops termination. The
 fourth, leaving the document's record in place, reddens one row cleanly.
+
+## The medium the engine describes
+
+`nome.media` knows thirty-eight features. The host was describing **four** —
+width, height, device-width, device-height — and filling the rest with zero.
+
+**Zero is a value, and absent is −1.** `media/feature-truth` says so in as many
+words: *a medium with no value for a feature answers −1, and every test against
+it is false rather than unknown.* Filling with zero gave a different wrong
+answer per kind — a keyword feature answered the spec's **first alternative**,
+so `(orientation: portrait)` was true on a landscape page; a boolean answered
+false, so `(color)` said a colour engine was monochrome; a length answered a
+zero-width device.
+
+| case | what it says |
+| --- | --- |
+| `the medium's width and height are the config's` | |
+| `and nome is a print medium` | |
+| `orientation follows the viewport` | derived, not defaulted |
+| `and so does the aspect ratio` | |
+| `the resolution is the config's device pixel ratio` | |
+| `a colour engine is not monochrome` | |
+| `and it runs no script` | |
+| `a page is paged` | `overflow-block` |
+| `a feature nome cannot answer is absent rather than zero` | |
+
+**One config value, one answer.** `DevicePixelRatio` is what `srcset` and
+`image-set()` choose against, and `(resolution)` had disagreed with them: a
+two-times config picked the 2× image *and* answered false to
+`(min-resolution: 2dppx)` — one number contradicting itself in one document.
+
+**And the two count it differently**, which is the part to get right. `srcset`
+holds a density at a millionth; `media/res-dppx` reads one in 1024ths of a dot
+per pixel. Handing `srcset`'s across unchanged makes a two-times device answer
+two *thousand* dots per pixel and every `min-resolution` query true — which is
+what the first fix did, and what the `3dppx` half of that row caught.
+
+**A ratio is a quotient, not a pair**, for the reason `ratio-at` gives:
+cross-multiplying two ratios at any useful scale does not fit an i32. Computed
+in int64 and narrowed once, because 800px at a sixty-fourth times a million is
+eleven digits.
+
+**A keyword is named, not numbered.** A medium supplies a keyword by its
+position in the spec's own list, which is what keeps the word from being
+spelled on both sides — but a position typed in the host would drift the moment
+webref reordered an alternative, silently. `media/keyword-code` takes the name.
+
+`scan` and `display-mode` are left **absent** deliberately: `scan` applies to
+tv and nome is not one, `display-mode` is a web app manifest's answer. Absent
+is the right answer for both, and it is the example `feature-truth`'s own
+comment uses.
+
+Six mutations, all red: absent made zero again, the density not converted,
+orientation fixed at portrait, the ratio stored as a pair, a colour engine
+claiming monochrome, and `scripting` left absent.
 
 ## What it does not cover
 

@@ -1436,6 +1436,58 @@ func main() {
 		fmt.Sprintf("%d %s", dRec.RegistryCount(), dRec.RegistryComment()),
 		"1 nome:registry x-card@v2")
 
+	// --- THE MEDIUM THE ENGINE DESCRIBES, which had described four
+	// --- features out of thirty-eight and left the rest reading ZERO --
+	// --- a VALUE, where `media/feature-truth` says absent is -1.
+	mediaSays := func(query string) string {
+		cfg := nomeapi.NewConfig()
+		cfg.ViewportWidth, cfg.ViewportHeight = 800*64, 600*64
+		cfg.DevicePixelRatio = 2 * srcset.SsOne()
+		doc := nomeapi.New(cfg).Expand(
+			`<html><head><style>p{color:red}@media ` + query +
+				`{p{color:green}}</style></head>` +
+				`<body><p id=t>hi</p></body></html>`)
+		return doc.Value(byID(doc, "t"), "color")
+	}
+	check("the medium's width and height are the config's",
+		mediaSays("(min-width: 500px)")+" "+mediaSays("(max-width: 100px)"),
+		"green red")
+	check("and nome is a print medium",
+		mediaSays("print")+" "+mediaSays("screen"), "green red")
+	// DERIVED FROM WIDTH AND HEIGHT, and an engine that answered
+	// `portrait` for an 800x600 page while answering 800 for its width
+	// would be disagreeing with itself.
+	check("orientation follows the viewport",
+		mediaSays("(orientation: landscape)")+" "+
+			mediaSays("(orientation: portrait)"), "green red")
+	check("and so does the aspect ratio",
+		mediaSays("(min-aspect-ratio: 1/1)")+" "+
+			mediaSays("(min-aspect-ratio: 2/1)"), "green red")
+	// ONE CONFIG VALUE, ONE ANSWER: `DevicePixelRatio` is what `srcset`
+	// and `image-set()` choose against, and `(resolution)` had disagreed
+	// with them -- a two-times config picked the 2x image and answered
+	// false to `(min-resolution: 2dppx)`.
+	check("the resolution is the config's device pixel ratio",
+		mediaSays("(min-resolution: 2dppx)")+" "+
+			mediaSays("(min-resolution: 3dppx)"), "green red")
+	// FACTS ABOUT THE ENGINE, each of which reads wrong as zero: a
+	// boolean zero says a colour engine is monochrome, and a keyword
+	// zero is whatever the spec happened to list first.
+	check("a colour engine is not monochrome",
+		mediaSays("(color)")+" "+mediaSays("(monochrome)"), "green red")
+	check("and it runs no script",
+		mediaSays("(scripting: none)")+" "+
+			mediaSays("(scripting: enabled)"), "green red")
+	check("a page is paged",
+		mediaSays("(overflow-block: paged)")+" "+
+			mediaSays("(overflow-block: scroll)"), "green red")
+	// AND A FEATURE NOME HAS NO ANSWER FOR IS ABSENT, not zero. `scan`
+	// applies to tv; every test against it is false, which is the example
+	// `feature-truth`'s own comment uses.
+	check("a feature nome cannot answer is absent rather than zero",
+		mediaSays("(scan: interlace)")+" "+mediaSays("(scan: progressive)"),
+		"red red")
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

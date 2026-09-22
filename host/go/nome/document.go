@@ -1824,8 +1824,18 @@ func (d *Document) buildSheet(e *Engine, s *Sheet) {
 
 func (d *Document) medium() *port.Cells {
 	c := port.NewCells()
+	// EVERY SLOT STARTS ABSENT, AND ABSENT IS -1. `media/feature-truth`
+	// says so in as many words -- "a medium with no value for a feature
+	// answers -1, and every test against it is false rather than unknown"
+	// -- and this had been filling them with ZERO, which is a VALUE.
+	//
+	// Zero is a different answer for every kind and wrong in each: a
+	// keyword feature answered the spec's FIRST alternative, so
+	// `(orientation: portrait)` was true on a landscape page; a boolean
+	// answered false, so `(color)` said a colour engine was monochrome;
+	// and a length answered a zero-width device.
 	for i := int32(0); i < media.MediaSize(); i++ {
-		port.CellsPush(c, 0)
+		port.CellsPush(c, -1)
 	}
 	set := func(name string, v int32) {
 		nb := []byte(name)
@@ -1833,10 +1843,107 @@ func (d *Document) medium() *port.Cells {
 			port.CellsSet(c, r*media.McStride(), v)
 		}
 	}
-	set("width", d.cfg.ViewportWidth)
-	set("height", d.cfg.ViewportHeight)
-	set("device-width", d.cfg.ViewportWidth)
-	set("device-height", d.cfg.ViewportHeight)
+	// A KEYWORD IS NAMED, NOT NUMBERED. A medium supplies a keyword by its
+	// POSITION in the spec's own list, which is what keeps the word from
+	// being spelled on both sides -- but a position typed here would drift
+	// the moment webref reordered an alternative, silently and in a
+	// direction nothing would notice.
+	key := func(name, word string) {
+		nb := []byte(name)
+		r := media.FeatureRow(nb, 0, int32(len(nb)))
+		if r < 0 {
+			return
+		}
+		wb := []byte(word)
+		k := media.KeywordCode(wb, 0, int32(len(wb)), r)
+		if k < 0 {
+			return
+		}
+		port.CellsSet(c, r*media.McStride(), k)
+	}
+	// A RATIO IS A QUOTIENT AND NOT A PAIR, at a millionth, for the reason
+	// `ratio-at` gives: cross-multiplying two ratios at any useful scale
+	// does not fit an i32. In int64 here and narrowed once, because
+	// 800px at a sixty-fourth times a million is eleven digits.
+	ratio := func(name string, w, h int32) {
+		if h <= 0 {
+			return
+		}
+		nb := []byte(name)
+		if r := media.FeatureRow(nb, 0, int32(len(nb))); r >= 0 {
+			q := int64(w) * 1000000 / int64(h)
+			port.CellsSet(c, r*media.McStride(), int32(q))
+		}
+	}
+	w, h := d.cfg.ViewportWidth, d.cfg.ViewportHeight
+	set("width", w)
+	set("height", h)
+	set("device-width", w)
+	set("device-height", h)
+	// DERIVED FROM THE TWO ABOVE, because they are the same fact asked a
+	// different way -- and an engine that answered `portrait` for an
+	// 800x600 page while answering 800 for its width would be disagreeing
+	// with itself.
+	ratio("aspect-ratio", w, h)
+	ratio("device-aspect-ratio", w, h)
+	if w > h {
+		key("orientation", "landscape")
+	} else {
+		key("orientation", "portrait")
+	}
+	// THE RESOLUTION IS THE CONFIG'S DEVICE PIXEL RATIO, which is the same
+	// number `srcset` and `image-set()` choose against. They had disagreed:
+	// a two-times config picked the 2x image and answered `false` to
+	// `(min-resolution: 2dppx)`, which is one config value contradicting
+	// itself in one document.
+	// AND THE TWO COUNT IT DIFFERENTLY, which is the part to get right:
+	// `srcset` holds a density at a MILLIONTH and `media/res-dppx` reads
+	// one in 1024ths of a dot per pixel, so the number has to be converted
+	// rather than passed. Handing `srcset`'s across unchanged makes a
+	// two-times device answer two THOUSAND dots per pixel, and every
+	// `min-resolution` query true.
+	dpr := d.cfg.DevicePixelRatio
+	if dpr <= 0 {
+		dpr = srcset.SsOne()
+	}
+	set("resolution", int32(int64(dpr)*1024/int64(srcset.SsOne())))
+	// WHAT NOME IS: a colour engine that paints pages and runs no script.
+	// Each of these is a fact about the engine rather than a default, and
+	// every one of them is wrong as zero -- `(color)` false says
+	// monochrome, and `(scripting)` zero is whatever the spec listed first.
+	set("color", 8)
+	set("color-index", 0)
+	set("monochrome", 0)
+	set("grid", 0)
+	set("horizontal-viewport-segments", 1)
+	set("vertical-viewport-segments", 1)
+	key("update", "none")
+	key("overflow-block", "paged")
+	key("overflow-inline", "none")
+	key("scripting", "none")
+	key("hover", "none")
+	key("any-hover", "none")
+	key("pointer", "none")
+	key("any-pointer", "none")
+	key("color-gamut", "srgb")
+	key("video-color-gamut", "srgb")
+	key("dynamic-range", "standard")
+	key("video-dynamic-range", "standard")
+	key("forced-colors", "none")
+	key("inverted-colors", "none")
+	key("environment-blending", "opaque")
+	key("nav-controls", "none")
+	key("prefers-color-scheme", "light")
+	key("ua-color-scheme", "light")
+	key("prefers-contrast", "no-preference")
+	key("prefers-reduced-data", "no-preference")
+	key("prefers-reduced-motion", "no-preference")
+	key("prefers-reduced-transparency", "no-preference")
+	// AND `scan` AND `display-mode` ARE LEFT ABSENT, deliberately: `scan`
+	// applies to tv and nome is not one, `display-mode` is a web app
+	// manifest's answer. Absent is the right answer for both and is what
+	// they now get -- every test against them is false, which is the
+	// example `feature-truth`'s own comment uses.
 	port.CellsSet(c, media.MediaTypeSlot(), media.McPrint())
 	return c
 }
