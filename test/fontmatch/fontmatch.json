@@ -1,0 +1,1094 @@
+{
+ "cases": [
+  {
+   "name": "an exact weight wins",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      300,
+      300
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      700,
+      700
+     ]
+    }
+   ],
+   "want": {
+    "weight": 400
+   },
+   "pick": 1
+  },
+  {
+   "name": "a request between 400 and 500 looks UP first, past a nearer face",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      440,
+      440
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      500,
+      500
+     ]
+    }
+   ],
+   "want": {
+    "weight": 450
+   },
+   "pick": 1
+  },
+  {
+   "name": "and up only as far as 500",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      300,
+      300
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      510,
+      510
+     ]
+    }
+   ],
+   "want": {
+    "weight": 450
+   },
+   "pick": 0
+  },
+  {
+   "name": "and up wins a tie with down",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      500,
+      500
+     ]
+    }
+   ],
+   "want": {
+    "weight": 450
+   },
+   "pick": 1
+  },
+  {
+   "name": "below 400 it looks down first, however far down",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      200,
+      200
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      360,
+      360
+     ]
+    }
+   ],
+   "want": {
+    "weight": 350
+   },
+   "pick": 0
+  },
+  {
+   "name": "and up when there is nothing below",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      500,
+      500
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      900,
+      900
+     ]
+    }
+   ],
+   "want": {
+    "weight": 350
+   },
+   "pick": 0
+  },
+  {
+   "name": "above 500 it looks up first",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      500,
+      500
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      900,
+      900
+     ]
+    }
+   ],
+   "want": {
+    "weight": 600
+   },
+   "pick": 1
+  },
+  {
+   "name": "and down when there is nothing above",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      200,
+      200
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      500,
+      500
+     ]
+    }
+   ],
+   "want": {
+    "weight": 600
+   },
+   "pick": 1
+  },
+  {
+   "name": "a range that covers the request is exact",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      100,
+      900
+     ]
+    }
+   ],
+   "want": {
+    "weight": 650
+   },
+   "pick": 1
+  },
+  {
+   "name": "an exact stretch wins",
+   "faces": [
+    {
+     "stretch": [
+      75,
+      75
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "stretch": 100
+   },
+   "pick": 1
+  },
+  {
+   "name": "at or below normal a narrower face is preferred",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      50,
+      50
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "stretch": 75
+   },
+   "pick": 1
+  },
+  {
+   "name": "above normal a wider face is preferred",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      150,
+      150
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "stretch": 125
+   },
+   "pick": 1
+  },
+  {
+   "name": "and the other side when its own is empty",
+   "faces": [
+    {
+     "stretch": [
+      150,
+      150
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      125,
+      125
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "stretch": 75
+   },
+   "pick": 1
+  },
+  {
+   "name": "italic takes an italic face",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "italic",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "style": "italic"
+   },
+   "pick": 1
+  },
+  {
+   "name": "italic falls back to a steep oblique before a shallow one",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      10,
+      10
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      30,
+      30
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "style": "italic"
+   },
+   "pick": 1
+  },
+  {
+   "name": "and to normal only when there is no oblique",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "style": "italic"
+   },
+   "pick": 0
+  },
+  {
+   "name": "normal takes a normal face",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "italic",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "style": "normal"
+   },
+   "pick": 1
+  },
+  {
+   "name": "normal prefers the least slanted oblique",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      30,
+      30
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      5,
+      5
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "style": "normal"
+   },
+   "pick": 1
+  },
+  {
+   "name": "normal prefers a positive oblique to a negative one",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      -5,
+      -5
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      8,
+      8
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "style": "normal"
+   },
+   "pick": 1
+  },
+  {
+   "name": "an oblique angle inside a range is exact",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      10,
+      40
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "style": "oblique",
+    "angle": 20
+   },
+   "pick": 1
+  },
+  {
+   "name": "a positive oblique prefers a steeper face to a shallower one",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      10,
+      10
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      35,
+      35
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "style": "oblique",
+    "angle": 20
+   },
+   "pick": 1
+  },
+  {
+   "name": "a negative oblique prefers a more negative face",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      -5,
+      -5
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "oblique",
+     "angle": [
+      -40,
+      -40
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "style": "oblique",
+    "angle": -20
+   },
+   "pick": 1
+  },
+  {
+   "name": "an oblique request takes italic over normal",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "italic",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {
+    "style": "oblique",
+    "angle": 20
+   },
+   "pick": 1
+  },
+  {
+   "name": "stretch is decided before weight",
+   "faces": [
+    {
+     "stretch": [
+      75,
+      75
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      900,
+      900
+     ]
+    }
+   ],
+   "want": {
+    "stretch": 100,
+    "weight": 400
+   },
+   "pick": 1
+  },
+  {
+   "name": "and style before weight",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "italic",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      900,
+      900
+     ]
+    }
+   ],
+   "want": {
+    "style": "italic",
+    "weight": 400
+   },
+   "pick": 1
+  },
+  {
+   "name": "a perfect weight does not rescue a wrong stretch",
+   "faces": [
+    {
+     "stretch": [
+      50,
+      50
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      100,
+      100
+     ]
+    }
+   ],
+   "want": {
+    "stretch": 100,
+    "weight": 400
+   },
+   "pick": 1
+  },
+  {
+   "name": "the first of equals wins",
+   "faces": [
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    },
+    {
+     "stretch": [
+      100,
+      100
+     ],
+     "style": "normal",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      400,
+      400
+     ]
+    }
+   ],
+   "want": {},
+   "pick": 0
+  },
+  {
+   "name": "an empty set answers nothing",
+   "faces": [],
+   "want": {},
+   "pick": -1
+  },
+  {
+   "name": "one face answers everything",
+   "faces": [
+    {
+     "stretch": [
+      50,
+      50
+     ],
+     "style": "italic",
+     "angle": [
+      0,
+      0
+     ],
+     "weight": [
+      900,
+      900
+     ]
+    }
+   ],
+   "want": {
+    "stretch": 125,
+    "style": "normal",
+    "weight": 100
+   },
+   "pick": 0
+  }
+ ]
+}

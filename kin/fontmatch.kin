@@ -1,0 +1,355 @@
+;; P2.21c: which face, given a request. CSS Fonts 4 §5.2's style matching.
+;;
+;;     @font-face { font-family: X; font-weight: 100 900 }
+;;     @font-face { font-family: X; font-weight: 400; font-style: italic }
+;;     p { font-family: X; font-weight: 600; font-style: italic }
+;;
+;; THREE SORTS IN A FIXED ORDER AND NOT ONE SCORE. Fonts 4 narrows the
+;; candidates by STRETCH, then what is left by STYLE, then what is left by
+;; WEIGHT -- so a face that is perfect on weight and wrong on stretch loses
+;; to one that is right on stretch and wrong on weight. A single weighted
+;; score would let the three trade against each other, which is exactly what
+;; the staged rule exists to prevent.
+;;
+;; EVERY DESCRIPTOR IS A RANGE, which is the Fonts 4 form and is why a
+;; variable font needs no special case: `font-weight: 100 900` is one face
+;; that answers every weight, and `font-weight: 400` is the same range with
+;; its ends equal. A matcher written for single values would need a second
+;; path for variable fonts and this one does not.
+;;
+;; THE FAMOUS RULE IS THE WEIGHT ONE, and it is not a distance: a request
+;; between 400 and 500 looks UP first, as far as 500, before it looks down.
+;; That is in the spec because 500 is the last weight a reader would call
+;; "regular", so a page asking for 450 would rather be given 500 than 300.
+(ns nome.fontmatch
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn near)
+(declarefn away)
+(declarefn stretch-rank)
+(declarefn style-rank)
+(declarefn weight-rank)
+(declarefn rank-of)
+(declarefn rank-for)
+(declarefn fc-at)
+
+;; ------------------------------------------------------------- the records
+;;
+;; One row per candidate face. The caller fills it from the `@font-face`
+;; descriptors; what is here is only what MATCHING reads, which is why there
+;; is no family and no url: the family chose the candidate set and the url is
+;; the answer, not part of the question.
+
+(defn ^:pub ^I32 fc-stride [] (return 7))
+(defn ^:pub ^I32 fc-stretch-lo [] (return 0))
+(defn ^:pub ^I32 fc-stretch-hi [] (return 1))
+;; 0 normal, 1 italic, 2 oblique. THE THREE ARE NOT A SCALE and the rank
+;; functions treat them as three cases rather than three numbers.
+(defn ^:pub ^I32 fc-style [] (return 2))
+(defn ^:pub ^I32 fc-angle-lo [] (return 3))
+(defn ^:pub ^I32 fc-angle-hi [] (return 4))
+(defn ^:pub ^I32 fc-weight-lo [] (return 5))
+(defn ^:pub ^I32 fc-weight-hi [] (return 6))
+
+(defn ^:pub ^I32 fs-normal [] (return 0))
+(defn ^:pub ^I32 fs-italic [] (return 1))
+(defn ^:pub ^I32 fs-oblique [] (return 2))
+
+;; EVERY NUMBER HERE IS AT `one`, WHICH IS THE VALUE LAYER'S SCALE AND NOT
+;; THE SPELLING. A stretch is a PERCENTAGE, and `cssvalues` stores one with
+;; its hundred already divided out -- so 100% is 1000000 and not a hundred
+;; million. A weight and an angle are plain numbers, so 400 is 400000000 and
+;; 20deg is 20000000. THE TWO CONVENTIONS IN ONE RECORD IS THE TRAP, and it
+;; is stated here because the gate found it: a harness that scaled the
+;; stretch like a number put every request above `normal`, which made the
+;; direction rule pick the wider face every time and look almost right.
+;; A weight of 1000 is a thousand million, which is the largest number this
+;; file holds and fits an i32 with room over.
+(defn ^:pub ^I32 fm-one [] (return 1000000))
+
+;; `oblique` WITH NO ANGLE IS 14 DEGREES, which Fonts 4 states outright --
+;; and `italic` is preferred to an oblique of 20 degrees or more, which is
+;; the number the style rank turns on.
+(defn ^:pub ^I32 fm-default-oblique [] (return 14000000))
+(defn ^:pub ^I32 fm-italic-like [] (return 20000000))
+
+(defn ^:pub ^I32 fc-count [^Cells faces]
+  (return (quot (cells-len faces) (fc-stride))))
+
+(defn ^I32 fc-at [^Cells faces ^I32 i ^I32 f]
+  (return (cells-at faces (+ (* i (fc-stride)) f))))
+
+(defn ^:pub ^I32 fc-add [^:mut ^Cells faces ^I32 slo ^I32 shi ^I32 style
+                         ^I32 alo ^I32 ahi ^I32 wlo ^I32 whi]
+  (let [^I32 r (fc-count faces)]
+    (cells-push faces slo)
+    (cells-push faces shi)
+    (cells-push faces style)
+    (cells-push faces alo)
+    (cells-push faces ahi)
+    (cells-push faces wlo)
+    (cells-push faces whi)
+    (return r)))
+
+;; ---------------------------------------------------------------- distance
+
+(defn ^I32 near [^I32 lo ^I32 hi ^I32 want]
+  (comment "How far `want` is from the range, and 0 when it is inside it.")
+  (if (< want lo)
+    (return (- lo want)))
+  (if (> want hi)
+    (return (- want hi)))
+  (return 0))
+
+(defn ^I32 away [^I32 v]
+  (if (< v 0)
+    (return (- 0 v)))
+  (return v))
+
+;; ------------------------------------------------------------- the sorts
+;;
+;; EACH RANK IS A TIER AND A DISTANCE, packed so that one comparison orders
+;; them: the tier says which of the spec's numbered steps the face is
+;; answered by, and the distance orders faces within a step. A tier is
+;; multiplied by a number bigger than any distance can be -- the largest
+;; distance is a thousand weights at `one`, which is a thousand million --
+;; so the pack is done as a COMPARISON and not as arithmetic, because a
+;; thousand million times two is not an i32.
+
+(defn ^I32 rank-of [^I32 tier ^I32 dist ^I32 btier ^I32 bdist]
+  (comment "1 when (tier, dist) beats (btier, bdist).")
+  (if (< tier btier)
+    (return 1))
+  (if (> tier btier)
+    (return 0))
+  (if (< dist bdist)
+    (return 1))
+  (return 0))
+
+(defn ^I32 stretch-rank [^Cells faces ^I32 i ^I32 want ^:mut ^Cells out]
+  (comment "Fonts 4 §5.2 step 1, as a tier and a distance in `out`.")
+  (comment "")
+  (comment "THE DIRECTION DEPENDS ON THE REQUEST, which is the only")
+  (comment "interesting part: a request at or below normal prefers a")
+  (comment "NARROWER face to a wider one at the same distance, and a")
+  (comment "request above normal prefers a wider one. A plain nearest")
+  (comment "would pick whichever side rounded better and look right most")
+  (comment "of the time.")
+  (let [^I32 lo (fc-at faces i (fc-stretch-lo))
+        ^I32 hi (fc-at faces i (fc-stretch-hi))
+        ^I32 d (near lo hi want)]
+    (cells-drop out 0)
+    (if (== d 0)
+      (do (cells-push out 0)
+          (cells-push out 0)
+          (return 0)))
+    (let [^:mut ^I32 below 0]
+      (if (< hi want)
+        (set below 1))
+      (if (<= want (fm-one))
+        (do (if (== below 1)
+              (cells-push out 1)
+              (cells-push out 2))
+            (cells-push out d)
+            (return 0)))
+      (if (== below 1)
+        (cells-push out 2)
+        (cells-push out 1))
+      (cells-push out d)
+      (return 0))))
+
+(defn ^I32 style-rank [^Cells faces ^I32 i ^I32 want ^I32 angle
+                       ^:mut ^Cells out]
+  (comment "Fonts 4 §5.2 step 2. Three requests and three kinds of face,")
+  (comment "which is nine cases and not a scale -- `italic` is not")
+  (comment "`oblique` with a particular angle, even though it LOOKS like")
+  (comment "one, because a font says which it is and the matcher believes")
+  (comment "it.")
+  (let [^I32 kind (fc-at faces i (fc-style))
+        ^I32 lo (fc-at faces i (fc-angle-lo))
+        ^I32 hi (fc-at faces i (fc-angle-hi))]
+    (cells-drop out 0)
+    (comment "A REQUEST FOR ITALIC: italic, then oblique that reaches 20")
+    (comment "degrees or more, then any other oblique, then normal.")
+    (if (== want (fs-italic))
+      (do (if (== kind (fs-italic))
+            (do (cells-push out 0) (cells-push out 0) (return 0)))
+          (if (== kind (fs-oblique))
+            (do (if (>= hi (fm-italic-like))
+                  (do (cells-push out 1)
+                      (cells-push out (near lo hi (fm-italic-like))))
+                  (do (cells-push out 2)
+                      (cells-push out (- (fm-italic-like) hi))))
+                (return 0)))
+          (cells-push out 3)
+          (cells-push out 0)
+          (return 0)))
+    (comment "A REQUEST FOR NORMAL: normal, then oblique at or above zero")
+    (comment "closest to it, then oblique below zero, then italic. An")
+    (comment "upright face is wanted, so the least slanted slant wins.")
+    (if (== want (fs-normal))
+      (do (if (== kind (fs-normal))
+            (do (cells-push out 0) (cells-push out 0) (return 0)))
+          (if (== kind (fs-oblique))
+            (do (if (>= hi 0)
+                  (do (cells-push out 1) (cells-push out (near lo hi 0)))
+                  (do (cells-push out 2) (cells-push out (away hi))))
+                (return 0)))
+          (cells-push out 3)
+          (cells-push out 0)
+          (return 0)))
+    (comment "A REQUEST FOR AN OBLIQUE ANGLE: a face whose range holds it,")
+    (comment "then obliques on the FAR side of zero-ward, then the other")
+    (comment "side, then italic, then normal. The preferred side flips")
+    (comment "with the sign of the request, for stretch's reason.")
+    (if (== kind (fs-oblique))
+      (do (let [^I32 d (near lo hi angle)]
+            (if (== d 0)
+              (do (cells-push out 0) (cells-push out 0) (return 0)))
+            (let [^:mut ^I32 below 0]
+              (if (< hi angle)
+                (set below 1))
+              (if (>= angle 0)
+                (do (if (== below 1)
+                      (cells-push out 2)
+                      (cells-push out 1))
+                    (cells-push out d)
+                    (return 0)))
+              (if (== below 1)
+                (cells-push out 1)
+                (cells-push out 2))
+              (cells-push out d)
+              (return 0)))))
+    (if (== kind (fs-italic))
+      (do (cells-push out 3) (cells-push out 0) (return 0)))
+    (cells-push out 4)
+    (cells-push out 0)
+    (return 0)))
+
+(defn ^I32 weight-rank [^Cells faces ^I32 i ^I32 want ^:mut ^Cells out]
+  (comment "Fonts 4 §5.2 step 3, and the one everybody quotes.")
+  (comment "")
+  (comment "A REQUEST BETWEEN 400 AND 500 LOOKS UP FIRST, as far as 500,")
+  (comment "and only then down. That is not a distance and no tidying")
+  (comment "will make it one: 500 is the last weight a reader would call")
+  (comment "regular, so a page asking for 450 would rather be handed 500")
+  (comment "than 300 even though 300 is nearer. Below 400 and above 500")
+  (comment "the rule IS a distance, with the preferred side away from the")
+  (comment "middle.")
+  (let [^I32 lo (fc-at faces i (fc-weight-lo))
+        ^I32 hi (fc-at faces i (fc-weight-hi))
+        ^I32 d (near lo hi want)
+        ^I32 four (* 400 (fm-one))
+        ^I32 five (* 500 (fm-one))]
+    (cells-drop out 0)
+    (if (== d 0)
+      (do (cells-push out 0) (cells-push out 0) (return 0)))
+    (let [^:mut ^I32 below 0]
+      (if (< hi want)
+        (set below 1))
+      (if (>= want four)
+        (if (<= want five)
+          (do (if (== below 1)
+                (do (cells-push out 2) (cells-push out d) (return 0)))
+              (if (<= lo five)
+                (do (cells-push out 1) (cells-push out d) (return 0)))
+              (cells-push out 3)
+              (cells-push out d)
+              (return 0))))
+      (if (< want four)
+        (do (if (== below 1)
+              (cells-push out 1)
+              (cells-push out 2))
+            (cells-push out d)
+            (return 0)))
+      (if (== below 1)
+        (cells-push out 2)
+        (cells-push out 1))
+      (cells-push out d)
+      (return 0))))
+
+;; ------------------------------------------------------------- the answer
+
+(defn ^I32 rank-for [^Cells faces ^I32 i ^I32 pass ^I32 stretch ^I32 style
+                     ^I32 angle ^I32 weight ^:mut ^Cells out]
+  (comment "Which sort a pass is. Three functions and a number rather than")
+  (comment "three loops, so that the narrowing below is written once.")
+  (if (== pass 0)
+    (return (stretch-rank faces i stretch out)))
+  (if (== pass 1)
+    (return (style-rank faces i style angle out)))
+  (return (weight-rank faces i weight out)))
+
+(defn ^:pub ^I32 fm-pick [^Cells faces ^I32 stretch ^I32 style ^I32 angle
+                          ^I32 weight ^:mut ^Cells work ^:mut ^Cells rank]
+  (comment "Which face answers the request, or -1 for an empty set.")
+  (comment "")
+  (comment "THREE PASSES AND NOT THREE SORT KEYS, which is what makes it")
+  (comment "the spec's algorithm rather than an ordering that usually")
+  (comment "agrees with it: each pass finds the best rank and DROPS every")
+  (comment "face that did not reach it, so the next sort only ever sees")
+  (comment "faces the previous one could not tell apart. A face that is")
+  (comment "perfect on weight and wrong on stretch is gone before weight")
+  (comment "is ever asked about.")
+  (comment "")
+  (comment "AND THE FIRST OF EQUALS WINS, which is the order the CALLER")
+  (comment "filled the arena in. Fonts 4 says the LAST `@font-face` with a")
+  (comment "given family wins a tie, so a caller that wants that fills the")
+  (comment "arena backwards -- this file does not know what a family is,")
+  (comment "and inventing one here would put the tie-break in the wrong")
+  (comment "place to be audited.")
+  (comment "")
+  (comment "`work` IS A FLAG PER FACE and `rank` is two cells. Both are")
+  (comment "the caller's arenas for kin's usual reason: this cannot")
+  (comment "allocate.")
+  (let [^I32 n (fc-count faces)]
+    (if (== n 0)
+      (return -1))
+    (cells-drop work 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (cells-push work 1)
+            (set i (+ i 1)))))
+    (let [^:mut ^I32 pass 0]
+      (while (< pass 3)
+        (do (let [^:mut ^I32 btier -1
+                  ^:mut ^I32 bdist 0
+                  ^:mut ^I32 j 0]
+              (while (< j n)
+                (do (if (== (cells-at work j) 1)
+                      (do (rank-for faces j pass stretch style angle weight
+                                    rank)
+                          (let [^I32 t (cells-at rank 0)
+                                ^I32 d (cells-at rank 1)]
+                            (if (< btier 0)
+                              (do (set btier t)
+                                  (set bdist d)))
+                            (if (>= btier 0)
+                              (if (== (rank-of t d btier bdist) 1)
+                                (do (set btier t)
+                                    (set bdist d)))))))
+                    (set j (+ j 1))))
+              (set j 0)
+              (while (< j n)
+                (do (if (== (cells-at work j) 1)
+                      (do (rank-for faces j pass stretch style angle weight
+                                    rank)
+                          (let [^I32 t (cells-at rank 0)
+                                ^I32 d (cells-at rank 1)]
+                            (if (!= t btier)
+                              (cells-set work j 0))
+                            (if (== t btier)
+                              (if (!= d bdist)
+                                (cells-set work j 0))))))
+                    (set j (+ j 1)))))
+            (set pass (+ pass 1)))))
+    (let [^:mut ^I32 j 0]
+      (while (< j n)
+        (do (if (== (cells-at work j) 1)
+              (return j))
+            (set j (+ j 1)))))
+    (return -1)))
