@@ -38,9 +38,10 @@ import sys
 #
 #   hints     presentational hints, which are an attribute-to-declaration
 #             mapping per element and not a stylesheet at all
-#   quirks    the document's quirks mode, which `nome.tree` decides into
-#             `st-doc-quirks` -- a PARSER state cell that no node field
-#             preserves, so nothing downstream can ask it
+#   quirks    the document's quirks mode. A SECOND SHEET, not a declined
+#             one: the blocks are ordinary CSS and the condition is one
+#             bit, so they go out beside the first and a host adds them
+#             when `nome.tree` says the document is in quirks mode
 #   encoding  conditional on the document's character encoding, which nome
 #             records nowhere: `encoding` in `nome.tree` is MathML's attribute
 #   shadow    a user-agent shadow tree's scoped sheet; nome attaches no
@@ -114,6 +115,7 @@ def main():
 
     counts = {}
     taken = []
+    quirks = []
     for (cat, phrase), m in zip(BLOCKS, blocks):
         line = src[: m.start()].count("\n") + 1
         lead = re.sub(r"\s+", " ", flatten(src[max(0, m.start() - LEAD):m.start()]))
@@ -122,6 +124,8 @@ def main():
         counts[cat] = counts.get(cat, 0) + 1
         if cat == "ua":
             taken.append(flatten(m.group(1)))
+        if cat == "quirks":
+            quirks.append(flatten(m.group(1)))
 
     # EVERY BLOCK REPEATS THE NAMESPACE PROLOGUE, because every block in the
     # spec has to stand alone. One sheet needs it once. Keeping all nineteen
@@ -129,9 +133,16 @@ def main():
     body = "\n".join(l for l in "\n".join(taken).splitlines() if l.strip() != NS)
     css = NS + "\n" + body.strip() + "\n"
 
+    qbody = "\n".join(l for l in "\n".join(quirks).splitlines()
+                      if l.strip() != NS)
+    qcss = NS + "\n" + qbody.strip() + "\n"
+
     bs = css.encode("utf-8")
+    qs = qcss.encode("utf-8")
     order = " ".join(f"{k} {counts[k]}" for k in sorted(counts))
-    print(f"uasheet: {len(bs)} bytes from {counts['ua']} blocks; {order}", file=sys.stderr)
+    print(f"uasheet: {len(bs)} bytes from {counts['ua']} blocks, "
+          f"{len(qs)} from {counts['quirks']} quirks blocks; {order}",
+          file=sys.stderr)
 
     out = sys.stdout
     out.write(f""";; HTML's user-agent stylesheet -- {len(bs)} bytes from {counts['ua']} of the
@@ -162,6 +173,24 @@ def main():
     out.write("""
   :accessors {^I32 ua-sheet-len [^I32 ignored]
               ^I32 ua-sheet-byte [^I32 ignored ^I32 i]})
+
+;; AND THE QUIRKS BLOCKS, a sheet of their own. They are ordinary CSS and
+;; the condition is one bit -- `nome.tree` decides it into `st-doc-quirks`
+;; while parsing -- so they travel beside the first sheet and a host adds
+;; them at the same origin when the document is in quirks mode. A second
+;; sheet rather than a flag on the first, because that is what a condition
+;; on a whole block IS, and because a host that never asks gets exactly the
+;; standards-mode cascade.
+(defdata ^:pub quirks-sheet-bytes
+  :emitter kin.lang/flat-array
+  :data [""")
+    for i in range(0, len(qs), 16):
+        pad = "" if i == 0 else "         "
+        out.write(pad + " ".join(str(b) for b in qs[i:i + 16]))
+        out.write("]" if i + 16 >= len(qs) else "\n")
+    out.write("""
+  :accessors {^I32 quirks-sheet-len [^I32 ignored]
+              ^I32 quirks-sheet-byte [^I32 ignored ^I32 i]})
 """)
 
 

@@ -31,7 +31,7 @@ belong in a sheet every document gets — the section holds six kinds of CSS:
 | --- | --- | --- |
 | `ua` | 19 | the sheet |
 | `hints` | 6 | presentational hints — an attribute-to-declaration mapping per element, not a stylesheet |
-| `quirks` | 5 | conditional on the document's quirks mode |
+| `quirks` | 5 | **taken**, as a second sheet — see below |
 | `select` | 6 | scoped to `<select>`'s user-agent shadow tree, and conditional on an appearance mode |
 | `shadow` | 1 | `<details>`'s user-agent shadow tree |
 | `encoding` | 1 | conditional on the document's character encoding being ISO-8859-8 |
@@ -40,8 +40,15 @@ Each deferral has a cause readable off the code:
 
 - **hints.** There is no attribute-to-hint mapping anywhere in `kin/`. It is
   a mechanism and not a sheet, and it belongs with the other mechanisms.
-- **quirks.** `nome.tree` decides the document's quirks mode into
-  `st-doc-quirks` — a **parser state cell**. No node field preserves it, so
+- **quirks — TAKEN.** `nome.tree` decides the document's quirks mode into
+  `st-doc-quirks`, a **parser state cell**, and the arena that holds it is one
+  `tree/build` already fills for its caller. Every caller handed it a fresh
+  one and dropped it; keeping it is the whole of what was missing, and no node
+  field was needed. The five blocks are 578 bytes and go out as a second
+  sheet, which a host adds at the same origin when the document is in quirks
+  mode. `bb engine` gates all five. The paragraph below is what the entry used
+  to say, kept because the reasoning it gives is the one that turned out to be
+  wrong: no node field preserves it, so
   nothing downstream can ask. The roadmap has the item; the sheet is ready
   the day the answer survives parsing.
 - **select** and **shadow.** nome attaches no user-agent shadow trees;

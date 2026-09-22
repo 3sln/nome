@@ -21,7 +21,8 @@
 (ns nome.ua
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-push]]
-            [nome.uasheet :refer [ua-sheet-len ua-sheet-byte]]
+            [nome.uasheet :refer [ua-sheet-len ua-sheet-byte
+                                  quirks-sheet-len quirks-sheet-byte]]
             [kin.lang :refer [defn return let set while comment do + <]]))
 
 (defn ^:pub ^I32 ua-fill [^:mut ^Cells out]
@@ -37,5 +38,26 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (cells-push out (ua-sheet-byte 0 i))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 quirks-fill [^:mut ^Cells out]
+  (comment "The same door for the QUIRKS blocks -- HTML's rendering section")
+  (comment "holds five of them, and they are ordinary CSS whose only")
+  (comment "condition is one bit.")
+  (comment "")
+  (comment "A SECOND SHEET RATHER THAN A FLAG ON THE FIRST, because a")
+  (comment "condition on a whole block IS a second sheet: a host in")
+  (comment "standards mode never asks and gets exactly the cascade it had,")
+  (comment "and one in quirks mode adds these at the SAME origin, after,")
+  (comment "so they win on order of appearance where they overlap.")
+  (comment "")
+  (comment "`nome.tree` DECIDES THE BIT WHILE PARSING, into `st-doc-quirks`")
+  (comment "-- which is a cell in the parser state the host already owns,")
+  (comment "so nothing new has to travel for a host to ask.")
+  (let [^I32 n (quirks-sheet-len 0)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (quirks-sheet-byte 0 i))
           (set i (+ i 1))))
     (return n)))

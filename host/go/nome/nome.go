@@ -547,6 +547,27 @@ func UserAgentSheet() string {
 	return string(b)
 }
 
+// QuirksSheet is the five blocks of HTML's rendering section that apply only
+// in quirks mode, as CSS text.
+//
+// A SECOND SHEET RATHER THAN A FLAG ON THE FIRST, because a condition on a
+// whole block is what a second sheet IS: a standards-mode document never sees
+// these at all, and a quirks-mode one gets them at the same origin after the
+// sheet they qualify. Whether after matters is unobservable today -- the two
+// never declare one property on one element at one specificity -- and
+// `test/engine/README.md` says so rather than claiming a row proves it.
+// Exported for the same reason `UserAgentSheet` is: an embedder replacing
+// either wants to read it first.
+func QuirksSheet() string {
+	cs := port.NewCells()
+	n := ua.QuirksFill(cs)
+	b := make([]byte, n)
+	for i := int32(0); i < n; i++ {
+		b[i] = byte(port.CellsAt(cs, i))
+	}
+	return string(b)
+}
+
 // Expander registers one, with an optional version token.
 //
 //	config.Expander("x-card", fn)          // never reported stale

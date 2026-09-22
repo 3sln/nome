@@ -25,3 +25,26 @@ func UaFill(out *port.Cells) int32 {
 	}
 	return n
 }
+
+func QuirksFill(out *port.Cells) int32 {
+	// The same door for the QUIRKS blocks -- HTML's rendering section
+	// holds five of them, and they are ordinary CSS whose only
+	// condition is one bit.
+	//
+	// A SECOND SHEET RATHER THAN A FLAG ON THE FIRST, because a
+	// condition on a whole block IS a second sheet: a host in
+	// standards mode never asks and gets exactly the cascade it had,
+	// and one in quirks mode adds these at the SAME origin, after,
+	// so they win on order of appearance where they overlap.
+	//
+	// `nome.tree` DECIDES THE BIT WHILE PARSING, into `st-doc-quirks`
+	// -- which is a cell in the parser state the host already owns,
+	// so nothing new has to travel for a host to ask.
+	var n int32 = 578
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, uasheet.QuirksSheetBytes[i])
+		i += 1
+	}
+	return n
+}

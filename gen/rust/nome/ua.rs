@@ -20,3 +20,25 @@ pub fn ua_fill(mut out: &mut crate::port::Cells) -> i32 {
     }
     return n;
 }
+pub fn quirks_fill(mut out: &mut crate::port::Cells) -> i32 {
+    // The same door for the QUIRKS blocks -- HTML's rendering section
+    // holds five of them, and they are ordinary CSS whose only
+    // condition is one bit.
+    // 
+    // A SECOND SHEET RATHER THAN A FLAG ON THE FIRST, because a
+    // condition on a whole block IS a second sheet: a host in
+    // standards mode never asks and gets exactly the cascade it had,
+    // and one in quirks mode adds these at the SAME origin, after,
+    // so they win on order of appearance where they overlap.
+    // 
+    // `nome.tree` DECIDES THE BIT WHILE PARSING, into `st-doc-quirks`
+    // -- which is a cell in the parser state the host already owns,
+    // so nothing new has to travel for a host to ask.
+    let n: i32 = 578;
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(out, QUIRKS_SHEET_BYTES[(i) as usize]);
+        i += 1;
+    }
+    return n;
+}

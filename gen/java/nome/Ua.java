@@ -22,4 +22,26 @@ public final class Ua {
         }
         return n;
     }
+    public static int quirksFill(nome.Port.Cells out) {
+        // The same door for the QUIRKS blocks -- HTML's rendering section
+        // holds five of them, and they are ordinary CSS whose only
+        // condition is one bit.
+        // 
+        // A SECOND SHEET RATHER THAN A FLAG ON THE FIRST, because a
+        // condition on a whole block IS a second sheet: a host in
+        // standards mode never asks and gets exactly the cascade it had,
+        // and one in quirks mode adds these at the SAME origin, after,
+        // so they win on order of appearance where they overlap.
+        // 
+        // `nome.tree` DECIDES THE BIT WHILE PARSING, into `st-doc-quirks`
+        // -- which is a cell in the parser state the host already owns,
+        // so nothing new has to travel for a host to ask.
+        int n = 578;
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(out, Uasheet.QUIRKS_SHEET_BYTES[i]);
+            i += 1;
+        }
+        return n;
+    }
 }

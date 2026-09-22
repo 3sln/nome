@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 138 checks.
+`bb engine` exits non-zero on any failure. 143 checks.
 
 ## The resolve phase
 
@@ -584,6 +584,43 @@ comment uses.
 Six mutations, all red: absent made zero again, the density not converted,
 orientation fixed at portrait, the ratio stored as a pair, a colour engine
 claiming monochrome, and `scripting` left absent.
+
+## Quirks mode
+
+HTML's rendering section makes five blocks of CSS conditional on the
+document's quirks mode, and `kin/scripts/uasheet.py` had been classifying and
+declining them because "nothing downstream can ask it". `nome.tree` decides
+quirks mode while parsing and writes it into `st-doc-quirks` — **a cell in the
+parser state arena**, which every caller handed `Build` fresh and then dropped
+on the floor. Keeping the arena is the whole of what was missing; no node
+field was needed.
+
+| case | what it says |
+| --- | --- |
+| `a doctype-less document is in quirks mode and a doctype is not` | |
+| `the quirks sheet gives a form its bottom margin` | |
+| `and a bare list item its inside marker` | |
+| `and stops a table inheriting its parent's weight` | the biggest block, seven declarations |
+| `and an aligned image its margin` | |
+
+Each row is **the same document twice**, differing only by the doctype, so
+what it measures is the sheet and not the markup.
+
+**A second sheet rather than a flag on the first**, because a condition on a
+whole block is what a second sheet is: a standards-mode document never sees
+these at all, and a quirks-mode one gets them at the same origin after the
+sheet they qualify.
+
+**Whether "after" matters is unobservable today**, and that was measured
+rather than assumed — moving the quirks sheet above the config's sheets
+changes no row, because the five blocks and the sheet they qualify never
+declare one property on one element at one specificity. It is written this way
+because the quirks blocks are the qualification and order of appearance is
+what would decide a collision; the day one collides, a row will have to say
+which wins.
+
+Four mutations, three red: the parser state thrown away again, the sheet never
+added, the sheet always added. The fourth is the ordering above.
 
 ## What it does not cover
 

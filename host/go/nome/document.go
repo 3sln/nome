@@ -98,6 +98,9 @@ type Document struct {
 	// this run, in the order it was taken -- SPEC §2.0.2's lifecycle. It
 	// is swept in reverse when the run ends.
 	acquired []*acquisition
+	// quirks is whether `nome.tree` put the document in quirks mode --
+	// HTML's rendering section has five blocks conditional on it.
+	quirks bool
 	// was is what the document RECORDED it was expanded under, read
 	// before this engine's own registry comment replaced it.
 	was *port.Cells
@@ -267,8 +270,15 @@ func (e *Engine) Expand(source string) *Document {
 		cssDensity: map[imgKey]int32{},
 		faceByURL:  map[string]*Face{},
 	}
+	// THE PARSER STATE IS KEPT, not thrown away. `nome.tree` decides the
+	// document's quirks mode while parsing and writes it into
+	// `st-doc-quirks` -- a cell in this arena -- and every caller until now
+	// handed `Build` a fresh one and dropped it on the floor, which is why
+	// five blocks of HTML's rendering section had nothing to ask.
+	st := port.NewCells()
 	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells())
+		st, port.NewCells(), port.NewCells())
+	d.quirks = port.CellsAt(st, tree.StDocQuirks()) == 1
 	// THE DOCUMENT'S OWN RECORD, READ AND THEN REPLACED. Everything the
 	// staleness rule does depends on this being the comment the DOCUMENT
 	// arrived with and not the one this engine just prepended.
@@ -287,6 +297,20 @@ func (e *Engine) Expand(source string) *Document {
 	// cascade before the document's own and loses to it on origin.
 	for _, cs := range e.cfg.sheets {
 		d.addSheet(e, []byte(cs.css), cs.origin, 0)
+	}
+	// AND THE QUIRKS BLOCKS AFTER THEM, at the same origin. A
+	// standards-mode document never sees them at all, which is what makes
+	// this a second sheet rather than a flag on the first.
+	//
+	// AFTER RATHER THAN BEFORE IS UNOBSERVABLE TODAY, and that was
+	// measured rather than assumed: moving this above the loop changes no
+	// row, because the five quirks blocks and the sheet they qualify never
+	// declare one property on one element at one specificity. It is
+	// written this way because the quirks blocks are the qualification --
+	// order of appearance is what would decide if they ever did collide --
+	// and the day one does, a row will have to say which wins.
+	if d.quirks {
+		d.addSheet(e, []byte(QuirksSheet()), 0, 0)
 	}
 	e.collectSheets(d)
 	e.cascade(d)
@@ -406,6 +430,11 @@ func (e *Engine) definedRegistry(d *Document) *port.Cells {
 	registry.RegUnion(reg, d.Text, d.recordedRegistry())
 	return reg
 }
+
+// Quirks is whether the document is in quirks mode -- what `nome.tree`
+// decided while parsing, which HTML's rendering section makes five blocks of
+// CSS conditional on.
+func (d *Document) Quirks() bool { return d.quirks }
 
 // RegistryCount is how many registry comments the document carries. One is
 // the only right answer for a document nome produced; SPEC §2.0.1 makes two

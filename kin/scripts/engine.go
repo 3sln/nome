@@ -1488,6 +1488,41 @@ func main() {
 		mediaSays("(scan: interlace)")+" "+mediaSays("(scan: progressive)"),
 		"red red")
 
+	// --- QUIRKS MODE, which HTML's rendering section makes five blocks of
+	// --- CSS conditional on -- and which `nome.tree` had been deciding
+	// --- into a parser state cell every caller threw away.
+	quirksOf := func(src, id, prop string) string {
+		doc := nomeapi.New(nomeapi.NewConfig()).Expand(src)
+		return doc.Value(byID(doc, id), prop)
+	}
+	const qBody = `<body><li id=bare>x</li><form id=f></form>` +
+		`<img id=i align=left><b><table id=tb></table></b></body>`
+	std := `<!DOCTYPE html><html>` + qBody + `</html>`
+	qks := `<html>` + qBody + `</html>`
+	check("a doctype-less document is in quirks mode and a doctype is not",
+		fmt.Sprint(nomeapi.New(nomeapi.NewConfig()).Expand(qks).Quirks(),
+			nomeapi.New(nomeapi.NewConfig()).Expand(std).Quirks()),
+		"true false")
+	// EACH ROW IS THE SAME DOCUMENT TWICE, differing only by the doctype,
+	// so what it measures is the sheet and not the markup.
+	check("the quirks sheet gives a form its bottom margin",
+		quirksOf(qks, "f", "margin-block-end")+" / "+
+			quirksOf(std, "f", "margin-block-end"), "1em / 0")
+	check("and a bare list item its inside marker",
+		quirksOf(qks, "bare", "list-style-position")+" / "+
+			quirksOf(std, "bare", "list-style-position"),
+		"inside / outside")
+	// THE `table` BLOCK IS THE BIGGEST OF THE FIVE, seven declarations,
+	// and what it does is stop a table INHERITING: in quirks a table
+	// inside a `<b>` is not bold, because the block sets `font-weight`
+	// back to its initial value.
+	check("and stops a table inheriting its parent's weight",
+		quirksOf(qks, "tb", "font-weight")+" / "+
+			quirksOf(std, "tb", "font-weight"), "normal / bolder")
+	check("and an aligned image its margin",
+		quirksOf(qks, "i", "margin-right")+" / "+
+			quirksOf(std, "i", "margin-right"), "3px / 0")
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
