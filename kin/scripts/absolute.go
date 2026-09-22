@@ -92,6 +92,13 @@ func num(v int32) string {
 	return fmt.Sprintf("%s%d.%06d", neg, v/1000000, v%1000000)
 }
 
+// deg prints an angle, which the math layer carries in DEGREES at a
+// millionth -- the same scale a bare number is at, because `angle-degrees` is
+// what a hue off a token is already measured in.
+func deg(v int32) string {
+	return num(v) + "deg"
+}
+
 type built struct {
 	src   []byte
 	rules *port.Cells
@@ -372,7 +379,7 @@ func main() {
 		// reads it through a `var()` re-parses a value with no relative
 		// units left in it.
 		//
-		// FIVE OF THE FIFTEEN TYPES, and the rest are left as specified --
+		// SIX OF THE FIFTEEN TYPES, and the rest are left as specified --
 		// which is correct for `<custom-ident>` and `<string>`, and is a
 		// stated gap for the others. Answering `?no length` inside a
 		// substitution would be worse than leaving the text alone.
@@ -399,7 +406,8 @@ func main() {
 			if t != grammar.ApiTyLength() &&
 				t != grammar.ApiTyLengthPercentage() &&
 				t != grammar.ApiTyNumber() &&
-				t != grammar.ApiTyInteger() {
+				t != grammar.ApiTyInteger() &&
+				t != grammar.ApiTyAngle() {
 				return src
 			}
 			stack := port.NewCells()
@@ -409,6 +417,8 @@ func main() {
 				return px(cssvalues.MathValue(stack))
 			case cssvalues.EvNumber():
 				return num(cssvalues.MathValue(stack))
+			case cssvalues.EvAngle():
+				return deg(cssvalues.MathValue(stack))
 			}
 			return src
 		}
@@ -501,6 +511,15 @@ func main() {
 						got = px(cssvalues.MathValue(stack))
 					case cssvalues.EvNumber():
 						got = num(cssvalues.MathValue(stack))
+					case cssvalues.EvAngle():
+						// AND AN ANGLE, which the gate can print for the
+						// same reason it prints a number: the math layer
+						// answers one and a property that takes one is a
+						// property this can then be asked about. It is
+						// what makes a registered `<angle>` observable --
+						// `hsl()` cannot take a `calc()` hue, so a colour
+						// is no use for looking at one.
+						got = deg(cssvalues.MathValue(stack))
 					default:
 						// NOT A LENGTH IS NOT NOTHING. A colour reached
 						// through the cascade resolves against THE

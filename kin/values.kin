@@ -33,7 +33,8 @@
             [nome.cssvalues :refer [one number-value unit-kind lk-none
                                     parse-math-range eval-math math-value ctx-size
                                     cx-basis
-                                    ev-number ev-length cx-basis-ok]]
+                                    ev-number ev-length ev-angle
+                                    cx-basis-ok]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem]]))
 
@@ -801,15 +802,30 @@
 
 (defn ^I32 math-kind-of [^I32 code]
   (comment "What a math function would have to produce for this terminal:")
-  (comment "1 a number, 2 a length. 0 for a terminal no math function can")
-  (comment "stand in for.")
+  (comment "1 a number, 2 a length, 3 a percentage, 5 a length-percentage,")
+  (comment "6 an angle. 0 for a terminal no math function can stand in for.")
+  (comment "")
+  (comment "AN ANGLE IS ITS OWN KIND AND WAS NOT, which refused every")
+  (comment "`calc()` an angle could come out of: `rotate: calc(45deg * 1)`")
+  (comment "was invalid, because `<angle>` said it wanted a LENGTH and")
+  (comment "`math-type` never answers length for an angle. It also accepted")
+  (comment "`rotate: calc(45px)`, which is the same mistake from the other")
+  (comment "side.")
+  (comment "")
+  (comment "TIME, RESOLUTION, FREQUENCY AND FLEX ARE STILL LENGTHS HERE,")
+  (comment "and that is a stated gap rather than an oversight: the math")
+  (comment "layer has no SORT for them -- `eval-math` answers number,")
+  (comment "length, percentage or angle -- so there is nothing for them to")
+  (comment "be told apart by. `transition-duration: calc(1s * 2)` is")
+  (comment "accepted as though a second were a pixel, which is too")
+  (comment "permissive in a way nothing yet notices. The sorts are P2.11's.")
   (if (== code (tm-number)) (return 1))
   (if (== code (tm-integer)) (return 1))
   (if (== code (tm-number-token)) (return 1))
   (if (== code (tm-percentage)) (return 3))
   (if (== code (tm-length-percentage)) (return 5))
   (if (== code (tm-length)) (return 2))
-  (if (== code (tm-angle)) (return 2))
+  (if (== code (tm-angle)) (return 6))
   (if (== code (tm-time)) (return 2))
   (if (== code (tm-resolution)) (return 2))
   (if (== code (tm-frequency)) (return 2))
@@ -832,9 +848,9 @@
 (defn ^I32 math-type [^Blob b ^Cells toks ^I32 t ^I32 e ^:mut ^Cells mprog
                       ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx]
   (comment "1 if the component value is a math function producing a number,")
-  (comment "2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 0")
-  (comment "otherwise. The value layer answers it; nothing here has to know")
-  (comment "what `clamp` means.")
+  (comment "2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 6 if")
+  (comment "an angle, 0 otherwise. The value layer answers it; nothing here")
+  (comment "has to know what `clamp` means.")
   (comment "")
   (comment "THE THIRD ANSWER IS WHAT TELLS `<length>` FROM `<percentage>`.")
   (comment "`calc(40% + 50px)` is a length and `tab-size` takes a length and")
@@ -851,6 +867,7 @@
   (let [^I32 plain (eval-math mstack mprog mctx)]
     (if (== plain (ev-number)) (return 1))
     (if (== plain (ev-length)) (return 2))
+    (if (== plain (ev-angle)) (return 6))
     ;; IT NEEDS A BASIS. Whether it is a PERCENTAGE or a mix of one and a
     ;; length shows in what it comes to against a basis of zero: a pure
     ;; percentage of nothing is nothing, and `calc(1% + 1px)` is a pixel.

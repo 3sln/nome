@@ -1150,8 +1150,23 @@ public final class Values {
     }
     public static int mathKindOf(int code) {
         // What a math function would have to produce for this terminal:
-        // 1 a number, 2 a length. 0 for a terminal no math function can
-        // stand in for.
+        // 1 a number, 2 a length, 3 a percentage, 5 a length-percentage,
+        // 6 an angle. 0 for a terminal no math function can stand in for.
+        // 
+        // AN ANGLE IS ITS OWN KIND AND WAS NOT, which refused every
+        // `calc()` an angle could come out of: `rotate: calc(45deg * 1)`
+        // was invalid, because `<angle>` said it wanted a LENGTH and
+        // `math-type` never answers length for an angle. It also accepted
+        // `rotate: calc(45px)`, which is the same mistake from the other
+        // side.
+        // 
+        // TIME, RESOLUTION, FREQUENCY AND FLEX ARE STILL LENGTHS HERE,
+        // and that is a stated gap rather than an oversight: the math
+        // layer has no SORT for them -- `eval-math` answers number,
+        // length, percentage or angle -- so there is nothing for them to
+        // be told apart by. `transition-duration: calc(1s * 2)` is
+        // accepted as though a second were a pixel, which is too
+        // permissive in a way nothing yet notices. The sorts are P2.11's.
         if (code == tmNumber()) {
             return 1;
         }
@@ -1171,7 +1186,7 @@ public final class Values {
             return 2;
         }
         if (code == tmAngle()) {
-            return 2;
+            return 6;
         }
         if (code == tmTime()) {
             return 2;
@@ -1213,9 +1228,9 @@ public final class Values {
     }
     public static int mathType(byte[] b, nome.Port.Cells toks, int t, int e, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx) {
         // 1 if the component value is a math function producing a number,
-        // 2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 0
-        // otherwise. The value layer answers it; nothing here has to know
-        // what `clamp` means.
+        // 2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 6 if
+        // an angle, 0 otherwise. The value layer answers it; nothing here
+        // has to know what `clamp` means.
         // 
         // THE THIRD ANSWER IS WHAT TELLS `<length>` FROM `<percentage>`.
         // `calc(40% + 50px)` is a length and `tab-size` takes a length and
@@ -1236,6 +1251,9 @@ public final class Values {
         }
         if (plain == Cssvalues.evLength()) {
             return 2;
+        }
+        if (plain == Cssvalues.evAngle()) {
+            return 6;
         }
         nome.Port.cellsDrop(mstack, 0);
         nome.Port.cellsSet(mctx, Cssvalues.cxBasisOk(), 1);

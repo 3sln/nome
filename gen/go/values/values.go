@@ -1241,8 +1241,23 @@ func valueOk(b []byte, toks *port.Cells, vals *port.Cells, p int32, node int32, 
 
 func mathKindOf(code int32) int32 {
 	// What a math function would have to produce for this terminal:
-	// 1 a number, 2 a length. 0 for a terminal no math function can
-	// stand in for.
+	// 1 a number, 2 a length, 3 a percentage, 5 a length-percentage,
+	// 6 an angle. 0 for a terminal no math function can stand in for.
+	//
+	// AN ANGLE IS ITS OWN KIND AND WAS NOT, which refused every
+	// `calc()` an angle could come out of: `rotate: calc(45deg * 1)`
+	// was invalid, because `<angle>` said it wanted a LENGTH and
+	// `math-type` never answers length for an angle. It also accepted
+	// `rotate: calc(45px)`, which is the same mistake from the other
+	// side.
+	//
+	// TIME, RESOLUTION, FREQUENCY AND FLEX ARE STILL LENGTHS HERE,
+	// and that is a stated gap rather than an oversight: the math
+	// layer has no SORT for them -- `eval-math` answers number,
+	// length, percentage or angle -- so there is nothing for them to
+	// be told apart by. `transition-duration: calc(1s * 2)` is
+	// accepted as though a second were a pixel, which is too
+	// permissive in a way nothing yet notices. The sorts are P2.11's.
 	if code == tmNumber() {
 		return 1
 	}
@@ -1262,7 +1277,7 @@ func mathKindOf(code int32) int32 {
 		return 2
 	}
 	if code == tmAngle() {
-		return 2
+		return 6
 	}
 	if code == tmTime() {
 		return 2
@@ -1306,9 +1321,9 @@ func mathAccepts(want int32, got int32) int32 {
 
 func mathType(b []byte, toks *port.Cells, t int32, e int32, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells) int32 {
 	// 1 if the component value is a math function producing a number,
-	// 2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 0
-	// otherwise. The value layer answers it; nothing here has to know
-	// what `clamp` means.
+	// 2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 6 if
+	// an angle, 0 otherwise. The value layer answers it; nothing here
+	// has to know what `clamp` means.
 	//
 	// THE THIRD ANSWER IS WHAT TELLS `<length>` FROM `<percentage>`.
 	// `calc(40% + 50px)` is a length and `tab-size` takes a length and
@@ -1329,6 +1344,9 @@ func mathType(b []byte, toks *port.Cells, t int32, e int32, mprog *port.Cells, m
 	}
 	if plain == cssvalues.EvLength() {
 		return 2
+	}
+	if plain == cssvalues.EvAngle() {
+		return 6
 	}
 	port.CellsDrop(mstack, 0)
 	port.CellsSet(mctx, cssvalues.CxBasisOk(), 1)

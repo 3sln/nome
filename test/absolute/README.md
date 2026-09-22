@@ -16,7 +16,7 @@ here as the wrong number.
   "on": "c", "vw": 51200, "vh": 38400, "want": { "width": "40.000px" } }
 ```
 
-`bb absolute` exits non-zero on any failure. 90 cases, 105 assertions.
+`bb absolute` exits non-zero on any failure. 92 cases, 107 assertions.
 
 The viewport is in **1/64 of a pixel**, which is the engine's unit throughout,
 so `51200` is 800px. Answers are printed to three decimal places — enough to
@@ -304,6 +304,8 @@ declaration answers differently depending on whether anything registered it.
 | `a registered number computes too` | `calc(1 + 2)` |
 | `a registered colour computes to a colour` | `#0f0` |
 | `a custom-ident computes to itself` | which is the rule for two of the fifteen types |
+| `a registered angle computes where it was written` | `calc(45deg * sign(1em - 10px))` declared at a 20px font is 45deg |
+| `and an unregistered angle resolves where it is read` | the same declaration read at 5px is -45deg |
 
 **The first two rows are the whole point**, and they are the same stylesheet
 with and without one `@property` rule. D209's principle — a declaration is
@@ -316,14 +318,20 @@ does not.** `bb computed` is the specified-value gate and has no font-size
 chain, so it passes no coercion and sees the value as written; the one gate
 that can compute a length is the one that checks this.
 
-**Five of the fifteen types are coerced** — `<length>`,
-`<length-percentage>`, `<number>`, `<integer>` and `<color>` — and the rest
-are left as specified. That is *correct* for `<custom-ident>` and `<string>`,
-and a stated gap for `<angle>`, `<time>`, `<resolution>`, `<image>`, `<url>`
-and the two transform types. Answering `?no length` inside a substitution
+**Six of the fifteen types are coerced** — `<length>`,
+`<length-percentage>`, `<number>`, `<integer>`, `<angle>` and `<color>` — and
+the rest are left as specified. That is *correct* for `<custom-ident>` and `<string>`,
+and a stated gap for `<time>`, `<resolution>`, `<image>`, `<url>` and the two
+transform types. Answering `?no length` inside a substitution
 would be worse than leaving the text alone.
 
-Turning the coercion off turns two rows red — and only two, which is the
+**The gate prints an angle now**, for the same reason it prints a number:
+the math layer answers one, so a property that takes one is a property this
+can be asked about. It is what makes a registered `<angle>` observable at all
+— `hsl()` cannot take a `calc()` hue, so a colour is no use for looking at
+one.
+
+Turning the coercion off turns three rows red — and only two, which is the
 honest measure: the coercion is observable exactly where a *relative* value is
 involved.
 

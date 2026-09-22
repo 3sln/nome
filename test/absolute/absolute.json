@@ -1619,6 +1619,40 @@
    "want": {
     "color": "rgb(255, 0, 0)"
    }
+  },
+  {
+   "name": "a registered angle computes where it was written",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --a { syntax: \"<angle>\"; inherits: true; initial-value: 0deg } #a { font-size: 20px; --a: calc(45deg * sign(1em - 10px)) } #c { font-size: 5px; rotate: var(--a) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "rotate": "45.000000deg"
+   }
+  },
+  {
+   "name": "and an unregistered angle resolves where it is read",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { font-size: 20px; --a: calc(45deg * sign(1em - 10px)) } #c { font-size: 5px; rotate: var(--a) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "rotate": "-45.000000deg"
+   }
   }
  ]
 }

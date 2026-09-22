@@ -1152,8 +1152,23 @@ pub(crate) fn value_ok(b: &[u8], toks: &mut crate::port::Cells, vals: &mut crate
 }
 pub(crate) fn math_kind_of(code: i32) -> i32 {
     // What a math function would have to produce for this terminal:
-    // 1 a number, 2 a length. 0 for a terminal no math function can
-    // stand in for.
+    // 1 a number, 2 a length, 3 a percentage, 5 a length-percentage,
+    // 6 an angle. 0 for a terminal no math function can stand in for.
+    // 
+    // AN ANGLE IS ITS OWN KIND AND WAS NOT, which refused every
+    // `calc()` an angle could come out of: `rotate: calc(45deg * 1)`
+    // was invalid, because `<angle>` said it wanted a LENGTH and
+    // `math-type` never answers length for an angle. It also accepted
+    // `rotate: calc(45px)`, which is the same mistake from the other
+    // side.
+    // 
+    // TIME, RESOLUTION, FREQUENCY AND FLEX ARE STILL LENGTHS HERE,
+    // and that is a stated gap rather than an oversight: the math
+    // layer has no SORT for them -- `eval-math` answers number,
+    // length, percentage or angle -- so there is nothing for them to
+    // be told apart by. `transition-duration: calc(1s * 2)` is
+    // accepted as though a second were a pixel, which is too
+    // permissive in a way nothing yet notices. The sorts are P2.11's.
     if code == tm_number() {
         return 1;
     }
@@ -1173,7 +1188,7 @@ pub(crate) fn math_kind_of(code: i32) -> i32 {
         return 2;
     }
     if code == tm_angle() {
-        return 2;
+        return 6;
     }
     if code == tm_time() {
         return 2;
@@ -1215,9 +1230,9 @@ pub(crate) fn math_accepts(want: i32, got: i32) -> i32 {
 }
 pub(crate) fn math_type(b: &[u8], toks: &mut crate::port::Cells, t: i32, e: i32, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells) -> i32 {
     // 1 if the component value is a math function producing a number,
-    // 2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 0
-    // otherwise. The value layer answers it; nothing here has to know
-    // what `clamp` means.
+    // 2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 6 if
+    // an angle, 0 otherwise. The value layer answers it; nothing here
+    // has to know what `clamp` means.
     // 
     // THE THIRD ANSWER IS WHAT TELLS `<length>` FROM `<percentage>`.
     // `calc(40% + 50px)` is a length and `tab-size` takes a length and
@@ -1238,6 +1253,9 @@ pub(crate) fn math_type(b: &[u8], toks: &mut crate::port::Cells, t: i32, e: i32,
     }
     if plain == ev_length() {
         return 2;
+    }
+    if plain == ev_angle() {
+        return 6;
     }
     crate::port::cells_drop(mstack, 0);
     crate::port::cells_set(mctx, cx_basis_ok(), 1);
