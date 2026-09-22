@@ -846,6 +846,70 @@ func main() {
 		fmt.Sprintf("%d %s", fcalls["https://example.org/f/a.ttf"], faces(d)),
 		"1 One 1000 sfnt | Two 1000 sfnt")
 
+	// `font-display` IS INERT, and these rows are what "degenerate" means
+	// stated as something that can be measured rather than asserted. All
+	// five values name points on a TIMELINE -- a block period, a swap
+	// period -- and nome has no timeline: every source is fetched before
+	// the resolve phase ends and nothing paints until it has.
+	// BEFORE the `src` AND AFTER IT, because the hazard an unread
+	// descriptor carries is not that it is read wrongly but that a walk
+	// STOPS at it: a reader that gave up on the first name it did not
+	// know would lose the `src` that came after.
+	unread := func(rule string) string {
+		fcalls = map[string]int{}
+		d := engF.Expand(`<html><head><style>` + rule +
+			`</style></head><body><p id=t>hi</p></body></html>`)
+		d.Resolve(engF)
+		return fmt.Sprintf("%d %s",
+			fcalls["https://example.org/f/a.ttf"], faces(d))
+	}
+	// The answer is written out rather than compared against a rule
+	// WITHOUT the descriptor: two runs of one engine agree with each
+	// other whatever the engine does, so that comparison would stay
+	// green under the very bug this row exists to catch.
+	check("a `font-display` changes neither the face nor the fetch",
+		unread(`@font-face { font-family: Acme; src: url(a.ttf);`+
+			` font-display: swap }`)+" / "+
+			unread(`@font-face { font-display: swap;`+
+				` font-family: Acme; src: url(a.ttf) }`),
+		"1 Acme 1000 sfnt / 1 Acme 1000 sfnt")
+
+	// AND THE FIVE ARE INDISTINGUISHABLE FROM EACH OTHER, which is the
+	// half the row above does not cover: inert against ABSENT is not the
+	// same claim as inert against every other spelling.
+	five := ""
+	for _, v := range []string{"auto", "block", "swap", "fallback", "optional"} {
+		d = engF.Expand(`<html><head><style>` +
+			`@font-face { font-family: Acme; src: url(a.ttf);` +
+			` font-display: ` + v + ` }` +
+			`</style></head><body><p id=t>hi</p></body></html>`)
+		d.Resolve(engF)
+		five += faces(d) + ";"
+	}
+	check("the five `font-display` values are one answer", five,
+		strings.Repeat("Acme 1000 sfnt;", 5))
+
+	// AND `block` DOES NOT BLOCK, which is where the degeneracy is NOT
+	// simply "everything behaves as `block`": an infinite block period
+	// would leave the text invisible for ever. A face nome could not
+	// fetch is no face, and the element falls back -- which is what
+	// `optional` describes, not what `block` does.
+	// Both halves, because "no face" alone is what an engine that made
+	// no faces at all would also say.
+	d = engF.Expand(`<html><head><style>` +
+		`@font-face { font-family: Acme; src: url(gone.ttf);` +
+		` font-display: block }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engF)
+	gone := d.FaceCount()
+	d = engF.Expand(`<html><head><style>` +
+		`@font-face { font-family: Acme; src: url(a.ttf);` +
+		` font-display: block }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engF)
+	check("a `block` face that never arrives still falls back",
+		fmt.Sprintf("%d | %s", gone, faces(d)), "0 | Acme 1000 sfnt")
+
 	// --- a config is copied, so an engine does not change under an embedder
 	cfg3 := nomeapi.NewConfig()
 	cfg3.Expander("x-a", func(c *nomeapi.Context) nomeapi.Answer {

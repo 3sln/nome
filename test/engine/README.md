@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 89 checks.
+`bb engine` exits non-zero on any failure. 92 checks.
 
 ## The resolve phase
 
@@ -207,6 +207,32 @@ and a kind.
 The fixtures are the smallest PNG and JPEG with a readable header — a
 signature and an IHDR, a SOI and a frame — because what is under test is the
 reader's arithmetic and a real picture would only add bytes nothing looks at.
+
+### `font-display`, which is inert
+
+All five values name points on a **timeline** — a block period, a swap
+period, a failure period — and nome has no timeline: every source is fetched
+before the resolve phase ends, and nothing paints until it has. So the
+descriptor is read by nothing, and these three rows are what "degenerate"
+means stated as something that can be *measured* rather than asserted.
+
+| case | what it says |
+| --- | --- |
+| `a `font-display` changes neither the face nor the fetch` | before the `src` and after it |
+| `the five `font-display` values are one answer` | inert against *absent* is not the same claim as inert against every other spelling |
+| `a `block` face that never arrives still falls back` | and one that does arrive is still a face |
+
+The hazard an unread descriptor carries is not that it is read wrongly but
+that a walk **stops** at it — a reader that gave up on the first name it did
+not know would lose the `src` that came after — which is why the first row
+puts it on both sides of the `src`.
+
+Each row writes its answer **out**. Comparing a rule that has the descriptor
+against the same rule without it would compare two runs of one engine, and
+two runs of one engine agree with each other whatever the engine does: the
+first draft of that row did exactly this, and it stayed green under the very
+mutation — making `descriptorOf` stop at the first name it does not match —
+that reddens the other seven font rows. Written out, all three redden.
 
 ## What it does not cover
 
