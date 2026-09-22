@@ -16,7 +16,7 @@ here as the wrong number.
   "on": "c", "vw": 51200, "vh": 38400, "want": { "width": "40.000px" } }
 ```
 
-`bb absolute` exits non-zero on any failure. 84 cases, 99 assertions.
+`bb absolute` exits non-zero on any failure. 90 cases, 105 assertions.
 
 The viewport is in **1/64 of a pixel**, which is the engine's unit throughout,
 so `51200` is 800px. Answers are printed to three decimal places — enough to
@@ -287,6 +287,45 @@ parameter.
 **A declaration with no `var()` keeps the sheet's own arenas**, which is both
 cheaper and the proof that nothing changed for it: the substituted path
 tokenizes a fresh string, and only a declaration that needed it takes it.
+
+## A registered custom property computes to its syntax
+
+css-properties-values-api makes the *computed* value of a registered custom
+property depend on the syntax it registered: a `<length>` computes to an
+**absolute** length, a `<custom-ident>` computes to itself. That matters
+because inheritance and `var()` pass the computed value, so the same
+declaration answers differently depending on whether anything registered it.
+
+| case | what it says |
+| --- | --- |
+| `a registered length computes WHERE IT WAS WRITTEN` | `--w: 2em` under a 10px font is 20px wherever it is read |
+| `and an UNREGISTERED one carries the text and resolves where it is read` | the same stylesheet without the `@property` is 40px |
+| `a registered colour computes where it was written too` | a colour whose channel depends on `1em`, declared at 20px and read at 5px |
+| `a registered number computes too` | `calc(1 + 2)` |
+| `a registered colour computes to a colour` | `#0f0` |
+| `a custom-ident computes to itself` | which is the rule for two of the fifteen types |
+
+**The first two rows are the whole point**, and they are the same stylesheet
+with and without one `@property` rule. D209's principle — a declaration is
+computed where it was *written* — reaches custom properties only through the
+registration, because without one there is nothing to compute and the text
+travels.
+
+**It needs a length context, which is why this gate has it and `bb computed`
+does not.** `bb computed` is the specified-value gate and has no font-size
+chain, so it passes no coercion and sees the value as written; the one gate
+that can compute a length is the one that checks this.
+
+**Five of the fifteen types are coerced** — `<length>`,
+`<length-percentage>`, `<number>`, `<integer>` and `<color>` — and the rest
+are left as specified. That is *correct* for `<custom-ident>` and `<string>`,
+and a stated gap for `<angle>`, `<time>`, `<resolution>`, `<image>`, `<url>`
+and the two transform types. Answering `?no length` inside a substitution
+would be worse than leaving the text alone.
+
+Turning the coercion off turns two rows red — and only two, which is the
+honest measure: the coercion is observable exactly where a *relative* value is
+involved.
 
 ## What it does not cover
 

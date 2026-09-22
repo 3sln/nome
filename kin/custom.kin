@@ -71,6 +71,7 @@
 (declarefn nf-syntax-span)
 (declarefn cn-intern)
 (declarefn type-name-is)
+(declarefn cn-syntax-type)
 (declarefn cn-universal)
 (declarefn cn-undecidable)
 (declarefn cn-at)
@@ -560,9 +561,25 @@
 (defn ^:pub ^I32 cn-undecidable [] (return -2))
 
 (defn ^:pub ^I32 cn-syntax-node [^Cells names ^Cells text ^I32 key]
-  (comment "The grammar NODE a registered custom property's `syntax` names:")
-  (comment "`cn-universal` for `*`, which everything matches, and")
-  (comment "`cn-undecidable` for a syntax nome cannot turn into one node.")
+  (comment "The grammar NODE a registered custom property's `syntax` names,")
+  (comment "or `cn-universal` / `cn-undecidable`.")
+  (let [^I32 t (cn-syntax-type names text key)]
+    (if (< t 0)
+      (return t))
+    (return (api-type 0 t 2))))
+
+(defn ^:pub ^I32 cn-syntax-type [^Cells names ^Cells text ^I32 key]
+  (comment "WHICH of `@property`'s fifteen types a registered custom")
+  (comment "property's `syntax` names, as an index into `grammar/api-types`")
+  (comment "-- or `cn-universal` for `*`, which everything matches, and")
+  (comment "`cn-undecidable` for a syntax nome cannot turn into one type.")
+  (comment "")
+  (comment "THE TYPE AND NOT ONLY THE NODE, because the COMPUTED value of a")
+  (comment "registered property depends on which it is: a `<length>`")
+  (comment "computes to an absolute length, a `<custom-ident>` computes to")
+  (comment "itself. `grammar/api-ty-length` and its fourteen siblings are")
+  (comment "the names, emitted beside the table so the numbers stay a")
+  (comment "derived fact.")
   (comment "")
   (comment "ONE DATA TYPE AND NOTHING ELSE IS WHAT THIS DECIDES.")
   (comment "css-properties-values-api's `<syntax>` is a `|` list of")
@@ -602,7 +619,7 @@
             ^:mut ^I32 e 0]
         (while (< e n)
           (do (if (== (type-name-is text (+ at 1) (- span 2) e) 1)
-                (return (api-type 0 e 2)))
+                (return e))
               (set e (+ e 1))))
         (return (cn-undecidable))))))
 

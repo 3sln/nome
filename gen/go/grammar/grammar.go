@@ -3555,6 +3555,66 @@ var ApiTypes [45]int32 = [45]int32{
 	24590, 6, 17743,
 }
 
+func ApiTyLength() int32 {
+	return 0
+}
+
+func ApiTyNumber() int32 {
+	return 1
+}
+
+func ApiTyPercentage() int32 {
+	return 2
+}
+
+func ApiTyLengthPercentage() int32 {
+	return 3
+}
+
+func ApiTyColor() int32 {
+	return 4
+}
+
+func ApiTyImage() int32 {
+	return 5
+}
+
+func ApiTyUrl() int32 {
+	return 6
+}
+
+func ApiTyInteger() int32 {
+	return 7
+}
+
+func ApiTyAngle() int32 {
+	return 8
+}
+
+func ApiTyTime() int32 {
+	return 9
+}
+
+func ApiTyResolution() int32 {
+	return 10
+}
+
+func ApiTyTransformFunction() int32 {
+	return 11
+}
+
+func ApiTyTransformList() int32 {
+	return 12
+}
+
+func ApiTyCustomIdent() int32 {
+	return 13
+}
+
+func ApiTyString() int32 {
+	return 14
+}
+
 var PropGrammar [495]int32 = [495]int32{
 	0, 45, 50, 52, 53, 55, 56, 79, 81, 83, 58, 84, 85, 86, 87, 88,
 	89, 90, 92, 95, 97, 110, 111, 158, 159, 162, 157, 163, 164, 165, 166, 167,

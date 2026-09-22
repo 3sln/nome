@@ -654,9 +654,27 @@ func CnUndecidable() int32 {
 }
 
 func CnSyntaxNode(names *port.Cells, text *port.Cells, key int32) int32 {
-	// The grammar NODE a registered custom property's `syntax` names:
-	// `cn-universal` for `*`, which everything matches, and
-	// `cn-undecidable` for a syntax nome cannot turn into one node.
+	// The grammar NODE a registered custom property's `syntax` names,
+	// or `cn-universal` / `cn-undecidable`.
+	var t int32 = CnSyntaxType(names, text, key)
+	if t < 0 {
+		return t
+	}
+	return grammar.ApiTypes[t*3+2]
+}
+
+func CnSyntaxType(names *port.Cells, text *port.Cells, key int32) int32 {
+	// WHICH of `@property`'s fifteen types a registered custom
+	// property's `syntax` names, as an index into `grammar/api-types`
+	// -- or `cn-universal` for `*`, which everything matches, and
+	// `cn-undecidable` for a syntax nome cannot turn into one type.
+	//
+	// THE TYPE AND NOT ONLY THE NODE, because the COMPUTED value of a
+	// registered property depends on which it is: a `<length>`
+	// computes to an absolute length, a `<custom-ident>` computes to
+	// itself. `grammar/api-ty-length` and its fourteen siblings are
+	// the names, emitted beside the table so the numbers stay a
+	// derived fact.
 	//
 	// ONE DATA TYPE AND NOTHING ELSE IS WHAT THIS DECIDES.
 	// css-properties-values-api's `<syntax>` is a `|` list of
@@ -704,7 +722,7 @@ func CnSyntaxNode(names *port.Cells, text *port.Cells, key int32) int32 {
 	var e int32 = 0
 	for e < n {
 		if typeNameIs(text, at+1, span-2, e) == 1 {
-			return grammar.ApiTypes[e*3+2]
+			return e
 		}
 		e += 1
 	}

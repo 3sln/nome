@@ -3547,6 +3547,51 @@ pub static API_TYPES: [i32; 45] = [
     24578, 12, 17740,
     24590, 6, 17743
 ];
+pub fn api_ty_length() -> i32 {
+    return 0;
+}
+pub fn api_ty_number() -> i32 {
+    return 1;
+}
+pub fn api_ty_percentage() -> i32 {
+    return 2;
+}
+pub fn api_ty_length_percentage() -> i32 {
+    return 3;
+}
+pub fn api_ty_color() -> i32 {
+    return 4;
+}
+pub fn api_ty_image() -> i32 {
+    return 5;
+}
+pub fn api_ty_url() -> i32 {
+    return 6;
+}
+pub fn api_ty_integer() -> i32 {
+    return 7;
+}
+pub fn api_ty_angle() -> i32 {
+    return 8;
+}
+pub fn api_ty_time() -> i32 {
+    return 9;
+}
+pub fn api_ty_resolution() -> i32 {
+    return 10;
+}
+pub fn api_ty_transform_function() -> i32 {
+    return 11;
+}
+pub fn api_ty_transform_list() -> i32 {
+    return 12;
+}
+pub fn api_ty_custom_ident() -> i32 {
+    return 13;
+}
+pub fn api_ty_string() -> i32 {
+    return 14;
+}
 pub static PROP_GRAMMAR: [i32; 495] = [
     0, 45, 50, 52, 53, 55, 56, 79, 81, 83, 58, 84, 85, 86, 87, 88,
     89, 90, 92, 95, 97, 110, 111, 158, 159, 162, 157, 163, 164, 165, 166, 167,

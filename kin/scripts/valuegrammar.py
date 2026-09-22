@@ -617,6 +617,14 @@ def main(dir):
     for t in API_TYPES:
         at, n = e.text(t)
         api_rows.append((at, n, e.emit(parse(P(lex("<" + t + ">"))))))
+    # AND EACH ONE BY NAME, because a consumer that coerces a registered
+    # property's computed value has to know WHICH type it is -- a `<length>`
+    # computes to an absolute length and a `<custom-ident>` computes to
+    # itself. An index into a generated table is nobody's constant, so the
+    # names are emitted with it.
+    api_named = "\n".join(
+        f"(defn ^:pub ^I32 api-ty-{t} [] (return {i}))"
+        for i, t in enumerate(API_TYPES))
 
     unchecked = sorted(e.unchecked)
     wrapped = "\n;;   ".join(", ".join(unchecked[i:i + 6])
@@ -659,7 +667,7 @@ def main(dir):
 ;;   {wrapped}
 (ns nome.grammar
   (:require [nome.lang :refer [I32]]
-            [kin.lang :refer [defdata]]))
+            [kin.lang :refer [defdata defn return]]))
 
 (defdata ^:pub gram-program
   :emitter kin.lang/flat-array
@@ -706,6 +714,10 @@ def main(dir):
   :data [{flat([x for r in api_rows for x in r], per=15)}]
   :accessors {{^I32 api-type-count [^I32 ignored]
               ^I32 api-type [^I32 ignored ^I32 i ^I32 f]}})
+
+;; And each of them by name, so that a consumer coercing a registered
+;; property's computed value can say WHICH type it is rather than counting.
+{api_named}
 
 (defdata ^:pub prop-grammar
   :emitter kin.lang/flat-array

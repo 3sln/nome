@@ -5881,6 +5881,51 @@ public final class Grammar {
         24578, 12, 17740,
         24590, 6, 17743
     };
+    public static int apiTyLength() {
+        return 0;
+    }
+    public static int apiTyNumber() {
+        return 1;
+    }
+    public static int apiTyPercentage() {
+        return 2;
+    }
+    public static int apiTyLengthPercentage() {
+        return 3;
+    }
+    public static int apiTyColor() {
+        return 4;
+    }
+    public static int apiTyImage() {
+        return 5;
+    }
+    public static int apiTyUrl() {
+        return 6;
+    }
+    public static int apiTyInteger() {
+        return 7;
+    }
+    public static int apiTyAngle() {
+        return 8;
+    }
+    public static int apiTyTime() {
+        return 9;
+    }
+    public static int apiTyResolution() {
+        return 10;
+    }
+    public static int apiTyTransformFunction() {
+        return 11;
+    }
+    public static int apiTyTransformList() {
+        return 12;
+    }
+    public static int apiTyCustomIdent() {
+        return 13;
+    }
+    public static int apiTyString() {
+        return 14;
+    }
     public static final int[] PROP_GRAMMAR = {
         0, 45, 50, 52, 53, 55, 56, 79, 81, 83, 58, 84, 85, 86, 87, 88,
         89, 90, 92, 95, 97, 110, 111, 158, 159, 162, 157, 163, 164, 165, 166, 167,

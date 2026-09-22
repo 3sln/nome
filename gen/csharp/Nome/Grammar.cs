@@ -3550,6 +3550,51 @@ public static class Grammar {
         24578, 12, 17740,
         24590, 6, 17743
     };
+    public static int ApiTyLength() {
+        return 0;
+    }
+    public static int ApiTyNumber() {
+        return 1;
+    }
+    public static int ApiTyPercentage() {
+        return 2;
+    }
+    public static int ApiTyLengthPercentage() {
+        return 3;
+    }
+    public static int ApiTyColor() {
+        return 4;
+    }
+    public static int ApiTyImage() {
+        return 5;
+    }
+    public static int ApiTyUrl() {
+        return 6;
+    }
+    public static int ApiTyInteger() {
+        return 7;
+    }
+    public static int ApiTyAngle() {
+        return 8;
+    }
+    public static int ApiTyTime() {
+        return 9;
+    }
+    public static int ApiTyResolution() {
+        return 10;
+    }
+    public static int ApiTyTransformFunction() {
+        return 11;
+    }
+    public static int ApiTyTransformList() {
+        return 12;
+    }
+    public static int ApiTyCustomIdent() {
+        return 13;
+    }
+    public static int ApiTyString() {
+        return 14;
+    }
     public static readonly int[] PropGrammar = new int[] {
         0, 45, 50, 52, 53, 55, 56, 79, 81, 83, 58, 84, 85, 86, 87, 88,
         89, 90, 92, 95, 97, 110, 111, 158, 159, 162, 157, 163, 164, 165, 166, 167,

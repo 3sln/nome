@@ -192,6 +192,7 @@ type resolved struct {
 // declaration survives it is not a question the walk can be asked.
 func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 	text func(which, decl int32) string,
+	coerce func(row, at int32, src string) string,
 ) func(el, row int32, depth int) resolved {
 	var value, unset func(el, row int32, depth int) resolved
 	// THE `var()` A CUSTOM PROPERTY READS IS ITS COMPUTED VALUE, which is
@@ -237,6 +238,9 @@ func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 			if !registeredOk(cnames, ctext, row, raw) {
 				return unset(el, row, depth)
 			}
+			if t := coerced(coerce, row, at, raw); t != raw {
+				return resolved{text: t, fresh: true, at: at, row: r}
+			}
 			return resolved{text: raw, at: at, row: r}
 		}
 		// THE DEPTH TRAVELS, which is what ends a cycle: `--a: var(--b)`
@@ -254,7 +258,8 @@ func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 		if !ok {
 			return unset(el, row, depth)
 		}
-		return resolved{text: out, fresh: true, at: at, row: r}
+		return resolved{text: coerced(coerce, row, at, out), fresh: true,
+			at: at, row: r}
 	}
 	// unset is what a declaration invalid at computed-value time becomes:
 	// the property's inherited value if it inherits, its initial value
@@ -278,6 +283,27 @@ func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 		return resolved{initial: true, row: -1}
 	}
 	return value
+}
+
+// coerced is a registered custom property's COMPUTED value.
+//
+// css-properties-values-api MAKES THE COMPUTED VALUE DEPEND ON THE SYNTAX: a
+// registered `<length>` computes to an ABSOLUTE length and a
+// `<custom-ident>` computes to itself. That matters because inheritance and
+// `var()` pass the computed value, so `--w: 2em` declared where the font is
+// 10px is twenty pixels wherever it is read -- where an unregistered `--w`
+// carries the text `2em` and resolves against whoever reads it.
+//
+// AND IT NEEDS A LENGTH CONTEXT, which is why it is a callback: `bb absolute`
+// has one per element and `bb computed` -- the SPECIFIED-value gate -- has
+// none, so it passes nil and sees the value as written. The one gate that can
+// compute a length is the one that checks this.
+func coerced(coerce func(row, at int32, src string) string,
+	row, at int32, src string) string {
+	if coerce == nil || custom.CpIsCustom(row) != 1 {
+		return src
+	}
+	return coerce(row, at, src)
 }
 
 // registeredOk asks a registered custom property's own syntax about a value.

@@ -37,7 +37,7 @@
 ;;   transform-list, url-set
 (ns nome.grammar
   (:require [nome.lang :refer [I32]]
-            [kin.lang :refer [defdata]]))
+            [kin.lang :refer [defdata defn return]]))
 
 (defdata ^:pub gram-program
   :emitter kin.lang/flat-array
@@ -2824,6 +2824,24 @@
          24536 10 17731 24546 18 17734 24564 14 17737 24578 12 17740 24590 6 17743]
   :accessors {^I32 api-type-count [^I32 ignored]
               ^I32 api-type [^I32 ignored ^I32 i ^I32 f]})
+
+;; And each of them by name, so that a consumer coercing a registered
+;; property's computed value can say WHICH type it is rather than counting.
+(defn ^:pub ^I32 api-ty-length [] (return 0))
+(defn ^:pub ^I32 api-ty-number [] (return 1))
+(defn ^:pub ^I32 api-ty-percentage [] (return 2))
+(defn ^:pub ^I32 api-ty-length-percentage [] (return 3))
+(defn ^:pub ^I32 api-ty-color [] (return 4))
+(defn ^:pub ^I32 api-ty-image [] (return 5))
+(defn ^:pub ^I32 api-ty-url [] (return 6))
+(defn ^:pub ^I32 api-ty-integer [] (return 7))
+(defn ^:pub ^I32 api-ty-angle [] (return 8))
+(defn ^:pub ^I32 api-ty-time [] (return 9))
+(defn ^:pub ^I32 api-ty-resolution [] (return 10))
+(defn ^:pub ^I32 api-ty-transform-function [] (return 11))
+(defn ^:pub ^I32 api-ty-transform-list [] (return 12))
+(defn ^:pub ^I32 api-ty-custom-ident [] (return 13))
+(defn ^:pub ^I32 api-ty-string [] (return 14))
 
 (defdata ^:pub prop-grammar
   :emitter kin.lang/flat-array

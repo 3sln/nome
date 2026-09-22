@@ -20,7 +20,11 @@ should be.
   "on": "c", "want": { "color": "red" } }
 ```
 
-`bb computed` exits non-zero on any failure. 66 cases, 94 assertions.
+`bb computed` exits non-zero on any failure. 115 cases, 172 assertions.
+**It is the SPECIFIED-value gate**, which is what its name is about and what
+decides where a rule belongs: a registered custom property's *computed* value
+depends on its syntax and wants a length context per element, so that check
+lives in `bb absolute` and this gate sees such a value as written.
 
 There is nothing vendorable here for the same reason `test/cascade/README.md`
 gives: WPT's inheritance tests read a value back out of a live document through

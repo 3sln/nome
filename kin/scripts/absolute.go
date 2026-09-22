@@ -35,6 +35,7 @@ import (
 	"nome/cmap"
 	"nome/dom"
 	"nome/fontctx"
+	"nome/grammar"
 	"nome/metrics"
 	"nome/layers"
 	"nome/media"
@@ -336,10 +337,84 @@ func main() {
 			os.Exit(1)
 		}
 
+		fontOf := map[int32]int32{}
+		rootPx := int32(16 * 64)
+		// A CONTEXT PER ELEMENT, because a declaration is computed in the
+		// context of THE ELEMENT IT WAS WRITTEN ON and not of the element
+		// asking. Inheritance passes the COMPUTED value: with
+		// `#a { font-size: 10px; letter-spacing: 1em }` on an ancestor of a
+		// `#c` whose font-size is 20px, `#c`'s letter-spacing is 10px --
+		// `1em` was resolved where it was written. The style row names that
+		// element, so nothing has to be remembered to get this right; it
+		// only has to be asked.
+		ctxOf := func(e int32) *port.Cells {
+			c := port.NewCells()
+			// THE FONT'S OWN METRICS when there is a font, and CSS Values 4's
+			// fallbacks per metric when there is not -- `fontctx/fc-fill`
+			// keys off a metric of zero, so an unread arena gives exactly the
+			// behaviour `ctx-fill` gave before it existed.
+			fm := theMetrics
+			if cs.NoFont {
+				fm = port.NewCells()
+			}
+			fontctx.FcFill(c, fm, fm, fontOf[e], rootPx, cs.Vw, cs.Vh, 0)
+			if cs.Basis != 0 {
+				port.CellsSet(c, cssvalues.CxBasis(), cs.Basis)
+				port.CellsSet(c, cssvalues.CxBasisOk(), 1)
+			}
+			return c
+		}
+		// A REGISTERED CUSTOM PROPERTY'S COMPUTED VALUE DEPENDS ON ITS
+		// SYNTAX, and this is the coercion: a `<length>` computes to an
+		// absolute length, resolved against THE ELEMENT IT WAS WRITTEN ON
+		// (D209 again), and what comes back is printed so that whatever
+		// reads it through a `var()` re-parses a value with no relative
+		// units left in it.
+		//
+		// FIVE OF THE FIFTEEN TYPES, and the rest are left as specified --
+		// which is correct for `<custom-ident>` and `<string>`, and is a
+		// stated gap for the others. Answering `?no length` inside a
+		// substitution would be worse than leaving the text alone.
+		var coerceType func(row, at int32, src string) string
+		coerceType = func(row, at int32, src string) string {
+			t := custom.CnSyntaxType(cnames, ctext, row)
+			if t < 0 {
+				return src
+			}
+			nb := []byte(src)
+			tk := port.NewCells()
+			csstokens.CssTokenize(tk, nb)
+			n := port.CellsLen(tk)
+			ctx := ctxOf(at)
+			if t == grammar.ApiTyColor() {
+				out := port.NewCells()
+				kind := cssvalues.ParseColorRange(out, port.NewCells(),
+					port.NewCells(), port.NewCells(), ctx, nb, tk, 0, n)
+				if s := showColor(out, kind); s != "" {
+					return s
+				}
+				return src
+			}
+			if t != grammar.ApiTyLength() &&
+				t != grammar.ApiTyLengthPercentage() &&
+				t != grammar.ApiTyNumber() &&
+				t != grammar.ApiTyInteger() {
+				return src
+			}
+			stack := port.NewCells()
+			switch cssvalues.AbsLength(port.NewCells(), port.NewCells(),
+				stack, ctx, nb, tk, 0, n) {
+			case cssvalues.EvLength():
+				return px(cssvalues.MathValue(stack))
+			case cssvalues.EvNumber():
+				return num(cssvalues.MathValue(stack))
+			}
+			return src
+		}
 		resolve := resolverFor(style, styleIndex, nodes, cnames, ctext,
 			func(which, decl int32) string {
 				return sheets[which].value(decl)
-			})
+			}, coerceType)
 		// THE TOKENS A RESOLVED VALUE IS MADE OF. Substitution is text
 		// surgery, so what comes back is a STRING -- and a string has to be
 		// tokenized again before the math layer can be asked about it. A
@@ -361,8 +436,6 @@ func main() {
 
 		// FONT SIZE FIRST, top-down, because `em` and `%` on `font-size`
 		// are against the PARENT's computed size.
-		fontOf := map[int32]int32{}
-		rootPx := int32(16 * 64)
 		for _, e := range elements(nodes, root) {
 			parent := dom.NodeAt(nodes, e, dom.NfParent())
 			base, ok := fontOf[parent]
@@ -403,31 +476,6 @@ func main() {
 			}
 		}
 
-		// A CONTEXT PER ELEMENT, because a declaration is computed in the
-		// context of THE ELEMENT IT WAS WRITTEN ON and not of the element
-		// asking. Inheritance passes the COMPUTED value: with
-		// `#a { font-size: 10px; letter-spacing: 1em }` on an ancestor of a
-		// `#c` whose font-size is 20px, `#c`'s letter-spacing is 10px --
-		// `1em` was resolved where it was written. The style row names that
-		// element, so nothing has to be remembered to get this right; it
-		// only has to be asked.
-		ctxOf := func(e int32) *port.Cells {
-			c := port.NewCells()
-			// THE FONT'S OWN METRICS when there is a font, and CSS Values 4's
-			// fallbacks per metric when there is not -- `fontctx/fc-fill`
-			// keys off a metric of zero, so an unread arena gives exactly the
-			// behaviour `ctx-fill` gave before it existed.
-			fm := theMetrics
-			if cs.NoFont {
-				fm = port.NewCells()
-			}
-			fontctx.FcFill(c, fm, fm, fontOf[e], rootPx, cs.Vw, cs.Vh, 0)
-			if cs.Basis != 0 {
-				port.CellsSet(c, cssvalues.CxBasis(), cs.Basis)
-				port.CellsSet(c, cssvalues.CxBasisOk(), 1)
-			}
-			return c
-		}
 
 		for k, name := range names {
 			row := rows[k]

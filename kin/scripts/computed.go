@@ -323,7 +323,14 @@ func main() {
 				return sh.text(
 					sheet.DeclAt(sh.decls, decl, sheet.DfValue()),
 					sheet.DeclAt(sh.decls, decl, sheet.DfValueEnd()))
-			})
+			},
+			// NO COERCION HERE. A registered custom property's computed
+			// value depends on its syntax and a `<length>` computes to an
+			// absolute length -- which wants a length context per element,
+			// and this gate is the SPECIFIED-value gate and has none. It
+			// sees the value as written; `bb absolute` is where the
+			// coercion is asked.
+			nil)
 
 		for k, name := range names {
 			row := rows[k]

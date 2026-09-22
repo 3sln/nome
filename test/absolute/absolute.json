@@ -1517,6 +1517,108 @@
    "want": {
     "width": "40.000px"
    }
+  },
+  {
+   "name": "a registered length computes WHERE IT WAS WRITTEN",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<length>\"; inherits: true; initial-value: 0px } #a { font-size: 10px; --w: 2em } #c { font-size: 20px; width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "20.000px"
+   }
+  },
+  {
+   "name": "and an UNREGISTERED one carries the text and resolves where it is read",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { font-size: 10px; --w: 2em } #c { font-size: 20px; width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "40.000px"
+   }
+  },
+  {
+   "name": "a registered number computes too",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --n { syntax: \"<number>\"; inherits: true; initial-value: 0 } #c { --n: calc(1 + 2); flex-grow: var(--n) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "flex-grow": "3.000000"
+   }
+  },
+  {
+   "name": "a registered colour computes to a colour",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --k { syntax: \"<color>\"; inherits: true; initial-value: red } #c { --k: #0f0; color: var(--k) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "rgb(0, 255, 0)"
+   }
+  },
+  {
+   "name": "a custom-ident computes to itself",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --d { syntax: \"<custom-ident>\"; inherits: true; initial-value: block } #c { --d: flex; display: var(--d) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "display": "flex"
+   }
+  },
+  {
+   "name": "a registered colour computes where it was written too",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --k { syntax: \"<color>\"; inherits: true; initial-value: red } #a { font-size: 20px; --k: rgb(calc(sign(1em - 10px) * 255), 0, 0) } #c { font-size: 5px; color: var(--k) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "rgb(255, 0, 0)"
+   }
   }
  ]
 }

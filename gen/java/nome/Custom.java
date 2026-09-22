@@ -609,9 +609,26 @@ public final class Custom {
         return -2;
     }
     public static int cnSyntaxNode(nome.Port.Cells names, nome.Port.Cells text, int key) {
-        // The grammar NODE a registered custom property's `syntax` names:
-        // `cn-universal` for `*`, which everything matches, and
-        // `cn-undecidable` for a syntax nome cannot turn into one node.
+        // The grammar NODE a registered custom property's `syntax` names,
+        // or `cn-universal` / `cn-undecidable`.
+        int t = cnSyntaxType(names, text, key);
+        if (t < 0) {
+            return t;
+        }
+        return Grammar.API_TYPES[t * 3 + 2];
+    }
+    public static int cnSyntaxType(nome.Port.Cells names, nome.Port.Cells text, int key) {
+        // WHICH of `@property`'s fifteen types a registered custom
+        // property's `syntax` names, as an index into `grammar/api-types`
+        // -- or `cn-universal` for `*`, which everything matches, and
+        // `cn-undecidable` for a syntax nome cannot turn into one type.
+        // 
+        // THE TYPE AND NOT ONLY THE NODE, because the COMPUTED value of a
+        // registered property depends on which it is: a `<length>`
+        // computes to an absolute length, a `<custom-ident>` computes to
+        // itself. `grammar/api-ty-length` and its fourteen siblings are
+        // the names, emitted beside the table so the numbers stay a
+        // derived fact.
         // 
         // ONE DATA TYPE AND NOTHING ELSE IS WHAT THIS DECIDES.
         // css-properties-values-api's `<syntax>` is a `|` list of
@@ -659,7 +676,7 @@ public final class Custom {
         int e = 0;
         while (e < n) {
             if (typeNameIs(text, at + 1, span - 2, e) == 1) {
-                return Grammar.API_TYPES[e * 3 + 2];
+                return e;
             }
             e += 1;
         }
