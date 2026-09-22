@@ -1,6 +1,7 @@
 package nome
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 
@@ -493,6 +494,14 @@ type Image struct {
 	// which is a fetched resource that is not an image, and is a different
 	// answer from one that was never fetched.
 	Kind string
+	// Bytes: the image as it was fetched, ENCODED. D493 read SPEC §2.1 as
+	// asking the resolve phase for the header and not the pixels, and that
+	// still holds -- nothing here decodes. But SPEC §9.1 asks a bundle to
+	// carry "parsed faces and encoded images", and its first promise is
+	// that a `Document` opens nothing and reads nothing: a document that
+	// kept only the size would have to FETCH again to paint, which is the
+	// thing being self-contained rules out.
+	Bytes []byte
 }
 
 // ImageOf is an element's intrinsic image size, and false when the element
@@ -522,6 +531,26 @@ func atDensity(px, den int32) int32 {
 		return px
 	}
 	return int32((int64(px)*int64(srcset.SsOne()) + int64(den)/2) / int64(den))
+}
+
+// SameImage is whether two elements were given ONE image, which is SPEC
+// §5.3 rule 7's answer and not a comparison of sizes: two separate fetches
+// of one file hold the same numbers, so numbers cannot tell the two apart.
+// It exists so a round trip can be asked whether the sharing survived.
+func (d *Document) SameImage(a, b int32) bool {
+	ia, ib := d.images[a], d.images[b]
+	return ia != nil && ia == ib
+}
+
+// ImageBytes is an element's image as it was fetched, ENCODED -- nil when
+// the element has none. SPEC §9.1 carries these so that painting a bundled
+// document needs no fetch.
+func (d *Document) ImageBytes(el int32) []byte {
+	im := d.images[el]
+	if im == nil {
+		return nil
+	}
+	return im.Bytes
 }
 
 // ImageIn is the intrinsic size of the nth image a computed value names --
@@ -775,7 +804,7 @@ func (d *Document) imageAt(res *resources.Resources, base, ref string) *Image {
 	if out.Kind != resources.Found {
 		return nil
 	}
-	im := &Image{}
+	im := &Image{Bytes: out.Bytes}
 	if pngread.PrSignature(out.Bytes) == 1 {
 		im.Kind = "png"
 		im.Width = pngread.PrWidth(out.Bytes)
@@ -1788,7 +1817,11 @@ func (s *Sheet) declText(decl int32) string {
 // value that four targets can be handed and compared on.
 func (d *Document) Marshal() string {
 	var sb strings.Builder
-	sections := 4 + 5*len(d.sheets) + 2*len(d.faces)
+	// THE ROWS ARE BUILT BEFORE THE HEADER, because the header states how
+	// many sections follow and the images are not countable until they
+	// have been deduplicated.
+	imgs, imgAt := d.imageRows()
+	sections := 4 + 5*len(d.sheets) + 2*len(d.faces) + 2*len(imgs) + 1
 	bundle.BnBegin(&sb, int32(sections))
 	bundle.BnSection(&sb, bundle.ScNodes(), d.Nodes)
 	bundle.BnSection(&sb, bundle.ScAttrs(), d.Attrs)
@@ -1824,7 +1857,116 @@ func (d *Document) Marshal() string {
 		}
 		bundle.BnSection(&sb, bundle.ScFont(), fb)
 	}
+	// THE IMAGES ONCE EACH AND THE PLACES POINTING AT THEM, because SPEC
+	// §5.3 rule 7 makes two elements at one URL ONE image -- a bundle that
+	// inlined an image per place would hand each place its own copy and
+	// quietly undo the rule the resolve phase exists to keep.
+	for _, im := range imgs {
+		bundle.BnSection(&sb, bundle.ScImage(), imageHead(im))
+		ib := port.NewCells()
+		for _, by := range im.Bytes {
+			port.CellsPush(ib, int32(by))
+		}
+		bundle.BnSection(&sb, bundle.ScImagebytes(), ib)
+	}
+	bundle.BnSection(&sb, bundle.ScImageat(), imgAt)
 	return sb.String()
+}
+
+// imageRows is every distinct Image the resolve phase reached, and the
+// places that name them as rows of six cells: which kind of place, the
+// element, the property and index for a value, the image, the density.
+//
+// DISTINCT BY POINTER AND NOT BY URL, because the pointer is what rule 7
+// actually made equal -- two places share an Image or they do not, and the
+// URL that produced it is not kept on the Image to be compared.
+func (d *Document) imageRows() ([]*Image, *port.Cells) {
+	var imgs []*Image
+	idx := map[*Image]int32{}
+	want := func(im *Image) int32 {
+		if im == nil {
+			return -1
+		}
+		if i, seen := idx[im]; seen {
+			return i
+		}
+		i := int32(len(imgs))
+		idx[im] = i
+		imgs = append(imgs, im)
+		return i
+	}
+	at := port.NewCells()
+	row := func(kind, el, prop, n, im, dens int32) {
+		for _, v := range []int32{kind, el, prop, n, im, dens} {
+			port.CellsPush(at, v)
+		}
+	}
+	// IN A SETTLED ORDER, because a map is not one and a bundle that
+	// changed between two marshals of one document would fail the round
+	// trip for a reason that had nothing to do with images.
+	for _, el := range sortedKeys(d.images) {
+		row(0, el, 0, 0, want(d.images[el]), d.imgDensity[el])
+	}
+	for _, k := range sortedImgKeys(d.cssImages) {
+		row(1, k.el, k.prop, k.n, want(d.cssImages[k]), d.cssDensity[k])
+	}
+	return imgs, at
+}
+
+func sortedKeys(m map[int32]*Image) []int32 {
+	out := make([]int32, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+func sortedImgKeys(m map[imgKey]*Image) []imgKey {
+	out := make([]imgKey, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.el != b.el {
+			return a.el < b.el
+		}
+		if a.prop != b.prop {
+			return a.prop < b.prop
+		}
+		return a.n < b.n
+	})
+	return out
+}
+
+// imageHead is what was read out of an image: its intrinsic size and its
+// kind. Carried rather than re-derived -- see `sc-image`.
+func imageHead(im *Image) *port.Cells {
+	c := port.NewCells()
+	port.CellsPush(c, im.Width)
+	port.CellsPush(c, im.Height)
+	port.CellsPush(c, int32(len(im.Kind)))
+	for _, by := range []byte(im.Kind) {
+		port.CellsPush(c, int32(by))
+	}
+	return c
+}
+
+func imageFromHead(c *port.Cells) *Image {
+	if port.CellsLen(c) < 3 {
+		return nil
+	}
+	n := port.CellsAt(c, 2)
+	if n < 0 || 3+n > port.CellsLen(c) {
+		return nil
+	}
+	b := make([]byte, 0, n)
+	for i := int32(0); i < n; i++ {
+		b = append(b, byte(port.CellsAt(c, 3+i)))
+	}
+	return &Image{Width: port.CellsAt(c, 0), Height: port.CellsAt(c, 1),
+		Kind: string(b)}
 }
 
 // faceHead is a face's family and container as one arena: each string a
@@ -1890,7 +2032,12 @@ func Unmarshal(text string) (*Document, error) {
 		cnames: port.NewCells(),
 		ctext:  port.NewCells(), cfg: NewConfig(),
 		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
-		ords: map[int32]*port.Cells{},
+		ords:   map[int32]*port.Cells{},
+		images: map[int32]*Image{}, imgByURL: map[string]*Image{},
+		imgDensity: map[int32]int32{},
+		cssImages:  map[imgKey]*Image{},
+		cssDensity: map[imgKey]int32{},
+		faceByURL:  map[string]*Face{},
 	}
 	bundle.BnLoad(d.Nodes, in, bundle.ScNodes(), 0)
 	bundle.BnLoad(d.Attrs, in, bundle.ScAttrs(), 0)
@@ -1931,6 +2078,51 @@ func Unmarshal(text string) (*Document, error) {
 			f.Sfnt = append(f.Sfnt, byte(port.CellsAt(fb, i)))
 		}
 		d.faces = append(d.faces, f)
+	}
+	// AND THE IMAGES, sharing restored: every place that pointed at one
+	// image before the round trip points at ONE image after it, which is
+	// SPEC §5.3 rule 7 surviving the bundle rather than being re-derived
+	// by a second fetch that a self-contained document cannot make.
+	var imgs []*Image
+	for n := int32(0); n < bundle.BnCount(in, bundle.ScImage()); n++ {
+		head := port.NewCells()
+		bundle.BnLoad(head, in, bundle.ScImage(), n)
+		im := imageFromHead(head)
+		if im == nil {
+			return nil, errBadBundle
+		}
+		ib := port.NewCells()
+		bundle.BnLoad(ib, in, bundle.ScImagebytes(), n)
+		for i := int32(0); i < port.CellsLen(ib); i++ {
+			im.Bytes = append(im.Bytes, byte(port.CellsAt(ib, i)))
+		}
+		imgs = append(imgs, im)
+	}
+	at := port.NewCells()
+	bundle.BnLoad(at, in, bundle.ScImageat(), 0)
+	if port.CellsLen(at)%6 != 0 {
+		return nil, errBadBundle
+	}
+	for i := int32(0); i < port.CellsLen(at); i += 6 {
+		which := port.CellsAt(at, i)
+		el, prop, n := port.CellsAt(at, i+1), port.CellsAt(at, i+2),
+			port.CellsAt(at, i+3)
+		ix, dens := port.CellsAt(at, i+4), port.CellsAt(at, i+5)
+		var im *Image
+		if ix >= 0 {
+			if int(ix) >= len(imgs) {
+				return nil, errBadBundle
+			}
+			im = imgs[ix]
+		}
+		if which == 0 {
+			d.images[el] = im
+			d.imgDensity[el] = dens
+			continue
+		}
+		k := imgKey{el: el, prop: prop, n: n}
+		d.cssImages[k] = im
+		d.cssDensity[k] = dens
 	}
 	return d, nil
 }

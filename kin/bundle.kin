@@ -74,6 +74,19 @@
 ;; other half and is NOT written: every number in it is derivable from the
 ;; bytes beside it, and a bundle that carried both could contradict itself.
 (defn ^:pub ^I32 sc-face [] (return 12))
+;; AN IMAGE'S ENCODED BYTES AND WHAT WAS READ OUT OF THEM. The intrinsic size
+;; is derivable from the bytes and is carried anyway, which is the opposite of
+;; `sc-metrics`' argument and has a reason: a size is two integers beside a
+;; hundred kilobytes, and re-deriving it would mean running the header readers
+;; at LOAD time -- work a reader should not have to do to answer a question
+;; the writer had already answered.
+(defn ^:pub ^I32 sc-image [] (return 13))
+(defn ^:pub ^I32 sc-imagebytes [] (return 14))
+;; WHERE EACH ONE IS USED, which is not part of the image: SPEC §5.3 rule 7
+;; makes two elements at one URL ONE image, so the places point AT the images
+;; rather than holding them. A bundle that inlined an image per place would
+;; hand each place its own copy and quietly undo the rule.
+(defn ^:pub ^I32 sc-imageat [] (return 15))
 
 ;; ------------------------------------------------------------- writing
 

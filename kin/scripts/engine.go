@@ -371,6 +371,56 @@ func main() {
 	check("and an image that does not resolve is not fetched twice",
 		fmt.Sprint(d.Resolve(engM)), "0")
 
+	// AN IMAGE TRAVELS WITH THE DOCUMENT, which SPEC §9.1 asks for in the
+	// same breath as the faces and which its first promise requires: a
+	// `Document` opens nothing and reads nothing, so one that kept only
+	// the intrinsic size would have to FETCH again to paint.
+	//
+	// TWO ELEMENTS AT ONE URL AND A VALUE AT ANOTHER, so the round trip
+	// is asked about both maps and about the sharing at once.
+	mcalls = 0
+	d = engM.Expand(`<html><head><style>` +
+		`p{background-image:url(b.jpg)}</style></head>` +
+		`<body><p id=p><img id=t src=a.png><img id=u src=a.png>` +
+		`</p></body></html>`)
+	d.Resolve(engM)
+	iText := d.Marshal()
+	iBack, iErr := nomeapi.Unmarshal(iText)
+	if iErr != nil {
+		check("an image survives the round trip", iErr.Error(), "no error")
+	} else {
+		sizeOf := func(doc *nomeapi.Document, id string) string {
+			w, h, ok := doc.ImageOf(byID(doc, id))
+			return fmt.Sprintf("%d %d %v", w, h, ok)
+		}
+		// Against the ORIGINAL's answer, not against a re-serialization:
+		// two bundles that both dropped every image agree perfectly.
+		check("an image survives the round trip",
+			sizeOf(iBack, "t")+" | "+sizeOf(iBack, "u"),
+			sizeOf(d, "t")+" | "+sizeOf(d, "u"))
+		check("and it was a real answer to survive",
+			sizeOf(d, "t"), "7 11 true")
+		// SPEC §5.3 RULE 7 SURVIVES THE BUNDLE. Two elements at one URL
+		// are one image, and a round trip that handed each its own copy
+		// would undo the rule the resolve phase exists to keep --
+		// invisibly, because both copies hold the same numbers.
+		check("and two elements at one URL are still one image",
+			fmt.Sprint(iBack.SameImage(byID(iBack, "t"), byID(iBack, "u"))),
+			"true")
+		check("a value's image survives too",
+			fmt.Sprint(imageInOf(iBack, "p")), fmt.Sprint(imageInOf(d, "p")))
+		check("and that was a real answer as well",
+			fmt.Sprint(imageInOf(d, "p")), "64 32 true")
+		// AND THE ENCODED BYTES ARE THERE, which is the half a size
+		// cannot stand in for: painting needs them and fetching again
+		// is what being self-contained rules out.
+		check("and the encoded bytes came with it",
+			fmt.Sprint(len(iBack.ImageBytes(byID(iBack, "t")))),
+			fmt.Sprint(len(d.ImageBytes(byID(d, "t")))))
+		check("and there were bytes to come",
+			fmt.Sprint(len(d.ImageBytes(byID(d, "t"))) > 0), "true")
+	}
+
 	// --- srcset and <picture>: WHICH image, before any of the rest
 	pcalls := map[string]int{}
 	cfgP := nomeapi.NewConfig()
@@ -1000,6 +1050,13 @@ func main() {
 }
 
 // --- small helpers the checks share -----------------------------------------
+
+// imageInOf is `ImageIn`'s answer for the first `background-image` layer,
+// as one string.
+func imageInOf(d *nomeapi.Document, id string) string {
+	w, h, ok := d.ImageIn(byID(d, id), "background-image", 0)
+	return fmt.Sprintf("%d %d %v", w, h, ok)
+}
 
 func byID(d *nomeapi.Document, want string) int32 {
 	for _, el := range d.Elements() {

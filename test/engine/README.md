@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 95 checks.
+`bb engine` exits non-zero on any failure. 102 checks.
 
 ## The resolve phase
 
@@ -207,6 +207,48 @@ and a kind.
 The fixtures are the smallest PNG and JPEG with a readable header — a
 signature and an IHDR, a SOI and a frame — because what is under test is the
 reader's arithmetic and a real picture would only add bytes nothing looks at.
+
+### An image travels with it too
+
+SPEC §9.1 names them in the same breath as the faces — "a bundle carrying
+parsed faces and encoded images" — and its first promise requires it: a
+`Document` opens nothing and reads nothing, so one that kept only the
+intrinsic size would have to *fetch* again to paint. D493 still holds — the
+resolve phase reads the header and not the pixels, and nothing here decodes —
+but reading the header is not a reason to throw the bytes away.
+
+| case | what it says |
+| --- | --- |
+| `an image survives the round trip` | two `<img>`s at one URL |
+| `and it was a real answer to survive` | |
+| `and two elements at one URL are still one image` | SPEC §5.3 rule 7, through the bundle |
+| `a value's image survives too` | a `background-image`, the other map |
+| `and that was a real answer as well` | |
+| `and the encoded bytes came with it` | |
+| `and there were bytes to come` | |
+
+**The sharing is the row worth having.** Rule 7 makes two elements at one URL
+one `Image`, and a round trip that handed each its own copy would undo it
+*invisibly* — both copies hold the same numbers, so no comparison of sizes can
+tell the two apart. `SameImage` exists for that row and asks about identity
+rather than equality.
+
+So the images are written once each and the places point at them, rather than
+being inlined per place. The places are six-cell rows — which kind of place,
+the element, the property and index for a value, the image, the density —
+emitted in a **sorted** order, because a map has none and a bundle that
+changed between two marshals of one document would fail the round trip for a
+reason that had nothing to do with images.
+
+Unlike `sc-metrics`, the intrinsic size *is* carried even though it is
+derivable from the bytes: it is two integers beside a hundred kilobytes, and
+re-deriving it would mean running the header readers at load time to answer a
+question the writer had already answered.
+
+Five mutations, all red: the images not travelling (which the reader catches
+as an inconsistent bundle rather than as a missing one), each place given its
+own copy, the bytes left behind, a value's image not written, and the
+intrinsic size dropped.
 
 ### A face travels with the document
 

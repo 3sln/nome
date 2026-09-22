@@ -49,6 +49,15 @@ public final class Bundle {
     public static int scFace() {
         return 12;
     }
+    public static int scImage() {
+        return 13;
+    }
+    public static int scImagebytes() {
+        return 14;
+    }
+    public static int scImageat() {
+        return 15;
+    }
     public static int bnBegin(StringBuilder s, int sections) {
         // The header. The section count is written even though a reader
         // could count them, because a reader that knows how many can say
