@@ -253,6 +253,23 @@ public final class Annot {
         }
         return span - (markerLen() + 1);
     }
+    public static int hasPayload(int span) {
+        // Does this marked comment carry a payload AT ALL, which is not
+        // the same question as whether the payload is empty.
+        // 
+        // `write-expanded` is careful that an expander which recorded
+        // NOTHING and one which recorded the EMPTY STRING are different
+        // facts -- the first writes the marker alone and the second writes
+        // the marker, a space and nothing. `payload-len` answers 0 to both,
+        // because a payload of length zero is what the second one has, so
+        // the length was never able to carry the difference. THE SPAN IS
+        // WHERE IT LIVES: one more than the marker is the space, and a
+        // space is only written when there is something to separate.
+        if (span <= markerLen()) {
+            return 0;
+        }
+        return 1;
+    }
     public static int expandedAt(nome.Port.Cells nodes, nome.Port.Cells text, int el) {
         // The `nome:expanded` comment on this element, or -1.
         // 

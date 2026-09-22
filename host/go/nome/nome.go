@@ -234,6 +234,45 @@ func cycleMessage(d *Document, rn *run, want int32) string {
 	return sb.String()
 }
 
+// State is `ctx.state(node, k)`: a node's recorded state, EXPANDING IT IF
+// NEEDED -- which is what makes it different from reading the annotation.
+// A component asking a sibling what it decided wants the decision, not
+// whichever of the two the walk happened to reach first.
+//
+// ABSENT IS NOT EMPTY, so the second answer is whether there is a state at
+// all rather than whether the string is long.
+func (c *Context) State(node int32) (string, bool) {
+	r := c.Expand(node)
+	return r.State, r.HasState
+}
+
+// Resource is `ctx.resource(url, k)`: resolve a URL (SPEC §5.3) and answer
+// its bytes, or false when it does not resolve or the fetch fails.
+//
+// AN EXPANDER PERFORMS NO I/O OF ITS OWN and this is why -- SPEC §2.0.2's
+// fourth point says anything it needs comes through the CONTEXT, "so that
+// caching and determinism hold". An expander that opened a file itself would
+// be outside both.
+//
+// THE REFERENCE IS RESOLVED AGAINST THE DOCUMENT'S BASE, SPEC §5.3 rule 3,
+// so an expander writes the same relative reference the markup around it
+// would.
+func (c *Context) Resource(ref string) ([]byte, bool) {
+	res := c.doc.expandResources()
+	if res == nil {
+		return nil, false
+	}
+	// `Get` TAKES A REFERENCE AND RESOLVES IT ITSELF, against the base the
+	// registry was built with. Resolving here first and handing it the
+	// answer would be the same work done twice -- and a second place that
+	// could disagree with the registry about what rule 3 means.
+	out := res.Get(ref)
+	if out.Kind != resources.Found {
+		return nil, false
+	}
+	return out.Bytes, true
+}
+
 // recordedState reads back what an expander recorded on an element, out of
 // the `nome:expanded` annotation where `apply-answer` put it.
 func (d *Document) recordedState(el int32) (string, bool) {
@@ -243,10 +282,13 @@ func (d *Document) recordedState(el int32) (string, bool) {
 	}
 	at := annot.CommentAt(d.Nodes, n)
 	span := annot.CommentLen(d.Nodes, n)
-	plen := annot.PayloadLen(span)
-	if plen < 0 {
+	// ABSENT IS NOT EMPTY, and the LENGTH cannot say which: a payload of
+	// length zero is exactly what an expander that recorded the empty
+	// string wrote. The span is where the difference lives.
+	if annot.HasPayload(span) != 1 {
 		return "", false
 	}
+	plen := annot.PayloadLen(span)
 	out := port.NewCells()
 	if annot.ReadPayload(out, d.Text, annot.PayloadAt(d.Text, at, span),
 		plen) != 1 {

@@ -213,6 +213,22 @@
     (return 0))
   (return (- span (+ (marker-len) 1))))
 
+(defn ^:pub ^I32 has-payload [^I32 span]
+  (comment "Does this marked comment carry a payload AT ALL, which is not")
+  (comment "the same question as whether the payload is empty.")
+  (comment "")
+  (comment "`write-expanded` is careful that an expander which recorded")
+  (comment "NOTHING and one which recorded the EMPTY STRING are different")
+  (comment "facts -- the first writes the marker alone and the second writes")
+  (comment "the marker, a space and nothing. `payload-len` answers 0 to both,")
+  (comment "because a payload of length zero is what the second one has, so")
+  (comment "the length was never able to carry the difference. THE SPAN IS")
+  (comment "WHERE IT LIVES: one more than the marker is the space, and a")
+  (comment "space is only written when there is something to separate.")
+  (if (<= span (marker-len))
+    (return 0))
+  (return 1))
+
 ;; ------------------------------------------------ the expansion comment
 
 (defn ^:pub ^I32 expanded-at [^Cells nodes ^Cells text ^I32 el]

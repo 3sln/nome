@@ -1252,6 +1252,75 @@ func main() {
 			strings.Contains(cycleSaid, "refused rather than broken")),
 		"true true")
 
+	// --- `ctx.state` and `ctx.resource`, the last two of SPEC §2.0.2's
+	// --- ten context operations.
+	//
+	// `ctx.state` FORCES, which is what makes it different from reading
+	// the annotation: a component asking a sibling what it decided wants
+	// the decision, not whichever of the two the walk reached first. The
+	// asker is written BEFORE the callee in the document, so a read that
+	// did not force would find nothing.
+	cfgSt1 := nomeapi.NewConfig()
+	cfgSt1.Expander("x-asks", func(c *nomeapi.Context) nomeapi.Answer {
+		v, ok := c.State(find(c.Document(), "x-holds"))
+		return nomeapi.Answer{Children: fmt.Sprintf("%q/%v", v, ok)}
+	})
+	cfgSt1.Expander("x-holds", func(c *nomeapi.Context) nomeapi.Answer {
+		return nomeapi.Answer{Children: "held", State: "DECIDED"}
+	})
+	engSt1 := nomeapi.New(cfgSt1)
+	d = engSt1.Expand(`<html><body><x-asks></x-asks>` +
+		`<x-holds></x-holds></body></html>`)
+	check("`ctx.state` forces the callee and answers what it recorded",
+		strings.TrimSpace(d.ChildText(find(d, "x-asks"))), `"DECIDED"/true`)
+
+	// ABSENT IS NOT EMPTY: an expander that recorded nothing and one that
+	// recorded the empty string are different facts, and the string alone
+	// cannot tell them apart.
+	cfgSt1t2 := nomeapi.NewConfig()
+	cfgSt1t2.Expander("x-asks", func(c *nomeapi.Context) nomeapi.Answer {
+		v, ok := c.State(find(c.Document(), "x-holds"))
+		return nomeapi.Answer{Children: fmt.Sprintf("%q/%v", v, ok)}
+	})
+	cfgSt1t2.Expander("x-holds", func(c *nomeapi.Context) nomeapi.Answer {
+		return nomeapi.Answer{Children: "held"}
+	})
+	engSt1t2 := nomeapi.New(cfgSt1t2)
+	d = engSt1t2.Expand(`<html><body><x-asks></x-asks>` +
+		`<x-holds></x-holds></body></html>`)
+	check("and a callee that recorded nothing is not one that recorded \"\"",
+		strings.TrimSpace(d.ChildText(find(d, "x-asks"))), `""/false`)
+
+	// `ctx.resource` GOES THROUGH THE CONTEXT, which is SPEC §2.0.2's
+	// fourth point: an expander performs no I/O of its own so that
+	// caching and determinism hold. The reference is resolved against the
+	// DOCUMENT'S base (SPEC §5.3 rule 3), so an expander writes the same
+	// relative reference the markup around it would.
+	rcalls := map[string]int{}
+	cfgRs := nomeapi.NewConfig()
+	cfgRs.BaseURL = "https://example.org/a/"
+	cfgRs.Resolver("https", func(u string) resources.Outcome {
+		rcalls[u]++
+		if u == "https://example.org/a/data.txt" {
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte("hello")}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	cfgRs.Expander("x-reads", func(c *nomeapi.Context) nomeapi.Answer {
+		b, ok := c.Resource("data.txt")
+		_, gone := c.Resource("missing.txt")
+		return nomeapi.Answer{Children: fmt.Sprintf("%s/%v/%v",
+			string(b), ok, gone)}
+	})
+	engRs := nomeapi.New(cfgRs)
+	d = engRs.Expand(`<html><body><x-reads></x-reads></body></html>`)
+	check("`ctx.resource` resolves against the document's base",
+		strings.TrimSpace(d.ChildText(find(d, "x-reads"))),
+		"hello/true/false")
+	check("and the resolver saw the resolved URL",
+		fmt.Sprint(rcalls["https://example.org/a/data.txt"]), "1")
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 114 checks.
+`bb engine` exits non-zero on any failure. 118 checks.
 
 ## The resolve phase
 
@@ -399,6 +399,52 @@ are guards against a state the ordering rules out — kept because SPEC states
 the rule independently of the ordering that makes it moot, and because an
 ordering is a thing that can change. They are recorded as unkillable rather
 than deleted or claimed as covered.
+
+## `ctx.state` and `ctx.resource`
+
+The last two of SPEC §2.0.2's ten context operations.
+
+| case | what it says |
+| --- | --- |
+| `` `ctx.state` forces the callee and answers what it recorded `` | |
+| `and a callee that recorded nothing is not one that recorded ""` | |
+| `` `ctx.resource` resolves against the document's base `` | and a missing one answers nothing |
+| `and the resolver saw the resolved URL` | |
+
+**`ctx.state` forces**, which is what makes it different from reading the
+annotation: a component asking a sibling what it decided wants the decision,
+not whichever of the two the walk happened to reach first. The asker is
+written *before* the callee in the corpus, so a read that did not force would
+find nothing.
+
+**An expander performs no I/O of its own**, which is SPEC §2.0.2's fourth
+point: anything it needs comes through the context "so that caching and
+determinism hold". An expander that opened a file itself would be outside
+both. `Get` takes a reference and resolves it against the base the registry
+was built with, so `Resource` hands it the reference rather than resolving
+first — the same work done twice would be a second place that could disagree
+with the registry about what rule 3 means.
+
+### Absent is not empty, and the length could not say so
+
+`write-expanded` is careful that an expander which recorded **nothing** and
+one which recorded the **empty string** are different facts: the first writes
+the marker alone, the second writes the marker, a space and nothing. The
+reader could not recover that. `payload-len` answers 0 to both — correctly,
+because a payload of length zero is exactly what the second one has — so the
+length was never able to carry the difference, and the host read every
+state-less annotation as an empty state.
+
+The span is where it lives: one more than the marker is the space, and a space
+is only written when there is something to separate. `annot/has-payload` is
+that question, and the row is what found the gap.
+
+Five mutations, four red: absent and empty made one answer, `has-payload`
+answering the length instead, `ctx.state` reading without forcing, and a
+failed fetch answering bytes anyway. The fifth — not resolving a reference
+against the base — stayed green and was right to: it showed the resolution was
+being done *twice*, once here and once in `Get`, so the call here is gone and
+the registry owns rule 3 alone.
 
 ## What it does not cover
 

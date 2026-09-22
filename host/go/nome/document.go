@@ -100,7 +100,33 @@ type Document struct {
 	// run is the driver's state while an expansion is in progress, and nil
 	// outside one -- `ctx.expand` needs it and nothing else does.
 	run *run
-	cfg *Config
+	// expandRes is where `ctx.resource` fetches, made on first use.
+	//
+	// SEPARATE FROM THE RESOLVE PHASE'S, which is a limitation rather than
+	// a design: the resolve phase builds the DOCUMENT'S resource table and
+	// an expander's fetch is a private question, so a URL both reach is
+	// fetched twice. SPEC §5.3 rule 7 is about the table, so this is not
+	// wrong -- but it is not free either, and it is on the parking lot.
+	expandRes *resources.Resources
+	cfg       *Config
+}
+
+// expandResources is the registry `ctx.resource` fetches through, built from
+// the same config the resolve phase uses so that a scheme registered once is
+// registered for both.
+func (d *Document) expandResources() *resources.Resources {
+	if d.expandRes != nil {
+		return d.expandRes
+	}
+	if d.cfg == nil {
+		return nil
+	}
+	res := resources.New(d.baseURL())
+	for _, r := range d.cfg.resolvers {
+		res.Resolver(r.scheme, r.fn)
+	}
+	d.expandRes = res
+	return res
 }
 
 // A Sheet is one stylesheet, with the arenas that hold it. They travel
