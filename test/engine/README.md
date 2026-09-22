@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 102 checks.
+`bb engine` exits non-zero on any failure. 108 checks.
 
 ## The resolve phase
 
@@ -303,13 +303,55 @@ first draft of that row did exactly this, and it stayed green under the very
 mutation — making `descriptorOf` stop at the first name it does not match —
 that reddens the other seven font rows. Written out, all three redden.
 
+## `ctx.acquire` and the Provider
+
+SPEC §2.0.2's dependency injection for expanders: what lets a component expand
+itself from something it could not otherwise reach — a data source, a
+configuration value, a translation catalogue. `key` is a string; `options` and
+the thing handed back are **opaque to nome**, which carries them and never
+looks inside.
+
+SPEC §2.0.3 makes this continuation-passing in the binding an expander is
+written against, because JavaScript cannot block on a promise. In Go the host
+blocks on its own future and the core never knows, so `k` is invoked inline and
+it reads as an ordinary call — which is what §2.0.3 says the Rust, Go, Java and
+C# bindings do.
+
+| case | what it says |
+| --- | --- |
+| `an expander reaches the provider` | |
+| `and the key and options arrive as given` | opaque, and unchanged |
+| `every acquisition is released in reverse order` | |
+| `a released thing is not released again by the sweep` | a second release is a no-op, not an error |
+| `with no provider an acquire answers nothing, and is not an error` | |
+| `a run that ends in an error still releases` | |
+
+**Reverse order is the row that needed care.** Two acquisitions released in the
+order they were made would pass any test that only counted them, so the
+provider *records what it was asked* and the row compares the whole sequence.
+Reverse because an acquisition made while another was held may depend on it,
+exactly as a stack of defers does.
+
+**Release-on-error is the half that makes it a lifecycle** rather than a
+convention, so the sweep is deferred rather than called after the loop. An
+expander that panics is the only error a run has here.
+
+Six mutations, all red: releasing in acquisition order, a second release
+reaching the provider, an early release being swept again, nothing released at
+all, the sweep skipped on an error, and the options not passed through.
+
+`Release` compares things with an equality that **cannot panic**: a thing is
+opaque, so it may be of a type Go refuses to compare — a slice or a map — and
+`==` on two of those is a runtime panic rather than a false. For those the
+identity of the underlying object is the only answer there is. That is not the
+address-dependent behaviour SPEC §7 forbids: that rule is about nome's
+*output*, and which release call matches which acquisition changes nothing
+emitted. The end-of-run sweep is ordered by acquisition, never by address.
+
 ## What it does not cover
 
 - **`project` and `emit`.** Phases 3–6. `Engine` has `Expand` and nothing
   else yet.
-- **`<link rel=stylesheet>`.** A link names a resource and fetching one is the
-  resolve phase's — an engine that fetched in `Expand` would make stage 1 do
-  I/O, which SPEC §2.1 says it must not.
 - **Ports on the config.** The struct has the medium and the root font size;
   the resource, clock and entropy ports are still package-level in
   `nome/port`, and moving them onto the config is what the remaining P2.23

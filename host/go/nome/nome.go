@@ -25,14 +25,15 @@
 package nome
 
 import (
+	"reflect"
 	"strings"
 
 	"nome/annot"
 	"nome/dom"
 	"nome/port"
-	"nome/srcset"
 	"nome/registry"
 	"nome/resources"
+	"nome/srcset"
 	"nome/ua"
 )
 
@@ -68,6 +69,119 @@ type Answer struct {
 type Context struct {
 	doc *Document
 	el  int32
+}
+
+// A Provider is the embedder's, and is dependency injection for expanders
+// (SPEC §2.0.2): it is what lets a component expand itself from something it
+// could not otherwise reach -- a data source, a configuration value, a
+// template store, a translation catalogue.
+//
+// CALLED `Provider` RATHER THAN ANYTHING NARROWER because what it hands back
+// is not always a service -- configuration and static data are the obvious
+// cases -- and not `ResourceProvider`, because `Resource` already means URL
+// resolution (SPEC §5.3) and two adjacent things called resource would be a
+// reading hazard.
+//
+// `key` is a string; `options` and the thing are OPAQUE TO NOME, which
+// carries them and never looks inside. The same line drawn around recorded
+// state and around a kin tag.
+type Provider interface {
+	Acquire(key string, options any) any
+	Release(thing any)
+}
+
+// acquisition is one outstanding thing, in the order it was acquired.
+type acquisition struct {
+	thing    any
+	released bool
+}
+
+// Acquire obtains something from the provider -- SPEC §2.0.2. nil when no
+// provider is registered, which is a component asking for something this
+// embedder does not supply and is not an error.
+//
+// SPEC §2.0.3 makes this continuation-passing in the binding an expander is
+// written against, because JavaScript cannot block on a promise. In Go the
+// host blocks on its own future and the core never knows, so `k` is invoked
+// inline and this reads as an ordinary call -- which is what §2.0.3 says the
+// Rust, Go, Java and C# bindings do.
+func (c *Context) Acquire(key string, options any) any {
+	p := c.doc.cfg.provider
+	if p == nil {
+		return nil
+	}
+	thing := p.Acquire(key, options)
+	c.doc.acquired = append(c.doc.acquired, &acquisition{thing: thing})
+	return thing
+}
+
+// Release gives one back early. SPEC §2.0.2: a second release is a NO-OP
+// rather than an error, so an expander that releases and is then swept at
+// the end of the run does not see its provider called twice.
+func (c *Context) Release(thing any) {
+	// THE LAST MATCHING ACQUISITION, not the first: acquiring one key
+	// twice and releasing once should give back the later one, so that
+	// what is left outstanding is the one that was held longest.
+	for i := len(c.doc.acquired) - 1; i >= 0; i-- {
+		a := c.doc.acquired[i]
+		if a.released || !sameThing(a.thing, thing) {
+			continue
+		}
+		a.released = true
+		c.doc.cfg.provider.Release(thing)
+		return
+	}
+}
+
+// sameThing is equality that cannot panic. A thing is opaque, so it may be
+// of a type Go refuses to compare -- a slice or a map -- and `==` on two of
+// those is a runtime panic rather than a false. For those the identity of
+// the underlying object is the only answer there is.
+//
+// THIS IS NOT THE ADDRESS-DEPENDENT BEHAVIOUR SPEC §7 FORBIDS: that rule is
+// about nome's OUTPUT, and which release call matches which acquisition
+// changes nothing that is emitted. The end-of-run sweep is ordered by
+// acquisition, never by address.
+func sameThing(a, b any) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	if va.Type() != vb.Type() {
+		return false
+	}
+	if !va.Comparable() {
+		switch va.Kind() {
+		case reflect.Slice, reflect.Map, reflect.Func,
+			reflect.Pointer, reflect.Chan, reflect.UnsafePointer:
+			return va.Pointer() == vb.Pointer()
+		}
+		return false
+	}
+	return a == b
+}
+
+// releaseAll gives back everything still outstanding, IN REVERSE ORDER --
+// SPEC §2.0.2, so an expander that forgets does not leak. Reverse because an
+// acquisition made while another was held may depend on it, exactly as a
+// stack of defers does.
+//
+// IT RUNS EVEN WHEN THE RUN ENDS IN AN ERROR, which is the half that makes
+// this a lifecycle rather than a convention -- so it is deferred rather than
+// called after the loop.
+func (d *Document) releaseAll() {
+	p := d.cfg.provider
+	for i := len(d.acquired) - 1; i >= 0; i-- {
+		a := d.acquired[i]
+		if a.released {
+			continue
+		}
+		a.released = true
+		if p != nil {
+			p.Release(a.thing)
+		}
+	}
+	d.acquired = nil
 }
 
 // Element is the element being expanded, as an index into the document's
@@ -140,6 +254,16 @@ type Config struct {
 	// document names no `<base href>` -- SPEC §5.3 rule 3's first half.
 	BaseURL   string
 	resolvers []schemeResolver
+	provider  Provider
+}
+
+// Provider registers where an expander's `acquire` goes -- SPEC §2.0.2.
+// Nothing is registered by default, and with none an `acquire` answers nil
+// rather than failing: a component asking for something this embedder does
+// not supply is not an error.
+func (c *Config) Provider(p Provider) *Config {
+	c.provider = p
+	return c
 }
 
 type schemeResolver struct {

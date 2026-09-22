@@ -4173,7 +4173,7 @@ live with it.
       face draws this character" is a question stage 2 asks while it
       shapes a line, and nothing lays text out yet. The engine chooses by
       coverage; exposing that choice on `Document` waits for a caller.
-- [~] **P2.22 — `Document` serialization.** The bundle: DOM, stylesheets,
+- [x] **P2.22 — `Document` serialization.** The bundle: DOM, stylesheets,
   computed values, parsed faces, encoded images. What kin owns travels; what a
   host port owns is re-derived.
   - [x] **The container.** `kin/bundle.kin`, `bb bundle` — 17 checks, a real
@@ -4269,17 +4269,77 @@ live with it.
   - [x] **A config is copied into the engine.** The expander map shields the
     func; the TOKEN is not shielded and reaches the document through the
     registry comment, which is what SPEC §2.0.1 compares.
-  - [ ] **Ports on the config.** SPEC §8 says ports are supplied there with a
-    default set per language; they are still package-level in `nome/port`.
-    Moving them is mechanical and wants the Rust arm done at the same time,
-    so the two agree about what a config IS.
+  - [~] **Ports on the config.** SPEC §8 says ports are supplied there with a
+    default set per language. **This line said "mechanical" and it is not**;
+    what follows is what it actually is. See D510.
+    - [x] **THE RESOURCE PORT IS ALREADY THERE.** `Config.Resolver(scheme,
+      fn)` is SPEC §5.3 rule 1's other side, and no kin module calls
+      `resource-get` at all — the link form has no kin caller, so resources
+      are the host's end to end, which is D190/D215's line.
+    - [ ] **THE CLOCK AND THE ENTROPY ARE NOT, AND CANNOT SIMPLY MOVE.**
+      They are kin LINK FORMS — `nome.stamp` calls them and the emitted
+      code becomes `port.ClockSeconds()` with no config in scope — so
+      "supplied on the config" is a REDESIGN of who reads the clock, not a
+      move of where it is stored.
+      - **TODAY THEY ARE INJECTED BY ENVIRONMENT VARIABLE**,
+        `NOME_FIXED_TIME` and `NOME_FIXED_ENTROPY`, which is how `bb check`
+        makes four arms agree. That is process-global: two engines in one
+        process cannot differ, and an embedder cannot fix a clock for one
+        render. **It diverges from SPEC §8** and SPEC is right.
+      - **THE FIX IS THAT THE HOST READS THEM AND KIN RECEIVES THEM**,
+        which is what already happens for resources and for substitution
+        (D190, D215) — a clock is I/O and I/O is the host's.
+        `kin/stamp.kin` argues the opposite, that emission is kin code so
+        kin is what asks; that proves too much, since the resolve phase is
+        partly kin as well and resources are still the host's.
+      - **BLOCKED ON HAVING A READER, NOT ON THE DESIGN.** The only
+        consumer of either port is `nome.stamp`, which exists for the PDF
+        `/CreationDate` and `/ID` — phase 6, unbuilt. Putting them on the
+        config now would add fields nothing reads, which is the defect
+        D505 removed and D504 measured. It lands with `emit`.
+  - [ ] **`mix` IS WRITTEN FOUR TIMES**, once per host language — a SplitMix
+    step with two 64-bit constants and three shifts, which four languages
+    must agree about byte for byte, and which the comments show has already
+    been got wrong once ("the index is mixed BEFORE any shift"). This is
+    exactly what kin exists to prevent. It cannot move as things stand:
+    the multiply overflows by design and `kin.lang` has no wrapping
+    arithmetic — the same blocker the parking lot's Rust-overflow-checks
+    entry names. See D510.
   - [ ] **`project` and `emit`**, which are phases 3–6.
-  - [ ] **`<link rel=stylesheet>`**, which names a resource — and an engine
+  - [x] **`<link rel=stylesheet>`**, which names a resource — and an engine
     that fetched in `Expand` would make stage 1 do I/O, which SPEC §2.1 says
-    it must not. The resolve phase's.
-  - [ ] **`ctx.acquire`** (P2.3's `Provider`) and the disconnection result
+    it must not. The resolve phase's, and it has been since P2.20: this line
+    was stale. `bb engine` gates the fetch, the cascade ORDER (a `<style>`
+    after a `<link>` still wins on order of appearance, which a resolve
+    phase that appended would get wrong), SPEC §5.3 rule 7 on the PARSED
+    sheet, a link that does not resolve, `<base href>`, and a `rel` that is
+    not `stylesheet`.
+  - [~] **`ctx.acquire`** (P2.3's `Provider`) and the disconnection result
     shape, which P2.12/P2.13/P2.16 have been waiting on. The context exists
     now; these are the parts of it that are still empty.
+    - [x] **`acquire` / `release` and the `Provider`.** `bb engine` — **108
+      of 108**, six new rows and six mutations, every one red. See D511.
+      - **REVERSE ORDER IS THE ROW THAT NEEDED CARE**: two acquisitions
+        released in the order they were made pass any test that only
+        COUNTS them, so the provider records what it was asked and the row
+        compares the whole sequence. Reverse because an acquisition made
+        while another was held may depend on it, as a stack of defers
+        does.
+      - **RELEASE-ON-ERROR IS WHAT MAKES IT A LIFECYCLE** rather than a
+        convention, so the sweep is deferred rather than called after the
+        loop.
+      - **A SECOND RELEASE IS A NO-OP**, which needs identity — and a
+        thing is OPAQUE, so it may be of a type Go refuses to compare.
+        `==` on two slices is a panic rather than a false, so the
+        comparison falls back to the identity of the underlying object.
+        Not SPEC §7's forbidden address-dependence: that rule is about
+        nome's OUTPUT, and which release matches which acquisition changes
+        nothing emitted.
+      - **NO PROVIDER IS NOT AN ERROR**: a component asking for something
+        this embedder does not supply gets nothing back.
+    - [ ] **The disconnection result shape**, which is the other half and
+      is untouched — what an expander is handed when its element left the
+      tree while it was waiting.
 - [~] **P2.24 — Identity gate live.** Rust and Go produce byte-identical
   `Document`s from the same input. `host/rust/src/nome.rs`, `bb identity` —
   **5044 bytes, agreed**. See D226.
@@ -6638,6 +6698,8 @@ would rather kin stayed still).
 | [ ] | D507 | A FACE IS RESTORED AND NOT RE-DERIVED, WHICH IS SPEC §5's LINE READ THE OTHER WAY | SPEC §5 says what a host port owns is re-derived and what kin owns travels, and a parsed face looks at first like the former -- it came from a fetch, and a fetch can be repeated. It cannot: the whole reason §5 asks a face to travel is that the machine reading the bundle may not be able to reach the `src` at all, or may not have the font installed, so re-deriving is precisely the thing the bundle exists to avoid. The bytes travel as `sc-font` and are restored exactly. WHAT THE RULE SAID IS NOT WHAT THE FONT SAYS, which is why `sc-face` is a second section beside them rather than something recoverable: a font names ITSELF in `name` and a page may declare it under any `font-family` it likes, and the container it arrived in has been unwrapped by the time the bytes are here -- an sfnt that came out of a WOFF is byte-for-byte an sfnt. Neither half is in the other, so both are written. `sc-metrics` IS DELIBERATELY NOT WRITTEN even though its kind was reserved: every number in it is derivable from the bytes beside it, and a bundle that carried both could CONTRADICT itself -- a reader would then have to decide which to believe, which is a decision no format should force. THE STRINGS TRAVEL AS TEXT AND NOT AS CODES, so there is no enum for two languages to agree about: spelling `woff` as a number would put that number in a third place, and D221 already settled that what nome can decode is a fact that MOVES. AND THE GATE ROW COMPARES AGAINST THE ORIGINAL RATHER THAN A RE-SERIALIZATION, which is the trap the `font-display` row fell into one item earlier and the same shape as D504's: two bundles that both dropped every face agree with each other perfectly, so the row asserts the ORIGINAL's face list and a third row asserts there were two faces to lose -- an engine that made none would otherwise satisfy both by agreeing with itself about nothing. Dropping the face sections from `Marshal` reddens all three |
 | [ ] | D508 | THE BUNDLE'S 2.89x IS REAL AND COLLAPSES TO 1.38x, WHICH IS WHY THE TEXT FORMAT STAYS | D223 chose space-separated decimal integers -- what `cells/dump` already writes -- over a packed container, on the grounds that a binary one would need a SECOND agreement between four languages about byte order and signedness, and recorded the size as a deliberate trade worth revisiting when there was something big enough to measure. A parsed face is that thing, and the measurement is not flattering at first: `LiberationSansBold.ttf` is 406,112 bytes and costs 1,171,803 in the bundle, 2.89x its own size, leaving the font as 92% of a document that is otherwise 98,650 bytes. THE NUMBER THAT SETTLES IT IS THE COMPRESSED ONE. gzip takes the whole bundle to 285,986 where it takes the font alone to 207,548 -- 1.38x, not 2.89x -- because decimal digits are the most compressible thing there is and the font's own bytes are already near incompressible. A bundle is a SERIALIZATION and not a wire format: whatever carries one compresses it, and the format's cost where it is actually paid is under half what the raw ratio claims. AND THE ALTERNATIVE COSTS THE THING THE FORMAT WAS BUILT TO AVOID: base64 would buy back roughly half the raw size and needs an alphabet, a padding rule and a line-wrapping rule agreed in four languages, which is the same class of cost as the byte-order agreement D223 refused and buys back less than gzip already does for free. The trade stands, and it now stands on a number rather than on an expectation |
 | [ ] | D509 | READING AN IMAGE'S HEADER IS NOT A REASON TO THROW ITS BYTES AWAY | D493 read SPEC §2.1 as asking the resolve phase for the HEADER and not the pixels -- a replaced element is sized from two numbers and the decode is the painter's -- and that still holds: nothing here decodes. But it was taken one step too far, and the bytes were dropped once the size had been read. SPEC §9.1 asks a bundle to carry "parsed faces and encoded images", and its FIRST promise is that a `Document` opens nothing and reads nothing: a document that kept only the size would have to FETCH again in order to paint, which is precisely what being self-contained rules out. The gap was MEASURED rather than argued -- `ImageOf` answered true before a round trip and false after, so a bundled document forgot every image it had resolved, not only the bytes but the size as well. SPEC was right and the implementation had not got there; nothing to amend. THE SHARING IS THE PART A ROUND TRIP CAN UNDO INVISIBLY: rule 7 makes two elements at one URL ONE `Image`, and a bundle that inlined an image per place would hand each its own copy -- holding the same numbers, so no comparison of sizes could tell the two apart. So the images are written once each and the PLACES POINT AT THEM, six-cell rows naming which kind of place, the element, the property and index for a value, the image and the density, and `SameImage` was added to ask about IDENTITY rather than equality so that a row could say the rule survived. THE ROWS ARE EMITTED SORTED, because a map has no order and a bundle that differed between two marshals of one document would fail its round trip for a reason that had nothing to do with images. AND THE INTRINSIC SIZE IS CARRIED THOUGH IT IS DERIVABLE, which is the opposite of `sc-metrics`' ruling one item earlier and not an inconsistency: a size is two integers beside a hundred kilobytes, where the metrics arena is a large structure that could contradict the bytes it sits next to -- and re-deriving the size would mean running the header readers at LOAD time to answer a question the writer had already answered |
+| [ ] | D510 | A PORT KIN CALLS CANNOT BE SUPPLIED ON A CONFIG, WHICH IS WHY "MOVE THE PORTS" WAS NOT MECHANICAL | SPEC §8 says ports are supplied on the config with a default set per language, and the roadmap called the move mechanical. It is not, and the reason is the mechanism: `clock-seconds` and `entropy-u32` are kin LINK FORMS -- `nome.stamp` calls them and the emitted code becomes `port.ClockSeconds()`, a direct call with no config anywhere in scope. Putting them on a config is a redesign of WHO READS THE CLOCK, not a move of where it is stored. THE RESOURCE PORT SHOWS THE ANSWER because it already went the other way: no kin module calls `resource-get`, the link form has no kin caller at all, and resources reach nome through `Config.Resolver` end to end -- which is D190 and D215's line, that substitution and I/O are the host's. A clock is I/O. `kin/stamp.kin` argues the opposite, that these are real kin ports because emission is kin code and so kin is what asks for them; that proves too much, since the resolve phase is partly kin as well and resources are still the host's. TODAY THEY ARE INJECTED BY ENVIRONMENT VARIABLE -- `NOME_FIXED_TIME` and `NOME_FIXED_ENTROPY`, which is how `bb check` makes four arms agree on a `/CreationDate` -- and that is process-global: two engines in one process cannot differ and an embedder cannot fix a clock for ONE render. It diverges from SPEC §8 and SPEC is right, so there is nothing to amend. THE ITEM IS BLOCKED ON HAVING A READER RATHER THAN ON THE DESIGN: the only consumer of either port is `nome.stamp`, which exists for the PDF `/CreationDate` and `/ID`, and emission is phase 6. Adding config fields now would be adding fields nothing reads -- the defect D505 removed when `ur-covers` finally got a caller and the one D504's rows were written to avoid -- so it lands with `emit`. AND THE SAME READING FOUND `mix` WRITTEN FOUR TIMES, once per host language: a SplitMix step with two 64-bit constants and three shifts that four languages must agree about byte for byte, whose own comments record it having been got wrong once already. That is precisely what kin exists to prevent, and it cannot move today either -- the multiply overflows BY DESIGN and `kin.lang` has no wrapping arithmetic, which is the blocker the parking lot's Rust-overflow-checks entry already names |
+| [ ] | D511 | RELEASING IN REVERSE IS THE RULE, AND A TEST THAT COUNTS RELEASES CANNOT SEE IT | SPEC §2.0.2 says every acquisition is released when the run ends, IN REVERSE ORDER, including when the run ends in an error -- and the ordering is the part an implementation gets wrong for free, because two acquisitions released in the order they were made satisfy every test that merely counts them or checks that nothing leaked. So the gate's provider RECORDS WHAT IT WAS ASKED, key and options and thing, and the row compares the whole sequence rather than a total. Reverse is not decoration: an acquisition made while another was held may depend on it, exactly as a stack of defers does, and a provider handing back a connection before the transaction that used it is a bug the ordering exists to prevent. RELEASE-ON-ERROR IS THE HALF THAT MAKES THIS A LIFECYCLE rather than a convention, so the sweep is DEFERRED rather than called after the expansion loop -- an expander that fails is exactly the case where an embedder cannot clean up itself. A SECOND RELEASE IS A NO-OP RATHER THAN AN ERROR, which sounds like a convenience and is a requirement: an expander that releases early must not be released again by the sweep, so the ledger marks rather than removes. That needs IDENTITY, and a thing is OPAQUE -- it may be of a type Go refuses to compare, where `==` on two slices is a runtime panic rather than a false -- so the comparison guards on comparability and falls back to the identity of the underlying object. THAT IS NOT THE ADDRESS-DEPENDENT BEHAVIOUR SPEC §7 FORBIDS, and the distinction is worth stating rather than assuming: §7 is about nome's OUTPUT, and which release call matches which acquisition changes nothing that is emitted -- the end-of-run sweep is ordered by acquisition and never by address. AND NO PROVIDER IS NOT AN ERROR: a component asking for something this embedder does not supply gets nothing back, the same shape §5.3 rule 2 refuses for URL schemes and for the opposite reason -- an unregistered SCHEME is a mistake in the document, where an unsupplied provider is a choice the embedder made |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
 | [ ] | D243 | 6.4's MAPPING IS A TABLE AND NOT A SET OF RULES, and 6.3's prose is the trap that proves it | The prose says the line-relative "top" usually corresponds to the block-start side but not always: in Mongolian typesetting, and so by default in `vertical-lr`, it corresponds to the block-END side. A careful reader stops there and writes the rule -- and the table then says `vertical-lr`'s `over` is `right`, its block-end side, while `sideways-lr`'s is `left`, its block-START side, though the prose reads exactly the same way for both. A rule derived from 6.3 gets one of the two wrong whichever way it is written. So the mapping is generated from the vendored spec, ten terms over five modes and two directions, and the mutation that makes `vertical-lr`'s `over` agree with its `block-start` -- which is what the prose alone gives -- turns four rows red. THE COLSPANS CARRY THE MEANING: a row whose answer does not vary across a mode's two directions writes one cell spanning both, so reading the cells in order without expanding them gives `block-start` three answers for four modes. And the markup has no closing tags, HTML making `</td>` optional, so a cell runs to the next cell's start tag |

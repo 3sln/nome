@@ -1041,6 +1041,95 @@ func main() {
 	check("the recorded token is the one the engine was built with",
 		d.RegistryComment(), "nome:registry x-v@v1")
 
+	// --- `ctx.acquire` and the Provider: SPEC §2.0.2's dependency
+	// --- injection for expanders, and the lifecycle that makes it safe
+	// --- rather than a leak waiting to happen.
+	var log []string
+	prov := &recordingProvider{log: &log}
+	cfgAq1 := nomeapi.NewConfig()
+	cfgAq1.Provider(prov)
+	cfgAq1.Expander("x-one", func(c *nomeapi.Context) nomeapi.Answer {
+		got := c.Acquire("greeting", 7)
+		return nomeapi.Answer{Children: fmt.Sprint(got)}
+	})
+	engAq1 := nomeapi.New(cfgAq1)
+	d = engAq1.Expand(`<html><body><x-one></x-one></body></html>`)
+	check("an expander reaches the provider",
+		strings.TrimSpace(d.ChildText(byID2(d, "x-one"))), "greeting/7")
+	// THE OPTIONS ARE OPAQUE AND ARRIVE UNCHANGED, which is the line SPEC
+	// draws around them: nome carries them and never looks inside.
+	check("and the key and options arrive as given",
+		strings.Join(log, " "), "acquire greeting 7 release greeting/7")
+
+	// EVERY ACQUISITION IS RELEASED IN REVERSE ORDER when the run ends,
+	// which is not the same as "released": two acquisitions released in
+	// the order they were made would pass a test that only counted them.
+	log = nil
+	cfgAq2 := nomeapi.NewConfig()
+	cfgAq2.Provider(prov)
+	cfgAq2.Expander("x-two", func(c *nomeapi.Context) nomeapi.Answer {
+		c.Acquire("a", nil)
+		c.Acquire("b", nil)
+		return nomeapi.Answer{Children: "ok"}
+	})
+	engAq2 := nomeapi.New(cfgAq2)
+	engAq2.Expand(`<html><body><x-two></x-two></body></html>`)
+	check("every acquisition is released in reverse order",
+		strings.Join(log, " "),
+		"acquire a <nil> acquire b <nil> release b/<nil> release a/<nil>")
+
+	// AND A SECOND RELEASE IS A NO-OP rather than an error, so an
+	// expander that releases early is not released again by the sweep.
+	log = nil
+	cfgAq3 := nomeapi.NewConfig()
+	cfgAq3.Provider(prov)
+	cfgAq3.Expander("x-three", func(c *nomeapi.Context) nomeapi.Answer {
+		t := c.Acquire("a", nil)
+		c.Release(t)
+		c.Release(t)
+		return nomeapi.Answer{Children: "ok"}
+	})
+	engAq3 := nomeapi.New(cfgAq3)
+	engAq3.Expand(`<html><body><x-three></x-three></body></html>`)
+	check("a released thing is not released again by the sweep",
+		strings.Join(log, " "), "acquire a <nil> release a/<nil>")
+
+	// AN EXPANDER THAT ASKS WITH NO PROVIDER REGISTERED gets nil and not
+	// a failure: a component asking for something this embedder does not
+	// supply is not an error.
+	cfgAq4 := nomeapi.NewConfig()
+	cfgAq4.Expander("x-four", func(c *nomeapi.Context) nomeapi.Answer {
+		// The word rather than the value: `fmt.Sprint(nil)` is `<nil>`,
+		// which is ANGLE BRACKETS and parses as a tag, so the row would
+		// read empty for a reason that had nothing to do with acquire.
+		if c.Acquire("a", nil) == nil {
+			return nomeapi.Answer{Children: "none"}
+		}
+		return nomeapi.Answer{Children: "something"}
+	})
+	engAq4 := nomeapi.New(cfgAq4)
+	d = engAq4.Expand(`<html><body><x-four></x-four></body></html>`)
+	check("with no provider an acquire answers nothing, and is not an error",
+		strings.TrimSpace(d.ChildText(byID2(d, "x-four"))), "none")
+
+	// AND THE SWEEP RUNS WHEN THE RUN ENDS IN AN ERROR, which is the half
+	// that makes this a lifecycle rather than a convention. An expander
+	// that panics is the only error a run has here.
+	log = nil
+	cfgAq5 := nomeapi.NewConfig()
+	cfgAq5.Provider(prov)
+	cfgAq5.Expander("x-five", func(c *nomeapi.Context) nomeapi.Answer {
+		c.Acquire("a", nil)
+		panic("an expander that fails")
+	})
+	engAq5 := nomeapi.New(cfgAq5)
+	func() {
+		defer func() { recover() }()
+		engAq5.Expand(`<html><body><x-five></x-five></body></html>`)
+	}()
+	check("a run that ends in an error still releases",
+		strings.Join(log, " "), "acquire a <nil> release a/<nil>")
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
@@ -1056,6 +1145,31 @@ func main() {
 func imageInOf(d *nomeapi.Document, id string) string {
 	w, h, ok := d.ImageIn(byID(d, id), "background-image", 0)
 	return fmt.Sprintf("%d %d %v", w, h, ok)
+}
+
+// recordingProvider is the embedder's half, writing down what it was asked
+// and what it was given back so the ORDER can be checked rather than only
+// the count.
+type recordingProvider struct{ log *[]string }
+
+func (p *recordingProvider) Acquire(key string, options any) any {
+	*p.log = append(*p.log, "acquire", key, fmt.Sprint(options))
+	return key + "/" + fmt.Sprint(options)
+}
+
+func (p *recordingProvider) Release(thing any) {
+	*p.log = append(*p.log, "release", fmt.Sprint(thing))
+}
+
+// byID2 finds an element by TAG name, for the expander rows where the
+// element has no id to be found by.
+func byID2(d *nomeapi.Document, tag string) int32 {
+	for _, el := range d.Elements() {
+		if d.TagName(el) == tag {
+			return el
+		}
+	}
+	return -1
 }
 
 func byID(d *nomeapi.Document, want string) int32 {

@@ -93,7 +93,11 @@ type Document struct {
 	// URL unwrap it once.
 	faces     []*Face
 	faceByURL map[string]*Face
-	cfg       *Config
+	// acquired is everything an expander took from the provider during
+	// this run, in the order it was taken -- SPEC §2.0.2's lifecycle. It
+	// is swept in reverse when the run ends.
+	acquired []*acquisition
+	cfg      *Config
 }
 
 // A Sheet is one stylesheet, with the arenas that hold it. They travel
@@ -233,7 +237,14 @@ func (e *Engine) Expand(source string) *Document {
 	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
 
-	e.runFixpoint(d)
+	// EVERY ACQUISITION IS RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT
+	// ENDS IN AN ERROR -- SPEC §2.0.2. Deferred rather than called after
+	// the loop, because "including in an error" is the half that makes it
+	// a lifecycle rather than a convention.
+	func() {
+		defer d.releaseAll()
+		e.runFixpoint(d)
+	}()
 	slots.Assign(d.SlotOf, d.Nodes, d.Attrs, d.Text)
 	// THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
 	// cascade before the document's own and loses to it on origin.
