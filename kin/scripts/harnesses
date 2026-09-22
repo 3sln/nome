@@ -40,13 +40,36 @@ for dir in host/go/*/; do
 done
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 
+# A HARNESS IS MORE THAN ONE FILE WHEN ITS WRAPPER SAYS SO, and the wrapper
+# is where that is already written down: `kin/scripts/color` copies both
+# `color.go` and `valuefmt.go`, because the serialiser is shared. So the file
+# set is READ OFF THE WRAPPER rather than kept in a second list here -- and a
+# `.go` file no wrapper copies as `main.go` is not a harness at all but a
+# shared file, compiled with each harness that takes it.
+#
+# THIS GATE WAS RED AND NOBODY KNEW, which is the argument for the paragraph
+# above: the first shared file turned four harnesses into files that cannot
+# compile alone, and compiling each one alone is exactly what this did.
 built=0
 broken=0
+shared=0
 for f in kin/scripts/*.go; do
   name=$(basename "$f" .go)
+  w="kin/scripts/$name"
+  # `$work/main.go` OR `$work/go/main.go`, because a gate that runs four
+  # languages puts each one in its own directory. Matching only the first
+  # spelling quietly stopped checking two harnesses, which is the failure
+  # this gate exists to prevent, one level up.
+  if [ ! -f "$w" ] || ! grep -q "cp kin/scripts/$name\.go \"\$work/\(go/\)\?main.go\"" "$w"; then
+    shared=$((shared + 1))
+    continue
+  fi
   rm -rf "$work/harness"
   mkdir -p "$work/harness"
-  cp "$f" "$work/harness/main.go"
+  for g in $(sed -n 's|^cp kin/scripts/\(.*\.go\) .*|\1|p' "$w"); do
+    cp "kin/scripts/$g" "$work/harness/$g"
+  done
+  mv "$work/harness/$name.go" "$work/harness/main.go"
   if (cd "$work/harness" && go build -o /dev/null . 2> "$work/err"); then
     built=$((built + 1))
   else
@@ -56,7 +79,11 @@ for f in kin/scripts/*.go; do
   fi
 done
 
-echo "  $built harnesses compile"
+if [ "$shared" -eq 1 ]; then
+  echo "  $built harnesses compile, and 1 shared file compiles with them"
+else
+  echo "  $built harnesses compile, and $shared shared files compile with them"
+fi
 if [ "$broken" -gt 0 ]; then
   echo "  FAIL $broken of $((built + broken)) do not"
   exit 1

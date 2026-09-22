@@ -25,11 +25,13 @@ trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
 
-mods="bytes cells csstokens cssvalues lu sheet media props grammar values \
-supports slots flat propname mediafeatures cssparse colornames registry \
-annot expand selectors \
-cmap url base64 mime dataurl limits tree tags dom entities fixpoint pagespike \
-gpos gsub hello ir stamp tokens tracks"
+# EVERY MODULE THERE IS, and not a list kept here. A hand-kept subset is a
+# second place that has to learn about a new `:require`, and it had already
+# gone stale twice: `nome.cssvalues` gained the colour conversions and this
+# gate's Rust arm stopped compiling -- silently, because nothing runs a gate
+# that is not in the blast radius of the change that broke it. `bb harnesses`
+# makes the same argument for the Go side in its first comment.
+mods=$(ls gen/go | tr '\n' ' ')
 
 # --- build each target once -------------------------------------------------
 have_rust=0

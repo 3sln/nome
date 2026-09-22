@@ -54,10 +54,10 @@ mkdir -p "$work/rust/nome"
 cp gen/rust/nome/*.rs "$work/rust/nome/"
 cp host/rust/src/port.rs "$work/rust/port.rs"
 cp host/rust/src/resources.rs "$work/rust/resources.rs"
-( for m in bytes cells csstokens cssvalues lu sheet media props grammar values \
-           supports slots flat propname mediafeatures cssparse colornames \
-           registry selectors cmap url base64 mime dataurl limits tree tags dom \
-           entities fixpoint pagespike gpos gsub hello ir stamp tokens tracks; do
+# EVERY MODULE THERE IS, and not a list kept here -- see `kin/scripts/limits`
+# for the argument. This list had gone stale and the Rust arm of this gate had
+# stopped compiling.
+( for m in $(ls gen/rust/nome | sed 's/\.rs$//'); do
     echo "pub mod $m;"
   done ) > "$work/rust/nome.rs"
 cp kin/scripts/resources.rs "$work/rust/main.rs"
