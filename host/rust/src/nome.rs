@@ -239,6 +239,15 @@ pub struct Sheet {
     /// itself last. CSS ignores an `@import` naming a sheet already in that
     /// chain, which is what stops `a.css` importing itself.
     pub chain: Vec<String>,
+    /// What `href` resolves against — the importing sheet's own URL for an
+    /// `@import`, and empty (the document's base) for a `<link>` or an
+    /// inline `<style>`. An `@import` is written in a STYLESHEET, so the
+    /// reference in it is relative to that stylesheet (css-values §4.2).
+    pub base: String,
+    /// This sheet's own resolved URL, and empty for one that was never
+    /// fetched. It is what every reference written INSIDE the sheet
+    /// resolves against.
+    pub url: String,
 }
 
 /// Stage 1's value: the DOM, the stylesheets, and the cascade's answers.
@@ -265,6 +274,10 @@ pub struct Document {
     /// which here is its intrinsic size.
     images: HashMap<i32, Image>,
     img_by_url: HashMap<String, Image>,
+    /// The same answers for an image a VALUE names rather than an element,
+    /// keyed by the element, the property row and WHICH image — because
+    /// `background-image` takes a list and each layer is its own.
+    css_images: HashMap<(i32, i32, i32), Image>,
     ords: Vec<(i32, port::Cells)>,
     cfg: Config,
 }
@@ -273,11 +286,15 @@ pub struct Document {
 struct Resolved {
     initial: bool,
     text: String,
+    /// The style row the answer came from, and -1 when `initial` — which is
+    /// how a caller finds WHICH SHEET the declaration was written in, and so
+    /// what a `url()` in it resolves against.
+    row: i32,
 }
 
 impl Resolved {
     fn initial() -> Resolved {
-        Resolved { initial: true, text: String::new() }
+        Resolved { initial: true, text: String::new(), row: -1 }
     }
 }
 
@@ -352,6 +369,7 @@ impl Document {
             ly_text: Vec::new(),
             images: HashMap::new(),
             img_by_url: HashMap::new(),
+            css_images: HashMap::new(),
             ords: Vec::new(),
             cfg,
         }
@@ -720,6 +738,8 @@ impl Engine {
                     media: String::new(),
                     scanned: false,
                     chain: Vec::new(),
+                    base: String::new(),
+                    url: String::new(),
                 }),
             }
         }
@@ -819,6 +839,8 @@ fn placeholder() -> Sheet {
         media: String::new(),
         scanned: false,
         chain: Vec::new(),
+        base: String::new(),
+        url: String::new(),
     }
 }
 
@@ -843,6 +865,8 @@ fn clone_sheet(s: &Sheet) -> Sheet {
         media: s.media.clone(),
         scanned: false,
         chain: s.chain.clone(),
+        base: s.base.clone(),
+        url: s.url.clone(),
     }
 }
 
@@ -884,6 +908,8 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
         media: String::new(),
         scanned: false,
         chain: Vec::new(),
+        base: String::new(),
+        url: String::new(),
     };
     let s = build_sheet(d, s);
     d.sheets.push(s);
@@ -1222,7 +1248,8 @@ impl Document {
         while i < self.sheets.len() {
             if !self.sheets[i].href.is_empty() && !self.sheets[i].loaded {
                 let href = self.sheets[i].href.clone();
-                let u = match res.resolve(&href) {
+                let hb = self.href_base(i);
+                let u = match res.resolve_against(&hb, &href) {
                     Some((u, _)) => u,
                     None => {
                         self.sheets[i].loaded = true;
@@ -1238,6 +1265,7 @@ impl Document {
                     let chain = self.sheets[i].chain.clone();
                     let mut copy = clone_sheet(&self.sheets[j]);
                     copy.chain = chain;
+                    copy.url = u;
                     self.sheets[i] = copy;
                     loaded += 1;
                 } else if self.sheets[i].layer == -2 {
@@ -1247,11 +1275,12 @@ impl Document {
                     self.sheets[i].scanned = true;
                     i += 1;
                     continue;
-                } else if let resources::Outcome::Found(bytes) = res.get(&href) {
+                } else if let resources::Outcome::Found(bytes) = res.get(&u) {
                     let mut s =
                         std::mem::replace(&mut self.sheets[i], placeholder());
                     s.src = bytes;
                     s.loaded = true;
+                    s.url = u.clone();
                     let s = build_sheet(self, s);
                     self.sheets[i] = s;
                     parsed.insert(u, i);
@@ -1277,11 +1306,35 @@ impl Document {
             }
             i += 1;
         }
-        loaded += self.resolve_images(&mut res);
+        // AND THE CASCADE BEFORE THE IMAGES, not after. A stage ends with
+        // the document consistent, which is why it runs at all — but a CSS
+        // image is named by a COMPUTED VALUE, so the walk that finds one
+        // needs the cascade to have already taken the sheets this phase
+        // fetched into account. An image changes no computed value.
         if loaded > 0 {
             e.cascade(self);
         }
+        loaded += self.resolve_images(&mut res);
+        loaded += self.resolve_css_images(&mut res);
         loaded
+    }
+
+    /// What `sheets[i].href` resolves against, and what a reference written
+    /// INSIDE that sheet resolves against. They are different questions —
+    /// `css/a.css` names `b.css`, so the import's href resolves against
+    /// `css/a.css` while a `url()` in the fetched `css/b.css` resolves
+    /// against `css/b.css` — and both fall back to the document's base.
+    fn href_base(&mut self, i: usize) -> String {
+        let b = self.sheets[i].base.clone();
+        if b.is_empty() { self.base_url() } else { b }
+    }
+
+    fn inner_base(&mut self, i: usize) -> String {
+        if i >= self.sheets.len() {
+            return self.base_url();
+        }
+        let u = self.sheets[i].url.clone();
+        if u.is_empty() { self.base_url() } else { u }
     }
 
     /// An element's intrinsic image size, and false when the element is not
@@ -1294,13 +1347,76 @@ impl Document {
         }
     }
 
-    /// Fetches every `<img src>` and reads its header.
+    /// The intrinsic size of the nth image a computed value names —
+    /// `background-image: url(cat.png)` is n = 0 — and false when there is
+    /// no nth image, or its URL did not resolve, or what came back was not
+    /// an image this build reads.
     ///
-    /// `<img>` AND NOT YET A CSS IMAGE: a `background-image: url(…)` names
-    /// one too, and reaching those means walking every computed value
-    /// rather than every element.
+    /// AN INHERITED ONE COUNTS. `list-style-image` inherits, so a child that
+    /// declares nothing still has the image its parent's declaration named.
+    pub fn image_in(&mut self, el: i32, property: &str, n: i32)
+                    -> (i32, i32, bool) {
+        let row = self.prop_row(property);
+        if row == i32::MIN {
+            return (0, 0, false);
+        }
+        match self.css_images.get(&(el, row, n)) {
+            Some(im) if !im.kind.is_empty() => (im.width, im.height, true),
+            _ => (0, 0, false),
+        }
+    }
+
+    /// A property's row, custom or not, and `i32::MIN` for a name nothing
+    /// knows — because a custom property's row is itself negative.
+    fn prop_row(&mut self, property: &str) -> i32 {
+        let nb = property.as_bytes();
+        if property.starts_with("--") {
+            let i = custom::cn_find(&mut self.cnames, &mut self.ctext, nb, 0,
+                                    nb.len() as i32);
+            if i < 0 {
+                return i32::MIN;
+            }
+            return custom::cp_key(i);
+        }
+        let r = propname::property_row(nb, 0, nb.len() as i32);
+        if r < 0 { i32::MIN } else { r }
+    }
+
+    /// Fetches one reference and reads its header, once per resolved URL —
+    /// SPEC §5.3 rule 7. None when the reference does not resolve or the
+    /// fetch fails, which is a different thing from bytes that are not an
+    /// image: those answer an Image with an empty kind.
+    fn image_at(&mut self, res: &mut resources::Resources, base: &str,
+                reference: &str) -> Option<Image> {
+        let u = match res.resolve_against(base, reference) {
+            Some((u, _)) => u,
+            None => return None,
+        };
+        if let Some(hit) = self.img_by_url.get(&u) {
+            return Some(hit.clone());
+        }
+        let bytes = match res.get(&u) {
+            resources::Outcome::Found(b) => b,
+            _ => return None,
+        };
+        let mut im = Image { width: 0, height: 0, kind: String::new() };
+        if pngread::pr_signature(&bytes) == 1 {
+            im.kind = "png".to_string();
+            im.width = pngread::pr_width(&bytes);
+            im.height = pngread::pr_height(&bytes);
+        } else if jpeg::jg_start(&bytes) >= 0 {
+            im.kind = "jpeg".to_string();
+            im.width = jpeg::jg_width(&bytes);
+            im.height = jpeg::jg_height(&bytes);
+        }
+        self.img_by_url.insert(u, im.clone());
+        Some(im)
+    }
+
+    /// Fetches every `<img src>` and reads its header.
     fn resolve_images(&mut self, res: &mut resources::Resources) -> i32 {
         let mut got = 0;
+        let base = self.base_url();
         for el in self.elements() {
             if self.tag_name(el) != "img" {
                 continue;
@@ -1309,35 +1425,121 @@ impl Document {
             if src.is_empty() {
                 continue;
             }
-            let u = match res.resolve(&src) {
-                Some((u, _)) => u,
-                None => continue,
-            };
-            if let Some(hit) = self.img_by_url.get(&u) {
-                let hit = hit.clone();
-                self.images.insert(el, hit);
+            // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves
+            // against the document's base and not against any stylesheet.
+            if let Some(im) = self.image_at(res, &base, &src) {
+                self.images.insert(el, im);
                 got += 1;
-                continue;
             }
-            let bytes = match res.get(&src) {
-                resources::Outcome::Found(b) => b,
-                _ => continue,
-            };
-            let mut im = Image { width: 0, height: 0, kind: String::new() };
-            if pngread::pr_signature(&bytes) == 1 {
-                im.kind = "png".to_string();
-                im.width = pngread::pr_width(&bytes);
-                im.height = pngread::pr_height(&bytes);
-            } else if jpeg::jg_start(&bytes) >= 0 {
-                im.kind = "jpeg".to_string();
-                im.width = jpeg::jg_width(&bytes);
-                im.height = jpeg::jg_height(&bytes);
-            }
-            self.img_by_url.insert(u, im.clone());
-            self.images.insert(el, im);
-            got += 1;
         }
         got
+    }
+
+    /// Fetches every image a computed VALUE names.
+    ///
+    /// A DIFFERENT WALK FROM `<img>`'s, AND THE SAME PHASE. An `<img src>`
+    /// is an attribute, so the walk over elements finds it;
+    /// `background-image: url(cat.png)` is a VALUE, so nothing in the DOM
+    /// mentions it and the cascade has to have run first.
+    ///
+    /// TWO PASSES, BECAUSE THE SECOND ONE IS OVER EVERY ELEMENT. The set of
+    /// properties that could name an image is tiny and the document decides
+    /// it; the second pass then asks the resolver for those properties on
+    /// every element, which is what makes an inherited `list-style-image` an
+    /// answer and not a gap.
+    ///
+    /// NOT RESTRICTED TO THE PROPERTIES THAT TAKE `<image>`, which would be
+    /// a second hand-kept table of what the grammar already says. The
+    /// phase's job is every REFERENCED URL, so `url()` anywhere is fetched
+    /// and the header decides what it is.
+    fn resolve_css_images(&mut self, res: &mut resources::Resources) -> i32 {
+        let props = self.url_properties();
+        if props.is_empty() {
+            return 0;
+        }
+        let doc_base = self.base_url();
+        let mut got = 0;
+        for el in self.elements() {
+            for &prop in props.iter() {
+                let v = self.resolved(el, prop, 0);
+                if v.initial || v.text.is_empty() {
+                    continue;
+                }
+                // WHICH SHEET IT WAS WRITTEN IN is what the reference
+                // resolves against (css-values §4.2), and the winning row
+                // is what says.
+                let base = if v.row >= 0 {
+                    let which = computed::sv_at(&mut self.style, v.row,
+                                                computed::vf_sheet());
+                    self.inner_base(which as usize)
+                } else {
+                    doc_base.clone()
+                };
+                let src = v.text.clone().into_bytes();
+                let mut toks = port::Cells::new();
+                csstokens::css_tokenize(&mut toks, &src);
+                let end = port::cells_len(&mut toks);
+                let mut n = 0;
+                let mut i = 0;
+                while i < end {
+                    let t = sheet::url_ref(&src, &mut toks, i, end);
+                    if t < 0 {
+                        break;
+                    }
+                    let at = sheet::ref_at(&src, &mut toks, t);
+                    let span = sheet::ref_span(&src, &mut toks, t);
+                    if span > 0 {
+                        let r = String::from_utf8_lossy(
+                            &src[at as usize..(at + span) as usize]).to_string();
+                        if let Some(im) = self.image_at(res, &base, &r) {
+                            self.css_images.insert((el, prop, n), im);
+                            got += 1;
+                        }
+                    }
+                    n += 1;
+                    i = t + 3;
+                }
+            }
+        }
+        got
+    }
+
+    /// Every non-custom property some declaration in the document gives a
+    /// value that could name a URL — a `url()` outright, or a `var()` that
+    /// might substitute one.
+    ///
+    /// A CUSTOM PROPERTY IS NOT ONE OF THEM. `--bg: url(cat.png)` is a URL
+    /// nothing has referenced yet; whatever reads it through `var()` is what
+    /// references it, and the resolver puts the text there.
+    fn url_properties(&mut self) -> Vec<i32> {
+        let mut seen: Vec<i32> = Vec::new();
+        let rows = computed::sv_count(&mut self.style);
+        for r in 0..rows {
+            if computed::sv_at(&mut self.style, r, computed::vf_overall()) != 1 {
+                continue;
+            }
+            let prop = computed::sv_at(&mut self.style, r, computed::vf_prop());
+            if seen.contains(&prop) || custom::cp_is_custom(prop) == 1 {
+                continue;
+            }
+            let which = computed::sv_at(&mut self.style, r, computed::vf_sheet());
+            let decl = computed::sv_at(&mut self.style, r, computed::vf_decl());
+            let raw = self.decl_text(which, decl);
+            if raw.is_empty() {
+                continue;
+            }
+            if !has_var(&raw) {
+                let src = raw.clone().into_bytes();
+                let mut toks = port::Cells::new();
+                csstokens::css_tokenize(&mut toks, &src);
+                let n = port::cells_len(&mut toks);
+                if sheet::url_ref(&src, &mut toks, 0, n) < 0 {
+                    continue;
+                }
+            }
+            seen.push(prop);
+        }
+        seen
     }
 
     /// Puts a placeholder in front of `at` for every `@import` the sheet
@@ -1370,7 +1572,11 @@ impl Document {
             let mend = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
                                           sheet::ip_media_end());
             let media = token_text(&src, &mut s.toks, mat, mend);
-            let u = res.resolve(&reference).map(|(u, _)| u);
+            let base = {
+                let u = s.url.clone();
+                if u.is_empty() { self.base_url() } else { u }
+            };
+            let u = res.resolve_against(&base, &reference).map(|(u, _)| u);
             if let Some(ref u) = u {
                 // A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own
                 // rule: an `@import` naming a sheet already in the chain
@@ -1388,6 +1594,7 @@ impl Document {
             p.origin = s.origin;
             p.ctx = s.ctx;
             p.href = reference;
+            p.base = base;
             p.layer = layer;
             p.media = media;
             p.chain = chain;
@@ -1446,21 +1653,10 @@ impl Document {
     /// same rule written twice because the host layer is written per
     /// language, and `bb identity` is what keeps the two honest.
     pub fn value(&mut self, el: i32, property: &str) -> String {
-        let nb = property.as_bytes();
-        let row = if property.starts_with("--") {
-            let i = custom::cn_find(&mut self.cnames, &mut self.ctext, nb, 0,
-                                    nb.len() as i32);
-            if i < 0 {
-                return String::new();
-            }
-            custom::cp_key(i)
-        } else {
-            let r = propname::property_row(nb, 0, nb.len() as i32);
-            if r < 0 {
-                return String::new();
-            }
-            r
-        };
+        let row = self.prop_row(property);
+        if row == i32::MIN {
+            return String::new();
+        }
         let v = self.resolved(el, row, 0);
         if !v.initial {
             return v.text;
@@ -1498,7 +1694,7 @@ impl Document {
         if r < 0 {
             if custom::cp_is_custom(row) == 1 {
                 if let Some(t) = self.registered_initial(row) {
-                    return Resolved { initial: false, text: t };
+                    return Resolved { initial: false, text: t, row: -1 };
                 }
             }
             return Resolved::initial();
@@ -1514,7 +1710,7 @@ impl Document {
             if !self.registered_ok(row, &raw) {
                 return self.unset_value(el, row, depth);
             }
-            return Resolved { initial: false, text: raw };
+            return Resolved { initial: false, text: raw, row: r };
         }
         let out = match self.substitute(at, &raw, depth) {
             Some(t) => t,
@@ -1528,7 +1724,7 @@ impl Document {
         if !self.registered_ok(row, &out) {
             return self.unset_value(el, row, depth);
         }
-        Resolved { initial: false, text: out }
+        Resolved { initial: false, text: out, row: r }
     }
 
     /// What a declaration invalid at computed-value time becomes.
@@ -1544,7 +1740,7 @@ impl Document {
         }
         if custom::cp_is_custom(row) == 1 {
             if let Some(t) = self.registered_initial(row) {
-                return Resolved { initial: false, text: t };
+                return Resolved { initial: false, text: t, row: -1 };
             }
         }
         Resolved::initial()

@@ -81,11 +81,23 @@ public final class Resources {
      * and is not something four hand-written joins would agree about.
      */
     public String[] resolve(String reference) {
+        return resolveAgainst(base, reference);
+    }
+
+    /**
+     * The same, against a base the caller names.
+     *
+     * A URL IN A STYLESHEET IS RELATIVE TO THE STYLESHEET and not to the
+     * document -- css-values 4.2 -- so `background-image: url(cat.png)`
+     * written in `css/theme.css` means `css/cat.png` however deep the
+     * document sits.
+     */
+    public String[] resolveAgainst(String against, String reference) {
         Port.Cells out = Port.newCells(), recs = Port.newCells();
         Port.Cells tmp = Port.newCells(), in = Port.newCells();
         int baseRec = -1;
-        if (!base.isEmpty()) {
-            byte[] bb = utf8(base);
+        if (!against.isEmpty()) {
+            byte[] bb = utf8(against);
             int at = Port.cellsLen(in);
             int n = Url.clean(in, bb, 0, bb.length);
             int b = Url.parse(out, recs, tmp, in, at, at + n, -1);

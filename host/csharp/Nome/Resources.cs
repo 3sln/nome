@@ -69,11 +69,23 @@ public sealed class Resources {
     /// and is not something four hand-written joins would agree about.
     /// </summary>
     public string[] Resolve(string reference) {
+        return ResolveAgainst(baseUrl, reference);
+    }
+
+    /// <summary>
+    /// The same, against a base the caller names.
+    ///
+    /// A URL IN A STYLESHEET IS RELATIVE TO THE STYLESHEET and not to the
+    /// document -- css-values 4.2 -- so `background-image: url(cat.png)`
+    /// written in `css/theme.css` means `css/cat.png` however deep the
+    /// document sits.
+    /// </summary>
+    public string[] ResolveAgainst(string against, string reference) {
         var outC = Port.NewCells(); var recs = Port.NewCells();
         var tmp = Port.NewCells(); var inC = Port.NewCells();
         int baseRec = -1;
-        if (baseUrl.Length > 0) {
-            var bb = Utf8(baseUrl);
+        if (against.Length > 0) {
+            var bb = Utf8(against);
             int at0 = Port.CellsLen(inC);
             int n0 = Url.Clean(inC, bb, 0, bb.Length);
             int b = Url.Parse(outC, recs, tmp, inC, at0, at0 + n0, -1);

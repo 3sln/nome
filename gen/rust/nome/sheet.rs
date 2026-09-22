@@ -266,6 +266,13 @@ pub(crate) fn at_word(which: i32, k: i32) -> i32 {
     if which == 7 {
         return supports_byte(k);
     }
+    // AND `url`, WHICH IS NOT AN AT-RULE AT ALL. It is here because
+    // this table is the words this file can spell and `url-ref` needs
+    // one more of them -- a `url(` function token, which is how a
+    // QUOTED url is written and is the only spelling that has a name.
+    if which == 8 {
+        return url_byte(k);
+    }
     // AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
     // for its NAME and not for its body -- `at-name-is` is the only
     // decoder there is, and `body-mode` never asks about a rule with
@@ -386,6 +393,15 @@ pub(crate) fn scope_byte(k: i32) -> i32 {
     }
     return 101;
 }
+pub(crate) fn url_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 117;
+    }
+    if k == 1 {
+        return 114;
+    }
+    return 108;
+}
 pub(crate) fn fold(c: i32) -> i32 {
     if c >= 65 {
         if c <= 90 {
@@ -477,6 +493,37 @@ pub(crate) fn string_after(b: &[u8], toks: &mut crate::port::Cells, from: i32, t
         if k != ct_whitespace() {
             if k != ct_comment() {
                 return -1;
+            }
+        }
+        i += 3;
+    }
+    return -1;
+}
+pub fn url_ref(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The next token in a range that NAMES A URL, or -1 -- so a
+    // caller walking a VALUE can find the images in it. Resume at
+    // the answer plus three.
+    // 
+    // TWO SPELLINGS AND NOT THREE, which is the difference between
+    // this and `import-ref`. `@import "a.css"` is a url because
+    // css-cascade says a bare string there is one; nothing else in
+    // CSS says that, so `content: "a.png"` is a STRING and not an
+    // image, and a walk that took bare strings would fetch every
+    // quoted word in the document.
+    // 
+    // A `ct-bad-url` IS NOT ONE EITHER. It is what the tokenizer
+    // makes of a `url(` it could not finish, and the declaration
+    // holding it is invalid -- so there is nothing to fetch and no
+    // guess to make about what was meant.
+    let mut i: i32 = from;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k == ct_url() {
+            return i;
+        }
+        if k == ct_function() {
+            if fn_is(b, toks, i, 3, 8) == 1 {
+                return string_after(b, toks, i + 3, to);
             }
         }
         i += 3;

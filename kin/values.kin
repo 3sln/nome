@@ -96,6 +96,7 @@
 (declarefn current-byte)
 (declarefn spelled-is)
 (declarefn url-function)
+(declarefn url-body)
 (declarefn unit-word)
 (declarefn unit-len)
 (declarefn unit-cp)
@@ -668,9 +669,12 @@
             (if (!= (blob-u8 b at) 45) (return 0))
             (if (!= (blob-u8 b (+ at 1)) 45) (return 0))
             (return 1))))
+    (comment "A `<url>` IS EITHER A TOKEN OR A FUNCTION, and only the")
+    (comment "token form is decided here: this walk is given ONE token and")
+    (comment "the function form is three of them, so `value-ok` answers it")
+    (comment "where the whole component value is in hand.")
     (if (== code (tm-url))
       (do (if (== k (ct-url)) (return 1))
-          (if (== k (ct-function)) (return (url-function b toks t)))
           (return 0)))
     (if (== code (tm-zero))
       (do (if (!= k (ct-number)) (return 0))
@@ -700,21 +704,47 @@
     (if (== code (tm-flex)) (return (is-dimension-unit b toks t 5)))
     (return 0)))
 
-(defn ^I32 url-function [^Blob b ^Cells toks ^I32 t]
+(defn ^I32 url-function [^Blob b ^Cells toks ^I32 t ^I32 e]
   (comment "`url(\"x\")` is a function token; `url(x)` is a url token. Both")
   (comment "are a `<url>`, and so is `src()`.")
+  (comment "")
+  (comment "AND WHAT IS IN IT IS ONE STRING. css-values §4.2 writes the")
+  (comment "function form as `url( <string> <url-modifier>* )`, and nome has")
+  (comment "no url modifiers -- so a body that is anything but one string is")
+  (comment "refused rather than waved through. A `url(a b)` waved through")
+  (comment "would be a declaration nome kept and could not resolve.")
   (let [^I32 at (cells-at toks (+ t 1))
         ^I32 end (- (+ at (cells-at toks (+ t 2))) 1)
         ^I32 n (unit-len b at end)]
-    (if (== n 3)
-      (do (if (== (unit-cp b at end 0) 117)
-            (if (== (unit-cp b at end 1) 114)
-              (if (== (unit-cp b at end 2) 108)
-                (return 1))))
-          (if (== (unit-cp b at end 0) 115)
-            (if (== (unit-cp b at end 1) 114)
-              (if (== (unit-cp b at end 2) 99)
-                (return 1))))))
+    (if (!= n 3)
+      (return 0))
+    (if (== (unit-cp b at end 0) 117)
+      (if (== (unit-cp b at end 1) 114)
+        (if (== (unit-cp b at end 2) 108)
+          (return (url-body toks (+ t 3) e)))))
+    (if (== (unit-cp b at end 0) 115)
+      (if (== (unit-cp b at end 1) 114)
+        (if (== (unit-cp b at end 2) 99)
+          (return (url-body toks (+ t 3) e)))))
+    (return 0)))
+
+(defn ^I32 url-body [^Cells toks ^I32 from ^I32 to]
+  (comment "Exactly one string token, and otherwise only whitespace, a")
+  (comment "comment and the closing `)`.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 got 0]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (== k (ct-string))
+              (set got (+ got 1)))
+            (if (!= k (ct-string))
+              (if (!= k (ct-whitespace))
+                (if (!= k (ct-comment))
+                  (if (!= k (ct-rparen))
+                    (return 0))))))
+          (set i (+ i 3))))
+    (if (== got 1)
+      (return 1))
     (return 0)))
 
 ;; ---------------------------------------------------------- matching nodes
@@ -788,6 +818,14 @@
                                   (math-type b toks t e mprog mops mstack mctx))
                     1)
               (return 1))
+            ;; A `<url>` IS THE ONE TERMINAL THAT IS MORE THAN ONE TOKEN.
+            ;; `url("a.png")` is a FUNCTION token, a string and a `)` --
+            ;; css-values §4.2 writes `<url> = <url-token> | url( <string> )`
+            ;; -- so the single-token rule below refused it and `url-function`
+            ;; was never reached. It is checked here, against the whole
+            ;; component value, which is where the string is.
+            (if (== code (tm-url))
+              (return (url-function b toks t e)))
             (if (!= (+ t 3) e)
               (return 0))
             (return (term-ok code b toks t))))

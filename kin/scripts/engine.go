@@ -370,6 +370,145 @@ func main() {
 	check("and an image that does not resolve is not fetched twice",
 		fmt.Sprint(d.Resolve(engM)), "0")
 
+	// --- a CSS image: the same phase and a different walk
+	//
+	// NOTHING IN THE DOM MENTIONS IT. `background-image: url(a.png)` is a
+	// VALUE, so the walk that finds it is over the cascade's answers and
+	// not over the elements -- which is why the cascade has to have run
+	// before it, and why a linked sheet's images are reached at all.
+	d = engM.Expand(`<html><head><style>` +
+		`p { background-image: url(a.png) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
+	check("a CSS image is fetched and read",
+		fmt.Sprintf("%d %d %v", w, h, ok), "7 11 true")
+
+	// A LIST, because `background-image` takes one and each layer is its
+	// own image -- a walk that stopped at the first `url()` would size the
+	// second layer from the first.
+	d = engM.Expand(`<html><head><style>` +
+		`p { background-image: url(a.png), url("b.jpg") }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	w, h, _ = d.ImageIn(byID(d, "t"), "background-image", 1)
+	check("and the second layer is the second image",
+		fmt.Sprintf("%d %d", w, h), "64 32")
+
+	// A BARE STRING IS NOT A URL outside an `@import`, which is the one
+	// place CSS says it is. `content: "a.png"` is text.
+	scalls := 0
+	cfgS := nomeapi.NewConfig()
+	cfgS.BaseURL = "https://example.org/i/"
+	cfgS.Resolver("https", func(u string) resources.Outcome {
+		scalls++
+		return resources.Outcome{Kind: resources.Found, Bytes: onePNG(3, 4)}
+	})
+	engS := nomeapi.New(cfgS)
+	d = engS.Expand(`<html><head><style>` +
+		`p { content: "a.png" }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engS)
+	check("a bare string in a value is not a URL", fmt.Sprint(scalls), "0")
+
+	// AND A `var()` DELIVERS ONE, which is why the walk asks the resolver
+	// rather than reading the declaration: `url(a.png)` is nowhere in the
+	// text of the declaration that names the image.
+	d = engM.Expand(`<html><head><style>` +
+		`p { --bg: url(a.png); background-image: var(--bg) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
+	check("a `var()` delivers an image too",
+		fmt.Sprintf("%d %d %v", w, h, ok), "7 11 true")
+
+	// AN INHERITED ONE COUNTS. `list-style-image` inherits, so the child
+	// has the image although no declaration on it names one -- which is
+	// what the second pass over every element is for.
+	d = engM.Expand(`<html><head><style>` +
+		`ul { list-style-image: url(a.png) }` +
+		`</style></head><body><ul><li id=t>hi</li></ul></body></html>`)
+	d.Resolve(engM)
+	w, h, ok = d.ImageIn(byID(d, "t"), "list-style-image", 0)
+	check("an inherited image is the child's image too",
+		fmt.Sprintf("%d %d %v", w, h, ok), "7 11 true")
+
+	// THE QUOTED FORM IS A `<url>` TOO, and it had never been one: a
+	// `url("a.png")` is a FUNCTION token, a string and a `)`, and the
+	// terminal matcher refused anything that was not a single token -- so
+	// `values/url-function` was written for this case and could not be
+	// reached. css-values §4.2 writes `<url> = <url-token> | url(<string>)`.
+	d = engM.Expand(`<html><head><style>` +
+		`p { background-image: url("a.png") }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
+	check("a quoted `url(\"…\")` is an image",
+		fmt.Sprintf("%d %d %v", w, h, ok), "7 11 true")
+	// AND ITS BODY IS ONE STRING. nome has no url modifiers, so a body
+	// that is anything else is refused rather than kept and unresolvable.
+	d = engM.Expand(`<html><head><style>` +
+		`p { background-image: url("a.png" x) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	check("and a body that is not one string is not a url",
+		d.Value(byID(d, "t"), "background-image"), "none")
+
+	// A URL IN A STYLESHEET IS RELATIVE TO THE STYLESHEET (css-values
+	// §4.2), which is a different base from the document's whenever the
+	// sheet is not beside it. `css/theme.css` naming `cat.png` means
+	// `css/cat.png`, and resolving it against the document would ask for
+	// `cat.png` -- a URL nothing serves, and a failure with no symptom but
+	// a missing image.
+	bcalls := map[string]int{}
+	cfgB := nomeapi.NewConfig()
+	cfgB.BaseURL = "https://example.org/i/"
+	cfgB.Resolver("https", func(u string) resources.Outcome {
+		bcalls[u]++
+		switch u {
+		case "https://example.org/i/css/theme.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte(`@import "more.css";` +
+					`p { background-image: url(cat.png) }`)}
+		case "https://example.org/i/css/more.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte(`p { list-style-image: url(dog.png) }`)}
+		case "https://example.org/i/css/cat.png":
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(5, 6)}
+		case "https://example.org/i/css/dog.png":
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(9, 8)}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	engB := nomeapi.New(cfgB)
+	d = engB.Expand(`<html><head>` +
+		`<link rel=stylesheet href=css/theme.css>` +
+		`</head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engB)
+	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
+	check("a sheet's image is relative to the sheet",
+		fmt.Sprintf("%d %d %v", w, h, ok), "5 6 true")
+	// AND SO IS AN `@import`, which is the same rule about the same kind
+	// of reference and was resolving against the document too.
+	check("and so is an `@import` it names",
+		fmt.Sprint(bcalls["https://example.org/i/css/more.css"]), "1")
+	// AND THE IMPORT'S OWN IMAGE IS RELATIVE TO THE IMPORT, one level
+	// further down: `css/more.css` names `dog.png`, not `css/theme.css`.
+	w, h, ok = d.ImageIn(byID(d, "t"), "list-style-image", 0)
+	check("and an imported sheet's image is relative to the import",
+		fmt.Sprintf("%d %d %v", w, h, ok), "9 8 true")
+
+	// AND RULE 7 ACROSS THE TWO WALKS: an `<img>` and a `background-image`
+	// at one URL are one fetch, because the cache is by resolved URL and
+	// not by which walk asked.
+	mcalls = 0
+	d = engM.Expand(`<html><head><style>` +
+		`p { background-image: url(a.png) }` +
+		`</style></head><body><img src=a.png><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	check("an `<img>` and a CSS image at one URL are one fetch",
+		fmt.Sprint(mcalls), "1")
+
 	// --- a config is copied, so an engine does not change under an embedder
 	cfg3 := nomeapi.NewConfig()
 	cfg3.Expander("x-a", func(c *nomeapi.Context) nomeapi.Answer {

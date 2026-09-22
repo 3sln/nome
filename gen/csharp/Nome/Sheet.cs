@@ -265,6 +265,13 @@ public static class Sheet {
         if (which == 7) {
             return SupportsByte(k);
         }
+        // AND `url`, WHICH IS NOT AN AT-RULE AT ALL. It is here because
+        // this table is the words this file can spell and `url-ref` needs
+        // one more of them -- a `url(` function token, which is how a
+        // QUOTED url is written and is the only spelling that has a name.
+        if (which == 8) {
+            return UrlByte(k);
+        }
         // AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
         // for its NAME and not for its body -- `at-name-is` is the only
         // decoder there is, and `body-mode` never asks about a rule with
@@ -385,6 +392,15 @@ public static class Sheet {
         }
         return 101;
     }
+    internal static int UrlByte(int k) {
+        if (k == 0) {
+            return 117;
+        }
+        if (k == 1) {
+            return 114;
+        }
+        return 108;
+    }
     internal static int Fold(int c) {
         if (c >= 65) {
             if (c <= 90) {
@@ -476,6 +492,37 @@ public static class Sheet {
             if (k != Csstokens.CtWhitespace()) {
                 if (k != Csstokens.CtComment()) {
                     return -1;
+                }
+            }
+            i += 3;
+        }
+        return -1;
+    }
+    public static int UrlRef(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // The next token in a range that NAMES A URL, or -1 -- so a
+        // caller walking a VALUE can find the images in it. Resume at
+        // the answer plus three.
+        // 
+        // TWO SPELLINGS AND NOT THREE, which is the difference between
+        // this and `import-ref`. `@import "a.css"` is a url because
+        // css-cascade says a bare string there is one; nothing else in
+        // CSS says that, so `content: "a.png"` is a STRING and not an
+        // image, and a walk that took bare strings would fetch every
+        // quoted word in the document.
+        // 
+        // A `ct-bad-url` IS NOT ONE EITHER. It is what the tokenizer
+        // makes of a `url(` it could not finish, and the declaration
+        // holding it is invalid -- so there is nothing to fetch and no
+        // guess to make about what was meant.
+        int i = from;
+        while (i < to) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k == Csstokens.CtUrl()) {
+                return i;
+            }
+            if (k == Csstokens.CtFunction()) {
+                if (FnIs(b, toks, i, 3, 8) == 1) {
+                    return StringAfter(b, toks, i + 3, to);
                 }
             }
             i += 3;

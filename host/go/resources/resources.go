@@ -83,11 +83,22 @@ func textOf(c *port.Cells, at, span int32) string {
 // an `org://` document stays inside that scheme, which is rule 3 and is not
 // something four hand-written joins would agree about.
 func (r *Resources) Resolve(reference string) (string, string, bool) {
+	return r.ResolveAgainst(r.base, reference)
+}
+
+// ResolveAgainst is the same, against a base the caller names.
+//
+// A URL IN A STYLESHEET IS RELATIVE TO THE STYLESHEET and not to the
+// document -- css-values §4.2 -- so `background-image: url(cat.png)` written
+// in `css/theme.css` means `css/cat.png` however deep the document sits.
+// Nothing else needs this: a `<link href>` and an `<img src>` are written in
+// the document and resolve against its base, which is what `Resolve` is.
+func (r *Resources) ResolveAgainst(base, reference string) (string, string, bool) {
 	out, recs, tmp, in := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
 	var baseRec int32 = -1
-	if r.base != "" {
+	if base != "" {
 		at := int32(len(in.V))
-		n := url.Clean(in, []byte(r.base), 0, int32(len(r.base)))
+		n := url.Clean(in, []byte(base), 0, int32(len(base)))
 		b := url.Parse(out, recs, tmp, in, at, at+n, -1)
 		if url.Field(recs, b, url.UfValid()) == 1 {
 			baseRec = b

@@ -1072,12 +1072,13 @@ func termOk(code int32, b []byte, toks *port.Cells, t int32) int32 {
 		}
 		return 1
 	}
+	// A `<url>` IS EITHER A TOKEN OR A FUNCTION, and only the
+	// token form is decided here: this walk is given ONE token and
+	// the function form is three of them, so `value-ok` answers it
+	// where the whole component value is in hand.
 	if code == tmUrl() {
 		if k == csstokens.CtUrl() {
 			return 1
-		}
-		if k == csstokens.CtFunction() {
-			return urlFunction(b, toks, t)
 		}
 		return 0
 	}
@@ -1129,27 +1130,61 @@ func termOk(code int32, b []byte, toks *port.Cells, t int32) int32 {
 	return 0
 }
 
-func urlFunction(b []byte, toks *port.Cells, t int32) int32 {
+func urlFunction(b []byte, toks *port.Cells, t int32, e int32) int32 {
 	// `url("x")` is a function token; `url(x)` is a url token. Both
 	// are a `<url>`, and so is `src()`.
+	//
+	// AND WHAT IS IN IT IS ONE STRING. css-values §4.2 writes the
+	// function form as `url( <string> <url-modifier>* )`, and nome has
+	// no url modifiers -- so a body that is anything but one string is
+	// refused rather than waved through. A `url(a b)` waved through
+	// would be a declaration nome kept and could not resolve.
 	var at int32 = port.CellsAt(toks, t+1)
 	var end int32 = (at + port.CellsAt(toks, t+2)) - 1
 	var n int32 = unitLen(b, at, end)
-	if n == 3 {
-		if unitCp(b, at, end, 0) == 117 {
-			if unitCp(b, at, end, 1) == 114 {
-				if unitCp(b, at, end, 2) == 108 {
-					return 1
+	if n != 3 {
+		return 0
+	}
+	if unitCp(b, at, end, 0) == 117 {
+		if unitCp(b, at, end, 1) == 114 {
+			if unitCp(b, at, end, 2) == 108 {
+				return urlBody(toks, t+3, e)
+			}
+		}
+	}
+	if unitCp(b, at, end, 0) == 115 {
+		if unitCp(b, at, end, 1) == 114 {
+			if unitCp(b, at, end, 2) == 99 {
+				return urlBody(toks, t+3, e)
+			}
+		}
+	}
+	return 0
+}
+
+func urlBody(toks *port.Cells, from int32, to int32) int32 {
+	// Exactly one string token, and otherwise only whitespace, a
+	// comment and the closing `)`.
+	var i int32 = from
+	var got int32 = 0
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k == csstokens.CtString() {
+			got += 1
+		}
+		if k != csstokens.CtString() {
+			if k != csstokens.CtWhitespace() {
+				if k != csstokens.CtComment() {
+					if k != csstokens.CtRparen() {
+						return 0
+					}
 				}
 			}
 		}
-		if unitCp(b, at, end, 0) == 115 {
-			if unitCp(b, at, end, 1) == 114 {
-				if unitCp(b, at, end, 2) == 99 {
-					return 1
-				}
-			}
-		}
+		i += 3
+	}
+	if got == 1 {
+		return 1
 	}
 	return 0
 }
@@ -1220,6 +1255,9 @@ func valueOk(b []byte, toks *port.Cells, vals *port.Cells, p int32, node int32, 
 	if port.CellsAt(toks, t) == csstokens.CtFunction() {
 		if mathAccepts(mathKindOf(code), mathType(b, toks, t, e, mprog, mops, mstack, mctx)) == 1 {
 			return 1
+		}
+		if code == tmUrl() {
+			return urlFunction(b, toks, t, e)
 		}
 		if (t + 3) != e {
 			return 0

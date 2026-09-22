@@ -34,10 +34,11 @@ cat > "$work/doc.html" <<'HTML'
 @layer base { p { color: red } }
 @property --k { syntax: "<length>"; inherits: false; initial-value: 9px }
 #a .x, p > b { margin: 1px 2px; --k: 3px }
-</style><link rel=stylesheet href=extra.css><style>
+</style><link rel=stylesheet href=css/extra.css><style>
 @media print { i { color: green } }
 @media screen { u { color: teal } }
 p { width: calc(var(--k) + 1px); font-size: 12pt }
+p { background-image: url(pic.png) }
 </style></head><body>
 <div id=a class="x y"><p>hello <b>there</b></p><i>i</i><u>u</u>
 <img src=pic.png><img src=pic.png><img src=gone.png></div>
@@ -85,14 +86,23 @@ func main() {
 	cfg.BaseURL = "https://example.org/d/"
 	cfg.Resolver("https", func(u string) resources.Outcome {
 		switch u {
-		case "https://example.org/d/extra.css":
+		// ONE DIRECTORY DOWN, so that a reference written INSIDE the
+		// sheet -- its `@import` and its `url()` -- resolves against the
+		// SHEET and not against the document. Both hosts have to agree
+		// about which base that is, and `/d/css/` is a different answer
+		// from `/d/`.
+		case "https://example.org/d/css/extra.css":
 			return resources.Outcome{Kind: resources.Found,
 				Bytes: []byte(`@import url(more.css) layer(brought)` +
 					` supports(display: flex) screen;` +
-					` p{width:7px}i{color:olive}`)}
-		case "https://example.org/d/more.css":
+					` p{width:7px;list-style-image:url(dot.png)}` +
+					`i{color:olive}`)}
+		case "https://example.org/d/css/more.css":
 			return resources.Outcome{Kind: resources.Found,
 				Bytes: []byte("b{color:navy;letter-spacing:2px}")}
+		case "https://example.org/d/css/dot.png":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte{137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0, 150, 251, 200, 116}}
 		case "https://example.org/d/pic.png":
 			return resources.Outcome{Kind: resources.Found,
 				Bytes: []byte{137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 7, 0, 0, 0, 11, 8, 0, 0, 0, 0, 150, 251, 200, 116}}
@@ -115,6 +125,10 @@ func main() {
 		}
 		iw, ih, iok := d.ImageOf(el)
 		fmt.Printf("%d image %d %d %v\n", el, iw, ih, iok)
+		for _, p := range []string{"background-image", "list-style-image"} {
+			cw, ch, cok := d.ImageIn(el, p, 0)
+			fmt.Printf("%d %s image %d %d %v\n", el, p, cw, ch, cok)
+		}
 	}
 }
 GO
@@ -142,14 +156,17 @@ fn main() {
     let mut cfg = nome_api::Config::new();
     cfg.base_url = "https://example.org/d/".to_string();
     cfg.resolver("https", |u: &str| {
-        if u == "https://example.org/d/extra.css" {
+        if u == "https://example.org/d/css/extra.css" {
             return resources::Outcome::Found(
-                b"@import url(more.css) layer(brought) supports(display: flex) screen; p{width:7px}i{color:olive}"
+                b"@import url(more.css) layer(brought) supports(display: flex) screen; p{width:7px;list-style-image:url(dot.png)}i{color:olive}"
                     .to_vec());
         }
-        if u == "https://example.org/d/more.css" {
+        if u == "https://example.org/d/css/more.css" {
             return resources::Outcome::Found(
                 b"b{color:navy;letter-spacing:2px}".to_vec());
+        }
+        if u == "https://example.org/d/css/dot.png" {
+            return resources::Outcome::Found(vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0, 150, 251, 200, 116]);
         }
         if u == "https://example.org/d/pic.png" {
             return resources::Outcome::Found(vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 7, 0, 0, 0, 11, 8, 0, 0, 0, 0, 150, 251, 200, 116]);
@@ -167,6 +184,10 @@ fn main() {
         }
         let (iw, ih, iok) = d.image_of(el);
         println!("{} image {} {} {}", el, iw, ih, iok);
+        for p in ["background-image", "list-style-image"] {
+            let (cw, ch, cok) = d.image_in(el, p, 0);
+            println!("{} {} image {} {} {}", el, p, cw, ch, cok);
+        }
     }
 }
 RS

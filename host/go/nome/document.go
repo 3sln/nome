@@ -65,6 +65,11 @@ type Document struct {
 	// four hundred copies of one icon reads its header once.
 	images   map[int32]*Image
 	imgByURL map[string]*Image
+	// cssImages is the same answers for an image a VALUE names rather than
+	// an element -- `background-image: url(…)` and the rest -- keyed by the
+	// element, the property and WHICH image, because `background-image`
+	// takes a list and each layer is its own.
+	cssImages map[imgKey]*Image
 	cfg    *Config
 }
 
@@ -103,7 +108,21 @@ type Sheet struct {
 	// THROUGH, itself last. CSS ignores an `@import` that names a sheet
 	// already in that chain, which is what stops `a.css` importing itself.
 	Chain []string
+	// Base: what `Href` resolves against -- the importing sheet's own URL
+	// for an `@import`, and "" (the document's base) for a `<link>` or an
+	// inline `<style>`. An `@import` is written in a STYLESHEET, so the
+	// reference in it is relative to that stylesheet (css-values §4.2) and
+	// not to the document: `css/a.css` importing `b.css` means `css/b.css`.
+	Base string
+	// URL: this sheet's own resolved URL, and "" for one that was never
+	// fetched. It is what every reference written INSIDE the sheet
+	// resolves against -- the `@import`s and every `url()` in a value.
+	URL string
 }
+
+// imgKey names one image a computed value mentions: the element, the
+// property row, and its position in the value's list.
+type imgKey struct{ el, prop, n int32 }
 
 func (d *Document) text(at, span int32) string {
 	var sb strings.Builder
@@ -183,6 +202,7 @@ func (e *Engine) Expand(source string) *Document {
 		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
 		ords: map[int32]*port.Cells{},
 		images: map[int32]*Image{}, imgByURL: map[string]*Image{},
+		cssImages: map[imgKey]*Image{},
 	}
 	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
@@ -345,7 +365,7 @@ func (d *Document) Resolve(e *Engine) int {
 	for i := 0; i < len(d.sheets); i++ {
 		s := d.sheets[i]
 		if s.Href != "" && !s.Loaded {
-			u, _, ok := res.Resolve(s.Href)
+			u, _, ok := res.ResolveAgainst(d.hrefBase(s), s.Href)
 			if !ok {
 				s.Loaded, s.Scanned = true, true
 				continue
@@ -359,6 +379,7 @@ func (d *Document) Resolve(e *Engine) int {
 				copy := *hit
 				copy.Chain = s.Chain
 				copy.Scanned = false
+				copy.URL = u
 				d.sheets[i] = &copy
 				s = &copy
 				loaded++
@@ -368,8 +389,9 @@ func (d *Document) Resolve(e *Engine) int {
 				// CSS drops the rule rather than guessing at it.
 				s.Loaded, s.Scanned = true, true
 				continue
-			} else if out := res.Get(s.Href); out.Kind == resources.Found {
+			} else if out := res.Get(u); out.Kind == resources.Found {
 				s.Src = out.Bytes
+				s.URL = u
 				d.buildSheet(e, s)
 				s.Loaded = true
 				parsed[u] = s
@@ -398,11 +420,38 @@ func (d *Document) Resolve(e *Engine) int {
 			}
 		}
 	}
-	loaded += d.resolveImages(res)
+	// AND THE CASCADE BEFORE THE IMAGES, not after. A stage ends with the
+	// document consistent, which is why it runs at all -- but a CSS image
+	// is named by a COMPUTED VALUE, so the walk that finds one needs the
+	// cascade to have already taken the sheets this phase fetched into
+	// account. An image changes no computed value, so nothing has to run
+	// again behind it.
 	if loaded > 0 {
 		e.cascade(d)
 	}
+	loaded += d.resolveImages(res)
+	loaded += d.resolveCSSImages(res)
 	return loaded
+}
+
+// hrefBase is what `s.Href` resolves against, and innerBase is what a
+// reference written INSIDE `s` resolves against. They are different
+// questions -- `css/a.css` names `b.css`, so the import's Href resolves
+// against `css/a.css` while a `url()` in the fetched `css/b.css` resolves
+// against `css/b.css` -- and both fall back to the document's base, which is
+// the right answer for a `<link>` and for an inline `<style>`.
+func (d *Document) hrefBase(s *Sheet) string {
+	if s == nil || s.Base == "" {
+		return d.baseURL()
+	}
+	return s.Base
+}
+
+func (d *Document) innerBase(s *Sheet) string {
+	if s == nil || s.URL == "" {
+		return d.baseURL()
+	}
+	return s.URL
 }
 
 // An image's intrinsic metadata: what stage 2 needs to size a replaced
@@ -431,12 +480,193 @@ func (d *Document) ImageOf(el int32) (int32, int32, bool) {
 	return im.Width, im.Height, true
 }
 
-// resolveImages fetches every `<img src>` and reads its header.
+// ImageIn is the intrinsic size of the nth image a computed value names --
+// `background-image: url(cat.png)` is n = 0 -- and false when there is no
+// nth image, or its URL did not resolve, or what came back was not an image
+// this build reads.
 //
-// `<img>` AND NOT YET A CSS IMAGE. A `background-image: url(…)` names one
-// too, and reaching those means walking every computed value rather than
-// every element -- which is the same phase and a different walk, and is
-// named in the roadmap rather than half-done here.
+// AN INHERITED ONE COUNTS. `list-style-image` inherits, so a child that
+// declares nothing still has the image its parent's declaration named; the
+// walk asks the resolver, and the resolver is what already knows that.
+func (d *Document) ImageIn(el int32, property string, n int) (int32, int32, bool) {
+	row := d.propRow(property)
+	if row == noRow {
+		return 0, 0, false
+	}
+	im := d.cssImages[imgKey{el, row, int32(n)}]
+	if im == nil || im.Kind == "" {
+		return 0, 0, false
+	}
+	return im.Width, im.Height, true
+}
+
+// noRow is what propRow answers for a name nothing knows.
+//
+// AND IT CANNOT BE -1, which is what the two halves of this walk were first
+// written with: a CUSTOM property's row is itself negative -- `custom/cp-key`
+// packs the index into the sign -- so `row < 0` is true for every one of
+// them, and `Value("--k")` came back empty for a property that had a value.
+// `bb identity` is what said so, because the Rust half had the sentinel and
+// this one did not.
+const noRow int32 = -1 << 31
+
+// propRow is a property's row, custom or not, or `noRow`.
+func (d *Document) propRow(property string) int32 {
+	nb := []byte(property)
+	if strings.HasPrefix(property, "--") {
+		i := custom.CnFind(d.cnames, d.ctext, nb, 0, int32(len(nb)))
+		if i < 0 {
+			return noRow
+		}
+		return custom.CpKey(i)
+	}
+	if r := propname.PropertyRow(nb, 0, int32(len(nb))); r >= 0 {
+		return r
+	}
+	return noRow
+}
+
+// resolveCSSImages fetches every image a computed VALUE names.
+//
+// A DIFFERENT WALK FROM `<img>`'s, AND THE SAME PHASE. An `<img src>` is an
+// attribute, so the walk over elements finds it; `background-image:
+// url(cat.png)` is a VALUE, so nothing in the DOM mentions it and the
+// cascade has to have run first.
+//
+// TWO PASSES, BECAUSE THE SECOND ONE IS OVER EVERY ELEMENT. The set of
+// properties that could name an image is tiny and the document decides it:
+// a declaration whose text holds no `url(` and no `var()` can name no image,
+// whoever inherits it. So the first pass reads the DECLARATIONS and collects
+// the properties, and the second asks the resolver for those properties on
+// every element -- which is what makes an inherited `list-style-image` an
+// answer and not a gap.
+//
+// NOT RESTRICTED TO THE PROPERTIES THAT TAKE `<image>`, which would be a
+// second hand-kept table of what the grammar already says, and this project
+// has been bitten three times by those. The phase's job is every REFERENCED
+// URL, so `url()` anywhere is fetched and the header decides what it is: a
+// resource that is not an image has an empty kind, which is already the
+// answer for bytes that are not one.
+func (d *Document) resolveCSSImages(res *resources.Resources) int {
+	props := d.urlProperties()
+	if len(props) == 0 {
+		return 0
+	}
+	got := 0
+	resolve := d.resolver()
+	for _, el := range d.Elements() {
+		for _, prop := range props {
+			v := resolve(el, prop, 0)
+			if v.Initial || v.Text == "" {
+				continue
+			}
+			src := []byte(v.Text)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, src)
+			end := port.CellsLen(toks)
+			// WHICH SHEET IT WAS WRITTEN IN is what the reference
+			// resolves against (css-values §4.2), and the winning row is
+			// what says. A value the resolver built out of `var()` is
+			// still attributed to the declaration that read the variable,
+			// which is where the `url()` was actually written unless the
+			// variable itself held it -- and that is the substitution's
+			// own gap, not this walk's.
+			base := d.baseURL()
+			if v.Row >= 0 {
+				base = d.innerBase(
+					d.sheets[computed.SvAt(d.style, v.Row, computed.VfSheet())])
+			}
+			n := int32(0)
+			for i := int32(0); i < end; {
+				t := sheet.UrlRef(src, toks, i, end)
+				if t < 0 {
+					break
+				}
+				at := sheet.RefAt(src, toks, t)
+				span := sheet.RefSpan(src, toks, t)
+				if span > 0 {
+					if im := d.imageAt(res, base, string(src[at:at+span])); im != nil {
+						d.cssImages[imgKey{el, prop, n}] = im
+						got++
+					}
+				}
+				n++
+				i = t + 3
+			}
+		}
+	}
+	return got
+}
+
+// urlProperties is every non-custom property some declaration in the
+// document gives a value that could name a URL -- a `url()` outright, or a
+// `var()` that might substitute one.
+//
+// A CUSTOM PROPERTY IS NOT ONE OF THEM. `--bg: url(cat.png)` is a URL
+// nothing has referenced yet; whatever reads it through `var()` is what
+// references it, and the resolver puts the text there, so fetching it here
+// as well would fetch an unused variable's image.
+func (d *Document) urlProperties() []int32 {
+	seen := map[int32]bool{}
+	var out []int32
+	for r := int32(0); r < computed.SvCount(d.style); r++ {
+		if computed.SvAt(d.style, r, computed.VfOverall()) != 1 {
+			continue
+		}
+		prop := computed.SvAt(d.style, r, computed.VfProp())
+		if seen[prop] || custom.CpIsCustom(prop) == 1 {
+			continue
+		}
+		which := computed.SvAt(d.style, r, computed.VfSheet())
+		raw := d.sheets[which].declText(computed.SvAt(d.style, r, computed.VfDecl()))
+		if raw == "" {
+			continue
+		}
+		if !HasVar(raw) {
+			src := []byte(raw)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, src)
+			if sheet.UrlRef(src, toks, 0, port.CellsLen(toks)) < 0 {
+				continue
+			}
+		}
+		seen[prop] = true
+		out = append(out, prop)
+	}
+	return out
+}
+
+// imageAt fetches one reference and reads its header, once per resolved URL
+// -- SPEC §5.3 rule 7. It answers nil when the reference does not resolve or
+// the fetch fails, which is a different thing from bytes that are not an
+// image: those answer an Image with an empty Kind.
+func (d *Document) imageAt(res *resources.Resources, base, ref string) *Image {
+	u, _, ok := res.ResolveAgainst(base, ref)
+	if !ok {
+		return nil
+	}
+	if hit, seen := d.imgByURL[u]; seen {
+		return hit
+	}
+	out := res.Get(u)
+	if out.Kind != resources.Found {
+		return nil
+	}
+	im := &Image{}
+	if pngread.PrSignature(out.Bytes) == 1 {
+		im.Kind = "png"
+		im.Width = pngread.PrWidth(out.Bytes)
+		im.Height = pngread.PrHeight(out.Bytes)
+	} else if jpeg.JgStart(out.Bytes) >= 0 {
+		im.Kind = "jpeg"
+		im.Width = jpeg.JgWidth(out.Bytes)
+		im.Height = jpeg.JgHeight(out.Bytes)
+	}
+	d.imgByURL[u] = im
+	return im
+}
+
+// resolveImages fetches every `<img src>` and reads its header.
 func (d *Document) resolveImages(res *resources.Resources) int {
 	got := 0
 	for _, el := range d.Elements() {
@@ -447,32 +677,12 @@ func (d *Document) resolveImages(res *resources.Resources) int {
 		if src == "" {
 			continue
 		}
-		u, _, ok := res.Resolve(src)
-		if !ok {
-			continue
-		}
-		if hit, seen := d.imgByURL[u]; seen {
-			d.images[el] = hit
+		// AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves
+		// against the document's base and not against any stylesheet.
+		if im := d.imageAt(res, d.baseURL(), src); im != nil {
+			d.images[el] = im
 			got++
-			continue
 		}
-		out := res.Get(src)
-		if out.Kind != resources.Found {
-			continue
-		}
-		im := &Image{}
-		if pngread.PrSignature(out.Bytes) == 1 {
-			im.Kind = "png"
-			im.Width = pngread.PrWidth(out.Bytes)
-			im.Height = pngread.PrHeight(out.Bytes)
-		} else if jpeg.JgStart(out.Bytes) >= 0 {
-			im.Kind = "jpeg"
-			im.Width = jpeg.JgWidth(out.Bytes)
-			im.Height = jpeg.JgHeight(out.Bytes)
-		}
-		d.imgByURL[u] = im
-		d.images[el] = im
-		got++
 	}
 	return got
 }
@@ -516,11 +726,12 @@ func (d *Document) spliceImports(res *resources.Resources, at int,
 		// reached through is not performed. `a.css` importing itself is
 		// legal CSS to WRITE, and a bound on how many sheets a document may
 		// have would stop it at the wrong place and for the wrong reason.
-		if u, _, ok := res.Resolve(ref); ok && inChain(s.Chain, u) {
+		base := d.innerBase(s)
+		if u, _, ok := res.ResolveAgainst(base, ref); ok && inChain(s.Chain, u) {
 			continue
 		}
 		chain := s.Chain
-		if u, _, ok := res.Resolve(ref); ok {
+		if u, _, ok := res.ResolveAgainst(base, ref); ok {
 			chain = append(append([]string{}, s.Chain...), u)
 		}
 		made = append(made, &Sheet{
@@ -529,6 +740,7 @@ func (d *Document) spliceImports(res *resources.Resources, at int,
 			Owner: port.NewCells(), Applies: port.NewCells(),
 			Origin: s.Origin, Ctx: s.Ctx,
 			Href:  ref,
+			Base:  base,
 			Layer: d.importLayer(s, r),
 			Media: tokenText(s.Src, s.Toks,
 				sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpMediaAt()),
@@ -892,19 +1104,9 @@ func (d *Document) wideOf(which, decl int32) int32 {
 // this layer does not build. A caller with a context resolves the text it
 // gets; one without would have got `var(--w)`.
 func (d *Document) Value(el int32, property string) string {
-	nb := []byte(property)
-	var row int32
-	if strings.HasPrefix(property, "--") {
-		i := custom.CnFind(d.cnames, d.ctext, nb, 0, int32(len(nb)))
-		if i < 0 {
-			return ""
-		}
-		row = custom.CpKey(i)
-	} else {
-		row = propname.PropertyRow(nb, 0, int32(len(nb)))
-		if row < 0 {
-			return ""
-		}
+	row := d.propRow(property)
+	if row == noRow {
+		return ""
 	}
 	v := d.resolver()(el, row, 0)
 	if !v.Initial {

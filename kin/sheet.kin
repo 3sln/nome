@@ -52,6 +52,7 @@
 (declarefn container-byte)
 (declarefn scope-byte)
 (declarefn import-byte)
+(declarefn url-byte)
 (declarefn string-after)
 (declarefn space-from)
 (declarefn space-back)
@@ -266,6 +267,11 @@
   (comment "share it.")
   (if (== which 6) (return (layer-byte k)))
   (if (== which 7) (return (supports-byte k)))
+  (comment "AND `url`, WHICH IS NOT AN AT-RULE AT ALL. It is here because")
+  (comment "this table is the words this file can spell and `url-ref` needs")
+  (comment "one more of them -- a `url(` function token, which is how a")
+  (comment "QUOTED url is written and is the only spelling that has a name.")
+  (if (== which 8) (return (url-byte k)))
   (comment "AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table")
   (comment "for its NAME and not for its body -- `at-name-is` is the only")
   (comment "decoder there is, and `body-mode` never asks about a rule with")
@@ -321,6 +327,11 @@
   (if (== k 2) (return 111))
   (if (== k 3) (return 112))
   (return 101))
+
+(defn ^I32 url-byte [^I32 k]
+  (if (== k 0) (return 117))
+  (if (== k 1) (return 114))
+  (return 108))
 
 (defn ^I32 fold [^I32 c]
   (if (>= c 65)
@@ -400,6 +411,33 @@
             (if (!= k (ct-whitespace))
               (if (!= k (ct-comment))
                 (return -1))))
+          (set i (+ i 3))))
+    (return -1)))
+
+(defn ^:pub ^I32 url-ref [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "The next token in a range that NAMES A URL, or -1 -- so a")
+  (comment "caller walking a VALUE can find the images in it. Resume at")
+  (comment "the answer plus three.")
+  (comment "")
+  (comment "TWO SPELLINGS AND NOT THREE, which is the difference between")
+  (comment "this and `import-ref`. `@import \"a.css\"` is a url because")
+  (comment "css-cascade says a bare string there is one; nothing else in")
+  (comment "CSS says that, so `content: \"a.png\"` is a STRING and not an")
+  (comment "image, and a walk that took bare strings would fetch every")
+  (comment "quoted word in the document.")
+  (comment "")
+  (comment "A `ct-bad-url` IS NOT ONE EITHER. It is what the tokenizer")
+  (comment "makes of a `url(` it could not finish, and the declaration")
+  (comment "holding it is invalid -- so there is nothing to fetch and no")
+  (comment "guess to make about what was meant.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (== k (ct-url))
+              (return i))
+            (if (== k (ct-function))
+              (if (== (fn-is b toks i 3 8) 1)
+                (return (string-after b toks (+ i 3) to)))))
           (set i (+ i 3))))
     (return -1)))
 

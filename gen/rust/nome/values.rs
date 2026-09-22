@@ -989,12 +989,13 @@ pub(crate) fn term_ok(code: i32, b: &[u8], toks: &mut crate::port::Cells, t: i32
         }
         return 1;
     }
+    // A `<url>` IS EITHER A TOKEN OR A FUNCTION, and only the
+    // token form is decided here: this walk is given ONE token and
+    // the function form is three of them, so `value-ok` answers it
+    // where the whole component value is in hand.
     if code == tm_url() {
         if k == ct_url() {
             return 1;
-        }
-        if k == ct_function() {
-            return url_function(b, toks, t);
         }
         return 0;
     }
@@ -1045,27 +1046,60 @@ pub(crate) fn term_ok(code: i32, b: &[u8], toks: &mut crate::port::Cells, t: i32
     }
     return 0;
 }
-pub(crate) fn url_function(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
+pub(crate) fn url_function(b: &[u8], toks: &mut crate::port::Cells, t: i32, e: i32) -> i32 {
     // `url("x")` is a function token; `url(x)` is a url token. Both
     // are a `<url>`, and so is `src()`.
+    // 
+    // AND WHAT IS IN IT IS ONE STRING. css-values §4.2 writes the
+    // function form as `url( <string> <url-modifier>* )`, and nome has
+    // no url modifiers -- so a body that is anything but one string is
+    // refused rather than waved through. A `url(a b)` waved through
+    // would be a declaration nome kept and could not resolve.
     let at: i32 = crate::port::cells_at(toks, t + 1);
     let end: i32 = (at + crate::port::cells_at(toks, t + 2)) - 1;
     let n: i32 = unit_len(b, at, end);
-    if n == 3 {
-        if unit_cp(b, at, end, 0) == 117 {
-            if unit_cp(b, at, end, 1) == 114 {
-                if unit_cp(b, at, end, 2) == 108 {
-                    return 1;
+    if n != 3 {
+        return 0;
+    }
+    if unit_cp(b, at, end, 0) == 117 {
+        if unit_cp(b, at, end, 1) == 114 {
+            if unit_cp(b, at, end, 2) == 108 {
+                return url_body(toks, t + 3, e);
+            }
+        }
+    }
+    if unit_cp(b, at, end, 0) == 115 {
+        if unit_cp(b, at, end, 1) == 114 {
+            if unit_cp(b, at, end, 2) == 99 {
+                return url_body(toks, t + 3, e);
+            }
+        }
+    }
+    return 0;
+}
+pub(crate) fn url_body(toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // Exactly one string token, and otherwise only whitespace, a
+    // comment and the closing `)`.
+    let mut i: i32 = from;
+    let mut got: i32 = 0;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k == ct_string() {
+            got += 1;
+        }
+        if k != ct_string() {
+            if k != ct_whitespace() {
+                if k != ct_comment() {
+                    if k != ct_rparen() {
+                        return 0;
+                    }
                 }
             }
         }
-        if unit_cp(b, at, end, 0) == 115 {
-            if unit_cp(b, at, end, 1) == 114 {
-                if unit_cp(b, at, end, 2) == 99 {
-                    return 1;
-                }
-            }
-        }
+        i += 3;
+    }
+    if got == 1 {
+        return 1;
     }
     return 0;
 }
@@ -1132,6 +1166,9 @@ pub(crate) fn value_ok(b: &[u8], toks: &mut crate::port::Cells, vals: &mut crate
     if crate::port::cells_at(toks, t) == ct_function() {
         if math_accepts(math_kind_of(code), math_type(b, toks, t, e, mprog, mops, mstack, mctx)) == 1 {
             return 1;
+        }
+        if code == tm_url() {
+            return url_function(b, toks, t, e);
         }
         if (t + 3) != e {
             return 0;

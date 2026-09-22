@@ -987,12 +987,13 @@ public static class Values {
             }
             return 1;
         }
+        // A `<url>` IS EITHER A TOKEN OR A FUNCTION, and only the
+        // token form is decided here: this walk is given ONE token and
+        // the function form is three of them, so `value-ok` answers it
+        // where the whole component value is in hand.
         if (code == TmUrl()) {
             if (k == Csstokens.CtUrl()) {
                 return 1;
-            }
-            if (k == Csstokens.CtFunction()) {
-                return UrlFunction(b, toks, t);
             }
             return 0;
         }
@@ -1043,27 +1044,60 @@ public static class Values {
         }
         return 0;
     }
-    internal static int UrlFunction(byte[] b, nome.Port.Cells toks, int t) {
+    internal static int UrlFunction(byte[] b, nome.Port.Cells toks, int t, int e) {
         // `url("x")` is a function token; `url(x)` is a url token. Both
         // are a `<url>`, and so is `src()`.
+        // 
+        // AND WHAT IS IN IT IS ONE STRING. css-values §4.2 writes the
+        // function form as `url( <string> <url-modifier>* )`, and nome has
+        // no url modifiers -- so a body that is anything but one string is
+        // refused rather than waved through. A `url(a b)` waved through
+        // would be a declaration nome kept and could not resolve.
         int at = nome.Port.CellsAt(toks, t + 1);
         int end = (at + nome.Port.CellsAt(toks, t + 2)) - 1;
         int n = UnitLen(b, at, end);
-        if (n == 3) {
-            if (UnitCp(b, at, end, 0) == 117) {
-                if (UnitCp(b, at, end, 1) == 114) {
-                    if (UnitCp(b, at, end, 2) == 108) {
-                        return 1;
+        if (n != 3) {
+            return 0;
+        }
+        if (UnitCp(b, at, end, 0) == 117) {
+            if (UnitCp(b, at, end, 1) == 114) {
+                if (UnitCp(b, at, end, 2) == 108) {
+                    return UrlBody(toks, t + 3, e);
+                }
+            }
+        }
+        if (UnitCp(b, at, end, 0) == 115) {
+            if (UnitCp(b, at, end, 1) == 114) {
+                if (UnitCp(b, at, end, 2) == 99) {
+                    return UrlBody(toks, t + 3, e);
+                }
+            }
+        }
+        return 0;
+    }
+    internal static int UrlBody(nome.Port.Cells toks, int from, int to) {
+        // Exactly one string token, and otherwise only whitespace, a
+        // comment and the closing `)`.
+        int i = from;
+        int got = 0;
+        while (i < to) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k == Csstokens.CtString()) {
+                got += 1;
+            }
+            if (k != Csstokens.CtString()) {
+                if (k != Csstokens.CtWhitespace()) {
+                    if (k != Csstokens.CtComment()) {
+                        if (k != Csstokens.CtRparen()) {
+                            return 0;
+                        }
                     }
                 }
             }
-            if (UnitCp(b, at, end, 0) == 115) {
-                if (UnitCp(b, at, end, 1) == 114) {
-                    if (UnitCp(b, at, end, 2) == 99) {
-                        return 1;
-                    }
-                }
-            }
+            i += 3;
+        }
+        if (got == 1) {
+            return 1;
         }
         return 0;
     }
@@ -1130,6 +1164,9 @@ public static class Values {
         if (nome.Port.CellsAt(toks, t) == Csstokens.CtFunction()) {
             if (MathAccepts(MathKindOf(code), MathType(b, toks, t, e, mprog, mops, mstack, mctx)) == 1) {
                 return 1;
+            }
+            if (code == TmUrl()) {
+                return UrlFunction(b, toks, t, e);
             }
             if ((t + 3) != e) {
                 return 0;

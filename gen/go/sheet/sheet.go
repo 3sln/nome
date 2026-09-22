@@ -308,6 +308,13 @@ func atWord(which int32, k int32) int32 {
 	if which == 7 {
 		return supportsByte(k)
 	}
+	// AND `url`, WHICH IS NOT AN AT-RULE AT ALL. It is here because
+	// this table is the words this file can spell and `url-ref` needs
+	// one more of them -- a `url(` function token, which is how a
+	// QUOTED url is written and is the only spelling that has a name.
+	if which == 8 {
+		return urlByte(k)
+	}
 	// AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
 	// for its NAME and not for its body -- `at-name-is` is the only
 	// decoder there is, and `body-mode` never asks about a rule with
@@ -435,6 +442,16 @@ func scopeByte(k int32) int32 {
 	return 101
 }
 
+func urlByte(k int32) int32 {
+	if k == 0 {
+		return 117
+	}
+	if k == 1 {
+		return 114
+	}
+	return 108
+}
+
 func fold(c int32) int32 {
 	if c >= 65 {
 		if c <= 90 {
@@ -532,6 +549,38 @@ func stringAfter(b []byte, toks *port.Cells, from int32, to int32) int32 {
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
 				return -1
+			}
+		}
+		i += 3
+	}
+	return -1
+}
+
+func UrlRef(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// The next token in a range that NAMES A URL, or -1 -- so a
+	// caller walking a VALUE can find the images in it. Resume at
+	// the answer plus three.
+	//
+	// TWO SPELLINGS AND NOT THREE, which is the difference between
+	// this and `import-ref`. `@import "a.css"` is a url because
+	// css-cascade says a bare string there is one; nothing else in
+	// CSS says that, so `content: "a.png"` is a STRING and not an
+	// image, and a walk that took bare strings would fetch every
+	// quoted word in the document.
+	//
+	// A `ct-bad-url` IS NOT ONE EITHER. It is what the tokenizer
+	// makes of a `url(` it could not finish, and the declaration
+	// holding it is invalid -- so there is nothing to fetch and no
+	// guess to make about what was meant.
+	var i int32 = from
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k == csstokens.CtUrl() {
+			return i
+		}
+		if k == csstokens.CtFunction() {
+			if fnIs(b, toks, i, 3, 8) == 1 {
+				return stringAfter(b, toks, i+3, to)
 			}
 		}
 		i += 3

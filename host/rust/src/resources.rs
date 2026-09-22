@@ -95,16 +95,29 @@ impl Resources {
     /// inside an `org://` document stays inside that scheme, which is rule 3
     /// and is not something four hand-written joins would agree about.
     pub fn resolve(&self, reference: &str) -> Option<(String, String)> {
+        self.resolve_against(&self.base, reference)
+    }
+
+    /// The same, against a base the caller names.
+    ///
+    /// A URL IN A STYLESHEET IS RELATIVE TO THE STYLESHEET and not to the
+    /// document -- css-values §4.2 -- so `background-image: url(cat.png)`
+    /// written in `css/theme.css` means `css/cat.png` however deep the
+    /// document sits. Nothing else needs this: a `<link href>` and an
+    /// `<img src>` are written in the document and resolve against its base,
+    /// which is what `resolve` is.
+    pub fn resolve_against(&self, base: &str, reference: &str)
+                           -> Option<(String, String)> {
         use crate::nome::url;
         let mut out = crate::port::Cells::new();
         let mut recs = crate::port::Cells::new();
         let mut tmp = crate::port::Cells::new();
         let mut input = crate::port::Cells::new();
         let mut base_rec: i32 = -1;
-        if !self.base.is_empty() {
+        if !base.is_empty() {
             let at = crate::port::cells_len(&input);
-            let n = url::clean(&mut input, self.base.as_bytes(), 0,
-                               self.base.len() as i32);
+            let n = url::clean(&mut input, base.as_bytes(), 0,
+                               base.len() as i32);
             let r = url::parse(&mut out, &mut recs, &mut tmp, &mut input,
                                at, at + n, -1);
             if url::field(&mut recs, r, url::uf_valid()) == 1 {
