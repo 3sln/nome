@@ -4,6 +4,7 @@
 package lines
 
 import (
+	"nome/hyphen"
 	"nome/linebreak"
 	"nome/port"
 	"nome/shape"
@@ -106,6 +107,149 @@ func LnFit(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells) int3
 		port.CellsPush(out, start)
 		port.CellsPush(out, best)
 		port.CellsPush(out, LnWidth(text, buf, start, best))
+		start = best
+	}
+	return 0
+}
+
+func lnLetter(cp int32) int32 {
+	// Is this code point part of a word the dictionary knows?
+	var c int32 = hyphen.HyLower(cp)
+	if c < 97 {
+		return 0
+	}
+	if c > 122 {
+		return 0
+	}
+	return 1
+}
+
+func LnHyphens(text *port.Cells, word *port.Cells, dotted *port.Cells, got *port.Cells, out *port.Cells, left int32, right int32) int32 {
+	// Every hyphenation point in the text, as an index into it --
+	// ascending, and each one a position a line may END at.
+	//
+	// `left` and `right` are `hyphenate-limit-chars`, which is the
+	// caller's for `hy-breaks`'s reason: American English wants two
+	// and three and a stylesheet may say otherwise.
+	port.CellsDrop(out, 0)
+	var n int32 = port.CellsLen(text)
+	var i int32 = 0
+	for i < n {
+		if lnLetter(port.CellsAt(text, i)) == 0 {
+			i += 1
+		} else {
+			port.CellsDrop(word, 0)
+			var j int32 = i
+			for j < n {
+				if lnLetter(port.CellsAt(text, j)) == 1 {
+					port.CellsPush(word, port.CellsAt(text, j))
+					j += 1
+				} else {
+					j = n
+				}
+			}
+			var span int32 = port.CellsLen(word)
+			hyphen.HyBreaks(word, dotted, got, left, right)
+			var k int32 = 0
+			for k < port.CellsLen(got) {
+				port.CellsPush(out, i+port.CellsAt(got, k))
+				k += 1
+			}
+			i += span
+		}
+	}
+	return port.CellsLen(out)
+}
+
+func lnHasPoint(hyps *port.Cells, at int32) int32 {
+	// Is `at` one of the hyphenation points? A SCAN, because a
+	// paragraph has few of them and the fit loop asks in order.
+	var n int32 = port.CellsLen(hyps)
+	var i int32 = 0
+	for i < n {
+		if port.CellsAt(hyps, i) == at {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func LhStride() int32 {
+	return 4
+}
+
+func LhHyphen() int32 {
+	return 3
+}
+
+func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, out *port.Cells) int32 {
+	// The fit loop with the hyphenator's opportunities in it. Rows of
+	// (START, END, WIDTH, HYPHEN), where the fourth cell says the line
+	// ends mid-word and a hyphen has to be drawn.
+	//
+	// A HYPHEN COSTS ITS OWN WIDTH ON THE LINE THAT ENDS THERE, which
+	// is why it cannot be decided before the width is known: a break
+	// that fits without the hyphen may not fit with it, and taking it
+	// anyway is how a hyphenated line overflows by exactly one glyph.
+	//
+	// AND A MANDATORY BREAK STILL STOPS THE SEARCH. `lb-break-between`
+	// answering 2 is a newline, which no hyphenation point may be
+	// taken past.
+	var n int32 = port.CellsLen(text)
+	var start int32 = 0
+	port.CellsDrop(out, 0)
+	if n == 0 {
+		return 0
+	}
+	for start < n {
+		var best int32 = -1
+		var besth int32 = 0
+		var i int32 = start
+		var going int32 = 1
+		for going == 1 {
+			if i >= n {
+				going = 0
+			} else {
+				var b int32 = linebreak.LbBreakBetween(text, i)
+				var end int32 = i + 1
+				if b > 0 {
+					var w int32 = LnWidth(text, buf, start, end)
+					if w <= avail {
+						best = end
+						besth = 0
+						if b == 2 {
+							going = 0
+						}
+					} else {
+						if best < 0 {
+							best = end
+							besth = 0
+						}
+						going = 0
+					}
+				} else if lnHasPoint(hyps, end) == 1 {
+					var w int32 = LnWidth(text, buf, start, end) + hyw
+					if w <= avail {
+						best = end
+						besth = 1
+					}
+				}
+			}
+			i += 1
+		}
+		if best < 0 {
+			best = n
+			besth = 0
+		}
+		port.CellsPush(out, start)
+		port.CellsPush(out, best)
+		if besth == 1 {
+			port.CellsPush(out, LnWidth(text, buf, start, best)+hyw)
+		} else {
+			port.CellsPush(out, LnWidth(text, buf, start, best))
+		}
+		port.CellsPush(out, besth)
 		start = best
 	}
 	return 0

@@ -20,8 +20,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-lines.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in lines linebreak lbtable shape cmap metrics normalize nztable \
-         igtable jntable cells limits; do
+# EVERY MODULE THERE IS, derived rather than listed -- D487. A hand-kept
+# subset is a second place that has to learn about a new `:require`, and
+# `nome.lines` reaching the hyphenator is what found this one stale.
+for m in $(ls gen/go); do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

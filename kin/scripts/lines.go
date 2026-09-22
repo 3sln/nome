@@ -359,6 +359,117 @@ func main() {
 		fmt.Printf("  FAIL only %d paragraphs\n", len(rows))
 		fail++
 	}
+	// --- HYPHENATION IN THE FIT LOOP. `nome.hyphen` answers about one
+	// --- word; this is where its answers become line breaks, and where
+	// --- the hyphen's own width starts costing something.
+	hcheck := func(name, got, want string) {
+		if got == want {
+			pass++
+			return
+		}
+		fail++
+		note(fmt.Sprintf("%s: %q, wanted %q", name, got, want))
+	}
+	hblob := load("LiberationSansBold.ttf")
+	hyText, hyBuf := port.NewCells(), port.NewCells()
+	hyWord, hyDot := port.NewCells(), port.NewCells()
+	hyGot, hyPts := port.NewCells(), port.NewCells()
+	hyOut := port.NewCells()
+	setText := func(t string) {
+		port.CellsDrop(hyText, 0)
+		for _, r := range t {
+			port.CellsPush(hyText, int32(r))
+		}
+		shape.ShDefaultFeatures(want)
+		shape.ShShape(hblob, hyText, tag("latn"), tag("dflt"), want, hyBuf,
+			norm, work, plan, 0)
+	}
+	points := func(t string, left, right int32) string {
+		setText(t)
+		lines.LnHyphens(hyText, hyWord, hyDot, hyGot, hyPts, left, right)
+		var ps []string
+		for i := int32(0); i < port.CellsLen(hyPts); i++ {
+			ps = append(ps, fmt.Sprint(port.CellsAt(hyPts, i)))
+		}
+		return strings.Join(ps, " ")
+	}
+	// The word Liang's own thesis uses, and the points are the ones
+	// `bb hyphen` already pins -- this row is that the OFFSETS come back
+	// relative to the text and not to the word.
+	// A POINT IS COUNTED IN LETTERS AND IS AN EXCLUSIVE END: 2 and 6 are
+	// `hy-phenation` and `hyphen-ation`, which is the two places Liang's
+	// patterns break this word and not the obvious three.
+	hcheck("hyphenation points are indices into the text",
+		points("hyphenation", 2, 3), "2 6")
+	hcheck("and a word later in the text is offset by where it starts",
+		points("a hyphenation", 2, 3), "4 8")
+	// A RUN OF NON-LETTERS IS NOT A WORD, so nothing is looked up for it.
+	hcheck("digits are not a word", points("12345 67890", 2, 3), "")
+	// A NON-LETTER ENDS A WORD, which matters because the patterns are
+	// matched against the word: `co-operate` is `co` and `operate`, and a
+	// reader that took the whole run would look up a string the dictionary
+	// has never seen.
+	// `operate` starts at index 3 and breaks after two and four letters,
+	// so the points are 5 and 7 -- not the points of `co-operate`.
+	hcheck("a hyphen inside a compound ends the word",
+		points("co-operate", 2, 3), "5 7")
+	// AND THE LIMITS ARE THE CALLER'S: three letters on the left drops the
+	// first point, which is what says `left` reaches `hy-breaks`.
+	hcheck("the left limit is the caller's", points("hyphenation", 4, 3), "6")
+
+	fitH := func(t string, avail, hyw int32) string {
+		setText(t)
+		lines.LnHyphens(hyText, hyWord, hyDot, hyGot, hyPts, 2, 3)
+		lines.LnFitHyphens(hyText, hyBuf, avail, hyPts, hyw, hyOut)
+		var rows []string
+		st := lines.LhStride()
+		for i := int32(0); i < port.CellsLen(hyOut)/st; i++ {
+			from := port.CellsAt(hyOut, i*st)
+			to := port.CellsAt(hyOut, i*st+1)
+			h := port.CellsAt(hyOut, i*st+lines.LhHyphen())
+			mark := ""
+			if h == 1 {
+				mark = "-"
+			}
+			rows = append(rows, string([]rune(t)[from:to])+mark)
+		}
+		return strings.Join(rows, " | ")
+	}
+	// THE RECORDED WIDTH INCLUDES THE HYPHEN, which nothing above asks:
+	// the rows read the line's start and end, and a width that left the
+	// hyphen out would break every alignment downstream by one glyph.
+	widthAt := func(t string, avail, hyw, line int32) int32 {
+		setText(t)
+		lines.LnHyphens(hyText, hyWord, hyDot, hyGot, hyPts, 2, 3)
+		lines.LnFitHyphens(hyText, hyBuf, avail, hyPts, hyw, hyOut)
+		return port.CellsAt(hyOut, line*lines.LhStride()+2)
+	}
+	setText("hyphenation")
+	wide := lines.LnWidth(hyText, hyBuf, 0, 11)
+	hcheck("a column that fits the word does not hyphenate it",
+		fitH("hyphenation", wide, 0), "hyphenation")
+	// NARROW ENOUGH TO NEED A BREAK, and the only opportunities inside a
+	// single word are the hyphenator's. The furthest that fits is taken.
+	narrow := wide * 6 / 10
+	hcheck("a narrow column breaks at a hyphenation point",
+		fitH("hyphenation", narrow, 0), "hyphen- | ation")
+	// THE HYPHEN COSTS ITS OWN WIDTH, which is the row that says the cost
+	// is PAID rather than declared. `at6` is what the first line measures
+	// without it, so a hyphen one unit wider than the slack pushes that
+	// break over and the earlier one is taken -- and then the same rule
+	// applies to what is left, which is why the answer is three lines
+	// where the zero-width hyphen gives two.
+	at6 := lines.LnWidth(hyText, hyBuf, 0, 6)
+	hcheck("and a hyphen too wide for the line is not taken",
+		fitH("hyphenation", narrow, narrow-at6+1), "hy- | phen- | ation")
+	// A HYPHEN THAT STILL FITS, so the line ends at 6 and its width is
+	// what the six characters measure PLUS the hyphen.
+	setText("hyphenation")
+	fits := (narrow - at6) / 2
+	hcheck("a hyphenated line measures with the hyphen in it",
+		fmt.Sprint(widthAt("hyphenation", narrow, fits, 0)),
+		fmt.Sprint(lines.LnWidth(hyText, hyBuf, 0, 6)+fits))
+
 	for _, sh := range shown {
 		fmt.Println(sh)
 	}

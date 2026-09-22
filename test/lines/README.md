@@ -131,3 +131,46 @@ Liberation Sans Bold — because that is what the shaper answers in and this
 module does no scaling. A caller with a font size converts; the arithmetic
 that does it is `nome.geom`'s, in 1/64 of a CSS pixel, and it belongs to
 whoever knows the font size rather than to the fit loop.
+
+## Hyphenation in the fit loop
+
+`nome.hyphen` answers about one **word**; the fit loop walks a paragraph. So
+`ln-hyphens` finds the words and puts the answers back where the text is, and
+`ln-fit-hyphens` is the fit loop with those opportunities in it.
+
+**A separate pass, deliberately.** The fit loop may run many times over one
+paragraph — every column width is a different answer — and the hyphenation
+points do not change with the width.
+
+| case | what it says |
+| --- | --- |
+| `hyphenation points are indices into the text` | 2 and 6: `hy-phenation`, `hyphen-ation` |
+| `and a word later in the text is offset by where it starts` | |
+| `digits are not a word` | |
+| `a hyphen inside a compound ends the word` | `co-operate` is `co` and `operate` |
+| `the left limit is the caller's` | `hyphenate-limit-chars` |
+| `a column that fits the word does not hyphenate it` | |
+| `a narrow column breaks at a hyphenation point` | |
+| `and a hyphen too wide for the line is not taken` | |
+| `a hyphenated line measures with the hyphen in it` | |
+
+**A hyphen costs its own width on the line that ends there**, which is why it
+cannot be decided before the width is known: a break that fits without the
+hyphen may not fit with it, and taking it anyway is how a hyphenated line
+overflows by exactly one glyph. The row that says the cost is *paid* rather
+than declared makes the hyphen one unit wider than the slack and watches the
+break move earlier — and then the same rule applies to what is left, which is
+why that answer is three lines where the zero-width hyphen gives two.
+
+**A letter is ASCII here**, which is a narrowing and not the rule: the only
+dictionary this engine carries is `hyph_en_US.dic`, so a run of anything else
+has no patterns to find. A second dictionary is where that stops being true.
+
+Six mutations, all red: the hyphen's width not added, the recorded width
+leaving it out, points not consulted, a point not offset by its word's start,
+a non-letter starting a word, and the left limit ignored. Three of those were
+green until the rows that reach them were added — the recorded width was
+asserted by nothing, and `digits are not a word` could not tell a non-letter
+apart because the dictionary finds nothing in digits either way.
+
+## What it does not cover

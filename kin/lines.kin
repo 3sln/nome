@@ -20,10 +20,14 @@
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.linebreak :refer [lb-break-between]]
+            [nome.hyphen :refer [hy-lower hy-breaks]]
             [nome.shape :refer [sh-slice-width sh-shape sh-default-features
                                 sh-tag-latn sh-tag-dflt-lang]]
-            [kin.lang :refer [defn return let set while if comment do
+            [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
+
+(declarefn ln-letter)
+(declarefn ln-has-point)
 
 (defn ^:pub ^I32 ln-unmeasured [^I32 cp]
   (comment "Is this character, at the END of a line, left out of what the")
@@ -102,6 +106,132 @@
             (cells-push out start)
             (cells-push out best)
             (cells-push out (ln-width text buf start best))
+            (set start best)))))
+  (return 0))
+
+;; ------------------------------------------------------- hyphenation
+;;
+;; UAX #14 SAYS WHERE A LINE MAY BREAK AND THE HYPHENATOR SAYS WHERE ELSE.
+;; `nome.hyphen` answers about one WORD; the fit loop walks a paragraph, so
+;; something has to find the words first and put the answers back where the
+;; text is. That is this, and it is deliberately a separate pass: the fit loop
+;; may run many times over one paragraph -- every column width is a different
+;; answer -- and the hyphenation points do not change with the width.
+;;
+;; A LETTER IS ASCII HERE, which is a narrowing and not the rule: the only
+;; dictionary this engine carries is `hyph_en_US.dic`, so a run of anything
+;; else has no patterns to find and treating it as a word would only cost
+;; time. A second dictionary is where that stops being true.
+
+(defn ^I32 ln-letter [^I32 cp]
+  (comment "Is this code point part of a word the dictionary knows?")
+  (let [^I32 c (hy-lower cp)]
+    (if (< c 97)
+      (return 0))
+    (if (> c 122)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 ln-hyphens [^Cells text ^:mut ^Cells word ^:mut ^Cells dotted
+                             ^:mut ^Cells got ^:mut ^Cells out
+                             ^I32 left ^I32 right]
+  (comment "Every hyphenation point in the text, as an index into it --")
+  (comment "ascending, and each one a position a line may END at.")
+  (comment "")
+  (comment "`left` and `right` are `hyphenate-limit-chars`, which is the")
+  (comment "caller's for `hy-breaks`'s reason: American English wants two")
+  (comment "and three and a stylesheet may say otherwise.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (ln-letter (cells-at text i)) 0)
+            (set i (+ i 1))
+            (do (cells-drop word 0)
+                (let [^:mut ^I32 j i]
+                  (while (< j n)
+                    (do (if (== (ln-letter (cells-at text j)) 1)
+                          (do (cells-push word (cells-at text j))
+                              (set j (+ j 1)))
+                          (set j n)))))
+                (let [^I32 span (cells-len word)]
+                  (hy-breaks word dotted got left right)
+                  (let [^:mut ^I32 k 0]
+                    (while (< k (cells-len got))
+                      (do (cells-push out (+ i (cells-at got k)))
+                          (set k (+ k 1)))))
+                  (set i (+ i span)))))))
+    (return (cells-len out))))
+
+(defn ^I32 ln-has-point [^Cells hyps ^I32 at]
+  (comment "Is `at` one of the hyphenation points? A SCAN, because a")
+  (comment "paragraph has few of them and the fit loop asks in order.")
+  (let [^I32 n (cells-len hyps)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at hyps i) at)
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 lh-stride [] (return 4))
+(defn ^:pub ^I32 lh-hyphen [] (return 3))
+
+(defn ^:pub ^I32 ln-fit-hyphens [^Cells text ^Cells buf ^I32 avail
+                                 ^Cells hyps ^I32 hyw ^:mut ^Cells out]
+  (comment "The fit loop with the hyphenator's opportunities in it. Rows of")
+  (comment "(START, END, WIDTH, HYPHEN), where the fourth cell says the line")
+  (comment "ends mid-word and a hyphen has to be drawn.")
+  (comment "")
+  (comment "A HYPHEN COSTS ITS OWN WIDTH ON THE LINE THAT ENDS THERE, which")
+  (comment "is why it cannot be decided before the width is known: a break")
+  (comment "that fits without the hyphen may not fit with it, and taking it")
+  (comment "anyway is how a hyphenated line overflows by exactly one glyph.")
+  (comment "")
+  (comment "AND A MANDATORY BREAK STILL STOPS THE SEARCH. `lb-break-between`")
+  (comment "answering 2 is a newline, which no hyphenation point may be")
+  (comment "taken past.")
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 start 0]
+    (cells-drop out 0)
+    (if (== n 0)
+      (return 0))
+    (while (< start n)
+      (do (let [^:mut ^I32 best -1
+                ^:mut ^I32 besth 0
+                ^:mut ^I32 i start
+                ^:mut ^I32 going 1]
+            (while (== going 1)
+              (do (if (>= i n)
+                    (set going 0)
+                    (let [^I32 b (lb-break-between text i)
+                          ^I32 end (+ i 1)]
+                      (if (> b 0)
+                        (let [^I32 w (ln-width text buf start end)]
+                          (if (<= w avail)
+                            (do (set best end)
+                                (set besth 0)
+                                (if (== b 2)
+                                  (set going 0)))
+                            (do (if (< best 0)
+                                  (do (set best end)
+                                      (set besth 0)))
+                                (set going 0))))
+                        (if (== (ln-has-point hyps end) 1)
+                          (let [^I32 w (+ (ln-width text buf start end) hyw)]
+                            (if (<= w avail)
+                              (do (set best end)
+                                  (set besth 1))))))))
+                  (set i (+ i 1))))
+            (if (< best 0)
+              (do (set best n)
+                  (set besth 0)))
+            (cells-push out start)
+            (cells-push out best)
+            (if (== besth 1)
+              (cells-push out (+ (ln-width text buf start best) hyw))
+              (cells-push out (ln-width text buf start best)))
+            (cells-push out besth)
             (set start best)))))
   (return 0))
 

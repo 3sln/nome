@@ -103,6 +103,143 @@ public static class Lines {
         }
         return 0;
     }
+    internal static int LnLetter(int cp) {
+        // Is this code point part of a word the dictionary knows?
+        int c = Hyphen.HyLower(cp);
+        if (c < 97) {
+            return 0;
+        }
+        if (c > 122) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int LnHyphens(nome.Port.Cells text, nome.Port.Cells word, nome.Port.Cells dotted, nome.Port.Cells got, nome.Port.Cells @out, int left, int right) {
+        // Every hyphenation point in the text, as an index into it --
+        // ascending, and each one a position a line may END at.
+        // 
+        // `left` and `right` are `hyphenate-limit-chars`, which is the
+        // caller's for `hy-breaks`'s reason: American English wants two
+        // and three and a stylesheet may say otherwise.
+        nome.Port.CellsDrop(@out, 0);
+        int n = nome.Port.CellsLen(text);
+        int i = 0;
+        while (i < n) {
+            if (LnLetter(nome.Port.CellsAt(text, i)) == 0) {
+                i += 1;
+            } else {
+                nome.Port.CellsDrop(word, 0);
+                int j = i;
+                while (j < n) {
+                    if (LnLetter(nome.Port.CellsAt(text, j)) == 1) {
+                        nome.Port.CellsPush(word, nome.Port.CellsAt(text, j));
+                        j += 1;
+                    } else {
+                        j = n;
+                    }
+                }
+                int span = nome.Port.CellsLen(word);
+                Hyphen.HyBreaks(word, dotted, got, left, right);
+                int k = 0;
+                while (k < nome.Port.CellsLen(got)) {
+                    nome.Port.CellsPush(@out, i + nome.Port.CellsAt(got, k));
+                    k += 1;
+                }
+                i += span;
+            }
+        }
+        return nome.Port.CellsLen(@out);
+    }
+    internal static int LnHasPoint(nome.Port.Cells hyps, int at) {
+        // Is `at` one of the hyphenation points? A SCAN, because a
+        // paragraph has few of them and the fit loop asks in order.
+        int n = nome.Port.CellsLen(hyps);
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(hyps, i) == at) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int LhStride() {
+        return 4;
+    }
+    public static int LhHyphen() {
+        return 3;
+    }
+    public static int LnFitHyphens(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, nome.Port.Cells @out) {
+        // The fit loop with the hyphenator's opportunities in it. Rows of
+        // (START, END, WIDTH, HYPHEN), where the fourth cell says the line
+        // ends mid-word and a hyphen has to be drawn.
+        // 
+        // A HYPHEN COSTS ITS OWN WIDTH ON THE LINE THAT ENDS THERE, which
+        // is why it cannot be decided before the width is known: a break
+        // that fits without the hyphen may not fit with it, and taking it
+        // anyway is how a hyphenated line overflows by exactly one glyph.
+        // 
+        // AND A MANDATORY BREAK STILL STOPS THE SEARCH. `lb-break-between`
+        // answering 2 is a newline, which no hyphenation point may be
+        // taken past.
+        int n = nome.Port.CellsLen(text);
+        int start = 0;
+        nome.Port.CellsDrop(@out, 0);
+        if (n == 0) {
+            return 0;
+        }
+        while (start < n) {
+            int best = -1;
+            int besth = 0;
+            int i = start;
+            int going = 1;
+            while (going == 1) {
+                if (i >= n) {
+                    going = 0;
+                } else {
+                    int b = Linebreak.LbBreakBetween(text, i);
+                    int end = i + 1;
+                    if (b > 0) {
+                        int w = LnWidth(text, buf, start, end);
+                        if (w <= avail) {
+                            best = end;
+                            besth = 0;
+                            if (b == 2) {
+                                going = 0;
+                            }
+                        } else {
+                            if (best < 0) {
+                                best = end;
+                                besth = 0;
+                            }
+                            going = 0;
+                        }
+                    } else if (LnHasPoint(hyps, end) == 1) {
+                        int w = LnWidth(text, buf, start, end) + hyw;
+                        if (w <= avail) {
+                            best = end;
+                            besth = 1;
+                        }
+                    }
+                }
+                i += 1;
+            }
+            if (best < 0) {
+                best = n;
+                besth = 0;
+            }
+            nome.Port.CellsPush(@out, start);
+            nome.Port.CellsPush(@out, best);
+            if (besth == 1) {
+                nome.Port.CellsPush(@out, LnWidth(text, buf, start, best) + hyw);
+            } else {
+                nome.Port.CellsPush(@out, LnWidth(text, buf, start, best));
+            }
+            nome.Port.CellsPush(@out, besth);
+            start = best;
+        }
+        return 0;
+    }
     public static int LnLineCount(nome.Port.Cells @out) {
         return nome.Port.CellsLen(@out) / 3;
     }
