@@ -67,6 +67,12 @@ pub fn blob_i16(b: &[u8], i: i32) -> i32 {
 // mutably and then immutably while that borrow lives. Bind the read to a
 // `let` first. The generated Rust is compiled by the identity gate, so this
 // is caught at the gate rather than in somebody's build.
+/// CLONEABLE, which Rust needs and the other three get for nothing: SPEC
+/// §5.3 rule 7 puts one parsed stylesheet in two positions of the cascade,
+/// and a host that cannot alias the arenas has to copy them. What is saved
+/// is the WORK -- nothing is tokenized, built, pruned or marked twice --
+/// which is what the rule is about.
+#[derive(Clone)]
 pub struct Cells {
     v: Vec<i32>,
 }

@@ -34,6 +34,7 @@ cat > "$work/doc.html" <<'HTML'
 @layer base { p { color: red } }
 @property --k { syntax: "<length>"; inherits: false; initial-value: 9px }
 #a .x, p > b { margin: 1px 2px; --k: 3px }
+</style><link rel=stylesheet href=extra.css><style>
 @media print { i { color: green } }
 @media screen { u { color: teal } }
 p { width: calc(var(--k) + 1px); font-size: 12pt }
@@ -68,6 +69,7 @@ import (
 	"os"
 
 	nomeapi "nome/nome"
+	"nome/resources"
 )
 
 func main() {
@@ -75,7 +77,21 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	d := nomeapi.New(nil).Expand(string(src))
+	// AND THE RESOLVE PHASE, because it is written twice -- once in each
+	// host layer -- and the bundle alone would not compare it. The resolver
+	// answers from memory: what is under test is the phase, not a network.
+	cfg := nomeapi.NewConfig()
+	cfg.BaseURL = "https://example.org/d/"
+	cfg.Resolver("https", func(u string) resources.Outcome {
+		if u == "https://example.org/d/extra.css" {
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte("p{width:7px}i{color:olive}")}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	eng := nomeapi.New(cfg)
+	d := eng.Expand(string(src))
+	fmt.Printf("resolved %d\n", d.Resolve(eng))
 	fmt.Print(d.Marshal())
 	// AND EVERY ELEMENT'S COMPUTED VALUES, because the bundle is the
 	// ARENAS and `Value` is a rule written twice -- once in each host
@@ -96,9 +112,11 @@ GO
 mkdir -p "$work/rust/nome"
 cp gen/rust/nome/*.rs "$work/rust/nome/"
 cp host/rust/src/port.rs "$work/rust/port.rs"
+cp host/rust/src/resources.rs "$work/rust/resources.rs"
 cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
 ( echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
   echo "pub mod port;"
+  echo "pub mod resources;"
   echo "pub mod nome_api;"
   echo "pub mod nome {"
   for f in gen/rust/nome/*.rs; do
@@ -109,9 +127,18 @@ cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
 fn main() {
     let path = std::env::args().nth(1).unwrap();
     let src = std::fs::read_to_string(path).unwrap();
-    let cfg = nome_api::Config::new();
+    let mut cfg = nome_api::Config::new();
+    cfg.base_url = "https://example.org/d/".to_string();
+    cfg.resolver("https", |u: &str| {
+        if u == "https://example.org/d/extra.css" {
+            return resources::Outcome::Found(
+                b"p{width:7px}i{color:olive}".to_vec());
+        }
+        resources::Outcome::Absent
+    });
     let eng = nome_api::Engine::new(&cfg);
     let mut d = eng.expand(&src);
+    println!("resolved {}", d.resolve(&eng));
     print!("{}", d.marshal());
     for el in d.elements() {
         for p in ["width", "color", "margin-top", "--k", "--gone",

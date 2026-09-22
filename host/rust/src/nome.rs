@@ -13,6 +13,7 @@
 //! (D208), and the ports (SPEC §5.2).
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::nome::annot;
 use crate::nome::bundle;
@@ -22,6 +23,7 @@ use crate::nome::conds;
 use crate::nome::csstokens;
 use crate::nome::cssvalues;
 use crate::nome::custom;
+use crate::nome::docurl;
 use crate::nome::dom;
 use crate::nome::expand;
 use crate::nome::layers;
@@ -32,9 +34,11 @@ use crate::nome::sheet;
 use crate::nome::shorthand;
 use crate::nome::slots;
 use crate::nome::tree;
+use crate::nome::url;
 use crate::nome::ua;
 use crate::nome::values;
 use crate::port;
+use crate::resources;
 
 /// What an expander gives back. Any part may be empty.
 #[derive(Default, Clone)]
@@ -98,6 +102,14 @@ pub struct Config {
     /// sheet is in the cascade before an author's and loses to it on origin.
     /// `add_sheet` on a finished `Document` deliberately does not re-run it.
     sheets: Vec<(String, i32)>,
+    /// What a relative reference resolves against when the document names no
+    /// `<base href>` — SPEC §5.3 rule 3's first half.
+    pub base_url: String,
+    /// AN `Rc` AND NOT A `Box`, which is Rust's half of "a config is copied":
+    /// `Engine::new` clones the config so that an embedder may keep
+    /// configuring one without changing an engine already made, and a boxed
+    /// closure cannot be cloned. The Go half gets this for nothing.
+    resolvers: Vec<(String, Rc<dyn Fn(&str) -> resources::Outcome>)>,
 }
 
 impl Default for Config {
@@ -108,6 +120,8 @@ impl Default for Config {
             viewport_height: 600 * 64,
             root_font_size: 16 * 64,
             sheets: Vec::new(),
+            base_url: String::new(),
+            resolvers: Vec::new(),
         }
     }
 }
@@ -136,6 +150,16 @@ impl Config {
     /// order doing the work rather than a special case.
     pub fn sheet(&mut self, css: &str, origin: i32) {
         self.sheets.push((css.to_string(), origin));
+    }
+
+    /// Registers where a scheme's bytes come from — SPEC §5.3 rule 1's
+    /// other side. Nothing is registered by default, and an unregistered
+    /// scheme is a NAMED ERROR rather than an empty resource (rule 2).
+    pub fn resolver<F>(&mut self, scheme: &str, f: F)
+    where
+        F: Fn(&str) -> resources::Outcome + 'static,
+    {
+        self.resolvers.push((scheme.to_string(), Rc::new(f)));
     }
 
     /// Registers an expander, with an optional version token. A second
@@ -191,6 +215,16 @@ pub struct Sheet {
     pub applies: port::Cells,
     pub origin: i32,
     pub ctx: i32,
+    /// The reference a `<link rel=stylesheet>` named, and empty for a sheet
+    /// whose bytes the document already had.
+    ///
+    /// A PLACEHOLDER IS STILL A SHEET, and that is what keeps the cascade's
+    /// order right: a `<link>` before a `<style>` has to come first, and the
+    /// only way to know where it goes is to put it there while walking the
+    /// document. An unfetched one contributes nothing.
+    pub href: String,
+    /// Whether the resolve phase has filled it.
+    pub loaded: bool,
 }
 
 /// Stage 1's value: the DOM, the stylesheets, and the cascade's answers.
@@ -571,28 +605,120 @@ impl Engine {
     /// Walks the document for `<style>` elements. ONLY INLINE `<style>`:
     /// a `<link>` names a resource, and fetching one would make stage 1 do
     /// I/O, which SPEC §2.1 says it must not.
+    /// Walks the document for `<style>` and `<link rel=stylesheet>`, in
+    /// document order, parsing the first and RESERVING A PLACE for the
+    /// second.
+    ///
+    /// NO I/O HERE. SPEC §2.1 says stage 1 opens nothing and reads nothing,
+    /// so a `<link>` cannot be fetched while the document is being expanded
+    /// — that is the resolve phase's. But the ORDER is stage 1's: a `<link>`
+    /// before a `<style>` beats it on order of appearance, and nothing later
+    /// can work out where it would have been.
     fn collect_sheets(&self, d: &mut Document) {
-        let mut srcs: Vec<String> = Vec::new();
-        for el in d.elements() {
-            if d.tag_name(el) != "style" {
-                continue;
-            }
-            let mut s = String::new();
-            let mut c = dom::first_child(&mut d.nodes, el);
-            while c >= 0 {
-                if dom::node_at(&mut d.nodes, c, dom::nf_kind()) == dom::nk_text() {
-                    let at = dom::node_at(&mut d.nodes, c, dom::nf_start());
-                    let span = dom::node_at(&mut d.nodes, c, dom::nf_span());
-                    s.push_str(&d.str_at(at, span));
-                }
-                c = dom::node_at(&mut d.nodes, c, dom::nf_next());
-            }
-            srcs.push(s);
+        // GATHERED FIRST AND ADDED AFTER, because the walk borrows the
+        // document's arenas and `add_sheet` borrows the document. The Go
+        // half does the same thing and does not have to say so.
+        enum Found {
+            Inline(String),
+            Linked(String),
         }
-        for s in srcs {
-            add_sheet(d, s.as_bytes(), cascade::or_author(), 0);
+        let mut found: Vec<Found> = Vec::new();
+        for el in d.elements() {
+            match d.tag_name(el).as_str() {
+                "style" => {
+                    let mut s = String::new();
+                    let mut c = dom::first_child(&mut d.nodes, el);
+                    while c >= 0 {
+                        if dom::node_at(&mut d.nodes, c, dom::nf_kind())
+                            == dom::nk_text()
+                        {
+                            let at = dom::node_at(&mut d.nodes, c, dom::nf_start());
+                            let span = dom::node_at(&mut d.nodes, c, dom::nf_span());
+                            s.push_str(&d.str_at(at, span));
+                        }
+                        c = dom::node_at(&mut d.nodes, c, dom::nf_next());
+                    }
+                    found.push(Found::Inline(s));
+                }
+                "link" => {
+                    // `rel` IS A LIST AND IT IS CASE-INSENSITIVE, which HTML
+                    // says of every link type.
+                    if !has_token(&d.attr(el, "rel"), "stylesheet") {
+                        continue;
+                    }
+                    let href = d.attr(el, "href");
+                    if href.trim().is_empty() {
+                        continue;
+                    }
+                    found.push(Found::Linked(href));
+                }
+                _ => {}
+            }
+        }
+        for f in found {
+            match f {
+                Found::Inline(s) => {
+                    add_sheet(d, s.as_bytes(), cascade::or_author(), 0)
+                }
+                Found::Linked(href) => d.sheets.push(Sheet {
+                    src: Vec::new(),
+                    rules: port::Cells::new(),
+                    decls: port::Cells::new(),
+                    sels: port::Cells::new(),
+                    toks: port::Cells::new(),
+                    owner: port::Cells::new(),
+                    applies: port::Cells::new(),
+                    origin: cascade::or_author(),
+                    ctx: 0,
+                    href,
+                    loaded: false,
+                }),
+            }
         }
     }
+}
+
+/// An empty sheet, which is what a `<link>` holds until the resolve phase
+/// fills it and what `std::mem::replace` leaves behind while it does.
+fn placeholder() -> Sheet {
+    Sheet {
+        src: Vec::new(),
+        rules: port::Cells::new(),
+        decls: port::Cells::new(),
+        sels: port::Cells::new(),
+        toks: port::Cells::new(),
+        owner: port::Cells::new(),
+        applies: port::Cells::new(),
+        origin: cascade::or_author(),
+        ctx: 0,
+        href: String::new(),
+        loaded: false,
+    }
+}
+
+/// A second position in the cascade over the same parsed sheet — SPEC §5.3
+/// rule 7. The ARENAS are copied and the WORK is not: nothing is tokenized,
+/// built, pruned, expanded or marked a second time, which is the whole point
+/// of the rule. The Go half shares one pointer instead, which it can.
+fn clone_sheet(s: &Sheet) -> Sheet {
+    Sheet {
+        src: s.src.clone(),
+        rules: s.rules.clone(),
+        decls: s.decls.clone(),
+        sels: s.sels.clone(),
+        toks: s.toks.clone(),
+        owner: s.owner.clone(),
+        applies: s.applies.clone(),
+        origin: s.origin,
+        ctx: s.ctx,
+        href: s.href.clone(),
+        loaded: true,
+    }
+}
+
+/// HTML's "is this in the space-separated list", ASCII-folded.
+fn has_token(list: &str, want: &str) -> bool {
+    list.split_whitespace().any(|t| t.eq_ignore_ascii_case(want))
 }
 
 /// HTML's rendering section as CSS text — the bytes `nome::uasheet` holds,
@@ -612,7 +738,7 @@ pub fn user_agent_sheet() -> String {
 
 /// Parses a stylesheet into the document at a given origin.
 pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
-    let mut s = Sheet {
+    let s = Sheet {
         src: src.to_vec(),
         rules: port::Cells::new(),
         decls: port::Cells::new(),
@@ -622,7 +748,24 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
         applies: port::Cells::new(),
         origin,
         ctx,
+        href: String::new(),
+        loaded: true,
     };
+    let s = build_sheet(d, s);
+    d.sheets.push(s);
+}
+
+/// Everything that happens to a sheet's bytes.
+///
+/// SPLIT OUT because the resolve phase does it to a placeholder that is
+/// ALREADY in the list — appending it there would put a linked sheet after
+/// every inline one and lose the order the document wrote. The sheet is
+/// taken and given back rather than borrowed, because it lives in the same
+/// `Document` every one of these calls also borrows.
+fn build_sheet(d: &mut Document, mut s: Sheet) -> Sheet {
+    let src = s.src.clone();
+    let src = &src[..];
+    let origin = s.origin;
     csstokens::css_tokenize(&mut s.toks, src);
     sheet::build(
         &mut s.rules,
@@ -675,7 +818,7 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
     let i = d.ord_for(origin);
     layers::ly_scan(&mut d.lys[i].1, &mut port::Cells::new(), &mut s.owner,
                     &mut s.rules, src, &mut s.toks);
-    d.sheets.push(s);
+    s
 }
 
 impl Engine {
@@ -724,6 +867,7 @@ impl Engine {
                 // overlap. The Go half indexes and never has to say so.
                 let Sheet {
                     src, rules, decls, sels, toks, owner, applies, origin, ctx,
+                    ..
                 } = &mut d.sheets[i];
                 let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
                 cascade::cc_collect(
@@ -840,6 +984,105 @@ impl Document {
         String::from_utf8_lossy(&mut s.src[start as usize..end as usize])
             .trim()
             .to_string()
+    }
+
+    /// THE RESOLVE PHASE, SPEC §2.1's stage between expansion and layout:
+    /// every URL the document references is fetched, and what comes back is
+    /// parsed. `expand` deliberately does none of it.
+    ///
+    /// AND THE CASCADE RUNS AGAIN AT THE END, which is the opposite of what
+    /// `add_sheet` does and is right for the same reason: a STAGE ends with
+    /// the document consistent, and a lone sheet handed to a finished
+    /// document does not.
+    ///
+    /// Answers how many sheets it loaded, so that a caller can tell "nothing
+    /// to do" from "nothing worked".
+    pub fn resolve(&mut self, e: &Engine) -> i32 {
+        let base = self.base_url();
+        let mut res = resources::Resources::new(&base);
+        for (scheme, f) in e.cfg.resolvers.iter() {
+            let f = f.clone();
+            res.resolver(scheme, Box::new(move |u: &str| f(u)));
+        }
+        // THE PARSED FORM, KEYED BY THE RESOLVED URL — SPEC §5.3 rule 7. Two
+        // `<link>`s to one URL are two positions in the cascade over ONE
+        // parsed sheet; caching only the bytes would parse identical bytes
+        // twice into identical arenas.
+        //
+        // THE INDEX AND NOT THE SHEET, because a `Sheet` holds arenas and
+        // Rust will not have two owners of them. What is shared is which
+        // slot already holds the parse, and the copy below is of the arenas
+        // rather than of the work.
+        let mut parsed: HashMap<String, usize> = HashMap::new();
+        let mut loaded = 0;
+        for i in 0..self.sheets.len() {
+            if self.sheets[i].href.is_empty() || self.sheets[i].loaded {
+                continue;
+            }
+            let href = self.sheets[i].href.clone();
+            let u = match res.resolve(&href) {
+                Some((u, _)) => u,
+                None => continue,
+            };
+            if let Some(&j) = parsed.get(&u) {
+                let copy = clone_sheet(&self.sheets[j]);
+                self.sheets[i] = copy;
+                loaded += 1;
+                continue;
+            }
+            let bytes = match res.get(&href) {
+                resources::Outcome::Found(b) => b,
+                _ => continue,
+            };
+            let mut s = std::mem::replace(&mut self.sheets[i], placeholder());
+            s.src = bytes;
+            s.loaded = true;
+            let s = build_sheet(self, s);
+            self.sheets[i] = s;
+            parsed.insert(u, i);
+            loaded += 1;
+        }
+        if loaded > 0 {
+            e.cascade(self);
+        }
+        loaded
+    }
+
+    /// What a relative reference resolves against: the `<base href>` the
+    /// document names, or the config's — SPEC §5.3 rule 3, both halves.
+    /// `nome.docurl` is what decides, because which `<base>` counts is
+    /// HTML's rule and not a host's.
+    fn base_url(&mut self) -> String {
+        let cfg = self.cfg.base_url.clone();
+        let mut out = port::Cells::new();
+        let mut recs = port::Cells::new();
+        let mut tmp = port::Cells::new();
+        let mut inp = port::Cells::new();
+        let mut cfg_rec: i32 = -1;
+        if !cfg.is_empty() {
+            for c in cfg.as_bytes() {
+                port::cells_push(&mut inp, *c as i32);
+            }
+            let n = port::cells_len(&mut inp);
+            cfg_rec = url::parse(&mut out, &mut recs, &mut tmp, &mut inp, 0, n, -1);
+            if port::cells_at(&mut recs, cfg_rec + url::uf_valid()) != 1 {
+                cfg_rec = -1;
+            }
+        }
+        let r = docurl::document_base(&mut out, &mut recs, &mut tmp, &mut inp,
+                                      &mut self.nodes, &mut self.attrs,
+                                      &mut self.text, self.root, cfg_rec);
+        if r < 0 || port::cells_at(&mut recs, r + url::uf_valid()) != 1 {
+            return cfg;
+        }
+        let mut sink = port::Cells::new();
+        url::serialize(&mut sink, &mut out, &mut recs, r);
+        let n = port::cells_len(&mut sink);
+        let mut b = Vec::with_capacity(n as usize);
+        for i in 0..n {
+            b.push(port::cells_at(&mut sink, i) as u8);
+        }
+        String::from_utf8_lossy(&b).to_string()
     }
 
     /// The computed value of a property on an element, as CSS text — or the
