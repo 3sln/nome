@@ -16,7 +16,9 @@ import (
 	"nome/docurl"
 	"nome/expand"
 	"nome/layers"
+	"nome/jpeg"
 	"nome/media"
+	"nome/pngread"
 	"nome/port"
 	"nome/propname"
 	"nome/resources"
@@ -57,6 +59,12 @@ type Document struct {
 	// in one arena and `ly-scan` looked for it in another.
 	lyText map[int32]*port.Cells
 	ords   map[int32]*port.Cells
+	// images is every `<img>` the resolve phase reached, by element, and
+	// `byURL` is the same answers by RESOLVED URL -- SPEC §5.3 rule 7 for
+	// a decoded image, which here is its intrinsic size. A document with
+	// four hundred copies of one icon reads its header once.
+	images   map[int32]*Image
+	imgByURL map[string]*Image
 	cfg    *Config
 }
 
@@ -174,6 +182,7 @@ func (e *Engine) Expand(source string) *Document {
 		ctext: port.NewCells(), cfg: e.cfg,
 		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
 		ords: map[int32]*port.Cells{},
+		images: map[int32]*Image{}, imgByURL: map[string]*Image{},
 	}
 	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
@@ -389,10 +398,83 @@ func (d *Document) Resolve(e *Engine) int {
 			}
 		}
 	}
+	loaded += d.resolveImages(res)
 	if loaded > 0 {
 		e.cascade(d)
 	}
 	return loaded
+}
+
+// An image's intrinsic metadata: what stage 2 needs to size a replaced
+// element, and nothing more.
+//
+// NOT THE PIXELS. SPEC §2.1 wants the resolve phase to leave stage 2 with
+// everything it needs and stage 2 does not need the pixels -- a box is sized
+// from the intrinsic dimensions, and the decode is the painter's (P5.6). So
+// what is fetched is read for its HEADER and kept as two numbers.
+type Image struct {
+	Width, Height int32
+	// Kind: "png" or "jpeg", and "" for bytes neither reader recognised --
+	// which is a fetched resource that is not an image, and is a different
+	// answer from one that was never fetched.
+	Kind string
+}
+
+// ImageOf is an element's intrinsic image size, and false when the element
+// is not an `<img>`, or its `src` did not resolve, or what came back was not
+// an image this build reads.
+func (d *Document) ImageOf(el int32) (int32, int32, bool) {
+	im := d.images[el]
+	if im == nil || im.Kind == "" {
+		return 0, 0, false
+	}
+	return im.Width, im.Height, true
+}
+
+// resolveImages fetches every `<img src>` and reads its header.
+//
+// `<img>` AND NOT YET A CSS IMAGE. A `background-image: url(…)` names one
+// too, and reaching those means walking every computed value rather than
+// every element -- which is the same phase and a different walk, and is
+// named in the roadmap rather than half-done here.
+func (d *Document) resolveImages(res *resources.Resources) int {
+	got := 0
+	for _, el := range d.Elements() {
+		if d.tagOf(el) != "img" {
+			continue
+		}
+		src := strings.TrimSpace(d.attr(el, "src"))
+		if src == "" {
+			continue
+		}
+		u, _, ok := res.Resolve(src)
+		if !ok {
+			continue
+		}
+		if hit, seen := d.imgByURL[u]; seen {
+			d.images[el] = hit
+			got++
+			continue
+		}
+		out := res.Get(src)
+		if out.Kind != resources.Found {
+			continue
+		}
+		im := &Image{}
+		if pngread.PrSignature(out.Bytes) == 1 {
+			im.Kind = "png"
+			im.Width = pngread.PrWidth(out.Bytes)
+			im.Height = pngread.PrHeight(out.Bytes)
+		} else if jpeg.JgStart(out.Bytes) >= 0 {
+			im.Kind = "jpeg"
+			im.Width = jpeg.JgWidth(out.Bytes)
+			im.Height = jpeg.JgHeight(out.Bytes)
+		}
+		d.imgByURL[u] = im
+		d.images[el] = im
+		got++
+	}
+	return got
 }
 
 // spliceImports puts a placeholder in front of `at` for every `@import` the

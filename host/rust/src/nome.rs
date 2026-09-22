@@ -26,8 +26,10 @@ use crate::nome::custom;
 use crate::nome::docurl;
 use crate::nome::dom;
 use crate::nome::expand;
+use crate::nome::jpeg;
 use crate::nome::layers;
 use crate::nome::media;
+use crate::nome::pngread;
 use crate::nome::propname;
 use crate::nome::registry;
 use crate::nome::sheet;
@@ -258,6 +260,11 @@ pub struct Document {
     /// is the argument: `@layer a` in two sheets of one origin is ONE layer,
     /// and a fresh arena per sheet made them two.
     ly_text: Vec<(i32, port::Cells)>,
+    /// Every `<img>` the resolve phase reached, by element, and the same
+    /// answers by RESOLVED URL -- SPEC §5.3 rule 7 for a decoded image,
+    /// which here is its intrinsic size.
+    images: HashMap<i32, Image>,
+    img_by_url: HashMap<String, Image>,
     ords: Vec<(i32, port::Cells)>,
     cfg: Config,
 }
@@ -343,6 +350,8 @@ impl Document {
             ctext: port::Cells::new(),
             lys: Vec::new(),
             ly_text: Vec::new(),
+            images: HashMap::new(),
+            img_by_url: HashMap::new(),
             ords: Vec::new(),
             cfg,
         }
@@ -715,6 +724,22 @@ impl Engine {
             }
         }
     }
+}
+
+/// An image's intrinsic metadata: what stage 2 needs to size a replaced
+/// element, and nothing more.
+///
+/// NOT THE PIXELS. SPEC §2.1 wants the resolve phase to leave stage 2 with
+/// everything it needs, and stage 2 does not need the pixels -- a box is
+/// sized from the intrinsic dimensions and the decode is the painter's.
+#[derive(Clone)]
+pub struct Image {
+    pub width: i32,
+    pub height: i32,
+    /// "png" or "jpeg", and empty for bytes neither reader recognised --
+    /// a fetched resource that is not an image, which is a different answer
+    /// from one that was never fetched.
+    pub kind: String,
 }
 
 /// The layer an `@import` brings its sheet into: -1 for none, a fresh
@@ -1252,10 +1277,67 @@ impl Document {
             }
             i += 1;
         }
+        loaded += self.resolve_images(&mut res);
         if loaded > 0 {
             e.cascade(self);
         }
         loaded
+    }
+
+    /// An element's intrinsic image size, and false when the element is not
+    /// an `<img>`, or its `src` did not resolve, or what came back was not
+    /// an image this build reads.
+    pub fn image_of(&mut self, el: i32) -> (i32, i32, bool) {
+        match self.images.get(&el) {
+            Some(im) if !im.kind.is_empty() => (im.width, im.height, true),
+            _ => (0, 0, false),
+        }
+    }
+
+    /// Fetches every `<img src>` and reads its header.
+    ///
+    /// `<img>` AND NOT YET A CSS IMAGE: a `background-image: url(…)` names
+    /// one too, and reaching those means walking every computed value
+    /// rather than every element.
+    fn resolve_images(&mut self, res: &mut resources::Resources) -> i32 {
+        let mut got = 0;
+        for el in self.elements() {
+            if self.tag_name(el) != "img" {
+                continue;
+            }
+            let src = self.attr(el, "src").trim().to_string();
+            if src.is_empty() {
+                continue;
+            }
+            let u = match res.resolve(&src) {
+                Some((u, _)) => u,
+                None => continue,
+            };
+            if let Some(hit) = self.img_by_url.get(&u) {
+                let hit = hit.clone();
+                self.images.insert(el, hit);
+                got += 1;
+                continue;
+            }
+            let bytes = match res.get(&src) {
+                resources::Outcome::Found(b) => b,
+                _ => continue,
+            };
+            let mut im = Image { width: 0, height: 0, kind: String::new() };
+            if pngread::pr_signature(&bytes) == 1 {
+                im.kind = "png".to_string();
+                im.width = pngread::pr_width(&bytes);
+                im.height = pngread::pr_height(&bytes);
+            } else if jpeg::jg_start(&bytes) >= 0 {
+                im.kind = "jpeg".to_string();
+                im.width = jpeg::jg_width(&bytes);
+                im.height = jpeg::jg_height(&bytes);
+            }
+            self.img_by_url.insert(u, im.clone());
+            self.images.insert(el, im);
+            got += 1;
+        }
+        got
     }
 
     /// Puts a placeholder in front of `at` for every `@import` the sheet

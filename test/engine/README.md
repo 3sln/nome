@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 42 checks.
+`bb engine` exits non-zero on any failure. 49 checks.
 
 ## The resolve phase
 
@@ -185,6 +185,28 @@ comment and not a field.
 | `a bundle this build cannot read is refused` | |
 | `an engine holds the config it was built from` | and `an expander added after it is not in it` |
 | `the recorded token is the one the engine was built with` | the one thing a shared config slice would corrupt — the func is shielded by the engine's own map, the token is not, and it reaches the document through the registry comment |
+
+### Images
+
+SPEC §2.1 asks the resolve phase to leave stage 2 with everything it needs,
+and the temptation is to read that as "decode every image". Stage 2 does not
+need the pixels — a replaced element is *sized* from its intrinsic dimensions,
+and the decode is the painter's. So a fetched image becomes a width, a height
+and a kind.
+
+| case | what it says |
+| --- | --- |
+| `the resolve phase reads an image's header` | two `<img>`s, two headers |
+| `a PNG's intrinsic size` | out of the IHDR |
+| `and a JPEG's` | out of the frame header — **height before width**, which §B.2.2 says and nobody remembers |
+| `two images at one URL are read once` | SPEC §5.3 rule 7, counted |
+| `and both know their size` | |
+| `bytes that are not an image are not a size` | a different answer from never fetched |
+| `and an image that does not resolve is not fetched twice` | |
+
+The fixtures are the smallest PNG and JPEG with a readable header — a
+signature and an IHDR, a SOI and a frame — because what is under test is the
+reader's arithmetic and a real picture would only add bytes nothing looks at.
 
 ## What it does not cover
 

@@ -39,7 +39,8 @@ cat > "$work/doc.html" <<'HTML'
 @media screen { u { color: teal } }
 p { width: calc(var(--k) + 1px); font-size: 12pt }
 </style></head><body>
-<div id=a class="x y"><p>hello <b>there</b></p><i>i</i><u>u</u></div>
+<div id=a class="x y"><p>hello <b>there</b></p><i>i</i><u>u</u>
+<img src=pic.png><img src=pic.png><img src=gone.png></div>
 </body></html>
 HTML
 
@@ -92,6 +93,9 @@ func main() {
 		case "https://example.org/d/more.css":
 			return resources.Outcome{Kind: resources.Found,
 				Bytes: []byte("b{color:navy;letter-spacing:2px}")}
+		case "https://example.org/d/pic.png":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte{137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 7, 0, 0, 0, 11, 8, 0, 0, 0, 0, 150, 251, 200, 116}}
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
@@ -109,6 +113,8 @@ func main() {
 			"--gone", "font-size", "letter-spacing"} {
 			fmt.Printf("%d %s = %q\n", el, p, d.Value(el, p))
 		}
+		iw, ih, iok := d.ImageOf(el)
+		fmt.Printf("%d image %d %d %v\n", el, iw, ih, iok)
 	}
 }
 GO
@@ -145,6 +151,9 @@ fn main() {
             return resources::Outcome::Found(
                 b"b{color:navy;letter-spacing:2px}".to_vec());
         }
+        if u == "https://example.org/d/pic.png" {
+            return resources::Outcome::Found(vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 7, 0, 0, 0, 11, 8, 0, 0, 0, 0, 150, 251, 200, 116]);
+        }
         resources::Outcome::Absent
     });
     let eng = nome_api::Engine::new(&cfg);
@@ -156,6 +165,8 @@ fn main() {
                   "font-size", "letter-spacing"] {
             println!("{} {} = {:?}", el, p, d.value(el, p));
         }
+        let (iw, ih, iok) = d.image_of(el);
+        println!("{} image {} {} {}", el, iw, ih, iok);
     }
 }
 RS

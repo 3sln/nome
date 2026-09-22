@@ -9,6 +9,7 @@ package main
 
 import (
 	"fmt"
+	"hash/crc32"
 	"os"
 	"strings"
 
@@ -321,6 +322,54 @@ func main() {
 		d.Value(byID(d, "t"), "width"), "5px")
 	check("and the resolver saw the URL once", fmt.Sprint(icalls), "1")
 
+	// --- images: the resolve phase reads a header, not the pixels
+	cfgM := nomeapi.NewConfig()
+	cfgM.BaseURL = "https://example.org/i/"
+	mcalls := 0
+	cfgM.Resolver("https", func(u string) resources.Outcome {
+		mcalls++
+		switch u {
+		case "https://example.org/i/a.png":
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(7, 11)}
+		case "https://example.org/i/b.jpg":
+			return resources.Outcome{Kind: resources.Found, Bytes: oneJPEG(64, 32)}
+		case "https://example.org/i/notanimage":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte("hello")}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	engM := nomeapi.New(cfgM)
+	d = engM.Expand(`<html><body><img id=t src=a.png><img id=u src=b.jpg>` +
+		`</body></html>`)
+	check("the resolve phase reads an image's header",
+		fmt.Sprint(d.Resolve(engM)), "2")
+	w, h, ok := d.ImageOf(byID(d, "t"))
+	check("a PNG's intrinsic size", fmt.Sprintf("%d %d %v", w, h, ok),
+		"7 11 true")
+	// HEIGHT BEFORE WIDTH is the one field order in JPEG nobody guesses
+	// right, and this row is what would catch getting it the other way.
+	w, h, ok = d.ImageOf(byID(d, "u"))
+	check("and a JPEG's", fmt.Sprintf("%d %d %v", w, h, ok), "64 32 true")
+
+	mcalls = 0
+	d = engM.Expand(`<html><body><img id=t src=a.png><img id=u src=a.png>` +
+		`</body></html>`)
+	d.Resolve(engM)
+	check("two images at one URL are read once", fmt.Sprint(mcalls), "1")
+	w, h, _ = d.ImageOf(byID(d, "u"))
+	check("and both know their size", fmt.Sprintf("%d %d", w, h), "7 11")
+
+	d = engM.Expand(`<html><body><img id=t src=notanimage></body></html>`)
+	d.Resolve(engM)
+	_, _, ok = d.ImageOf(byID(d, "t"))
+	check("bytes that are not an image are not a size",
+		fmt.Sprint(ok), "false")
+
+	d = engM.Expand(`<html><body><img id=t src=gone.png></body></html>`)
+	check("and an image that does not resolve is not fetched twice",
+		fmt.Sprint(d.Resolve(engM)), "0")
+
 	// --- a config is copied, so an engine does not change under an embedder
 	cfg3 := nomeapi.NewConfig()
 	cfg3.Expander("x-a", func(c *nomeapi.Context) nomeapi.Answer {
@@ -390,4 +439,26 @@ func shadowText(d *nomeapi.Document, el int32) string {
 
 func firstText(d *nomeapi.Document, el int32) string {
 	return d.ChildText(el)
+}
+
+// onePNG is the smallest PNG with a readable header: the signature and an
+// IHDR. NOT A PICTURE -- what is under test is the reader's arithmetic, and
+// a real image would only add bytes nothing here looks at.
+func onePNG(w, h int32) []byte {
+	b := []byte{137, 'P', 'N', 'G', 13, 10, 26, 10}
+	ihdr := []byte{'I', 'H', 'D', 'R',
+		byte(w >> 24), byte(w >> 16), byte(w >> 8), byte(w),
+		byte(h >> 24), byte(h >> 16), byte(h >> 8), byte(h),
+		8, 0, 0, 0, 0}
+	b = append(b, 0, 0, 0, 13)
+	b = append(b, ihdr...)
+	sum := crc32.ChecksumIEEE(ihdr)
+	return append(b, byte(sum>>24), byte(sum>>16), byte(sum>>8), byte(sum))
+}
+
+// oneJPEG is SOI and a baseline frame header, which is where a JPEG keeps
+// its size -- HEIGHT FIRST, which §B.2.2 says and nobody remembers.
+func oneJPEG(w, h int32) []byte {
+	return []byte{0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8,
+		byte(h >> 8), byte(h), byte(w >> 8), byte(w), 1, 0, 0x11, 0}
 }
