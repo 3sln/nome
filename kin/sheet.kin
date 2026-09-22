@@ -26,6 +26,7 @@
                                     ct-rbracket ct-lparen ct-rparen
                                     ct-function ct-semicolon ct-colon
                                     ct-whitespace ct-comment name-cp
+                                    ct-string ct-url cs-space
                                     name-next]]
             [nome.cssparse :refer [pe-token pe-close pe-block pe-function
                                    pe-at-rule pe-qualified pe-declaration
@@ -50,6 +51,11 @@
 (declarefn layer-byte)
 (declarefn container-byte)
 (declarefn scope-byte)
+(declarefn import-byte)
+(declarefn string-after)
+(declarefn space-from)
+(declarefn space-back)
+(declarefn ref-at)
 (declarefn fold)
 (declarefn rule-set)
 (declarefn decl-set)
@@ -240,7 +246,20 @@
   (if (== which 1) (return (supports-byte k)))
   (if (== which 2) (return (layer-byte k)))
   (if (== which 3) (return (container-byte k)))
-  (return (scope-byte k)))
+  (if (== which 4) (return (scope-byte k)))
+  (comment "AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table")
+  (comment "for its NAME and not for its body -- `at-name-is` is the only")
+  (comment "decoder there is, and `body-mode` never asks about a rule with")
+  (comment "no block.")
+  (return (import-byte k)))
+
+(defn ^I32 import-byte [^I32 k]
+  (if (== k 0) (return 105))
+  (if (== k 1) (return 109))
+  (if (== k 2) (return 112))
+  (if (== k 3) (return 111))
+  (if (== k 4) (return 114))
+  (return 116))
 
 (defn ^I32 media-byte [^I32 k]
   (if (== k 0) (return 109))
@@ -315,6 +334,104 @@
 (defn ^:pub ^I32 at-is-supports [^Blob b ^Cells toks ^I32 i]
   (comment "And `@supports`.")
   (return (at-name-is b toks i 8 1)))
+
+(defn ^:pub ^I32 at-is-import [^Blob b ^Cells toks ^I32 i]
+  (comment "Is the at-keyword at token `i` `@import`?")
+  (return (at-name-is b toks i 6 5)))
+
+(defn ^:pub ^I32 import-ref [^Blob b ^Cells toks ^Cells rules ^I32 r]
+  (comment "The token carrying the reference an `@import` names, or -1.")
+  (comment "")
+  (comment "THREE SPELLINGS AND ONE ANSWER. `@import \"a.css\";` is a")
+  (comment "string, `@import url(a.css);` is a URL token, and")
+  (comment "`@import url(\"a.css\");` is a FUNCTION token with a string")
+  (comment "inside it -- because a quoted url is not a url token at all,")
+  (comment "which `url-token` says in its own comment. So a `url(` is")
+  (comment "stepped over and what is behind it is the answer.")
+  (comment "")
+  (comment "THE FIRST NON-WHITESPACE TOKEN AND NOTHING ELSE. Anything after")
+  (comment "it is a layer, a `supports()` or a media query list, and each")
+  (comment "of those is its own item -- but none of them changes WHICH")
+  (comment "sheet is named, so reading the reference does not wait for")
+  (comment "them.")
+  (let [^I32 from (rule-at rules r (rf-prelude))
+        ^I32 to (rule-at rules r (rf-prelude-end))
+        ^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (do (if (== k (ct-string))
+                      (return i))
+                    (if (== k (ct-url))
+                      (return i))
+                    (if (== k (ct-function))
+                      (return (string-after b toks (+ i 3) to)))
+                    (return -1)))))
+          (set i (+ i 3))))
+    (return -1)))
+
+(defn ^I32 string-after [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "The first string token in a range, for the `url(\"…\")` form.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (== k (ct-string))
+              (return i))
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (return -1))))
+          (set i (+ i 3))))
+    (return -1)))
+
+(defn ^:pub ^I32 ref-at [^Blob b ^Cells toks ^I32 t]
+  (comment "The first byte of what a reference token REFERS TO -- inside")
+  (comment "the quotes of a string, or past the `url(` of a url token.")
+  (comment "")
+  (comment "A CSS ESCAPE INSIDE A URL IS NOT DECODED, and that is a stated")
+  (comment "gap rather than an oversight: `url(a\\.css)` answers the bytes")
+  (comment "as written. Decoding one here would mean a second decoder")
+  (comment "beside `name-cp`'s, over a string the URL parser then")
+  (comment "percent-decodes again -- two decodings of one string is how a")
+  (comment "URL ends up wrong in a way nobody can read off the source.")
+  (let [^I32 at (cells-at toks (+ t 1))]
+    (if (== (cells-at toks t) (ct-string))
+      (return (+ at 1)))
+    (return (space-from b (+ at 4)
+                        (+ at (- (cells-at toks (+ t 2)) 1))))))
+
+(defn ^:pub ^I32 ref-span [^Blob b ^Cells toks ^I32 t]
+  (comment "And how many bytes it is.")
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 span (cells-at toks (+ t 2))]
+    (if (== (cells-at toks t) (ct-string))
+      (do (if (< span 2)
+            (return 0))
+          (return (- span 2))))
+    (let [^I32 start (ref-at b toks t)
+          ^I32 shut (space-back b start (- (+ at span) 1))]
+      (if (< shut start)
+        (return 0))
+      (return (- shut start)))))
+
+(defn ^I32 space-from [^Blob b ^I32 i ^I32 end]
+  (comment "Past any leading whitespace.")
+  (let [^:mut ^I32 j i]
+    (while (< j end)
+      (do (if (== (cs-space (blob-u8 b j)) 0)
+            (return j))
+          (set j (+ j 1))))
+    (return end)))
+
+(defn ^I32 space-back [^Blob b ^I32 from ^I32 end]
+  (comment "And back over any trailing whitespace, answering one past the")
+  (comment "last byte that is not one.")
+  (let [^:mut ^I32 j end]
+    (while (> j from)
+      (do (if (== (cs-space (blob-u8 b (- j 1))) 0)
+            (return j))
+          (set j (- j 1))))
+    (return from)))
 
 (defn ^:pub ^I32 at-is-layer [^Blob b ^Cells toks ^I32 i]
   (comment "Is the at-keyword at token `i` `@layer`? Exported because the")

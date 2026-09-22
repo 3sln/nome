@@ -249,7 +249,32 @@ public final class Sheet {
         if (which == 3) {
             return containerByte(k);
         }
-        return scopeByte(k);
+        if (which == 4) {
+            return scopeByte(k);
+        }
+        // AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
+        // for its NAME and not for its body -- `at-name-is` is the only
+        // decoder there is, and `body-mode` never asks about a rule with
+        // no block.
+        return importByte(k);
+    }
+    public static int importByte(int k) {
+        if (k == 0) {
+            return 105;
+        }
+        if (k == 1) {
+            return 109;
+        }
+        if (k == 2) {
+            return 112;
+        }
+        if (k == 3) {
+            return 111;
+        }
+        if (k == 4) {
+            return 114;
+        }
+        return 116;
     }
     public static int mediaByte(int k) {
         if (k == 0) {
@@ -384,6 +409,121 @@ public final class Sheet {
     public static int atIsSupports(byte[] b, nome.Port.Cells toks, int i) {
         // And `@supports`.
         return atNameIs(b, toks, i, 8, 1);
+    }
+    public static int atIsImport(byte[] b, nome.Port.Cells toks, int i) {
+        // Is the at-keyword at token `i` `@import`?
+        return atNameIs(b, toks, i, 6, 5);
+    }
+    public static int importRef(byte[] b, nome.Port.Cells toks, nome.Port.Cells rules, int r) {
+        // The token carrying the reference an `@import` names, or -1.
+        // 
+        // THREE SPELLINGS AND ONE ANSWER. `@import "a.css";` is a
+        // string, `@import url(a.css);` is a URL token, and
+        // `@import url("a.css");` is a FUNCTION token with a string
+        // inside it -- because a quoted url is not a url token at all,
+        // which `url-token` says in its own comment. So a `url(` is
+        // stepped over and what is behind it is the answer.
+        // 
+        // THE FIRST NON-WHITESPACE TOKEN AND NOTHING ELSE. Anything after
+        // it is a layer, a `supports()` or a media query list, and each
+        // of those is its own item -- but none of them changes WHICH
+        // sheet is named, so reading the reference does not wait for
+        // them.
+        int from = ruleAt(rules, r, rfPrelude());
+        int to = ruleAt(rules, r, rfPreludeEnd());
+        int i = from;
+        while (i < to) {
+            int k = nome.Port.cellsAt(toks, i);
+            if (k != Csstokens.ctWhitespace()) {
+                if (k != Csstokens.ctComment()) {
+                    if (k == Csstokens.ctString()) {
+                        return i;
+                    }
+                    if (k == Csstokens.ctUrl()) {
+                        return i;
+                    }
+                    if (k == Csstokens.ctFunction()) {
+                        return stringAfter(b, toks, i + 3, to);
+                    }
+                    return -1;
+                }
+            }
+            i += 3;
+        }
+        return -1;
+    }
+    public static int stringAfter(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // The first string token in a range, for the `url("…")` form.
+        int i = from;
+        while (i < to) {
+            int k = nome.Port.cellsAt(toks, i);
+            if (k == Csstokens.ctString()) {
+                return i;
+            }
+            if (k != Csstokens.ctWhitespace()) {
+                if (k != Csstokens.ctComment()) {
+                    return -1;
+                }
+            }
+            i += 3;
+        }
+        return -1;
+    }
+    public static int refAt(byte[] b, nome.Port.Cells toks, int t) {
+        // The first byte of what a reference token REFERS TO -- inside
+        // the quotes of a string, or past the `url(` of a url token.
+        // 
+        // A CSS ESCAPE INSIDE A URL IS NOT DECODED, and that is a stated
+        // gap rather than an oversight: `url(a\.css)` answers the bytes
+        // as written. Decoding one here would mean a second decoder
+        // beside `name-cp`'s, over a string the URL parser then
+        // percent-decodes again -- two decodings of one string is how a
+        // URL ends up wrong in a way nobody can read off the source.
+        int at = nome.Port.cellsAt(toks, t + 1);
+        if (nome.Port.cellsAt(toks, t) == Csstokens.ctString()) {
+            return at + 1;
+        }
+        return spaceFrom(b, at + 4, at + (nome.Port.cellsAt(toks, t + 2) - 1));
+    }
+    public static int refSpan(byte[] b, nome.Port.Cells toks, int t) {
+        // And how many bytes it is.
+        int at = nome.Port.cellsAt(toks, t + 1);
+        int span = nome.Port.cellsAt(toks, t + 2);
+        if (nome.Port.cellsAt(toks, t) == Csstokens.ctString()) {
+            if (span < 2) {
+                return 0;
+            }
+            return span - 2;
+        }
+        int start = refAt(b, toks, t);
+        int shut = spaceBack(b, start, (at + span) - 1);
+        if (shut < start) {
+            return 0;
+        }
+        return shut - start;
+    }
+    public static int spaceFrom(byte[] b, int i, int end) {
+        // Past any leading whitespace.
+        int j = i;
+        while (j < end) {
+            if (Csstokens.csSpace(nome.Port.blobU8(b, j)) == 0) {
+                return j;
+            }
+            j += 1;
+        }
+        return end;
+    }
+    public static int spaceBack(byte[] b, int from, int end) {
+        // And back over any trailing whitespace, answering one past the
+        // last byte that is not one.
+        int j = end;
+        while (j > from) {
+            if (Csstokens.csSpace(nome.Port.blobU8(b, j - 1)) == 0) {
+                return j;
+            }
+            j -= 1;
+        }
+        return from;
     }
     public static int atIsLayer(byte[] b, nome.Port.Cells toks, int i) {
         // Is the at-keyword at token `i` `@layer`? Exported because the

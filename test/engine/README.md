@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 24 checks.
+`bb engine` exits non-zero on any failure. 30 checks.
 
 ## The resolve phase
 
@@ -36,6 +36,28 @@ says where it would have gone. So the walk puts an *empty sheet* in the
 | `and the document renders without it` | which is the safe direction for a print engine |
 | `a \`<base href>\` is what a link resolves against` | the other half of `bb docurl` |
 | `a link that is not a stylesheet is not one` | `rel` is a case-insensitive list |
+
+### `@import`
+
+The other way a stylesheet names a stylesheet, and two things about it are
+decided by where the rules *go*. CSS says an `@import`'s rules act as though
+written where the `@import` is, and an `@import` may only precede its sheet's
+other rules — so the imported sheet comes **before** the sheet that named it,
+and the importing sheet therefore wins every tie. Order of appearance is the
+position in the sheet list, so "before" is a splice and not a rule.
+
+| case | what it says |
+| --- | --- |
+| `an @import is followed` | three sheets from one `<link>` |
+| `and the importing sheet's own rules win the tie` | because the import goes first |
+| `what an import declares and the importer does not is there` | |
+| `and so is what an import's import declares` | an import may import |
+| `a cycle of imports terminates` | `a.css` importing itself is legal CSS to *write* |
+| `and the resolver saw the URL once` | rule 7's cache is what terminates it |
+
+All three spellings are read — `@import "a.css"`, `@import url(a.css)` and
+`@import url("a.css")`, the last being a *function* token with a string inside
+it, because a quoted url is not a url token at all.
 
 **The cascade runs again at the end**, which is the opposite of what
 `AddSheet` does and is right for the same reason `AddSheet` is: a *stage* ends

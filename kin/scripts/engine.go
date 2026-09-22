@@ -173,6 +173,50 @@ func main() {
 	check("a link that is not a stylesheet is not one",
 		fmt.Sprint(d.Resolve(engR)), "0")
 
+	// --- `@import`, which is the other way a sheet names a sheet
+	cfgI := nomeapi.NewConfig()
+	cfgI.BaseURL = "https://example.org/a/"
+	icalls := 0
+	cfgI.Resolver("https", func(u string) resources.Outcome {
+		icalls++
+		switch u {
+		case "https://example.org/a/top.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte(`@import "mid.css"; p{color:red}`)}
+		case "https://example.org/a/mid.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte(`@import url(deep.css); p{color:blue;width:2px}`)}
+		case "https://example.org/a/deep.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte(`p{color:green;height:3px}`)}
+		case "https://example.org/a/loop.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte(`@import url("loop.css"); p{width:5px}`)}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	engI := nomeapi.New(cfgI)
+	d = engI.Expand(`<html><head><link rel=stylesheet href=top.css>` +
+		`</head><body><p id=t>hi</p></body></html>`)
+	check("an @import is followed", fmt.Sprint(d.Resolve(engI)), "3")
+	// THE IMPORTED RULES COME FIRST, which CSS says of an `@import`: its
+	// rules act as though written where it is, and it may only precede the
+	// sheet's own -- so the importing sheet wins the tie.
+	check("and the importing sheet's own rules win the tie",
+		d.Value(byID(d, "t"), "color"), "red")
+	check("what an import declares and the importer does not is there",
+		d.Value(byID(d, "t"), "width"), "2px")
+	check("and so is what an import's import declares",
+		d.Value(byID(d, "t"), "height"), "3px")
+
+	icalls = 0
+	d = engI.Expand(`<html><head><link rel=stylesheet href=loop.css>` +
+		`</head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engI)
+	check("a cycle of imports terminates",
+		d.Value(byID(d, "t"), "width"), "5px")
+	check("and the resolver saw the URL once", fmt.Sprint(icalls), "1")
+
 	// --- a config is copied, so an engine does not change under an embedder
 	cfg3 := nomeapi.NewConfig()
 	cfg3.Expander("x-a", func(c *nomeapi.Context) nomeapi.Answer {

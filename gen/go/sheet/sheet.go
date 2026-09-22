@@ -292,7 +292,33 @@ func atWord(which int32, k int32) int32 {
 	if which == 3 {
 		return containerByte(k)
 	}
-	return scopeByte(k)
+	if which == 4 {
+		return scopeByte(k)
+	}
+	// AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
+	// for its NAME and not for its body -- `at-name-is` is the only
+	// decoder there is, and `body-mode` never asks about a rule with
+	// no block.
+	return importByte(k)
+}
+
+func importByte(k int32) int32 {
+	if k == 0 {
+		return 105
+	}
+	if k == 1 {
+		return 109
+	}
+	if k == 2 {
+		return 112
+	}
+	if k == 3 {
+		return 111
+	}
+	if k == 4 {
+		return 114
+	}
+	return 116
 }
 
 func mediaByte(k int32) int32 {
@@ -436,6 +462,128 @@ func AtIsMedia(b []byte, toks *port.Cells, i int32) int32 {
 func AtIsSupports(b []byte, toks *port.Cells, i int32) int32 {
 	// And `@supports`.
 	return atNameIs(b, toks, i, 8, 1)
+}
+
+func AtIsImport(b []byte, toks *port.Cells, i int32) int32 {
+	// Is the at-keyword at token `i` `@import`?
+	return atNameIs(b, toks, i, 6, 5)
+}
+
+func ImportRef(b []byte, toks *port.Cells, rules *port.Cells, r int32) int32 {
+	// The token carrying the reference an `@import` names, or -1.
+	//
+	// THREE SPELLINGS AND ONE ANSWER. `@import "a.css";` is a
+	// string, `@import url(a.css);` is a URL token, and
+	// `@import url("a.css");` is a FUNCTION token with a string
+	// inside it -- because a quoted url is not a url token at all,
+	// which `url-token` says in its own comment. So a `url(` is
+	// stepped over and what is behind it is the answer.
+	//
+	// THE FIRST NON-WHITESPACE TOKEN AND NOTHING ELSE. Anything after
+	// it is a layer, a `supports()` or a media query list, and each
+	// of those is its own item -- but none of them changes WHICH
+	// sheet is named, so reading the reference does not wait for
+	// them.
+	var from int32 = RuleAt(rules, r, RfPrelude())
+	var to int32 = RuleAt(rules, r, RfPreludeEnd())
+	var i int32 = from
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				if k == csstokens.CtString() {
+					return i
+				}
+				if k == csstokens.CtUrl() {
+					return i
+				}
+				if k == csstokens.CtFunction() {
+					return stringAfter(b, toks, i+3, to)
+				}
+				return -1
+			}
+		}
+		i += 3
+	}
+	return -1
+}
+
+func stringAfter(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// The first string token in a range, for the `url("…")` form.
+	var i int32 = from
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k == csstokens.CtString() {
+			return i
+		}
+		if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				return -1
+			}
+		}
+		i += 3
+	}
+	return -1
+}
+
+func RefAt(b []byte, toks *port.Cells, t int32) int32 {
+	// The first byte of what a reference token REFERS TO -- inside
+	// the quotes of a string, or past the `url(` of a url token.
+	//
+	// A CSS ESCAPE INSIDE A URL IS NOT DECODED, and that is a stated
+	// gap rather than an oversight: `url(a\.css)` answers the bytes
+	// as written. Decoding one here would mean a second decoder
+	// beside `name-cp`'s, over a string the URL parser then
+	// percent-decodes again -- two decodings of one string is how a
+	// URL ends up wrong in a way nobody can read off the source.
+	var at int32 = port.CellsAt(toks, t+1)
+	if port.CellsAt(toks, t) == csstokens.CtString() {
+		return at + 1
+	}
+	return spaceFrom(b, at+4, at+(port.CellsAt(toks, t+2)-1))
+}
+
+func RefSpan(b []byte, toks *port.Cells, t int32) int32 {
+	// And how many bytes it is.
+	var at int32 = port.CellsAt(toks, t+1)
+	var span int32 = port.CellsAt(toks, t+2)
+	if port.CellsAt(toks, t) == csstokens.CtString() {
+		if span < 2 {
+			return 0
+		}
+		return span - 2
+	}
+	var start int32 = RefAt(b, toks, t)
+	var shut int32 = spaceBack(b, start, (at+span)-1)
+	if shut < start {
+		return 0
+	}
+	return shut - start
+}
+
+func spaceFrom(b []byte, i int32, end int32) int32 {
+	// Past any leading whitespace.
+	var j int32 = i
+	for j < end {
+		if csstokens.CsSpace(port.BlobU8(b, j)) == 0 {
+			return j
+		}
+		j += 1
+	}
+	return end
+}
+
+func spaceBack(b []byte, from int32, end int32) int32 {
+	// And back over any trailing whitespace, answering one past the
+	// last byte that is not one.
+	var j int32 = end
+	for j > from {
+		if csstokens.CsSpace(port.BlobU8(b, j-1)) == 0 {
+			return j
+		}
+		j -= 1
+	}
+	return from
 }
 
 func AtIsLayer(b []byte, toks *port.Cells, i int32) int32 {

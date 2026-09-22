@@ -300,38 +300,104 @@ func (d *Document) Resolve(e *Engine) int {
 	// is.
 	parsed := map[string]*Sheet{}
 	loaded := 0
-	for i, s := range d.sheets {
-		if s.Href == "" || s.Loaded {
-			continue
-		}
-		u, _, ok := res.Resolve(s.Href)
-		if !ok {
-			continue
-		}
-		if hit, seen := parsed[u]; seen {
-			// THE SAME ARENAS AND NOT A COPY, which is the whole point:
-			// two `<link>`s to one URL are two positions in the cascade
-			// over one parsed sheet. Nothing per-position lives in a
-			// `Sheet` -- the origin and the context are the same for both,
-			// and the cascade names a sheet by its INDEX.
-			d.sheets[i] = hit
+	// A BOUNDED WALK RATHER THAN A RECURSION, because an imported sheet may
+	// import: `a.css` importing `b.css` puts a sheet in the list that has
+	// not been looked at, so the loop starts again rather than ending. The
+	// bound is SHEETS, which is what a cycle of imports would otherwise
+	// grow without limit -- `a.css` importing itself is legal CSS to write.
+	for round := 0; round < maxSheets; round++ {
+		grew := false
+		for i := 0; i < len(d.sheets); i++ {
+			s := d.sheets[i]
+			if s.Href == "" || s.Loaded {
+				continue
+			}
+			grew = true
+			u, _, ok := res.Resolve(s.Href)
+			if !ok {
+				s.Loaded = true
+				continue
+			}
+			if hit, seen := parsed[u]; seen {
+				// THE SAME ARENAS AND NOT A COPY, which is the whole
+				// point: two `<link>`s to one URL are two positions in
+				// the cascade over one parsed sheet. Nothing
+				// per-position lives in a `Sheet`.
+				d.sheets[i] = hit
+				loaded++
+				continue
+			}
+			out := res.Get(s.Href)
+			if out.Kind != resources.Found {
+				// MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
+				// that failed is not tried again on the next round. The
+				// placeholder stays empty and contributes nothing.
+				s.Loaded = true
+				continue
+			}
+			s.Src = out.Bytes
+			d.buildSheet(e, s)
+			s.Loaded = true
+			parsed[u] = s
 			loaded++
-			continue
+			// AND WHAT IT IMPORTS GOES BEFORE IT. CSS says an `@import`'s
+			// rules act as though written where the `@import` is, and an
+			// `@import` may only precede the sheet's other rules -- so
+			// the imported sheet's rules come before every rule of the
+			// sheet that named it, which in this model is a position in
+			// the list.
+			d.spliceImports(i, s)
 		}
-		out := res.Get(s.Href)
-		if out.Kind != resources.Found {
-			continue
+		if !grew {
+			break
 		}
-		s.Src = out.Bytes
-		d.buildSheet(e, s)
-		s.Loaded = true
-		parsed[u] = s
-		loaded++
 	}
 	if loaded > 0 {
 		e.cascade(d)
 	}
 	return loaded
+}
+
+// maxSheets bounds the import walk. A cycle of `@import`s is legal CSS to
+// write and an engine that followed it would not stop.
+const maxSheets = 256
+
+// spliceImports puts a placeholder in front of `at` for every `@import` the
+// sheet names, in the order it named them.
+func (d *Document) spliceImports(at int, s *Sheet) {
+	var refs []string
+	for r := int32(0); r < sheet.RuleCount(s.Rules); r++ {
+		if sheet.RuleAt(s.Rules, r, sheet.RfKind()) != sheet.RkAt() {
+			continue
+		}
+		if sheet.AtIsImport(s.Src, s.Toks, sheet.RuleAt(s.Rules, r, sheet.RfName())) != 1 {
+			continue
+		}
+		t := sheet.ImportRef(s.Src, s.Toks, s.Rules, r)
+		if t < 0 {
+			continue
+		}
+		span := sheet.RefSpan(s.Src, s.Toks, t)
+		if span <= 0 {
+			continue
+		}
+		start := sheet.RefAt(s.Src, s.Toks, t)
+		refs = append(refs, string(s.Src[start:start+span]))
+	}
+	if len(refs) == 0 {
+		return
+	}
+	made := make([]*Sheet, 0, len(refs))
+	for _, ref := range refs {
+		made = append(made, &Sheet{
+			Rules: port.NewCells(), Decls: port.NewCells(),
+			Sels: port.NewCells(), Toks: port.NewCells(),
+			Owner: port.NewCells(), Applies: port.NewCells(),
+			Origin: s.Origin, Ctx: s.Ctx, Href: ref,
+		})
+	}
+	rest := append([]*Sheet{}, d.sheets[at:]...)
+	d.sheets = append(append(d.sheets[:at], made...), rest...)
 }
 
 // baseURL is what a relative reference resolves against: the `<base href>`

@@ -250,7 +250,32 @@ pub(crate) fn at_word(which: i32, k: i32) -> i32 {
     if which == 3 {
         return container_byte(k);
     }
-    return scope_byte(k);
+    if which == 4 {
+        return scope_byte(k);
+    }
+    // AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
+    // for its NAME and not for its body -- `at-name-is` is the only
+    // decoder there is, and `body-mode` never asks about a rule with
+    // no block.
+    return import_byte(k);
+}
+pub(crate) fn import_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 105;
+    }
+    if k == 1 {
+        return 109;
+    }
+    if k == 2 {
+        return 112;
+    }
+    if k == 3 {
+        return 111;
+    }
+    if k == 4 {
+        return 114;
+    }
+    return 116;
 }
 pub(crate) fn media_byte(k: i32) -> i32 {
     if k == 0 {
@@ -385,6 +410,121 @@ pub fn at_is_media(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
 pub fn at_is_supports(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // And `@supports`.
     return at_name_is(b, toks, i, 8, 1);
+}
+pub fn at_is_import(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // Is the at-keyword at token `i` `@import`?
+    return at_name_is(b, toks, i, 6, 5);
+}
+pub fn import_ref(b: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::port::Cells, r: i32) -> i32 {
+    // The token carrying the reference an `@import` names, or -1.
+    // 
+    // THREE SPELLINGS AND ONE ANSWER. `@import "a.css";` is a
+    // string, `@import url(a.css);` is a URL token, and
+    // `@import url("a.css");` is a FUNCTION token with a string
+    // inside it -- because a quoted url is not a url token at all,
+    // which `url-token` says in its own comment. So a `url(` is
+    // stepped over and what is behind it is the answer.
+    // 
+    // THE FIRST NON-WHITESPACE TOKEN AND NOTHING ELSE. Anything after
+    // it is a layer, a `supports()` or a media query list, and each
+    // of those is its own item -- but none of them changes WHICH
+    // sheet is named, so reading the reference does not wait for
+    // them.
+    let from: i32 = rule_at(rules, r, rf_prelude());
+    let to: i32 = rule_at(rules, r, rf_prelude_end());
+    let mut i: i32 = from;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k != ct_whitespace() {
+            if k != ct_comment() {
+                if k == ct_string() {
+                    return i;
+                }
+                if k == ct_url() {
+                    return i;
+                }
+                if k == ct_function() {
+                    return string_after(b, toks, i + 3, to);
+                }
+                return -1;
+            }
+        }
+        i += 3;
+    }
+    return -1;
+}
+pub(crate) fn string_after(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The first string token in a range, for the `url("…")` form.
+    let mut i: i32 = from;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k == ct_string() {
+            return i;
+        }
+        if k != ct_whitespace() {
+            if k != ct_comment() {
+                return -1;
+            }
+        }
+        i += 3;
+    }
+    return -1;
+}
+pub fn ref_at(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
+    // The first byte of what a reference token REFERS TO -- inside
+    // the quotes of a string, or past the `url(` of a url token.
+    // 
+    // A CSS ESCAPE INSIDE A URL IS NOT DECODED, and that is a stated
+    // gap rather than an oversight: `url(a\.css)` answers the bytes
+    // as written. Decoding one here would mean a second decoder
+    // beside `name-cp`'s, over a string the URL parser then
+    // percent-decodes again -- two decodings of one string is how a
+    // URL ends up wrong in a way nobody can read off the source.
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    if crate::port::cells_at(toks, t) == ct_string() {
+        return at + 1;
+    }
+    return space_from(b, at + 4, at + (crate::port::cells_at(toks, t + 2) - 1));
+}
+pub fn ref_span(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
+    // And how many bytes it is.
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    let span: i32 = crate::port::cells_at(toks, t + 2);
+    if crate::port::cells_at(toks, t) == ct_string() {
+        if span < 2 {
+            return 0;
+        }
+        return span - 2;
+    }
+    let start: i32 = ref_at(b, toks, t);
+    let shut: i32 = space_back(b, start, (at + span) - 1);
+    if shut < start {
+        return 0;
+    }
+    return shut - start;
+}
+pub(crate) fn space_from(b: &[u8], i: i32, end: i32) -> i32 {
+    // Past any leading whitespace.
+    let mut j: i32 = i;
+    while j < end {
+        if cs_space(crate::port::blob_u8(b, j)) == 0 {
+            return j;
+        }
+        j += 1;
+    }
+    return end;
+}
+pub(crate) fn space_back(b: &[u8], from: i32, end: i32) -> i32 {
+    // And back over any trailing whitespace, answering one past the
+    // last byte that is not one.
+    let mut j: i32 = end;
+    while j > from {
+        if cs_space(crate::port::blob_u8(b, j - 1)) == 0 {
+            return j;
+        }
+        j -= 1;
+    }
+    return from;
 }
 pub fn at_is_layer(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // Is the at-keyword at token `i` `@layer`? Exported because the

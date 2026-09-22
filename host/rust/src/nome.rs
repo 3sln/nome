@@ -678,6 +678,39 @@ impl Engine {
     }
 }
 
+/// Bounds the import walk. A cycle of `@import`s is legal CSS to write and
+/// an engine that followed it would not stop.
+const MAX_SHEETS: usize = 256;
+
+/// Every reference a sheet's `@import` rules name, in the order it named
+/// them.
+fn import_refs(s: &mut Sheet) -> Vec<String> {
+    let src = s.src.clone();
+    let mut out = Vec::new();
+    let n = sheet::rule_count(&mut s.rules);
+    for r in 0..n {
+        if sheet::rule_at(&mut s.rules, r, sheet::rf_kind()) != sheet::rk_at() {
+            continue;
+        }
+        let name = sheet::rule_at(&mut s.rules, r, sheet::rf_name());
+        if sheet::at_is_import(&src, &mut s.toks, name) != 1 {
+            continue;
+        }
+        let t = sheet::import_ref(&src, &mut s.toks, &mut s.rules, r);
+        if t < 0 {
+            continue;
+        }
+        let span = sheet::ref_span(&src, &mut s.toks, t);
+        if span <= 0 {
+            continue;
+        }
+        let at = sheet::ref_at(&src, &mut s.toks, t) as usize;
+        out.push(String::from_utf8_lossy(&src[at..at + span as usize])
+            .to_string());
+    }
+    out
+}
+
 /// An empty sheet, which is what a `<link>` holds until the resolve phase
 /// fills it and what `std::mem::replace` leaves behind while it does.
 fn placeholder() -> Sheet {
@@ -1015,32 +1048,76 @@ impl Document {
         // rather than of the work.
         let mut parsed: HashMap<String, usize> = HashMap::new();
         let mut loaded = 0;
-        for i in 0..self.sheets.len() {
-            if self.sheets[i].href.is_empty() || self.sheets[i].loaded {
-                continue;
-            }
-            let href = self.sheets[i].href.clone();
-            let u = match res.resolve(&href) {
-                Some((u, _)) => u,
-                None => continue,
-            };
-            if let Some(&j) = parsed.get(&u) {
-                let copy = clone_sheet(&self.sheets[j]);
-                self.sheets[i] = copy;
+        // A BOUNDED WALK RATHER THAN A RECURSION, because an imported sheet
+        // may import: a sheet appears in the list that has not been looked
+        // at, so the loop starts again rather than ending. The bound is
+        // SHEETS, which is what a cycle of imports would otherwise grow
+        // without limit -- a sheet importing itself is legal CSS to write.
+        for _ in 0..MAX_SHEETS {
+            let mut grew = false;
+            let mut i = 0;
+            while i < self.sheets.len() {
+                if self.sheets[i].href.is_empty() || self.sheets[i].loaded {
+                    i += 1;
+                    continue;
+                }
+                grew = true;
+                let href = self.sheets[i].href.clone();
+                let u = match res.resolve(&href) {
+                    Some((u, _)) => u,
+                    None => {
+                        self.sheets[i].loaded = true;
+                        i += 1;
+                        continue;
+                    }
+                };
+                if let Some(&j) = parsed.get(&u) {
+                    let copy = clone_sheet(&self.sheets[j]);
+                    self.sheets[i] = copy;
+                    loaded += 1;
+                    i += 1;
+                    continue;
+                }
+                let bytes = match res.get(&href) {
+                    resources::Outcome::Found(b) => b,
+                    _ => {
+                        // MARKED LOADED EVEN THOUGH IT IS NOT, so a fetch
+                        // that failed is not tried again on the next
+                        // round. The placeholder stays empty.
+                        self.sheets[i].loaded = true;
+                        i += 1;
+                        continue;
+                    }
+                };
+                let mut s = std::mem::replace(&mut self.sheets[i], placeholder());
+                s.src = bytes;
+                s.loaded = true;
+                let mut s = build_sheet(self, s);
+                let origin = s.origin;
+                let ctx = s.ctx;
+                let refs = import_refs(&mut s);
+                self.sheets[i] = s;
+                parsed.insert(u, i);
                 loaded += 1;
-                continue;
+                // AND WHAT IT IMPORTS GOES BEFORE IT. CSS says an
+                // `@import`'s rules act as though written where the
+                // `@import` is, and an `@import` may only precede the
+                // sheet's other rules -- so the imported sheet's rules come
+                // before every rule of the sheet that named it, which in
+                // this model is a position in the list.
+                let made = refs.len();
+                for (k, r) in refs.into_iter().enumerate() {
+                    let mut p = placeholder();
+                    p.origin = origin;
+                    p.ctx = ctx;
+                    p.href = r;
+                    self.sheets.insert(i + k, p);
+                }
+                i += made + 1;
             }
-            let bytes = match res.get(&href) {
-                resources::Outcome::Found(b) => b,
-                _ => continue,
-            };
-            let mut s = std::mem::replace(&mut self.sheets[i], placeholder());
-            s.src = bytes;
-            s.loaded = true;
-            let s = build_sheet(self, s);
-            self.sheets[i] = s;
-            parsed.insert(u, i);
-            loaded += 1;
+            if !grew {
+                break;
+            }
         }
         if loaded > 0 {
             e.cascade(self);

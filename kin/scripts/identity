@@ -83,9 +83,13 @@ func main() {
 	cfg := nomeapi.NewConfig()
 	cfg.BaseURL = "https://example.org/d/"
 	cfg.Resolver("https", func(u string) resources.Outcome {
-		if u == "https://example.org/d/extra.css" {
+		switch u {
+		case "https://example.org/d/extra.css":
 			return resources.Outcome{Kind: resources.Found,
-				Bytes: []byte("p{width:7px}i{color:olive}")}
+				Bytes: []byte(`@import "more.css"; p{width:7px}i{color:olive}`)}
+		case "https://example.org/d/more.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte("b{color:navy;letter-spacing:2px}")}
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
@@ -100,7 +104,7 @@ func main() {
 	// cycle, the re-check and `unset`.
 	for _, el := range d.Elements() {
 		for _, p := range []string{"width", "color", "margin-top", "--k",
-			"--gone", "font-size"} {
+			"--gone", "font-size", "letter-spacing"} {
 			fmt.Printf("%d %s = %q\n", el, p, d.Value(el, p))
 		}
 	}
@@ -132,7 +136,11 @@ fn main() {
     cfg.resolver("https", |u: &str| {
         if u == "https://example.org/d/extra.css" {
             return resources::Outcome::Found(
-                b"p{width:7px}i{color:olive}".to_vec());
+                b"@import \"more.css\"; p{width:7px}i{color:olive}".to_vec());
+        }
+        if u == "https://example.org/d/more.css" {
+            return resources::Outcome::Found(
+                b"b{color:navy;letter-spacing:2px}".to_vec());
         }
         resources::Outcome::Absent
     });
@@ -142,7 +150,7 @@ fn main() {
     print!("{}", d.marshal());
     for el in d.elements() {
         for p in ["width", "color", "margin-top", "--k", "--gone",
-                  "font-size"] {
+                  "font-size", "letter-spacing"] {
             println!("{} {} = {:?}", el, p, d.value(el, p));
         }
     }
