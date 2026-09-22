@@ -31,6 +31,7 @@ import (
 	"nome/dom"
 	"nome/port"
 	"nome/registry"
+	"nome/resources"
 	"nome/ua"
 )
 
@@ -75,11 +76,18 @@ func (c *Context) Element() int32 { return c.el }
 
 // Attr answers an attribute of the element being expanded, or "".
 func (c *Context) Attr(name string) string {
-	for a := dom.NodeAt(c.doc.Nodes, c.el, dom.NfAttrs()); a >= 0; a = dom.AttrAt(c.doc.Attrs, a, dom.AfNext()) {
-		if c.doc.text(dom.AttrAt(c.doc.Attrs, a, dom.AfName()),
-			dom.AttrAt(c.doc.Attrs, a, dom.AfNameSpan())) == name {
-			return c.doc.text(dom.AttrAt(c.doc.Attrs, a, dom.AfValue()),
-				dom.AttrAt(c.doc.Attrs, a, dom.AfValueSpan()))
+	return c.doc.attr(c.el, name)
+}
+
+// attr answers an attribute of any element, or "". The engine wants the same
+// walk `Context.Attr` does -- a `<link>`'s `href` is read by the resolve
+// phase, which has no expander to ask.
+func (d *Document) attr(el int32, name string) string {
+	for a := dom.NodeAt(d.Nodes, el, dom.NfAttrs()); a >= 0; a = dom.AttrAt(d.Attrs, a, dom.AfNext()) {
+		if d.text(dom.AttrAt(d.Attrs, a, dom.AfName()),
+			dom.AttrAt(d.Attrs, a, dom.AfNameSpan())) == name {
+			return d.text(dom.AttrAt(d.Attrs, a, dom.AfValue()),
+				dom.AttrAt(d.Attrs, a, dom.AfValueSpan()))
 		}
 	}
 	return ""
@@ -118,6 +126,23 @@ type Config struct {
 	// cascade when the cascade runs, and `AddSheet` on a finished Document
 	// deliberately does not re-run it.
 	sheets []cfgSheet
+	// BaseURL is what a relative reference resolves against when the
+	// document names no `<base href>` -- SPEC §5.3 rule 3's first half.
+	BaseURL   string
+	resolvers []schemeResolver
+}
+
+type schemeResolver struct {
+	scheme string
+	fn     resources.Resolver
+}
+
+// Resolver registers where a scheme's bytes come from -- SPEC §5.3 rule 1's
+// other side. Nothing is registered by default, and an unregistered scheme is
+// a NAMED ERROR rather than an empty resource (rule 2), which is the
+// registry's own rule and is gated by `bb resources`.
+func (c *Config) Resolver(scheme string, f resources.Resolver) {
+	c.resolvers = append(c.resolvers, schemeResolver{scheme, f})
 }
 
 type cfgSheet struct {
@@ -195,6 +220,7 @@ func New(cfg *Config) *Engine {
 	}
 	copied := *cfg
 	copied.expanders = append([]registration(nil), cfg.expanders...)
+	copied.resolvers = append([]schemeResolver(nil), cfg.resolvers...)
 	e := &Engine{cfg: &copied, byName: map[string]Expander{}}
 	for _, r := range copied.expanders {
 		e.byName[r.name] = r.fn

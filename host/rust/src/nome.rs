@@ -682,6 +682,14 @@ impl Engine {
     /// Fills the style arena for every element and every property any sheet
     /// declares. Every element, because inheritance reads across them.
     fn cascade(&self, d: &mut Document) {
+        // THE ARENA IS EMPTIED FIRST. The Go half's comment is the argument:
+        // the cascade can run twice once the resolve phase brings sheets the
+        // expansion did not have, and appending to what was there leaves
+        // every earlier winner in place -- which `sv-find`, answering the
+        // FIRST row it matches, then prefers. Latent here until this host
+        // has a resolve phase, and one line either way.
+        port::cells_drop(&mut d.style, 0);
+        port::cells_drop(&mut d.style_index, 0);
         for i in 0..d.lys.len() {
             let mut ord = port::Cells::new();
             layers::ly_order(&mut d.lys[i].1, &mut ord);

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	nomeapi "nome/nome"
+	"nome/resources"
 )
 
 func main() {
@@ -106,6 +107,71 @@ func main() {
 	_, err = nomeapi.Unmarshal("1 2 3")
 	check("a bundle this build cannot read is refused",
 		fmt.Sprint(err != nil), "true")
+
+	// --- the resolve phase: a `<link rel=stylesheet>` is fetched, not
+	// --- fetched by `Expand`, and lands where the document put it.
+	cfgR := nomeapi.NewConfig()
+	cfgR.BaseURL = "https://example.org/a/"
+	calls := 0
+	cfgR.Resolver("https", func(u string) resources.Outcome {
+		calls++
+		switch u {
+		case "https://example.org/a/one.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte("p{color:red;width:1px}")}
+		case "https://example.org/a/two.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte("p{color:blue}")}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	engR := nomeapi.New(cfgR)
+	d = engR.Expand(`<html><head><link rel=stylesheet href=one.css>` +
+		`<style>p{color:green}</style></head><body><p id=t>hi</p></body></html>`)
+	check("Expand does not fetch, so a linked sheet is not there yet",
+		d.Value(byID(d, "t"), "width"), "auto")
+	check("and the inline sheet still applies",
+		d.Value(byID(d, "t"), "color"), "green")
+	check("the resolve phase loads it", fmt.Sprint(d.Resolve(engR)), "1")
+	check("and what it declared is in the cascade",
+		d.Value(byID(d, "t"), "width"), "1px")
+	// THE ORDER IS THE DOCUMENT'S, not the order things were fetched in:
+	// the `<link>` comes first, so the later `<style>` wins on order of
+	// appearance. A resolve phase that appended would answer `red`.
+	check("and the `<style>` after it still wins on order",
+		d.Value(byID(d, "t"), "color"), "green")
+
+	d = engR.Expand(`<html><head><style>p{color:green}</style>` +
+		`<link rel=stylesheet href=one.css></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engR)
+	check("and a `<link>` after a `<style>` wins for the same reason",
+		d.Value(byID(d, "t"), "color"), "red")
+
+	// SPEC 5.3 RULE 7: the PARSED form is cached, not only the bytes.
+	calls = 0
+	d = engR.Expand(`<html><head><link rel=stylesheet href=one.css>` +
+		`<link rel=stylesheet href=one.css></head><body><p id=t>hi</p></body></html>`)
+	check("two links to one URL are two sheets", fmt.Sprint(d.Resolve(engR)), "2")
+	check("and the resolver was called once", fmt.Sprint(calls), "1")
+
+	d = engR.Expand(`<html><head><link rel=stylesheet href=gone.css>` +
+		`</head><body><p id=t>hi</p></body></html>`)
+	check("a link that does not resolve loads nothing",
+		fmt.Sprint(d.Resolve(engR)), "0")
+	check("and the document renders without it",
+		d.Value(byID(d, "t"), "color"), "canvastext")
+
+	d = engR.Expand(`<html><head><base href="https://example.org/b/">` +
+		`<link rel=stylesheet href=../a/two.css></head>` +
+		`<body><p id=t>hi</p></body></html>`)
+	d.Resolve(engR)
+	check("a `<base href>` is what a link resolves against",
+		d.Value(byID(d, "t"), "color"), "blue")
+
+	d = engR.Expand(`<html><head><link rel=alternate href=one.css>` +
+		`</head><body><p id=t>hi</p></body></html>`)
+	check("a link that is not a stylesheet is not one",
+		fmt.Sprint(d.Resolve(engR)), "0")
 
 	// --- a config is copied, so an engine does not change under an embedder
 	cfg3 := nomeapi.NewConfig()

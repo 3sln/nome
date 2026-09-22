@@ -13,11 +13,14 @@ import (
 	"nome/cssvalues"
 	"nome/custom"
 	"nome/dom"
+	"nome/docurl"
 	"nome/expand"
 	"nome/layers"
 	"nome/media"
 	"nome/port"
 	"nome/propname"
+	"nome/resources"
+	"nome/url"
 	"nome/sheet"
 	"nome/shorthand"
 	"nome/slots"
@@ -58,6 +61,17 @@ type Sheet struct {
 	Owner, Applies           *port.Cells
 	Origin                   int32
 	Ctx                      int32
+	// Href: the reference a `<link rel=stylesheet>` named, and "" for a
+	// sheet whose bytes the document already had.
+	//
+	// A PLACEHOLDER IS STILL A SHEET, and that is what keeps the cascade's
+	// order right: a `<link>` before a `<style>` has to come first, and the
+	// only way to know where it goes is to put it there while walking the
+	// document. An unfetched one contributes nothing -- its arenas are
+	// empty -- which is also the right answer when the fetch fails.
+	Href string
+	// Loaded: whether the resolve phase has filled it.
+	Loaded bool
 }
 
 func (d *Document) text(at, span int32) string {
@@ -198,26 +212,158 @@ func (e *Engine) runFixpoint(d *Document) {
 	}
 }
 
-// collectSheets walks the document for `<style>` elements and parses each.
+// collectSheets walks the document for `<style>` elements and
+// `<link rel=stylesheet>`, in document order, and parses the first and
+// RESERVES A PLACE for the second.
 //
-// ONLY INLINE `<style>` FOR NOW. A `<link rel=stylesheet>` names a resource,
-// and fetching one is the resolve phase's (P2.20) -- an engine that fetched
-// here would make `Expand` do I/O, which SPEC §2.1 says stage 1 must not.
+// NO I/O HERE. SPEC §2.1 says stage 1 opens nothing and reads nothing, so a
+// `<link>` cannot be fetched while the document is being expanded -- that is
+// the resolve phase's, and `Resolve` is where it happens. But the ORDER is
+// stage 1's: a `<link>` before a `<style>` beats it on order of appearance,
+// and nothing later can work out where it would have been. So the walk puts
+// an empty sheet in the right place and the resolve phase fills it.
 func (e *Engine) collectSheets(d *Document) {
 	for _, el := range d.Elements() {
-		if d.text(dom.NodeAt(d.Nodes, el, dom.NfStart()),
-			dom.NodeAt(d.Nodes, el, dom.NfSpan())) != "style" {
+		switch d.tagOf(el) {
+		case "style":
+			var sb strings.Builder
+			for c := dom.FirstChild(d.Nodes, el); c >= 0; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
+				if dom.NodeAt(d.Nodes, c, dom.NfKind()) == dom.NkText() {
+					sb.WriteString(d.text(dom.NodeAt(d.Nodes, c, dom.NfStart()),
+						dom.NodeAt(d.Nodes, c, dom.NfSpan())))
+				}
+			}
+			d.addSheet(e, []byte(sb.String()), cascade.OrAuthor(), 0)
+		case "link":
+			// `rel` IS A LIST AND IT IS CASE-INSENSITIVE, which HTML says
+			// of every link type -- `rel="Stylesheet alternate"` names two.
+			if !hasToken(d.attr(el, "rel"), "stylesheet") {
+				continue
+			}
+			href := d.attr(el, "href")
+			if strings.TrimSpace(href) == "" {
+				continue
+			}
+			d.sheets = append(d.sheets, &Sheet{
+				Src: nil, Rules: port.NewCells(), Decls: port.NewCells(),
+				Sels: port.NewCells(), Toks: port.NewCells(),
+				Owner: port.NewCells(), Applies: port.NewCells(),
+				Origin: cascade.OrAuthor(), Ctx: 0, Href: href,
+			})
+		}
+	}
+}
+
+// tagOf is an element's tag name.
+func (d *Document) tagOf(el int32) string {
+	return d.text(dom.NodeAt(d.Nodes, el, dom.NfStart()),
+		dom.NodeAt(d.Nodes, el, dom.NfSpan()))
+}
+
+// hasToken is HTML's "is this in the space-separated list", ASCII-folded.
+func hasToken(list, want string) bool {
+	for _, t := range strings.Fields(list) {
+		if strings.EqualFold(t, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// Resolve is THE RESOLVE PHASE, SPEC §2.1's stage between expansion and
+// layout: every URL the document references is fetched, and what comes back
+// is parsed. `Expand` deliberately does none of it -- stage 1 opens nothing
+// and reads nothing -- so this is where a `<link rel=stylesheet>` becomes a
+// stylesheet.
+//
+// AND THE CASCADE RUNS AGAIN AT THE END, which is the opposite of what
+// `AddSheet` does and is right for the same reason `AddSheet` is: a STAGE
+// ends with the document consistent, and a lone sheet handed to a finished
+// document does not. Resolving is a stage; adding a sheet is an edit.
+//
+// IT ANSWERS HOW MANY SHEETS IT LOADED, so that a caller can tell "nothing to
+// do" from "nothing worked" -- a fetch that fails leaves the placeholder
+// empty and the document renders without it, which is the safe direction for
+// a print engine and is not something to discover silently.
+func (d *Document) Resolve(e *Engine) int {
+	res := resources.New(d.baseURL())
+	for _, r := range e.cfg.resolvers {
+		res.Resolver(r.scheme, r.fn)
+	}
+	// THE PARSED FORM, KEYED BY THE RESOLVED URL -- SPEC §5.3 rule 7. A
+	// component vocabulary links its stylesheet from every instance, so a
+	// document with four hundred `<x-card>`s reaches the same sheet four
+	// hundred times; caching only the BYTES would make that four hundred
+	// parses of identical bytes producing four hundred identical arenas.
+	// The key is the resolved URL, which is the key rule 4's byte cache
+	// already uses, so the two cannot disagree about what the same resource
+	// is.
+	parsed := map[string]*Sheet{}
+	loaded := 0
+	for i, s := range d.sheets {
+		if s.Href == "" || s.Loaded {
 			continue
 		}
-		var sb strings.Builder
-		for c := dom.FirstChild(d.Nodes, el); c >= 0; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
-			if dom.NodeAt(d.Nodes, c, dom.NfKind()) == dom.NkText() {
-				sb.WriteString(d.text(dom.NodeAt(d.Nodes, c, dom.NfStart()),
-					dom.NodeAt(d.Nodes, c, dom.NfSpan())))
-			}
+		u, _, ok := res.Resolve(s.Href)
+		if !ok {
+			continue
 		}
-		d.addSheet(e, []byte(sb.String()), cascade.OrAuthor(), 0)
+		if hit, seen := parsed[u]; seen {
+			// THE SAME ARENAS AND NOT A COPY, which is the whole point:
+			// two `<link>`s to one URL are two positions in the cascade
+			// over one parsed sheet. Nothing per-position lives in a
+			// `Sheet` -- the origin and the context are the same for both,
+			// and the cascade names a sheet by its INDEX.
+			d.sheets[i] = hit
+			loaded++
+			continue
+		}
+		out := res.Get(s.Href)
+		if out.Kind != resources.Found {
+			continue
+		}
+		s.Src = out.Bytes
+		d.buildSheet(e, s)
+		s.Loaded = true
+		parsed[u] = s
+		loaded++
 	}
+	if loaded > 0 {
+		e.cascade(d)
+	}
+	return loaded
+}
+
+// baseURL is what a relative reference resolves against: the `<base href>`
+// the document names, or the config's -- SPEC §5.3 rule 3, both halves.
+// `nome.docurl` is what decides, because which `<base>` counts is HTML's
+// rule and not a host's.
+func (d *Document) baseURL() string {
+	cfg := d.cfg.BaseURL
+	out, recs, tmp, in := port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	var cfgRec int32 = -1
+	if cfg != "" {
+		for _, c := range []byte(cfg) {
+			port.CellsPush(in, int32(c))
+		}
+		cfgRec = url.Parse(out, recs, tmp, in, 0, port.CellsLen(in), -1)
+		if port.CellsAt(recs, cfgRec+url.UfValid()) != 1 {
+			cfgRec = -1
+		}
+	}
+	r := docurl.DocumentBase(out, recs, tmp, in, d.Nodes, d.Attrs, d.Text,
+		d.Root, cfgRec)
+	if r < 0 || port.CellsAt(recs, r+url.UfValid()) != 1 {
+		return cfg
+	}
+	sink := port.NewCells()
+	url.Serialize(sink, out, recs, r)
+	var sb strings.Builder
+	for i := int32(0); i < port.CellsLen(sink); i++ {
+		sb.WriteByte(byte(port.CellsAt(sink, i)))
+	}
+	return sb.String()
 }
 
 // AddSheet parses a stylesheet into the document at a given origin. Exposed
@@ -231,8 +377,20 @@ func (d *Document) addSheet(e *Engine, src []byte, origin, ctx int32) *Sheet {
 		Src: src, Rules: port.NewCells(), Decls: port.NewCells(),
 		Sels: port.NewCells(), Toks: port.NewCells(),
 		Owner: port.NewCells(), Applies: port.NewCells(),
-		Origin: origin, Ctx: ctx,
+		Origin: origin, Ctx: ctx, Loaded: true,
 	}
+	d.buildSheet(e, s)
+	d.sheets = append(d.sheets, s)
+	return s
+}
+
+// buildSheet is everything that happens to a sheet's bytes, split out
+// because the resolve phase does it to a placeholder that is ALREADY in the
+// list -- appending it there would put a linked sheet after every inline one
+// and lose the order the document wrote.
+func (d *Document) buildSheet(e *Engine, s *Sheet) {
+	src := s.Src
+	origin := s.Origin
 	csstokens.CssTokenize(s.Toks, src)
 	sheet.Build(s.Rules, s.Decls, s.Sels, port.NewCells(), port.NewCells(),
 		port.NewCells(), src, s.Toks)
@@ -266,8 +424,6 @@ func (d *Document) addSheet(e *Engine, src []byte, origin, ctx int32) *Sheet {
 		d.ords[origin] = port.NewCells()
 	}
 	layers.LyScan(d.lys[origin], port.NewCells(), s.Owner, s.Rules, src, s.Toks)
-	d.sheets = append(d.sheets, s)
-	return s
 }
 
 func (d *Document) medium() *port.Cells {
@@ -302,6 +458,16 @@ func (d *Document) lengthContext() *port.Cells {
 // EVERY ELEMENT, because inheritance reads across them, and every custom
 // property, because a `var()` in any declaration may read one.
 func (e *Engine) cascade(d *Document) {
+	// THE ARENA IS EMPTIED FIRST, because the cascade can RUN TWICE: the
+	// resolve phase brings sheets the expansion did not have and ends by
+	// cascading again. Appending to what was there left every earlier
+	// winner in place, and `sv-find` answers the FIRST row it matches -- so
+	// a linked sheet could add a property nothing had declared (and be
+	// seen) while losing every property the old run had already decided
+	// (and be invisible). That is the worst shape a staleness bug has: it
+	// half works.
+	port.CellsDrop(d.style, 0)
+	port.CellsDrop(d.styleIndex, 0)
 	for o, ly := range d.lys {
 		layers.LyOrder(ly, d.ords[o])
 	}

@@ -21,17 +21,21 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-engine.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in bundle cascade computed conds custom expand layers registry \
-         shorthand sheet slots values grammar propname props media \
-         mediafeatures csstokens cssparse annot base64 selectors cssvalues mathfn trig trigtable mix convert cxtable pow lu \
-         colornames dom tags tree tokens entities cells limits supports \
-         fixpoint ua uasheet; do
+# EVERY MODULE THERE IS, derived rather than listed -- D487. A hand-kept
+# subset is a second place that has to learn about a new `:require`, and
+# three gates had already gone stale that way.
+for m in $(ls gen/go); do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done
 mkdir -p "$work/port" "$work/nome"
-cp host/go/port/port.go "$work/port/"
-cp host/go/nome/*.go "$work/nome/"
+# AND EVERY HAND-WRITTEN HOST PACKAGE, for the same reason: the host
+# layer names its own siblings, and `nome` reaches `resources` now.
+for h in host/go/*/; do
+  m=$(basename "$h")
+  mkdir -p "$work/$m"
+  cp "$h"*.go "$work/$m/"
+done
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/engine.go "$work/main.go"
 cd "$work" && go run . "$repo/test/engine" "$1" "$2"

@@ -4,12 +4,52 @@ SPEC §8, in Go:
 
 ```go
 eng := nome.New(cfg)
-doc := eng.Expand(source)     // stage 0 + stage 1
+doc := eng.Expand(source)     // stage 0 + stage 1 -- no I/O
+doc.Resolve(eng)              // the resolve phase -- every URL fetched
 doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 12 checks.
+`bb engine` exits non-zero on any failure. 24 checks.
+
+## The resolve phase
+
+`Expand` may not fetch — SPEC §2.1 says stage 1 opens nothing and reads
+nothing — so a `<link rel=stylesheet>` cannot become a stylesheet while the
+document is being expanded. But **the order it takes in the cascade is stage
+1's** and cannot be recovered later: a `<link>` before a `<style>` beats it on
+order of appearance, and once expansion is over there is nothing left that
+says where it would have gone. So the walk puts an *empty sheet* in the
+`<link>`'s place and `Resolve` fills it.
+
+| case | what it says |
+| --- | --- |
+| `Expand does not fetch, so a linked sheet is not there yet` | stage 1 did no I/O |
+| `and the inline sheet still applies` | the placeholder contributes nothing |
+| `the resolve phase loads it` | and answers how many |
+| `and what it declared is in the cascade` | the cascade runs again |
+| `and the \`<style>\` after it still wins on order` | the order is the document's |
+| `and a \`<link>\` after a \`<style>\` wins for the same reason` | the other way round |
+| `two links to one URL are two sheets` | and |
+| `and the resolver was called once` | SPEC §5.3 rule 7, counted rather than trusted |
+| `a link that does not resolve loads nothing` | and |
+| `and the document renders without it` | which is the safe direction for a print engine |
+| `a \`<base href>\` is what a link resolves against` | the other half of `bb docurl` |
+| `a link that is not a stylesheet is not one` | `rel` is a case-insensitive list |
+
+**The cascade runs again at the end**, which is the opposite of what
+`AddSheet` does and is right for the same reason `AddSheet` is: a *stage* ends
+with the document consistent, and a lone sheet handed to a finished document
+does not. Resolving is a stage; adding a sheet is an edit.
+
+**And that found a worse bug than the feature.** Running the cascade twice
+appended into the style arena without emptying it, and `sv-find` answers the
+*first* row it matches — so a linked sheet could add a property nothing had
+declared and be seen, while losing every property the first run had already
+decided and be invisible. The gate caught it as
+`a <link> after a <style> wins for the same reason` answering `green`: the
+linked sheet's `width` had arrived and its `color` had not. That is the worst
+shape a staleness bug has, because it half works.
 
 **This is the first thing that looks like a library.** Every other gate reaches
 into kin directly and wires the stages itself; this one calls `nome.New` and
