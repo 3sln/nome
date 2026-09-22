@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 124 checks.
+`bb engine` exits non-zero on any failure. 129 checks.
 
 ## The resolve phase
 
@@ -489,6 +489,46 @@ written for this, with a comment saying so, and nothing called it — a
 first-wins rule would make such a document mean whichever comment was written
 earlier, silently. Two of them is two engines disagreeing about what the
 document was expanded under, and there is no answer to pick.
+
+## Staleness, end to end
+
+SPEC §2.0.1 is entirely about this, and nothing had ever asked the assembled
+engine.
+
+| case | what it says |
+| --- | --- |
+| `a document whose recorded token matches is not re-expanded` | |
+| `and one whose token differs is` | |
+| `a recorded no-token against a registered token is stale` | no token is a token value |
+| `and a recorded token against a registered no-token is too` | both directions |
+| `the engine's record replaces the document's, and there is one` | |
+
+**It had never fired.** `Expand` prepends the engine's own registry comment to
+the source, and the driver read `was` — "what the document says it was
+expanded under" — back out of the *first* registry comment, which is the one
+it had just prepended. So `was` equalled `reg`, every token matched itself,
+and no element was ever stale. `bb annot` gates `decide`'s table against
+registries it builds itself and is right about every row; the engine gate had
+no row at the seam.
+
+So the document's own record is read *before* the engine's replaces it, and
+the engine's comment is the only one left. Leaving both would make every
+re-expansion produce a document SPEC calls an error — which this engine did
+for exactly one commit.
+
+**And the run rewrites the record as it goes.** Without that the fixpoint
+never ends: `decide` compares the document's recorded token against the
+registered one, the token is document-global rather than per element (SPEC
+says why), and an element this run has just expanded is indistinguishable from
+one an older run left. The expansion budget is what says so — 100001
+expansions of one element, which is D225's symptom exactly.
+
+Four mutations, all fatal, and three of them by *panic* rather than a red row:
+reading `was` from the engine's comment, not rewriting the record, and
+recording a tag without its token all end in the expansion budget or the
+two-comment refusal. That is worth noticing — this mechanism is load-bearing
+enough that breaking it does not change an answer, it stops termination. The
+fourth, leaving the document's record in place, reddens one row cleanly.
 
 ## What it does not cover
 

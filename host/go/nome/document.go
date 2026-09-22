@@ -98,6 +98,9 @@ type Document struct {
 	// this run, in the order it was taken -- SPEC §2.0.2's lifecycle. It
 	// is swept in reverse when the run ends.
 	acquired []*acquisition
+	// was is what the document RECORDED it was expanded under, read
+	// before this engine's own registry comment replaced it.
+	was *port.Cells
 	// run is the driver's state while an expansion is in progress, and nil
 	// outside one -- `ctx.expand` needs it and nothing else does.
 	run *run
@@ -266,10 +269,10 @@ func (e *Engine) Expand(source string) *Document {
 	}
 	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
-	// BEFORE ANYTHING READS ONE. A document with two registry comments has
-	// no single answer to what it was expanded under, so it is refused
-	// here rather than after a run that used the wrong one.
-	d.checkOneRegistry()
+	// THE DOCUMENT'S OWN RECORD, READ AND THEN REPLACED. Everything the
+	// staleness rule does depends on this being the comment the DOCUMENT
+	// arrived with and not the one this engine just prepended.
+	d.takeRecord(e.registryComment() != "")
 
 	// EVERY ACQUISITION IS RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT
 	// ENDS IN AN ERROR -- SPEC §2.0.2. Deferred rather than called after
@@ -297,6 +300,37 @@ type run struct {
 	e        *Engine
 	reg, was *port.Cells
 	state    *port.Cells
+	// recorded is the tags this run has already written into `was`.
+	recorded map[string]bool
+}
+
+// record says that this run has expanded a tag, so the document's record of
+// what it was expanded under now names that tag with THIS engine's token.
+//
+// WITHOUT THIS THE FIXPOINT NEVER ENDS, and the expansion budget is what
+// says so -- 100001 expansions of one element. `decide` compares the
+// document's recorded token against the registered one, the token is
+// document-global rather than per element (SPEC §2.0.1 says why), and an
+// element this run has just expanded is indistinguishable from one an older
+// run left. So the run REWRITES the record as it goes, which is what it
+// means for this engine to be the one that expanded the document.
+func (r *run) record(d *Document, el int32) {
+	tag := d.TagName(el)
+	if r.recorded[tag] {
+		return
+	}
+	r.recorded[tag] = true
+	at := dom.NodeAt(d.Nodes, el, dom.NfStart())
+	span := dom.NodeAt(d.Nodes, el, dom.NfSpan())
+	row := registry.RegFind(r.reg, d.Text, at, span)
+	if row < 0 {
+		return
+	}
+	registry.RegisterAt(r.was, d.Text,
+		registry.RegAt(r.reg, row, registry.GfName()),
+		registry.RegAt(r.reg, row, registry.GfNameLen()),
+		registry.RegAt(r.reg, row, registry.GfToken()),
+		registry.RegAt(r.reg, row, registry.GfTokenLen()))
 }
 
 // step runs one element's expander and applies its answer -- the body the
@@ -334,11 +368,19 @@ func (r *run) step(d *Document, el int32) {
 		port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), el, flags, []byte(a.Shadow),
 		[]byte(a.Children), []byte(a.State))
+	r.record(d, el)
 }
 
-// recordedRegistry is what the document's own comment says it was expanded
-// under, or an empty registry when it says nothing.
+// recordedRegistry is what the document recorded it was expanded under.
+//
+// `was` IS SET AT PARSE TIME AND NOT RE-READ, because by the time anything
+// asks, the comment it came from has been replaced by this engine's -- and
+// re-reading would answer with the engine's own registry, which is the bug
+// `takeRecord` exists to have fixed.
 func (d *Document) recordedRegistry() *port.Cells {
+	if d.was != nil {
+		return d.was
+	}
 	was, tmp := port.NewCells(), port.NewCells()
 	rc := annot.FirstRegistry(d.Nodes, d.Text, d.Root)
 	if rc < 0 {
@@ -365,31 +407,70 @@ func (e *Engine) definedRegistry(d *Document) *port.Cells {
 	return reg
 }
 
-// checkOneRegistry refuses a document carrying two registry comments,
-// NAMING BOTH -- SPEC §2.0.1, "rather than a silent first-wins".
-//
-// A first-wins rule would make such a document mean whichever comment was
-// written earlier, which is a thing no reader could see and no writer
-// intended: two of them is two engines disagreeing about what this document
-// was expanded under, and there is no answer to pick.
-func (d *Document) checkOneRegistry() {
-	if annot.CountRegistry(d.Nodes, d.Text, d.Root) <= 1 {
-		return
-	}
-	var found []string
+// RegistryCount is how many registry comments the document carries. One is
+// the only right answer for a document nome produced; SPEC §2.0.1 makes two
+// an error. Exposed so a caller can check rather than trust.
+func (d *Document) RegistryCount() int {
+	return int(annot.CountRegistry(d.Nodes, d.Text, d.Root))
+}
+
+// registryComments is every `nome:registry` comment under the root, in
+// document order.
+func (d *Document) registryComments() []int32 {
+	var out []int32
 	for c := dom.FirstChild(d.Nodes, d.Root); c >= 0; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
 		if annot.RegistryComment(d.Nodes, d.Text, c) == 1 {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// takeRecord reads what the DOCUMENT recorded it was expanded under, and
+// then takes that comment out so the engine's own is the only one left.
+//
+// THE ENGINE PREPENDED ITS OWN, so the first comment here is nome's and not
+// the document's -- and reading the first was the bug: `was` came back equal
+// to `reg`, every token matched itself, and the staleness rule could never
+// fire through `Expand`. The whole of SPEC §2.0.1 was inert.
+//
+// AND THE RECORD IS REPLACED RATHER THAN JOINED. SPEC says a document
+// carries one registry comment; the engine's is the current truth, so the
+// document's is read for `was`, kept for the `:defined` union, and detached.
+// Leaving both would make every re-expansion produce a document SPEC calls
+// an error -- which is what this engine did for one commit.
+func (d *Document) takeRecord(prepended bool) {
+	regs := d.registryComments()
+	own := regs
+	if prepended && len(own) > 0 {
+		own = own[1:]
+	}
+	if len(own) > 1 {
+		var found []string
+		for _, c := range own {
 			found = append(found, "<!--"+
 				d.text(annot.CommentAt(d.Nodes, c),
 					annot.CommentLen(d.Nodes, c))+"-->")
 		}
+		panic("this document carries " + strconv.Itoa(len(found)) +
+			" registry comments and a document may carry one: " +
+			strings.Join(found, " and ") +
+			". Two of them is two engines disagreeing about what the " +
+			"document was expanded under, and nome refuses rather " +
+			"than taking whichever was written first.")
 	}
-	panic("this document carries " + strconv.Itoa(len(found)) +
-		" registry comments and a document may carry one: " +
-		strings.Join(found, " and ") +
-		". Two of them is two engines disagreeing about what the " +
-		"document was expanded under, and nome refuses rather than " +
-		"taking whichever was written first.")
+	d.was = port.NewCells()
+	if len(own) == 0 {
+		return
+	}
+	c := own[0]
+	at := annot.CommentAt(d.Nodes, c)
+	span := annot.CommentLen(d.Nodes, c)
+	annot.ReadRegistry(d.was, port.NewCells(), d.Text,
+		annot.PayloadAt(d.Text, at, span), annot.PayloadLen(span))
+	if prepended {
+		dom.Detach(d.Nodes, c)
+	}
 }
 
 // runFixpoint steps the driver until it says there is nothing waiting.
@@ -404,7 +485,8 @@ func (e *Engine) runFixpoint(d *Document) {
 	was := d.recordedRegistry()
 	state := port.NewCells()
 	expand.XdInit(state, d.Root)
-	r := &run{e: e, reg: reg, was: was, state: state}
+	r := &run{e: e, reg: reg, was: was, state: state,
+		recorded: map[string]bool{}}
 	d.run = r
 	defer func() { d.run = nil }()
 	for {

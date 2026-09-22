@@ -1387,6 +1387,55 @@ func main() {
 		fmt.Sprint(strings.Contains(twoSaid, "x-card"),
 			strings.Contains(twoSaid, "x-tabs")), "true true")
 
+	// --- STALENESS END TO END, which SPEC §2.0.1 is entirely about and
+	// --- which nothing had ever asked the assembled engine.
+	//
+	// `bb annot` gates `decide`'s table against registries it builds
+	// itself, and the engine gate had no row at the seam -- so `Expand`
+	// prepending its own registry comment, and `was` then being read back
+	// from THAT rather than from the document's, went unnoticed. The
+	// token matched itself and nothing was ever stale.
+	preExpanded := func(tok string) string {
+		return `<!--nome:registry x-card` + tok + `--><html><body>` +
+			`<x-card id=c><!--nome:expanded-->OLD</x-card></body></html>`
+	}
+	staleWith := func(recorded, registered string) string {
+		cfg := nomeapi.NewConfig()
+		fn := func(c *nomeapi.Context) nomeapi.Answer {
+			return nomeapi.Answer{Children: "NEW"}
+		}
+		if registered == "" {
+			cfg.Expander("x-card", fn)
+		} else {
+			cfg.Expander("x-card", fn, registered)
+		}
+		doc := nomeapi.New(cfg).Expand(preExpanded(recorded))
+		return strings.TrimSpace(doc.ChildText(byID(doc, "c")))
+	}
+	check("a document whose recorded token matches is not re-expanded",
+		staleWith("@v1", "v1"), "OLD")
+	check("and one whose token differs is",
+		staleWith("@v1", "v2"), "NEW")
+	// NO TOKEN IS ITSELF A TOKEN VALUE (SPEC §2.0.1), so it cannot equal
+	// one -- both directions.
+	check("a recorded no-token against a registered token is stale",
+		staleWith("", "v1"), "NEW")
+	check("and a recorded token against a registered no-token is too",
+		staleWith("@v1", ""), "NEW")
+
+	// AND THE DOCUMENT COMES OUT WITH ONE RECORD, not two. The engine's
+	// replaces the document's rather than sitting in front of it --
+	// leaving both would make every re-expansion produce a document SPEC
+	// calls an error.
+	cfgRec := nomeapi.NewConfig()
+	cfgRec.Expander("x-card", func(c *nomeapi.Context) nomeapi.Answer {
+		return nomeapi.Answer{Children: "NEW"}
+	}, "v2")
+	dRec := nomeapi.New(cfgRec).Expand(preExpanded("@v1"))
+	check("the engine's record replaces the document's, and there is one",
+		fmt.Sprintf("%d %s", dRec.RegistryCount(), dRec.RegistryComment()),
+		"1 nome:registry x-card@v2")
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
