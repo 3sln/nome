@@ -43,6 +43,9 @@ pub fn sc_metrics() -> i32 {
 pub fn sc_font() -> i32 {
     return 11;
 }
+pub fn sc_face() -> i32 {
+    return 12;
+}
 pub fn bn_begin(mut s: &mut String, sections: i32) -> i32 {
     // The header. The section count is written even though a reader
     // could count them, because a reader that knows how many can say

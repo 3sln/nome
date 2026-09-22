@@ -64,6 +64,10 @@ func ScFont() int32 {
 	return 11
 }
 
+func ScFace() int32 {
+	return 12
+}
+
 func BnBegin(s *strings.Builder, sections int32) int32 {
 	// The header. The section count is written even though a reader
 	// could count them, because a reader that knows how many can say

@@ -846,6 +846,47 @@ func main() {
 		fmt.Sprintf("%d %s", fcalls["https://example.org/f/a.ttf"], faces(d)),
 		"1 One 1000 sfnt | Two 1000 sfnt")
 
+	// A FACE TRAVELS WITH THE DOCUMENT, which SPEC §5 asks for so that a
+	// serialized document renders on a machine that does not have the
+	// font -- and re-deriving one would mean fetching its `src` again,
+	// which is exactly what that machine may not be able to do.
+	//
+	// The bytes are summed rather than compared whole because what is
+	// under test is that they ARRIVED, and a sum that matches on the
+	// wrong bytes is a narrower accident than a length that matches.
+	sumOf := func(doc *nomeapi.Document, i int) string {
+		b := doc.FaceBytes(i)
+		sum := 0
+		for _, by := range b {
+			sum = sum*31 + int(by)
+		}
+		return fmt.Sprintf("%d/%d", len(b), sum)
+	}
+	d = engF.Expand(`<html><head><style>` +
+		`@font-face { font-family: One; src: url(a.ttf) }` +
+		`@font-face { font-family: Two; src: url(half.ttf) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engF)
+	fText := d.Marshal()
+	fBack, fErr := nomeapi.Unmarshal(fText)
+	if fErr != nil {
+		check("a face survives the round trip", fErr.Error(), "no error")
+	} else {
+		// THE FACE LIST IS COMPARED AGAINST THE ORIGINAL'S and not
+		// against a re-serialization: two bundles that both dropped
+		// every face would agree with each other.
+		check("a face survives the round trip",
+			faces(fBack), faces(d))
+		check("and so do its bytes",
+			sumOf(fBack, 0)+" "+sumOf(fBack, 1),
+			sumOf(d, 0)+" "+sumOf(d, 1))
+		// And the faces are really there, so that an engine which made
+		// none could not pass the two rows above by agreeing with
+		// itself about nothing.
+		check("and there were two of them to survive",
+			fmt.Sprintf("%d %d", d.FaceCount(), fBack.FaceCount()), "2 2")
+	}
+
 	// `font-display` IS INERT, and these rows are what "degenerate" means
 	// stated as something that can be measured rather than asserted. All
 	// five values name points on a TIMELINE -- a block period, a swap

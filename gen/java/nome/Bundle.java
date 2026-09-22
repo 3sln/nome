@@ -46,6 +46,9 @@ public final class Bundle {
     public static int scFont() {
         return 11;
     }
+    public static int scFace() {
+        return 12;
+    }
     public static int bnBegin(StringBuilder s, int sections) {
         // The header. The section count is written even though a reader
         // could count them, because a reader that knows how many can say

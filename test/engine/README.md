@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 92 checks.
+`bb engine` exits non-zero on any failure. 95 checks.
 
 ## The resolve phase
 
@@ -207,6 +207,33 @@ and a kind.
 The fixtures are the smallest PNG and JPEG with a readable header — a
 signature and an IHDR, a SOI and a frame — because what is under test is the
 reader's arithmetic and a real picture would only add bytes nothing looks at.
+
+### A face travels with the document
+
+SPEC §5 asks for it so that a serialized document renders on a machine that
+does not have the font — and re-deriving a face would mean fetching its `src`
+again, which is exactly what that machine may not be able to do. So the bytes
+are restored rather than re-derived, and beside them travels what the **rule**
+said: the family it was declared under and the container it arrived in.
+Neither half is in the other. A font names itself in `name` and a page may
+declare it under any family it likes; the container is unwrapped by the time
+the bytes are here and is unrecoverable from them.
+
+`sc-metrics` is deliberately *not* written. Every number in it is derivable
+from the bytes beside it, and a bundle that carried both could contradict
+itself.
+
+| case | what it says |
+| --- | --- |
+| `a face survives the round trip` | family, units-per-em and container |
+| `and so do its bytes` | length and a rolling sum |
+| `and there were two of them to survive` | |
+
+The face list is compared against the **original's**, not against a
+re-serialization: two bundles that both dropped every face would agree with
+each other perfectly. The third row is there for the same reason — an engine
+that made no faces at all would satisfy the first two by agreeing with itself
+about nothing. Dropping the face sections from `Marshal` reddens all three.
 
 ### `font-display`, which is inert
 

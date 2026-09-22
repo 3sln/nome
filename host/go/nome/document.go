@@ -12,26 +12,26 @@ import (
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/custom"
+	"nome/docurl"
 	"nome/dom"
+	"nome/expand"
 	"nome/fontface"
 	"nome/imageset"
-	"nome/docurl"
-	"nome/expand"
-	"nome/layers"
 	"nome/jpeg"
+	"nome/layers"
 	"nome/media"
 	"nome/metrics"
 	"nome/pngread"
 	"nome/port"
 	"nome/propname"
 	"nome/resources"
-	"nome/url"
 	"nome/sheet"
-	"nome/supports"
 	"nome/shorthand"
 	"nome/slots"
 	"nome/srcset"
+	"nome/supports"
 	"nome/tree"
+	"nome/url"
 	"nome/values"
 	"nome/woff"
 )
@@ -54,8 +54,8 @@ type Document struct {
 	// `computed/sv-agree` compares the indexed answers against.
 	styleIndex *port.Cells
 	cnames     *port.Cells
-	ctext  *port.Cells
-	lys map[int32]*port.Cells
+	ctext      *port.Cells
+	lys        map[int32]*port.Cells
 	// lyText is where a layer's NAME is copied, per origin -- and it has to
 	// be per origin rather than per sheet, because `@layer a` in two sheets
 	// of one origin is ONE layer (D199). A fresh arena per sheet made them
@@ -92,7 +92,7 @@ type Document struct {
 	// URL unwrap it once.
 	faces     []*Face
 	faceByURL map[string]*Face
-	cfg    *Config
+	cfg       *Config
 }
 
 // A Sheet is one stylesheet, with the arenas that hold it. They travel
@@ -220,9 +220,9 @@ func (e *Engine) Expand(source string) *Document {
 		Text: port.NewCells(), SlotOf: port.NewCells(),
 		style: port.NewCells(), styleIndex: port.NewCells(),
 		cnames: port.NewCells(),
-		ctext: port.NewCells(), cfg: e.cfg,
+		ctext:  port.NewCells(), cfg: e.cfg,
 		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
-		ords: map[int32]*port.Cells{},
+		ords:   map[int32]*port.Cells{},
 		images: map[int32]*Image{}, imgByURL: map[string]*Image{},
 		imgDensity: map[int32]int32{},
 		cssImages:  map[imgKey]*Image{},
@@ -1788,7 +1788,7 @@ func (s *Sheet) declText(decl int32) string {
 // value that four targets can be handed and compared on.
 func (d *Document) Marshal() string {
 	var sb strings.Builder
-	sections := 4 + 5*len(d.sheets)
+	sections := 4 + 5*len(d.sheets) + 2*len(d.faces)
 	bundle.BnBegin(&sb, int32(sections))
 	bundle.BnSection(&sb, bundle.ScNodes(), d.Nodes)
 	bundle.BnSection(&sb, bundle.ScAttrs(), d.Attrs)
@@ -1807,7 +1807,65 @@ func (d *Document) Marshal() string {
 		bundle.BnSection(&sb, bundle.ScDecls(), s.Decls)
 		bundle.BnSection(&sb, bundle.ScSels(), s.Sels)
 	}
+	// AND EACH FACE'S TWO, together and in order for the same reason. What
+	// the RULE said travels beside the bytes because neither half is in
+	// the other: a font names itself in `name` and a page may declare it
+	// under any family it likes, and the container is unwrapped by the
+	// time the bytes are here.
+	//
+	// THE STRINGS TRAVEL AS TEXT AND NOT AS CODES, so there is no enum for
+	// two languages to agree about -- a bundle that spelled "woff" as a
+	// number would need that number written down in a third place.
+	for _, f := range d.faces {
+		bundle.BnSection(&sb, bundle.ScFace(), faceHead(f))
+		fb := port.NewCells()
+		for _, by := range f.Sfnt {
+			port.CellsPush(fb, int32(by))
+		}
+		bundle.BnSection(&sb, bundle.ScFont(), fb)
+	}
 	return sb.String()
+}
+
+// faceHead is a face's family and container as one arena: each string a
+// length and then its bytes, so the section describes itself.
+func faceHead(f *Face) *port.Cells {
+	c := port.NewCells()
+	for _, s := range []string{f.Family, f.Kind} {
+		port.CellsPush(c, int32(len(s)))
+		for _, by := range []byte(s) {
+			port.CellsPush(c, int32(by))
+		}
+	}
+	port.CellsPush(c, f.UnitsPerEm)
+	return c
+}
+
+// faceFromHead reads one back, or nil if the section is not one.
+func faceFromHead(c *port.Cells) *Face {
+	var out [2]string
+	at := int32(0)
+	for k := 0; k < 2; k++ {
+		if at >= port.CellsLen(c) {
+			return nil
+		}
+		n := port.CellsAt(c, at)
+		at++
+		if n < 0 || at+n > port.CellsLen(c) {
+			return nil
+		}
+		b := make([]byte, 0, n)
+		for i := int32(0); i < n; i++ {
+			b = append(b, byte(port.CellsAt(c, at+i)))
+		}
+		at += n
+		out[k] = string(b)
+	}
+	if at >= port.CellsLen(c) {
+		return nil
+	}
+	return &Face{Family: out[0], Kind: out[1],
+		UnitsPerEm: port.CellsAt(c, at)}
 }
 
 // Unmarshal reads one back. The arenas are restored exactly; what a host port
@@ -1830,7 +1888,7 @@ func Unmarshal(text string) (*Document, error) {
 		Text: port.NewCells(), SlotOf: port.NewCells(),
 		style: port.NewCells(), styleIndex: port.NewCells(),
 		cnames: port.NewCells(),
-		ctext: port.NewCells(), cfg: NewConfig(),
+		ctext:  port.NewCells(), cfg: NewConfig(),
 		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
 		ords: map[int32]*port.Cells{},
 	}
@@ -1855,6 +1913,24 @@ func Unmarshal(text string) (*Document, error) {
 		bundle.BnLoad(s.Decls, in, bundle.ScDecls(), n)
 		bundle.BnLoad(s.Sels, in, bundle.ScSels(), n)
 		d.sheets = append(d.sheets, s)
+	}
+	// THE FACES ARE RESTORED RATHER THAN RE-DERIVED, which is SPEC §5's
+	// line read the other way: re-deriving one would mean FETCHING its
+	// `src` again, and the whole point of carrying the bytes is that the
+	// machine reading the bundle may not be able to.
+	for n := int32(0); n < bundle.BnCount(in, bundle.ScFace()); n++ {
+		head := port.NewCells()
+		bundle.BnLoad(head, in, bundle.ScFace(), n)
+		f := faceFromHead(head)
+		if f == nil {
+			return nil, errBadBundle
+		}
+		fb := port.NewCells()
+		bundle.BnLoad(fb, in, bundle.ScFont(), n)
+		for i := int32(0); i < port.CellsLen(fb); i++ {
+			f.Sfnt = append(f.Sfnt, byte(port.CellsAt(fb, i)))
+		}
+		d.faces = append(d.faces, f)
 	}
 	return d, nil
 }

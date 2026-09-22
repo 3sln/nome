@@ -66,6 +66,14 @@
 ;; travels so that a serialized document renders on a machine that does not
 ;; have the font installed.
 (defn ^:pub ^I32 sc-font [] (return 11))
+;; WHAT THE RULE SAID ABOUT THE FACE, which is not what the FONT says: the
+;; family name it was declared under and the container it arrived in. Neither
+;; is in the sfnt -- a font names itself in `name` and a page may declare it
+;; under any family it likes, and by the time the bytes are here the container
+;; has been unwrapped and is unrecoverable from them. `sc-metrics` is the
+;; other half and is NOT written: every number in it is derivable from the
+;; bytes beside it, and a bundle that carried both could contradict itself.
+(defn ^:pub ^I32 sc-face [] (return 12))
 
 ;; ------------------------------------------------------------- writing
 
