@@ -50,7 +50,7 @@ func CdMark(applies *port.Cells, rules *port.Cells, b []byte, toks *port.Cells, 
 			}
 		}
 		port.CellsSet(applies, r, ok)
-		r = nextInTree(rules, r)
+		r = sheet.NextInTree(rules, r)
 	}
 	return n
 }
@@ -77,23 +77,6 @@ func conditionHolds(rules *port.Cells, b []byte, toks *port.Cells, prog *port.Ce
 		return got
 	}
 	return 1
-}
-
-func nextInTree(rules *port.Cells, r int32) int32 {
-	// Document order, the same walk the cascade uses. See D198.
-	var kid int32 = sheet.RuleAt(rules, r, sheet.RfFirstKid())
-	if kid >= 0 {
-		return kid
-	}
-	var up int32 = r
-	for up >= 0 {
-		var nx int32 = sheet.RuleAt(rules, up, sheet.RfNext())
-		if nx >= 0 {
-			return nx
-		}
-		up = sheet.RuleAt(rules, up, sheet.RfParent())
-	}
-	return -1
 }
 
 func CdApplies(applies *port.Cells, r int32) int32 {

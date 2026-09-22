@@ -340,7 +340,7 @@ func LyScan(ly *port.Cells, text *port.Cells, owner *port.Cells, rules *port.Cel
 			}
 		}
 		port.CellsSet(owner, r, mine)
-		r = nextInTree(rules, r)
+		r = sheet.NextInTree(rules, r)
 	}
 	return n
 }
@@ -361,23 +361,6 @@ func hasBlock(toks *port.Cells, end int32) int32 {
 		return 1
 	}
 	return 0
-}
-
-func nextInTree(rules *port.Cells, r int32) int32 {
-	// Document order, the same walk the cascade uses. See D198.
-	var kid int32 = sheet.RuleAt(rules, r, sheet.RfFirstKid())
-	if kid >= 0 {
-		return kid
-	}
-	var up int32 = r
-	for up >= 0 {
-		var nx int32 = sheet.RuleAt(rules, up, sheet.RfNext())
-		if nx >= 0 {
-			return nx
-		}
-		up = sheet.RuleAt(rules, up, sheet.RfParent())
-	}
-	return -1
 }
 
 func Probe(ly *port.Cells, text *port.Cells, ord *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, jobs *port.Cells, ev *port.Cells, stack *port.Cells, owner *port.Cells, b []byte, toks *port.Cells) int32 {

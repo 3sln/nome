@@ -33,7 +33,7 @@
                                     name-cp name-next]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-next rf-parent
                                 rf-first-kid rf-name rf-prelude rf-prelude-end
-                                rk-at at-is-layer build]]
+                                rk-at at-is-layer build next-in-tree]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -47,7 +47,6 @@
 (declarefn ly-add)
 (declarefn read-path)
 (declarefn has-block)
-(declarefn next-in-tree)
 
 ;; ------------------------------------------------------------- the records
 ;;
@@ -376,18 +375,6 @@
     (return 1))
   (return 0))
 
-(defn ^I32 next-in-tree [^Cells rules ^I32 r]
-  (comment "Document order, the same walk the cascade uses. See D198.")
-  (let [^I32 kid (rule-at rules r (rf-first-kid))]
-    (if (>= kid 0)
-      (return kid))
-    (let [^:mut ^I32 up r]
-      (while (>= up 0)
-        (do (let [^I32 nx (rule-at rules up (rf-next))]
-              (if (>= nx 0)
-                (return nx))
-              (set up (rule-at rules up (rf-parent)))))))
-    (return -1)))
 
 ;; ------------------------------------------------------------- the probe
 

@@ -24,13 +24,28 @@ public static class Custom {
         return 0;
     }
     public static int CnStride() {
-        return 2;
+        return 7;
     }
     public static int NfAt() {
         return 0;
     }
     public static int NfSpan() {
         return 1;
+    }
+    public static int NfInherits() {
+        return 2;
+    }
+    public static int NfInitAt() {
+        return 3;
+    }
+    public static int NfInitSpan() {
+        return 4;
+    }
+    public static int NfSyntaxAt() {
+        return 5;
+    }
+    public static int NfSyntaxSpan() {
+        return 6;
     }
     public static int CnCount(nome.Port.Cells names) {
         return nome.Port.CellsLen(names) / CnStride();
@@ -90,6 +105,11 @@ public static class Custom {
         }
         nome.Port.CellsPush(names, at);
         nome.Port.CellsPush(names, k);
+        nome.Port.CellsPush(names, -1);
+        nome.Port.CellsPush(names, -1);
+        nome.Port.CellsPush(names, -1);
+        nome.Port.CellsPush(names, -1);
+        nome.Port.CellsPush(names, -1);
         return i;
     }
     public static int CpScan(nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells decls, nome.Port.Cells rules, byte[] b, nome.Port.Cells toks) {
@@ -123,6 +143,455 @@ public static class Custom {
             r += 1;
         }
         return keyed;
+    }
+    internal static int WdProperty(int k) {
+        if (k == 0) {
+            return 112;
+        }
+        if (k == 1) {
+            return 114;
+        }
+        if (k == 2) {
+            return 111;
+        }
+        if (k == 3) {
+            return 112;
+        }
+        if (k == 4) {
+            return 101;
+        }
+        if (k == 5) {
+            return 114;
+        }
+        if (k == 6) {
+            return 116;
+        }
+        return 121;
+    }
+    internal static int WdSyntax(int k) {
+        if (k == 0) {
+            return 115;
+        }
+        if (k == 1) {
+            return 121;
+        }
+        if (k == 2) {
+            return 110;
+        }
+        if (k == 3) {
+            return 116;
+        }
+        if (k == 4) {
+            return 97;
+        }
+        return 120;
+    }
+    internal static int WdInitialvalue(int k) {
+        if (k == 0) {
+            return 105;
+        }
+        if (k == 1) {
+            return 110;
+        }
+        if (k == 2) {
+            return 105;
+        }
+        if (k == 3) {
+            return 116;
+        }
+        if (k == 4) {
+            return 105;
+        }
+        if (k == 5) {
+            return 97;
+        }
+        if (k == 6) {
+            return 108;
+        }
+        if (k == 7) {
+            return 45;
+        }
+        if (k == 8) {
+            return 118;
+        }
+        if (k == 9) {
+            return 97;
+        }
+        if (k == 10) {
+            return 108;
+        }
+        if (k == 11) {
+            return 117;
+        }
+        return 101;
+    }
+    internal static int WdInherits(int k) {
+        if (k == 0) {
+            return 105;
+        }
+        if (k == 1) {
+            return 110;
+        }
+        if (k == 2) {
+            return 104;
+        }
+        if (k == 3) {
+            return 101;
+        }
+        if (k == 4) {
+            return 114;
+        }
+        if (k == 5) {
+            return 105;
+        }
+        if (k == 6) {
+            return 116;
+        }
+        return 115;
+    }
+    internal static int WdTruth(int k) {
+        if (k == 0) {
+            return 116;
+        }
+        if (k == 1) {
+            return 114;
+        }
+        if (k == 2) {
+            return 117;
+        }
+        return 101;
+    }
+    internal static int WdFalsehood(int k) {
+        if (k == 0) {
+            return 102;
+        }
+        if (k == 1) {
+            return 97;
+        }
+        if (k == 2) {
+            return 108;
+        }
+        if (k == 3) {
+            return 115;
+        }
+        return 101;
+    }
+    internal static int WordByte(int which, int k) {
+        // The words `@property` is spelled with.
+        if (which == 0) {
+            return WdProperty(k);
+        }
+        if (which == 1) {
+            return WdSyntax(k);
+        }
+        if (which == 2) {
+            return WdInitialvalue(k);
+        }
+        if (which == 3) {
+            return WdInherits(k);
+        }
+        if (which == 4) {
+            return WdTruth(k);
+        }
+        return WdFalsehood(k);
+    }
+    internal static int WordLen(int which) {
+        if (which == 0) {
+            return 8;
+        }
+        if (which == 1) {
+            return 6;
+        }
+        if (which == 2) {
+            return 13;
+        }
+        if (which == 3) {
+            return 8;
+        }
+        if (which == 4) {
+            return 4;
+        }
+        return 5;
+    }
+    internal static int SpanIs(byte[] b, int at, int end, int which) {
+        // A decoded name against one of them, ASCII-folded -- an at-rule
+        // name and a descriptor name are both case-insensitive, unlike the
+        // custom property name in the prelude.
+        int size = WordLen(which);
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= size) {
+                return 0;
+            }
+            if (Fold(Csstokens.NameCp(b, j, end)) != WordByte(which, k)) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            k += 1;
+        }
+        if (k != size) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int TokIs(byte[] b, nome.Port.Cells toks, int t, int which) {
+        // Is the IDENT token at `t` that word?
+        if (nome.Port.CellsAt(toks, t) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(toks, t + 1);
+        return SpanIs(b, at, at + nome.Port.CellsAt(toks, t + 2), which);
+    }
+    internal static int AtIsProperty(byte[] b, nome.Port.Cells toks, int i) {
+        // Is the at-keyword at token `i` `@property`?
+        // 
+        // AN AT-KEYWORD'S NAME IS ITS SPAN LESS THE `@`, which is the one
+        // thing that made the first draft of this find nothing at all: an
+        // at-rule's name token is not an IDENT and its first code point is
+        // the `@`. Decoded from the second, because `@\70 roperty` is
+        // `@property`.
+        int at = nome.Port.CellsAt(toks, i + 1) + 1;
+        int end = nome.Port.CellsAt(toks, i + 1) + nome.Port.CellsAt(toks, i + 2);
+        return SpanIs(b, at, end, 0);
+    }
+    internal static int OnlyIdent(nome.Port.Cells toks, int from, int to) {
+        // The one non-whitespace token in a range, or -1 when there is
+        // more than one or none.
+        int i = from;
+        int first = -1;
+        int count = 0;
+        while (i < to) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k != Csstokens.CtWhitespace()) {
+                if (k != Csstokens.CtComment()) {
+                    if (first < 0) {
+                        first = i;
+                    }
+                    count += 1;
+                }
+            }
+            i += 3;
+        }
+        if (count != 1) {
+            return -1;
+        }
+        return first;
+    }
+    internal static int CopyRun(nome.Port.Cells text, byte[] b, int at, int end) {
+        // A run of source into the registry's own text, BYTE BY BYTE. The
+        // registry outlives the sheet whose bytes held it, which is the
+        // same reason `cn-intern` copies a name -- but a name is copied
+        // code point by code point through `name-cp`, because a name may
+        // carry escapes and has to compare equal to one that does not,
+        // and THAT DECODER IS FOR NAMES. A descriptor's value is arbitrary
+        // CSS text with spaces and punctuation in it, so it is copied as
+        // the bytes it is and handed back to a caller that tokenizes it
+        // again.
+        int j = at;
+        while (j < end) {
+            nome.Port.CellsPush(text, nome.Port.BlobU8(b, j));
+            j += 1;
+        }
+        return end - at;
+    }
+    public static int CpRegister(nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells rules, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks) {
+        // Every `@property` rule of one sheet, registered. Answers how
+        // many registered.
+        // 
+        // IN DOCUMENT ORDER, because registering a name twice is LATER
+        // WINS and an at-rule's body is numbered in the arena after rules
+        // that come later in the source -- the same trap `ly-scan`
+        // records. `sheet/next-in-tree` is the walk.
+        int n = Sheet.RuleCount(rules);
+        if (n <= 0) {
+            return 0;
+        }
+        int r = Sheet.RuleAt(rules, 0, Sheet.RfFirstKid());
+        int done = 0;
+        while (r >= 0) {
+            if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkAt()) {
+                if (AtIsProperty(b, toks, Sheet.RuleAt(rules, r, Sheet.RfName())) == 1) {
+                    done += OneRule(names, text, rules, decls, b, toks, r);
+                }
+            }
+            r = Sheet.NextInTree(rules, r);
+        }
+        return done;
+    }
+    internal static int OneRule(nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells rules, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks, int r) {
+        // One `@property` rule. Answers 1 when it registered.
+        // 
+        // THE PRELUDE IS ONE DASHED IDENT AND NOTHING ELSE. `@property
+        // --a, --b` registers neither: the rule takes one name, and a
+        // prelude that is not one name is a rule that is invalid rather
+        // than a rule that registers what it can.
+        int t = OnlyIdent(toks, Sheet.RuleAt(rules, r, Sheet.RfPrelude()), Sheet.RuleAt(rules, r, Sheet.RfPreludeEnd()));
+        if (t < 0) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(toks, t) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        if (Propname.Dashed(b, toks, t) != 1) {
+            return 0;
+        }
+        // THE THREE DESCRIPTORS, LAST ONE OF EACH WINNING, which is the
+        // ordinary rule for a descriptor block.
+        int syn = -1;
+        int init = -1;
+        int inh = -1;
+        int d = Sheet.RuleAt(rules, r, Sheet.RfFirstDecl());
+        while (d >= 0) {
+            int nm = Sheet.DeclAt(decls, d, Sheet.DfName());
+            if (TokIs(b, toks, nm, 1) == 1) {
+                syn = d;
+            }
+            if (TokIs(b, toks, nm, 2) == 1) {
+                init = d;
+            }
+            if (TokIs(b, toks, nm, 3) == 1) {
+                inh = d;
+            }
+            d = Sheet.DeclAt(decls, d, Sheet.DfNext());
+        }
+        if (syn < 0) {
+            return 0;
+        }
+        if (inh < 0) {
+            return 0;
+        }
+        int flag = InheritsOf(b, toks, decls, inh);
+        if (flag < 0) {
+            return 0;
+        }
+        int sa = Sheet.DeclAt(decls, syn, Sheet.DfValue());
+        int se = Sheet.DeclAt(decls, syn, Sheet.DfValueEnd());
+        int st = OnlyIdent(toks, sa, se);
+        if (st < 0) {
+            return 0;
+        }
+        // A `syntax` DESCRIPTOR IS A STRING, always: the
+        // universal one is `"*"` and not a bare asterisk.
+        if (nome.Port.CellsAt(toks, st) != Csstokens.CtString()) {
+            return 0;
+        }
+        if (init < 0) {
+            if (Universal(b, toks, st) != 1) {
+                return 0;
+            }
+        }
+        int i = CnIntern(names, text, b, nome.Port.CellsAt(toks, t + 1), nome.Port.CellsAt(toks, t + 1) + nome.Port.CellsAt(toks, t + 2));
+        int row = i * CnStride();
+        nome.Port.CellsSet(names, row + NfInherits(), flag);
+        int syat = nome.Port.CellsLen(text);
+        int synN = CopyRun(text, b, nome.Port.CellsAt(toks, st + 1), nome.Port.CellsAt(toks, st + 1) + nome.Port.CellsAt(toks, st + 2));
+        nome.Port.CellsSet(names, row + NfSyntaxAt(), syat);
+        nome.Port.CellsSet(names, row + NfSyntaxSpan(), synN);
+        if (init < 0) {
+            nome.Port.CellsSet(names, row + NfInitAt(), -1);
+            nome.Port.CellsSet(names, row + NfInitSpan(), -1);
+        } else {
+            int ia = nome.Port.CellsLen(text);
+            int inN = CopyRun(text, b, ValueAt(toks, decls, init), ValueEndAt(toks, decls, init));
+            nome.Port.CellsSet(names, row + NfInitAt(), ia);
+            nome.Port.CellsSet(names, row + NfInitSpan(), inN);
+        }
+        return 1;
+    }
+    internal static int InheritsOf(byte[] b, nome.Port.Cells toks, nome.Port.Cells decls, int d) {
+        // The `inherits` descriptor: 1, 0, or -1 for anything else --
+        // which makes the whole rule invalid, because the descriptor is
+        // required and a value it does not take is not a value it has.
+        int t = OnlyIdent(toks, Sheet.DeclAt(decls, d, Sheet.DfValue()), Sheet.DeclAt(decls, d, Sheet.DfValueEnd()));
+        if (t < 0) {
+            return -1;
+        }
+        if (TokIs(b, toks, t, 4) == 1) {
+            return 1;
+        }
+        if (TokIs(b, toks, t, 5) == 1) {
+            return 0;
+        }
+        return -1;
+    }
+    internal static int Universal(byte[] b, nome.Port.Cells toks, int st) {
+        // Is this string `*`? The universal syntax is the one case
+        // `initial-value` may be left out, because every value matches it
+        // and there is nothing to be initial FOR.
+        // 
+        // THE QUOTES ARE PART OF THE TOKEN, so the content is the span
+        // less two -- and a string of exactly one asterisk is three bytes
+        // long.
+        if (nome.Port.CellsAt(toks, st + 2) != 3) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, nome.Port.CellsAt(toks, st + 1) + 1) != 42) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int ValueAt(nome.Port.Cells toks, nome.Port.Cells decls, int d) {
+        // The first byte of a declaration's value, LEADING WHITESPACE
+        // SKIPPED -- the range starts at the token after the colon, which
+        // is the space.
+        int from = Sheet.DeclAt(decls, d, Sheet.DfValue());
+        int to = Sheet.DeclAt(decls, d, Sheet.DfValueEnd());
+        int i = from;
+        while (i < to) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k != Csstokens.CtWhitespace()) {
+                if (k != Csstokens.CtComment()) {
+                    return nome.Port.CellsAt(toks, i + 1);
+                }
+            }
+            i += 3;
+        }
+        return nome.Port.CellsAt(toks, from + 1);
+    }
+    internal static int ValueEndAt(nome.Port.Cells toks, nome.Port.Cells decls, int d) {
+        // And one past its last byte -- the FURTHEST end any of its tokens
+        // reaches.
+        // 
+        // THE FURTHEST AND NOT THE LAST, which is the whole of the
+        // difference and cost two runs of the gate to find: a dimension is
+        // emitted as THREE tokens over the same bytes -- the dimension
+        // itself, then its unit, then the integer marker over just the
+        // digits -- so `9px` ends with a token that reaches one byte in.
+        // Taking the last one read `9` where the value was `9px`, and a
+        // bare number is not a length, so the initial value it registered
+        // was refused by the very grammar check that was supposed to
+        // accept it.
+        int from = Sheet.DeclAt(decls, d, Sheet.DfValue());
+        int to = Sheet.DeclAt(decls, d, Sheet.DfValueEnd());
+        int i = from;
+        int end = nome.Port.CellsAt(toks, from + 1);
+        while (i < to) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k != Csstokens.CtWhitespace()) {
+                if (k != Csstokens.CtComment()) {
+                    int e = nome.Port.CellsAt(toks, i + 1) + nome.Port.CellsAt(toks, i + 2);
+                    if (e > end) {
+                        end = e;
+                    }
+                }
+            }
+            i += 3;
+        }
+        return end;
+    }
+    public static int CnInherits(nome.Port.Cells names, int key) {
+        // Whether the custom property with this KEY inherits: 1, 0, or -1
+        // for one no `@property` registered -- which CSS Variables says
+        // inherits, so a caller reads -1 as yes.
+        int i = CpIndex(key);
+        if (i < 0) {
+            return -1;
+        }
+        if (i >= CnCount(names)) {
+            return -1;
+        }
+        return CnAt(names, i, NfInherits());
     }
     public static int VarAt(byte[] b, nome.Port.Cells toks, int from, int to) {
         // The token index of the FIRST `var(` in a range, or -1.

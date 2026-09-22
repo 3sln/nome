@@ -32,7 +32,7 @@ func CpIsCustom(key int32) int32 {
 }
 
 func CnStride() int32 {
-	return 2
+	return 7
 }
 
 func NfAt() int32 {
@@ -41,6 +41,26 @@ func NfAt() int32 {
 
 func NfSpan() int32 {
 	return 1
+}
+
+func NfInherits() int32 {
+	return 2
+}
+
+func NfInitAt() int32 {
+	return 3
+}
+
+func NfInitSpan() int32 {
+	return 4
+}
+
+func NfSyntaxAt() int32 {
+	return 5
+}
+
+func NfSyntaxSpan() int32 {
+	return 6
 }
 
 func CnCount(names *port.Cells) int32 {
@@ -105,6 +125,11 @@ func CnIntern(names *port.Cells, text *port.Cells, b []byte, from int32, to int3
 	}
 	port.CellsPush(names, at)
 	port.CellsPush(names, k)
+	port.CellsPush(names, -1)
+	port.CellsPush(names, -1)
+	port.CellsPush(names, -1)
+	port.CellsPush(names, -1)
+	port.CellsPush(names, -1)
 	return i
 }
 
@@ -139,6 +164,475 @@ func CpScan(names *port.Cells, text *port.Cells, decls *port.Cells, rules *port.
 		r += 1
 	}
 	return keyed
+}
+
+func wdProperty(k int32) int32 {
+	if k == 0 {
+		return 112
+	}
+	if k == 1 {
+		return 114
+	}
+	if k == 2 {
+		return 111
+	}
+	if k == 3 {
+		return 112
+	}
+	if k == 4 {
+		return 101
+	}
+	if k == 5 {
+		return 114
+	}
+	if k == 6 {
+		return 116
+	}
+	return 121
+}
+
+func wdSyntax(k int32) int32 {
+	if k == 0 {
+		return 115
+	}
+	if k == 1 {
+		return 121
+	}
+	if k == 2 {
+		return 110
+	}
+	if k == 3 {
+		return 116
+	}
+	if k == 4 {
+		return 97
+	}
+	return 120
+}
+
+func wdInitialvalue(k int32) int32 {
+	if k == 0 {
+		return 105
+	}
+	if k == 1 {
+		return 110
+	}
+	if k == 2 {
+		return 105
+	}
+	if k == 3 {
+		return 116
+	}
+	if k == 4 {
+		return 105
+	}
+	if k == 5 {
+		return 97
+	}
+	if k == 6 {
+		return 108
+	}
+	if k == 7 {
+		return 45
+	}
+	if k == 8 {
+		return 118
+	}
+	if k == 9 {
+		return 97
+	}
+	if k == 10 {
+		return 108
+	}
+	if k == 11 {
+		return 117
+	}
+	return 101
+}
+
+func wdInherits(k int32) int32 {
+	if k == 0 {
+		return 105
+	}
+	if k == 1 {
+		return 110
+	}
+	if k == 2 {
+		return 104
+	}
+	if k == 3 {
+		return 101
+	}
+	if k == 4 {
+		return 114
+	}
+	if k == 5 {
+		return 105
+	}
+	if k == 6 {
+		return 116
+	}
+	return 115
+}
+
+func wdTruth(k int32) int32 {
+	if k == 0 {
+		return 116
+	}
+	if k == 1 {
+		return 114
+	}
+	if k == 2 {
+		return 117
+	}
+	return 101
+}
+
+func wdFalsehood(k int32) int32 {
+	if k == 0 {
+		return 102
+	}
+	if k == 1 {
+		return 97
+	}
+	if k == 2 {
+		return 108
+	}
+	if k == 3 {
+		return 115
+	}
+	return 101
+}
+
+func wordByte(which int32, k int32) int32 {
+	// The words `@property` is spelled with.
+	if which == 0 {
+		return wdProperty(k)
+	}
+	if which == 1 {
+		return wdSyntax(k)
+	}
+	if which == 2 {
+		return wdInitialvalue(k)
+	}
+	if which == 3 {
+		return wdInherits(k)
+	}
+	if which == 4 {
+		return wdTruth(k)
+	}
+	return wdFalsehood(k)
+}
+
+func wordLen(which int32) int32 {
+	if which == 0 {
+		return 8
+	}
+	if which == 1 {
+		return 6
+	}
+	if which == 2 {
+		return 13
+	}
+	if which == 3 {
+		return 8
+	}
+	if which == 4 {
+		return 4
+	}
+	return 5
+}
+
+func spanIs(b []byte, at int32, end int32, which int32) int32 {
+	// A decoded name against one of them, ASCII-folded -- an at-rule
+	// name and a descriptor name are both case-insensitive, unlike the
+	// custom property name in the prelude.
+	var size int32 = wordLen(which)
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= size {
+			return 0
+		}
+		if fold(csstokens.NameCp(b, j, end)) != wordByte(which, k) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k != size {
+		return 0
+	}
+	return 1
+}
+
+func tokIs(b []byte, toks *port.Cells, t int32, which int32) int32 {
+	// Is the IDENT token at `t` that word?
+	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+		return 0
+	}
+	var at int32 = port.CellsAt(toks, t+1)
+	return spanIs(b, at, at+port.CellsAt(toks, t+2), which)
+}
+
+func atIsProperty(b []byte, toks *port.Cells, i int32) int32 {
+	// Is the at-keyword at token `i` `@property`?
+	//
+	// AN AT-KEYWORD'S NAME IS ITS SPAN LESS THE `@`, which is the one
+	// thing that made the first draft of this find nothing at all: an
+	// at-rule's name token is not an IDENT and its first code point is
+	// the `@`. Decoded from the second, because `@\70 roperty` is
+	// `@property`.
+	var at int32 = port.CellsAt(toks, i+1) + 1
+	var end int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+	return spanIs(b, at, end, 0)
+}
+
+func onlyIdent(toks *port.Cells, from int32, to int32) int32 {
+	// The one non-whitespace token in a range, or -1 when there is
+	// more than one or none.
+	var i int32 = from
+	var first int32 = -1
+	var count int32 = 0
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				if first < 0 {
+					first = i
+				}
+				count += 1
+			}
+		}
+		i += 3
+	}
+	if count != 1 {
+		return -1
+	}
+	return first
+}
+
+func copyRun(text *port.Cells, b []byte, at int32, end int32) int32 {
+	// A run of source into the registry's own text, BYTE BY BYTE. The
+	// registry outlives the sheet whose bytes held it, which is the
+	// same reason `cn-intern` copies a name -- but a name is copied
+	// code point by code point through `name-cp`, because a name may
+	// carry escapes and has to compare equal to one that does not,
+	// and THAT DECODER IS FOR NAMES. A descriptor's value is arbitrary
+	// CSS text with spaces and punctuation in it, so it is copied as
+	// the bytes it is and handed back to a caller that tokenizes it
+	// again.
+	var j int32 = at
+	for j < end {
+		port.CellsPush(text, port.BlobU8(b, j))
+		j += 1
+	}
+	return end - at
+}
+
+func CpRegister(names *port.Cells, text *port.Cells, rules *port.Cells, decls *port.Cells, b []byte, toks *port.Cells) int32 {
+	// Every `@property` rule of one sheet, registered. Answers how
+	// many registered.
+	//
+	// IN DOCUMENT ORDER, because registering a name twice is LATER
+	// WINS and an at-rule's body is numbered in the arena after rules
+	// that come later in the source -- the same trap `ly-scan`
+	// records. `sheet/next-in-tree` is the walk.
+	var n int32 = sheet.RuleCount(rules)
+	if n <= 0 {
+		return 0
+	}
+	var r int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
+	var done int32 = 0
+	for r >= 0 {
+		if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt() {
+			if atIsProperty(b, toks, sheet.RuleAt(rules, r, sheet.RfName())) == 1 {
+				done += oneRule(names, text, rules, decls, b, toks, r)
+			}
+		}
+		r = sheet.NextInTree(rules, r)
+	}
+	return done
+}
+
+func oneRule(names *port.Cells, text *port.Cells, rules *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, r int32) int32 {
+	// One `@property` rule. Answers 1 when it registered.
+	//
+	// THE PRELUDE IS ONE DASHED IDENT AND NOTHING ELSE. `@property
+	// --a, --b` registers neither: the rule takes one name, and a
+	// prelude that is not one name is a rule that is invalid rather
+	// than a rule that registers what it can.
+	var t int32 = onlyIdent(toks, sheet.RuleAt(rules, r, sheet.RfPrelude()), sheet.RuleAt(rules, r, sheet.RfPreludeEnd()))
+	if t < 0 {
+		return 0
+	}
+	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+		return 0
+	}
+	if propname.Dashed(b, toks, t) != 1 {
+		return 0
+	}
+	// THE THREE DESCRIPTORS, LAST ONE OF EACH WINNING, which is the
+	// ordinary rule for a descriptor block.
+	var syn int32 = -1
+	var init int32 = -1
+	var inh int32 = -1
+	var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
+	for d >= 0 {
+		var nm int32 = sheet.DeclAt(decls, d, sheet.DfName())
+		if tokIs(b, toks, nm, 1) == 1 {
+			syn = d
+		}
+		if tokIs(b, toks, nm, 2) == 1 {
+			init = d
+		}
+		if tokIs(b, toks, nm, 3) == 1 {
+			inh = d
+		}
+		d = sheet.DeclAt(decls, d, sheet.DfNext())
+	}
+	if syn < 0 {
+		return 0
+	}
+	if inh < 0 {
+		return 0
+	}
+	var flag int32 = inheritsOf(b, toks, decls, inh)
+	if flag < 0 {
+		return 0
+	}
+	var sa int32 = sheet.DeclAt(decls, syn, sheet.DfValue())
+	var se int32 = sheet.DeclAt(decls, syn, sheet.DfValueEnd())
+	var st int32 = onlyIdent(toks, sa, se)
+	if st < 0 {
+		return 0
+	}
+	// A `syntax` DESCRIPTOR IS A STRING, always: the
+	// universal one is `"*"` and not a bare asterisk.
+	if port.CellsAt(toks, st) != csstokens.CtString() {
+		return 0
+	}
+	if init < 0 {
+		if universal(b, toks, st) != 1 {
+			return 0
+		}
+	}
+	var i int32 = CnIntern(names, text, b, port.CellsAt(toks, t+1), port.CellsAt(toks, t+1)+port.CellsAt(toks, t+2))
+	var row int32 = i * CnStride()
+	port.CellsSet(names, row+NfInherits(), flag)
+	var syat int32 = port.CellsLen(text)
+	var synN int32 = copyRun(text, b, port.CellsAt(toks, st+1), port.CellsAt(toks, st+1)+port.CellsAt(toks, st+2))
+	port.CellsSet(names, row+NfSyntaxAt(), syat)
+	port.CellsSet(names, row+NfSyntaxSpan(), synN)
+	if init < 0 {
+		port.CellsSet(names, row+NfInitAt(), -1)
+		port.CellsSet(names, row+NfInitSpan(), -1)
+	} else {
+		var ia int32 = port.CellsLen(text)
+		var inN int32 = copyRun(text, b, valueAt(toks, decls, init), valueEndAt(toks, decls, init))
+		port.CellsSet(names, row+NfInitAt(), ia)
+		port.CellsSet(names, row+NfInitSpan(), inN)
+	}
+	return 1
+}
+
+func inheritsOf(b []byte, toks *port.Cells, decls *port.Cells, d int32) int32 {
+	// The `inherits` descriptor: 1, 0, or -1 for anything else --
+	// which makes the whole rule invalid, because the descriptor is
+	// required and a value it does not take is not a value it has.
+	var t int32 = onlyIdent(toks, sheet.DeclAt(decls, d, sheet.DfValue()), sheet.DeclAt(decls, d, sheet.DfValueEnd()))
+	if t < 0 {
+		return -1
+	}
+	if tokIs(b, toks, t, 4) == 1 {
+		return 1
+	}
+	if tokIs(b, toks, t, 5) == 1 {
+		return 0
+	}
+	return -1
+}
+
+func universal(b []byte, toks *port.Cells, st int32) int32 {
+	// Is this string `*`? The universal syntax is the one case
+	// `initial-value` may be left out, because every value matches it
+	// and there is nothing to be initial FOR.
+	//
+	// THE QUOTES ARE PART OF THE TOKEN, so the content is the span
+	// less two -- and a string of exactly one asterisk is three bytes
+	// long.
+	if port.CellsAt(toks, st+2) != 3 {
+		return 0
+	}
+	if port.BlobU8(b, port.CellsAt(toks, st+1)+1) != 42 {
+		return 0
+	}
+	return 1
+}
+
+func valueAt(toks *port.Cells, decls *port.Cells, d int32) int32 {
+	// The first byte of a declaration's value, LEADING WHITESPACE
+	// SKIPPED -- the range starts at the token after the colon, which
+	// is the space.
+	var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+	var to int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
+	var i int32 = from
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				return port.CellsAt(toks, i+1)
+			}
+		}
+		i += 3
+	}
+	return port.CellsAt(toks, from+1)
+}
+
+func valueEndAt(toks *port.Cells, decls *port.Cells, d int32) int32 {
+	// And one past its last byte -- the FURTHEST end any of its tokens
+	// reaches.
+	//
+	// THE FURTHEST AND NOT THE LAST, which is the whole of the
+	// difference and cost two runs of the gate to find: a dimension is
+	// emitted as THREE tokens over the same bytes -- the dimension
+	// itself, then its unit, then the integer marker over just the
+	// digits -- so `9px` ends with a token that reaches one byte in.
+	// Taking the last one read `9` where the value was `9px`, and a
+	// bare number is not a length, so the initial value it registered
+	// was refused by the very grammar check that was supposed to
+	// accept it.
+	var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+	var to int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
+	var i int32 = from
+	var end int32 = port.CellsAt(toks, from+1)
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				var e int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+				if e > end {
+					end = e
+				}
+			}
+		}
+		i += 3
+	}
+	return end
+}
+
+func CnInherits(names *port.Cells, key int32) int32 {
+	// Whether the custom property with this KEY inherits: 1, 0, or -1
+	// for one no `@property` registered -- which CSS Variables says
+	// inherits, so a caller reads -1 as yes.
+	var i int32 = CpIndex(key)
+	if i < 0 {
+		return -1
+	}
+	if i >= CnCount(names) {
+		return -1
+	}
+	return CnAt(names, i, NfInherits())
 }
 
 func VarAt(b []byte, toks *port.Cells, from int32, to int32) int32 {

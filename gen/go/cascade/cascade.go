@@ -254,32 +254,9 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 				}
 			}
 		}
-		r = nextInTree(rules, r)
+		r = sheet.NextInTree(rules, r)
 	}
 	return added
-}
-
-func nextInTree(rules *port.Cells, r int32) int32 {
-	// The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order
-	// walk: the first child, else the next sibling, else the next
-	// sibling of the nearest ancestor that has one.
-	//
-	// THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent
-	// is -1 and rule 0 has no sibling -- so there is no depth limit
-	// here to get wrong, and no arena to size.
-	var kid int32 = sheet.RuleAt(rules, r, sheet.RfFirstKid())
-	if kid >= 0 {
-		return kid
-	}
-	var up int32 = r
-	for up >= 0 {
-		var nx int32 = sheet.RuleAt(rules, up, sheet.RfNext())
-		if nx >= 0 {
-			return nx
-		}
-		up = sheet.RuleAt(rules, up, sheet.RfParent())
-	}
-	return -1
 }
 
 func CcInline(cand *port.Cells, rules *port.Cells, decls *port.Cells, at int32, which int32, ctx int32) int32 {

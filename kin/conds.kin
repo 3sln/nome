@@ -25,13 +25,12 @@
                                cells-drop]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-next rf-parent
                                 rf-first-kid rf-name rf-prelude rf-prelude-end
-                                rk-at at-is-media at-is-supports]]
+                                rk-at at-is-media at-is-supports next-in-tree]]
             [nome.media :refer [parse-media matches]]
             [nome.supports :refer [supports-condition]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
-(declarefn next-in-tree)
 (declarefn condition-holds)
 
 (defn ^:pub ^I32 cd-mark [^:mut ^Cells applies ^Cells rules ^Blob b
@@ -112,18 +111,6 @@
             (return got))))
     (return 1)))
 
-(defn ^I32 next-in-tree [^Cells rules ^I32 r]
-  (comment "Document order, the same walk the cascade uses. See D198.")
-  (let [^I32 kid (rule-at rules r (rf-first-kid))]
-    (if (>= kid 0)
-      (return kid))
-    (let [^:mut ^I32 up r]
-      (while (>= up 0)
-        (do (let [^I32 nx (rule-at rules up (rf-next))]
-              (if (>= nx 0)
-                (return nx))
-              (set up (rule-at rules up (rf-parent)))))))
-    (return -1)))
 
 (defn ^:pub ^I32 cd-applies [^Cells applies ^I32 r]
   (comment "Does this rule apply? A rule past the end of the mark applies,")

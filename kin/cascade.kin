@@ -29,7 +29,7 @@
             [nome.sheet :refer [rule-count rule-at rf-kind rf-next rf-parent
                                 rf-first-kid rf-sel rf-sel-len
                                 rf-first-decl rk-style decl-at df-next
-                                df-important df-prop build-style]]
+                                df-important df-prop build-style next-in-tree]]
             [nome.conds :refer [cd-applies]]
             [nome.layers :refer [ly-unlayered ly-slot]]
             [nome.selectors :refer [match-complex selector-at selector-count
@@ -74,7 +74,6 @@
 (declarefn layer-term)
 (declarefn best-spec)
 (declarefn cc-beats)
-(declarefn next-in-tree)
 
 (defn ^I32 ctx-limit [] (return 1023))
 
@@ -264,24 +263,6 @@
             (set r (next-in-tree rules r)))))
     (return added)))
 
-(defn ^I32 next-in-tree [^Cells rules ^I32 r]
-  (comment "The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order")
-  (comment "walk: the first child, else the next sibling, else the next")
-  (comment "sibling of the nearest ancestor that has one.")
-  (comment "")
-  (comment "THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent")
-  (comment "is -1 and rule 0 has no sibling -- so there is no depth limit")
-  (comment "here to get wrong, and no arena to size.")
-  (let [^I32 kid (rule-at rules r (rf-first-kid))]
-    (if (>= kid 0)
-      (return kid))
-    (let [^:mut ^I32 up r]
-      (while (>= up 0)
-        (do (let [^I32 nx (rule-at rules up (rf-next))]
-              (if (>= nx 0)
-                (return nx))
-              (set up (rule-at rules up (rf-parent)))))))
-    (return -1)))
 
 (defn ^:pub ^I32 cc-inline [^:mut ^Cells cand ^Cells rules ^Cells decls
                            ^I32 at ^I32 which ^I32 ctx]

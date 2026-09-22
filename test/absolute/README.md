@@ -16,7 +16,7 @@ here as the wrong number.
   "on": "c", "vw": 51200, "vh": 38400, "want": { "width": "40.000px" } }
 ```
 
-`bb absolute` exits non-zero on any failure. 79 cases, 94 assertions.
+`bb absolute` exits non-zero on any failure. 82 cases, 97 assertions.
 
 The viewport is in **1/64 of a pixel**, which is the engine's unit throughout,
 so `51200` is 800px. Answers are printed to three decimal places — enough to
@@ -269,6 +269,9 @@ chain that every other `em` depends on.
 | `a var() with no fallback and no property is invalid too` | the same |
 | `a substituted value the property cannot take is unset` | the grammar re-check, whose rows are in `test/computed/README.md` |
 | `and on an inherited property that is the parent's computed value` | an invalid `font-size: var(--s)` takes the parent's 30px, so `1em` is 30px |
+| `a registered initial value computes to pixels` | `@property`'s `initial-value`, through the length path |
+| `and inherits: false keeps an ancestor's value out` | the registered flag reaching the cascade |
+| `while inherits: true lets it through` | and the same rule the other way |
 
 **Substitution is text surgery and it is the host's**, for the D190 reason: a
 `var()` in one sheet may name a custom property declared in another, so the

@@ -1432,6 +1432,57 @@
    "want": {
     "width": "30.000px"
    }
+  },
+  {
+   "name": "a registered initial value computes to pixels",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; inherits: true; initial-value: 12px } #c { width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "12.000px"
+   }
+  },
+  {
+   "name": "and inherits: false keeps an ancestor's value out",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; inherits: false; initial-value: 12px } #a { --w: 40px } #c { width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "12.000px"
+   }
+  },
+  {
+   "name": "while inherits: true lets it through",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; inherits: true; initial-value: 12px } #a { --w: 40px } #c { width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "40.000px"
+   }
   }
  ]
 }

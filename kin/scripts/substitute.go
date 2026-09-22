@@ -37,8 +37,17 @@ func substituter(style, styleIndex, nodes, cnames, ctext *port.Cells,
 ) func(el int32, src string, depth int) (string, bool) {
 	var substitute func(el int32, src string, depth int) (string, bool)
 	valueOf := func(el, row int32, depth int) (string, bool) {
-		r := computed.CvSpecified(style, styleIndex, nodes, el, row)
+		r := computed.CvSpecified(style, styleIndex, cnames, nodes, el, row)
 		if r < 0 {
+			// NOTHING DECLARED IT, WHICH IS NOT THE SAME AS NOTHING BEING
+			// THERE: a registered custom property has an `initial-value`
+			// and that is what a `var()` reads. Without a registration the
+			// initial value is the guaranteed-invalid one, which is what
+			// false means -- the fallback, or invalid at computed-value
+			// time.
+			if t, ok := registeredInitial(cnames, ctext, row); ok {
+				return t, true
+			}
 			return "", false
 		}
 		return substitute(computed.SvAt(style, r, computed.VfEl()),
@@ -103,6 +112,30 @@ func hasVar(src string) bool {
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, sb)
 	return custom.VarAt(sb, toks, 0, port.CellsLen(toks)) >= 0
+}
+
+// registeredInitial is a registered custom property's `initial-value`, and
+// false when nothing registered one.
+//
+// AN UNREGISTERED CUSTOM PROPERTY'S INITIAL VALUE IS THE GUARANTEED-INVALID
+// ONE, which CSS Variables says and which is what false means here: a `var()`
+// reading it takes its fallback, or the declaration is invalid at
+// computed-value time. `@property` is what gives it something else.
+func registeredInitial(cnames, ctext *port.Cells, row int32) (string, bool) {
+	i := custom.CpIndex(row)
+	if i < 0 || i >= custom.CnCount(cnames) {
+		return "", false
+	}
+	at := custom.CnAt(cnames, i, custom.NfInitAt())
+	span := custom.CnAt(cnames, i, custom.NfInitSpan())
+	if at < 0 || span <= 0 {
+		return "", false
+	}
+	var sb strings.Builder
+	for k := int32(0); k < span; k++ {
+		sb.WriteByte(byte(port.CellsAt(ctext, at+k)))
+	}
+	return sb.String(), true
 }
 
 // checkText re-validates a substituted value against its property's grammar.
@@ -170,8 +203,13 @@ func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 		if depth > 32 {
 			return resolved{initial: true, row: -1}
 		}
-		r := computed.CvSpecified(style, styleIndex, nodes, el, row)
+		r := computed.CvSpecified(style, styleIndex, cnames, nodes, el, row)
 		if r < 0 {
+			if custom.CpIsCustom(row) == 1 {
+				if t, ok := registeredInitial(cnames, ctext, row); ok {
+					return resolved{text: t, fresh: true, at: el, row: -1}
+				}
+			}
 			return resolved{initial: true, row: -1}
 		}
 		at := computed.SvAt(style, r, computed.VfEl())

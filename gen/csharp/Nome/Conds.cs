@@ -45,7 +45,7 @@ public static class Conds {
                 }
             }
             nome.Port.CellsSet(applies, r, ok);
-            r = NextInTree(rules, r);
+            r = Sheet.NextInTree(rules, r);
         }
         return n;
     }
@@ -71,22 +71,6 @@ public static class Conds {
             return got;
         }
         return 1;
-    }
-    internal static int NextInTree(nome.Port.Cells rules, int r) {
-        // Document order, the same walk the cascade uses. See D198.
-        int kid = Sheet.RuleAt(rules, r, Sheet.RfFirstKid());
-        if (kid >= 0) {
-            return kid;
-        }
-        int up = r;
-        while (up >= 0) {
-            int nx = Sheet.RuleAt(rules, up, Sheet.RfNext());
-            if (nx >= 0) {
-                return nx;
-            }
-            up = Sheet.RuleAt(rules, up, Sheet.RfParent());
-        }
-        return -1;
     }
     public static int CdApplies(nome.Port.Cells applies, int r) {
         // Does this rule apply? A rule past the end of the mark applies,

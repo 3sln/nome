@@ -24,13 +24,28 @@ pub fn cp_is_custom(key: i32) -> i32 {
     return 0;
 }
 pub fn cn_stride() -> i32 {
-    return 2;
+    return 7;
 }
 pub fn nf_at() -> i32 {
     return 0;
 }
 pub fn nf_span() -> i32 {
     return 1;
+}
+pub fn nf_inherits() -> i32 {
+    return 2;
+}
+pub fn nf_init_at() -> i32 {
+    return 3;
+}
+pub fn nf_init_span() -> i32 {
+    return 4;
+}
+pub fn nf_syntax_at() -> i32 {
+    return 5;
+}
+pub fn nf_syntax_span() -> i32 {
+    return 6;
 }
 pub fn cn_count(names: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(names) / cn_stride();
@@ -90,6 +105,11 @@ pub fn cn_intern(mut names: &mut crate::port::Cells, mut text: &mut crate::port:
     }
     crate::port::cells_push(names, at);
     crate::port::cells_push(names, k);
+    crate::port::cells_push(names, -1);
+    crate::port::cells_push(names, -1);
+    crate::port::cells_push(names, -1);
+    crate::port::cells_push(names, -1);
+    crate::port::cells_push(names, -1);
     return i;
 }
 pub fn cp_scan(mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, rules: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
@@ -123,6 +143,455 @@ pub fn cp_scan(mut names: &mut crate::port::Cells, mut text: &mut crate::port::C
         r += 1;
     }
     return keyed;
+}
+pub(crate) fn wd_property(k: i32) -> i32 {
+    if k == 0 {
+        return 112;
+    }
+    if k == 1 {
+        return 114;
+    }
+    if k == 2 {
+        return 111;
+    }
+    if k == 3 {
+        return 112;
+    }
+    if k == 4 {
+        return 101;
+    }
+    if k == 5 {
+        return 114;
+    }
+    if k == 6 {
+        return 116;
+    }
+    return 121;
+}
+pub(crate) fn wd_syntax(k: i32) -> i32 {
+    if k == 0 {
+        return 115;
+    }
+    if k == 1 {
+        return 121;
+    }
+    if k == 2 {
+        return 110;
+    }
+    if k == 3 {
+        return 116;
+    }
+    if k == 4 {
+        return 97;
+    }
+    return 120;
+}
+pub(crate) fn wd_initialvalue(k: i32) -> i32 {
+    if k == 0 {
+        return 105;
+    }
+    if k == 1 {
+        return 110;
+    }
+    if k == 2 {
+        return 105;
+    }
+    if k == 3 {
+        return 116;
+    }
+    if k == 4 {
+        return 105;
+    }
+    if k == 5 {
+        return 97;
+    }
+    if k == 6 {
+        return 108;
+    }
+    if k == 7 {
+        return 45;
+    }
+    if k == 8 {
+        return 118;
+    }
+    if k == 9 {
+        return 97;
+    }
+    if k == 10 {
+        return 108;
+    }
+    if k == 11 {
+        return 117;
+    }
+    return 101;
+}
+pub(crate) fn wd_inherits(k: i32) -> i32 {
+    if k == 0 {
+        return 105;
+    }
+    if k == 1 {
+        return 110;
+    }
+    if k == 2 {
+        return 104;
+    }
+    if k == 3 {
+        return 101;
+    }
+    if k == 4 {
+        return 114;
+    }
+    if k == 5 {
+        return 105;
+    }
+    if k == 6 {
+        return 116;
+    }
+    return 115;
+}
+pub(crate) fn wd_truth(k: i32) -> i32 {
+    if k == 0 {
+        return 116;
+    }
+    if k == 1 {
+        return 114;
+    }
+    if k == 2 {
+        return 117;
+    }
+    return 101;
+}
+pub(crate) fn wd_falsehood(k: i32) -> i32 {
+    if k == 0 {
+        return 102;
+    }
+    if k == 1 {
+        return 97;
+    }
+    if k == 2 {
+        return 108;
+    }
+    if k == 3 {
+        return 115;
+    }
+    return 101;
+}
+pub(crate) fn word_byte(which: i32, k: i32) -> i32 {
+    // The words `@property` is spelled with.
+    if which == 0 {
+        return wd_property(k);
+    }
+    if which == 1 {
+        return wd_syntax(k);
+    }
+    if which == 2 {
+        return wd_initialvalue(k);
+    }
+    if which == 3 {
+        return wd_inherits(k);
+    }
+    if which == 4 {
+        return wd_truth(k);
+    }
+    return wd_falsehood(k);
+}
+pub(crate) fn word_len(which: i32) -> i32 {
+    if which == 0 {
+        return 8;
+    }
+    if which == 1 {
+        return 6;
+    }
+    if which == 2 {
+        return 13;
+    }
+    if which == 3 {
+        return 8;
+    }
+    if which == 4 {
+        return 4;
+    }
+    return 5;
+}
+pub(crate) fn span_is(b: &[u8], at: i32, end: i32, which: i32) -> i32 {
+    // A decoded name against one of them, ASCII-folded -- an at-rule
+    // name and a descriptor name are both case-insensitive, unlike the
+    // custom property name in the prelude.
+    let size: i32 = word_len(which);
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= size {
+            return 0;
+        }
+        if fold(name_cp(b, j, end)) != word_byte(which, k) {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != size {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn tok_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, which: i32) -> i32 {
+    // Is the IDENT token at `t` that word?
+    if crate::port::cells_at(toks, t) != ct_ident() {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    return span_is(b, at, at + crate::port::cells_at(toks, t + 2), which);
+}
+pub(crate) fn at_is_property(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // Is the at-keyword at token `i` `@property`?
+    // 
+    // AN AT-KEYWORD'S NAME IS ITS SPAN LESS THE `@`, which is the one
+    // thing that made the first draft of this find nothing at all: an
+    // at-rule's name token is not an IDENT and its first code point is
+    // the `@`. Decoded from the second, because `@\70 roperty` is
+    // `@property`.
+    let at: i32 = crate::port::cells_at(toks, i + 1) + 1;
+    let end: i32 = crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2);
+    return span_is(b, at, end, 0);
+}
+pub(crate) fn only_ident(toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The one non-whitespace token in a range, or -1 when there is
+    // more than one or none.
+    let mut i: i32 = from;
+    let mut first: i32 = -1;
+    let mut count: i32 = 0;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k != ct_whitespace() {
+            if k != ct_comment() {
+                if first < 0 {
+                    first = i;
+                }
+                count += 1;
+            }
+        }
+        i += 3;
+    }
+    if count != 1 {
+        return -1;
+    }
+    return first;
+}
+pub(crate) fn copy_run(mut text: &mut crate::port::Cells, b: &[u8], at: i32, end: i32) -> i32 {
+    // A run of source into the registry's own text, BYTE BY BYTE. The
+    // registry outlives the sheet whose bytes held it, which is the
+    // same reason `cn-intern` copies a name -- but a name is copied
+    // code point by code point through `name-cp`, because a name may
+    // carry escapes and has to compare equal to one that does not,
+    // and THAT DECODER IS FOR NAMES. A descriptor's value is arbitrary
+    // CSS text with spaces and punctuation in it, so it is copied as
+    // the bytes it is and handed back to a caller that tokenizes it
+    // again.
+    let mut j: i32 = at;
+    while j < end {
+        crate::port::cells_push(text, crate::port::blob_u8(b, j));
+        j += 1;
+    }
+    return end - at;
+}
+pub fn cp_register(mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // Every `@property` rule of one sheet, registered. Answers how
+    // many registered.
+    // 
+    // IN DOCUMENT ORDER, because registering a name twice is LATER
+    // WINS and an at-rule's body is numbered in the arena after rules
+    // that come later in the source -- the same trap `ly-scan`
+    // records. `sheet/next-in-tree` is the walk.
+    let n: i32 = rule_count(rules);
+    if n <= 0 {
+        return 0;
+    }
+    let mut r: i32 = rule_at(rules, 0, rf_first_kid());
+    let mut done: i32 = 0;
+    while r >= 0 {
+        if rule_at(rules, r, rf_kind()) == rk_at() {
+            if at_is_property(b, toks, rule_at(rules, r, rf_name())) == 1 {
+                done += one_rule(names, text, rules, decls, b, toks, r);
+            }
+        }
+        r = next_in_tree(rules, r);
+    }
+    return done;
+}
+pub(crate) fn one_rule(mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, r: i32) -> i32 {
+    // One `@property` rule. Answers 1 when it registered.
+    // 
+    // THE PRELUDE IS ONE DASHED IDENT AND NOTHING ELSE. `@property
+    // --a, --b` registers neither: the rule takes one name, and a
+    // prelude that is not one name is a rule that is invalid rather
+    // than a rule that registers what it can.
+    let t: i32 = only_ident(toks, rule_at(rules, r, rf_prelude()), rule_at(rules, r, rf_prelude_end()));
+    if t < 0 {
+        return 0;
+    }
+    if crate::port::cells_at(toks, t) != ct_ident() {
+        return 0;
+    }
+    if dashed(b, toks, t) != 1 {
+        return 0;
+    }
+    // THE THREE DESCRIPTORS, LAST ONE OF EACH WINNING, which is the
+    // ordinary rule for a descriptor block.
+    let mut syn: i32 = -1;
+    let mut init: i32 = -1;
+    let mut inh: i32 = -1;
+    let mut d: i32 = rule_at(rules, r, rf_first_decl());
+    while d >= 0 {
+        let nm: i32 = decl_at(decls, d, df_name());
+        if tok_is(b, toks, nm, 1) == 1 {
+            syn = d;
+        }
+        if tok_is(b, toks, nm, 2) == 1 {
+            init = d;
+        }
+        if tok_is(b, toks, nm, 3) == 1 {
+            inh = d;
+        }
+        d = decl_at(decls, d, df_next());
+    }
+    if syn < 0 {
+        return 0;
+    }
+    if inh < 0 {
+        return 0;
+    }
+    let flag: i32 = inherits_of(b, toks, decls, inh);
+    if flag < 0 {
+        return 0;
+    }
+    let sa: i32 = decl_at(decls, syn, df_value());
+    let se: i32 = decl_at(decls, syn, df_value_end());
+    let st: i32 = only_ident(toks, sa, se);
+    if st < 0 {
+        return 0;
+    }
+    // A `syntax` DESCRIPTOR IS A STRING, always: the
+    // universal one is `"*"` and not a bare asterisk.
+    if crate::port::cells_at(toks, st) != ct_string() {
+        return 0;
+    }
+    if init < 0 {
+        if universal(b, toks, st) != 1 {
+            return 0;
+        }
+    }
+    let i: i32 = cn_intern(names, text, b, crate::port::cells_at(toks, t + 1), crate::port::cells_at(toks, t + 1) + crate::port::cells_at(toks, t + 2));
+    let row: i32 = i * cn_stride();
+    crate::port::cells_set(names, row + nf_inherits(), flag);
+    let syat: i32 = crate::port::cells_len(text);
+    let syn_n: i32 = copy_run(text, b, crate::port::cells_at(toks, st + 1), crate::port::cells_at(toks, st + 1) + crate::port::cells_at(toks, st + 2));
+    crate::port::cells_set(names, row + nf_syntax_at(), syat);
+    crate::port::cells_set(names, row + nf_syntax_span(), syn_n);
+    if init < 0 {
+        crate::port::cells_set(names, row + nf_init_at(), -1);
+        crate::port::cells_set(names, row + nf_init_span(), -1);
+    } else {
+        let ia: i32 = crate::port::cells_len(text);
+        let in_n: i32 = copy_run(text, b, value_at(toks, decls, init), value_end_at(toks, decls, init));
+        crate::port::cells_set(names, row + nf_init_at(), ia);
+        crate::port::cells_set(names, row + nf_init_span(), in_n);
+    }
+    return 1;
+}
+pub(crate) fn inherits_of(b: &[u8], toks: &mut crate::port::Cells, decls: &mut crate::port::Cells, d: i32) -> i32 {
+    // The `inherits` descriptor: 1, 0, or -1 for anything else --
+    // which makes the whole rule invalid, because the descriptor is
+    // required and a value it does not take is not a value it has.
+    let t: i32 = only_ident(toks, decl_at(decls, d, df_value()), decl_at(decls, d, df_value_end()));
+    if t < 0 {
+        return -1;
+    }
+    if tok_is(b, toks, t, 4) == 1 {
+        return 1;
+    }
+    if tok_is(b, toks, t, 5) == 1 {
+        return 0;
+    }
+    return -1;
+}
+pub(crate) fn universal(b: &[u8], toks: &mut crate::port::Cells, st: i32) -> i32 {
+    // Is this string `*`? The universal syntax is the one case
+    // `initial-value` may be left out, because every value matches it
+    // and there is nothing to be initial FOR.
+    // 
+    // THE QUOTES ARE PART OF THE TOKEN, so the content is the span
+    // less two -- and a string of exactly one asterisk is three bytes
+    // long.
+    if crate::port::cells_at(toks, st + 2) != 3 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, crate::port::cells_at(toks, st + 1) + 1) != 42 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn value_at(toks: &mut crate::port::Cells, decls: &mut crate::port::Cells, d: i32) -> i32 {
+    // The first byte of a declaration's value, LEADING WHITESPACE
+    // SKIPPED -- the range starts at the token after the colon, which
+    // is the space.
+    let from: i32 = decl_at(decls, d, df_value());
+    let to: i32 = decl_at(decls, d, df_value_end());
+    let mut i: i32 = from;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k != ct_whitespace() {
+            if k != ct_comment() {
+                return crate::port::cells_at(toks, i + 1);
+            }
+        }
+        i += 3;
+    }
+    return crate::port::cells_at(toks, from + 1);
+}
+pub(crate) fn value_end_at(toks: &mut crate::port::Cells, decls: &mut crate::port::Cells, d: i32) -> i32 {
+    // And one past its last byte -- the FURTHEST end any of its tokens
+    // reaches.
+    // 
+    // THE FURTHEST AND NOT THE LAST, which is the whole of the
+    // difference and cost two runs of the gate to find: a dimension is
+    // emitted as THREE tokens over the same bytes -- the dimension
+    // itself, then its unit, then the integer marker over just the
+    // digits -- so `9px` ends with a token that reaches one byte in.
+    // Taking the last one read `9` where the value was `9px`, and a
+    // bare number is not a length, so the initial value it registered
+    // was refused by the very grammar check that was supposed to
+    // accept it.
+    let from: i32 = decl_at(decls, d, df_value());
+    let to: i32 = decl_at(decls, d, df_value_end());
+    let mut i: i32 = from;
+    let mut end: i32 = crate::port::cells_at(toks, from + 1);
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k != ct_whitespace() {
+            if k != ct_comment() {
+                let e: i32 = crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2);
+                if e > end {
+                    end = e;
+                }
+            }
+        }
+        i += 3;
+    }
+    return end;
+}
+pub fn cn_inherits(names: &mut crate::port::Cells, key: i32) -> i32 {
+    // Whether the custom property with this KEY inherits: 1, 0, or -1
+    // for one no `@property` registered -- which CSS Variables says
+    // inherits, so a caller reads -1 as yes.
+    let i: i32 = cp_index(key);
+    if i < 0 {
+        return -1;
+    }
+    if i >= cn_count(names) {
+        return -1;
+    }
+    return cn_at(names, i, nf_inherits());
 }
 pub fn var_at(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // The token index of the FIRST `var(` in a range, or -1.

@@ -241,7 +241,7 @@ pub(crate) fn pick(style: &mut crate::port::Cells, index: &mut crate::port::Cell
     }
     return -1;
 }
-pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, prop: i32) -> i32 {
+pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cells, reg: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, prop: i32) -> i32 {
     // The style row whose declaration is this element's specified value
     // for this property, or `cv-initial` when the answer is the
     // property's initial value.
@@ -275,7 +275,7 @@ pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cel
     // specified value of an inherited property with no cascaded value
     // IS the parent's computed value, so writing them separately would
     // have been two chances to disagree.
-    let inh: i32 = inherited(prop);
+    let inh: i32 = inherited(reg, prop);
     let mut at: i32 = el;
     let mut ceiling: i32 = -1;
     let mut lrank: i32 = -1;
@@ -342,17 +342,22 @@ pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cel
     }
     return cv_initial();
 }
-pub(crate) fn inherited(prop: i32) -> i32 {
+pub(crate) fn inherited(reg: &mut crate::port::Cells, prop: i32) -> i32 {
     // Does this property inherit? `propname/inherits` reads the
     // property table, and A CUSTOM PROPERTY HAS NO ROW IN IT -- its
     // key is negative (see `nome.custom`), so asking the table would
     // read off the front of it.
     // 
-    // EVERY CUSTOM PROPERTY INHERITS. CSS Variables says so without
-    // exception, which is why this is one comparison rather than a
-    // second table: `--a` is registered as inherited and there is
-    // nothing to look up.
+    // AN UNREGISTERED CUSTOM PROPERTY INHERITS, which CSS Variables
+    // says without exception -- and `@property` is the exception it
+    // left room for. `custom/cn-inherits` answers -1 for a name no
+    // `@property` registered, which is not `unknown` but the complete
+    // answer `yes`; so this line said one comparison for as long as
+    // there was nothing to look up, and now there is.
     if cp_is_custom(prop) == 1 {
+        if cn_inherits(reg, prop) == 0 {
+            return 0;
+        }
         return 1;
     }
     return inherits(prop);
@@ -368,7 +373,7 @@ pub(crate) fn below(origin: i32, ceiling: i32) -> i32 {
     }
     return 0;
 }
-pub fn sv_agree(style: &mut crate::port::Cells, index: &mut crate::port::Cells, blank: &mut crate::port::Cells, nodes: &mut crate::port::Cells) -> i32 {
+pub fn sv_agree(style: &mut crate::port::Cells, index: &mut crate::port::Cells, blank: &mut crate::port::Cells, reg: &mut crate::port::Cells, nodes: &mut crate::port::Cells) -> i32 {
     // Does the indexed walk answer what the scan answers, for every
     // key the arena holds? 1 for yes.
     // 
@@ -385,14 +390,14 @@ pub fn sv_agree(style: &mut crate::port::Cells, index: &mut crate::port::Cells, 
     while i < n {
         let el: i32 = sv_at(style, i, vf_el());
         let p: i32 = sv_at(style, i, vf_prop());
-        if cv_specified(style, index, nodes, el, p) != cv_specified(style, blank, nodes, el, p) {
+        if cv_specified(style, index, reg, nodes, el, p) != cv_specified(style, blank, reg, nodes, el, p) {
             return 0;
         }
         i += 1;
     }
     return 1;
 }
-pub fn probe(mut style: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut index: &mut crate::port::Cells, blank: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut style: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut index: &mut crate::port::Cells, blank: &mut crate::port::Cells, reg: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a three-deep chain of elements and
     // every keyword resolved against it.
     // 
@@ -440,8 +445,8 @@ pub fn probe(mut style: &mut crate::port::Cells, mut nodes: &mut crate::port::Ce
             sv_add(style, 2, p, 2, 2, 0, 202, -1, 7169);
             sv_add(style, 2, p, 1, 0, 0, 300, -1, 5120);
             sv_index(style, index);
-            acc = (acc * 31) + (cv_specified(style, index, nodes, 2, p) + 3);
-            acc = (acc * 3) + sv_agree(style, index, blank, nodes);
+            acc = (acc * 31) + (cv_specified(style, index, reg, nodes, 2, p) + 3);
+            acc = (acc * 3) + sv_agree(style, index, blank, reg, nodes);
             crate::port::cells_drop(style, n);
             w += 1;
         }
@@ -451,13 +456,13 @@ pub fn probe(mut style: &mut crate::port::Cells, mut nodes: &mut crate::port::Ce
         sv_add(style, 2, p, 2, 2, 0, 400, wk_revert_layer(), 7169);
         sv_add(style, 2, p, 1, 0, 0, 300, -1, 5120);
         sv_index(style, index);
-        acc = (acc * 17) + (cv_specified(style, index, nodes, 2, p) + 3);
-        acc = (acc * 3) + sv_agree(style, index, blank, nodes);
+        acc = (acc * 17) + (cv_specified(style, index, reg, nodes, 2, p) + 3);
+        acc = (acc * 3) + sv_agree(style, index, blank, reg, nodes);
         crate::port::cells_drop(style, first);
         sv_index(style, index);
-        acc = (acc * 31) + (cv_specified(style, index, nodes, 2, p) + 3);
-        acc = (acc * 7) + (cv_specified(style, index, nodes, 1, p) + 3);
-        acc = (acc * 5) + (cv_specified(style, index, nodes, 0, p) + 3);
+        acc = (acc * 31) + (cv_specified(style, index, reg, nodes, 2, p) + 3);
+        acc = (acc * 7) + (cv_specified(style, index, reg, nodes, 1, p) + 3);
+        acc = (acc * 5) + (cv_specified(style, index, reg, nodes, 0, p) + 3);
         p += 1;
     }
     return acc;

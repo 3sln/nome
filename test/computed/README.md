@@ -378,6 +378,56 @@ is the same shape as `bb absolute` always collecting `font-size`, and it was
 the same bug twice: a style arena holding only what was asked about cannot
 answer a question that reaches sideways.
 
+### `@property`, which is the exception CSS Variables left room for
+
+"Every custom property inherits and its initial value is the
+guaranteed-invalid one" is what CSS Variables says for an **unregistered**
+property, and `@property` is how one stops being unregistered. The
+registration is a fact about a *name* — `@property --a` in one sheet registers
+the property `--a` in another declares — so it lives in the custom-property
+name registry rather than beside the rules it was written in, and
+`nf-inherits` is **-1 for an unregistered property**: not "unknown" but the
+complete answer "yes", which is why the code was correct before `@property`
+existed at all.
+
+| case | what it says |
+| --- | --- |
+| `@property inherits: false stops a custom property inheriting` | the flag reaches the specified-value walk |
+| `and inherits: true is the ordinary behaviour` | the same rule, the other way |
+| `a registered initial value is what an undeclared one reads` | `var(--w)` with nothing declaring `--w` |
+| `and an unregistered one is the guaranteed-invalid value` | which is `unset`, not an initial value |
+| `@property with no inherits descriptor registers nothing` | both descriptors are required |
+| `@property with no syntax descriptor registers nothing` | and so is that one |
+| `initial-value may be omitted only for the universal syntax` | `syntax: "<length>"` without one is invalid |
+| `and omitting it with the universal syntax is allowed` | `syntax: "*"` may |
+| `a later @property of the same name wins` | in document order |
+| `@property takes one name and a prelude that is not one registers nothing` | `@property --w, --x` registers neither |
+| `an inherits descriptor that is not true or false registers nothing` | a required descriptor with a value it does not take is not a descriptor it has |
+
+**It is read before the validity pass**, which is the one thing in the sheet
+pipeline that does not come after it: a descriptor is not a property, so the
+prune drops `syntax`, `initial-value` and `inherits` as unknown properties —
+right for a style rule, and it would leave nothing to register.
+
+**An at-keyword's name is its span less the `@`**, and that is what made the
+first draft of the scan find nothing at all: an at-rule's name token is not an
+IDENT and its first code point is the `@`.
+
+**A dimension is three tokens over the same bytes** — the dimension, then its
+unit, then an integer marker over just the digits — so reading a descriptor's
+value as "the last token's end" gave `9` where the value was `9px`. A bare
+number is not a length, so the initial value it registered was then refused by
+the very grammar check meant to accept it. The end of a value is the
+*furthest* end any of its tokens reaches.
+
+**What is recorded and what is not.** The `inherits` flag and the
+`initial-value` text are recorded and used; the `syntax` string is recorded
+and **not** used. Checking a declaration against it means compiling a value
+definition grammar at *runtime*, and nome compiles every grammar it has at
+build time from a data file. That is a real gap, named in the roadmap: a
+registered property's declarations are checked as an unregistered one's are,
+which is to say not at all.
+
 ## What it does not cover
 
 - **The computed value.** This is the *specified* value: a declaration, or a

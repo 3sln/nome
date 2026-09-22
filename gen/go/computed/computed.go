@@ -266,7 +266,7 @@ func pick(style *port.Cells, index *port.Cells, el int32, prop int32, ceiling in
 	return -1
 }
 
-func CvSpecified(style *port.Cells, index *port.Cells, nodes *port.Cells, el int32, prop int32) int32 {
+func CvSpecified(style *port.Cells, index *port.Cells, reg *port.Cells, nodes *port.Cells, el int32, prop int32) int32 {
 	// The style row whose declaration is this element's specified value
 	// for this property, or `cv-initial` when the answer is the
 	// property's initial value.
@@ -300,7 +300,7 @@ func CvSpecified(style *port.Cells, index *port.Cells, nodes *port.Cells, el int
 	// specified value of an inherited property with no cascaded value
 	// IS the parent's computed value, so writing them separately would
 	// have been two chances to disagree.
-	var inh int32 = inherited(prop)
+	var inh int32 = inherited(reg, prop)
 	var at int32 = el
 	var ceiling int32 = -1
 	var lrank int32 = -1
@@ -368,17 +368,22 @@ func CvSpecified(style *port.Cells, index *port.Cells, nodes *port.Cells, el int
 	return CvInitial()
 }
 
-func inherited(prop int32) int32 {
+func inherited(reg *port.Cells, prop int32) int32 {
 	// Does this property inherit? `propname/inherits` reads the
 	// property table, and A CUSTOM PROPERTY HAS NO ROW IN IT -- its
 	// key is negative (see `nome.custom`), so asking the table would
 	// read off the front of it.
 	//
-	// EVERY CUSTOM PROPERTY INHERITS. CSS Variables says so without
-	// exception, which is why this is one comparison rather than a
-	// second table: `--a` is registered as inherited and there is
-	// nothing to look up.
+	// AN UNREGISTERED CUSTOM PROPERTY INHERITS, which CSS Variables
+	// says without exception -- and `@property` is the exception it
+	// left room for. `custom/cn-inherits` answers -1 for a name no
+	// `@property` registered, which is not `unknown` but the complete
+	// answer `yes`; so this line said one comparison for as long as
+	// there was nothing to look up, and now there is.
 	if custom.CpIsCustom(prop) == 1 {
+		if custom.CnInherits(reg, prop) == 0 {
+			return 0
+		}
 		return 1
 	}
 	return propname.Inherits(prop)
@@ -396,7 +401,7 @@ func below(origin int32, ceiling int32) int32 {
 	return 0
 }
 
-func SvAgree(style *port.Cells, index *port.Cells, blank *port.Cells, nodes *port.Cells) int32 {
+func SvAgree(style *port.Cells, index *port.Cells, blank *port.Cells, reg *port.Cells, nodes *port.Cells) int32 {
 	// Does the indexed walk answer what the scan answers, for every
 	// key the arena holds? 1 for yes.
 	//
@@ -413,7 +418,7 @@ func SvAgree(style *port.Cells, index *port.Cells, blank *port.Cells, nodes *por
 	for i < n {
 		var el int32 = SvAt(style, i, VfEl())
 		var p int32 = SvAt(style, i, VfProp())
-		if CvSpecified(style, index, nodes, el, p) != CvSpecified(style, blank, nodes, el, p) {
+		if CvSpecified(style, index, reg, nodes, el, p) != CvSpecified(style, blank, reg, nodes, el, p) {
 			return 0
 		}
 		i += 1
@@ -421,7 +426,7 @@ func SvAgree(style *port.Cells, index *port.Cells, blank *port.Cells, nodes *por
 	return 1
 }
 
-func Probe(style *port.Cells, nodes *port.Cells, index *port.Cells, blank *port.Cells) int32 {
+func Probe(style *port.Cells, nodes *port.Cells, index *port.Cells, blank *port.Cells, reg *port.Cells) int32 {
 	// Through the identity gate: a three-deep chain of elements and
 	// every keyword resolved against it.
 	//
@@ -469,8 +474,8 @@ func Probe(style *port.Cells, nodes *port.Cells, index *port.Cells, blank *port.
 			SvAdd(style, 2, p, 2, 2, 0, 202, -1, 7169)
 			SvAdd(style, 2, p, 1, 0, 0, 300, -1, 5120)
 			SvIndex(style, index)
-			acc = (acc * 31) + (CvSpecified(style, index, nodes, 2, p) + 3)
-			acc = (acc * 3) + SvAgree(style, index, blank, nodes)
+			acc = (acc * 31) + (CvSpecified(style, index, reg, nodes, 2, p) + 3)
+			acc = (acc * 3) + SvAgree(style, index, blank, reg, nodes)
 			port.CellsDrop(style, n)
 			w += 1
 		}
@@ -480,13 +485,13 @@ func Probe(style *port.Cells, nodes *port.Cells, index *port.Cells, blank *port.
 		SvAdd(style, 2, p, 2, 2, 0, 400, values.WkRevertLayer(), 7169)
 		SvAdd(style, 2, p, 1, 0, 0, 300, -1, 5120)
 		SvIndex(style, index)
-		acc = (acc * 17) + (CvSpecified(style, index, nodes, 2, p) + 3)
-		acc = (acc * 3) + SvAgree(style, index, blank, nodes)
+		acc = (acc * 17) + (CvSpecified(style, index, reg, nodes, 2, p) + 3)
+		acc = (acc * 3) + SvAgree(style, index, blank, reg, nodes)
 		port.CellsDrop(style, first)
 		SvIndex(style, index)
-		acc = (acc * 31) + (CvSpecified(style, index, nodes, 2, p) + 3)
-		acc = (acc * 7) + (CvSpecified(style, index, nodes, 1, p) + 3)
-		acc = (acc * 5) + (CvSpecified(style, index, nodes, 0, p) + 3)
+		acc = (acc * 31) + (CvSpecified(style, index, reg, nodes, 2, p) + 3)
+		acc = (acc * 7) + (CvSpecified(style, index, reg, nodes, 1, p) + 3)
+		acc = (acc * 5) + (CvSpecified(style, index, reg, nodes, 0, p) + 3)
 		p += 1
 	}
 	return acc

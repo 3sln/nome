@@ -227,31 +227,9 @@ public static class Cascade {
                     }
                 }
             }
-            r = NextInTree(rules, r);
+            r = Sheet.NextInTree(rules, r);
         }
         return added;
-    }
-    internal static int NextInTree(nome.Port.Cells rules, int r) {
-        // The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order
-        // walk: the first child, else the next sibling, else the next
-        // sibling of the nearest ancestor that has one.
-        // 
-        // THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent
-        // is -1 and rule 0 has no sibling -- so there is no depth limit
-        // here to get wrong, and no arena to size.
-        int kid = Sheet.RuleAt(rules, r, Sheet.RfFirstKid());
-        if (kid >= 0) {
-            return kid;
-        }
-        int up = r;
-        while (up >= 0) {
-            int nx = Sheet.RuleAt(rules, up, Sheet.RfNext());
-            if (nx >= 0) {
-                return nx;
-            }
-            up = Sheet.RuleAt(rules, up, Sheet.RfParent());
-        }
-        return -1;
     }
     public static int CcInline(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, int at, int which, int ctx) {
         // Every declaration of a `style` ATTRIBUTE, appended as candidates.

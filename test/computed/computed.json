@@ -1728,6 +1728,193 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "@property inherits: false stops a custom property inheriting",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; inherits: false; initial-value: 9px } #a { --w: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--w": "9px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and inherits: true is the ordinary behaviour",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; inherits: true; initial-value: 9px } #a { --w: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--w": "5px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a registered initial value is what an undeclared one reads",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; inherits: true; initial-value: 7px } #c { width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "7px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and an unregistered one is the guaranteed-invalid value",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "@property with no inherits descriptor registers nothing",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; initial-value: 7px } #c { width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "@property with no syntax descriptor registers nothing",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { inherits: true; initial-value: 7px } #c { width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "initial-value may be omitted only for the universal syntax",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<length>\"; inherits: true } #c { width: var(--w, 4px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "4px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and omitting it with the universal syntax is allowed",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; inherits: false } #a { --w: 5px } #c { width: var(--w, 4px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "4px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a later @property of the same name wins",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; inherits: true; initial-value: 1px } @property --w { syntax: \"*\"; inherits: true; initial-value: 2px } #c { width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "2px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "@property takes one name and a prelude that is not one registers nothing",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w, --x { syntax: \"*\"; inherits: true; initial-value: 7px } #c { width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an inherits descriptor that is not true or false registers nothing",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; inherits: maybe; initial-value: 7px } #c { width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

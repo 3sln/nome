@@ -72,22 +72,6 @@ pub(crate) fn condition_holds(rules: &mut crate::port::Cells, b: &[u8], toks: &m
     }
     return 1;
 }
-pub(crate) fn next_in_tree(rules: &mut crate::port::Cells, r: i32) -> i32 {
-    // Document order, the same walk the cascade uses. See D198.
-    let kid: i32 = rule_at(rules, r, rf_first_kid());
-    if kid >= 0 {
-        return kid;
-    }
-    let mut up: i32 = r;
-    while up >= 0 {
-        let nx: i32 = rule_at(rules, up, rf_next());
-        if nx >= 0 {
-            return nx;
-        }
-        up = rule_at(rules, up, rf_parent());
-    }
-    return -1;
-}
 pub fn cd_applies(applies: &mut crate::port::Cells, r: i32) -> i32 {
     // Does this rule apply? A rule past the end of the mark applies,
     // which is what a caller that did no marking at all gets -- so

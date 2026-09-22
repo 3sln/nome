@@ -239,7 +239,7 @@ public final class Computed {
         }
         return -1;
     }
-    public static int cvSpecified(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, int el, int prop) {
+    public static int cvSpecified(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells reg, nome.Port.Cells nodes, int el, int prop) {
         // The style row whose declaration is this element's specified value
         // for this property, or `cv-initial` when the answer is the
         // property's initial value.
@@ -273,7 +273,7 @@ public final class Computed {
         // specified value of an inherited property with no cascaded value
         // IS the parent's computed value, so writing them separately would
         // have been two chances to disagree.
-        int inh = inherited(prop);
+        int inh = inherited(reg, prop);
         int at = el;
         int ceiling = -1;
         int lrank = -1;
@@ -340,17 +340,22 @@ public final class Computed {
         }
         return cvInitial();
     }
-    public static int inherited(int prop) {
+    public static int inherited(nome.Port.Cells reg, int prop) {
         // Does this property inherit? `propname/inherits` reads the
         // property table, and A CUSTOM PROPERTY HAS NO ROW IN IT -- its
         // key is negative (see `nome.custom`), so asking the table would
         // read off the front of it.
         // 
-        // EVERY CUSTOM PROPERTY INHERITS. CSS Variables says so without
-        // exception, which is why this is one comparison rather than a
-        // second table: `--a` is registered as inherited and there is
-        // nothing to look up.
+        // AN UNREGISTERED CUSTOM PROPERTY INHERITS, which CSS Variables
+        // says without exception -- and `@property` is the exception it
+        // left room for. `custom/cn-inherits` answers -1 for a name no
+        // `@property` registered, which is not `unknown` but the complete
+        // answer `yes`; so this line said one comparison for as long as
+        // there was nothing to look up, and now there is.
         if (Custom.cpIsCustom(prop) == 1) {
+            if (Custom.cnInherits(reg, prop) == 0) {
+                return 0;
+            }
             return 1;
         }
         return Propname.inherits(prop);
@@ -366,7 +371,7 @@ public final class Computed {
         }
         return 0;
     }
-    public static int svAgree(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells blank, nome.Port.Cells nodes) {
+    public static int svAgree(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells blank, nome.Port.Cells reg, nome.Port.Cells nodes) {
         // Does the indexed walk answer what the scan answers, for every
         // key the arena holds? 1 for yes.
         // 
@@ -383,14 +388,14 @@ public final class Computed {
         while (i < n) {
             int el = svAt(style, i, vfEl());
             int p = svAt(style, i, vfProp());
-            if (cvSpecified(style, index, nodes, el, p) != cvSpecified(style, blank, nodes, el, p)) {
+            if (cvSpecified(style, index, reg, nodes, el, p) != cvSpecified(style, blank, reg, nodes, el, p)) {
                 return 0;
             }
             i += 1;
         }
         return 1;
     }
-    public static int probe(nome.Port.Cells style, nome.Port.Cells nodes, nome.Port.Cells index, nome.Port.Cells blank) {
+    public static int probe(nome.Port.Cells style, nome.Port.Cells nodes, nome.Port.Cells index, nome.Port.Cells blank, nome.Port.Cells reg) {
         // Through the identity gate: a three-deep chain of elements and
         // every keyword resolved against it.
         // 
@@ -438,8 +443,8 @@ public final class Computed {
                 svAdd(style, 2, p, 2, 2, 0, 202, -1, 7169);
                 svAdd(style, 2, p, 1, 0, 0, 300, -1, 5120);
                 svIndex(style, index);
-                acc = (acc * 31) + (cvSpecified(style, index, nodes, 2, p) + 3);
-                acc = (acc * 3) + svAgree(style, index, blank, nodes);
+                acc = (acc * 31) + (cvSpecified(style, index, reg, nodes, 2, p) + 3);
+                acc = (acc * 3) + svAgree(style, index, blank, reg, nodes);
                 nome.Port.cellsDrop(style, n);
                 w += 1;
             }
@@ -449,13 +454,13 @@ public final class Computed {
             svAdd(style, 2, p, 2, 2, 0, 400, Values.wkRevertLayer(), 7169);
             svAdd(style, 2, p, 1, 0, 0, 300, -1, 5120);
             svIndex(style, index);
-            acc = (acc * 17) + (cvSpecified(style, index, nodes, 2, p) + 3);
-            acc = (acc * 3) + svAgree(style, index, blank, nodes);
+            acc = (acc * 17) + (cvSpecified(style, index, reg, nodes, 2, p) + 3);
+            acc = (acc * 3) + svAgree(style, index, blank, reg, nodes);
             nome.Port.cellsDrop(style, first);
             svIndex(style, index);
-            acc = (acc * 31) + (cvSpecified(style, index, nodes, 2, p) + 3);
-            acc = (acc * 7) + (cvSpecified(style, index, nodes, 1, p) + 3);
-            acc = (acc * 5) + (cvSpecified(style, index, nodes, 0, p) + 3);
+            acc = (acc * 31) + (cvSpecified(style, index, reg, nodes, 2, p) + 3);
+            acc = (acc * 7) + (cvSpecified(style, index, reg, nodes, 1, p) + 3);
+            acc = (acc * 5) + (cvSpecified(style, index, reg, nodes, 0, p) + 3);
             p += 1;
         }
         return acc;

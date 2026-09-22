@@ -105,6 +105,31 @@
 (defn ^:pub ^I32 rule-at [^Cells rules ^I32 r ^I32 field]
   (return (cells-at rules (+ (* r (rule-stride)) field))))
 
+(defn ^:pub ^I32 next-in-tree [^Cells rules ^I32 r]
+  (comment "The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order")
+  (comment "walk: the first child, else the next sibling, else the next")
+  (comment "sibling of the nearest ancestor that has one.")
+  (comment "")
+  (comment "THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent")
+  (comment "is -1 and rule 0 has no sibling -- so there is no depth limit")
+  (comment "here to get wrong, and no arena to size.")
+  (comment "")
+  (comment "HERE BECAUSE FOUR FILES WANT IT. The cascade, `@layer`, the")
+  (comment "conditions and `@property` all walk a sheet in document order,")
+  (comment "and three of them had a copy of this -- identical, which is the")
+  (comment "good case, and three places for the next one to differ. The walk")
+  (comment "is a fact about the RULE TREE, so it belongs with the tree.")
+  (let [^I32 kid (rule-at rules r (rf-first-kid))]
+    (if (>= kid 0)
+      (return kid))
+    (let [^:mut ^I32 up r]
+      (while (>= up 0)
+        (do (let [^I32 nx (rule-at rules up (rf-next))]
+              (if (>= nx 0)
+                (return nx))
+              (set up (rule-at rules up (rf-parent)))))))
+    (return -1)))
+
 (defn ^I32 rule-set [^:mut ^Cells rules ^I32 r ^I32 field ^I32 v]
   (cells-set rules (+ (* r (rule-stride)) field) v)
   (return 0))

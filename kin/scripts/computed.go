@@ -174,6 +174,11 @@ func main() {
 			csstokens.CssTokenize(b.toks, sb)
 			sheet.Build(b.rules, b.decls, b.sels, port.NewCells(),
 				port.NewCells(), port.NewCells(), sb, b.toks)
+			// `@property` FIRST, before the validity pass: a descriptor is
+			// not a property, so `check-sheet` drops `syntax`,
+			// `initial-value` and `inherits` as unknown properties -- which
+			// is right for a style rule and would leave nothing to register.
+			custom.CpRegister(cnames, ctext, b.rules, b.decls, sb, b.toks)
 			values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells(), port.NewCells(),
@@ -305,7 +310,8 @@ func main() {
 		// optimisation and the scan is the definition, so the harness
 		// asserts they agree rather than trusting the faster one.
 		computed.SvIndex(style, styleIndex)
-		if computed.SvAgree(style, styleIndex, port.NewCells(), nodes) != 1 {
+		if computed.SvAgree(style, styleIndex, port.NewCells(), cnames,
+			nodes) != 1 {
 			fmt.Printf("    %s: the style index and the scan disagree\n",
 				cs.Name)
 			os.Exit(1)

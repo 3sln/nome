@@ -317,7 +317,7 @@ public final class Layers {
                 }
             }
             nome.Port.cellsSet(owner, r, mine);
-            r = nextInTree(rules, r);
+            r = Sheet.nextInTree(rules, r);
         }
         return n;
     }
@@ -337,22 +337,6 @@ public final class Layers {
             return 1;
         }
         return 0;
-    }
-    public static int nextInTree(nome.Port.Cells rules, int r) {
-        // Document order, the same walk the cascade uses. See D198.
-        int kid = Sheet.ruleAt(rules, r, Sheet.rfFirstKid());
-        if (kid >= 0) {
-            return kid;
-        }
-        int up = r;
-        while (up >= 0) {
-            int nx = Sheet.ruleAt(rules, up, Sheet.rfNext());
-            if (nx >= 0) {
-                return nx;
-            }
-            up = Sheet.ruleAt(rules, up, Sheet.rfParent());
-        }
-        return -1;
     }
     public static int probe(nome.Port.Cells ly, nome.Port.Cells text, nome.Port.Cells ord, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells jobs, nome.Port.Cells ev, nome.Port.Cells stack, nome.Port.Cells owner, byte[] b, nome.Port.Cells toks) {
         // Through the identity gate: a stylesheet built, scanned, and

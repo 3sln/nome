@@ -45,7 +45,7 @@ public final class Conds {
                 }
             }
             nome.Port.cellsSet(applies, r, ok);
-            r = nextInTree(rules, r);
+            r = Sheet.nextInTree(rules, r);
         }
         return n;
     }
@@ -71,22 +71,6 @@ public final class Conds {
             return got;
         }
         return 1;
-    }
-    public static int nextInTree(nome.Port.Cells rules, int r) {
-        // Document order, the same walk the cascade uses. See D198.
-        int kid = Sheet.ruleAt(rules, r, Sheet.rfFirstKid());
-        if (kid >= 0) {
-            return kid;
-        }
-        int up = r;
-        while (up >= 0) {
-            int nx = Sheet.ruleAt(rules, up, Sheet.rfNext());
-            if (nx >= 0) {
-                return nx;
-            }
-            up = Sheet.ruleAt(rules, up, Sheet.rfParent());
-        }
-        return -1;
     }
     public static int cdApplies(nome.Port.Cells applies, int r) {
         // Does this rule apply? A rule past the end of the mark applies,

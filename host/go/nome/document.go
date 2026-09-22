@@ -236,6 +236,12 @@ func (d *Document) addSheet(e *Engine, src []byte, origin, ctx int32) *Sheet {
 	csstokens.CssTokenize(s.Toks, src)
 	sheet.Build(s.Rules, s.Decls, s.Sels, port.NewCells(), port.NewCells(),
 		port.NewCells(), src, s.Toks)
+	// `@property` FIRST, BEFORE THE PRUNE, which is the one of these five
+	// that does not want to come after it: a descriptor is not a property,
+	// so the prune drops `syntax`, `initial-value` and `inherits` as unknown
+	// properties -- right for a style rule, and it would leave nothing to
+	// register.
+	custom.CpRegister(d.cnames, d.ctext, s.Rules, s.Decls, src, s.Toks)
 	// THE ORDER OF THESE FOUR IS LOAD-BEARING and each one says why in its
 	// own file: prune first so a dropped declaration never gets a custom key
 	// (D214) nor gets spread over four longhands (D175), then key the custom
@@ -402,7 +408,7 @@ func (d *Document) Value(el int32, property string) string {
 			return ""
 		}
 	}
-	r := computed.CvSpecified(d.style, d.styleIndex, d.Nodes, el, row)
+	r := computed.CvSpecified(d.style, d.styleIndex, d.cnames, d.Nodes, el, row)
 	if r == computed.CvInitial() {
 		if custom.CpIsCustom(row) == 1 {
 			return ""

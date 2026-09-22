@@ -33,7 +33,7 @@
             [nome.dom :refer [nf-parent node-at node-stride]]
             [nome.propname :refer [inherits]]
             [nome.cascade :refer [cc-rank-layer cc-rank-above]]
-            [nome.custom :refer [cp-is-custom]]
+            [nome.custom :refer [cp-is-custom cn-inherits]]
             [nome.values :refer [wk-inherit wk-initial wk-unset wk-revert
                                  wk-revert-layer]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -295,8 +295,8 @@
           (set o (- o 1)))))
   (return -1))
 
-(defn ^:pub ^I32 cv-specified [^Cells style ^Cells index ^Cells nodes
-                               ^I32 el ^I32 prop]
+(defn ^:pub ^I32 cv-specified [^Cells style ^Cells index ^Cells reg
+                               ^Cells nodes ^I32 el ^I32 prop]
   (comment "The style row whose declaration is this element's specified value")
   (comment "for this property, or `cv-initial` when the answer is the")
   (comment "property's initial value.")
@@ -330,7 +330,7 @@
   (comment "specified value of an inherited property with no cascaded value")
   (comment "IS the parent's computed value, so writing them separately would")
   (comment "have been two chances to disagree.")
-  (let [^I32 inh (inherited prop)
+  (let [^I32 inh (inherited reg prop)
         ^:mut ^I32 at el
         ^:mut ^I32 ceiling -1
         ^:mut ^I32 lrank -1]
@@ -406,18 +406,22 @@
                         (set lrank -1)))))))))
     (return (cv-initial))))
 
-(defn ^I32 inherited [^I32 prop]
+(defn ^I32 inherited [^Cells reg ^I32 prop]
   (comment "Does this property inherit? `propname/inherits` reads the")
   (comment "property table, and A CUSTOM PROPERTY HAS NO ROW IN IT -- its")
   (comment "key is negative (see `nome.custom`), so asking the table would")
   (comment "read off the front of it.")
   (comment "")
-  (comment "EVERY CUSTOM PROPERTY INHERITS. CSS Variables says so without")
-  (comment "exception, which is why this is one comparison rather than a")
-  (comment "second table: `--a` is registered as inherited and there is")
-  (comment "nothing to look up.")
+  (comment "AN UNREGISTERED CUSTOM PROPERTY INHERITS, which CSS Variables")
+  (comment "says without exception -- and `@property` is the exception it")
+  (comment "left room for. `custom/cn-inherits` answers -1 for a name no")
+  (comment "`@property` registered, which is not `unknown` but the complete")
+  (comment "answer `yes`; so this line said one comparison for as long as")
+  (comment "there was nothing to look up, and now there is.")
   (if (== (cp-is-custom prop) 1)
-    (return 1))
+    (do (if (== (cn-inherits reg prop) 0)
+          (return 0))
+        (return 1)))
   (return (inherits prop)))
 
 (defn ^I32 below [^I32 origin ^I32 ceiling]
@@ -430,7 +434,7 @@
   (return 0))
 
 (defn ^:pub ^I32 sv-agree [^Cells style ^Cells index ^Cells blank
-                           ^Cells nodes]
+                           ^Cells reg ^Cells nodes]
   (comment "Does the indexed walk answer what the scan answers, for every")
   (comment "key the arena holds? 1 for yes.")
   (comment "")
@@ -447,8 +451,8 @@
     (while (< i n)
       (do (let [^I32 el (sv-at style i (vf-el))
                 ^I32 p (sv-at style i (vf-prop))]
-            (if (!= (cv-specified style index nodes el p)
-                    (cv-specified style blank nodes el p))
+            (if (!= (cv-specified style index reg nodes el p)
+                    (cv-specified style blank reg nodes el p))
               (return 0)))
           (set i (+ i 1))))
     (return 1)))
@@ -456,7 +460,7 @@
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells style ^:mut ^Cells nodes
-                        ^:mut ^Cells index ^Cells blank]
+                        ^:mut ^Cells index ^Cells blank ^Cells reg]
   (comment "Through the identity gate: a three-deep chain of elements and")
   (comment "every keyword resolved against it.")
   (comment "")
@@ -521,8 +525,8 @@
                     (sv-add style 2 p 1 0 0 300 -1 5120)
                     (sv-index style index)
                     (set acc (+ (* acc 31)
-                                (+ (cv-specified style index nodes 2 p) 3)))
-                    (set acc (+ (* acc 3) (sv-agree style index blank nodes)))
+                                (+ (cv-specified style index reg nodes 2 p) 3)))
+                    (set acc (+ (* acc 3) (sv-agree style index blank reg nodes)))
                     (cells-drop style n))
                   (set w (+ w 1)))))
           ;; and a `revert-layer` in the FIRST layer, which has no layer
@@ -534,13 +538,13 @@
             (sv-add style 2 p 1 0 0 300 -1 5120)
             (sv-index style index)
             (set acc (+ (* acc 17)
-                        (+ (cv-specified style index nodes 2 p) 3)))
-            (set acc (+ (* acc 3) (sv-agree style index blank nodes)))
+                        (+ (cv-specified style index reg nodes 2 p) 3)))
+            (set acc (+ (* acc 3) (sv-agree style index blank reg nodes)))
             (cells-drop style first))
           ;; and with nothing on the grandchild at all
           (sv-index style index)
-          (set acc (+ (* acc 31) (+ (cv-specified style index nodes 2 p) 3)))
-          (set acc (+ (* acc 7) (+ (cv-specified style index nodes 1 p) 3)))
-          (set acc (+ (* acc 5) (+ (cv-specified style index nodes 0 p) 3)))
+          (set acc (+ (* acc 31) (+ (cv-specified style index reg nodes 2 p) 3)))
+          (set acc (+ (* acc 7) (+ (cv-specified style index reg nodes 1 p) 3)))
+          (set acc (+ (* acc 5) (+ (cv-specified style index reg nodes 0 p) 3)))
           (set p (+ p 1))))
     (return acc)))

@@ -80,6 +80,34 @@ public static class Sheet {
     public static int RuleAt(nome.Port.Cells rules, int r, int field) {
         return nome.Port.CellsAt(rules, (r * RuleStride()) + field);
     }
+    public static int NextInTree(nome.Port.Cells rules, int r) {
+        // The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order
+        // walk: the first child, else the next sibling, else the next
+        // sibling of the nearest ancestor that has one.
+        // 
+        // THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent
+        // is -1 and rule 0 has no sibling -- so there is no depth limit
+        // here to get wrong, and no arena to size.
+        // 
+        // HERE BECAUSE FOUR FILES WANT IT. The cascade, `@layer`, the
+        // conditions and `@property` all walk a sheet in document order,
+        // and three of them had a copy of this -- identical, which is the
+        // good case, and three places for the next one to differ. The walk
+        // is a fact about the RULE TREE, so it belongs with the tree.
+        int kid = RuleAt(rules, r, RfFirstKid());
+        if (kid >= 0) {
+            return kid;
+        }
+        int up = r;
+        while (up >= 0) {
+            int nx = RuleAt(rules, up, RfNext());
+            if (nx >= 0) {
+                return nx;
+            }
+            up = RuleAt(rules, up, RfParent());
+        }
+        return -1;
+    }
     internal static int RuleSet(nome.Port.Cells rules, int r, int field, int v) {
         nome.Port.CellsSet(rules, (r * RuleStride()) + field, v);
         return 0;

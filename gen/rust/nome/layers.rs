@@ -337,22 +337,6 @@ pub(crate) fn has_block(toks: &mut crate::port::Cells, end: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn next_in_tree(rules: &mut crate::port::Cells, r: i32) -> i32 {
-    // Document order, the same walk the cascade uses. See D198.
-    let kid: i32 = rule_at(rules, r, rf_first_kid());
-    if kid >= 0 {
-        return kid;
-    }
-    let mut up: i32 = r;
-    while up >= 0 {
-        let nx: i32 = rule_at(rules, up, rf_next());
-        if nx >= 0 {
-            return nx;
-        }
-        up = rule_at(rules, up, rf_parent());
-    }
-    return -1;
-}
 pub fn probe(mut ly: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut ord: &mut crate::port::Cells, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut jobs: &mut crate::port::Cells, mut ev: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a stylesheet built, scanned, and
     // ordered. Every layer's slot, parent and name length, and every

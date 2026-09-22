@@ -81,6 +81,34 @@ pub fn df_prop() -> i32 {
 pub fn rule_at(rules: &mut crate::port::Cells, r: i32, field: i32) -> i32 {
     return crate::port::cells_at(rules, (r * rule_stride()) + field);
 }
+pub fn next_in_tree(rules: &mut crate::port::Cells, r: i32) -> i32 {
+    // The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order
+    // walk: the first child, else the next sibling, else the next
+    // sibling of the nearest ancestor that has one.
+    // 
+    // THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent
+    // is -1 and rule 0 has no sibling -- so there is no depth limit
+    // here to get wrong, and no arena to size.
+    // 
+    // HERE BECAUSE FOUR FILES WANT IT. The cascade, `@layer`, the
+    // conditions and `@property` all walk a sheet in document order,
+    // and three of them had a copy of this -- identical, which is the
+    // good case, and three places for the next one to differ. The walk
+    // is a fact about the RULE TREE, so it belongs with the tree.
+    let kid: i32 = rule_at(rules, r, rf_first_kid());
+    if kid >= 0 {
+        return kid;
+    }
+    let mut up: i32 = r;
+    while up >= 0 {
+        let nx: i32 = rule_at(rules, up, rf_next());
+        if nx >= 0 {
+            return nx;
+        }
+        up = rule_at(rules, up, rf_parent());
+    }
+    return -1;
+}
 pub(crate) fn rule_set(mut rules: &mut crate::port::Cells, r: i32, field: i32, v: i32) -> i32 {
     crate::port::cells_set(rules, (r * rule_stride()) + field, v);
     return 0;

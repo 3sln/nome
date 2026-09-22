@@ -30,13 +30,15 @@
 (ns nome.custom
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
-                               cells-drop]]
+                               cells-drop blob-u8]]
             [nome.csstokens :refer [ct-ident ct-function ct-comma ct-whitespace
-                                    ct-comment name-cp name-next]]
+                                    ct-comment ct-string name-cp name-next]]
             [nome.sheet :refer [rule-count rule-at rf-first-decl decl-at
                                 decl-count df-next df-name df-value
                                 df-value-end df-prop decl-stride
-                                block-end]]
+                                block-end next-in-tree rf-kind rk-at
+                                rf-name rf-prelude rf-prelude-end
+                                rf-first-kid]]
             [nome.propname :refer [dashed]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -47,6 +49,26 @@
 (declarefn var-name-at)
 (declarefn fold)
 (declarefn var-byte)
+(declarefn word-byte)
+(declarefn word-len)
+(declarefn span-is)
+(declarefn only-ident)
+(declarefn copy-run)
+(declarefn tok-is)
+(declarefn at-is-property)
+(declarefn one-rule)
+(declarefn inherits-of)
+(declarefn universal)
+(declarefn value-at)
+(declarefn value-end-at)
+(declarefn cp-index)
+(declarefn cn-stride)
+(declarefn nf-inherits)
+(declarefn nf-init-at)
+(declarefn nf-init-span)
+(declarefn nf-syntax-at)
+(declarefn nf-syntax-span)
+(declarefn cn-intern)
 
 ;; ------------------------------------------------------------- the keys
 
@@ -73,9 +95,23 @@
 ;; a layer name: the registry outlives the sheet whose bytes held it, because
 ;; `--a` in one sheet and `--a` in another are one property.
 
-(defn ^:pub ^I32 cn-stride [] (return 2))
+;; AND WHAT `@property` REGISTERED ABOUT IT, in the same row. A registration
+;; is a fact about a NAME rather than about a sheet -- `@property --a` in one
+;; sheet registers the same property `--a` in another declares -- so it
+;; belongs here and not beside the rules it was written in.
+;;
+;; `nf-inherits` IS -1 FOR AN UNREGISTERED PROPERTY, which is the state CSS
+;; Variables describes: every custom property inherits and its initial value
+;; is the guaranteed-invalid one. So -1 is not "unknown", it is a complete
+;; answer, and it is why this was correct before `@property` existed at all.
+(defn ^:pub ^I32 cn-stride [] (return 7))
 (defn ^:pub ^I32 nf-at [] (return 0))
 (defn ^:pub ^I32 nf-span [] (return 1))
+(defn ^:pub ^I32 nf-inherits [] (return 2))
+(defn ^:pub ^I32 nf-init-at [] (return 3))
+(defn ^:pub ^I32 nf-init-span [] (return 4))
+(defn ^:pub ^I32 nf-syntax-at [] (return 5))
+(defn ^:pub ^I32 nf-syntax-span [] (return 6))
 
 (defn ^:pub ^I32 cn-count [^Cells names]
   (return (quot (cells-len names) (cn-stride))))
@@ -129,6 +165,11 @@
           (set k (+ k 1))))
     (cells-push names at)
     (cells-push names k)
+    (cells-push names -1)
+    (cells-push names -1)
+    (cells-push names -1)
+    (cells-push names -1)
+    (cells-push names -1)
     (return i)))
 
 ;; ------------------------------------------------------------- the scan
@@ -166,6 +207,341 @@
                   (set d (decl-at decls d (df-next))))))
           (set r (+ r 1))))
     (return keyed)))
+
+;; --------------------------------------------------- `@property`, read
+;;
+;; css-properties-values-api-1 registers a custom property with three
+;; descriptors, and the rule is INVALID unless it has them: `syntax` and
+;; `inherits` always, and `initial-value` unless the syntax is the universal
+;; `*`. An invalid `@property` registers nothing -- it does not half-register
+;; -- so the validity test comes before anything is written down.
+;;
+;; WHAT IS RECORDED AND WHAT IS NOT. The `inherits` flag and the
+;; `initial-value` text are recorded and used. The `syntax` string is recorded
+;; and NOT used: checking a declaration against it means compiling a value
+;; definition grammar AT RUNTIME, and nome compiles every grammar it has at
+;; build time from a data file. That is a real gap and it is named in the
+;; roadmap rather than papered over -- a registered property's declarations
+;; are checked as an unregistered one's are, which is to say not at all.
+
+(defn ^I32 wd-property [^I32 k]
+  (if (== k 0) (return 112))
+  (if (== k 1) (return 114))
+  (if (== k 2) (return 111))
+  (if (== k 3) (return 112))
+  (if (== k 4) (return 101))
+  (if (== k 5) (return 114))
+  (if (== k 6) (return 116))
+  (return 121))
+
+(defn ^I32 wd-syntax [^I32 k]
+  (if (== k 0) (return 115))
+  (if (== k 1) (return 121))
+  (if (== k 2) (return 110))
+  (if (== k 3) (return 116))
+  (if (== k 4) (return 97))
+  (return 120))
+
+(defn ^I32 wd-initialvalue [^I32 k]
+  (if (== k 0) (return 105))
+  (if (== k 1) (return 110))
+  (if (== k 2) (return 105))
+  (if (== k 3) (return 116))
+  (if (== k 4) (return 105))
+  (if (== k 5) (return 97))
+  (if (== k 6) (return 108))
+  (if (== k 7) (return 45))
+  (if (== k 8) (return 118))
+  (if (== k 9) (return 97))
+  (if (== k 10) (return 108))
+  (if (== k 11) (return 117))
+  (return 101))
+
+(defn ^I32 wd-inherits [^I32 k]
+  (if (== k 0) (return 105))
+  (if (== k 1) (return 110))
+  (if (== k 2) (return 104))
+  (if (== k 3) (return 101))
+  (if (== k 4) (return 114))
+  (if (== k 5) (return 105))
+  (if (== k 6) (return 116))
+  (return 115))
+
+(defn ^I32 wd-truth [^I32 k]
+  (if (== k 0) (return 116))
+  (if (== k 1) (return 114))
+  (if (== k 2) (return 117))
+  (return 101))
+
+(defn ^I32 wd-falsehood [^I32 k]
+  (if (== k 0) (return 102))
+  (if (== k 1) (return 97))
+  (if (== k 2) (return 108))
+  (if (== k 3) (return 115))
+  (return 101))
+
+(defn ^I32 word-byte [^I32 which ^I32 k]
+  (comment "The words `@property` is spelled with.")
+  (if (== which 0) (return (wd-property k)))
+  (if (== which 1) (return (wd-syntax k)))
+  (if (== which 2) (return (wd-initialvalue k)))
+  (if (== which 3) (return (wd-inherits k)))
+  (if (== which 4) (return (wd-truth k)))
+  (return (wd-falsehood k)))
+
+(defn ^I32 word-len [^I32 which]
+  (if (== which 0) (return 8))
+  (if (== which 1) (return 6))
+  (if (== which 2) (return 13))
+  (if (== which 3) (return 8))
+  (if (== which 4) (return 4))
+  (return 5))
+
+(defn ^I32 span-is [^Blob b ^I32 at ^I32 end ^I32 which]
+  (comment "A decoded name against one of them, ASCII-folded -- an at-rule")
+  (comment "name and a descriptor name are both case-insensitive, unlike the")
+  (comment "custom property name in the prelude.")
+  (let [^I32 size (word-len which)
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (word-byte which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 tok-is [^Blob b ^Cells toks ^I32 t ^I32 which]
+  (comment "Is the IDENT token at `t` that word?")
+  (if (!= (cells-at toks t) (ct-ident))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ t 1))]
+    (return (span-is b at (+ at (cells-at toks (+ t 2))) which))))
+
+(defn ^I32 at-is-property [^Blob b ^Cells toks ^I32 i]
+  (comment "Is the at-keyword at token `i` `@property`?")
+  (comment "")
+  (comment "AN AT-KEYWORD'S NAME IS ITS SPAN LESS THE `@`, which is the one")
+  (comment "thing that made the first draft of this find nothing at all: an")
+  (comment "at-rule's name token is not an IDENT and its first code point is")
+  (comment "the `@`. Decoded from the second, because `@\\70 roperty` is")
+  (comment "`@property`.")
+  (let [^I32 at (+ (cells-at toks (+ i 1)) 1)
+        ^I32 end (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))]
+    (return (span-is b at end 0))))
+
+(defn ^I32 only-ident [^Cells toks ^I32 from ^I32 to]
+  (comment "The one non-whitespace token in a range, or -1 when there is")
+  (comment "more than one or none.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 first -1
+        ^:mut ^I32 count 0]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (do (if (< first 0)
+                      (set first i))
+                    (set count (+ count 1))))))
+          (set i (+ i 3))))
+    (if (!= count 1)
+      (return -1))
+    (return first)))
+
+(defn ^I32 copy-run [^:mut ^Cells text ^Blob b ^I32 at ^I32 end]
+  (comment "A run of source into the registry's own text, BYTE BY BYTE. The")
+  (comment "registry outlives the sheet whose bytes held it, which is the")
+  (comment "same reason `cn-intern` copies a name -- but a name is copied")
+  (comment "code point by code point through `name-cp`, because a name may")
+  (comment "carry escapes and has to compare equal to one that does not,")
+  (comment "and THAT DECODER IS FOR NAMES. A descriptor's value is arbitrary")
+  (comment "CSS text with spaces and punctuation in it, so it is copied as")
+  (comment "the bytes it is and handed back to a caller that tokenizes it")
+  (comment "again.")
+  (let [^:mut ^I32 j at]
+    (while (< j end)
+      (do (cells-push text (blob-u8 b j))
+          (set j (+ j 1))))
+    (return (- end at))))
+
+(defn ^:pub ^I32 cp-register [^:mut ^Cells names ^:mut ^Cells text
+                              ^Cells rules ^Cells decls ^Blob b ^Cells toks]
+  (comment "Every `@property` rule of one sheet, registered. Answers how")
+  (comment "many registered.")
+  (comment "")
+  (comment "IN DOCUMENT ORDER, because registering a name twice is LATER")
+  (comment "WINS and an at-rule's body is numbered in the arena after rules")
+  (comment "that come later in the source -- the same trap `ly-scan`")
+  (comment "records. `sheet/next-in-tree` is the walk.")
+  (let [^I32 n (rule-count rules)]
+    (if (<= n 0)
+      (return 0))
+    (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))
+          ^:mut ^I32 done 0]
+      (while (>= r 0)
+        (do (if (== (rule-at rules r (rf-kind)) (rk-at))
+              (if (== (at-is-property b toks (rule-at rules r (rf-name))) 1)
+                (set done (+ done (one-rule names text rules decls b toks r)))))
+            (set r (next-in-tree rules r))))
+      (return done))))
+
+(defn ^I32 one-rule [^:mut ^Cells names ^:mut ^Cells text ^Cells rules
+                     ^Cells decls ^Blob b ^Cells toks ^I32 r]
+  (comment "One `@property` rule. Answers 1 when it registered.")
+  (comment "")
+  (comment "THE PRELUDE IS ONE DASHED IDENT AND NOTHING ELSE. `@property")
+  (comment "--a, --b` registers neither: the rule takes one name, and a")
+  (comment "prelude that is not one name is a rule that is invalid rather")
+  (comment "than a rule that registers what it can.")
+  (let [^I32 t (only-ident toks (rule-at rules r (rf-prelude))
+                           (rule-at rules r (rf-prelude-end)))]
+    (if (< t 0)
+      (return 0))
+    (if (!= (cells-at toks t) (ct-ident))
+      (return 0))
+    (if (!= (dashed b toks t) 1)
+      (return 0))
+    (comment "THE THREE DESCRIPTORS, LAST ONE OF EACH WINNING, which is the")
+    (comment "ordinary rule for a descriptor block.")
+    (let [^:mut ^I32 syn -1
+          ^:mut ^I32 init -1
+          ^:mut ^I32 inh -1
+          ^:mut ^I32 d (rule-at rules r (rf-first-decl))]
+      (while (>= d 0)
+        (do (let [^I32 nm (decl-at decls d (df-name))]
+              (if (== (tok-is b toks nm 1) 1)
+                (set syn d))
+              (if (== (tok-is b toks nm 2) 1)
+                (set init d))
+              (if (== (tok-is b toks nm 3) 1)
+                (set inh d)))
+            (set d (decl-at decls d (df-next)))))
+      (if (< syn 0)
+        (return 0))
+      (if (< inh 0)
+        (return 0))
+      (let [^I32 flag (inherits-of b toks decls inh)]
+        (if (< flag 0)
+          (return 0))
+        (let [^I32 sa (decl-at decls syn (df-value))
+              ^I32 se (decl-at decls syn (df-value-end))
+              ^I32 st (only-ident toks sa se)]
+          (if (< st 0)
+            (return 0))
+          (comment "A `syntax` DESCRIPTOR IS A STRING, always: the")
+          (comment "universal one is `\"*\"` and not a bare asterisk.")
+          (if (!= (cells-at toks st) (ct-string))
+            (return 0))
+          (if (< init 0)
+            (if (!= (universal b toks st) 1)
+              (return 0)))
+          (let [^I32 i (cn-intern names text b (cells-at toks (+ t 1))
+                                  (+ (cells-at toks (+ t 1))
+                                     (cells-at toks (+ t 2))))
+                ^I32 row (* i (cn-stride))]
+            (cells-set names (+ row (nf-inherits)) flag)
+            (let [^I32 syat (cells-len text)
+                  ^I32 syn-n (copy-run text b (cells-at toks (+ st 1))
+                                       (+ (cells-at toks (+ st 1))
+                                          (cells-at toks (+ st 2))))]
+              (cells-set names (+ row (nf-syntax-at)) syat)
+              (cells-set names (+ row (nf-syntax-span)) syn-n))
+            (if (< init 0)
+              (do (cells-set names (+ row (nf-init-at)) -1)
+                  (cells-set names (+ row (nf-init-span)) -1))
+              (let [^I32 ia (cells-len text)
+                    ^I32 in-n (copy-run text b
+                                        (value-at toks decls init)
+                                        (value-end-at toks decls init))]
+                (cells-set names (+ row (nf-init-at)) ia)
+                (cells-set names (+ row (nf-init-span)) in-n)))
+            (return 1)))))))
+
+(defn ^I32 inherits-of [^Blob b ^Cells toks ^Cells decls ^I32 d]
+  (comment "The `inherits` descriptor: 1, 0, or -1 for anything else --")
+  (comment "which makes the whole rule invalid, because the descriptor is")
+  (comment "required and a value it does not take is not a value it has.")
+  (let [^I32 t (only-ident toks (decl-at decls d (df-value))
+                           (decl-at decls d (df-value-end)))]
+    (if (< t 0)
+      (return -1))
+    (if (== (tok-is b toks t 4) 1)
+      (return 1))
+    (if (== (tok-is b toks t 5) 1)
+      (return 0))
+    (return -1)))
+
+(defn ^I32 universal [^Blob b ^Cells toks ^I32 st]
+  (comment "Is this string `*`? The universal syntax is the one case")
+  (comment "`initial-value` may be left out, because every value matches it")
+  (comment "and there is nothing to be initial FOR.")
+  (comment "")
+  (comment "THE QUOTES ARE PART OF THE TOKEN, so the content is the span")
+  (comment "less two -- and a string of exactly one asterisk is three bytes")
+  (comment "long.")
+  (if (!= (cells-at toks (+ st 2)) 3)
+    (return 0))
+  (if (!= (blob-u8 b (+ (cells-at toks (+ st 1)) 1)) 42)
+    (return 0))
+  (return 1))
+
+(defn ^I32 value-at [^Cells toks ^Cells decls ^I32 d]
+  (comment "The first byte of a declaration's value, LEADING WHITESPACE")
+  (comment "SKIPPED -- the range starts at the token after the colon, which")
+  (comment "is the space.")
+  (let [^I32 from (decl-at decls d (df-value))
+        ^I32 to (decl-at decls d (df-value-end))
+        ^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (return (cells-at toks (+ i 1))))))
+          (set i (+ i 3))))
+    (return (cells-at toks (+ from 1)))))
+
+(defn ^I32 value-end-at [^Cells toks ^Cells decls ^I32 d]
+  (comment "And one past its last byte -- the FURTHEST end any of its tokens")
+  (comment "reaches.")
+  (comment "")
+  (comment "THE FURTHEST AND NOT THE LAST, which is the whole of the")
+  (comment "difference and cost two runs of the gate to find: a dimension is")
+  (comment "emitted as THREE tokens over the same bytes -- the dimension")
+  (comment "itself, then its unit, then the integer marker over just the")
+  (comment "digits -- so `9px` ends with a token that reaches one byte in.")
+  (comment "Taking the last one read `9` where the value was `9px`, and a")
+  (comment "bare number is not a length, so the initial value it registered")
+  (comment "was refused by the very grammar check that was supposed to")
+  (comment "accept it.")
+  (let [^I32 from (decl-at decls d (df-value))
+        ^I32 to (decl-at decls d (df-value-end))
+        ^:mut ^I32 i from
+        ^:mut ^I32 end (cells-at toks (+ from 1))]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (let [^I32 e (+ (cells-at toks (+ i 1))
+                                (cells-at toks (+ i 2)))]
+                  (if (> e end)
+                    (set end e))))))
+          (set i (+ i 3))))
+    (return end)))
+
+(defn ^:pub ^I32 cn-inherits [^Cells names ^I32 key]
+  (comment "Whether the custom property with this KEY inherits: 1, 0, or -1")
+  (comment "for one no `@property` registered -- which CSS Variables says")
+  (comment "inherits, so a caller reads -1 as yes.")
+  (let [^I32 i (cp-index key)]
+    (if (< i 0)
+      (return -1))
+    (if (>= i (cn-count names))
+      (return -1))
+    (return (cn-at names i (nf-inherits)))))
 
 ;; --------------------------------------------------------- finding a var()
 

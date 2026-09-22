@@ -576,6 +576,11 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
         src,
         &mut s.toks,
     );
+    // `@property` FIRST, BEFORE THE PRUNE: a descriptor is not a property,
+    // so the prune drops `syntax`, `initial-value` and `inherits` as unknown
+    // properties, and it would leave nothing to register.
+    custom::cp_register(&mut d.cnames, &mut d.ctext, &mut s.rules,
+                        &mut s.decls, src, &mut s.toks);
     // THE ORDER OF THESE FOUR IS LOAD-BEARING and is the Go half's: prune,
     // then key the custom properties, then expand the shorthands, then mark
     // the conditions.
@@ -790,7 +795,8 @@ impl Document {
             r
         };
         let r = computed::cv_specified(&mut self.style, &mut self.style_index,
-                                       &mut self.nodes, el, row);
+                                       &mut self.cnames, &mut self.nodes,
+                                       el, row);
         if r == computed::cv_initial() {
             if custom::cp_is_custom(row) == 1 {
                 return String::new();

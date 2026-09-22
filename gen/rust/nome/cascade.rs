@@ -232,28 +232,6 @@ pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Ce
     }
     return added;
 }
-pub(crate) fn next_in_tree(rules: &mut crate::port::Cells, r: i32) -> i32 {
-    // The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order
-    // walk: the first child, else the next sibling, else the next
-    // sibling of the nearest ancestor that has one.
-    // 
-    // THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent
-    // is -1 and rule 0 has no sibling -- so there is no depth limit
-    // here to get wrong, and no arena to size.
-    let kid: i32 = rule_at(rules, r, rf_first_kid());
-    if kid >= 0 {
-        return kid;
-    }
-    let mut up: i32 = r;
-    while up >= 0 {
-        let nx: i32 = rule_at(rules, up, rf_next());
-        if nx >= 0 {
-            return nx;
-        }
-        up = rule_at(rules, up, rf_parent());
-    }
-    return -1;
-}
 pub fn cc_inline(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, at: i32, which: i32, ctx: i32) -> i32 {
     // Every declaration of a `style` ATTRIBUTE, appended as candidates.
     // `at` is the rule `sheet/build-style` answered. Answers how many
