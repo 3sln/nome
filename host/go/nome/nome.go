@@ -568,6 +568,26 @@ func QuirksSheet() string {
 	return string(b)
 }
 
+// HintsSheet is the six blocks of HTML's rendering section that are
+// presentational hints, as CSS text, with every selector wrapped in
+// `:where()`.
+//
+// AT THE AUTHOR ORIGIN AND NOT THE UA ONE, which is HTML's own sentence:
+// "the author-level zero-specificity presentational hints part of the CSS
+// cascade". An `<img align=left>` must lose to an author's
+// `img { float: none }`, and it does -- zero is the smallest specificity
+// there is, and the sheet goes in before any author sheet so order settles a
+// tie with another zero.
+func HintsSheet() string {
+	cs := port.NewCells()
+	n := ua.HintsFill(cs)
+	b := make([]byte, n)
+	for i := int32(0); i < n; i++ {
+		b[i] = byte(port.CellsAt(cs, i))
+	}
+	return string(b)
+}
+
 // Expander registers one, with an optional version token.
 //
 //	config.Expander("x-card", fn)          // never reported stale

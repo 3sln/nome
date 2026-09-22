@@ -30,7 +30,7 @@ belong in a sheet every document gets — the section holds six kinds of CSS:
 | kind | blocks | what it is |
 | --- | --- | --- |
 | `ua` | 19 | the sheet |
-| `hints` | 6 | presentational hints — an attribute-to-declaration mapping per element, not a stylesheet |
+| `hints` | 6 | **taken**, at the author origin — see below |
 | `quirks` | 5 | **taken**, as a second sheet — see below |
 | `select` | 6 | scoped to `<select>`'s user-agent shadow tree, and conditional on an appearance mode |
 | `shadow` | 1 | `<details>`'s user-agent shadow tree |
@@ -38,8 +38,19 @@ belong in a sheet every document gets — the section holds six kinds of CSS:
 
 Each deferral has a cause readable off the code:
 
-- **hints.** There is no attribute-to-hint mapping anywhere in `kin/`. It is
-  a mechanism and not a sheet, and it belongs with the other mechanisms.
+- **hints — TAKEN.** This entry used to say there was no attribute-to-hint
+  mapping anywhere in `kin/`, that it was a mechanism and not a sheet, and
+  that it belonged with the other mechanisms. All three were wrong. The six
+  blocks are ordinary attribute selectors — `pre[wrap]`, `br[clear=left i]`,
+  `table[align=right i]` — which nome's matcher has always handled; what made
+  them different was the **cascade position**. HTML says which:
+  *"the author-level zero-specificity presentational hints part of the CSS
+  cascade"*, and both halves are expressible in CSS. Author-level is an origin
+  the cascade already has; zero-specificity is `:where()`, which takes nothing.
+  So the generator wraps every hint selector and the host adds the sheet at the
+  author origin before any author sheet — 7527 bytes, no cascade machinery.
+  `bb engine` gates that an author rule beats a hint, that a specificity-zero
+  author rule does too, and that a **user** sheet does not.
 - **quirks — TAKEN.** `nome.tree` decides the document's quirks mode into
   `st-doc-quirks`, a **parser state cell**, and the arena that holds it is one
   `tree/build` already fills for its caller. Every caller handed it a fresh

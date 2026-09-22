@@ -36,8 +36,11 @@ import sys
 # and the cause is readable off the code in each case -- see `test/ua/README.md`
 # for which, and the roadmap for the items that would lift them.
 #
-#   hints     presentational hints, which are an attribute-to-declaration
-#             mapping per element and not a stylesheet at all
+#   hints     presentational hints. A THIRD SHEET, at the AUTHOR origin
+#             with every selector wrapped in `:where()`, which is HTML's
+#             own sentence -- "the author-level zero-specificity
+#             presentational hints part of the CSS cascade" -- said in
+#             CSS rather than in a mechanism
 #   quirks    the document's quirks mode. A SECOND SHEET, not a declined
 #             one: the blocks are ordinary CSS and the condition is one
 #             bit, so they go out beside the first and a host adds them
@@ -102,6 +105,44 @@ LEAD = 600
 NS = '@namespace "http://www.w3.org/1999/xhtml";'
 
 
+def zero_specificity(css):
+    """Every rule's selector wrapped in `:where()`.
+
+    HTML asks for these at "the author-level ZERO-SPECIFICITY presentational
+    hints part of the CSS cascade", and CSS already has a way to say zero
+    specificity: `:where()` takes nothing, which is the whole point of it.
+    So the condition needs no cascade machinery -- the sheet goes in at the
+    author origin before any author sheet, and every author rule beats it
+    because zero is the smallest specificity there is and order settles a tie
+    with another zero.
+
+    WRAPPING THE WHOLE LIST IS THE SAME SELECTOR: `:where(a, b)` matches what
+    `a, b` matches. Only the specificity differs, which is the point.
+    """
+    out, i, n = [], 0, len(css)
+    while i < n:
+        brace = css.find("{", i)
+        if brace < 0:
+            out.append(css[i:])
+            break
+        sel = css[i:brace].strip()
+        depth, j = 1, brace + 1
+        while j < n and depth:
+            if css[j] == "{":
+                depth += 1
+            elif css[j] == "}":
+                depth -= 1
+            j += 1
+        body = css[brace:j]
+        lead = "\n" if out else ""
+        if sel:
+            out.append(f"{lead}:where({' '.join(sel.split())}) {body}")
+        else:
+            out.append(lead + body)
+        i = j
+    return "".join(out)
+
+
 def flatten(fragment):
     """Spec markup to text: drop the syntax-highlight spans, unescape."""
     return html.unescape(re.sub(r"<[^>]+>", "", fragment))
@@ -116,6 +157,7 @@ def main():
     counts = {}
     taken = []
     quirks = []
+    hints = []
     for (cat, phrase), m in zip(BLOCKS, blocks):
         line = src[: m.start()].count("\n") + 1
         lead = re.sub(r"\s+", " ", flatten(src[max(0, m.start() - LEAD):m.start()]))
@@ -126,6 +168,8 @@ def main():
             taken.append(flatten(m.group(1)))
         if cat == "quirks":
             quirks.append(flatten(m.group(1)))
+        if cat == "hints":
+            hints.append(flatten(m.group(1)))
 
     # EVERY BLOCK REPEATS THE NAMESPACE PROLOGUE, because every block in the
     # spec has to stand alone. One sheet needs it once. Keeping all nineteen
@@ -137,11 +181,17 @@ def main():
                       if l.strip() != NS)
     qcss = NS + "\n" + qbody.strip() + "\n"
 
+    hbody = "\n".join(l for l in "\n".join(hints).splitlines()
+                      if l.strip() != NS)
+    hcss = NS + "\n" + zero_specificity(hbody.strip()) + "\n"
+
     bs = css.encode("utf-8")
     qs = qcss.encode("utf-8")
+    hs = hcss.encode("utf-8")
     order = " ".join(f"{k} {counts[k]}" for k in sorted(counts))
     print(f"uasheet: {len(bs)} bytes from {counts['ua']} blocks, "
-          f"{len(qs)} from {counts['quirks']} quirks blocks; {order}",
+          f"{len(qs)} from {counts['quirks']} quirks, "
+          f"{len(hs)} from {counts['hints']} hints; {order}",
           file=sys.stderr)
 
     out = sys.stdout
@@ -191,6 +241,24 @@ def main():
     out.write("""
   :accessors {^I32 quirks-sheet-len [^I32 ignored]
               ^I32 quirks-sheet-byte [^I32 ignored ^I32 i]})
+
+;; AND THE PRESENTATIONAL HINTS, every selector wrapped in `:where()`. HTML
+;; asks for these at "the author-level ZERO-SPECIFICITY presentational hints
+;; part of the CSS cascade", and `:where()` is how CSS says zero specificity
+;; -- so the condition is expressible in the sheet itself and needs no
+;; cascade machinery. A host adds them at the AUTHOR origin before any author
+;; sheet, and every author rule beats them: zero is the smallest specificity
+;; there is, and order settles a tie with another zero.
+(defdata ^:pub hints-sheet-bytes
+  :emitter kin.lang/flat-array
+  :data [""")
+    for i in range(0, len(hs), 16):
+        pad = "" if i == 0 else "         "
+        out.write(pad + " ".join(str(b) for b in hs[i:i + 16]))
+        out.write("]" if i + 16 >= len(hs) else "\n")
+    out.write("""
+  :accessors {^I32 hints-sheet-len [^I32 ignored]
+              ^I32 hints-sheet-byte [^I32 ignored ^I32 i]})
 """)
 
 

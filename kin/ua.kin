@@ -22,7 +22,8 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-push]]
             [nome.uasheet :refer [ua-sheet-len ua-sheet-byte
-                                  quirks-sheet-len quirks-sheet-byte]]
+                                  quirks-sheet-len quirks-sheet-byte
+                                  hints-sheet-len hints-sheet-byte]]
             [kin.lang :refer [defn return let set while comment do + <]]))
 
 (defn ^:pub ^I32 ua-fill [^:mut ^Cells out]
@@ -59,5 +60,31 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (cells-push out (quirks-sheet-byte 0 i))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 hints-fill [^:mut ^Cells out]
+  (comment "And the PRESENTATIONAL HINTS, six blocks of HTML's rendering")
+  (comment "section, every selector wrapped in `:where()`.")
+  (comment "")
+  (comment "HTML ASKS FOR THEM AT \"THE AUTHOR-LEVEL ZERO-SPECIFICITY")
+  (comment "PRESENTATIONAL HINTS PART OF THE CSS CASCADE\", and `:where()`")
+  (comment "is how CSS says zero specificity -- it takes nothing, which is")
+  (comment "the whole point of it. So the condition is expressible IN THE")
+  (comment "SHEET and needs no cascade machinery: a host adds these at the")
+  (comment "AUTHOR origin before any author sheet, and every author rule")
+  (comment "beats them because zero is the smallest specificity there is")
+  (comment "and order settles a tie with another zero.")
+  (comment "")
+  (comment "THEY ARE NOT A UA SHEET. An `<img align=left>` must lose to an")
+  (comment "author's `img { float: none }`, which it would not if these sat")
+  (comment "at `or-ua` -- origin beats specificity, so a UA-origin hint")
+  (comment "would lose to the author too, but a UA-origin IMPORTANT one")
+  (comment "would win, and an author `!important` could never be overridden")
+  (comment "by the page's own later rules the way the cascade intends.")
+  (let [^I32 n (hints-sheet-len 0)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (hints-sheet-byte 0 i))
           (set i (+ i 1))))
     (return n)))

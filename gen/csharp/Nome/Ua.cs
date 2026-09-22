@@ -44,4 +44,31 @@ public static class Ua {
         }
         return n;
     }
+    public static int HintsFill(nome.Port.Cells @out) {
+        // And the PRESENTATIONAL HINTS, six blocks of HTML's rendering
+        // section, every selector wrapped in `:where()`.
+        // 
+        // HTML ASKS FOR THEM AT "THE AUTHOR-LEVEL ZERO-SPECIFICITY
+        // PRESENTATIONAL HINTS PART OF THE CSS CASCADE", and `:where()`
+        // is how CSS says zero specificity -- it takes nothing, which is
+        // the whole point of it. So the condition is expressible IN THE
+        // SHEET and needs no cascade machinery: a host adds these at the
+        // AUTHOR origin before any author sheet, and every author rule
+        // beats them because zero is the smallest specificity there is
+        // and order settles a tie with another zero.
+        // 
+        // THEY ARE NOT A UA SHEET. An `<img align=left>` must lose to an
+        // author's `img { float: none }`, which it would not if these sat
+        // at `or-ua` -- origin beats specificity, so a UA-origin hint
+        // would lose to the author too, but a UA-origin IMPORTANT one
+        // would win, and an author `!important` could never be overridden
+        // by the page's own later rules the way the cascade intends.
+        int n = 7527;
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(@out, Uasheet.HintsSheetBytes[i]);
+            i += 1;
+        }
+        return n;
+    }
 }

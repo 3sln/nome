@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 143 checks.
+`bb engine` exits non-zero on any failure. 148 checks.
 
 ## The resolve phase
 
@@ -621,6 +621,42 @@ which wins.
 
 Four mutations, three red: the parser state thrown away again, the sheet never
 added, the sheet always added. The fourth is the ordering above.
+
+## Presentational hints
+
+Six more blocks the generator had declined, as "an attribute-to-declaration
+mapping per element and not a stylesheet at all". **Every one of them is a
+stylesheet** — `pre[wrap]`, `br[clear=left i]`, `table[align=right i]`,
+ordinary attribute selectors nome's matcher already handles. What made them
+different was the **cascade position**, not the mechanism.
+
+HTML says where: *"the author-level zero-specificity presentational hints part
+of the CSS cascade"*. Both halves are expressible in CSS. Author-level is an
+origin the cascade already has; zero-specificity is `:where()`, which takes
+nothing — that being the whole point of it. So the generator wraps every hint
+selector in `:where(…)` and the host adds the sheet at the author origin
+*before* any author sheet. No cascade machinery.
+
+| case | what it says |
+| --- | --- |
+| `an attribute that is a presentational hint applies` | four of the six blocks |
+| `and an author rule beats it` | |
+| `and so does an author rule of specificity zero` | losing on order, not only on specificity |
+| `a hint outranks a user sheet, which a UA-origin one would not` | |
+| `and an element without the attribute is untouched` | |
+
+**The user-sheet row is what pins the origin.** An author rule beats a hint
+whether the hint is author-level-zero or sits at the UA origin, so that row
+alone does not say which. Normal author beats normal user and normal user
+beats normal UA — so a user sheet is the one place the two models disagree,
+and it is where the row goes.
+
+**`*{float:none}` is specificity zero too**, which is what makes that row
+about *order*: the hint sheet goes in before any author sheet, so a tie
+between two zeros falls to the author's.
+
+Four mutations, all red: the sheet never added, the sheet at the UA origin,
+the sheet added after the author's, and the selectors left unwrapped.
 
 ## What it does not cover
 

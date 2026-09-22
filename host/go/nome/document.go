@@ -312,6 +312,12 @@ func (e *Engine) Expand(source string) *Document {
 	if d.quirks {
 		d.addSheet(e, []byte(QuirksSheet()), 0, 0)
 	}
+	// AND THE PRESENTATIONAL HINTS, at the AUTHOR origin and before any
+	// author sheet -- `collectSheets` below is what adds those. Every
+	// selector in it is wrapped in `:where()`, so every author rule beats
+	// it on specificity and a tie with another zero goes to whichever
+	// came later, which is always the author's.
+	d.addSheet(e, []byte(HintsSheet()), cascade.OrAuthor(), 0)
 	e.collectSheets(d)
 	e.cascade(d)
 	return d

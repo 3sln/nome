@@ -1523,6 +1523,54 @@ func main() {
 		quirksOf(qks, "i", "margin-right")+" / "+
 			quirksOf(std, "i", "margin-right"), "3px / 0")
 
+	// --- PRESENTATIONAL HINTS, six blocks the generator had declined as
+	// --- "an attribute-to-declaration mapping per element and not a
+	// --- stylesheet at all". Every one of them is a stylesheet: the
+	// --- blocks are ordinary attribute selectors, and what made them
+	// --- different was the CASCADE POSITION, not the mechanism.
+	hintDoc := func(author string) string {
+		return `<!DOCTYPE html><html><head><style>` + author +
+			`</style></head><body><img id=i align=left>` +
+			`<pre id=p wrap>x</pre><ol id=o type=a></ol>` +
+			`<br id=b clear=all></body></html>`
+	}
+	hintOf := func(author, id, prop string) string {
+		doc := nomeapi.New(nomeapi.NewConfig()).Expand(hintDoc(author))
+		return doc.Value(byID(doc, id), prop)
+	}
+	check("an attribute that is a presentational hint applies",
+		hintOf("", "i", "float")+" "+hintOf("", "p", "white-space")+" "+
+			hintOf("", "o", "list-style-type")+" "+hintOf("", "b", "clear"),
+		"left pre-wrap lower-alpha both")
+	// AND THE AUTHOR BEATS IT, which is the whole of "author-level
+	// zero-specificity": the hint is in the author origin, so origin
+	// cannot decide it, and `:where()` makes its specificity zero.
+	check("and an author rule beats it",
+		hintOf("img{float:none}", "i", "float"), "none")
+	// A `*` SELECTOR IS SPECIFICITY ZERO TOO, so this is the row that
+	// says the hint is losing on ORDER rather than on specificity alone
+	// -- and it is the row a UA-origin hint sheet would still pass, so
+	// it is not the one that pins the origin.
+	check("and so does an author rule of specificity zero",
+		hintOf("*{float:none}", "i", "float"), "none")
+	// THE ORIGIN IS PINNED HERE. An `!important` UA rule outranks a
+	// normal author declaration, so a hint sitting at `or-ua` would
+	// still lose above -- but an author's own `!important` would then
+	// be unable to lose to a later author rule the way the cascade
+	// intends. What tells the two apart is a USER sheet: normal author
+	// beats normal user, and normal user beats normal UA.
+	cfgH := nomeapi.NewConfig()
+	cfgH.Sheet("img{float:right}", 1)
+	dH := nomeapi.New(cfgH).Expand(hintDoc(""))
+	check("a hint outranks a user sheet, which a UA-origin one would not",
+		dH.Value(byID(dH, "i"), "float"), "left")
+	// AND AN ELEMENT WITHOUT THE ATTRIBUTE GETS NOTHING, so the rows
+	// above are not passing on a sheet that styles every image.
+	dN := nomeapi.New(nomeapi.NewConfig()).Expand(
+		`<!DOCTYPE html><html><body><img id=i></body></html>`)
+	check("and an element without the attribute is untouched",
+		dN.Value(byID(dN, "i"), "float"), "none")
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
