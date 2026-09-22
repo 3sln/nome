@@ -516,16 +516,34 @@ public final class Sheet {
         // guess to make about what was meant.
         int i = from;
         while (i < to) {
-            int k = nome.Port.cellsAt(toks, i);
-            if (k == Csstokens.ctUrl()) {
-                return i;
-            }
-            if (k == Csstokens.ctFunction()) {
-                if (fnIs(b, toks, i, 3, 8) == 1) {
-                    return stringAfter(b, toks, i + 3, to);
-                }
+            int here = urlHere(b, toks, i, to);
+            if (here >= 0) {
+                return here;
             }
             i += 3;
+        }
+        return -1;
+    }
+    public static int urlHere(byte[] b, nome.Port.Cells toks, int i, int to) {
+        // The same answer for the token AT `i` and nothing after it, or
+        // -1. `url-ref` is this in a loop.
+        // 
+        // A CALLER THAT WALKS A VALUE TOKEN BY TOKEN NEEDS THE
+        // DIFFERENCE, because a `url()` inside an `image-set()` is not an
+        // image of the VALUE -- the function is one image and chooses
+        // among them itself -- and a search would find the first one
+        // inside it and call that the answer.
+        if (i >= to) {
+            return -1;
+        }
+        int k = nome.Port.cellsAt(toks, i);
+        if (k == Csstokens.ctUrl()) {
+            return i;
+        }
+        if (k == Csstokens.ctFunction()) {
+            if (fnIs(b, toks, i, 3, 8) == 1) {
+                return stringAfter(b, toks, i + 3, to);
+            }
         }
         return -1;
     }

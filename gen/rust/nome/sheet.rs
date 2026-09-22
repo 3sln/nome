@@ -517,16 +517,34 @@ pub fn url_ref(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i
     // guess to make about what was meant.
     let mut i: i32 = from;
     while i < to {
-        let k: i32 = crate::port::cells_at(toks, i);
-        if k == ct_url() {
-            return i;
-        }
-        if k == ct_function() {
-            if fn_is(b, toks, i, 3, 8) == 1 {
-                return string_after(b, toks, i + 3, to);
-            }
+        let here: i32 = url_here(b, toks, i, to);
+        if here >= 0 {
+            return here;
         }
         i += 3;
+    }
+    return -1;
+}
+pub fn url_here(b: &[u8], toks: &mut crate::port::Cells, i: i32, to: i32) -> i32 {
+    // The same answer for the token AT `i` and nothing after it, or
+    // -1. `url-ref` is this in a loop.
+    // 
+    // A CALLER THAT WALKS A VALUE TOKEN BY TOKEN NEEDS THE
+    // DIFFERENCE, because a `url()` inside an `image-set()` is not an
+    // image of the VALUE -- the function is one image and chooses
+    // among them itself -- and a search would find the first one
+    // inside it and call that the answer.
+    if i >= to {
+        return -1;
+    }
+    let k: i32 = crate::port::cells_at(toks, i);
+    if k == ct_url() {
+        return i;
+    }
+    if k == ct_function() {
+        if fn_is(b, toks, i, 3, 8) == 1 {
+            return string_after(b, toks, i + 3, to);
+        }
     }
     return -1;
 }

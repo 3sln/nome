@@ -293,6 +293,8 @@
           :task (apply shell "kin/scripts/engine" (concat *command-line-args* ["" ""]))}
   bundle {:doc "Does a Document survive being written down and read back?"
           :task (apply shell "kin/scripts/bundle" (concat *command-line-args* ["" ""]))}
+  imageset {:doc "Does nome read an image-set(), and choose the same way?"
+            :task (apply shell "kin/scripts/imageset" (concat *command-line-args* ["" ""]))}
   srcset {:doc "Does nome read a srcset, and choose the way browsers do?"
           :task (apply shell "kin/scripts/srcset" (concat *command-line-args* ["" ""]))}
   urange {:doc "Does nome read a unicode-range the way CSS Fonts says?"

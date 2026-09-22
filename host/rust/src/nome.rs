@@ -25,6 +25,7 @@ use crate::nome::cssvalues;
 use crate::nome::custom;
 use crate::nome::docurl;
 use crate::nome::dom;
+use crate::nome::imageset;
 use crate::nome::expand;
 use crate::nome::jpeg;
 use crate::nome::layers;
@@ -288,6 +289,9 @@ pub struct Document {
     /// keyed by the element, the property row and WHICH image — because
     /// `background-image` takes a list and each layer is its own.
     css_images: HashMap<(i32, i32, i32), Image>,
+    /// How dense each of those is, at `srcset::ss_one()`. Only an
+    /// `image-set()` ever makes it anything but one times.
+    css_density: HashMap<(i32, i32, i32), i32>,
     ords: Vec<(i32, port::Cells)>,
     cfg: Config,
 }
@@ -381,6 +385,7 @@ impl Document {
             img_by_url: HashMap::new(),
             img_density: HashMap::new(),
             css_images: HashMap::new(),
+            css_density: HashMap::new(),
             ords: Vec::new(),
             cfg,
         }
@@ -1659,10 +1664,69 @@ impl Document {
         if row == i32::MIN {
             return (0, 0, false);
         }
+        let den = match self.css_density.get(&(el, row, n)) {
+            Some(&d) if d > 0 => d,
+            _ => srcset::ss_one(),
+        };
         match self.css_images.get(&(el, row, n)) {
-            Some(im) if !im.kind.is_empty() => (im.width, im.height, true),
+            Some(im) if !im.kind.is_empty() =>
+                (at_density(im.width, den), at_density(im.height, den), true),
             _ => (0, 0, false),
         }
+    }
+
+    /// Which option of an `image-set()` this build takes, and how dense it
+    /// is.
+    ///
+    /// THE `type()` FILTER IS THE HOST'S, because which MIME types can be
+    /// read is a property of this BUILD — its decoders — and kin has none.
+    /// AND THE CHOICE IS `srcset`'s, which is the point of the row shape.
+    fn pick_image_set(&mut self, src: &[u8], toks: &mut port::Cells,
+                      at: i32, end: i32) -> Option<(String, i32)> {
+        let mut out = port::Cells::new();
+        let mut types = port::Cells::new();
+        let n = imageset::is_parse(&mut out, &mut types, src, toks, at, end);
+        if n == 0 {
+            return None;
+        }
+        let mut keep: Vec<i32> = Vec::new();
+        let mut filtered = port::Cells::new();
+        for k in 0..n {
+            let ta = port::cells_at(&mut types,
+                k * imageset::is_stride() + imageset::if_type_at());
+            if ta >= 0 {
+                let ts = port::cells_at(&mut types,
+                    k * imageset::is_stride() + imageset::if_type_span());
+                let t = String::from_utf8_lossy(
+                    &src[ta as usize..(ta + ts) as usize]).to_string();
+                if !reads_type(&t) {
+                    continue;
+                }
+            }
+            for f in 0..srcset::ss_stride() {
+                let v = srcset::ss_at(&mut out, k, f);
+                port::cells_push(&mut filtered, v);
+            }
+            keep.push(k);
+        }
+        if keep.is_empty() {
+            return None;
+        }
+        // THE SOURCE SIZE MEANS NOTHING HERE: an `image-set()` has no width
+        // descriptors, so no option needs one.
+        let i = srcset::ss_pick(&mut filtered, self.cfg.device_pixel_ratio, 0);
+        if i < 0 {
+            return None;
+        }
+        let k = keep[i as usize];
+        let u = srcset::ss_at(&mut out, k, srcset::sf_url_at());
+        let span = srcset::ss_at(&mut out, k, srcset::sf_url_span());
+        if span <= 0 {
+            return None;
+        }
+        let r = String::from_utf8_lossy(
+            &src[u as usize..(u + span) as usize]).to_string();
+        Some((r, srcset::ss_at(&mut out, k, srcset::sf_value())))
     }
 
     /// A property's row, custom or not, and `i32::MIN` for a name nothing
@@ -1782,9 +1846,29 @@ impl Document {
                 let mut n = 0;
                 let mut i = 0;
                 while i < end {
-                    let t = sheet::url_ref(&src, &mut toks, i, end);
+                    // AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF, so
+                    // the walk steps OVER the whole function rather than
+                    // into it and the options it did not take are never
+                    // fetched.
+                    if imageset::is_at(&src, &mut toks, i) == 1 {
+                        let j = imageset::is_end(&mut toks, i, end);
+                        if let Some((r, den)) =
+                            self.pick_image_set(&src, &mut toks, i, end)
+                        {
+                            if let Some(im) = self.image_at(res, &base, &r) {
+                                self.css_images.insert((el, prop, n), im);
+                                self.css_density.insert((el, prop, n), den);
+                                got += 1;
+                            }
+                        }
+                        n += 1;
+                        i = j;
+                        continue;
+                    }
+                    let t = sheet::url_here(&src, &mut toks, i, end);
                     if t < 0 {
-                        break;
+                        i += 3;
+                        continue;
                     }
                     let at = sheet::ref_at(&src, &mut toks, t);
                     let span = sheet::ref_span(&src, &mut toks, t);
@@ -1833,7 +1917,11 @@ impl Document {
                 let mut toks = port::Cells::new();
                 csstokens::css_tokenize(&mut toks, &src);
                 let n = port::cells_len(&mut toks);
-                if sheet::url_ref(&src, &mut toks, 0, n) < 0 {
+                // AND AN `image-set()` COUNTS EVEN WITH NO `url()` IN IT,
+                // because its options may be bare strings.
+                if sheet::url_ref(&src, &mut toks, 0, n) < 0
+                    && imageset::is_find(&src, &mut toks, 0, n) < 0
+                {
                     continue;
                 }
             }

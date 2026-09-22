@@ -1,0 +1,31 @@
+#!/bin/sh
+# Does nome read an `image-set()`, and choose the way `srcset` does?
+#
+#     kin/scripts/imageset              everything
+#     kin/scripts/imageset type         only cases whose name contains that
+#     kin/scripts/imageset type -v      and what they wanted
+#
+# A gate: it exits non-zero on any failure. `test/imageset/README.md` says
+# why the candidates come out in `nome.srcset`'s row shape.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-imageset.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+# EVERY MODULE THERE IS, derived rather than listed -- D487. `nome.imageset`
+# reaches `nome.sheet`, which reaches half the parser.
+for m in $(ls gen/go); do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/imageset.go "$work/main.go"
+cd "$work" && go run . "$repo/test/imageset" "$1" "$2"

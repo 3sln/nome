@@ -53,6 +53,7 @@
 (declarefn scope-byte)
 (declarefn import-byte)
 (declarefn url-byte)
+(declarefn url-here)
 (declarefn string-after)
 (declarefn space-from)
 (declarefn space-back)
@@ -432,13 +433,29 @@
   (comment "guess to make about what was meant.")
   (let [^:mut ^I32 i from]
     (while (< i to)
-      (do (let [^I32 k (cells-at toks i)]
-            (if (== k (ct-url))
-              (return i))
-            (if (== k (ct-function))
-              (if (== (fn-is b toks i 3 8) 1)
-                (return (string-after b toks (+ i 3) to)))))
+      (do (let [^I32 here (url-here b toks i to)]
+            (if (>= here 0)
+              (return here)))
           (set i (+ i 3))))
+    (return -1)))
+
+(defn ^:pub ^I32 url-here [^Blob b ^Cells toks ^I32 i ^I32 to]
+  (comment "The same answer for the token AT `i` and nothing after it, or")
+  (comment "-1. `url-ref` is this in a loop.")
+  (comment "")
+  (comment "A CALLER THAT WALKS A VALUE TOKEN BY TOKEN NEEDS THE")
+  (comment "DIFFERENCE, because a `url()` inside an `image-set()` is not an")
+  (comment "image of the VALUE -- the function is one image and chooses")
+  (comment "among them itself -- and a search would find the first one")
+  (comment "inside it and call that the answer.")
+  (if (>= i to)
+    (return -1))
+  (let [^I32 k (cells-at toks i)]
+    (if (== k (ct-url))
+      (return i))
+    (if (== k (ct-function))
+      (if (== (fn-is b toks i 3 8) 1)
+        (return (string-after b toks (+ i 3) to))))
     (return -1)))
 
 ;; ------------------------------------------------- the rest of an @import

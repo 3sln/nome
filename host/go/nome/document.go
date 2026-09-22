@@ -13,6 +13,7 @@ import (
 	"nome/cssvalues"
 	"nome/custom"
 	"nome/dom"
+	"nome/imageset"
 	"nome/docurl"
 	"nome/expand"
 	"nome/layers"
@@ -77,6 +78,11 @@ type Document struct {
 	// element, the property and WHICH image, because `background-image`
 	// takes a list and each layer is its own.
 	cssImages map[imgKey]*Image
+	// cssDensity is how dense each of those is, at `srcset.SsOne()`. Only
+	// an `image-set()` ever makes it anything but one times, and it is the
+	// same argument `imgDensity` makes: the Image is keyed by URL and
+	// shared, and the density belongs to the place that chose it.
+	cssDensity map[imgKey]int32
 	cfg    *Config
 }
 
@@ -211,6 +217,7 @@ func (e *Engine) Expand(source string) *Document {
 		images: map[int32]*Image{}, imgByURL: map[string]*Image{},
 		imgDensity: map[int32]int32{},
 		cssImages:  map[imgKey]*Image{},
+		cssDensity: map[imgKey]int32{},
 	}
 	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
@@ -519,11 +526,16 @@ func (d *Document) ImageIn(el int32, property string, n int) (int32, int32, bool
 	if row == noRow {
 		return 0, 0, false
 	}
-	im := d.cssImages[imgKey{el, row, int32(n)}]
+	k := imgKey{el, row, int32(n)}
+	im := d.cssImages[k]
 	if im == nil || im.Kind == "" {
 		return 0, 0, false
 	}
-	return im.Width, im.Height, true
+	den := d.cssDensity[k]
+	if den <= 0 {
+		den = srcset.SsOne()
+	}
+	return atDensity(im.Width, den), atDensity(im.Height, den), true
 }
 
 // noRow is what propRow answers for a name nothing knows.
@@ -603,10 +615,28 @@ func (d *Document) resolveCSSImages(res *resources.Resources) int {
 					d.sheets[computed.SvAt(d.style, v.Row, computed.VfSheet())])
 			}
 			n := int32(0)
-			for i := int32(0); i < end; {
-				t := sheet.UrlRef(src, toks, i, end)
+			for i := int32(0); i < end; i += 3 {
+				// AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF,
+				// which is the whole reason it exists: the walk steps
+				// over the whole function rather than into it, so the
+				// urls it did not choose are never fetched. A page that
+				// wrote them as plain urls would have every one.
+				if imageset.IsAt(src, toks, i) == 1 {
+					j := imageset.IsEnd(toks, i, end)
+					if ref, den, ok := d.pickImageSet(src, toks, i, end); ok {
+						if im := d.imageAt(res, base, ref); im != nil {
+							d.cssImages[imgKey{el, prop, n}] = im
+							d.cssDensity[imgKey{el, prop, n}] = den
+							got++
+						}
+					}
+					n++
+					i = j - 3
+					continue
+				}
+				t := sheet.UrlHere(src, toks, i, end)
 				if t < 0 {
-					break
+					continue
 				}
 				at := sheet.RefAt(src, toks, t)
 				span := sheet.RefSpan(src, toks, t)
@@ -617,7 +647,7 @@ func (d *Document) resolveCSSImages(res *resources.Resources) int {
 					}
 				}
 				n++
-				i = t + 3
+				i = t
 			}
 		}
 	}
@@ -652,7 +682,13 @@ func (d *Document) urlProperties() []int32 {
 			src := []byte(raw)
 			toks := port.NewCells()
 			csstokens.CssTokenize(toks, src)
-			if sheet.UrlRef(src, toks, 0, port.CellsLen(toks)) < 0 {
+			n := port.CellsLen(toks)
+			// AND AN `image-set()` COUNTS EVEN WITH NO `url()` IN IT,
+			// because its options may be bare strings -- which is the
+			// one spelling of an image that holds no url token
+			// anywhere, and would have been filtered out here.
+			if sheet.UrlRef(src, toks, 0, n) < 0 &&
+				imageset.IsFind(src, toks, 0, n) < 0 {
 				continue
 			}
 		}
@@ -660,6 +696,56 @@ func (d *Document) urlProperties() []int32 {
 		out = append(out, prop)
 	}
 	return out
+}
+
+// pickImageSet is which option of an `image-set()` this build takes, and how
+// dense it is.
+//
+// THE `type()` FILTER IS THE HOST'S, because which MIME types can be read is
+// a property of this BUILD -- its decoders -- and kin has none. The options
+// come back with their type spans beside them; what cannot be read is
+// dropped BEFORE choosing, so a page that offers an AVIF first and a PNG
+// second gets the PNG rather than nothing.
+//
+// AND THE CHOICE IS `srcset`'s, which is the point of the row shape: one
+// rule about which picture a device gets, reached through two syntaxes.
+func (d *Document) pickImageSet(src []byte, toks *port.Cells, at, end int32) (string, int32, bool) {
+	out, types := port.NewCells(), port.NewCells()
+	n := imageset.IsParse(out, types, src, toks, at, end)
+	if n == 0 {
+		return "", 0, false
+	}
+	var keep []int32
+	filtered := port.NewCells()
+	for k := int32(0); k < n; k++ {
+		ta := port.CellsAt(types, k*imageset.IsStride()+imageset.IfTypeAt())
+		if ta >= 0 {
+			ts := port.CellsAt(types, k*imageset.IsStride()+imageset.IfTypeSpan())
+			if !readsType(string(src[ta : ta+ts])) {
+				continue
+			}
+		}
+		for f := int32(0); f < srcset.SsStride(); f++ {
+			port.CellsPush(filtered, srcset.SsAt(out, k, f))
+		}
+		keep = append(keep, k)
+	}
+	if len(keep) == 0 {
+		return "", 0, false
+	}
+	// THE SOURCE SIZE MEANS NOTHING HERE: an `image-set()` has no width
+	// descriptors, so no option needs one.
+	i := srcset.SsPick(filtered, d.cfg.DevicePixelRatio, 0)
+	if i < 0 {
+		return "", 0, false
+	}
+	k := keep[i]
+	u := srcset.SsAt(out, k, srcset.SfUrlAt())
+	span := srcset.SsAt(out, k, srcset.SfUrlSpan())
+	if span <= 0 {
+		return "", 0, false
+	}
+	return string(src[u : u+span]), srcset.SsAt(out, k, srcset.SfValue()), true
 }
 
 // imageAt fetches one reference and reads its header, once per resolved URL

@@ -676,6 +676,64 @@ func main() {
 	check("and an imported sheet's image is relative to the import",
 		fmt.Sprintf("%d %d %v", w, h, ok), "9 8 true")
 
+	// --- `image-set()`: the same choice, inside a value
+	//
+	// A FUNCTION IS ONE IMAGE AND CHOOSES ITSELF, so the options it did
+	// not take are never fetched -- which is the whole reason a page
+	// writes one instead of listing them.
+	mcalls = 0
+	d = engM.Expand(`<html><head><style>` +
+		`p { background-image: image-set("a.png" 1x, "b.jpg" 2x) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	check("an `image-set()` fetches only the option it takes",
+		fmt.Sprintf("%d %d", mcalls,
+			pngOrJpeg(d, byID(d, "t"), "background-image")), "1 7")
+
+	// AND IT IS ONE LAYER, not one per option: `image-set(…), url(…)` is
+	// two images, and the second is the second.
+	d = engM.Expand(`<html><head><style>` +
+		`p { background-image: image-set("a.png" 1x), url(b.jpg) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	w, h, _ = d.ImageIn(byID(d, "t"), "background-image", 1)
+	check("an `image-set()` counts as one image and not as its options",
+		fmt.Sprintf("%d %d", w, h), "64 32")
+
+	// A TWO-TIMES OPTION IS HALF THE SIZE IT MEASURES, for the reason a
+	// `2x` descriptor is: the density is what the number means.
+	d = engP2.Expand(`<html><head><style>` +
+		`p { background-image: image-set(url(one.png) 1x, url(two.png) 2x) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engP2)
+	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
+	check("and a two-times option is half the size it measures",
+		fmt.Sprintf("%d %d %v", w, h, ok), "8 12 true")
+
+	// A `type()` THIS BUILD CANNOT READ IS DROPPED BEFORE CHOOSING, so a
+	// page that offers an AVIF first and a PNG second gets the PNG rather
+	// than nothing -- and the AVIF is never asked for.
+	mcalls = 0
+	d = engM.Expand(`<html><head><style>` +
+		`p { background-image: image-set(url(nope.avif) type("image/avif"),` +
+		` url(a.png) type("image/png")) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
+	check("a type this build cannot read is dropped before choosing",
+		fmt.Sprintf("%d %d %v %d", w, h, ok, mcalls), "7 11 true 1")
+
+	// AND AN `image-set()` OF BARE STRINGS HOLDS NO `url()` ANYWHERE, so
+	// the pass that decides which properties are worth walking has to know
+	// about the function as well.
+	d = engM.Expand(`<html><head><style>` +
+		`p { border-image-source: image-set("a.png" 1x) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	w, h, ok = d.ImageIn(byID(d, "t"), "border-image-source", 0)
+	check("a property whose only image is an `image-set()` is still walked",
+		fmt.Sprintf("%d %d %v", w, h, ok), "7 11 true")
+
 	// AND RULE 7 ACROSS THE TWO WALKS: an `<img>` and a `background-image`
 	// at one URL are one fetch, because the cache is by resolved URL and
 	// not by which walk asked.
@@ -756,6 +814,13 @@ func shadowText(d *nomeapi.Document, el int32) string {
 
 func firstText(d *nomeapi.Document, el int32) string {
 	return d.ChildText(el)
+}
+
+// pngOrJpeg is the width of the image a property's first layer names, which
+// is enough to say WHICH of two pictures was taken without a second row.
+func pngOrJpeg(d *nomeapi.Document, el int32, prop string) int32 {
+	w, _, _ := d.ImageIn(el, prop, 0)
+	return w
 }
 
 // onePNG is the smallest PNG with a readable header: the signature and an

@@ -1,0 +1,194 @@
+{
+ "cases": [
+  {
+   "name": "two options by density",
+   "value": "image-set(\"a.png\" 1x, \"b.png\" 2x)",
+   "want": [
+    "a.png 1000000",
+    "b.png 2000000"
+   ]
+  },
+  {
+   "name": "written as urls",
+   "value": "image-set(url(a.png) 1x, url(b.png) 2x)",
+   "want": [
+    "a.png 1000000",
+    "b.png 2000000"
+   ]
+  },
+  {
+   "name": "a quoted url function",
+   "value": "image-set(url(\"a.png\") 1x)",
+   "want": [
+    "a.png 1000000"
+   ]
+  },
+  {
+   "name": "no resolution is one times",
+   "value": "image-set(\"a.png\")",
+   "want": [
+    "a.png 1000000"
+   ]
+  },
+  {
+   "name": "dpi, where 96 of them are one",
+   "value": "image-set(\"a.png\" 96dpi, \"b.png\" 192dpi)",
+   "want": [
+    "a.png 1000000",
+    "b.png 2000000"
+   ]
+  },
+  {
+   "name": "dppx is the same unit as x",
+   "value": "image-set(\"a.png\" 1dppx, \"b.png\" 2dppx)",
+   "want": [
+    "a.png 1000000",
+    "b.png 2000000"
+   ]
+  },
+  {
+   "name": "dpcm, which is an inch of centimetres",
+   "value": "image-set(\"a.png\" 1dpcm)",
+   "want": [
+    "a.png 26458"
+   ]
+  },
+  {
+   "name": "a fractional density",
+   "value": "image-set(\"a.png\" 1.5x)",
+   "want": [
+    "a.png 1500000"
+   ]
+  },
+  {
+   "name": "a unit is folded",
+   "value": "image-set(\"a.png\" 2X)",
+   "want": [
+    "a.png 2000000"
+   ]
+  },
+  {
+   "name": "and so is the function name",
+   "value": "IMAGE-SET(\"a.png\" 2x)",
+   "want": [
+    "a.png 2000000"
+   ]
+  },
+  {
+   "name": "the webkit spelling is the same function",
+   "value": "-webkit-image-set(url(a.png) 1x, url(b.png) 2x)",
+   "want": [
+    "a.png 1000000",
+    "b.png 2000000"
+   ]
+  },
+  {
+   "name": "a type comes out beside the row",
+   "value": "image-set(url(a.avif) type(\"image/avif\"), url(a.png) type(\"image/png\"))",
+   "want": [
+    "a.avif 1000000 image/avif",
+    "a.png 1000000 image/png"
+   ]
+  },
+  {
+   "name": "a type and a resolution together, in either order",
+   "value": "image-set(url(a.png) type(\"image/png\") 2x, 3x url(b.png) type(\"image/jpeg\"))",
+   "want": [
+    "a.png 2000000 image/png",
+    "b.png 3000000 image/jpeg"
+   ]
+  },
+  {
+   "name": "a comma inside a url string separates nothing",
+   "value": "image-set(\"a.png\" 1x, url(\"b,c.png\") 2x)",
+   "want": [
+    "a.png 1000000",
+    "b,c.png 2000000"
+   ]
+  },
+  {
+   "name": "an option that does not parse is dropped and the rest are not",
+   "value": "image-set(\"a.png\" 1x, junk 2x, \"c.png\" 3x)",
+   "want": [
+    "a.png 1000000",
+    "c.png 3000000"
+   ]
+  },
+  {
+   "name": "a nested image-set is refused and the option after it is not",
+   "value": "image-set(image-set(\"a.png\" 1x, \"b.png\" 2x) 3x, \"c.png\" 4x)",
+   "want": [
+    "c.png 4000000"
+   ]
+  },
+  {
+   "name": "two images in one option is not an option",
+   "value": "image-set(\"a.png\" \"b.png\" 1x, \"c.png\" 2x)",
+   "want": [
+    "c.png 2000000"
+   ]
+  },
+  {
+   "name": "a dimension that is not a resolution is not one",
+   "value": "image-set(\"a.png\" 2em, \"c.png\" 2x)",
+   "want": [
+    "c.png 2000000"
+   ]
+  },
+  {
+   "name": "an option with no image at all is not one",
+   "value": "image-set(2x, \"c.png\" 3x)",
+   "want": [
+    "c.png 3000000"
+   ]
+  },
+  {
+   "name": "an empty function names nothing",
+   "value": "image-set()",
+   "want": []
+  },
+  {
+   "name": "a value with no image-set in it",
+   "value": "url(a.png)",
+   "want": []
+  },
+  {
+   "name": "an image-set after something else",
+   "value": "linear-gradient(red, blue), image-set(\"a.png\" 2x)",
+   "want": [
+    "a.png 2000000"
+   ]
+  },
+  {
+   "name": "the smallest that reaches the device",
+   "value": "image-set(\"a.png\" 1x, \"b.png\" 2x, \"c.png\" 3x)",
+   "want": [
+    "a.png 1000000",
+    "b.png 2000000",
+    "c.png 3000000"
+   ],
+   "dpr": 2000000,
+   "pick": 1
+  },
+  {
+   "name": "and the densest when none of them does",
+   "value": "image-set(\"a.png\" 1x, \"b.png\" 2x)",
+   "want": [
+    "a.png 1000000",
+    "b.png 2000000"
+   ],
+   "dpr": 4000000,
+   "pick": 1
+  },
+  {
+   "name": "a one-times device takes the small picture",
+   "value": "image-set(\"a.png\" 1x, \"b.png\" 3x)",
+   "want": [
+    "a.png 1000000",
+    "b.png 3000000"
+   ],
+   "dpr": 1000000,
+   "pick": 0
+  }
+ ]
+}

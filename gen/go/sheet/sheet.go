@@ -574,16 +574,35 @@ func UrlRef(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	// guess to make about what was meant.
 	var i int32 = from
 	for i < to {
-		var k int32 = port.CellsAt(toks, i)
-		if k == csstokens.CtUrl() {
-			return i
-		}
-		if k == csstokens.CtFunction() {
-			if fnIs(b, toks, i, 3, 8) == 1 {
-				return stringAfter(b, toks, i+3, to)
-			}
+		var here int32 = UrlHere(b, toks, i, to)
+		if here >= 0 {
+			return here
 		}
 		i += 3
+	}
+	return -1
+}
+
+func UrlHere(b []byte, toks *port.Cells, i int32, to int32) int32 {
+	// The same answer for the token AT `i` and nothing after it, or
+	// -1. `url-ref` is this in a loop.
+	//
+	// A CALLER THAT WALKS A VALUE TOKEN BY TOKEN NEEDS THE
+	// DIFFERENCE, because a `url()` inside an `image-set()` is not an
+	// image of the VALUE -- the function is one image and chooses
+	// among them itself -- and a search would find the first one
+	// inside it and call that the answer.
+	if i >= to {
+		return -1
+	}
+	var k int32 = port.CellsAt(toks, i)
+	if k == csstokens.CtUrl() {
+		return i
+	}
+	if k == csstokens.CtFunction() {
+		if fnIs(b, toks, i, 3, 8) == 1 {
+			return stringAfter(b, toks, i+3, to)
+		}
 	}
 	return -1
 }
