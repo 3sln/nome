@@ -173,6 +173,9 @@ whole of the rule, and there is no second opinion anywhere about what a
 | `and it still sets both beside another component` | `list-style: none inside` |
 | `a list-style value only one longhand takes goes only there` | `square` is a `<'list-style-type'>` and nothing else |
 | `and the rule does not fire when there is nothing ambiguous` | `list-style: square inside` has one reading and never reaches it |
+| `text-decoration expands into FOUR longhands` | including the `thickness` mdn's array forgot |
+| `a text-decoration-line of several keywords is one run` | `underline overline` is one component run, not two longhands |
+| `and the omitted ones take their initial values` | `solid`, `currentcolor`, `auto` |
 
 **An omitted longhand is a declaration, not an absence**, and that is the row
 that earns the empty value range. `border-top: solid` has to *beat* an earlier

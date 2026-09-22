@@ -1510,6 +1510,65 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "text-decoration expands into FOUR longhands",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { text-decoration: underline wavy red 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "text-decoration-line": "underline",
+    "text-decoration-style": "wavy",
+    "text-decoration-color": "red",
+    "text-decoration-thickness": "2px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a text-decoration-line of several keywords is one run",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { text-decoration: underline overline red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "text-decoration-line": "underline overline",
+    "text-decoration-color": "red",
+    "text-decoration-thickness": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and the omitted ones take their initial values",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { text-decoration-color: lime; text-decoration: underline }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "text-decoration-line": "underline",
+    "text-decoration-style": "solid",
+    "text-decoration-color": "currentcolor",
+    "text-decoration-thickness": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

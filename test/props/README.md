@@ -12,6 +12,16 @@ longhands a shorthand expands into** — that fact lives in spec prose rather
 than in a definition table — and a cascade cannot expand `margin: 1px` without
 it. mdn/data records it, as an array in the `initial` field.
 
+**And that array can go stale while the same file's `syntax` field does not.**
+`text-decoration` is
+`<'text-decoration-line'> || <'text-decoration-style'> ||
+<'text-decoration-color'> || <'text-decoration-thickness'>`, and the array
+lists three — it never gained the fourth. A `||` syntax whose operands name
+*properties* is a longhand list stated outright, so it is preferred over the
+array — but only when it is a **superset** of it, so the rule can add a
+longhand the array forgot and can never contradict one it has. One property is
+affected today, and the assertion is what says so.
+
 The two sources will be used for what each is good at: this one for the
 property set and the expansion, webref for the grammars when the value
 grammars land.

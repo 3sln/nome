@@ -25,9 +25,41 @@ import sys
 raw = json.load(open(sys.argv[1]))
 
 
+def named_operands(name):
+    """The longhands a `A || B || ...` syntax names OUTRIGHT, or None.
+
+    `<'text-decoration-line'>` names a property; `<line-width>` names a type.
+    Only the first form is a list of longhands.
+    """
+    syn = raw[name].get("syntax", "").strip()
+    if not ANY_SYNTAX.fullmatch(syn):
+        return None
+    ops = [o.strip()[1:-1] for o in syn.split("||")]
+    if not all(o.startswith("'") for o in ops):
+        return None
+    return [o.strip("'") for o in ops]
+
+
 def longhands(name):
+    """Which longhands a shorthand names.
+
+    mdn's `initial` array is the source, and it CAN GO STALE while the same
+    file's `syntax` field does not: `text-decoration` is
+    `<'text-decoration-line'> || <'text-decoration-style'> ||
+    <'text-decoration-color'> || <'text-decoration-thickness'>` and the array
+    lists three, having never gained the fourth. A `||` syntax whose operands
+    NAME properties is a longhand list stated outright, so it is preferred --
+    but only when it is a SUPERSET of the array, so this can add a longhand
+    the array forgot and can never contradict one it has.
+    """
     v = raw[name]["initial"]
-    return v if isinstance(v, list) else []
+    mdn = v if isinstance(v, list) else []
+    if not mdn:
+        return []
+    named = named_operands(name)
+    if named and set(named) >= set(mdn) and all(x in raw for x in named):
+        return named
+    return mdn
 
 
 # --- the SHAPE of a shorthand, and the ORDER of its longhands ---------------
