@@ -31,7 +31,7 @@ def named_operands(name):
     `<'text-decoration-line'>` names a property; `<line-width>` names a type.
     Only the first form is a list of longhands.
     """
-    syn = raw[name].get("syntax", "").strip()
+    syn = syntax_of(name)
     if not ANY_SYNTAX.fullmatch(syn):
         return None
     ops = [o.strip()[1:-1] for o in syn.split("||")]
@@ -103,8 +103,17 @@ def longhands(name):
 # comes first, which is spec prose rather than anything in this file. Those
 # are named in the roadmap; getting them wrong silently is what this rule
 # refuses to do.
+#
+# AND A SYNTAX MAY BE AN ALIAS FOR ANOTHER PROPERTY'S. `border-block` is
+# `<'border-top'>` and nothing else: its grammar IS `border-top`'s, and its
+# longhands are the block-direction analogues of `border-top`'s. So the shape
+# is resolved against the syntax the alias points at, and the six logical
+# border shorthands get the `||` rule for free -- the type-tail match names
+# `border-block-width` from `<line-width>` exactly as it names
+# `border-top-width`.
 SH_NONE, SH_BOX, SH_PAIR, SH_ANY = 0, 1, 2, 3
 SIDES = ["top", "right", "bottom", "left"]
+ALIAS = re.compile(r"<'([-a-zA-Z0-9]+)'>")
 ANY_SYNTAX = re.compile(r"<'?[-a-zA-Z0-9]+'?>(?: \|\| <'?[-a-zA-Z0-9]+'?>)+$")
 
 
@@ -112,9 +121,22 @@ def words(name):
     return name.split("-")
 
 
+def syntax_of(name, depth=0):
+    """A property's value syntax, with an alias for another one followed.
+
+    BOUNDED rather than trusted: a data file with `a: <'b'>` and `b: <'a'>`
+    is a file, not an impossibility, and four steps is more than any real
+    chain.
+    """
+    syn = (raw[name].get("syntax") or "").strip()
+    m = ALIAS.fullmatch(syn)
+    if m and depth < 4 and m.group(1) in raw:
+        return syntax_of(m.group(1), depth + 1)
+    return syn
+
+
 def box_order(name, kids):
-    if not re.fullmatch(r"(<[^<>]+>|\[[^][]*\])\{1,4\}",
-                        raw[name].get("syntax", "").strip()):
+    if not re.fullmatch(r"(<[^<>]+>|\[[^][]*\])\{1,4\}", syntax_of(name)):
         return None
     if len(kids) != 4:
         return None
@@ -128,7 +150,7 @@ def box_order(name, kids):
 
 
 def pair_order(name, kids):
-    syn = raw[name].get("syntax", "").strip()
+    syn = syntax_of(name)
     named = re.fullmatch(r"<'([^']+)'> <'([^']+)'>\?", syn)
     if named and len(kids) == 2 and set(named.groups()) == set(kids):
         return list(named.groups())
@@ -150,7 +172,7 @@ def pair_order(name, kids):
 
 
 def any_order(name, kids):
-    syn = raw[name].get("syntax", "").strip()
+    syn = syntax_of(name)
     if not ANY_SYNTAX.fullmatch(syn):
         return None
     ops = [o.strip()[1:-1] for o in syn.split("||")]

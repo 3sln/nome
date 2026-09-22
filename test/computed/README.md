@@ -212,6 +212,9 @@ whole of the rule, and there is no second opinion anywhere about what a
 | `text-decoration expands into FOUR longhands` | including the `thickness` mdn's array forgot |
 | `a text-decoration-line of several keywords is one run` | `underline overline` is one component run, not two longhands |
 | `and the omitted ones take their initial values` | `solid`, `currentcolor`, `auto` |
+| `a shorthand whose syntax is an ALIAS gets the same rule` | `border-block` is `<'border-top'>` and nothing else |
+| `and it reaches the sides through its own box shorthands` | `border-inline` → `border-inline-width` → the two sides |
+| `a one-sided logical border too` | `border-block-start` |
 
 **An omitted longhand is a declaration, not an absence**, and that is the row
 that earns the empty value range. `border-top: solid` has to *beat* an earlier

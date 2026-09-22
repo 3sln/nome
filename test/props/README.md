@@ -22,6 +22,13 @@ array — but only when it is a **superset** of it, so the rule can add a
 longhand the array forgot and can never contradict one it has. One property is
 affected today, and the assertion is what says so.
 
+**A syntax can also be an alias for another property's.** `border-block` is
+`<'border-top'>` and nothing else — its grammar *is* `border-top`'s — so the
+shape is resolved against the syntax the alias points at, and the six logical
+border shorthands get the `||` rule for free. The resolution is bounded at
+four steps rather than trusted: a data file that says `a: <'b'>` and
+`b: <'a'>` is a file, not an impossibility.
+
 The two sources will be used for what each is good at: this one for the
 property set and the expansion, webref for the grammars when the value
 grammars land.

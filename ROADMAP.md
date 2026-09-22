@@ -3118,7 +3118,7 @@ live with it.
 ### Cascade and resolve
 - [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
   computed values. `kin/cascade.kin`, `kin/layers.kin`, `kin/computed.kin`,
-  `kin/shorthand.kin`, `bb cascade` — 70 of 70, `bb computed` — 138 of 138,
+  `kin/shorthand.kin`, `bb cascade` — 70 of 70, `bb computed` — 147 of 147,
   `bb absolute` — 82 of 82.
   - [x] **A candidate arena, and one forward pass rather than a sort.** Every
     applying declaration is appended as a five-cell row
@@ -3196,7 +3196,7 @@ live with it.
     and a host reusing one set of arenas would otherwise re-run the previous
     sheet's jobs against the new sheet's tokens.
   - [~] **Inheritance and the SPECIFIED value.** `kin/computed.kin`,
-    `bb computed`, `test/computed/` — 138 of 138. The cascade names a winning
+    `bb computed`, `test/computed/` — 147 of 147. The cascade names a winning
     declaration; §7 turns that into a specified value, and it is one walk
     with a two-part state — which element, and which origin to look below.
     See D202, D203, D204.
@@ -3221,7 +3221,7 @@ live with it.
       origin", and that sentence is the implementation: the walk gained a
       SECOND CEILING, on the layer rather than on the origin, and the two
       moves are the same move. `cv-unresolved` is gone — nothing answers
-      it any more. `bb computed` — **138 of 138**, nine new rows.
+      it any more. `bb computed` — **147 of 147**, nine new rows.
       - **A LAYER IS NOT A NUMBER THE CASCADE KEEPS.** It is the bottom
         thousand of the RANK, so "the winner of one layer" is the winner
         of one rank, and the style arena keeps a third kind of row — one
@@ -3346,11 +3346,12 @@ live with it.
         shorthand left unexpanded is a MISSING style rather than a wrong
         one, which is the right way round.
         - [x] **THE `||` FAMILY, AND IT NEEDED NO PER-PROPERTY EXPANDER.**
-          Eleven shorthands — `border`, the four `border-<side>`s,
-          `caret`, `column-rule`, `flex-flow`, `list-style`, `outline`,
-          `text-emphasis` — whose whole grammar is `A || B || ...`, one
-          operand per longhand. `bb computed` — **138 of 138**, fifteen
-          new assertions.
+          Eleven shorthands to begin with — `border`, the four
+          `border-<side>`s, `caret`, `column-rule`, `flex-flow`,
+          `list-style`, `outline`, `text-emphasis` — whose whole grammar
+          is `A || B || ...`, one operand per longhand. `text-decoration`
+          is the twelfth and the six logical borders the rest, both
+          below: **eighteen**. Fifteen new assertions.
           - **WHICH COMPONENT IS WHOSE IS A QUESTION ABOUT THE LONGHANDS'
             OWN GRAMMARS**, and `nome.values` had already compiled those
             and could already answer it: `match-node` replaces a SET of
@@ -3374,7 +3375,7 @@ live with it.
           `list-style-type` and `list-style-image` to `none`; the grammar
           cannot say, because `none` matches both and the two readings
           differ in what the OTHER longhand gets — under one of them the
-          type is left at `disc`. `bb computed` — **138 of 138**.
+          type is left at `disc`. `bb computed` — **147 of 147**.
           - **WRITTEN AS THE SPEC'S SENTENCE, NOT AS A TIE-BREAK.** The
             search is re-run with `list-style-image` RULED OUT, which
             forces the `none` onto the type, and the image is then given
@@ -3406,14 +3407,47 @@ live with it.
           of the array: the rule can add a longhand the array forgot and
           can never contradict one it has. One property is affected and
           the assertion is what says so. The twelfth `||` shorthand.
-        - [ ] **The rest**: `font`, `grid` and `grid-template`,
-          `background` and `mask` (comma-separated layers), `flex` (whose
-          omitted defaults are NOT its longhands' initial values),
-          `border-radius` (the `/` form), `grid-area` / `grid-row` /
-          `grid-column`, `columns`, `container`, `offset`, `border-image`
-          and `mask-border`, and the `corner-*-shape` pairs whose
-          left/right order is spec prose. Each wants a per-property
-          expander.
+        - [x] **The six LOGICAL borders**, `border-block`,
+          `border-inline` and their four one-sided forms, WHOSE SYNTAX IS
+          AN ALIAS: `border-block` is `<'border-top'>` and nothing else,
+          so its grammar IS `border-top`'s. `properties.py` follows the
+          alias (bounded at four steps, because a data file can say
+          `a: <'b'>` and `b: <'a'>`) and the `||` rule applies unchanged
+          — the type-tail match names `border-block-width` from
+          `<line-width>` exactly as it names `border-top-width`, the rule
+          being about the longhand's LAST word. Six shorthands, no new
+          machinery, three rows.
+        - [ ] **A VALUE THAT IS NOT A RANGE OF THE SHEET'S OWN TOKENS**,
+          which is what four of the rest turn on and is one decision
+          rather than four. An empty range already means `initial`; but
+          `flex: 1` needs `flex-basis: 0%`, which is NOT that longhand's
+          initial value and appears nowhere in the stylesheet, and
+          `border-radius: 1px / 2px` needs `border-top-left-radius` to
+          carry TWO ranges that are not adjacent. `background` and `mask`
+          need a comma-joined list per longhand, which is the same
+          problem again. Until there is a way to say those, those four
+          cannot be expanded — which is a missing style rather than a
+          wrong one, and is why it is a tolerable place to stop.
+        - [ ] **A GRAMMAR-DIRECTED EXPANDER**, the other half and the
+          larger one: `columns`, `container`, `grid-row`, `grid-column`,
+          `grid-area`, `grid-template`, `border-image`, `mask-border`,
+          `offset` and `font` all separate segments with a top-level `/`,
+          and which segment is whose is a question about the SHORTHAND'S
+          grammar where `||` was a question about the longhands'.
+          `match-node` answers reachability and not which operand
+          consumed what, so this wants a second walker over the compiled
+          grammar that records the `<'longhand'>` references it passes
+          through. The link it needs is already there: `gram-entry` says
+          which entries are property grammars and `prop-grammar-at`
+          gives each longhand's, so the two match on the ENTRY INDEX
+          with no reverse table to build.
+        - [ ] **The genuinely per-property rest**: `grid` (several
+          grammars in one), `marker` (one value to all three, which is
+          css-markers' sentence), `stroke` (whose mdn longhand list is
+          `<paint>` over seven properties and is not to be believed),
+          the `corner-*-shape` pairs whose left/right order is spec
+          prose, `animation` and `transition` (comma lists), and
+          `timeline-trigger`.
     - [x] **An index on the style arena**, and it was added without any
       caller noticing in the sense that mattered: AN EMPTY INDEX ARENA IS
       THE SCAN. `sv-index` builds a chain per (element, property), which is
@@ -3442,7 +3476,7 @@ live with it.
   - [ ] **Transitions and animations as origins.** Named here so the rank's
     origin field is known to be short, not because nome runs either.
 - [~] **P2.18 — Custom properties** and substitution. `kin/custom.kin`,
-  covered by `bb computed` — 138 of 138. See D214, D215.
+  covered by `bb computed` — 147 of 147. See D214, D215.
   - [x] **A custom property cascades BY NAME.** `propname/property-row`
     answers -1 for a name with no row, which is right for `colr` and wrong
     for `--a`: every custom property would share the key -1. The names are
@@ -6095,6 +6129,7 @@ would rather kin stayed still).
 | [ ] | D476 | THE FIRST PER-PROPERTY SHORTHAND RULE, AND KIN LEARNED TO NAME A PROPERTY | `list-style: none` is the case the generic `||` search cannot settle: `none` is a `<'list-style-type'>` and it is a `<'list-style-image'>`, the two readings differ in what the OTHER longhand gets -- under one of them the type is left at `disc` -- and no grammar anywhere says which. css-lists does: a value of `none` for `list-style` sets BOTH to `none`. IT IS WRITTEN AS THAT SENTENCE AND NOT AS A TIE-BREAK, which is the difference worth recording. A tie-break ("the earlier longhand wins") would have answered this row and would have been a rule about nothing, applied silently to every future ambiguity in every other `||` shorthand. Instead the search is re-run with `list-style-image` RULED OUT -- that is what forces the `none` onto the type -- and the image is then given the same run back ONLY IF ITS OWN GRAMMAR ACCEPTS IT. So `list-style: square` leaves the image alone, `list-style: url(x) none` has one reading and never reaches the rule at all, and only a value both longhands could have taken goes to both. AND KIN CAN NAME A PROPERTY NOW, which this needed and `currentcolor` had fudged: a row index is not a constant anyone writes, because the property table is generated and a new standard property shifts every row after it -- but kin has no string literal to look one up with, and a rule about ONE property has to say which. `properties.py` emits the handful of rows kin's rules are about (`color`, `list-style`, `list-style-image`) as named functions, so the numbers stay a DERIVED fact; `nome.propname` re-exports them. That also took the `color` row back out of three hosts, which had each been looking it up to pass into `decl-wide`. A THIRD ANSWER FROM THE MATCHER: `fits` now says yes, no, or CANNOT SAY, and a cannot-say refuses the whole expansion rather than ruling the longhand out -- an unchecked terminal means nome does not know how many readings there are, and how many readings there are is the thing being counted. No row reaches it today (none of the eleven `||` shorthands has a longhand whose grammar touches one of the seven unchecked terminals) and the mutation that swaps the two tests turns nothing red, which is recorded rather than glossed: it is written that way round because the other way is wrong the moment one does. Turning the `list-style` rule off turns three rows red |
 | [ ] | D477 | mdn's LONGHAND ARRAY WENT STALE AND THE SAME FILE'S SYNTAX DID NOT | The line said `text-decoration` wanted "either a newer data file or the longhand named here", and it wanted neither. mdn/data records which longhands a shorthand expands into as an array in the `initial` field -- the one field webref does not have, and the whole reason the property table comes from mdn at all -- and for `text-decoration` that array lists three while the SAME FILE'S `syntax` field names four: `<'text-decoration-line'> || <'text-decoration-style'> || <'text-decoration-color'> || <'text-decoration-thickness'>`. The array never gained the fourth; the syntax has it. So a `||` syntax whose operands name PROPERTIES rather than types is a longhand list stated outright, and it is preferred -- ONLY WHEN IT IS A SUPERSET of the array, which is the asymmetry that makes this safe rather than clever: the rule can add a longhand the array forgot and can never contradict one it has, and the assertion is what enforces it. Exactly one property is affected, which is checked rather than assumed. THE LESSON IS ABOUT WHAT A DATA FILE IS AUTHORITATIVE FOR. The argument for mdn over webref was one field, and that field turns out to be a CACHE of something the grammar already says -- for the `<'name'>` form of `||`, anyway. It is not a general replacement: a box shorthand's syntax is `<X>{1,4}` and names nothing, and a `<line-width>` operand names a type rather than a property. But where the syntax does name the longhands it is the better copy of the same fact, and preferring it costs nothing and caught one error |
 | [ ] | D478 | AN INDEX WHOSE SCAN IS STILL THE DEFINITION, AND IT CAUGHT TWO THINGS THE SCAN HAD BEEN HIDING | `sv-find` was a scan over the whole style arena, and every lookup fixes an element and a property with one lookup per (element, property) per step of the walk -- so the cascade was quadratic in the document. `sv-index` builds a chain per (element, property), which is the only key any reader has. THE SHAPE THAT MATTERS IS THAT AN EMPTY INDEX ARENA IS THE SCAN: `sv-first` and `sv-step` are the entire difference between the two traversals, both readers go through ONE loop body, and `sv-agree` asks every key the arena holds both ways and requires the same answer. So the index cannot quietly become the meaning -- a gate that only ran the fast path would be a gate for whatever the fast path happened to do -- and the roadmap's claim that it could be "added without any caller noticing" is true in the sense that matters: a caller passing an empty arena gets exactly the old behaviour. The chain is built BACKWARDS so it comes out in arena order, because nothing should ever add two rows with the same key but "should" is not a reason for the two traversals to differ. AND IT FOUND TWO THINGS ON ITS FIRST RUN. First, a duplicate: `bb computed` collected every custom property twice -- once because the case asked about it and once because every custom property is collected for `var()` -- so two rows shared a key, the walk took the first and the index took the other. The arena's contract is one row per key and the harness now keeps it. Second, and worse, the identity probe had been mixing a MISALIGNED ARENA for as long as it existed: `cells-drop` takes a cell count and `sv-count` answers rows, so the probe restored the arena to an eighth of its intended length and every row after the first straddled two. Four languages agreed on the resulting number, which is all a probe is ever asked, so nothing was red -- and `sv-agree`, which walks the arena ROW BY ROW rather than asking about one key, read a rank where a property goes and indexed off the end of the property table in all four at once. THE LESSON IS WHAT A PROBE CHECKS: an identity probe asserts that four languages agree, not that the thing they agree on is meaningful, and a probe that feeds itself garbage passes. What caught it was a second reader of the same arena with a different access pattern |
+| [ ] | D479 | SIX SHORTHANDS FOR FREE, BECAUSE A SYNTAX CAN BE AN ALIAS | `border-block` is `<'border-top'>` and nothing else -- its grammar IS `border-top`'s -- and the same holds for `border-inline` and the four one-sided logical forms. The shape rule read each property's own `syntax` field, saw a single reference where it wanted a combinator, and left all six as shape 0. Following the alias makes them `||` shorthands with no new machinery at all: the type-tail match that names `border-top-width` from `<line-width>` names `border-block-width` from the same operand, because the rule is about the longhand's LAST word and not about its first. Eighteen `||` shorthands now. The resolution is BOUNDED at four steps rather than trusted, because a data file that says `a: <'b'>` and `b: <'a'>` is a file and not an impossibility. WHAT IS LEFT IS TWO DECISIONS AND A PILE, and the roadmap now says which is which rather than listing thirteen properties as one item. The first is A VALUE THAT IS NOT A RANGE OF THE SHEET'S OWN TOKENS: an empty range already means `initial`, but `flex: 1` needs `flex-basis: 0%`, which is not that longhand's initial value and appears nowhere in the stylesheet, and `border-radius: 1px / 2px` needs one longhand to carry TWO ranges that are not adjacent. `background` and `mask` need a comma-joined list per longhand, which is the same problem again. Until there is a way to say those, those four cannot be expanded at all -- and a shorthand left unexpanded is a missing style rather than a wrong one, which is why that is a tolerable place to stop. The second is A GRAMMAR-DIRECTED EXPANDER: ten more shorthands separate their segments with a top-level `/`, and which segment belongs to which longhand is a question about the SHORTHAND'S grammar, where `||` was a question about the longhands'. `match-node` answers reachability and not which operand consumed what, so it wants a second walker that records the `<'longhand'>` references it passes through -- and the link it needs is already there: `gram-entry` says which entries are property grammars and `prop-grammar-at` gives each longhand's, so the two match on the entry index with no reverse table to build |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
 | [ ] | D243 | 6.4's MAPPING IS A TABLE AND NOT A SET OF RULES, and 6.3's prose is the trap that proves it | The prose says the line-relative "top" usually corresponds to the block-start side but not always: in Mongolian typesetting, and so by default in `vertical-lr`, it corresponds to the block-END side. A careful reader stops there and writes the rule -- and the table then says `vertical-lr`'s `over` is `right`, its block-end side, while `sideways-lr`'s is `left`, its block-START side, though the prose reads exactly the same way for both. A rule derived from 6.3 gets one of the two wrong whichever way it is written. So the mapping is generated from the vendored spec, ten terms over five modes and two directions, and the mutation that makes `vertical-lr`'s `over` agree with its `block-start` -- which is what the prose alone gives -- turns four rows red. THE COLSPANS CARRY THE MEANING: a row whose answer does not vary across a mode's two directions writes one cell spanning both, so reading the cells in order without expanding them gives `block-start` three answers for four modes. And the markup has no closing tags, HTML making `</td>` optional, so a cell runs to the next cell's start tag |

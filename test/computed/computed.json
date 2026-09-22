@@ -1569,6 +1569,63 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a shorthand whose syntax is an ALIAS gets the same rule",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border-block: 3px dotted blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "border-block-start-width": "3px",
+    "border-block-end-style": "dotted",
+    "border-block-start-color": "blue"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and it reaches the sides through its own box shorthands",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border-inline: 2px dashed }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "border-inline-start-width": "2px",
+    "border-inline-end-style": "dashed",
+    "border-inline-start-color": "currentcolor"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a one-sided logical border too",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border-block-start: thick solid }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "border-block-start-width": "thick",
+    "border-block-start-style": "solid",
+    "border-block-start-color": "currentcolor"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }
