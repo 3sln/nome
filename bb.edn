@@ -297,6 +297,8 @@
              :task (apply shell "kin/scripts/fontmatch" (concat *command-line-args* ["" ""]))}
   seams {:doc "Does the host hand kin an arena that was never filled?"
          :task (shell "kin/scripts/seams")}
+  fontrun {:doc "Where does a run of text change face?"
+           :task (apply shell "kin/scripts/fontrun" (concat *command-line-args* ["" ""]))}
   fontpick {:doc "Which face does an element get -- which family, then which face?"
             :task (apply shell "kin/scripts/fontpick" (concat *command-line-args* ["" ""]))}
   imageset {:doc "Does nome read an image-set(), and choose the same way?"

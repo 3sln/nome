@@ -1,0 +1,117 @@
+;; P3.8b: the other half of itemization -- a run also ends where the FACE
+;; changes.
+;;
+;; `nome.script` ends a run where the script changes (P3.8a). That is not
+;; enough to hand to a shaper: two characters of one script may still need two
+;; different faces, because the `font-family` list is walked PER CHARACTER and
+;; the first family whose face can draw one may not be the first whose face
+;; can draw the next. A run that spanned both would be a run no single font
+;; can shape.
+;;
+;; SO A RUN IS A STRETCH OF ONE FACE, and the answer per character is
+;; `fontpick/fp-pick` -- the family list, then coverage, then the three sorts.
+;; This file adds nothing to that decision; what it adds is WHERE THE ANSWER
+;; CHANGES, which is the only thing a shaper needs and the only thing a
+;; per-character answer does not already say.
+;;
+;; A STRETCH NOTHING COVERS IS A RUN TOO, carrying -1. Dropping it would drop
+;; the text: a caller has to put something there -- a last-resort face, or the
+;; notdef glyph -- and it can only do that if it is told where. An itemizer
+;; that emitted only the runs it could draw would silently shorten the line.
+;;
+;; AND A COMBINING MARK STAYS WITH ITS BASE. Splitting `e` from U+0301 into
+;; two runs is splitting the one glyph `eacute` into two, which is exactly
+;; what P3.8d's normalization exists to avoid; a mark whose base's face can
+;; draw it keeps that face even where the family list would have chosen
+;; another. `nz-ccc-of` is the test, which is a NARROWING and named as one
+;; below.
+(ns nome.fontrun
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.fontmatch :refer [fm-covers]]
+            [nome.fontpick :refer [fp-pick]]
+            [nome.normalize :refer [nz-ccc-of]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn keeps-base)
+
+;; One run: where it ENDS and which face draws it. The same shape
+;; `script/sc-runs` emits, so a caller holding both can walk them together --
+;; a start is the previous end, and the first start is zero.
+(defn ^:pub ^I32 fr-stride [] (return 2))
+(defn ^:pub ^I32 rf-end [] (return 0))
+(defn ^:pub ^I32 rf-face [] (return 1))
+
+(defn ^:pub ^I32 fr-count [^Cells runs]
+  (return (quot (cells-len runs) (fr-stride))))
+
+(defn ^:pub ^I32 fr-at [^Cells runs ^I32 i ^I32 f]
+  (return (cells-at runs (+ (* i (fr-stride)) f))))
+
+(defn ^I32 keeps-base [^Cells cover ^Cells ranges ^I32 face ^I32 cp]
+  (comment "Does this character stay in the run before it?")
+  (comment "")
+  (comment "A COMBINING MARK DOES, when the face it would join can draw it.")
+  (comment "`e` and U+0301 shape as the one glyph `eacute`, and two runs")
+  (comment "cannot -- so the family list is not consulted for a mark whose")
+  (comment "base already has a face that covers it.")
+  (comment "")
+  (comment "`nz-ccc-of` IS A NARROWING AND NOT THE RULE. The rule is the")
+  (comment "General_Category: Mn, Mc and Me are all marks. A non-zero")
+  (comment "canonical combining class catches Mn and the reordering ones and")
+  (comment "MISSES Mc -- Devanagari's spacing matras are marks with a class")
+  (comment "of zero. Those split a run today, which is a wrong run and not a")
+  (comment "wrong glyph, and lifting it wants a category table this engine")
+  (comment "does not have yet.")
+  (if (< face 0)
+    (return 0))
+  (if (== (nz-ccc-of cp) 0)
+    (return 0))
+  (return (fm-covers cover ranges face cp)))
+
+(defn ^:pub ^I32 fr-runs [^Cells cps ^Blob b ^Cells toks ^I32 from ^I32 to
+                          ^Cells names ^Cells text
+                          ^Cells faces ^Cells cover ^Cells ranges
+                          ^I32 stretch ^I32 style ^I32 angle ^I32 weight
+                          ^:mut ^Cells live ^:mut ^Cells rank
+                          ^:mut ^Cells scratch ^:mut ^Cells runs]
+  (comment "Itemize `cps` into runs of one face. Answers how many runs.")
+  (comment "")
+  (comment "THE FACE IS ASKED FOR PER CHARACTER, which is what CSS Fonts 4")
+  (comment "says and not an implementation choice: the family list is walked")
+  (comment "for EACH character, so a face that drew the last one has no")
+  (comment "standing for the next. Carrying the previous answer forward")
+  (comment "would be wrong wherever an earlier family covers a character a")
+  (comment "later one also covers, which is most of a mixed-script line.")
+  (comment "")
+  (comment "IT IS ALSO WHY THIS IS O(characters x faces) and says so rather")
+  (comment "than hiding it. Blink keeps a per-script bitmap to skip the")
+  (comment "repeated work; P3.8a declined the same optimisation for the same")
+  (comment "reason, that it cannot change an answer and wants a benchmark")
+  (comment "before it earns its complexity.")
+  (cells-drop runs 0)
+  (let [^I32 n (cells-len cps)]
+    (if (== n 0)
+      (return 0))
+    (let [^:mut ^I32 i 0
+          ^:mut ^I32 cur -2
+          ^:mut ^I32 made 0]
+      (while (< i n)
+        (do (let [^I32 cp (cells-at cps i)]
+              (let [^:mut ^I32 want (keeps-base cover ranges cur cp)]
+                (if (== want 1)
+                  (set want cur)
+                  (set want (fp-pick b toks from to names text faces cover
+                                     ranges cp stretch style angle weight
+                                     live rank scratch)))
+                (if (!= want cur)
+                  (do (if (> i 0)
+                        (do (cells-push runs i)
+                            (cells-push runs cur)
+                            (set made (+ made 1))))
+                      (set cur want)))))
+            (set i (+ i 1))))
+      (cells-push runs n)
+      (cells-push runs cur)
+      (return (+ made 1)))))

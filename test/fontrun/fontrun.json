@@ -1,0 +1,234 @@
+{
+  "cases": [
+    {
+      "name": "one face covers everything",
+      "faces": [
+        {
+          "family": "X"
+        }
+      ],
+      "family": "X",
+      "text": "abc",
+      "want": {},
+      "runs": "3:0"
+    },
+    {
+      "name": "and a document with no text has no runs",
+      "faces": [
+        {
+          "family": "X"
+        }
+      ],
+      "family": "X",
+      "text": "",
+      "want": {},
+      "runs": ""
+    },
+    {
+      "name": "a run ends where the face changes",
+      "faces": [
+        {
+          "family": "Lat",
+          "cover": "U+0-7F"
+        },
+        {
+          "family": "Kat",
+          "cover": "U+3000-30FF"
+        }
+      ],
+      "family": "Lat, Kat",
+      "text": "Aア",
+      "want": {},
+      "runs": "1:0 2:1"
+    },
+    {
+      "name": "and again coming back",
+      "faces": [
+        {
+          "family": "Lat",
+          "cover": "U+0-7F"
+        },
+        {
+          "family": "Kat",
+          "cover": "U+3000-30FF"
+        }
+      ],
+      "family": "Lat, Kat",
+      "text": "AアA",
+      "want": {},
+      "runs": "1:0 2:1 3:0"
+    },
+    {
+      "name": "a longer stretch is still one run",
+      "faces": [
+        {
+          "family": "Lat",
+          "cover": "U+0-7F"
+        },
+        {
+          "family": "Kat",
+          "cover": "U+3000-30FF"
+        }
+      ],
+      "family": "Lat, Kat",
+      "text": "abアアc",
+      "want": {},
+      "runs": "2:0 4:1 5:0"
+    },
+    {
+      "name": "a stretch nothing covers is a run carrying -1",
+      "faces": [
+        {
+          "family": "Lat",
+          "cover": "U+0-7F"
+        }
+      ],
+      "family": "Lat",
+      "text": "AアA",
+      "want": {},
+      "runs": "1:0 2:-1 3:0"
+    },
+    {
+      "name": "and a document nothing covers at all is one such run",
+      "faces": [
+        {
+          "family": "Lat",
+          "cover": "U+0-7F"
+        }
+      ],
+      "family": "Lat",
+      "text": "アア",
+      "want": {},
+      "runs": "2:-1"
+    },
+    {
+      "name": "the family list is walked for each character",
+      "faces": [
+        {
+          "family": "Kat",
+          "cover": "U+3000-30FF"
+        },
+        {
+          "family": "Lat",
+          "cover": "U+0-7F"
+        }
+      ],
+      "family": "Kat, Lat",
+      "text": "Aア",
+      "want": {},
+      "runs": "1:1 2:0"
+    },
+    {
+      "name": "a combining mark stays in its base's run",
+      "faces": [
+        {
+          "family": "Both",
+          "cover": "U+0-7F, U+300-36F"
+        },
+        {
+          "family": "Marks",
+          "cover": "U+300-36F"
+        }
+      ],
+      "family": "Both, Marks",
+      "text": "é",
+      "want": {},
+      "runs": "2:0"
+    },
+    {
+      "name": "even when another family would have claimed the mark",
+      "faces": [
+        {
+          "family": "Marks",
+          "cover": "U+300-36F"
+        },
+        {
+          "family": "Both",
+          "cover": "U+0-7F, U+300-36F"
+        }
+      ],
+      "family": "Marks, Both",
+      "text": "é",
+      "want": {},
+      "runs": "2:1"
+    },
+    {
+      "name": "but not when the base's face cannot draw it",
+      "faces": [
+        {
+          "family": "Lat",
+          "cover": "U+0-7F"
+        },
+        {
+          "family": "Marks",
+          "cover": "U+300-36F"
+        }
+      ],
+      "family": "Lat, Marks",
+      "text": "é",
+      "want": {},
+      "runs": "1:0 2:1"
+    },
+    {
+      "name": "a mark with no base before it is chosen like anything else",
+      "faces": [
+        {
+          "family": "Lat",
+          "cover": "U+0-7F"
+        },
+        {
+          "family": "Marks",
+          "cover": "U+300-36F"
+        }
+      ],
+      "family": "Lat, Marks",
+      "text": "́e",
+      "want": {},
+      "runs": "1:1 2:0"
+    },
+    {
+      "name": "the three sorts still choose within the family",
+      "faces": [
+        {
+          "family": "X",
+          "weight": [
+            100,
+            100
+          ],
+          "cover": "U+0-7F"
+        },
+        {
+          "family": "X",
+          "weight": [
+            900,
+            900
+          ],
+          "cover": "U+0-7F"
+        }
+      ],
+      "family": "X",
+      "text": "ab",
+      "want": {
+        "weight": 900
+      },
+      "runs": "2:1"
+    },
+    {
+      "name": "and a mark after a stretch nothing covers is chosen fresh",
+      "faces": [
+        {
+          "family": "Lat",
+          "cover": "U+0-7F"
+        },
+        {
+          "family": "Marks",
+          "cover": "U+300-36F"
+        }
+      ],
+      "family": "Lat, Marks",
+      "text": "Aア́",
+      "want": {},
+      "runs": "1:0 2:-1 3:1"
+    }
+  ]
+}
