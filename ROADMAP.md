@@ -5159,6 +5159,11 @@ is worth looking at.
   than transcribed. Ten mutations, one survivor, and the survivor was worth
   more than the nine: it said the caller's bounds check was load-bearing, and
   the bound now belongs to the read. See D311.
+  - [ ] **BOTH LEAVES BELOW NEED A SECOND DICTIONARY**, which this checkout
+    does not carry: `test/hyphen` holds `hyph_en_US.dic` and nothing else,
+    and en_US has no non-standard patterns to exercise. Stated once here
+    rather than rediscovered per leaf — the same shape as the shaping
+    leaves that need a font.
   - [ ] **The other languages.** The dictionary is `hyph_en_US.dic` and the
     reader folds case in ASCII, which is a lie for Turkish and for German.
     `nome.lu` has the general case; a second dictionary is what would make it
