@@ -771,3 +771,44 @@ var BcRanges [2298]int32 = [2298]int32{
 	1048574, 1048575, 9,
 	1114110, 1114111, 9,
 }
+
+func BcClassOf(cp int32) int32 {
+	// The class of a code point, or 0 -- which is the default
+	// and is why a code point with no entry needs none.
+	var lo int32 = 0
+	var hi int32 = 766 - 1
+	var found int32 = 0
+	for lo <= hi {
+		var mid int32 = lo + ((hi - lo) / 2)
+		var first int32 = BcRanges[mid*3+0]
+		var last int32 = BcRanges[mid*3+1]
+		if cp < first {
+			hi = mid - 1
+		} else if cp > last {
+			lo = mid + 1
+		} else {
+			found = BcRanges[mid*3+2]
+			lo = hi + 1
+		}
+	}
+	return found
+}
+
+func BcSelfcheck() int32 {
+	// 1 when the search reaches both ends of the table and
+	// answers the default outside Unicode; 0 otherwise.
+	var n int32 = 766
+	if n == 0 {
+		return 0
+	}
+	if BcClassOf(BcRanges[0*3+0]) != BcRanges[0*3+2] {
+		return 0
+	}
+	if BcClassOf(BcRanges[(n-1)*3+1]) != BcRanges[(n-1)*3+2] {
+		return 0
+	}
+	if BcClassOf(1114112) != 0 {
+		return 0
+	}
+	return 1
+}

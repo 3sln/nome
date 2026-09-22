@@ -295,6 +295,8 @@
           :task (apply shell "kin/scripts/bundle" (concat *command-line-args* ["" ""]))}
   fontmatch {:doc "Does nome choose the face CSS Fonts 4 5.2 says?"
              :task (apply shell "kin/scripts/fontmatch" (concat *command-line-args* ["" ""]))}
+  tableends {:doc "Does every generated Unicode table reach both its ends?"
+             :task (shell "kin/scripts/tableends")}
   seams {:doc "Does the host hand kin an arena that was never filled?"
          :task (shell "kin/scripts/seams")}
   fontrun {:doc "Where does a run of text change face?"

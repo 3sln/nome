@@ -79,23 +79,14 @@ public static class Bidi {
     }
     public static int BcClass(int cp) {
         // The Bidi_Class of a code point, by binary search over ranges.
-        int lo = 0;
-        int hi = 766 - 1;
-        int found = 0;
-        while (lo <= hi) {
-            int mid = lo + ((hi - lo) / 2);
-            int first = Bctable.BcRanges[mid * 3 + 0];
-            int last = Bctable.BcRanges[mid * 3 + 1];
-            if (cp < first) {
-                hi = mid - 1;
-            } else if (cp > last) {
-                lo = mid + 1;
-            } else {
-                found = Bctable.BcRanges[mid * 3 + 2];
-                lo = hi + 1;
-            }
-        }
-        return found;
+        // 
+        // THE SEARCH IS GENERATED BESIDE THE TABLE, not written here.
+        // D281 is right that a `defdata` accessor is inlined at its call
+        // site, so nothing outside `nome.bctable` can be handed the table --
+        // and that does not force a copy per consumer: the search does not
+        // have to travel to the table, it can be emitted beside it. D282
+        // is why it matters, the range-end gap having shipped twice.
+        return Bctable.BcClassOf(cp);
     }
     public static int BcIsolateInitiator(int t) {
         // BD8: LRI, RLI and FSI open an isolate.

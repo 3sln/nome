@@ -101,23 +101,14 @@ func WcClass(cp int32) int32 {
 	// handed the table to search. What the two share is the
 	// GENERATOR's shape and the representation, which is where the
 	// duplication would actually have cost something.
-	var lo int32 = 0
-	var hi int32 = 1272 - 1
-	var found int32 = 0
-	for lo <= hi {
-		var mid int32 = lo + ((hi - lo) / 2)
-		var first int32 = wbtable.WbRanges[mid*3+0]
-		var last int32 = wbtable.WbRanges[mid*3+1]
-		if cp < first {
-			hi = mid - 1
-		} else if cp > last {
-			lo = mid + 1
-		} else {
-			found = wbtable.WbRanges[mid*3+2]
-			lo = hi + 1
-		}
-	}
-	return found
+	//
+	// THE SEARCH IS GENERATED BESIDE THE TABLE, not written here.
+	// D281 is right that a `defdata` accessor is inlined at its call
+	// site, so nothing outside `nome.wbtable` can be handed the table --
+	// and that does not force a copy per consumer: the search does not
+	// have to travel to the table, it can be emitted beside it. D282
+	// is why it matters, the range-end gap having shipped twice.
+	return wbtable.WbClassOf(cp)
 }
 
 func WcAhletter(c int32) int32 {

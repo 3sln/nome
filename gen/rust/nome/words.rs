@@ -75,23 +75,14 @@ pub fn wc_class(cp: i32) -> i32 {
     // handed the table to search. What the two share is the
     // GENERATOR's shape and the representation, which is where the
     // duplication would actually have cost something.
-    let mut lo: i32 = 0;
-    let mut hi: i32 = 1272 - 1;
-    let mut found: i32 = 0;
-    while lo <= hi {
-        let mid: i32 = lo + ((hi - lo) / 2);
-        let first: i32 = WB_RANGES[(mid * 3 + 0) as usize];
-        let last: i32 = WB_RANGES[(mid * 3 + 1) as usize];
-        if cp < first {
-            hi = mid - 1;
-        } else if cp > last {
-            lo = mid + 1;
-        } else {
-            found = WB_RANGES[(mid * 3 + 2) as usize];
-            lo = hi + 1;
-        }
-    }
-    return found;
+    // 
+    // THE SEARCH IS GENERATED BESIDE THE TABLE, not written here.
+    // D281 is right that a `defdata` accessor is inlined at its call
+    // site, so nothing outside `nome.wbtable` can be handed the table --
+    // and that does not force a copy per consumer: the search does not
+    // have to travel to the table, it can be emitted beside it. D282
+    // is why it matters, the range-end gap having shipped twice.
+    return wb_class_of(cp);
 }
 pub fn wc_ahletter(c: i32) -> i32 {
     // UAX #29's AHLetter = ALetter | Hebrew_Letter. An ALetter that

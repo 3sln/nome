@@ -772,4 +772,43 @@ public static class Bctable {
         1048574, 1048575, 9,
         1114110, 1114111, 9
     };
+    public static int BcClassOf(int cp) {
+        // The class of a code point, or 0 -- which is the default
+        // and is why a code point with no entry needs none.
+        int lo = 0;
+        int hi = 766 - 1;
+        int found = 0;
+        while (lo <= hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int first = BcRanges[mid * 3 + 0];
+            int last = BcRanges[mid * 3 + 1];
+            if (cp < first) {
+                hi = mid - 1;
+            } else if (cp > last) {
+                lo = mid + 1;
+            } else {
+                found = BcRanges[mid * 3 + 2];
+                lo = hi + 1;
+            }
+        }
+        return found;
+    }
+    public static int BcSelfcheck() {
+        // 1 when the search reaches both ends of the table and
+        // answers the default outside Unicode; 0 otherwise.
+        int n = 766;
+        if (n == 0) {
+            return 0;
+        }
+        if (BcClassOf(BcRanges[0 * 3 + 0]) != BcRanges[0 * 3 + 2]) {
+            return 0;
+        }
+        if (BcClassOf(BcRanges[(n - 1) * 3 + 1]) != BcRanges[(n - 1) * 3 + 2]) {
+            return 0;
+        }
+        if (BcClassOf(1114112) != 0) {
+            return 0;
+        }
+        return 1;
+    }
 }

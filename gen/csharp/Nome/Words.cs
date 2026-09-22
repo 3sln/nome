@@ -77,23 +77,14 @@ public static class Words {
         // handed the table to search. What the two share is the
         // GENERATOR's shape and the representation, which is where the
         // duplication would actually have cost something.
-        int lo = 0;
-        int hi = 1272 - 1;
-        int found = 0;
-        while (lo <= hi) {
-            int mid = lo + ((hi - lo) / 2);
-            int first = Wbtable.WbRanges[mid * 3 + 0];
-            int last = Wbtable.WbRanges[mid * 3 + 1];
-            if (cp < first) {
-                hi = mid - 1;
-            } else if (cp > last) {
-                lo = mid + 1;
-            } else {
-                found = Wbtable.WbRanges[mid * 3 + 2];
-                lo = hi + 1;
-            }
-        }
-        return found;
+        // 
+        // THE SEARCH IS GENERATED BESIDE THE TABLE, not written here.
+        // D281 is right that a `defdata` accessor is inlined at its call
+        // site, so nothing outside `nome.wbtable` can be handed the table --
+        // and that does not force a copy per consumer: the search does not
+        // have to travel to the table, it can be emitted beside it. D282
+        // is why it matters, the range-end gap having shipped twice.
+        return Wbtable.WbClassOf(cp);
     }
     public static int WcAhletter(int c) {
         // UAX #29's AHLetter = ALetter | Hebrew_Letter. An ALetter that

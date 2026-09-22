@@ -78,23 +78,14 @@ pub fn bd_max_depth() -> i32 {
 }
 pub fn bc_class(cp: i32) -> i32 {
     // The Bidi_Class of a code point, by binary search over ranges.
-    let mut lo: i32 = 0;
-    let mut hi: i32 = 766 - 1;
-    let mut found: i32 = 0;
-    while lo <= hi {
-        let mid: i32 = lo + ((hi - lo) / 2);
-        let first: i32 = BC_RANGES[(mid * 3 + 0) as usize];
-        let last: i32 = BC_RANGES[(mid * 3 + 1) as usize];
-        if cp < first {
-            hi = mid - 1;
-        } else if cp > last {
-            lo = mid + 1;
-        } else {
-            found = BC_RANGES[(mid * 3 + 2) as usize];
-            lo = hi + 1;
-        }
-    }
-    return found;
+    // 
+    // THE SEARCH IS GENERATED BESIDE THE TABLE, not written here.
+    // D281 is right that a `defdata` accessor is inlined at its call
+    // site, so nothing outside `nome.bctable` can be handed the table --
+    // and that does not force a copy per consumer: the search does not
+    // have to travel to the table, it can be emitted beside it. D282
+    // is why it matters, the range-end gap having shipped twice.
+    return bc_class_of(cp);
 }
 pub fn bc_isolate_initiator(t: i32) -> i32 {
     // BD8: LRI, RLI and FSI open an isolate.

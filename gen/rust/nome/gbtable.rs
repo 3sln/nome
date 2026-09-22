@@ -1644,3 +1644,42 @@ pub static GB_RANGES: [i32; 4923] = [
     917760, 917999, 16,
     918000, 921599, 3
 ];
+pub fn gb_class_of(cp: i32) -> i32 {
+    // The class of a code point, or 0 -- which is the default
+    // and is why a code point with no entry needs none.
+    let mut lo: i32 = 0;
+    let mut hi: i32 = 1641 - 1;
+    let mut found: i32 = 0;
+    while lo <= hi {
+        let mid: i32 = lo + ((hi - lo) / 2);
+        let first: i32 = GB_RANGES[(mid * 3 + 0) as usize];
+        let last: i32 = GB_RANGES[(mid * 3 + 1) as usize];
+        if cp < first {
+            hi = mid - 1;
+        } else if cp > last {
+            lo = mid + 1;
+        } else {
+            found = GB_RANGES[(mid * 3 + 2) as usize];
+            lo = hi + 1;
+        }
+    }
+    return found;
+}
+pub fn gb_selfcheck() -> i32 {
+    // 1 when the search reaches both ends of the table and
+    // answers the default outside Unicode; 0 otherwise.
+    let n: i32 = 1641;
+    if n == 0 {
+        return 0;
+    }
+    if gb_class_of(GB_RANGES[(0 * 3 + 0) as usize]) != GB_RANGES[(0 * 3 + 2) as usize] {
+        return 0;
+    }
+    if gb_class_of(GB_RANGES[((n - 1) * 3 + 1) as usize]) != GB_RANGES[((n - 1) * 3 + 2) as usize] {
+        return 0;
+    }
+    if gb_class_of(1114112) != 0 {
+        return 0;
+    }
+    return 1;
+}

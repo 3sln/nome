@@ -35,7 +35,8 @@
 ;;   20 ALetterPict      ALetter  True
 (ns nome.wbtable
   (:require [nome.lang :refer [I32]]
-            [kin.lang :refer [defdata]]))
+            [kin.lang :refer [defdata defn return let set while if
+                              comment do + - < > <= >= == != quot]]))
 
 ;; first, last, class
 (defdata ^:pub wb-ranges
@@ -1315,3 +1316,64 @@
          917760 917999 4]
   :accessors {^I32 wb-range-count [^I32 ignored]
               ^I32 wb-range-at [^I32 ignored ^I32 row ^I32 field]})
+
+;; ------------------------------------------------------ the lookup
+;;
+;; GENERATED WITH THE TABLE, and that is the point. Every consumer of
+;; one of these used to write this search itself, byte for byte the
+;; same but for the prefix -- because a `defdata` accessor is inlined
+;; at its call site, so nothing OUTSIDE the table module can be handed
+;; the table to search (D281).
+;;
+;; That is true and it does not force the duplication. The search does
+;; not have to travel to the table: it can be EMITTED BESIDE IT, where
+;; the accessor is already in scope. One template, one instantiation
+;; per table, and a bug fixed once. D282 is what asks for this -- the
+;; range-end gap was found in the grapheme search, fixed there, and
+;; shipped again in the word search, because a copy does not pick up a
+;; check added to its original.
+(defn ^:pub ^I32 wb-class-of [^I32 cp]
+  (comment "The class of a code point, or 0 -- which is the default")
+  (comment "and is why a code point with no entry needs none.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (wb-range-count 0) 1)
+        ^:mut ^I32 found 0]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 first (wb-range-at 0 mid 0)
+                ^I32 last (wb-range-at 0 mid 1)]
+            (if (< cp first)
+              (set hi (- mid 1))
+              (if (> cp last)
+                (set lo (+ mid 1))
+                (do (set found (wb-range-at 0 mid 2))
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+;; ---------------------------------------------------- the self-check
+;;
+;; THE CHECKS TRAVEL WITH THE TABLE TOO, which is the other half of
+;; D282. Both were found the hard way and both are about the ENDS:
+;;
+;;   * a borrowed conformance corpus never reaches the last range, so
+;;     a search that skipped it passed all 853 grapheme lines;
+;;   * and a code point outside Unicode must answer the default rather
+;;     than running off the end of the table.
+;;
+;; Answering them here means a table generated tomorrow is checked
+;; without anyone remembering to check it. `bb tables` calls this.
+(defn ^:pub ^I32 wb-selfcheck []
+  (comment "1 when the search reaches both ends of the table and")
+  (comment "answers the default outside Unicode; 0 otherwise.")
+  (let [^I32 n (wb-range-count 0)]
+    (if (== n 0)
+      (return 0))
+    (if (!= (wb-class-of (wb-range-at 0 0 0))
+            (wb-range-at 0 0 2))
+      (return 0))
+    (if (!= (wb-class-of (wb-range-at 0 (- n 1) 1))
+            (wb-range-at 0 (- n 1) 2))
+      (return 0))
+    (if (!= (wb-class-of 1114112) 0)
+      (return 0))
+    (return 1)))

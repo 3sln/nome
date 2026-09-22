@@ -140,23 +140,14 @@ pub fn gc_class(cp: i32) -> i32 {
     // The class of a code point. A BINARY SEARCH over ranges: 1.1
     // million code points, 1641 ranges, and `Other` is class 0 so
     // every code point with no entry needs none.
-    let mut lo: i32 = 0;
-    let mut hi: i32 = 1641 - 1;
-    let mut found: i32 = 0;
-    while lo <= hi {
-        let mid: i32 = lo + ((hi - lo) / 2);
-        let first: i32 = GB_RANGES[(mid * 3 + 0) as usize];
-        let last: i32 = GB_RANGES[(mid * 3 + 1) as usize];
-        if cp < first {
-            hi = mid - 1;
-        } else if cp > last {
-            lo = mid + 1;
-        } else {
-            found = GB_RANGES[(mid * 3 + 2) as usize];
-            lo = hi + 1;
-        }
-    }
-    return found;
+    // 
+    // THE SEARCH IS GENERATED BESIDE THE TABLE, not written here.
+    // D281 is right that a `defdata` accessor is inlined at its call
+    // site, so nothing outside `nome.gbtable` can be handed the table --
+    // and that does not force a copy per consumer: the search does not
+    // have to travel to the table, it can be emitted beside it. D282
+    // is why it matters, the range-end gap having shipped twice.
+    return gb_class_of(cp);
 }
 pub(crate) fn gr_ri_run(text: &mut crate::port::Cells, at: i32) -> i32 {
     // How many Regional_Indicators run backwards from `at`, which is

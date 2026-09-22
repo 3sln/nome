@@ -107,23 +107,14 @@ func BdMaxDepth() int32 {
 
 func BcClass(cp int32) int32 {
 	// The Bidi_Class of a code point, by binary search over ranges.
-	var lo int32 = 0
-	var hi int32 = 766 - 1
-	var found int32 = 0
-	for lo <= hi {
-		var mid int32 = lo + ((hi - lo) / 2)
-		var first int32 = bctable.BcRanges[mid*3+0]
-		var last int32 = bctable.BcRanges[mid*3+1]
-		if cp < first {
-			hi = mid - 1
-		} else if cp > last {
-			lo = mid + 1
-		} else {
-			found = bctable.BcRanges[mid*3+2]
-			lo = hi + 1
-		}
-	}
-	return found
+	//
+	// THE SEARCH IS GENERATED BESIDE THE TABLE, not written here.
+	// D281 is right that a `defdata` accessor is inlined at its call
+	// site, so nothing outside `nome.bctable` can be handed the table --
+	// and that does not force a copy per consumer: the search does not
+	// have to travel to the table, it can be emitted beside it. D282
+	// is why it matters, the range-end gap having shipped twice.
+	return bctable.BcClassOf(cp)
 }
 
 func BcIsolateInitiator(t int32) int32 {

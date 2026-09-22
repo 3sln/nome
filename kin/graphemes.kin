@@ -26,7 +26,7 @@
 (ns nome.graphemes
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [nome.gbtable :refer [gb-range-count gb-range-at]]
+            [nome.gbtable :refer [gb-range-count gb-range-at gb-class-of]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -113,20 +113,14 @@
   (comment "The class of a code point. A BINARY SEARCH over ranges: 1.1")
   (comment "million code points, 1641 ranges, and `Other` is class 0 so")
   (comment "every code point with no entry needs none.")
-  (let [^:mut ^I32 lo 0
-        ^:mut ^I32 hi (- (gb-range-count 0) 1)
-        ^:mut ^I32 found 0]
-    (while (<= lo hi)
-      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
-                ^I32 first (gb-range-at 0 mid 0)
-                ^I32 last (gb-range-at 0 mid 1)]
-            (if (< cp first)
-              (set hi (- mid 1))
-              (if (> cp last)
-                (set lo (+ mid 1))
-                (do (set found (gb-range-at 0 mid 2))
-                    (set lo (+ hi 1))))))))
-    (return found)))
+  (comment "")
+  (comment "THE SEARCH IS GENERATED BESIDE THE TABLE, not written here.")
+  (comment "D281 is right that a `defdata` accessor is inlined at its call")
+  (comment "site, so nothing outside `nome.gbtable` can be handed the table --")
+  (comment "and that does not force a copy per consumer: the search does not")
+  (comment "have to travel to the table, it can be emitted beside it. D282")
+  (comment "is why it matters, the range-end gap having shipped twice.")
+  (return (gb-class-of cp)))
 
 ;; ------------------------------------------------- the two backward walks
 ;;

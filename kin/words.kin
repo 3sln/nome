@@ -26,7 +26,7 @@
 (ns nome.words
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [nome.wbtable :refer [wb-range-count wb-range-at]]
+            [nome.wbtable :refer [wb-range-count wb-range-at wb-class-of]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -65,20 +65,14 @@
   (comment "handed the table to search. What the two share is the")
   (comment "GENERATOR's shape and the representation, which is where the")
   (comment "duplication would actually have cost something.")
-  (let [^:mut ^I32 lo 0
-        ^:mut ^I32 hi (- (wb-range-count 0) 1)
-        ^:mut ^I32 found 0]
-    (while (<= lo hi)
-      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
-                ^I32 first (wb-range-at 0 mid 0)
-                ^I32 last (wb-range-at 0 mid 1)]
-            (if (< cp first)
-              (set hi (- mid 1))
-              (if (> cp last)
-                (set lo (+ mid 1))
-                (do (set found (wb-range-at 0 mid 2))
-                    (set lo (+ hi 1))))))))
-    (return found)))
+  (comment "")
+  (comment "THE SEARCH IS GENERATED BESIDE THE TABLE, not written here.")
+  (comment "D281 is right that a `defdata` accessor is inlined at its call")
+  (comment "site, so nothing outside `nome.wbtable` can be handed the table --")
+  (comment "and that does not force a copy per consumer: the search does not")
+  (comment "have to travel to the table, it can be emitted beside it. D282")
+  (comment "is why it matters, the range-end gap having shipped twice.")
+  (return (wb-class-of cp)))
 
 ;; ------------------------------------------------------------- the macros
 

@@ -303,4 +303,43 @@ public final class Bctable {
         a[2288] = 9; a[2289] = 983038; a[2290] = 983039; a[2291] = 9; a[2292] = 1048574; a[2293] = 1048575; a[2294] = 9; a[2295] = 1114110;
         a[2296] = 1114111; a[2297] = 9;
     }
+    public static int bcClassOf(int cp) {
+        // The class of a code point, or 0 -- which is the default
+        // and is why a code point with no entry needs none.
+        int lo = 0;
+        int hi = 766 - 1;
+        int found = 0;
+        while (lo <= hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int first = BC_RANGES[mid * 3 + 0];
+            int last = BC_RANGES[mid * 3 + 1];
+            if (cp < first) {
+                hi = mid - 1;
+            } else if (cp > last) {
+                lo = mid + 1;
+            } else {
+                found = BC_RANGES[mid * 3 + 2];
+                lo = hi + 1;
+            }
+        }
+        return found;
+    }
+    public static int bcSelfcheck() {
+        // 1 when the search reaches both ends of the table and
+        // answers the default outside Unicode; 0 otherwise.
+        int n = 766;
+        if (n == 0) {
+            return 0;
+        }
+        if (bcClassOf(BC_RANGES[0 * 3 + 0]) != BC_RANGES[0 * 3 + 2]) {
+            return 0;
+        }
+        if (bcClassOf(BC_RANGES[(n - 1) * 3 + 1]) != BC_RANGES[(n - 1) * 3 + 2]) {
+            return 0;
+        }
+        if (bcClassOf(1114112) != 0) {
+            return 0;
+        }
+        return 1;
+    }
 }

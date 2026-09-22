@@ -1,0 +1,66 @@
+#!/bin/sh
+# Does every generated Unicode table reach both its ends?
+#
+#     kin/scripts/tableends
+#
+# A gate: it exits non-zero if any table's self-check fails. `bb tables` asks
+# whether a generated table is what its SOURCE DATA says; this asks whether
+# the SEARCH over it can reach what is there.
+#
+# THE LIST IS DERIVED AND NOT KEPT (D487): every module under `gen/go` that
+# exposes a `Selfcheck` is called, so a table generated tomorrow is checked
+# without anyone remembering to check it. That is the whole point. D282
+# records the same range-end gap shipping twice -- found in the grapheme
+# search, fixed there, written up, and then shipped again in the word search,
+# because the checks added to the first gate were not anywhere the second
+# would inherit them.
+
+set -e
+cd "$(dirname "$0")/../.."
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-tableends.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+mods=$(grep -l "Selfcheck()" gen/go/*/*.go | sed 's|gen/go/||; s|/.*||' | sort -u)
+for m in $(ls gen/go); do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+
+{
+  echo 'package main'
+  echo
+  echo 'import ('
+  echo '	"fmt"'
+  echo '	"os"'
+  echo
+  for m in $mods; do echo "	\"nome/$m\""; done
+  echo ')'
+  echo
+  echo 'func main() {'
+  echo '	bad, n := 0, 0'
+  for m in $mods; do
+    pre=$(printf '%s' "$m" | sed 's/table$//')
+    Pre=$(printf '%s' "$pre" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')
+    echo "	n++"
+    echo "	if $m.${Pre}Selfcheck() != 1 {"
+    echo '		bad++'
+    echo "		fmt.Println(\"  FAIL $m: the search does not reach both ends,\","
+    echo '			"or answers something other than the default outside Unicode")'
+    echo '	}'
+  done
+  echo '	fmt.Println(fmt.Sprintf("  tableends: %d of %d reach both ends,", n-bad, n),'
+  echo '		"and answer the default past U+10FFFF")'
+  echo '	if bad > 0 {'
+  echo '		os.Exit(1)'
+  echo '	}'
+  echo '}'
+} > "$work/main.go"
+
+cd "$work" && go run .

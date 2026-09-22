@@ -492,4 +492,43 @@ public final class Wbtable {
         a[3800] = 19; a[3801] = 130032; a[3802] = 130041; a[3803] = 16; a[3804] = 130048; a[3805] = 131069; a[3806] = 19; a[3807] = 917505;
         a[3808] = 917505; a[3809] = 5; a[3810] = 917536; a[3811] = 917631; a[3812] = 4; a[3813] = 917760; a[3814] = 917999; a[3815] = 4;
     }
+    public static int wbClassOf(int cp) {
+        // The class of a code point, or 0 -- which is the default
+        // and is why a code point with no entry needs none.
+        int lo = 0;
+        int hi = 1272 - 1;
+        int found = 0;
+        while (lo <= hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int first = WB_RANGES[mid * 3 + 0];
+            int last = WB_RANGES[mid * 3 + 1];
+            if (cp < first) {
+                hi = mid - 1;
+            } else if (cp > last) {
+                lo = mid + 1;
+            } else {
+                found = WB_RANGES[mid * 3 + 2];
+                lo = hi + 1;
+            }
+        }
+        return found;
+    }
+    public static int wbSelfcheck() {
+        // 1 when the search reaches both ends of the table and
+        // answers the default outside Unicode; 0 otherwise.
+        int n = 1272;
+        if (n == 0) {
+            return 0;
+        }
+        if (wbClassOf(WB_RANGES[0 * 3 + 0]) != WB_RANGES[0 * 3 + 2]) {
+            return 0;
+        }
+        if (wbClassOf(WB_RANGES[(n - 1) * 3 + 1]) != WB_RANGES[(n - 1) * 3 + 2]) {
+            return 0;
+        }
+        if (wbClassOf(1114112) != 0) {
+            return 0;
+        }
+        return 1;
+    }
 }
