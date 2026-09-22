@@ -330,30 +330,27 @@ func main() {
 			os.Exit(1)
 		}
 
-		substitute := substituter(style, styleIndex, nodes, cnames, ctext,
+		resolve := resolverFor(style, styleIndex, nodes, cnames, ctext,
 			func(which, decl int32) string {
 				return sheets[which].value(decl)
 			})
-		// A DECLARATION'S TOKENS, WITH `var()` ALREADY GONE. Substitution is
-		// text surgery, so what comes back is a STRING -- and a string has to
-		// be tokenized again before the math layer can be asked about it. A
+		// THE TOKENS A RESOLVED VALUE IS MADE OF. Substitution is text
+		// surgery, so what comes back is a STRING -- and a string has to be
+		// tokenized again before the math layer can be asked about it. A
 		// declaration with no `var()` keeps the sheet's own arenas, which is
 		// both cheaper and the proof that nothing changed for it.
-		resolved := func(b built, d, at int32) ([]byte, *port.Cells, int32,
-			int32, bool) {
-			from := sheet.DeclAt(b.decls, d, sheet.DfValue())
-			to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
-			if !strings.Contains(b.value(d), "var(") {
-				return b.src, b.toks, from, to, true
+		tokensOf := func(v resolved) ([]byte, *port.Cells, int32, int32) {
+			if !v.fresh {
+				b := sheets[computed.SvAt(style, v.row, computed.VfSheet())]
+				d := computed.SvAt(style, v.row, computed.VfDecl())
+				return b.src, b.toks,
+					sheet.DeclAt(b.decls, d, sheet.DfValue()),
+					sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
 			}
-			out, ok := substitute(at, b.value(d), 0)
-			if !ok {
-				return nil, nil, 0, 0, false
-			}
-			nb := []byte(out)
+			nb := []byte(v.text)
 			tk := port.NewCells()
 			csstokens.CssTokenize(tk, nb)
-			return nb, tk, 0, port.CellsLen(tk), true
+			return nb, tk, 0, port.CellsLen(tk)
 		}
 
 		// FONT SIZE FIRST, top-down, because `em` and `%` on `font-size`
@@ -367,20 +364,15 @@ func main() {
 				base = rootPx
 			}
 			fontOf[e] = base
-			r := computed.CvSpecified(style, styleIndex, nodes, e, fsRow)
-			if r < 0 {
-				// No declaration: `font-size` inherits, so the parent's
-				// answer stands -- which `cv-specified` would have said
-				// too, and this is the same statement said once.
+			v := resolve(e, fsRow, 0)
+			if v.initial {
+				// No declaration anywhere above: `font-size` inherits, and
+				// its initial value is the same sixteen pixels `base`
+				// already holds -- so the parent's answer stands, which is
+				// the same statement said once.
 				continue
 			}
-			b := sheets[computed.SvAt(style, r, computed.VfSheet())]
-			d := computed.SvAt(style, r, computed.VfDecl())
-			src, tk, from, to, ok := resolved(b, d,
-				computed.SvAt(style, r, computed.VfEl()))
-			if !ok {
-				continue
-			}
+			src, tk, from, to := tokensOf(v)
 			// A KEYWORD FIRST, because `large` is not a length and the
 			// math layer has nothing to say about it. `AbsFontSize`
 			// answers -1 for everything that is not one of the ten, so
@@ -436,26 +428,16 @@ func main() {
 			got := "?unknown property"
 			if row >= 0 {
 				got = "?no length"
-				r := computed.CvSpecified(style, styleIndex, nodes, el, row)
-				if r == computed.CvInitial() {
+				v := resolve(el, row, 0)
+				if v.initial {
 					// THE PROPERTY TABLE'S OWN INITIAL VALUE, not a
 					// placeholder saying there was one. `height` is `auto`
 					// and the table is what says so, so printing it is one
 					// more thing the gate reads end to end.
 					got = initialOf(row)
-				} else if r >= 0 {
-					b := sheets[computed.SvAt(style, r, computed.VfSheet())]
-					d := computed.SvAt(style, r, computed.VfDecl())
-					at := computed.SvAt(style, r, computed.VfEl())
-					ctx := ctxOf(at)
-					src, tk, from, to, ok := resolved(b, d, at)
-					if !ok {
-						// A CYCLE OR A MISSING FALLBACK. CSS Variables
-						// calls that invalid at computed-value time, which
-						// is a different answer from "not a length".
-						got = "?invalid at computed-value time"
-						goto done
-					}
+				} else {
+					ctx := ctxOf(v.at)
+					src, tk, from, to := tokensOf(v)
 					stack := port.NewCells()
 					switch cssvalues.AbsLength(port.NewCells(),
 						port.NewCells(), stack, ctx, src, tk,
@@ -486,7 +468,6 @@ func main() {
 					}
 				}
 			}
-		done:
 			if got == cs.Want[name] {
 				pass++
 				continue

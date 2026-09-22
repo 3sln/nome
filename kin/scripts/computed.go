@@ -311,7 +311,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		substitute := substituter(style, styleIndex, nodes, cnames, ctext,
+		resolve := resolverFor(style, styleIndex, nodes, cnames, ctext,
 			func(which, decl int32) string {
 				sh := sheets[which]
 				return sh.text(
@@ -323,22 +323,10 @@ func main() {
 			row := rows[k]
 			got := "?unknown property"
 			if row >= 0 || custom.CpIsCustom(row) == 1 {
-				r := computed.CvSpecified(style, styleIndex, nodes, el, row)
-				switch {
-				case r == computed.CvInitial():
+				if v := resolve(el, row, 0); v.initial {
 					got = initialOf(row)
-				default:
-					sh := sheets[computed.SvAt(style, r, computed.VfSheet())]
-					d := computed.SvAt(style, r, computed.VfDecl())
-					at := computed.SvAt(style, r, computed.VfEl())
-					raw := sh.text(
-						sheet.DeclAt(sh.decls, d, sheet.DfValue()),
-						sheet.DeclAt(sh.decls, d, sheet.DfValueEnd()))
-					if out, ok := substitute(at, raw, 0); ok {
-						got = out
-					} else {
-						got = "?invalid at computed-value time"
-					}
+				} else {
+					got = v.text
 				}
 			}
 			if got == cs.Want[name] {

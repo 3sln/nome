@@ -18,7 +18,10 @@ import (
 	"nome/computed"
 	"nome/csstokens"
 	"nome/custom"
+	"nome/dom"
 	"nome/port"
+	"nome/propname"
+	"nome/values"
 	"strings"
 )
 
@@ -87,4 +90,111 @@ func substituter(style, styleIndex, nodes, cnames, ctext *port.Cells,
 		}
 	}
 	return substitute
+}
+
+// hasVar answers whether a declaration's text contains a `var()` at all.
+//
+// THROUGH `custom/var-at`, which is the same test the substitution itself
+// uses. Looking for the three letters instead would be a second rule and a
+// wrong one: a function name is case-INSENSITIVE, so `VAR(--a)` is a `var()`
+// and `width: VAR(--a)` substitutes.
+func hasVar(src string) bool {
+	sb := []byte(src)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, sb)
+	return custom.VarAt(sb, toks, 0, port.CellsLen(toks)) >= 0
+}
+
+// checkText re-validates a substituted value against its property's grammar.
+//
+// CSS VARIABLES ASKS FOR THIS IN SO MANY WORDS: a declaration containing a
+// `var()` has its grammar ASSUMED valid at parse time, because what the
+// `var()` stands for is not known yet, and is syntax-checked at
+// computed-value time instead. `values/check-value` is the same pass the
+// stylesheet went through, asked again with the text the substitution
+// produced.
+//
+// ONLY A DECLARATION THAT HAD A `var()` is re-checked. Every other one was
+// checked at parse time by the same function, and asking twice could only
+// disagree with itself.
+func checkText(row int32, src string) int32 {
+	sb := []byte(src)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, sb)
+	return values.CheckValue(port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), sb, toks, 0,
+		port.CellsLen(toks), row)
+}
+
+// A resolved value: a property's computed value on an element, with `var()`
+// gone and the result re-checked.
+type resolved struct {
+	// initial: the property's initial value, and nothing else is set.
+	initial bool
+	// text: the value, with every `var()` replaced.
+	text string
+	// fresh: whether `text` differs from the sheet's own -- so a caller that
+	// wants TOKENS knows whether it has to make them.
+	fresh bool
+	// at: the element the winning declaration was written on, which is what
+	// a relative length resolves against (D209).
+	at int32
+	// row: the style row, or -1 when `initial`.
+	row int32
+}
+
+// resolverFor answers a function from (element, property) to that.
+//
+// AN INVALID SUBSTITUTION IS `unset`, WHICH IS THE WHOLE OF THE RULE. CSS
+// Variables says a declaration invalid at computed-value time takes the
+// property's inherited value if it inherits and its initial value otherwise
+// -- which is `unset`, and is why this recurses on the PARENT rather than
+// answering a diagnostic. Three things reach it: a cycle, a `var()` naming
+// nothing with no fallback, and a substitution the property's grammar
+// refuses.
+//
+// A `cannot say` KEEPS THE VALUE, which is D175's rule one step later:
+// dropping a declaration nome cannot fault would be nome deciding it by
+// silence.
+//
+// AND IT IS THE HOST'S, like the substitution itself. The specified-value
+// walk cannot know: substitution is text surgery across sheets, so whether a
+// declaration survives it is not a question the walk can be asked.
+func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
+	text func(which, decl int32) string,
+) func(el, row int32, depth int) resolved {
+	substitute := substituter(style, styleIndex, nodes, cnames, ctext, text)
+	var value func(el, row int32, depth int) resolved
+	value = func(el, row int32, depth int) resolved {
+		if depth > 32 {
+			return resolved{initial: true, row: -1}
+		}
+		r := computed.CvSpecified(style, styleIndex, nodes, el, row)
+		if r < 0 {
+			return resolved{initial: true, row: -1}
+		}
+		at := computed.SvAt(style, r, computed.VfEl())
+		raw := text(computed.SvAt(style, r, computed.VfSheet()),
+			computed.SvAt(style, r, computed.VfDecl()))
+		if !hasVar(raw) {
+			return resolved{text: raw, at: at, row: r}
+		}
+		out, ok := substitute(at, raw, 0)
+		if ok && custom.CpIsCustom(row) != 1 &&
+			checkText(row, out) == values.VrInvalid() {
+			ok = false
+		}
+		if !ok {
+			// INVALID AT COMPUTED-VALUE TIME, which is `unset`.
+			if propname.Inherits(row) == 1 || custom.CpIsCustom(row) == 1 {
+				if p := dom.NodeAt(nodes, el, dom.NfParent()); p >= 0 {
+					return value(p, row, depth+1)
+				}
+			}
+			return resolved{initial: true, row: -1}
+		}
+		return resolved{text: out, fresh: true, at: at, row: r}
+	}
+	return value
 }

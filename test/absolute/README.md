@@ -16,7 +16,7 @@ here as the wrong number.
   "on": "c", "vw": 51200, "vh": 38400, "want": { "width": "40.000px" } }
 ```
 
-`bb absolute` exits non-zero on any failure. 77 cases, 92 assertions.
+`bb absolute` exits non-zero on any failure. 79 cases, 94 assertions.
 
 The viewport is in **1/64 of a pixel**, which is the engine's unit throughout,
 so `51200` is 800px. Answers are printed to three decimal places — enough to
@@ -265,8 +265,10 @@ chain that every other `em` depends on.
 | `a substituted colour resolves` | through the same door a written colour goes |
 | `a substituted keyword computes to itself` | `display: var(--d)` |
 | `a var() fallback is used when the property is missing` | `var(--nope, 7px)` |
-| `a var() cycle is invalid at computed-value time` | `--a: var(--b); --b: var(--a)` |
-| `a var() with no fallback and no property is invalid too` | and it is a different answer from "not a length" |
+| `a var() cycle is invalid at computed-value time` | `--a: var(--b); --b: var(--a)`, and the answer is `unset` |
+| `a var() with no fallback and no property is invalid too` | the same |
+| `a substituted value the property cannot take is unset` | the grammar re-check, whose rows are in `test/computed/README.md` |
+| `and on an inherited property that is the parent's computed value` | an invalid `font-size: var(--s)` takes the parent's 30px, so `1em` is 30px |
 
 **Substitution is text surgery and it is the host's**, for the D190 reason: a
 `var()` in one sheet may name a custom property declared in another, so the

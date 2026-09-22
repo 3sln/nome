@@ -330,15 +330,47 @@ for the font size.
 | `var reads an inherited one` | across elements |
 | `var inside a custom property` | and recursively |
 | `var with a missing property takes the fallback` | and `…ignores the fallback` when it is not missing |
-| `a fallback is everything after the first comma` | `var(--gone, 1px, 2px)` falls back to `1px, 2px`, which is CSS Variables' own wording |
+| `a fallback is everything after the first comma` | `var(--nope, 1px, 2px)` falls back to `1px, 2px`, which is CSS Variables' own wording — asked of a *custom* property, because `width: 1px, 2px` is a value `width` cannot take and the re-check below would unset it |
 | `a fallback may itself be a var` | so the fallback is substituted too |
-| `var with no property and no fallback is invalid at computed-value time` | not dropped — a different thing |
+| `var with no property and no fallback is invalid at computed-value time` | not dropped — `unset`, which is a different thing |
 | `a var in the middle of a value` | `calc(var(--a) + 1px)` is spliced in place |
 | `var is case insensitive but the name is not` | `VAR(--a)` reads `--a`; `var(--A)` does not |
 
 `a cycle is invalid at computed-value time` and `a self reference is a cycle
 too` are why the depth is bounded. `--a: var(--b)` with `--b: var(--a)` is
 legal CSS to *write*, and an engine that followed it would not stop.
+
+### The substituted value is checked again, and an invalid one is `unset`
+
+CSS Variables says a declaration containing a `var()` has its grammar
+**assumed** valid at parse time — what the `var()` stands for is not known yet
+— and is syntax-checked at computed-value time instead. So the substituted
+text goes back through `values/check-value`, the same pass the stylesheet went
+through, and a value the property cannot take makes the declaration *invalid
+at computed-value time*.
+
+**Which is `unset`**, in the spec's own terms: the property's inherited value
+if it inherits, its initial value otherwise. That is the observable part, and
+it is what makes the rule checkable rather than a diagnostic — so the walk
+recurses on the *parent* rather than answering a code.
+
+| case | what it says |
+| --- | --- |
+| `a substituted value the property cannot take is invalid at computed-value time` | `width: notalength` |
+| `and on an INHERITED property that means the parent's value` | the parent's `red`, not black and not a diagnostic |
+| `a substituted value the property CAN take is kept` | the check is a check and not a refusal |
+| `the re-check is the property's own grammar, not a guess` | `width: 3` is a number, and `width` does not take one |
+| `and a custom property takes anything, so it is not re-checked` | it has no grammar to fail |
+| `a cycle on an inherited property is the parent's value too` | the three ways in all end in the same place |
+
+**Only a declaration that had a `var()` is re-checked.** Every other one was
+checked at parse time by the same function, and asking twice could only
+disagree with itself. Whether it had one is asked through `custom/var-at`
+rather than by looking for three letters — a function name is
+case-insensitive, so `VAR(--a)` is a `var()`, and the row that says so caught
+exactly that mistake.
+
+Turning the re-check off turns three rows red here and one in `bb absolute`.
 
 **The style arena has to hold every custom property**, whether the case asks
 about it or not, because a `var()` in any other declaration may read one. That

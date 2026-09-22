@@ -1363,14 +1363,14 @@
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
-     "css": "#c { width: var(--gone, 1px, 2px) }",
+     "css": "#c { --x: var(--nope, 1px, 2px) }",
      "origin": "author",
      "ctx": 0
     }
    ],
    "on": "c",
    "want": {
-    "width": "1px, 2px"
+    "--x": "1px, 2px"
    },
    "vw": 51200,
    "vh": 38400
@@ -1404,7 +1404,7 @@
    ],
    "on": "c",
    "want": {
-    "width": "?invalid at computed-value time"
+    "width": "auto"
    },
    "vw": 51200,
    "vh": 38400
@@ -1455,7 +1455,7 @@
    ],
    "on": "c",
    "want": {
-    "width": "?invalid at computed-value time"
+    "width": "auto"
    },
    "vw": 51200,
    "vh": 38400
@@ -1472,7 +1472,7 @@
    ],
    "on": "c",
    "want": {
-    "width": "?invalid at computed-value time"
+    "width": "auto"
    },
    "vw": 51200,
    "vh": 38400
@@ -1623,6 +1623,108 @@
     "border-block-start-width": "thick",
     "border-block-start-style": "solid",
     "border-block-start-color": "currentcolor"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a substituted value the property cannot take is invalid at computed-value time",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --w: notalength; width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and on an INHERITED property that means the parent's value",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #c { --k: notacolour; color: var(--k) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a substituted value the property CAN take is kept",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --w: 4px; width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "4px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "the re-check is the property's own grammar, not a guess",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --n: 3; width: var(--n) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and a custom property takes anything, so it is not re-checked",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --w: notalength; --x: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--x": "notalength"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a cycle on an inherited property is the parent's value too",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: lime } #c { --a: var(--b); --b: var(--a); color: var(--a) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "lime"
    },
    "vw": 51200,
    "vh": 38400

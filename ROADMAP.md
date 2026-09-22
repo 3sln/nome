@@ -3118,8 +3118,8 @@ live with it.
 ### Cascade and resolve
 - [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
   computed values. `kin/cascade.kin`, `kin/layers.kin`, `kin/computed.kin`,
-  `kin/shorthand.kin`, `bb cascade` — 70 of 70, `bb computed` — 147 of 147,
-  `bb absolute` — 92 of 92.
+  `kin/shorthand.kin`, `bb cascade` — 70 of 70, `bb computed` — 153 of 153,
+  `bb absolute` — 94 of 94.
   - [x] **A candidate arena, and one forward pass rather than a sort.** Every
     applying declaration is appended as a five-cell row
     `(prop, sheet, decl, rank, spec)` and `cc-winner` walks it once. A sort
@@ -3196,7 +3196,7 @@ live with it.
     and a host reusing one set of arenas would otherwise re-run the previous
     sheet's jobs against the new sheet's tokens.
   - [~] **Inheritance and the SPECIFIED value.** `kin/computed.kin`,
-    `bb computed`, `test/computed/` — 147 of 147. The cascade names a winning
+    `bb computed`, `test/computed/` — 153 of 153. The cascade names a winning
     declaration; §7 turns that into a specified value, and it is one walk
     with a two-part state — which element, and which origin to look below.
     See D202, D203, D204.
@@ -3221,7 +3221,7 @@ live with it.
       origin", and that sentence is the implementation: the walk gained a
       SECOND CEILING, on the layer rather than on the origin, and the two
       moves are the same move. `cv-unresolved` is gone — nothing answers
-      it any more. `bb computed` — **147 of 147**, nine new rows.
+      it any more. `bb computed` — **153 of 153**, nine new rows.
       - **A LAYER IS NOT A NUMBER THE CASCADE KEEPS.** It is the bottom
         thousand of the RANK, so "the winner of one layer" is the winner
         of one rank, and the style arena keeps a third kind of row — one
@@ -3238,8 +3238,8 @@ live with it.
         plausible shortcut, and what the code did before — turns six of
         the nine red and leaves the three that genuinely are a `revert`;
         answering it as `unset` turns eight red.
-    - [~] **The COMPUTED value.** `bb absolute`, `test/absolute/` — 92 of
-      92, and **the first gate that goes end to end**: a document and
+    - [~] **The COMPUTED value.** `bb absolute`, `test/absolute/` — 94 of
+      94, and **the first gate that goes end to end**: a document and
       stylesheets in, a number of pixels out. See D208, D209.
       - [x] **`cssvalues/ctx-fill`**, which derives the three font-relative
         units CSS Values 4 gives a stated fallback for — `ex` and `ch` are
@@ -3259,7 +3259,7 @@ live with it.
         `xx-small` through `xxx-large`. `cssvalues/abs-font-size`, asked
         before `abs-length` and answering -1 for everything that is not one
         of the ten — so the fall-through IS the other case. `bb absolute`
-        — **92 of 92**, fourteen new rows.
+        — **94 of 94**, fourteen new rows.
         - **THE DECISION THIS LINE ASKED FOR WAS: TYPE IT.** mdn/data and
           webref both publish the GRAMMAR — that `<absolute-size>` is one
           of eight words — and neither publishes what the eight words
@@ -3286,7 +3286,7 @@ live with it.
         vendored WPT rows, 9 of which pass; the other 29 are waiting on the
         math layer's missing sorts, named under P2.11. See D210.
       - [x] **Keyword and colour computed values joined to `bb absolute`.**
-        `bb absolute` — **92 of 92**, eleven new rows. A keyword computes
+        `bb absolute` — **94 of 94**, eleven new rows. A keyword computes
         to itself, a colour goes through `parse-color-range` with THE
         ELEMENT'S OWN CONTEXT, and `?initial` became the property table's
         actual initial value — `height` is `auto` and `color` is
@@ -3311,7 +3311,7 @@ live with it.
         values", so it computes to ITSELF and is resolved at used-value
         time. Color 3 made the computed value the computed `color`, which
         would freeze an ancestor's colour into an inheriting child.
-        `values/which-wide-on`. `bb absolute` — **92 of 92**, four rows.
+        `values/which-wide-on`. `bb absolute` — **94 of 94**, four rows.
         - **ON `color` ITSELF IT IS `inherit`**, which BOTH specs say and
           which is the one case they agree on: `currentcolor` is the value
           of `color` on the same element, so on `color` it would be a
@@ -3375,7 +3375,7 @@ live with it.
           `list-style-type` and `list-style-image` to `none`; the grammar
           cannot say, because `none` matches both and the two readings
           differ in what the OTHER longhand gets — under one of them the
-          type is left at `disc`. `bb computed` — **147 of 147**.
+          type is left at `disc`. `bb computed` — **153 of 153**.
           - **WRITTEN AS THE SPEC'S SENTENCE, NOT AS A TIE-BREAK.** The
             search is re-run with `list-style-image` RULED OUT, which
             forces the `none` onto the type, and the image is then given
@@ -3476,7 +3476,7 @@ live with it.
   - [ ] **Transitions and animations as origins.** Named here so the rank's
     origin field is known to be short, not because nome runs either.
 - [~] **P2.18 — Custom properties** and substitution. `kin/custom.kin`,
-  covered by `bb computed` — 147 of 147. See D214, D215.
+  covered by `bb computed` — 153 of 153. See D214, D215.
   - [x] **A custom property cascades BY NAME.** `propname/property-row`
     answers -1 for a name with no row, which is right for `colr` and wrong
     for `--a`: every custom property would share the key -1. The names are
@@ -3503,14 +3503,40 @@ live with it.
     inherits and its initial value is the guaranteed-invalid one, which is
     what CSS Variables says for an unregistered property — so the absence is
     a correct default rather than a gap in behaviour.
-  - [ ] **A substituted value re-checked against its property's grammar.**
-    CSS makes a declaration invalid at computed-value time when substitution
-    produces something the property cannot take. `bb computed` prints the
-    substituted text and does not re-validate it.
+  - [x] **A substituted value re-checked against its property's grammar**,
+    through `values/check-value` — the same pass the stylesheet went
+    through, asked again with the text the substitution produced. CSS
+    Variables asks for exactly this: a declaration containing a `var()` has
+    its grammar ASSUMED valid at parse time, because what the `var()` stands
+    for is not known yet. `bb computed` — **153 of 153**, `bb absolute` —
+    **94 of 94**.
+    - **AND AN INVALID ONE IS `unset`**, in the spec's own terms: the
+      property's inherited value if it inherits, its initial value
+      otherwise. That is the observable part and it is what makes the rule
+      checkable rather than a diagnostic — so the resolver recurses on the
+      PARENT rather than answering a code, and the three ways in (a cycle, a
+      `var()` naming nothing with no fallback, a substitution the grammar
+      refuses) all end in the same place. Two rows show it against an
+      inherited property, where `unset` and `initial` differ.
+    - **ONLY A DECLARATION THAT HAD A `var()` IS RE-CHECKED**, every other
+      having been checked at parse time by the same function — and whether
+      it had one is asked through `custom/var-at` rather than by looking for
+      three letters. A function name is case-INSENSITIVE, so `VAR(--a)` is a
+      `var()`, and the row that already said so caught exactly that mistake
+      the first time this ran.
+    - **A `cannot say` KEEPS THE VALUE**, which is D175's rule one step
+      later: dropping a declaration nome cannot fault would be nome deciding
+      it by silence.
+  - [ ] **Substitution in the PRODUCTION hosts.** `Document.Value` answers a
+    declaration's text without substituting, so `width: var(--w)` comes back
+    as `var(--w)` there while both gates compute it. The surgery is
+    `kin/scripts/substitute.go` and is a harness file; the hosts want the
+    same thing, and the resolver's shape — one function from (element,
+    property) to a resolved value — is what they would take.
   - [x] **The substitution joined to `bb absolute`**, so that
     `width: var(--a)` computes to a number rather than to text — which is
     the half that can be WRONG, `bb computed` having only printed the
-    substituted string. Ten rows; `bb absolute` — **92 of 92**.
+    substituted string. Ten rows; `bb absolute` — **94 of 94**.
     - **EVERYTHING THE LENGTH PATH KNOWS APPLIES TO THE RESULT**, which is
       the point of joining them: a substituted `em` is the element's own
       em, a substitution inside a `calc()` is arithmetic, a substituted
@@ -6147,6 +6173,7 @@ would rather kin stayed still).
 | [ ] | D478 | AN INDEX WHOSE SCAN IS STILL THE DEFINITION, AND IT CAUGHT TWO THINGS THE SCAN HAD BEEN HIDING | `sv-find` was a scan over the whole style arena, and every lookup fixes an element and a property with one lookup per (element, property) per step of the walk -- so the cascade was quadratic in the document. `sv-index` builds a chain per (element, property), which is the only key any reader has. THE SHAPE THAT MATTERS IS THAT AN EMPTY INDEX ARENA IS THE SCAN: `sv-first` and `sv-step` are the entire difference between the two traversals, both readers go through ONE loop body, and `sv-agree` asks every key the arena holds both ways and requires the same answer. So the index cannot quietly become the meaning -- a gate that only ran the fast path would be a gate for whatever the fast path happened to do -- and the roadmap's claim that it could be "added without any caller noticing" is true in the sense that matters: a caller passing an empty arena gets exactly the old behaviour. The chain is built BACKWARDS so it comes out in arena order, because nothing should ever add two rows with the same key but "should" is not a reason for the two traversals to differ. AND IT FOUND TWO THINGS ON ITS FIRST RUN. First, a duplicate: `bb computed` collected every custom property twice -- once because the case asked about it and once because every custom property is collected for `var()` -- so two rows shared a key, the walk took the first and the index took the other. The arena's contract is one row per key and the harness now keeps it. Second, and worse, the identity probe had been mixing a MISALIGNED ARENA for as long as it existed: `cells-drop` takes a cell count and `sv-count` answers rows, so the probe restored the arena to an eighth of its intended length and every row after the first straddled two. Four languages agreed on the resulting number, which is all a probe is ever asked, so nothing was red -- and `sv-agree`, which walks the arena ROW BY ROW rather than asking about one key, read a rank where a property goes and indexed off the end of the property table in all four at once. THE LESSON IS WHAT A PROBE CHECKS: an identity probe asserts that four languages agree, not that the thing they agree on is meaningful, and a probe that feeds itself garbage passes. What caught it was a second reader of the same arena with a different access pattern |
 | [ ] | D479 | SIX SHORTHANDS FOR FREE, BECAUSE A SYNTAX CAN BE AN ALIAS | `border-block` is `<'border-top'>` and nothing else -- its grammar IS `border-top`'s -- and the same holds for `border-inline` and the four one-sided logical forms. The shape rule read each property's own `syntax` field, saw a single reference where it wanted a combinator, and left all six as shape 0. Following the alias makes them `||` shorthands with no new machinery at all: the type-tail match that names `border-top-width` from `<line-width>` names `border-block-width` from the same operand, because the rule is about the longhand's LAST word and not about its first. Eighteen `||` shorthands now. The resolution is BOUNDED at four steps rather than trusted, because a data file that says `a: <'b'>` and `b: <'a'>` is a file and not an impossibility. WHAT IS LEFT IS TWO DECISIONS AND A PILE, and the roadmap now says which is which rather than listing thirteen properties as one item. The first is A VALUE THAT IS NOT A RANGE OF THE SHEET'S OWN TOKENS: an empty range already means `initial`, but `flex: 1` needs `flex-basis: 0%`, which is not that longhand's initial value and appears nowhere in the stylesheet, and `border-radius: 1px / 2px` needs one longhand to carry TWO ranges that are not adjacent. `background` and `mask` need a comma-joined list per longhand, which is the same problem again. Until there is a way to say those, those four cannot be expanded at all -- and a shorthand left unexpanded is a missing style rather than a wrong one, which is why that is a tolerable place to stop. The second is A GRAMMAR-DIRECTED EXPANDER: ten more shorthands separate their segments with a top-level `/`, and which segment belongs to which longhand is a question about the SHORTHAND'S grammar, where `||` was a question about the longhands'. `match-node` answers reachability and not which operand consumed what, so it wants a second walker that records the `<'longhand'>` references it passes through -- and the link it needs is already there: `gram-entry` says which entries are property grammars and `prop-grammar-at` gives each longhand's, so the two match on the entry index with no reverse table to build |
 | [ ] | D480 | SUBSTITUTION PRINTED IS NOT SUBSTITUTION COMPUTED, AND THE SECOND HALF IS THE ONE THAT CAN BE WRONG | `bb computed` had been printing the text a `var()` substitutes to, which proves the surgery splices and re-tokenizes correctly and proves nothing about what the result MEANS. Joining it to `bb absolute` is the other half: `width: var(--w)` is a number of pixels, and everything the length path already knows now applies to the substituted value rather than to the written one -- a substituted `em` is the element's own em, a substitution inside a `calc()` is arithmetic, a substituted `font-size` feeds the top-down chain that every other `em` in the document depends on, and a substituted colour goes through the same door a written colour does. Ten rows, and two of them are the answers that are not values: a cycle (`--a: var(--b); --b: var(--a)`) and a `var()` with no fallback naming nothing are INVALID AT COMPUTED-VALUE TIME, which CSS Variables says and which is a different answer from "not a length". THE SURGERY IS ONE COPY, in `kin/scripts/substitute.go`, shared by both gates. They ask the same question of the same arenas -- which style row, whose text, whose element -- and the only thing they differ in is how to read a declaration's text, so that is the parameter rather than the file being duplicated: a second copy would have been a second set of rules about depth, cycles and fallbacks, and those rules are the whole of the difficulty. A DECLARATION WITH NO `var()` KEEPS THE SHEET'S OWN ARENAS, which is both cheaper and the proof that nothing changed for it -- the substituted path tokenizes a fresh string with its own blob, and only a declaration that needed it takes that path. `bb absolute` also gained the custom-property registry and now collects every custom property whether the case asks about one or not, the same shape `font-size` has had: collected because something else reads it, not printed |
+| [ ] | D481 | THE SUBSTITUTED VALUE IS CHECKED AGAIN, AND AN INVALID ONE IS `unset` RATHER THAN A DIAGNOSTIC | CSS Variables asks for the re-check in so many words: a declaration containing a `var()` has its grammar ASSUMED valid at parse time, because what the `var()` stands for is not known yet, and is syntax-checked at computed-value time instead. So the substituted text goes back through `values/check-value` -- the same pass the stylesheet went through, asked again -- and `width: var(--w)` with `--w: notalength` is invalid. WHAT AN INVALID DECLARATION DOES IS THE PART WORTH RECORDING. The harnesses had been printing `?invalid at computed-value time`, which is a diagnostic and not a value, and the spec says something specific instead: the declaration takes the property's INHERITED value if it inherits and its INITIAL value otherwise, which is `unset`. That is the observable behaviour, so the resolver recurses on the PARENT rather than answering a code -- and the three ways in all end in the same place: a cycle, a `var()` naming nothing with no fallback, and a substitution the grammar refuses. Two rows pin it where `unset` and `initial` differ: an invalid `color: var(--k)` under an ancestor's `color: red` is red, and an invalid `font-size: var(--s)` under an ancestor's 30px makes `width: 1em` thirty pixels. Four existing rows changed their expectations from the diagnostic to the spec's answer, which is a behaviour change said out loud rather than a gate loosened. ONLY A DECLARATION THAT HAD A `var()` IS RE-CHECKED, every other having been checked at parse time by the same function -- asking twice could only disagree with itself. And whether it had one is asked through `custom/var-at` rather than by looking for the three letters `var(`: a function name is case-INSENSITIVE, so `VAR(--a)` IS a `var()`, and the corpus row that already said so caught exactly that mistake on the first run of this change. A `cannot say` from the grammar KEEPS the value, which is D175's rule one step later. AND A GAP THE WORK NAMED: `Document.Value` in the production hosts answers a declaration's text without substituting at all, so `width: var(--w)` comes back as `var(--w)` there while both gates compute it. The surgery lives in a harness file; that is now an item |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
 | [ ] | D243 | 6.4's MAPPING IS A TABLE AND NOT A SET OF RULES, and 6.3's prose is the trap that proves it | The prose says the line-relative "top" usually corresponds to the block-start side but not always: in Mongolian typesetting, and so by default in `vertical-lr`, it corresponds to the block-END side. A careful reader stops there and writes the rule -- and the table then says `vertical-lr`'s `over` is `right`, its block-end side, while `sideways-lr`'s is `left`, its block-START side, though the prose reads exactly the same way for both. A rule derived from 6.3 gets one of the two wrong whichever way it is written. So the mapping is generated from the vendored spec, ten terms over five modes and two directions, and the mutation that makes `vertical-lr`'s `over` agree with its `block-start` -- which is what the prose alone gives -- turns four rows red. THE COLSPANS CARRY THE MEANING: a row whose answer does not vary across a mode's two directions writes one cell spanning both, so reading the cells in order without expanding them gives `block-start` three answers for four modes. And the markup has no closing tags, HTML making `</td>` optional, so a cell runs to the next cell's start tag |
