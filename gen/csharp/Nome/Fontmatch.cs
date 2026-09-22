@@ -378,12 +378,17 @@ public static class Fontmatch {
             }
             pass += 1;
         }
-        int j = 0;
-        while (j < n) {
-            if (nome.Port.CellsAt(work, j) == 1) {
-                return j;
+        // THE COUNTER IS NOT `j`, because the pass loop above used one
+        // and C# refuses a local that shadows an enclosing local
+        // whichever order the two are written in. `fm-pick` had both
+        // inside one nesting and compiled; splitting `fm-sift` out
+        // lifted this one to the function's own scope.
+        int w = 0;
+        while (w < n) {
+            if (nome.Port.CellsAt(work, w) == 1) {
+                return w;
             }
-            j += 1;
+            w += 1;
         }
         return -1;
     }

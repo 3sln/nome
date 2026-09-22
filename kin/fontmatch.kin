@@ -370,11 +370,16 @@
                                 (cells-set work j 0))))))
                     (set j (+ j 1)))))
             (set pass (+ pass 1)))))
-    (let [^:mut ^I32 j 0]
-      (while (< j n)
-        (do (if (== (cells-at work j) 1)
-              (return j))
-            (set j (+ j 1)))))
+    (comment "THE COUNTER IS NOT `j`, because the pass loop above used one")
+    (comment "and C# refuses a local that shadows an enclosing local")
+    (comment "whichever order the two are written in. `fm-pick` had both")
+    (comment "inside one nesting and compiled; splitting `fm-sift` out")
+    (comment "lifted this one to the function's own scope.")
+    (let [^:mut ^I32 w 0]
+      (while (< w n)
+        (do (if (== (cells-at work w) 1)
+              (return w))
+            (set w (+ w 1)))))
     (return -1)))
 
 ;; ------------------------------------------------------------- coverage

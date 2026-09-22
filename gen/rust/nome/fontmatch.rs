@@ -378,12 +378,17 @@ pub fn fm_sift(faces: &mut crate::port::Cells, stretch: i32, style: i32, angle: 
         }
         pass += 1;
     }
-    let mut j: i32 = 0;
-    while j < n {
-        if crate::port::cells_at(work, j) == 1 {
-            return j;
+    // THE COUNTER IS NOT `j`, because the pass loop above used one
+    // and C# refuses a local that shadows an enclosing local
+    // whichever order the two are written in. `fm-pick` had both
+    // inside one nesting and compiled; splitting `fm-sift` out
+    // lifted this one to the function's own scope.
+    let mut w: i32 = 0;
+    while w < n {
+        if crate::port::cells_at(work, w) == 1 {
+            return w;
         }
-        j += 1;
+        w += 1;
     }
     return -1;
 }

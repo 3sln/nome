@@ -408,12 +408,17 @@ func FmSift(faces *port.Cells, stretch int32, style int32, angle int32, weight i
 		}
 		pass += 1
 	}
-	var j int32 = 0
-	for j < n {
-		if port.CellsAt(work, j) == 1 {
-			return j
+	// THE COUNTER IS NOT `j`, because the pass loop above used one
+	// and C# refuses a local that shadows an enclosing local
+	// whichever order the two are written in. `fm-pick` had both
+	// inside one nesting and compiled; splitting `fm-sift` out
+	// lifted this one to the function's own scope.
+	var w int32 = 0
+	for w < n {
+		if port.CellsAt(work, w) == 1 {
+			return w
 		}
-		j += 1
+		w += 1
 	}
 	return -1
 }
