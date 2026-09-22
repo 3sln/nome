@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 60 checks.
+`bb engine` exits non-zero on any failure. 70 checks.
 
 ## The resolve phase
 

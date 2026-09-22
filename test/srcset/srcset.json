@@ -1,0 +1,294 @@
+{
+ "cases": [
+  {
+   "name": "one url and nothing else",
+   "value": "a.png",
+   "want": [
+    "a.png 1000000x"
+   ]
+  },
+  {
+   "name": "a density",
+   "value": "a.png 2x",
+   "want": [
+    "a.png 2000000x"
+   ]
+  },
+  {
+   "name": "a fractional density",
+   "value": "a.png 1.5x",
+   "want": [
+    "a.png 1500000x"
+   ]
+  },
+  {
+   "name": "a width",
+   "value": "a.png 600w",
+   "want": [
+    "a.png 600w"
+   ]
+  },
+  {
+   "name": "two candidates",
+   "value": "a.png 1x, b.png 2x",
+   "want": [
+    "a.png 1000000x",
+    "b.png 2000000x"
+   ]
+  },
+  {
+   "name": "whitespace anywhere",
+   "value": "  a.png   1x ,   b.png  2x  ",
+   "want": [
+    "a.png 1000000x",
+    "b.png 2000000x"
+   ]
+  },
+  {
+   "name": "a newline is whitespace too",
+   "value": "a.png 1x,\nb.png 2x",
+   "want": [
+    "a.png 1000000x",
+    "b.png 2000000x"
+   ]
+  },
+  {
+   "name": "a comma inside a url is part of the url",
+   "value": "a,b.png 1x",
+   "want": [
+    "a,b.png 1000000x"
+   ]
+  },
+  {
+   "name": "a url that ends in a comma has no descriptors",
+   "value": "a.png, b.png",
+   "want": [
+    "a.png 1000000x",
+    "b.png 1000000x"
+   ]
+  },
+  {
+   "name": "and without the space it is ONE url with a comma in it",
+   "value": "a.png,b.png",
+   "want": [
+    "a.png,b.png 1000000x"
+   ]
+  },
+  {
+   "name": "several commas between candidates",
+   "value": "a.png 1x,,, b.png 2x",
+   "want": [
+    "a.png 1000000x",
+    "b.png 2000000x"
+   ]
+  },
+  {
+   "name": "trailing commas come off the url",
+   "value": "a.png,,,",
+   "want": [
+    "a.png 1000000x"
+   ]
+  },
+  {
+   "name": "a leading comma",
+   "value": ",a.png 1x",
+   "want": [
+    "a.png 1000000x"
+   ]
+  },
+  {
+   "name": "a descriptor that is not w x or h drops the candidate",
+   "value": "a.png 2q, b.png 2x",
+   "want": [
+    "b.png 2000000x"
+   ]
+  },
+  {
+   "name": "two densities drop the candidate",
+   "value": "a.png 1x 2x, b.png 3x",
+   "want": [
+    "b.png 3000000x"
+   ]
+  },
+  {
+   "name": "a width and a density drop the candidate",
+   "value": "a.png 600w 2x, b.png 3x",
+   "want": [
+    "b.png 3000000x"
+   ]
+  },
+  {
+   "name": "a zero width drops the candidate",
+   "value": "a.png 0w, b.png 2x",
+   "want": [
+    "b.png 2000000x"
+   ]
+  },
+  {
+   "name": "a width that is not an integer drops the candidate",
+   "value": "a.png 6.5w, b.png 2x",
+   "want": [
+    "b.png 2000000x"
+   ]
+  },
+  {
+   "name": "an h beside a w is kept and says nothing",
+   "value": "a.png 600w 400h",
+   "want": [
+    "a.png 600w"
+   ]
+  },
+  {
+   "name": "an h on its own drops the candidate",
+   "value": "a.png 400h, b.png 2x",
+   "want": [
+    "b.png 2000000x"
+   ]
+  },
+  {
+   "name": "an h beside a density drops the candidate",
+   "value": "a.png 2x 400h, b.png 3x",
+   "want": [
+    "b.png 3000000x"
+   ]
+  },
+  {
+   "name": "a negative density drops the candidate",
+   "value": "a.png -2x, b.png 3x",
+   "want": [
+    "b.png 3000000x"
+   ]
+  },
+  {
+   "name": "an exponent is refused, which is a stated narrowing",
+   "value": "a.png 1e1x, b.png 3x",
+   "want": [
+    "b.png 3000000x"
+   ]
+  },
+  {
+   "name": "parentheses hide a comma from the splitter",
+   "value": "a.png foo(1,2), b.png 2x",
+   "want": [
+    "b.png 2000000x"
+   ]
+  },
+  {
+   "name": "an unknown descriptor after a good one still drops it",
+   "value": "a.png 2x junk, b.png 3x",
+   "want": [
+    "b.png 3000000x"
+   ]
+  },
+  {
+   "name": "a fraction past the sixth digit is dropped",
+   "value": "a.png 1.0000004x",
+   "want": [
+    "a.png 1000000x"
+   ]
+  },
+  {
+   "name": "a bare dot is not a density",
+   "value": "a.png .x, b.png 2x",
+   "want": [
+    "b.png 2000000x"
+   ]
+  },
+  {
+   "name": "a density with no whole part",
+   "value": "a.png .5x",
+   "want": [
+    "a.png 500000x"
+   ]
+  },
+  {
+   "name": "an empty attribute",
+   "value": "",
+   "want": []
+  },
+  {
+   "name": "whitespace and commas only",
+   "value": "  , ,, ",
+   "want": []
+  },
+  {
+   "name": "the smallest that reaches the device",
+   "value": "a.png 1x, b.png 2x, c.png 3x",
+   "want": [
+    "a.png 1000000x",
+    "b.png 2000000x",
+    "c.png 3000000x"
+   ],
+   "dpr": 2000000,
+   "size": 600,
+   "pick": 1
+  },
+  {
+   "name": "and the densest when none of them does",
+   "value": "a.png 1x, b.png 2x",
+   "want": [
+    "a.png 1000000x",
+    "b.png 2000000x"
+   ],
+   "dpr": 4000000,
+   "size": 600,
+   "pick": 1
+  },
+  {
+   "name": "a one-times device takes the small picture",
+   "value": "a.png 1x, b.png 3x",
+   "want": [
+    "a.png 1000000x",
+    "b.png 3000000x"
+   ],
+   "dpr": 1000000,
+   "size": 600,
+   "pick": 0
+  },
+  {
+   "name": "order does not decide it",
+   "value": "c.png 3x, a.png 1x, b.png 2x",
+   "want": [
+    "c.png 3000000x",
+    "a.png 1000000x",
+    "b.png 2000000x"
+   ],
+   "dpr": 2000000,
+   "size": 600,
+   "pick": 2
+  },
+  {
+   "name": "a width is a density once the source size is known",
+   "value": "a.png 600w, b.png 1200w",
+   "want": [
+    "a.png 600w",
+    "b.png 1200w"
+   ],
+   "dpr": 2000000,
+   "size": 600,
+   "pick": 1
+  },
+  {
+   "name": "and a wide candidate does not overflow into a small one",
+   "value": "a.png 2400w, b.png 1200w",
+   "want": [
+    "a.png 2400w",
+    "b.png 1200w"
+   ],
+   "dpr": 4000000,
+   "size": 600,
+   "pick": 0
+  },
+  {
+   "name": "a half-width candidate is half a density",
+   "value": "a.png 300w, b.png 900w",
+   "want": [
+    "a.png 300w",
+    "b.png 900w"
+   ],
+   "dpr": 1000000,
+   "size": 600,
+   "pick": 1
+  }
+ ]
+}

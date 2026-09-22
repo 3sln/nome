@@ -27,6 +27,7 @@ import (
 	"nome/supports"
 	"nome/shorthand"
 	"nome/slots"
+	"nome/srcset"
 	"nome/tree"
 	"nome/values"
 )
@@ -65,6 +66,12 @@ type Document struct {
 	// four hundred copies of one icon reads its header once.
 	images   map[int32]*Image
 	imgByURL map[string]*Image
+	// imgDensity is how dense the picture each `<img>` ended up with is, at
+	// `srcset.SsOne()`. It belongs to the ELEMENT and not to the Image,
+	// because the Image is keyed by URL and shared -- one file offered as
+	// `2x` to one element and `1x` to another is one fetch and two
+	// intrinsic sizes.
+	imgDensity map[int32]int32
 	// cssImages is the same answers for an image a VALUE names rather than
 	// an element -- `background-image: url(…)` and the rest -- keyed by the
 	// element, the property and WHICH image, because `background-image`
@@ -202,7 +209,8 @@ func (e *Engine) Expand(source string) *Document {
 		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
 		ords: map[int32]*port.Cells{},
 		images: map[int32]*Image{}, imgByURL: map[string]*Image{},
-		cssImages: map[imgKey]*Image{},
+		imgDensity: map[int32]int32{},
+		cssImages:  map[imgKey]*Image{},
 	}
 	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
@@ -477,7 +485,25 @@ func (d *Document) ImageOf(el int32) (int32, int32, bool) {
 	if im == nil || im.Kind == "" {
 		return 0, 0, false
 	}
-	return im.Width, im.Height, true
+	// AND DIVIDED BY ITS DENSITY, which is what a `2x` descriptor MEANS: a
+	// two-hundred pixel picture offered at `2x` is a hundred CSS pixels
+	// across, and a caller that sized a box from the header alone would
+	// draw every high-density image at twice the size the page asked for.
+	den := d.imgDensity[el]
+	if den <= 0 {
+		den = srcset.SsOne()
+	}
+	return atDensity(im.Width, den), atDensity(im.Height, den), true
+}
+
+// atDensity is a length in image pixels as a length in CSS pixels, rounded
+// to nearest. In sixty-four bits, because a picture's width times a million
+// leaves an i32 at three thousand pixels across.
+func atDensity(px, den int32) int32 {
+	if den <= 0 {
+		return px
+	}
+	return int32((int64(px)*int64(srcset.SsOne()) + int64(den)/2) / int64(den))
 }
 
 // ImageIn is the intrinsic size of the nth image a computed value names --
@@ -666,6 +692,127 @@ func (d *Document) imageAt(res *resources.Resources, base, ref string) *Image {
 	return im
 }
 
+// sourceSize is the width a picture will be drawn at, in CSS pixels, which
+// is what turns a `w` descriptor into a density.
+//
+// THE VIEWPORT, BECAUSE `sizes` IS NOT READ YET. HTML's default source size
+// is `100vw`, so this is the right answer for every `<img>` that does not
+// carry a `sizes` attribute -- and reading one means evaluating a media
+// query list per candidate against a viewport, which is its own item.
+func (d *Document) sourceSize() int32 {
+	px := d.cfg.ViewportWidth / 64
+	if px <= 0 {
+		return 1
+	}
+	return px
+}
+
+// sourceSetFor is the `srcset` text that applies to an `<img>`, and whether
+// it came from a `<source>` rather than from the element itself.
+//
+// THE `<source>`s COME FIRST AND THE `<img>` IS THE FALLBACK, which is the
+// whole of what `<picture>` is: the first `<source>` before the `<img>` whose
+// `media` matches and whose `type` this build can read provides the source
+// set, and the element's own `srcset` is reached only when none of them did.
+//
+// A `type` THIS BUILD CANNOT READ IS HOW A PAGE SAYS "SKIP ME". The two
+// types are the two readers `imageAt` has, and the pair moves together: a
+// third decoder would add a third here, and a `<source type="image/avif">`
+// would go on being skipped until it did.
+func (d *Document) sourceSetFor(el int32) (string, bool) {
+	p := dom.NodeAt(d.Nodes, el, dom.NfParent())
+	if p < 0 || d.tagOf(p) != "picture" {
+		return d.attr(el, "srcset"), false
+	}
+	for c := dom.NodeAt(d.Nodes, p, dom.NfFirst()); c >= 0 && c != el; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
+		if dom.NodeAt(d.Nodes, c, dom.NfKind()) != dom.NkElement() {
+			continue
+		}
+		if d.tagOf(c) != "source" {
+			continue
+		}
+		ss := d.attr(c, "srcset")
+		if strings.TrimSpace(ss) == "" {
+			continue
+		}
+		if t := d.attr(c, "type"); strings.TrimSpace(t) != "" && !readsType(t) {
+			continue
+		}
+		if m := d.attr(c, "media"); strings.TrimSpace(m) != "" && !d.mediaMatches(m) {
+			continue
+		}
+		return ss, true
+	}
+	return d.attr(el, "srcset"), false
+}
+
+// readsType is whether a `<source type>` names a picture this build reads.
+func readsType(t string) bool {
+	t = strings.ToLower(strings.TrimSpace(t))
+	if i := strings.IndexByte(t, ';'); i >= 0 {
+		t = strings.TrimSpace(t[:i])
+	}
+	return t == "image/png" || t == "image/jpeg"
+}
+
+// pickSource is HTML's "select an image source" for one `<img>`: which
+// reference to fetch, and how dense the picture it names is.
+func (d *Document) pickSource(el int32) (string, int32) {
+	one := srcset.SsOne()
+	text, fromSource := d.sourceSetFor(el)
+	src := strings.TrimSpace(d.attr(el, "src"))
+	if strings.TrimSpace(text) == "" {
+		if fromSource {
+			return "", one
+		}
+		return src, one
+	}
+	out, work := port.NewCells(), port.NewCells()
+	b := []byte(text)
+	n := srcset.SsParse(out, work, b, 0, int32(len(b)))
+	// AND THE `src` IS A CANDIDATE TOO, at one times -- but only when the
+	// set has no width descriptor and nothing already at one times, which
+	// is HTML's own rule and is what stops `srcset="a 2x"` quietly
+	// preferring `src` on a one-times device. It is APPENDED AS TEXT
+	// because that is the one spelling `ss-parse` will read it back from,
+	// and a `src` with a space in it has no such spelling -- so one is left
+	// out rather than cut in half.
+	if !fromSource && src != "" && len(strings.Fields(src)) == 1 &&
+		!hasOneTimes(out, n) {
+		b = []byte(text + ", " + src)
+		n = srcset.SsParse(out, work, b, 0, int32(len(b)))
+	}
+	if n == 0 {
+		if fromSource {
+			return "", one
+		}
+		return src, one
+	}
+	i := srcset.SsPick(out, d.cfg.DevicePixelRatio, d.sourceSize())
+	if i < 0 {
+		return "", one
+	}
+	at := srcset.SsAt(out, i, srcset.SfUrlAt())
+	span := srcset.SsAt(out, i, srcset.SfUrlSpan())
+	return string(b[at : at+span]),
+		srcset.SsDensityOf(out, i, d.sourceSize())
+}
+
+// hasOneTimes is HTML's test for whether `src` still belongs in the set: a
+// width descriptor anywhere, or a candidate already at one times, and it
+// does not.
+func hasOneTimes(out *port.Cells, n int32) bool {
+	for i := int32(0); i < n; i++ {
+		if srcset.SsAt(out, i, srcset.SfKind()) == srcset.SsWidth() {
+			return true
+		}
+		if srcset.SsAt(out, i, srcset.SfValue()) == srcset.SsOne() {
+			return true
+		}
+	}
+	return false
+}
+
 // resolveImages fetches every `<img src>` and reads its header.
 func (d *Document) resolveImages(res *resources.Resources) int {
 	got := 0
@@ -673,14 +820,15 @@ func (d *Document) resolveImages(res *resources.Resources) int {
 		if d.tagOf(el) != "img" {
 			continue
 		}
-		src := strings.TrimSpace(d.attr(el, "src"))
-		if src == "" {
+		ref, den := d.pickSource(el)
+		if ref == "" {
 			continue
 		}
 		// AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves
 		// against the document's base and not against any stylesheet.
-		if im := d.imageAt(res, d.baseURL(), src); im != nil {
+		if im := d.imageAt(res, d.baseURL(), ref); im != nil {
 			d.images[el] = im
+			d.imgDensity[el] = den
 			got++
 		}
 	}

@@ -30,6 +30,7 @@ import (
 	"nome/annot"
 	"nome/dom"
 	"nome/port"
+	"nome/srcset"
 	"nome/registry"
 	"nome/resources"
 	"nome/ua"
@@ -121,6 +122,15 @@ type Config struct {
 	ViewportWidth  int32
 	ViewportHeight int32
 	RootFontSize   int32
+	// DevicePixelRatio is how many device pixels one CSS pixel is worth, at
+	// `srcset.SsOne()` -- so 1000000 is a one-times device and 2000000 is a
+	// two-times one. It is what `srcset` is chosen against.
+	//
+	// A PRINT ENGINE HAS ONE, and it is not one by default only because it
+	// is a render's property rather than a device's: a page going to a
+	// three-hundred-dot printer wants the picture a three-times screen
+	// would take, and the embedder is who knows which render this is.
+	DevicePixelRatio int32
 	// SHEETS SUPPLIED HERE, before the document's own. A user-agent sheet
 	// is the case that needs it: `head { display: none }` has to be in the
 	// cascade when the cascade runs, and `AddSheet` on a finished Document
@@ -160,9 +170,10 @@ type cfgSheet struct {
 // builds a `Config` literal instead, which is the only way to get none.
 func NewConfig() *Config {
 	c := &Config{
-		ViewportWidth:  800 * 64,
-		ViewportHeight: 600 * 64,
-		RootFontSize:   16 * 64,
+		ViewportWidth:    800 * 64,
+		ViewportHeight:   600 * 64,
+		RootFontSize:     16 * 64,
+		DevicePixelRatio: srcset.SsOne(),
 	}
 	return c.Sheet(UserAgentSheet(), 0)
 }

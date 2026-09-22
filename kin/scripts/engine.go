@@ -15,6 +15,7 @@ import (
 
 	nomeapi "nome/nome"
 	"nome/resources"
+	"nome/srcset"
 )
 
 func main() {
@@ -369,6 +370,124 @@ func main() {
 	d = engM.Expand(`<html><body><img id=t src=gone.png></body></html>`)
 	check("and an image that does not resolve is not fetched twice",
 		fmt.Sprint(d.Resolve(engM)), "0")
+
+	// --- srcset and <picture>: WHICH image, before any of the rest
+	pcalls := map[string]int{}
+	cfgP := nomeapi.NewConfig()
+	cfgP.BaseURL = "https://example.org/i/"
+	cfgP.Resolver("https", func(u string) resources.Outcome {
+		pcalls[u]++
+		switch u {
+		case "https://example.org/i/one.png":
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(8, 12)}
+		case "https://example.org/i/two.png":
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(16, 24)}
+		case "https://example.org/i/wide.png":
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(30, 10)}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	engP := nomeapi.New(cfgP)
+	cfgP2 := nomeapi.NewConfig()
+	cfgP2.BaseURL = cfgP.BaseURL
+	cfgP2.DevicePixelRatio = 2 * srcset.SsOne()
+	cfgP2.Resolver("https", func(u string) resources.Outcome {
+		pcalls[u]++
+		switch u {
+		case "https://example.org/i/one.png":
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(8, 12)}
+		case "https://example.org/i/two.png":
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(16, 24)}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	engP2 := nomeapi.New(cfgP2)
+
+	srcsetDoc := `<html><body>` +
+		`<img id=t srcset="one.png 1x, two.png 2x"></body></html>`
+	pcalls = map[string]int{}
+	d = engP.Expand(srcsetDoc)
+	d.Resolve(engP)
+	check("a one-times device takes the one-times candidate",
+		fmt.Sprint(pcalls["https://example.org/i/one.png"]), "1")
+	w, h, _ = d.ImageOf(byID(d, "t"))
+	check("at its own size", fmt.Sprintf("%d %d", w, h), "8 12")
+
+	// AND A TWO-TIMES PICTURE IS HALF THE SIZE IT MEASURES, which is what
+	// the descriptor MEANS: sizing a box from the header alone would draw
+	// every high-density image at twice the width the page asked for.
+	pcalls = map[string]int{}
+	d = engP2.Expand(srcsetDoc)
+	d.Resolve(engP2)
+	check("a two-times device takes the two-times candidate",
+		fmt.Sprint(pcalls["https://example.org/i/two.png"]), "1")
+	w, h, _ = d.ImageOf(byID(d, "t"))
+	check("and it is half the size it measures",
+		fmt.Sprintf("%d %d", w, h), "8 12")
+
+	// THE `src` IS A CANDIDATE AT ONE TIMES, which is HTML's own rule and
+	// is what stops `srcset="two.png 2x"` preferring the big picture on a
+	// device that wants the small one.
+	pcalls = map[string]int{}
+	d = engP.Expand(`<html><body>` +
+		`<img id=t src=one.png srcset="two.png 2x"></body></html>`)
+	d.Resolve(engP)
+	check("the `src` is a candidate at one times",
+		fmt.Sprint(pcalls["https://example.org/i/one.png"]), "1")
+
+	// AND NOT WHEN THE SET ALREADY HAS ONE, which is the other half of the
+	// rule: `src` is the fallback and not a second entry.
+	pcalls = map[string]int{}
+	d = engP.Expand(`<html><body>` +
+		`<img id=t src=wide.png srcset="one.png 1x, two.png 2x">` +
+		`</body></html>`)
+	d.Resolve(engP)
+	check("and not when the set already has one",
+		fmt.Sprint(pcalls["https://example.org/i/wide.png"]), "0")
+
+	// `<picture>`: THE `<source>`s COME FIRST AND THE `<img>` IS THE
+	// FALLBACK, which is the whole of what the element is for.
+	pcalls = map[string]int{}
+	d = engP.Expand(`<html><body><picture>` +
+		`<source srcset="wide.png">` +
+		`<img id=t src=one.png></picture></body></html>`)
+	d.Resolve(engP)
+	check("a `<source>` beats the `<img>` it sits before",
+		fmt.Sprint(pcalls["https://example.org/i/wide.png"]), "1")
+
+	// A `type` THIS BUILD CANNOT READ IS HOW A PAGE SAYS "SKIP ME", and it
+	// is decided WITHOUT fetching -- the attribute is the page's own
+	// statement about the file.
+	pcalls = map[string]int{}
+	d = engP.Expand(`<html><body><picture>` +
+		`<source type="image/avif" srcset="wide.png">` +
+		`<img id=t src=one.png></picture></body></html>`)
+	d.Resolve(engP)
+	check("a type this build cannot read is skipped, and not fetched",
+		fmt.Sprintf("%d %d", pcalls["https://example.org/i/wide.png"],
+			pcalls["https://example.org/i/one.png"]), "0 1")
+
+	// AND A `media` THAT DOES NOT MATCH IS SKIPPED TOO -- against the
+	// document's medium, which for nome is `print`.
+	pcalls = map[string]int{}
+	d = engP.Expand(`<html><body><picture>` +
+		`<source media="(min-width: 5000px)" srcset="wide.png">` +
+		`<source media="(min-width: 100px)" srcset="two.png">` +
+		`<img id=t src=one.png></picture></body></html>`)
+	d.Resolve(engP)
+	check("the first `<source>` whose media matches is the one",
+		fmt.Sprintf("%d %d", pcalls["https://example.org/i/wide.png"],
+			pcalls["https://example.org/i/two.png"]), "0 1")
+
+	// A `<source>` AFTER THE `<img>` IS NOT ONE, which is what "before"
+	// means: `<picture>` is read in order and the `<img>` ends it.
+	pcalls = map[string]int{}
+	d = engP.Expand(`<html><body><picture>` +
+		`<img id=t src=one.png><source srcset="wide.png">` +
+		`</picture></body></html>`)
+	d.Resolve(engP)
+	check("a `<source>` after the `<img>` is not one",
+		fmt.Sprint(pcalls["https://example.org/i/wide.png"]), "0")
 
 	// --- a CSS image: the same phase and a different walk
 	//

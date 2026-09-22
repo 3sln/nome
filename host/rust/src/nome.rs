@@ -35,6 +35,7 @@ use crate::nome::registry;
 use crate::nome::sheet;
 use crate::nome::shorthand;
 use crate::nome::slots;
+use crate::nome::srcset;
 use crate::nome::supports;
 use crate::nome::tree;
 use crate::nome::url;
@@ -101,6 +102,10 @@ pub struct Config {
     pub viewport_width: i32,
     pub viewport_height: i32,
     pub root_font_size: i32,
+    /// How many device pixels one CSS pixel is worth, at `srcset::ss_one()`
+    /// — so 1000000 is a one-times device and 2000000 a two-times one. It is
+    /// what `srcset` is chosen against.
+    pub device_pixel_ratio: i32,
     /// SHEETS SUPPLIED HERE, before the document's own, so that a user-agent
     /// sheet is in the cascade before an author's and loses to it on origin.
     /// `add_sheet` on a finished `Document` deliberately does not re-run it.
@@ -122,6 +127,7 @@ impl Default for Config {
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
             root_font_size: 16 * 64,
+            device_pixel_ratio: srcset::ss_one(),
             sheets: Vec::new(),
             base_url: String::new(),
             resolvers: Vec::new(),
@@ -274,6 +280,10 @@ pub struct Document {
     /// which here is its intrinsic size.
     images: HashMap<i32, Image>,
     img_by_url: HashMap<String, Image>,
+    /// How dense the picture each `<img>` ended up with is, at
+    /// `srcset::ss_one()`. It belongs to the ELEMENT and not to the Image,
+    /// because the Image is keyed by URL and shared.
+    img_density: HashMap<i32, i32>,
     /// The same answers for an image a VALUE names rather than an element,
     /// keyed by the element, the property row and WHICH image — because
     /// `background-image` takes a list and each layer is its own.
@@ -369,6 +379,7 @@ impl Document {
             ly_text: Vec::new(),
             images: HashMap::new(),
             img_by_url: HashMap::new(),
+            img_density: HashMap::new(),
             css_images: HashMap::new(),
             ords: Vec::new(),
             cfg,
@@ -870,6 +881,40 @@ fn clone_sheet(s: &Sheet) -> Sheet {
     }
 }
 
+/// A length in image pixels as a length in CSS pixels, rounded to nearest.
+/// In sixty-four bits, because a picture's width times a million leaves an
+/// i32 at three thousand pixels across.
+fn at_density(px: i32, den: i32) -> i32 {
+    if den <= 0 {
+        return px;
+    }
+    (((px as i64) * (srcset::ss_one() as i64) + (den as i64) / 2)
+        / (den as i64)) as i32
+}
+
+/// Whether a `<source type>` names a picture this build reads.
+fn reads_type(t: &str) -> bool {
+    let mut t = t.trim().to_ascii_lowercase();
+    if let Some(i) = t.find(';') {
+        t = t[..i].trim().to_string();
+    }
+    t == "image/png" || t == "image/jpeg"
+}
+
+/// HTML's test for whether `src` still belongs in the set: a width
+/// descriptor anywhere, or a candidate already at one times, and it does not.
+fn has_one_times(out: &mut port::Cells, n: i32) -> bool {
+    for i in 0..n {
+        if srcset::ss_at(out, i, srcset::sf_kind()) == srcset::ss_width() {
+            return true;
+        }
+        if srcset::ss_at(out, i, srcset::sf_value()) == srcset::ss_one() {
+            return true;
+        }
+    }
+    false
+}
+
 /// HTML's "is this in the space-separated list", ASCII-folded.
 fn has_token(list: &str, want: &str) -> bool {
     list.split_whitespace().any(|t| t.eq_ignore_ascii_case(want))
@@ -1341,10 +1386,108 @@ impl Document {
     /// an `<img>`, or its `src` did not resolve, or what came back was not
     /// an image this build reads.
     pub fn image_of(&mut self, el: i32) -> (i32, i32, bool) {
+        // AND DIVIDED BY ITS DENSITY, which is what a `2x` descriptor MEANS:
+        // a two-hundred pixel picture offered at `2x` is a hundred CSS
+        // pixels across.
+        let den = match self.img_density.get(&el) {
+            Some(&d) if d > 0 => d,
+            _ => srcset::ss_one(),
+        };
         match self.images.get(&el) {
-            Some(im) if !im.kind.is_empty() => (im.width, im.height, true),
+            Some(im) if !im.kind.is_empty() =>
+                (at_density(im.width, den), at_density(im.height, den), true),
             _ => (0, 0, false),
         }
+    }
+
+    /// The width a picture will be drawn at, in CSS pixels, which is what
+    /// turns a `w` descriptor into a density.
+    ///
+    /// THE VIEWPORT, BECAUSE `sizes` IS NOT READ YET — HTML's default source
+    /// size is `100vw`, so this is the right answer for every `<img>` that
+    /// does not carry one.
+    fn source_size(&mut self) -> i32 {
+        let px = self.cfg.viewport_width / 64;
+        if px <= 0 { 1 } else { px }
+    }
+
+    /// The `srcset` text that applies to an `<img>`, and whether it came
+    /// from a `<source>` rather than from the element itself.
+    ///
+    /// THE `<source>`s COME FIRST AND THE `<img>` IS THE FALLBACK, which is
+    /// the whole of what `<picture>` is. A `type` this build cannot read is
+    /// how a page says "skip me", and the two types are the two readers
+    /// `image_at` has.
+    fn source_set_for(&mut self, el: i32) -> (String, bool) {
+        let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+        if p < 0 || self.tag_name(p) != "picture" {
+            return (self.attr(el, "srcset"), false);
+        }
+        let mut c = dom::node_at(&mut self.nodes, p, dom::nf_first());
+        while c >= 0 && c != el {
+            let next = dom::node_at(&mut self.nodes, c, dom::nf_next());
+            let kind = dom::node_at(&mut self.nodes, c, dom::nf_kind());
+            if kind == dom::nk_element() && self.tag_name(c) == "source" {
+                let ss = self.attr(c, "srcset");
+                let t = self.attr(c, "type");
+                let m = self.attr(c, "media");
+                if !ss.trim().is_empty()
+                    && (t.trim().is_empty() || reads_type(&t))
+                    && (m.trim().is_empty() || self.media_matches(&m))
+                {
+                    return (ss, true);
+                }
+            }
+            c = next;
+        }
+        (self.attr(el, "srcset"), false)
+    }
+
+    /// HTML's "select an image source" for one `<img>`: which reference to
+    /// fetch, and how dense the picture it names is.
+    fn pick_source(&mut self, el: i32) -> (String, i32) {
+        let one = srcset::ss_one();
+        let (text, from_source) = self.source_set_for(el);
+        let src = self.attr(el, "src").trim().to_string();
+        if text.trim().is_empty() {
+            if from_source {
+                return (String::new(), one);
+            }
+            return (src, one);
+        }
+        let size = self.source_size();
+        let mut out = port::Cells::new();
+        let mut work = port::Cells::new();
+        let mut b = text.clone().into_bytes();
+        let mut n = srcset::ss_parse(&mut out, &mut work, &b, 0,
+                                     b.len() as i32);
+        // AND THE `src` IS A CANDIDATE TOO, at one times — but only when the
+        // set has no width descriptor and nothing already at one times,
+        // which is HTML's own rule. Appended as TEXT because that is the one
+        // spelling `ss_parse` reads it back from, so a `src` with a space in
+        // it is left out rather than cut in half.
+        if !from_source && !src.is_empty()
+            && src.split_whitespace().count() == 1
+            && !has_one_times(&mut out, n)
+        {
+            b = format!("{}, {}", text, src).into_bytes();
+            n = srcset::ss_parse(&mut out, &mut work, &b, 0, b.len() as i32);
+        }
+        if n == 0 {
+            if from_source {
+                return (String::new(), one);
+            }
+            return (src, one);
+        }
+        let i = srcset::ss_pick(&mut out, self.cfg.device_pixel_ratio, size);
+        if i < 0 {
+            return (String::new(), one);
+        }
+        let at = srcset::ss_at(&mut out, i, srcset::sf_url_at());
+        let span = srcset::ss_at(&mut out, i, srcset::sf_url_span());
+        let r = String::from_utf8_lossy(
+            &b[at as usize..(at + span) as usize]).to_string();
+        (r, srcset::ss_density_of(&mut out, i, size))
     }
 
     /// The intrinsic size of the nth image a computed value names —
@@ -1421,14 +1564,15 @@ impl Document {
             if self.tag_name(el) != "img" {
                 continue;
             }
-            let src = self.attr(el, "src").trim().to_string();
-            if src.is_empty() {
+            let (reference, den) = self.pick_source(el);
+            if reference.is_empty() {
                 continue;
             }
             // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves
             // against the document's base and not against any stylesheet.
-            if let Some(im) = self.image_at(res, &base, &src) {
+            if let Some(im) = self.image_at(res, &base, &reference) {
                 self.images.insert(el, im);
+                self.img_density.insert(el, den);
                 got += 1;
             }
         }

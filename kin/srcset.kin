@@ -1,0 +1,387 @@
+;; P2.20: `srcset`, which names several images and lets the engine pick.
+;;
+;;     <img src="a.png" srcset="a.png 1x, a@2x.png 2x, wide.png 1200w">
+;;
+;; TWO ALGORITHMS AND ONE OF THEM IS NOT IN THE SPEC. Parsing a `srcset` is
+;; written out in HTML step by step, characters and all, because the syntax
+;; is older than every general parser in the platform: a URL may not contain
+;; whitespace but MAY contain a comma, so a comma is a separator only where
+;; a URL has ended, and `a,b.png 1x` is ONE candidate whose url has a comma
+;; in it. That is why this scans bytes and states rather than reusing
+;; anything.
+;;
+;; CHOOSING one, on the other hand, HTML leaves to the user agent in as many
+;; words -- "in an implementation-defined manner, choose one image source"
+;; -- with a note describing what browsers do. D375: browsers choose and
+;; specs state, so what is written here is the browsers' rule and the
+;; comment on `ss-pick` says it is a choice.
+;;
+;; THE DESCRIPTORS ARE `w`, `x` AND `h`, and `h` is in HTML only so that a
+;; page which used it before it was dropped is not silently given the wrong
+;; picture: it is PARSED, it constrains what may sit beside it, and it
+;; contributes nothing.
+(ns nome.srcset
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push
+                               cells-drop]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn white)
+(declarefn digit-end)
+(declarefn nonneg)
+(declarefn density)
+(declarefn skip-sep)
+(declarefn to-space)
+(declarefn trim-commas)
+(declarefn descriptors)
+(declarefn one-candidate)
+(declarefn ratio)
+(declarefn ss-count)
+(declarefn ss-at)
+(declarefn ss-density-of)
+
+;; ------------------------------------------------------------- the records
+;;
+;; One row per candidate: where its url is, what kind of descriptor it
+;; carried and what the descriptor said. A candidate with NO descriptor is a
+;; density of one, which is what HTML says it is -- so there is no third kind
+;; and no absent value.
+
+(defn ^:pub ^I32 ss-stride [] (return 4))
+(defn ^:pub ^I32 sf-url-at [] (return 0))
+(defn ^:pub ^I32 sf-url-span [] (return 1))
+(defn ^:pub ^I32 sf-kind [] (return 2))
+(defn ^:pub ^I32 sf-value [] (return 3))
+
+(defn ^:pub ^I32 ss-density [] (return 0))
+(defn ^:pub ^I32 ss-width [] (return 1))
+
+;; A DENSITY IS A RATIO AND RATIOS ARE KEPT AT A MILLION, which is the CSS
+;; value layer's `one` and not a scale of this file's own. `1.5x` is
+;; 1500000 here and would be 1500000 there, so a caller that already holds a
+;; number in that shape does not convert.
+(defn ^:pub ^I32 ss-one [] (return 1000000))
+
+(defn ^:pub ^I32 ss-count [^Cells out]
+  (return (quot (cells-len out) (ss-stride))))
+
+(defn ^:pub ^I32 ss-at [^Cells out ^I32 i ^I32 f]
+  (return (cells-at out (+ (* i (ss-stride)) f))))
+
+;; --------------------------------------------------------------- the bytes
+
+(defn ^I32 white [^I32 c]
+  (comment "HTML's ASCII whitespace: tab, newline, form feed, carriage")
+  (comment "return and space. NOT Unicode's set, and not CSS's either --")
+  (comment "this attribute is HTML's and is split by HTML's rule.")
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 12) (return 1))
+  (if (== c 13) (return 1))
+  (if (== c 32) (return 1))
+  (return 0))
+
+(defn ^I32 digit-end [^Blob b ^I32 at ^I32 end]
+  (comment "The first byte that is not an ASCII digit.")
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (let [^I32 c (blob-u8 b i)]
+            (if (< c 48) (return i))
+            (if (> c 57) (return i)))
+          (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 nonneg [^Blob b ^I32 at ^I32 end]
+  (comment "HTML's valid non-negative integer over a whole span, or -1.")
+  (comment "THE WHOLE SPAN, because `12px` is not twelve -- a descriptor")
+  (comment "with anything after the digits is a parse error and the whole")
+  (comment "candidate goes.")
+  (if (>= at end) (return -1))
+  (let [^I32 e (digit-end b at end)]
+    (if (!= e end) (return -1))
+    (let [^:mut ^I32 v 0
+          ^:mut ^I32 i at]
+      (while (< i e)
+        (do (if (> v 200000000) (return -1))
+            (set v (+ (* v 10) (- (blob-u8 b i) 48)))
+            (set i (+ i 1))))
+      (return v))))
+
+(defn ^I32 density [^Blob b ^I32 at ^I32 end]
+  (comment "A density at `ss-one`, or -1 for a span that is not one.")
+  (comment "")
+  (comment "NO SIGN AND NO EXPONENT, and both are stated narrowings rather")
+  (comment "than oversights. HTML's number grammar allows `-1.5` and")
+  (comment "`1e1`; a NEGATIVE density is a parse error one line later, so")
+  (comment "refusing the sign here reaches the same answer by a shorter")
+  (comment "road, and `1e1x` is a conformant way to write `10x` that")
+  (comment "nobody writes. What it would cost is a power of ten at a scale")
+  (comment "of a million, which leaves an i32 two digits in.")
+  (comment "")
+  (comment "AND A FRACTION PAST THE SIXTH DIGIT IS DROPPED, which is what")
+  (comment "the scale means: `1.0000004x` and `1.0000005x` are one density")
+  (comment "here, and no screen tells them apart either.")
+  (if (>= at end) (return -1))
+  (let [^I32 we (digit-end b at end)
+        ^:mut ^I32 whole 0
+        ^:mut ^I32 i at]
+    (while (< i we)
+      (do (set whole (+ (* whole 10) (- (blob-u8 b i) 48)))
+          (set i (+ i 1))))
+    (comment "A density of two thousand is two thousand million, which is")
+    (comment "the last one an i32 holds at this scale.")
+    (if (> whole 2000) (return -1))
+    (if (== we end)
+      (do (if (== we at) (return -1))
+          (return (* whole (ss-one)))))
+    (if (!= (blob-u8 b we) 46) (return -1))
+    (let [^I32 fe (digit-end b (+ we 1) end)]
+      (if (!= fe end) (return -1))
+      (comment "`.` on its own is not a number, and neither is `1.` with")
+      (comment "nothing after it when nothing came before it either.")
+      (if (== we at)
+        (if (== fe (+ we 1)) (return -1)))
+      (let [^:mut ^I32 frac 0
+            ^:mut ^I32 scale (ss-one)
+            ^:mut ^I32 k (+ we 1)]
+        (while (< k fe)
+          (do (set scale (quot scale 10))
+              (set frac (+ frac (* (- (blob-u8 b k) 48) scale)))
+              (set k (+ k 1))))
+        (return (+ (* whole (ss-one)) frac))))))
+
+(defn ^I32 skip-sep [^Blob b ^I32 at ^I32 end]
+  (comment "Whitespace and commas together, which is HTML's first step --")
+  (comment "a run of them separates two candidates however many there are.")
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (let [^I32 c (blob-u8 b i)]
+            (if (!= c 44)
+              (if (== (white c) 0)
+                (return i))))
+          (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 to-space [^Blob b ^I32 at ^I32 end]
+  (comment "A URL ends at whitespace and NOT at a comma, which is the")
+  (comment "whole reason this file exists: `a,b.png 1x` is one candidate.")
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (if (== (white (blob-u8 b i)) 1)
+            (return i))
+          (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 trim-commas [^Blob b ^I32 at ^I32 end]
+  (comment "Every trailing comma off a url that ended in one.")
+  (let [^:mut ^I32 e end]
+    (while (> e at)
+      (do (if (!= (blob-u8 b (- e 1)) 44)
+            (return e))
+          (set e (- e 1))))
+    (return at)))
+
+;; ------------------------------------------------------- the two algorithms
+
+(defn ^I32 descriptors [^:mut ^Cells work ^Blob b ^I32 from ^I32 end]
+  (comment "HTML's descriptor tokenizer: pushes a (start, end) pair per")
+  (comment "descriptor and answers where the next candidate begins.")
+  (comment "")
+  (comment "THE PARENTHESES ARE NOT DECORATION. A descriptor may hold a")
+  (comment "bracketed run, and inside one a comma is NOT a separator --")
+  (comment "that is how a future descriptor with arguments would be")
+  (comment "skipped by a parser that does not know it. Without the state")
+  (comment "a `foo(1,2)` would end the candidate in the middle.")
+  (comment "")
+  (comment "AND `after descriptor` DOES NOT CONSUME THE BYTE THAT ENDS IT.")
+  (comment "HTML says to set the state and leave the position alone, so the")
+  (comment "byte is read again as the first of the next descriptor -- and")
+  (comment "here that is the FALL-THROUGH rather than a second pass: the")
+  (comment "three states are tried in the order 2, 1, 0 within one byte, so")
+  (comment "a state that changes is a state whose new branch runs on the")
+  (comment "same byte. Writing it as an explicit "do not advance" made no")
+  (comment "difference to any case, which is how it was found: the mutant")
+  (comment "that removed the step passed the whole corpus.")
+  (let [^:mut ^I32 p from
+        ^:mut ^I32 state 0
+        ^:mut ^I32 ds -1]
+    (while (< p end)
+      (do (let [^I32 c (blob-u8 b p)]
+            (if (== state 2)
+              (do (if (== (white c) 0)
+                    (do (if (== c 44)
+                          (return (+ p 1)))
+                        (set state 0)))))
+            (if (== state 1)
+              (do (if (== c 41) (set state 0))))
+            (if (== state 0)
+              (do (if (== (white c) 1)
+                    (do (if (>= ds 0)
+                          (do (cells-push work ds)
+                              (cells-push work p)
+                              (set ds -1)))
+                        (set state 2)))
+                  (if (== c 44)
+                    (do (if (>= ds 0)
+                          (do (cells-push work ds)
+                              (cells-push work p)))
+                        (return (+ p 1))))
+                  (if (== (white c) 0)
+                    (if (!= c 44)
+                      (do (if (< ds 0) (set ds p))
+                          (if (== c 40) (set state 1))))))))
+          (set p (+ p 1))))
+    (if (>= ds 0)
+      (do (cells-push work ds)
+          (cells-push work end)))
+    (return end)))
+
+(defn ^I32 one-candidate [^:mut ^Cells out ^Cells work ^I32 wfrom ^I32 wto
+                          ^Blob b ^I32 us ^I32 ue]
+  (comment "HTML's descriptor parser over the pairs the tokenizer left,")
+  (comment "and the candidate if they are consistent. Answers 1 if one was")
+  (comment "added.")
+  (comment "")
+  (comment "AN ERROR DROPS THE CANDIDATE AND NOT THE ATTRIBUTE, which is")
+  (comment "what makes `srcset` safe to write: a descriptor a future")
+  (comment "engine understands and this one does not costs one picture out")
+  (comment "of a list, and the rest are still there to choose from.")
+  (let [^:mut ^I32 kind -1
+        ^:mut ^I32 value 0
+        ^:mut ^I32 seenh 0
+        ^:mut ^I32 i wfrom]
+    (while (< i wto)
+      (do (let [^I32 ds (cells-at work i)
+                ^I32 de (cells-at work (+ i 1))
+                ^I32 last (blob-u8 b (- de 1))]
+            (if (== last 119)
+              (do (if (>= kind 0) (return 0))
+                  (let [^I32 v (nonneg b ds (- de 1))]
+                    (if (<= v 0) (return 0))
+                    (set kind (ss-width))
+                    (set value v))))
+            (if (== last 120)
+              (do (if (>= kind 0) (return 0))
+                  (if (== seenh 1) (return 0))
+                  (let [^I32 v (density b ds (- de 1))]
+                    (if (< v 0) (return 0))
+                    (set kind (ss-density))
+                    (set value v))))
+            (if (== last 104)
+              (do (if (== seenh 1) (return 0))
+                  (if (== kind (ss-density)) (return 0))
+                  (let [^I32 v (nonneg b ds (- de 1))]
+                    (if (<= v 0) (return 0))
+                    (set seenh 1))))
+            (if (!= last 119)
+              (if (!= last 120)
+                (if (!= last 104)
+                  (return 0)))))
+          (set i (+ i 2))))
+    (comment "AN `h` WITHOUT A `w` IS AN ERROR, which is HTML's own rule:")
+    (comment "the dropped descriptor only ever meant anything beside one.")
+    (if (== seenh 1)
+      (if (!= kind (ss-width)) (return 0)))
+    (if (< kind 0)
+      (do (set kind (ss-density))
+          (set value (ss-one))))
+    (cells-push out us)
+    (cells-push out (- ue us))
+    (cells-push out kind)
+    (cells-push out value)
+    (return 1)))
+
+(defn ^:pub ^I32 ss-parse [^:mut ^Cells out ^:mut ^Cells work ^Blob b
+                           ^I32 at ^I32 end]
+  (comment "HTML's \"parse a srcset attribute\" -- every candidate the")
+  (comment "attribute names, in the order it named them. Answers how many.")
+  (comment "")
+  (comment "`work` IS SCRATCH and is emptied here: it holds the descriptor")
+  (comment "spans of the candidate being read and nothing survives the row")
+  (comment "it belongs to.")
+  (cells-drop out 0)
+  (cells-drop work 0)
+  (let [^:mut ^I32 p at]
+    (while (< p end)
+      (do (set p (skip-sep b p end))
+          (if (< p end)
+            (let [^I32 us p
+                  ^I32 raw (to-space b p end)]
+              (set p raw)
+              (comment "A URL THAT ENDS IN A COMMA HAS NO DESCRIPTORS, and")
+              (comment "that is the one place the comma wins: the run of")
+              (comment "them is the separator and what is in front of it is")
+              (comment "the whole candidate.")
+              (if (== (blob-u8 b (- raw 1)) 44)
+                (do (let [^I32 ue (trim-commas b us raw)]
+                      (if (> ue us)
+                        (one-candidate out work 0 0 b us ue))))
+                (let [^I32 wfrom (cells-len work)
+                      ^I32 after (descriptors work b p end)
+                      ^I32 wto (cells-len work)]
+                  (set p after)
+                  (one-candidate out work wfrom wto b us raw)
+                  (cells-drop work wfrom)))))))
+    (return (ss-count out))))
+
+(defn ^I32 ratio [^I32 a ^I32 b]
+  (comment "`a / b` at `ss-one`, in two steps so that `a` times a million")
+  (comment "never has to fit in an i32. A `2400w` candidate overflows in")
+  (comment "one step and comes out NEGATIVE, which would then look like")
+  (comment "the smallest density in the list rather than the largest.")
+  (if (<= b 0) (return 0))
+  (let [^I32 q (quot (* a 1000) b)
+        ^I32 r (- (* a 1000) (* q b))]
+    (return (+ (* q 1000) (quot (* r 1000) b)))))
+
+(defn ^:pub ^I32 ss-density-of [^Cells out ^I32 i ^I32 size]
+  (comment "What a candidate is worth at a given source size: its own")
+  (comment "density, or the one a `w` descriptor implies -- the picture's")
+  (comment "width in image pixels over the width it will be drawn at.")
+  (comment "")
+  (comment "`size` IS IN CSS PIXELS and is the caller's to work out, which")
+  (comment "is the `sizes` attribute's job. A caller with no `sizes` uses")
+  (comment "the viewport width, which is what HTML's default of `100vw`")
+  (comment "means.")
+  (if (== (ss-at out i (sf-kind)) (ss-width))
+    (return (ratio (ss-at out i (sf-value)) size)))
+  (return (ss-at out i (sf-value))))
+
+(defn ^:pub ^I32 ss-pick [^Cells out ^I32 dpr ^I32 size]
+  (comment "Which candidate to use at a given device pixel ratio, or -1")
+  (comment "for an empty set.")
+  (comment "")
+  (comment "THIS IS A CHOICE AND NOT A RULE. HTML says to choose \"in an")
+  (comment "implementation-defined manner\" and describes in a note what")
+  (comment "browsers do; D375 says browsers choose and specs state, so")
+  (comment "what is written here is the browsers' rule and this comment is")
+  (comment "the part the spec would not have written: the SMALLEST")
+  (comment "candidate that is at least as dense as the device, and the")
+  (comment "densest one there is when none of them reaches it.")
+  (comment "")
+  (comment "THE SMALLEST AND NOT THE LARGEST, which is the whole point of")
+  (comment "the attribute -- a page that offers `1x` and `3x` to a `1x`")
+  (comment "device should cost it the small picture.")
+  (let [^I32 n (ss-count out)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 bestd 0
+        ^:mut ^I32 big -1
+        ^:mut ^I32 bigd -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 d (ss-density-of out i size)]
+            (if (> d bigd)
+              (do (set bigd d)
+                  (set big i)))
+            (if (>= d dpr)
+              (do (if (< best 0)
+                    (do (set best i)
+                        (set bestd d)))
+                  (if (>= best 0)
+                    (if (< d bestd)
+                      (do (set best i)
+                          (set bestd d)))))))
+          (set i (+ i 1))))
+    (if (>= best 0) (return best))
+    (return big)))
