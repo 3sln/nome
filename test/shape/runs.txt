@@ -1070,6 +1070,14 @@ Arab dflt - 0627 0628
 Arab dflt - 0628 0627
 Arab dflt - 0628 0627 0628
 Arab dflt - 0628 0628 0627 0628 0628
+# THE MARK REORDERING: HarfBuzz moves a shadda in FRONT of a vowel before
+# positioning, so a shadda written after a fatha comes out first. Both orders
+# are written, and a shaper that left them alone answers the same thing twice.
+Arab dflt - 0628 0651 064E
+Arab dflt - 0628 064E 0651
+Arab dflt - 0645 0651 0650
+Arab dflt - 0645 0650 0651
+Arab dflt - 0628 0651 064F 0628
 # a non-joining character breaks it on both sides
 Arab dflt - 0628 0020 0628
 Arab dflt - 0628 0021 0628

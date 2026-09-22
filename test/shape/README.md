@@ -6,7 +6,7 @@ neighbours, and for text where it does. P3.9a through P3.9d.
 
 `bb shape` exits non-zero on any failure. **1,116,734 assertions**: both
 columns of the shaper's property table against the UCD for every one of the
-1,114,112 code points, 1019 cases shaped twice — once by nome and once by
+1,114,112 code points, 1024 cases shaped twice — once by nome and once by
 `hb-shape` — whose **glyphs, clusters, advances, offsets and unsafe-to-break
 flags** must all be equal, six numbers a glyph, and 785 safe cuts sliced out
 of a shaped paragraph and shaped again to prove the cut was safe.
@@ -203,6 +203,16 @@ everything. `SubsetLatin.ttf` keeps ASCII, a handful of marks and exactly one
 precomposed letter, so `e + U+0301` composes, `a + U+0300` does not, `U+00E0`
 decomposes and `U+05D0` is glyph 0. Four rules, four different answers, where
 the parent font gives one.
+
+**And the Arabic mark reordering was implemented and untested.** HarfBuzz
+moves a shadda in front of a vowel before positioning, which `sh-ccc` does by
+permuting the fixed-position combining classes — shadda is Unicode class 33
+and comes back 27, in front of the vowels at 28–33. Every line of that table
+was right and no case in the corpus had a shadda *and* a vowel, so removing
+the seven Arabic rows changed nothing anywhere. Five cases now write both
+orders of shadda-with-fatha, shadda-with-kasra and a shadda inside a joined
+word; hb-shape converges the two orders and so does nome, and deleting the
+Arabic rows reddens exactly those five.
 
 Five survivors were closed by adding cases rather than excusing them, and each
 one is a case nobody would have thought to write. Two more were closed by
