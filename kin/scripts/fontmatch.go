@@ -21,6 +21,7 @@ import (
 	"nome/fontmatch"
 	"nome/port"
 	"nome/sheet"
+	"nome/urange"
 	"nome/values"
 )
 
@@ -29,6 +30,12 @@ type face struct {
 	Style   string  `json:"style"`
 	Angle   []int32 `json:"angle"`
 	Weight  []int32 `json:"weight"`
+	// THE COVERAGE IS WRITTEN AS CSS WRITES IT and parsed by the real
+	// `unicode-range` reader, so the wiring under test is the whole of
+	// it and not a hand-built arena that agrees with itself. An absent
+	// one is a face that declared no `unicode-range`, which covers
+	// every character.
+	Cover string `json:"cover"`
 }
 
 type request struct {
@@ -47,6 +54,9 @@ type corpus struct {
 		// A case with a `css` is about READING a descriptor rather than
 		// choosing between faces: the two halves of the file, and the
 		// second one is what gave the first its callers.
+		// A case with a `cp` asks which face can DRAW a character, which
+		// is the coverage question in front of the three sorts.
+		CP   *int32  `json:"cp"`
 		CSS  string  `json:"css"`
 		Desc string  `json:"desc"`
 		Out  []int32 `json:"out"`
@@ -150,6 +160,7 @@ func main() {
 			continue
 		}
 		faces := port.NewCells()
+		cover, ranges := port.NewCells(), port.NewCells()
 		for _, f := range cs.Faces {
 			// A STRETCH IS A PERCENTAGE AND THE OTHER TWO ARE NUMBERS,
 			// which is `cssvalues`' convention and not this gate's: a
@@ -159,6 +170,24 @@ func main() {
 				styleCode(f.Style),
 				f.Angle[0]*one, f.Angle[1]*one,
 				f.Weight[0]*one, f.Weight[1]*one)
+			// EVERY FACE'S RANGES GO IN ONE ARENA and the face names its
+			// own by two integers, which is what lets the sort see
+			// coverage without an arena per face.
+			at, n := urange.UrCount(ranges), int32(0)
+			if f.Cover != "" {
+				own := port.NewCells()
+				b := []byte(f.Cover)
+				if urange.UrParse(own, b, 0, int32(len(b))) >= 0 {
+					n = urange.UrCount(own)
+					for i := int32(0); i < n; i++ {
+						port.CellsPush(ranges,
+							urange.UrAt(own, i, urange.UfFirst()))
+						port.CellsPush(ranges,
+							urange.UrAt(own, i, urange.UfLast()))
+					}
+				}
+			}
+			fontmatch.CvAdd(cover, at, n)
 		}
 		// THE DEFAULTS ARE CSS's OWN INITIAL VALUES, so a case names only
 		// the axis it is about and the other two stay out of the way.
@@ -178,6 +207,11 @@ func main() {
 		}
 		got := fontmatch.FmPick(faces, stretch, style, angle, weight,
 			port.NewCells(), port.NewCells())
+		if cs.CP != nil {
+			got = fontmatch.FmPickCp(faces, cover, ranges, *cs.CP,
+				stretch, style, angle, weight,
+				port.NewCells(), port.NewCells())
+		}
 		if got == cs.Pick {
 			pass++
 			continue

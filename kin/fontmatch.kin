@@ -30,6 +30,7 @@
                                     ct-unit name-cp name-next]]
             [nome.cssvalues :refer [dimension-kind lk-number lk-percent
                                     is-angle angle-of unit-kind]]
+            [nome.urange :refer [ur-covers-in]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -41,6 +42,8 @@
 (declarefn rank-of)
 (declarefn rank-for)
 (declarefn fc-at)
+(declarefn fm-sift)
+(declarefn fm-covers)
 (declarefn fold)
 (declarefn spelled)
 (declarefn next-value)
@@ -326,6 +329,14 @@
       (while (< i n)
         (do (cells-push work 1)
             (set i (+ i 1)))))
+    (return (fm-sift faces stretch style angle weight work rank))))
+
+(defn ^I32 fm-sift [^Cells faces ^I32 stretch ^I32 style ^I32 angle
+                    ^I32 weight ^:mut ^Cells work ^:mut ^Cells rank]
+  (comment "The three passes over a `work` that is ALREADY SEEDED, which")
+  (comment "is what lets coverage be the initial condition of the sort")
+  (comment "rather than a fourth pass in front of it.")
+  (let [^I32 n (fc-count faces)]
     (let [^:mut ^I32 pass 0]
       (while (< pass 3)
         (do (let [^:mut ^I32 btier -1
@@ -365,6 +376,81 @@
               (return j))
             (set j (+ j 1)))))
     (return -1)))
+
+;; ------------------------------------------------------------- coverage
+;;
+;; WHICH FACES ARE CANDIDATES AT ALL, which Fonts 4 §5.2 settles BEFORE the
+;; three sorts run: the set is the faces in the family whose `unicode-range`
+;; contains the character being rendered. So coverage is not a fourth sort --
+;; it is the initial condition of the first, which is why `fm-sift` exists
+;; and why a covering face and a non-covering one are never compared.
+;;
+;; AND IT IS THE ONE STEP THAT CAN ANSWER "NONE". The three sorts always
+;; return a face, because each keeps the BEST rank it found and a best always
+;; exists; coverage is a predicate, and a family in which nothing covers the
+;; character is a family the renderer moves PAST. A matcher that folded
+;; coverage into a distance would hand back the least-bad face and draw the
+;; wrong glyph rather than falling through to the next family.
+;;
+;; One row per face: where its ranges start in a shared arena, and how many.
+
+(defn ^:pub ^I32 cv-stride [] (return 2))
+(defn ^:pub ^I32 cv-first [] (return 0))
+(defn ^:pub ^I32 cv-n [] (return 1))
+
+(defn ^:pub ^I32 cv-count [^Cells cover]
+  (return (quot (cells-len cover) (cv-stride))))
+
+(defn ^:pub ^I32 cv-at [^Cells cover ^I32 i ^I32 f]
+  (return (cells-at cover (+ (* i (cv-stride)) f))))
+
+(defn ^:pub ^I32 cv-add [^:mut ^Cells cover ^I32 first ^I32 n]
+  (let [^I32 r (cv-count cover)]
+    (cells-push cover first)
+    (cells-push cover n)
+    (return r)))
+
+(defn ^I32 fm-covers [^Cells cover ^Cells ranges ^I32 j ^I32 cp]
+  (comment "Does face `j` claim the code point?")
+  (comment "")
+  (comment "NO RANGES MEANS EVERY CHARACTER, which is the opposite of what")
+  (comment "an empty arena means to `ur-covers` and is right here: the")
+  (comment "descriptor's initial value is U+0-10FFFF, and a face that did")
+  (comment "not write one covers everything. A face that wrote a BAD one")
+  (comment "arrives here the same way, because D222 drops the whole")
+  (comment "descriptor and a dropped descriptor is an absent one -- there")
+  (comment "is no third state that means `covers nothing`, and a face that")
+  (comment "covered nothing could never be chosen and so need not exist.")
+  (if (>= j (cv-count cover))
+    (return 1))
+  (let [^I32 n (cv-at cover j (cv-n))]
+    (if (== n 0)
+      (return 1))
+    (return (ur-covers-in ranges (cv-at cover j (cv-first)) n cp))))
+
+(defn ^:pub ^I32 fm-pick-cp [^Cells faces ^Cells cover ^Cells ranges ^I32 cp
+                             ^I32 stretch ^I32 style ^I32 angle ^I32 weight
+                             ^:mut ^Cells work ^:mut ^Cells rank]
+  (comment "The same choice, among the faces that can DRAW the character.")
+  (comment "-1 when the set is empty -- which now has two causes that a")
+  (comment "caller must not tell apart: no faces at all, and no face that")
+  (comment "covers. Both mean this family cannot render it.")
+  (comment "")
+  (comment "AND NEITHER CAUSE IS CHECKED FOR HERE. A first draft scanned")
+  (comment "the seeded flags for a live one and answered -1 if it found")
+  (comment "none; every mutation left that scan green, because `fm-sift`")
+  (comment "over an all-dead `work` already ends at its final scan with")
+  (comment "nothing to return. The guard was a second spelling of an")
+  (comment "answer the sort already gives.")
+  (let [^I32 n (fc-count faces)]
+    (if (== n 0)
+      (return -1))
+    (cells-drop work 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (cells-push work (fm-covers cover ranges i cp))
+            (set i (+ i 1)))))
+    (return (fm-sift faces stretch style angle weight work rank))))
 
 ;; ------------------------------------------------------- reading them back
 ;;

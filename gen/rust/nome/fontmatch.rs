@@ -3,6 +3,7 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
+use crate::nome::urange::*;
 
 pub fn fc_stride() -> i32 {
     return 7;
@@ -328,6 +329,13 @@ pub fn fm_pick(faces: &mut crate::port::Cells, stretch: i32, style: i32, angle: 
         crate::port::cells_push(work, 1);
         i += 1;
     }
+    return fm_sift(faces, stretch, style, angle, weight, work, rank);
+}
+pub(crate) fn fm_sift(faces: &mut crate::port::Cells, stretch: i32, style: i32, angle: i32, weight: i32, mut work: &mut crate::port::Cells, mut rank: &mut crate::port::Cells) -> i32 {
+    // The three passes over a `work` that is ALREADY SEEDED, which
+    // is what lets coverage be the initial condition of the sort
+    // rather than a fourth pass in front of it.
+    let n: i32 = fc_count(faces);
     let mut pass: i32 = 0;
     while pass < 3 {
         let mut btier: i32 = -1;
@@ -378,6 +386,71 @@ pub fn fm_pick(faces: &mut crate::port::Cells, stretch: i32, style: i32, angle: 
         j += 1;
     }
     return -1;
+}
+pub fn cv_stride() -> i32 {
+    return 2;
+}
+pub fn cv_first() -> i32 {
+    return 0;
+}
+pub fn cv_n() -> i32 {
+    return 1;
+}
+pub fn cv_count(cover: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_len(cover) / cv_stride();
+}
+pub fn cv_at(cover: &mut crate::port::Cells, i: i32, f: i32) -> i32 {
+    return crate::port::cells_at(cover, (i * cv_stride()) + f);
+}
+pub fn cv_add(mut cover: &mut crate::port::Cells, first: i32, n: i32) -> i32 {
+    let r: i32 = cv_count(cover);
+    crate::port::cells_push(cover, first);
+    crate::port::cells_push(cover, n);
+    return r;
+}
+pub(crate) fn fm_covers(cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, j: i32, cp: i32) -> i32 {
+    // Does face `j` claim the code point?
+    // 
+    // NO RANGES MEANS EVERY CHARACTER, which is the opposite of what
+    // an empty arena means to `ur-covers` and is right here: the
+    // descriptor's initial value is U+0-10FFFF, and a face that did
+    // not write one covers everything. A face that wrote a BAD one
+    // arrives here the same way, because D222 drops the whole
+    // descriptor and a dropped descriptor is an absent one -- there
+    // is no third state that means `covers nothing`, and a face that
+    // covered nothing could never be chosen and so need not exist.
+    if j >= cv_count(cover) {
+        return 1;
+    }
+    let n: i32 = cv_at(cover, j, cv_n());
+    if n == 0 {
+        return 1;
+    }
+    return ur_covers_in(ranges, cv_at(cover, j, cv_first()), n, cp);
+}
+pub fn fm_pick_cp(faces: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, cp: i32, stretch: i32, style: i32, angle: i32, weight: i32, mut work: &mut crate::port::Cells, mut rank: &mut crate::port::Cells) -> i32 {
+    // The same choice, among the faces that can DRAW the character.
+    // -1 when the set is empty -- which now has two causes that a
+    // caller must not tell apart: no faces at all, and no face that
+    // covers. Both mean this family cannot render it.
+    // 
+    // AND NEITHER CAUSE IS CHECKED FOR HERE. A first draft scanned
+    // the seeded flags for a live one and answered -1 if it found
+    // none; every mutation left that scan green, because `fm-sift`
+    // over an all-dead `work` already ends at its final scan with
+    // nothing to return. The guard was a second spelling of an
+    // answer the sort already gives.
+    let n: i32 = fc_count(faces);
+    if n == 0 {
+        return -1;
+    }
+    crate::port::cells_drop(work, 0);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(work, fm_covers(cover, ranges, i, cp));
+        i += 1;
+    }
+    return fm_sift(faces, stretch, style, angle, weight, work, rank);
 }
 pub(crate) fn fold(c: i32) -> i32 {
     if c >= 65 {

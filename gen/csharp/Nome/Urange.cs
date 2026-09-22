@@ -221,22 +221,31 @@ public static class Urange {
         }
         return 0;
     }
-    public static int UrCovers(nome.Port.Cells @out, int cp) {
-        // Does this face claim the code point? A SCAN, because the ranges
-        // are few -- a `unicode-range` with a hundred ranges is a large
-        // one -- and a sorted structure would have to be built per face
-        // to save a comparison per character.
-        int n = UrCount(@out);
+    public static int UrCoversIn(nome.Port.Cells @out, int at, int n, int cp) {
+        // The same question about a RUN of `n` ranges starting at row
+        // `at`, so that many faces' coverages can share one arena and a
+        // face can name its own by two integers. A face is a row in
+        // somebody else's table long before it is an arena of its own.
         int i = 0;
         while (i < n) {
-            if (cp >= UrAt(@out, i, UfFirst())) {
-                if (cp <= UrAt(@out, i, UfLast())) {
+            if (cp >= UrAt(@out, at + i, UfFirst())) {
+                if (cp <= UrAt(@out, at + i, UfLast())) {
                     return 1;
                 }
             }
             i += 1;
         }
         return 0;
+    }
+    public static int UrCovers(nome.Port.Cells @out, int cp) {
+        // Does this face claim the code point? A SCAN, because the ranges
+        // are few -- a `unicode-range` with a hundred ranges is a large
+        // one -- and a sorted structure would have to be built per face
+        // to save a comparison per character.
+        // The count goes in a local because kin emits `&mut` even for a
+        // read, and Rust forbids `f(&mut x, g(&mut x))`.
+        int n = UrCount(@out);
+        return UrCoversIn(@out, 0, n, cp);
     }
     public static int Probe(nome.Port.Cells @out, byte[] b, int n) {
         // Through the identity gate: one list parsed, every bound, and

@@ -7,6 +7,7 @@ import (
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/port"
+	"nome/urange"
 )
 
 func FcStride() int32 {
@@ -357,6 +358,14 @@ func FmPick(faces *port.Cells, stretch int32, style int32, angle int32, weight i
 		port.CellsPush(work, 1)
 		i += 1
 	}
+	return fmSift(faces, stretch, style, angle, weight, work, rank)
+}
+
+func fmSift(faces *port.Cells, stretch int32, style int32, angle int32, weight int32, work *port.Cells, rank *port.Cells) int32 {
+	// The three passes over a `work` that is ALREADY SEEDED, which
+	// is what lets coverage be the initial condition of the sort
+	// rather than a fourth pass in front of it.
+	var n int32 = FcCount(faces)
 	var pass int32 = 0
 	for pass < 3 {
 		var btier int32 = -1
@@ -407,6 +416,79 @@ func FmPick(faces *port.Cells, stretch int32, style int32, angle int32, weight i
 		j += 1
 	}
 	return -1
+}
+
+func CvStride() int32 {
+	return 2
+}
+
+func CvFirst() int32 {
+	return 0
+}
+
+func CvN() int32 {
+	return 1
+}
+
+func CvCount(cover *port.Cells) int32 {
+	return port.CellsLen(cover) / CvStride()
+}
+
+func CvAt(cover *port.Cells, i int32, f int32) int32 {
+	return port.CellsAt(cover, (i*CvStride())+f)
+}
+
+func CvAdd(cover *port.Cells, first int32, n int32) int32 {
+	var r int32 = CvCount(cover)
+	port.CellsPush(cover, first)
+	port.CellsPush(cover, n)
+	return r
+}
+
+func fmCovers(cover *port.Cells, ranges *port.Cells, j int32, cp int32) int32 {
+	// Does face `j` claim the code point?
+	//
+	// NO RANGES MEANS EVERY CHARACTER, which is the opposite of what
+	// an empty arena means to `ur-covers` and is right here: the
+	// descriptor's initial value is U+0-10FFFF, and a face that did
+	// not write one covers everything. A face that wrote a BAD one
+	// arrives here the same way, because D222 drops the whole
+	// descriptor and a dropped descriptor is an absent one -- there
+	// is no third state that means `covers nothing`, and a face that
+	// covered nothing could never be chosen and so need not exist.
+	if j >= CvCount(cover) {
+		return 1
+	}
+	var n int32 = CvAt(cover, j, CvN())
+	if n == 0 {
+		return 1
+	}
+	return urange.UrCoversIn(ranges, CvAt(cover, j, CvFirst()), n, cp)
+}
+
+func FmPickCp(faces *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32, stretch int32, style int32, angle int32, weight int32, work *port.Cells, rank *port.Cells) int32 {
+	// The same choice, among the faces that can DRAW the character.
+	// -1 when the set is empty -- which now has two causes that a
+	// caller must not tell apart: no faces at all, and no face that
+	// covers. Both mean this family cannot render it.
+	//
+	// AND NEITHER CAUSE IS CHECKED FOR HERE. A first draft scanned
+	// the seeded flags for a live one and answered -1 if it found
+	// none; every mutation left that scan green, because `fm-sift`
+	// over an all-dead `work` already ends at its final scan with
+	// nothing to return. The guard was a second spelling of an
+	// answer the sort already gives.
+	var n int32 = FcCount(faces)
+	if n == 0 {
+		return -1
+	}
+	port.CellsDrop(work, 0)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(work, fmCovers(cover, ranges, i, cp))
+		i += 1
+	}
+	return fmSift(faces, stretch, style, angle, weight, work, rank)
 }
 
 func fold(c int32) int32 {

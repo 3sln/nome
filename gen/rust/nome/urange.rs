@@ -218,22 +218,31 @@ pub(crate) fn white(c: i32) -> i32 {
     }
     return 0;
 }
-pub fn ur_covers(out: &mut crate::port::Cells, cp: i32) -> i32 {
-    // Does this face claim the code point? A SCAN, because the ranges
-    // are few -- a `unicode-range` with a hundred ranges is a large
-    // one -- and a sorted structure would have to be built per face
-    // to save a comparison per character.
-    let n: i32 = ur_count(out);
+pub fn ur_covers_in(out: &mut crate::port::Cells, at: i32, n: i32, cp: i32) -> i32 {
+    // The same question about a RUN of `n` ranges starting at row
+    // `at`, so that many faces' coverages can share one arena and a
+    // face can name its own by two integers. A face is a row in
+    // somebody else's table long before it is an arena of its own.
     let mut i: i32 = 0;
     while i < n {
-        if cp >= ur_at(out, i, uf_first()) {
-            if cp <= ur_at(out, i, uf_last()) {
+        if cp >= ur_at(out, at + i, uf_first()) {
+            if cp <= ur_at(out, at + i, uf_last()) {
                 return 1;
             }
         }
         i += 1;
     }
     return 0;
+}
+pub fn ur_covers(out: &mut crate::port::Cells, cp: i32) -> i32 {
+    // Does this face claim the code point? A SCAN, because the ranges
+    // are few -- a `unicode-range` with a hundred ranges is a large
+    // one -- and a sorted structure would have to be built per face
+    // to save a comparison per character.
+    // The count goes in a local because kin emits `&mut` even for a
+    // read, and Rust forbids `f(&mut x, g(&mut x))`.
+    let n: i32 = ur_count(out);
+    return ur_covers_in(out, 0, n, cp);
 }
 pub fn probe(mut out: &mut crate::port::Cells, b: &[u8], n: i32) -> i32 {
     // Through the identity gate: one list parsed, every bound, and

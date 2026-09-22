@@ -329,6 +329,13 @@ public final class Fontmatch {
             nome.Port.cellsPush(work, 1);
             i += 1;
         }
+        return fmSift(faces, stretch, style, angle, weight, work, rank);
+    }
+    public static int fmSift(nome.Port.Cells faces, int stretch, int style, int angle, int weight, nome.Port.Cells work, nome.Port.Cells rank) {
+        // The three passes over a `work` that is ALREADY SEEDED, which
+        // is what lets coverage be the initial condition of the sort
+        // rather than a fourth pass in front of it.
+        int n = fcCount(faces);
         int pass = 0;
         while (pass < 3) {
             int btier = -1;
@@ -379,6 +386,71 @@ public final class Fontmatch {
             j += 1;
         }
         return -1;
+    }
+    public static int cvStride() {
+        return 2;
+    }
+    public static int cvFirst() {
+        return 0;
+    }
+    public static int cvN() {
+        return 1;
+    }
+    public static int cvCount(nome.Port.Cells cover) {
+        return nome.Port.cellsLen(cover) / cvStride();
+    }
+    public static int cvAt(nome.Port.Cells cover, int i, int f) {
+        return nome.Port.cellsAt(cover, (i * cvStride()) + f);
+    }
+    public static int cvAdd(nome.Port.Cells cover, int first, int n) {
+        int r = cvCount(cover);
+        nome.Port.cellsPush(cover, first);
+        nome.Port.cellsPush(cover, n);
+        return r;
+    }
+    public static int fmCovers(nome.Port.Cells cover, nome.Port.Cells ranges, int j, int cp) {
+        // Does face `j` claim the code point?
+        // 
+        // NO RANGES MEANS EVERY CHARACTER, which is the opposite of what
+        // an empty arena means to `ur-covers` and is right here: the
+        // descriptor's initial value is U+0-10FFFF, and a face that did
+        // not write one covers everything. A face that wrote a BAD one
+        // arrives here the same way, because D222 drops the whole
+        // descriptor and a dropped descriptor is an absent one -- there
+        // is no third state that means `covers nothing`, and a face that
+        // covered nothing could never be chosen and so need not exist.
+        if (j >= cvCount(cover)) {
+            return 1;
+        }
+        int n = cvAt(cover, j, cvN());
+        if (n == 0) {
+            return 1;
+        }
+        return Urange.urCoversIn(ranges, cvAt(cover, j, cvFirst()), n, cp);
+    }
+    public static int fmPickCp(nome.Port.Cells faces, nome.Port.Cells cover, nome.Port.Cells ranges, int cp, int stretch, int style, int angle, int weight, nome.Port.Cells work, nome.Port.Cells rank) {
+        // The same choice, among the faces that can DRAW the character.
+        // -1 when the set is empty -- which now has two causes that a
+        // caller must not tell apart: no faces at all, and no face that
+        // covers. Both mean this family cannot render it.
+        // 
+        // AND NEITHER CAUSE IS CHECKED FOR HERE. A first draft scanned
+        // the seeded flags for a live one and answered -1 if it found
+        // none; every mutation left that scan green, because `fm-sift`
+        // over an all-dead `work` already ends at its final scan with
+        // nothing to return. The guard was a second spelling of an
+        // answer the sort already gives.
+        int n = fcCount(faces);
+        if (n == 0) {
+            return -1;
+        }
+        nome.Port.cellsDrop(work, 0);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(work, fmCovers(cover, ranges, i, cp));
+            i += 1;
+        }
+        return fmSift(faces, stretch, style, angle, weight, work, rank);
     }
     public static int fold(int c) {
         if (c >= 65) {

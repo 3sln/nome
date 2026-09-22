@@ -236,22 +236,32 @@ func white(c int32) int32 {
 	return 0
 }
 
-func UrCovers(out *port.Cells, cp int32) int32 {
-	// Does this face claim the code point? A SCAN, because the ranges
-	// are few -- a `unicode-range` with a hundred ranges is a large
-	// one -- and a sorted structure would have to be built per face
-	// to save a comparison per character.
-	var n int32 = UrCount(out)
+func UrCoversIn(out *port.Cells, at int32, n int32, cp int32) int32 {
+	// The same question about a RUN of `n` ranges starting at row
+	// `at`, so that many faces' coverages can share one arena and a
+	// face can name its own by two integers. A face is a row in
+	// somebody else's table long before it is an arena of its own.
 	var i int32 = 0
 	for i < n {
-		if cp >= UrAt(out, i, UfFirst()) {
-			if cp <= UrAt(out, i, UfLast()) {
+		if cp >= UrAt(out, at+i, UfFirst()) {
+			if cp <= UrAt(out, at+i, UfLast()) {
 				return 1
 			}
 		}
 		i += 1
 	}
 	return 0
+}
+
+func UrCovers(out *port.Cells, cp int32) int32 {
+	// Does this face claim the code point? A SCAN, because the ranges
+	// are few -- a `unicode-range` with a hundred ranges is a large
+	// one -- and a sorted structure would have to be built per face
+	// to save a comparison per character.
+	// The count goes in a local because kin emits `&mut` even for a
+	// read, and Rust forbids `f(&mut x, g(&mut x))`.
+	var n int32 = UrCount(out)
+	return UrCoversIn(out, 0, n, cp)
 }
 
 func Probe(out *port.Cells, b []byte, n int32) int32 {
