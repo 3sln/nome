@@ -45,8 +45,10 @@ import sys
 #             one: the blocks are ordinary CSS and the condition is one
 #             bit, so they go out beside the first and a host adds them
 #             when `nome.tree` says the document is in quirks mode
-#   encoding  conditional on the document's character encoding, which nome
-#             records nowhere: `encoding` in `nome.tree` is MathML's attribute
+#   encoding  A FOURTH SHEET, conditional on the document's character
+#             encoding being ISO-8859-8. nome is handed text that is
+#             already decoded, so the encoding is a fact only the
+#             embedder has, and it says so on the config
 #   shadow    a user-agent shadow tree's scoped sheet; nome attaches no
 #             user-agent shadow trees -- `nome.slots` serves author roots
 #   select    the same, plus `appearance`, whose values name platform widgets
@@ -158,6 +160,7 @@ def main():
     taken = []
     quirks = []
     hints = []
+    encoding = []
     for (cat, phrase), m in zip(BLOCKS, blocks):
         line = src[: m.start()].count("\n") + 1
         lead = re.sub(r"\s+", " ", flatten(src[max(0, m.start() - LEAD):m.start()]))
@@ -170,6 +173,8 @@ def main():
             quirks.append(flatten(m.group(1)))
         if cat == "hints":
             hints.append(flatten(m.group(1)))
+        if cat == "encoding":
+            encoding.append(flatten(m.group(1)))
 
     # EVERY BLOCK REPEATS THE NAMESPACE PROLOGUE, because every block in the
     # spec has to stand alone. One sheet needs it once. Keeping all nineteen
@@ -185,13 +190,19 @@ def main():
                       if l.strip() != NS)
     hcss = NS + "\n" + zero_specificity(hbody.strip()) + "\n"
 
+    ebody = "\n".join(l for l in "\n".join(encoding).splitlines()
+                      if l.strip() != NS)
+    ecss = NS + "\n" + ebody.strip() + "\n"
+
     bs = css.encode("utf-8")
     qs = qcss.encode("utf-8")
     hs = hcss.encode("utf-8")
+    es = ecss.encode("utf-8")
     order = " ".join(f"{k} {counts[k]}" for k in sorted(counts))
     print(f"uasheet: {len(bs)} bytes from {counts['ua']} blocks, "
           f"{len(qs)} from {counts['quirks']} quirks, "
-          f"{len(hs)} from {counts['hints']} hints; {order}",
+          f"{len(hs)} from {counts['hints']} hints, "
+          f"{len(es)} from {counts['encoding']} encoding; {order}",
           file=sys.stderr)
 
     out = sys.stdout
@@ -259,6 +270,24 @@ def main():
     out.write("""
   :accessors {^I32 hints-sheet-len [^I32 ignored]
               ^I32 hints-sheet-byte [^I32 ignored ^I32 i]})
+
+;; AND THE ISO-8859-8 BLOCK, which HTML makes conditional on the document's
+;; CHARACTER ENCODING and which follows the bidi rules above it. That encoding
+;; is visual-order Hebrew: the bytes are already in display order, so the bidi
+;; algorithm must not reorder them again, and the block says so by overriding
+;; it everywhere. nome is handed text that is already decoded, so the encoding
+;; is a fact only the embedder has -- it names it on the config and the host
+;; adds this sheet at the user-agent origin after the sheet it follows.
+(defdata ^:pub encoding-sheet-bytes
+  :emitter kin.lang/flat-array
+  :data [""")
+    for i in range(0, len(es), 16):
+        pad = "" if i == 0 else "         "
+        out.write(pad + " ".join(str(b) for b in es[i:i + 16]))
+        out.write("]" if i + 16 >= len(es) else "\n")
+    out.write("""
+  :accessors {^I32 encoding-sheet-len [^I32 ignored]
+              ^I32 encoding-sheet-byte [^I32 ignored ^I32 i]})
 """)
 
 

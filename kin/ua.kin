@@ -23,7 +23,8 @@
             [nome.port :refer [cells-push]]
             [nome.uasheet :refer [ua-sheet-len ua-sheet-byte
                                   quirks-sheet-len quirks-sheet-byte
-                                  hints-sheet-len hints-sheet-byte]]
+                                  hints-sheet-len hints-sheet-byte
+                                  encoding-sheet-len encoding-sheet-byte]]
             [kin.lang :refer [defn return let set while comment do + <]]))
 
 (defn ^:pub ^I32 ua-fill [^:mut ^Cells out]
@@ -86,5 +87,25 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (cells-push out (hints-sheet-byte 0 i))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 encoding-fill [^:mut ^Cells out]
+  (comment "And the ISO-8859-8 block, which HTML makes conditional on the")
+  (comment "document's CHARACTER ENCODING.")
+  (comment "")
+  (comment "THAT ENCODING IS VISUAL-ORDER HEBREW: the bytes are already in")
+  (comment "display order, so the bidi algorithm must not reorder them a")
+  (comment "second time, and the block says so by overriding it everywhere")
+  (comment "except in the form controls a user types into.")
+  (comment "")
+  (comment "NOME IS HANDED TEXT THAT IS ALREADY DECODED, so the encoding is")
+  (comment "a fact only the embedder has. It names it on the config and the")
+  (comment "host adds this at the user-agent origin AFTER the sheet the")
+  (comment "spec says it follows, so it wins the ties it is there to win.")
+  (let [^I32 n (encoding-sheet-len 0)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (encoding-sheet-byte 0 i))
           (set i (+ i 1))))
     (return n)))

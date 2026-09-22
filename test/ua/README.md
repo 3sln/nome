@@ -34,7 +34,7 @@ belong in a sheet every document gets — the section holds six kinds of CSS:
 | `quirks` | 5 | **taken**, as a second sheet — see below |
 | `select` | 6 | scoped to `<select>`'s user-agent shadow tree, and conditional on an appearance mode |
 | `shadow` | 1 | `<details>`'s user-agent shadow tree |
-| `encoding` | 1 | conditional on the document's character encoding being ISO-8859-8 |
+| `encoding` | 1 | **taken**, on `Config.Encoding` — see below |
 
 Each deferral has a cause readable off the code:
 
@@ -51,6 +51,13 @@ Each deferral has a cause readable off the code:
   author origin before any author sheet — 7527 bytes, no cascade machinery.
   `bb engine` gates that an author rule beats a hint, that a specificity-zero
   author rule does too, and that a **user** sheet does not.
+- **encoding — TAKEN.** The block applies when the document's character
+  encoding is ISO-8859-8, which is visual-order Hebrew. nome never sees the
+  bytes — by the time a document reaches `Expand` it is already text — so it
+  cannot sniff a `<meta charset>` or a BOM, and the encoding is the embedder's
+  to state: `Config.Encoding`. The canonical name and not a label, because
+  resolving `visual` or `iso-ir-138` to it is a table that belongs with
+  whoever decoded. `bb engine` gates all four.
 - **quirks — TAKEN.** `nome.tree` decides the document's quirks mode into
   `st-doc-quirks`, a **parser state cell**, and the arena that holds it is one
   `tree/build` already fills for its caller. Every caller handed it a fresh

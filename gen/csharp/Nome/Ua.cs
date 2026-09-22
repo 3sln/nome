@@ -71,4 +71,25 @@ public static class Ua {
         }
         return n;
     }
+    public static int EncodingFill(nome.Port.Cells @out) {
+        // And the ISO-8859-8 block, which HTML makes conditional on the
+        // document's CHARACTER ENCODING.
+        // 
+        // THAT ENCODING IS VISUAL-ORDER HEBREW: the bytes are already in
+        // display order, so the bidi algorithm must not reorder them a
+        // second time, and the block says so by overriding it everywhere
+        // except in the form controls a user types into.
+        // 
+        // NOME IS HANDED TEXT THAT IS ALREADY DECODED, so the encoding is
+        // a fact only the embedder has. It names it on the config and the
+        // host adds this at the user-agent origin AFTER the sheet the
+        // spec says it follows, so it wins the ties it is there to win.
+        int n = 519;
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(@out, Uasheet.EncodingSheetBytes[i]);
+            i += 1;
+        }
+        return n;
+    }
 }

@@ -309,6 +309,11 @@ func (e *Engine) Expand(source string) *Document {
 	// written this way because the quirks blocks are the qualification --
 	// order of appearance is what would decide if they ever did collide --
 	// and the day one does, a row will have to say which wins.
+	// AFTER THE SHEET THE SPEC SAYS IT FOLLOWS -- "following those above"
+	// -- and at the same origin, so it wins the ties it exists to win.
+	if isVisualHebrew(e.cfg.Encoding) {
+		d.addSheet(e, []byte(EncodingSheet()), 0, 0)
+	}
 	if d.quirks {
 		d.addSheet(e, []byte(QuirksSheet()), 0, 0)
 	}

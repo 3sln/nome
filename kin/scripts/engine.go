@@ -1571,6 +1571,38 @@ func main() {
 	check("and an element without the attribute is untouched",
 		dN.Value(byID(dN, "i"), "float"), "none")
 
+	// --- THE ISO-8859-8 BLOCK, the last of the conditional sheets. That
+	// --- encoding is VISUAL-ORDER HEBREW: the bytes are already in
+	// --- display order, so the bidi algorithm must not reorder them a
+	// --- second time, and the block overrides it everywhere except in
+	// --- the form controls a user types into.
+	bidiOf := func(enc, id string) string {
+		cfg := nomeapi.NewConfig()
+		cfg.Encoding = enc
+		doc := nomeapi.New(cfg).Expand(
+			`<!DOCTYPE html><html><body><p id=p>x</p>` +
+				`<textarea id=t></textarea></body></html>`)
+		return doc.Value(byID(doc, id), "unicode-bidi")
+	}
+	check("an ISO-8859-8 document overrides the bidi algorithm",
+		bidiOf("ISO-8859-8", "p"), "bidi-override")
+	// `isolate` IS WHAT THE UA SHEET ALREADY GIVES A `<p>`, which is the
+	// value the block overrides -- so this row is the override happening
+	// and not merely a difference from `normal`.
+	check("and a UTF-8 one keeps the sheet's isolate",
+		bidiOf("UTF-8", "p")+" "+bidiOf("", "p"), "isolate isolate")
+	// EXCEPT WHERE A USER TYPES, which is the second rule in the block
+	// and the one that says this is not a blanket override.
+	check("and a textarea is left alone even there",
+		bidiOf("ISO-8859-8", "t"), "normal")
+	// THE NAME IS COMPARED ASCII-CASE-INSENSITIVELY, as every other name
+	// in CSS is -- and it is the CANONICAL name, not a label: resolving
+	// `visual` or `iso-ir-138` to this one is a table that belongs with
+	// whoever decoded the bytes.
+	check("the encoding name is compared without case",
+		bidiOf("iso-8859-8", "p")+" "+bidiOf("visual", "p"),
+		"bidi-override isolate")
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

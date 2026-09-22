@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 148 checks.
+`bb engine` exits non-zero on any failure. 152 checks.
 
 ## The resolve phase
 
@@ -657,6 +657,37 @@ between two zeros falls to the author's.
 
 Four mutations, all red: the sheet never added, the sheet at the UA origin,
 the sheet added after the author's, and the selectors left unwrapped.
+
+## The ISO-8859-8 sheet
+
+One block, conditional on the document's character encoding. That encoding is
+**visual-order Hebrew**: the bytes are already in display order, so the bidi
+algorithm must not reorder them a second time, and the block says so by
+overriding it everywhere except in the form controls a user types into.
+
+| case | what it says |
+| --- | --- |
+| `an ISO-8859-8 document overrides the bidi algorithm` | |
+| `and a UTF-8 one keeps the sheet's isolate` | |
+| `and a textarea is left alone even there` | not a blanket override |
+| `the encoding name is compared without case` | and `visual` is not a match |
+
+**The encoding is the embedder's to state.** By the time a document reaches
+`Expand` it is already text — nome never sees the bytes, so it cannot sniff a
+`<meta charset>` or a BOM. `Config.Encoding` is where the embedder says what
+it decoded from, and nothing else reads it.
+
+**The canonical name and not a label.** The Encoding Standard gives this
+encoding half a dozen labels — `visual`, `iso-ir-138`, `csiso88598e` — and
+resolving one to another is a table that belongs with whoever decoded the
+bytes. So `visual` is deliberately *not* a match, and a row says so.
+
+**And the order here is load-bearing**, unlike the quirks sheet's. `p` is
+`unicode-bidi: isolate` in the UA sheet and `bidi-override` in this block, at
+equal specificity in one origin — so order is what decides, and moving this
+sheet before the one HTML says it follows reddens two rows. The quirks sheet's
+position could not be measured because nothing collided; this one collides on
+the first element in the corpus.
 
 ## What it does not cover
 

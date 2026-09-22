@@ -482,7 +482,13 @@ type Config struct {
 	sheets []cfgSheet
 	// BaseURL is what a relative reference resolves against when the
 	// document names no `<base href>` -- SPEC §5.3 rule 3's first half.
-	BaseURL   string
+	BaseURL string
+	// Encoding is the document's character encoding, as the Encoding
+	// Standard names it -- and it is the EMBEDDER'S to state, because by
+	// the time a document reaches `Expand` it is already text. HTML makes
+	// one block of its rendering section conditional on this being
+	// ISO-8859-8; nothing else reads it.
+	Encoding  string
 	resolvers []schemeResolver
 	provider  Provider
 }
@@ -586,6 +592,36 @@ func HintsSheet() string {
 		b[i] = byte(port.CellsAt(cs, i))
 	}
 	return string(b)
+}
+
+// EncodingSheet is the one block of HTML's rendering section that applies
+// only when the document's character encoding is ISO-8859-8.
+//
+// VISUAL-ORDER HEBREW is what that encoding is: the bytes are already in
+// display order, so the bidi algorithm must not reorder them a second time,
+// and the block says so by overriding it everywhere except in the form
+// controls a user types into.
+func EncodingSheet() string {
+	cs := port.NewCells()
+	n := ua.EncodingFill(cs)
+	b := make([]byte, n)
+	for i := int32(0); i < n; i++ {
+		b[i] = byte(port.CellsAt(cs, i))
+	}
+	return string(b)
+}
+
+// isVisualHebrew is whether an encoding name is ISO-8859-8.
+//
+// THE CANONICAL NAME AND NOT A LABEL. The Encoding Standard gives this
+// encoding half a dozen labels -- `visual`, `iso-ir-138`, `csiso88598e` and
+// the rest -- and resolving one to the other is a table that belongs with
+// whoever DECODED the bytes, which is not nome: by the time a document
+// reaches `Expand` it is already text. So the config names the encoding the
+// Standard calls it, and this compares that, ASCII-case-insensitively as
+// every other name in CSS is compared.
+func isVisualHebrew(name string) bool {
+	return strings.EqualFold(name, "ISO-8859-8")
 }
 
 // Expander registers one, with an optional version token.
