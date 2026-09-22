@@ -358,10 +358,10 @@ func FmPick(faces *port.Cells, stretch int32, style int32, angle int32, weight i
 		port.CellsPush(work, 1)
 		i += 1
 	}
-	return fmSift(faces, stretch, style, angle, weight, work, rank)
+	return FmSift(faces, stretch, style, angle, weight, work, rank)
 }
 
-func fmSift(faces *port.Cells, stretch int32, style int32, angle int32, weight int32, work *port.Cells, rank *port.Cells) int32 {
+func FmSift(faces *port.Cells, stretch int32, style int32, angle int32, weight int32, work *port.Cells, rank *port.Cells) int32 {
 	// The three passes over a `work` that is ALREADY SEEDED, which
 	// is what lets coverage be the initial condition of the sort
 	// rather than a fourth pass in front of it.
@@ -445,7 +445,7 @@ func CvAdd(cover *port.Cells, first int32, n int32) int32 {
 	return r
 }
 
-func fmCovers(cover *port.Cells, ranges *port.Cells, j int32, cp int32) int32 {
+func FmCovers(cover *port.Cells, ranges *port.Cells, j int32, cp int32) int32 {
 	// Does face `j` claim the code point?
 	//
 	// NO RANGES MEANS EVERY CHARACTER, which is the opposite of what
@@ -485,10 +485,10 @@ func FmPickCp(faces *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32
 	port.CellsDrop(work, 0)
 	var i int32 = 0
 	for i < n {
-		port.CellsPush(work, fmCovers(cover, ranges, i, cp))
+		port.CellsPush(work, FmCovers(cover, ranges, i, cp))
 		i += 1
 	}
-	return fmSift(faces, stretch, style, angle, weight, work, rank)
+	return FmSift(faces, stretch, style, angle, weight, work, rank)
 }
 
 func fold(c int32) int32 {

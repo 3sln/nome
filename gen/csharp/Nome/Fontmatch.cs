@@ -331,7 +331,7 @@ public static class Fontmatch {
         }
         return FmSift(faces, stretch, style, angle, weight, work, rank);
     }
-    internal static int FmSift(nome.Port.Cells faces, int stretch, int style, int angle, int weight, nome.Port.Cells work, nome.Port.Cells rank) {
+    public static int FmSift(nome.Port.Cells faces, int stretch, int style, int angle, int weight, nome.Port.Cells work, nome.Port.Cells rank) {
         // The three passes over a `work` that is ALREADY SEEDED, which
         // is what lets coverage be the initial condition of the sort
         // rather than a fourth pass in front of it.
@@ -408,7 +408,7 @@ public static class Fontmatch {
         nome.Port.CellsPush(cover, n);
         return r;
     }
-    internal static int FmCovers(nome.Port.Cells cover, nome.Port.Cells ranges, int j, int cp) {
+    public static int FmCovers(nome.Port.Cells cover, nome.Port.Cells ranges, int j, int cp) {
         // Does face `j` claim the code point?
         // 
         // NO RANGES MEANS EVERY CHARACTER, which is the opposite of what

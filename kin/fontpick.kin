@@ -1,0 +1,310 @@
+;; P2.21: which face an ELEMENT gets, which is the question `nome.fontmatch`
+;; deliberately does not answer.
+;;
+;;     @font-face { font-family: Acme; font-weight: 100 900 }
+;;     p { font-family: "Acme", Helvetica, sans-serif }
+;;
+;; A FAMILY LIST IS TRIED IN ORDER AND THE FIRST ONE THAT YIELDS A FACE WINS,
+;; which is not the same as the best face across all of them. `Helvetica` at
+;; weight 900 beats nothing in `Acme`, but an `Acme` at weight 100 beats
+;; `Helvetica` at 900 -- the list is a preference over FAMILIES and the three
+;; sorts run inside one family, never across two. A matcher that pooled every
+;; family's faces and sorted once would answer differently exactly where an
+;; author had written a fallback, which is the only place the list matters.
+;;
+;; AND COVERAGE JOINS THE FAMILY IN CHOOSING THE CANDIDATE SET, because Fonts
+;; 4 §5.2 asks for the faces in that family whose `unicode-range` contains the
+;; character. A family every one of whose faces lacks the character is a
+;; family this falls THROUGH, exactly as if it had not been declared -- which
+;; is what makes a fallback list work for a document that mixes scripts.
+;;
+;; A NAME IS COMPARED AS CODE POINTS AND NOT AS BYTES: decoded, so `\41 cme`
+;; is `Acme`, and ASCII-folded, because CSS family names are ASCII
+;; case-insensitive. A face canonicalises its name ONCE, when the font set is
+;; built, and an element's entry is canonicalised per lookup -- the same
+;; function both times, so the two sides cannot disagree about what a name is.
+(ns nome.fontpick
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.csstokens :refer [ct-ident ct-string ct-comma ct-whitespace
+                                    ct-comment name-cp name-next]]
+            [nome.fontmatch :refer [fc-count fm-covers fm-sift]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn fold)
+(declarefn sig)
+(declarefn push-text)
+(declarefn spelled)
+(declarefn generic-is)
+(declarefn only-ident)
+(declarefn same)
+(declarefn fn-at)
+(declarefn fn-count)
+
+;; ------------------------------------------------------------- the names
+;;
+;; One row per face: where its canonical name starts in a shared arena of code
+;; points, and how long it is. The same shape `nome.fontmatch` gives coverage,
+;; and for the same reason -- a face is a row in somebody else's table long
+;; before it is an arena of its own.
+
+(defn ^:pub ^I32 fn-stride [] (return 2))
+(defn ^:pub ^I32 nf-at [] (return 0))
+(defn ^:pub ^I32 nf-n [] (return 1))
+
+(defn ^:pub ^I32 fn-count [^Cells names]
+  (return (quot (cells-len names) (fn-stride))))
+
+(defn ^:pub ^I32 fn-at [^Cells names ^I32 i ^I32 f]
+  (return (cells-at names (+ (* i (fn-stride)) f))))
+
+(defn ^:pub ^I32 fn-add [^:mut ^Cells names ^I32 at ^I32 n]
+  (let [^I32 r (fn-count names)]
+    (cells-push names at)
+    (cells-push names n)
+    (return r)))
+
+;; ---------------------------------------------------------------- the name
+
+(defn ^I32 fold [^I32 c]
+  (comment "ASCII case only, which is the rule CSS states for family names.")
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 sig [^I32 k]
+  (comment "Is this token part of the name, or something between names?")
+  (comment "KIND 25 AND UP IS A NOTE about the token in front of it and not")
+  (comment "a value at all, which is D499's trap and has bitten three")
+  (comment "separate walks in this engine.")
+  (if (>= k 25)
+    (return 0))
+  (if (== k (ct-whitespace))
+    (return 0))
+  (if (== k (ct-comment))
+    (return 0))
+  (return 1))
+
+(defn ^I32 push-text [^:mut ^Cells out ^Blob b ^Cells toks ^I32 t]
+  (comment "The folded code points of one token's text, a string's quotes")
+  (comment "stripped. Returns how many went in.")
+  (comment "")
+  (comment "AN UNTERMINATED STRING HAS ONE QUOTE AND NOT TWO -- it runs to")
+  (comment "the end of the input -- so the end is clamped rather than")
+  (comment "assumed, which is the difference between a short name and a")
+  (comment "span that runs backwards.")
+  (let [^I32 k (cells-at toks t)
+        ^I32 at (cells-at toks (+ t 1))
+        ^I32 span (cells-at toks (+ t 2))]
+    (let [^:mut ^I32 p at
+          ^:mut ^I32 e (+ at span)
+          ^:mut ^I32 cnt 0]
+      (if (== k (ct-string))
+        (do (set p (+ at 1))
+            (set e (- (+ at span) 1))))
+      (if (< e p)
+        (set e p))
+      (while (< p e)
+        (do (cells-push out (fold (name-cp b p e)))
+            (set cnt (+ cnt 1))
+            (set p (name-next b p e))))
+      (return cnt))))
+
+(defn ^:pub ^I32 fp-canon [^:mut ^Cells out ^Blob b ^Cells toks ^I32 from
+                           ^I32 to]
+  (comment "One family name as folded code points, APPENDED to `out`, and")
+  (comment "how many went in -- or -1 if the range is not a family name.")
+  (comment "")
+  (comment "TWO SPELLINGS AND THEY DO NOT MIX: a single string, or a run of")
+  (comment "identifiers joined by ONE space however many were written")
+  (comment "between them. `Times  New   Roman` and `Times New Roman` are")
+  (comment "the same family and a comparison over raw bytes would say they")
+  (comment "are not. A string beside an identifier is neither spelling and")
+  (comment "is refused, which is the grammar and not a convenience.")
+  (comment "")
+  (comment "IT APPENDS RATHER THAN CLEARING, so every face's name can share")
+  (comment "one arena and a face name itself by two integers.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 cnt 0
+        ^:mut ^I32 seen 0]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== (sig k) 1)
+              (do (if (!= k (ct-string))
+                    (if (!= k (ct-ident))
+                      (return -1)))
+                  (if (== k (ct-string))
+                    (do (if (!= seen 0)
+                          (return -1))
+                        (set seen 2)
+                        (set cnt (+ cnt (push-text out b toks j)))))
+                  (if (== k (ct-ident))
+                    (do (if (== seen 2)
+                          (return -1))
+                        (if (== seen 1)
+                          (do (cells-push out 32)
+                              (set cnt (+ cnt 1))))
+                        (set seen 1)
+                        (set cnt (+ cnt (push-text out b toks j))))))))
+          (set j (+ j 3))))
+    (if (== seen 0)
+      (return -1))
+    (return cnt)))
+
+;; ------------------------------------------------------------ the generics
+;;
+;; `serif` AND `"serif"` ARE NOT THE SAME THING. Unquoted, it is a generic
+;; family -- a request for whatever the system calls a serif face -- and nome
+;; has no system font source, so it names nothing here. Quoted, it is an
+;; ordinary family name and a `@font-face` may well have declared it.
+;;
+;; Recognising them is therefore not decoration: without it an unquoted
+;; `serif` would be compared against face names and would match a face a page
+;; had declared under that name, which is a face the author never asked for.
+;; The gap is that a generic resolves to NO face, and that is stated rather
+;; than hidden -- it is the same gap `local()` has, for the same reason.
+
+(defn ^I32 spelled [^Blob b ^I32 at ^I32 end ^I32 size ^I32 a ^I32 c ^I32 d
+                    ^I32 e]
+  (comment "A name against a LENGTH and its first four code points, which")
+  (comment "is `fontface/spelled`'s trick and tells all thirteen generics")
+  (comment "apart: `ui-serif` and `ui-sans-serif` share four code points and")
+  (comment "differ in length, `serif` and `emoji` share a length and differ")
+  (comment "in the first. Spelling `ui-sans-serif` out would be thirteen")
+  (comment "chances to mistype it.")
+  (let [^:mut ^I32 p at
+        ^:mut ^I32 k 0]
+    (while (< p end)
+      (do (let [^I32 cp (fold (name-cp b p end))]
+            (if (== k 0) (if (!= cp a) (return 0)))
+            (if (== k 1) (if (!= cp c) (return 0)))
+            (if (== k 2) (if (!= cp d) (return 0)))
+            (if (== k 3) (if (!= cp e) (return 0))))
+          (set k (+ k 1))
+          (if (> k size)
+            (return 0))
+          (set p (name-next b p end))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 generic-is [^Blob b ^I32 at ^I32 e]
+  (comment "The thirteen of CSS Fonts 4.")
+  (if (== (spelled b at e 5 115 101 114 105) 1) (return 1))
+  (if (== (spelled b at e 10 115 97 110 115) 1) (return 1))
+  (if (== (spelled b at e 7 99 117 114 115) 1) (return 1))
+  (if (== (spelled b at e 7 102 97 110 116) 1) (return 1))
+  (if (== (spelled b at e 9 109 111 110 111) 1) (return 1))
+  (if (== (spelled b at e 9 115 121 115 116) 1) (return 1))
+  (if (== (spelled b at e 4 109 97 116 104) 1) (return 1))
+  (if (== (spelled b at e 8 117 105 45 115) 1) (return 1))
+  (if (== (spelled b at e 13 117 105 45 115) 1) (return 1))
+  (if (== (spelled b at e 12 117 105 45 109) 1) (return 1))
+  (if (== (spelled b at e 10 117 105 45 114) 1) (return 1))
+  (if (== (spelled b at e 8 102 97 110 103) 1) (return 1))
+  (if (== (spelled b at e 5 101 109 111 106) 1) (return 1))
+  (return 0))
+
+(defn ^I32 only-ident [^Cells toks ^I32 from ^I32 to]
+  (comment "The one significant token here if it is an identifier and the")
+  (comment "only one, or -1. A generic is a bare keyword: `sans-serif x` is")
+  (comment "a two-word family name and not a generic with a word after it.")
+  (comment "")
+  (comment "THE IDENTIFIER CHECK IS THE SECOND GUARD AND REDDENS NOTHING ON")
+  (comment "ITS OWN, which was measured rather than assumed: `generic-is`")
+  (comment "reads the RAW span, so a string arrives with its quotes on and")
+  (comment "cannot spell a generic whatever this returns. Dropping the")
+  (comment "quotes there costs two rows, dropping this check costs none,")
+  (comment "and dropping BOTH costs three -- so it is worth exactly the")
+  (comment "one row it catches after the other guard has gone, which is")
+  (comment "what a second guard is for. A later `generic-is` that stripped")
+  (comment "quotes to match `push-text` would make this the only guard.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 found -1]
+    (while (< j to)
+      (do (if (== (sig (cells-at toks j)) 1)
+            (do (if (>= found 0)
+                  (return -1))
+                (if (!= (cells-at toks j) (ct-ident))
+                  (return -1))
+                (set found j)))
+          (set j (+ j 3))))
+    (return found)))
+
+(defn ^:pub ^I32 fp-generic [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "Is this entry a generic family -- a name nome cannot supply?")
+  (let [^I32 t (only-ident toks from to)]
+    (if (< t 0)
+      (return 0))
+    (let [^I32 at (cells-at toks (+ t 1))]
+      (return (generic-is b at (+ at (cells-at toks (+ t 2))))))))
+
+;; ---------------------------------------------------------------- the pick
+
+(defn ^:pub ^I32 fp-entry-end [^Cells toks ^I32 i ^I32 to]
+  (comment "Where the entry starting at token `i` ends: the next comma, or")
+  (comment "the end of the value.")
+  (let [^:mut ^I32 j i]
+    (while (< j to)
+      (do (if (== (cells-at toks j) (ct-comma))
+            (return j))
+          (set j (+ j 3))))
+    (return to)))
+
+(defn ^I32 same [^Cells text ^I32 tat ^I32 tn ^Cells work ^I32 wat ^I32 wn]
+  (comment "Two canonical names, code point for code point.")
+  (if (!= tn wn)
+    (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i tn)
+      (do (if (!= (cells-at text (+ tat i)) (cells-at work (+ wat i)))
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 fp-pick [^Blob b ^Cells toks ^I32 from ^I32 to
+                          ^Cells names ^Cells text
+                          ^Cells faces ^Cells cover ^Cells ranges ^I32 cp
+                          ^I32 stretch ^I32 style ^I32 angle ^I32 weight
+                          ^:mut ^Cells live ^:mut ^Cells rank
+                          ^:mut ^Cells scratch]
+  (comment "Which face this element gets, or -1 if no family it named has")
+  (comment "one that can draw the character.")
+  (comment "")
+  (comment "ONE FAMILY AT A TIME AND IN THE ORDER WRITTEN. Each family's")
+  (comment "covering faces are the candidate set, `fm-sift` narrows it by")
+  (comment "stretch then style then weight, and the FIRST family that comes")
+  (comment "back with a face is the answer -- the three sorts never see two")
+  (comment "families at once, which is what makes the list a fallback")
+  (comment "rather than a pool.")
+  (let [^I32 n (fc-count faces)]
+    (if (== n 0)
+      (return -1))
+    (let [^:mut ^I32 i from]
+      (while (< i to)
+        (do (let [^I32 e (fp-entry-end toks i to)]
+              (if (== (fp-generic b toks i e) 0)
+                (do (cells-drop scratch 0)
+                    (let [^I32 want (fp-canon scratch b toks i e)]
+                      (if (> want 0)
+                        (do (cells-drop live 0)
+                            (let [^:mut ^I32 j 0]
+                              (while (< j n)
+                                (do (let [^:mut ^I32 ok 0]
+                                      (if (< j (fn-count names))
+                                        (if (== (same text
+                                                      (fn-at names j (nf-at))
+                                                      (fn-at names j (nf-n))
+                                                      scratch 0 want) 1)
+                                          (set ok (fm-covers cover ranges
+                                                             j cp))))
+                                      (cells-push live ok))
+                                    (set j (+ j 1)))))
+                            (let [^I32 got (fm-sift faces stretch style angle
+                                                    weight live rank)]
+                              (if (>= got 0)
+                                (return got))))))))
+              (set i (+ e 3)))))
+      (return -1))))

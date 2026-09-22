@@ -331,7 +331,7 @@ pub fn fm_pick(faces: &mut crate::port::Cells, stretch: i32, style: i32, angle: 
     }
     return fm_sift(faces, stretch, style, angle, weight, work, rank);
 }
-pub(crate) fn fm_sift(faces: &mut crate::port::Cells, stretch: i32, style: i32, angle: i32, weight: i32, mut work: &mut crate::port::Cells, mut rank: &mut crate::port::Cells) -> i32 {
+pub fn fm_sift(faces: &mut crate::port::Cells, stretch: i32, style: i32, angle: i32, weight: i32, mut work: &mut crate::port::Cells, mut rank: &mut crate::port::Cells) -> i32 {
     // The three passes over a `work` that is ALREADY SEEDED, which
     // is what lets coverage be the initial condition of the sort
     // rather than a fourth pass in front of it.
@@ -408,7 +408,7 @@ pub fn cv_add(mut cover: &mut crate::port::Cells, first: i32, n: i32) -> i32 {
     crate::port::cells_push(cover, n);
     return r;
 }
-pub(crate) fn fm_covers(cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, j: i32, cp: i32) -> i32 {
+pub fn fm_covers(cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, j: i32, cp: i32) -> i32 {
     // Does face `j` claim the code point?
     // 
     // NO RANGES MEANS EVERY CHARACTER, which is the opposite of what

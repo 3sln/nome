@@ -1,0 +1,346 @@
+{
+  "cases": [
+    {
+      "name": "the named family wins",
+      "faces": [
+        {
+          "family": "Acme"
+        },
+        {
+          "family": "Other"
+        }
+      ],
+      "family": "Acme",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "and a family nobody declared matches nothing",
+      "faces": [
+        {
+          "family": "Acme"
+        },
+        {
+          "family": "Other"
+        }
+      ],
+      "family": "Nothing",
+      "want": {},
+      "pick": -1
+    },
+    {
+      "name": "a name is ASCII case-insensitive",
+      "faces": [
+        {
+          "family": "Acme"
+        }
+      ],
+      "family": "ACME",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "and so is the face's own spelling",
+      "faces": [
+        {
+          "family": "ACME"
+        }
+      ],
+      "family": "acme",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "the first family that has a face wins, however bad the face",
+      "faces": [
+        {
+          "family": "Acme",
+          "weight": [
+            100,
+            100
+          ]
+        },
+        {
+          "family": "Zeta",
+          "weight": [
+            900,
+            900
+          ]
+        }
+      ],
+      "family": "Acme, Zeta",
+      "want": {
+        "weight": 900
+      },
+      "pick": 0
+    },
+    {
+      "name": "and the second family is reached when the first has nothing",
+      "faces": [
+        {
+          "family": "Acme",
+          "weight": [
+            100,
+            100
+          ]
+        },
+        {
+          "family": "Zeta",
+          "weight": [
+            900,
+            900
+          ]
+        }
+      ],
+      "family": "Nothing, Zeta",
+      "want": {
+        "weight": 900
+      },
+      "pick": 1
+    },
+    {
+      "name": "the sorts run inside the chosen family",
+      "faces": [
+        {
+          "family": "Acme",
+          "weight": [
+            100,
+            100
+          ]
+        },
+        {
+          "family": "Acme",
+          "weight": [
+            900,
+            900
+          ]
+        }
+      ],
+      "family": "Acme",
+      "want": {
+        "weight": 900
+      },
+      "pick": 1
+    },
+    {
+      "name": "and never across two families",
+      "faces": [
+        {
+          "family": "Acme",
+          "weight": [
+            100,
+            100
+          ]
+        },
+        {
+          "family": "Zeta",
+          "weight": [
+            400,
+            400
+          ]
+        }
+      ],
+      "family": "Acme, Zeta",
+      "want": {
+        "weight": 400
+      },
+      "pick": 0
+    },
+    {
+      "name": "an unquoted generic names nothing here",
+      "faces": [
+        {
+          "family": "serif"
+        }
+      ],
+      "family": "serif",
+      "want": {},
+      "pick": -1
+    },
+    {
+      "name": "but quoted it is an ordinary family name",
+      "faces": [
+        {
+          "family": "serif"
+        }
+      ],
+      "family": "\"serif\"",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "a generic is skipped and the family after it is tried",
+      "faces": [
+        {
+          "family": "Acme"
+        }
+      ],
+      "family": "serif, Acme",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "every one of the thirteen generics is one",
+      "faces": [
+        {
+          "family": "ui-sans-serif"
+        }
+      ],
+      "family": "ui-sans-serif",
+      "want": {},
+      "pick": -1
+    },
+    {
+      "name": "and a generic with a word after it is a two-word family name",
+      "faces": [
+        {
+          "family": "sans-serif x"
+        }
+      ],
+      "family": "sans-serif x",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "a multi-word name is idents joined by one space",
+      "faces": [
+        {
+          "family": "Times New Roman"
+        }
+      ],
+      "family": "Times New Roman",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "however many spaces were written",
+      "faces": [
+        {
+          "family": "Times New Roman"
+        }
+      ],
+      "family": "Times   New    Roman",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "and quoted it is the same family",
+      "faces": [
+        {
+          "family": "Times New Roman"
+        }
+      ],
+      "family": "\"Times New Roman\"",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "a string beside an identifier is not a name",
+      "faces": [
+        {
+          "family": "Acme"
+        }
+      ],
+      "family": "\"Acme\" Acme",
+      "want": {},
+      "pick": -1
+    },
+    {
+      "name": "an escape is decoded before it is compared",
+      "faces": [
+        {
+          "family": "Acme"
+        }
+      ],
+      "family": "\\41 cme",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "and on the face's side too",
+      "faces": [
+        {
+          "family": "\\41 cme"
+        }
+      ],
+      "family": "Acme",
+      "want": {},
+      "pick": 0
+    },
+    {
+      "name": "a family whose faces cannot draw the character is fallen through",
+      "faces": [
+        {
+          "family": "Acme",
+          "cover": "U+0-7F"
+        },
+        {
+          "family": "Zeta",
+          "cover": "U+3000-30FF"
+        }
+      ],
+      "family": "Acme, Zeta",
+      "cp": 12450,
+      "want": {},
+      "pick": 1
+    },
+    {
+      "name": "and inside a family only the covering faces are candidates",
+      "faces": [
+        {
+          "family": "Acme",
+          "weight": [
+            100,
+            100
+          ],
+          "cover": "U+3000-30FF"
+        },
+        {
+          "family": "Acme",
+          "weight": [
+            900,
+            900
+          ],
+          "cover": "U+0-7F"
+        }
+      ],
+      "family": "Acme",
+      "cp": 12450,
+      "want": {
+        "weight": 900
+      },
+      "pick": 0
+    },
+    {
+      "name": "a family that covers nothing anywhere is not the answer",
+      "faces": [
+        {
+          "family": "Acme",
+          "cover": "U+0-7F"
+        }
+      ],
+      "family": "Acme",
+      "cp": 12450,
+      "want": {},
+      "pick": -1
+    },
+    {
+      "name": "an empty face list has no answer",
+      "faces": [],
+      "family": "Acme",
+      "want": {},
+      "pick": -1
+    },
+    {
+      "name": "an empty family list has no answer either",
+      "faces": [
+        {
+          "family": "Acme"
+        }
+      ],
+      "family": "",
+      "want": {},
+      "pick": -1
+    }
+  ]
+}

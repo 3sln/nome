@@ -1,0 +1,31 @@
+#!/bin/sh
+# Which face does an ELEMENT get -- which family, and then which face?
+#
+#     kin/scripts/fontpick             everything
+#     kin/scripts/fontpick generic     only cases whose name contains that
+#     kin/scripts/fontpick generic -v  and which face they wanted
+#
+# A gate: it exits non-zero on any failure. `test/fontpick/README.md` says
+# why a family list is a fallback and not a pool.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-fontpick.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+# EVERY MODULE THERE IS, derived rather than listed -- D487. Both sides of
+# the comparison are real tokens, so this reaches the sheet builder too.
+for m in $(ls gen/go); do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/fontpick.go "$work/main.go"
+cd "$work" && go run . "$repo/test/fontpick" "$1" "$2"

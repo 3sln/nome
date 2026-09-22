@@ -331,8 +331,8 @@
             (set i (+ i 1)))))
     (return (fm-sift faces stretch style angle weight work rank))))
 
-(defn ^I32 fm-sift [^Cells faces ^I32 stretch ^I32 style ^I32 angle
-                    ^I32 weight ^:mut ^Cells work ^:mut ^Cells rank]
+(defn ^:pub ^I32 fm-sift [^Cells faces ^I32 stretch ^I32 style ^I32 angle
+                          ^I32 weight ^:mut ^Cells work ^:mut ^Cells rank]
   (comment "The three passes over a `work` that is ALREADY SEEDED, which")
   (comment "is what lets coverage be the initial condition of the sort")
   (comment "rather than a fourth pass in front of it.")
@@ -410,7 +410,7 @@
     (cells-push cover n)
     (return r)))
 
-(defn ^I32 fm-covers [^Cells cover ^Cells ranges ^I32 j ^I32 cp]
+(defn ^:pub ^I32 fm-covers [^Cells cover ^Cells ranges ^I32 j ^I32 cp]
   (comment "Does face `j` claim the code point?")
   (comment "")
   (comment "NO RANGES MEANS EVERY CHARACTER, which is the opposite of what")
