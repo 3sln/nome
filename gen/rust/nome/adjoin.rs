@@ -4,7 +4,7 @@
 use crate::nome::boxtree::*;
 
 pub fn af_stride() -> i32 {
-    return 11;
+    return 12;
 }
 pub fn af_flow() -> i32 {
     return 0;
@@ -39,6 +39,9 @@ pub fn af_line_box() -> i32 {
 pub fn af_root() -> i32 {
     return 10;
 }
+pub fn af_clear() -> i32 {
+    return 11;
+}
 pub fn af_count(facts: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(facts) / af_stride();
 }
@@ -55,7 +58,7 @@ pub fn af_at(facts: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     }
     return crate::port::cells_at(facts, (r#box * af_stride()) + field);
 }
-pub fn af_push(mut facts: &mut crate::port::Cells, flow: i32, block: i32, bfc: i32, top_edge: i32, bottom_edge: i32, height_auto: i32, height_zero: i32, min_height_zero: i32, clearance: i32, line_box: i32, root: i32) -> i32 {
+pub fn af_push(mut facts: &mut crate::port::Cells, flow: i32, block: i32, bfc: i32, top_edge: i32, bottom_edge: i32, height_auto: i32, height_zero: i32, min_height_zero: i32, clearance: i32, line_box: i32, root: i32, clear: i32) -> i32 {
     // One box's facts, appended. Answers its row, which is the box
     // index the caller is filling in order.
     let row: i32 = af_count(facts);
@@ -70,6 +73,7 @@ pub fn af_push(mut facts: &mut crate::port::Cells, flow: i32, block: i32, bfc: i
     crate::port::cells_push(facts, clearance);
     crate::port::cells_push(facts, line_box);
     crate::port::cells_push(facts, root);
+    crate::port::cells_push(facts, clear);
     return row;
 }
 pub fn aj_eligible(facts: &mut crate::port::Cells, r#box: i32) -> i32 {
@@ -421,7 +425,7 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
     }
     i = 0;
     while i < 5 {
-        af_push(facts, probe_fact(i, 0), probe_fact(i, 1), probe_fact(i, 2), probe_fact(i, 3), probe_fact(i, 4), probe_fact(i, 5), probe_fact(i, 6), probe_fact(i, 7), probe_fact(i, 8), probe_fact(i, 9), probe_fact(i, 10));
+        af_push(facts, probe_fact(i, 0), probe_fact(i, 1), probe_fact(i, 2), probe_fact(i, 3), probe_fact(i, 4), probe_fact(i, 5), probe_fact(i, 6), probe_fact(i, 7), probe_fact(i, 8), probe_fact(i, 9), probe_fact(i, 10), 0);
         i += 1;
     }
     i = 0;

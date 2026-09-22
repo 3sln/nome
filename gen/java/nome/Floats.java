@@ -10,7 +10,12 @@ public final class Floats {
     public static int flSideEnd() {
         return 1;
     }
-    public static int flCount(nome.Port.Cells floats) {
+    public static int flN(nome.Port.Cells floats) {
+        // How many floats. NOT `fl-count`, which `nome.fragment` already
+        // uses for how many LINKS -- two honest `fl-` prefixes, one for
+        // floats and one for fragment links, that collide the moment a
+        // module needs both. `nome.blocklayout` is that module, and Rust
+        // is what says so: two glob imports and the name is ambiguous.
         return nome.Port.cellsLen(floats) / 5;
     }
     public static int flSide(nome.Port.Cells floats, int i) {
@@ -51,7 +56,7 @@ public final class Floats {
     public static int flBandStart(nome.Port.Cells floats, int from, int to) {
         // Where a line between these block offsets may begin: past the
         // furthest end of any start-side float that overlaps it.
-        int n = flCount(floats);
+        int n = flN(floats);
         int edge = 0;
         int i = 0;
         while (i < n) {
@@ -69,7 +74,7 @@ public final class Floats {
     public static int flBandEnd(nome.Port.Cells floats, int from, int to, int avail) {
         // And where it must stop: before the nearest start of any end-side
         // float that overlaps it.
-        int n = flCount(floats);
+        int n = flN(floats);
         int edge = avail;
         int i = 0;
         while (i < n) {
@@ -103,7 +108,7 @@ public final class Floats {
         // 
         // Answers -1 when there is no such shelf, which is how a caller
         // walks them without being told how many there are.
-        int n = flCount(floats);
+        int n = flN(floats);
         int seen = 0;
         int best = -1;
         int prev = -1;
@@ -197,7 +202,7 @@ public final class Floats {
         // Where a box with `clear` may begin: below every float on the
         // side or sides it names. `which` is 0 for the start side, 1 for
         // the end side and 2 for both.
-        int n = flCount(floats);
+        int n = flN(floats);
         int answer = top;
         int i = 0;
         while (i < n) {
@@ -230,7 +235,7 @@ public final class Floats {
         flAdd(floats, flSideEnd(), 400, 200, 0, 1000);
         flAdd(floats, flSideStart(), 800, 100, 0, 1000);
         flAdd(floats, flSideEnd(), 200, 50, 120, 1000);
-        int n = flCount(floats);
+        int n = flN(floats);
         int i = 0;
         acc = (acc * 31) + (n + 1);
         while (i < n) {

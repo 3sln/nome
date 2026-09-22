@@ -9,7 +9,7 @@ import (
 )
 
 func AfStride() int32 {
-	return 11
+	return 12
 }
 
 func AfFlow() int32 {
@@ -56,6 +56,10 @@ func AfRoot() int32 {
 	return 10
 }
 
+func AfClear() int32 {
+	return 11
+}
+
 func AfCount(facts *port.Cells) int32 {
 	return port.CellsLen(facts) / AfStride()
 }
@@ -74,7 +78,7 @@ func AfAt(facts *port.Cells, box int32, field int32) int32 {
 	return port.CellsAt(facts, (box*AfStride())+field)
 }
 
-func AfPush(facts *port.Cells, flow int32, block int32, bfc int32, topEdge int32, bottomEdge int32, heightAuto int32, heightZero int32, minHeightZero int32, clearance int32, lineBox int32, root int32) int32 {
+func AfPush(facts *port.Cells, flow int32, block int32, bfc int32, topEdge int32, bottomEdge int32, heightAuto int32, heightZero int32, minHeightZero int32, clearance int32, lineBox int32, root int32, clear int32) int32 {
 	// One box's facts, appended. Answers its row, which is the box
 	// index the caller is filling in order.
 	var row int32 = AfCount(facts)
@@ -89,6 +93,7 @@ func AfPush(facts *port.Cells, flow int32, block int32, bfc int32, topEdge int32
 	port.CellsPush(facts, clearance)
 	port.CellsPush(facts, lineBox)
 	port.CellsPush(facts, root)
+	port.CellsPush(facts, clear)
 	return row
 }
 
@@ -453,7 +458,7 @@ func Probe(boxes *port.Cells, kids *port.Cells, facts *port.Cells) int32 {
 	}
 	i = 0
 	for i < 5 {
-		AfPush(facts, probeFact(i, 0), probeFact(i, 1), probeFact(i, 2), probeFact(i, 3), probeFact(i, 4), probeFact(i, 5), probeFact(i, 6), probeFact(i, 7), probeFact(i, 8), probeFact(i, 9), probeFact(i, 10))
+		AfPush(facts, probeFact(i, 0), probeFact(i, 1), probeFact(i, 2), probeFact(i, 3), probeFact(i, 4), probeFact(i, 5), probeFact(i, 6), probeFact(i, 7), probeFact(i, 8), probeFact(i, 9), probeFact(i, 10), 0)
 		i += 1
 	}
 	i = 0

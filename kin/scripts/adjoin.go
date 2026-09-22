@@ -44,11 +44,11 @@ import (
 
 // A box's facts, in field order, so a case can be written as a sentence.
 type facts struct {
-	flow, block, bfc          int32
-	topEdge, bottomEdge       int32
-	heightAuto, heightZero    int32
-	minHeightZero             int32
-	clearance, lineBox, root  int32
+	flow, block, bfc         int32
+	topEdge, bottomEdge      int32
+	heightAuto, heightZero   int32
+	minHeightZero            int32
+	clearance, lineBox, root int32
 }
 
 // A plain in-flow block: in flow, block-level, auto height, zero min-height,
@@ -78,7 +78,7 @@ func build(fs []facts) (*port.Cells, *port.Cells, *port.Cells) {
 	for _, f := range fs {
 		adjoin.AfPush(ff, f.flow, f.block, f.bfc, f.topEdge, f.bottomEdge,
 			f.heightAuto, f.heightZero, f.minHeightZero, f.clearance,
-			f.lineBox, f.root)
+			f.lineBox, f.root, 0)
 	}
 	return boxes, kids, ff
 }
@@ -101,7 +101,7 @@ func main() {
 	}
 
 	// --- the definition's own shape ---------------------------------------
-	check("the stride is eleven", adjoin.AfStride(), 11)
+	check("the stride is twelve", adjoin.AfStride(), 12)
 	{
 		b, k, f := build([]facts{block(), block()})
 		check("a plain block is eligible", adjoin.AjEligible(f, 0), 1)

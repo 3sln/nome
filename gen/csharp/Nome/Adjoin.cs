@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Adjoin {
     public static int AfStride() {
-        return 11;
+        return 12;
     }
     public static int AfFlow() {
         return 0;
@@ -41,6 +41,9 @@ public static class Adjoin {
     public static int AfRoot() {
         return 10;
     }
+    public static int AfClear() {
+        return 11;
+    }
     public static int AfCount(nome.Port.Cells facts) {
         return nome.Port.CellsLen(facts) / AfStride();
     }
@@ -57,7 +60,7 @@ public static class Adjoin {
         }
         return nome.Port.CellsAt(facts, (box * AfStride()) + field);
     }
-    public static int AfPush(nome.Port.Cells facts, int flow, int block, int bfc, int topEdge, int bottomEdge, int heightAuto, int heightZero, int minHeightZero, int clearance, int lineBox, int root) {
+    public static int AfPush(nome.Port.Cells facts, int flow, int block, int bfc, int topEdge, int bottomEdge, int heightAuto, int heightZero, int minHeightZero, int clearance, int lineBox, int root, int clear) {
         // One box's facts, appended. Answers its row, which is the box
         // index the caller is filling in order.
         int row = AfCount(facts);
@@ -72,6 +75,7 @@ public static class Adjoin {
         nome.Port.CellsPush(facts, clearance);
         nome.Port.CellsPush(facts, lineBox);
         nome.Port.CellsPush(facts, root);
+        nome.Port.CellsPush(facts, clear);
         return row;
     }
     public static int AjEligible(nome.Port.Cells facts, int box) {
@@ -423,7 +427,7 @@ public static class Adjoin {
         }
         i = 0;
         while (i < 5) {
-            AfPush(facts, ProbeFact(i, 0), ProbeFact(i, 1), ProbeFact(i, 2), ProbeFact(i, 3), ProbeFact(i, 4), ProbeFact(i, 5), ProbeFact(i, 6), ProbeFact(i, 7), ProbeFact(i, 8), ProbeFact(i, 9), ProbeFact(i, 10));
+            AfPush(facts, ProbeFact(i, 0), ProbeFact(i, 1), ProbeFact(i, 2), ProbeFact(i, 3), ProbeFact(i, 4), ProbeFact(i, 5), ProbeFact(i, 6), ProbeFact(i, 7), ProbeFact(i, 8), ProbeFact(i, 9), ProbeFact(i, 10), 0);
             i += 1;
         }
         i = 0;

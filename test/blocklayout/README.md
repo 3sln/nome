@@ -222,6 +222,43 @@ Stated here rather than discovered:
 - **No fragmentation**: every fragment comes back complete. P3.14.
 - **No out-of-flow children** beyond skipping them, which is what §10.6.3 says
   to do. P3.16.
+## `clear`
+
+CSS 2.1 §9.5.2 asking `nome.floats` where a box may begin, and §8.3.1 saying
+its margins do not collapse when the answer moved it. The two are **one
+decision**, which is why it is made before either strut is appended to.
+
+**Clearance is conditional**, which is the half a simpler implementation
+misses: a box may say `clear: left` and get no clearance at all, because no
+float reached it — and then its margins collapse exactly as they always would.
+So the code compares against the position the box **would have had** rather
+than simply moving it.
+
+**That hypothetical position is where the two rules meet.** It includes the
+box's own top margin *collapsed with* the run before it — not added to it.
+Adding them puts the hypothetical too low, and a float between the two answers
+stops clearing. The row that says so puts a float at 550 where the collapsed
+answer is 500 and the added one 600; the bug was invisible until a mutation
+asked for that row.
+
+**And clearance absorbs the margin.** §9.5.2 inserts clearance *above* the top
+margin, so the border edge ends level with the float's bottom and the margin
+sits inside the gap. A cleared box is therefore placed where the clearance put
+it rather than by the ordinary path, which would add the margin again.
+
+**A preceding sibling is the only shape that can tell the two paths apart** —
+without one there is no collapsed run to consume and nothing for the
+hypothetical to include. Three mutations were green until that fixture
+existed.
+
+Eight mutations, all red: clear never applied, the side ignored, clearance
+when nothing is in the way, the run not consumed, the hypothetical ignoring
+the strut, the hypothetical ignoring the box's own margin, a cleared box
+placed by the ordinary path, and the run and margin added instead of
+collapsed.
+
+## What it still does not cover
+
 - **No speculative BFC-offset resolution.** ALGORITHMS.md §2.1 calls it
   unavoidable, and it is — once there are floats. Without them nothing can
   force a guess to be wrong, so `st-copy` still has no caller.

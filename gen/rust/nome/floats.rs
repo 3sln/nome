@@ -7,7 +7,12 @@ pub fn fl_side_start() -> i32 {
 pub fn fl_side_end() -> i32 {
     return 1;
 }
-pub fn fl_count(floats: &mut crate::port::Cells) -> i32 {
+pub fn fl_n(floats: &mut crate::port::Cells) -> i32 {
+    // How many floats. NOT `fl-count`, which `nome.fragment` already
+    // uses for how many LINKS -- two honest `fl-` prefixes, one for
+    // floats and one for fragment links, that collide the moment a
+    // module needs both. `nome.blocklayout` is that module, and Rust
+    // is what says so: two glob imports and the name is ambiguous.
     return crate::port::cells_len(floats) / 5;
 }
 pub fn fl_side(floats: &mut crate::port::Cells, i: i32) -> i32 {
@@ -48,7 +53,7 @@ pub fn fl_overlaps(floats: &mut crate::port::Cells, i: i32, from: i32, to: i32) 
 pub fn fl_band_start(floats: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // Where a line between these block offsets may begin: past the
     // furthest end of any start-side float that overlaps it.
-    let n: i32 = fl_count(floats);
+    let n: i32 = fl_n(floats);
     let mut edge: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
@@ -66,7 +71,7 @@ pub fn fl_band_start(floats: &mut crate::port::Cells, from: i32, to: i32) -> i32
 pub fn fl_band_end(floats: &mut crate::port::Cells, from: i32, to: i32, avail: i32) -> i32 {
     // And where it must stop: before the nearest start of any end-side
     // float that overlaps it.
-    let n: i32 = fl_count(floats);
+    let n: i32 = fl_n(floats);
     let mut edge: i32 = avail;
     let mut i: i32 = 0;
     while i < n {
@@ -100,7 +105,7 @@ pub fn fl_shelf(floats: &mut crate::port::Cells, which: i32, top: i32) -> i32 {
     // 
     // Answers -1 when there is no such shelf, which is how a caller
     // walks them without being told how many there are.
-    let n: i32 = fl_count(floats);
+    let n: i32 = fl_n(floats);
     let mut seen: i32 = 0;
     let mut best: i32 = -1;
     let mut prev: i32 = -1;
@@ -194,7 +199,7 @@ pub fn fl_clear(floats: &mut crate::port::Cells, which: i32, top: i32) -> i32 {
     // Where a box with `clear` may begin: below every float on the
     // side or sides it names. `which` is 0 for the start side, 1 for
     // the end side and 2 for both.
-    let n: i32 = fl_count(floats);
+    let n: i32 = fl_n(floats);
     let mut answer: i32 = top;
     let mut i: i32 = 0;
     while i < n {
@@ -227,7 +232,7 @@ pub fn probe(mut floats: &mut crate::port::Cells) -> i32 {
     fl_add(floats, fl_side_end(), 400, 200, 0, 1000);
     fl_add(floats, fl_side_start(), 800, 100, 0, 1000);
     fl_add(floats, fl_side_end(), 200, 50, 120, 1000);
-    let n: i32 = fl_count(floats);
+    let n: i32 = fl_n(floats);
     let mut i: i32 = 0;
     acc = (acc * 31) + (n + 1);
     while i < n {

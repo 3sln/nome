@@ -29,7 +29,7 @@
 
 ;; --------------------------------------------------------------- the facts
 
-(defn ^:pub ^I32 af-stride [] (return 11))
+(defn ^:pub ^I32 af-stride [] (return 12))
 
 ;; IN-FLOW is not one property. 8.3.1's own note list says margins of floats
 ;; and of absolutely positioned boxes do not collapse, and both are "not in
@@ -64,6 +64,13 @@
 ;; field rather than a comparison against a root index because a fragment
 ;; parse has no root element and a box tree can be walked from anywhere.
 (defn ^:pub ^I32 af-root [] (return 10))
+;; `clear` ITSELF, which is not `af-clearance`. This is the PROPERTY -- 0
+;; none, 1 the start side, 2 the end side, 3 both -- and `af-clearance` is
+;; whether clearance was actually introduced, which depends on where the
+;; floats are. A box may say `clear: left` and get no clearance at all,
+;; because nothing was in its way; 8.3.1 asks about the second and 9.5.2
+;; computes it from the first.
+(defn ^:pub ^I32 af-clear [] (return 11))
 
 (defn ^:pub ^I32 af-count [^Cells facts]
   (return (quot (cells-len facts) (af-stride))))
@@ -82,7 +89,8 @@
 (defn ^:pub ^I32 af-push [^:mut ^Cells facts ^I32 flow ^I32 block ^I32 bfc
                           ^I32 top-edge ^I32 bottom-edge ^I32 height-auto
                           ^I32 height-zero ^I32 min-height-zero
-                          ^I32 clearance ^I32 line-box ^I32 root]
+                          ^I32 clearance ^I32 line-box ^I32 root
+                          ^I32 clear]
   (comment "One box's facts, appended. Answers its row, which is the box")
   (comment "index the caller is filling in order.")
   (let [^I32 row (af-count facts)]
@@ -97,6 +105,7 @@
     (cells-push facts clearance)
     (cells-push facts line-box)
     (cells-push facts root)
+    (cells-push facts clear)
     (return row)))
 
 ;; ------------------------------------------------- the first of three tests
@@ -409,7 +418,7 @@
                    (probe-fact i 0) (probe-fact i 1) (probe-fact i 2)
                    (probe-fact i 3) (probe-fact i 4) (probe-fact i 5)
                    (probe-fact i 6) (probe-fact i 7) (probe-fact i 8)
-                   (probe-fact i 9) (probe-fact i 10))
+                   (probe-fact i 9) (probe-fact i 10) 0)
           (set i (+ i 1))))
     (set i 0)
     (while (< i 5)

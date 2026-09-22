@@ -15,7 +15,12 @@ func FlSideEnd() int32 {
 	return 1
 }
 
-func FlCount(floats *port.Cells) int32 {
+func FlN(floats *port.Cells) int32 {
+	// How many floats. NOT `fl-count`, which `nome.fragment` already
+	// uses for how many LINKS -- two honest `fl-` prefixes, one for
+	// floats and one for fragment links, that collide the moment a
+	// module needs both. `nome.blocklayout` is that module, and Rust
+	// is what says so: two glob imports and the name is ambiguous.
 	return port.CellsLen(floats) / 5
 }
 
@@ -63,7 +68,7 @@ func FlOverlaps(floats *port.Cells, i int32, from int32, to int32) int32 {
 func FlBandStart(floats *port.Cells, from int32, to int32) int32 {
 	// Where a line between these block offsets may begin: past the
 	// furthest end of any start-side float that overlaps it.
-	var n int32 = FlCount(floats)
+	var n int32 = FlN(floats)
 	var edge int32 = 0
 	var i int32 = 0
 	for i < n {
@@ -82,7 +87,7 @@ func FlBandStart(floats *port.Cells, from int32, to int32) int32 {
 func FlBandEnd(floats *port.Cells, from int32, to int32, avail int32) int32 {
 	// And where it must stop: before the nearest start of any end-side
 	// float that overlaps it.
-	var n int32 = FlCount(floats)
+	var n int32 = FlN(floats)
 	var edge int32 = avail
 	var i int32 = 0
 	for i < n {
@@ -118,7 +123,7 @@ func FlShelf(floats *port.Cells, which int32, top int32) int32 {
 	//
 	// Answers -1 when there is no such shelf, which is how a caller
 	// walks them without being told how many there are.
-	var n int32 = FlCount(floats)
+	var n int32 = FlN(floats)
 	var seen int32 = 0
 	var best int32 = -1
 	var prev int32 = -1
@@ -216,7 +221,7 @@ func FlClear(floats *port.Cells, which int32, top int32) int32 {
 	// Where a box with `clear` may begin: below every float on the
 	// side or sides it names. `which` is 0 for the start side, 1 for
 	// the end side and 2 for both.
-	var n int32 = FlCount(floats)
+	var n int32 = FlN(floats)
 	var answer int32 = top
 	var i int32 = 0
 	for i < n {
@@ -250,7 +255,7 @@ func Probe(floats *port.Cells) int32 {
 	FlAdd(floats, FlSideEnd(), 400, 200, 0, 1000)
 	FlAdd(floats, FlSideStart(), 800, 100, 0, 1000)
 	FlAdd(floats, FlSideEnd(), 200, 50, 120, 1000)
-	var n int32 = FlCount(floats)
+	var n int32 = FlN(floats)
 	var i int32 = 0
 	acc = (acc * 31) + (n + 1)
 	for i < n {

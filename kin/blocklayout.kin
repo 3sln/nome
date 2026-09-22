@@ -36,11 +36,13 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.lu :refer [lu-add lu-sub lu-clamp]]
             [nome.boxtree :refer [bx-at bx-kid bf-count]]
-            [nome.adjoin :refer [af-at af-flow af-push aj-through aj-parent-first
+            [nome.floats :refer [fl-clear]]
+            [nome.adjoin :refer [af-at af-flow af-clear af-push aj-through
+                                 aj-parent-first
                                  aj-last-parent aj-last-in-flow]]
             [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
                                  sz-margin-start]]
-            [nome.strut :refer [st-push st-append st-value st-reset
+            [nome.strut :refer [st-push st-append st-value st-reset st-collapse
                                 st-drop-to st-count]]
             [nome.fragment :refer [fr-push fr-attach fr-complete
                                    fr-no-baseline fr-count fl-count fr-at
@@ -245,8 +247,8 @@
 (defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^Cells boxes ^Cells kids ^Cells facts
-                            ^Cells model ^I32 box ^I32 avail ^I32 mode
-                            ^I32 dir]
+                            ^Cells model ^Cells flts ^I32 box ^I32 avail
+                            ^I32 mode ^I32 dir]
   (comment "Lay `box` out against an available inline size, and answer its")
   (comment "fragment row. Its escaping margins land in `results` at the")
   (comment "same row.")
@@ -300,8 +302,8 @@
               ;; `model` and so does `bl-layout`.
               (do (let [^I32 inner-avail (bl-content-avail model box isize)]
                   (let [^I32 kidfrag (bl-layout frags links results struts
-                                                boxes kids facts model kid
-                                                inner-avail mode dir)]
+                                                boxes kids facts model flts
+                                                kid inner-avail mode dir)]
                     (let [^I32 kstart (br-at results kidfrag
                                              (br-margin-start))
                           ^I32 kend (br-at results kidfrag (br-margin-end))
@@ -309,11 +311,66 @@
                           ^I32 ksize (fr-at frags kidfrag (ff-block-size))
                           ^I32 koff (bl-inline-offset model kid inner-avail
                                                       dir)]
+                      ;; CLEARANCE FIRST, because it decides whether the
+                      ;; child's margins collapse with what is above at
+                      ;; all. 9.5.2: a box with `clear` is moved down past
+                      ;; the floats it names, and 8.3.1 says a box WITH
+                      ;; CLEARANCE does not collapse with the run before
+                      ;; it -- so the two are one decision and it has to
+                      ;; be made before either strut is appended to.
+                      ;;
+                      ;; AND ONLY IF SOMETHING IS ACTUALLY IN THE WAY. A
+                      ;; box may say `clear: left` and get no clearance,
+                      ;; because no float reached it; then its margins
+                      ;; collapse as they always would. That is why this
+                      ;; compares against the position the box WOULD have
+                      ;; had rather than simply moving it.
+                      (let [^I32 cw (af-at facts kid (af-clear))
+                            ^:mut ^I32 cleared 0]
+                        (if (> cw 0)
+                          (let [^:mut ^I32 hyp content]
+                            ;; THE HYPOTHETICAL POSITION IS WHERE THE BOX
+                            ;; WOULD HAVE BEEN, which is what 9.5.2
+                            ;; measures against -- so the box's own top
+                            ;; margin COLLAPSES with the run before it
+                            ;; rather than being added to it. Adding them
+                            ;; puts the hypothetical too low and a float
+                            ;; between the two answers stops clearing.
+                            ;;
+                            ;; AND NOTHING IS ADDED WHILE THE MARGINS ARE
+                            ;; STILL ESCAPING: they have gone past this
+                            ;; box's own top border edge, so the child
+                            ;; would sit AT that edge.
+                            (if (== escaping 0)
+                              (set hyp
+                                   (lu-add content
+                                           (st-collapse
+                                             (st-value struts inner)
+                                             kstart))))
+                            (let [^I32 low (fl-clear flts (- cw 1) hyp)]
+                              (if (> low hyp)
+                                (do (set content low)
+                                    (set escaping 0)
+                                    (st-reset struts inner)
+                                    (set cleared 1))))))
                       ;; The child's escaping top margin joins whichever
                       ;; strut is live: the OUTER one while the run of
                       ;; margins is still escaping past this box's own top
                       ;; border edge, and the INNER one once something has
                       ;; been placed.
+                      ;; A CLEARED BOX IS PLACED WHERE THE CLEARANCE PUT
+                      ;; IT, and its margins collapse with nothing: 8.3.1
+                      ;; says margins of a box WITH CLEARANCE do not
+                      ;; collapse with the run before it, and there is no
+                      ;; strut left to collapse into anyway.
+                      (if (== cleared 1)
+                        (do (fr-attach links kidfrag koff content)
+                            (set attached (+ attached 1))
+                            (set content (lu-add content ksize))
+                            (set lastborder content)
+                            (st-append struts inner kend)
+                            (set lastbottom
+                                 (lu-add content (st-value struts inner))))
                       (if (== escaping 1)
                         (do (st-append struts ostart kstart)
                             (if (== kthrough 1)
@@ -366,7 +423,7 @@
                                   (st-append struts inner kend)
                                   (set lastbottom
                                        (lu-add content
-                                               (st-value struts inner))))))))))))
+                                               (st-value struts inner))))))))))))))
             (set k (+ k 1)))))
     ;; THE LAST CHILD'S BOTTOM MARGIN GOES ONE OF TWO WAYS. 8.3.1's pair
     ;; three: it reaches this box's own bottom margin when the box has an
@@ -425,7 +482,8 @@
 (defn ^:pub ^I32 probe [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
                         ^:mut ^Cells boxes ^:mut ^Cells kids
-                        ^:mut ^Cells facts ^:mut ^Cells model]
+                        ^:mut ^Cells facts ^:mut ^Cells model
+                        ^:mut ^Cells flts]
   (comment "Through the identity gate: a four-box document laid out, with")
   (comment "every fragment field and every escaping margin folded.")
   (comment "")
@@ -450,17 +508,22 @@
   (probe-box boxes 0 0)
   (probe-box boxes 0 0)
   ;; flow block bfc top-edge bottom-edge h-auto h-zero min-zero clear line root
-  (af-push facts 1 1 0 1 0 1 0 1 0 0 0)
-  (af-push facts 1 1 0 0 0 0 0 1 0 0 0)
-  (af-push facts 1 1 0 0 0 1 0 1 0 0 0)
-  (af-push facts 1 1 0 0 0 0 0 1 0 0 0)
+  (af-push facts 1 1 0 1 0 1 0 1 0 0 0 0)
+  (af-push facts 1 1 0 0 0 0 0 1 0 0 0 0)
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+  (af-push facts 1 1 0 0 0 0 0 1 0 0 0 0)
   ;; mbs mbe mis mie ebs ebe eis eie block-size
   (bm-push model 0 0 0 0 64 0 0 0 (sz-auto))
   (bm-push model 640 1280 0 0 0 0 0 0 6400)
   (bm-push model 1280 1920 0 0 0 0 0 0 (sz-auto))
   (bm-push model 320 640 0 0 0 0 0 0 6400)
+  ;; NO FLOATS IN THE PROBE, which is an empty arena and not an omission:
+  ;; the identity gate compares four languages on one answer, and a float
+  ;; would be a second thing to agree about. `bb blocklayout` is where the
+  ;; clearing is checked.
+  (cells-drop flts 0)
   (let [^I32 root (bl-layout frags links results struts boxes kids facts
-                             model 0 12800 0 0)
+                             model flts 0 12800 0 0)
         ^:mut ^I32 acc 103
         ^:mut ^I32 f 0]
     (while (< f (fr-count frags))

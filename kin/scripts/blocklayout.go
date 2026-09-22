@@ -22,6 +22,7 @@ import (
 
 	"nome/adjoin"
 	"nome/blocklayout"
+	"nome/floats"
 	"nome/fragment"
 	"nome/port"
 	"nome/sizing"
@@ -32,15 +33,18 @@ const AUTO = -1200000001 // lu-none; `auto`, and `sz-auto` answers it
 
 // A box in a fixture. `kids` are indices into the fixture's box list.
 type box struct {
-	kids                    []int32
-	mBlockStart, mBlockEnd  int32
-	mInlineStart, mInlineEnd int32
-	edgeBlockStart, edgeBlockEnd int32
+	kids                           []int32
+	mBlockStart, mBlockEnd         int32
+	mInlineStart, mInlineEnd       int32
+	edgeBlockStart, edgeBlockEnd   int32
 	edgeInlineStart, edgeInlineEnd int32
-	blockSize               int32
-	bfc, flow, block        int32 // flow and block default to 1 below
-	lineBox, root, clearance int32
-	minHeightNonZero        int32
+	blockSize                      int32
+	bfc, flow, block               int32 // flow and block default to 1 below
+	lineBox, root, clearance       int32
+	minHeightNonZero               int32
+	// clear is the PROPERTY -- 0 none, 1 start, 2 end, 3 both -- where
+	// `clearance` is whether clearance was actually introduced.
+	clear int32
 }
 
 // `b` is a plain in-flow block: auto height, zero min-height, no edges, no
@@ -86,7 +90,8 @@ func build(fx []box) (*port.Cells, *port.Cells, *port.Cells, *port.Cells) {
 			bottomEdge = 1
 		}
 		adjoin.AfPush(facts, x.flow, x.block, x.bfc, topEdge, bottomEdge,
-			heightAuto, heightZero, minZero, x.clearance, x.lineBox, x.root)
+			heightAuto, heightZero, minZero, x.clearance, x.lineBox, x.root,
+			x.clear)
 		blocklayout.BmPush(model, x.mBlockStart, x.mBlockEnd, x.mInlineStart,
 			x.mInlineEnd, x.edgeBlockStart, x.edgeBlockEnd, x.edgeInlineStart,
 			x.edgeInlineEnd, x.blockSize)
@@ -118,12 +123,19 @@ func main() {
 		frags, links, results *port.Cells
 		root                  int32
 	}
+	var layF func(fx []box, avail int32, floats *port.Cells) laid
+	// `floats` IS EMPTY FOR EVERY EXISTING CASE, which is what says the
+	// clearing rows below are the only ones that changed: a box with no
+	// `clear` and no floats to clear is laid out exactly as before.
 	lay := func(fx []box, avail int32) laid {
+		return layF(fx, avail, port.NewCells())
+	}
+	layF = func(fx []box, avail int32, floats *port.Cells) laid {
 		boxes, kids, facts, model := build(fx)
 		frags, links := port.NewCells(), port.NewCells()
 		results, struts := port.NewCells(), port.NewCells()
 		r := blocklayout.BlLayout(frags, links, results, struts, boxes, kids,
-			facts, model, 0, avail, htb, ltr)
+			facts, model, floats, 0, avail, htb, ltr)
 		return laid{frags, links, results, r}
 	}
 	bsize := func(l laid, frag int32) int32 {
@@ -448,6 +460,111 @@ func main() {
 	check("and a real one is itself", blocklayout.BlMargin(1280), 1280)
 	check("a box past the end of the model reads zero", blocklayout.BmAt(
 		port.NewCells(), 99, blocklayout.BmBlockSize()), 0)
+
+	// --- `clear`, which is 9.5.2 asking `nome.floats` where a box may
+	// --- begin and 8.3.1 saying its margins do not collapse when the
+	// --- answer moved it.
+	clearCase := func(clear, side, fh int32) int32 {
+		fl := port.NewCells()
+		floats.FlAdd(fl, side, 2000, fh, 0, 10000)
+		parent, kid := b(1), b()
+		parent.root = 1
+		kid.blockSize = 500
+		kid.clear = clear
+		l := layF([]box{parent, kid}, 10000, fl)
+		// where the child's border edge landed
+		return fragment.FrChildBlock(l.frags, l.links, l.root, 0)
+	}
+	// A float 3000 deep on the start side. A box that clears it begins
+	// below it; one that does not begins at the top.
+	check("a box with no clear ignores the float",
+		clearCase(0, floats.FlSideStart(), 3000), 0)
+	check("and one that clears the start side begins below it",
+		clearCase(1, floats.FlSideStart(), 3000), 3000)
+	check("clearing the end side ignores a start-side float",
+		clearCase(2, floats.FlSideStart(), 3000), 0)
+	check("and clearing both clears either",
+		clearCase(3, floats.FlSideStart(), 3000), 3000)
+	check("clearing the end side clears an end-side float",
+		clearCase(2, floats.FlSideEnd(), 3000), 3000)
+	// A FLOAT OF NO HEIGHT CLEARS NOTHING, which `fl-clear` already says
+	// and this is where it becomes a position.
+	check("a float of no height moves nothing",
+		clearCase(3, floats.FlSideStart(), 0), 0)
+
+	// AND THE MARGIN, which is where 9.5.2 and 8.3.1 meet. Clearance is
+	// inserted ABOVE the box's own top margin, so the border edge lands
+	// level with the float's bottom and the margin sits inside the gap
+	// rather than being added to it.
+	clearMargin := func(clear, fh, margin int32) int32 {
+		fl := port.NewCells()
+		floats.FlAdd(fl, floats.FlSideStart(), 2000, fh, 0, 10000)
+		parent, kid := b(1), b()
+		parent.root = 1
+		kid.blockSize = 500
+		kid.clear = clear
+		kid.mBlockStart = margin
+		l := layF([]box{parent, kid}, 10000, fl)
+		return fragment.FrChildBlock(l.frags, l.links, l.root, 0)
+	}
+	check("clearance absorbs the box's own top margin",
+		clearMargin(3, 3000, 200), 3000)
+	// AND WITH NO FLOAT IN THE WAY THERE IS NO CLEARANCE, so the margin
+	// behaves as it always did and the box sits below it. This is the row
+	// that says the clearing is conditional rather than unconditional.
+	check("and with nothing in the way the margin still applies",
+		clearMargin(3, 0, 200), 200)
+	// A FLOAT THE MARGIN ALREADY CLEARS INTRODUCES NOTHING, which is the
+	// hypothetical position doing its work: the box would have sat at 200
+	// anyway, so a float ending at 100 is not in its way.
+	check("a float the margin already clears moves nothing",
+		clearMargin(3, 100, 200), 200)
+	// AND ONE THAT REACHES PAST IT PUTS THE EDGE AT ITS BOTTOM -- 250,
+	// not 250 plus the margin, which is the absorption seen at a boundary
+	// rather than at a distance.
+	check("and one that reaches past it absorbs the margin",
+		clearMargin(3, 250, 200), 250)
+
+	// A PRECEDING SIBLING is where the collapsed RUN exists at all, and
+	// it is the only shape that can tell the cleared path from the
+	// ordinary one: without it there is no strut to consume and nothing
+	// for the hypothetical position to include.
+	clearSibling := func(fh int32) int32 {
+		fl := port.NewCells()
+		floats.FlAdd(fl, floats.FlSideStart(), 2000, fh, 0, 10000)
+		parent, one, two := b(1, 2), b(), b()
+		parent.root = 1
+		one.blockSize, one.mBlockEnd = 300, 100
+		two.blockSize, two.mBlockStart, two.clear = 500, 200, 3
+		l := layF([]box{parent, one, two}, 10000, fl)
+		return fragment.FrChildBlock(l.frags, l.links, l.root, 1)
+	}
+	// 300 of sibling, then the two margins collapse to 200: the box would
+	// sit at 500, and a float ending at 400 is not in its way.
+	check("a cleared box after a sibling collapses its margins normally",
+		clearSibling(400), 500)
+	// AND A FLOAT PAST THAT CONSUMES THE RUN: the border edge is the
+	// float's bottom, not the float's bottom plus the collapsed margin.
+	check("and a float past it absorbs the collapsed run entirely",
+		clearSibling(900), 900)
+	// THE ROW THAT SAYS THE RUN AND THE MARGIN COLLAPSE rather than
+	// adding. The box would sit at 500 -- 300 of sibling and the two
+	// margins collapsed to 200 -- so a float ending at 550 IS in its
+	// way. Added together the hypothetical would be 600, the float would
+	// not reach it, and the box would stay at 500.
+	check("the run and the box's margin collapse, they do not add",
+		clearSibling(550), 550)
+	// AND THE PARENT'S HEIGHT FOLLOWS THE CLEARED CHILD, which is what
+	// reads the strut the clearance consumed.
+	fl900 := port.NewCells()
+	floats.FlAdd(fl900, floats.FlSideStart(), 2000, 900, 0, 10000)
+	parentH, oneH, twoH := b(1, 2), b(), b()
+	parentH.root = 1
+	oneH.blockSize, oneH.mBlockEnd = 300, 100
+	twoH.blockSize, twoH.mBlockStart, twoH.clear = 500, 200, 3
+	lH := layF([]box{parentH, oneH, twoH}, 10000, fl900)
+	check("and the parent measures to the cleared child's bottom",
+		bsize(lH, lH.root), 1400)
 
 	total := pass + fail
 	fmt.Printf("  blocklayout: %d of %d (%.1f%%)\n", pass, total,

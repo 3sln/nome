@@ -167,7 +167,7 @@ public static class Blocklayout {
         }
         return Lu.LuAdd(lastborder, bottomEdge);
     }
-    public static int BlLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int box, int avail, int mode, int dir) {
+    public static int BlLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int box, int avail, int mode, int dir) {
         // Lay `box` out against an available inline size, and answer its
         // fragment row. Its escaping margins land in `results` at the
         // same row.
@@ -199,13 +199,35 @@ public static class Blocklayout {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
             if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
                 int innerAvail = BlContentAvail(model, box, isize);
-                int kidfrag = BlLayout(frags, links, results, struts, boxes, kids, facts, model, kid, innerAvail, mode, dir);
+                int kidfrag = BlLayout(frags, links, results, struts, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir);
                 int kstart = BrAt(results, kidfrag, BrMarginStart());
                 int kend = BrAt(results, kidfrag, BrMarginEnd());
                 int kthrough = BrAt(results, kidfrag, BrThrough());
                 int ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
                 int koff = BlInlineOffset(model, kid, innerAvail, dir);
-                if (escaping == 1) {
+                int cw = Adjoin.AfAt(facts, kid, Adjoin.AfClear());
+                int cleared = 0;
+                if (cw > 0) {
+                    int hyp = content;
+                    if (escaping == 0) {
+                        hyp = Lu.LuAdd(content, Strut.StCollapse(Strut.StValue(struts, inner), kstart));
+                    }
+                    int low = Floats.FlClear(flts, cw - 1, hyp);
+                    if (low > hyp) {
+                        content = low;
+                        escaping = 0;
+                        Strut.StReset(struts, inner);
+                        cleared = 1;
+                    }
+                }
+                if (cleared == 1) {
+                    Fragment.FrAttach(links, kidfrag, koff, content);
+                    attached += 1;
+                    content = Lu.LuAdd(content, ksize);
+                    lastborder = content;
+                    Strut.StAppend(struts, inner, kend);
+                    lastbottom = Lu.LuAdd(content, Strut.StValue(struts, inner));
+                } else if (escaping == 1) {
                     Strut.StAppend(struts, ostart, kstart);
                     if (kthrough == 1) {
                         Fragment.FrAttach(links, kidfrag, koff, content);
@@ -266,7 +288,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(boxes, -1);
         return 0;
     }
-    public static int Probe(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model) {
+    public static int Probe(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts) {
         // Through the identity gate: a four-box document laid out, with
         // every fragment field and every escaping margin folded.
         // 
@@ -290,15 +312,16 @@ public static class Blocklayout {
         ProbeBox(boxes, 0, 0);
         ProbeBox(boxes, 0, 0);
         ProbeBox(boxes, 0, 0);
-        Adjoin.AfPush(facts, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0);
-        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0);
-        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0);
-        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0);
+        Adjoin.AfPush(facts, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
         BmPush(model, 0, 0, 0, 0, 64, 0, 0, 0, Sizing.SzAuto());
         BmPush(model, 640, 1280, 0, 0, 0, 0, 0, 0, 6400);
         BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, Sizing.SzAuto());
         BmPush(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400);
-        int root = BlLayout(frags, links, results, struts, boxes, kids, facts, model, 0, 12800, 0, 0);
+        nome.Port.CellsDrop(flts, 0);
+        int root = BlLayout(frags, links, results, struts, boxes, kids, facts, model, flts, 0, 12800, 0, 0);
         int acc = 103;
         int f = 0;
         while (f < Fragment.FrCount(frags)) {

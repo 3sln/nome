@@ -32,7 +32,12 @@
 ;; because every one of §9.5's rules is stated about outer edges and a module
 ;; that stored content edges would add the margins back in nine places.
 
-(defn ^:pub ^I32 fl-count [^Cells floats]
+(defn ^:pub ^I32 fl-n [^Cells floats]
+  (comment "How many floats. NOT `fl-count`, which `nome.fragment` already")
+  (comment "uses for how many LINKS -- two honest `fl-` prefixes, one for")
+  (comment "floats and one for fragment links, that collide the moment a")
+  (comment "module needs both. `nome.blocklayout` is that module, and Rust")
+  (comment "is what says so: two glob imports and the name is ambiguous.")
   (return (quot (cells-len floats) 5)))
 
 (defn ^:pub ^I32 fl-side [^Cells floats ^I32 i]
@@ -70,7 +75,7 @@
 (defn ^:pub ^I32 fl-band-start [^Cells floats ^I32 from ^I32 to]
   (comment "Where a line between these block offsets may begin: past the")
   (comment "furthest end of any start-side float that overlaps it.")
-  (let [^I32 n (fl-count floats)
+  (let [^I32 n (fl-n floats)
         ^:mut ^I32 edge 0
         ^:mut ^I32 i 0]
     (while (< i n)
@@ -84,7 +89,7 @@
 (defn ^:pub ^I32 fl-band-end [^Cells floats ^I32 from ^I32 to ^I32 avail]
   (comment "And where it must stop: before the nearest start of any end-side")
   (comment "float that overlaps it.")
-  (let [^I32 n (fl-count floats)
+  (let [^I32 n (fl-n floats)
         ^:mut ^I32 edge avail
         ^:mut ^I32 i 0]
     (while (< i n)
@@ -114,7 +119,7 @@
   (comment "")
   (comment "Answers -1 when there is no such shelf, which is how a caller")
   (comment "walks them without being told how many there are.")
-  (let [^I32 n (fl-count floats)
+  (let [^I32 n (fl-n floats)
         ^:mut ^I32 seen 0
         ^:mut ^I32 best -1
         ^:mut ^I32 prev -1
@@ -202,7 +207,7 @@
   (comment "Where a box with `clear` may begin: below every float on the")
   (comment "side or sides it names. `which` is 0 for the start side, 1 for")
   (comment "the end side and 2 for both.")
-  (let [^I32 n (fl-count floats)
+  (let [^I32 n (fl-n floats)
         ^:mut ^I32 answer top
         ^:mut ^I32 i 0]
     (while (< i n)
@@ -234,7 +239,7 @@
     (fl-add floats (fl-side-end) 400 200 0 1000)
     (fl-add floats (fl-side-start) 800 100 0 1000)
     (fl-add floats (fl-side-end) 200 50 120 1000)
-    (let [^I32 n (fl-count floats)
+    (let [^I32 n (fl-n floats)
           ^:mut ^I32 i 0]
       (set acc (+ (* acc 31) (+ n 1)))
       (while (< i n)

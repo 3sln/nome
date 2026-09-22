@@ -148,7 +148,7 @@ func main() {
 		for _, a := range row.adds {
 			floats.FlAdd(fs, a.side, a.width, a.height, a.top, row.avail)
 		}
-		n := floats.FlCount(fs)
+		n := floats.FlN(fs)
 		var got []int32
 		for i := int32(0); i < n; i++ {
 			got = append(got, floats.FlSide(fs, i),
