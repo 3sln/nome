@@ -1228,6 +1228,176 @@
     "outline-style": "dotted",
     "outline-color": "auto"
    }
+  },
+  {
+   "name": "a substituted length computes to pixels",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --w: 30px; width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "30.000px"
+   }
+  },
+  {
+   "name": "a substitution inside a calc",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --w: 30px; width: calc(var(--w) + 10px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "40.000px"
+   }
+  },
+  {
+   "name": "a custom property inherits and substitutes at the child",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { --w: 12px } #c { font-size: 20px; width: calc(var(--w) * 2) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "24.000px"
+   }
+  },
+  {
+   "name": "a substituted em is the ELEMENT'S em",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { --w: 2em } #c { font-size: 20px; width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "40.000px"
+   }
+  },
+  {
+   "name": "a substituted font-size feeds the chain",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --s: 25px; font-size: var(--s); width: 2em }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "50.000px"
+   }
+  },
+  {
+   "name": "a substituted colour resolves",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --k: rgb(1 2 3); color: var(--k) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "rgb(1, 2, 3)"
+   }
+  },
+  {
+   "name": "a substituted keyword computes to itself",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --d: block; display: var(--d) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "display": "block"
+   }
+  },
+  {
+   "name": "a var() fallback is used when the property is missing",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { width: var(--nope, 7px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "7.000px"
+   }
+  },
+  {
+   "name": "a var() cycle is invalid at computed-value time",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: var(--b); --b: var(--a); width: var(--a) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "?invalid at computed-value time"
+   }
+  },
+  {
+   "name": "a var() with no fallback and no property is invalid too",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { width: var(--nope) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "?invalid at computed-value time"
+   }
   }
  ]
 }

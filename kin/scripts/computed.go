@@ -311,74 +311,13 @@ func main() {
 			os.Exit(1)
 		}
 
-		// SUBSTITUTION IS TEXT SURGERY AND IT IS THE HOST'S. A `var()` in one
-		// sheet may name a custom property declared in another, so the
-		// replacement tokens come from a different blob -- and a token record
-		// is an offset into one. kin says which `var()`, what it names and
-		// where its fallback is; this splices and re-tokenizes. Same division
-		// as D190 and D208.
-		//
-		// THE DEPTH IS BOUNDED, because `--a: var(--b)` and `--b: var(--a)`
-		// is legal CSS to write and must answer invalid rather than run
-		// forever. CSS Variables calls a cycle invalid at computed-value
-		// time, which is what the empty answer here means.
-		var substitute func(el int32, src string, depth int) (string, bool)
-		valueOf := func(el, row int32, depth int) (string, bool) {
-			r := computed.CvSpecified(style, styleIndex, nodes, el, row)
-			if r < 0 {
-				return "", false
-			}
-			sh := sheets[computed.SvAt(style, r, computed.VfSheet())]
-			d := computed.SvAt(style, r, computed.VfDecl())
-			at := computed.SvAt(style, r, computed.VfEl())
-			return substitute(at, sh.text(
-				sheet.DeclAt(sh.decls, d, sheet.DfValue()),
-				sheet.DeclAt(sh.decls, d, sheet.DfValueEnd())), depth)
-		}
-		substitute = func(el int32, src string, depth int) (string, bool) {
-			if depth > 16 {
-				return "", false
-			}
-			for {
-				sb := []byte(src)
-				toks := port.NewCells()
-				csstokens.CssTokenize(toks, sb)
-				n := port.CellsLen(toks)
-				j := custom.VarAt(sb, toks, 0, n)
-				if j < 0 {
-					return src, true
-				}
-				shut := custom.VarFallbackEnd(toks, j, n)
-				from := port.CellsAt(toks, j+1)
-				to := port.CellsAt(toks, shut+1) + port.CellsAt(toks, shut+2)
-				rep, ok := "", false
-				if arg := custom.VarArg(toks, j, n); arg >= 0 {
-					at := port.CellsAt(toks, arg+1)
-					nb := []byte(src[at : at+port.CellsAt(toks, arg+2)])
-					if i := custom.CnFind(cnames, ctext, nb, 0,
-						int32(len(nb))); i >= 0 {
-						rep, ok = valueOf(el, custom.CpKey(i), depth+1)
-					}
-				}
-				if !ok || strings.TrimSpace(rep) == "" {
-					// THE FALLBACK. CSS Variables uses it when the custom
-					// property is missing or its value is the
-					// guaranteed-invalid one.
-					fb := custom.VarFallback(toks, j, n)
-					if fb < 0 {
-						return "", false
-					}
-					r2, ok2 := substitute(el, strings.TrimSpace(
-						src[port.CellsAt(toks, fb+1):port.CellsAt(toks, shut+1)]),
-						depth+1)
-					if !ok2 {
-						return "", false
-					}
-					rep = r2
-				}
-				src = src[:from] + rep + src[to:]
-			}
-		}
+		substitute := substituter(style, styleIndex, nodes, cnames, ctext,
+			func(which, decl int32) string {
+				sh := sheets[which]
+				return sh.text(
+					sheet.DeclAt(sh.decls, decl, sheet.DfValue()),
+					sheet.DeclAt(sh.decls, decl, sheet.DfValueEnd()))
+			})
 
 		for k, name := range names {
 			row := rows[k]

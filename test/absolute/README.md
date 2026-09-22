@@ -16,7 +16,7 @@ here as the wrong number.
   "on": "c", "vw": 51200, "vh": 38400, "want": { "width": "40.000px" } }
 ```
 
-`bb absolute` exits non-zero on any failure. 67 cases, 71 assertions.
+`bb absolute` exits non-zero on any failure. 77 cases, 92 assertions.
 
 The viewport is in **1/64 of a pixel**, which is the engine's unit throughout,
 so `51200` is 800px. Answers are printed to three decimal places — enough to
@@ -245,6 +245,41 @@ off turns two rows red.
 right place for them to stay: the value layer has no document, so resolving
 them there would be the harness applying the rule rather than the engine.
 The rows are asked here instead.
+
+## `var()`, computed rather than printed
+
+`bb computed` prints the substituted *text*; this gate computes it, which is
+the other half and the one that can be wrong. `width: var(--w)` is a number of
+pixels here, and everything the length path already knows applies to the
+result: a substituted `em` is the element's own em, a substitution inside a
+`calc()` is arithmetic, and a substituted `font-size` feeds the top-down
+chain that every other `em` depends on.
+
+| case | what it says |
+| --- | --- |
+| `a substituted length computes to pixels` | the base case |
+| `a substitution inside a calc` | `calc(var(--w) + 10px)` |
+| `a custom property inherits and substitutes at the child` | the custom property is declared on an ancestor |
+| `a substituted em is the ELEMENT'S em` | `--w: 2em` on `#a`, resolved where the `var()` was written |
+| `a substituted font-size feeds the chain` | `font-size: var(--s)` then `width: 2em` |
+| `a substituted colour resolves` | through the same door a written colour goes |
+| `a substituted keyword computes to itself` | `display: var(--d)` |
+| `a var() fallback is used when the property is missing` | `var(--nope, 7px)` |
+| `a var() cycle is invalid at computed-value time` | `--a: var(--b); --b: var(--a)` |
+| `a var() with no fallback and no property is invalid too` | and it is a different answer from "not a length" |
+
+**Substitution is text surgery and it is the host's**, for the D190 reason: a
+`var()` in one sheet may name a custom property declared in another, so the
+replacement tokens come from a different blob and a token record is an offset
+into one. `kin/scripts/substitute.go` is that surgery, **shared** by this gate
+and `bb computed` — the two ask the same question of the same arenas, and a
+second copy would be a second set of rules about cycles and fallbacks. The
+only thing they differ in is how to read a declaration's text, so that is the
+parameter.
+
+**A declaration with no `var()` keeps the sheet's own arenas**, which is both
+cheaper and the proof that nothing changed for it: the substituted path
+tokenizes a fresh string, and only a declaration that needed it takes it.
 
 ## What it does not cover
 

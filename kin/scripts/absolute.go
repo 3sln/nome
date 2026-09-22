@@ -29,6 +29,7 @@ import (
 	"nome/cascade"
 	"nome/computed"
 	"nome/csstokens"
+	"nome/custom"
 	"nome/cssvalues"
 	"nome/conds"
 	"nome/cmap"
@@ -132,18 +133,19 @@ func (b built) value(d int32) string {
 	return strings.TrimSpace(string(b.src[start:end]))
 }
 
-// ident is the declaration's value when it is ONE IDENT and nothing else,
-// and "" otherwise. A keyword's computed value is the keyword, so this is
-// the whole of the computed-value rule for `display: block` -- and it is
-// deliberately not `value()` with a character test on top: `10px 20px` is
-// text too, and printing text for everything would turn a gate into an echo.
-func (b built) ident(d int32) string {
-	from := sheet.DeclAt(b.decls, d, sheet.DfValue())
-	to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
+// loneIdent is a value that is ONE IDENT and nothing else, and "" otherwise.
+// A keyword's computed value is the keyword, so this is the whole of the
+// computed-value rule for `display: block` -- and it is deliberately not the
+// declaration's text with a character test on top: `10px 20px` is text too,
+// and printing text for everything would turn a gate into an echo.
+//
+// OVER A TOKEN RANGE RATHER THAN A DECLARATION, because after `var()`
+// substitution the tokens are not the sheet's any more.
+func loneIdent(src []byte, toks *port.Cells, from, to int32) string {
 	var first int32 = -1
 	count := 0
 	for i := from; i < to; i += 3 {
-		k := port.CellsAt(b.toks, i)
+		k := port.CellsAt(toks, i)
 		if k == csstokens.CtWhitespace() || k == csstokens.CtComment() {
 			continue
 		}
@@ -153,11 +155,11 @@ func (b built) ident(d int32) string {
 		count++
 	}
 	if first < 0 || count != 1 ||
-		port.CellsAt(b.toks, first) != csstokens.CtIdent() {
+		port.CellsAt(toks, first) != csstokens.CtIdent() {
 		return ""
 	}
-	at := port.CellsAt(b.toks, first+1)
-	return string(b.src[at : at+port.CellsAt(b.toks, first+2)])
+	at := port.CellsAt(toks, first+1)
+	return string(src[at : at+port.CellsAt(toks, first+2)])
 }
 
 // wide is which CSS-wide keyword the declaration's value is, or -1. Asked
@@ -204,6 +206,7 @@ func main() {
 		docEl := docElement(nodes, root)
 
 		var sheets []built
+		cnames, ctext := port.NewCells(), port.NewCells()
 		lys := map[int32]*port.Cells{}
 		lyText := map[int32]*port.Cells{}
 		ords := map[int32]*port.Cells{}
@@ -218,6 +221,11 @@ func main() {
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				b.rules, b.decls, sb, b.toks)
+			// THE CUSTOM PROPERTIES GET THEIR KEYS, after the validity pass
+			// so that a dropped declaration does not put a name in the
+			// registry nothing can reach, and before the expansion because
+			// a custom property is never a shorthand.
+			custom.CpScan(cnames, ctext, b.decls, b.rules, sb, b.toks)
 			// AND THEN THE SHORTHANDS, because a shorthand has no cascaded
 			// value of its own -- it is turned into its longhands before
 			// anything is collected. After the validity pass, so that an
@@ -255,6 +263,12 @@ func main() {
 		// is not added to `names`, so it is collected and not printed.
 		fsRow := propname.PropertyRow([]byte("font-size"), 0, 9)
 		collect := append(append([]int32{}, rows...), fsRow)
+		// AND EVERY CUSTOM PROPERTY, whether the case asks about one or not,
+		// because a `var()` in any other declaration reads one. The same
+		// shape as `font-size` above: collected, not printed.
+		for i := int32(0); i < custom.CnCount(cnames); i++ {
+			collect = append(collect, custom.CpKey(i))
+		}
 
 		// EVERY ELEMENT, because inheritance reads across them.
 		style := port.NewCells()
@@ -270,7 +284,9 @@ func main() {
 					int32(i), originOf(s.Origin), s.Ctx)
 			}
 			for _, row := range collect {
-				if row < 0 {
+				// -1 IS THE ONLY KEY THAT MEANS NOTHING. A custom property's
+				// key is negative too, so `< 0` skipped every one of them.
+				if row == -1 {
 					continue
 				}
 				// The cascade's winner, and then each origin's own winner --
@@ -314,6 +330,32 @@ func main() {
 			os.Exit(1)
 		}
 
+		substitute := substituter(style, styleIndex, nodes, cnames, ctext,
+			func(which, decl int32) string {
+				return sheets[which].value(decl)
+			})
+		// A DECLARATION'S TOKENS, WITH `var()` ALREADY GONE. Substitution is
+		// text surgery, so what comes back is a STRING -- and a string has to
+		// be tokenized again before the math layer can be asked about it. A
+		// declaration with no `var()` keeps the sheet's own arenas, which is
+		// both cheaper and the proof that nothing changed for it.
+		resolved := func(b built, d, at int32) ([]byte, *port.Cells, int32,
+			int32, bool) {
+			from := sheet.DeclAt(b.decls, d, sheet.DfValue())
+			to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
+			if !strings.Contains(b.value(d), "var(") {
+				return b.src, b.toks, from, to, true
+			}
+			out, ok := substitute(at, b.value(d), 0)
+			if !ok {
+				return nil, nil, 0, 0, false
+			}
+			nb := []byte(out)
+			tk := port.NewCells()
+			csstokens.CssTokenize(tk, nb)
+			return nb, tk, 0, port.CellsLen(tk), true
+		}
+
 		// FONT SIZE FIRST, top-down, because `em` and `%` on `font-size`
 		// are against the PARENT's computed size.
 		fontOf := map[int32]int32{}
@@ -334,28 +376,31 @@ func main() {
 			}
 			b := sheets[computed.SvAt(style, r, computed.VfSheet())]
 			d := computed.SvAt(style, r, computed.VfDecl())
-			// THE CONTEXT IS THE PARENT'S, which is what makes `2em` twice
-			// the parent's size rather than twice its own. The percentage
-			// basis is the parent's size too, which is what CSS Fonts says
-			// a percentage on `font-size` is against.
-			from := sheet.DeclAt(b.decls, d, sheet.DfValue())
-			to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
+			src, tk, from, to, ok := resolved(b, d,
+				computed.SvAt(style, r, computed.VfEl()))
+			if !ok {
+				continue
+			}
 			// A KEYWORD FIRST, because `large` is not a length and the
 			// math layer has nothing to say about it. `AbsFontSize`
 			// answers -1 for everything that is not one of the ten, so
 			// the fall-through below is the whole of the other case.
-			if px := cssvalues.AbsFontSize(b.src, b.toks, from, to, base,
+			if px := cssvalues.AbsFontSize(src, tk, from, to, base,
 				rootPx); px >= 0 {
 				fontOf[e] = px
 				continue
 			}
+			// THE CONTEXT IS THE PARENT'S, which is what makes `2em` twice
+			// the parent's size rather than twice its own. The percentage
+			// basis is the parent's size too, which is what CSS Fonts says
+			// a percentage on `font-size` is against.
 			ctx := port.NewCells()
 			cssvalues.CtxFill(ctx, base, rootPx, 0, 0, 0, 0, cs.Vw, cs.Vh, 0)
 			port.CellsSet(ctx, cssvalues.CxBasis(), base)
 			port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
 			stack := port.NewCells()
 			if cssvalues.AbsLength(port.NewCells(), port.NewCells(), stack,
-				ctx, b.src, b.toks, from, to) == cssvalues.EvLength() {
+				ctx, src, tk, from, to) == cssvalues.EvLength() {
 				fontOf[e] = cssvalues.MathValue(stack)
 			}
 		}
@@ -401,12 +446,19 @@ func main() {
 				} else if r >= 0 {
 					b := sheets[computed.SvAt(style, r, computed.VfSheet())]
 					d := computed.SvAt(style, r, computed.VfDecl())
-					ctx := ctxOf(computed.SvAt(style, r, computed.VfEl()))
-					from := sheet.DeclAt(b.decls, d, sheet.DfValue())
-					to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
+					at := computed.SvAt(style, r, computed.VfEl())
+					ctx := ctxOf(at)
+					src, tk, from, to, ok := resolved(b, d, at)
+					if !ok {
+						// A CYCLE OR A MISSING FALLBACK. CSS Variables
+						// calls that invalid at computed-value time, which
+						// is a different answer from "not a length".
+						got = "?invalid at computed-value time"
+						goto done
+					}
 					stack := port.NewCells()
 					switch cssvalues.AbsLength(port.NewCells(),
-						port.NewCells(), stack, ctx, b.src, b.toks,
+						port.NewCells(), stack, ctx, src, tk,
 						from, to) {
 					case cssvalues.EvLength():
 						got = px(cssvalues.MathValue(stack))
@@ -425,15 +477,16 @@ func main() {
 						out := port.NewCells()
 						kind := cssvalues.ParseColorRange(out,
 							port.NewCells(), port.NewCells(),
-							port.NewCells(), ctx, b.src, b.toks, from, to)
+							port.NewCells(), ctx, src, tk, from, to)
 						if s := showColor(out, kind); s != "" {
 							got = s
-						} else if kw := b.ident(d); kw != "" {
+						} else if kw := loneIdent(src, tk, from, to); kw != "" {
 							got = kw
 						}
 					}
 				}
 			}
+		done:
 			if got == cs.Want[name] {
 				pass++
 				continue
