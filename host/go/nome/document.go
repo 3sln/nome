@@ -695,10 +695,9 @@ func (d *Document) imageAt(res *resources.Resources, base, ref string) *Image {
 // sourceSize is the width a picture will be drawn at, in CSS pixels, which
 // is what turns a `w` descriptor into a density.
 //
-// THE VIEWPORT, BECAUSE `sizes` IS NOT READ YET. HTML's default source size
-// is `100vw`, so this is the right answer for every `<img>` that does not
-// carry a `sizes` attribute -- and reading one means evaluating a media
-// query list per candidate against a viewport, which is its own item.
+// THE VIEWPORT IS THE DEFAULT AND `sizes` IS THE OVERRIDE. HTML's default
+// source size is `100vw`, so this is the right answer for every `<img>` that
+// carries no `sizes` -- and `sizesValue` is what reads one when it does.
 func (d *Document) sourceSize() int32 {
 	px := d.cfg.ViewportWidth / 64
 	if px <= 0 {
@@ -719,10 +718,10 @@ func (d *Document) sourceSize() int32 {
 // types are the two readers `imageAt` has, and the pair moves together: a
 // third decoder would add a third here, and a `<source type="image/avif">`
 // would go on being skipped until it did.
-func (d *Document) sourceSetFor(el int32) (string, bool) {
+func (d *Document) sourceSetFor(el int32) (string, string, bool) {
 	p := dom.NodeAt(d.Nodes, el, dom.NfParent())
 	if p < 0 || d.tagOf(p) != "picture" {
-		return d.attr(el, "srcset"), false
+		return d.attr(el, "srcset"), d.attr(el, "sizes"), false
 	}
 	for c := dom.NodeAt(d.Nodes, p, dom.NfFirst()); c >= 0 && c != el; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
 		if dom.NodeAt(d.Nodes, c, dom.NfKind()) != dom.NkElement() {
@@ -741,9 +740,158 @@ func (d *Document) sourceSetFor(el int32) (string, bool) {
 		if m := d.attr(c, "media"); strings.TrimSpace(m) != "" && !d.mediaMatches(m) {
 			continue
 		}
-		return ss, true
+		// AND THE `sizes` COMES WITH IT. It belongs to whichever element
+		// provided the source set, because the two are one statement: a
+		// `<source>` that offers different pictures offers them at a
+		// different width too.
+		return ss, d.attr(c, "sizes"), true
 	}
-	return d.attr(el, "srcset"), false
+	return d.attr(el, "srcset"), d.attr(el, "sizes"), false
+}
+
+// sizesValue is HTML's `sizes` attribute as a width in CSS pixels, or -1
+// when it names none.
+//
+// A LIST OF (CONDITION, LENGTH) AND THE FIRST MATCH WINS, which is the whole
+// of the grammar: `sizes="(max-width: 600px) 480px, 800px"` is two entries
+// and the last one has no condition, so it always matches. An entry whose
+// length does not resolve is skipped rather than ending the list -- which is
+// also what makes `sizes="auto"` harmless here: `auto` is not a length, no
+// entry matches, and the caller falls back to the viewport. It is a lazy
+// loading hint and a print engine loads nothing lazily.
+//
+// A `calc()` GOES THROUGH THE SAME DOOR as a plain length, because
+// `abs-length` is what resolves both -- so `sizes="calc(100vw - 2em)"` costs
+// nothing extra here.
+func (d *Document) sizesValue(text string) int32 {
+	if strings.TrimSpace(text) == "" {
+		return -1
+	}
+	b := []byte(text)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	n := port.CellsLen(toks)
+	ctx := d.lengthContext()
+	prog, ops, stack := port.NewCells(), port.NewCells(), port.NewCells()
+	from := int32(0)
+	depth := 0
+	for i := int32(0); i <= n; i += 3 {
+		if i < n {
+			switch port.CellsAt(toks, i) {
+			case csstokens.CtFunction(), csstokens.CtLparen():
+				depth++
+				continue
+			case csstokens.CtRparen():
+				if depth > 0 {
+					depth--
+				}
+				continue
+			case csstokens.CtComma():
+				if depth > 0 {
+					continue
+				}
+			default:
+				continue
+			}
+		}
+		// THE SPLIT IS AT A TOP-LEVEL COMMA, and the depth is why: a
+		// `clamp(1px, 2vw, 3px)` holds two commas that separate nothing.
+		at := sizeStart(toks, from, i)
+		if at >= 0 && d.conditionMatches(b, toks, from, at) {
+			if cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, at, i) ==
+				cssvalues.EvLength() {
+				if v := cssvalues.MathValue(stack) / 64; v > 0 {
+					return v
+				}
+			}
+		}
+		from = i + 3
+	}
+	return -1
+}
+
+// sizeStart is where the `<source-size-value>` of one entry begins -- the
+// LAST component value in it -- or -1 when the entry ends in something that
+// cannot be one.
+//
+// BACKWARDS, because the condition in front of it is the variable-length
+// half: `(max-width: 600px) 480px` and `480px` are the same entry with and
+// without a condition, and only the end of it is in a fixed place.
+func sizeStart(toks *port.Cells, from, to int32) int32 {
+	i := to - 3
+	for i >= from {
+		k := port.CellsAt(toks, i)
+		// KIND 25 AND UP IS NOT A COMPONENT VALUE but a note the tokenizer
+		// left about the one in FRONT of it -- a dimension's unit, a
+		// number's integer flag, a hash's id flag -- so `400px` is three
+		// tokens and only the first of them is the value. It is the same
+		// test `declText` makes, and getting it wrong here answered "this
+		// entry ends in something that cannot be a size" for every plain
+		// length, which `calc()` then hid by ending in a `)`.
+		if k != csstokens.CtWhitespace() && k != csstokens.CtComment() &&
+			k < 25 {
+			break
+		}
+		i -= 3
+	}
+	if i < from {
+		return -1
+	}
+	switch port.CellsAt(toks, i) {
+	case csstokens.CtDimension(), csstokens.CtPercentage():
+		return i
+	case csstokens.CtRparen():
+		// A `)` IS EITHER A FUNCTION OR A CONDITION, and they are opposite
+		// answers: `calc(…)` is the size and `(max-width: 600px)` is the
+		// condition with no size after it.
+		depth := 0
+		for j := i; j >= from; j -= 3 {
+			switch port.CellsAt(toks, j) {
+			case csstokens.CtRparen():
+				depth++
+			case csstokens.CtLparen():
+				depth--
+				if depth == 0 {
+					return -1
+				}
+			case csstokens.CtFunction():
+				depth--
+				if depth == 0 {
+					return j
+				}
+			}
+		}
+		return -1
+	case csstokens.CtNumber():
+		// A BARE NUMBER IS NOT A LENGTH, and `sizes="0"` is the one place
+		// CSS would let it be -- `abs-length` answers `ev-number` for it
+		// and the caller refuses it there, so nothing is decided here.
+		return i
+	}
+	return -1
+}
+
+// conditionMatches is whether the media condition in front of a size
+// applies. An EMPTY one always does, which is what the last entry of a
+// `sizes` list is.
+func (d *Document) conditionMatches(b []byte, toks *port.Cells, from, to int32) bool {
+	start, end := int32(-1), int32(-1)
+	for i := from; i < to; i += 3 {
+		k := port.CellsAt(toks, i)
+		if k == csstokens.CtWhitespace() || k == csstokens.CtComment() {
+			continue
+		}
+		if start < 0 {
+			start = port.CellsAt(toks, i+1)
+		}
+		if e := port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2); e > end {
+			end = e
+		}
+	}
+	if start < 0 {
+		return true
+	}
+	return d.mediaMatches(string(b[start:end]))
 }
 
 // readsType is whether a `<source type>` names a picture this build reads.
@@ -759,13 +907,17 @@ func readsType(t string) bool {
 // reference to fetch, and how dense the picture it names is.
 func (d *Document) pickSource(el int32) (string, int32) {
 	one := srcset.SsOne()
-	text, fromSource := d.sourceSetFor(el)
+	text, sizes, fromSource := d.sourceSetFor(el)
 	src := strings.TrimSpace(d.attr(el, "src"))
 	if strings.TrimSpace(text) == "" {
 		if fromSource {
 			return "", one
 		}
 		return src, one
+	}
+	size := d.sourceSize()
+	if v := d.sizesValue(sizes); v > 0 {
+		size = v
 	}
 	out, work := port.NewCells(), port.NewCells()
 	b := []byte(text)
@@ -788,14 +940,13 @@ func (d *Document) pickSource(el int32) (string, int32) {
 		}
 		return src, one
 	}
-	i := srcset.SsPick(out, d.cfg.DevicePixelRatio, d.sourceSize())
+	i := srcset.SsPick(out, d.cfg.DevicePixelRatio, size)
 	if i < 0 {
 		return "", one
 	}
 	at := srcset.SsAt(out, i, srcset.SfUrlAt())
 	span := srcset.SsAt(out, i, srcset.SfUrlSpan())
-	return string(b[at : at+span]),
-		srcset.SsDensityOf(out, i, d.sourceSize())
+	return string(b[at : at+span]), srcset.SsDensityOf(out, i, size)
 }
 
 // hasOneTimes is HTML's test for whether `src` still belongs in the set: a

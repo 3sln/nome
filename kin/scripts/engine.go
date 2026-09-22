@@ -489,6 +489,65 @@ func main() {
 	check("a `<source>` after the `<img>` is not one",
 		fmt.Sprint(pcalls["https://example.org/i/wide.png"]), "0")
 
+	// --- `sizes`: what a `w` descriptor is really divided by
+	//
+	// THE VIEWPORT IS 800 CSS PIXELS, so `800w` is one times and `1600w`
+	// is two. A `sizes` of `400px` halves the width the picture will be
+	// drawn at, which DOUBLES every candidate's density -- so the same
+	// list answers differently.
+	scalls2 := map[string]int{}
+	cfgZ := nomeapi.NewConfig()
+	cfgZ.BaseURL = "https://example.org/i/"
+	cfgZ.Resolver("https", func(u string) resources.Outcome {
+		scalls2[u]++
+		return resources.Outcome{Kind: resources.Found, Bytes: onePNG(4, 4)}
+	})
+	engZ := nomeapi.New(cfgZ)
+	sized := func(sizes string) string {
+		scalls2 = map[string]int{}
+		attr := ""
+		if sizes != "" {
+			attr = ` sizes="` + sizes + `"`
+		}
+		dd := engZ.Expand(`<html><body><img id=t` + attr +
+			` srcset="small.png 400w, big.png 800w"></body></html>`)
+		dd.Resolve(engZ)
+		for _, u := range []string{"small.png", "big.png"} {
+			if scalls2["https://example.org/i/"+u] > 0 {
+				return u
+			}
+		}
+		return "none"
+	}
+	check("with no `sizes` the source size is the viewport",
+		sized(""), "big.png")
+	check("and a `sizes` that narrows it takes the smaller picture",
+		sized("400px"), "small.png")
+	// THE FIRST ENTRY WHOSE CONDITION MATCHES, and the last has none --
+	// which is the whole of the grammar. THE TWO ROWS MEASURE OPPOSITE
+	// HALVES and their numbers are chosen so that each one FAILS if its
+	// half is got wrong: the first entry here is the one that must be
+	// SKIPPED, so its width is the one that would answer differently.
+	check("a condition that does not match is skipped",
+		sized("(min-width: 5000px) 4000px, 400px"), "small.png")
+	check("and the first one that does is the one used",
+		sized("(min-width: 100px) 400px, 4000px"), "small.png")
+	// A `calc()` GOES THROUGH THE SAME DOOR as a plain length.
+	check("a `calc()` is a source size too",
+		sized("calc(100vw - 600px)"), "small.png")
+	// AND A COMMA INSIDE A FUNCTION SEPARATES NOTHING, which is what the
+	// depth is for: `clamp(…, …, …)` holds two of them. THE MIDDLE
+	// ARGUMENT IS THE TRAP -- a splitter with no depth would answer
+	// `50vw`, which is 400 and a different picture from the 1000 the
+	// clamp actually is.
+	check("a comma inside a function separates nothing",
+		sized("clamp(1000px, 50vw, 4000px)"), "big.png")
+	// `sizes="auto"` IS NOT A LENGTH, so no entry matches and the viewport
+	// is what is left -- which is the right answer for a print engine,
+	// because the attribute is a lazy-loading hint and nothing here loads
+	// lazily.
+	check("`sizes=auto` falls back to the viewport", sized("auto"), "big.png")
+
 	// --- a CSS image: the same phase and a different walk
 	//
 	// NOTHING IN THE DOM MENTIONS IT. `background-image: url(a.png)` is a

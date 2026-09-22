@@ -43,7 +43,8 @@ p { background-image: url(pic.png) }
 <div id=a class="x y"><p>hello <b>there</b></p><i>i</i><u>u</u>
 <img src=pic.png><img src=pic.png><img src=gone.png>
 <picture><source media="(min-width: 100px)" srcset="pic.png 2x">
-<img src=gone.png></picture></div>
+<img src=gone.png></picture>
+<img sizes="(min-width: 100px) 20px, 400px" srcset="pic.png 100w"></div>
 </body></html>
 HTML
 

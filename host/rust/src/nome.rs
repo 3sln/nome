@@ -881,6 +881,64 @@ fn clone_sheet(s: &Sheet) -> Sheet {
     }
 }
 
+/// Where the `<source-size-value>` of one entry begins — the LAST component
+/// value in it — or -1 when the entry ends in something that cannot be one.
+///
+/// BACKWARDS, because the condition in front of it is the variable-length
+/// half. AND KIND 25 AND UP IS NOT A COMPONENT VALUE but a note the
+/// tokenizer left about the one in front of it, so `400px` is three tokens
+/// and only the first is the value.
+fn size_start(toks: &mut port::Cells, from: i32, to: i32) -> i32 {
+    let mut i = to - 3;
+    while i >= from {
+        let k = port::cells_at(toks, i);
+        if k != csstokens::ct_whitespace() && k != csstokens::ct_comment()
+            && k < 25
+        {
+            break;
+        }
+        i -= 3;
+    }
+    if i < from {
+        return -1;
+    }
+    let k = port::cells_at(toks, i);
+    if k == csstokens::ct_dimension() || k == csstokens::ct_percentage() {
+        return i;
+    }
+    if k == csstokens::ct_number() {
+        // A BARE NUMBER IS NOT A LENGTH — `abs_length` answers a number for
+        // it and the caller refuses it there, so nothing is decided here.
+        return i;
+    }
+    if k == csstokens::ct_rparen() {
+        // A `)` IS EITHER A FUNCTION OR A CONDITION, and they are opposite
+        // answers: `calc(…)` is the size and `(max-width: 600px)` is the
+        // condition with no size after it.
+        let mut depth = 0;
+        let mut j = i;
+        while j >= from {
+            let kj = port::cells_at(toks, j);
+            if kj == csstokens::ct_rparen() {
+                depth += 1;
+            } else if kj == csstokens::ct_lparen() {
+                depth -= 1;
+                if depth == 0 {
+                    return -1;
+                }
+            } else if kj == csstokens::ct_function() {
+                depth -= 1;
+                if depth == 0 {
+                    return j;
+                }
+            }
+            j -= 3;
+        }
+        return -1;
+    }
+    -1
+}
+
 /// A length in image pixels as a length in CSS pixels, rounded to nearest.
 /// In sixty-four bits, because a picture's width times a million leaves an
 /// i32 at three thousand pixels across.
@@ -1403,9 +1461,9 @@ impl Document {
     /// The width a picture will be drawn at, in CSS pixels, which is what
     /// turns a `w` descriptor into a density.
     ///
-    /// THE VIEWPORT, BECAUSE `sizes` IS NOT READ YET — HTML's default source
-    /// size is `100vw`, so this is the right answer for every `<img>` that
-    /// does not carry one.
+    /// THE VIEWPORT IS THE DEFAULT AND `sizes` IS THE OVERRIDE — HTML's
+    /// default source size is `100vw`, so this is the right answer for
+    /// every `<img>` that carries no `sizes`.
     fn source_size(&mut self) -> i32 {
         let px = self.cfg.viewport_width / 64;
         if px <= 0 { 1 } else { px }
@@ -1418,10 +1476,10 @@ impl Document {
     /// the whole of what `<picture>` is. A `type` this build cannot read is
     /// how a page says "skip me", and the two types are the two readers
     /// `image_at` has.
-    fn source_set_for(&mut self, el: i32) -> (String, bool) {
+    fn source_set_for(&mut self, el: i32) -> (String, String, bool) {
         let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
         if p < 0 || self.tag_name(p) != "picture" {
-            return (self.attr(el, "srcset"), false);
+            return (self.attr(el, "srcset"), self.attr(el, "sizes"), false);
         }
         let mut c = dom::node_at(&mut self.nodes, p, dom::nf_first());
         while c >= 0 && c != el {
@@ -1435,19 +1493,113 @@ impl Document {
                     && (t.trim().is_empty() || reads_type(&t))
                     && (m.trim().is_empty() || self.media_matches(&m))
                 {
-                    return (ss, true);
+                    // AND THE `sizes` COMES WITH IT: it belongs to
+                    // whichever element provided the source set.
+                    let sizes = self.attr(c, "sizes");
+                    return (ss, sizes, true);
                 }
             }
             c = next;
         }
-        (self.attr(el, "srcset"), false)
+        (self.attr(el, "srcset"), self.attr(el, "sizes"), false)
+    }
+
+    /// HTML's `sizes` attribute as a width in CSS pixels, or -1 when it
+    /// names none.
+    ///
+    /// A LIST OF (CONDITION, LENGTH) AND THE FIRST MATCH WINS. An entry
+    /// whose length does not resolve is skipped rather than ending the list,
+    /// which is what makes `sizes="auto"` harmless: it is a lazy-loading
+    /// hint and a print engine loads nothing lazily.
+    fn sizes_value(&mut self, text: &str) -> i32 {
+        if text.trim().is_empty() {
+            return -1;
+        }
+        let b = text.as_bytes().to_vec();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &b);
+        let n = port::cells_len(&mut toks);
+        let mut ctx = self.length_context();
+        let mut prog = port::Cells::new();
+        let mut ops = port::Cells::new();
+        let mut stack = port::Cells::new();
+        let mut from = 0;
+        let mut depth = 0;
+        let mut i = 0;
+        while i <= n {
+            if i < n {
+                let k = port::cells_at(&mut toks, i);
+                if k == csstokens::ct_function() || k == csstokens::ct_lparen() {
+                    depth += 1;
+                    i += 3;
+                    continue;
+                }
+                if k == csstokens::ct_rparen() {
+                    if depth > 0 {
+                        depth -= 1;
+                    }
+                    i += 3;
+                    continue;
+                }
+                // THE SPLIT IS AT A TOP-LEVEL COMMA: a `clamp(1px, 2vw,
+                // 3px)` holds two commas that separate nothing.
+                if k != csstokens::ct_comma() || depth > 0 {
+                    i += 3;
+                    continue;
+                }
+            }
+            let at = size_start(&mut toks, from, i);
+            if at >= 0 && self.condition_matches(&b, &mut toks, from, at) {
+                let sort = cssvalues::abs_length(&mut prog, &mut ops,
+                                                 &mut stack, &mut ctx, &b,
+                                                 &mut toks, at, i);
+                if sort == cssvalues::ev_length() {
+                    let v = cssvalues::math_value(&mut stack) / 64;
+                    if v > 0 {
+                        return v;
+                    }
+                }
+            }
+            from = i + 3;
+            i += 3;
+        }
+        -1
+    }
+
+    /// Whether the media condition in front of a size applies. An EMPTY one
+    /// always does, which is what the last entry of a `sizes` list is.
+    fn condition_matches(&mut self, b: &[u8], toks: &mut port::Cells,
+                         from: i32, to: i32) -> bool {
+        let mut start: i32 = -1;
+        let mut end: i32 = -1;
+        let mut i = from;
+        while i < to {
+            let k = port::cells_at(toks, i);
+            if k != csstokens::ct_whitespace() && k != csstokens::ct_comment() {
+                if start < 0 {
+                    start = port::cells_at(toks, i + 1);
+                }
+                let e = port::cells_at(toks, i + 1)
+                    + port::cells_at(toks, i + 2);
+                if e > end {
+                    end = e;
+                }
+            }
+            i += 3;
+        }
+        if start < 0 {
+            return true;
+        }
+        let text = String::from_utf8_lossy(
+            &b[start as usize..end as usize]).to_string();
+        self.media_matches(&text)
     }
 
     /// HTML's "select an image source" for one `<img>`: which reference to
     /// fetch, and how dense the picture it names is.
     fn pick_source(&mut self, el: i32) -> (String, i32) {
         let one = srcset::ss_one();
-        let (text, from_source) = self.source_set_for(el);
+        let (text, sizes, from_source) = self.source_set_for(el);
         let src = self.attr(el, "src").trim().to_string();
         if text.trim().is_empty() {
             if from_source {
@@ -1455,7 +1607,11 @@ impl Document {
             }
             return (src, one);
         }
-        let size = self.source_size();
+        let mut size = self.source_size();
+        let named = self.sizes_value(&sizes);
+        if named > 0 {
+            size = named;
+        }
         let mut out = port::Cells::new();
         let mut work = port::Cells::new();
         let mut b = text.clone().into_bytes();
