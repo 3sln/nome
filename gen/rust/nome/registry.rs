@@ -115,6 +115,51 @@ pub fn register_at(mut reg: &mut crate::port::Cells, mut text: &mut crate::port:
     crate::port::cells_push(reg, tl);
     return row;
 }
+pub fn reg_union(mut reg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, other: &mut crate::port::Cells) -> i32 {
+    // Every name in `other` that `reg` does not already hold, added.
+    // Answers how many were.
+    // 
+    // SPEC 2.0.1: a document's registry comment is UNIONED with what
+    // the reading engine has registered, so a second pass carrying new
+    // expanders can still expand what the first could not -- and, the
+    // other way round, a tag the FIRST pass defined stays `:defined`
+    // for a stylesheet even where the reading engine has no expander
+    // for it. Absence is meaningful (`x-card:not(:defined)`), so the
+    // two lists have to be added rather than one replacing the other.
+    // 
+    // WHAT IS REGISTERED NOW WINS ON THE TOKEN, which is why a name
+    // already present is SKIPPED rather than re-registered: the
+    // staleness rule compares the recorded token against the
+    // registered one, and letting the record overwrite the
+    // registration would make every expansion look fresh.
+    // 
+    // THAT GUARD IS UNOBSERVABLE TODAY and the mutation says so: the
+    // only caller asks this for `:defined`, which reads names and
+    // never tokens, and the staleness comparison is handed the two
+    // registries SEPARATELY rather than a union of them. It is kept
+    // because the union is the obvious thing to reach for the day
+    // something else needs one, and a union that silently aged every
+    // expansion would be a bad thing to find then.
+    // 
+    // AND THE UNION IS NOT WHAT DECIDES WHETHER TO EXPAND. SPEC 2.0.1:
+    // where nothing is registered for a tag there is nothing to
+    // compare against, so the element is SKIPPED and the document is
+    // trusted -- a union feeding that decision would have nome claim
+    // to expand tags it holds no expander for.
+    let n: i32 = reg_count(other);
+    let mut r: i32 = 0;
+    let mut added: i32 = 0;
+    while r < n {
+        let nat: i32 = reg_at(other, r, gf_name());
+        let nlen: i32 = reg_at(other, r, gf_name_len());
+        if reg_find(reg, text, nat, nlen) < 0 {
+            register_at(reg, text, nat, nlen, reg_at(other, r, gf_token()), reg_at(other, r, gf_token_len()));
+            added += 1;
+        }
+        r += 1;
+    }
+    return added;
+}
 pub fn reg_find(reg: &mut crate::port::Cells, text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
     // The row a name is registered under, or -1. A linear walk: an
     // embedder registers a component vocabulary, which is tens of

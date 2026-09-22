@@ -10,7 +10,7 @@ doc.Value(el, "color")        // what the cascade decided
 text := doc.Marshal()         // SPEC §9.1's bundle
 ```
 
-`bb engine` exits non-zero on any failure. 118 checks.
+`bb engine` exits non-zero on any failure. 124 checks.
 
 ## The resolve phase
 
@@ -445,6 +445,50 @@ failed fetch answering bytes anyway. The fifth — not resolving a reference
 against the base — stayed green and was right to: it showed the resolution was
 being done *twice*, once here and once in `Get`, so the call here is gone and
 the registry owns rule 3 alone.
+
+## `:defined` and the registry comment
+
+| case | what it says |
+| --- | --- |
+| `a registered custom element is `:defined`` | |
+| `and one nothing registered is not` | absence is meaningful |
+| `a plain element is defined whatever is registered` | and presence is too |
+| `a tag the document records is `:defined` to an engine that has none` | the union |
+| `and one neither of them names is still not` | |
+| `two registry comments are refused, naming both` | not a silent first-wins |
+
+**The cascade used to be handed an empty registry.** Every custom element
+answered undefined however it was registered, so
+`x-card:not(:defined) { visibility: hidden }` hid a card the engine had just
+expanded — the exact opposite of what SPEC §2.0.1 calls the whole point of the
+idiom. Nothing gated it because nothing asked; the rows above are the asking.
+Putting the empty arena back reddens two of them.
+
+**The list is unioned with what the reading engine has registered**, and both
+halves matter in opposite directions. Without the engine's, a tag it
+registered and expanded reads undefined. Without the document's, a tag some
+earlier pass defined stops being defined when a second engine that has no
+expander for it reads the document — and since absence is meaningful, that is
+a visible change in rendering rather than a detail.
+
+**The union is not what decides whether to expand.** SPEC §2.0.1: where
+nothing is registered for a tag there is nothing to compare against, so the
+element is *skipped* and the document is trusted. A union feeding that
+decision would have nome claim to expand tags it holds no expander for, so the
+staleness comparison is handed the two registries separately.
+
+That is also why one guard inside `reg-union` cannot be killed: it skips a
+name already present so that a recorded token cannot overwrite a registered
+one, and the only caller asks for `:defined`, which reads names and never
+tokens. It is kept because a union is the obvious thing to reach for the day
+something else needs one, and a union that silently aged every expansion would
+be a bad thing to discover then.
+
+**Two registry comments is an error naming both.** `annot/count-registry` was
+written for this, with a comment saying so, and nothing called it — a
+first-wins rule would make such a document mean whichever comment was written
+earlier, silently. Two of them is two engines disagreeing about what the
+document was expanded under, and there is no answer to pick.
 
 ## What it does not cover
 

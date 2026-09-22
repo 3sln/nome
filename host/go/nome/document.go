@@ -25,6 +25,7 @@ import (
 	"nome/pngread"
 	"nome/port"
 	"nome/propname"
+	"nome/registry"
 	"nome/resources"
 	"nome/sheet"
 	"nome/shorthand"
@@ -265,6 +266,10 @@ func (e *Engine) Expand(source string) *Document {
 	}
 	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
+	// BEFORE ANYTHING READS ONE. A document with two registry comments has
+	// no single answer to what it was expanded under, so it is refused
+	// here rather than after a run that used the wrong one.
+	d.checkOneRegistry()
 
 	// EVERY ACQUISITION IS RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT
 	// ENDS IN AN ERROR -- SPEC §2.0.2. Deferred rather than called after
@@ -331,6 +336,62 @@ func (r *run) step(d *Document, el int32) {
 		[]byte(a.Children), []byte(a.State))
 }
 
+// recordedRegistry is what the document's own comment says it was expanded
+// under, or an empty registry when it says nothing.
+func (d *Document) recordedRegistry() *port.Cells {
+	was, tmp := port.NewCells(), port.NewCells()
+	rc := annot.FirstRegistry(d.Nodes, d.Text, d.Root)
+	if rc < 0 {
+		return was
+	}
+	at := annot.CommentAt(d.Nodes, rc)
+	span := annot.CommentLen(d.Nodes, rc)
+	annot.ReadRegistry(was, tmp, d.Text,
+		annot.PayloadAt(d.Text, at, span), annot.PayloadLen(span))
+	return was
+}
+
+// definedRegistry is what `:defined` is asked against: what this engine has
+// registered, UNIONED with what the document records (SPEC §2.0.1).
+//
+// BOTH HALVES MATTER AND IN OPPOSITE DIRECTIONS. Without the engine's, a tag
+// it registered and expanded still reads undefined. Without the document's, a
+// tag some earlier pass defined stops being defined when a second engine that
+// has no expander for it reads the document -- and absence is meaningful
+// here, so that is a visible change in rendering and not a detail.
+func (e *Engine) definedRegistry(d *Document) *port.Cells {
+	reg := e.registryFor(d)
+	registry.RegUnion(reg, d.Text, d.recordedRegistry())
+	return reg
+}
+
+// checkOneRegistry refuses a document carrying two registry comments,
+// NAMING BOTH -- SPEC §2.0.1, "rather than a silent first-wins".
+//
+// A first-wins rule would make such a document mean whichever comment was
+// written earlier, which is a thing no reader could see and no writer
+// intended: two of them is two engines disagreeing about what this document
+// was expanded under, and there is no answer to pick.
+func (d *Document) checkOneRegistry() {
+	if annot.CountRegistry(d.Nodes, d.Text, d.Root) <= 1 {
+		return
+	}
+	var found []string
+	for c := dom.FirstChild(d.Nodes, d.Root); c >= 0; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
+		if annot.RegistryComment(d.Nodes, d.Text, c) == 1 {
+			found = append(found, "<!--"+
+				d.text(annot.CommentAt(d.Nodes, c),
+					annot.CommentLen(d.Nodes, c))+"-->")
+		}
+	}
+	panic("this document carries " + strconv.Itoa(len(found)) +
+		" registry comments and a document may carry one: " +
+		strings.Join(found, " and ") +
+		". Two of them is two engines disagreeing about what the " +
+		"document was expanded under, and nome refuses rather than " +
+		"taking whichever was written first.")
+}
+
 // runFixpoint steps the driver until it says there is nothing waiting.
 func (e *Engine) runFixpoint(d *Document) {
 	if len(e.byName) == 0 {
@@ -340,13 +401,7 @@ func (e *Engine) runFixpoint(d *Document) {
 	// WHAT THE DOCUMENT SAYS IT WAS EXPANDED UNDER, read back out of the
 	// comment prepended above -- or out of one a previous run left, which
 	// is the case staleness exists for.
-	was, tmp := port.NewCells(), port.NewCells()
-	if rc := annot.FirstRegistry(d.Nodes, d.Text, d.Root); rc >= 0 {
-		at := annot.CommentAt(d.Nodes, rc)
-		span := annot.CommentLen(d.Nodes, rc)
-		annot.ReadRegistry(was, tmp, d.Text,
-			annot.PayloadAt(d.Text, at, span), annot.PayloadLen(span))
-	}
+	was := d.recordedRegistry()
 	state := port.NewCells()
 	expand.XdInit(state, d.Root)
 	r := &run{e: e, reg: reg, was: was, state: state}
@@ -1738,7 +1793,12 @@ func (e *Engine) cascade(d *Document) {
 		}
 	}
 	props := d.declaredProperties()
-	reg := port.NewCells()
+	// `:defined` READS THIS, and it used to read an EMPTY arena -- so
+	// every custom element answered undefined however it was registered,
+	// and `x-card:not(:defined)` matched a card the engine had just
+	// expanded. That is the exact opposite of what SPEC §2.0.1 calls the
+	// whole point of the idiom.
+	reg := e.definedRegistry(d)
 	for _, el := range d.Elements() {
 		cand := port.NewCells()
 		for i, s := range d.sheets {

@@ -116,6 +116,51 @@ public static class Registry {
         nome.Port.CellsPush(reg, tl);
         return row;
     }
+    public static int RegUnion(nome.Port.Cells reg, nome.Port.Cells text, nome.Port.Cells other) {
+        // Every name in `other` that `reg` does not already hold, added.
+        // Answers how many were.
+        // 
+        // SPEC 2.0.1: a document's registry comment is UNIONED with what
+        // the reading engine has registered, so a second pass carrying new
+        // expanders can still expand what the first could not -- and, the
+        // other way round, a tag the FIRST pass defined stays `:defined`
+        // for a stylesheet even where the reading engine has no expander
+        // for it. Absence is meaningful (`x-card:not(:defined)`), so the
+        // two lists have to be added rather than one replacing the other.
+        // 
+        // WHAT IS REGISTERED NOW WINS ON THE TOKEN, which is why a name
+        // already present is SKIPPED rather than re-registered: the
+        // staleness rule compares the recorded token against the
+        // registered one, and letting the record overwrite the
+        // registration would make every expansion look fresh.
+        // 
+        // THAT GUARD IS UNOBSERVABLE TODAY and the mutation says so: the
+        // only caller asks this for `:defined`, which reads names and
+        // never tokens, and the staleness comparison is handed the two
+        // registries SEPARATELY rather than a union of them. It is kept
+        // because the union is the obvious thing to reach for the day
+        // something else needs one, and a union that silently aged every
+        // expansion would be a bad thing to find then.
+        // 
+        // AND THE UNION IS NOT WHAT DECIDES WHETHER TO EXPAND. SPEC 2.0.1:
+        // where nothing is registered for a tag there is nothing to
+        // compare against, so the element is SKIPPED and the document is
+        // trusted -- a union feeding that decision would have nome claim
+        // to expand tags it holds no expander for.
+        int n = RegCount(other);
+        int r = 0;
+        int added = 0;
+        while (r < n) {
+            int nat = RegAt(other, r, GfName());
+            int nlen = RegAt(other, r, GfNameLen());
+            if (RegFind(reg, text, nat, nlen) < 0) {
+                RegisterAt(reg, text, nat, nlen, RegAt(other, r, GfToken()), RegAt(other, r, GfTokenLen()));
+                added += 1;
+            }
+            r += 1;
+        }
+        return added;
+    }
     public static int RegFind(nome.Port.Cells reg, nome.Port.Cells text, int at, int span) {
         // The row a name is registered under, or -1. A linear walk: an
         // embedder registers a component vocabulary, which is tens of

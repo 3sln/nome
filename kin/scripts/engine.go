@@ -1321,6 +1321,72 @@ func main() {
 	check("and the resolver saw the resolved URL",
 		fmt.Sprint(rcalls["https://example.org/a/data.txt"]), "1")
 
+	// --- `:defined` and the registry comment, SPEC §2.0.1.
+	//
+	// THE CASCADE USED TO BE HANDED AN EMPTY REGISTRY, so every custom
+	// element answered undefined however it was registered, and
+	// `x-card:not(:defined)` matched a card the engine had just expanded
+	// -- the exact opposite of what SPEC calls the whole point of the
+	// idiom. Nothing gated it, because nothing asked.
+	defSheet := `<style>x-card:not(:defined){color:red}` +
+		`x-card:defined{color:green}p{color:blue}</style>`
+	cfgD1 := nomeapi.NewConfig()
+	cfgD1.Expander("x-card", func(c *nomeapi.Context) nomeapi.Answer {
+		return nomeapi.Answer{Children: "card"}
+	})
+	engD1 := nomeapi.New(cfgD1)
+	d = engD1.Expand(`<html><head>` + defSheet + `</head><body>` +
+		`<x-card id=c></x-card><x-other id=o></x-other>` +
+		`<p id=p>hi</p></body></html>`)
+	check("a registered custom element is `:defined`",
+		d.Value(byID(d, "c"), "color"), "green")
+
+	cfgD2 := nomeapi.NewConfig()
+	cfgD2.Expander("x-nothing", func(c *nomeapi.Context) nomeapi.Answer {
+		return nomeapi.Answer{Children: "n"}
+	})
+	engD2 := nomeapi.New(cfgD2)
+	d = engD2.Expand(`<html><head>` + defSheet + `</head><body>` +
+		`<x-card id=c></x-card><p id=p>hi</p></body></html>`)
+	check("and one nothing registered is not",
+		d.Value(byID(d, "c"), "color"), "red")
+	// ABSENCE IS MEANINGFUL ONLY IF PRESENCE IS: an ordinary element is
+	// defined and always was, so this row is what stops the two above
+	// from passing on an engine that called everything undefined.
+	check("a plain element is defined whatever is registered",
+		d.Value(byID(d, "p"), "color"), "blue")
+
+	// THE LIST IS UNIONED WITH WHAT THE READING ENGINE HAS REGISTERED. A
+	// document some earlier pass expanded records what was defined then,
+	// and a second engine with no expander for the tag must still see it
+	// as defined -- absence is meaningful, so losing the record is a
+	// visible change in rendering.
+	engD3 := nomeapi.New(nomeapi.NewConfig())
+	d = engD3.Expand(`<!--nome:registry x-card--><html><head>` + defSheet +
+		`</head><body><x-card id=c></x-card>` +
+		`<x-other id=o></x-other></body></html>`)
+	check("a tag the document records is `:defined` to an engine that has none",
+		d.Value(byID(d, "c"), "color"), "green")
+	check("and one neither of them names is still not",
+		d.Value(byID(d, "o"), "color"), "canvastext")
+
+	// TWO REGISTRY COMMENTS IS AN ERROR NAMING BOTH, rather than a silent
+	// first-wins: two of them is two engines disagreeing about what the
+	// document was expanded under, and there is no answer to pick.
+	twoSaid := ""
+	func() {
+		defer func() {
+			if v := recover(); v != nil {
+				twoSaid = fmt.Sprint(v)
+			}
+		}()
+		engD3.Expand(`<!--nome:registry x-card-->` +
+			`<!--nome:registry x-tabs--><html><body>hi</body></html>`)
+	}()
+	check("two registry comments are refused, naming both",
+		fmt.Sprint(strings.Contains(twoSaid, "x-card"),
+			strings.Contains(twoSaid, "x-tabs")), "true true")
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
