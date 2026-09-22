@@ -52,13 +52,28 @@ def longhands(name):
 #         longhands whose names differ in exactly one word and that word is
 #         `start` in one and `end` in the other.
 #
-# Everything else is shape 0 and is not expanded generically: `border` is
-# three unordered components, `font` is a grammar, `grid` is several, and
-# `corner-top-shape` needs to know whether left or right comes first, which
-# is spec prose rather than anything in this file. Those are named in the
-# roadmap; getting them wrong silently is what this rule refuses to do.
-SH_NONE, SH_BOX, SH_PAIR = 0, 1, 2
+#   ANY   syntax `A || B || ...` and nothing else, with one operand per
+#         longhand. `||` is CSS Values' "one or more, in any order", so the
+#         components partition into contiguous runs, one per operand, and
+#         WHICH run goes to which longhand is a question about the
+#         longhands' own grammars rather than about position. The order
+#         emitted is the operand order, which is what a tie is broken by.
+#
+#         The operands name the longhands two ways and both are accepted:
+#         `<'column-rule-width'>` names one outright, and `<line-width>`
+#         names a TYPE, which is matched to the longhand whose name ends
+#         with the type's last word -- `<line-width>` to `border-top-width`,
+#         `<color>` to `border-top-color`. A bijection or nothing.
+#
+# Everything else is shape 0 and is not expanded generically: `font` is a
+# grammar, `grid` is several, `flex` has defaults that are not its longhands'
+# initial values, and `corner-top-shape` needs to know whether left or right
+# comes first, which is spec prose rather than anything in this file. Those
+# are named in the roadmap; getting them wrong silently is what this rule
+# refuses to do.
+SH_NONE, SH_BOX, SH_PAIR, SH_ANY = 0, 1, 2, 3
 SIDES = ["top", "right", "bottom", "left"]
+ANY_SYNTAX = re.compile(r"<'?[-a-zA-Z0-9]+'?>(?: \|\| <'?[-a-zA-Z0-9]+'?>)+$")
 
 
 def words(name):
@@ -102,6 +117,32 @@ def pair_order(name, kids):
     return [a, b] if x == "start" else [b, a]
 
 
+def any_order(name, kids):
+    syn = raw[name].get("syntax", "").strip()
+    if not ANY_SYNTAX.fullmatch(syn):
+        return None
+    ops = [o.strip()[1:-1] for o in syn.split("||")]
+    if len(ops) != len(kids):
+        return None
+    # Named outright: `<'column-rule-width'> || ...`
+    if all(o.startswith("'") for o in ops):
+        named = [o.strip("'") for o in ops]
+        return named if set(named) == set(kids) else None
+    # Or named by TYPE, matched on the last word: `<line-width>` is the
+    # longhand whose name ends `-width`.
+    if any(o.startswith("'") for o in ops):
+        return None
+    out, left = [], list(kids)
+    for o in ops:
+        tail = words(o)[-1]
+        hit = [k for k in left if words(k)[-1] == tail]
+        if len(hit) != 1:
+            return None
+        out.append(hit[0])
+        left.remove(hit[0])
+    return out
+
+
 def shape_of(name):
     kids = longhands(name)
     if not kids:
@@ -112,6 +153,9 @@ def shape_of(name):
     o = pair_order(name, kids)
     if o:
         return SH_PAIR, o
+    o = any_order(name, kids)
+    if o:
+        return SH_ANY, o
     return SH_NONE, kids
 
 
@@ -132,7 +176,7 @@ order = sorted(names)
 index = {n: i for i, n in enumerate(order)}
 
 blob, initials, rows, lh = [], [], [], []
-shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0}
+shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0}
 for n in order:
     v = raw[n]
     shape, kids = shape_of(n)
@@ -161,6 +205,10 @@ for i, n in enumerate(order):
     if shape == SH_PAIR:
         assert len(kids) == 2, (n, kids)
         assert len(set(kids)) == 2, (n, kids)
+    if shape == SH_ANY:
+        assert len(kids) == len(set(kids)), (n, kids)
+        assert set(kids) == set(longhands(n)), (n, kids)
+        assert 2 <= len(kids) <= 5, (n, kids)
 
 # Consistency, checked here rather than trusted: every longhand resolves, and
 # a shorthand's own longhands are not itself.
@@ -206,11 +254,15 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;; `shape` SAYS HOW A MULTI-VALUE SHORTHAND ASSIGNS TO THEM, and for a shape
 ;; that is not 0 the longhand list is in VALUE ORDER rather than mdn's:
 ;;
-;;   0  no generic rule -- `border`, `font`, `grid`, `corner-top-shape`
+;;   0  no generic rule -- `font`, `grid`, `flex`, `corner-top-shape`
 ;;   1  BOX, four longhands, the 1-to-4-value rule, top right bottom left
 ;;   2  PAIR, two longhands, one value for both or one each
+;;   3  ANY, `A || B || ...`: the components partition into contiguous runs,
+;;      one per longhand, in any order, and an omitted longhand takes its
+;;      initial value. WHICH run is which is decided by the longhands' own
+;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands and {shapes[SH_PAIR]} are pairs. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs and {shapes[SH_ANY]} are `||`. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

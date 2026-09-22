@@ -3118,8 +3118,8 @@ live with it.
 ### Cascade and resolve
 - [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
   computed values. `kin/cascade.kin`, `kin/layers.kin`, `kin/computed.kin`,
-  `kin/shorthand.kin`, `bb cascade` — 70 of 70, `bb computed` — 102 of 102,
-  `bb absolute` — 71 of 71.
+  `kin/shorthand.kin`, `bb cascade` — 70 of 70, `bb computed` — 117 of 117,
+  `bb absolute` — 82 of 82.
   - [x] **A candidate arena, and one forward pass rather than a sort.** Every
     applying declaration is appended as a five-cell row
     `(prop, sheet, decl, rank, spec)` and `cc-winner` walks it once. A sort
@@ -3196,7 +3196,7 @@ live with it.
     and a host reusing one set of arenas would otherwise re-run the previous
     sheet's jobs against the new sheet's tokens.
   - [~] **Inheritance and the SPECIFIED value.** `kin/computed.kin`,
-    `bb computed`, `test/computed/` — 102 of 102. The cascade names a winning
+    `bb computed`, `test/computed/` — 117 of 117. The cascade names a winning
     declaration; §7 turns that into a specified value, and it is one walk
     with a two-part state — which element, and which origin to look below.
     See D202, D203, D204.
@@ -3221,7 +3221,7 @@ live with it.
       origin", and that sentence is the implementation: the walk gained a
       SECOND CEILING, on the layer rather than on the origin, and the two
       moves are the same move. `cv-unresolved` is gone — nothing answers
-      it any more. `bb computed` — **102 of 102**, nine new rows.
+      it any more. `bb computed` — **117 of 117**, nine new rows.
       - **A LAYER IS NOT A NUMBER THE CASCADE KEEPS.** It is the bottom
         thousand of the RANK, so "the winner of one layer" is the winner
         of one rank, and the style arena keeps a third kind of row — one
@@ -3238,8 +3238,8 @@ live with it.
         plausible shortcut, and what the code did before — turns six of
         the nine red and leaves the three that genuinely are a `revert`;
         answering it as `unset` turns eight red.
-    - [~] **The COMPUTED value.** `bb absolute`, `test/absolute/` — 71 of
-      71, and **the first gate that goes end to end**: a document and
+    - [~] **The COMPUTED value.** `bb absolute`, `test/absolute/` — 82 of
+      82, and **the first gate that goes end to end**: a document and
       stylesheets in, a number of pixels out. See D208, D209.
       - [x] **`cssvalues/ctx-fill`**, which derives the three font-relative
         units CSS Values 4 gives a stated fallback for — `ex` and `ch` are
@@ -3259,7 +3259,7 @@ live with it.
         `xx-small` through `xxx-large`. `cssvalues/abs-font-size`, asked
         before `abs-length` and answering -1 for everything that is not one
         of the ten — so the fall-through IS the other case. `bb absolute`
-        — **71 of 71**, fourteen new rows.
+        — **82 of 82**, fourteen new rows.
         - **THE DECISION THIS LINE ASKED FOR WAS: TYPE IT.** mdn/data and
           webref both publish the GRAMMAR — that `<absolute-size>` is one
           of eight words — and neither publishes what the eight words
@@ -3286,7 +3286,7 @@ live with it.
         vendored WPT rows, 9 of which pass; the other 29 are waiting on the
         math layer's missing sorts, named under P2.11. See D210.
       - [x] **Keyword and colour computed values joined to `bb absolute`.**
-        `bb absolute` — **71 of 71**, eleven new rows. A keyword computes
+        `bb absolute` — **82 of 82**, eleven new rows. A keyword computes
         to itself, a colour goes through `parse-color-range` with THE
         ELEMENT'S OWN CONTEXT, and `?initial` became the property table's
         actual initial value — `height` is `auto` and `color` is
@@ -3311,7 +3311,7 @@ live with it.
         values", so it computes to ITSELF and is resolved at used-value
         time. Color 3 made the computed value the computed `color`, which
         would freeze an ancestor's colour into an inheriting child.
-        `values/which-wide-on`. `bb absolute` — **71 of 71**, four rows.
+        `values/which-wide-on`. `bb absolute` — **82 of 82**, four rows.
         - **ON `color` ITSELF IT IS `inherit`**, which BOTH specs say and
           which is the one case they agree on: `currentcolor` is the value
           of `color` on the same element, so on `color` it would be a
@@ -3342,22 +3342,56 @@ live with it.
         `inset`. `properties.py` derives the order from a stated, asserted
         rule and emits it in value order for recognised shapes; reading
         mdn's array instead turns 13 assertions red. See D205.
-      - [ ] **The irregular shorthands**, shape 0 and left alone: `border`
-        and the other `||` triples, `font`, `grid` and `grid-template`,
-        `background` and `mask` (comma-separated layers), `flex`,
-        `border-radius` (the `/` form), `grid-area` / `grid-row` /
-        `grid-column`, `columns`, `container`, `offset`, `list-style`,
-        `text-decoration`, `caret`, `outline`, `column-rule`, and the
-        `corner-*-shape` pairs whose left/right order is spec prose. Each
-        wants a per-property expander; a shorthand left unexpanded is a
-        MISSING style rather than a wrong one, which is the right way round.
+      - [~] **The irregular shorthands**, shape 0 and left alone. A
+        shorthand left unexpanded is a MISSING style rather than a wrong
+        one, which is the right way round.
+        - [x] **THE `||` FAMILY, AND IT NEEDED NO PER-PROPERTY EXPANDER.**
+          Eleven shorthands — `border`, the four `border-<side>`s,
+          `caret`, `column-rule`, `flex-flow`, `list-style`, `outline`,
+          `text-emphasis` — whose whole grammar is `A || B || ...`, one
+          operand per longhand. `bb computed` — **117 of 117**, fifteen
+          new assertions.
+          - **WHICH COMPONENT IS WHOSE IS A QUESTION ABOUT THE LONGHANDS'
+            OWN GRAMMARS**, and `nome.values` had already compiled those
+            and could already answer it: `match-node` replaces a SET of
+            input positions with the set reachable from it, so starting
+            it somewhere other than nought asks "how far can
+            `border-style` get from here". `nome.shorthand` searches the
+            orderings and the matcher decides each one — there is no
+            second opinion about what a `<line-style>` is.
+          - **AN OMITTED LONGHAND IS A DECLARATION, NOT AN ABSENCE**,
+            because `border: solid` has to BEAT an earlier
+            `border-width: 5px`. It carries an EMPTY VALUE RANGE, which
+            `values/decl-wide` reads as `initial` — and the same empty
+            range is INVALID to the validity pass, which does not
+            conflict because the two run in that order.
+          - **AN AMBIGUOUS VALUE IS LEFT ALONE.** `list-style: none` is
+            two readings that differ in what the OTHER longhand gets, so
+            `solve` counts the partitions and expands only when there is
+            exactly one. Taking the first instead turns a row red.
+        - [ ] **`list-style: none`**, whose sentence css-lists has and the
+          generic `||` rule does not: `none` is both a `<'list-style-type'>`
+          and a `<'list-style-image'>`, and the spec says which. A
+          per-property expander, and the first one.
+        - [ ] **`text-decoration`**, which mdn gives four `||` operands and
+          three longhands — it does not list `text-decoration-thickness`.
+          The rule refuses a count mismatch rather than guessing, so this
+          wants either a newer data file or the longhand named here.
+        - [ ] **The rest**: `font`, `grid` and `grid-template`,
+          `background` and `mask` (comma-separated layers), `flex` (whose
+          omitted defaults are NOT its longhands' initial values),
+          `border-radius` (the `/` form), `grid-area` / `grid-row` /
+          `grid-column`, `columns`, `container`, `offset`, `border-image`
+          and `mask-border`, and the `corner-*-shape` pairs whose
+          left/right order is spec prose. Each wants a per-property
+          expander.
     - [ ] **An index on the style arena.** `sv-find` is a scan over three
       keys, which is fine for a corpus and is not fine for a document. It can
       be added without any caller noticing.
   - [ ] **Transitions and animations as origins.** Named here so the rank's
     origin field is known to be short, not because nome runs either.
 - [~] **P2.18 — Custom properties** and substitution. `kin/custom.kin`,
-  covered by `bb computed` — 102 of 102. See D214, D215.
+  covered by `bb computed` — 117 of 117. See D214, D215.
   - [x] **A custom property cascades BY NAME.** `propname/property-row`
     answers -1 for a name with no row, which is right for `colr` and wrong
     for `--a`: every custom property would share the key -1. The names are
@@ -6006,6 +6040,7 @@ would rather kin stayed still).
 | [ ] | D472 | THE `font-size` KEYWORD TABLE IS TYPED, BECAUSE NOBODY PUBLISHES IT | The line asked for "either a source to generate from or an explicit decision to type it", and the answer is the second, for a reason worth writing down: mdn/data and w3c/webref both publish the GRAMMAR -- that `<absolute-size>` is one of eight words -- and NEITHER publishes what the eight words mean. The scaling factors live in CSS Fonts 4 §3.1's own table and in no machine-readable file nome vendors or could vendor. So there is nothing to generate from, and eight rationals with a corpus row apiece is a table nobody has to maintain: 3/5, 3/4, 8/9, 1, 6/5, 3/2, 2 and 3 of the user's medium size, with `larger` and `smaller` at 6/5 and 5/6 of the PARENT. AND THE SPEC'S FACTORS ARE NOT WHAT A BROWSER ANSWERS, which is the part that had to be decided rather than looked up: every engine carries its own integer table instead -- 13px for `small` at a medium of 16, where 8/9 is 14.22px -- and §3.1 says in as many words that a user agent MAY compute differently, to accommodate a minimum font size. So the browsers are CHOOSING and the spec is STATING, which is exactly D375's rule, and what is implemented is the stated table. A print engine has no minimum font size to accommodate and no reason to diverge deterministically. THE SPELLING IS FIVE WORDS AND NOT TEN: eight of the ten keywords are a base word behind a count of `x`s, so `fs-keyword-id` counts the `x`s, steps the hyphen, and matches `small`, `large` or `medium` -- and the count is also what refuses `xxx-small` and `x-medium`, which are not keywords and get no rule of their own. Code point by code point through `name-cp`, so `\78 -large` is `x-large`, the same door `none` and `currentcolor` go through. Mutating `larger` and `smaller` to scale against medium rather than the parent turns two rows red |
 | [ ] | D473 | THE END-TO-END GATE LEARNED TO SAY THINGS THAT ARE NOT LENGTHS, AND THE POINT WAS THE CONTEXT | `bb absolute` printed `?no length` for every computed value that was not a number of pixels, which meant the colour path -- which existed and was green -- was gated only by `bb color`, and `bb color` asks the value layer about a BARE STRING at a fixed sixteen-pixel context. That is the gap: only a document has an element with a font size of its own, so only end to end can the context a colour resolves against be WRONG. Two rows are the whole argument -- `color: rgb(calc(sign(1em - 10px) * 255), 0, 0)` is red under `font-size: 20px` and black under `font-size: 5px`, the same declaration answering differently because the element it was written on is different. A keyword computes to itself (`display: block` is `block`), `initial` now prints what the 495-row property table spells rather than a placeholder saying there was one (`height` is `auto`, `color` is `canvastext`), and `revert` on a keyword property ties the cascade's own machinery to the end-to-end path. THE SERIALISER MOVED TO A SHARED FILE, `kin/scripts/valuefmt.go`, which `bb color`, `bb computed` and `bb absolute` all compile: every rule about how a colour is written -- six significant digits, `none` for a missing component, the `/ a` that disappears at an alpha of one -- lives there once, because two copies would be a difference in the HARNESS able to look like a difference in the ENGINE. AND THE WIDENING IS OF WHAT THE GATE CAN SAY, NOT OF WHAT IT WILL ACCEPT: the keyword case takes one IDENT token and nothing else, so `10px 20px` does not become text and a row cannot pass by echoing what was written; anything else is still `?no length`. Eleven rows, 66 of 66 |
 | [ ] | D474 | `currentcolor` FOLLOWS COLOR 4, AND THE VENDORED SPEC DATA SETTLED IT | The line said the two specs describe the computed value differently and that picking by guess was not on. It did not need a guess: `test/props/webref/css-color.json` carries css-color-4's own prose for the keyword -- "the keyword currentcolor represents value of the color property on the same element ... ITS USED VALUE IS DETERMINED BY RESOLVING COLOR VALUES" -- which is Color 4's rule in the spec's own words. So it computes to ITSELF and is resolved at used-value time, where Color 3 made the computed value the computed `color`. The difference is observable and is which colour an inheriting child resolves: with `#a { color: red; caret-color: currentcolor }` over a child whose `color` is blue, Color 3 freezes the parent's red into the child and Color 4 keeps the keyword, so the child resolves its own blue. ON `color` ITSELF BOTH SPECS AGREE and the reason is that the keyword is the value of `color` on the same element, which on `color` would be a definition of itself -- so it is treated as `color: inherit`. That is answered as `wk-inherit` in `values/which-wide-on` rather than carried as a sixth keyword code, which is the same sentence said once: the specified-value walk already knows what `inherit` does and does not learn a rule it could then get wrong. THE THREE WPT ROWS STAY DEFERRED IN `test/color4` AND THAT IS THE ANSWER RATHER THAN THE LACK OF ONE: the value layer has no document, and the rows are about a CONTAINER -- `#container { color: rgb(255, 0, 0) }` with the row asking what `currentcolor` computes to on the target. Resolving them in the colour harness would mean the HARNESS applying the cascade rule and the engine proving nothing, so the row is transcribed into `test/absolute`, where there is a document, and the deferral's reason now names where it went. Mutating the property test off turns two rows red |
+| [ ] | D475 | THE `||` SHORTHANDS NEEDED NO PER-PROPERTY EXPANDER, BECAUSE THE MATCHER ALREADY DECIDES WHICH COMPONENT IS WHOSE | The line listed `border` among the irregular shorthands that each want an expander of their own, and eleven of them did not. `A || B || ...` is CSS Values' "one or more, in any order", so the components partition into CONTIGUOUS RUNS, one per longhand, and the only hard question is which run belongs to which longhand -- which is a question about THE LONGHANDS' OWN GRAMMARS, and `nome.values` had already compiled those. `match-node` replaces a SET of input positions with the set reachable from it, so starting it at a position other than nought asks "how far can `border-style` get from here", and that is the entire rule: `nome.shorthand` searches the orderings and the matcher decides each one. There is no second opinion anywhere about what a `<line-style>` is, which is the property worth having -- a per-property expander would have been a second one. `properties.py` derives the shape from the syntax, accepting operands that name a longhand outright (`<'column-rule-width'>`) and operands that name a TYPE matched on its last word (`<line-width>` to `border-top-width`), a bijection or nothing. AN OMITTED LONGHAND IS A DECLARATION AND NOT AN ABSENCE, which is the part that needed a representation: `border: solid` must BEAT an earlier `border-width: 5px` rather than leave it standing, and the longhand it supplies has no text anywhere in the stylesheet to point at. It carries an EMPTY VALUE RANGE, and `values/decl-wide` reads a range of nothing as `initial`. That collides with a real case and the collision is resolved by ORDER rather than by a second sentinel: `scrollbar-gutter:` with nothing after it is a declaration an author can write and WPT asks about, and the validity pass calls it invalid -- and the expansion that makes empty ranges runs after that pass has pruned, so no declaration is ever read both ways. A shorthand whose own value is an empty range spreads it to every longhand whatever the shape, which is what makes `border: solid` reach the four sides through `border-width`. AND AN AMBIGUOUS VALUE IS LEFT ALONE: `none` is a `<'list-style-type'>` and a `<'list-style-image'>` and the two readings differ in what the OTHER longhand gets, so `solve` COUNTS the partitions rather than stopping at the first and expands only when there is exactly one -- css-lists has a sentence about `list-style: none` that a generic rule does not, and it is now an item of its own. Mutations: taking the first partition turns one row red, skipping the omitted longhands turns two |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
 | [ ] | D243 | 6.4's MAPPING IS A TABLE AND NOT A SET OF RULES, and 6.3's prose is the trap that proves it | The prose says the line-relative "top" usually corresponds to the block-start side but not always: in Mongolian typesetting, and so by default in `vertical-lr`, it corresponds to the block-END side. A careful reader stops there and writes the rule -- and the table then says `vertical-lr`'s `over` is `right`, its block-end side, while `sideways-lr`'s is `left`, its block-START side, though the prose reads exactly the same way for both. A rule derived from 6.3 gets one of the two wrong whichever way it is written. So the mapping is generated from the vendored spec, ten terms over five modes and two directions, and the mutation that makes `vertical-lr`'s `over` agree with its `block-start` -- which is what the prose alone gives -- turns four rows red. THE COLSPANS CARRY THE MEANING: a row whose answer does not vary across a mode's two directions writes one cell spanning both, so reading the cells in order without expanding them gives `block-start` three answers for four modes. And the markup has no closing tags, HTML making `</td>` optional, so a cell runs to the next cell's start tag |

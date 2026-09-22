@@ -118,32 +118,14 @@ func (b built) text(from, to int32) string {
 	return strings.TrimSpace(string(b.src[start:end]))
 }
 
-// wide is which CSS-wide keyword the declaration's value is, or -1. Decoded
-// here, once, because `nome.computed` stores it rather than re-reading bytes.
+// wide is which CSS-wide keyword the declaration's value is, or -1. Asked
+// of `nome.values` rather than decoded here, because the empty value range a
+// shorthand's omitted component carries is `initial` and four hosts should
+// not each have to know that.
 func (b built) wide(d int32) int32 {
-	from := sheet.DeclAt(b.decls, d, sheet.DfValue())
-	to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
-	if from >= to {
-		return -1
-	}
-	// The first non-whitespace, non-comment token, and only if it is the only
-	// one -- `inherit red` is not a wide keyword, it is invalid.
-	var first int32 = -1
-	count := 0
-	for i := from; i < to; i += 3 {
-		k := port.CellsAt(b.toks, i)
-		if k == csstokens.CtWhitespace() || k == csstokens.CtComment() {
-			continue
-		}
-		if first < 0 {
-			first = i
-		}
-		count++
-	}
-	if first < 0 || count != 1 {
-		return -1
-	}
-	return values.WhichWideOn(b.src, b.toks, first,
+	return values.DeclWide(b.src, b.toks,
+		sheet.DeclAt(b.decls, d, sheet.DfValue()),
+		sheet.DeclAt(b.decls, d, sheet.DfValueEnd()),
 		sheet.DeclAt(b.decls, d, sheet.DfProp()), colorRow())
 }
 
@@ -206,7 +188,10 @@ func main() {
 			// anything is collected. After the validity pass, so that an
 			// invalid `margin` is dropped rather than spread over four
 			// longhands.
-			shorthand.ShExpand(b.rules, b.decls, port.NewCells(), b.toks)
+			shorthand.ShExpand(b.rules, b.decls, port.NewCells(), b.toks,
+				b.src, port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells())
 			b.applies = mark(b, cs.Vw, cs.Vh)
 			o := originOf(s.Origin)
 			if lys[o] == nil {

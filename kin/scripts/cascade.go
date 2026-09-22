@@ -161,7 +161,10 @@ func main() {
 			// anything is collected. After the validity pass, so that an
 			// invalid `margin` is dropped rather than spread over four
 			// longhands.
-			shorthand.ShExpand(b.rules, b.decls, port.NewCells(), b.toks)
+			shorthand.ShExpand(b.rules, b.decls, port.NewCells(), b.toks,
+				b.src, port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells())
 			b.applies = mark(b, cs.Vw, cs.Vh)
 			o := originOf(s.Origin)
 			if lys[o] == nil {

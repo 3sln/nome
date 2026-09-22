@@ -122,6 +122,11 @@
 (defn ^:pub ^I32 sh-none [] (return 0))
 (defn ^:pub ^I32 sh-box [] (return 1))
 (defn ^:pub ^I32 sh-pair [] (return 2))
+;; `A || B || ...`: the components partition into contiguous runs, one per
+;; longhand, in any order, and a longhand with no run takes its initial value.
+;; WHICH run is which is a question about the longhands' own grammars, so the
+;; order here is only what a tie is broken by -- see `nome.shorthand`.
+(defn ^:pub ^I32 sh-any [] (return 3))
 
 (defn ^:pub ^I32 shape-of [^I32 row]
   (comment "Which generic expansion rule this shorthand follows, or `sh-none`")

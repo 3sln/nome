@@ -148,7 +148,50 @@ being a declaration at all.
 | `and two values one each` | `gap: 1px 2px` |
 | `a pair whose syntax names its longhands` | `place-items`, whose order the syntax states outright |
 | `inset is a box shorthand over four differently named longhands` | the order comes from the names, and `inset`'s are `top` / `right` / `bottom` / `left` |
-| `a shorthand with no generic shape is left alone` | `border` keeps its declaration and nothing downstream sees it — a missing style, not a wrong one |
+| `a shorthand with no generic shape is left alone` | `flex` keeps its declaration and nothing downstream sees it — a missing style, not a wrong one |
+
+## `||`, where the grammar decides which component is whose
+
+`border-top: 1px solid red` is three components in **any order**, and which
+one belongs to which longhand is not a question about position. It is a
+question about the longhands' own grammars — and `nome.values` has already
+compiled those and can already answer it: `match-node` replaces a *set* of
+input positions with the set reachable from it, so starting it somewhere other
+than nought asks "how far can `border-top-style` get from here". That is the
+whole of the rule, and there is no second opinion anywhere about what a
+`<line-style>` is.
+
+| case | what it says |
+| --- | --- |
+| `a ||` shorthand hands each component to the longhand that takes it` | `border-top: 1px solid red` |
+| `and the order the components were written in does not matter` | `border-top: red solid 1px` is the same three declarations |
+| `an omitted component is the longhand's initial value` | `border-top: solid` sets the colour to `currentcolor` |
+| `which beats an EARLIER longhand rather than leaving it standing` | the point of the previous row: `border-top-width: 5px; border-top: solid` is `medium` |
+| `and loses to a LATER one` | and the other side of it |
+| `a ||` shorthand of shorthands reaches the sides` | `border: 2px dashed` — `border-width` is itself a box shorthand |
+| `an ambiguous ||` value is left alone` | `list-style: none` |
+
+**An omitted longhand is a declaration, not an absence**, and that is the row
+that earns the empty value range. `border-top: solid` has to *beat* an earlier
+`border-top-width: 5px` rather than leave it standing, which is the one thing
+a shorthand is defined to do — so the omitted longhands become declarations
+whose value is a range of nothing, and `values/decl-wide` reads a range of
+nothing as `initial`. Skipping them instead turns two rows red.
+
+**An empty value range is `initial` to the cascade and *invalid* to the
+validity pass**, and those do not conflict because of the order the two run
+in: `scrollbar-gutter:` with nothing after it is a declaration an author can
+write, WPT asks about it, and it is invalid — and the expansion that makes
+empty ranges runs after that pass has pruned. No declaration is ever read both
+ways.
+
+**An ambiguous value is left alone.** `none` is a `<'list-style-type'>` and it
+is a `<'list-style-image'>`, and the two readings differ in what the *other*
+longhand gets, so there is no answer to pick: `solve` counts the partitions
+rather than stopping at the first, and expands only when there is exactly one.
+Taking the first instead turns that row red. css-lists has a sentence about
+`list-style: none` that this generic rule does not have; until a per-property
+expander says it, the declaration stays a shorthand nobody asks about.
 
 **Where the longhands land is the whole difficulty**, and three rows are about
 nothing else: `a longhand after a shorthand wins`,

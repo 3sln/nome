@@ -586,7 +586,11 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
     custom::cp_scan(&mut d.cnames, &mut d.ctext, &mut s.decls, &mut s.rules,
                     src, &mut s.toks);
     shorthand::sh_expand(&mut s.rules, &mut s.decls,
-                         &mut port::Cells::new(), &mut s.toks);
+                         &mut port::Cells::new(), &mut s.toks, src,
+                         &mut port::Cells::new(), &mut port::Cells::new(),
+                         &mut port::Cells::new(), &mut port::Cells::new(),
+                         &mut port::Cells::new(), &mut port::Cells::new(),
+                         &mut port::Cells::new(), &mut port::Cells::new());
     let mut medium = d.medium();
     let mut lctx = d.length_context();
     conds::cd_mark(
@@ -732,23 +736,8 @@ fn wide_of(d: &mut Document, which: i32, decl: i32) -> i32 {
     let s = &mut d.sheets[which as usize];
     let from = sheet::decl_at(&mut s.decls, decl, sheet::df_value());
     let to = sheet::decl_at(&mut s.decls, decl, sheet::df_value_end());
-    let (mut first, mut count) = (-1, 0);
-    let mut i = from;
-    while i < to {
-        let k = port::cells_at(&mut s.toks, i);
-        if k != csstokens::ct_whitespace() && k != csstokens::ct_comment() {
-            if first < 0 {
-                first = i;
-            }
-            count += 1;
-        }
-        i += 3;
-    }
-    if first < 0 || count != 1 {
-        return -1;
-    }
     let prop = sheet::decl_at(&mut s.decls, decl, sheet::df_prop());
-    values::which_wide_on(&mut s.src, &mut s.toks, first, prop, color_row())
+    values::decl_wide(&mut s.src, &mut s.toks, from, to, prop, color_row())
 }
 
 /// The `color` property's row in the property table, which is the one

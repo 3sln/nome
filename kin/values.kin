@@ -533,6 +533,51 @@
         (return (wk-inherit))))
     (return -1)))
 
+(defn ^:pub ^I32 decl-wide [^Blob b ^Cells toks ^I32 from ^I32 to ^I32 prop
+                            ^I32 color-prop]
+  (comment "WHICH CSS-wide keyword one declaration's whole value is, or -1")
+  (comment "for an ordinary value. The cascade stores the answer once, when")
+  (comment "the row is added, so this is the only place that reads the bytes")
+  (comment "for it -- and having it here rather than in each host is what")
+  (comment "keeps four hosts from decoding it four ways.")
+  (comment "")
+  (comment "AN EMPTY VALUE RANGE IS `initial`. A shorthand's omitted")
+  (comment "components take their")
+  (comment "longhands' initial values -- `border: solid` sets")
+  (comment "`border-width` to `medium` -- and those longhands become")
+  (comment "declarations with no text anywhere in the stylesheet to point")
+  (comment "at. A range of NOTHING is what they carry, and it has to mean")
+  (comment "`initial` rather than meaning nothing: a shorthand that left")
+  (comment "them out would let an earlier `border-width: 5px` win, which is")
+  (comment "the one thing a shorthand is defined not to do.")
+  (comment "")
+  (comment "AND `check-value` READS THE SAME RANGE AS INVALID, which is not")
+  (comment "a contradiction but an ORDER: `scrollbar-gutter:` with nothing")
+  (comment "after it is a declaration an author can write and the validity")
+  (comment "pass drops it, and the expansion that makes these runs after")
+  (comment "that pass has pruned. No declaration is ever read both ways.")
+  (comment "")
+  (comment "ONE NON-WHITESPACE TOKEN, AND ONLY ONE: `inherit red` is not a")
+  (comment "wide keyword, it is an invalid declaration.")
+  (if (>= from to)
+    (return (wk-initial)))
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 first -1
+        ^:mut ^I32 count 0]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (do (if (< first 0)
+                      (set first i))
+                    (set count (+ count 1))))))
+          (set i (+ i 3))))
+    (if (< first 0)
+      (return -1))
+    (if (!= count 1)
+      (return -1))
+    (return (which-wide-on b toks first prop color-prop))))
+
 (defn ^I32 name-is [^Blob b ^Cells toks ^I32 t ^I32 off ^I32 size]
   (comment "A token's name against a span of the grammar's name blob,")
   (comment "decoded on the token's side -- a keyword in a stylesheet may be")
@@ -1248,6 +1293,24 @@
           (set j (+ j 3))))
     (return 0)))
 
+(defn ^:pub ^I32 math-context [^:mut ^Cells mctx]
+  (comment "The math layer's context a GRAMMAR is asked against: all zero,")
+  (comment "with a percentage RESOLVABLE so that `calc(20% + 10px)` has a")
+  (comment "TYPE -- which is the only thing a grammar ever asks of a math")
+  (comment "function. It is not an element's context and must not be")
+  (comment "mistaken for one; `cssvalues/ctx-fill` builds those.")
+  (comment "")
+  (comment "PUBLIC BECAUSE `nome.shorthand` ASKS THE MATCHER TOO, and a")
+  (comment "second place filling this by hand is a second place to fill it")
+  (comment "differently.")
+  (cells-drop mctx 0)
+  (let [^:mut ^I32 c 0]
+    (while (< c (ctx-size))
+      (do (cells-push mctx 0)
+          (set c (+ c 1)))))
+  (cells-set mctx (cx-basis-ok) 1)
+  (return 0))
+
 (defn ^:pub ^I32 check-value [^:mut ^Cells work ^:mut ^Cells accs
                               ^:mut ^Cells vals ^:mut ^Cells flags
                               ^:mut ^Cells mprog ^:mut ^Cells mops
@@ -1262,18 +1325,20 @@
   (comment "the engine cannot make.")
   (if (< row 0)
     (return (vr-unknown)))
+  (comment "AN EMPTY VALUE IS INVALID HERE AND MEANS `initial` TO THE")
+  (comment "CASCADE, and those are not in conflict because of the ORDER the")
+  (comment "two run in. `scrollbar-gutter:` with nothing after it is a")
+  (comment "declaration an author can write and WPT asks about, and it is")
+  (comment "invalid -- which is the answer the walk below already gives,")
+  (comment "since `values-of` counts none. `decl-wide` reads the same empty")
+  (comment "range as `initial`, because that is what a shorthand's omitted")
+  (comment "component carries; and a shorthand is expanded AFTER this pass")
+  (comment "has run and pruned, so no declaration is ever read both ways.")
   (if (== (has-var b toks from to) 1)
     (return (vr-unknown)))
   (cells-drop flags 0)
   (cells-push flags 0)
-  ;; The math layer's context, filled once: a percentage is resolvable so
-  ;; that `calc(20% + 10px)` has a TYPE, which is the only thing being asked.
-  (cells-drop mctx 0)
-  (let [^:mut ^I32 c 0]
-    (while (< c (ctx-size))
-      (do (cells-push mctx 0)
-          (set c (+ c 1)))))
-  (cells-set mctx (cx-basis-ok) 1)
+  (math-context mctx)
   (cells-drop vals 0)
   (cells-drop work 0)
   (cells-drop accs 0)

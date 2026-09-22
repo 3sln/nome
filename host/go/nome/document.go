@@ -240,7 +240,10 @@ func (d *Document) addSheet(e *Engine, src []byte, origin, ctx int32) *Sheet {
 		port.NewCells(), port.NewCells(), port.NewCells(),
 		s.Rules, s.Decls, src, s.Toks)
 	custom.CpScan(d.cnames, d.ctext, s.Decls, s.Rules, src, s.Toks)
-	shorthand.ShExpand(s.Rules, s.Decls, port.NewCells(), s.Toks)
+	shorthand.ShExpand(s.Rules, s.Decls, port.NewCells(), s.Toks,
+		s.Src, port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells())
 	conds.CdMark(s.Applies, s.Rules, src, s.Toks,
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		d.medium(), d.lengthContext(),
@@ -376,23 +379,9 @@ func colorRow() int32 { return theColorRow }
 
 func (d *Document) wideOf(which, decl int32) int32 {
 	s := d.sheets[which]
-	from := sheet.DeclAt(s.Decls, decl, sheet.DfValue())
-	to := sheet.DeclAt(s.Decls, decl, sheet.DfValueEnd())
-	first, count := int32(-1), 0
-	for i := from; i < to; i += 3 {
-		k := port.CellsAt(s.Toks, i)
-		if k == csstokens.CtWhitespace() || k == csstokens.CtComment() {
-			continue
-		}
-		if first < 0 {
-			first = i
-		}
-		count++
-	}
-	if first < 0 || count != 1 {
-		return -1
-	}
-	return values.WhichWideOn(s.Src, s.Toks, first,
+	return values.DeclWide(s.Src, s.Toks,
+		sheet.DeclAt(s.Decls, decl, sheet.DfValue()),
+		sheet.DeclAt(s.Decls, decl, sheet.DfValueEnd()),
 		sheet.DeclAt(s.Decls, decl, sheet.DfProp()), colorRow())
 }
 

@@ -4,6 +4,7 @@
 package shorthand
 
 import (
+	"nome/grammar"
 	"nome/port"
 	"nome/propname"
 	"nome/sheet"
@@ -55,7 +56,178 @@ func spread(shape int32, count int32, k int32) int32 {
 	return -1
 }
 
-func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, d int32) int32 {
+func bitOf(k int32) int32 {
+	// One bit per longhand. There are at most five.
+	if k == 0 {
+		return 1
+	}
+	if k == 1 {
+		return 2
+	}
+	if k == 2 {
+		return 4
+	}
+	if k == 3 {
+		return 8
+	}
+	return 16
+}
+
+func fits(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, lh int32, at int32, want int32) int32 {
+	// Can longhand `lh`'s own grammar consume components `at` up to
+	// `want` -- no more and no fewer?
+	//
+	// THE MATCHER ALREADY ANSWERS THIS. `match-node` replaces a SET of
+	// input positions with the set reachable from it, so starting it
+	// at `at` rather than at nought and asking whether `want` came
+	// back is the entire question. `check-value` asks the same thing
+	// from position nought about the whole value.
+	//
+	// AN UNCHECKED TERMINAL IS A NO. `flags` comes back set when the
+	// grammar reached a type nome cannot decide, and a run that
+	// MIGHT belong to this longhand is not a run that does -- the
+	// whole expansion is refused rather than guessed, which is the
+	// same answer `vr-unknown` gets everywhere else.
+	var entry int32 = grammar.PropGrammar[lh]
+	if entry < 0 {
+		return 0
+	}
+	port.CellsDrop(work, 0)
+	port.CellsDrop(accs, 0)
+	port.CellsDrop(flags, 0)
+	port.CellsPush(flags, 0)
+	port.CellsPush(work, at)
+	var got int32 = values.MatchNode(work, accs, 1, vals, n, b, toks, grammar.GramEntries[entry*4+3], flags, mprog, mops, mstack, mctx, -1)
+	if port.CellsAt(flags, 0) == 1 {
+		return 0
+	}
+	var base int32 = port.CellsLen(work) - got
+	var i int32 = 0
+	for i < got {
+		if port.CellsAt(work, base+i) == want {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, at int32, used int32, got *port.Cells) int32 {
+	// How many ways the components from `at` on can be handed out
+	// among the longhands not yet in `used` -- 0, 1, or 2 meaning
+	// "more than one". The FIRST way found is recorded in `got`, two
+	// cells a longhand, and the caller only trusts it when the count
+	// came back exactly one.
+	//
+	// COUNTING RATHER THAN STOPPING AT THE FIRST ANSWER is the point:
+	// a `||` grammar whose operands overlap has more than one reading
+	// and the spec does not say which, so the honest answer is to
+	// refuse. Recording as it goes costs nothing, because a recording
+	// only happens on a path that succeeded and a count of one means
+	// there was only one such path.
+	//
+	// IT TERMINATES because every step consumes at least one
+	// component and marks one more longhand used, and there are at
+	// most five of each.
+	if at == n {
+		return 1
+	}
+	var total int32 = 0
+	var k int32 = 0
+	for k < nk {
+		if (used & bitOf(k)) == 0 {
+			var lh int32 = propname.LonghandAt(prop, k)
+			var end int32 = at + 1
+			for end <= n {
+				if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end) == 1 {
+					var sub int32 = solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, used|bitOf(k), got)
+					if sub > 0 {
+						if total == 0 {
+							port.CellsSet(got, k*2, at)
+							port.CellsSet(got, (k*2)+1, end)
+						}
+						total += sub
+						if total > 1 {
+							total = 2
+						}
+					}
+				}
+				end += 1
+			}
+		}
+		k += 1
+	}
+	return total
+}
+
+func spreadEmpty(rules *port.Cells, decls *port.Cells, d int32, prop int32, n int32) int32 {
+	// A shorthand whose value is the EMPTY RANGE -- `initial` -- over
+	// every one of its longhands, whatever its shape.
+	//
+	// THIS IS THE SECOND HALF OF THE EMPTY RANGE, and it is what makes
+	// a shorthand of a shorthand work. `border: solid` hands
+	// `border-width` an `initial`; `border-width` is itself a
+	// shorthand, so the four sides have to get one too. An author's
+	// own `border-width: initial` needs no rule here -- it has a token
+	// to spread and the box rule spreads it.
+	//
+	// AND IT APPLIES TO EVERY SHAPE, INCLUDING NONE, because an
+	// initial value has no order to get wrong: all of them get the
+	// same thing.
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var none int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+	var k int32 = n - 1
+	var head int32 = -1
+	for k >= 0 {
+		var lh int32 = propname.LonghandAt(prop, k)
+		head = sheet.InsertDecl(rules, decls, d, name, none, none, imp, lh)
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
+func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
+	// One `||` shorthand spread over its longhands, or -1 when there
+	// is not exactly one way to do it.
+	port.CellsDrop(got, 0)
+	var i int32 = 0
+	for i < (nk * 2) {
+		port.CellsPush(got, -1)
+		i += 1
+	}
+	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1 {
+		return -1
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var none int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+	var k int32 = nk - 1
+	var head int32 = -1
+	for k >= 0 {
+		var p int32 = port.CellsAt(got, k*2)
+		var q int32 = port.CellsAt(got, (k*2)+1)
+		var vs int32 = none
+		var ve int32 = none
+		// AN OMITTED LONGHAND GETS AN EMPTY RANGE, which is
+		// `initial` -- see `values/decl-wide`. It is a
+		// declaration and not an absence, because `border:
+		// solid` has to BEAT an earlier `border-width: 5px`
+		// rather than leave it standing.
+		if p >= 0 {
+			vs = values.ValueStart(vals, p)
+			ve = values.ValueEnd(vals, q-1)
+		}
+		var lh int32 = propname.LonghandAt(prop, k)
+		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
+func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32) int32 {
 	// One declaration expanded, if it is a shorthand with a shape.
 	// Answers the FIRST declaration spliced in, or -1 when the
 	// declaration was left alone.
@@ -77,15 +249,27 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	if prop < 0 {
 		return -1
 	}
+	var n int32 = propname.LonghandsOf(prop)
+	var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+	var to int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
+	if n <= 0 {
+		return -1
+	}
+	if from >= to {
+		return spreadEmpty(rules, decls, d, prop, n)
+	}
 	var shape int32 = propname.ShapeOf(prop)
 	if shape == 0 {
 		return -1
 	}
-	var n int32 = propname.LonghandsOf(prop)
-	var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())
-	var to int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
 	port.CellsDrop(vals, 0)
 	var count int32 = values.ValuesOf(vals, toks, from, to)
+	if count == 0 {
+		return -1
+	}
+	if shape == propname.ShAny() {
+		return expandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
+	}
 	if spread(shape, count, 0) < 0 {
 		return -1
 	}
@@ -105,7 +289,7 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	return head
 }
 
-func ShExpand(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells) int32 {
+func ShExpand(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells) int32 {
 	// Every shorthand with a shape, in every rule of a sheet, replaced
 	// by its longhands. Answers how many shorthands were expanded.
 	//
@@ -122,6 +306,11 @@ func ShExpand(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port
 	// table is finite, so every step goes strictly down the longhand
 	// graph -- and that argument does not rest on the shorthand having
 	// been unlinked.
+	// THE MATH LAYER'S CONTEXT, FILLED ONCE by the same function
+	// `check-value` uses -- a percentage resolvable so that
+	// `calc(20% + 10px)` has a TYPE, which is the only thing a grammar
+	// ever asks of a math function.
+	values.MathContext(mctx)
 	var rn int32 = sheet.RuleCount(rules)
 	var r int32 = 0
 	var done int32 = 0
@@ -129,12 +318,12 @@ func ShExpand(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port
 		var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
 		for d >= 0 {
 			var nx int32 = sheet.DeclAt(decls, d, sheet.DfNext())
-			var got int32 = oneDecl(rules, decls, vals, toks, d)
-			if got < 0 {
+			var hit int32 = oneDecl(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d)
+			if hit < 0 {
 				d = nx
 			} else {
 				done += 1
-				d = got
+				d = hit
 			}
 		}
 		r += 1

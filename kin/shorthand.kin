@@ -13,27 +13,44 @@
 ;; of those two wrong.
 ;;
 ;; ONLY THE SHAPES THE TABLE KNOWS. `nome.props` records a shape per
-;; shorthand -- box, pair, or none -- and only the first two have a generic
-;; rule. `border` is three unordered components, `font` is a grammar, `grid`
-;; is several; those keep their shorthand declaration and are left for a
-;; per-property expander. A shorthand left unexpanded is a property nothing
-;; downstream asks about, which is a MISSING style rather than a wrong one,
-;; and that is the right way round.
+;; shorthand -- box, pair, `||`, or none -- and only the first three have a
+;; generic rule. `font` is a grammar, `grid` is several, `flex` has defaults
+;; that are not its longhands' initial values; those keep their shorthand
+;; declaration and are left for a per-property expander. A shorthand left
+;; unexpanded is a property nothing downstream asks about, which is a MISSING
+;; style rather than a wrong one, and that is the right way round.
+;;
+;; AND THE `||` SHAPE NEEDED NO NEW DECIDER. `border: 1px solid red` is three
+;; components in any order, and which component is whose is a question about
+;; the LONGHANDS' OWN GRAMMARS -- which `nome.values` has already compiled and
+;; can already answer, because `match-node` maps a SET of input positions to
+;; the set reachable from it. Start it at a position other than nought and it
+;; answers "how far can `border-style` get from here", which is the whole of
+;; the rule. So this file searches the orderings and the matcher decides each
+;; one; there is no second opinion about what a `<line-style>` is.
 (ns nome.shorthand
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-len cells-at cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-drop cells-push
+                               cells-set]]
             [nome.sheet :refer [rule-count rule-at rf-first-decl decl-at
                                 decl-count df-next df-name df-value
                                 df-value-end df-important df-prop
                                 insert-decl drop-decl]]
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
-                                   sh-pair]]
-            [nome.values :refer [values-of value-start value-end]]
+                                   sh-pair sh-any]]
+            [nome.grammar :refer [gram-entry prop-grammar-at]]
+            [nome.values :refer [values-of value-start value-end match-node
+                                 math-context]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot bit-and bit-or]]))
 
 (declarefn spread)
 (declarefn one-decl)
+(declarefn solve)
+(declarefn fits)
+(declarefn bit-of)
+(declarefn expand-any)
+(declarefn spread-empty)
 
 ;; ------------------------------------------------------------- the spread
 ;;
@@ -77,10 +94,190 @@
     (return k))
   (return -1))
 
+
+;; ------------------------------------------------------------- the `||`
+;;
+;; CSS Values' `||` is "one or more of these, in any order", so a `||`
+;; shorthand's components partition into CONTIGUOUS RUNS, one per longhand,
+;; every longhand used at most once, and whatever is left over takes its
+;; initial value. Two things follow and neither is a new rule:
+;;
+;;   * WHICH run belongs to which longhand is decided by the longhand's own
+;;     grammar, asked through `match-node`;
+;;   * AN AMBIGUOUS VALUE IS LEFT ALONE. `list-style: none` is the case:
+;;     `none` is a `<'list-style-type'>` and it is a `<'list-style-image'>`,
+;;     and the two partitions differ in what the OTHER longhand gets, so
+;;     there is no answer to pick. css-lists has a sentence about it that
+;;     this rule does not have; until a per-property expander says it, the
+;;     declaration stays a shorthand nobody asks about, which is a missing
+;;     style rather than a wrong one.
+
+(defn ^I32 bit-of [^I32 k]
+  (comment "One bit per longhand. There are at most five.")
+  (if (== k 0) (return 1))
+  (if (== k 1) (return 2))
+  (if (== k 2) (return 4))
+  (if (== k 3) (return 8))
+  (return 16))
+
+(defn ^I32 fits [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals ^I32 n
+                 ^Blob b ^Cells toks ^:mut ^Cells flags ^:mut ^Cells mprog
+                 ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx
+                 ^I32 lh ^I32 at ^I32 want]
+  (comment "Can longhand `lh`'s own grammar consume components `at` up to")
+  (comment "`want` -- no more and no fewer?")
+  (comment "")
+  (comment "THE MATCHER ALREADY ANSWERS THIS. `match-node` replaces a SET of")
+  (comment "input positions with the set reachable from it, so starting it")
+  (comment "at `at` rather than at nought and asking whether `want` came")
+  (comment "back is the entire question. `check-value` asks the same thing")
+  (comment "from position nought about the whole value.")
+  (comment "")
+  (comment "AN UNCHECKED TERMINAL IS A NO. `flags` comes back set when the")
+  (comment "grammar reached a type nome cannot decide, and a run that")
+  (comment "MIGHT belong to this longhand is not a run that does -- the")
+  (comment "whole expansion is refused rather than guessed, which is the")
+  (comment "same answer `vr-unknown` gets everywhere else.")
+  (let [^I32 entry (prop-grammar-at 0 lh)]
+    (if (< entry 0)
+      (return 0))
+    (cells-drop work 0)
+    (cells-drop accs 0)
+    (cells-drop flags 0)
+    (cells-push flags 0)
+    (cells-push work at)
+    (let [^I32 got (match-node work accs 1 vals n b toks
+                               (gram-entry 0 entry 3) flags mprog mops
+                               mstack mctx -1)]
+      (if (== (cells-at flags 0) 1)
+        (return 0))
+      (let [^I32 base (- (cells-len work) got)
+            ^:mut ^I32 i 0]
+        (while (< i got)
+          (do (if (== (cells-at work (+ base i)) want)
+                (return 1))
+              (set i (+ i 1))))
+        (return 0)))))
+
+(defn ^I32 solve [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals ^I32 n
+                  ^Blob b ^Cells toks ^:mut ^Cells flags ^:mut ^Cells mprog
+                  ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx
+                  ^I32 prop ^I32 nk ^I32 at ^I32 used ^:mut ^Cells got]
+  (comment "How many ways the components from `at` on can be handed out")
+  (comment "among the longhands not yet in `used` -- 0, 1, or 2 meaning")
+  (comment "\"more than one\". The FIRST way found is recorded in `got`, two")
+  (comment "cells a longhand, and the caller only trusts it when the count")
+  (comment "came back exactly one.")
+  (comment "")
+  (comment "COUNTING RATHER THAN STOPPING AT THE FIRST ANSWER is the point:")
+  (comment "a `||` grammar whose operands overlap has more than one reading")
+  (comment "and the spec does not say which, so the honest answer is to")
+  (comment "refuse. Recording as it goes costs nothing, because a recording")
+  (comment "only happens on a path that succeeded and a count of one means")
+  (comment "there was only one such path.")
+  (comment "")
+  (comment "IT TERMINATES because every step consumes at least one")
+  (comment "component and marks one more longhand used, and there are at")
+  (comment "most five of each.")
+  (if (== at n)
+    (return 1))
+  (let [^:mut ^I32 total 0
+        ^:mut ^I32 k 0]
+    (while (< k nk)
+      (do (if (== (bit-and used (bit-of k)) 0)
+            (let [^I32 lh (longhand-at prop k)
+                  ^:mut ^I32 end (+ at 1)]
+              (while (<= end n)
+                (do (if (== (fits work accs vals n b toks flags mprog mops
+                                  mstack mctx lh at end) 1)
+                      (let [^I32 sub (solve work accs vals n b toks flags
+                                            mprog mops mstack mctx prop nk end
+                                            (bit-or used (bit-of k)) got)]
+                        (if (> sub 0)
+                          (do (if (== total 0)
+                                (do (cells-set got (* k 2) at)
+                                    (cells-set got (+ (* k 2) 1) end)))
+                              (set total (+ total sub))
+                              (if (> total 1)
+                                (set total 2))))))
+                    (set end (+ end 1))))))
+          (set k (+ k 1))))
+    (return total)))
+
+(defn ^I32 spread-empty [^:mut ^Cells rules ^:mut ^Cells decls ^I32 d
+                         ^I32 prop ^I32 n]
+  (comment "A shorthand whose value is the EMPTY RANGE -- `initial` -- over")
+  (comment "every one of its longhands, whatever its shape.")
+  (comment "")
+  (comment "THIS IS THE SECOND HALF OF THE EMPTY RANGE, and it is what makes")
+  (comment "a shorthand of a shorthand work. `border: solid` hands")
+  (comment "`border-width` an `initial`; `border-width` is itself a")
+  (comment "shorthand, so the four sides have to get one too. An author's")
+  (comment "own `border-width: initial` needs no rule here -- it has a token")
+  (comment "to spread and the box rule spreads it.")
+  (comment "")
+  (comment "AND IT APPLIES TO EVERY SHAPE, INCLUDING NONE, because an")
+  (comment "initial value has no order to get wrong: all of them get the")
+  (comment "same thing.")
+  (let [^I32 name (decl-at decls d (df-name))
+        ^I32 imp (decl-at decls d (df-important))
+        ^I32 none (decl-at decls d (df-value))
+        ^:mut ^I32 k (- n 1)
+        ^:mut ^I32 head -1]
+    (while (>= k 0)
+      (do (let [^I32 lh (longhand-at prop k)]
+            (set head (insert-decl rules decls d name none none imp lh)))
+          (set k (- k 1))))
+    (drop-decl rules decls d)
+    (return head)))
+
+(defn ^I32 expand-any [^:mut ^Cells rules ^:mut ^Cells decls
+                       ^:mut ^Cells vals ^Cells toks ^Blob b
+                       ^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells flags
+                       ^:mut ^Cells mprog ^:mut ^Cells mops
+                       ^:mut ^Cells mstack ^Cells mctx ^:mut ^Cells got
+                       ^I32 d ^I32 prop ^I32 nk ^I32 n]
+  (comment "One `||` shorthand spread over its longhands, or -1 when there")
+  (comment "is not exactly one way to do it.")
+  (cells-drop got 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (* nk 2))
+      (do (cells-push got -1)
+          (set i (+ i 1)))))
+  (if (!= (solve work accs vals n b toks flags mprog mops mstack mctx prop nk
+                 0 0 got) 1)
+    (return -1))
+  (let [^I32 name (decl-at decls d (df-name))
+        ^I32 imp (decl-at decls d (df-important))
+        ^I32 none (decl-at decls d (df-value))
+        ^:mut ^I32 k (- nk 1)
+        ^:mut ^I32 head -1]
+    (while (>= k 0)
+      (do (let [^I32 p (cells-at got (* k 2))
+                ^I32 q (cells-at got (+ (* k 2) 1))
+                ^:mut ^I32 vs none
+                ^:mut ^I32 ve none]
+            (comment "AN OMITTED LONGHAND GETS AN EMPTY RANGE, which is")
+            (comment "`initial` -- see `values/decl-wide`. It is a")
+            (comment "declaration and not an absence, because `border:")
+            (comment "solid` has to BEAT an earlier `border-width: 5px`")
+            (comment "rather than leave it standing.")
+            (if (>= p 0)
+              (do (set vs (value-start vals p))
+                  (set ve (value-end vals (- q 1)))))
+            (let [^I32 lh (longhand-at prop k)]
+              (set head (insert-decl rules decls d name vs ve imp lh))))
+          (set k (- k 1))))
+    (drop-decl rules decls d)
+    (return head)))
+
 ;; ------------------------------------------------------------ expanding
 
 (defn ^I32 one-decl [^:mut ^Cells rules ^:mut ^Cells decls ^:mut ^Cells vals
-                     ^Cells toks ^I32 d]
+                     ^Cells toks ^Blob b ^:mut ^Cells work ^:mut ^Cells accs
+                     ^:mut ^Cells flags ^:mut ^Cells mprog ^:mut ^Cells mops
+                     ^:mut ^Cells mstack ^Cells mctx ^:mut ^Cells got
+                     ^I32 d]
   (comment "One declaration expanded, if it is a shorthand with a shape.")
   (comment "Answers the FIRST declaration spliced in, or -1 when the")
   (comment "declaration was left alone.")
@@ -101,14 +298,23 @@
   (let [^I32 prop (decl-at decls d (df-prop))]
     (if (< prop 0)
       (return -1))
-    (let [^I32 shape (shape-of prop)]
-      (if (== shape 0)
+    (let [^I32 n (longhands-of prop)
+          ^I32 from (decl-at decls d (df-value))
+          ^I32 to (decl-at decls d (df-value-end))]
+      (if (<= n 0)
         (return -1))
-      (let [^I32 n (longhands-of prop)
-            ^I32 from (decl-at decls d (df-value))
-            ^I32 to (decl-at decls d (df-value-end))]
+      (if (>= from to)
+        (return (spread-empty rules decls d prop n)))
+      (let [^I32 shape (shape-of prop)]
+        (if (== shape 0)
+          (return -1))
         (cells-drop vals 0)
         (let [^I32 count (values-of vals toks from to)]
+          (if (== count 0)
+            (return -1))
+          (if (== shape (sh-any))
+            (return (expand-any rules decls vals toks b work accs flags
+                                mprog mops mstack mctx got d prop n count)))
           (if (< (spread shape count 0) 0)
             (return -1))
           ;; BACKWARDS, because each insert goes immediately after `d`, so
@@ -137,7 +343,11 @@
             (return head)))))))
 
 (defn ^:pub ^I32 sh-expand [^:mut ^Cells rules ^:mut ^Cells decls
-                            ^:mut ^Cells vals ^Cells toks]
+                            ^:mut ^Cells vals ^Cells toks ^Blob b
+                            ^:mut ^Cells work ^:mut ^Cells accs
+                            ^:mut ^Cells flags ^:mut ^Cells mprog
+                            ^:mut ^Cells mops ^:mut ^Cells mstack
+                            ^:mut ^Cells mctx ^:mut ^Cells got]
   (comment "Every shorthand with a shape, in every rule of a sheet, replaced")
   (comment "by its longhands. Answers how many shorthands were expanded.")
   (comment "")
@@ -154,6 +364,11 @@
   (comment "table is finite, so every step goes strictly down the longhand")
   (comment "graph -- and that argument does not rest on the shorthand having")
   (comment "been unlinked.")
+  (comment "THE MATH LAYER'S CONTEXT, FILLED ONCE by the same function")
+  (comment "`check-value` uses -- a percentage resolvable so that")
+  (comment "`calc(20% + 10px)` has a TYPE, which is the only thing a grammar")
+  (comment "ever asks of a math function.")
+  (math-context mctx)
   (let [^I32 rn (rule-count rules)
         ^:mut ^I32 r 0
         ^:mut ^I32 done 0]
@@ -161,11 +376,13 @@
       (do (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
             (while (>= d 0)
               (do (let [^I32 nx (decl-at decls d (df-next))
-                        ^I32 got (one-decl rules decls vals toks d)]
-                    (if (< got 0)
+                        ^I32 hit (one-decl rules decls vals toks b work accs
+                                           flags mprog mops mstack mctx got
+                                           d)]
+                    (if (< hit 0)
                       (set d nx)
                       (do (set done (+ done 1))
-                          (set d got)))))))
+                          (set d hit)))))))
           (set r (+ r 1))))
     (return done)))
 

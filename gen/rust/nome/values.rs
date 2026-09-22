@@ -771,6 +771,57 @@ pub fn which_wide_on(b: &[u8], toks: &mut crate::port::Cells, t: i32, prop: i32,
     }
     return -1;
 }
+pub fn decl_wide(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, prop: i32, color_prop: i32) -> i32 {
+    // WHICH CSS-wide keyword one declaration's whole value is, or -1
+    // for an ordinary value. The cascade stores the answer once, when
+    // the row is added, so this is the only place that reads the bytes
+    // for it -- and having it here rather than in each host is what
+    // keeps four hosts from decoding it four ways.
+    // 
+    // AN EMPTY VALUE RANGE IS `initial`. A shorthand's omitted
+    // components take their
+    // longhands' initial values -- `border: solid` sets
+    // `border-width` to `medium` -- and those longhands become
+    // declarations with no text anywhere in the stylesheet to point
+    // at. A range of NOTHING is what they carry, and it has to mean
+    // `initial` rather than meaning nothing: a shorthand that left
+    // them out would let an earlier `border-width: 5px` win, which is
+    // the one thing a shorthand is defined not to do.
+    // 
+    // AND `check-value` READS THE SAME RANGE AS INVALID, which is not
+    // a contradiction but an ORDER: `scrollbar-gutter:` with nothing
+    // after it is a declaration an author can write and the validity
+    // pass drops it, and the expansion that makes these runs after
+    // that pass has pruned. No declaration is ever read both ways.
+    // 
+    // ONE NON-WHITESPACE TOKEN, AND ONLY ONE: `inherit red` is not a
+    // wide keyword, it is an invalid declaration.
+    if from >= to {
+        return wk_initial();
+    }
+    let mut i: i32 = from;
+    let mut first: i32 = -1;
+    let mut count: i32 = 0;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k != ct_whitespace() {
+            if k != ct_comment() {
+                if first < 0 {
+                    first = i;
+                }
+                count += 1;
+            }
+        }
+        i += 3;
+    }
+    if first < 0 {
+        return -1;
+    }
+    if count != 1 {
+        return -1;
+    }
+    return which_wide_on(b, toks, first, prop, color_prop);
+}
 pub(crate) fn name_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, off: i32, size: i32) -> i32 {
     // A token's name against a span of the grammar's name blob,
     // decoded on the token's side -- a keyword in a stylesheet may be
@@ -1650,6 +1701,25 @@ pub(crate) fn has_var(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i3
     }
     return 0;
 }
+pub fn math_context(mut mctx: &mut crate::port::Cells) -> i32 {
+    // The math layer's context a GRAMMAR is asked against: all zero,
+    // with a percentage RESOLVABLE so that `calc(20% + 10px)` has a
+    // TYPE -- which is the only thing a grammar ever asks of a math
+    // function. It is not an element's context and must not be
+    // mistaken for one; `cssvalues/ctx-fill` builds those.
+    // 
+    // PUBLIC BECAUSE `nome.shorthand` ASKS THE MATCHER TOO, and a
+    // second place filling this by hand is a second place to fill it
+    // differently.
+    crate::port::cells_drop(mctx, 0);
+    let mut c: i32 = 0;
+    while c < ctx_size() {
+        crate::port::cells_push(mctx, 0);
+        c += 1;
+    }
+    crate::port::cells_set(mctx, cx_basis_ok(), 1);
+    return 0;
+}
 pub fn check_value(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, row: i32) -> i32 {
     // Is this declaration's value one the property accepts?
     // 
@@ -1661,18 +1731,21 @@ pub fn check_value(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
     if row < 0 {
         return vr_unknown();
     }
+    // AN EMPTY VALUE IS INVALID HERE AND MEANS `initial` TO THE
+    // CASCADE, and those are not in conflict because of the ORDER the
+    // two run in. `scrollbar-gutter:` with nothing after it is a
+    // declaration an author can write and WPT asks about, and it is
+    // invalid -- which is the answer the walk below already gives,
+    // since `values-of` counts none. `decl-wide` reads the same empty
+    // range as `initial`, because that is what a shorthand's omitted
+    // component carries; and a shorthand is expanded AFTER this pass
+    // has run and pruned, so no declaration is ever read both ways.
     if has_var(b, toks, from, to) == 1 {
         return vr_unknown();
     }
     crate::port::cells_drop(flags, 0);
     crate::port::cells_push(flags, 0);
-    crate::port::cells_drop(mctx, 0);
-    let mut c: i32 = 0;
-    while c < ctx_size() {
-        crate::port::cells_push(mctx, 0);
-        c += 1;
-    }
-    crate::port::cells_set(mctx, cx_basis_ok(), 1);
+    math_context(mctx);
     crate::port::cells_drop(vals, 0);
     crate::port::cells_drop(work, 0);
     crate::port::cells_drop(accs, 0);

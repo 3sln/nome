@@ -1153,6 +1153,81 @@
     "caret-color": "currentcolor",
     "color": "rgb(0, 0, 255)"
    }
+  },
+  {
+   "name": "probe border",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border: 1px solid red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "border-top-width": "1.000px",
+    "border-top-style": "solid",
+    "border-top-color": "rgb(255, 0, 0)"
+   }
+  },
+  {
+   "name": "probe border reordered",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border: red 1px solid }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "border-top-width": "1.000px",
+    "border-top-style": "solid",
+    "border-top-color": "rgb(255, 0, 0)"
+   }
+  },
+  {
+   "name": "probe border partial",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border-top-width: 5px; border: solid }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "border-top-width": "medium",
+    "border-top-style": "solid"
+   }
+  },
+  {
+   "name": "probe outline",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { outline: thin dotted }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "outline-width": "thin",
+    "outline-style": "dotted",
+    "outline-color": "auto"
+   }
   }
  ]
 }

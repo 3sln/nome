@@ -167,6 +167,10 @@ func ShPair() int32 {
 	return 2
 }
 
+func ShAny() int32 {
+	return 3
+}
+
 func ShapeOf(row int32) int32 {
 	// Which generic expansion rule this shorthand follows, or `sh-none`
 	// -- which is what a longhand answers too, and correctly: a

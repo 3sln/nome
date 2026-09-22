@@ -901,7 +901,81 @@
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
-     "css": "#c { border: 1px solid red }",
+     "css": "#c { flex: 1 1 auto }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "flex-grow": "0"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a `||` shorthand hands each component to the longhand that takes it",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border-top: 1px solid red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "border-top-width": "1px",
+    "border-top-style": "solid",
+    "border-top-color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and the order the components were written in does not matter",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border-top: red solid 1px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "border-top-width": "1px",
+    "border-top-style": "solid",
+    "border-top-color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an omitted component is the longhand's initial value",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border-top-color: lime; border-top: solid }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "border-top-style": "solid",
+    "border-top-color": "currentcolor",
+    "border-top-width": "medium"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "which beats an EARLIER longhand rather than leaving it standing",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border-top-width: 5px; border-top: solid }",
      "origin": "author",
      "ctx": 0
     }
@@ -909,6 +983,59 @@
    "on": "c",
    "want": {
     "border-top-width": "medium"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and loses to a LATER one",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border-top: solid; border-top-width: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "border-top-width": "5px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a `||` shorthand of shorthands reaches the sides",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border: 2px dashed }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "border-left-width": "2px",
+    "border-right-style": "dashed",
+    "border-bottom-color": "currentcolor"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an ambiguous `||` value is left alone",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { list-style: none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "list-style-type": "disc"
    },
    "vw": 51200,
    "vh": 38400

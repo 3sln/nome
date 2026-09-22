@@ -49,7 +49,173 @@ public final class Shorthand {
         }
         return -1;
     }
-    public static int oneDecl(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, int d) {
+    public static int bitOf(int k) {
+        // One bit per longhand. There are at most five.
+        if (k == 0) {
+            return 1;
+        }
+        if (k == 1) {
+            return 2;
+        }
+        if (k == 2) {
+            return 4;
+        }
+        if (k == 3) {
+            return 8;
+        }
+        return 16;
+    }
+    public static int fits(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int lh, int at, int want) {
+        // Can longhand `lh`'s own grammar consume components `at` up to
+        // `want` -- no more and no fewer?
+        // 
+        // THE MATCHER ALREADY ANSWERS THIS. `match-node` replaces a SET of
+        // input positions with the set reachable from it, so starting it
+        // at `at` rather than at nought and asking whether `want` came
+        // back is the entire question. `check-value` asks the same thing
+        // from position nought about the whole value.
+        // 
+        // AN UNCHECKED TERMINAL IS A NO. `flags` comes back set when the
+        // grammar reached a type nome cannot decide, and a run that
+        // MIGHT belong to this longhand is not a run that does -- the
+        // whole expansion is refused rather than guessed, which is the
+        // same answer `vr-unknown` gets everywhere else.
+        int entry = Grammar.PROP_GRAMMAR[lh];
+        if (entry < 0) {
+            return 0;
+        }
+        nome.Port.cellsDrop(work, 0);
+        nome.Port.cellsDrop(accs, 0);
+        nome.Port.cellsDrop(flags, 0);
+        nome.Port.cellsPush(flags, 0);
+        nome.Port.cellsPush(work, at);
+        int got = Values.matchNode(work, accs, 1, vals, n, b, toks, Grammar.GRAM_ENTRIES[entry * 4 + 3], flags, mprog, mops, mstack, mctx, -1);
+        if (nome.Port.cellsAt(flags, 0) == 1) {
+            return 0;
+        }
+        int base = nome.Port.cellsLen(work) - got;
+        int i = 0;
+        while (i < got) {
+            if (nome.Port.cellsAt(work, base + i) == want) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int solve(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int nk, int at, int used, nome.Port.Cells got) {
+        // How many ways the components from `at` on can be handed out
+        // among the longhands not yet in `used` -- 0, 1, or 2 meaning
+        // "more than one". The FIRST way found is recorded in `got`, two
+        // cells a longhand, and the caller only trusts it when the count
+        // came back exactly one.
+        // 
+        // COUNTING RATHER THAN STOPPING AT THE FIRST ANSWER is the point:
+        // a `||` grammar whose operands overlap has more than one reading
+        // and the spec does not say which, so the honest answer is to
+        // refuse. Recording as it goes costs nothing, because a recording
+        // only happens on a path that succeeded and a count of one means
+        // there was only one such path.
+        // 
+        // IT TERMINATES because every step consumes at least one
+        // component and marks one more longhand used, and there are at
+        // most five of each.
+        if (at == n) {
+            return 1;
+        }
+        int total = 0;
+        int k = 0;
+        while (k < nk) {
+            if ((used & bitOf(k)) == 0) {
+                int lh = Propname.longhandAt(prop, k);
+                int end = at + 1;
+                while (end <= n) {
+                    if (fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end) == 1) {
+                        int sub = solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, used | bitOf(k), got);
+                        if (sub > 0) {
+                            if (total == 0) {
+                                nome.Port.cellsSet(got, k * 2, at);
+                                nome.Port.cellsSet(got, (k * 2) + 1, end);
+                            }
+                            total += sub;
+                            if (total > 1) {
+                                total = 2;
+                            }
+                        }
+                    }
+                    end += 1;
+                }
+            }
+            k += 1;
+        }
+        return total;
+    }
+    public static int spreadEmpty(nome.Port.Cells rules, nome.Port.Cells decls, int d, int prop, int n) {
+        // A shorthand whose value is the EMPTY RANGE -- `initial` -- over
+        // every one of its longhands, whatever its shape.
+        // 
+        // THIS IS THE SECOND HALF OF THE EMPTY RANGE, and it is what makes
+        // a shorthand of a shorthand work. `border: solid` hands
+        // `border-width` an `initial`; `border-width` is itself a
+        // shorthand, so the four sides have to get one too. An author's
+        // own `border-width: initial` needs no rule here -- it has a token
+        // to spread and the box rule spreads it.
+        // 
+        // AND IT APPLIES TO EVERY SHAPE, INCLUDING NONE, because an
+        // initial value has no order to get wrong: all of them get the
+        // same thing.
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int none = Sheet.declAt(decls, d, Sheet.dfValue());
+        int k = n - 1;
+        int head = -1;
+        while (k >= 0) {
+            int lh = Propname.longhandAt(prop, k);
+            head = Sheet.insertDecl(rules, decls, d, name, none, none, imp, lh);
+            k -= 1;
+        }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
+    public static int expandAny(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d, int prop, int nk, int n) {
+        // One `||` shorthand spread over its longhands, or -1 when there
+        // is not exactly one way to do it.
+        nome.Port.cellsDrop(got, 0);
+        int i = 0;
+        while (i < (nk * 2)) {
+            nome.Port.cellsPush(got, -1);
+            i += 1;
+        }
+        if (solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1) {
+            return -1;
+        }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int none = Sheet.declAt(decls, d, Sheet.dfValue());
+        int k = nk - 1;
+        int head = -1;
+        while (k >= 0) {
+            int p = nome.Port.cellsAt(got, k * 2);
+            int q = nome.Port.cellsAt(got, (k * 2) + 1);
+            int vs = none;
+            int ve = none;
+            // AN OMITTED LONGHAND GETS AN EMPTY RANGE, which is
+            // `initial` -- see `values/decl-wide`. It is a
+            // declaration and not an absence, because `border:
+            // solid` has to BEAT an earlier `border-width: 5px`
+            // rather than leave it standing.
+            if (p >= 0) {
+                vs = Values.valueStart(vals, p);
+                ve = Values.valueEnd(vals, q - 1);
+            }
+            int lh = Propname.longhandAt(prop, k);
+            head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lh);
+            k -= 1;
+        }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
+    public static int oneDecl(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d) {
         // One declaration expanded, if it is a shorthand with a shape.
         // Answers the FIRST declaration spliced in, or -1 when the
         // declaration was left alone.
@@ -71,15 +237,27 @@ public final class Shorthand {
         if (prop < 0) {
             return -1;
         }
+        int n = Propname.longhandsOf(prop);
+        int from = Sheet.declAt(decls, d, Sheet.dfValue());
+        int to = Sheet.declAt(decls, d, Sheet.dfValueEnd());
+        if (n <= 0) {
+            return -1;
+        }
+        if (from >= to) {
+            return spreadEmpty(rules, decls, d, prop, n);
+        }
         int shape = Propname.shapeOf(prop);
         if (shape == 0) {
             return -1;
         }
-        int n = Propname.longhandsOf(prop);
-        int from = Sheet.declAt(decls, d, Sheet.dfValue());
-        int to = Sheet.declAt(decls, d, Sheet.dfValueEnd());
         nome.Port.cellsDrop(vals, 0);
         int count = Values.valuesOf(vals, toks, from, to);
+        if (count == 0) {
+            return -1;
+        }
+        if (shape == Propname.shAny()) {
+            return expandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
+        }
         if (spread(shape, count, 0) < 0) {
             return -1;
         }
@@ -98,7 +276,7 @@ public final class Shorthand {
         Sheet.dropDecl(rules, decls, d);
         return head;
     }
-    public static int shExpand(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks) {
+    public static int shExpand(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got) {
         // Every shorthand with a shape, in every rule of a sheet, replaced
         // by its longhands. Answers how many shorthands were expanded.
         // 
@@ -115,6 +293,11 @@ public final class Shorthand {
         // table is finite, so every step goes strictly down the longhand
         // graph -- and that argument does not rest on the shorthand having
         // been unlinked.
+        // THE MATH LAYER'S CONTEXT, FILLED ONCE by the same function
+        // `check-value` uses -- a percentage resolvable so that
+        // `calc(20% + 10px)` has a TYPE, which is the only thing a grammar
+        // ever asks of a math function.
+        Values.mathContext(mctx);
         int rn = Sheet.ruleCount(rules);
         int r = 0;
         int done = 0;
@@ -122,12 +305,12 @@ public final class Shorthand {
             int d = Sheet.ruleAt(rules, r, Sheet.rfFirstDecl());
             while (d >= 0) {
                 int nx = Sheet.declAt(decls, d, Sheet.dfNext());
-                int got = oneDecl(rules, decls, vals, toks, d);
-                if (got < 0) {
+                int hit = oneDecl(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d);
+                if (hit < 0) {
                     d = nx;
                 } else {
                     done += 1;
-                    d = got;
+                    d = hit;
                 }
             }
             r += 1;

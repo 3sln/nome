@@ -141,6 +141,9 @@ public final class Propname {
     public static int shPair() {
         return 2;
     }
+    public static int shAny() {
+        return 3;
+    }
     public static int shapeOf(int row) {
         // Which generic expansion rule this shorthand follows, or `sh-none`
         // -- which is what a longhand answers too, and correctly: a

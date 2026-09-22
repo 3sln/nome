@@ -851,6 +851,58 @@ func WhichWideOn(b []byte, toks *port.Cells, t int32, prop int32, colorProp int3
 	return -1
 }
 
+func DeclWide(b []byte, toks *port.Cells, from int32, to int32, prop int32, colorProp int32) int32 {
+	// WHICH CSS-wide keyword one declaration's whole value is, or -1
+	// for an ordinary value. The cascade stores the answer once, when
+	// the row is added, so this is the only place that reads the bytes
+	// for it -- and having it here rather than in each host is what
+	// keeps four hosts from decoding it four ways.
+	//
+	// AN EMPTY VALUE RANGE IS `initial`. A shorthand's omitted
+	// components take their
+	// longhands' initial values -- `border: solid` sets
+	// `border-width` to `medium` -- and those longhands become
+	// declarations with no text anywhere in the stylesheet to point
+	// at. A range of NOTHING is what they carry, and it has to mean
+	// `initial` rather than meaning nothing: a shorthand that left
+	// them out would let an earlier `border-width: 5px` win, which is
+	// the one thing a shorthand is defined not to do.
+	//
+	// AND `check-value` READS THE SAME RANGE AS INVALID, which is not
+	// a contradiction but an ORDER: `scrollbar-gutter:` with nothing
+	// after it is a declaration an author can write and the validity
+	// pass drops it, and the expansion that makes these runs after
+	// that pass has pruned. No declaration is ever read both ways.
+	//
+	// ONE NON-WHITESPACE TOKEN, AND ONLY ONE: `inherit red` is not a
+	// wide keyword, it is an invalid declaration.
+	if from >= to {
+		return WkInitial()
+	}
+	var i int32 = from
+	var first int32 = -1
+	var count int32 = 0
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				if first < 0 {
+					first = i
+				}
+				count += 1
+			}
+		}
+		i += 3
+	}
+	if first < 0 {
+		return -1
+	}
+	if count != 1 {
+		return -1
+	}
+	return WhichWideOn(b, toks, first, prop, colorProp)
+}
+
 func nameIs(b []byte, toks *port.Cells, t int32, off int32, size int32) int32 {
 	// A token's name against a span of the grammar's name blob,
 	// decoded on the token's side -- a keyword in a stylesheet may be
@@ -1759,6 +1811,26 @@ func hasVar(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	return 0
 }
 
+func MathContext(mctx *port.Cells) int32 {
+	// The math layer's context a GRAMMAR is asked against: all zero,
+	// with a percentage RESOLVABLE so that `calc(20% + 10px)` has a
+	// TYPE -- which is the only thing a grammar ever asks of a math
+	// function. It is not an element's context and must not be
+	// mistaken for one; `cssvalues/ctx-fill` builds those.
+	//
+	// PUBLIC BECAUSE `nome.shorthand` ASKS THE MATCHER TOO, and a
+	// second place filling this by hand is a second place to fill it
+	// differently.
+	port.CellsDrop(mctx, 0)
+	var c int32 = 0
+	for c < cssvalues.CtxSize() {
+		port.CellsPush(mctx, 0)
+		c += 1
+	}
+	port.CellsSet(mctx, cssvalues.CxBasisOk(), 1)
+	return 0
+}
+
 func CheckValue(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32, row int32) int32 {
 	// Is this declaration's value one the property accepts?
 	//
@@ -1770,18 +1842,21 @@ func CheckValue(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *por
 	if row < 0 {
 		return VrUnknown()
 	}
+	// AN EMPTY VALUE IS INVALID HERE AND MEANS `initial` TO THE
+	// CASCADE, and those are not in conflict because of the ORDER the
+	// two run in. `scrollbar-gutter:` with nothing after it is a
+	// declaration an author can write and WPT asks about, and it is
+	// invalid -- which is the answer the walk below already gives,
+	// since `values-of` counts none. `decl-wide` reads the same empty
+	// range as `initial`, because that is what a shorthand's omitted
+	// component carries; and a shorthand is expanded AFTER this pass
+	// has run and pruned, so no declaration is ever read both ways.
 	if hasVar(b, toks, from, to) == 1 {
 		return VrUnknown()
 	}
 	port.CellsDrop(flags, 0)
 	port.CellsPush(flags, 0)
-	port.CellsDrop(mctx, 0)
-	var c int32 = 0
-	for c < cssvalues.CtxSize() {
-		port.CellsPush(mctx, 0)
-		c += 1
-	}
-	port.CellsSet(mctx, cssvalues.CxBasisOk(), 1)
+	MathContext(mctx)
 	port.CellsDrop(vals, 0)
 	port.CellsDrop(work, 0)
 	port.CellsDrop(accs, 0)
