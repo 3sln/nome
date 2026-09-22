@@ -1915,6 +1915,142 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a registered syntax refuses a value it does not describe",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<length>\"; inherits: false; initial-value: 8px } #c { --w: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--w": "8px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and keeps one it does",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<length>\"; inherits: false; initial-value: 8px } #c { --w: 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--w": "3px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a registered syntax is checked with no var() in sight",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<color>\"; inherits: false; initial-value: red } #c { --w: 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--w": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and it reaches a substituted value too",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<length>\"; inherits: false; initial-value: 8px } #c { --k: red; --w: var(--k) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--w": "8px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an inherited registered property falls back to the parent",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<length>\"; inherits: true; initial-value: 8px } #a { --w: 20px } #c { --w: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--w": "20px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "the universal syntax describes everything",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"*\"; inherits: false; initial-value: 8px } #c { --w: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--w": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a syntax nome cannot compile is a cannot say, not a refusal",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<length> | auto\"; inherits: false; initial-value: 8px } #c { --w: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--w": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a registered length reaches the property that reads it",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<length>\"; inherits: false; initial-value: 8px } #c { --w: red; width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "8px"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

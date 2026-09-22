@@ -484,8 +484,12 @@ public final class Custom {
         int i = cnIntern(names, text, b, nome.Port.cellsAt(toks, t + 1), nome.Port.cellsAt(toks, t + 1) + nome.Port.cellsAt(toks, t + 2));
         int row = i * cnStride();
         nome.Port.cellsSet(names, row + nfInherits(), flag);
+        // THE QUOTES ARE NOT PART OF THE SYNTAX. A string
+        // token's span includes them, so the run stored is the
+        // span less two -- and what comes back is the notation
+        // an author wrote rather than a quoted copy of it.
         int syat = nome.Port.cellsLen(text);
-        int synN = copyRun(text, b, nome.Port.cellsAt(toks, st + 1), nome.Port.cellsAt(toks, st + 1) + nome.Port.cellsAt(toks, st + 2));
+        int synN = copyRun(text, b, nome.Port.cellsAt(toks, st + 1) + 1, (nome.Port.cellsAt(toks, st + 1) + nome.Port.cellsAt(toks, st + 2)) - 1);
         nome.Port.cellsSet(names, row + nfSyntaxAt(), syat);
         nome.Port.cellsSet(names, row + nfSyntaxSpan(), synN);
         if (init < 0) {
@@ -579,6 +583,87 @@ public final class Custom {
             i += 3;
         }
         return end;
+    }
+    public static int typeNameIs(nome.Port.Cells text, int at, int span, int e) {
+        // `@property` type `e`'s name against a run of the registry's
+        // text, byte for byte. Both are ASCII -- a data type's name is a
+        // CSS identifier out of a generated table -- so there is nothing
+        // to fold and nothing to decode.
+        if (Grammar.API_TYPES[e * 3 + 1] != span) {
+            return 0;
+        }
+        int off = Grammar.API_TYPES[e * 3 + 0];
+        int k = 0;
+        while (k < span) {
+            if (nome.Port.cellsAt(text, at + k) != Grammar.GRAM_NAME_BYTES[off + k]) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int cnUniversal() {
+        return -1;
+    }
+    public static int cnUndecidable() {
+        return -2;
+    }
+    public static int cnSyntaxNode(nome.Port.Cells names, nome.Port.Cells text, int key) {
+        // The grammar NODE a registered custom property's `syntax` names:
+        // `cn-universal` for `*`, which everything matches, and
+        // `cn-undecidable` for a syntax nome cannot turn into one node.
+        // 
+        // ONE DATA TYPE AND NOTHING ELSE IS WHAT THIS DECIDES.
+        // css-properties-values-api's `<syntax>` is a `|` list of
+        // components, each a data type or a keyword and each able to
+        // carry a `+` or a `#` -- and compiling that at RUNTIME is a
+        // value-definition compiler, which nome has at BUILD time and
+        // nowhere else. So `"<length>"` is the node for `<length>` and
+        // `"<length> | auto"` is undecidable, which is a CANNOT SAY and
+        // not a refusal: the registration stands, and the declarations
+        // under it are checked the way an unregistered property's are.
+        // Answering anything else would be deciding a grammar by
+        // guessing at it.
+        int i = cpIndex(key);
+        if (i < 0) {
+            return cnUndecidable();
+        }
+        if (i >= cnCount(names)) {
+            return cnUndecidable();
+        }
+        int at = cnAt(names, i, nfSyntaxAt());
+        int span = cnAt(names, i, nfSyntaxSpan());
+        if (at < 0) {
+            return cnUndecidable();
+        }
+        if (span == 1) {
+            if (nome.Port.cellsAt(text, at) == 42) {
+                return cnUniversal();
+            }
+        }
+        if (span < 3) {
+            return cnUndecidable();
+        }
+        if (nome.Port.cellsAt(text, at) != 60) {
+            return cnUndecidable();
+        }
+        if (nome.Port.cellsAt(text, (at + span) - 1) != 62) {
+            return cnUndecidable();
+        }
+        // AND IT IS `@property`'S OWN TYPE LIST rather than every
+        // named syntax in the table: most of the fifteen types the
+        // API allows compile to a TERMINAL and have no entry at all,
+        // which is what made the first draft of this find nothing.
+        // `kin/scripts/valuegrammar.py` emits their nodes by name.
+        int n = 15;
+        int e = 0;
+        while (e < n) {
+            if (typeNameIs(text, at + 1, span - 2, e) == 1) {
+                return Grammar.API_TYPES[e * 3 + 2];
+            }
+            e += 1;
+        }
+        return cnUndecidable();
     }
     public static int cnInherits(nome.Port.Cells names, int key) {
         // Whether the custom property with this KEY inherits: 1, 0, or -1

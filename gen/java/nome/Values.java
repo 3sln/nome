@@ -1760,8 +1760,21 @@ public final class Values {
         if (entry < 0) {
             return vrUnknown();
         }
+        return runEntry(work, accs, vals, n, flags, mprog, mops, mstack, mctx, b, toks, Grammar.GRAM_ENTRIES[entry * 4 + 3]);
+    }
+    public static int runEntry(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int node) {
+        // The matcher over one grammar NODE and an already-split value.
+        // 
+        // SPLIT OUT BECAUSE `@property` NAMES AN ENTRY RATHER THAN A
+        // PROPERTY. `syntax: "<length>"` is the entry named `length`, and
+        // a registered custom property's declarations are checked against
+        // it -- the same matcher, the same three answers, one
+        // implementation.
+        if (node < 0) {
+            return vrUnknown();
+        }
         nome.Port.cellsPush(work, 0);
-        int got = matchNode(work, accs, 1, vals, n, b, toks, Grammar.GRAM_ENTRIES[entry * 4 + 3], flags, mprog, mops, mstack, mctx, -1);
+        int got = matchNode(work, accs, 1, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, -1);
         int base = nome.Port.cellsLen(work) - got;
         int i = 0;
         while (i < got) {
@@ -1774,6 +1787,33 @@ public final class Values {
             return vrUnknown();
         }
         return vrInvalid();
+    }
+    public static int checkNode(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int from, int to, int node) {
+        // Is this value one the GRAMMAR NODE accepts? `@property`'s
+        // question, where `check-value` asks the property table's.
+        // 
+        // A CSS-WIDE KEYWORD IS NOT VALID HERE, which is the one place the
+        // two differ: `--w: inherit` on a registered property is the
+        // cascade's keyword and is handled before this is asked, and a
+        // registered syntax that happens to accept the word `inherit` is
+        // not what makes it one.
+        if (node < 0) {
+            return vrUnknown();
+        }
+        if (from >= to) {
+            return vrInvalid();
+        }
+        nome.Port.cellsDrop(flags, 0);
+        nome.Port.cellsPush(flags, 0);
+        mathContext(mctx);
+        nome.Port.cellsDrop(vals, 0);
+        nome.Port.cellsDrop(work, 0);
+        nome.Port.cellsDrop(accs, 0);
+        int n = valuesOf(vals, toks, from, to);
+        if (n == 0) {
+            return vrInvalid();
+        }
+        return runEntry(work, accs, vals, n, flags, mprog, mops, mstack, mctx, b, toks, node);
     }
     public static int probe(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] nm, int nlen, byte[] b, nome.Port.Cells toks) {
         // Through the identity gate. One declaration decided end to end:

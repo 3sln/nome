@@ -420,13 +420,47 @@ number is not a length, so the initial value it registered was then refused by
 the very grammar check meant to accept it. The end of a value is the
 *furthest* end any of its tokens reaches.
 
-**What is recorded and what is not.** The `inherits` flag and the
-`initial-value` text are recorded and used; the `syntax` string is recorded
-and **not** used. Checking a declaration against it means compiling a value
-definition grammar at *runtime*, and nome compiles every grammar it has at
-build time from a data file. That is a real gap, named in the roadmap: a
-registered property's declarations are checked as an unregistered one's are,
-which is to say not at all.
+### And the registered syntax is checked
+
+`@property --w { syntax: "<length>" }` says what `--w` may hold, and
+css-properties-values-api makes a declaration that does not match it invalid
+at computed-value time — which is `unset` again, and for a registered
+property the initial value is the one `@property` gave it.
+
+| case | what it says |
+| --- | --- |
+| `a registered syntax refuses a value it does not describe` | `--w: red` under `<length>` |
+| `and keeps one it does` | the check is a check |
+| `a registered syntax is checked with no var() in sight` | which is the difference from the property grammars — a custom property has *no* grammar at parse time, so this is the only place the syntax can be asked |
+| `and it reaches a substituted value too` | both paths |
+| `an inherited registered property falls back to the parent` | `unset`, not the initial value |
+| `the universal syntax describes everything` | `"*"` |
+| `a syntax nome cannot compile is a cannot say, not a refusal` | `"<length> | auto"` leaves the declaration where an unregistered property's would be |
+| `a registered length reaches the property that reads it` | the refusal travels through the `var()` that reads it |
+
+**`@property`'s type list is a closed set of fifteen data types**, and most of
+them compile to a *terminal* rather than to a named-syntax entry — `<length>`
+is a type `nome.values` decides directly — so looking one up in the entry
+table finds nothing, which is what the first draft of this did.
+`valuegrammar.py` emits their nodes by name instead, compiled from the
+notation, so a registered `<length>` is the same grammar any property's
+`<length>` is rather than a second opinion about what a length is.
+
+**A syntax nome cannot turn into one node is a `cannot say`.** The API's
+`<syntax>` is a `|` list of components, each able to carry a `+` or a `#`, and
+compiling *that* at runtime is a value-definition compiler — which nome has at
+build time and nowhere else. So the registration still stands and its
+declarations are checked the way an unregistered property's are. Answering
+anything else would be deciding a grammar by guessing at it. Making every
+syntax undecidable turns five rows red here and one in `bb absolute`.
+
+**The `var()` a custom property reads is its computed value**, which is the
+same walk and not a shortcut past it. The first draft read the declaration's
+text straight out of the sheet, which skipped both the registered syntax and
+the `unset` rule — so `--w: red` under `<length>` substituted `red` into
+whatever read it. The two halves are mutually recursive and **the depth
+travels**: a substitution that started its own count at nought went round a
+cycle for ever, which is the one way this can fail to terminate.
 
 ## What it does not cover
 

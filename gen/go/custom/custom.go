@@ -5,6 +5,7 @@ package custom
 
 import (
 	"nome/csstokens"
+	"nome/grammar"
 	"nome/port"
 	"nome/propname"
 	"nome/sheet"
@@ -520,8 +521,12 @@ func oneRule(names *port.Cells, text *port.Cells, rules *port.Cells, decls *port
 	var i int32 = CnIntern(names, text, b, port.CellsAt(toks, t+1), port.CellsAt(toks, t+1)+port.CellsAt(toks, t+2))
 	var row int32 = i * CnStride()
 	port.CellsSet(names, row+NfInherits(), flag)
+	// THE QUOTES ARE NOT PART OF THE SYNTAX. A string
+	// token's span includes them, so the run stored is the
+	// span less two -- and what comes back is the notation
+	// an author wrote rather than a quoted copy of it.
 	var syat int32 = port.CellsLen(text)
-	var synN int32 = copyRun(text, b, port.CellsAt(toks, st+1), port.CellsAt(toks, st+1)+port.CellsAt(toks, st+2))
+	var synN int32 = copyRun(text, b, port.CellsAt(toks, st+1)+1, (port.CellsAt(toks, st+1)+port.CellsAt(toks, st+2))-1)
 	port.CellsSet(names, row+NfSyntaxAt(), syat)
 	port.CellsSet(names, row+NfSyntaxSpan(), synN)
 	if init < 0 {
@@ -619,6 +624,91 @@ func valueEndAt(toks *port.Cells, decls *port.Cells, d int32) int32 {
 		i += 3
 	}
 	return end
+}
+
+func typeNameIs(text *port.Cells, at int32, span int32, e int32) int32 {
+	// `@property` type `e`'s name against a run of the registry's
+	// text, byte for byte. Both are ASCII -- a data type's name is a
+	// CSS identifier out of a generated table -- so there is nothing
+	// to fold and nothing to decode.
+	if grammar.ApiTypes[e*3+1] != span {
+		return 0
+	}
+	var off int32 = grammar.ApiTypes[e*3+0]
+	var k int32 = 0
+	for k < span {
+		if port.CellsAt(text, at+k) != grammar.GramNameBytes[off+k] {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func CnUniversal() int32 {
+	return -1
+}
+
+func CnUndecidable() int32 {
+	return -2
+}
+
+func CnSyntaxNode(names *port.Cells, text *port.Cells, key int32) int32 {
+	// The grammar NODE a registered custom property's `syntax` names:
+	// `cn-universal` for `*`, which everything matches, and
+	// `cn-undecidable` for a syntax nome cannot turn into one node.
+	//
+	// ONE DATA TYPE AND NOTHING ELSE IS WHAT THIS DECIDES.
+	// css-properties-values-api's `<syntax>` is a `|` list of
+	// components, each a data type or a keyword and each able to
+	// carry a `+` or a `#` -- and compiling that at RUNTIME is a
+	// value-definition compiler, which nome has at BUILD time and
+	// nowhere else. So `"<length>"` is the node for `<length>` and
+	// `"<length> | auto"` is undecidable, which is a CANNOT SAY and
+	// not a refusal: the registration stands, and the declarations
+	// under it are checked the way an unregistered property's are.
+	// Answering anything else would be deciding a grammar by
+	// guessing at it.
+	var i int32 = CpIndex(key)
+	if i < 0 {
+		return CnUndecidable()
+	}
+	if i >= CnCount(names) {
+		return CnUndecidable()
+	}
+	var at int32 = CnAt(names, i, NfSyntaxAt())
+	var span int32 = CnAt(names, i, NfSyntaxSpan())
+	if at < 0 {
+		return CnUndecidable()
+	}
+	if span == 1 {
+		if port.CellsAt(text, at) == 42 {
+			return CnUniversal()
+		}
+	}
+	if span < 3 {
+		return CnUndecidable()
+	}
+	if port.CellsAt(text, at) != 60 {
+		return CnUndecidable()
+	}
+	if port.CellsAt(text, (at+span)-1) != 62 {
+		return CnUndecidable()
+	}
+	// AND IT IS `@property`'S OWN TYPE LIST rather than every
+	// named syntax in the table: most of the fifteen types the
+	// API allows compile to a TERMINAL and have no entry at all,
+	// which is what made the first draft of this find nothing.
+	// `kin/scripts/valuegrammar.py` emits their nodes by name.
+	var n int32 = 15
+	var e int32 = 0
+	for e < n {
+		if typeNameIs(text, at+1, span-2, e) == 1 {
+			return grammar.ApiTypes[e*3+2]
+		}
+		e += 1
+	}
+	return CnUndecidable()
 }
 
 func CnInherits(names *port.Cells, key int32) int32 {

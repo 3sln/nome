@@ -1762,8 +1762,21 @@ pub fn check_value(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
     if entry < 0 {
         return vr_unknown();
     }
+    return run_entry(work, accs, vals, n, flags, mprog, mops, mstack, mctx, b, toks, GRAM_ENTRIES[(entry * 4 + 3) as usize]);
+}
+pub(crate) fn run_entry(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, node: i32) -> i32 {
+    // The matcher over one grammar NODE and an already-split value.
+    // 
+    // SPLIT OUT BECAUSE `@property` NAMES AN ENTRY RATHER THAN A
+    // PROPERTY. `syntax: "<length>"` is the entry named `length`, and
+    // a registered custom property's declarations are checked against
+    // it -- the same matcher, the same three answers, one
+    // implementation.
+    if node < 0 {
+        return vr_unknown();
+    }
     crate::port::cells_push(work, 0);
-    let got: i32 = match_node(work, accs, 1, vals, n, b, toks, GRAM_ENTRIES[(entry * 4 + 3) as usize], flags, mprog, mops, mstack, mctx, -1);
+    let got: i32 = match_node(work, accs, 1, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, -1);
     let base: i32 = crate::port::cells_len(work) - got;
     let mut i: i32 = 0;
     while i < got {
@@ -1776,6 +1789,33 @@ pub fn check_value(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
         return vr_unknown();
     }
     return vr_invalid();
+}
+pub fn check_node(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, node: i32) -> i32 {
+    // Is this value one the GRAMMAR NODE accepts? `@property`'s
+    // question, where `check-value` asks the property table's.
+    // 
+    // A CSS-WIDE KEYWORD IS NOT VALID HERE, which is the one place the
+    // two differ: `--w: inherit` on a registered property is the
+    // cascade's keyword and is handled before this is asked, and a
+    // registered syntax that happens to accept the word `inherit` is
+    // not what makes it one.
+    if node < 0 {
+        return vr_unknown();
+    }
+    if from >= to {
+        return vr_invalid();
+    }
+    crate::port::cells_drop(flags, 0);
+    crate::port::cells_push(flags, 0);
+    math_context(mctx);
+    crate::port::cells_drop(vals, 0);
+    crate::port::cells_drop(work, 0);
+    crate::port::cells_drop(accs, 0);
+    let n: i32 = values_of(vals, toks, from, to);
+    if n == 0 {
+        return vr_invalid();
+    }
+    return run_entry(work, accs, vals, n, flags, mprog, mops, mstack, mctx, b, toks, node);
 }
 pub fn probe(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, nm: &[u8], nlen: i32, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // Through the identity gate. One declaration decided end to end:

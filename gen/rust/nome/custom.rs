@@ -2,6 +2,7 @@
 // source: nome.custom
 
 use crate::nome::csstokens::*;
+use crate::nome::grammar::*;
 use crate::nome::propname::*;
 use crate::nome::sheet::*;
 
@@ -484,8 +485,12 @@ pub(crate) fn one_rule(mut names: &mut crate::port::Cells, mut text: &mut crate:
     let i: i32 = cn_intern(names, text, b, crate::port::cells_at(toks, t + 1), crate::port::cells_at(toks, t + 1) + crate::port::cells_at(toks, t + 2));
     let row: i32 = i * cn_stride();
     crate::port::cells_set(names, row + nf_inherits(), flag);
+    // THE QUOTES ARE NOT PART OF THE SYNTAX. A string
+    // token's span includes them, so the run stored is the
+    // span less two -- and what comes back is the notation
+    // an author wrote rather than a quoted copy of it.
     let syat: i32 = crate::port::cells_len(text);
-    let syn_n: i32 = copy_run(text, b, crate::port::cells_at(toks, st + 1), crate::port::cells_at(toks, st + 1) + crate::port::cells_at(toks, st + 2));
+    let syn_n: i32 = copy_run(text, b, crate::port::cells_at(toks, st + 1) + 1, (crate::port::cells_at(toks, st + 1) + crate::port::cells_at(toks, st + 2)) - 1);
     crate::port::cells_set(names, row + nf_syntax_at(), syat);
     crate::port::cells_set(names, row + nf_syntax_span(), syn_n);
     if init < 0 {
@@ -579,6 +584,87 @@ pub(crate) fn value_end_at(toks: &mut crate::port::Cells, decls: &mut crate::por
         i += 3;
     }
     return end;
+}
+pub(crate) fn type_name_is(text: &mut crate::port::Cells, at: i32, span: i32, e: i32) -> i32 {
+    // `@property` type `e`'s name against a run of the registry's
+    // text, byte for byte. Both are ASCII -- a data type's name is a
+    // CSS identifier out of a generated table -- so there is nothing
+    // to fold and nothing to decode.
+    if API_TYPES[(e * 3 + 1) as usize] != span {
+        return 0;
+    }
+    let off: i32 = API_TYPES[(e * 3 + 0) as usize];
+    let mut k: i32 = 0;
+    while k < span {
+        if crate::port::cells_at(text, at + k) != GRAM_NAME_BYTES[(off + k) as usize] {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub fn cn_universal() -> i32 {
+    return -1;
+}
+pub fn cn_undecidable() -> i32 {
+    return -2;
+}
+pub fn cn_syntax_node(names: &mut crate::port::Cells, text: &mut crate::port::Cells, key: i32) -> i32 {
+    // The grammar NODE a registered custom property's `syntax` names:
+    // `cn-universal` for `*`, which everything matches, and
+    // `cn-undecidable` for a syntax nome cannot turn into one node.
+    // 
+    // ONE DATA TYPE AND NOTHING ELSE IS WHAT THIS DECIDES.
+    // css-properties-values-api's `<syntax>` is a `|` list of
+    // components, each a data type or a keyword and each able to
+    // carry a `+` or a `#` -- and compiling that at RUNTIME is a
+    // value-definition compiler, which nome has at BUILD time and
+    // nowhere else. So `"<length>"` is the node for `<length>` and
+    // `"<length> | auto"` is undecidable, which is a CANNOT SAY and
+    // not a refusal: the registration stands, and the declarations
+    // under it are checked the way an unregistered property's are.
+    // Answering anything else would be deciding a grammar by
+    // guessing at it.
+    let i: i32 = cp_index(key);
+    if i < 0 {
+        return cn_undecidable();
+    }
+    if i >= cn_count(names) {
+        return cn_undecidable();
+    }
+    let at: i32 = cn_at(names, i, nf_syntax_at());
+    let span: i32 = cn_at(names, i, nf_syntax_span());
+    if at < 0 {
+        return cn_undecidable();
+    }
+    if span == 1 {
+        if crate::port::cells_at(text, at) == 42 {
+            return cn_universal();
+        }
+    }
+    if span < 3 {
+        return cn_undecidable();
+    }
+    if crate::port::cells_at(text, at) != 60 {
+        return cn_undecidable();
+    }
+    if crate::port::cells_at(text, (at + span) - 1) != 62 {
+        return cn_undecidable();
+    }
+    // AND IT IS `@property`'S OWN TYPE LIST rather than every
+    // named syntax in the table: most of the fifteen types the
+    // API allows compile to a TERMINAL and have no entry at all,
+    // which is what made the first draft of this find nothing.
+    // `kin/scripts/valuegrammar.py` emits their nodes by name.
+    let n: i32 = 15;
+    let mut e: i32 = 0;
+    while e < n {
+        if type_name_is(text, at + 1, span - 2, e) == 1 {
+            return API_TYPES[(e * 3 + 2) as usize];
+        }
+        e += 1;
+    }
+    return cn_undecidable();
 }
 pub fn cn_inherits(names: &mut crate::port::Cells, key: i32) -> i32 {
     // Whether the custom property with this KEY inherits: 1, 0, or -1

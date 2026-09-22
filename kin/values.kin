@@ -54,6 +54,7 @@
 (declarefn func-name-is)
 (declarefn wide-keyword)
 (declarefn has-var)
+(declarefn run-entry)
 (declarefn inner-end)
 (declarefn comma-pair-at)
 (declarefn match-pair)
@@ -1350,19 +1351,63 @@
     (let [^I32 entry (prop-grammar-at 0 row)]
       (if (< entry 0)
         (return (vr-unknown)))
-      (cells-push work 0)
-      (let [^I32 got (match-node work accs 1 vals n b toks
-                                 (gram-entry 0 entry 3) flags mprog mops
-                                 mstack mctx -1)
-            ^I32 base (- (cells-len work) got)
-            ^:mut ^I32 i 0]
-        (while (< i got)
-          (do (if (== (cells-at work (+ base i)) n)
-                (return (vr-valid)))
-              (set i (+ i 1))))
-        (if (== (cells-at flags 0) 1)
-          (return (vr-unknown)))
-        (return (vr-invalid))))))
+      (return (run-entry work accs vals n flags mprog mops mstack mctx b toks
+                         (gram-entry 0 entry 3))))))
+
+(defn ^I32 run-entry [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
+                      ^I32 n ^:mut ^Cells flags ^:mut ^Cells mprog
+                      ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx
+                      ^Blob b ^Cells toks ^I32 node]
+  (comment "The matcher over one grammar NODE and an already-split value.")
+  (comment "")
+  (comment "SPLIT OUT BECAUSE `@property` NAMES AN ENTRY RATHER THAN A")
+  (comment "PROPERTY. `syntax: \"<length>\"` is the entry named `length`, and")
+  (comment "a registered custom property's declarations are checked against")
+  (comment "it -- the same matcher, the same three answers, one")
+  (comment "implementation.")
+  (if (< node 0)
+    (return (vr-unknown)))
+  (cells-push work 0)
+  (let [^I32 got (match-node work accs 1 vals n b toks node flags mprog mops
+                             mstack mctx -1)
+        ^I32 base (- (cells-len work) got)
+        ^:mut ^I32 i 0]
+    (while (< i got)
+      (do (if (== (cells-at work (+ base i)) n)
+            (return (vr-valid)))
+          (set i (+ i 1))))
+    (if (== (cells-at flags 0) 1)
+      (return (vr-unknown)))
+    (return (vr-invalid))))
+
+(defn ^:pub ^I32 check-node [^:mut ^Cells work ^:mut ^Cells accs
+                             ^:mut ^Cells vals ^:mut ^Cells flags
+                             ^:mut ^Cells mprog ^:mut ^Cells mops
+                             ^:mut ^Cells mstack ^:mut ^Cells mctx ^Blob b
+                             ^Cells toks ^I32 from ^I32 to ^I32 node]
+  (comment "Is this value one the GRAMMAR NODE accepts? `@property`'s")
+  (comment "question, where `check-value` asks the property table's.")
+  (comment "")
+  (comment "A CSS-WIDE KEYWORD IS NOT VALID HERE, which is the one place the")
+  (comment "two differ: `--w: inherit` on a registered property is the")
+  (comment "cascade's keyword and is handled before this is asked, and a")
+  (comment "registered syntax that happens to accept the word `inherit` is")
+  (comment "not what makes it one.")
+  (if (< node 0)
+    (return (vr-unknown)))
+  (if (>= from to)
+    (return (vr-invalid)))
+  (cells-drop flags 0)
+  (cells-push flags 0)
+  (math-context mctx)
+  (cells-drop vals 0)
+  (cells-drop work 0)
+  (cells-drop accs 0)
+  (let [^I32 n (values-of vals toks from to)]
+    (if (== n 0)
+      (return (vr-invalid)))
+    (return (run-entry work accs vals n flags mprog mops mstack mctx b toks
+                       node))))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
                         ^:mut ^Cells flags ^:mut ^Cells mprog

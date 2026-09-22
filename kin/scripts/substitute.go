@@ -32,28 +32,10 @@ import (
 // THE DEPTH IS BOUNDED, because `--a: var(--b)` and `--b: var(--a)` is legal
 // CSS to write and must answer invalid rather than run forever. CSS Variables
 // calls a cycle invalid at computed-value time, which is what false means.
-func substituter(style, styleIndex, nodes, cnames, ctext *port.Cells,
-	text func(which, decl int32) string,
+func substituter(cnames, ctext *port.Cells,
+	valueOf func(el, row int32, depth int) (string, bool),
 ) func(el int32, src string, depth int) (string, bool) {
 	var substitute func(el int32, src string, depth int) (string, bool)
-	valueOf := func(el, row int32, depth int) (string, bool) {
-		r := computed.CvSpecified(style, styleIndex, cnames, nodes, el, row)
-		if r < 0 {
-			// NOTHING DECLARED IT, WHICH IS NOT THE SAME AS NOTHING BEING
-			// THERE: a registered custom property has an `initial-value`
-			// and that is what a `var()` reads. Without a registration the
-			// initial value is the guaranteed-invalid one, which is what
-			// false means -- the fallback, or invalid at computed-value
-			// time.
-			if t, ok := registeredInitial(cnames, ctext, row); ok {
-				return t, true
-			}
-			return "", false
-		}
-		return substitute(computed.SvAt(style, r, computed.VfEl()),
-			text(computed.SvAt(style, r, computed.VfSheet()),
-				computed.SvAt(style, r, computed.VfDecl())), depth)
-	}
 	substitute = func(el int32, src string, depth int) (string, bool) {
 		if depth > 16 {
 			return "", false
@@ -138,6 +120,20 @@ func registeredInitial(cnames, ctext *port.Cells, row int32) (string, bool) {
 	return sb.String(), true
 }
 
+// checkEntry checks a value against a GRAMMAR ENTRY, which is `@property`'s
+// question: a registered custom property's declarations are checked against
+// the syntax it registered, and that syntax names an entry rather than a
+// property.
+func checkNode(node int32, src string) int32 {
+	sb := []byte(src)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, sb)
+	return values.CheckNode(port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), sb, toks, 0,
+		port.CellsLen(toks), node)
+}
+
 // checkText re-validates a substituted value against its property's grammar.
 //
 // CSS VARIABLES ASKS FOR THIS IN SO MANY WORDS: a declaration containing a
@@ -197,8 +193,24 @@ type resolved struct {
 func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 	text func(which, decl int32) string,
 ) func(el, row int32, depth int) resolved {
-	substitute := substituter(style, styleIndex, nodes, cnames, ctext, text)
-	var value func(el, row int32, depth int) resolved
+	var value, unset func(el, row int32, depth int) resolved
+	// THE `var()` A CUSTOM PROPERTY READS IS ITS COMPUTED VALUE, which is
+	// this same walk and not a shortcut past it. The first draft read the
+	// declaration's text straight out of the sheet, which skipped the
+	// registered syntax and the `unset` rule -- so `--w: red` under
+	// `syntax: "<length>"` substituted `red` into whatever read it. The two
+	// are mutually recursive, and the depth bound is what ends a cycle.
+	substitute := substituter(cnames, ctext,
+		func(el, row int32, depth int) (string, bool) {
+			v := value(el, row, depth)
+			if v.initial {
+				// THE GUARANTEED-INVALID VALUE, which is what an
+				// unregistered custom property's initial value is -- so a
+				// `var()` reading it takes its fallback.
+				return "", false
+			}
+			return v.text, true
+		})
 	value = func(el, row int32, depth int) resolved {
 		if depth > 32 {
 			return resolved{initial: true, row: -1}
@@ -216,23 +228,71 @@ func resolverFor(style, styleIndex, nodes, cnames, ctext *port.Cells,
 		raw := text(computed.SvAt(style, r, computed.VfSheet()),
 			computed.SvAt(style, r, computed.VfDecl()))
 		if !hasVar(raw) {
+			// A REGISTERED SYNTAX IS CHECKED WHETHER OR NOT THERE WAS A
+			// `var()`. The parse-time assumption CSS Variables makes is
+			// about a PROPERTY's grammar; a registered custom property has
+			// no grammar at parse time at all, because `nome.values` keeps
+			// every custom property whatever its value says -- so this is
+			// the only place the syntax can be asked.
+			if !registeredOk(cnames, ctext, row, raw) {
+				return unset(el, row, depth)
+			}
 			return resolved{text: raw, at: at, row: r}
 		}
-		out, ok := substitute(at, raw, 0)
+		// THE DEPTH TRAVELS, which is what ends a cycle: `--a: var(--b)`
+		// with `--b: var(--a)` walks value -> substitute -> value, and a
+		// substitution that started its own count at nought would go round
+		// for ever. Both halves bound it and the first to trip ends it.
+		out, ok := substitute(at, raw, depth)
 		if ok && custom.CpIsCustom(row) != 1 &&
 			checkText(row, out) == values.VrInvalid() {
 			ok = false
 		}
+		if ok && !registeredOk(cnames, ctext, row, out) {
+			ok = false
+		}
 		if !ok {
-			// INVALID AT COMPUTED-VALUE TIME, which is `unset`.
-			if propname.Inherits(row) == 1 || custom.CpIsCustom(row) == 1 {
-				if p := dom.NodeAt(nodes, el, dom.NfParent()); p >= 0 {
-					return value(p, row, depth+1)
-				}
-			}
-			return resolved{initial: true, row: -1}
+			return unset(el, row, depth)
 		}
 		return resolved{text: out, fresh: true, at: at, row: r}
 	}
+	// unset is what a declaration invalid at computed-value time becomes:
+	// the property's inherited value if it inherits, its initial value
+	// otherwise -- and for a REGISTERED custom property the initial value is
+	// the one `@property` gave it.
+	unset = func(el, row int32, depth int) resolved {
+		// THE CUSTOM TEST COMES FIRST, because a custom property's key is
+		// NEGATIVE and `propname/inherits` indexes the property table with
+		// it -- which reads off the front of the table rather than
+		// answering. kin does not bounds check an arena read, by design.
+		if custom.CpIsCustom(row) == 1 || propname.Inherits(row) == 1 {
+			if p := dom.NodeAt(nodes, el, dom.NfParent()); p >= 0 {
+				return value(p, row, depth+1)
+			}
+		}
+		if custom.CpIsCustom(row) == 1 {
+			if t, ok := registeredInitial(cnames, ctext, row); ok {
+				return resolved{text: t, fresh: true, at: el, row: -1}
+			}
+		}
+		return resolved{initial: true, row: -1}
+	}
 	return value
+}
+
+// registeredOk asks a registered custom property's own syntax about a value.
+//
+// TRUE FOR EVERYTHING NOT REGISTERED, for the universal syntax, and for a
+// syntax nome cannot turn into one grammar entry -- which is a CANNOT SAY and
+// not a refusal, so a registration nome cannot check leaves its declarations
+// exactly where an unregistered property's are. D175's rule, again.
+func registeredOk(cnames, ctext *port.Cells, row int32, src string) bool {
+	if custom.CpIsCustom(row) != 1 {
+		return true
+	}
+	e := custom.CnSyntaxNode(cnames, ctext, row)
+	if e < 0 {
+		return true
+	}
+	return checkNode(e, src) != values.VrInvalid()
 }

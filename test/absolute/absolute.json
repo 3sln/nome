@@ -1483,6 +1483,40 @@
    "want": {
     "width": "40.000px"
    }
+  },
+  {
+   "name": "a registered syntax refuses a value and the initial one computes",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<length>\"; inherits: false; initial-value: 6px } #c { --w: red; width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "6.000px"
+   }
+  },
+  {
+   "name": "and a value it describes goes through",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --w { syntax: \"<length>\"; inherits: false; initial-value: 6px } #c { --w: 2em; font-size: 20px; width: var(--w) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "40.000px"
+   }
   }
  ]
 }

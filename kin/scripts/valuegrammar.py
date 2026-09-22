@@ -265,6 +265,13 @@ def show(n):
 # takes, for the reason `kin.lang` cannot build a tree and a consumer with
 # somewhere to put one can rebuild it from indices.
 
+# css-properties-values-api-1 §3's closed list of data types a `syntax`
+# descriptor may name. `*` is the universal syntax and is not a type.
+API_TYPES = ["length", "number", "percentage", "length-percentage", "color",
+             "image", "url", "integer", "angle", "time", "resolution",
+             "transform-function", "transform-list", "custom-ident",
+             "string"]
+
 OPS = {"word": 1, "punct": 2, "term": 3, "ref": 4, "seq": 5, "alt": 6,
        "all": 7, "some": 8, "rep": 9, "req": 10, "func": 11, "block": 12,
        "group": 13}
@@ -594,6 +601,23 @@ def main(dir):
             raise SystemExit(f"{n}: the program does not read back as its "
                              f"grammar\n  in  {want}\n  out {got}")
         prop_entry.append(idx)
+    # --- `@property`'s own type list ------------------------------------
+    #
+    # css-properties-values-api-1 §3 says what a `syntax` descriptor may
+    # name, and it is a short closed list of DATA TYPES. Most of them compile
+    # to a TERMINAL rather than to a named-syntax entry -- `<length>` is a
+    # type `nome.values` decides directly -- so looking one up in the entry
+    # table finds nothing, which is what the first draft of this did.
+    #
+    # So the nodes are emitted here, by name, from the notation itself. A
+    # registered `syntax: "<length>"` is then the same compiled grammar any
+    # property's `<length>` is, rather than a second opinion about what a
+    # length is.
+    api_rows = []
+    for t in API_TYPES:
+        at, n = e.text(t)
+        api_rows.append((at, n, e.emit(parse(P(lex("<" + t + ">"))))))
+
     unchecked = sorted(e.unchecked)
     wrapped = "\n;;   ".join(", ".join(unchecked[i:i + 6])
                              for i in range(0, len(unchecked), 6))
@@ -669,6 +693,19 @@ def main(dir):
   :data [{flat([x for r in e.ranges for x in r], per=8)}]
   :accessors {{^I32 gram-range-count [^I32 ignored]
               ^I32 gram-range [^I32 ignored ^I32 i ^I32 f]}})
+
+;; `@property`'s type list -- css-properties-values-api-1 §3's closed set of
+;; data types a `syntax` descriptor may name, each as `[name-offset
+;; name-length node]`. Most of these are TERMINALS rather than named syntaxes,
+;; so the entry table has no row for them; these are the nodes, compiled from
+;; the notation so that a registered `<length>` is the same grammar any
+;; property's `<length>` is.
+(defdata ^:pub api-types
+  :emitter kin.lang/flat-array
+  :stride 3
+  :data [{flat([x for r in api_rows for x in r], per=15)}]
+  :accessors {{^I32 api-type-count [^I32 ignored]
+              ^I32 api-type [^I32 ignored ^I32 i ^I32 f]}})
 
 (defdata ^:pub prop-grammar
   :emitter kin.lang/flat-array

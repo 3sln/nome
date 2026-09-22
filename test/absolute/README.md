@@ -16,7 +16,7 @@ here as the wrong number.
   "on": "c", "vw": 51200, "vh": 38400, "want": { "width": "40.000px" } }
 ```
 
-`bb absolute` exits non-zero on any failure. 82 cases, 97 assertions.
+`bb absolute` exits non-zero on any failure. 84 cases, 99 assertions.
 
 The viewport is in **1/64 of a pixel**, which is the engine's unit throughout,
 so `51200` is 800px. Answers are printed to three decimal places — enough to
@@ -272,6 +272,8 @@ chain that every other `em` depends on.
 | `a registered initial value computes to pixels` | `@property`'s `initial-value`, through the length path |
 | `and inherits: false keeps an ancestor's value out` | the registered flag reaching the cascade |
 | `while inherits: true lets it through` | and the same rule the other way |
+| `a registered syntax refuses a value and the initial one computes` | `--w: red` under `<length>` gives the registered 6px |
+| `and a value it describes goes through` | `--w: 2em` at a 20px font is 40px |
 
 **Substitution is text surgery and it is the host's**, for the D190 reason: a
 `var()` in one sheet may name a custom property declared in another, so the

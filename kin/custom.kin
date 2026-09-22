@@ -40,6 +40,7 @@
                                 rf-name rf-prelude rf-prelude-end
                                 rf-first-kid]]
             [nome.propname :refer [dashed]]
+            [nome.grammar :refer [gram-name-byte api-type-count api-type]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -69,6 +70,10 @@
 (declarefn nf-syntax-at)
 (declarefn nf-syntax-span)
 (declarefn cn-intern)
+(declarefn type-name-is)
+(declarefn cn-universal)
+(declarefn cn-undecidable)
+(declarefn cn-at)
 
 ;; ------------------------------------------------------------- the keys
 
@@ -444,10 +449,14 @@
                                      (cells-at toks (+ t 2))))
                 ^I32 row (* i (cn-stride))]
             (cells-set names (+ row (nf-inherits)) flag)
+            (comment "THE QUOTES ARE NOT PART OF THE SYNTAX. A string")
+            (comment "token's span includes them, so the run stored is the")
+            (comment "span less two -- and what comes back is the notation")
+            (comment "an author wrote rather than a quoted copy of it.")
             (let [^I32 syat (cells-len text)
-                  ^I32 syn-n (copy-run text b (cells-at toks (+ st 1))
-                                       (+ (cells-at toks (+ st 1))
-                                          (cells-at toks (+ st 2))))]
+                  ^I32 syn-n (copy-run text b (+ (cells-at toks (+ st 1)) 1)
+                                       (- (+ (cells-at toks (+ st 1))
+                                             (cells-at toks (+ st 2))) 1))]
               (cells-set names (+ row (nf-syntax-at)) syat)
               (cells-set names (+ row (nf-syntax-span)) syn-n))
             (if (< init 0)
@@ -531,6 +540,71 @@
                     (set end e))))))
           (set i (+ i 3))))
     (return end)))
+
+(defn ^I32 type-name-is [^Cells text ^I32 at ^I32 span ^I32 e]
+  (comment "`@property` type `e`'s name against a run of the registry's")
+  (comment "text, byte for byte. Both are ASCII -- a data type's name is a")
+  (comment "CSS identifier out of a generated table -- so there is nothing")
+  (comment "to fold and nothing to decode.")
+  (if (!= (api-type 0 e 1) span)
+    (return 0))
+  (let [^I32 off (api-type 0 e 0)
+        ^:mut ^I32 k 0]
+    (while (< k span)
+      (do (if (!= (cells-at text (+ at k)) (gram-name-byte 0 (+ off k)))
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 cn-universal [] (return -1))
+(defn ^:pub ^I32 cn-undecidable [] (return -2))
+
+(defn ^:pub ^I32 cn-syntax-node [^Cells names ^Cells text ^I32 key]
+  (comment "The grammar NODE a registered custom property's `syntax` names:")
+  (comment "`cn-universal` for `*`, which everything matches, and")
+  (comment "`cn-undecidable` for a syntax nome cannot turn into one node.")
+  (comment "")
+  (comment "ONE DATA TYPE AND NOTHING ELSE IS WHAT THIS DECIDES.")
+  (comment "css-properties-values-api's `<syntax>` is a `|` list of")
+  (comment "components, each a data type or a keyword and each able to")
+  (comment "carry a `+` or a `#` -- and compiling that at RUNTIME is a")
+  (comment "value-definition compiler, which nome has at BUILD time and")
+  (comment "nowhere else. So `\"<length>\"` is the node for `<length>` and")
+  (comment "`\"<length> | auto\"` is undecidable, which is a CANNOT SAY and")
+  (comment "not a refusal: the registration stands, and the declarations")
+  (comment "under it are checked the way an unregistered property's are.")
+  (comment "Answering anything else would be deciding a grammar by")
+  (comment "guessing at it.")
+  (let [^I32 i (cp-index key)]
+    (if (< i 0)
+      (return (cn-undecidable)))
+    (if (>= i (cn-count names))
+      (return (cn-undecidable)))
+    (let [^I32 at (cn-at names i (nf-syntax-at))
+          ^I32 span (cn-at names i (nf-syntax-span))]
+      (if (< at 0)
+        (return (cn-undecidable)))
+      (if (== span 1)
+        (if (== (cells-at text at) 42)
+          (return (cn-universal))))
+      (if (< span 3)
+        (return (cn-undecidable)))
+      (if (!= (cells-at text at) 60)
+        (return (cn-undecidable)))
+      (if (!= (cells-at text (- (+ at span) 1)) 62)
+        (return (cn-undecidable)))
+      (comment "AND IT IS `@property`'S OWN TYPE LIST rather than every")
+      (comment "named syntax in the table: most of the fifteen types the")
+      (comment "API allows compile to a TERMINAL and have no entry at all,")
+      (comment "which is what made the first draft of this find nothing.")
+      (comment "`kin/scripts/valuegrammar.py` emits their nodes by name.")
+      (let [^I32 n (api-type-count 0)
+            ^:mut ^I32 e 0]
+        (while (< e n)
+          (do (if (== (type-name-is text (+ at 1) (- span 2) e) 1)
+                (return (api-type 0 e 2)))
+              (set e (+ e 1))))
+        (return (cn-undecidable))))))
 
 (defn ^:pub ^I32 cn-inherits [^Cells names ^I32 key]
   (comment "Whether the custom property with this KEY inherits: 1, 0, or -1")

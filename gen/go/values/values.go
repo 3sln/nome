@@ -1873,8 +1873,22 @@ func CheckValue(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *por
 	if entry < 0 {
 		return VrUnknown()
 	}
+	return runEntry(work, accs, vals, n, flags, mprog, mops, mstack, mctx, b, toks, grammar.GramEntries[entry*4+3])
+}
+
+func runEntry(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, node int32) int32 {
+	// The matcher over one grammar NODE and an already-split value.
+	//
+	// SPLIT OUT BECAUSE `@property` NAMES AN ENTRY RATHER THAN A
+	// PROPERTY. `syntax: "<length>"` is the entry named `length`, and
+	// a registered custom property's declarations are checked against
+	// it -- the same matcher, the same three answers, one
+	// implementation.
+	if node < 0 {
+		return VrUnknown()
+	}
 	port.CellsPush(work, 0)
-	var got int32 = MatchNode(work, accs, 1, vals, n, b, toks, grammar.GramEntries[entry*4+3], flags, mprog, mops, mstack, mctx, -1)
+	var got int32 = MatchNode(work, accs, 1, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, -1)
 	var base int32 = port.CellsLen(work) - got
 	var i int32 = 0
 	for i < got {
@@ -1887,6 +1901,34 @@ func CheckValue(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *por
 		return VrUnknown()
 	}
 	return VrInvalid()
+}
+
+func CheckNode(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32, node int32) int32 {
+	// Is this value one the GRAMMAR NODE accepts? `@property`'s
+	// question, where `check-value` asks the property table's.
+	//
+	// A CSS-WIDE KEYWORD IS NOT VALID HERE, which is the one place the
+	// two differ: `--w: inherit` on a registered property is the
+	// cascade's keyword and is handled before this is asked, and a
+	// registered syntax that happens to accept the word `inherit` is
+	// not what makes it one.
+	if node < 0 {
+		return VrUnknown()
+	}
+	if from >= to {
+		return VrInvalid()
+	}
+	port.CellsDrop(flags, 0)
+	port.CellsPush(flags, 0)
+	MathContext(mctx)
+	port.CellsDrop(vals, 0)
+	port.CellsDrop(work, 0)
+	port.CellsDrop(accs, 0)
+	var n int32 = ValuesOf(vals, toks, from, to)
+	if n == 0 {
+		return VrInvalid()
+	}
+	return runEntry(work, accs, vals, n, flags, mprog, mops, mstack, mctx, b, toks, node)
 }
 
 func Probe(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, nm []byte, nlen int32, b []byte, toks *port.Cells) int32 {
