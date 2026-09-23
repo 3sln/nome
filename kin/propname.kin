@@ -22,7 +22,8 @@
                                 prop-animation-duration prop-transition
                                 prop-transition-delay
                                 prop-transition-duration prop-background
-                                prop-background-clip]]
+                                prop-background-clip prop-background-origin
+                                prop-list-style-type]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot]]))
 
@@ -159,6 +160,8 @@
 ;; `background-clip`. See D552.
 (defn ^:pub ^I32 row-background [] (return (prop-background)))
 (defn ^:pub ^I32 row-background-clip [] (return (prop-background-clip)))
+(defn ^:pub ^I32 row-background-origin [] (return (prop-background-origin)))
+(defn ^:pub ^I32 row-list-style-type [] (return (prop-list-style-type)))
 
 (defn ^:pub ^I32 sh-none [] (return 0))
 (defn ^:pub ^I32 sh-box [] (return 1))

@@ -207,6 +207,14 @@ func RowBackgroundClip() int32 {
 	return props.PropBackgroundClip()
 }
 
+func RowBackgroundOrigin() int32 {
+	return props.PropBackgroundOrigin()
+}
+
+func RowListStyleType() int32 {
+	return props.PropListStyleType()
+}
+
 func ShNone() int32 {
 	return 0
 }

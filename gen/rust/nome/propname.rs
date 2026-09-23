@@ -170,6 +170,12 @@ pub fn row_background() -> i32 {
 pub fn row_background_clip() -> i32 {
     return prop_background_clip();
 }
+pub fn row_background_origin() -> i32 {
+    return prop_background_origin();
+}
+pub fn row_list_style_type() -> i32 {
+    return prop_list_style_type();
+}
 pub fn sh_none() -> i32 {
     return 0;
 }

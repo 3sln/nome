@@ -198,7 +198,53 @@ func gateOf(prop int32, k int32) int32 {
 		}
 		return slotOf(prop, propname.RowTransitionDuration())
 	}
+	//
+	// AND THE SAME SHAPE OF SENTENCE IN css-backgrounds AND
+	// css-lists. A `background`'s first `<box>` is the origin and
+	// its second the clip; a `list-style`'s value goes to the type
+	// before the image. Both are `the first one that can be X is X`,
+	// which is what a gate says.
+	if prop == propname.RowBackground() {
+		if propname.LonghandAt(prop, k) != propname.RowBackgroundClip() {
+			return -1
+		}
+		return slotOf(prop, propname.RowBackgroundOrigin())
+	}
+	if prop == propname.RowListStyle() {
+		if propname.LonghandAt(prop, k) != propname.RowListStyleImage() {
+			return -1
+		}
+		return slotOf(prop, propname.RowListStyleType())
+	}
 	return -1
+}
+
+func canStart(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, lh int32, at int32) int32 {
+	// Could longhand `lh` take ANY run beginning at `at`?
+	//
+	// THE GATE IS ABOUT A POSITION, NOT ABOUT A RUN, and getting
+	// that quantifier wrong is what made two earlier versions
+	// wrong in opposite directions. Shutting the gated longhand
+	// outright whenever its gate is free is TOO STRONG:
+	// `background: text` is a `<bg-clip>` and not a `<visual-box>`,
+	// no sentence about which comes first applies to it, and
+	// shutting the clip refuses a value with one reading. Shutting
+	// it only for the run being tried is TOO WEAK: css-animations-2
+	// makes `animation-delay` a `[ <start> <end>? ]#`, so the delay
+	// can swallow `2s 1s` as ONE run that the duration could not
+	// have taken, and `animation: 2s 1s slide` gets a second
+	// reading the spec's sentence is meant to rule out. THE
+	// SENTENCE IS ABOUT WHICH COMES FIRST, so what it forbids is
+	// the gated longhand STARTING where its gate could have
+	// started. See D553.
+	var end int32 = at + 1
+	for end <= n {
+		if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end) == 1 {
+			return 1
+		}
+		end += 1
+	}
+	return 0
 }
 
 func pairSlot(prop int32) int32 {
@@ -283,7 +329,9 @@ func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []by
 		var g int32 = gateOf(prop, k)
 		if g >= 0 {
 			if (used & bitOf(g)) == 0 {
-				free = 0
+				if canStart(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, g), at) == 1 {
+					free = 0
+				}
 			}
 		}
 		if k == pairSlot(prop) {
@@ -510,26 +558,25 @@ func bothOf(prop int32) int32 {
 	return -1
 }
 
-func bothRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, at int32, got *port.Cells) int32 {
-	// THE SENTENCE A SPEC HAS THAT THE GRAMMAR DOES NOT: a value for
-	// `list-style` sets BOTH `list-style-type` and `list-style-image`
-	// to `none`. Answers 1 when it settled the expansion.
+func bothFill(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, got *port.Cells) int32 {
+	// THE SENTENCE A SPEC HAS THAT THE GRAMMAR DOES NOT: a value that
+	// could have gone to either of two longhands goes to BOTH.
+	// css-lists says a `none` in a `list-style` sets the type AND the
+	// image; css-backgrounds says a single `<box>` sets the origin AND
+	// the clip.
 	//
-	// WHY IT IS NEEDED AT ALL: `none` is a `<'list-style-type'>` and
-	// it is a `<'list-style-image'>`, so the generic search finds two
-	// readings and they differ in what the OTHER longhand gets --
-	// under one, `list-style-type` is left at `disc`. The grammar
-	// cannot choose; the spec does.
+	// IT IS THE SECOND HALF OF A GATE AND NOT A RULE OF ITS OWN. The
+	// gate already says which of the two a value goes to when only one
+	// is given -- the type, the origin -- so the search comes back with
+	// exactly one reading and the OTHER longhand empty. All that is
+	// left is to hand it the same run, and only if its own grammar
+	// accepts it: `list-style: disc` leaves the image alone because
+	// `disc` is no `<image>`, and `background: url(x) content-box`
+	// gives the clip the box rather than the url.
 	//
-	// IT IS WRITTEN AS THE SPEC'S SENTENCE AND NOT AS A TIE-BREAK.
-	// The search is re-run with `list-style-image` RULED OUT, which
-	// is what forces the `none` onto the type; and then the image is
-	// given the same run back, but only if the image's own grammar
-	// accepts it -- so `list-style: disc` leaves the image alone and
-	// only a value both could have taken goes to both.
-	//
-	// ONLY WHEN THE GENERIC SEARCH WAS AMBIGUOUS. `list-style:
-	// url(x) none` has one reading and never reaches here.
+	// AN EARLIER VERSION RE-RAN THE SEARCH with the second longhand
+	// ruled out, which was the same idea before there was a gate to
+	// do the ruling. The gate made that re-run dead. See D553.
 	var row int32 = bothOf(prop)
 	if row < 0 {
 		return 0
@@ -538,12 +585,7 @@ func bothRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b [
 	if img < 0 {
 		return 0
 	}
-	var i int32 = 0
-	for i < (nk * 2) {
-		port.CellsSet(got, i, -1)
-		i += 1
-	}
-	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, bitOf(img), got) != 1 {
+	if port.CellsAt(got, img*2) >= 0 {
 		return 0
 	}
 	var lh int32 = propname.LonghandAt(prop, img)
@@ -553,7 +595,7 @@ func bothRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b [
 			var p int32 = port.CellsAt(got, j*2)
 			var q int32 = port.CellsAt(got, (j*2)+1)
 			if p >= 0 {
-				if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) == 1 {
+				if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) >= 0 {
 					port.CellsSet(got, img*2, p)
 					port.CellsSet(got, (img*2)+1, q)
 					return 1
@@ -562,7 +604,7 @@ func bothRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b [
 		}
 		j += 1
 	}
-	return 1
+	return 0
 }
 
 func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
@@ -575,10 +617,9 @@ func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *por
 		i += 1
 	}
 	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1 {
-		if bothRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, got) != 1 {
-			return -1
-		}
+		return -1
 	}
+	bothFill(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got)
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
 	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
 	var none int32 = sheet.DeclAt(decls, d, sheet.DfValue())
@@ -906,10 +947,9 @@ func layerMask(work *port.Cells, accs *port.Cells, vals *port.Cells, b []byte, t
 		i += 1
 	}
 	if solve(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, 0, got) != 1 {
-		if bothRule(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, got) != 1 {
-			return -1
-		}
+		return -1
 	}
+	bothFill(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got)
 	var m int32 = 0
 	var k int32 = 0
 	for k < nk {

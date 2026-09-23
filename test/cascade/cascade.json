@@ -2975,7 +2975,7 @@
    "vh": 38400
   },
   {
-   "name": "background with box values is left alone",
+   "name": "background, two box values are the origin then the clip",
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
@@ -2986,9 +2986,8 @@
    ],
    "on": "p",
    "want": {
-    "background-origin": "",
-    "background-clip": "",
-    "background-image": ""
+    "background-origin": "padding-box",
+    "background-clip": "content-box"
    },
    "vw": 51200,
    "vh": 38400

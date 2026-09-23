@@ -1731,6 +1731,9 @@ public final class Props {
     public static int propListStyleImage() {
         return 260;
     }
+    public static int propListStyleType() {
+        return 262;
+    }
     public static int propAnimation() {
         return 6;
     }
@@ -1754,5 +1757,8 @@ public final class Props {
     }
     public static int propBackgroundClip() {
         return 25;
+    }
+    public static int propBackgroundOrigin() {
+        return 28;
     }
 }

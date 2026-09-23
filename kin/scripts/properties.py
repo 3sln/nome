@@ -1084,9 +1084,10 @@ def flat(xs, per=16, ind="         "):
 # generator emits the handful of rows by name, which keeps the numbers a
 # derived fact rather than a typed one.
 WELL_KNOWN = ["color", "list-style", "list-style-image",
+              "list-style-type",
               "animation", "animation-delay", "animation-duration",
               "transition", "transition-delay", "transition-duration",
-              "background", "background-clip"]
+              "background", "background-clip", "background-origin"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

@@ -171,6 +171,12 @@ public final class Propname {
     public static int rowBackgroundClip() {
         return Props.propBackgroundClip();
     }
+    public static int rowBackgroundOrigin() {
+        return Props.propBackgroundOrigin();
+    }
+    public static int rowListStyleType() {
+        return Props.propListStyleType();
+    }
     public static int shNone() {
         return 0;
     }

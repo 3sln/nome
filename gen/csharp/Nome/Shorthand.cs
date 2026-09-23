@@ -187,7 +187,52 @@ public static class Shorthand {
             }
             return SlotOf(prop, Propname.RowTransitionDuration());
         }
+        // 
+        // AND THE SAME SHAPE OF SENTENCE IN css-backgrounds AND
+        // css-lists. A `background`'s first `<box>` is the origin and
+        // its second the clip; a `list-style`'s value goes to the type
+        // before the image. Both are `the first one that can be X is X`,
+        // which is what a gate says.
+        if (prop == Propname.RowBackground()) {
+            if (Propname.LonghandAt(prop, k) != Propname.RowBackgroundClip()) {
+                return -1;
+            }
+            return SlotOf(prop, Propname.RowBackgroundOrigin());
+        }
+        if (prop == Propname.RowListStyle()) {
+            if (Propname.LonghandAt(prop, k) != Propname.RowListStyleImage()) {
+                return -1;
+            }
+            return SlotOf(prop, Propname.RowListStyleType());
+        }
         return -1;
+    }
+    internal static int CanStart(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int lh, int at) {
+        // Could longhand `lh` take ANY run beginning at `at`?
+        // 
+        // THE GATE IS ABOUT A POSITION, NOT ABOUT A RUN, and getting
+        // that quantifier wrong is what made two earlier versions
+        // wrong in opposite directions. Shutting the gated longhand
+        // outright whenever its gate is free is TOO STRONG:
+        // `background: text` is a `<bg-clip>` and not a `<visual-box>`,
+        // no sentence about which comes first applies to it, and
+        // shutting the clip refuses a value with one reading. Shutting
+        // it only for the run being tried is TOO WEAK: css-animations-2
+        // makes `animation-delay` a `[ <start> <end>? ]#`, so the delay
+        // can swallow `2s 1s` as ONE run that the duration could not
+        // have taken, and `animation: 2s 1s slide` gets a second
+        // reading the spec's sentence is meant to rule out. THE
+        // SENTENCE IS ABOUT WHICH COMES FIRST, so what it forbids is
+        // the gated longhand STARTING where its gate could have
+        // started. See D553.
+        int end = at + 1;
+        while (end <= n) {
+            if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end) == 1) {
+                return 1;
+            }
+            end += 1;
+        }
+        return 0;
     }
     internal static int PairSlot(int prop) {
         // Which longhand slot is the one AFTER the solidus inside a `||`
@@ -269,7 +314,9 @@ public static class Shorthand {
             int g = GateOf(prop, k);
             if (g >= 0) {
                 if ((used & BitOf(g)) == 0) {
-                    free = 0;
+                    if (CanStart(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, g), at) == 1) {
+                        free = 0;
+                    }
                 }
             }
             if (k == PairSlot(prop)) {
@@ -490,26 +537,25 @@ public static class Shorthand {
         }
         return -1;
     }
-    internal static int BothRule(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int nk, int at, nome.Port.Cells got) {
-        // THE SENTENCE A SPEC HAS THAT THE GRAMMAR DOES NOT: a value for
-        // `list-style` sets BOTH `list-style-type` and `list-style-image`
-        // to `none`. Answers 1 when it settled the expansion.
+    internal static int BothFill(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int nk, nome.Port.Cells got) {
+        // THE SENTENCE A SPEC HAS THAT THE GRAMMAR DOES NOT: a value that
+        // could have gone to either of two longhands goes to BOTH.
+        // css-lists says a `none` in a `list-style` sets the type AND the
+        // image; css-backgrounds says a single `<box>` sets the origin AND
+        // the clip.
         // 
-        // WHY IT IS NEEDED AT ALL: `none` is a `<'list-style-type'>` and
-        // it is a `<'list-style-image'>`, so the generic search finds two
-        // readings and they differ in what the OTHER longhand gets --
-        // under one, `list-style-type` is left at `disc`. The grammar
-        // cannot choose; the spec does.
+        // IT IS THE SECOND HALF OF A GATE AND NOT A RULE OF ITS OWN. The
+        // gate already says which of the two a value goes to when only one
+        // is given -- the type, the origin -- so the search comes back with
+        // exactly one reading and the OTHER longhand empty. All that is
+        // left is to hand it the same run, and only if its own grammar
+        // accepts it: `list-style: disc` leaves the image alone because
+        // `disc` is no `<image>`, and `background: url(x) content-box`
+        // gives the clip the box rather than the url.
         // 
-        // IT IS WRITTEN AS THE SPEC'S SENTENCE AND NOT AS A TIE-BREAK.
-        // The search is re-run with `list-style-image` RULED OUT, which
-        // is what forces the `none` onto the type; and then the image is
-        // given the same run back, but only if the image's own grammar
-        // accepts it -- so `list-style: disc` leaves the image alone and
-        // only a value both could have taken goes to both.
-        // 
-        // ONLY WHEN THE GENERIC SEARCH WAS AMBIGUOUS. `list-style:
-        // url(x) none` has one reading and never reaches here.
+        // AN EARLIER VERSION RE-RAN THE SEARCH with the second longhand
+        // ruled out, which was the same idea before there was a gate to
+        // do the ruling. The gate made that re-run dead. See D553.
         int row = BothOf(prop);
         if (row < 0) {
             return 0;
@@ -518,12 +564,7 @@ public static class Shorthand {
         if (img < 0) {
             return 0;
         }
-        int i = 0;
-        while (i < (nk * 2)) {
-            nome.Port.CellsSet(got, i, -1);
-            i += 1;
-        }
-        if (Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, BitOf(img), got) != 1) {
+        if (nome.Port.CellsAt(got, img * 2) >= 0) {
             return 0;
         }
         int lh = Propname.LonghandAt(prop, img);
@@ -533,7 +574,7 @@ public static class Shorthand {
                 int p = nome.Port.CellsAt(got, j * 2);
                 int q = nome.Port.CellsAt(got, (j * 2) + 1);
                 if (p >= 0) {
-                    if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) == 1) {
+                    if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) >= 0) {
                         nome.Port.CellsSet(got, img * 2, p);
                         nome.Port.CellsSet(got, (img * 2) + 1, q);
                         return 1;
@@ -542,7 +583,7 @@ public static class Shorthand {
             }
             j += 1;
         }
-        return 1;
+        return 0;
     }
     internal static int ExpandAny(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d, int prop, int nk, int n) {
         // One `||` shorthand spread over its longhands, or -1 when there
@@ -554,10 +595,9 @@ public static class Shorthand {
             i += 1;
         }
         if (Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1) {
-            if (BothRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, got) != 1) {
-                return -1;
-            }
+            return -1;
         }
+        BothFill(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got);
         int name = Sheet.DeclAt(decls, d, Sheet.DfName());
         int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
         int none = Sheet.DeclAt(decls, d, Sheet.DfValue());
@@ -876,10 +916,9 @@ public static class Shorthand {
             i += 1;
         }
         if (Solve(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, 0, got) != 1) {
-            if (BothRule(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, got) != 1) {
-                return -1;
-            }
+            return -1;
         }
+        BothFill(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got);
         int m = 0;
         int k = 0;
         while (k < nk) {

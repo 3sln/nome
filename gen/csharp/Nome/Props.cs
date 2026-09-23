@@ -1116,6 +1116,9 @@ public static class Props {
     public static int PropListStyleImage() {
         return 260;
     }
+    public static int PropListStyleType() {
+        return 262;
+    }
     public static int PropAnimation() {
         return 6;
     }
@@ -1139,5 +1142,8 @@ public static class Props {
     }
     public static int PropBackgroundClip() {
         return 25;
+    }
+    public static int PropBackgroundOrigin() {
+        return 28;
     }
 }

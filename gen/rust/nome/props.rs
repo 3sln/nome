@@ -1113,6 +1113,9 @@ pub fn prop_list_style() -> i32 {
 pub fn prop_list_style_image() -> i32 {
     return 260;
 }
+pub fn prop_list_style_type() -> i32 {
+    return 262;
+}
 pub fn prop_animation() -> i32 {
     return 6;
 }
@@ -1136,4 +1139,7 @@ pub fn prop_background() -> i32 {
 }
 pub fn prop_background_clip() -> i32 {
     return 25;
+}
+pub fn prop_background_origin() -> i32 {
+    return 28;
 }

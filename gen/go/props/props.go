@@ -1122,6 +1122,10 @@ func PropListStyleImage() int32 {
 	return 260
 }
 
+func PropListStyleType() int32 {
+	return 262
+}
+
 func PropAnimation() int32 {
 	return 6
 }
@@ -1152,4 +1156,8 @@ func PropBackground() int32 {
 
 func PropBackgroundClip() int32 {
 	return 25
+}
+
+func PropBackgroundOrigin() int32 {
+	return 28
 }
