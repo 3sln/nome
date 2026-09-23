@@ -1197,13 +1197,19 @@ public static class Values {
         // `rotate: calc(45px)`, which is the same mistake from the other
         // side.
         // 
-        // TIME, RESOLUTION, FREQUENCY AND FLEX ARE STILL LENGTHS HERE,
-        // and that is a stated gap rather than an oversight: the math
-        // layer has no SORT for them -- `eval-math` answers number,
-        // length, percentage or angle -- so there is nothing for them to
-        // be told apart by. `transition-duration: calc(1s * 2)` is
-        // accepted as though a second were a pixel, which is too
-        // permissive in a way nothing yet notices. The sorts are P2.11's.
+        // A TIME AND A RESOLUTION HAVE SORTS OF THEIR OWN NOW, so they
+        // are told apart here as well. This comment used to say they
+        // were lengths and that `transition-duration: calc(1s * 2)` was
+        // accepted as though a second were a pixel -- TOO PERMISSIVE.
+        // It was the opposite: `unit-kind` had no kind for a second, so
+        // the literal never became a value at all and every `calc()`
+        // over a time was INVALID. The permissiveness described here was
+        // unreachable because the value never got this far. See D558.
+        // 
+        // FREQUENCY AND FLEX ARE STILL LENGTHS, and that IS the stated
+        // gap the sentence above was reaching for: `Hz` and `fr` have no
+        // kind either, so the same thing is true of them and nothing in
+        // the corpus asks yet.
         if (code == TmNumber()) {
             return 1;
         }
@@ -1226,10 +1232,10 @@ public static class Values {
             return 6;
         }
         if (code == TmTime()) {
-            return 2;
+            return 7;
         }
         if (code == TmResolution()) {
-            return 2;
+            return 8;
         }
         if (code == TmFrequency()) {
             return 2;
@@ -1253,10 +1259,16 @@ public static class Values {
             return 0;
         }
         if (want == 5) {
-            if (got == 1) {
-                return 0;
+            if (got == 2) {
+                return 1;
             }
-            return 1;
+            if (got == 3) {
+                return 1;
+            }
+            if (got == 4) {
+                return 1;
+            }
+            return 0;
         }
         if (want == got) {
             return 1;
@@ -1291,6 +1303,12 @@ public static class Values {
         }
         if (plain == Cssvalues.EvAngle()) {
             return 6;
+        }
+        if (plain == Cssvalues.EvTime()) {
+            return 7;
+        }
+        if (plain == Cssvalues.EvResolution()) {
+            return 8;
         }
         nome.Port.CellsDrop(mstack, 0);
         nome.Port.CellsSet(mctx, Cssvalues.CxBasisOk(), 1);

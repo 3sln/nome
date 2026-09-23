@@ -3404,6 +3404,176 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a time multiplied in a calc",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { transition-duration: calc(1s * 2) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "transition-duration": "calc(1s * 2)"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "two times added in a calc",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { transition-duration: calc(1s + 500ms) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "transition-duration": "calc(1s + 500ms)"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a time and a length added is invalid",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { transition-duration: calc(1s + 1px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "transition-duration": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a plain time still parses",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { transition-duration: 1s }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "transition-duration": "1s"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a width does not take a time",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: calc(1s * 2) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "width": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a width still takes a length calc",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: calc(2px * 2) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "width": "calc(2px * 2)"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a resolution in a calc is a resolution and not a length",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: calc(1dppx * 2) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "width": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a millisecond is a thousandth of a second",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation-duration: calc(1s - 500ms) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-duration": "calc(1s - 500ms)"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a negative duration in a calc still parses",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation-duration: calc(500ms - 1s) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-duration": "calc(500ms - 1s)"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a negative length in a calc parses too, for the same reason",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: calc(0px - 10px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "width": "calc(0px - 10px)"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

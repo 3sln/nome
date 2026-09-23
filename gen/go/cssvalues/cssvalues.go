@@ -441,6 +441,53 @@ func DegLimit() int32 {
 	return 1200000000
 }
 
+func LkS() int32 {
+	return 27
+}
+
+func LkMs() int32 {
+	return 28
+}
+
+func LkDpi() int32 {
+	return 29
+}
+
+func LkDpcm() int32 {
+	return 30
+}
+
+func LkDppx() int32 {
+	return 31
+}
+
+func TimeLimit() int32 {
+	return 2000000000
+}
+
+func IsTime(kind int32) int32 {
+	if kind == LkS() {
+		return 1
+	}
+	if kind == LkMs() {
+		return 1
+	}
+	return 0
+}
+
+func IsResolution(kind int32) int32 {
+	if kind == LkDpi() {
+		return 1
+	}
+	if kind == LkDpcm() {
+		return 1
+	}
+	if kind == LkDppx() {
+		return 1
+	}
+	return 0
+}
+
 func IsAngle(kind int32) int32 {
 	if kind == LkDeg() {
 		return 1
@@ -485,6 +532,42 @@ func clampDeg(v int32) int32 {
 		return DegLimit()
 	}
 	return v
+}
+
+func TimeOf64(kind int32, v int64) int64 {
+	// One time literal in SECONDS AT `one`, in the evaluator's width.
+	// A millisecond is a thousandth, rounded half away from zero the
+	// way every other division in this file is.
+	if kind == LkMs() {
+		if v < int64(0) {
+			return v64Clamp(((v * int64(2)) - int64(1000)) / int64(2000))
+		}
+		return v64Clamp(((v * int64(2)) + int64(1000)) / int64(2000))
+	}
+	return v64Clamp(v)
+}
+
+func ResOf64(kind int32, v int64) int64 {
+	// One resolution literal in DOTS PER PIXEL AT `one`.
+	//
+	// NINETY-SIX DOTS PER INCH IS ONE DOT PER PIXEL, which is the
+	// CSS inch, and a centimetre is an inch over 2.54 -- so a dpcm
+	// is 254/9600 of a dppx. Both are ratios of small integers and
+	// neither needs the long division a radian does.
+	if kind == LkDpi() {
+		if v < int64(0) {
+			return v64Clamp(((v * int64(2)) - int64(96)) / int64(192))
+		}
+		return v64Clamp(((v * int64(2)) + int64(96)) / int64(192))
+	}
+	if kind == LkDpcm() {
+		var n int64 = v * int64(254)
+		if n < int64(0) {
+			return v64Clamp(((n * int64(2)) - int64(9600)) / int64(19200))
+		}
+		return v64Clamp(((n * int64(2)) + int64(9600)) / int64(19200))
+	}
+	return v64Clamp(v)
 }
 
 func AngleOf64(kind int32, v int64) int64 {
@@ -823,6 +906,24 @@ func UnitKind(b []byte, at int32, end int32) int32 {
 	}
 	if unitIs4(b, at, end, 116, 117, 114, 110) == 1 {
 		return LkTurn()
+	}
+	if unitIs3(b, at, end, 115, -1, -1) == 1 {
+		return LkS()
+	}
+	if unitIs3(b, at, end, 109, 115, -1) == 1 {
+		return LkMs()
+	}
+	if unitIs3(b, at, end, 100, 112, 105) == 1 {
+		return LkDpi()
+	}
+	if unitIs4(b, at, end, 100, 112, 99, 109) == 1 {
+		return LkDpcm()
+	}
+	if unitIs4(b, at, end, 100, 112, 112, 120) == 1 {
+		return LkDppx()
+	}
+	if unitIs3(b, at, end, 120, -1, -1) == 1 {
+		return LkDppx()
 	}
 	return LkNone()
 }
@@ -1463,6 +1564,14 @@ func EvPercent() int32 {
 
 func EvAngle() int32 {
 	return 4
+}
+
+func EvTime() int32 {
+	return 5
+}
+
+func EvResolution() int32 {
+	return 6
 }
 
 func CxFontSize() int32 {
@@ -2683,6 +2792,15 @@ func clampSort(sort int32, v int32) int32 {
 	if sort == EvAngle() {
 		return clampDeg(v)
 	}
+	if sort == EvTime() {
+		if v > TimeLimit() {
+			return TimeLimit()
+		}
+		if v < (0 - TimeLimit()) {
+			return 0 - TimeLimit()
+		}
+		return v
+	}
 	return v
 }
 
@@ -2838,6 +2956,10 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 					}
 				} else if IsAngle(kind) == 1 {
 					push64(stack, EvAngle(), AngleOf64(kind, wide))
+				} else if IsTime(kind) == 1 {
+					push64(stack, EvTime(), TimeOf64(kind, wide))
+				} else if IsResolution(kind) == 1 {
+					push64(stack, EvResolution(), ResOf64(kind, wide))
 				} else {
 					pushEntry(stack, EvLength(), ResolveDim(ctx, kind, v))
 				}

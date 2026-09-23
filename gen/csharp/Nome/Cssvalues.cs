@@ -389,6 +389,45 @@ public static class Cssvalues {
     public static int DegLimit() {
         return 1200000000;
     }
+    public static int LkS() {
+        return 27;
+    }
+    public static int LkMs() {
+        return 28;
+    }
+    public static int LkDpi() {
+        return 29;
+    }
+    public static int LkDpcm() {
+        return 30;
+    }
+    public static int LkDppx() {
+        return 31;
+    }
+    public static int TimeLimit() {
+        return 2000000000;
+    }
+    public static int IsTime(int kind) {
+        if (kind == LkS()) {
+            return 1;
+        }
+        if (kind == LkMs()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int IsResolution(int kind) {
+        if (kind == LkDpi()) {
+            return 1;
+        }
+        if (kind == LkDpcm()) {
+            return 1;
+        }
+        if (kind == LkDppx()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int IsAngle(int kind) {
         if (kind == LkDeg()) {
             return 1;
@@ -430,6 +469,40 @@ public static class Cssvalues {
             return DegLimit();
         }
         return v;
+    }
+    public static long TimeOf64(int kind, long v) {
+        // One time literal in SECONDS AT `one`, in the evaluator's width.
+        // A millisecond is a thousandth, rounded half away from zero the
+        // way every other division in this file is.
+        if (kind == LkMs()) {
+            if (v < ((long) 0)) {
+                return V64Clamp(((v * ((long) 2)) - ((long) 1000)) / ((long) 2000));
+            }
+            return V64Clamp(((v * ((long) 2)) + ((long) 1000)) / ((long) 2000));
+        }
+        return V64Clamp(v);
+    }
+    public static long ResOf64(int kind, long v) {
+        // One resolution literal in DOTS PER PIXEL AT `one`.
+        // 
+        // NINETY-SIX DOTS PER INCH IS ONE DOT PER PIXEL, which is the
+        // CSS inch, and a centimetre is an inch over 2.54 -- so a dpcm
+        // is 254/9600 of a dppx. Both are ratios of small integers and
+        // neither needs the long division a radian does.
+        if (kind == LkDpi()) {
+            if (v < ((long) 0)) {
+                return V64Clamp(((v * ((long) 2)) - ((long) 96)) / ((long) 192));
+            }
+            return V64Clamp(((v * ((long) 2)) + ((long) 96)) / ((long) 192));
+        }
+        if (kind == LkDpcm()) {
+            long n = v * ((long) 254);
+            if (n < ((long) 0)) {
+                return V64Clamp(((n * ((long) 2)) - ((long) 9600)) / ((long) 19200));
+            }
+            return V64Clamp(((n * ((long) 2)) + ((long) 9600)) / ((long) 19200));
+        }
+        return V64Clamp(v);
     }
     public static long AngleOf64(int kind, long v) {
         // One angle literal in DEGREES AT `one`, in the evaluator's
@@ -757,6 +830,24 @@ public static class Cssvalues {
         }
         if (UnitIs4(b, at, end, 116, 117, 114, 110) == 1) {
             return LkTurn();
+        }
+        if (UnitIs3(b, at, end, 115, -1, -1) == 1) {
+            return LkS();
+        }
+        if (UnitIs3(b, at, end, 109, 115, -1) == 1) {
+            return LkMs();
+        }
+        if (UnitIs3(b, at, end, 100, 112, 105) == 1) {
+            return LkDpi();
+        }
+        if (UnitIs4(b, at, end, 100, 112, 99, 109) == 1) {
+            return LkDpcm();
+        }
+        if (UnitIs4(b, at, end, 100, 112, 112, 120) == 1) {
+            return LkDppx();
+        }
+        if (UnitIs3(b, at, end, 120, -1, -1) == 1) {
+            return LkDppx();
         }
         return LkNone();
     }
@@ -1343,6 +1434,12 @@ public static class Cssvalues {
     }
     public static int EvAngle() {
         return 4;
+    }
+    public static int EvTime() {
+        return 5;
+    }
+    public static int EvResolution() {
+        return 6;
     }
     public static int CxFontSize() {
         return 0;
@@ -2482,6 +2579,15 @@ public static class Cssvalues {
         if (sort == EvAngle()) {
             return ClampDeg(v);
         }
+        if (sort == EvTime()) {
+            if (v > TimeLimit()) {
+                return TimeLimit();
+            }
+            if (v < (0 - TimeLimit())) {
+                return 0 - TimeLimit();
+            }
+            return v;
+        }
         return v;
     }
     internal static int EvalOver(nome.Port.Cells stack) {
@@ -2632,6 +2738,10 @@ public static class Cssvalues {
                         }
                     } else if (IsAngle(kind) == 1) {
                         Push64(stack, EvAngle(), AngleOf64(kind, wide));
+                    } else if (IsTime(kind) == 1) {
+                        Push64(stack, EvTime(), TimeOf64(kind, wide));
+                    } else if (IsResolution(kind) == 1) {
+                        Push64(stack, EvResolution(), ResOf64(kind, wide));
                     } else {
                         PushEntry(stack, EvLength(), ResolveDim(ctx, kind, v));
                     }

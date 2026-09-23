@@ -536,6 +536,40 @@
 
 (defn ^:pub ^I32 deg-limit [] (return 1200000000))
 
+;; ---- the time and resolution kinds -----------------------------------------
+;;
+;; A TIME IS SECONDS AT `one` AND A RESOLUTION IS DOTS PER PIXEL AT `one`,
+;; which are the units css-values calls canonical for each. Seconds rather
+;; than milliseconds because an i32 at a million holds 2147 of them and only
+;; 2.1 of the other; the cost is that a millisecond is a thousand, which is
+;; still three more digits than any stylesheet writes.
+;;
+;; WHY THEY EXIST AT ALL: without a sort of their own the evaluator had no
+;; cell to put a second in, so `unit-kind` answered `lk-none` and EVERY
+;; `calc()` over a time was invalid -- `transition-duration: calc(1s * 2)`
+;; is CSS and nome dropped it. The comment in `values/math-kind` said the
+;; opposite, that a second was being taken for a pixel; that was true of the
+;; TERMINAL's kind and never reachable, because the literal never got that
+;; far. See D558.
+(defn ^:pub ^I32 lk-s [] (return 27))
+(defn ^:pub ^I32 lk-ms [] (return 28))
+(defn ^:pub ^I32 lk-dpi [] (return 29))
+(defn ^:pub ^I32 lk-dpcm [] (return 30))
+(defn ^:pub ^I32 lk-dppx [] (return 31))
+
+(defn ^:pub ^I32 time-limit [] (return 2000000000))
+
+(defn ^:pub ^I32 is-time [^I32 kind]
+  (if (== kind (lk-s)) (return 1))
+  (if (== kind (lk-ms)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 is-resolution [^I32 kind]
+  (if (== kind (lk-dpi)) (return 1))
+  (if (== kind (lk-dpcm)) (return 1))
+  (if (== kind (lk-dppx)) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 is-angle [^I32 kind]
   (if (== kind (lk-deg)) (return 1))
   (if (== kind (lk-grad)) (return 1))
@@ -575,6 +609,38 @@
   (if (< v (- 0 (deg-limit))) (return (- 0 (deg-limit))))
   (if (> v (deg-limit)) (return (deg-limit)))
   (return v))
+
+(defn ^:pub ^I64 time-of64 [^I32 kind ^I64 v]
+  (comment "One time literal in SECONDS AT `one`, in the evaluator's width.")
+  (comment "A millisecond is a thousandth, rounded half away from zero the")
+  (comment "way every other division in this file is.")
+  (if (== kind (lk-ms))
+    (do (if (< v (i64 0))
+          (return (v64-clamp (quot (- (* v (i64 2)) (i64 1000))
+                                   (i64 2000)))))
+        (return (v64-clamp (quot (+ (* v (i64 2)) (i64 1000))
+                                 (i64 2000))))))
+  (return (v64-clamp v)))
+
+(defn ^:pub ^I64 res-of64 [^I32 kind ^I64 v]
+  (comment "One resolution literal in DOTS PER PIXEL AT `one`.")
+  (comment "")
+  (comment "NINETY-SIX DOTS PER INCH IS ONE DOT PER PIXEL, which is the")
+  (comment "CSS inch, and a centimetre is an inch over 2.54 -- so a dpcm")
+  (comment "is 254/9600 of a dppx. Both are ratios of small integers and")
+  (comment "neither needs the long division a radian does.")
+  (if (== kind (lk-dpi))
+    (do (if (< v (i64 0))
+          (return (v64-clamp (quot (- (* v (i64 2)) (i64 96)) (i64 192)))))
+        (return (v64-clamp (quot (+ (* v (i64 2)) (i64 96)) (i64 192))))))
+  (if (== kind (lk-dpcm))
+    (do (let [^I64 n (* v (i64 254))]
+          (if (< n (i64 0))
+            (return (v64-clamp (quot (- (* n (i64 2)) (i64 9600))
+                                     (i64 19200)))))
+          (return (v64-clamp (quot (+ (* n (i64 2)) (i64 9600))
+                                   (i64 19200)))))))
+  (return (v64-clamp v)))
 
 (defn ^:pub ^I64 angle-of64 [^I32 kind ^I64 v]
   (comment "One angle literal in DEGREES AT `one`, in the evaluator's")
@@ -806,6 +872,16 @@
     (if (== (unit-is3 b at end 114 97 100) 1) (return (lk-rad)))
     (if (== (unit-is4 b at end 103 114 97 100) 1) (return (lk-grad)))
     (if (== (unit-is4 b at end 116 117 114 110) 1) (return (lk-turn)))
+    ;; THE TIME AND RESOLUTION UNITS. `s` is one code point and is reached
+    ;; only after the `sv` viewport check above has declined it, which is
+    ;; why that check returns nothing when the second letter is not a `v`.
+    ;; `x` is css-values' own spelling of `dppx` and not a unit of its own.
+    (if (== (unit-is3 b at end 115 -1 -1) 1) (return (lk-s)))
+    (if (== (unit-is3 b at end 109 115 -1) 1) (return (lk-ms)))
+    (if (== (unit-is3 b at end 100 112 105) 1) (return (lk-dpi)))
+    (if (== (unit-is4 b at end 100 112 99 109) 1) (return (lk-dpcm)))
+    (if (== (unit-is4 b at end 100 112 112 120) 1) (return (lk-dppx)))
+    (if (== (unit-is3 b at end 120 -1 -1) 1) (return (lk-dppx)))
     (return (lk-none))))
 
 (defn ^I32 unit-is4 [^Blob b ^I32 at ^I32 end ^I32 a ^I32 c ^I32 d ^I32 e]
@@ -1265,6 +1341,11 @@
 ;; AN ANGLE, in degrees at `one`. It needs no context, so unlike a percentage
 ;; it is never anything else -- `10deg` is ten degrees wherever it is written.
 (defn ^:pub ^I32 ev-angle [] (return 4))
+;; A TIME AND A RESOLUTION ARE SORTS FOR THE SAME REASON AN ANGLE IS: the
+;; evaluator has to tell `1s + 1px` from `1s + 1s`, and without a cell to
+;; put a second in it could do neither. See D558.
+(defn ^:pub ^I32 ev-time [] (return 5))
+(defn ^:pub ^I32 ev-resolution [] (return 6))
 
 ;; ---- the context a relative unit needs ------------------------------------
 ;;
@@ -2086,6 +2167,15 @@
     (return (lu-clamp v)))
   (if (== sort (ev-angle))
     (return (clamp-deg v)))
+  ;; A TIME IS CLAMPED AND A RESOLUTION IS NOT. Seconds at a million run
+  ;; out of an i32 at 2147, which is half an hour and far less than a
+  ;; stylesheet may legally write, so the exit says so rather than
+  ;; wrapping. A resolution has no such reach: a dppx at a million holds
+  ;; two thousand of them and nothing writes that.
+  (if (== sort (ev-time))
+    (do (if (> v (time-limit)) (return (time-limit)))
+        (if (< v (- 0 (time-limit))) (return (- 0 (time-limit))))
+        (return v)))
   (return v))
 
 (defn ^I32 eval-over [^:mut ^Cells stack]
@@ -2215,8 +2305,12 @@
                                       (resolve-dim ctx kind v)))
                         (if (== (is-angle kind) 1)
                           (push64 stack (ev-angle) (angle-of64 kind wide))
+                        (if (== (is-time kind) 1)
+                          (push64 stack (ev-time) (time-of64 kind wide))
+                        (if (== (is-resolution kind) 1)
+                          (push64 stack (ev-resolution) (res-of64 kind wide))
                           (push-entry stack (ev-length)
-                                      (resolve-dim ctx kind v))))))))
+                                      (resolve-dim ctx kind v))))))))))
               (set j (+ j 4)))
           (do (if (< (cells-len stack) (ent-cells))
                 (return (ev-invalid)))

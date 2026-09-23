@@ -392,6 +392,45 @@ pub fn lk_rel() -> i32 {
 pub fn deg_limit() -> i32 {
     return 1200000000;
 }
+pub fn lk_s() -> i32 {
+    return 27;
+}
+pub fn lk_ms() -> i32 {
+    return 28;
+}
+pub fn lk_dpi() -> i32 {
+    return 29;
+}
+pub fn lk_dpcm() -> i32 {
+    return 30;
+}
+pub fn lk_dppx() -> i32 {
+    return 31;
+}
+pub fn time_limit() -> i32 {
+    return 2000000000;
+}
+pub fn is_time(kind: i32) -> i32 {
+    if kind == lk_s() {
+        return 1;
+    }
+    if kind == lk_ms() {
+        return 1;
+    }
+    return 0;
+}
+pub fn is_resolution(kind: i32) -> i32 {
+    if kind == lk_dpi() {
+        return 1;
+    }
+    if kind == lk_dpcm() {
+        return 1;
+    }
+    if kind == lk_dppx() {
+        return 1;
+    }
+    return 0;
+}
 pub fn is_angle(kind: i32) -> i32 {
     if kind == lk_deg() {
         return 1;
@@ -433,6 +472,40 @@ pub(crate) fn clamp_deg(v: i32) -> i32 {
         return deg_limit();
     }
     return v;
+}
+pub fn time_of64(kind: i32, v: i64) -> i64 {
+    // One time literal in SECONDS AT `one`, in the evaluator's width.
+    // A millisecond is a thousandth, rounded half away from zero the
+    // way every other division in this file is.
+    if kind == lk_ms() {
+        if v < (0 as i64) {
+            return v64_clamp(((v * (2 as i64)) - (1000 as i64)) / (2000 as i64));
+        }
+        return v64_clamp(((v * (2 as i64)) + (1000 as i64)) / (2000 as i64));
+    }
+    return v64_clamp(v);
+}
+pub fn res_of64(kind: i32, v: i64) -> i64 {
+    // One resolution literal in DOTS PER PIXEL AT `one`.
+    // 
+    // NINETY-SIX DOTS PER INCH IS ONE DOT PER PIXEL, which is the
+    // CSS inch, and a centimetre is an inch over 2.54 -- so a dpcm
+    // is 254/9600 of a dppx. Both are ratios of small integers and
+    // neither needs the long division a radian does.
+    if kind == lk_dpi() {
+        if v < (0 as i64) {
+            return v64_clamp(((v * (2 as i64)) - (96 as i64)) / (192 as i64));
+        }
+        return v64_clamp(((v * (2 as i64)) + (96 as i64)) / (192 as i64));
+    }
+    if kind == lk_dpcm() {
+        let n: i64 = v * (254 as i64);
+        if n < (0 as i64) {
+            return v64_clamp(((n * (2 as i64)) - (9600 as i64)) / (19200 as i64));
+        }
+        return v64_clamp(((n * (2 as i64)) + (9600 as i64)) / (19200 as i64));
+    }
+    return v64_clamp(v);
 }
 pub fn angle_of64(kind: i32, v: i64) -> i64 {
     // One angle literal in DEGREES AT `one`, in the evaluator's
@@ -760,6 +833,24 @@ pub fn unit_kind(b: &[u8], at: i32, end: i32) -> i32 {
     }
     if unit_is4(b, at, end, 116, 117, 114, 110) == 1 {
         return lk_turn();
+    }
+    if unit_is3(b, at, end, 115, -1, -1) == 1 {
+        return lk_s();
+    }
+    if unit_is3(b, at, end, 109, 115, -1) == 1 {
+        return lk_ms();
+    }
+    if unit_is3(b, at, end, 100, 112, 105) == 1 {
+        return lk_dpi();
+    }
+    if unit_is4(b, at, end, 100, 112, 99, 109) == 1 {
+        return lk_dpcm();
+    }
+    if unit_is4(b, at, end, 100, 112, 112, 120) == 1 {
+        return lk_dppx();
+    }
+    if unit_is3(b, at, end, 120, -1, -1) == 1 {
+        return lk_dppx();
     }
     return lk_none();
 }
@@ -1346,6 +1437,12 @@ pub fn ev_percent() -> i32 {
 }
 pub fn ev_angle() -> i32 {
     return 4;
+}
+pub fn ev_time() -> i32 {
+    return 5;
+}
+pub fn ev_resolution() -> i32 {
+    return 6;
 }
 pub fn cx_font_size() -> i32 {
     return 0;
@@ -2485,6 +2582,15 @@ pub(crate) fn clamp_sort(sort: i32, v: i32) -> i32 {
     if sort == ev_angle() {
         return clamp_deg(v);
     }
+    if sort == ev_time() {
+        if v > time_limit() {
+            return time_limit();
+        }
+        if v < (0 - time_limit()) {
+            return 0 - time_limit();
+        }
+        return v;
+    }
     return v;
 }
 pub(crate) fn eval_over(mut stack: &mut crate::port::Cells) -> i32 {
@@ -2635,6 +2741,10 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                     }
                 } else if is_angle(kind) == 1 {
                     push64(stack, ev_angle(), angle_of64(kind, wide));
+                } else if is_time(kind) == 1 {
+                    push64(stack, ev_time(), time_of64(kind, wide));
+                } else if is_resolution(kind) == 1 {
+                    push64(stack, ev_resolution(), res_of64(kind, wide));
                 } else {
                     push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
                 }

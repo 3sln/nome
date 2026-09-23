@@ -32,6 +32,7 @@
                                   gram-range prop-grammar-at]]
             [nome.cssvalues :refer [one number-value unit-kind lk-none
                                     parse-math-range eval-math math-value ctx-size
+                                    ev-time ev-resolution
                                     cx-basis
                                     ev-number ev-length ev-angle
                                     cx-basis-ok]]
@@ -850,13 +851,19 @@
   (comment "`rotate: calc(45px)`, which is the same mistake from the other")
   (comment "side.")
   (comment "")
-  (comment "TIME, RESOLUTION, FREQUENCY AND FLEX ARE STILL LENGTHS HERE,")
-  (comment "and that is a stated gap rather than an oversight: the math")
-  (comment "layer has no SORT for them -- `eval-math` answers number,")
-  (comment "length, percentage or angle -- so there is nothing for them to")
-  (comment "be told apart by. `transition-duration: calc(1s * 2)` is")
-  (comment "accepted as though a second were a pixel, which is too")
-  (comment "permissive in a way nothing yet notices. The sorts are P2.11's.")
+  (comment "A TIME AND A RESOLUTION HAVE SORTS OF THEIR OWN NOW, so they")
+  (comment "are told apart here as well. This comment used to say they")
+  (comment "were lengths and that `transition-duration: calc(1s * 2)` was")
+  (comment "accepted as though a second were a pixel -- TOO PERMISSIVE.")
+  (comment "It was the opposite: `unit-kind` had no kind for a second, so")
+  (comment "the literal never became a value at all and every `calc()`")
+  (comment "over a time was INVALID. The permissiveness described here was")
+  (comment "unreachable because the value never got this far. See D558.")
+  (comment "")
+  (comment "FREQUENCY AND FLEX ARE STILL LENGTHS, and that IS the stated")
+  (comment "gap the sentence above was reaching for: `Hz` and `fr` have no")
+  (comment "kind either, so the same thing is true of them and nothing in")
+  (comment "the corpus asks yet.")
   (if (== code (tm-number)) (return 1))
   (if (== code (tm-integer)) (return 1))
   (if (== code (tm-number-token)) (return 1))
@@ -864,8 +871,8 @@
   (if (== code (tm-length-percentage)) (return 5))
   (if (== code (tm-length)) (return 2))
   (if (== code (tm-angle)) (return 6))
-  (if (== code (tm-time)) (return 2))
-  (if (== code (tm-resolution)) (return 2))
+  (if (== code (tm-time)) (return 7))
+  (if (== code (tm-resolution)) (return 8))
   (if (== code (tm-frequency)) (return 2))
   (if (== code (tm-flex)) (return 2))
   (if (== code (tm-dimension)) (return 2))
@@ -877,9 +884,18 @@
   (comment "everything else takes its own.")
   (if (== want 0) (return 0))
   (if (== got 0) (return 0))
+  ;; A LENGTH-PERCENTAGE TAKES THE THREE LENGTH-ISH ANSWERS AND NO OTHER.
+  ;; This used to read "anything but a number", which was the same thing
+  ;; while the only answers were number, length, percentage and the mix --
+  ;; and stopped being so the moment a time had a sort: `width: calc(1s *
+  ;; 2)` was accepted, because a second is not a number. A rule written as
+  ;; the complement of what it excludes grows wrong when the world grows.
+  ;; See D558.
   (if (== want 5)
-    (do (if (== got 1) (return 0))
-        (return 1)))
+    (do (if (== got 2) (return 1))
+        (if (== got 3) (return 1))
+        (if (== got 4) (return 1))
+        (return 0)))
   (if (== want got) (return 1))
   (return 0))
 
@@ -906,6 +922,8 @@
     (if (== plain (ev-number)) (return 1))
     (if (== plain (ev-length)) (return 2))
     (if (== plain (ev-angle)) (return 6))
+    (if (== plain (ev-time)) (return 7))
+    (if (== plain (ev-resolution)) (return 8))
     ;; IT NEEDS A BASIS. Whether it is a PERCENTAGE or a mix of one and a
     ;; length shows in what it comes to against a basis of zero: a pure
     ;; percentage of nothing is nothing, and `calc(1% + 1px)` is a pixel.
