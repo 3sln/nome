@@ -299,6 +299,105 @@ public final class Shorthand {
         Sheet.dropDecl(rules, decls, d);
         return head;
     }
+    public static int copyTokens(nome.Port.Cells toks, int from, int to) {
+        // Copy a token range onto the END of the arena, cell by cell --
+        // a triple is three cells and copying them one at a time keeps
+        // the triples aligned without knowing that it has.
+        // 
+        // READING AND WRITING ONE ARENA, which is safe here and would not
+        // be across two parameters: the source range is below the append
+        // point and appending only extends, so every index read is still
+        // the cell it was.
+        int j = from;
+        while (j < to) {
+            nome.Port.cellsPush(toks, nome.Port.cellsAt(toks, j));
+            j += 1;
+        }
+        return 0;
+    }
+    public static int slashAt(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int count) {
+        // Which component value is the top-level `/`, or -1. A solidus is
+        // a delim token of one byte, and `values-of` already answered it
+        // as a component of its own -- so this is a scan and not a second
+        // parse.
+        int p = 0;
+        while (p < count) {
+            int j = Values.valueStart(vals, p);
+            if ((Values.valueEnd(vals, p) - j) == 3) {
+                if (nome.Port.cellsAt(toks, j) == Csstokens.ctDelim()) {
+                    if (nome.Port.cellsAt(toks, j + 2) == 1) {
+                        if (nome.Port.blobU8(b, nome.Port.cellsAt(toks, j + 1)) == 47) {
+                            return p;
+                        }
+                    }
+                }
+            }
+            p += 1;
+        }
+        return -1;
+    }
+    public static int expandSlash(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int d, int prop, int n, int count) {
+        // `X{1,4} [ / X{1,4} ]?` over four corners -- `border-radius`.
+        // 
+        // TWO BOX GROUPS, AND THE BOX RULE IS THE SAME RULE TWICE: the
+        // 1-to-4 spread inside each group is `spread` unchanged, so what
+        // this adds is the SPLIT and the joining, not a second rule about
+        // which value goes where.
+        // 
+        // NO SLASH IS NOT A SPECIAL CASE, it is the case where the second
+        // group is empty -- and then each longhand's value is ONE
+        // component, already contiguous, so nothing is copied. CSS says a
+        // corner with one radius is round rather than elliptical, and
+        // that is the same sentence.
+        int sl = slashAt(vals, toks, b, count);
+        int na = count;
+        int nb = 0;
+        if (sl >= 0) {
+            na = sl;
+            nb = (count - sl) - 1;
+        }
+        if (na <= 0) {
+            return -1;
+        }
+        if (sl >= 0) {
+            if (nb <= 0) {
+                return -1;
+            }
+        }
+        if (spread(Propname.shBox(), na, 0) < 0) {
+            return -1;
+        }
+        if (nb > 0) {
+            if (spread(Propname.shBox(), nb, 0) < 0) {
+                return -1;
+            }
+        }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int k = n - 1;
+        int head = -1;
+        while (k >= 0) {
+            int ha = spread(Propname.shBox(), na, k);
+            int lh = Propname.longhandAt(prop, k);
+            int vs = 0;
+            int ve = 0;
+            if (nb == 0) {
+                vs = Values.valueStart(vals, ha);
+                ve = Values.valueEnd(vals, ha);
+            } else {
+                int hb = spread(Propname.shBox(), nb, k);
+                int at = nome.Port.cellsLen(toks);
+                copyTokens(toks, Values.valueStart(vals, ha), Values.valueEnd(vals, ha));
+                copyTokens(toks, Values.valueStart(vals, (sl + 1) + hb), Values.valueEnd(vals, (sl + 1) + hb));
+                vs = at;
+                ve = nome.Port.cellsLen(toks);
+            }
+            head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lh);
+            k -= 1;
+        }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
     public static int oneDecl(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d) {
         // One declaration expanded, if it is a shorthand with a shape.
         // Answers the FIRST declaration spliced in, or -1 when the
@@ -341,6 +440,9 @@ public final class Shorthand {
         }
         if (shape == Propname.shAny()) {
             return expandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
+        }
+        if (shape == Propname.shSlashBox()) {
+            return expandSlash(rules, decls, vals, toks, b, d, prop, n, count);
         }
         if (spread(shape, count, 0) < 0) {
             return -1;

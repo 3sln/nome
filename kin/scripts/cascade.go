@@ -77,26 +77,40 @@ func originOf(name string) int32 {
 	return cascade.OrAuthor()
 }
 
-// value is the declaration's value, as it was written: from the first token of
-// the range to the end of the last, trimmed.
+// value is the declaration's value, as it was written -- and it is a WALK
+// over the tokens rather than one byte span, which it used to be.
+//
+// A SHORTHAND MAY LEAVE A VALUE THAT HAS NO CONTIGUOUS SOURCE TEXT.
+// `border-radius: 1px 2px / 8px 9px` gives `border-top-left-radius` the
+// tokens `1px` and `8px`, which are not adjacent in the stylesheet and are
+// COPIES appended to the end of the token arena (see `nome.shorthand`). Taking
+// the first token's start to the last token's end spans everything written
+// between them, so this walks instead: each token contributes its own bytes,
+// and a SPACE is written wherever two tokens are not adjacent in the source,
+// which is exactly the seam where a copy was made. For a range that was never
+// copied every token abuts the next and the original text comes back
+// unchanged, whitespace and all.
 func (b built) value(d int32) string {
 	from := sheet.DeclAt(b.decls, d, sheet.DfValue())
 	to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
 	if from >= to {
 		return ""
 	}
-	start := port.CellsAt(b.toks, from+1)
-	var end int32 = start
+	var sb strings.Builder
+	var prevEnd int32 = -1
 	for i := from; i < to; i += 3 {
 		if port.CellsAt(b.toks, i) >= 25 {
 			continue
 		}
-		e := port.CellsAt(b.toks, i+1) + port.CellsAt(b.toks, i+2)
-		if e > end {
-			end = e
+		at := port.CellsAt(b.toks, i+1)
+		span := port.CellsAt(b.toks, i+2)
+		if prevEnd >= 0 && at != prevEnd {
+			sb.WriteByte(' ')
 		}
+		sb.Write(b.src[at : at+span])
+		prevEnd = at + span
 	}
-	return strings.TrimSpace(string(b.src[start:end]))
+	return strings.TrimSpace(sb.String())
 }
 
 func main() {

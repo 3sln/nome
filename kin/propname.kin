@@ -141,6 +141,17 @@
 ;; WHICH run is which is a question about the longhands' own grammars, so the
 ;; order here is only what a tie is broken by -- see `nome.shorthand`.
 (defn ^:pub ^I32 sh-any [] (return 3))
+;; `X{1,4} [ / X{1,4} ]?` over four CORNERS -- `border-radius`, and today only
+;; it. TWO BOX GROUPS SEPARATED BY A TOP-LEVEL SLASH, each longhand taking one
+;; component from each: the horizontal radius from the first group and the
+;; vertical from the second. The 1-to-4 rule inside a group is the box rule
+;; unchanged, which is why `nome.shorthand` reuses `spread` for it rather than
+;; stating the rule twice.
+;;
+;; IT IS THE FIRST SHAPE WHOSE LONGHAND VALUE IS NOT A RANGE OF THE SHEET'S
+;; OWN TOKENS -- `border-top-left-radius` takes one component from each side
+;; of the slash and those are not adjacent. See D539.
+(defn ^:pub ^I32 sh-slash-box [] (return 4))
 
 (defn ^:pub ^I32 shape-of [^I32 row]
   (comment "Which generic expansion rule this shorthand follows, or `sh-none`")

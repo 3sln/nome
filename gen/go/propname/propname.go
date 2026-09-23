@@ -183,6 +183,10 @@ func ShAny() int32 {
 	return 3
 }
 
+func ShSlashBox() int32 {
+	return 4
+}
+
 func ShapeOf(row int32) int32 {
 	// Which generic expansion rule this shorthand follows, or `sh-none`
 	// -- which is what a longhand answers too, and correctly: a

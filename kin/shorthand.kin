@@ -31,15 +31,16 @@
 (ns nome.shorthand
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-drop cells-push
-                               cells-set]]
+                               cells-set blob-u8]]
             [nome.sheet :refer [rule-count rule-at rf-first-decl decl-at
                                 decl-count df-next df-name df-value
                                 df-value-end df-important df-prop
                                 insert-decl drop-decl]]
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
-                                   sh-pair sh-any row-list-style
+                                   sh-pair sh-any sh-slash-box row-list-style
                                    row-list-style-image]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
+            [nome.csstokens :refer [ct-delim]]
             [nome.values :refer [values-of value-start value-end match-node
                                  math-context]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -355,8 +356,115 @@
 
 ;; ------------------------------------------------------------ expanding
 
+;; ---- a value that is not a range of the sheet's own tokens ---------------
+;;
+;; A declaration's value is a CONTIGUOUS RANGE of the token arena, and four
+;; shorthands cannot say what they mean in one: `border-radius: 1px / 2px`
+;; needs `border-top-left-radius` to carry two components that are not
+;; adjacent, and `background` and `mask` need a comma-joined list per
+;; longhand. The representation looked like the thing that had to change.
+;;
+;; IT DOES NOT, BECAUSE A TOKEN IS A TRIPLE AND A COPY OF A TRIPLE IS A TOKEN.
+;; `kind start span` points into the stylesheet's own bytes, so copying a
+;; triple to the end of the arena gives a token with the same text in a new
+;; PLACE -- and a run of copies is a contiguous range that says what no range
+;; of the original could. The declaration record does not change, no reader
+;; changes, and the sheet's own tokens are untouched because appending cannot
+;; move what is already there.
+;;
+;; WHAT IT DOES NOT SOLVE is a value whose text is nowhere in the sheet:
+;; `flex: 1` needs `flex-basis: 0%`, and there may be no `0%` to copy. That is
+;; a different problem and is still open -- see D539.
+(defn ^I32 copy-tokens [^:mut ^Cells toks ^I32 from ^I32 to]
+  (comment "Copy a token range onto the END of the arena, cell by cell --")
+  (comment "a triple is three cells and copying them one at a time keeps")
+  (comment "the triples aligned without knowing that it has.")
+  (comment "")
+  (comment "READING AND WRITING ONE ARENA, which is safe here and would not")
+  (comment "be across two parameters: the source range is below the append")
+  (comment "point and appending only extends, so every index read is still")
+  (comment "the cell it was.")
+  (let [^:mut ^I32 j from]
+    (while (< j to)
+      (do (cells-push toks (cells-at toks j))
+          (set j (+ j 1)))))
+  (return 0))
+
+(defn ^I32 slash-at [^Cells vals ^Cells toks ^Blob b ^I32 count]
+  (comment "Which component value is the top-level `/`, or -1. A solidus is")
+  (comment "a delim token of one byte, and `values-of` already answered it")
+  (comment "as a component of its own -- so this is a scan and not a second")
+  (comment "parse.")
+  (let [^:mut ^I32 p 0]
+    (while (< p count)
+      (do (let [^I32 j (value-start vals p)]
+            (if (== (- (value-end vals p) j) 3)
+              (if (== (cells-at toks j) (ct-delim))
+                (if (== (cells-at toks (+ j 2)) 1)
+                  (if (== (blob-u8 b (cells-at toks (+ j 1))) 47)
+                    (return p))))))
+          (set p (+ p 1))))
+    (return -1)))
+
+(defn ^I32 expand-slash [^:mut ^Cells rules ^:mut ^Cells decls ^Cells vals
+                         ^:mut ^Cells toks ^Blob b ^I32 d ^I32 prop ^I32 n
+                         ^I32 count]
+  (comment "`X{1,4} [ / X{1,4} ]?` over four corners -- `border-radius`.")
+  (comment "")
+  (comment "TWO BOX GROUPS, AND THE BOX RULE IS THE SAME RULE TWICE: the")
+  (comment "1-to-4 spread inside each group is `spread` unchanged, so what")
+  (comment "this adds is the SPLIT and the joining, not a second rule about")
+  (comment "which value goes where.")
+  (comment "")
+  (comment "NO SLASH IS NOT A SPECIAL CASE, it is the case where the second")
+  (comment "group is empty -- and then each longhand's value is ONE")
+  (comment "component, already contiguous, so nothing is copied. CSS says a")
+  (comment "corner with one radius is round rather than elliptical, and")
+  (comment "that is the same sentence.")
+  (let [^I32 sl (slash-at vals toks b count)
+        ^:mut ^I32 na count
+        ^:mut ^I32 nb 0]
+    (if (>= sl 0)
+      (do (set na sl)
+          (set nb (- (- count sl) 1))))
+    (if (<= na 0)
+      (return -1))
+    (if (>= sl 0)
+      (if (<= nb 0)
+        (return -1)))
+    ;; A COUNT NEITHER GROUP ALLOWS IS LEFT ALONE, which is what every other
+    ;; shape does with a spread it cannot make.
+    (if (< (spread (sh-box) na 0) 0)
+      (return -1))
+    (if (> nb 0)
+      (if (< (spread (sh-box) nb 0) 0)
+        (return -1)))
+    (let [^I32 name (decl-at decls d (df-name))
+          ^I32 imp (decl-at decls d (df-important))
+          ^:mut ^I32 k (- n 1)
+          ^:mut ^I32 head -1]
+      (while (>= k 0)
+        (do (let [^I32 ha (spread (sh-box) na k)
+                  ^I32 lh (longhand-at prop k)
+                  ^:mut ^I32 vs 0
+                  ^:mut ^I32 ve 0]
+              (if (== nb 0)
+                (do (set vs (value-start vals ha))
+                    (set ve (value-end vals ha)))
+                (let [^I32 hb (spread (sh-box) nb k)
+                      ^I32 at (cells-len toks)]
+                  (copy-tokens toks (value-start vals ha) (value-end vals ha))
+                  (copy-tokens toks (value-start vals (+ (+ sl 1) hb))
+                               (value-end vals (+ (+ sl 1) hb)))
+                  (set vs at)
+                  (set ve (cells-len toks))))
+              (set head (insert-decl rules decls d name vs ve imp lh)))
+            (set k (- k 1))))
+      (drop-decl rules decls d)
+      (return head))))
+
 (defn ^I32 one-decl [^:mut ^Cells rules ^:mut ^Cells decls ^:mut ^Cells vals
-                     ^Cells toks ^Blob b ^:mut ^Cells work ^:mut ^Cells accs
+                     ^:mut ^Cells toks ^Blob b ^:mut ^Cells work ^:mut ^Cells accs
                      ^:mut ^Cells flags ^:mut ^Cells mprog ^:mut ^Cells mops
                      ^:mut ^Cells mstack ^Cells mctx ^:mut ^Cells got
                      ^I32 d]
@@ -397,6 +505,8 @@
           (if (== shape (sh-any))
             (return (expand-any rules decls vals toks b work accs flags
                                 mprog mops mstack mctx got d prop n count)))
+          (if (== shape (sh-slash-box))
+            (return (expand-slash rules decls vals toks b d prop n count)))
           (if (< (spread shape count 0) 0)
             (return -1))
           ;; BACKWARDS, because each insert goes immediately after `d`, so
@@ -425,7 +535,7 @@
             (return head)))))))
 
 (defn ^:pub ^I32 sh-expand [^:mut ^Cells rules ^:mut ^Cells decls
-                            ^:mut ^Cells vals ^Cells toks ^Blob b
+                            ^:mut ^Cells vals ^:mut ^Cells toks ^Blob b
                             ^:mut ^Cells work ^:mut ^Cells accs
                             ^:mut ^Cells flags ^:mut ^Cells mprog
                             ^:mut ^Cells mops ^:mut ^Cells mstack

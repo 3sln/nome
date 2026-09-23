@@ -299,6 +299,105 @@ public static class Shorthand {
         Sheet.DropDecl(rules, decls, d);
         return head;
     }
+    internal static int CopyTokens(nome.Port.Cells toks, int from, int to) {
+        // Copy a token range onto the END of the arena, cell by cell --
+        // a triple is three cells and copying them one at a time keeps
+        // the triples aligned without knowing that it has.
+        // 
+        // READING AND WRITING ONE ARENA, which is safe here and would not
+        // be across two parameters: the source range is below the append
+        // point and appending only extends, so every index read is still
+        // the cell it was.
+        int j = from;
+        while (j < to) {
+            nome.Port.CellsPush(toks, nome.Port.CellsAt(toks, j));
+            j += 1;
+        }
+        return 0;
+    }
+    internal static int SlashAt(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int count) {
+        // Which component value is the top-level `/`, or -1. A solidus is
+        // a delim token of one byte, and `values-of` already answered it
+        // as a component of its own -- so this is a scan and not a second
+        // parse.
+        int p = 0;
+        while (p < count) {
+            int j = Values.ValueStart(vals, p);
+            if ((Values.ValueEnd(vals, p) - j) == 3) {
+                if (nome.Port.CellsAt(toks, j) == Csstokens.CtDelim()) {
+                    if (nome.Port.CellsAt(toks, j + 2) == 1) {
+                        if (nome.Port.BlobU8(b, nome.Port.CellsAt(toks, j + 1)) == 47) {
+                            return p;
+                        }
+                    }
+                }
+            }
+            p += 1;
+        }
+        return -1;
+    }
+    internal static int ExpandSlash(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int d, int prop, int n, int count) {
+        // `X{1,4} [ / X{1,4} ]?` over four corners -- `border-radius`.
+        // 
+        // TWO BOX GROUPS, AND THE BOX RULE IS THE SAME RULE TWICE: the
+        // 1-to-4 spread inside each group is `spread` unchanged, so what
+        // this adds is the SPLIT and the joining, not a second rule about
+        // which value goes where.
+        // 
+        // NO SLASH IS NOT A SPECIAL CASE, it is the case where the second
+        // group is empty -- and then each longhand's value is ONE
+        // component, already contiguous, so nothing is copied. CSS says a
+        // corner with one radius is round rather than elliptical, and
+        // that is the same sentence.
+        int sl = SlashAt(vals, toks, b, count);
+        int na = count;
+        int nb = 0;
+        if (sl >= 0) {
+            na = sl;
+            nb = (count - sl) - 1;
+        }
+        if (na <= 0) {
+            return -1;
+        }
+        if (sl >= 0) {
+            if (nb <= 0) {
+                return -1;
+            }
+        }
+        if (Spread(Propname.ShBox(), na, 0) < 0) {
+            return -1;
+        }
+        if (nb > 0) {
+            if (Spread(Propname.ShBox(), nb, 0) < 0) {
+                return -1;
+            }
+        }
+        int name = Sheet.DeclAt(decls, d, Sheet.DfName());
+        int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+        int k = n - 1;
+        int head = -1;
+        while (k >= 0) {
+            int ha = Spread(Propname.ShBox(), na, k);
+            int lh = Propname.LonghandAt(prop, k);
+            int vs = 0;
+            int ve = 0;
+            if (nb == 0) {
+                vs = Values.ValueStart(vals, ha);
+                ve = Values.ValueEnd(vals, ha);
+            } else {
+                int hb = Spread(Propname.ShBox(), nb, k);
+                int at = nome.Port.CellsLen(toks);
+                CopyTokens(toks, Values.ValueStart(vals, ha), Values.ValueEnd(vals, ha));
+                CopyTokens(toks, Values.ValueStart(vals, (sl + 1) + hb), Values.ValueEnd(vals, (sl + 1) + hb));
+                vs = at;
+                ve = nome.Port.CellsLen(toks);
+            }
+            head = Sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh);
+            k -= 1;
+        }
+        Sheet.DropDecl(rules, decls, d);
+        return head;
+    }
     internal static int OneDecl(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d) {
         // One declaration expanded, if it is a shorthand with a shape.
         // Answers the FIRST declaration spliced in, or -1 when the
@@ -341,6 +440,9 @@ public static class Shorthand {
         }
         if (shape == Propname.ShAny()) {
             return ExpandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
+        }
+        if (shape == Propname.ShSlashBox()) {
+            return ExpandSlash(rules, decls, vals, toks, b, d, prop, n, count);
         }
         if (Spread(shape, count, 0) < 0) {
             return -1;

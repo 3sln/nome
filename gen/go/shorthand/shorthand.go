@@ -4,6 +4,7 @@
 package shorthand
 
 import (
+	"nome/csstokens"
 	"nome/grammar"
 	"nome/port"
 	"nome/propname"
@@ -312,6 +313,108 @@ func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *por
 	return head
 }
 
+func copyTokens(toks *port.Cells, from int32, to int32) int32 {
+	// Copy a token range onto the END of the arena, cell by cell --
+	// a triple is three cells and copying them one at a time keeps
+	// the triples aligned without knowing that it has.
+	//
+	// READING AND WRITING ONE ARENA, which is safe here and would not
+	// be across two parameters: the source range is below the append
+	// point and appending only extends, so every index read is still
+	// the cell it was.
+	var j int32 = from
+	for j < to {
+		port.CellsPush(toks, port.CellsAt(toks, j))
+		j += 1
+	}
+	return 0
+}
+
+func slashAt(vals *port.Cells, toks *port.Cells, b []byte, count int32) int32 {
+	// Which component value is the top-level `/`, or -1. A solidus is
+	// a delim token of one byte, and `values-of` already answered it
+	// as a component of its own -- so this is a scan and not a second
+	// parse.
+	var p int32 = 0
+	for p < count {
+		var j int32 = values.ValueStart(vals, p)
+		if (values.ValueEnd(vals, p) - j) == 3 {
+			if port.CellsAt(toks, j) == csstokens.CtDelim() {
+				if port.CellsAt(toks, j+2) == 1 {
+					if port.BlobU8(b, port.CellsAt(toks, j+1)) == 47 {
+						return p
+					}
+				}
+			}
+		}
+		p += 1
+	}
+	return -1
+}
+
+func expandSlash(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, d int32, prop int32, n int32, count int32) int32 {
+	// `X{1,4} [ / X{1,4} ]?` over four corners -- `border-radius`.
+	//
+	// TWO BOX GROUPS, AND THE BOX RULE IS THE SAME RULE TWICE: the
+	// 1-to-4 spread inside each group is `spread` unchanged, so what
+	// this adds is the SPLIT and the joining, not a second rule about
+	// which value goes where.
+	//
+	// NO SLASH IS NOT A SPECIAL CASE, it is the case where the second
+	// group is empty -- and then each longhand's value is ONE
+	// component, already contiguous, so nothing is copied. CSS says a
+	// corner with one radius is round rather than elliptical, and
+	// that is the same sentence.
+	var sl int32 = slashAt(vals, toks, b, count)
+	var na int32 = count
+	var nb int32 = 0
+	if sl >= 0 {
+		na = sl
+		nb = (count - sl) - 1
+	}
+	if na <= 0 {
+		return -1
+	}
+	if sl >= 0 {
+		if nb <= 0 {
+			return -1
+		}
+	}
+	if spread(propname.ShBox(), na, 0) < 0 {
+		return -1
+	}
+	if nb > 0 {
+		if spread(propname.ShBox(), nb, 0) < 0 {
+			return -1
+		}
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var k int32 = n - 1
+	var head int32 = -1
+	for k >= 0 {
+		var ha int32 = spread(propname.ShBox(), na, k)
+		var lh int32 = propname.LonghandAt(prop, k)
+		var vs int32 = 0
+		var ve int32 = 0
+		if nb == 0 {
+			vs = values.ValueStart(vals, ha)
+			ve = values.ValueEnd(vals, ha)
+		} else {
+			var hb int32 = spread(propname.ShBox(), nb, k)
+			var at int32 = port.CellsLen(toks)
+			copyTokens(toks, values.ValueStart(vals, ha), values.ValueEnd(vals, ha))
+			copyTokens(toks, values.ValueStart(vals, (sl+1)+hb), values.ValueEnd(vals, (sl+1)+hb))
+			vs = at
+			ve = port.CellsLen(toks)
+		}
+		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
 func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32) int32 {
 	// One declaration expanded, if it is a shorthand with a shape.
 	// Answers the FIRST declaration spliced in, or -1 when the
@@ -354,6 +457,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	}
 	if shape == propname.ShAny() {
 		return expandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
+	}
+	if shape == propname.ShSlashBox() {
+		return expandSlash(rules, decls, vals, toks, b, d, prop, n, count)
 	}
 	if spread(shape, count, 0) < 0 {
 		return -1
