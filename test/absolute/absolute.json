@@ -1721,6 +1721,57 @@
    "want": {
     "--r": "2.540000dppx"
    }
+  },
+  {
+   "name": "a logical property does not yet reach its physical one",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin-block-start: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "margin-top": "0"
+   }
+  },
+  {
+   "name": "and it computes as itself instead",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin-block-start: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "margin-block-start": "5.000px"
+   }
+  },
+  {
+   "name": "a later logical declaration does not yet beat an earlier physical one",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin-top: 1px; margin-block-start: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "margin-top": "1.000px"
+   }
   }
  ]
 }
