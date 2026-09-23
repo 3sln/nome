@@ -295,6 +295,57 @@ public final class Cascade {
         }
         return best;
     }
+    public static int ccFoldLogical(nome.Port.Cells cand, int mode, int usedDir) {
+        // Every logical candidate entered as a candidate for the PHYSICAL
+        // property it names in this writing mode. Answers how many.
+        // 
+        // CSS Logical 4.1 SAYS THE TWO CASCADE TOGETHER and the later
+        // declaration wins. That is not a second rule to write: it falls
+        // out of the candidate KEEPING ITS PLACE, because `cc-beats`
+        // breaks a tie on rank and specificity by the ROW INDEX, which is
+        // the order the declarations were collected in. So the logical
+        // candidate is REWRITTEN WHERE IT LIES rather than appended --
+        // appending would put it after every physical one and make it win
+        // a tie it should lose, which is half of `margin-top` against
+        // `margin-block-start` getting the wrong answer.
+        // 
+        // AND A COPY IS APPENDED UNDER THE LOGICAL PROPERTY, because
+        // `margin-block-start` has a computed value of its own and losing
+        // it would trade one wrong answer for another. The copies land
+        // after every other candidate and in the order they were made, so
+        // two declarations of ONE logical property keep their order
+        // relative to each other -- which is the only comparison any of
+        // them is ever in.
+        // 
+        // THE COUNT IS READ BEFORE THE WALK, so the copies are not
+        // themselves folded. A loop that grew what it walks does not go
+        // red, it does not end. See D561.
+        int n = candCount(cand);
+        int i = 0;
+        int moved = 0;
+        while (i < n) {
+            int p = candAt(cand, i, cfProp());
+            int lrow = Logical.lgOfRow(p);
+            if (lrow >= 0) {
+                int prow = Logical.lgPhysicalRow(lrow, mode, usedDir);
+                if (prow >= 0) {
+                    int f = 0;
+                    while (f < candStride()) {
+                        int v = p;
+                        if (f != cfProp()) {
+                            v = candAt(cand, i, f);
+                        }
+                        nome.Port.cellsPush(cand, v);
+                        f += 1;
+                    }
+                    nome.Port.cellsSet(cand, (i * candStride()) + cfProp(), prow);
+                    moved += 1;
+                }
+            }
+            i += 1;
+        }
+        return moved;
+    }
     public static int ccWinner(nome.Port.Cells cand, int prop) {
         // Which candidate wins this property, or -1 when none applies.
         // 

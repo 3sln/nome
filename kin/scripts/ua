@@ -24,7 +24,7 @@ trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
 # EVERY MODULE THERE IS, derived rather than listed -- D487.
-for m in $(ls gen/go); do
+for m in $(ls gen/go) logical logicaltable wm wmtable; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

@@ -40,6 +40,21 @@ pub fn lf_left() -> i32 {
 pub fn lf_left_len() -> i32 {
     return 11;
 }
+pub fn lf_row() -> i32 {
+    return 12;
+}
+pub fn lf_top_row() -> i32 {
+    return 13;
+}
+pub fn lf_right_row() -> i32 {
+    return 14;
+}
+pub fn lf_bottom_row() -> i32 {
+    return 15;
+}
+pub fn lf_left_row() -> i32 {
+    return 16;
+}
 pub fn lg_kind_side() -> i32 {
     return 0;
 }
@@ -53,7 +68,7 @@ pub(crate) fn lg_at(row: i32, field: i32) -> i32 {
     // THE STRIDE IS THE TABLE'S, not this file's: a `defdata`
     // accessor already indexes by row and field, so there is no
     // arithmetic here to get wrong.
-    return LOGICAL_ROWS[(row * 12 + field) as usize];
+    return LOGICAL_ROWS[(row * 17 + field) as usize];
 }
 pub fn lg_field(row: i32, field: i32) -> i32 {
     // A row's field. Public because a corpus asks for every one.
@@ -194,6 +209,35 @@ pub fn lg_physical_len(row: i32, mode: i32, used_dir: i32) -> i32 {
         return lg_at(row, lf_bottom_len());
     }
     return lg_at(row, lf_left_len());
+}
+pub fn lg_physical_row(row: i32, mode: i32, used_dir: i32) -> i32 {
+    // And which ROW of the property table that name is, which is what
+    // a cascade can act on.
+    let slot: i32 = lg_physical_slot(row, mode, used_dir);
+    if slot == 0 {
+        return lg_at(row, lf_top_row());
+    }
+    if slot == 1 {
+        return lg_at(row, lf_right_row());
+    }
+    if slot == 2 {
+        return lg_at(row, lf_bottom_row());
+    }
+    return lg_at(row, lf_left_row());
+}
+pub fn lg_of_row(prop: i32) -> i32 {
+    // The logical row that property row `prop` is, or -1. A walk over
+    // forty-four rows rather than a second index: the caller asks it
+    // once per candidate and a table this size is not worth a map.
+    let n: i32 = 44;
+    let mut i: i32 = 0;
+    while i < n {
+        if lg_at(i, lf_row()) == prop {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
 }
 pub fn probe() -> i32 {
     // Through the identity gate: every row resolved in every writing

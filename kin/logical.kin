@@ -55,6 +55,15 @@
 (defn ^:pub ^I32 lf-bottom-len [] (return 9))
 (defn ^:pub ^I32 lf-left [] (return 10))
 (defn ^:pub ^I32 lf-left-len [] (return 11))
+;; THE SAME FIVE PROPERTIES AS ROWS OF THE PROPERTY TABLE. A name is what
+;; this table was built to CHECK -- every physical one asserted against
+;; mdn's own list -- and it is no use to a cascade, which knows a property
+;; by its row and has no `Blob` for this file's name blob. See D561.
+(defn ^:pub ^I32 lf-row [] (return 12))
+(defn ^:pub ^I32 lf-top-row [] (return 13))
+(defn ^:pub ^I32 lf-right-row [] (return 14))
+(defn ^:pub ^I32 lf-bottom-row [] (return 15))
+(defn ^:pub ^I32 lf-left-row [] (return 16))
 
 (defn ^:pub ^I32 lg-kind-side [] (return 0))
 (defn ^:pub ^I32 lg-kind-axis [] (return 1))
@@ -181,6 +190,28 @@
     (if (== slot 1) (return (lg-at row (lf-right-len))))
     (if (== slot 2) (return (lg-at row (lf-bottom-len))))
     (return (lg-at row (lf-left-len)))))
+
+(defn ^:pub ^I32 lg-physical-row [^I32 row ^I32 mode ^I32 used-dir]
+  (comment "And which ROW of the property table that name is, which is what")
+  (comment "a cascade can act on.")
+  (let [^I32 slot (lg-physical-slot row mode used-dir)]
+    (if (== slot 0) (return (lg-at row (lf-top-row))))
+    (if (== slot 1) (return (lg-at row (lf-right-row))))
+    (if (== slot 2) (return (lg-at row (lf-bottom-row))))
+    (return (lg-at row (lf-left-row)))))
+
+(defn ^:pub ^I32 lg-of-row [^I32 prop]
+  (comment "The logical row that property row `prop` is, or -1. A walk over")
+  (comment "forty-four rows rather than a second index: the caller asks it")
+  (comment "once per candidate and a table this size is not worth a map.")
+  (let [^I32 n (logical-count 0)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (lg-at i (lf-row)) prop)
+            (return i))
+          (set i (+ i 1))))
+    (return -1)))
+
 
 ;; ------------------------------------------------------------- the probe
 

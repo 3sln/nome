@@ -3,6 +3,7 @@
 
 use crate::nome::conds::*;
 use crate::nome::layers::*;
+use crate::nome::logical::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
 
@@ -295,6 +296,57 @@ pub(crate) fn best_spec(rules: &mut crate::port::Cells, decls: &mut crate::port:
         k += 1;
     }
     return best;
+}
+pub fn cc_fold_logical(mut cand: &mut crate::port::Cells, mode: i32, used_dir: i32) -> i32 {
+    // Every logical candidate entered as a candidate for the PHYSICAL
+    // property it names in this writing mode. Answers how many.
+    // 
+    // CSS Logical 4.1 SAYS THE TWO CASCADE TOGETHER and the later
+    // declaration wins. That is not a second rule to write: it falls
+    // out of the candidate KEEPING ITS PLACE, because `cc-beats`
+    // breaks a tie on rank and specificity by the ROW INDEX, which is
+    // the order the declarations were collected in. So the logical
+    // candidate is REWRITTEN WHERE IT LIES rather than appended --
+    // appending would put it after every physical one and make it win
+    // a tie it should lose, which is half of `margin-top` against
+    // `margin-block-start` getting the wrong answer.
+    // 
+    // AND A COPY IS APPENDED UNDER THE LOGICAL PROPERTY, because
+    // `margin-block-start` has a computed value of its own and losing
+    // it would trade one wrong answer for another. The copies land
+    // after every other candidate and in the order they were made, so
+    // two declarations of ONE logical property keep their order
+    // relative to each other -- which is the only comparison any of
+    // them is ever in.
+    // 
+    // THE COUNT IS READ BEFORE THE WALK, so the copies are not
+    // themselves folded. A loop that grew what it walks does not go
+    // red, it does not end. See D561.
+    let n: i32 = cand_count(cand);
+    let mut i: i32 = 0;
+    let mut moved: i32 = 0;
+    while i < n {
+        let p: i32 = cand_at(cand, i, cf_prop());
+        let lrow: i32 = lg_of_row(p);
+        if lrow >= 0 {
+            let prow: i32 = lg_physical_row(lrow, mode, used_dir);
+            if prow >= 0 {
+                let mut f: i32 = 0;
+                while f < cand_stride() {
+                    let mut v: i32 = p;
+                    if f != cf_prop() {
+                        v = cand_at(cand, i, f);
+                    }
+                    crate::port::cells_push(cand, v);
+                    f += 1;
+                }
+                crate::port::cells_set(cand, (i * cand_stride()) + cf_prop(), prow);
+                moved += 1;
+            }
+        }
+        i += 1;
+    }
+    return moved;
 }
 pub fn cc_winner(cand: &mut crate::port::Cells, prop: i32) -> i32 {
     // Which candidate wins this property, or -1 when none applies.

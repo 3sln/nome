@@ -179,8 +179,16 @@ print("            [kin.lang :refer [defdata]]))")
 print()
 print(";; name, name length, kind (0 side / 1 axis), side-or-axis code, then")
 print(";; four property-name offsets and lengths -- top right bottom left for")
-print(";; a side mapping, and block inline twice over for an axis one.")
-STRIDE = 12
+print(";; a side mapping, and block inline twice over for an axis one -- and")
+print(";; then the same five properties as ROWS OF THE PROPERTY TABLE.")
+print(";;")
+print(";; THE ROWS ARE WHAT A CONSUMER CAN USE. A name is what this table was")
+print(";; built to check -- every physical name asserted against mdn's own")
+print(";; list -- and it is no use to the cascade, which knows a property by")
+print(";; its row. Deriving both here keeps the check and gives the caller")
+print(";; something it can act on without a second lookup over a blob it has")
+print(";; no `Blob` for. See D561.")
+STRIDE = 17
 blob = bytearray()
 offs = {}
 
@@ -192,6 +200,30 @@ def intern(s):
     return offs[s]
 
 
+def property_order(props):
+    """The same set and order `kin/scripts/properties.py` writes, so a row in
+    one table is the same property as that row in the other. Derived the same
+    way in both rather than passed between them, exactly as
+    `kin/scripts/valuegrammar.py` does it -- and `bb tables` checks the
+    tables are the same length."""
+    names = {k for k, v in props.items()
+             if v.get("status") == "standard" and not k.startswith("-")}
+    more = True
+    while more:
+        more = False
+        for n in list(names):
+            v = props[n]["initial"]
+            if isinstance(v, list):
+                for x in v:
+                    if x not in names and x in props:
+                        names.add(x)
+                        more = True
+    return sorted(names)
+
+
+ORDER = property_order(raw)
+ROW = {n: i for i, n in enumerate(ORDER)}
+
 data = []
 for name, key, kind, code, phys in rows:
     if kind == "axis":
@@ -200,7 +232,14 @@ for name, key, kind, code, phys in rows:
     for p in phys:
         cells.append(intern(p))
         cells.append(len(p))
-    assert len(cells) == STRIDE
+    # THE PROPERTY TABLE'S ROW FOR EACH, the logical one first. Every one of
+    # them is asserted present rather than defaulted: a -1 here would be a
+    # consumer silently doing nothing, which is the failure this table
+    # exists to make impossible.
+    for p in [name] + list(phys):
+        assert p in ROW, (name, p)
+        cells.append(ROW[p])
+    assert len(cells) == STRIDE, (name, len(cells))
     data.append(cells)
 
 print("(defdata ^:pub logical-rows")

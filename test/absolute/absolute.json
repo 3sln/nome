@@ -1723,7 +1723,7 @@
    }
   },
   {
-   "name": "a logical property does not yet reach its physical one",
+   "name": "a logical property reaches its physical one",
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
@@ -1736,11 +1736,11 @@
    "vw": 51200,
    "vh": 38400,
    "want": {
-    "margin-top": "0"
+    "margin-top": "5.000px"
    }
   },
   {
-   "name": "and it computes as itself instead",
+   "name": "and it still computes as itself",
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
@@ -1757,7 +1757,7 @@
    }
   },
   {
-   "name": "a later logical declaration does not yet beat an earlier physical one",
+   "name": "a later logical declaration beats an earlier physical one",
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
@@ -1770,7 +1770,94 @@
    "vw": 51200,
    "vh": 38400,
    "want": {
+    "margin-top": "5.000px"
+   }
+  },
+  {
+   "name": "a later physical declaration beats an earlier logical one",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin-block-start: 5px; margin-top: 1px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
     "margin-top": "1.000px"
+   }
+  },
+  {
+   "name": "a vertical mode sends the block start to the right edge",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { writing-mode: vertical-rl; margin-block-start: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "margin-right": "5.000px",
+    "margin-top": "0"
+   }
+  },
+  {
+   "name": "the mode is inherited from an ancestor",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { writing-mode: vertical-rl } #c { margin-block-start: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "margin-right": "5.000px",
+    "margin-top": "0"
+   }
+  },
+  {
+   "name": "an axis mapping follows the mode and not the direction",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { direction: rtl; inline-size: 7px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "7.000px"
+   }
+  },
+  {
+   "name": "and in a vertical mode the inline axis is the height",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { writing-mode: vertical-rl; inline-size: 7px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "height": "7.000px"
    }
   }
  ]

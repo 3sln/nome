@@ -29,7 +29,7 @@ for m in adjoin boxtree display flat bundle cascade computed conds custom \
          expand layers registry shorthand sheet slots values grammar \
          propname props media mediafeatures csstokens cssparse annot base64 \
          selectors cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens entities \
-         cells limits supports fixpoint ua uasheet; do
+         cells limits supports fixpoint ua uasheet logical logicaltable wm wmtable; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

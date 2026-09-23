@@ -21,7 +21,7 @@ trap 'rm -rf "$work"' EXIT
 for m in cascade conds supports layers custom shorthand values grammar sheet propname props media mediafeatures \
          csstokens cssparse annot base64 expand \
          selectors registry cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens \
-         entities cells slots limits; do
+         entities cells slots limits logical logicaltable wm wmtable; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

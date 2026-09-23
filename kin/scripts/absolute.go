@@ -47,6 +47,7 @@ import (
 	"nome/slots"
 	"nome/tree"
 	"nome/values"
+	"nome/wm"
 )
 
 type corpus struct {
@@ -318,6 +319,14 @@ func main() {
 		style := port.NewCells()
 		styleIndex := port.NewCells()
 		reg := port.NewCells()
+		// THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH.
+		// Both properties INHERIT, so this is a walk in document order with
+		// the parent's answer standing when the element declares nothing --
+		// the same shape `fontOf` below has, and for the same reason.
+		wmRow := propname.PropertyRow([]byte("writing-mode"), 0, 12)
+		dirRow := propname.PropertyRow([]byte("direction"), 0, 9)
+		wmOf := map[int32]int32{}
+		dirOf := map[int32]int32{}
 		for _, e := range elements(nodes, root) {
 			cand := port.NewCells()
 			for i, s := range cs.Sheets {
@@ -327,6 +336,26 @@ func main() {
 					ords[originOf(s.Origin)], b.applies, e, docEl, slotof, reg, -1,
 					int32(i), originOf(s.Origin), s.Ctx)
 			}
+			// A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY
+			// WINNER IS ASKED FOR, which is what lets `cc-beats` compare the
+			// two by declaration order -- CSS Logical 4.1's rule, got for
+			// nothing. It cannot run inside the cascade that produces
+			// `writing-mode`, so it runs between the collect and the
+			// winners. D561.
+			parent := dom.NodeAt(nodes, e, dom.NfParent())
+			mode, dir := wmOf[parent], dirOf[parent]
+			if w := cascade.CcWinner(cand, wmRow); w >= 0 {
+				mode = wmCode(sheets[cascade.CandAt(cand, w,
+					cascade.CfSheet())].value(cascade.CandAt(cand, w,
+					cascade.CfDecl())))
+			}
+			if w := cascade.CcWinner(cand, dirRow); w >= 0 {
+				dir = dirCode(sheets[cascade.CandAt(cand, w,
+					cascade.CfSheet())].value(cascade.CandAt(cand, w,
+					cascade.CfDecl())))
+			}
+			wmOf[e], dirOf[e] = mode, dir
+			cascade.CcFoldLogical(cand, mode, dir)
 			for _, row := range collect {
 				// -1 IS THE ONLY KEY THAT MEANS NOTHING. A custom property's
 				// key is negative too, so `< 0` skipped every one of them.
@@ -695,6 +724,32 @@ func docElement(nodes *port.Cells, root int32) int32 {
 
 // elements is every element of the document, shadow trees included, in
 // document order -- which is the order a real engine would cascade them in.
+// wmCode and dirCode read the two keywords the logical fold needs. THE
+// HARNESS SUPPLIES THE MODE, which is the same division `bb logical` keeps:
+// `nome.wm` knows what a mode MEANS and nothing in kin yet parses the
+// keyword that names one, because until now nothing needed the computed
+// value of `writing-mode` at all. D561.
+func wmCode(v string) int32 {
+	switch strings.TrimSpace(v) {
+	case "vertical-rl":
+		return wm.WmVerticalRl()
+	case "vertical-lr":
+		return wm.WmVerticalLr()
+	case "sideways-rl":
+		return wm.WmSidewaysRl()
+	case "sideways-lr":
+		return wm.WmSidewaysLr()
+	}
+	return wm.WmHorizontalTb()
+}
+
+func dirCode(v string) int32 {
+	if strings.TrimSpace(v) == "rtl" {
+		return wm.WmRtl()
+	}
+	return wm.WmLtr()
+}
+
 func elements(nodes *port.Cells, root int32) []int32 {
 	var out []int32
 	var walk func(int32)

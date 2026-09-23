@@ -57,6 +57,26 @@ func LfLeftLen() int32 {
 	return 11
 }
 
+func LfRow() int32 {
+	return 12
+}
+
+func LfTopRow() int32 {
+	return 13
+}
+
+func LfRightRow() int32 {
+	return 14
+}
+
+func LfBottomRow() int32 {
+	return 15
+}
+
+func LfLeftRow() int32 {
+	return 16
+}
+
 func LgKindSide() int32 {
 	return 0
 }
@@ -73,7 +93,7 @@ func lgAt(row int32, field int32) int32 {
 	// THE STRIDE IS THE TABLE'S, not this file's: a `defdata`
 	// accessor already indexes by row and field, so there is no
 	// arithmetic here to get wrong.
-	return logicaltable.LogicalRows[row*12+field]
+	return logicaltable.LogicalRows[row*17+field]
 }
 
 func LgField(row int32, field int32) int32 {
@@ -225,6 +245,37 @@ func LgPhysicalLen(row int32, mode int32, usedDir int32) int32 {
 		return lgAt(row, LfBottomLen())
 	}
 	return lgAt(row, LfLeftLen())
+}
+
+func LgPhysicalRow(row int32, mode int32, usedDir int32) int32 {
+	// And which ROW of the property table that name is, which is what
+	// a cascade can act on.
+	var slot int32 = LgPhysicalSlot(row, mode, usedDir)
+	if slot == 0 {
+		return lgAt(row, LfTopRow())
+	}
+	if slot == 1 {
+		return lgAt(row, LfRightRow())
+	}
+	if slot == 2 {
+		return lgAt(row, LfBottomRow())
+	}
+	return lgAt(row, LfLeftRow())
+}
+
+func LgOfRow(prop int32) int32 {
+	// The logical row that property row `prop` is, or -1. A walk over
+	// forty-four rows rather than a second index: the caller asks it
+	// once per candidate and a table this size is not worth a map.
+	var n int32 = 44
+	var i int32 = 0
+	for i < n {
+		if lgAt(i, LfRow()) == prop {
+			return i
+		}
+		i += 1
+	}
+	return -1
 }
 
 func Probe() int32 {

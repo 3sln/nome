@@ -32,6 +32,12 @@
                                 df-important df-prop build-style next-in-tree]]
             [nome.conds :refer [cd-applies]]
             [nome.layers :refer [ly-unlayered ly-slot]]
+            ;; THE FOLD CONSULTS THE LOGICAL TABLE AND IS A CASCADE ACT, so
+            ;; it lives here and the require goes this way. The other way
+            ;; round -- `nome.logical` reaching for `cand-at` -- drags this
+            ;; file's whole closure, sheets and layers and conditions, into
+            ;; a module that answers one naming question. See D561.
+            [nome.logical :refer [lg-of-row lg-physical-row]]
             [nome.selectors :refer [match-complex selector-at selector-count
                                     specificity]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -329,6 +335,58 @@
       (return best))))
 
 ;; -------------------------------------------------------------- the winner
+
+(defn ^:pub ^I32 cc-fold-logical [^:mut ^Cells cand ^I32 mode ^I32 used-dir]
+  (comment "Every logical candidate entered as a candidate for the PHYSICAL")
+  (comment "property it names in this writing mode. Answers how many.")
+  (comment "")
+  (comment "CSS Logical 4.1 SAYS THE TWO CASCADE TOGETHER and the later")
+  (comment "declaration wins. That is not a second rule to write: it falls")
+  (comment "out of the candidate KEEPING ITS PLACE, because `cc-beats`")
+  (comment "breaks a tie on rank and specificity by the ROW INDEX, which is")
+  (comment "the order the declarations were collected in. So the logical")
+  (comment "candidate is REWRITTEN WHERE IT LIES rather than appended --")
+  (comment "appending would put it after every physical one and make it win")
+  (comment "a tie it should lose, which is half of `margin-top` against")
+  (comment "`margin-block-start` getting the wrong answer.")
+  (comment "")
+  (comment "AND A COPY IS APPENDED UNDER THE LOGICAL PROPERTY, because")
+  (comment "`margin-block-start` has a computed value of its own and losing")
+  (comment "it would trade one wrong answer for another. The copies land")
+  (comment "after every other candidate and in the order they were made, so")
+  (comment "two declarations of ONE logical property keep their order")
+  (comment "relative to each other -- which is the only comparison any of")
+  (comment "them is ever in.")
+  (comment "")
+  (comment "THE COUNT IS READ BEFORE THE WALK, so the copies are not")
+  (comment "themselves folded. A loop that grew what it walks does not go")
+  (comment "red, it does not end. See D561.")
+  (let [^I32 n (cand-count cand)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 moved 0]
+    (while (< i n)
+      (do (let [^I32 p (cand-at cand i (cf-prop))
+                ^I32 lrow (lg-of-row p)]
+            (if (>= lrow 0)
+              (let [^I32 prow (lg-physical-row lrow mode used-dir)]
+                (if (>= prow 0)
+                  (do (let [^:mut ^I32 f 0]
+                        (while (< f (cand-stride))
+                          ;; READ, THEN PUSH. `(cells-push cand (cand-at
+                          ;; cand i f))` borrows the arena mutably and
+                          ;; immutably in one call, which Rust refuses and
+                          ;; the other three targets take -- the same trap
+                          ;; `one-decl` records for `decls`. `bb check` is
+                          ;; what noticed.
+                          (do (let [^:mut ^I32 v p]
+                                (if (!= f (cf-prop))
+                                  (set v (cand-at cand i f)))
+                                (cells-push cand v))
+                              (set f (+ f 1)))))
+                      (cells-set cand (+ (* i (cand-stride)) (cf-prop)) prow)
+                      (set moved (+ moved 1)))))))
+          (set i (+ i 1))))
+    (return moved)))
 
 (defn ^:pub ^I32 cc-winner [^Cells cand ^I32 prop]
   (comment "Which candidate wins this property, or -1 when none applies.")

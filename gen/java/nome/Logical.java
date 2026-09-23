@@ -41,6 +41,21 @@ public final class Logical {
     public static int lfLeftLen() {
         return 11;
     }
+    public static int lfRow() {
+        return 12;
+    }
+    public static int lfTopRow() {
+        return 13;
+    }
+    public static int lfRightRow() {
+        return 14;
+    }
+    public static int lfBottomRow() {
+        return 15;
+    }
+    public static int lfLeftRow() {
+        return 16;
+    }
     public static int lgKindSide() {
         return 0;
     }
@@ -54,7 +69,7 @@ public final class Logical {
         // THE STRIDE IS THE TABLE'S, not this file's: a `defdata`
         // accessor already indexes by row and field, so there is no
         // arithmetic here to get wrong.
-        return Logicaltable.LOGICAL_ROWS[row * 12 + field];
+        return Logicaltable.LOGICAL_ROWS[row * 17 + field];
     }
     public static int lgField(int row, int field) {
         // A row's field. Public because a corpus asks for every one.
@@ -195,6 +210,35 @@ public final class Logical {
             return lgAt(row, lfBottomLen());
         }
         return lgAt(row, lfLeftLen());
+    }
+    public static int lgPhysicalRow(int row, int mode, int usedDir) {
+        // And which ROW of the property table that name is, which is what
+        // a cascade can act on.
+        int slot = lgPhysicalSlot(row, mode, usedDir);
+        if (slot == 0) {
+            return lgAt(row, lfTopRow());
+        }
+        if (slot == 1) {
+            return lgAt(row, lfRightRow());
+        }
+        if (slot == 2) {
+            return lgAt(row, lfBottomRow());
+        }
+        return lgAt(row, lfLeftRow());
+    }
+    public static int lgOfRow(int prop) {
+        // The logical row that property row `prop` is, or -1. A walk over
+        // forty-four rows rather than a second index: the caller asks it
+        // once per candidate and a table this size is not worth a map.
+        int n = 44;
+        int i = 0;
+        while (i < n) {
+            if (lgAt(i, lfRow()) == prop) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
     }
     public static int probe() {
         // Through the identity gate: every row resolved in every writing

@@ -15,6 +15,15 @@
 # This is the cheap guard: build every harness, run none of them. It found
 # nothing the first time because it was written after the breakage it would
 # have caught, which is the usual way round.
+#
+# AND SECOND, THAT EVERY GATE'S MODULE LIST IS CLOSED. A gate builds a
+# throwaway Go module by COPYING the emitted files it names in a hand-written
+# list, so `nome/foo` resolves only if `foo` is in that list. Adding a
+# `:require` to a module therefore breaks every gate whose list predates it --
+# `nome.cascade` gaining `nome.logical` turned four of them red at once -- and
+# the first half of this gate CANNOT SEE THAT, because it copies every emitted
+# module before compiling, so an import always resolves. Two questions, two
+# sections. See D561.
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -50,6 +59,67 @@ printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 # THIS GATE WAS RED AND NOBODY KNEW, which is the argument for the paragraph
 # above: the first shared file turned four harnesses into files that cannot
 # compile alone, and compiling each one alone is exactly what this did.
+# ---- the module lists -------------------------------------------------------
+missing=0
+python3 - "$repo" <<'PY' || missing=1
+import os, re, sys
+
+repo = sys.argv[1]
+gen = os.path.join(repo, "gen", "go")
+
+# what each emitted module imports, as module names
+imports = {}
+for m in sorted(os.listdir(gen)):
+    f = os.path.join(gen, m, m + ".go")
+    if not os.path.isfile(f):
+        continue
+    imports[m] = set(re.findall(r'"nome/([a-z0-9]+)"', open(f).read()))
+
+bad = 0
+for name in sorted(os.listdir(os.path.join(repo, "kin", "scripts"))):
+    p = os.path.join(repo, "kin", "scripts", name)
+    if not os.path.isfile(p) or name.endswith((".go", ".py", ".fea")):
+        continue
+    src = open(p).read()
+    # ONLY THE `for m in ... ; do` SPELLING. `kin/scripts/check` names its
+    # modules four times over, once per language, and is its own shape.
+    m = re.search(r"for m in ([^;]*?);\s*do", src, re.S)
+    if not m or "gen/go/$m/$m.go" not in src:
+        continue
+    # A DYNAMIC LIST COPIES EVERYTHING and has nothing to check. Several
+    # gates say `for m in $(ls gen/go)`, which is always closed by
+    # construction -- and reading it as a literal list of names reports
+    # every module as missing.
+    if "$" in m.group(1):
+        continue
+    listed = set(m.group(1).replace("\\\n", " ").split())
+    # SEEDED FROM WHAT MAIN IMPORTS, not from the list. `go run .` compiles
+    # the main package and what it imports TRANSITIVELY -- a module copied
+    # and never imported is inert, so seeding from the list reports every
+    # such copy as missing something it will never need. `bb media` lists
+    # `sheet`, whose own imports it does not copy, and passes.
+    src_go = os.path.join(repo, "kin", "scripts", name + ".go")
+    if not os.path.isfile(src_go):
+        continue
+    todo = list(re.findall(r'"nome/([a-z0-9]+)"', open(src_go).read()))
+    seen = set()
+    while todo:
+        x = todo.pop()
+        if x in seen or x not in imports:
+            continue
+        seen.add(x)
+        todo.extend(imports[x] - seen)
+    short = sorted(seen - listed)
+    if short:
+        bad += 1
+        print("  FAIL %s does not copy %s" % (name, " ".join(short)))
+        print("       reached from its own list; `go run` cannot resolve it")
+sys.exit(1 if bad else 0)
+PY
+if [ "$missing" = 0 ]; then
+  echo "  ok   every gate's module list is closed under what it imports"
+fi
+
 built=0
 broken=0
 shared=0

@@ -6,6 +6,7 @@ package cascade
 import (
 	"nome/conds"
 	"nome/layers"
+	"nome/logical"
 	"nome/port"
 	"nome/selectors"
 	"nome/sheet"
@@ -323,6 +324,58 @@ func bestSpec(rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *por
 		k += 1
 	}
 	return best
+}
+
+func CcFoldLogical(cand *port.Cells, mode int32, usedDir int32) int32 {
+	// Every logical candidate entered as a candidate for the PHYSICAL
+	// property it names in this writing mode. Answers how many.
+	//
+	// CSS Logical 4.1 SAYS THE TWO CASCADE TOGETHER and the later
+	// declaration wins. That is not a second rule to write: it falls
+	// out of the candidate KEEPING ITS PLACE, because `cc-beats`
+	// breaks a tie on rank and specificity by the ROW INDEX, which is
+	// the order the declarations were collected in. So the logical
+	// candidate is REWRITTEN WHERE IT LIES rather than appended --
+	// appending would put it after every physical one and make it win
+	// a tie it should lose, which is half of `margin-top` against
+	// `margin-block-start` getting the wrong answer.
+	//
+	// AND A COPY IS APPENDED UNDER THE LOGICAL PROPERTY, because
+	// `margin-block-start` has a computed value of its own and losing
+	// it would trade one wrong answer for another. The copies land
+	// after every other candidate and in the order they were made, so
+	// two declarations of ONE logical property keep their order
+	// relative to each other -- which is the only comparison any of
+	// them is ever in.
+	//
+	// THE COUNT IS READ BEFORE THE WALK, so the copies are not
+	// themselves folded. A loop that grew what it walks does not go
+	// red, it does not end. See D561.
+	var n int32 = CandCount(cand)
+	var i int32 = 0
+	var moved int32 = 0
+	for i < n {
+		var p int32 = CandAt(cand, i, CfProp())
+		var lrow int32 = logical.LgOfRow(p)
+		if lrow >= 0 {
+			var prow int32 = logical.LgPhysicalRow(lrow, mode, usedDir)
+			if prow >= 0 {
+				var f int32 = 0
+				for f < CandStride() {
+					var v int32 = p
+					if f != CfProp() {
+						v = CandAt(cand, i, f)
+					}
+					port.CellsPush(cand, v)
+					f += 1
+				}
+				port.CellsSet(cand, (i*CandStride())+CfProp(), prow)
+				moved += 1
+			}
+		}
+		i += 1
+	}
+	return moved
 }
 
 func CcWinner(cand *port.Cells, prop int32) int32 {
