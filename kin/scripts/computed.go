@@ -260,6 +260,13 @@ func main() {
 		style := port.NewCells()
 		styleIndex := port.NewCells()
 		reg := port.NewCells()
+		// THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH.
+		// Both properties inherit, so this is a walk in document order with
+		// the parent's answer standing when the element declares nothing.
+		wmRow := propname.PropertyRow([]byte("writing-mode"), 0, 12)
+		dirRow := propname.PropertyRow([]byte("direction"), 0, 9)
+		wmOf := map[int32]int32{}
+		dirOf := map[int32]int32{}
 		for _, e := range elements(nodes, root) {
 			cand := port.NewCells()
 			for i, s := range cs.Sheets {
@@ -269,6 +276,25 @@ func main() {
 					ords[originOf(s.Origin)], b.applies, e, docEl, slotof, reg, -1,
 					int32(i), originOf(s.Origin), s.Ctx)
 			}
+			// THE THIRD AND LAST CASCADE SITE. A gate that does not fold
+			// can pass on a document the ENGINE answers differently, which
+			// is D562's lesson stated the other way round: three sites
+			// build their own candidate arena, so all three fold or the
+			// set is not closed. D563.
+			parent := dom.NodeAt(nodes, e, dom.NfParent())
+			mode, dir := wmOf[parent], dirOf[parent]
+			if w := cascade.CcWinner(cand, wmRow); w >= 0 {
+				mode = wmCode(sheets[cascade.CandAt(cand, w,
+					cascade.CfSheet())].value(cascade.CandAt(cand, w,
+					cascade.CfDecl())))
+			}
+			if w := cascade.CcWinner(cand, dirRow); w >= 0 {
+				dir = dirCode(sheets[cascade.CandAt(cand, w,
+					cascade.CfSheet())].value(cascade.CandAt(cand, w,
+					cascade.CfDecl())))
+			}
+			wmOf[e], dirOf[e] = mode, dir
+			cascade.CcFoldLogical(cand, mode, dir)
 			for _, row := range collect {
 				// -1 IS THE ONLY KEY THAT MEANS NOTHING. A custom property's
 				// key is negative too (see `nome.custom`), so `< 0` skipped

@@ -47,7 +47,6 @@ import (
 	"nome/slots"
 	"nome/tree"
 	"nome/values"
-	"nome/wm"
 )
 
 type corpus struct {
@@ -724,32 +723,6 @@ func docElement(nodes *port.Cells, root int32) int32 {
 
 // elements is every element of the document, shadow trees included, in
 // document order -- which is the order a real engine would cascade them in.
-// wmCode and dirCode read the two keywords the logical fold needs. THE
-// HARNESS SUPPLIES THE MODE, which is the same division `bb logical` keeps:
-// `nome.wm` knows what a mode MEANS and nothing in kin yet parses the
-// keyword that names one, because until now nothing needed the computed
-// value of `writing-mode` at all. D561.
-func wmCode(v string) int32 {
-	switch strings.TrimSpace(v) {
-	case "vertical-rl":
-		return wm.WmVerticalRl()
-	case "vertical-lr":
-		return wm.WmVerticalLr()
-	case "sideways-rl":
-		return wm.WmSidewaysRl()
-	case "sideways-lr":
-		return wm.WmSidewaysLr()
-	}
-	return wm.WmHorizontalTb()
-}
-
-func dirCode(v string) int32 {
-	if strings.TrimSpace(v) == "rtl" {
-		return wm.WmRtl()
-	}
-	return wm.WmLtr()
-}
-
 func elements(nodes *port.Cells, root int32) []int32 {
 	var out []int32
 	var walk func(int32)

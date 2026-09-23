@@ -2051,6 +2051,57 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a logical property reaches its physical one here too",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin-block-start: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "5px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and the later declaration wins, whichever kind it is",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin-top: 1px; margin-block-start: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "5px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an inherited vertical mode sends the block start to the right",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { writing-mode: vertical-rl } #c { margin-block-start: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-right": "5px"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }
