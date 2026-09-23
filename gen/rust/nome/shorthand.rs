@@ -236,51 +236,116 @@ pub(crate) fn can_start(mut work: &mut crate::port::Cells, mut accs: &mut crate:
     }
     return 0;
 }
-pub(crate) fn pair_slot(prop: i32) -> i32 {
-    // Which longhand slot is the one AFTER the solidus inside a `||`
-    // operand, or -1.
+pub(crate) fn run_slot(prop: i32) -> i32 {
+    // The first longhand slot AFTER a solidus inside one `||` operand,
+    // or -1.
     // 
     // THE `slash-slot` FIELD IS SHARED AND THE SHAPE SAYS WHOSE IT
     // IS. Shape 5 uses it for the longhand its trailing `[ / ... ]?`
     // group names -- `font`'s `line-height`, `columns`' height --
-    // and shape 10 for the tail of a slash PAIR inside one operand.
-    // Reading it without asking the shape first is what briefly
-    // turned `font`, `columns` and `container` red: `solve` shut the
-    // slot that shape 5 most needs open.
-    if shape_of(prop) != sh_clany() {
-        return -1;
+    // and shapes 3 and 10 for the first tail of a slash RUN inside
+    // one operand. Reading it without asking the shape first is what
+    // once turned `font`, `columns` and `container` red: `solve` shut
+    // the slot that shape 5 most needs open.
+    if shape_of(prop) == sh_any() {
+        return slash_slot_of(prop);
     }
-    return slash_slot_of(prop);
+    if shape_of(prop) == sh_clany() {
+        return slash_slot_of(prop);
+    }
+    return -1;
 }
-pub(crate) fn pair_split(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, lha: i32, lhb: i32, at: i32, end: i32) -> i32 {
-    // Where the solidus sits inside the run `at` to `end` when that
-    // run is `<A> / <B>` -- or -1 when it is not.
-    // 
-    // ONE `||` OPERAND COVERING TWO LONGHANDS, which is the thing no
-    // number of naming rules could ever fix. `background`'s layer
-    // writes `<bg-position> [ / <bg-size> ]?` as a single operand
-    // because a size may only appear AFTER a position, and a search
-    // that hands out one run per longhand has nowhere to put that.
-    // So the head takes the run before the solidus and the tail the
-    // run after it, and the table says which slot is the tail.
-    // 
-    // THE FIRST SOLIDUS AND NOT A SEARCH OVER THEM. Two top-level
-    // solidi in one operand's run is not a value this grammar has --
-    // and `values/check-sheet` has already dropped a declaration its
-    // property cannot take (D175) -- so there is nothing to choose
-    // between.
-    let mut p: i32 = at + 1;
-    while p < (end - 1) {
+pub(crate) fn run_tails(prop: i32) -> i32 {
+    // How many longhands follow the head across solidi -- one for
+    // `background`'s size, two for `border-image`'s width and
+    // outset. `must-mask` carries it, which is shape 5's field again
+    // and again says so by asking the shape.
+    if run_slot(prop) < 0 {
+        return 0;
+    }
+    return must_mask_of(prop);
+}
+pub(crate) fn nth_slash(vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], at: i32, end: i32, i: i32) -> i32 {
+    // Where the `i`th top-level solidus of the run `at` to `end` is,
+    // or -1 when there are not that many.
+    let mut p: i32 = at;
+    let mut seen: i32 = 0;
+    while p < end {
         if is_slash(vals, toks, b, p) == 1 {
-            if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lha, at, p) == 1 {
-                if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lhb, p + 1, end) == 1 {
-                    return p;
-                }
+            if seen == i {
+                return p;
             }
+            seen += 1;
         }
         p += 1;
     }
     return -1;
+}
+pub(crate) fn run_fits(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, prop: i32, k: i32, at: i32, end: i32, nt: i32) -> i32 {
+    // Does the run `at` to `end` read as the head's value followed by
+    // up to `nt` slashed tails, each one a whole value of its own
+    // longhand?
+    // 
+    // ONE OPERAND COVERING SEVERAL LONGHANDS, which is the thing no
+    // number of naming rules could fix. `background`'s layer writes
+    // `<bg-position> [ / <bg-size> ]?` as a single operand because a
+    // size may only appear AFTER a position; `border-image` writes
+    // the slice, width and outset as one because each may only
+    // appear after the one before. A search that hands out one run
+    // per longhand has nowhere to put that, so the head takes the
+    // part before the first solidus and each tail the part after
+    // the next.
+    // 
+    // AN EMPTY MIDDLE IS A REAL FORM AND NOT AN ERROR.
+    // `border-image`'s group is `[ / <'w'> | / <'w'>? / <'o'> ]?`,
+    // so `1 / / 2px` gives the outset without the width and the
+    // middle longhand simply goes unfilled.
+    let s0: i32 = nth_slash(vals, toks, b, at, end, 0);
+    if s0 < 0 {
+        return 0;
+    }
+    if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, k), at, s0) != 1 {
+        return 0;
+    }
+    let s1: i32 = nth_slash(vals, toks, b, at, end, 1);
+    if s1 < 0 {
+        if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, k + 1), s0 + 1, end) == 1 {
+            return 1;
+        }
+        return 0;
+    }
+    if nt < 2 {
+        return 0;
+    }
+    if nth_slash(vals, toks, b, at, end, 2) >= 0 {
+        return 0;
+    }
+    if (s0 + 1) < s1 {
+        if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, k + 1), s0 + 1, s1) != 1 {
+            return 0;
+        }
+    }
+    if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, k + 2), s1 + 1, end) != 1 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn record_run(mut got: &mut crate::port::Cells, k: i32, at: i32, end: i32, s0: i32, s1: i32) -> i32 {
+    // The head's run and each tail's, written into `got`.
+    crate::port::cells_set(got, k * 2, at);
+    crate::port::cells_set(got, (k * 2) + 1, s0);
+    if s1 < 0 {
+        crate::port::cells_set(got, (k + 1) * 2, s0 + 1);
+        crate::port::cells_set(got, ((k + 1) * 2) + 1, end);
+        return 0;
+    }
+    if (s0 + 1) < s1 {
+        crate::port::cells_set(got, (k + 1) * 2, s0 + 1);
+        crate::port::cells_set(got, ((k + 1) * 2) + 1, s1);
+    }
+    crate::port::cells_set(got, (k + 2) * 2, s1 + 1);
+    crate::port::cells_set(got, ((k + 2) * 2) + 1, end);
+    return 0;
 }
 pub(crate) fn solve(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, prop: i32, nk: i32, at: i32, used: i32, mut got: &mut crate::port::Cells) -> i32 {
     // How many ways the components from `at` on can be handed out
@@ -321,8 +386,12 @@ pub(crate) fn solve(mut work: &mut crate::port::Cells, mut accs: &mut crate::por
                 }
             }
         }
-        if k == pair_slot(prop) {
-            free = 0;
+        if run_slot(prop) >= 0 {
+            if k >= run_slot(prop) {
+                if k < (run_slot(prop) + run_tails(prop)) {
+                    free = 0;
+                }
+            }
         }
         if free == 1 {
             let lh: i32 = longhand_at(prop, k);
@@ -345,16 +414,24 @@ pub(crate) fn solve(mut work: &mut crate::port::Cells, mut accs: &mut crate::por
                         }
                     }
                 }
-                if (k + 1) == pair_slot(prop) {
-                    let sp: i32 = pair_split(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, longhand_at(prop, k + 1), at, end);
-                    if sp >= 0 {
-                        let two: i32 = solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, (used | bit_of(k)) | bit_of(k + 1), got);
+                if (k + 1) == run_slot(prop) {
+                    if run_fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, k, at, end, run_tails(prop)) == 1 {
+                        let s0: i32 = nth_slash(vals, toks, b, at, end, 0);
+                        let s1: i32 = nth_slash(vals, toks, b, at, end, 1);
+                        let mut m: i32 = used | bit_of(k);
+                        if s1 < 0 {
+                            m |= bit_of(k + 1);
+                        }
+                        if s1 >= 0 {
+                            if (s0 + 1) < s1 {
+                                m |= bit_of(k + 1);
+                            }
+                            m |= bit_of(k + 2);
+                        }
+                        let two: i32 = solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, m, got);
                         if two > 0 {
                             if total == 0 {
-                                crate::port::cells_set(got, k * 2, at);
-                                crate::port::cells_set(got, (k * 2) + 1, sp);
-                                crate::port::cells_set(got, (k + 1) * 2, sp + 1);
-                                crate::port::cells_set(got, ((k + 1) * 2) + 1, end);
+                                record_run(got, k, at, end, s0, s1);
                             }
                             total += two;
                             if total > 1 {

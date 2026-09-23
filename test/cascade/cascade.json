@@ -3154,6 +3154,177 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "border-image, a source and a slice",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { border-image: url(b.png) 30 }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "border-image-source": "url(b.png)",
+    "border-image-slice": "30",
+    "border-image-width": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "border-image, a slice and a width across the solidus",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { border-image: url(b.png) 30 / 10px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "border-image-slice": "30",
+    "border-image-width": "10px",
+    "border-image-outset": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "border-image, a slice, a width and an outset",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { border-image: url(b.png) 30 / 10px / 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "border-image-slice": "30",
+    "border-image-width": "10px",
+    "border-image-outset": "2px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "border-image, an outset with no width",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { border-image: url(b.png) 30 / / 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "border-image-slice": "30",
+    "border-image-width": "",
+    "border-image-outset": "2px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "border-image, with a repeat after the run",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { border-image: url(b.png) 30 / 10px round }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "border-image-source": "url(b.png)",
+    "border-image-slice": "30",
+    "border-image-width": "10px",
+    "border-image-repeat": "round"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a longhand after border-image still wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { border-image: url(b.png) 30 / 10px; border-image-width: 4px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "border-image-slice": "30",
+    "border-image-width": "4px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "mask-border, a slice, a width and an outset",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { mask-border: url(m.png) 30 / 10px / 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "mask-border-slice": "30",
+    "mask-border-width": "10px",
+    "mask-border-outset": "2px",
+    "mask-border-source": "url(m.png)"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "border-image with three solidi is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { border-image: url(b.png) 30 / 10px / 2px / 4px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "border-image-slice": "",
+    "border-image-width": "",
+    "border-image-outset": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background with two solidi is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: center / cover / 10px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-position": "",
+    "background-size": ""
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

@@ -234,51 +234,116 @@ public static class Shorthand {
         }
         return 0;
     }
-    internal static int PairSlot(int prop) {
-        // Which longhand slot is the one AFTER the solidus inside a `||`
-        // operand, or -1.
+    internal static int RunSlot(int prop) {
+        // The first longhand slot AFTER a solidus inside one `||` operand,
+        // or -1.
         // 
         // THE `slash-slot` FIELD IS SHARED AND THE SHAPE SAYS WHOSE IT
         // IS. Shape 5 uses it for the longhand its trailing `[ / ... ]?`
         // group names -- `font`'s `line-height`, `columns`' height --
-        // and shape 10 for the tail of a slash PAIR inside one operand.
-        // Reading it without asking the shape first is what briefly
-        // turned `font`, `columns` and `container` red: `solve` shut the
-        // slot that shape 5 most needs open.
-        if (Propname.ShapeOf(prop) != Propname.ShClany()) {
-            return -1;
+        // and shapes 3 and 10 for the first tail of a slash RUN inside
+        // one operand. Reading it without asking the shape first is what
+        // once turned `font`, `columns` and `container` red: `solve` shut
+        // the slot that shape 5 most needs open.
+        if (Propname.ShapeOf(prop) == Propname.ShAny()) {
+            return Propname.SlashSlotOf(prop);
         }
-        return Propname.SlashSlotOf(prop);
+        if (Propname.ShapeOf(prop) == Propname.ShClany()) {
+            return Propname.SlashSlotOf(prop);
+        }
+        return -1;
     }
-    internal static int PairSplit(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int lha, int lhb, int at, int end) {
-        // Where the solidus sits inside the run `at` to `end` when that
-        // run is `<A> / <B>` -- or -1 when it is not.
-        // 
-        // ONE `||` OPERAND COVERING TWO LONGHANDS, which is the thing no
-        // number of naming rules could ever fix. `background`'s layer
-        // writes `<bg-position> [ / <bg-size> ]?` as a single operand
-        // because a size may only appear AFTER a position, and a search
-        // that hands out one run per longhand has nowhere to put that.
-        // So the head takes the run before the solidus and the tail the
-        // run after it, and the table says which slot is the tail.
-        // 
-        // THE FIRST SOLIDUS AND NOT A SEARCH OVER THEM. Two top-level
-        // solidi in one operand's run is not a value this grammar has --
-        // and `values/check-sheet` has already dropped a declaration its
-        // property cannot take (D175) -- so there is nothing to choose
-        // between.
-        int p = at + 1;
-        while (p < (end - 1)) {
+    internal static int RunTails(int prop) {
+        // How many longhands follow the head across solidi -- one for
+        // `background`'s size, two for `border-image`'s width and
+        // outset. `must-mask` carries it, which is shape 5's field again
+        // and again says so by asking the shape.
+        if (RunSlot(prop) < 0) {
+            return 0;
+        }
+        return Propname.MustMaskOf(prop);
+    }
+    internal static int NthSlash(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int at, int end, int i) {
+        // Where the `i`th top-level solidus of the run `at` to `end` is,
+        // or -1 when there are not that many.
+        int p = at;
+        int seen = 0;
+        while (p < end) {
             if (IsSlash(vals, toks, b, p) == 1) {
-                if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lha, at, p) == 1) {
-                    if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lhb, p + 1, end) == 1) {
-                        return p;
-                    }
+                if (seen == i) {
+                    return p;
                 }
+                seen += 1;
             }
             p += 1;
         }
         return -1;
+    }
+    internal static int RunFits(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int k, int at, int end, int nt) {
+        // Does the run `at` to `end` read as the head's value followed by
+        // up to `nt` slashed tails, each one a whole value of its own
+        // longhand?
+        // 
+        // ONE OPERAND COVERING SEVERAL LONGHANDS, which is the thing no
+        // number of naming rules could fix. `background`'s layer writes
+        // `<bg-position> [ / <bg-size> ]?` as a single operand because a
+        // size may only appear AFTER a position; `border-image` writes
+        // the slice, width and outset as one because each may only
+        // appear after the one before. A search that hands out one run
+        // per longhand has nowhere to put that, so the head takes the
+        // part before the first solidus and each tail the part after
+        // the next.
+        // 
+        // AN EMPTY MIDDLE IS A REAL FORM AND NOT AN ERROR.
+        // `border-image`'s group is `[ / <'w'> | / <'w'>? / <'o'> ]?`,
+        // so `1 / / 2px` gives the outset without the width and the
+        // middle longhand simply goes unfilled.
+        int s0 = NthSlash(vals, toks, b, at, end, 0);
+        if (s0 < 0) {
+            return 0;
+        }
+        if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, k), at, s0) != 1) {
+            return 0;
+        }
+        int s1 = NthSlash(vals, toks, b, at, end, 1);
+        if (s1 < 0) {
+            if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, k + 1), s0 + 1, end) == 1) {
+                return 1;
+            }
+            return 0;
+        }
+        if (nt < 2) {
+            return 0;
+        }
+        if (NthSlash(vals, toks, b, at, end, 2) >= 0) {
+            return 0;
+        }
+        if ((s0 + 1) < s1) {
+            if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, k + 1), s0 + 1, s1) != 1) {
+                return 0;
+            }
+        }
+        if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, k + 2), s1 + 1, end) != 1) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int RecordRun(nome.Port.Cells got, int k, int at, int end, int s0, int s1) {
+        // The head's run and each tail's, written into `got`.
+        nome.Port.CellsSet(got, k * 2, at);
+        nome.Port.CellsSet(got, (k * 2) + 1, s0);
+        if (s1 < 0) {
+            nome.Port.CellsSet(got, (k + 1) * 2, s0 + 1);
+            nome.Port.CellsSet(got, ((k + 1) * 2) + 1, end);
+            return 0;
+        }
+        if ((s0 + 1) < s1) {
+            nome.Port.CellsSet(got, (k + 1) * 2, s0 + 1);
+            nome.Port.CellsSet(got, ((k + 1) * 2) + 1, s1);
+        }
+        nome.Port.CellsSet(got, (k + 2) * 2, s1 + 1);
+        nome.Port.CellsSet(got, ((k + 2) * 2) + 1, end);
+        return 0;
     }
     internal static int Solve(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int nk, int at, int used, nome.Port.Cells got) {
         // How many ways the components from `at` on can be handed out
@@ -319,8 +384,12 @@ public static class Shorthand {
                     }
                 }
             }
-            if (k == PairSlot(prop)) {
-                free = 0;
+            if (RunSlot(prop) >= 0) {
+                if (k >= RunSlot(prop)) {
+                    if (k < (RunSlot(prop) + RunTails(prop))) {
+                        free = 0;
+                    }
+                }
             }
             if (free == 1) {
                 int lh = Propname.LonghandAt(prop, k);
@@ -343,16 +412,24 @@ public static class Shorthand {
                             }
                         }
                     }
-                    if ((k + 1) == PairSlot(prop)) {
-                        int sp = PairSplit(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, Propname.LonghandAt(prop, k + 1), at, end);
-                        if (sp >= 0) {
-                            int two = Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, (used | BitOf(k)) | BitOf(k + 1), got);
+                    if ((k + 1) == RunSlot(prop)) {
+                        if (RunFits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, k, at, end, RunTails(prop)) == 1) {
+                            int s0 = NthSlash(vals, toks, b, at, end, 0);
+                            int s1 = NthSlash(vals, toks, b, at, end, 1);
+                            int m = used | BitOf(k);
+                            if (s1 < 0) {
+                                m |= BitOf(k + 1);
+                            }
+                            if (s1 >= 0) {
+                                if ((s0 + 1) < s1) {
+                                    m |= BitOf(k + 1);
+                                }
+                                m |= BitOf(k + 2);
+                            }
+                            int two = Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, m, got);
                             if (two > 0) {
                                 if (total == 0) {
-                                    nome.Port.CellsSet(got, k * 2, at);
-                                    nome.Port.CellsSet(got, (k * 2) + 1, sp);
-                                    nome.Port.CellsSet(got, (k + 1) * 2, sp + 1);
-                                    nome.Port.CellsSet(got, ((k + 1) * 2) + 1, end);
+                                    RecordRun(got, k, at, end, s0, s1);
                                 }
                                 total += two;
                                 if (total > 1) {

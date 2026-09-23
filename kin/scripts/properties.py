@@ -617,29 +617,51 @@ def hashed(syn):
 GATED = {"animation", "transition"}
 
 
-SLASH_PAIR = re.compile(r"(.+?)\s*\[\s*/\s*(<[^<>]+>)\s*\]\?$")
+def slash_run(op, left, owner):
+    """`<A> [ / <B> … ]?` as the longhands it covers, head first, or None.
 
+    ONE OPERAND, SEVERAL LONGHANDS, which is what no amount of naming
+    rules could fix. `background`'s layer writes the position and the
+    size as a single `||` operand because a size may only appear after
+    a position; `border-image` writes the slice, the width and the
+    outset as one because each may only appear after the one before.
 
-def slash_pair(op, left, owner):
-    """`<A> [ / <B> ]?` as the two longhands it covers, or None.
-
-    ONE OPERAND, TWO LONGHANDS, which is what no amount of naming rules
-    could fix: `background`'s layer writes the position and the size as a
-    single `||` operand because a size may only appear after a position.
-    Both halves are named by the ordinary rules; what is new is that the
-    operand answers with a PAIR, and the table records which slot is the
-    one after the solidus so the search can ask for it.
+    THE BRACKETINGS DIFFER AND THE MEANING DOES NOT, so the refs are
+    read out of the group in order rather than matched as a pattern.
+    `border-image` writes `[ / <'w'> | / <'w'>? / <'o'> ]?` and
+    `mask-border` writes `[ / <'w'>? [ / <'o'> ]? ]?`; both mean a
+    slice, then optionally `/ width`, then optionally `/ outset`. The
+    distinct refs in order of first appearance are the tails either
+    way.
     """
-    m = SLASH_PAIR.fullmatch(op.strip())
-    if not m:
+    op = op.strip()
+    cut = op.find("[")
+    if cut < 0 or not op.endswith("]?"):
         return None
-    a = operand_of(m.group(1), left, owner)
+    head, group = op[:cut].strip(), op[cut:]
+    if "/" not in group or "/" in head:
+        return None
+    a = operand_of(head, left, owner)
     if a is None:
         return None
-    b = operand_of(m.group(2), [k for k in left if k != a], owner)
-    if b is None or b == a:
+    out, rest = [a], [k for k in left if k != a]
+    for tok in re.findall(r"<'?[-a-zA-Z0-9]+'?>", group):
+        hit = operand_of(tok, rest, owner)
+        if hit is not None:
+            out.append(hit)
+            rest.remove(hit)
+            continue
+        # A REF THE ALTERNATION NAMES TWICE is not a failure to resolve.
+        # `border-image` writes `[ / <'w'> | / <'w'>? / <'o'> ]?`, and the
+        # second `<'w'>` no longer resolves because the first took it out
+        # of the pool -- so it is asked of what has ALREADY been claimed,
+        # and skipped when that is where it lands.
+        if operand_of(tok, out, owner) is not None:
+            continue
         return None
-    return [a, b]
+    if len(out) < 2 or len(out) > 3:
+        return None
+    return out
 
 
 def any_operands(syn, kids, owner):
@@ -651,20 +673,22 @@ def any_operands(syn, kids, owner):
     left all nine unassigned for no reason the data supports.
     """
     ops = top_split(syn, "||")
-    # AT MOST ONE OPERAND COVERS TWO LONGHANDS, so the operand count is
-    # the longhand count or one less than it.
-    if len(ops) < 2 or len(ops) not in (len(kids), len(kids) - 1):
+    # AT MOST ONE OPERAND COVERS A SLASH RUN, and a run is at most three
+    # longhands, so the operand count is the longhand count or one or two
+    # short of it.
+    if len(ops) < 2 or len(ops) not in (len(kids), len(kids) - 1,
+                                        len(kids) - 2):
         return None
-    out, left, slot = [], list(kids), -1
+    out, left, slot, tails = [], list(kids), -1, 0
     for o in ops:
-        pair = slash_pair(o, left, owner)
-        if pair:
+        run = slash_run(o, left, owner)
+        if run:
             if slot >= 0:
-                return None          # two slash pairs is not this shape
-            out.extend(pair)
-            left.remove(pair[0])
-            left.remove(pair[1])
-            slot = len(out) - 1
+                return None          # two slash runs is not this shape
+            out.extend(run)
+            for r in run:
+                left.remove(r)
+            slot, tails = len(out) - len(run) + 1, len(run) - 1
             continue
         hit = operand_of(o, left, owner)
         if hit is None:
@@ -673,14 +697,18 @@ def any_operands(syn, kids, owner):
         left.remove(hit)
     if len(out) != len(kids):
         return None
-    return (out, slot)
+    return (out, slot, tails)
 
 
 def any_order(name, kids):
     got = any_operands(syntax_of(name), kids, name)
-    # A `||` with a slash pair in it is shape 10's, not shape 3's -- the
-    # table has one slash slot and shape 3 does not read it.
-    return got[0] if got and got[1] < 0 else None
+    return got[0] if got else None
+
+
+def any_extra(name, kids):
+    """A plain `||`'s slash run as (first tail slot, how many tails)."""
+    got = any_operands(syntax_of(name), kids, name)
+    return (got[1], got[2]) if got else (-1, 0)
 
 
 def slash_box_order(name, kids):
@@ -1008,12 +1036,15 @@ for n in order:
     initial = v["initial"] if isinstance(v["initial"], str) else ""
     flags = (1 if v.get("inherited") else 0) | (2 if kids else 0)
     slot, must = -1, 0
+    if shape == SH_ANY:
+        slot, must = any_extra(n, kids)
     if shape == SH_CLANY:
         # WHICH SLOT IS THE ONE AFTER THE SOLIDUS. `background`'s layer
         # writes the position and the size as ONE `||` operand, because a
         # size may only follow a position; the slot before this one is
         # the position. -1 when the layer has no such operand.
-        slot = clany_layer(n, kids)[1]
+        got = clany_layer(n, kids)
+        slot, must = got[1], got[2]
     if shape == SH_SREFS:
         extra = slash_refs_extra(n, kids)
         if extra is None:
@@ -1038,10 +1069,16 @@ for i, n in enumerate(order):
     if shape == SH_PAIR:
         assert len(kids) == 2, (n, kids)
         assert len(set(kids)) == 2, (n, kids)
-    if shape == SH_ANY:
+    if shape in (SH_ANY, SH_CLANY):
         assert len(kids) == len(set(kids)), (n, kids)
         assert set(kids) == set(longhands(n)), (n, kids)
-        assert 2 <= len(kids) <= 5, (n, kids)
+        # THE BOUND IS THE MASK AND NOT THE DATA. This read `<= 5` when
+        # five was the most longhands any `||` shorthand had; `animation`
+        # has nine and `mask-border` six, and `bit-of` was once five cases
+        # written against the same stale fact (D544). What actually bounds
+        # it is `solve`'s `used`, an i32 bitmask, so a slot must fit below
+        # the sign bit.
+        assert 2 <= len(kids) <= 31, (n, kids)
     if shape == SH_SLASH:
         assert len(kids) == 4, (n, kids)
         assert len(set(kids)) == 4, (n, kids)
