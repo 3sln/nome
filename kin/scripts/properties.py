@@ -111,7 +111,8 @@ def longhands(name):
 # border shorthands get the `||` rule for free -- the type-tail match names
 # `border-block-width` from `<line-width>` exactly as it names
 # `border-top-width`.
-SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH, SH_SREFS = 0, 1, 2, 3, 4, 5
+(SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH, SH_SREFS,
+ SH_GRID) = 0, 1, 2, 3, 4, 5, 6
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
 # is the same walk `SIDES` is for an edge list. `border-radius`'s longhands
@@ -267,10 +268,59 @@ def slash_refs_order(name, kids):
     return order
 
 
+GRID_LINES = re.compile(r"<grid-line>\s*\[\s*/\s*<grid-line>\s*\](\?|\{0,3\})")
+
+
+def grid_lines_order(name, kids):
+    """`<grid-line> [ / <grid-line> ]?` and its four-slot form.
+
+    `grid-row`, `grid-column` and `grid-area`. The operand is a TYPE and
+    not a `<'longhand'>` reference, so nothing in the grammar says which
+    slot is which -- that is css-grid's prose, and the ORDER is derived
+    here from the names rather than taken from the data file's array:
+    START before END, and within each, ROW before COLUMN. For the
+    two-slot form there is one axis and the order is start then end.
+    """
+    m = GRID_LINES.fullmatch(syntax_of(name))
+    if not m:
+        return None
+    want = 2 if m.group(1) == "?" else 4
+    if len(kids) != want:
+        return None
+    slots = {}
+    for k in kids:
+        w = words(k)
+        if "start" in w:
+            a = 0
+        elif "end" in w:
+            a = 1
+        else:
+            return None
+        if want == 2:
+            b = 0
+        elif "row" in w:
+            b = 0
+        elif "column" in w:
+            b = 1
+        else:
+            return None
+        if (a, b) in slots:
+            return None
+        slots[(a, b)] = k
+    order = [slots.get((a, b)) for a in (0, 1)
+             for b in ((0,) if want == 2 else (0, 1))]
+    if any(x is None for x in order):
+        return None
+    return order
+
+
 def shape_of(name):
     kids = longhands(name)
     if not kids:
         return SH_NONE, kids
+    o = grid_lines_order(name, kids)
+    if o:
+        return SH_GRID, o
     o = slash_box_order(name, kids)
     if o:
         return SH_SLASH, o
@@ -307,7 +357,7 @@ index = {n: i for i, n in enumerate(order)}
 
 blob, initials, rows, lh = [], [], [], []
 shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0, SH_SLASH: 0,
-          SH_SREFS: 0}
+          SH_SREFS: 0, SH_GRID: 0}
 for n in order:
     v = raw[n]
     shape, kids = shape_of(n)
@@ -343,6 +393,9 @@ for i, n in enumerate(order):
     if shape == SH_SLASH:
         assert len(kids) == 4, (n, kids)
         assert len(set(kids)) == 4, (n, kids)
+    if shape == SH_GRID:
+        assert len(kids) in (2, 4), (n, kids)
+        assert len(kids) == len(set(kids)), (n, kids)
     if shape == SH_SREFS:
         assert len(kids) >= 2, (n, kids)
         assert len(kids) == len(set(kids)), (n, kids)
@@ -411,6 +464,9 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      component from each -- `border-radius`
 ;;   5  a head of longhand references and a trailing `[ / <'one'> ]?`, the
 ;;      LAST longhand being the tail -- `container`, `columns`, `offset`
+;;   6  `<grid-line>` slots separated by `/`, a missing one taking the
+;;      slot two before it when that is a bare custom-ident and `auto`
+;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
 ;;   0  no generic rule -- `font`, `grid`, `flex`, `corner-top-shape`
 ;;   1  BOX, four longhands, the 1-to-4-value rule, top right bottom left
 ;;   2  PAIR, two longhands, one value for both or one each
@@ -419,7 +475,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box and {shapes[SH_SREFS]} are a head with a slashed tail. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

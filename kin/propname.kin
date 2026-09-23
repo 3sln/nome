@@ -162,6 +162,18 @@
 ;; `properties.py` refuses a grammar whose tail is more than one reference
 ;; -- so the list's last entry IS the tail, by construction. See D541.
 (defn ^:pub ^I32 sh-slash-refs [] (return 5))
+;; `<grid-line>` SLOTS SEPARATED BY `/` -- `grid-row`, `grid-column` and
+;; `grid-area`. The operand is a TYPE and not a `<'longhand'>` reference, so
+;; nothing in the grammar says which slot is which; css-grid's prose does,
+;; and `properties.py` derives the order from the names.
+;;
+;; A MISSING SLOT TAKES THE SLOT TWO BEFORE IT, when that one is a bare
+;; custom-ident, and `auto` otherwise. That is three sentences of css-grid
+;; §8.3 and §8.4 written once: `grid-column-end` from `grid-column-start`,
+;; `grid-row-end` from `grid-row-start`, and `grid-column-start` from
+;; `grid-row-start` -- which is `k - 2` for the last two slots and slot 0
+;; for the second, and the two-slot form is the same arithmetic. See D542.
+(defn ^:pub ^I32 sh-grid-lines [] (return 6))
 
 (defn ^:pub ^I32 shape-of [^I32 row]
   (comment "Which generic expansion rule this shorthand follows, or `sh-none`")

@@ -315,22 +315,37 @@ public final class Shorthand {
         }
         return 0;
     }
+    public static int isSlash(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int p) {
+        // Is this component value a `/`? A solidus is a delim token of
+        // one byte, and `values-of` already answered it as a component
+        // of its own -- so this is a look and not a second parse.
+        int j = Values.valueStart(vals, p);
+        if ((Values.valueEnd(vals, p) - j) != 3) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, j) != Csstokens.ctDelim()) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, j + 2) != 1) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, nome.Port.cellsAt(toks, j + 1)) != 47) {
+            return 0;
+        }
+        return 1;
+    }
     public static int slashAt(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int count) {
-        // Which component value is the top-level `/`, or -1. A solidus is
-        // a delim token of one byte, and `values-of` already answered it
-        // as a component of its own -- so this is a scan and not a second
-        // parse.
+        // Which component value is the FIRST top-level `/`, or -1.
+        // 
+        // THE FIRST, which is all a two-segment shape needs and is NOT
+        // what a many-segment one does: `grid-area: 1 / 2 / 3 / 4` has
+        // three, and asking this for each in turn finds the first one
+        // three times. `is-slash` is what that wants -- the mistake was
+        // reusing a search where a TEST was the question.
         int p = 0;
         while (p < count) {
-            int j = Values.valueStart(vals, p);
-            if ((Values.valueEnd(vals, p) - j) == 3) {
-                if (nome.Port.cellsAt(toks, j) == Csstokens.ctDelim()) {
-                    if (nome.Port.cellsAt(toks, j + 2) == 1) {
-                        if (nome.Port.blobU8(b, nome.Port.cellsAt(toks, j + 1)) == 47) {
-                            return p;
-                        }
-                    }
-                }
+            if (isSlash(vals, toks, b, p) == 1) {
+                return p;
             }
             p += 1;
         }
@@ -392,6 +407,152 @@ public final class Shorthand {
                 vs = at;
                 ve = nome.Port.cellsLen(toks);
             }
+            head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lh);
+            k -= 1;
+        }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
+    public static int bareIdent(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int p, int q) {
+        // Is this run of components a bare `<custom-ident>` -- one ident
+        // token that is not `auto`?
+        // 
+        // `span` NEEDS NO TEST. A `<grid-line>` that is one ident is
+        // either `auto` or a custom-ident: `span` alone is not a valid
+        // grid line, so a value that reached here cannot be it. What is
+        // excluded is `auto`, which is the keyword the derivation falls
+        // back to and so is the one it must not copy.
+        if ((q - p) != 1) {
+            return 0;
+        }
+        int t = Values.valueStart(vals, p);
+        if ((Values.valueEnd(vals, p) - t) != 3) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, t) != Csstokens.ctIdent()) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(toks, t + 1);
+        int end = at + nome.Port.cellsAt(toks, t + 2);
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            int c = Csstokens.nameCp(b, j, end);
+            if (c >= 65) {
+                if (c <= 90) {
+                    c += 32;
+                }
+            }
+            if (k == 0) {
+                if (c != 97) {
+                    return 1;
+                }
+            }
+            if (k == 1) {
+                if (c != 117) {
+                    return 1;
+                }
+            }
+            if (k == 2) {
+                if (c != 116) {
+                    return 1;
+                }
+            }
+            if (k == 3) {
+                if (c != 111) {
+                    return 1;
+                }
+            }
+            if (k > 3) {
+                return 1;
+            }
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        if (k != 4) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int expandGridLines(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells got, int d, int prop, int nk, int n) {
+        // `<grid-line> [ / <grid-line> ]?` and its four-slot form.
+        // 
+        // THE SLOTS ARE THE SEGMENTS, in order, and a segment may be
+        // several components -- `span 3` is one grid line. More segments
+        // than the property has slots is left alone rather than guessed
+        // at.
+        // 
+        // A MISSING SLOT POINTS AT ANOTHER SLOT'S RANGE, and nothing is
+        // copied: two declarations may name the same token range, so the
+        // derivation is an assignment rather than a construction. That
+        // is the difference from `border-radius`, where the two halves
+        // of one longhand's value were not adjacent.
+        nome.Port.cellsDrop(got, 0);
+        int i = 0;
+        while (i < (nk * 2)) {
+            nome.Port.cellsPush(got, -1);
+            i += 1;
+        }
+        int slot = 0;
+        int at = 0;
+        int p = 0;
+        while (p < n) {
+            int cut = isSlash(vals, toks, b, p);
+            if (cut == 1) {
+                if (slot >= nk) {
+                    return -1;
+                }
+                if ((p - at) <= 0) {
+                    return -1;
+                }
+                nome.Port.cellsSet(got, slot * 2, at);
+                nome.Port.cellsSet(got, (slot * 2) + 1, p);
+                slot += 1;
+                at = p + 1;
+            }
+            p += 1;
+        }
+        if (slot >= nk) {
+            return -1;
+        }
+        if ((n - at) <= 0) {
+            return -1;
+        }
+        nome.Port.cellsSet(got, slot * 2, at);
+        nome.Port.cellsSet(got, (slot * 2) + 1, n);
+        int g = 1;
+        while (g < nk) {
+            if (nome.Port.cellsAt(got, g * 2) < 0) {
+                int src = g - 2;
+                if (src < 0) {
+                    src = 0;
+                }
+                int sp = nome.Port.cellsAt(got, src * 2);
+                int sq = nome.Port.cellsAt(got, (src * 2) + 1);
+                if (sp >= 0) {
+                    if (bareIdent(vals, toks, b, sp, sq) == 1) {
+                        nome.Port.cellsSet(got, g * 2, sp);
+                        nome.Port.cellsSet(got, (g * 2) + 1, sq);
+                    }
+                }
+            }
+            g += 1;
+        }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int none = Sheet.declAt(decls, d, Sheet.dfValue());
+        int k = nk - 1;
+        int head = -1;
+        while (k >= 0) {
+            int gp = nome.Port.cellsAt(got, k * 2);
+            int gq = nome.Port.cellsAt(got, (k * 2) + 1);
+            int vs = none;
+            int ve = none;
+            if (gp >= 0) {
+                vs = Values.valueStart(vals, gp);
+                ve = Values.valueEnd(vals, gq - 1);
+            }
+            int lh = Propname.longhandAt(prop, k);
             head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lh);
             k -= 1;
         }
@@ -509,6 +670,9 @@ public final class Shorthand {
         }
         if (shape == Propname.shSlashBox()) {
             return expandSlash(rules, decls, vals, toks, b, d, prop, n, count);
+        }
+        if (shape == Propname.shGridLines()) {
+            return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count);
         }
         if (shape == Propname.shSlashRefs()) {
             return expandSlashRefs(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);

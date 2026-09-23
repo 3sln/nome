@@ -317,22 +317,37 @@ pub(crate) fn copy_tokens(mut toks: &mut crate::port::Cells, from: i32, to: i32)
     }
     return 0;
 }
+pub(crate) fn is_slash(vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], p: i32) -> i32 {
+    // Is this component value a `/`? A solidus is a delim token of
+    // one byte, and `values-of` already answered it as a component
+    // of its own -- so this is a look and not a second parse.
+    let j: i32 = value_start(vals, p);
+    if (value_end(vals, p) - j) != 3 {
+        return 0;
+    }
+    if crate::port::cells_at(toks, j) != ct_delim() {
+        return 0;
+    }
+    if crate::port::cells_at(toks, j + 2) != 1 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, crate::port::cells_at(toks, j + 1)) != 47 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn slash_at(vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], count: i32) -> i32 {
-    // Which component value is the top-level `/`, or -1. A solidus is
-    // a delim token of one byte, and `values-of` already answered it
-    // as a component of its own -- so this is a scan and not a second
-    // parse.
+    // Which component value is the FIRST top-level `/`, or -1.
+    // 
+    // THE FIRST, which is all a two-segment shape needs and is NOT
+    // what a many-segment one does: `grid-area: 1 / 2 / 3 / 4` has
+    // three, and asking this for each in turn finds the first one
+    // three times. `is-slash` is what that wants -- the mistake was
+    // reusing a search where a TEST was the question.
     let mut p: i32 = 0;
     while p < count {
-        let j: i32 = value_start(vals, p);
-        if (value_end(vals, p) - j) == 3 {
-            if crate::port::cells_at(toks, j) == ct_delim() {
-                if crate::port::cells_at(toks, j + 2) == 1 {
-                    if crate::port::blob_u8(b, crate::port::cells_at(toks, j + 1)) == 47 {
-                        return p;
-                    }
-                }
-            }
+        if is_slash(vals, toks, b, p) == 1 {
+            return p;
         }
         p += 1;
     }
@@ -394,6 +409,152 @@ pub(crate) fn expand_slash(mut rules: &mut crate::port::Cells, mut decls: &mut c
             vs = at;
             ve = crate::port::cells_len(toks);
         }
+        head = insert_decl(rules, decls, d, name, vs, ve, imp, lh);
+        k -= 1;
+    }
+    drop_decl(rules, decls, d);
+    return head;
+}
+pub(crate) fn bare_ident(vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], p: i32, q: i32) -> i32 {
+    // Is this run of components a bare `<custom-ident>` -- one ident
+    // token that is not `auto`?
+    // 
+    // `span` NEEDS NO TEST. A `<grid-line>` that is one ident is
+    // either `auto` or a custom-ident: `span` alone is not a valid
+    // grid line, so a value that reached here cannot be it. What is
+    // excluded is `auto`, which is the keyword the derivation falls
+    // back to and so is the one it must not copy.
+    if (q - p) != 1 {
+        return 0;
+    }
+    let t: i32 = value_start(vals, p);
+    if (value_end(vals, p) - t) != 3 {
+        return 0;
+    }
+    if crate::port::cells_at(toks, t) != ct_ident() {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    let end: i32 = at + crate::port::cells_at(toks, t + 2);
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        let mut c: i32 = name_cp(b, j, end);
+        if c >= 65 {
+            if c <= 90 {
+                c += 32;
+            }
+        }
+        if k == 0 {
+            if c != 97 {
+                return 1;
+            }
+        }
+        if k == 1 {
+            if c != 117 {
+                return 1;
+            }
+        }
+        if k == 2 {
+            if c != 116 {
+                return 1;
+            }
+        }
+        if k == 3 {
+            if c != 111 {
+                return 1;
+            }
+        }
+        if k > 3 {
+            return 1;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != 4 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn expand_grid_lines(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], mut got: &mut crate::port::Cells, d: i32, prop: i32, nk: i32, n: i32) -> i32 {
+    // `<grid-line> [ / <grid-line> ]?` and its four-slot form.
+    // 
+    // THE SLOTS ARE THE SEGMENTS, in order, and a segment may be
+    // several components -- `span 3` is one grid line. More segments
+    // than the property has slots is left alone rather than guessed
+    // at.
+    // 
+    // A MISSING SLOT POINTS AT ANOTHER SLOT'S RANGE, and nothing is
+    // copied: two declarations may name the same token range, so the
+    // derivation is an assignment rather than a construction. That
+    // is the difference from `border-radius`, where the two halves
+    // of one longhand's value were not adjacent.
+    crate::port::cells_drop(got, 0);
+    let mut i: i32 = 0;
+    while i < (nk * 2) {
+        crate::port::cells_push(got, -1);
+        i += 1;
+    }
+    let mut slot: i32 = 0;
+    let mut at: i32 = 0;
+    let mut p: i32 = 0;
+    while p < n {
+        let cut: i32 = is_slash(vals, toks, b, p);
+        if cut == 1 {
+            if slot >= nk {
+                return -1;
+            }
+            if (p - at) <= 0 {
+                return -1;
+            }
+            crate::port::cells_set(got, slot * 2, at);
+            crate::port::cells_set(got, (slot * 2) + 1, p);
+            slot += 1;
+            at = p + 1;
+        }
+        p += 1;
+    }
+    if slot >= nk {
+        return -1;
+    }
+    if (n - at) <= 0 {
+        return -1;
+    }
+    crate::port::cells_set(got, slot * 2, at);
+    crate::port::cells_set(got, (slot * 2) + 1, n);
+    let mut g: i32 = 1;
+    while g < nk {
+        if crate::port::cells_at(got, g * 2) < 0 {
+            let mut src: i32 = g - 2;
+            if src < 0 {
+                src = 0;
+            }
+            let sp: i32 = crate::port::cells_at(got, src * 2);
+            let sq: i32 = crate::port::cells_at(got, (src * 2) + 1);
+            if sp >= 0 {
+                if bare_ident(vals, toks, b, sp, sq) == 1 {
+                    crate::port::cells_set(got, g * 2, sp);
+                    crate::port::cells_set(got, (g * 2) + 1, sq);
+                }
+            }
+        }
+        g += 1;
+    }
+    let name: i32 = decl_at(decls, d, df_name());
+    let imp: i32 = decl_at(decls, d, df_important());
+    let none: i32 = decl_at(decls, d, df_value());
+    let mut k: i32 = nk - 1;
+    let mut head: i32 = -1;
+    while k >= 0 {
+        let gp: i32 = crate::port::cells_at(got, k * 2);
+        let gq: i32 = crate::port::cells_at(got, (k * 2) + 1);
+        let mut vs: i32 = none;
+        let mut ve: i32 = none;
+        if gp >= 0 {
+            vs = value_start(vals, gp);
+            ve = value_end(vals, gq - 1);
+        }
+        let lh: i32 = longhand_at(prop, k);
         head = insert_decl(rules, decls, d, name, vs, ve, imp, lh);
         k -= 1;
     }
@@ -511,6 +672,9 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     }
     if shape == sh_slash_box() {
         return expand_slash(rules, decls, vals, toks, b, d, prop, n, count);
+    }
+    if shape == sh_grid_lines() {
+        return expand_grid_lines(rules, decls, vals, toks, b, got, d, prop, n, count);
     }
     if shape == sh_slash_refs() {
         return expand_slash_refs(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);

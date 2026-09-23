@@ -38,9 +38,10 @@
                                 insert-decl drop-decl]]
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
                                    sh-pair sh-any sh-slash-box sh-slash-refs
+                                   sh-grid-lines
                                    row-list-style row-list-style-image]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
-            [nome.csstokens :refer [ct-delim]]
+            [nome.csstokens :refer [ct-delim ct-ident name-cp name-next]]
             [nome.values :refer [values-of value-start value-end match-node
                                  math-context]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -390,19 +391,33 @@
           (set j (+ j 1)))))
   (return 0))
 
+(defn ^I32 is-slash [^Cells vals ^Cells toks ^Blob b ^I32 p]
+  (comment "Is this component value a `/`? A solidus is a delim token of")
+  (comment "one byte, and `values-of` already answered it as a component")
+  (comment "of its own -- so this is a look and not a second parse.")
+  (let [^I32 j (value-start vals p)]
+    (if (!= (- (value-end vals p) j) 3)
+      (return 0))
+    (if (!= (cells-at toks j) (ct-delim))
+      (return 0))
+    (if (!= (cells-at toks (+ j 2)) 1)
+      (return 0))
+    (if (!= (blob-u8 b (cells-at toks (+ j 1))) 47)
+      (return 0))
+    (return 1)))
+
 (defn ^I32 slash-at [^Cells vals ^Cells toks ^Blob b ^I32 count]
-  (comment "Which component value is the top-level `/`, or -1. A solidus is")
-  (comment "a delim token of one byte, and `values-of` already answered it")
-  (comment "as a component of its own -- so this is a scan and not a second")
-  (comment "parse.")
+  (comment "Which component value is the FIRST top-level `/`, or -1.")
+  (comment "")
+  (comment "THE FIRST, which is all a two-segment shape needs and is NOT")
+  (comment "what a many-segment one does: `grid-area: 1 / 2 / 3 / 4` has")
+  (comment "three, and asking this for each in turn finds the first one")
+  (comment "three times. `is-slash` is what that wants -- the mistake was")
+  (comment "reusing a search where a TEST was the question.")
   (let [^:mut ^I32 p 0]
     (while (< p count)
-      (do (let [^I32 j (value-start vals p)]
-            (if (== (- (value-end vals p) j) 3)
-              (if (== (cells-at toks j) (ct-delim))
-                (if (== (cells-at toks (+ j 2)) 1)
-                  (if (== (blob-u8 b (cells-at toks (+ j 1))) 47)
-                    (return p))))))
+      (do (if (== (is-slash vals toks b p) 1)
+            (return p))
           (set p (+ p 1))))
     (return -1)))
 
@@ -462,6 +477,119 @@
             (set k (- k 1))))
       (drop-decl rules decls d)
       (return head))))
+
+(defn ^I32 bare-ident [^Cells vals ^Cells toks ^Blob b ^I32 p ^I32 q]
+  (comment "Is this run of components a bare `<custom-ident>` -- one ident")
+  (comment "token that is not `auto`?")
+  (comment "")
+  (comment "`span` NEEDS NO TEST. A `<grid-line>` that is one ident is")
+  (comment "either `auto` or a custom-ident: `span` alone is not a valid")
+  (comment "grid line, so a value that reached here cannot be it. What is")
+  (comment "excluded is `auto`, which is the keyword the derivation falls")
+  (comment "back to and so is the one it must not copy.")
+  (if (!= (- q p) 1)
+    (return 0))
+  (let [^I32 t (value-start vals p)]
+    (if (!= (- (value-end vals p) t) 3)
+      (return 0))
+    (if (!= (cells-at toks t) (ct-ident))
+      (return 0))
+    (let [^I32 at (cells-at toks (+ t 1))
+          ^I32 end (+ at (cells-at toks (+ t 2)))
+          ^:mut ^I32 j at
+          ^:mut ^I32 k 0]
+      (while (< j end)
+        (do (let [^:mut ^I32 c (name-cp b j end)]
+              (if (>= c 65)
+                (if (<= c 90)
+                  (set c (+ c 32))))
+              (if (== k 0) (if (!= c 97) (return 1)))
+              (if (== k 1) (if (!= c 117) (return 1)))
+              (if (== k 2) (if (!= c 116) (return 1)))
+              (if (== k 3) (if (!= c 111) (return 1)))
+              (if (> k 3) (return 1)))
+            (set j (name-next b j end))
+            (set k (+ k 1))))
+      (if (!= k 4)
+        (return 1))
+      (return 0))))
+
+(defn ^I32 expand-grid-lines [^:mut ^Cells rules ^:mut ^Cells decls
+                              ^Cells vals ^Cells toks ^Blob b
+                              ^:mut ^Cells got ^I32 d ^I32 prop ^I32 nk
+                              ^I32 n]
+  (comment "`<grid-line> [ / <grid-line> ]?` and its four-slot form.")
+  (comment "")
+  (comment "THE SLOTS ARE THE SEGMENTS, in order, and a segment may be")
+  (comment "several components -- `span 3` is one grid line. More segments")
+  (comment "than the property has slots is left alone rather than guessed")
+  (comment "at.")
+  (comment "")
+  (comment "A MISSING SLOT POINTS AT ANOTHER SLOT'S RANGE, and nothing is")
+  (comment "copied: two declarations may name the same token range, so the")
+  (comment "derivation is an assignment rather than a construction. That")
+  (comment "is the difference from `border-radius`, where the two halves")
+  (comment "of one longhand's value were not adjacent.")
+  (cells-drop got 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (* nk 2))
+      (do (cells-push got -1)
+          (set i (+ i 1)))))
+  (let [^:mut ^I32 slot 0
+        ^:mut ^I32 at 0
+        ^:mut ^I32 p 0]
+    (while (< p n)
+      (do (let [^I32 cut (is-slash vals toks b p)]
+            (if (== cut 1)
+              (do (if (>= slot nk)
+                    (return -1))
+                  (if (<= (- p at) 0)
+                    (return -1))
+                  (cells-set got (* slot 2) at)
+                  (cells-set got (+ (* slot 2) 1) p)
+                  (set slot (+ slot 1))
+                  (set at (+ p 1)))))
+          (set p (+ p 1))))
+    (if (>= slot nk)
+      (return -1))
+    (if (<= (- n at) 0)
+      (return -1))
+    (cells-set got (* slot 2) at)
+    (cells-set got (+ (* slot 2) 1) n))
+  ;; THE DERIVATION, css-grid's three sentences as one: a missing slot
+  ;; takes the slot TWO BEFORE it -- slot 0 for slot 1 -- when that slot
+  ;; is a bare custom-ident, and `auto` otherwise.
+  (let [^:mut ^I32 g 1]
+    (while (< g nk)
+      (do (if (< (cells-at got (* g 2)) 0)
+            (let [^:mut ^I32 src (- g 2)]
+              (if (< src 0)
+                (set src 0))
+              (let [^I32 sp (cells-at got (* src 2))
+                    ^I32 sq (cells-at got (+ (* src 2) 1))]
+                (if (>= sp 0)
+                  (if (== (bare-ident vals toks b sp sq) 1)
+                    (do (cells-set got (* g 2) sp)
+                        (cells-set got (+ (* g 2) 1) sq)))))))
+          (set g (+ g 1)))))
+  (let [^I32 name (decl-at decls d (df-name))
+        ^I32 imp (decl-at decls d (df-important))
+        ^I32 none (decl-at decls d (df-value))
+        ^:mut ^I32 k (- nk 1)
+        ^:mut ^I32 head -1]
+    (while (>= k 0)
+      (do (let [^I32 gp (cells-at got (* k 2))
+                ^I32 gq (cells-at got (+ (* k 2) 1))
+                ^:mut ^I32 vs none
+                ^:mut ^I32 ve none]
+            (if (>= gp 0)
+              (do (set vs (value-start vals gp))
+                  (set ve (value-end vals (- gq 1)))))
+            (let [^I32 lh (longhand-at prop k)]
+              (set head (insert-decl rules decls d name vs ve imp lh))))
+          (set k (- k 1))))
+    (drop-decl rules decls d)
+    (return head)))
 
 (defn ^I32 expand-slash-refs [^:mut ^Cells rules ^:mut ^Cells decls
                               ^:mut ^Cells vals ^Cells toks ^Blob b
@@ -575,6 +703,9 @@
                                 mprog mops mstack mctx got d prop n count)))
           (if (== shape (sh-slash-box))
             (return (expand-slash rules decls vals toks b d prop n count)))
+          (if (== shape (sh-grid-lines))
+            (return (expand-grid-lines rules decls vals toks b got d prop
+                                       n count)))
           (if (== shape (sh-slash-refs))
             (return (expand-slash-refs rules decls vals toks b work accs
                                        flags mprog mops mstack mctx got

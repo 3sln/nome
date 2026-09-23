@@ -29,6 +29,9 @@
 ;;      component from each -- `border-radius`
 ;;   5  a head of longhand references and a trailing `[ / <'one'> ]?`, the
 ;;      LAST longhand being the tail -- `container`, `columns`, `offset`
+;;   6  `<grid-line>` slots separated by `/`, a missing one taking the
+;;      slot two before it when that is a bare custom-ident and `auto`
+;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
 ;;   0  no generic rule -- `font`, `grid`, `flex`, `corner-top-shape`
 ;;   1  BOX, four longhands, the 1-to-4-value rule, top right bottom left
 ;;   2  PAIR, two longhands, one value for both or one each
@@ -37,7 +40,7 @@
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; 8 properties are box shorthands, 25 are pairs, 18 are `||`, 1 is a slash-box and 3 are a head with a slashed tail. mdn's own array
+;; 8 properties are box shorthands, 25 are pairs, 18 are `||`, 1 is a slash-box, 3 are a head with a slashed tail and 3 are grid-line slots. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.
@@ -620,11 +623,11 @@
          3245 21 1 886 6 128 0 0 3266 23 1 892 6 128 0 0
          3289 11 1 898 6 128 0 0 3300 19 1 904 4 128 0 0
          3319 12 0 908 4 128 0 0 3331 3 2 912 0 128 2 2
-         3334 4 2 912 0 130 10 0 3338 9 2 912 0 140 4 0
+         3334 4 2 912 0 130 10 0 3338 9 2 912 0 140 4 6
          3347 17 0 912 4 144 0 0 3364 14 0 916 3 144 0 0
-         3378 14 0 919 4 144 0 0 3392 11 2 923 0 144 2 0
+         3378 14 0 919 4 144 0 0 3392 11 2 923 0 144 2 6
          3403 15 0 923 4 146 0 0 3418 15 0 927 1 146 0 0
-         3433 17 0 928 4 146 0 0 3450 8 2 932 0 146 2 0
+         3433 17 0 928 4 146 0 0 3450 8 2 932 0 146 2 6
          3458 12 0 932 4 148 0 0 3470 12 0 936 1 148 0 0
          3482 14 0 937 4 148 0 0 3496 13 2 941 0 148 3 0
          3509 19 0 941 4 151 0 0 3528 21 0 945 4 151 0 0

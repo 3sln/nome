@@ -330,22 +330,38 @@ func copyTokens(toks *port.Cells, from int32, to int32) int32 {
 	return 0
 }
 
+func isSlash(vals *port.Cells, toks *port.Cells, b []byte, p int32) int32 {
+	// Is this component value a `/`? A solidus is a delim token of
+	// one byte, and `values-of` already answered it as a component
+	// of its own -- so this is a look and not a second parse.
+	var j int32 = values.ValueStart(vals, p)
+	if (values.ValueEnd(vals, p) - j) != 3 {
+		return 0
+	}
+	if port.CellsAt(toks, j) != csstokens.CtDelim() {
+		return 0
+	}
+	if port.CellsAt(toks, j+2) != 1 {
+		return 0
+	}
+	if port.BlobU8(b, port.CellsAt(toks, j+1)) != 47 {
+		return 0
+	}
+	return 1
+}
+
 func slashAt(vals *port.Cells, toks *port.Cells, b []byte, count int32) int32 {
-	// Which component value is the top-level `/`, or -1. A solidus is
-	// a delim token of one byte, and `values-of` already answered it
-	// as a component of its own -- so this is a scan and not a second
-	// parse.
+	// Which component value is the FIRST top-level `/`, or -1.
+	//
+	// THE FIRST, which is all a two-segment shape needs and is NOT
+	// what a many-segment one does: `grid-area: 1 / 2 / 3 / 4` has
+	// three, and asking this for each in turn finds the first one
+	// three times. `is-slash` is what that wants -- the mistake was
+	// reusing a search where a TEST was the question.
 	var p int32 = 0
 	for p < count {
-		var j int32 = values.ValueStart(vals, p)
-		if (values.ValueEnd(vals, p) - j) == 3 {
-			if port.CellsAt(toks, j) == csstokens.CtDelim() {
-				if port.CellsAt(toks, j+2) == 1 {
-					if port.BlobU8(b, port.CellsAt(toks, j+1)) == 47 {
-						return p
-					}
-				}
-			}
+		if isSlash(vals, toks, b, p) == 1 {
+			return p
 		}
 		p += 1
 	}
@@ -408,6 +424,154 @@ func expandSlash(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *p
 			vs = at
 			ve = port.CellsLen(toks)
 		}
+		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
+func bareIdent(vals *port.Cells, toks *port.Cells, b []byte, p int32, q int32) int32 {
+	// Is this run of components a bare `<custom-ident>` -- one ident
+	// token that is not `auto`?
+	//
+	// `span` NEEDS NO TEST. A `<grid-line>` that is one ident is
+	// either `auto` or a custom-ident: `span` alone is not a valid
+	// grid line, so a value that reached here cannot be it. What is
+	// excluded is `auto`, which is the keyword the derivation falls
+	// back to and so is the one it must not copy.
+	if (q - p) != 1 {
+		return 0
+	}
+	var t int32 = values.ValueStart(vals, p)
+	if (values.ValueEnd(vals, p) - t) != 3 {
+		return 0
+	}
+	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+		return 0
+	}
+	var at int32 = port.CellsAt(toks, t+1)
+	var end int32 = at + port.CellsAt(toks, t+2)
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		var c int32 = csstokens.NameCp(b, j, end)
+		if c >= 65 {
+			if c <= 90 {
+				c += 32
+			}
+		}
+		if k == 0 {
+			if c != 97 {
+				return 1
+			}
+		}
+		if k == 1 {
+			if c != 117 {
+				return 1
+			}
+		}
+		if k == 2 {
+			if c != 116 {
+				return 1
+			}
+		}
+		if k == 3 {
+			if c != 111 {
+				return 1
+			}
+		}
+		if k > 3 {
+			return 1
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k != 4 {
+		return 1
+	}
+	return 0
+}
+
+func expandGridLines(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
+	// `<grid-line> [ / <grid-line> ]?` and its four-slot form.
+	//
+	// THE SLOTS ARE THE SEGMENTS, in order, and a segment may be
+	// several components -- `span 3` is one grid line. More segments
+	// than the property has slots is left alone rather than guessed
+	// at.
+	//
+	// A MISSING SLOT POINTS AT ANOTHER SLOT'S RANGE, and nothing is
+	// copied: two declarations may name the same token range, so the
+	// derivation is an assignment rather than a construction. That
+	// is the difference from `border-radius`, where the two halves
+	// of one longhand's value were not adjacent.
+	port.CellsDrop(got, 0)
+	var i int32 = 0
+	for i < (nk * 2) {
+		port.CellsPush(got, -1)
+		i += 1
+	}
+	var slot int32 = 0
+	var at int32 = 0
+	var p int32 = 0
+	for p < n {
+		var cut int32 = isSlash(vals, toks, b, p)
+		if cut == 1 {
+			if slot >= nk {
+				return -1
+			}
+			if (p - at) <= 0 {
+				return -1
+			}
+			port.CellsSet(got, slot*2, at)
+			port.CellsSet(got, (slot*2)+1, p)
+			slot += 1
+			at = p + 1
+		}
+		p += 1
+	}
+	if slot >= nk {
+		return -1
+	}
+	if (n - at) <= 0 {
+		return -1
+	}
+	port.CellsSet(got, slot*2, at)
+	port.CellsSet(got, (slot*2)+1, n)
+	var g int32 = 1
+	for g < nk {
+		if port.CellsAt(got, g*2) < 0 {
+			var src int32 = g - 2
+			if src < 0 {
+				src = 0
+			}
+			var sp int32 = port.CellsAt(got, src*2)
+			var sq int32 = port.CellsAt(got, (src*2)+1)
+			if sp >= 0 {
+				if bareIdent(vals, toks, b, sp, sq) == 1 {
+					port.CellsSet(got, g*2, sp)
+					port.CellsSet(got, (g*2)+1, sq)
+				}
+			}
+		}
+		g += 1
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var none int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+	var k int32 = nk - 1
+	var head int32 = -1
+	for k >= 0 {
+		var gp int32 = port.CellsAt(got, k*2)
+		var gq int32 = port.CellsAt(got, (k*2)+1)
+		var vs int32 = none
+		var ve int32 = none
+		if gp >= 0 {
+			vs = values.ValueStart(vals, gp)
+			ve = values.ValueEnd(vals, gq-1)
+		}
+		var lh int32 = propname.LonghandAt(prop, k)
 		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
 		k -= 1
 	}
@@ -527,6 +691,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	}
 	if shape == propname.ShSlashBox() {
 		return expandSlash(rules, decls, vals, toks, b, d, prop, n, count)
+	}
+	if shape == propname.ShGridLines() {
+		return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count)
 	}
 	if shape == propname.ShSlashRefs() {
 		return expandSlashRefs(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)

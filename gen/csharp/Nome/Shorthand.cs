@@ -315,22 +315,37 @@ public static class Shorthand {
         }
         return 0;
     }
+    internal static int IsSlash(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int p) {
+        // Is this component value a `/`? A solidus is a delim token of
+        // one byte, and `values-of` already answered it as a component
+        // of its own -- so this is a look and not a second parse.
+        int j = Values.ValueStart(vals, p);
+        if ((Values.ValueEnd(vals, p) - j) != 3) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(toks, j) != Csstokens.CtDelim()) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(toks, j + 2) != 1) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, nome.Port.CellsAt(toks, j + 1)) != 47) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int SlashAt(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int count) {
-        // Which component value is the top-level `/`, or -1. A solidus is
-        // a delim token of one byte, and `values-of` already answered it
-        // as a component of its own -- so this is a scan and not a second
-        // parse.
+        // Which component value is the FIRST top-level `/`, or -1.
+        // 
+        // THE FIRST, which is all a two-segment shape needs and is NOT
+        // what a many-segment one does: `grid-area: 1 / 2 / 3 / 4` has
+        // three, and asking this for each in turn finds the first one
+        // three times. `is-slash` is what that wants -- the mistake was
+        // reusing a search where a TEST was the question.
         int p = 0;
         while (p < count) {
-            int j = Values.ValueStart(vals, p);
-            if ((Values.ValueEnd(vals, p) - j) == 3) {
-                if (nome.Port.CellsAt(toks, j) == Csstokens.CtDelim()) {
-                    if (nome.Port.CellsAt(toks, j + 2) == 1) {
-                        if (nome.Port.BlobU8(b, nome.Port.CellsAt(toks, j + 1)) == 47) {
-                            return p;
-                        }
-                    }
-                }
+            if (IsSlash(vals, toks, b, p) == 1) {
+                return p;
             }
             p += 1;
         }
@@ -392,6 +407,152 @@ public static class Shorthand {
                 vs = at;
                 ve = nome.Port.CellsLen(toks);
             }
+            head = Sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh);
+            k -= 1;
+        }
+        Sheet.DropDecl(rules, decls, d);
+        return head;
+    }
+    internal static int BareIdent(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int p, int q) {
+        // Is this run of components a bare `<custom-ident>` -- one ident
+        // token that is not `auto`?
+        // 
+        // `span` NEEDS NO TEST. A `<grid-line>` that is one ident is
+        // either `auto` or a custom-ident: `span` alone is not a valid
+        // grid line, so a value that reached here cannot be it. What is
+        // excluded is `auto`, which is the keyword the derivation falls
+        // back to and so is the one it must not copy.
+        if ((q - p) != 1) {
+            return 0;
+        }
+        int t = Values.ValueStart(vals, p);
+        if ((Values.ValueEnd(vals, p) - t) != 3) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(toks, t) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(toks, t + 1);
+        int end = at + nome.Port.CellsAt(toks, t + 2);
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            int c = Csstokens.NameCp(b, j, end);
+            if (c >= 65) {
+                if (c <= 90) {
+                    c += 32;
+                }
+            }
+            if (k == 0) {
+                if (c != 97) {
+                    return 1;
+                }
+            }
+            if (k == 1) {
+                if (c != 117) {
+                    return 1;
+                }
+            }
+            if (k == 2) {
+                if (c != 116) {
+                    return 1;
+                }
+            }
+            if (k == 3) {
+                if (c != 111) {
+                    return 1;
+                }
+            }
+            if (k > 3) {
+                return 1;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            k += 1;
+        }
+        if (k != 4) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ExpandGridLines(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells got, int d, int prop, int nk, int n) {
+        // `<grid-line> [ / <grid-line> ]?` and its four-slot form.
+        // 
+        // THE SLOTS ARE THE SEGMENTS, in order, and a segment may be
+        // several components -- `span 3` is one grid line. More segments
+        // than the property has slots is left alone rather than guessed
+        // at.
+        // 
+        // A MISSING SLOT POINTS AT ANOTHER SLOT'S RANGE, and nothing is
+        // copied: two declarations may name the same token range, so the
+        // derivation is an assignment rather than a construction. That
+        // is the difference from `border-radius`, where the two halves
+        // of one longhand's value were not adjacent.
+        nome.Port.CellsDrop(got, 0);
+        int i = 0;
+        while (i < (nk * 2)) {
+            nome.Port.CellsPush(got, -1);
+            i += 1;
+        }
+        int slot = 0;
+        int at = 0;
+        int p = 0;
+        while (p < n) {
+            int cut = IsSlash(vals, toks, b, p);
+            if (cut == 1) {
+                if (slot >= nk) {
+                    return -1;
+                }
+                if ((p - at) <= 0) {
+                    return -1;
+                }
+                nome.Port.CellsSet(got, slot * 2, at);
+                nome.Port.CellsSet(got, (slot * 2) + 1, p);
+                slot += 1;
+                at = p + 1;
+            }
+            p += 1;
+        }
+        if (slot >= nk) {
+            return -1;
+        }
+        if ((n - at) <= 0) {
+            return -1;
+        }
+        nome.Port.CellsSet(got, slot * 2, at);
+        nome.Port.CellsSet(got, (slot * 2) + 1, n);
+        int g = 1;
+        while (g < nk) {
+            if (nome.Port.CellsAt(got, g * 2) < 0) {
+                int src = g - 2;
+                if (src < 0) {
+                    src = 0;
+                }
+                int sp = nome.Port.CellsAt(got, src * 2);
+                int sq = nome.Port.CellsAt(got, (src * 2) + 1);
+                if (sp >= 0) {
+                    if (BareIdent(vals, toks, b, sp, sq) == 1) {
+                        nome.Port.CellsSet(got, g * 2, sp);
+                        nome.Port.CellsSet(got, (g * 2) + 1, sq);
+                    }
+                }
+            }
+            g += 1;
+        }
+        int name = Sheet.DeclAt(decls, d, Sheet.DfName());
+        int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+        int none = Sheet.DeclAt(decls, d, Sheet.DfValue());
+        int k = nk - 1;
+        int head = -1;
+        while (k >= 0) {
+            int gp = nome.Port.CellsAt(got, k * 2);
+            int gq = nome.Port.CellsAt(got, (k * 2) + 1);
+            int vs = none;
+            int ve = none;
+            if (gp >= 0) {
+                vs = Values.ValueStart(vals, gp);
+                ve = Values.ValueEnd(vals, gq - 1);
+            }
+            int lh = Propname.LonghandAt(prop, k);
             head = Sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh);
             k -= 1;
         }
@@ -509,6 +670,9 @@ public static class Shorthand {
         }
         if (shape == Propname.ShSlashBox()) {
             return ExpandSlash(rules, decls, vals, toks, b, d, prop, n, count);
+        }
+        if (shape == Propname.ShGridLines()) {
+            return ExpandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count);
         }
         if (shape == Propname.ShSlashRefs()) {
             return ExpandSlashRefs(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
