@@ -1,0 +1,273 @@
+;; P2.2: UTS #46, the processing a domain name goes through before it is a
+;; domain name.
+;;
+;; THE URL STANDARD ASKS FOR THIS BY NAME. Its `domain to ASCII` is Unicode
+;; ToASCII with CheckHyphens false, CheckBidi true, CheckJoiners true,
+;; Transitional_Processing false and UseSTD3ASCIIRules from the caller's
+;; strictness -- so what is here is not nome's idea of how a host should be
+;; read, it is a spec nome is a client of.
+;;
+;; FOUR STEPS, AND THE ORDER IS THE WHOLE OF THE FIRST THREE:
+;;
+;;   1. MAP every code point by `nome.idnatable` -- delete the ignored,
+;;      replace the mapped, refuse the disallowed.
+;;   2. NORMALISE the result, NFC.
+;;   3. SPLIT on U+002E, AFTER the mapping and not before. That is why
+;;      `www.foo。bar.com` has four labels: U+3002 IDEOGRAPHIC FULL STOP is
+;;      MAPPED TO A FULL STOP, and a splitter that ran first would see three.
+;;   4. Convert and validate each label, then punycode the ones that need it.
+;;
+;; A DEVIATION IS VALID HERE, which is the whole of what `faß.de` is about:
+;; transitional processing maps U+00DF to `ss` and answers `fass.de`, and the
+;; non-transitional processing the URL Standard asks for leaves it alone and
+;; answers `xn--fa-hia.de`. The table carries the mapping either way; this
+;; file is what declines to use it.
+;;
+;; WHAT IS NOT HERE IS NAMED AND COUNTED, not assumed away -- see
+;; `idna-needs-context`. Three of §4.1's validity criteria need Unicode
+;; properties nome has not generated for this purpose, and a name that would
+;; fail one of them is answered rather than refused. `bb idna` counts those
+;; rows from what this file SAYS, the way `bb urls` counts the rows it
+;; refuses for want of IDNA, so the gap is measured and not estimated.
+(ns nome.idna
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.idnatable :refer [idna-row-of idna-range-at idna-map-cp
+                                    idna-st-valid idna-st-ignored
+                                    idna-st-mapped idna-st-deviation
+                                    idna-st-disallowed]]
+            [nome.normalize :refer [nz-nfc]]
+            [nome.punycode :refer [py-encode py-decode]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 idna-dot [] (return 46))
+
+(defn ^I32 idna-map [^Cells in ^I32 from ^I32 to ^:mut ^Cells out]
+  (comment "Step 1. Answers 0 when a DISALLOWED code point was seen, and")
+  (comment "maps the rest of the string anyway -- the caller refuses, and")
+  (comment "an early return would make the answer depend on where in the")
+  (comment "name the bad code point was.")
+  (comment "")
+  (comment "IGNORED IS NOT INVALID. A soft hyphen is deleted and the name")
+  (comment "goes on: `a<U+00AD>b` is `ab`, which is why three of the URL")
+  (comment "corpus's thirteen rows are about a character that vanishes.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 ok 1]
+    (while (< i to)
+      (do (let [^I32 cp (cells-at in i)
+                ^I32 row (idna-row-of cp)]
+            (if (< row 0)
+              (cells-push out cp)
+              (let [^I32 st (idna-range-at 0 row 2)]
+                (if (== st (idna-st-valid))
+                  (cells-push out cp))
+                ;; NON-TRANSITIONAL: a deviation stands.
+                (if (== st (idna-st-deviation))
+                  (cells-push out cp))
+                (if (== st (idna-st-disallowed))
+                  (set ok 0))
+                (if (== st (idna-st-mapped))
+                  (let [^I32 at (idna-range-at 0 row 3)
+                        ^I32 span (idna-range-at 0 row 4)
+                        ^:mut ^I32 k 0]
+                    (while (< k span)
+                      (do (cells-push out (idna-map-cp 0 (+ at k)))
+                          (set k (+ k 1)))))))))
+          (set i (+ i 1))))
+    (return ok)))
+
+(defn ^I32 idna-is-ace [^Cells s ^I32 from ^I32 to]
+  (comment "Does this label begin `xn--`? The comparison is exact because")
+  (comment "the mapping has already lowercased every ASCII capital -- an")
+  (comment "`XN--` that reached here would be a bug in step 1, not a case")
+  (comment "this has to fold.")
+  (if (< (- to from) 4)
+    (return 0))
+  (if (!= (cells-at s from) 120) (return 0))
+  (if (!= (cells-at s (+ from 1)) 110) (return 0))
+  (if (!= (cells-at s (+ from 2)) 45) (return 0))
+  (if (!= (cells-at s (+ from 3)) 45) (return 0))
+  (return 1))
+
+(defn ^I32 idna-all-ascii [^Cells s ^I32 from ^I32 to]
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (> (cells-at s i) 127)
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 idna-label-valid [^Cells s ^I32 from ^I32 to]
+  (comment "§4.1's validity criteria, less the three named in")
+  (comment "`idna-needs-context`. Every code point must be valid or a")
+  (comment "deviation -- a MAPPED code point reaching here means the label")
+  (comment "came out of punycode carrying something the mapping would have")
+  (comment "changed, which §4.1 makes an error rather than a second")
+  (comment "mapping pass.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 cp (cells-at s i)
+                ^I32 row (idna-row-of cp)]
+            (if (>= row 0)
+              (let [^I32 st (idna-range-at 0 row 2)]
+                (if (== st (idna-st-mapped)) (return 0))
+                (if (== st (idna-st-ignored)) (return 0))
+                (if (== st (idna-st-disallowed)) (return 0)))))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 idna-needs-context [^Cells s ^I32 from ^I32 to]
+  (comment "Would this label's verdict depend on one of the three checks")
+  (comment "nome does not make? Answers 1 when it might, so a gate can")
+  (comment "COUNT the gap rather than estimate it.")
+  (comment "")
+  (comment "The three are §4.1's V5, V6 and V8: a label must not begin")
+  (comment "with a combining mark, must satisfy RFC 5892's ContextJ rules")
+  (comment "for U+200C and U+200D, and must satisfy RFC 5893's bidi rules")
+  (comment "when the domain is a bidi domain name. Each needs a Unicode")
+  (comment "property nome has not generated for this purpose --")
+  (comment "General_Category=M, Joining_Type beside it, and Bidi_Class")
+  (comment "over the whole name rather than the label -- and each is a")
+  (comment "REFUSAL nome does not make, so a name that should be rejected")
+  (comment "is accepted. That is the direction that matters: the thirteen")
+  (comment "rows this was written for are all names that should be")
+  (comment "ACCEPTED, and none of them contains a joiner or a right-to-")
+  (comment "left character.")
+  (comment "")
+  (comment "THE TEST IS DELIBERATELY BROAD. A zero-width joiner anywhere,")
+  (comment "and any code point in the Hebrew, Arabic, Syriac or Thaana")
+  (comment "ranges where RFC 5893 has something to say -- so a row that")
+  (comment "merely MIGHT need one of the three is counted, and the number")
+  (comment "is an upper bound on what is missing rather than a guess.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 cp (cells-at s i)]
+            (if (== cp 8204) (return 1))
+            (if (== cp 8205) (return 1))
+            (if (>= cp 1424)
+              (if (<= cp 2047)
+                (return 1)))
+            (if (>= cp 1792)
+              (if (<= cp 2303)
+                (return 1)))
+            (if (>= cp 64285)
+              (if (<= cp 65023)
+                (return 1)))
+            (if (>= cp 65136)
+              (if (<= cp 65279)
+                (return 1))))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 idna-same [^Cells a ^Cells b]
+  (comment "Two runs, compared whole. Used for one question only: is a")
+  (comment "decoded label already NFC?")
+  (let [^I32 n (cells-len a)]
+    (if (!= n (cells-len b))
+      (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (if (!= (cells-at a i) (cells-at b i))
+              (return 0))
+            (set i (+ i 1))))))
+  (return 1))
+
+(defn ^I32 idna-label [^Cells s ^I32 from ^I32 to ^:mut ^Cells out
+                       ^:mut ^Cells lab ^:mut ^Cells chk ^:mut ^Cells tmp]
+  (comment "Step 4 for one label: convert, validate, and encode.")
+  (comment "")
+  (comment "AN `xn--` LABEL IS DECODED AND THEN RE-ENCODED, which is how a")
+  (comment "non-canonical one is caught without a rule of its own: a label")
+  (comment "that decodes to something which would encode differently comes")
+  (comment "back different, and the caller is comparing against what the")
+  (comment "standard says the answer is.")
+  (let [^I32 lo from
+        ^I32 hi to]
+    (if (== (idna-is-ace s from to) 1)
+      (do (cells-drop lab 0)
+          ;; A LABEL THAT IS ALL ASCII BEFORE DECODING IS THE ONLY KIND
+          ;; THAT MAY DECODE: `xn--` in front of non-ASCII is an error
+          ;; rather than an invitation to decode the ASCII part.
+          (if (== (idna-all-ascii s from to) 0)
+            (return 0))
+          (if (== (py-decode s (+ from 4) to lab) 0)
+            (return 0))
+          (if (== (cells-len lab) 0)
+            (return 0))
+          ;; §4.1 V1: THE LABEL MUST BE NFC, and a decoded one is the only
+          ;; kind that can fail it -- everything else came out of step 2
+          ;; already normalised. `xn--u-ccb` is the row: it decodes to a
+          ;; sequence NFC would compose, and a name that can be spelled two
+          ;; ways is a name two resolvers can disagree about.
+          (cells-drop chk 0)
+          (nz-nfc lab chk tmp)
+          (if (== (idna-same lab chk) 0)
+            (return 0))
+          ;; §4.1 V4, which applies BECAUSE CheckHyphens is false: the
+          ;; converted label must not itself begin `xn--`. `xn--xn---epa`
+          ;; is the row -- an ACE label whose payload is another ACE label,
+          ;; which would otherwise decode a second time somewhere else.
+          (if (== (idna-is-ace lab 0 (cells-len lab)) 1)
+            (return 0))
+          (if (== (idna-label-valid lab 0 (cells-len lab)) 0)
+            (return 0))
+          (if (== (idna-all-ascii lab 0 (cells-len lab)) 1)
+            (return 0))
+          (cells-push out 120)
+          (cells-push out 110)
+          (cells-push out 45)
+          (cells-push out 45)
+          (if (== (py-encode lab 0 (cells-len lab) out) 0)
+            (return 0))
+          (return 1)))
+    (if (== (idna-label-valid s lo hi) 0)
+      (return 0))
+    (if (== (idna-all-ascii s lo hi) 1)
+      (do (let [^:mut ^I32 i lo]
+            (while (< i hi)
+              (do (cells-push out (cells-at s i))
+                  (set i (+ i 1)))))
+          (return 1)))
+    (cells-push out 120)
+    (cells-push out 110)
+    (cells-push out 45)
+    (cells-push out 45)
+    (if (== (py-encode s lo hi out) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 idna-ascii [^Cells in ^I32 from ^I32 to ^:mut ^Cells out
+                             ^:mut ^Cells mapped ^:mut ^Cells nfc
+                             ^:mut ^Cells lab ^:mut ^Cells chk
+                             ^:mut ^Cells tmp]
+  (comment "UTS #46's ToASCII, non-transitional, CheckHyphens false.")
+  (comment "Answers 1 with the ASCII in `out`, or 0.")
+  (comment "")
+  (comment "THE SCRATCH IS THE CALLER'S, which is this project's arena")
+  (comment "discipline: four buffers rather than four allocations, and a")
+  (comment "caller in a loop reuses all four.")
+  (cells-drop out 0)
+  (if (== (idna-map in from to mapped) 0)
+    (return 0))
+  (cells-drop nfc 0)
+  (nz-nfc mapped nfc lab)
+  (let [^I32 n (cells-len nfc)
+        ^:mut ^I32 start 0
+        ^:mut ^I32 i 0]
+    (while (<= i n)
+      (do (let [^:mut ^I32 cut 0]
+            (if (== i n)
+              (set cut 1)
+              (if (== (cells-at nfc i) (idna-dot))
+                (set cut 1)))
+            (if (== cut 1)
+              (do (if (> i start)
+                    (if (== (idna-label nfc start i out lab chk tmp) 0)
+                      (return 0)))
+                  (if (< i n)
+                    (cells-push out (idna-dot)))
+                  (set start (+ i 1)))))
+          (set i (+ i 1))))
+    (return 1)))

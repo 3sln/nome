@@ -1,0 +1,29 @@
+#!/bin/sh
+# Does nome do UTS #46's processing the way Unicode says?
+#
+#     kin/scripts/idna                everything
+#     kin/scripts/idna -v             and the first few failures
+#
+# A gate: it exits non-zero on any failure. The corpus is Unicode's own
+# IdnaTestV2.txt, toAsciiN only -- see `test/idna/README.md` for which of its
+# status codes nome's flags make ignorable and which are checks nome has not
+# written yet.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-idna.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in idna idnatable punycode normalize nztable cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/idna.go "$work/main.go"
+cd "$work" && go run . "$repo/test/idna" "$1"
