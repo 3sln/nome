@@ -574,7 +574,7 @@ public final class Shorthand {
                 int p = nome.Port.cellsAt(got, j * 2);
                 int q = nome.Port.cellsAt(got, (j * 2) + 1);
                 if (p >= 0) {
-                    if (fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) >= 0) {
+                    if (fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) == 1) {
                         nome.Port.cellsSet(got, img * 2, p);
                         nome.Port.cellsSet(got, (img * 2) + 1, q);
                         return 1;

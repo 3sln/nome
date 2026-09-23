@@ -576,7 +576,7 @@ pub(crate) fn both_fill(mut work: &mut crate::port::Cells, mut accs: &mut crate:
             let p: i32 = crate::port::cells_at(got, j * 2);
             let q: i32 = crate::port::cells_at(got, (j * 2) + 1);
             if p >= 0 {
-                if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) >= 0 {
+                if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) == 1 {
                     crate::port::cells_set(got, img * 2, p);
                     crate::port::cells_set(got, (img * 2) + 1, q);
                     return 1;

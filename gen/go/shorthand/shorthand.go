@@ -595,7 +595,7 @@ func bothFill(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b [
 			var p int32 = port.CellsAt(got, j*2)
 			var q int32 = port.CellsAt(got, (j*2)+1)
 			if p >= 0 {
-				if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) >= 0 {
+				if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, p, q) == 1 {
 					port.CellsSet(got, img*2, p)
 					port.CellsSet(got, (img*2)+1, q)
 					return 1
