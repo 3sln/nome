@@ -434,7 +434,7 @@ pub(crate) fn clamp_deg(v: i32) -> i32 {
     }
     return v;
 }
-pub fn angle_of64(kind: i32, v: i32) -> i64 {
+pub fn angle_of64(kind: i32, v: i64) -> i64 {
     // One angle literal in DEGREES AT `one`, in the evaluator's
     // width. §10.4 reads a trigonometric function's argument as an
     // angle whatever unit it was written in, and `tg-sin` wraps a
@@ -454,30 +454,45 @@ pub fn angle_of64(kind: i32, v: i32) -> i64 {
     // wraps it at the end, so wrapping here would turn two additions
     // into a wrong answer rather than a large one.
     if kind == lk_deg() {
-        return v as i64;
+        return v64_clamp(v);
     }
     if kind == lk_grad() {
-        return ((v as i64) * (9 as i64)) / (10 as i64);
+        return v64_clamp((v * (9 as i64)) / (10 as i64));
     }
     if kind == lk_turn() {
-        return (v as i64) * (360 as i64);
+        return v64_clamp(v * (360 as i64));
     }
     // ROUNDED HALF AWAY FROM ZERO, like every other division here,
     // which the old long division did a digit at a time and an i64
     // does in one: 9e15 is the largest numerator this can build and
     // an i64 holds a thousand times that.
     let d: i64 = 3141593 as i64;
-    let n: i64 = (v as i64) * (180000000 as i64);
+    let n: i64 = v64_rad_cap(v) * (180000000 as i64);
     if n < (0 as i64) {
         return v64_clamp((n - (d / (2 as i64))) / d);
     }
     return v64_clamp((n + (d / (2 as i64))) / d);
 }
+pub(crate) fn v64_rad_cap(v: i64) -> i64 {
+    // A radian literal is multiplied by 180 million on its way to
+    // degrees, so it is the one unit whose INPUT still has a bound:
+    // past fifty thousand million radians the product would leave an
+    // i64, and fifty thousand million radians is eight thousand
+    // million turns.
+    let most: i64 = 50000000000 as i64;
+    if v > most {
+        return most;
+    }
+    if v < ((0 as i64) - most) {
+        return (0 as i64) - most;
+    }
+    return v;
+}
 pub fn angle_of(kind: i32, v: i32) -> i32 {
     // And the same literal as a VALUE, which is clamped to the
     // degree range like any other -- this is the caller that is not
     // inside a calculation.
-    return clamp_deg(i64_i32(angle_of64(kind, v)));
+    return clamp_deg(i64_i32(angle_of64(kind, v as i64)));
 }
 pub fn length_px(b: &[u8], at: i32, span: i32, rnum: i32, rden: i32) -> i32 {
     // A CSS number in 1/64 of a pixel, given how many pixels its unit
@@ -887,6 +902,205 @@ pub(crate) fn unit_den(b: &[u8], at: i32, end: i32) -> i32 {
     }
     return 1;
 }
+pub(crate) fn scale_by64(v: i64, expo: i32) -> i64 {
+    // Ten to the `expo` on a NONNEGATIVE fixed-point value, saturating
+    // at the stack's limit rather than wrapping -- `scale-by` one
+    // width up, and the sign is still applied by the caller after.
+    let mut x: i64 = v;
+    let mut e: i32 = expo;
+    while e > 0 {
+        if x > (v64_limit() / (10 as i64)) {
+            x = v64_limit();
+        } else {
+            x *= 10 as i64;
+        }
+        e -= 1;
+    }
+    while e < 0 {
+        x = x / (10 as i64);
+        e += 1;
+    }
+    return x;
+}
+pub(crate) fn round_div64(n: i64, d: i64) -> i64 {
+    // Half away from zero, which is the engine's one rounding rule.
+    if n < (0 as i64) {
+        return (0 as i64) - ((((0 as i64) - n) + (d / (2 as i64))) / d);
+    }
+    return (n + (d / (2 as i64))) / d;
+}
+pub(crate) fn number_value64(b: &[u8], at: i32, span: i32) -> i64 {
+    // `number-value` in the evaluator's width. The whole part is still
+    // clamped -- at a THOUSAND MILLION, which is `v64-limit` divided
+    // by `one` and so is exactly as much as the stack can hold -- and
+    // the fraction is still accumulated at scale rather than divided
+    // afterwards, so `0.1` is exactly a hundred thousand.
+    let end: i32 = at + span;
+    let mut i: i32 = at;
+    let mut sign: i64 = 1 as i64;
+    let mut whole: i64 = 0 as i64;
+    let mut frac: i64 = 0 as i64;
+    let mut place: i64 = (one() as i64) / (10 as i64);
+    let top: i64 = v64_limit() / (one() as i64);
+    if i < end {
+        if crate::port::blob_u8(b, i) == 43 {
+            i += 1;
+        }
+        if i < end {
+            if crate::port::blob_u8(b, i) == 45 {
+                sign = (0 as i64) - sign;
+                i += 1;
+            }
+        }
+    }
+    while i < end {
+        let d: i32 = digit_of(crate::port::blob_u8(b, i));
+        if d < 0 {
+            i = end;
+        } else {
+            if whole < top {
+                whole = (whole * (10 as i64)) + (d as i64);
+            }
+            i += 1;
+        }
+    }
+    i = skip_to_dot(b, at, end);
+    if i < end {
+        i += 1;
+        while i < end {
+            let d: i32 = digit_of(crate::port::blob_u8(b, i));
+            if d < 0 {
+                i = end;
+            } else {
+                frac += (d as i64) * place;
+                place = place / (10 as i64);
+                i += 1;
+            }
+        }
+    }
+    if whole > top {
+        whole = top;
+    }
+    return sign * scale_by64((whole * (one() as i64)) + frac, exponent_of(b, at, end));
+}
+pub(crate) fn length_px64(b: &[u8], at: i32, span: i32, rnum: i32, rden: i32) -> i64 {
+    // `length-px` in the evaluator's width, and NOT clamped to the
+    // pixel range here: a literal inside a calculation is an
+    // intermediate, and `math-value` is where the range check goes.
+    // 
+    // THE WHOLE PART STOPS AT TWENTY MILLION, which is more pixels
+    // than `lu-limit` can name -- a sixtyfourth of a pixel puts the
+    // ceiling at 18.75 million -- and keeps the unit fold inside an
+    // i64 for the widest ratio a unit has.
+    let end: i32 = at + span;
+    let mut i: i32 = at;
+    let mut sign: i64 = 1 as i64;
+    let mut whole: i64 = 0 as i64;
+    let mut num: i64 = 0 as i64;
+    let mut den: i64 = 1 as i64;
+    let top: i64 = 20000000 as i64;
+    if i < end {
+        if crate::port::blob_u8(b, i) == 43 {
+            i += 1;
+        }
+        if i < end {
+            if crate::port::blob_u8(b, i) == 45 {
+                sign = (0 as i64) - sign;
+                i += 1;
+            }
+        }
+    }
+    while i < end {
+        let d: i32 = digit_of(crate::port::blob_u8(b, i));
+        if d < 0 {
+            i = end;
+        } else {
+            if whole < top {
+                whole = (whole * (10 as i64)) + (d as i64);
+            }
+            i += 1;
+        }
+    }
+    if whole > top {
+        whole = top;
+    }
+    i = skip_to_dot(b, at, end);
+    if i < end {
+        i += 1;
+        while i < end {
+            let d: i32 = digit_of(crate::port::blob_u8(b, i));
+            if d < 0 {
+                i = end;
+            } else {
+                if den <= (1000 as i64) {
+                    num = (num * (10 as i64)) + (d as i64);
+                    den *= 10 as i64;
+                }
+                i += 1;
+            }
+        }
+    }
+    return sign * v64_clamp(scale_by64(round_div64(((whole * den) + num) * ((lu_one() as i64) * (rnum as i64)), den * (rden as i64)), exponent_of(b, at, end)));
+}
+pub(crate) fn dim_unit_at(toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // Where the unit of the dimension at `i` is, or -1.
+    if (i + 3) >= crate::port::cells_len(toks) {
+        return -1;
+    }
+    if crate::port::cells_at(toks, i + 3) != ct_unit() {
+        return -1;
+    }
+    return i + 3;
+}
+pub fn dim_kind_of(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // What `dimension-kind` decides, without the push -- the half the
+    // math program wants on its own, because it pushes the value in a
+    // different width.
+    let k: i32 = crate::port::cells_at(toks, i);
+    if k == ct_number() {
+        return lk_number();
+    }
+    if k == ct_percentage() {
+        return lk_percent();
+    }
+    if k != ct_dimension() {
+        return lk_none();
+    }
+    let u: i32 = dim_unit_at(toks, i);
+    if u < 0 {
+        return lk_none();
+    }
+    let uat: i32 = crate::port::cells_at(toks, u + 1);
+    return unit_kind(b, uat, uat + crate::port::cells_at(toks, u + 2));
+}
+pub fn dim_value64(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i64 {
+    // And the other half: the value, in the evaluator's width.
+    // 
+    // THE NUMBER'S SPAN STOPS WHERE THE UNIT STARTS, which the token
+    // after the dimension already says. Reading the dimension's own
+    // span would hand `10em` to a number reader that looks for an
+    // exponent and finds the `e`.
+    let k: i32 = crate::port::cells_at(toks, i);
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let span: i32 = crate::port::cells_at(toks, i + 2);
+    if k == ct_number() {
+        return number_value64(b, at, span);
+    }
+    if k == ct_percentage() {
+        return round_div64(number_value64(b, at, span - 1), 100 as i64);
+    }
+    let u: i32 = dim_unit_at(toks, i);
+    if u < 0 {
+        return 0 as i64;
+    }
+    let uat: i32 = crate::port::cells_at(toks, u + 1);
+    let uend: i32 = uat + crate::port::cells_at(toks, u + 2);
+    let nspan: i32 = uat - at;
+    if unit_kind(b, uat, uend) == lk_px() {
+        return length_px64(b, at, nspan, unit_num(b, uat, uend), unit_den(b, uat, uend));
+    }
+    return number_value64(b, at, nspan);
+}
 pub fn dimension_kind(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // One component value as a kind and one number, pushed onto `out`.
     // 
@@ -898,38 +1112,21 @@ pub fn dimension_kind(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut cra
     // had already called the zero a length made it a type error.
     // What `0` IS depends on where it is written, so this answers
     // what it is written AS.
-    let k: i32 = crate::port::cells_at(toks, i);
-    let at: i32 = crate::port::cells_at(toks, i + 1);
-    let span: i32 = crate::port::cells_at(toks, i + 2);
-    if k == ct_number() {
-        crate::port::cells_push(out, number_value(b, at, span));
-        return lk_number();
-    }
-    if k == ct_percentage() {
-        crate::port::cells_push(out, round_div(number_value(b, at, span - 1), 100));
-        return lk_percent();
-    }
-    if k != ct_dimension() {
-        return lk_none();
-    }
-    if (i + 3) >= crate::port::cells_len(toks) {
-        return lk_none();
-    }
-    if crate::port::cells_at(toks, i + 3) != ct_unit() {
-        return lk_none();
-    }
-    let uat: i32 = crate::port::cells_at(toks, i + 4);
-    let uend: i32 = uat + crate::port::cells_at(toks, i + 5);
-    let kind: i32 = unit_kind(b, uat, uend);
+    // ONE CELL, NARROWED FROM THE WIDE READ. A caller that wants a
+    // single cell gets a saturating narrowing of what the math
+    // program would carry, and a length is clamped to the pixel
+    // range on the way down because a length that is not inside a
+    // calculation is already a value.
+    let kind: i32 = dim_kind_of(b, toks, i);
     if kind == lk_none() {
         return lk_none();
     }
-    let nspan: i32 = uat - at;
+    let v: i32 = i64_i32(dim_value64(b, toks, i));
     if kind == lk_px() {
-        crate::port::cells_push(out, length_px(b, at, nspan, unit_num(b, uat, uend), unit_den(b, uat, uend)));
+        crate::port::cells_push(out, lu_clamp(v));
         return lk_px();
     }
-    crate::port::cells_push(out, number_value(b, at, nspan));
+    crate::port::cells_push(out, v);
     return kind;
 }
 pub fn parse_length(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
@@ -1950,10 +2147,11 @@ pub fn parse_math_range(mut prog: &mut crate::port::Cells, mut ops: &mut crate::
             return 0;
         }
         crate::port::cells_push(prog, pg_dim());
-        let kind: i32 = dimension_kind(prog, b, toks, first);
+        let kind: i32 = dim_kind_of(b, toks, first);
         if kind == lk_none() {
             return 0;
         }
+        push64_lit(prog, dim_value64(b, toks, first));
         crate::port::cells_push(prog, kind);
         return 1;
     }
@@ -1983,7 +2181,7 @@ pub(crate) fn run_math(mut prog: &mut crate::port::Cells, mut ops: &mut crate::p
                         return 0;
                     }
                     crate::port::cells_push(prog, pg_dim());
-                    crate::port::cells_push(prog, const_value(c));
+                    push64_lit(prog, const_value(c) as i64);
                     crate::port::cells_push(prog, lk_number());
                     i += 3;
                     want = 1;
@@ -1999,7 +2197,7 @@ pub(crate) fn run_math(mut prog: &mut crate::port::Cells, mut ops: &mut crate::p
                     let code: i32 = rel_code(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2));
                     if code >= 0 {
                         crate::port::cells_push(prog, pg_dim());
-                        crate::port::cells_push(prog, code);
+                        push64_lit(prog, code as i64);
                         crate::port::cells_push(prog, lk_rel());
                         i += 3;
                         want = 1;
@@ -2017,10 +2215,11 @@ pub(crate) fn run_math(mut prog: &mut crate::port::Cells, mut ops: &mut crate::p
                 i += 3;
             } else {
                 crate::port::cells_push(prog, pg_dim());
-                let kind: i32 = dimension_kind(prog, b, toks, i);
+                let kind: i32 = dim_kind_of(b, toks, i);
                 if kind == lk_none() {
                     return 0;
                 }
+                push64_lit(prog, dim_value64(b, toks, i));
                 crate::port::cells_push(prog, kind);
                 i = value_end(toks, i, n);
                 want = 1;
@@ -2143,6 +2342,15 @@ pub(crate) fn st_value(stack: &mut crate::port::Cells, depth: i32) -> i32 {
     // it to `nome.mathfn` -- whose scales are i32 by construction, so
     // the narrowing is the crossing and not a loss this file chose.
     return i64_i32(st_v64(stack, depth));
+}
+pub(crate) fn push64_lit(mut out: &mut crate::port::Cells, v: i64) -> i32 {
+    // A value in two cells, which is how the math PROGRAM carries a
+    // literal and how the stack carries an entry -- the same split, so
+    // a literal needs no conversion on its way onto the stack.
+    let c: i64 = v64_clamp(v);
+    crate::port::cells_push(out, (c / v64_split()) as i32);
+    crate::port::cells_push(out, (c % v64_split()) as i32);
+    return 0;
 }
 pub(crate) fn push64(mut stack: &mut crate::port::Cells, sort: i32, v: i64) -> i32 {
     let c: i64 = v64_clamp(v);
@@ -2395,8 +2603,9 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
     while j < n {
         let op: i32 = crate::port::cells_at(prog, j);
         if op == pg_dim() {
-            let v: i32 = crate::port::cells_at(prog, j + 1);
-            let kind: i32 = crate::port::cells_at(prog, j + 2);
+            let wide: i64 = ((crate::port::cells_at(prog, j + 1) as i64) * v64_split()) + (crate::port::cells_at(prog, j + 2) as i64);
+            let v: i32 = i64_i32(wide);
+            let kind: i32 = crate::port::cells_at(prog, j + 3);
             // A RELATIVE COLOUR'S KEYWORD IS A NUMBER AND IS
             // RESOLVED HERE, because here is where the context
             // is. `v` holds the LETTER; which component it
@@ -2407,7 +2616,7 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
             // whose unit the context cannot resolve already
             // gets.
             if kind == lk_number() {
-                push_entry(stack, ev_number(), v);
+                push64(stack, ev_number(), wide);
             } else if kind == lk_rel() {
                 let slot: i32 = rel_code_slot(ctx, v);
                 if slot < 0 {
@@ -2420,17 +2629,17 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                 }
                 if kind == lk_percent() {
                     if crate::port::cells_at(ctx, cx_basis_ok()) == 0 {
-                        push_entry(stack, ev_percent(), v);
+                        push64(stack, ev_percent(), wide);
                     } else {
                         push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
                     }
                 } else if is_angle(kind) == 1 {
-                    push64(stack, ev_angle(), angle_of64(kind, v));
+                    push64(stack, ev_angle(), angle_of64(kind, wide));
                 } else {
                     push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
                 }
             }
-            j += 3;
+            j += 4;
         } else {
             if crate::port::cells_len(stack) < ent_cells() {
                 return ev_invalid();

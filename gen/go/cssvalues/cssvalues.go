@@ -487,7 +487,7 @@ func clampDeg(v int32) int32 {
 	return v
 }
 
-func AngleOf64(kind int32, v int32) int64 {
+func AngleOf64(kind int32, v int64) int64 {
 	// One angle literal in DEGREES AT `one`, in the evaluator's
 	// width. §10.4 reads a trigonometric function's argument as an
 	// angle whatever unit it was written in, and `tg-sin` wraps a
@@ -507,31 +507,47 @@ func AngleOf64(kind int32, v int32) int64 {
 	// wraps it at the end, so wrapping here would turn two additions
 	// into a wrong answer rather than a large one.
 	if kind == LkDeg() {
-		return int64(v)
+		return v64Clamp(v)
 	}
 	if kind == LkGrad() {
-		return (int64(v) * int64(9)) / int64(10)
+		return v64Clamp((v * int64(9)) / int64(10))
 	}
 	if kind == LkTurn() {
-		return int64(v) * int64(360)
+		return v64Clamp(v * int64(360))
 	}
 	// ROUNDED HALF AWAY FROM ZERO, like every other division here,
 	// which the old long division did a digit at a time and an i64
 	// does in one: 9e15 is the largest numerator this can build and
 	// an i64 holds a thousand times that.
 	var d int64 = int64(3141593)
-	var n int64 = int64(v) * int64(180000000)
+	var n int64 = v64RadCap(v) * int64(180000000)
 	if n < int64(0) {
 		return v64Clamp((n - (d / int64(2))) / d)
 	}
 	return v64Clamp((n + (d / int64(2))) / d)
 }
 
+func v64RadCap(v int64) int64 {
+	// A radian literal is multiplied by 180 million on its way to
+	// degrees, so it is the one unit whose INPUT still has a bound:
+	// past fifty thousand million radians the product would leave an
+	// i64, and fifty thousand million radians is eight thousand
+	// million turns.
+	var most int64 = int64(50000000000)
+	if v > most {
+		return most
+	}
+	if v < (int64(0) - most) {
+		return int64(0) - most
+	}
+	return v
+}
+
 func AngleOf(kind int32, v int32) int32 {
 	// And the same literal as a VALUE, which is clamped to the
 	// degree range like any other -- this is the caller that is not
 	// inside a calculation.
-	return clampDeg(i64I32(AngleOf64(kind, v)))
+	return clampDeg(i64I32(AngleOf64(kind, int64(v))))
 }
 
 func LengthPx(b []byte, at int32, span int32, rnum int32, rden int32) int32 {
@@ -956,6 +972,212 @@ func unitDen(b []byte, at int32, end int32) int32 {
 	return 1
 }
 
+func scaleBy64(v int64, expo int32) int64 {
+	// Ten to the `expo` on a NONNEGATIVE fixed-point value, saturating
+	// at the stack's limit rather than wrapping -- `scale-by` one
+	// width up, and the sign is still applied by the caller after.
+	var x int64 = v
+	var e int32 = expo
+	for e > 0 {
+		if x > (v64Limit() / int64(10)) {
+			x = v64Limit()
+		} else {
+			x *= int64(10)
+		}
+		e -= 1
+	}
+	for e < 0 {
+		x = x / int64(10)
+		e += 1
+	}
+	return x
+}
+
+func roundDiv64(n int64, d int64) int64 {
+	// Half away from zero, which is the engine's one rounding rule.
+	if n < int64(0) {
+		return int64(0) - (((int64(0) - n) + (d / int64(2))) / d)
+	}
+	return (n + (d / int64(2))) / d
+}
+
+func numberValue64(b []byte, at int32, span int32) int64 {
+	// `number-value` in the evaluator's width. The whole part is still
+	// clamped -- at a THOUSAND MILLION, which is `v64-limit` divided
+	// by `one` and so is exactly as much as the stack can hold -- and
+	// the fraction is still accumulated at scale rather than divided
+	// afterwards, so `0.1` is exactly a hundred thousand.
+	var end int32 = at + span
+	var i int32 = at
+	var sign int64 = int64(1)
+	var whole int64 = int64(0)
+	var frac int64 = int64(0)
+	var place int64 = int64(One()) / int64(10)
+	var top int64 = v64Limit() / int64(One())
+	if i < end {
+		if port.BlobU8(b, i) == 43 {
+			i += 1
+		}
+		if i < end {
+			if port.BlobU8(b, i) == 45 {
+				sign = int64(0) - sign
+				i += 1
+			}
+		}
+	}
+	for i < end {
+		var d int32 = digitOf(port.BlobU8(b, i))
+		if d < 0 {
+			i = end
+		} else {
+			if whole < top {
+				whole = (whole * int64(10)) + int64(d)
+			}
+			i += 1
+		}
+	}
+	i = skipToDot(b, at, end)
+	if i < end {
+		i += 1
+		for i < end {
+			var d int32 = digitOf(port.BlobU8(b, i))
+			if d < 0 {
+				i = end
+			} else {
+				frac += int64(d) * place
+				place = place / int64(10)
+				i += 1
+			}
+		}
+	}
+	if whole > top {
+		whole = top
+	}
+	return sign * scaleBy64((whole*int64(One()))+frac, exponentOf(b, at, end))
+}
+
+func lengthPx64(b []byte, at int32, span int32, rnum int32, rden int32) int64 {
+	// `length-px` in the evaluator's width, and NOT clamped to the
+	// pixel range here: a literal inside a calculation is an
+	// intermediate, and `math-value` is where the range check goes.
+	//
+	// THE WHOLE PART STOPS AT TWENTY MILLION, which is more pixels
+	// than `lu-limit` can name -- a sixtyfourth of a pixel puts the
+	// ceiling at 18.75 million -- and keeps the unit fold inside an
+	// i64 for the widest ratio a unit has.
+	var end int32 = at + span
+	var i int32 = at
+	var sign int64 = int64(1)
+	var whole int64 = int64(0)
+	var num int64 = int64(0)
+	var den int64 = int64(1)
+	var top int64 = int64(20000000)
+	if i < end {
+		if port.BlobU8(b, i) == 43 {
+			i += 1
+		}
+		if i < end {
+			if port.BlobU8(b, i) == 45 {
+				sign = int64(0) - sign
+				i += 1
+			}
+		}
+	}
+	for i < end {
+		var d int32 = digitOf(port.BlobU8(b, i))
+		if d < 0 {
+			i = end
+		} else {
+			if whole < top {
+				whole = (whole * int64(10)) + int64(d)
+			}
+			i += 1
+		}
+	}
+	if whole > top {
+		whole = top
+	}
+	i = skipToDot(b, at, end)
+	if i < end {
+		i += 1
+		for i < end {
+			var d int32 = digitOf(port.BlobU8(b, i))
+			if d < 0 {
+				i = end
+			} else {
+				if den <= int64(1000) {
+					num = (num * int64(10)) + int64(d)
+					den *= int64(10)
+				}
+				i += 1
+			}
+		}
+	}
+	return sign * v64Clamp(scaleBy64(roundDiv64(((whole*den)+num)*(int64(lu.LuOne())*int64(rnum)), den*int64(rden)), exponentOf(b, at, end)))
+}
+
+func dimUnitAt(toks *port.Cells, i int32) int32 {
+	// Where the unit of the dimension at `i` is, or -1.
+	if (i + 3) >= port.CellsLen(toks) {
+		return -1
+	}
+	if port.CellsAt(toks, i+3) != csstokens.CtUnit() {
+		return -1
+	}
+	return i + 3
+}
+
+func DimKindOf(b []byte, toks *port.Cells, i int32) int32 {
+	// What `dimension-kind` decides, without the push -- the half the
+	// math program wants on its own, because it pushes the value in a
+	// different width.
+	var k int32 = port.CellsAt(toks, i)
+	if k == csstokens.CtNumber() {
+		return LkNumber()
+	}
+	if k == csstokens.CtPercentage() {
+		return LkPercent()
+	}
+	if k != csstokens.CtDimension() {
+		return LkNone()
+	}
+	var u int32 = dimUnitAt(toks, i)
+	if u < 0 {
+		return LkNone()
+	}
+	var uat int32 = port.CellsAt(toks, u+1)
+	return UnitKind(b, uat, uat+port.CellsAt(toks, u+2))
+}
+
+func DimValue64(b []byte, toks *port.Cells, i int32) int64 {
+	// And the other half: the value, in the evaluator's width.
+	//
+	// THE NUMBER'S SPAN STOPS WHERE THE UNIT STARTS, which the token
+	// after the dimension already says. Reading the dimension's own
+	// span would hand `10em` to a number reader that looks for an
+	// exponent and finds the `e`.
+	var k int32 = port.CellsAt(toks, i)
+	var at int32 = port.CellsAt(toks, i+1)
+	var span int32 = port.CellsAt(toks, i+2)
+	if k == csstokens.CtNumber() {
+		return numberValue64(b, at, span)
+	}
+	if k == csstokens.CtPercentage() {
+		return roundDiv64(numberValue64(b, at, span-1), int64(100))
+	}
+	var u int32 = dimUnitAt(toks, i)
+	if u < 0 {
+		return int64(0)
+	}
+	var uat int32 = port.CellsAt(toks, u+1)
+	var uend int32 = uat + port.CellsAt(toks, u+2)
+	var nspan int32 = uat - at
+	if UnitKind(b, uat, uend) == LkPx() {
+		return lengthPx64(b, at, nspan, unitNum(b, uat, uend), unitDen(b, uat, uend))
+	}
+	return numberValue64(b, at, nspan)
+}
+
 func DimensionKind(out *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
 	// One component value as a kind and one number, pushed onto `out`.
 	//
@@ -967,38 +1189,21 @@ func DimensionKind(out *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
 	// had already called the zero a length made it a type error.
 	// What `0` IS depends on where it is written, so this answers
 	// what it is written AS.
-	var k int32 = port.CellsAt(toks, i)
-	var at int32 = port.CellsAt(toks, i+1)
-	var span int32 = port.CellsAt(toks, i+2)
-	if k == csstokens.CtNumber() {
-		port.CellsPush(out, NumberValue(b, at, span))
-		return LkNumber()
-	}
-	if k == csstokens.CtPercentage() {
-		port.CellsPush(out, lu.RoundDiv(NumberValue(b, at, span-1), 100))
-		return LkPercent()
-	}
-	if k != csstokens.CtDimension() {
-		return LkNone()
-	}
-	if (i + 3) >= port.CellsLen(toks) {
-		return LkNone()
-	}
-	if port.CellsAt(toks, i+3) != csstokens.CtUnit() {
-		return LkNone()
-	}
-	var uat int32 = port.CellsAt(toks, i+4)
-	var uend int32 = uat + port.CellsAt(toks, i+5)
-	var kind int32 = UnitKind(b, uat, uend)
+	// ONE CELL, NARROWED FROM THE WIDE READ. A caller that wants a
+	// single cell gets a saturating narrowing of what the math
+	// program would carry, and a length is clamped to the pixel
+	// range on the way down because a length that is not inside a
+	// calculation is already a value.
+	var kind int32 = DimKindOf(b, toks, i)
 	if kind == LkNone() {
 		return LkNone()
 	}
-	var nspan int32 = uat - at
+	var v int32 = i64I32(DimValue64(b, toks, i))
 	if kind == LkPx() {
-		port.CellsPush(out, LengthPx(b, at, nspan, unitNum(b, uat, uend), unitDen(b, uat, uend)))
+		port.CellsPush(out, lu.LuClamp(v))
 		return LkPx()
 	}
-	port.CellsPush(out, NumberValue(b, at, nspan))
+	port.CellsPush(out, v)
 	return kind
 }
 
@@ -2121,10 +2326,11 @@ func ParseMathRange(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cell
 			return 0
 		}
 		port.CellsPush(prog, PgDim())
-		var kind int32 = DimensionKind(prog, b, toks, first)
+		var kind int32 = DimKindOf(b, toks, first)
 		if kind == LkNone() {
 			return 0
 		}
+		push64Lit(prog, DimValue64(b, toks, first))
 		port.CellsPush(prog, kind)
 		return 1
 	}
@@ -2155,7 +2361,7 @@ func runMath(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells, from
 						return 0
 					}
 					port.CellsPush(prog, PgDim())
-					port.CellsPush(prog, constValue(c))
+					push64Lit(prog, int64(constValue(c)))
 					port.CellsPush(prog, LkNumber())
 					i += 3
 					want = 1
@@ -2171,7 +2377,7 @@ func runMath(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells, from
 					var code int32 = RelCode(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+1)+port.CellsAt(toks, i+2))
 					if code >= 0 {
 						port.CellsPush(prog, PgDim())
-						port.CellsPush(prog, code)
+						push64Lit(prog, int64(code))
 						port.CellsPush(prog, LkRel())
 						i += 3
 						want = 1
@@ -2189,10 +2395,11 @@ func runMath(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells, from
 				i += 3
 			} else {
 				port.CellsPush(prog, PgDim())
-				var kind int32 = DimensionKind(prog, b, toks, i)
+				var kind int32 = DimKindOf(b, toks, i)
 				if kind == LkNone() {
 					return 0
 				}
+				push64Lit(prog, DimValue64(b, toks, i))
 				port.CellsPush(prog, kind)
 				i = valueEnd(toks, i, n)
 				want = 1
@@ -2325,6 +2532,16 @@ func stValue(stack *port.Cells, depth int32) int32 {
 	// it to `nome.mathfn` -- whose scales are i32 by construction, so
 	// the narrowing is the crossing and not a loss this file chose.
 	return i64I32(stV64(stack, depth))
+}
+
+func push64Lit(out *port.Cells, v int64) int32 {
+	// A value in two cells, which is how the math PROGRAM carries a
+	// literal and how the stack carries an entry -- the same split, so
+	// a literal needs no conversion on its way onto the stack.
+	var c int64 = v64Clamp(v)
+	port.CellsPush(out, int32(c/v64Split()))
+	port.CellsPush(out, int32(c%v64Split()))
+	return 0
 }
 
 func push64(stack *port.Cells, sort int32, v int64) int32 {
@@ -2589,8 +2806,9 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 	for j < n {
 		var op int32 = port.CellsAt(prog, j)
 		if op == PgDim() {
-			var v int32 = port.CellsAt(prog, j+1)
-			var kind int32 = port.CellsAt(prog, j+2)
+			var wide int64 = (int64(port.CellsAt(prog, j+1)) * v64Split()) + int64(port.CellsAt(prog, j+2))
+			var v int32 = i64I32(wide)
+			var kind int32 = port.CellsAt(prog, j+3)
 			// A RELATIVE COLOUR'S KEYWORD IS A NUMBER AND IS
 			// RESOLVED HERE, because here is where the context
 			// is. `v` holds the LETTER; which component it
@@ -2601,7 +2819,7 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 			// whose unit the context cannot resolve already
 			// gets.
 			if kind == LkNumber() {
-				pushEntry(stack, EvNumber(), v)
+				push64(stack, EvNumber(), wide)
 			} else if kind == LkRel() {
 				var slot int32 = RelCodeSlot(ctx, v)
 				if slot < 0 {
@@ -2614,17 +2832,17 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 				}
 				if kind == LkPercent() {
 					if port.CellsAt(ctx, CxBasisOk()) == 0 {
-						pushEntry(stack, EvPercent(), v)
+						push64(stack, EvPercent(), wide)
 					} else {
 						pushEntry(stack, EvLength(), ResolveDim(ctx, kind, v))
 					}
 				} else if IsAngle(kind) == 1 {
-					push64(stack, EvAngle(), AngleOf64(kind, v))
+					push64(stack, EvAngle(), AngleOf64(kind, wide))
 				} else {
 					pushEntry(stack, EvLength(), ResolveDim(ctx, kind, v))
 				}
 			}
-			j += 3
+			j += 4
 		} else {
 			if port.CellsLen(stack) < entCells() {
 				return EvInvalid()

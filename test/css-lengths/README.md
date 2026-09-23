@@ -112,12 +112,44 @@ division of labour and not an optimisation: §10.11 checks a range against the
 * **Ten turns past a right angle is a right angle**, exactly, and twenty turns
   is nothing.
 
-### Two things the width did not fix, both asserted
+### The literal was the same ceiling one layer down
 
-**A large literal is still capped.** A dimension's value is read into an `i32`
-cell of the math *program*, so `3000deg` is capped before the angle conversion
-sees it while `1000deg * 3` is not, and the two spellings of one angle answer
-differently. The row asserts the spelling that works and names the other.
+A dimension's value was read into an `i32` cell of the math *program*, so
+`3000deg` capped at 2000 before the angle conversion saw it while
+`1000deg * 3` did not — **two answers for one angle**, which is the shape a
+half-finished widening takes: the first fix looked complete because the corpus
+reached the half that was fixed. A `pg-dim` record is four cells now, and the
+value sits in the same two the stack uses, so a literal needs no conversion on
+its way onto the stack.
+
+* **Two thousand degrees and not three thousand.** The row that catches a
+  clamp has to be one the clamp can change: 3000° and the old 1200° ceiling
+  are the *same angle* mod a turn (both 120°), so a row written with three
+  thousand cannot tell a clamp from no clamp. 2000° is 200°, which can.
+* **A five-million-pixel literal is read whole**, where the narrow reader
+  stopped at two hundred thousand.
+* **A radian is the one unit whose input still has a bound**, because it is
+  the one conversion that is not a ratio of small integers: 180 million over
+  π at a million, so past fifty thousand million radians the product would
+  leave an `i64` — and an `i64` that overflows is a bug and not a wrap. That
+  is eight thousand million turns, so the bound costs nothing a stylesheet can
+  spend, and a row reaches it because a guard nothing reaches is a guard
+  nothing is holding.
+* **The exit is still an `i32`, and that is not the same ceiling.** A value
+  that has *left* a calculation is an `i32` at a million like every other
+  value in the engine, so `calc(123456.789)` saturates on the way out while
+  `calc(123456.789 / 1000)` is exact — the literal reached the division whole.
+  Both are asserted, so the two ceilings cannot be confused for each other
+  again.
+* **A percentage with no basis stays a percentage**, which is the one place a
+  percentage literal's own rounding is visible: with a basis it becomes a
+  length first, and one unit of it is worth a hundred-and-fiftieth of a
+  sixty-fourth of a pixel.
+* **A length outside a calculation is already a value**, so `parse-length`
+  clamps to the pixel limit where `calc()` carries the number on and clamps at
+  the end.
+
+### And one thing that is still open
 
 **`sin(50rad)` and `sin(50)` differ by a thousandth**, which §10.4 says they
 should not — it reads a number as radians and an angle as itself, so the two

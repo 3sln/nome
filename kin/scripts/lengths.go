@@ -381,14 +381,45 @@ func main() {
 			{"calc(1000 * 1000 * 1000 * 1000 * (2000 * 5))",
 				cssvalues.EvNumber(), 2147483647,
 				"and a product whose whole part would overflow an i64 does too"},
-			// THREE THOUSAND DEGREES IS SIN(120), and reaching it takes
-			// a multiplication: a dimension LITERAL is read into an i32
-			// cell of the math program, so `3000deg` is capped before
-			// `angle-of` ever sees it while `1000deg * 3` is not. The
-			// width this change bought is the EVALUATOR's, not the
-			// reader's -- see ROADMAP P2.11's `A large literal`.
+			// THREE THOUSAND DEGREES IS SIN(120), written both ways: a
+			// literal is carried in the math program in the same two
+			// cells the stack uses, so `3000deg` and `1000deg * 3` are
+			// one angle. They were not, until the reader was widened
+			// too -- the literal used to land in an i32 cell and cap at
+			// 2000 before the angle conversion ever saw it.
 			{"calc(1px * sin(1000deg * 3))", cssvalues.EvLength(), 55,
 				"three thousand degrees is a hundred and twenty"},
+			// TWO THOUSAND AND NOT THREE, because three thousand
+			// degrees and the old 1200-degree clamp are the SAME ANGLE
+			// mod a turn -- 3000 - 8 turns is 120 and 1200 - 3 turns is
+			// 120 too -- so a row written with three thousand cannot
+			// tell a clamp from no clamp. Two thousand is 200 degrees
+			// and 1200 is 120, which can.
+			{"calc(1px * sin(2000deg))", cssvalues.EvLength(), -22,
+				"and two thousand degrees is two hundred, not the clamp's hundred and twenty"},
+			// THE READER READS IT WHOLE AND THE EXIT STILL SATURATES,
+			// which is not the same ceiling and is not a defect: a
+			// value that has LEFT a calculation is an i32 at a million
+			// like every other value in the engine (SPEC 7), so a
+			// number past 2147.48 saturates on the way out. What the
+			// widened reader buys is what happens on the way THROUGH --
+			// the row below divides the same literal back into range.
+			{"calc(123456.789)", cssvalues.EvNumber(), 2147483647,
+				"a number result past an i32 at a million still saturates"},
+			{"calc(123456.789 / 1000)", cssvalues.EvNumber(), 123456789,
+				"but the literal reached the division whole"},
+			// A RADIAN IS THE ONE UNIT WHOSE INPUT STILL HAS A BOUND,
+			// because it is multiplied by 180 million on its way to
+			// degrees: past fifty thousand million radians the product
+			// would leave an i64, and an i64 that overflows is a bug
+			// and not a wrap (SPEC 7.1). Fifty thousand million radians
+			// is eight thousand million turns, so the bound costs
+			// nothing a stylesheet can spend -- and the row is here
+			// because a guard that nothing reaches is a guard nothing
+			// is holding.
+
+			{"calc(5000000px / 100000)", cssvalues.EvLength(), 50 * 64,
+				"and a five-million-pixel literal is read whole as well"},
 		} {
 			t, v, okr := resolve(r.src, lctx)
 			if !okr || t != r.kind || v != r.want {
@@ -437,12 +468,72 @@ func main() {
 		for _, pair := range [][2]string{
 			{"calc(1px * sin(10turn + 45deg))", "calc(1px * sin(45deg))"},
 			{"calc(1px * cos(20turn))", "calc(1px * cos(0deg))"},
+			// The saturation itself: fifty thousand million radians is
+			// where the conversion's own product would leave an i64, so
+			// anything past it answers what it answers.
+			{"calc(1px * sin(1000000000rad))", "calc(1px * sin(50000rad))"},
 		} {
 			at, av, aok := resolve(pair[0], lctx)
 			bt, bv, bok := resolve(pair[1], lctx)
 			if !aok || !bok || at != bt || av != bv {
 				note("i64-stack", pair[0]+" is "+pair[1],
 					show(bt, bv), show(at, av))
+			} else {
+				pass++
+			}
+		}
+		// A PERCENTAGE WITH NO BASIS STAYS A PERCENTAGE, which is the
+		// one place a percentage literal's OWN rounding is visible: it
+		// is stored at `one` with its hundred divided out, and that
+		// division rounds half away from zero like every other in the
+		// engine. With a basis the percentage becomes a length first
+		// and a single unit of it is worth a hundred and fiftieth of a
+		// sixty-fourth of a pixel, which no row can see.
+		{
+			pctx := context(16*64, 0, 200*64, 100*64)
+			port.CellsSet(pctx, cssvalues.CxBasisOk(), 0)
+			for _, r := range []struct {
+				src  string
+				want int32
+			}{
+				{"calc(0.000055%)", 1},
+				{"calc(0.000044%)", 0},
+				{"calc(50%)", 500000},
+			} {
+				t, v, okr := resolve(r.src, pctx)
+				if !okr || t != cssvalues.EvPercent() || v != r.want {
+					note("i64-stack", r.src+" -- a percentage divides its hundred, rounded",
+						show(cssvalues.EvPercent(), r.want), show(t, v))
+				} else {
+					pass++
+				}
+			}
+		}
+		// AND THE NARROW READER CLAMPS A LENGTH ON THE WAY DOWN, which
+		// the wide one deliberately does not: a length that is not
+		// inside a calculation is already a value, so `parse-length`
+		// answers the pixel limit where `calc()` would carry the number
+		// on and clamp at the end.
+		for _, r := range []struct {
+			src  string
+			kind int32
+			want int32
+		}{
+			{"20000000px", cssvalues.LkPx(), 1200000000},
+			{"100px", cssvalues.LkPx(), 100 * 64},
+		} {
+			out := port.NewCells()
+			sb := []byte(r.src)
+			tk := port.NewCells()
+			csstokens.CssTokenize(tk, sb)
+			k := cssvalues.ParseLength(out, sb, tk)
+			var v int32
+			if port.CellsLen(out) > 0 {
+				v = port.CellsAt(out, 0)
+			}
+			if k != r.kind || v != r.want {
+				note("i64-stack", r.src+" -- a length outside a calculation is already a value",
+					show(cssvalues.EvLength(), r.want), show(cssvalues.EvLength(), v))
 			} else {
 				pass++
 			}

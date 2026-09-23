@@ -185,6 +185,13 @@
 (declarefn clamp-deg)
 (declarefn clamp-sort)
 (declarefn v64-clamp)
+(declarefn number-value64)
+(declarefn push64-lit)
+(declarefn v64-rad-cap)
+(declarefn length-px64)
+(declarefn scale-by64)
+(declarefn round-div64)
+(declarefn dim-unit-at)
 (declarefn v64-limit)
 (declarefn v64-split)
 (declarefn i64-i32)
@@ -568,7 +575,7 @@
   (if (> v (deg-limit)) (return (deg-limit)))
   (return v))
 
-(defn ^:pub ^I64 angle-of64 [^I32 kind ^I32 v]
+(defn ^:pub ^I64 angle-of64 [^I32 kind ^I64 v]
   (comment "One angle literal in DEGREES AT `one`, in the evaluator's")
   (comment "width. §10.4 reads a trigonometric function's argument as an")
   (comment "angle whatever unit it was written in, and `tg-sin` wraps a")
@@ -588,27 +595,38 @@
   (comment "wraps it at the end, so wrapping here would turn two additions")
   (comment "into a wrong answer rather than a large one.")
   (if (== kind (lk-deg))
-    (return (i64 v)))
+    (return (v64-clamp v)))
   (if (== kind (lk-grad))
-    (return (quot (* (i64 v) (i64 9)) (i64 10))))
+    (return (v64-clamp (quot (* v (i64 9)) (i64 10)))))
   (if (== kind (lk-turn))
-    (return (* (i64 v) (i64 360))))
+    (return (v64-clamp (* v (i64 360)))))
   ;; radians, the one conversion that is not a ratio of small integers
   (comment "ROUNDED HALF AWAY FROM ZERO, like every other division here,")
   (comment "which the old long division did a digit at a time and an i64")
   (comment "does in one: 9e15 is the largest numerator this can build and")
   (comment "an i64 holds a thousand times that.")
   (let [^I64 d (i64 3141593)
-        ^I64 n (* (i64 v) (i64 180000000))]
+        ^I64 n (* (v64-rad-cap v) (i64 180000000))]
     (if (< n (i64 0))
       (return (v64-clamp (quot (- n (quot d (i64 2))) d))))
     (return (v64-clamp (quot (+ n (quot d (i64 2))) d)))))
+
+(defn ^I64 v64-rad-cap [^I64 v]
+  (comment "A radian literal is multiplied by 180 million on its way to")
+  (comment "degrees, so it is the one unit whose INPUT still has a bound:")
+  (comment "past fifty thousand million radians the product would leave an")
+  (comment "i64, and fifty thousand million radians is eight thousand")
+  (comment "million turns.")
+  (let [^I64 most (i64 50000000000)]
+    (if (> v most) (return most))
+    (if (< v (- (i64 0) most)) (return (- (i64 0) most)))
+    (return v)))
 
 (defn ^:pub ^I32 angle-of [^I32 kind ^I32 v]
   (comment "And the same literal as a VALUE, which is clamped to the")
   (comment "degree range like any other -- this is the caller that is not")
   (comment "inside a calculation.")
-  (return (clamp-deg (i64-i32 (angle-of64 kind v)))))
+  (return (clamp-deg (i64-i32 (angle-of64 kind (i64 v))))))
 
 (defn ^:pub ^I32 length-px [^Blob b ^I32 at ^I32 span ^I32 rnum ^I32 rden]
   (comment "A CSS number in 1/64 of a pixel, given how many pixels its unit")
@@ -887,6 +905,185 @@
 
 ;; ------------------------------------------------------- the entry points
 
+;; ---- one literal, in the evaluator's width ---------------------------------
+;;
+;; THE READER IS THE OTHER CEILING. Widening the evaluator's stack let a
+;; calculation carry 2864.79 degrees, and left `3000deg` capped at 2000 before
+;; the conversion ever saw it -- so `sin(3000deg)` and `sin(1000deg * 3)` were
+;; two answers for one angle. A literal's value is read at a million like
+;; every other value, and at a million a whole part of 2147 is all an i32
+;; holds; the math PROGRAM now holds it in two cells like the stack, so the
+;; only limit left is the stack's own.
+;;
+;; THE NARROW READERS STAY, because `nome.media` and `nome.fontmatch` ask for
+;; a single cell and neither writes a number that large -- they get the wide
+;; read narrowed, which is strictly more than they used to get: a `3000dpi`
+;; that used to clamp at 2000 now answers 3000.
+
+(defn ^I64 scale-by64 [^I64 v ^I32 expo]
+  (comment "Ten to the `expo` on a NONNEGATIVE fixed-point value, saturating")
+  (comment "at the stack's limit rather than wrapping -- `scale-by` one")
+  (comment "width up, and the sign is still applied by the caller after.")
+  (let [^:mut ^I64 x v
+        ^:mut ^I32 e expo]
+    (while (> e 0)
+      (do (if (> x (quot (v64-limit) (i64 10)))
+            (set x (v64-limit))
+            (set x (* x (i64 10))))
+          (set e (- e 1))))
+    (while (< e 0)
+      (do (set x (quot x (i64 10)))
+          (set e (+ e 1))))
+    (return x)))
+
+(defn ^I64 round-div64 [^I64 n ^I64 d]
+  (comment "Half away from zero, which is the engine's one rounding rule.")
+  (if (< n (i64 0))
+    (return (- (i64 0) (quot (+ (- (i64 0) n) (quot d (i64 2))) d))))
+  (return (quot (+ n (quot d (i64 2))) d)))
+
+(defn ^I64 number-value64 [^Blob b ^I32 at ^I32 span]
+  (comment "`number-value` in the evaluator's width. The whole part is still")
+  (comment "clamped -- at a THOUSAND MILLION, which is `v64-limit` divided")
+  (comment "by `one` and so is exactly as much as the stack can hold -- and")
+  (comment "the fraction is still accumulated at scale rather than divided")
+  (comment "afterwards, so `0.1` is exactly a hundred thousand.")
+  (let [^I32 end (+ at span)
+        ^:mut ^I32 i at
+        ^:mut ^I64 sign (i64 1)
+        ^:mut ^I64 whole (i64 0)
+        ^:mut ^I64 frac (i64 0)
+        ^:mut ^I64 place (quot (i64 (one)) (i64 10))
+        ^I64 top (quot (v64-limit) (i64 (one)))]
+    (if (< i end)
+      (do (if (== (blob-u8 b i) 43)
+            (set i (+ i 1)))
+          (if (< i end)
+            (if (== (blob-u8 b i) 45)
+              (do (set sign (- (i64 0) sign))
+                  (set i (+ i 1)))))))
+    (while (< i end)
+      (let [^I32 d (digit-of (blob-u8 b i))]
+        (if (< d 0)
+          (set i end)
+          (do (if (< whole top)
+                (set whole (+ (* whole (i64 10)) (i64 d))))
+              (set i (+ i 1))))))
+    (set i (skip-to-dot b at end))
+    (if (< i end)
+      (do (set i (+ i 1))
+          (while (< i end)
+            (let [^I32 d (digit-of (blob-u8 b i))]
+              (if (< d 0)
+                (set i end)
+                (do (set frac (+ frac (* (i64 d) place)))
+                    (set place (quot place (i64 10)))
+                    (set i (+ i 1))))))))
+    (if (> whole top)
+      (set whole top))
+    (return (* sign (scale-by64 (+ (* whole (i64 (one))) frac)
+                                (exponent-of b at end))))))
+
+(defn ^I64 length-px64 [^Blob b ^I32 at ^I32 span ^I32 rnum ^I32 rden]
+  (comment "`length-px` in the evaluator's width, and NOT clamped to the")
+  (comment "pixel range here: a literal inside a calculation is an")
+  (comment "intermediate, and `math-value` is where the range check goes.")
+  (comment "")
+  (comment "THE WHOLE PART STOPS AT TWENTY MILLION, which is more pixels")
+  (comment "than `lu-limit` can name -- a sixtyfourth of a pixel puts the")
+  (comment "ceiling at 18.75 million -- and keeps the unit fold inside an")
+  (comment "i64 for the widest ratio a unit has.")
+  (let [^I32 end (+ at span)
+        ^:mut ^I32 i at
+        ^:mut ^I64 sign (i64 1)
+        ^:mut ^I64 whole (i64 0)
+        ^:mut ^I64 num (i64 0)
+        ^:mut ^I64 den (i64 1)
+        ^I64 top (i64 20000000)]
+    (if (< i end)
+      (do (if (== (blob-u8 b i) 43)
+            (set i (+ i 1)))
+          (if (< i end)
+            (if (== (blob-u8 b i) 45)
+              (do (set sign (- (i64 0) sign))
+                  (set i (+ i 1)))))))
+    (while (< i end)
+      (let [^I32 d (digit-of (blob-u8 b i))]
+        (if (< d 0)
+          (set i end)
+          (do (if (< whole top)
+                (set whole (+ (* whole (i64 10)) (i64 d))))
+              (set i (+ i 1))))))
+    (if (> whole top)
+      (set whole top))
+    (set i (skip-to-dot b at end))
+    (if (< i end)
+      (do (set i (+ i 1))
+          (while (< i end)
+            (let [^I32 d (digit-of (blob-u8 b i))]
+              (if (< d 0)
+                (set i end)
+                (do (if (<= den (i64 1000))
+                      (do (set num (+ (* num (i64 10)) (i64 d)))
+                          (set den (* den (i64 10)))))
+                    (set i (+ i 1))))))))
+    (return (* sign (v64-clamp
+                      (scale-by64
+                        (round-div64 (* (+ (* whole den) num)
+                                        (* (i64 (lu-one)) (i64 rnum)))
+                                     (* den (i64 rden)))
+                        (exponent-of b at end)))))))
+
+(defn ^I32 dim-unit-at [^Cells toks ^I32 i]
+  (comment "Where the unit of the dimension at `i` is, or -1.")
+  (if (>= (+ i 3) (cells-len toks))
+    (return -1))
+  (if (!= (cells-at toks (+ i 3)) (ct-unit))
+    (return -1))
+  (return (+ i 3)))
+
+(defn ^:pub ^I32 dim-kind-of [^Blob b ^Cells toks ^I32 i]
+  (comment "What `dimension-kind` decides, without the push -- the half the")
+  (comment "math program wants on its own, because it pushes the value in a")
+  (comment "different width.")
+  (let [^I32 k (cells-at toks i)]
+    (if (== k (ct-number))
+      (return (lk-number)))
+    (if (== k (ct-percentage))
+      (return (lk-percent)))
+    (if (!= k (ct-dimension))
+      (return (lk-none)))
+    (let [^I32 u (dim-unit-at toks i)]
+      (if (< u 0)
+        (return (lk-none)))
+      (let [^I32 uat (cells-at toks (+ u 1))]
+        (return (unit-kind b uat (+ uat (cells-at toks (+ u 2)))))))))
+
+(defn ^:pub ^I64 dim-value64 [^Blob b ^Cells toks ^I32 i]
+  (comment "And the other half: the value, in the evaluator's width.")
+  (comment "")
+  (comment "THE NUMBER'S SPAN STOPS WHERE THE UNIT STARTS, which the token")
+  (comment "after the dimension already says. Reading the dimension's own")
+  (comment "span would hand `10em` to a number reader that looks for an")
+  (comment "exponent and finds the `e`.")
+  (let [^I32 k (cells-at toks i)
+        ^I32 at (cells-at toks (+ i 1))
+        ^I32 span (cells-at toks (+ i 2))]
+    (if (== k (ct-number))
+      (return (number-value64 b at span)))
+    (if (== k (ct-percentage))
+      (return (round-div64 (number-value64 b at (- span 1)) (i64 100))))
+    (let [^I32 u (dim-unit-at toks i)]
+      (if (< u 0)
+        (return (i64 0)))
+      (let [^I32 uat (cells-at toks (+ u 1))
+            ^I32 uend (+ uat (cells-at toks (+ u 2)))
+            ^I32 nspan (- uat at)]
+        (if (== (unit-kind b uat uend) (lk-px))
+          (return (length-px64 b at nspan (unit-num b uat uend)
+                               (unit-den b uat uend))))
+        (return (number-value64 b at nspan))))))
+
 (defn ^:pub ^I32 dimension-kind [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i]
   (comment "One component value as a kind and one number, pushed onto `out`.")
   (comment "")
@@ -898,37 +1095,20 @@
   (comment "had already called the zero a length made it a type error.")
   (comment "What `0` IS depends on where it is written, so this answers")
   (comment "what it is written AS.")
-  (let [^I32 k (cells-at toks i)
-        ^I32 at (cells-at toks (+ i 1))
-        ^I32 span (cells-at toks (+ i 2))]
-    (if (== k (ct-number))
-      (do (cells-push out (number-value b at span))
-          (return (lk-number))))
-    (if (== k (ct-percentage))
-      (do (cells-push out (round-div (number-value b at (- span 1)) 100))
-          (return (lk-percent))))
-    (if (!= k (ct-dimension))
+  (comment "ONE CELL, NARROWED FROM THE WIDE READ. A caller that wants a")
+  (comment "single cell gets a saturating narrowing of what the math")
+  (comment "program would carry, and a length is clamped to the pixel")
+  (comment "range on the way down because a length that is not inside a")
+  (comment "calculation is already a value.")
+  (let [^I32 kind (dim-kind-of b toks i)]
+    (if (== kind (lk-none))
       (return (lk-none)))
-    (if (>= (+ i 3) (cells-len toks))
-      (return (lk-none)))
-    (if (!= (cells-at toks (+ i 3)) (ct-unit))
-      (return (lk-none)))
-    (let [^I32 uat (cells-at toks (+ i 4))
-          ^I32 uend (+ uat (cells-at toks (+ i 5)))
-          ^I32 kind (unit-kind b uat uend)]
-      (if (== kind (lk-none))
-        (return (lk-none)))
-      ;; THE NUMBER'S SPAN STOPS WHERE THE UNIT STARTS, which the token
-      ;; after the dimension already says. Reading the dimension's own span
-      ;; would hand `10em` to a number reader that looks for an exponent and
-      ;; finds the `e`.
-      (let [^I32 nspan (- uat at)]
-        (if (== kind (lk-px))
-          (do (cells-push out (length-px b at nspan (unit-num b uat uend)
-                                         (unit-den b uat uend)))
-              (return (lk-px))))
-        (cells-push out (number-value b at nspan))
-        (return kind)))))
+    (let [^I32 v (i64-i32 (dim-value64 b toks i))]
+      (if (== kind (lk-px))
+        (do (cells-push out (lu-clamp v))
+            (return (lk-px))))
+      (cells-push out v)
+      (return kind))))
 
 (defn ^:pub ^I32 parse-length [^:mut ^Cells out ^Blob b ^Cells toks]
   (comment "A whole value as one dimension. Answers `lk-none` for anything")
@@ -1573,9 +1753,10 @@
             (if (!= (no-space toks past n) n)
               (return 0)))
           (cells-push prog (pg-dim))
-          (let [^I32 kind (dimension-kind prog b toks first)]
+          (let [^I32 kind (dim-kind-of b toks first)]
             (if (== kind (lk-none))
               (return 0))
+            (push64-lit prog (dim-value64 b toks first))
             (cells-push prog kind)
             (return 1))))
     (return (run-math prog ops b toks first n))))
@@ -1609,7 +1790,7 @@
                           (do (if (== c 5)
                                 (return 0))
                               (cells-push prog (pg-dim))
-                              (cells-push prog (const-value c))
+                              (push64-lit prog (i64 (const-value c)))
                               (cells-push prog (lk-number))
                               (set i (+ i 3))
                               (set want 1))
@@ -1628,7 +1809,7 @@
                                               (cells-at toks (+ i 2))))]
                             (if (>= code 0)
                               (do (cells-push prog (pg-dim))
-                                  (cells-push prog code)
+                                  (push64-lit prog (i64 code))
                                   (cells-push prog (lk-rel))
                                   (set i (+ i 3))
                                   (set want 1))
@@ -1641,9 +1822,10 @@
                       (cells-push ops 1)
                       (set i (+ i 3)))
                   (do (cells-push prog (pg-dim))
-                      (let [^I32 kind (dimension-kind prog b toks i)]
+                      (let [^I32 kind (dim-kind-of b toks i)]
                         (if (== kind (lk-none))
                           (return 0))
+                        (push64-lit prog (dim-value64 b toks i))
                         (cells-push prog kind))
                       (set i (value-end toks i n))
                       (set want 1))))))
@@ -1768,6 +1950,15 @@
   (comment "it to `nome.mathfn` -- whose scales are i32 by construction, so")
   (comment "the narrowing is the crossing and not a loss this file chose.")
   (return (i64-i32 (st-v64 stack depth))))
+
+(defn ^I32 push64-lit [^:mut ^Cells out ^I64 v]
+  (comment "A value in two cells, which is how the math PROGRAM carries a")
+  (comment "literal and how the stack carries an entry -- the same split, so")
+  (comment "a literal needs no conversion on its way onto the stack.")
+  (let [^I64 c (v64-clamp v)]
+    (cells-push out (i32 (quot c (v64-split))))
+    (cells-push out (i32 (rem c (v64-split)))))
+  (return 0))
 
 (defn ^I32 push64 [^:mut ^Cells stack ^I32 sort ^I64 v]
   (let [^I64 c (v64-clamp v)]
@@ -1990,8 +2181,10 @@
     (while (< j n)
       (let [^I32 op (cells-at prog j)]
         (if (== op (pg-dim))
-          (do (let [^I32 v (cells-at prog (+ j 1))
-                    ^I32 kind (cells-at prog (+ j 2))]
+          (do (let [^I64 wide (+ (* (i64 (cells-at prog (+ j 1))) (v64-split))
+                                 (i64 (cells-at prog (+ j 2))))
+                    ^I32 v (i64-i32 wide)
+                    ^I32 kind (cells-at prog (+ j 3))]
                 (comment "A RELATIVE COLOUR'S KEYWORD IS A NUMBER AND IS")
                 (comment "RESOLVED HERE, because here is where the context")
                 (comment "is. `v` holds the LETTER; which component it")
@@ -2002,7 +2195,7 @@
                 (comment "whose unit the context cannot resolve already")
                 (comment "gets.")
                 (if (== kind (lk-number))
-                  (push-entry stack (ev-number) v)
+                  (push64 stack (ev-number) wide)
                   (if (== kind (lk-rel))
                     (let [^I32 slot (rel-code-slot ctx v)]
                       (if (< slot 0)
@@ -2016,14 +2209,14 @@
                       ;; nothing else is.
                       (if (== kind (lk-percent))
                         (if (== (cells-at ctx (cx-basis-ok)) 0)
-                          (push-entry stack (ev-percent) v)
+                          (push64 stack (ev-percent) wide)
                           (push-entry stack (ev-length)
                                       (resolve-dim ctx kind v)))
                         (if (== (is-angle kind) 1)
-                          (push64 stack (ev-angle) (angle-of64 kind v))
+                          (push64 stack (ev-angle) (angle-of64 kind wide))
                           (push-entry stack (ev-length)
                                       (resolve-dim ctx kind v))))))))
-              (set j (+ j 3)))
+              (set j (+ j 4)))
           (do (if (< (cells-len stack) (ent-cells))
                 (return (ev-invalid)))
               (if (== op (pg-add))

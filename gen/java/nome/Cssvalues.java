@@ -431,7 +431,7 @@ public final class Cssvalues {
         }
         return v;
     }
-    public static long angleOf64(int kind, int v) {
+    public static long angleOf64(int kind, long v) {
         // One angle literal in DEGREES AT `one`, in the evaluator's
         // width. §10.4 reads a trigonometric function's argument as an
         // angle whatever unit it was written in, and `tg-sin` wraps a
@@ -451,30 +451,45 @@ public final class Cssvalues {
         // wraps it at the end, so wrapping here would turn two additions
         // into a wrong answer rather than a large one.
         if (kind == lkDeg()) {
-            return (long) v;
+            return v64Clamp(v);
         }
         if (kind == lkGrad()) {
-            return (((long) v) * ((long) 9)) / ((long) 10);
+            return v64Clamp((v * ((long) 9)) / ((long) 10));
         }
         if (kind == lkTurn()) {
-            return ((long) v) * ((long) 360);
+            return v64Clamp(v * ((long) 360));
         }
         // ROUNDED HALF AWAY FROM ZERO, like every other division here,
         // which the old long division did a digit at a time and an i64
         // does in one: 9e15 is the largest numerator this can build and
         // an i64 holds a thousand times that.
         long d = (long) 3141593;
-        long n = ((long) v) * ((long) 180000000);
+        long n = v64RadCap(v) * ((long) 180000000);
         if (n < ((long) 0)) {
             return v64Clamp((n - (d / ((long) 2))) / d);
         }
         return v64Clamp((n + (d / ((long) 2))) / d);
     }
+    public static long v64RadCap(long v) {
+        // A radian literal is multiplied by 180 million on its way to
+        // degrees, so it is the one unit whose INPUT still has a bound:
+        // past fifty thousand million radians the product would leave an
+        // i64, and fifty thousand million radians is eight thousand
+        // million turns.
+        long most = (long) 50000000000L;
+        if (v > most) {
+            return most;
+        }
+        if (v < (((long) 0) - most)) {
+            return ((long) 0) - most;
+        }
+        return v;
+    }
     public static int angleOf(int kind, int v) {
         // And the same literal as a VALUE, which is clamped to the
         // degree range like any other -- this is the caller that is not
         // inside a calculation.
-        return clampDeg(i64I32(angleOf64(kind, v)));
+        return clampDeg(i64I32(angleOf64(kind, (long) v)));
     }
     public static int lengthPx(byte[] b, int at, int span, int rnum, int rden) {
         // A CSS number in 1/64 of a pixel, given how many pixels its unit
@@ -884,6 +899,205 @@ public final class Cssvalues {
         }
         return 1;
     }
+    public static long scaleBy64(long v, int expo) {
+        // Ten to the `expo` on a NONNEGATIVE fixed-point value, saturating
+        // at the stack's limit rather than wrapping -- `scale-by` one
+        // width up, and the sign is still applied by the caller after.
+        long x = v;
+        int e = expo;
+        while (e > 0) {
+            if (x > (v64Limit() / ((long) 10))) {
+                x = v64Limit();
+            } else {
+                x *= (long) 10;
+            }
+            e -= 1;
+        }
+        while (e < 0) {
+            x = x / ((long) 10);
+            e += 1;
+        }
+        return x;
+    }
+    public static long roundDiv64(long n, long d) {
+        // Half away from zero, which is the engine's one rounding rule.
+        if (n < ((long) 0)) {
+            return ((long) 0) - (((((long) 0) - n) + (d / ((long) 2))) / d);
+        }
+        return (n + (d / ((long) 2))) / d;
+    }
+    public static long numberValue64(byte[] b, int at, int span) {
+        // `number-value` in the evaluator's width. The whole part is still
+        // clamped -- at a THOUSAND MILLION, which is `v64-limit` divided
+        // by `one` and so is exactly as much as the stack can hold -- and
+        // the fraction is still accumulated at scale rather than divided
+        // afterwards, so `0.1` is exactly a hundred thousand.
+        int end = at + span;
+        int i = at;
+        long sign = (long) 1;
+        long whole = (long) 0;
+        long frac = (long) 0;
+        long place = ((long) one()) / ((long) 10);
+        long top = v64Limit() / ((long) one());
+        if (i < end) {
+            if (nome.Port.blobU8(b, i) == 43) {
+                i += 1;
+            }
+            if (i < end) {
+                if (nome.Port.blobU8(b, i) == 45) {
+                    sign = ((long) 0) - sign;
+                    i += 1;
+                }
+            }
+        }
+        while (i < end) {
+            int d = digitOf(nome.Port.blobU8(b, i));
+            if (d < 0) {
+                i = end;
+            } else {
+                if (whole < top) {
+                    whole = (whole * ((long) 10)) + ((long) d);
+                }
+                i += 1;
+            }
+        }
+        i = skipToDot(b, at, end);
+        if (i < end) {
+            i += 1;
+            while (i < end) {
+                int d = digitOf(nome.Port.blobU8(b, i));
+                if (d < 0) {
+                    i = end;
+                } else {
+                    frac += ((long) d) * place;
+                    place = place / ((long) 10);
+                    i += 1;
+                }
+            }
+        }
+        if (whole > top) {
+            whole = top;
+        }
+        return sign * scaleBy64((whole * ((long) one())) + frac, exponentOf(b, at, end));
+    }
+    public static long lengthPx64(byte[] b, int at, int span, int rnum, int rden) {
+        // `length-px` in the evaluator's width, and NOT clamped to the
+        // pixel range here: a literal inside a calculation is an
+        // intermediate, and `math-value` is where the range check goes.
+        // 
+        // THE WHOLE PART STOPS AT TWENTY MILLION, which is more pixels
+        // than `lu-limit` can name -- a sixtyfourth of a pixel puts the
+        // ceiling at 18.75 million -- and keeps the unit fold inside an
+        // i64 for the widest ratio a unit has.
+        int end = at + span;
+        int i = at;
+        long sign = (long) 1;
+        long whole = (long) 0;
+        long num = (long) 0;
+        long den = (long) 1;
+        long top = (long) 20000000;
+        if (i < end) {
+            if (nome.Port.blobU8(b, i) == 43) {
+                i += 1;
+            }
+            if (i < end) {
+                if (nome.Port.blobU8(b, i) == 45) {
+                    sign = ((long) 0) - sign;
+                    i += 1;
+                }
+            }
+        }
+        while (i < end) {
+            int d = digitOf(nome.Port.blobU8(b, i));
+            if (d < 0) {
+                i = end;
+            } else {
+                if (whole < top) {
+                    whole = (whole * ((long) 10)) + ((long) d);
+                }
+                i += 1;
+            }
+        }
+        if (whole > top) {
+            whole = top;
+        }
+        i = skipToDot(b, at, end);
+        if (i < end) {
+            i += 1;
+            while (i < end) {
+                int d = digitOf(nome.Port.blobU8(b, i));
+                if (d < 0) {
+                    i = end;
+                } else {
+                    if (den <= ((long) 1000)) {
+                        num = (num * ((long) 10)) + ((long) d);
+                        den *= (long) 10;
+                    }
+                    i += 1;
+                }
+            }
+        }
+        return sign * v64Clamp(scaleBy64(roundDiv64(((whole * den) + num) * (((long) Lu.luOne()) * ((long) rnum)), den * ((long) rden)), exponentOf(b, at, end)));
+    }
+    public static int dimUnitAt(nome.Port.Cells toks, int i) {
+        // Where the unit of the dimension at `i` is, or -1.
+        if ((i + 3) >= nome.Port.cellsLen(toks)) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(toks, i + 3) != Csstokens.ctUnit()) {
+            return -1;
+        }
+        return i + 3;
+    }
+    public static int dimKindOf(byte[] b, nome.Port.Cells toks, int i) {
+        // What `dimension-kind` decides, without the push -- the half the
+        // math program wants on its own, because it pushes the value in a
+        // different width.
+        int k = nome.Port.cellsAt(toks, i);
+        if (k == Csstokens.ctNumber()) {
+            return lkNumber();
+        }
+        if (k == Csstokens.ctPercentage()) {
+            return lkPercent();
+        }
+        if (k != Csstokens.ctDimension()) {
+            return lkNone();
+        }
+        int u = dimUnitAt(toks, i);
+        if (u < 0) {
+            return lkNone();
+        }
+        int uat = nome.Port.cellsAt(toks, u + 1);
+        return unitKind(b, uat, uat + nome.Port.cellsAt(toks, u + 2));
+    }
+    public static long dimValue64(byte[] b, nome.Port.Cells toks, int i) {
+        // And the other half: the value, in the evaluator's width.
+        // 
+        // THE NUMBER'S SPAN STOPS WHERE THE UNIT STARTS, which the token
+        // after the dimension already says. Reading the dimension's own
+        // span would hand `10em` to a number reader that looks for an
+        // exponent and finds the `e`.
+        int k = nome.Port.cellsAt(toks, i);
+        int at = nome.Port.cellsAt(toks, i + 1);
+        int span = nome.Port.cellsAt(toks, i + 2);
+        if (k == Csstokens.ctNumber()) {
+            return numberValue64(b, at, span);
+        }
+        if (k == Csstokens.ctPercentage()) {
+            return roundDiv64(numberValue64(b, at, span - 1), (long) 100);
+        }
+        int u = dimUnitAt(toks, i);
+        if (u < 0) {
+            return (long) 0;
+        }
+        int uat = nome.Port.cellsAt(toks, u + 1);
+        int uend = uat + nome.Port.cellsAt(toks, u + 2);
+        int nspan = uat - at;
+        if (unitKind(b, uat, uend) == lkPx()) {
+            return lengthPx64(b, at, nspan, unitNum(b, uat, uend), unitDen(b, uat, uend));
+        }
+        return numberValue64(b, at, nspan);
+    }
     public static int dimensionKind(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i) {
         // One component value as a kind and one number, pushed onto `out`.
         // 
@@ -895,38 +1109,21 @@ public final class Cssvalues {
         // had already called the zero a length made it a type error.
         // What `0` IS depends on where it is written, so this answers
         // what it is written AS.
-        int k = nome.Port.cellsAt(toks, i);
-        int at = nome.Port.cellsAt(toks, i + 1);
-        int span = nome.Port.cellsAt(toks, i + 2);
-        if (k == Csstokens.ctNumber()) {
-            nome.Port.cellsPush(out, numberValue(b, at, span));
-            return lkNumber();
-        }
-        if (k == Csstokens.ctPercentage()) {
-            nome.Port.cellsPush(out, Lu.roundDiv(numberValue(b, at, span - 1), 100));
-            return lkPercent();
-        }
-        if (k != Csstokens.ctDimension()) {
-            return lkNone();
-        }
-        if ((i + 3) >= nome.Port.cellsLen(toks)) {
-            return lkNone();
-        }
-        if (nome.Port.cellsAt(toks, i + 3) != Csstokens.ctUnit()) {
-            return lkNone();
-        }
-        int uat = nome.Port.cellsAt(toks, i + 4);
-        int uend = uat + nome.Port.cellsAt(toks, i + 5);
-        int kind = unitKind(b, uat, uend);
+        // ONE CELL, NARROWED FROM THE WIDE READ. A caller that wants a
+        // single cell gets a saturating narrowing of what the math
+        // program would carry, and a length is clamped to the pixel
+        // range on the way down because a length that is not inside a
+        // calculation is already a value.
+        int kind = dimKindOf(b, toks, i);
         if (kind == lkNone()) {
             return lkNone();
         }
-        int nspan = uat - at;
+        int v = i64I32(dimValue64(b, toks, i));
         if (kind == lkPx()) {
-            nome.Port.cellsPush(out, lengthPx(b, at, nspan, unitNum(b, uat, uend), unitDen(b, uat, uend)));
+            nome.Port.cellsPush(out, Lu.luClamp(v));
             return lkPx();
         }
-        nome.Port.cellsPush(out, numberValue(b, at, nspan));
+        nome.Port.cellsPush(out, v);
         return kind;
     }
     public static int parseLength(nome.Port.Cells out, byte[] b, nome.Port.Cells toks) {
@@ -1947,10 +2144,11 @@ public final class Cssvalues {
                 return 0;
             }
             nome.Port.cellsPush(prog, pgDim());
-            int kind = dimensionKind(prog, b, toks, first);
+            int kind = dimKindOf(b, toks, first);
             if (kind == lkNone()) {
                 return 0;
             }
+            push64Lit(prog, dimValue64(b, toks, first));
             nome.Port.cellsPush(prog, kind);
             return 1;
         }
@@ -1980,7 +2178,7 @@ public final class Cssvalues {
                             return 0;
                         }
                         nome.Port.cellsPush(prog, pgDim());
-                        nome.Port.cellsPush(prog, constValue(c));
+                        push64Lit(prog, (long) constValue(c));
                         nome.Port.cellsPush(prog, lkNumber());
                         i += 3;
                         want = 1;
@@ -1996,7 +2194,7 @@ public final class Cssvalues {
                         int code = relCode(b, nome.Port.cellsAt(toks, i + 1), nome.Port.cellsAt(toks, i + 1) + nome.Port.cellsAt(toks, i + 2));
                         if (code >= 0) {
                             nome.Port.cellsPush(prog, pgDim());
-                            nome.Port.cellsPush(prog, code);
+                            push64Lit(prog, (long) code);
                             nome.Port.cellsPush(prog, lkRel());
                             i += 3;
                             want = 1;
@@ -2014,10 +2212,11 @@ public final class Cssvalues {
                     i += 3;
                 } else {
                     nome.Port.cellsPush(prog, pgDim());
-                    int kind = dimensionKind(prog, b, toks, i);
+                    int kind = dimKindOf(b, toks, i);
                     if (kind == lkNone()) {
                         return 0;
                     }
+                    push64Lit(prog, dimValue64(b, toks, i));
                     nome.Port.cellsPush(prog, kind);
                     i = valueEnd(toks, i, n);
                     want = 1;
@@ -2140,6 +2339,15 @@ public final class Cssvalues {
         // it to `nome.mathfn` -- whose scales are i32 by construction, so
         // the narrowing is the crossing and not a loss this file chose.
         return i64I32(stV64(stack, depth));
+    }
+    public static int push64Lit(nome.Port.Cells out, long v) {
+        // A value in two cells, which is how the math PROGRAM carries a
+        // literal and how the stack carries an entry -- the same split, so
+        // a literal needs no conversion on its way onto the stack.
+        long c = v64Clamp(v);
+        nome.Port.cellsPush(out, (int) (c / v64Split()));
+        nome.Port.cellsPush(out, (int) (c % v64Split()));
+        return 0;
     }
     public static int push64(nome.Port.Cells stack, int sort, long v) {
         long c = v64Clamp(v);
@@ -2392,8 +2600,9 @@ public final class Cssvalues {
         while (j < n) {
             int op = nome.Port.cellsAt(prog, j);
             if (op == pgDim()) {
-                int v = nome.Port.cellsAt(prog, j + 1);
-                int kind = nome.Port.cellsAt(prog, j + 2);
+                long wide = (((long) nome.Port.cellsAt(prog, j + 1)) * v64Split()) + ((long) nome.Port.cellsAt(prog, j + 2));
+                int v = i64I32(wide);
+                int kind = nome.Port.cellsAt(prog, j + 3);
                 // A RELATIVE COLOUR'S KEYWORD IS A NUMBER AND IS
                 // RESOLVED HERE, because here is where the context
                 // is. `v` holds the LETTER; which component it
@@ -2404,7 +2613,7 @@ public final class Cssvalues {
                 // whose unit the context cannot resolve already
                 // gets.
                 if (kind == lkNumber()) {
-                    pushEntry(stack, evNumber(), v);
+                    push64(stack, evNumber(), wide);
                 } else if (kind == lkRel()) {
                     int slot = relCodeSlot(ctx, v);
                     if (slot < 0) {
@@ -2417,17 +2626,17 @@ public final class Cssvalues {
                     }
                     if (kind == lkPercent()) {
                         if (nome.Port.cellsAt(ctx, cxBasisOk()) == 0) {
-                            pushEntry(stack, evPercent(), v);
+                            push64(stack, evPercent(), wide);
                         } else {
                             pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
                         }
                     } else if (isAngle(kind) == 1) {
-                        push64(stack, evAngle(), angleOf64(kind, v));
+                        push64(stack, evAngle(), angleOf64(kind, wide));
                     } else {
                         pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
                     }
                 }
-                j += 3;
+                j += 4;
             } else {
                 if (nome.Port.cellsLen(stack) < entCells()) {
                     return evInvalid();
