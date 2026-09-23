@@ -545,6 +545,168 @@ pub(crate) fn expand_slash(mut rules: &mut crate::port::Cells, mut decls: &mut c
     drop_decl(rules, decls, d);
     return head;
 }
+pub(crate) fn is_comma(vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, p: i32) -> i32 {
+    // Is component `p` the list separator? A comma has a kind of its
+    // own, so unlike `is-slash` there is no character to read.
+    if crate::port::cells_at(toks, value_start(vals, p)) == ct_comma() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn item_end(vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, from: i32, count: i32) -> i32 {
+    // Where the list item starting at `from` ends -- the next comma,
+    // or the end of the value.
+    let mut i: i32 = from;
+    while i < count {
+        if is_comma(vals, toks, i) == 1 {
+            return i;
+        }
+        i += 1;
+    }
+    return count;
+}
+pub(crate) fn clist_split(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, lha: i32, lhb: i32, a: i32, z: i32) -> i32 {
+    // Where the FIRST longhand's value ends inside the item `a` to
+    // `z` -- `z` itself when the second is absent, and -1 when the
+    // item does not parse as the pair at all.
+    // 
+    // GREEDY, FROM THE LONGEST, AND NOT A COUNT. `solve` counts the
+    // readings of a `||` and refuses when there is more than one,
+    // because `||` states no order and the spec does not say which
+    // reading to take. A SEQUENCE IS THE OPPOSITE CASE: `<'A'> <'B'>?`
+    // is matched left to right, the first operand taking as much as
+    // it can and giving back only when what is left cannot be the
+    // second. So `cover 10%` is ONE value of the first longhand --
+    // `<timeline-range-name> <length-percentage>?` swallows both --
+    // and not one each, even though both readings exist. Counting
+    // and refusing here would leave the COMMON form unexpanded.
+    // 
+    // `cover exit` is the other way: the first longhand cannot take
+    // `exit` as a length, so it gives it back and the second takes
+    // it.
+    let mut m: i32 = z;
+    while m > a {
+        let oka: i32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lha, a, m);
+        if oka < 0 {
+            return -1;
+        }
+        if oka == 1 {
+            if m == z {
+                return m;
+            }
+            let okb: i32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lhb, m, z);
+            if okb < 0 {
+                return -1;
+            }
+            if okb == 1 {
+                return m;
+            }
+        }
+        m -= 1;
+    }
+    return -1;
+}
+pub(crate) fn expand_clist(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, vals: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: &[u8], mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, d: i32, prop: i32, count: i32) -> i32 {
+    // A COMMA LIST OF PAIRS -- `[ <'A'> <'B'>? ]#` -- with each
+    // longhand taking the comma-joined list of its own halves.
+    // 
+    // TWO PASSES, and the first one decides whether there is a second.
+    // Every item is split and the splits are counted; what matters is
+    // whether the OPTIONAL half is present in all of them, in none,
+    // or in some:
+    // 
+    //   NONE -- the first longhand takes the whole value unchanged,
+    //   commas and all, and the second takes the empty range, which
+    //   is `initial`. Nothing is copied and nothing is synthesised:
+    //   a coordinated value list that is shorter than its fellows is
+    //   repeated to match, so one `initial` says what a list of them
+    //   would.
+    // 
+    //   ALL -- each longhand gets a copied run per item with a copied
+    //   COMMA between, which is D539's mechanism and needs no text
+    //   that is not already in the sheet: a list with two items has a
+    //   comma in it by definition.
+    // 
+    //   SOME -- left alone. An item that omits its second half needs
+    //   that half's INITIAL VALUE at that position in the list, and
+    //   the text of it may be nowhere in the sheet. That is D539's
+    //   open problem and this shape does not pretend to solve it; a
+    //   shorthand left unexpanded is a missing style, not a wrong
+    //   one.
+    let lha: i32 = longhand_at(prop, 0);
+    let lhb: i32 = longhand_at(prop, 1);
+    let mut items: i32 = 0;
+    let mut withb: i32 = 0;
+    let mut comma: i32 = -1;
+    let mut i: i32 = 0;
+    while i < count {
+        let z: i32 = item_end(vals, toks, i, count);
+        if z <= i {
+            return -1;
+        }
+        let m: i32 = clist_split(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lha, lhb, i, z);
+        if m < 0 {
+            return -1;
+        }
+        if m < z {
+            withb += 1;
+        }
+        items += 1;
+        if z < count {
+            comma = z;
+        }
+        i = z + 1;
+    }
+    if items == 0 {
+        return -1;
+    }
+    let name: i32 = decl_at(decls, d, df_name());
+    let imp: i32 = decl_at(decls, d, df_important());
+    if withb == 0 {
+        let none: i32 = decl_at(decls, d, df_value());
+        insert_decl(rules, decls, d, name, none, none, imp, lhb);
+        let vs: i32 = value_start(vals, 0);
+        let ve: i32 = value_end(vals, count - 1);
+        let head: i32 = insert_decl(rules, decls, d, name, vs, ve, imp, lha);
+        drop_decl(rules, decls, d);
+        return head;
+    }
+    if withb != items {
+        return -1;
+    }
+    let bstart: i32 = crate::port::cells_len(toks);
+    let mut j: i32 = 0;
+    let mut first: i32 = 1;
+    while j < count {
+        let z: i32 = item_end(vals, toks, j, count);
+        let m: i32 = clist_split(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lha, lhb, j, z);
+        if first == 0 {
+            copy_tokens(toks, value_start(vals, comma), value_end(vals, comma));
+        }
+        first = 0;
+        copy_tokens(toks, value_start(vals, m), value_end(vals, z - 1));
+        j = z + 1;
+    }
+    let bend: i32 = crate::port::cells_len(toks);
+    let astart: i32 = crate::port::cells_len(toks);
+    let mut q: i32 = 0;
+    let mut lead: i32 = 1;
+    while q < count {
+        let y: i32 = item_end(vals, toks, q, count);
+        let m: i32 = clist_split(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lha, lhb, q, y);
+        if lead == 0 {
+            copy_tokens(toks, value_start(vals, comma), value_end(vals, comma));
+        }
+        lead = 0;
+        copy_tokens(toks, value_start(vals, q), value_end(vals, m - 1));
+        q = y + 1;
+    }
+    let aend: i32 = crate::port::cells_len(toks);
+    insert_decl(rules, decls, d, name, bstart, bend, imp, lhb);
+    let top: i32 = insert_decl(rules, decls, d, name, astart, aend, imp, lha);
+    drop_decl(rules, decls, d);
+    return top;
+}
 pub(crate) fn bare_ident(vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], p: i32, q: i32) -> i32 {
     // Is this run of components a bare `<custom-ident>` -- one ident
     // token that is not `auto`?
@@ -847,6 +1009,9 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     }
     if shape == sh_grid_lines() {
         return expand_grid_lines(rules, decls, vals, toks, b, got, d, prop, n, count);
+    }
+    if shape == sh_clist() {
+        return expand_clist(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, d, prop, count);
     }
     if shape == sh_reps() {
         return expand_reps(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);

@@ -211,6 +211,10 @@ func ShReps() int32 {
 	return 8
 }
 
+func ShClist() int32 {
+	return 9
+}
+
 func ShapeOf(row int32) int32 {
 	// Which generic expansion rule this shorthand follows, or `sh-none`
 	// -- which is what a longhand answers too, and correctly: a

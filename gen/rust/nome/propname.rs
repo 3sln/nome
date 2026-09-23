@@ -173,6 +173,9 @@ pub fn sh_all() -> i32 {
 pub fn sh_reps() -> i32 {
     return 8;
 }
+pub fn sh_clist() -> i32 {
+    return 9;
+}
 pub fn shape_of(row: i32) -> i32 {
     // Which generic expansion rule this shorthand follows, or `sh-none`
     // -- which is what a longhand answers too, and correctly: a

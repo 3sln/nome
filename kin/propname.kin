@@ -199,6 +199,16 @@
 ;; over components, so `spread` is reused unchanged. See D547.
 (defn ^:pub ^I32 sh-reps [] (return 8))
 
+;; A COMMA LIST OF PAIRS -- `[ <'A'> <'B'>? ]#`. Each longhand takes the
+;; comma-joined list of its own halves, built by copying token triples
+;; (D539). The optional half being present in EVERY item or in NONE is what
+;; the shape requires: none, and the first longhand takes the whole value
+;; and the second takes `initial`; all, and both lists are copied out. An
+;; item that omits it while another supplies it would need that half's
+;; initial value AT THAT POSITION, whose text may be nowhere in the sheet --
+;; D539's open problem -- and such a declaration is left alone. See D548.
+(defn ^:pub ^I32 sh-clist [] (return 9))
+
 (defn ^:pub ^I32 shape-of [^I32 row]
   (comment "Which generic expansion rule this shorthand follows, or `sh-none`")
   (comment "-- which is what a longhand answers too, and correctly: a")

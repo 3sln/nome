@@ -543,6 +543,168 @@ public final class Shorthand {
         Sheet.dropDecl(rules, decls, d);
         return head;
     }
+    public static int isComma(nome.Port.Cells vals, nome.Port.Cells toks, int p) {
+        // Is component `p` the list separator? A comma has a kind of its
+        // own, so unlike `is-slash` there is no character to read.
+        if (nome.Port.cellsAt(toks, Values.valueStart(vals, p)) == Csstokens.ctComma()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int itemEnd(nome.Port.Cells vals, nome.Port.Cells toks, int from, int count) {
+        // Where the list item starting at `from` ends -- the next comma,
+        // or the end of the value.
+        int i = from;
+        while (i < count) {
+            if (isComma(vals, toks, i) == 1) {
+                return i;
+            }
+            i += 1;
+        }
+        return count;
+    }
+    public static int clistSplit(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int lha, int lhb, int a, int z) {
+        // Where the FIRST longhand's value ends inside the item `a` to
+        // `z` -- `z` itself when the second is absent, and -1 when the
+        // item does not parse as the pair at all.
+        // 
+        // GREEDY, FROM THE LONGEST, AND NOT A COUNT. `solve` counts the
+        // readings of a `||` and refuses when there is more than one,
+        // because `||` states no order and the spec does not say which
+        // reading to take. A SEQUENCE IS THE OPPOSITE CASE: `<'A'> <'B'>?`
+        // is matched left to right, the first operand taking as much as
+        // it can and giving back only when what is left cannot be the
+        // second. So `cover 10%` is ONE value of the first longhand --
+        // `<timeline-range-name> <length-percentage>?` swallows both --
+        // and not one each, even though both readings exist. Counting
+        // and refusing here would leave the COMMON form unexpanded.
+        // 
+        // `cover exit` is the other way: the first longhand cannot take
+        // `exit` as a length, so it gives it back and the second takes
+        // it.
+        int m = z;
+        while (m > a) {
+            int oka = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lha, a, m);
+            if (oka < 0) {
+                return -1;
+            }
+            if (oka == 1) {
+                if (m == z) {
+                    return m;
+                }
+                int okb = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lhb, m, z);
+                if (okb < 0) {
+                    return -1;
+                }
+                if (okb == 1) {
+                    return m;
+                }
+            }
+            m -= 1;
+        }
+        return -1;
+    }
+    public static int expandClist(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int d, int prop, int count) {
+        // A COMMA LIST OF PAIRS -- `[ <'A'> <'B'>? ]#` -- with each
+        // longhand taking the comma-joined list of its own halves.
+        // 
+        // TWO PASSES, and the first one decides whether there is a second.
+        // Every item is split and the splits are counted; what matters is
+        // whether the OPTIONAL half is present in all of them, in none,
+        // or in some:
+        // 
+        //   NONE -- the first longhand takes the whole value unchanged,
+        //   commas and all, and the second takes the empty range, which
+        //   is `initial`. Nothing is copied and nothing is synthesised:
+        //   a coordinated value list that is shorter than its fellows is
+        //   repeated to match, so one `initial` says what a list of them
+        //   would.
+        // 
+        //   ALL -- each longhand gets a copied run per item with a copied
+        //   COMMA between, which is D539's mechanism and needs no text
+        //   that is not already in the sheet: a list with two items has a
+        //   comma in it by definition.
+        // 
+        //   SOME -- left alone. An item that omits its second half needs
+        //   that half's INITIAL VALUE at that position in the list, and
+        //   the text of it may be nowhere in the sheet. That is D539's
+        //   open problem and this shape does not pretend to solve it; a
+        //   shorthand left unexpanded is a missing style, not a wrong
+        //   one.
+        int lha = Propname.longhandAt(prop, 0);
+        int lhb = Propname.longhandAt(prop, 1);
+        int items = 0;
+        int withb = 0;
+        int comma = -1;
+        int i = 0;
+        while (i < count) {
+            int z = itemEnd(vals, toks, i, count);
+            if (z <= i) {
+                return -1;
+            }
+            int m = clistSplit(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lha, lhb, i, z);
+            if (m < 0) {
+                return -1;
+            }
+            if (m < z) {
+                withb += 1;
+            }
+            items += 1;
+            if (z < count) {
+                comma = z;
+            }
+            i = z + 1;
+        }
+        if (items == 0) {
+            return -1;
+        }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        if (withb == 0) {
+            int none = Sheet.declAt(decls, d, Sheet.dfValue());
+            Sheet.insertDecl(rules, decls, d, name, none, none, imp, lhb);
+            int vs = Values.valueStart(vals, 0);
+            int ve = Values.valueEnd(vals, count - 1);
+            int head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lha);
+            Sheet.dropDecl(rules, decls, d);
+            return head;
+        }
+        if (withb != items) {
+            return -1;
+        }
+        int bstart = nome.Port.cellsLen(toks);
+        int j = 0;
+        int first = 1;
+        while (j < count) {
+            int z = itemEnd(vals, toks, j, count);
+            int m = clistSplit(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lha, lhb, j, z);
+            if (first == 0) {
+                copyTokens(toks, Values.valueStart(vals, comma), Values.valueEnd(vals, comma));
+            }
+            first = 0;
+            copyTokens(toks, Values.valueStart(vals, m), Values.valueEnd(vals, z - 1));
+            j = z + 1;
+        }
+        int bend = nome.Port.cellsLen(toks);
+        int astart = nome.Port.cellsLen(toks);
+        int q = 0;
+        int lead = 1;
+        while (q < count) {
+            int y = itemEnd(vals, toks, q, count);
+            int m = clistSplit(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lha, lhb, q, y);
+            if (lead == 0) {
+                copyTokens(toks, Values.valueStart(vals, comma), Values.valueEnd(vals, comma));
+            }
+            lead = 0;
+            copyTokens(toks, Values.valueStart(vals, q), Values.valueEnd(vals, m - 1));
+            q = y + 1;
+        }
+        int aend = nome.Port.cellsLen(toks);
+        Sheet.insertDecl(rules, decls, d, name, bstart, bend, imp, lhb);
+        int top = Sheet.insertDecl(rules, decls, d, name, astart, aend, imp, lha);
+        Sheet.dropDecl(rules, decls, d);
+        return top;
+    }
     public static int bareIdent(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int p, int q) {
         // Is this run of components a bare `<custom-ident>` -- one ident
         // token that is not `auto`?
@@ -845,6 +1007,9 @@ public final class Shorthand {
         }
         if (shape == Propname.shGridLines()) {
             return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count);
+        }
+        if (shape == Propname.shClist()) {
+            return expandClist(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, d, prop, count);
         }
         if (shape == Propname.shReps()) {
             return expandReps(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);

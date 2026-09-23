@@ -564,6 +564,172 @@ func expandSlash(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *p
 	return head
 }
 
+func isComma(vals *port.Cells, toks *port.Cells, p int32) int32 {
+	// Is component `p` the list separator? A comma has a kind of its
+	// own, so unlike `is-slash` there is no character to read.
+	if port.CellsAt(toks, values.ValueStart(vals, p)) == csstokens.CtComma() {
+		return 1
+	}
+	return 0
+}
+
+func itemEnd(vals *port.Cells, toks *port.Cells, from int32, count int32) int32 {
+	// Where the list item starting at `from` ends -- the next comma,
+	// or the end of the value.
+	var i int32 = from
+	for i < count {
+		if isComma(vals, toks, i) == 1 {
+			return i
+		}
+		i += 1
+	}
+	return count
+}
+
+func clistSplit(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, lha int32, lhb int32, a int32, z int32) int32 {
+	// Where the FIRST longhand's value ends inside the item `a` to
+	// `z` -- `z` itself when the second is absent, and -1 when the
+	// item does not parse as the pair at all.
+	//
+	// GREEDY, FROM THE LONGEST, AND NOT A COUNT. `solve` counts the
+	// readings of a `||` and refuses when there is more than one,
+	// because `||` states no order and the spec does not say which
+	// reading to take. A SEQUENCE IS THE OPPOSITE CASE: `<'A'> <'B'>?`
+	// is matched left to right, the first operand taking as much as
+	// it can and giving back only when what is left cannot be the
+	// second. So `cover 10%` is ONE value of the first longhand --
+	// `<timeline-range-name> <length-percentage>?` swallows both --
+	// and not one each, even though both readings exist. Counting
+	// and refusing here would leave the COMMON form unexpanded.
+	//
+	// `cover exit` is the other way: the first longhand cannot take
+	// `exit` as a length, so it gives it back and the second takes
+	// it.
+	var m int32 = z
+	for m > a {
+		var oka int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lha, a, m)
+		if oka < 0 {
+			return -1
+		}
+		if oka == 1 {
+			if m == z {
+				return m
+			}
+			var okb int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lhb, m, z)
+			if okb < 0 {
+				return -1
+			}
+			if okb == 1 {
+				return m
+			}
+		}
+		m -= 1
+	}
+	return -1
+}
+
+func expandClist(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, d int32, prop int32, count int32) int32 {
+	// A COMMA LIST OF PAIRS -- `[ <'A'> <'B'>? ]#` -- with each
+	// longhand taking the comma-joined list of its own halves.
+	//
+	// TWO PASSES, and the first one decides whether there is a second.
+	// Every item is split and the splits are counted; what matters is
+	// whether the OPTIONAL half is present in all of them, in none,
+	// or in some:
+	//
+	//   NONE -- the first longhand takes the whole value unchanged,
+	//   commas and all, and the second takes the empty range, which
+	//   is `initial`. Nothing is copied and nothing is synthesised:
+	//   a coordinated value list that is shorter than its fellows is
+	//   repeated to match, so one `initial` says what a list of them
+	//   would.
+	//
+	//   ALL -- each longhand gets a copied run per item with a copied
+	//   COMMA between, which is D539's mechanism and needs no text
+	//   that is not already in the sheet: a list with two items has a
+	//   comma in it by definition.
+	//
+	//   SOME -- left alone. An item that omits its second half needs
+	//   that half's INITIAL VALUE at that position in the list, and
+	//   the text of it may be nowhere in the sheet. That is D539's
+	//   open problem and this shape does not pretend to solve it; a
+	//   shorthand left unexpanded is a missing style, not a wrong
+	//   one.
+	var lha int32 = propname.LonghandAt(prop, 0)
+	var lhb int32 = propname.LonghandAt(prop, 1)
+	var items int32 = 0
+	var withb int32 = 0
+	var comma int32 = -1
+	var i int32 = 0
+	for i < count {
+		var z int32 = itemEnd(vals, toks, i, count)
+		if z <= i {
+			return -1
+		}
+		var m int32 = clistSplit(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lha, lhb, i, z)
+		if m < 0 {
+			return -1
+		}
+		if m < z {
+			withb += 1
+		}
+		items += 1
+		if z < count {
+			comma = z
+		}
+		i = z + 1
+	}
+	if items == 0 {
+		return -1
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	if withb == 0 {
+		var none int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+		sheet.InsertDecl(rules, decls, d, name, none, none, imp, lhb)
+		var vs int32 = values.ValueStart(vals, 0)
+		var ve int32 = values.ValueEnd(vals, count-1)
+		var head int32 = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lha)
+		sheet.DropDecl(rules, decls, d)
+		return head
+	}
+	if withb != items {
+		return -1
+	}
+	var bstart int32 = port.CellsLen(toks)
+	var j int32 = 0
+	var first int32 = 1
+	for j < count {
+		var z int32 = itemEnd(vals, toks, j, count)
+		var m int32 = clistSplit(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lha, lhb, j, z)
+		if first == 0 {
+			copyTokens(toks, values.ValueStart(vals, comma), values.ValueEnd(vals, comma))
+		}
+		first = 0
+		copyTokens(toks, values.ValueStart(vals, m), values.ValueEnd(vals, z-1))
+		j = z + 1
+	}
+	var bend int32 = port.CellsLen(toks)
+	var astart int32 = port.CellsLen(toks)
+	var q int32 = 0
+	var lead int32 = 1
+	for q < count {
+		var y int32 = itemEnd(vals, toks, q, count)
+		var m int32 = clistSplit(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lha, lhb, q, y)
+		if lead == 0 {
+			copyTokens(toks, values.ValueStart(vals, comma), values.ValueEnd(vals, comma))
+		}
+		lead = 0
+		copyTokens(toks, values.ValueStart(vals, q), values.ValueEnd(vals, m-1))
+		q = y + 1
+	}
+	var aend int32 = port.CellsLen(toks)
+	sheet.InsertDecl(rules, decls, d, name, bstart, bend, imp, lhb)
+	var top int32 = sheet.InsertDecl(rules, decls, d, name, astart, aend, imp, lha)
+	sheet.DropDecl(rules, decls, d)
+	return top
+}
+
 func bareIdent(vals *port.Cells, toks *port.Cells, b []byte, p int32, q int32) int32 {
 	// Is this run of components a bare `<custom-ident>` -- one ident
 	// token that is not `auto`?
@@ -871,6 +1037,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	}
 	if shape == propname.ShGridLines() {
 		return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count)
+	}
+	if shape == propname.ShClist() {
+		return expandClist(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, d, prop, count)
 	}
 	if shape == propname.ShReps() {
 		return expandReps(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)

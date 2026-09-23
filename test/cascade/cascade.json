@@ -2411,6 +2411,150 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "an activation range with one value and no end",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger-activation-range: normal }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-activation-range-start": "normal",
+    "timeline-trigger-activation-range-end": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an activation range list with no ends at all",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger-activation-range: normal, cover }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-activation-range-start": "normal, cover",
+    "timeline-trigger-activation-range-end": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an activation range where the first half takes both components",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger-activation-range: cover 10% }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-activation-range-start": "cover 10%",
+    "timeline-trigger-activation-range-end": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an activation range where the first half gives one back",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger-activation-range: cover exit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-activation-range-start": "cover",
+    "timeline-trigger-activation-range-end": "exit"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an active range where the first half gives one back",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger-active-range: cover exit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-active-range-start": "cover",
+    "timeline-trigger-active-range-end": "exit"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a longhand after an activation range still wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger-activation-range: cover exit; timeline-trigger-activation-range-end: entry }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-activation-range-start": "cover",
+    "timeline-trigger-activation-range-end": "entry"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an activation range list where every item has both halves",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger-activation-range: cover exit, contain entry }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-activation-range-start": "cover , contain",
+    "timeline-trigger-activation-range-end": "exit, entry"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an activation range list where only some items have a second half",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger-activation-range: normal, cover exit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-activation-range-start": "",
+    "timeline-trigger-activation-range-end": ""
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

@@ -38,11 +38,11 @@
                                 insert-decl drop-decl]]
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
                                    sh-pair sh-any sh-slash-box sh-slash-refs
-                                   sh-grid-lines sh-all sh-reps
+                                   sh-grid-lines sh-all sh-reps sh-clist
                                    slash-slot-of must-mask-of
                                    row-list-style row-list-style-image]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
-            [nome.csstokens :refer [ct-delim ct-ident name-cp name-next]]
+            [nome.csstokens :refer [ct-delim ct-comma ct-ident name-cp name-next]]
             [nome.values :refer [values-of value-start value-end match-node
                                  math-context]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -59,6 +59,7 @@
 (declarefn split-reps)
 (declarefn expand-reps)
 (declarefn reps-shape)
+(declarefn expand-clist)
 
 ;; ------------------------------------------------------------- the spread
 ;;
@@ -614,6 +615,175 @@
       (drop-decl rules decls d)
       (return head))))
 
+(defn ^I32 is-comma [^Cells vals ^Cells toks ^I32 p]
+  (comment "Is component `p` the list separator? A comma has a kind of its")
+  (comment "own, so unlike `is-slash` there is no character to read.")
+  (if (== (cells-at toks (value-start vals p)) (ct-comma))
+    (return 1))
+  (return 0))
+
+(defn ^I32 item-end [^Cells vals ^Cells toks ^I32 from ^I32 count]
+  (comment "Where the list item starting at `from` ends -- the next comma,")
+  (comment "or the end of the value.")
+  (let [^:mut ^I32 i from]
+    (while (< i count)
+      (do (if (== (is-comma vals toks i) 1)
+            (return i))
+          (set i (+ i 1)))))
+  (return count))
+
+(defn ^I32 clist-split [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
+                        ^I32 n ^Blob b ^Cells toks ^:mut ^Cells flags
+                        ^:mut ^Cells mprog ^:mut ^Cells mops
+                        ^:mut ^Cells mstack ^Cells mctx
+                        ^I32 lha ^I32 lhb ^I32 a ^I32 z]
+  (comment "Where the FIRST longhand's value ends inside the item `a` to")
+  (comment "`z` -- `z` itself when the second is absent, and -1 when the")
+  (comment "item does not parse as the pair at all.")
+  (comment "")
+  (comment "GREEDY, FROM THE LONGEST, AND NOT A COUNT. `solve` counts the")
+  (comment "readings of a `||` and refuses when there is more than one,")
+  (comment "because `||` states no order and the spec does not say which")
+  (comment "reading to take. A SEQUENCE IS THE OPPOSITE CASE: `<'A'> <'B'>?`")
+  (comment "is matched left to right, the first operand taking as much as")
+  (comment "it can and giving back only when what is left cannot be the")
+  (comment "second. So `cover 10%` is ONE value of the first longhand --")
+  (comment "`<timeline-range-name> <length-percentage>?` swallows both --")
+  (comment "and not one each, even though both readings exist. Counting")
+  (comment "and refusing here would leave the COMMON form unexpanded.")
+  (comment "")
+  (comment "`cover exit` is the other way: the first longhand cannot take")
+  (comment "`exit` as a length, so it gives it back and the second takes")
+  (comment "it.")
+  (let [^:mut ^I32 m z]
+    (while (> m a)
+      (do (let [^I32 oka (fits work accs vals n b toks flags mprog mops
+                               mstack mctx lha a m)]
+            (if (< oka 0)
+              (return -1))
+            (if (== oka 1)
+              (do (if (== m z)
+                    (return m))
+                  (let [^I32 okb (fits work accs vals n b toks flags mprog
+                                       mops mstack mctx lhb m z)]
+                    (if (< okb 0)
+                      (return -1))
+                    (if (== okb 1)
+                      (return m))))))
+          (set m (- m 1))))
+    (return -1)))
+
+(defn ^I32 expand-clist [^:mut ^Cells rules ^:mut ^Cells decls ^Cells vals
+                         ^:mut ^Cells toks ^Blob b ^:mut ^Cells work
+                         ^:mut ^Cells accs ^:mut ^Cells flags
+                         ^:mut ^Cells mprog ^:mut ^Cells mops
+                         ^:mut ^Cells mstack ^Cells mctx
+                         ^I32 d ^I32 prop ^I32 count]
+  (comment "A COMMA LIST OF PAIRS -- `[ <'A'> <'B'>? ]#` -- with each")
+  (comment "longhand taking the comma-joined list of its own halves.")
+  (comment "")
+  (comment "TWO PASSES, and the first one decides whether there is a second.")
+  (comment "Every item is split and the splits are counted; what matters is")
+  (comment "whether the OPTIONAL half is present in all of them, in none,")
+  (comment "or in some:")
+  (comment "")
+  (comment "  NONE -- the first longhand takes the whole value unchanged,")
+  (comment "  commas and all, and the second takes the empty range, which")
+  (comment "  is `initial`. Nothing is copied and nothing is synthesised:")
+  (comment "  a coordinated value list that is shorter than its fellows is")
+  (comment "  repeated to match, so one `initial` says what a list of them")
+  (comment "  would.")
+  (comment "")
+  (comment "  ALL -- each longhand gets a copied run per item with a copied")
+  (comment "  COMMA between, which is D539's mechanism and needs no text")
+  (comment "  that is not already in the sheet: a list with two items has a")
+  (comment "  comma in it by definition.")
+  (comment "")
+  (comment "  SOME -- left alone. An item that omits its second half needs")
+  (comment "  that half's INITIAL VALUE at that position in the list, and")
+  (comment "  the text of it may be nowhere in the sheet. That is D539's")
+  (comment "  open problem and this shape does not pretend to solve it; a")
+  (comment "  shorthand left unexpanded is a missing style, not a wrong")
+  (comment "  one.")
+  (let [^I32 lha (longhand-at prop 0)
+        ^I32 lhb (longhand-at prop 1)
+        ^:mut ^I32 items 0
+        ^:mut ^I32 withb 0
+        ^:mut ^I32 comma -1
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 z (item-end vals toks i count)]
+            (if (<= z i)
+              (return -1))
+            (let [^I32 m (clist-split work accs vals count b toks flags mprog
+                                      mops mstack mctx lha lhb i z)]
+              (if (< m 0)
+                (return -1))
+              (if (< m z)
+                (set withb (+ withb 1))))
+            (set items (+ items 1))
+            (if (< z count)
+              (set comma z))
+            (set i (+ z 1)))))
+    (if (== items 0)
+      (return -1))
+    (let [^I32 name (decl-at decls d (df-name))
+          ^I32 imp (decl-at decls d (df-important))]
+      (if (== withb 0)
+        (do (let [^I32 none (decl-at decls d (df-value))]
+              (insert-decl rules decls d name none none imp lhb))
+            (let [^I32 vs (value-start vals 0)
+                  ^I32 ve (value-end vals (- count 1))
+                  ^I32 head (insert-decl rules decls d name vs ve imp lha)]
+              (drop-decl rules decls d)
+              (return head))))
+      (if (!= withb items)
+        (return -1))
+      ;; BOTH LISTS ARE BUILT BEFORE EITHER IS INSERTED, because a copy
+      ;; appends to the arena and the second walk must read the ORIGINAL
+      ;; items rather than the first longhand's copies of them.
+      (let [^I32 bstart (cells-len toks)]
+        (let [^:mut ^I32 j 0
+              ^:mut ^I32 first 1]
+          (while (< j count)
+            (do (let [^I32 z (item-end vals toks j count)]
+                  (let [^I32 m (clist-split work accs vals count b toks flags
+                                            mprog mops mstack mctx lha lhb
+                                            j z)]
+                    (if (== first 0)
+                      (copy-tokens toks (value-start vals comma)
+                                   (value-end vals comma)))
+                    (set first 0)
+                    (copy-tokens toks (value-start vals m)
+                                 (value-end vals (- z 1))))
+                  (set j (+ z 1))))))
+        (let [^I32 bend (cells-len toks)
+              ^I32 astart (cells-len toks)]
+          (let [^:mut ^I32 q 0
+                ^:mut ^I32 lead 1]
+            (while (< q count)
+              (do (let [^I32 y (item-end vals toks q count)]
+                    (let [^I32 m (clist-split work accs vals count b toks
+                                              flags mprog mops mstack mctx
+                                              lha lhb q y)]
+                      (if (== lead 0)
+                        (copy-tokens toks (value-start vals comma)
+                                     (value-end vals comma)))
+                      (set lead 0)
+                      (copy-tokens toks (value-start vals q)
+                                   (value-end vals (- m 1))))
+                    (set q (+ y 1))))))
+          (let [^I32 aend (cells-len toks)]
+            (insert-decl rules decls d name bstart bend imp lhb)
+            ;; `top` rather than `head`: C# refuses a local whose name is
+            ;; used by one in an enclosing scope, and the branch above has
+            ;; its own. Go and Java allow it, so `bb cascade` is green and
+            ;; `bb limits` is not -- which is what `bb limits` is for.
+            (let [^I32 top (insert-decl rules decls d name astart aend imp
+                                        lha)]
+              (drop-decl rules decls d)
+              (return top))))))))
+
 (defn ^I32 bare-ident [^Cells vals ^Cells toks ^Blob b ^I32 p ^I32 q]
   (comment "Is this run of components a bare `<custom-ident>` -- one ident")
   (comment "token that is not `auto`?")
@@ -881,6 +1051,9 @@
           (if (== shape (sh-grid-lines))
             (return (expand-grid-lines rules decls vals toks b got d prop
                                        n count)))
+          (if (== shape (sh-clist))
+            (return (expand-clist rules decls vals toks b work accs flags
+                                  mprog mops mstack mctx d prop count)))
           (if (== shape (sh-reps))
             (return (expand-reps rules decls vals toks b work accs flags
                                  mprog mops mstack mctx got d prop n count)))
