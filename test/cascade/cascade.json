@@ -1926,6 +1926,270 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "corner-shape, four values, clockwise from the top left",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-shape: round bevel scoop notch }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-left-shape": "round",
+    "corner-top-right-shape": "bevel",
+    "corner-bottom-right-shape": "scoop",
+    "corner-bottom-left-shape": "notch"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-shape, three values, the fourth copying the second",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-shape: round bevel scoop }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-left-shape": "round",
+    "corner-top-right-shape": "bevel",
+    "corner-bottom-right-shape": "scoop",
+    "corner-bottom-left-shape": "bevel"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-shape, two values, the diagonals",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-shape: round bevel }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-left-shape": "round",
+    "corner-top-right-shape": "bevel",
+    "corner-bottom-right-shape": "round",
+    "corner-bottom-left-shape": "bevel"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-shape, one value, every corner",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-shape: squircle }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-left-shape": "squircle",
+    "corner-top-right-shape": "squircle",
+    "corner-bottom-right-shape": "squircle",
+    "corner-bottom-left-shape": "squircle"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-shape with five values is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-shape: round bevel scoop notch round }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-left-shape": "",
+    "corner-top-right-shape": "",
+    "corner-bottom-right-shape": "",
+    "corner-bottom-left-shape": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-shape, a function is one value",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-shape: superellipse(2) bevel }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-left-shape": "superellipse(2)",
+    "corner-top-right-shape": "bevel",
+    "corner-bottom-right-shape": "superellipse(2)",
+    "corner-bottom-left-shape": "bevel"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-top-shape, two values, left then right",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-top-shape: round bevel }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-left-shape": "round",
+    "corner-top-right-shape": "bevel"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-bottom-shape, two values, left then right",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-bottom-shape: scoop notch }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-bottom-left-shape": "scoop",
+    "corner-bottom-right-shape": "notch"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-left-shape, two values, top then bottom",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-left-shape: round bevel }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-left-shape": "round",
+    "corner-bottom-left-shape": "bevel"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-right-shape, two values, top then bottom",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-right-shape: scoop notch }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-right-shape": "scoop",
+    "corner-bottom-right-shape": "notch"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-right-shape, one value, both corners",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-right-shape: round }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-right-shape": "round",
+    "corner-bottom-right-shape": "round"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "corner-top-shape with three values is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-top-shape: round bevel scoop }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-left-shape": "",
+    "corner-top-right-shape": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a longhand after corner-shape still wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { corner-shape: round; corner-bottom-right-shape: notch }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "corner-top-left-shape": "round",
+    "corner-bottom-right-shape": "notch"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "contain-intrinsic-size is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { contain-intrinsic-size: auto 100px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "contain-intrinsic-width": "",
+    "contain-intrinsic-height": ""
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

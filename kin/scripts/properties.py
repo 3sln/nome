@@ -19,10 +19,21 @@ because the spec renamed it, and a shorthand whose longhand is missing is a
 shorthand that cannot be expanded.
 """
 import json
+import os
 import re
 import sys
 
 raw = json.load(open(sys.argv[1]))
+# mdn's value-type definitions, read from beside the properties so a
+# `{1,n}` operand that names a type can be asked whether it is one
+# component. A missing file leaves every type a terminal, which is what
+# `one_component` already assumes for the ones mdn does not define.
+try:
+    SYNTAXES = {k: (v.get("syntax") or "") for k, v in json.load(
+        open(os.path.join(os.path.dirname(sys.argv[1]),
+                          "syntaxes.json"))).items()}
+except FileNotFoundError:
+    SYNTAXES = {}
 
 
 def named_operands(name):
@@ -142,8 +153,174 @@ def syntax_of(name, depth=0):
     return syn
 
 
+# THE PHYSICAL ORDERS, stated once. CSS writes an edge list clockwise from
+# the top and a corner list clockwise from the top-left, and where a
+# shorthand covers ONE axis it writes it left to right or top to bottom.
+# Those are the same conventions `SIDES` and `CORNERS` already are, and
+# naming them here is what lets a `{1,2}` or `{1,4}` over a TYPE find its
+# order without the spec's prose being retyped per property.
+AXES = [("left", "right"), ("top", "bottom"), ("width", "height")]
+
+
+def top_split(syn, sep):
+    """`syn` split on `sep` at bracket/paren depth 0."""
+    out, depth, last = [], 0, 0
+    i = 0
+    while i < len(syn):
+        ch = syn[i]
+        if ch in "[(":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        elif depth == 0 and syn.startswith(sep, i):
+            out.append(syn[last:i])
+            i += len(sep)
+            last = i
+            continue
+        i += 1
+    out.append(syn[last:])
+    return out
+
+
+def one_component(syn, depth=0):
+    """Is every value this syntax can produce ONE top-level component?
+
+    THE QUESTION THE BOX AND PAIR SHAPES ACTUALLY ASK. `values-of` splits
+    a value by counting top-level tokens, so a `{1,4}` or `{1,2}` can only
+    be spread that way when each repetition is exactly one of them.
+    `scroll-padding`'s `[ auto | <length-percentage> ]` is -- every
+    alternative is a keyword, a dimension or a `calc()` block, and a
+    block is one component. `contain-intrinsic-size`'s
+    `[ auto? [ none | <length> ] ]` is NOT: `auto 100px` is one
+    repetition and two tokens, so spreading it by token count would read
+    `contain-intrinsic-size: auto 100px` as width `auto`, height `100px`
+    when both axes are `auto 100px`.
+
+    The three `scroll-padding*` shorthands pass today, so this changes no
+    row; it is here because the rule they pass was never stated, and a
+    later data file with a group like `contain-intrinsic-size`'s would
+    have been spread silently and wrongly. See D545.
+    """
+    if depth > 4:
+        return False
+    for alt in top_split(syn, "|"):
+        a = alt.strip()
+        while a.startswith("[") and a.endswith("]") and len(top_split(a[1:-1], "|")) >= 1:
+            inner = a[1:-1].strip()
+            if top_split(inner, "]") != [inner]:
+                break
+            a = inner
+        if not a:
+            return False
+        # A multiplier, a juxtaposition or a combinator can all put two
+        # components where one was asked for.
+        if re.search(r"[?*+#{]|&&|\|\|", a):
+            return False
+        if re.fullmatch(r"[-a-zA-Z0-9]+", a):           # a keyword
+            continue
+        if re.fullmatch(r"<?[-a-zA-Z0-9]+\(\)>?", a):    # a function: one block
+            continue
+        # A PROPERTY REFERENCE is one component exactly when that
+        # property's own value is: `margin`'s `<\'margin-top\'>{1,4}` is a
+        # box because `margin-top` is `<length-percentage> | auto`.
+        m = re.fullmatch(r"<'([-a-zA-Z0-9]+)'>", a)
+        if m:
+            if m.group(1) not in raw:
+                return False
+            if not one_component(syntax_of(m.group(1)), depth + 1):
+                return False
+            continue
+        # A RANGE ANNOTATION says what a number may be, not how many
+        # tokens it is: `<length-percentage [0,\u221e]>` is still one.
+        m = re.fullmatch(r"<([-a-zA-Z0-9]+)(?: \[[^][]*\])?>", a)
+        if not m:
+            return False
+        sub = SYNTAXES.get(m.group(1))
+        # A type with no entry is a TERMINAL -- `<length>`, `<number>`,
+        # `<custom-ident>` -- and every terminal is one token or one
+        # function block.
+        if sub is None:
+            continue
+        if not one_component(sub, depth + 1):
+            return False
+    return True
+
+
+def repeated(syn):
+    """`n` if `syn` is `<X>{1,n}` or `[ … ]{1,n}` over ONE component.
+
+    BRACKET-MATCHED RATHER THAN A REGEX, because the operand may itself
+    hold brackets: `contain-intrinsic-size` is
+    `[ auto? [ none | <length> ] ]{1,2}`, and a pattern for a bracket pair
+    with no brackets inside it does not see that at all. It is then
+    rejected for a second reason -- see `one_component`.
+    """
+    m = re.fullmatch(r"(.*)\{1,([24])\}", syn.strip())
+    if not m:
+        return None
+    body = m.group(1).strip()
+    if body.startswith("[") and body.endswith("]"):
+        depth = 0
+        for i, ch in enumerate(body):
+            if ch == "[":
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+                if depth == 0 and i != len(body) - 1:
+                    return None
+        body = body[1:-1].strip()
+    elif not re.fullmatch(r"<[^<>]+>", body):
+        return None
+    return int(m.group(2)) if one_component(body) else None
+
+
+def corner_box_order(name, kids):
+    """`<X>{1,4}` over the four CORNERS -- `corner-shape`.
+
+    The same 1-to-4 rule as an edge box and the same `spread`; what
+    differs is only which four names it is over. mdn's array for
+    `corner-shape` is top-left, top-right, BOTTOM-LEFT, bottom-right,
+    which is not the clockwise order the value uses -- so deriving it is
+    what makes the third and fourth values land on the right corners.
+    """
+    if repeated(syntax_of(name)) != 4 or len(kids) != 4:
+        return None
+    seen = {}
+    for k in kids:
+        w = words(k)
+        hit = [c for c in CORNERS if c[0] in w and c[1] in w]
+        if len(hit) != 1 or hit[0] in seen:
+            return None
+        seen[hit[0]] = k
+    return [seen[c] for c in CORNERS]
+
+
+def axis_pair_order(name, kids):
+    """`<X>{1,2}` over two longhands that differ on ONE physical axis.
+
+    `corner-top-shape` is its top-left and top-right corners, and
+    `contain-intrinsic-size` its width and height. `pair_order` already
+    covers the LOGICAL axis, start before end; this is the physical one,
+    and the order is the convention rather than each spec's sentence.
+    """
+    if repeated(syntax_of(name)) != 2 or len(kids) != 2:
+        return None
+    a, b = kids
+    wa, wb = words(a), words(b)
+    if len(wa) != len(wb):
+        return None
+    diff = [i for i in range(len(wa)) if wa[i] != wb[i]]
+    if len(diff) != 1:
+        return None
+    x, y = wa[diff[0]], wb[diff[0]]
+    for first, second in AXES:
+        if {x, y} == {first, second}:
+            return [a, b] if x == first else [b, a]
+    return None
+
+
 def box_order(name, kids):
-    if not re.fullmatch(r"(<[^<>]+>|\[[^][]*\])\{1,4\}", syntax_of(name)):
+    if repeated(syntax_of(name)) != 4:
         return None
     if len(kids) != 4:
         return None
@@ -161,7 +338,7 @@ def pair_order(name, kids):
     named = re.fullmatch(r"<'([^']+)'> <'([^']+)'>\?", syn)
     if named and len(kids) == 2 and set(named.groups()) == set(kids):
         return list(named.groups())
-    if not re.fullmatch(r"(<[^<>]+>|\[[^][]*\])\{1,2\}", syn):
+    if repeated(syn) != 2:
         return None
     if len(kids) != 2:
         return None
@@ -218,7 +395,8 @@ def slash_box_order(name, kids):
     would be a different shorthand and this rule should not claim it.
     """
     syn = syntax_of(name)
-    if not re.fullmatch(r"(<[^<>]+>|\[[^][]*\])\{1,4\} \[ / \1\{1,4\} \]\?", syn):
+    m = re.fullmatch(r"(<[^<>]+>|\[[^][]*\])\{1,4\} \[ / \1\{1,4\} \]\?", syn)
+    if not m or repeated(m.group(1) + "{1,4}") != 4:
         return None
     if len(kids) != 4:
         return None
@@ -467,7 +645,13 @@ def shape_of(name):
     o = box_order(name, kids)
     if o:
         return SH_BOX, o
+    o = corner_box_order(name, kids)
+    if o:
+        return SH_BOX, o
     o = pair_order(name, kids)
+    if o:
+        return SH_PAIR, o
+    o = axis_pair_order(name, kids)
     if o:
         return SH_PAIR, o
     o = any_order(name, kids)
@@ -625,9 +809,13 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;   6  `<grid-line>` slots separated by `/`, a missing one taking the
 ;;      slot two before it when that is a bare custom-ident and `auto`
 ;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
-;;   0  no generic rule -- `font`, `grid`, `flex`, `corner-top-shape`
-;;   1  BOX, four longhands, the 1-to-4-value rule, top right bottom left
-;;   2  PAIR, two longhands, one value for both or one each
+;;   0  no generic rule -- `font`, `grid`, `flex`, `transition`
+;;   1  BOX, four longhands, the 1-to-4-value rule, walked clockwise:
+;;      top right bottom left for an edge list, and top-left top-right
+;;      bottom-right bottom-left for a corner one -- `corner-shape`
+;;   2  PAIR, two longhands, one value for both or one each. The two are
+;;      an axis: start then end, left then right, top then bottom, width
+;;      then height
 ;;   3  ANY, `A || B || ...`: the components partition into contiguous runs,
 ;;      one per longhand, in any order, and an omitted longhand takes its
 ;;      initial value. WHICH run is which is decided by the longhands' own

@@ -36,15 +36,19 @@
 ;;   6  `<grid-line>` slots separated by `/`, a missing one taking the
 ;;      slot two before it when that is a bare custom-ident and `auto`
 ;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
-;;   0  no generic rule -- `font`, `grid`, `flex`, `corner-top-shape`
-;;   1  BOX, four longhands, the 1-to-4-value rule, top right bottom left
-;;   2  PAIR, two longhands, one value for both or one each
+;;   0  no generic rule -- `font`, `grid`, `flex`, `transition`
+;;   1  BOX, four longhands, the 1-to-4-value rule, walked clockwise:
+;;      top right bottom left for an edge list, and top-left top-right
+;;      bottom-right bottom-left for a corner one -- `corner-shape`
+;;   2  PAIR, two longhands, one value for both or one each. The two are
+;;      an axis: start then end, left then right, top then bottom, width
+;;      then height
 ;;   3  ANY, `A || B || ...`: the components partition into contiguous runs,
 ;;      one per longhand, in any order, and an omitted longhand takes its
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; 8 properties are box shorthands, 25 are pairs, 18 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots. mdn's own array
+;; 9 properties are box shorthands, 29 are pairs, 18 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.
@@ -611,14 +615,14 @@
          0 592 7 96 0 0 -1 0 2270 22 2 599 0 96 2 2
          -1 0 2292 24 2 599 0 98 2 2 -1 0 2316 24 0 599
          5 100 0 0 -1 0 2340 25 0 604 5 100 0 0 -1 0
-         2365 19 2 609 0 100 2 0 -1 0 2384 20 0 609 5 102
+         2365 19 2 609 0 100 2 2 -1 0 2384 20 0 609 5 102
          0 0 -1 0 2404 22 0 614 5 102 0 0 -1 0 2426 23
          2 619 0 102 2 2 -1 0 2449 25 2 619 0 104 2 2
-         -1 0 2474 17 2 619 0 106 2 0 -1 0 2491 18 2 619
-         0 108 2 0 -1 0 2509 12 2 619 0 110 4 0 -1 0
+         -1 0 2474 17 2 619 0 106 2 2 -1 0 2491 18 2 619
+         0 108 2 2 -1 0 2509 12 2 619 0 110 4 1 -1 0
          2521 22 0 619 5 114 0 0 -1 0 2543 24 0 624 5 114
          0 0 -1 0 2567 21 0 629 5 114 0 0 -1 0 2588 22
-         0 634 5 114 0 0 -1 0 2610 16 2 639 0 114 2 0
+         0 634 5 114 0 0 -1 0 2610 16 2 639 0 114 2 2
          -1 0 2626 17 0 639 4 116 0 0 -1 0 2643 13 0 643
          4 116 0 0 -1 0 2656 11 0 647 4 116 0 0 -1 0
          2667 6 1 651 4 116 0 0 -1 0 2673 2 0 655 1 116
@@ -971,7 +975,7 @@
          79 94 95 53 52 86 85 84 96 85 54 80 97 96 93 97
          86 55 81 109 108 110 124 123 122 126 117 120 134 131 136 137
          146 145 153 152 142 143 152 145 153 152 154 142 155 143 154 155
-         142 143 154 155 177 179 174 175 180 194 199 208 193 191 258 185
+         143 142 154 155 177 179 174 175 180 194 199 208 193 191 258 185
          364 119 228 227 226 216 214 215 219 223 119 364 224 220 222 218
          220 218 224 222 227 228 226 460 362 99 253 241 240 244 243 248
          247 262 261 260 273 272 267 271 266 265 270 269 277 276 275 288
