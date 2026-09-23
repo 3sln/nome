@@ -1085,7 +1085,8 @@ def flat(xs, per=16, ind="         "):
 # derived fact rather than a typed one.
 WELL_KNOWN = ["color", "list-style", "list-style-image",
               "animation", "animation-delay", "animation-duration",
-              "transition", "transition-delay", "transition-duration"]
+              "transition", "transition-delay", "transition-duration",
+              "background", "background-clip"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

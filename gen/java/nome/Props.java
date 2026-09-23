@@ -1749,4 +1749,10 @@ public final class Props {
     public static int propTransitionDuration() {
         return 469;
     }
+    public static int propBackground() {
+        return 22;
+    }
+    public static int propBackgroundClip() {
+        return 25;
+    }
 }

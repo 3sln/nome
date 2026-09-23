@@ -21,7 +21,8 @@
                                 prop-animation-delay
                                 prop-animation-duration prop-transition
                                 prop-transition-delay
-                                prop-transition-duration]]
+                                prop-transition-duration prop-background
+                                prop-background-clip]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot]]))
 
@@ -153,6 +154,11 @@
 (defn ^:pub ^I32 row-transition [] (return (prop-transition)))
 (defn ^:pub ^I32 row-transition-delay [] (return (prop-transition-delay)))
 (defn ^:pub ^I32 row-transition-duration [] (return (prop-transition-duration)))
+;; css-backgrounds' other sentence, and it is css-lists' sentence again: a
+;; single `<box>` in a `background` sets `background-origin` AND
+;; `background-clip`. See D552.
+(defn ^:pub ^I32 row-background [] (return (prop-background)))
+(defn ^:pub ^I32 row-background-clip [] (return (prop-background-clip)))
 
 (defn ^:pub ^I32 sh-none [] (return 0))
 (defn ^:pub ^I32 sh-box [] (return 1))

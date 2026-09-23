@@ -165,6 +165,12 @@ public static class Propname {
     public static int RowTransitionDuration() {
         return Props.PropTransitionDuration();
     }
+    public static int RowBackground() {
+        return Props.PropBackground();
+    }
+    public static int RowBackgroundClip() {
+        return Props.PropBackgroundClip();
+    }
     public static int ShNone() {
         return 0;
     }

@@ -470,9 +470,28 @@ public static class Shorthand {
         Sheet.DropDecl(rules, decls, d);
         return head;
     }
-    internal static int ListStyleRule(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int nk, nome.Port.Cells got) {
-        // THE ONE SENTENCE css-lists HAS THAT THE GRAMMAR DOES NOT, and
-        // the only per-property rule in this file: a value of `none` for
+    internal static int BothOf(int prop) {
+        // The longhand a shorthand's spec says a single shared value ALSO
+        // goes to, or -1.
+        // 
+        // TWO SPECS, ONE SENTENCE. css-lists: a `none` in a `list-style`
+        // sets `list-style-type` AND `list-style-image`. css-backgrounds:
+        // a single `<box>` in a `background` sets `background-origin` AND
+        // `background-clip`. Both are the case where a value matches two
+        // longhands, the generic search finds two readings that differ in
+        // what the OTHER one gets, and the spec says the answer is both.
+        // Naming the SECOND of the pair is all either needs, because the
+        // rule is to rule that one out and then hand it the run back.
+        if (prop == Propname.RowListStyle()) {
+            return Propname.RowListStyleImage();
+        }
+        if (prop == Propname.RowBackground()) {
+            return Propname.RowBackgroundClip();
+        }
+        return -1;
+    }
+    internal static int BothRule(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int nk, int at, nome.Port.Cells got) {
+        // THE SENTENCE A SPEC HAS THAT THE GRAMMAR DOES NOT: a value for
         // `list-style` sets BOTH `list-style-type` and `list-style-image`
         // to `none`. Answers 1 when it settled the expansion.
         // 
@@ -491,17 +510,11 @@ public static class Shorthand {
         // 
         // ONLY WHEN THE GENERIC SEARCH WAS AMBIGUOUS. `list-style:
         // url(x) none` has one reading and never reaches here.
-        if (prop != Propname.RowListStyle()) {
+        int row = BothOf(prop);
+        if (row < 0) {
             return 0;
         }
-        int img = -1;
-        int k = 0;
-        while (k < nk) {
-            if (Propname.LonghandAt(prop, k) == Propname.RowListStyleImage()) {
-                img = k;
-            }
-            k += 1;
-        }
+        int img = SlotOf(prop, row);
         if (img < 0) {
             return 0;
         }
@@ -510,7 +523,7 @@ public static class Shorthand {
             nome.Port.CellsSet(got, i, -1);
             i += 1;
         }
-        if (Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, BitOf(img), got) != 1) {
+        if (Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, BitOf(img), got) != 1) {
             return 0;
         }
         int lh = Propname.LonghandAt(prop, img);
@@ -541,7 +554,7 @@ public static class Shorthand {
             i += 1;
         }
         if (Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1) {
-            if (ListStyleRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got) != 1) {
+            if (BothRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, got) != 1) {
                 return -1;
             }
         }
@@ -863,7 +876,9 @@ public static class Shorthand {
             i += 1;
         }
         if (Solve(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, 0, got) != 1) {
-            return -1;
+            if (BothRule(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, got) != 1) {
+                return -1;
+            }
         }
         int m = 0;
         int k = 0;

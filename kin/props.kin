@@ -38,7 +38,7 @@
 ;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
 ;;   7  ALL, one value to every longhand -- `marker`. Claimed only when
 ;;      every longhand's syntax IS the shorthand's
-;;   8  REPS, a `(1, 'transition-duration')` whose repetition is more than one component, so
+;;   8  REPS, a `(1, 'background-clip')` whose repetition is more than one component, so
 ;;      the repetitions are found by the grammar and the 1-to-n rule
 ;;      runs over THEM -- `contain-intrinsic-size`
 ;;   9  CLIST, `[ <'A'> <'B'>? ]#`, each longhand taking the
@@ -1011,3 +1011,5 @@
 (defn ^:pub ^I32 prop-transition [] (return 466))
 (defn ^:pub ^I32 prop-transition-delay [] (return 468))
 (defn ^:pub ^I32 prop-transition-duration [] (return 469))
+(defn ^:pub ^I32 prop-background [] (return 22))
+(defn ^:pub ^I32 prop-background-clip [] (return 25))

@@ -1131,3 +1131,9 @@ pub fn prop_transition_delay() -> i32 {
 pub fn prop_transition_duration() -> i32 {
     return 469;
 }
+pub fn prop_background() -> i32 {
+    return 22;
+}
+pub fn prop_background_clip() -> i32 {
+    return 25;
+}

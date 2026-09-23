@@ -1145,3 +1145,11 @@ func PropTransitionDelay() int32 {
 func PropTransitionDuration() int32 {
 	return 469
 }
+
+func PropBackground() int32 {
+	return 22
+}
+
+func PropBackgroundClip() int32 {
+	return 25
+}

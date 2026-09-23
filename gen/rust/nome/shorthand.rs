@@ -472,9 +472,28 @@ pub(crate) fn spread_empty(mut rules: &mut crate::port::Cells, mut decls: &mut c
     drop_decl(rules, decls, d);
     return head;
 }
-pub(crate) fn list_style_rule(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, prop: i32, nk: i32, mut got: &mut crate::port::Cells) -> i32 {
-    // THE ONE SENTENCE css-lists HAS THAT THE GRAMMAR DOES NOT, and
-    // the only per-property rule in this file: a value of `none` for
+pub(crate) fn both_of(prop: i32) -> i32 {
+    // The longhand a shorthand's spec says a single shared value ALSO
+    // goes to, or -1.
+    // 
+    // TWO SPECS, ONE SENTENCE. css-lists: a `none` in a `list-style`
+    // sets `list-style-type` AND `list-style-image`. css-backgrounds:
+    // a single `<box>` in a `background` sets `background-origin` AND
+    // `background-clip`. Both are the case where a value matches two
+    // longhands, the generic search finds two readings that differ in
+    // what the OTHER one gets, and the spec says the answer is both.
+    // Naming the SECOND of the pair is all either needs, because the
+    // rule is to rule that one out and then hand it the run back.
+    if prop == row_list_style() {
+        return row_list_style_image();
+    }
+    if prop == row_background() {
+        return row_background_clip();
+    }
+    return -1;
+}
+pub(crate) fn both_rule(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, prop: i32, nk: i32, at: i32, mut got: &mut crate::port::Cells) -> i32 {
+    // THE SENTENCE A SPEC HAS THAT THE GRAMMAR DOES NOT: a value for
     // `list-style` sets BOTH `list-style-type` and `list-style-image`
     // to `none`. Answers 1 when it settled the expansion.
     // 
@@ -493,17 +512,11 @@ pub(crate) fn list_style_rule(mut work: &mut crate::port::Cells, mut accs: &mut 
     // 
     // ONLY WHEN THE GENERIC SEARCH WAS AMBIGUOUS. `list-style:
     // url(x) none` has one reading and never reaches here.
-    if prop != row_list_style() {
+    let row: i32 = both_of(prop);
+    if row < 0 {
         return 0;
     }
-    let mut img: i32 = -1;
-    let mut k: i32 = 0;
-    while k < nk {
-        if longhand_at(prop, k) == row_list_style_image() {
-            img = k;
-        }
-        k += 1;
-    }
+    let img: i32 = slot_of(prop, row);
     if img < 0 {
         return 0;
     }
@@ -512,7 +525,7 @@ pub(crate) fn list_style_rule(mut work: &mut crate::port::Cells, mut accs: &mut 
         crate::port::cells_set(got, i, -1);
         i += 1;
     }
-    if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, bit_of(img), got) != 1 {
+    if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, bit_of(img), got) != 1 {
         return 0;
     }
     let lh: i32 = longhand_at(prop, img);
@@ -543,7 +556,7 @@ pub(crate) fn expand_any(mut rules: &mut crate::port::Cells, mut decls: &mut cra
         i += 1;
     }
     if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1 {
-        if list_style_rule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got) != 1 {
+        if both_rule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, got) != 1 {
             return -1;
         }
     }
@@ -865,7 +878,9 @@ pub(crate) fn layer_mask(mut work: &mut crate::port::Cells, mut accs: &mut crate
         i += 1;
     }
     if solve(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, 0, got) != 1 {
-        return -1;
+        if both_rule(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, got) != 1 {
+            return -1;
+        }
     }
     let mut m: i32 = 0;
     let mut k: i32 = 0;

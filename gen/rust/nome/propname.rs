@@ -164,6 +164,12 @@ pub fn row_transition_delay() -> i32 {
 pub fn row_transition_duration() -> i32 {
     return prop_transition_duration();
 }
+pub fn row_background() -> i32 {
+    return prop_background();
+}
+pub fn row_background_clip() -> i32 {
+    return prop_background_clip();
+}
 pub fn sh_none() -> i32 {
     return 0;
 }

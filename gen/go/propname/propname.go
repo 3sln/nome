@@ -199,6 +199,14 @@ func RowTransitionDuration() int32 {
 	return props.PropTransitionDuration()
 }
 
+func RowBackground() int32 {
+	return props.PropBackground()
+}
+
+func RowBackgroundClip() int32 {
+	return props.PropBackgroundClip()
+}
+
 func ShNone() int32 {
 	return 0
 }

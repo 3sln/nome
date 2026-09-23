@@ -3011,7 +3011,7 @@
    "vh": 38400
   },
   {
-   "name": "background with one box value is left alone too",
+   "name": "background, one box value sets both origin and clip",
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
@@ -3022,8 +3022,8 @@
    ],
    "on": "p",
    "want": {
-    "background-origin": "",
-    "background-clip": ""
+    "background-origin": "padding-box",
+    "background-clip": "padding-box"
    },
    "vw": 51200,
    "vh": 38400
@@ -3042,6 +3042,116 @@
    "want": {
     "background-size": "",
     "background-image": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background, a box beside an image still sets both",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: url(x.png) content-box }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-image": "url(x.png)",
+    "background-origin": "content-box",
+    "background-clip": "content-box"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background, a clip-only keyword goes to the clip alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: text }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-clip": "text",
+    "background-origin": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "list-style, none sets both the type and the image",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { list-style: none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "list-style-type": "none",
+    "list-style-image": "none",
+    "list-style-position": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "list-style, a type only both could not have taken",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { list-style: disc }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "list-style-type": "disc",
+    "list-style-image": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "list-style, an image and a type has one reading",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { list-style: url(x.png) none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "list-style-image": "url(x.png)",
+    "list-style-type": "none"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "list-style with a bare position is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { list-style: inside }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "list-style-position": "",
+    "list-style-type": ""
    },
    "vw": 51200,
    "vh": 38400

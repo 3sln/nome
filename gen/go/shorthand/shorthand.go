@@ -489,9 +489,29 @@ func spreadEmpty(rules *port.Cells, decls *port.Cells, d int32, prop int32, n in
 	return head
 }
 
-func listStyleRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, got *port.Cells) int32 {
-	// THE ONE SENTENCE css-lists HAS THAT THE GRAMMAR DOES NOT, and
-	// the only per-property rule in this file: a value of `none` for
+func bothOf(prop int32) int32 {
+	// The longhand a shorthand's spec says a single shared value ALSO
+	// goes to, or -1.
+	//
+	// TWO SPECS, ONE SENTENCE. css-lists: a `none` in a `list-style`
+	// sets `list-style-type` AND `list-style-image`. css-backgrounds:
+	// a single `<box>` in a `background` sets `background-origin` AND
+	// `background-clip`. Both are the case where a value matches two
+	// longhands, the generic search finds two readings that differ in
+	// what the OTHER one gets, and the spec says the answer is both.
+	// Naming the SECOND of the pair is all either needs, because the
+	// rule is to rule that one out and then hand it the run back.
+	if prop == propname.RowListStyle() {
+		return propname.RowListStyleImage()
+	}
+	if prop == propname.RowBackground() {
+		return propname.RowBackgroundClip()
+	}
+	return -1
+}
+
+func bothRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, at int32, got *port.Cells) int32 {
+	// THE SENTENCE A SPEC HAS THAT THE GRAMMAR DOES NOT: a value for
 	// `list-style` sets BOTH `list-style-type` and `list-style-image`
 	// to `none`. Answers 1 when it settled the expansion.
 	//
@@ -510,17 +530,11 @@ func listStyleRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32
 	//
 	// ONLY WHEN THE GENERIC SEARCH WAS AMBIGUOUS. `list-style:
 	// url(x) none` has one reading and never reaches here.
-	if prop != propname.RowListStyle() {
+	var row int32 = bothOf(prop)
+	if row < 0 {
 		return 0
 	}
-	var img int32 = -1
-	var k int32 = 0
-	for k < nk {
-		if propname.LonghandAt(prop, k) == propname.RowListStyleImage() {
-			img = k
-		}
-		k += 1
-	}
+	var img int32 = slotOf(prop, row)
 	if img < 0 {
 		return 0
 	}
@@ -529,7 +543,7 @@ func listStyleRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32
 		port.CellsSet(got, i, -1)
 		i += 1
 	}
-	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, bitOf(img), got) != 1 {
+	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, bitOf(img), got) != 1 {
 		return 0
 	}
 	var lh int32 = propname.LonghandAt(prop, img)
@@ -561,7 +575,7 @@ func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *por
 		i += 1
 	}
 	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1 {
-		if listStyleRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got) != 1 {
+		if bothRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, got) != 1 {
 			return -1
 		}
 	}
@@ -892,7 +906,9 @@ func layerMask(work *port.Cells, accs *port.Cells, vals *port.Cells, b []byte, t
 		i += 1
 	}
 	if solve(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, 0, got) != 1 {
-		return -1
+		if bothRule(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, got) != 1 {
+			return -1
+		}
 	}
 	var m int32 = 0
 	var k int32 = 0
