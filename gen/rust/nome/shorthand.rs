@@ -52,20 +52,22 @@ pub(crate) fn spread(shape: i32, count: i32, k: i32) -> i32 {
     return -1;
 }
 pub(crate) fn bit_of(k: i32) -> i32 {
-    // One bit per longhand. There are at most five.
-    if k == 0 {
-        return 1;
+    // One bit per longhand.
+    // 
+    // THIS WAS FIVE CASES AND A FALLTHROUGH TO 16, written when `||`
+    // was the only shape that needed a mask and five was the most
+    // longhands one had. `font` has SEVEN, and the fallthrough gave
+    // bits 4, 5 and 6 the same value -- so a mask excluding the
+    // family also excluded the size, `solve` had nothing to hand the
+    // components to, and every `font` was left alone. A table of
+    // cases is a bound nobody restates when the bound moves.
+    let mut m: i32 = 1;
+    let mut i: i32 = 0;
+    while i < k {
+        m *= 2;
+        i += 1;
     }
-    if k == 1 {
-        return 2;
-    }
-    if k == 2 {
-        return 4;
-    }
-    if k == 3 {
-        return 8;
-    }
-    return 16;
+    return m;
 }
 pub(crate) fn fits(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, lh: i32, at: i32, want: i32) -> i32 {
     // Can longhand `lh`'s own grammar consume components `at` up to
@@ -561,34 +563,65 @@ pub(crate) fn expand_grid_lines(mut rules: &mut crate::port::Cells, mut decls: &
     drop_decl(rules, decls, d);
     return head;
 }
+pub(crate) fn bits_outside(lo: i32, hi: i32, nk: i32) -> i32 {
+    // Every longhand NOT in [lo, hi), as a `used` mask -- which is
+    // how `solve` is told to consider a subset without growing a
+    // parameter for it.
+    let mut m: i32 = 0;
+    let mut k: i32 = 0;
+    while k < nk {
+        if k < lo {
+            m |= bit_of(k);
+        }
+        if k >= hi {
+            m |= bit_of(k);
+        }
+        k += 1;
+    }
+    return m;
+}
+pub(crate) fn all_must(got: &mut crate::port::Cells, must: i32, nk: i32) -> i32 {
+    // Did every longhand the grammar requires get a value?
+    // 
+    // THIS IS THE ONE CHECK A SOLVER CANNOT MAKE FOR ITSELF. An
+    // ambiguous value refuses itself -- two readings and `solve`
+    // answers neither -- but an unambiguous WRONG one does not:
+    // `font: caption` reads uniquely as `font-family: caption`,
+    // because `caption` is a perfectly good `<family-name>`. What
+    // makes it wrong is that `font`'s other branch is
+    // `<system-family-name>` and this branch requires a size.
+    let mut k: i32 = 0;
+    while k < nk {
+        if (must & bit_of(k)) != 0 {
+            if crate::port::cells_at(got, k * 2) < 0 {
+                return 0;
+            }
+        }
+        k += 1;
+    }
+    return 1;
+}
 pub(crate) fn expand_slash_refs(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, mut got: &mut crate::port::Cells, d: i32, prop: i32, nk: i32, n: i32) -> i32 {
-    // `<refs...> [ / <'one'> ]?` -- `container`, `columns`, `offset`.
+    // `<refs...> [ / <'X'> ]? <refs...>` -- a HEAD, a slash SLOT, and
+    // a REST. `container`, `columns`, `offset` and `font`.
     // 
     // THE HEAD IS THE `||` PROBLEM AGAIN, so it is the `||` solver:
     // which contiguous run of components does each longhand's own
     // grammar accept, counted, and refused when there is more than
-    // one reading. What this shorthand's grammar adds is the SPLIT
-    // and the ORDER -- and `solve` takes the bounds it needs already,
-    // so restricting it to the head is passing a smaller `n` and a
-    // smaller longhand count rather than a mask.
+    // one reading. What this shorthand's grammar adds is the SPLIT,
+    // the ORDER, and which longhands live on each side of it.
     // 
-    // THE TAIL IS THE WHOLE SEGMENT AND THE LAST LONGHAND, which is
-    // `properties.py`'s doing: a grammar whose tail is more than one
-    // reference is refused there and stays shape 0. So this asks
-    // `fits` once rather than solving, because there is nothing to
-    // hand out.
+    // WITH NO SLASH THE SLOT IS SIMPLY ABSENT and the head and the
+    // rest are solved TOGETHER, which is what makes `font: 12px
+    // serif` work: the family is in the rest, and without a slash
+    // there is nothing between it and the size. Three of the four
+    // have an EMPTY rest, which is why `the last longhand is the
+    // tail` was enough until `font` (D541, D543).
+    let x: i32 = slash_slot_of(prop);
+    let must: i32 = must_mask_of(prop);
     let sl: i32 = slash_at(vals, toks, b, n);
-    let mut hn: i32 = n;
-    if sl >= 0 {
-        hn = sl;
-    }
-    if hn <= 0 {
+    if x < 0 {
         return -1;
-    }
-    if sl >= 0 {
-        if (sl + 1) >= n {
-            return -1;
-        }
     }
     crate::port::cells_drop(got, 0);
     let mut i: i32 = 0;
@@ -596,15 +629,26 @@ pub(crate) fn expand_slash_refs(mut rules: &mut crate::port::Cells, mut decls: &
         crate::port::cells_push(got, -1);
         i += 1;
     }
-    if solve(work, accs, vals, hn, b, toks, flags, mprog, mops, mstack, mctx, prop, nk - 1, 0, 0, got) != 1 {
-        return -1;
-    }
-    if sl >= 0 {
-        if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, nk - 1), sl + 1, n) != 1 {
+    if sl < 0 {
+        if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, bit_of(x), got) != 1 {
             return -1;
         }
-        crate::port::cells_set(got, (nk - 1) * 2, sl + 1);
-        crate::port::cells_set(got, ((nk - 1) * 2) + 1, n);
+    } else {
+        if sl <= 0 {
+            return -1;
+        }
+        if (sl + 1) >= n {
+            return -1;
+        }
+        if solve(work, accs, vals, sl, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, bits_outside(0, x, nk), got) != 1 {
+            return -1;
+        }
+        if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, sl + 1, bits_outside(x, nk, nk), got) != 1 {
+            return -1;
+        }
+    }
+    if all_must(got, must, nk) == 0 {
+        return -1;
     }
     let name: i32 = decl_at(decls, d, df_name());
     let imp: i32 = decl_at(decls, d, df_important());
@@ -612,13 +656,13 @@ pub(crate) fn expand_slash_refs(mut rules: &mut crate::port::Cells, mut decls: &
     let mut k: i32 = nk - 1;
     let mut head: i32 = -1;
     while k >= 0 {
-        let p: i32 = crate::port::cells_at(got, k * 2);
-        let q: i32 = crate::port::cells_at(got, (k * 2) + 1);
+        let sp: i32 = crate::port::cells_at(got, k * 2);
+        let sq: i32 = crate::port::cells_at(got, (k * 2) + 1);
         let mut vs: i32 = none;
         let mut ve: i32 = none;
-        if p >= 0 {
-            vs = value_start(vals, p);
-            ve = value_end(vals, q - 1);
+        if sp >= 0 {
+            vs = value_start(vals, sp);
+            ve = value_end(vals, sq - 1);
         }
         let lh: i32 = longhand_at(prop, k);
         head = insert_decl(rules, decls, d, name, vs, ve, imp, lh);

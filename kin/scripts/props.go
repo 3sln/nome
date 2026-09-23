@@ -44,7 +44,12 @@ func row(name string) int32 {
 // rows of a 495-row table and panicked. The last field's index plus one is
 // the width, and `nome.propname` declares the fields -- so there is no second
 // copy of the number to fall out of step.
-var stride = propname.PfShape() + 1
+// THE LAST FIELD, not a number and not a middle one. This said
+// `PfShape() + 1` and shape stopped being last when the slashed shape
+// gained its two -- which walked off the end of the table rather than
+// reading the wrong field, so it was loud. A harness that derives a
+// stride has to derive it from the field that is actually last.
+var stride = propname.PfMust() + 1
 
 func nameOf(r int32) string {
 	at := props.PropRows[r*stride+propname.PfName()]

@@ -28,6 +28,12 @@ pub fn pf_longhand_count() -> i32 {
 pub fn pf_shape() -> i32 {
     return 7;
 }
+pub fn pf_slash() -> i32 {
+    return 8;
+}
+pub fn pf_must() -> i32 {
+    return 9;
+}
 pub(crate) fn fold(c: i32) -> i32 {
     if c >= 65 {
         if c <= 90 {
@@ -37,8 +43,8 @@ pub(crate) fn fold(c: i32) -> i32 {
     return c;
 }
 pub(crate) fn name_cmp(b: &[u8], at: i32, end: i32, row: i32) -> i32 {
-    let off: i32 = PROP_ROWS[(row * 8 + pf_name()) as usize];
-    let want: i32 = PROP_ROWS[(row * 8 + pf_name_len()) as usize];
+    let off: i32 = PROP_ROWS[(row * 10 + pf_name()) as usize];
+    let want: i32 = PROP_ROWS[(row * 10 + pf_name_len()) as usize];
     let mut j: i32 = at;
     let mut k: i32 = 0;
     while j < end {
@@ -108,7 +114,7 @@ pub fn dashed(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
     return 1;
 }
 pub fn inherits(row: i32) -> i32 {
-    if rem_two(PROP_ROWS[(row * 8 + pf_flags()) as usize]) == 1 {
+    if rem_two(PROP_ROWS[(row * 10 + pf_flags()) as usize]) == 1 {
         return 1;
     }
     return 0;
@@ -117,16 +123,16 @@ pub(crate) fn rem_two(v: i32) -> i32 {
     return v - ((v / 2) * 2);
 }
 pub fn is_shorthand(row: i32) -> i32 {
-    if PROP_ROWS[(row * 8 + pf_longhand_count()) as usize] > 0 {
+    if PROP_ROWS[(row * 10 + pf_longhand_count()) as usize] > 0 {
         return 1;
     }
     return 0;
 }
 pub fn initial_at(row: i32) -> i32 {
-    return PROP_ROWS[(row * 8 + pf_initial()) as usize];
+    return PROP_ROWS[(row * 10 + pf_initial()) as usize];
 }
 pub fn initial_len(row: i32) -> i32 {
-    return PROP_ROWS[(row * 8 + pf_initial_len()) as usize];
+    return PROP_ROWS[(row * 10 + pf_initial_len()) as usize];
 }
 pub fn initial_char(i: i32) -> i32 {
     return INITIAL_BYTES[(i) as usize];
@@ -172,16 +178,35 @@ pub fn shape_of(row: i32) -> i32 {
     // generator reorders the recognised shapes and leaves the rest as
     // they came, which is why the shape has to be asked before the
     // order is used.
-    return PROP_ROWS[(row * 8 + pf_shape()) as usize];
+    return PROP_ROWS[(row * 10 + pf_shape()) as usize];
+}
+pub fn slash_slot_of(row: i32) -> i32 {
+    // Which longhand the `[ / <'X'> ]?` group names, for shape 5.
+    // The head is everything before it and the REST everything after,
+    // and for three of the four the rest is empty -- which is why
+    // `the last longhand is the tail` was enough until `font`.
+    return PROP_ROWS[(row * 10 + pf_slash()) as usize];
+}
+pub fn must_mask_of(row: i32) -> i32 {
+    // Which longhands a value may not omit, as a bitmask over the
+    // longhand list.
+    // 
+    // THIS IS WHAT TELLS `font: caption` FROM `font: 12px serif`.
+    // `caption` is a perfectly good `<family-name>`, so the solver
+    // finds a UNIQUE reading of it and is wrong -- an ambiguous value
+    // refuses itself and an unambiguous wrong one does not. What
+    // separates `font`'s two branches is that `<'font-size'>` is
+    // mandatory in the one that names longhands.
+    return PROP_ROWS[(row * 10 + pf_must()) as usize];
 }
 pub fn longhand_at(row: i32, k: i32) -> i32 {
     // The `k`th DIRECT longhand of a shorthand. A shorthand may name
     // another -- `border` names `border-width`, which names
     // `border-top-width` -- so expanding the whole way is a walk.
-    return LONGHAND_ROWS[(PROP_ROWS[(row * 8 + pf_longhand()) as usize] + k) as usize];
+    return LONGHAND_ROWS[(PROP_ROWS[(row * 10 + pf_longhand()) as usize] + k) as usize];
 }
 pub fn longhands_of(row: i32) -> i32 {
-    return PROP_ROWS[(row * 8 + pf_longhand_count()) as usize];
+    return PROP_ROWS[(row * 10 + pf_longhand_count()) as usize];
 }
 pub fn expand(mut out: &mut crate::port::Cells, row: i32) -> i32 {
     // Every LONGHAND a property stands for, pushed onto `out`, with

@@ -58,20 +58,22 @@ func spread(shape int32, count int32, k int32) int32 {
 }
 
 func bitOf(k int32) int32 {
-	// One bit per longhand. There are at most five.
-	if k == 0 {
-		return 1
+	// One bit per longhand.
+	//
+	// THIS WAS FIVE CASES AND A FALLTHROUGH TO 16, written when `||`
+	// was the only shape that needed a mask and five was the most
+	// longhands one had. `font` has SEVEN, and the fallthrough gave
+	// bits 4, 5 and 6 the same value -- so a mask excluding the
+	// family also excluded the size, `solve` had nothing to hand the
+	// components to, and every `font` was left alone. A table of
+	// cases is a bound nobody restates when the bound moves.
+	var m int32 = 1
+	var i int32 = 0
+	for i < k {
+		m *= 2
+		i += 1
 	}
-	if k == 1 {
-		return 2
-	}
-	if k == 2 {
-		return 4
-	}
-	if k == 3 {
-		return 8
-	}
-	return 16
+	return m
 }
 
 func fits(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, lh int32, at int32, want int32) int32 {
@@ -579,34 +581,67 @@ func expandGridLines(rules *port.Cells, decls *port.Cells, vals *port.Cells, tok
 	return head
 }
 
+func bitsOutside(lo int32, hi int32, nk int32) int32 {
+	// Every longhand NOT in [lo, hi), as a `used` mask -- which is
+	// how `solve` is told to consider a subset without growing a
+	// parameter for it.
+	var m int32 = 0
+	var k int32 = 0
+	for k < nk {
+		if k < lo {
+			m |= bitOf(k)
+		}
+		if k >= hi {
+			m |= bitOf(k)
+		}
+		k += 1
+	}
+	return m
+}
+
+func allMust(got *port.Cells, must int32, nk int32) int32 {
+	// Did every longhand the grammar requires get a value?
+	//
+	// THIS IS THE ONE CHECK A SOLVER CANNOT MAKE FOR ITSELF. An
+	// ambiguous value refuses itself -- two readings and `solve`
+	// answers neither -- but an unambiguous WRONG one does not:
+	// `font: caption` reads uniquely as `font-family: caption`,
+	// because `caption` is a perfectly good `<family-name>`. What
+	// makes it wrong is that `font`'s other branch is
+	// `<system-family-name>` and this branch requires a size.
+	var k int32 = 0
+	for k < nk {
+		if (must & bitOf(k)) != 0 {
+			if port.CellsAt(got, k*2) < 0 {
+				return 0
+			}
+		}
+		k += 1
+	}
+	return 1
+}
+
 func expandSlashRefs(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
-	// `<refs...> [ / <'one'> ]?` -- `container`, `columns`, `offset`.
+	// `<refs...> [ / <'X'> ]? <refs...>` -- a HEAD, a slash SLOT, and
+	// a REST. `container`, `columns`, `offset` and `font`.
 	//
 	// THE HEAD IS THE `||` PROBLEM AGAIN, so it is the `||` solver:
 	// which contiguous run of components does each longhand's own
 	// grammar accept, counted, and refused when there is more than
-	// one reading. What this shorthand's grammar adds is the SPLIT
-	// and the ORDER -- and `solve` takes the bounds it needs already,
-	// so restricting it to the head is passing a smaller `n` and a
-	// smaller longhand count rather than a mask.
+	// one reading. What this shorthand's grammar adds is the SPLIT,
+	// the ORDER, and which longhands live on each side of it.
 	//
-	// THE TAIL IS THE WHOLE SEGMENT AND THE LAST LONGHAND, which is
-	// `properties.py`'s doing: a grammar whose tail is more than one
-	// reference is refused there and stays shape 0. So this asks
-	// `fits` once rather than solving, because there is nothing to
-	// hand out.
+	// WITH NO SLASH THE SLOT IS SIMPLY ABSENT and the head and the
+	// rest are solved TOGETHER, which is what makes `font: 12px
+	// serif` work: the family is in the rest, and without a slash
+	// there is nothing between it and the size. Three of the four
+	// have an EMPTY rest, which is why `the last longhand is the
+	// tail` was enough until `font` (D541, D543).
+	var x int32 = propname.SlashSlotOf(prop)
+	var must int32 = propname.MustMaskOf(prop)
 	var sl int32 = slashAt(vals, toks, b, n)
-	var hn int32 = n
-	if sl >= 0 {
-		hn = sl
-	}
-	if hn <= 0 {
+	if x < 0 {
 		return -1
-	}
-	if sl >= 0 {
-		if (sl + 1) >= n {
-			return -1
-		}
 	}
 	port.CellsDrop(got, 0)
 	var i int32 = 0
@@ -614,15 +649,26 @@ func expandSlashRefs(rules *port.Cells, decls *port.Cells, vals *port.Cells, tok
 		port.CellsPush(got, -1)
 		i += 1
 	}
-	if solve(work, accs, vals, hn, b, toks, flags, mprog, mops, mstack, mctx, prop, nk-1, 0, 0, got) != 1 {
-		return -1
-	}
-	if sl >= 0 {
-		if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, nk-1), sl+1, n) != 1 {
+	if sl < 0 {
+		if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, bitOf(x), got) != 1 {
 			return -1
 		}
-		port.CellsSet(got, (nk-1)*2, sl+1)
-		port.CellsSet(got, ((nk-1)*2)+1, n)
+	} else {
+		if sl <= 0 {
+			return -1
+		}
+		if (sl + 1) >= n {
+			return -1
+		}
+		if solve(work, accs, vals, sl, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, bitsOutside(0, x, nk), got) != 1 {
+			return -1
+		}
+		if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, sl+1, bitsOutside(x, nk, nk), got) != 1 {
+			return -1
+		}
+	}
+	if allMust(got, must, nk) == 0 {
+		return -1
 	}
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
 	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
@@ -630,13 +676,13 @@ func expandSlashRefs(rules *port.Cells, decls *port.Cells, vals *port.Cells, tok
 	var k int32 = nk - 1
 	var head int32 = -1
 	for k >= 0 {
-		var p int32 = port.CellsAt(got, k*2)
-		var q int32 = port.CellsAt(got, (k*2)+1)
+		var sp int32 = port.CellsAt(got, k*2)
+		var sq int32 = port.CellsAt(got, (k*2)+1)
 		var vs int32 = none
 		var ve int32 = none
-		if p >= 0 {
-			vs = values.ValueStart(vals, p)
-			ve = values.ValueEnd(vals, q-1)
+		if sp >= 0 {
+			vs = values.ValueStart(vals, sp)
+			ve = values.ValueEnd(vals, sq-1)
 		}
 		var lh int32 = propname.LonghandAt(prop, k)
 		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)

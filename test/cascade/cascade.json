@@ -1775,6 +1775,157 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "font, size and family",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { font: 12px serif }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "font-size": "12px",
+    "font-family": "serif",
+    "line-height": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "font, with a slashed line height",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { font: 12px/1.5 serif }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "font-size": "12px",
+    "line-height": "1.5",
+    "font-family": "serif"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "font, a weight in the head",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { font: bold 12px serif }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "font-weight": "bold",
+    "font-size": "12px",
+    "font-family": "serif"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "font, style and weight in the head",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { font: italic bold 12px/1.5 serif }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "font-style": "italic",
+    "font-weight": "bold",
+    "font-size": "12px",
+    "line-height": "1.5",
+    "font-family": "serif"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "font, a multi-word family",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { font: 12px Times New Roman }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "font-size": "12px",
+    "font-family": "Times New Roman"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "font: caption is a system font and is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { font: caption }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "font-size": "",
+    "font-family": "",
+    "font-weight": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "font: menu is left alone too",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { font: menu }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "font-size": "",
+    "font-family": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "font resets an earlier weight",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { font-weight: 900; font: 12px serif }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "font-weight": "",
+    "font-size": "12px"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

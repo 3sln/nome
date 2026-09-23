@@ -38,7 +38,7 @@
                                 insert-decl drop-decl]]
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
                                    sh-pair sh-any sh-slash-box sh-slash-refs
-                                   sh-grid-lines
+                                   sh-grid-lines slash-slot-of must-mask-of
                                    row-list-style row-list-style-image]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
             [nome.csstokens :refer [ct-delim ct-ident name-cp name-next]]
@@ -117,12 +117,21 @@
 ;;     style rather than a wrong one.
 
 (defn ^I32 bit-of [^I32 k]
-  (comment "One bit per longhand. There are at most five.")
-  (if (== k 0) (return 1))
-  (if (== k 1) (return 2))
-  (if (== k 2) (return 4))
-  (if (== k 3) (return 8))
-  (return 16))
+  (comment "One bit per longhand.")
+  (comment "")
+  (comment "THIS WAS FIVE CASES AND A FALLTHROUGH TO 16, written when `||`")
+  (comment "was the only shape that needed a mask and five was the most")
+  (comment "longhands one had. `font` has SEVEN, and the fallthrough gave")
+  (comment "bits 4, 5 and 6 the same value -- so a mask excluding the")
+  (comment "family also excluded the size, `solve` had nothing to hand the")
+  (comment "components to, and every `font` was left alone. A table of")
+  (comment "cases is a bound nobody restates when the bound moves.")
+  (let [^:mut ^I32 m 1
+        ^:mut ^I32 i 0]
+    (while (< i k)
+      (do (set m (* m 2))
+          (set i (+ i 1))))
+    (return m)))
 
 (defn ^I32 fits [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals ^I32 n
                  ^Blob b ^Cells toks ^:mut ^Cells flags ^:mut ^Cells mprog
@@ -591,6 +600,38 @@
     (drop-decl rules decls d)
     (return head)))
 
+(defn ^I32 bits-outside [^I32 lo ^I32 hi ^I32 nk]
+  (comment "Every longhand NOT in [lo, hi), as a `used` mask -- which is")
+  (comment "how `solve` is told to consider a subset without growing a")
+  (comment "parameter for it.")
+  (let [^:mut ^I32 m 0
+        ^:mut ^I32 k 0]
+    (while (< k nk)
+      (do (if (< k lo)
+            (set m (bit-or m (bit-of k))))
+          (if (>= k hi)
+            (set m (bit-or m (bit-of k))))
+          (set k (+ k 1))))
+    (return m)))
+
+(defn ^I32 all-must [^Cells got ^I32 must ^I32 nk]
+  (comment "Did every longhand the grammar requires get a value?")
+  (comment "")
+  (comment "THIS IS THE ONE CHECK A SOLVER CANNOT MAKE FOR ITSELF. An")
+  (comment "ambiguous value refuses itself -- two readings and `solve`")
+  (comment "answers neither -- but an unambiguous WRONG one does not:")
+  (comment "`font: caption` reads uniquely as `font-family: caption`,")
+  (comment "because `caption` is a perfectly good `<family-name>`. What")
+  (comment "makes it wrong is that `font`'s other branch is")
+  (comment "`<system-family-name>` and this branch requires a size.")
+  (let [^:mut ^I32 k 0]
+    (while (< k nk)
+      (do (if (!= (bit-and must (bit-of k)) 0)
+            (if (< (cells-at got (* k 2)) 0)
+              (return 0)))
+          (set k (+ k 1))))
+    (return 1)))
+
 (defn ^I32 expand-slash-refs [^:mut ^Cells rules ^:mut ^Cells decls
                               ^:mut ^Cells vals ^Cells toks ^Blob b
                               ^:mut ^Cells work ^:mut ^Cells accs
@@ -598,61 +639,68 @@
                               ^:mut ^Cells mops ^:mut ^Cells mstack
                               ^Cells mctx ^:mut ^Cells got
                               ^I32 d ^I32 prop ^I32 nk ^I32 n]
-  (comment "`<refs...> [ / <'one'> ]?` -- `container`, `columns`, `offset`.")
+  (comment "`<refs...> [ / <'X'> ]? <refs...>` -- a HEAD, a slash SLOT, and")
+  (comment "a REST. `container`, `columns`, `offset` and `font`.")
   (comment "")
   (comment "THE HEAD IS THE `||` PROBLEM AGAIN, so it is the `||` solver:")
   (comment "which contiguous run of components does each longhand's own")
   (comment "grammar accept, counted, and refused when there is more than")
-  (comment "one reading. What this shorthand's grammar adds is the SPLIT")
-  (comment "and the ORDER -- and `solve` takes the bounds it needs already,")
-  (comment "so restricting it to the head is passing a smaller `n` and a")
-  (comment "smaller longhand count rather than a mask.")
+  (comment "one reading. What this shorthand's grammar adds is the SPLIT,")
+  (comment "the ORDER, and which longhands live on each side of it.")
   (comment "")
-  (comment "THE TAIL IS THE WHOLE SEGMENT AND THE LAST LONGHAND, which is")
-  (comment "`properties.py`'s doing: a grammar whose tail is more than one")
-  (comment "reference is refused there and stays shape 0. So this asks")
-  (comment "`fits` once rather than solving, because there is nothing to")
-  (comment "hand out.")
-  (let [^I32 sl (slash-at vals toks b n)
-        ^:mut ^I32 hn n]
-    (if (>= sl 0)
-      (set hn sl))
-    ;; A SLASH WITH NOTHING ON EITHER SIDE IS NOT THIS SHAPE.
-    (if (<= hn 0)
+  (comment "WITH NO SLASH THE SLOT IS SIMPLY ABSENT and the head and the")
+  (comment "rest are solved TOGETHER, which is what makes `font: 12px")
+  (comment "serif` work: the family is in the rest, and without a slash")
+  (comment "there is nothing between it and the size. Three of the four")
+  (comment "have an EMPTY rest, which is why `the last longhand is the")
+  (comment "tail` was enough until `font` (D541, D543).")
+  (let [^I32 x (slash-slot-of prop)
+        ^I32 must (must-mask-of prop)
+        ^I32 sl (slash-at vals toks b n)]
+    (if (< x 0)
       (return -1))
-    (if (>= sl 0)
-      (if (>= (+ sl 1) n)
-        (return -1)))
     (cells-drop got 0)
     (let [^:mut ^I32 i 0]
       (while (< i (* nk 2))
         (do (cells-push got -1)
             (set i (+ i 1)))))
-    (if (!= (solve work accs vals hn b toks flags mprog mops mstack mctx prop
-                   (- nk 1) 0 0 got) 1)
-      (return -1))
-    (if (>= sl 0)
-      (do (if (!= (fits work accs vals n b toks flags mprog mops mstack mctx
-                        (longhand-at prop (- nk 1)) (+ sl 1) n) 1)
+    (if (< sl 0)
+      ;; No slash: everything but the slot, over the whole value.
+      (if (!= (solve work accs vals n b toks flags mprog mops mstack mctx prop
+                     nk 0 (bit-of x) got) 1)
+        (return -1))
+      (do (if (<= sl 0)
             (return -1))
-          (cells-set got (* (- nk 1) 2) (+ sl 1))
-          (cells-set got (+ (* (- nk 1) 2) 1) n)))
+          (if (>= (+ sl 1) n)
+            (return -1))
+          (if (!= (solve work accs vals sl b toks flags mprog mops mstack mctx
+                         prop nk 0 (bits-outside 0 x nk) got) 1)
+            (return -1))
+          ;; The slot and the rest share what follows the slash, and the
+          ;; same solver decides where one ends: `font: 12px/1.5 serif`
+          ;; hands `1.5` to the line height and `serif` to the family
+          ;; because that is the only reading their grammars allow.
+          (if (!= (solve work accs vals n b toks flags mprog mops mstack mctx
+                         prop nk (+ sl 1) (bits-outside x nk nk) got) 1)
+            (return -1))))
+    (if (== (all-must got must nk) 0)
+      (return -1))
     (let [^I32 name (decl-at decls d (df-name))
           ^I32 imp (decl-at decls d (df-important))
           ^I32 none (decl-at decls d (df-value))
           ^:mut ^I32 k (- nk 1)
           ^:mut ^I32 head -1]
       (while (>= k 0)
-        (do (let [^I32 p (cells-at got (* k 2))
-                  ^I32 q (cells-at got (+ (* k 2) 1))
+        (do (let [^I32 sp (cells-at got (* k 2))
+                  ^I32 sq (cells-at got (+ (* k 2) 1))
                   ^:mut ^I32 vs none
                   ^:mut ^I32 ve none]
               ;; AN OMITTED LONGHAND GETS AN EMPTY RANGE, which is
-              ;; `initial` -- the same sentence `expand-any` says, and a
-              ;; declaration rather than an absence for the same reason.
-              (if (>= p 0)
-                (do (set vs (value-start vals p))
-                    (set ve (value-end vals (- q 1)))))
+              ;; `initial` -- a declaration and not an absence, so it
+              ;; beats an earlier longhand rather than leaving it.
+              (if (>= sp 0)
+                (do (set vs (value-start vals sp))
+                    (set ve (value-end vals (- sq 1)))))
               (let [^I32 lh (longhand-at prop k)]
                 (set head (insert-decl rules decls d name vs ve imp lh))))
             (set k (- k 1))))

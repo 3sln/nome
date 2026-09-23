@@ -232,40 +232,8 @@ def slash_box_order(name, kids):
     return [seen[c] for c in CORNERS]
 
 
-TRAILING_SLASH = re.compile(r"^(?P<head>.*?)\s*\[\s*/\s*(?P<tail>.*?)\s*\]\?$")
+SLASH_GROUP = re.compile(r"\[\s*/\s*<'([-a-z0-9]+)'>\s*\](\?|\{0,\d+\})")
 REF = re.compile(r"<'([-a-z0-9]+)'>")
-REFS_ONLY = re.compile(r"^[\s\[\]|&!?*+{},0-9]*(<'[-a-z0-9]+'>[\s\[\]|&!?*+{},0-9]*)+$")
-
-
-def slash_refs_order(name, kids):
-    """`<refs...> [ / <'one'> ]?` -- a head of longhand references and a
-    trailing optional segment that is exactly ONE more.
-
-    THE SLASH IS NOT AT THE TOP LEVEL AND NEVER IS. Every grammar of this
-    family writes it inside the optional group -- `<'A'> [ / <'B'> ]?` --
-    so this recognises the bracketed form rather than splitting the string
-    at depth zero, which would find nothing. The top-level slash is a fact
-    about the VALUE, where a solidus is a component of its own. See D540.
-
-    THE TAIL IS ONE REFERENCE, and that is a condition and not an
-    assumption: it is what lets the runtime say `the last longhand is the
-    tail` and carry no mask. A grammar with two references after the slash
-    is refused here and stays shape 0, which is a missing style rather
-    than a wrong one.
-    """
-    m = TRAILING_SLASH.match(syntax_of(name))
-    if not m:
-        return None
-    head, tail = m.group("head"), m.group("tail")
-    if not REFS_ONLY.match(head) or not REFS_ONLY.match(tail):
-        return None
-    hr, tr = REF.findall(head), REF.findall(tail)
-    if len(tr) != 1 or len(hr) < 1:
-        return None
-    order = hr + tr
-    if len(order) != len(set(order)) or set(order) != set(kids):
-        return None
-    return order
 
 
 GRID_LINES = re.compile(r"<grid-line>\s*\[\s*/\s*<grid-line>\s*\](\?|\{0,3\})")
@@ -312,6 +280,178 @@ def grid_lines_order(name, kids):
     if any(x is None for x in order):
         return None
     return order
+
+
+def bracket_pairs(syn):
+    """Every `[` mapped to its `]` and whether the group is optional."""
+    stack, out = [], {}
+    for i, ch in enumerate(syn):
+        if ch == "[":
+            stack.append(i)
+        elif ch == "]":
+            if not stack:
+                return None
+            j = stack.pop()
+            k = i + 1
+            while k < len(syn) and syn[k] == " ":
+                k += 1
+            out[j] = (i, k < len(syn) and (syn[k] in "?*" or syn.startswith("{0,", k)))
+    return None if stack else out
+
+
+def top_alternatives(syn):
+    """Split at a `|` that is at depth 0 and is not half of a `||`."""
+    out, cur, depth, i = [], [], 0, 0
+    while i < len(syn):
+        ch = syn[i]
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+        if ch == "|" and depth == 0:
+            if syn[i:i + 2] == "||":
+                cur.append("||")
+                i += 2
+                continue
+            out.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    out.append("".join(cur))
+    return out
+
+
+def refs_branch(syn):
+    """The single top-level alternative that names longhands, or None.
+
+    `font` is `[ … ] | <system-family-name>`, and everything this file
+    derives about it is about the FIRST alternative. A syntax whose refs
+    are spread over two alternatives is refused rather than guessed at.
+    """
+    alts = [a for a in top_alternatives(syn) if REF.search(a)]
+    return alts[0] if len(alts) == 1 else None
+
+
+def mandatory_refs(branch):
+    """The refs in `branch` that nothing makes optional.
+
+    A ref is mandatory when no enclosing group is optional, no enclosing
+    level is an alternation, and it carries no `?` or `*` of its own.
+
+    NOT THE SAME AS `NOT OPTIONAL`, which is why the alternation clause is
+    there: `columns`'s two head refs sit in a `||`, so either alone is a
+    valid value and neither may be required. Getting that wrong would
+    refuse `columns: 12em`.
+    """
+    br = bracket_pairs(branch)
+    if br is None:
+        return None
+    alt_at, stack, i = set(), [0], 0
+    while i < len(branch):
+        ch = branch[i]
+        if ch == "[":
+            stack.append(i)
+        elif ch == "]":
+            stack.pop()
+        elif ch == "|":
+            alt_at.add(stack[-1])
+            i += 2 if branch[i:i + 2] == "||" else 1
+            continue
+        i += 1
+    out = []
+    for m in REF.finditer(branch):
+        encl = [o for o in br if o < m.start() and br[o][0] > m.end()]
+        if any(br[o][1] for o in encl) or any(o in alt_at for o in encl):
+            continue
+        if not encl and 0 in alt_at:
+            continue
+        k = m.end()
+        while k < len(branch) and branch[k] == " ":
+            k += 1
+        if k < len(branch) and branch[k] in "?*":
+            continue
+        out.append(m.group(1))
+    return out
+
+
+def slash_refs_order(name, kids):
+    """`<refs…> [ / <'X'> ]? <refs…>` -- a head, a slashed slot, a rest.
+
+    `container`, `columns`, `offset` and `font`. THE SLASH IS NOT AT THE
+    TOP LEVEL AND NEVER IS: every grammar of this family writes it inside
+    the optional group, so this recognises the bracketed form rather than
+    splitting at depth zero, which would find nothing (D540).
+
+    THE ORDER COMES FROM THE GRAMMAR WHEN IT CAN AND IS CHECKED AGAINST IT
+    WHEN IT CANNOT, which is two cases and both are verified:
+
+      * every longhand named by a `<'…'>` ref -- `container`, `columns`,
+        `offset` -- and the order is the order the refs appear in. mdn's
+        array is NOT that order for `offset`, which puts `offset-anchor`
+        before `offset-rotate` where the grammar has the rotate inside the
+        head group and the anchor after the slash;
+      * some longhand named by a TYPE instead -- `font`, whose
+        `<font-variant-css2>` and `<font-width-css3>` name `font-variant`
+        and `font-stretch`, the second being a renaming this data file does
+        not record. Then the array's order is used, but only after checking
+        that the refs it CAN see appear in it in the grammar's relative
+        order. An array that disagrees is refused and the property stays
+        shape 0.
+    """
+    syn = syntax_of(name)
+    branch = refs_branch(syn)
+    if branch is None:
+        return None
+    # ONE SLASH, AND THE COUNT IS THE CHECK. `mask-border` writes
+    # `[ / <'width'>? [ / <'outset'> ]? ]?` -- two slashes, nested -- and a
+    # regex looking for the bracketed form finds the INNER one and reports a
+    # head and a rest that are not there. A branch with more than one solidus
+    # is not this shape and is refused rather than half-matched.
+    if branch.count("/") != 1:
+        return None
+    m = SLASH_GROUP.search(branch)
+    if not m:
+        return None
+    grammar_refs = [r for r in REF.findall(branch)]
+    if len(grammar_refs) != len(set(grammar_refs)):
+        return None
+    if set(grammar_refs) == set(kids):
+        order = grammar_refs
+    else:
+        if not set(grammar_refs) <= set(kids):
+            return None
+        seen = [kids.index(r) for r in grammar_refs]
+        if seen != sorted(seen):
+            return None
+        order = list(kids)
+    if len(order) != len(kids) or set(order) != set(kids):
+        return None
+    if m.group(1) not in order:
+        return None
+    return order
+
+
+def slash_refs_extra(name, order):
+    """The slash slot's index and the mandatory mask, for a `SH_SREFS`.
+
+    ONE NUMBER AND ONE MASK is the whole of what this shape needs beyond
+    the order: which longhand the `[ / … ]?` names, and which longhands a
+    value may not omit. The second is what tells `font: caption` from
+    `font: 12px serif` -- `caption` is a perfectly good `<family-name>`,
+    so the solver finds a unique reading and is wrong; `<'font-size'>`
+    being mandatory is what refuses it (D543).
+    """
+    branch = refs_branch(syntax_of(name))
+    slot = order.index(SLASH_GROUP.search(branch).group(1))
+    must = mandatory_refs(branch)
+    if must is None:
+        return None
+    mask = 0
+    for r in must:
+        mask |= 1 << order.index(r)
+    return slot, mask
 
 
 def shape_of(name):
@@ -368,8 +508,15 @@ for n in order:
     # because there is no order to claim.
     initial = v["initial"] if isinstance(v["initial"], str) else ""
     flags = (1 if v.get("inherited") else 0) | (2 if kids else 0)
+    slot, must = -1, 0
+    if shape == SH_SREFS:
+        extra = slash_refs_extra(n, kids)
+        if extra is None:
+            sys.exit("properties: %s has a slashed shape and no slot" % n)
+        slot, must = extra
     rows.append((len(blob), len(n), flags,
-                 len(initials), len(initial), len(lh), len(kids), shape))
+                 len(initials), len(initial), len(lh), len(kids), shape,
+                 slot, must))
     blob.extend(n.encode("ascii"))
     initials.extend(initial.encode("utf-8"))
     for k in kids:
@@ -397,6 +544,13 @@ for i, n in enumerate(order):
         assert len(kids) in (2, 4), (n, kids)
         assert len(kids) == len(set(kids)), (n, kids)
     if shape == SH_SREFS:
+        slot, must = slash_refs_extra(n, kids)
+        assert 0 <= slot < len(kids), (n, slot)
+        # THE MASK NAMES LONGHANDS THAT EXIST, and no more: a bit past the
+        # list would be a mandatory longhand nothing could ever satisfy.
+        assert 0 <= must < (1 << len(kids)), (n, must)
+        # AND THE SLASH SLOT IS NEVER MANDATORY -- it sits behind a `?`.
+        assert (must >> slot) & 1 == 0, (n, slot, must)
         assert len(kids) >= 2, (n, kids)
         assert len(kids) == len(set(kids)), (n, kids)
         assert set(kids) == set(longhands(n)), (n, kids)
@@ -448,7 +602,11 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;; without it.
 ;;
 ;; A row is `[name-offset name-length flags initial-offset initial-length
-;; longhand-at longhand-count shape]`. `flags` is bit 0 for inherited and bit
+;; longhand-at longhand-count shape slash-slot must-mask]`. The last two are
+;; shape 5's alone and are -1 and 0 for every other row: which longhand the
+;; `[ / … ]?` group names, and which longhands a value may not omit. The
+;; second is what tells `font: caption` from `font: 12px serif`.
+;; `flags` is bit 0 for inherited and bit
 ;; 1 for shorthand. A shorthand's `initial` is empty, because its initial
 ;; value is its longhands' -- which is what the CSSOM means by "see individual
 ;; properties".
@@ -491,7 +649,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 
 (defdata ^:pub prop-rows
   :emitter kin.lang/flat-array
-  :stride 8
+  :stride 10
   :data [{flat([x for r in rows for x in r], per=16)}]
   :accessors {{^I32 prop-count [^I32 ignored]
               ^I32 prop-at [^I32 ignored ^I32 i ^I32 f]}})

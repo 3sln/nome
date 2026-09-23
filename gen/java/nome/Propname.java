@@ -29,6 +29,12 @@ public final class Propname {
     public static int pfShape() {
         return 7;
     }
+    public static int pfSlash() {
+        return 8;
+    }
+    public static int pfMust() {
+        return 9;
+    }
     public static int fold(int c) {
         if (c >= 65) {
             if (c <= 90) {
@@ -38,8 +44,8 @@ public final class Propname {
         return c;
     }
     public static int nameCmp(byte[] b, int at, int end, int row) {
-        int off = Props.PROP_ROWS[row * 8 + pfName()];
-        int want = Props.PROP_ROWS[row * 8 + pfNameLen()];
+        int off = Props.PROP_ROWS[row * 10 + pfName()];
+        int want = Props.PROP_ROWS[row * 10 + pfNameLen()];
         int j = at;
         int k = 0;
         while (j < end) {
@@ -109,7 +115,7 @@ public final class Propname {
         return 1;
     }
     public static int inherits(int row) {
-        if (remTwo(Props.PROP_ROWS[row * 8 + pfFlags()]) == 1) {
+        if (remTwo(Props.PROP_ROWS[row * 10 + pfFlags()]) == 1) {
             return 1;
         }
         return 0;
@@ -118,16 +124,16 @@ public final class Propname {
         return v - ((v / 2) * 2);
     }
     public static int isShorthand(int row) {
-        if (Props.PROP_ROWS[row * 8 + pfLonghandCount()] > 0) {
+        if (Props.PROP_ROWS[row * 10 + pfLonghandCount()] > 0) {
             return 1;
         }
         return 0;
     }
     public static int initialAt(int row) {
-        return Props.PROP_ROWS[row * 8 + pfInitial()];
+        return Props.PROP_ROWS[row * 10 + pfInitial()];
     }
     public static int initialLen(int row) {
-        return Props.PROP_ROWS[row * 8 + pfInitialLen()];
+        return Props.PROP_ROWS[row * 10 + pfInitialLen()];
     }
     public static int initialChar(int i) {
         return Props.INITIAL_BYTES[i];
@@ -173,16 +179,35 @@ public final class Propname {
         // generator reorders the recognised shapes and leaves the rest as
         // they came, which is why the shape has to be asked before the
         // order is used.
-        return Props.PROP_ROWS[row * 8 + pfShape()];
+        return Props.PROP_ROWS[row * 10 + pfShape()];
+    }
+    public static int slashSlotOf(int row) {
+        // Which longhand the `[ / <'X'> ]?` group names, for shape 5.
+        // The head is everything before it and the REST everything after,
+        // and for three of the four the rest is empty -- which is why
+        // `the last longhand is the tail` was enough until `font`.
+        return Props.PROP_ROWS[row * 10 + pfSlash()];
+    }
+    public static int mustMaskOf(int row) {
+        // Which longhands a value may not omit, as a bitmask over the
+        // longhand list.
+        // 
+        // THIS IS WHAT TELLS `font: caption` FROM `font: 12px serif`.
+        // `caption` is a perfectly good `<family-name>`, so the solver
+        // finds a UNIQUE reading of it and is wrong -- an ambiguous value
+        // refuses itself and an unambiguous wrong one does not. What
+        // separates `font`'s two branches is that `<'font-size'>` is
+        // mandatory in the one that names longhands.
+        return Props.PROP_ROWS[row * 10 + pfMust()];
     }
     public static int longhandAt(int row, int k) {
         // The `k`th DIRECT longhand of a shorthand. A shorthand may name
         // another -- `border` names `border-width`, which names
         // `border-top-width` -- so expanding the whole way is a walk.
-        return Props.LONGHAND_ROWS[Props.PROP_ROWS[row * 8 + pfLonghand()] + k];
+        return Props.LONGHAND_ROWS[Props.PROP_ROWS[row * 10 + pfLonghand()] + k];
     }
     public static int longhandsOf(int row) {
-        return Props.PROP_ROWS[row * 8 + pfLonghandCount()];
+        return Props.PROP_ROWS[row * 10 + pfLonghandCount()];
     }
     public static int expand(nome.Port.Cells out, int row) {
         // Every LONGHAND a property stands for, pushed onto `out`, with

@@ -41,6 +41,14 @@ func PfShape() int32 {
 	return 7
 }
 
+func PfSlash() int32 {
+	return 8
+}
+
+func PfMust() int32 {
+	return 9
+}
+
 func fold(c int32) int32 {
 	if c >= 65 {
 		if c <= 90 {
@@ -51,8 +59,8 @@ func fold(c int32) int32 {
 }
 
 func nameCmp(b []byte, at int32, end int32, row int32) int32 {
-	var off int32 = props.PropRows[row*8+PfName()]
-	var want int32 = props.PropRows[row*8+PfNameLen()]
+	var off int32 = props.PropRows[row*10+PfName()]
+	var want int32 = props.PropRows[row*10+PfNameLen()]
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -126,7 +134,7 @@ func Dashed(b []byte, toks *port.Cells, t int32) int32 {
 }
 
 func Inherits(row int32) int32 {
-	if remTwo(props.PropRows[row*8+PfFlags()]) == 1 {
+	if remTwo(props.PropRows[row*10+PfFlags()]) == 1 {
 		return 1
 	}
 	return 0
@@ -137,18 +145,18 @@ func remTwo(v int32) int32 {
 }
 
 func IsShorthand(row int32) int32 {
-	if props.PropRows[row*8+PfLonghandCount()] > 0 {
+	if props.PropRows[row*10+PfLonghandCount()] > 0 {
 		return 1
 	}
 	return 0
 }
 
 func InitialAt(row int32) int32 {
-	return props.PropRows[row*8+PfInitial()]
+	return props.PropRows[row*10+PfInitial()]
 }
 
 func InitialLen(row int32) int32 {
-	return props.PropRows[row*8+PfInitialLen()]
+	return props.PropRows[row*10+PfInitialLen()]
 }
 
 func InitialChar(i int32) int32 {
@@ -206,18 +214,39 @@ func ShapeOf(row int32) int32 {
 	// generator reorders the recognised shapes and leaves the rest as
 	// they came, which is why the shape has to be asked before the
 	// order is used.
-	return props.PropRows[row*8+PfShape()]
+	return props.PropRows[row*10+PfShape()]
+}
+
+func SlashSlotOf(row int32) int32 {
+	// Which longhand the `[ / <'X'> ]?` group names, for shape 5.
+	// The head is everything before it and the REST everything after,
+	// and for three of the four the rest is empty -- which is why
+	// `the last longhand is the tail` was enough until `font`.
+	return props.PropRows[row*10+PfSlash()]
+}
+
+func MustMaskOf(row int32) int32 {
+	// Which longhands a value may not omit, as a bitmask over the
+	// longhand list.
+	//
+	// THIS IS WHAT TELLS `font: caption` FROM `font: 12px serif`.
+	// `caption` is a perfectly good `<family-name>`, so the solver
+	// finds a UNIQUE reading of it and is wrong -- an ambiguous value
+	// refuses itself and an unambiguous wrong one does not. What
+	// separates `font`'s two branches is that `<'font-size'>` is
+	// mandatory in the one that names longhands.
+	return props.PropRows[row*10+PfMust()]
 }
 
 func LonghandAt(row int32, k int32) int32 {
 	// The `k`th DIRECT longhand of a shorthand. A shorthand may name
 	// another -- `border` names `border-width`, which names
 	// `border-top-width` -- so expanding the whole way is a walk.
-	return props.LonghandRows[props.PropRows[row*8+PfLonghand()]+k]
+	return props.LonghandRows[props.PropRows[row*10+PfLonghand()]+k]
 }
 
 func LonghandsOf(row int32) int32 {
-	return props.PropRows[row*8+PfLonghandCount()]
+	return props.PropRows[row*10+PfLonghandCount()]
 }
 
 func Expand(out *port.Cells, row int32) int32 {

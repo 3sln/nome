@@ -37,6 +37,11 @@
 ;; HOW a multi-value shorthand assigns to its longhands, and whether the
 ;; longhand list is in value order at all. See the header of `nome.props`.
 (defn ^:pub ^I32 pf-shape [] (return 7))
+;; SHAPE 5'S TWO EXTRA FACTS, and -1 and 0 for every other row: which
+;; longhand the `[ / <'X'> ]?` group names, and which longhands a value may
+;; not omit.
+(defn ^:pub ^I32 pf-slash [] (return 8))
+(defn ^:pub ^I32 pf-must [] (return 9))
 
 (defn ^I32 fold [^I32 c]
   (if (>= c 65)
@@ -187,6 +192,25 @@
   (comment "they came, which is why the shape has to be asked before the")
   (comment "order is used.")
   (return (prop-at 0 row (pf-shape))))
+
+(defn ^:pub ^I32 slash-slot-of [^I32 row]
+  (comment "Which longhand the `[ / <'X'> ]?` group names, for shape 5.")
+  (comment "The head is everything before it and the REST everything after,")
+  (comment "and for three of the four the rest is empty -- which is why")
+  (comment "`the last longhand is the tail` was enough until `font`.")
+  (return (prop-at 0 row (pf-slash))))
+
+(defn ^:pub ^I32 must-mask-of [^I32 row]
+  (comment "Which longhands a value may not omit, as a bitmask over the")
+  (comment "longhand list.")
+  (comment "")
+  (comment "THIS IS WHAT TELLS `font: caption` FROM `font: 12px serif`.")
+  (comment "`caption` is a perfectly good `<family-name>`, so the solver")
+  (comment "finds a UNIQUE reading of it and is wrong -- an ambiguous value")
+  (comment "refuses itself and an unambiguous wrong one does not. What")
+  (comment "separates `font`'s two branches is that `<'font-size'>` is")
+  (comment "mandatory in the one that names longhands.")
+  (return (prop-at 0 row (pf-must))))
 
 (defn ^:pub ^I32 longhand-at [^I32 row ^I32 k]
   (comment "The `k`th DIRECT longhand of a shorthand. A shorthand may name")
