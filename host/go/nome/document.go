@@ -1769,18 +1769,23 @@ func (d *Document) baseURL() string {
 	cfg := d.cfg.BaseURL
 	out, recs, tmp, in := port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells()
+	// AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin cannot
+	// allocate for itself.
+	i1, i2, i3, i4, i5 := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
 	var cfgRec int32 = -1
 	if cfg != "" {
 		for _, c := range []byte(cfg) {
 			port.CellsPush(in, int32(c))
 		}
-		cfgRec = url.Parse(out, recs, tmp, in, 0, port.CellsLen(in), -1)
+		cfgRec = url.Parse(out, recs, tmp, in, 0, port.CellsLen(in), -1,
+			i1, i2, i3, i4, i5)
 		if port.CellsAt(recs, cfgRec+url.UfValid()) != 1 {
 			cfgRec = -1
 		}
 	}
 	r := docurl.DocumentBase(out, recs, tmp, in, d.Nodes, d.Attrs, d.Text,
-		d.Root, cfgRec)
+		d.Root, cfgRec, i1, i2, i3, i4, i5)
 	if r < 0 || port.CellsAt(recs, r+url.UfValid()) != 1 {
 		return cfg
 	}

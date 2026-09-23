@@ -311,13 +311,13 @@ func isWs(c int32) int32 {
 	return 0
 }
 
-func Probe(out *port.Cells, recs *port.Cells, tmp *port.Cells, uin *port.Cells, mt *port.Cells, ps *port.Cells, body *port.Cells, text *port.Cells, sink *port.Cells, src []byte) int32 {
+func Probe(out *port.Cells, recs *port.Cells, tmp *port.Cells, uin *port.Cells, mt *port.Cells, ps *port.Cells, body *port.Cells, text *port.Cells, sink *port.Cells, src []byte, i1 *port.Cells, i2 *port.Cells, i3 *port.Cells, i4 *port.Cells, i5 *port.Cells) int32 {
 	// One `data:` URL through the whole path -- URL parse, base64
 	// decode, MIME parse, MIME serialize -- checksummed, so the four
 	// languages have to agree about all four and not about a harness
 	// one of them runs.
 	var n int32 = url.Clean(uin, src, 0, port.BlobLen(src))
-	var r int32 = url.Parse(out, recs, tmp, uin, 0, n, -1)
+	var r int32 = url.Parse(out, recs, tmp, uin, 0, n, -1, i1, i2, i3, i4, i5)
 	if port.CellsAt(recs, r+url.UfValid()) == 0 {
 		return -1
 	}

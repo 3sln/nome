@@ -66,13 +66,17 @@ func main() {
 
 		out, recs, tmp := port.NewCells(), port.NewCells(), port.NewCells()
 		in := port.NewCells()
+		// AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
+		// cannot allocate for itself.
+		i1, i2, i3, i4, i5 := port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells()
 		ca, cb := cps(in, cs.Config)
-		config := url.Parse(out, recs, tmp, in, ca, cb, -1)
+		config := url.Parse(out, recs, tmp, in, ca, cb, -1, i1, i2, i3, i4, i5)
 
 		got := "?config did not parse"
 		if port.CellsAt(recs, config+url.UfValid()) == 1 {
 			r := docurl.DocumentBase(out, recs, tmp, in, nodes, attrs, text,
-				root, config)
+				root, config, i1, i2, i3, i4, i5)
 			sink := port.NewCells()
 			url.Serialize(sink, out, recs, r)
 			var sb strings.Builder

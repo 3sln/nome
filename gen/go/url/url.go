@@ -4,6 +4,7 @@
 package url
 
 import (
+	"nome/idna"
 	"nome/port"
 )
 
@@ -1144,10 +1145,18 @@ func pow16(shift int32) int32 {
 	return 1
 }
 
-func parseHost(out *port.Cells, tmp *port.Cells, in *port.Cells, at int32, end int32, special int32) int32 {
-	// Answers the span written, -1 for a failure the standard asks for,
-	// and -2 for a domain that would need IDNA -- which nome does not
-	// have, and which is a different fact from a bad URL.
+func parseHost(out *port.Cells, tmp *port.Cells, in *port.Cells, at int32, end int32, special int32, i1 *port.Cells, i2 *port.Cells, i3 *port.Cells, i4 *port.Cells, i5 *port.Cells) int32 {
+	// Answers the span written, or -1 for a failure. The -2 that used
+	// to mean `this would need IDNA` is gone: `nome.idna` is what the
+	// URL Standard's `domain to ASCII` names, and it is called here.
+	//
+	// FIVE SCRATCH BUFFERS, WHICH IS THE PRICE OF THE ARENA. UTS #46
+	// maps into one, normalises into a second with a third for the
+	// ordering, decodes a label into a fourth and re-normalises it
+	// into a fifth -- and every one of them is the CALLER'S, because
+	// kin allocates nothing. They come down from `parse`, which is
+	// why its signature grew and why twenty call sites in four
+	// languages moved with it.
 	var mark int32 = port.CellsLen(out)
 	if at < end {
 		if port.CellsAt(in, at) == 91 {
@@ -1179,23 +1188,44 @@ func parseHost(out *port.Cells, tmp *port.Cells, in *port.Cells, at int32, end i
 	}
 	decodeInto(out, in, at, end)
 	var stop int32 = port.CellsLen(out)
+	var wide int32 = 0
 	var di int32 = mark
 	if mark == stop {
 		port.CellsDrop(out, mark)
 		return -1
 	}
 	for di < stop {
-		var dc int32 = port.CellsAt(out, di)
-		if dc > 127 {
+		if port.CellsAt(out, di) > 127 {
+			wide = 1
+		}
+		di += 1
+	}
+	if wide == 1 {
+		if idna.IdnaAsciiUtf8(out, mark, stop, i1, i2, i3, i4, i5) == 0 {
 			port.CellsDrop(out, mark)
 			return -2
 		}
+		if port.CellsLen(i1) == 0 {
+			port.CellsDrop(out, mark)
+			return -2
+		}
+		port.CellsDrop(out, mark)
+		var ai int32 = 0
+		for ai < port.CellsLen(i1) {
+			port.CellsPush(out, port.CellsAt(i1, ai))
+			ai += 1
+		}
+	}
+	var stop3 int32 = port.CellsLen(out)
+	var fi int32 = mark
+	for fi < stop3 {
+		var dc int32 = port.CellsAt(out, fi)
 		if forbiddenDomain(dc) == 1 {
 			port.CellsDrop(out, mark)
 			return -1
 		}
-		port.CellsSet(out, di, lower(dc))
-		di += 1
+		port.CellsSet(out, fi, lower(dc))
+		fi += 1
 	}
 	var stop2 int32 = port.CellsLen(out)
 	if endsInNumber(out, mark, stop2, tmp) == 1 {
@@ -1651,7 +1681,7 @@ func copyField(out *port.Cells, recs *port.Cells, r int32, base int32, fat int32
 	}
 }
 
-func Parse(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, ia int32, ib int32, base int32) int32 {
+func Parse(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, ia int32, ib int32, base int32, i1 *port.Cells, i2 *port.Cells, i3 *port.Cells, i4 *port.Cells, i5 *port.Cells) int32 {
 	// Answers the new record's offset in `recs`. `uf-valid` says whether
 	// it parsed -- a record is written either way, because a failure
 	// that says WHY is worth more than one that says nothing, and
@@ -1804,7 +1834,7 @@ func Parse(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, i
 		}
 		state = stAuthority()
 	}
-	return finish(out, recs, tmp, in, i, ib, base, r, state, special, code, pathMark)
+	return finish(out, recs, tmp, in, i, ib, base, r, state, special, code, pathMark, i1, i2, i3, i4, i5)
 }
 
 func sameScheme(out *port.Cells, recs *port.Cells, r int32, base int32) int32 {
@@ -1880,7 +1910,7 @@ func closeSpan(recs *port.Cells, out *port.Cells, r int32, cur int32) int32 {
 	return 0
 }
 
-func finish(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, i0 int32, ib int32, base int32, r int32, state0 int32, special0 int32, code0 int32, pathMark0 int32) int32 {
+func finish(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, i0 int32, ib int32, base int32, r int32, state0 int32, special0 int32, code0 int32, pathMark0 int32, i1 *port.Cells, i2 *port.Cells, i3 *port.Cells, i4 *port.Cells, i5 *port.Cells) int32 {
 	// Everything from the authority onward. Split from `parse` because
 	// one function carrying twenty states and a dozen locals is a
 	// function nobody can check against the standard section by
@@ -2033,7 +2063,7 @@ func finish(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, 
 		}
 		if state != stFail() {
 			var hat int32 = port.CellsLen(out)
-			var span int32 = parseHost(out, tmp, in, i, hend, special)
+			var span int32 = parseHost(out, tmp, in, i, hend, special, i1, i2, i3, i4, i5)
 			if span == -2 {
 				setField(recs, r, UfReason(), RsIdna())
 				state = stFail()
@@ -2080,10 +2110,10 @@ func finish(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, 
 			state = stPathStart()
 		}
 	}
-	return finish2(out, recs, tmp, in, i, ib, base, r, state, special, code, pathMark, cur, aend)
+	return finish2(out, recs, tmp, in, i, ib, base, r, state, special, code, pathMark, i1, i2, i3, i4, i5, cur, aend)
 }
 
-func finish2(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, i0 int32, ib int32, base int32, r int32, state0 int32, special0 int32, code0 int32, pathMark0 int32, cur0 int32, aend int32) int32 {
+func finish2(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, i0 int32, ib int32, base int32, r int32, state0 int32, special0 int32, code0 int32, pathMark0 int32, i1 *port.Cells, i2 *port.Cells, i3 *port.Cells, i4 *port.Cells, i5 *port.Cells, cur0 int32, aend int32) int32 {
 	// The file states and the path, query and fragment.
 	var i int32 = i0
 	var state int32 = state0
@@ -2201,7 +2231,7 @@ func finish2(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells,
 			state = stPathStart()
 		} else {
 			var hat int32 = port.CellsLen(out)
-			var span int32 = parseHost(out, tmp, in, i, hend, 1)
+			var span int32 = parseHost(out, tmp, in, i, hend, 1, i1, i2, i3, i4, i5)
 			if span == -2 {
 				setField(recs, r, UfReason(), RsIdna())
 				state = stFail()
@@ -2488,7 +2518,7 @@ func queryOrFrag(c int32) int32 {
 	return 0
 }
 
-func Probe(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, sink *port.Cells, href []byte, base []byte) int32 {
+func Probe(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, sink *port.Cells, href []byte, base []byte, i1 *port.Cells, i2 *port.Cells, i3 *port.Cells, i4 *port.Cells, i5 *port.Cells) int32 {
 	// One relative URL against one base, checksummed -- so the four
 	// languages have to agree about a resolution and not merely about
 	// a corpus harness one of them runs.
@@ -2499,10 +2529,10 @@ func Probe(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, s
 	// is making.
 	var bat int32 = port.CellsLen(in)
 	var bn int32 = Clean(in, base, 0, port.BlobLen(base))
-	var br int32 = Parse(out, recs, tmp, in, bat, bat+bn, -1)
+	var br int32 = Parse(out, recs, tmp, in, bat, bat+bn, -1, i1, i2, i3, i4, i5)
 	var at int32 = port.CellsLen(in)
 	var n int32 = Clean(in, href, 0, port.BlobLen(href))
-	var r int32 = Parse(out, recs, tmp, in, at, at+n, br)
+	var r int32 = Parse(out, recs, tmp, in, at, at+n, br, i1, i2, i3, i4, i5)
 	if port.CellsAt(recs, r+UfValid()) == 0 {
 		return -1
 	}

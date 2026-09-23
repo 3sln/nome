@@ -94,7 +94,10 @@
 (defn ^:pub ^I32 document-base [^:mut ^Cells out ^:mut ^Cells recs
                                 ^:mut ^Cells tmp ^:mut ^Cells in
                                 ^Cells nodes ^Cells attrs ^Cells text
-                                ^I32 root ^I32 config]
+                                ^I32 root ^I32 config
+                                ^:mut ^Cells i1 ^:mut ^Cells i2
+                                ^:mut ^Cells i3 ^:mut ^Cells i4
+                                ^:mut ^Cells i5]
   (comment "The document's base URL record: the one `<base href>` names, or")
   (comment "`config` when there is none or it does not parse.")
   (comment "")
@@ -117,7 +120,8 @@
         (while (< k span)
           (do (cells-push in (cells-at text (+ at k)))
               (set k (+ k 1))))
-        (let [^I32 r (parse out recs tmp in ia (cells-len in) config)]
+        (let [^I32 r (parse out recs tmp in ia (cells-len in) config
+                            i1 i2 i3 i4 i5)]
           ;; A RECORD IS AN OFFSET, not an index -- `url/parse` answers
           ;; where the record starts in `recs`, so a field is read by
           ;; adding, not by multiplying.

@@ -89,7 +89,7 @@ func nameIsHref(text *port.Cells, at int32, span int32) int32 {
 	return 1
 }
 
-func DocumentBase(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, config int32) int32 {
+func DocumentBase(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, config int32, i1 *port.Cells, i2 *port.Cells, i3 *port.Cells, i4 *port.Cells, i5 *port.Cells) int32 {
 	// The document's base URL record: the one `<base href>` names, or
 	// `config` when there is none or it does not parse.
 	//
@@ -115,7 +115,7 @@ func DocumentBase(out *port.Cells, recs *port.Cells, tmp *port.Cells, in *port.C
 		port.CellsPush(in, port.CellsAt(text, at+k))
 		k += 1
 	}
-	var r int32 = url.Parse(out, recs, tmp, in, ia, port.CellsLen(in), config)
+	var r int32 = url.Parse(out, recs, tmp, in, ia, port.CellsLen(in), config, i1, i2, i3, i4, i5)
 	if port.CellsAt(recs, r+url.UfValid()) == 1 {
 		return r
 	}

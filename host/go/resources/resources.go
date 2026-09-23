@@ -95,18 +95,24 @@ func (r *Resources) Resolve(reference string) (string, string, bool) {
 // the document and resolve against its base, which is what `Resolve` is.
 func (r *Resources) ResolveAgainst(base, reference string) (string, string, bool) {
 	out, recs, tmp, in := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+	// AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin cannot
+	// allocate for itself: it maps into one, normalises into a second with
+	// a third for the ordering, decodes a label into a fourth and
+	// re-normalises it into a fifth.
+	i1, i2, i3, i4, i5 := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
 	var baseRec int32 = -1
 	if base != "" {
 		at := int32(len(in.V))
 		n := url.Clean(in, []byte(base), 0, int32(len(base)))
-		b := url.Parse(out, recs, tmp, in, at, at+n, -1)
+		b := url.Parse(out, recs, tmp, in, at, at+n, -1, i1, i2, i3, i4, i5)
 		if url.Field(recs, b, url.UfValid()) == 1 {
 			baseRec = b
 		}
 	}
 	at := int32(len(in.V))
 	n := url.Clean(in, []byte(reference), 0, int32(len(reference)))
-	rec := url.Parse(out, recs, tmp, in, at, at+n, baseRec)
+	rec := url.Parse(out, recs, tmp, in, at, at+n, baseRec, i1, i2, i3, i4, i5)
 	if url.Field(recs, rec, url.UfValid()) == 0 {
 		return "", "", false
 	}
@@ -181,8 +187,14 @@ func clamp(n int64) int32 {
 
 func (r *Resources) decodeData(u string) Outcome {
 	out, recs, tmp, in := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+	// AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin cannot
+	// allocate for itself: it maps into one, normalises into a second with
+	// a third for the ordering, decodes a label into a fourth and
+	// re-normalises it into a fifth.
+	i1, i2, i3, i4, i5 := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
 	n := url.Clean(in, []byte(u), 0, int32(len(u)))
-	rec := url.Parse(out, recs, tmp, in, 0, n, -1)
+	rec := url.Parse(out, recs, tmp, in, 0, n, -1, i1, i2, i3, i4, i5)
 	mt, ps, body, text := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
 	if dataurl.Process(out, mt, ps, body, text, recs, rec) < 0 {
 		return Outcome{Kind: Failed, Message: fmt.Sprintf(

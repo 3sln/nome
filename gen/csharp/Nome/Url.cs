@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Url {
     public static int UrlSize() {
         return 19;
@@ -1071,10 +1072,18 @@ public static class Url {
         }
         return 1;
     }
-    internal static int ParseHost(nome.Port.Cells @out, nome.Port.Cells tmp, nome.Port.Cells @in, int at, int end, int special) {
-        // Answers the span written, -1 for a failure the standard asks for,
-        // and -2 for a domain that would need IDNA -- which nome does not
-        // have, and which is a different fact from a bad URL.
+    internal static int ParseHost(nome.Port.Cells @out, nome.Port.Cells tmp, nome.Port.Cells @in, int at, int end, int special, nome.Port.Cells i1, nome.Port.Cells i2, nome.Port.Cells i3, nome.Port.Cells i4, nome.Port.Cells i5) {
+        // Answers the span written, or -1 for a failure. The -2 that used
+        // to mean `this would need IDNA` is gone: `nome.idna` is what the
+        // URL Standard's `domain to ASCII` names, and it is called here.
+        // 
+        // FIVE SCRATCH BUFFERS, WHICH IS THE PRICE OF THE ARENA. UTS #46
+        // maps into one, normalises into a second with a third for the
+        // ordering, decodes a label into a fourth and re-normalises it
+        // into a fifth -- and every one of them is the CALLER'S, because
+        // kin allocates nothing. They come down from `parse`, which is
+        // why its signature grew and why twenty call sites in four
+        // languages moved with it.
         int mark = nome.Port.CellsLen(@out);
         if (at < end) {
             if (nome.Port.CellsAt(@in, at) == 91) {
@@ -1106,23 +1115,44 @@ public static class Url {
         }
         DecodeInto(@out, @in, at, end);
         int stop = nome.Port.CellsLen(@out);
+        int wide = 0;
         int di = mark;
         if (mark == stop) {
             nome.Port.CellsDrop(@out, mark);
             return -1;
         }
         while (di < stop) {
-            int dc = nome.Port.CellsAt(@out, di);
-            if (dc > 127) {
+            if (nome.Port.CellsAt(@out, di) > 127) {
+                wide = 1;
+            }
+            di += 1;
+        }
+        if (wide == 1) {
+            if (Idna.IdnaAsciiUtf8(@out, mark, stop, i1, i2, i3, i4, i5) == 0) {
                 nome.Port.CellsDrop(@out, mark);
                 return -2;
             }
+            if (nome.Port.CellsLen(i1) == 0) {
+                nome.Port.CellsDrop(@out, mark);
+                return -2;
+            }
+            nome.Port.CellsDrop(@out, mark);
+            int ai = 0;
+            while (ai < nome.Port.CellsLen(i1)) {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(i1, ai));
+                ai += 1;
+            }
+        }
+        int stop3 = nome.Port.CellsLen(@out);
+        int fi = mark;
+        while (fi < stop3) {
+            int dc = nome.Port.CellsAt(@out, fi);
             if (ForbiddenDomain(dc) == 1) {
                 nome.Port.CellsDrop(@out, mark);
                 return -1;
             }
-            nome.Port.CellsSet(@out, di, Lower(dc));
-            di += 1;
+            nome.Port.CellsSet(@out, fi, Lower(dc));
+            fi += 1;
         }
         int stop2 = nome.Port.CellsLen(@out);
         if (EndsInNumber(@out, mark, stop2, tmp) == 1) {
@@ -1542,7 +1572,7 @@ public static class Url {
             return span;
         }
     }
-    public static int Parse(nome.Port.Cells @out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells @in, int ia, int ib, int @base) {
+    public static int Parse(nome.Port.Cells @out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells @in, int ia, int ib, int @base, nome.Port.Cells i1, nome.Port.Cells i2, nome.Port.Cells i3, nome.Port.Cells i4, nome.Port.Cells i5) {
         // Answers the new record's offset in `recs`. `uf-valid` says whether
         // it parsed -- a record is written either way, because a failure
         // that says WHY is worth more than one that says nothing, and
@@ -1695,7 +1725,7 @@ public static class Url {
             }
             state = StAuthority();
         }
-        return Finish(@out, recs, tmp, @in, i, ib, @base, r, state, special, code, pathMark);
+        return Finish(@out, recs, tmp, @in, i, ib, @base, r, state, special, code, pathMark, i1, i2, i3, i4, i5);
     }
     internal static int SameScheme(nome.Port.Cells @out, nome.Port.Cells recs, int r, int @base) {
         int a = nome.Port.CellsAt(recs, r + UfSchemeAt());
@@ -1766,7 +1796,7 @@ public static class Url {
         }
         return 0;
     }
-    internal static int Finish(nome.Port.Cells @out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells @in, int i0, int ib, int @base, int r, int state0, int special0, int code0, int pathMark0) {
+    internal static int Finish(nome.Port.Cells @out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells @in, int i0, int ib, int @base, int r, int state0, int special0, int code0, int pathMark0, nome.Port.Cells i1, nome.Port.Cells i2, nome.Port.Cells i3, nome.Port.Cells i4, nome.Port.Cells i5) {
         // Everything from the authority onward. Split from `parse` because
         // one function carrying twenty states and a dozen locals is a
         // function nobody can check against the standard section by
@@ -1919,7 +1949,7 @@ public static class Url {
             }
             if (state != StFail()) {
                 int hat = nome.Port.CellsLen(@out);
-                int span = ParseHost(@out, tmp, @in, i, hend, special);
+                int span = ParseHost(@out, tmp, @in, i, hend, special, i1, i2, i3, i4, i5);
                 if (span == -2) {
                     SetField(recs, r, UfReason(), RsIdna());
                     state = StFail();
@@ -1966,9 +1996,9 @@ public static class Url {
                 state = StPathStart();
             }
         }
-        return Finish2(@out, recs, tmp, @in, i, ib, @base, r, state, special, code, pathMark, cur, aend);
+        return Finish2(@out, recs, tmp, @in, i, ib, @base, r, state, special, code, pathMark, i1, i2, i3, i4, i5, cur, aend);
     }
-    internal static int Finish2(nome.Port.Cells @out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells @in, int i0, int ib, int @base, int r, int state0, int special0, int code0, int pathMark0, int cur0, int aend) {
+    internal static int Finish2(nome.Port.Cells @out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells @in, int i0, int ib, int @base, int r, int state0, int special0, int code0, int pathMark0, nome.Port.Cells i1, nome.Port.Cells i2, nome.Port.Cells i3, nome.Port.Cells i4, nome.Port.Cells i5, int cur0, int aend) {
         // The file states and the path, query and fragment.
         int i = i0;
         int state = state0;
@@ -2086,7 +2116,7 @@ public static class Url {
                 state = StPathStart();
             } else {
                 int hat = nome.Port.CellsLen(@out);
-                int span = ParseHost(@out, tmp, @in, i, hend, 1);
+                int span = ParseHost(@out, tmp, @in, i, hend, 1, i1, i2, i3, i4, i5);
                 if (span == -2) {
                     SetField(recs, r, UfReason(), RsIdna());
                     state = StFail();
@@ -2368,7 +2398,7 @@ public static class Url {
         }
         return 0;
     }
-    public static int Probe(nome.Port.Cells @out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells @in, nome.Port.Cells sink, byte[] href, byte[] @base) {
+    public static int Probe(nome.Port.Cells @out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells @in, nome.Port.Cells sink, byte[] href, byte[] @base, nome.Port.Cells i1, nome.Port.Cells i2, nome.Port.Cells i3, nome.Port.Cells i4, nome.Port.Cells i5) {
         // One relative URL against one base, checksummed -- so the four
         // languages have to agree about a resolution and not merely about
         // a corpus harness one of them runs.
@@ -2379,10 +2409,10 @@ public static class Url {
         // is making.
         int bat = nome.Port.CellsLen(@in);
         int bn = Clean(@in, @base, 0, nome.Port.BlobLen(@base));
-        int br = Parse(@out, recs, tmp, @in, bat, bat + bn, -1);
+        int br = Parse(@out, recs, tmp, @in, bat, bat + bn, -1, i1, i2, i3, i4, i5);
         int at = nome.Port.CellsLen(@in);
         int n = Clean(@in, href, 0, nome.Port.BlobLen(href));
-        int r = Parse(@out, recs, tmp, @in, at, at + n, br);
+        int r = Parse(@out, recs, tmp, @in, at, at + n, br, i1, i2, i3, i4, i5);
         if (nome.Port.CellsAt(recs, r + UfValid()) == 0) {
             return -1;
         }

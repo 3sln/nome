@@ -83,18 +83,23 @@ public sealed class Resources {
     public string[] ResolveAgainst(string against, string reference) {
         var outC = Port.NewCells(); var recs = Port.NewCells();
         var tmp = Port.NewCells(); var inC = Port.NewCells();
+        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
+        // cannot allocate for itself.
+        var i1 = Port.NewCells(); var i2 = Port.NewCells();
+        var i3 = Port.NewCells(); var i4 = Port.NewCells();
+        var i5 = Port.NewCells();
         int baseRec = -1;
         if (against.Length > 0) {
             var bb = Utf8(against);
             int at0 = Port.CellsLen(inC);
             int n0 = Url.Clean(inC, bb, 0, bb.Length);
-            int b = Url.Parse(outC, recs, tmp, inC, at0, at0 + n0, -1);
+            int b = Url.Parse(outC, recs, tmp, inC, at0, at0 + n0, -1, i1, i2, i3, i4, i5);
             if (Url.Field(recs, b, Url.UfValid()) == 1) baseRec = b;
         }
         var rb = Utf8(reference);
         int at = Port.CellsLen(inC);
         int n = Url.Clean(inC, rb, 0, rb.Length);
-        int rec = Url.Parse(outC, recs, tmp, inC, at, at + n, baseRec);
+        int rec = Url.Parse(outC, recs, tmp, inC, at, at + n, baseRec, i1, i2, i3, i4, i5);
         if (Url.Field(recs, rec, Url.UfValid()) == 0) return null;
         string scheme = TextOf(outC, Url.Field(recs, rec, Url.UfSchemeAt()),
                                Url.Field(recs, rec, Url.UfSchemeSpan()));
@@ -155,9 +160,14 @@ public sealed class Resources {
     private Outcome DecodeData(string url) {
         var outC = Port.NewCells(); var recs = Port.NewCells();
         var tmp = Port.NewCells(); var inC = Port.NewCells();
+        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
+        // cannot allocate for itself.
+        var i1 = Port.NewCells(); var i2 = Port.NewCells();
+        var i3 = Port.NewCells(); var i4 = Port.NewCells();
+        var i5 = Port.NewCells();
         var ub = Utf8(url);
         int n = Url.Clean(inC, ub, 0, ub.Length);
-        int rec = Url.Parse(outC, recs, tmp, inC, 0, n, -1);
+        int rec = Url.Parse(outC, recs, tmp, inC, 0, n, -1, i1, i2, i3, i4, i5);
         var mt = Port.NewCells(); var ps = Port.NewCells();
         var body = Port.NewCells(); var text = Port.NewCells();
         if (Dataurl.Process(outC, mt, ps, body, text, recs, rec) < 0) {

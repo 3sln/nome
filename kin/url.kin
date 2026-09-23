@@ -22,6 +22,7 @@
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [blob-len blob-u8 cells-push cells-len cells-at cells-set
                                cells-drop]]
+            [nome.idna :refer [idna-ascii-utf8]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -55,9 +56,15 @@
 (defn ^:pub ^I32 uf-query-span [] (return 15))
 (defn ^:pub ^I32 uf-frag-at [] (return 16))
 (defn ^:pub ^I32 uf-frag-span [] (return 17))
-;; WHY IT FAILED, when nome knows. A refusal the standard asks for and a
-;; refusal that is nome's own gap are different facts, and a corpus that
-;; counted them together would score a missing feature as conformance.
+;; WHY IT FAILED, when nome knows. It used to mean one thing -- that nome had
+;; no IDNA and the domain needed it -- because a refusal the standard asks for
+;; and a refusal that is nome's own gap are different facts, and a corpus
+;; counting them together would score a missing feature as conformance.
+;;
+;; NOME HAS IDNA NOW, AND THE CODE STILL MEANS SOMETHING ELSE: the host was a
+;; domain that UTS #46 REFUSED, as against one that was syntactically bad. The
+;; standard makes both a URL failure and nome answers both the same way; the
+;; reason is what lets a gate say which, and `bb urls` prints the count.
 (defn ^:pub ^I32 uf-reason [] (return 18))
 (defn ^:pub ^I32 rs-none [] (return 0))
 (defn ^:pub ^I32 rs-idna [] (return 1))
@@ -702,10 +709,20 @@
 ;; `org://My-Thing` keep its capitals. Both may instead be an IPv6 address,
 ;; which is the one form the brackets announce.
 (defn ^I32 parse-host [^:mut ^Cells out ^:mut ^Cells tmp ^Cells in ^I32 at
-                       ^I32 end ^I32 special]
-  (comment "Answers the span written, -1 for a failure the standard asks for,")
-  (comment "and -2 for a domain that would need IDNA -- which nome does not")
-  (comment "have, and which is a different fact from a bad URL.")
+                       ^I32 end ^I32 special
+                       ^:mut ^Cells i1 ^:mut ^Cells i2 ^:mut ^Cells i3
+                       ^:mut ^Cells i4 ^:mut ^Cells i5]
+  (comment "Answers the span written, or -1 for a failure. The -2 that used")
+  (comment "to mean `this would need IDNA` is gone: `nome.idna` is what the")
+  (comment "URL Standard's `domain to ASCII` names, and it is called here.")
+  (comment "")
+  (comment "FIVE SCRATCH BUFFERS, WHICH IS THE PRICE OF THE ARENA. UTS #46")
+  (comment "maps into one, normalises into a second with a third for the")
+  (comment "ordering, decodes a label into a fourth and re-normalises it")
+  (comment "into a fifth -- and every one of them is the CALLER'S, because")
+  (comment "kin allocates nothing. They come down from `parse`, which is")
+  (comment "why its signature grew and why twenty call sites in four")
+  (comment "languages moved with it.")
   (let [^I32 mark (cells-len out)]
     (if (< at end)
       (if (== (cells-at in at) 91)
@@ -731,14 +748,47 @@
     ;; parser is concerned and `%00` is a forbidden code point that was hiding.
     (decode-into out in at end)
     (let [^I32 stop (cells-len out)
+          ^:mut ^I32 wide 0
           ^:mut ^I32 di mark]
       (if (== mark stop) (do (cells-drop out mark) (return -1)))
       (while (< di stop)
-        (let [^I32 dc (cells-at out di)]
-          (if (> dc 127) (do (cells-drop out mark) (return -2)))
-          (if (== (forbidden-domain dc) 1) (do (cells-drop out mark) (return -1)))
-          (cells-set out di (lower dc))
-          (set di (+ di 1)))))
+        (do (if (> (cells-at out di) 127)
+              (set wide 1))
+            (set di (+ di 1))))
+      ;; ASCII GOES THE SHORT WAY ROUND, and that is not an optimisation: the
+      ;; percent-decoded run is the host, `domain to ASCII` on it would be
+      ;; the identity, and running it anyway would put every URL in the
+      ;; document through a normaliser to learn nothing.
+      (if (== wide 1)
+        ;; THE DECODED RUN IS READ STRAIGHT OUT OF `out`, which saves the
+        ;; sixth buffer: `idna-ascii` reads its input and writes somewhere
+        ;; else, so the run can stay where it is until the answer exists,
+        ;; and only then is `out` truncated and the answer appended.
+        (do (if (== (idna-ascii-utf8 out mark stop i1 i2 i3 i4 i5) 0)
+              (do (cells-drop out mark) (return -2)))
+            ;; AND AN EMPTY RESULT IS A FAILURE, which is `domain to ASCII`
+            ;; step 3 and is not the same as the empty-host check above: the
+            ;; host was written and then VANISHED. `https://<soft hyphen>/`
+            ;; is the row -- U+00AD is ignored, the label empties, and a URL
+            ;; whose host disappeared is not a URL with no host.
+            (if (== (cells-len i1) 0)
+              (do (cells-drop out mark) (return -2)))
+            (cells-drop out mark)
+            (let [^:mut ^I32 ai 0]
+              (while (< ai (cells-len i1))
+                (do (cells-push out (cells-at i1 ai))
+                    (set ai (+ ai 1)))))))
+      ;; THE FORBIDDEN CHECK RUNS AFTER, which is the standard's order: a
+      ;; `%00` that was hiding inside a percent-encoding is decoded first,
+      ;; and a code point UTS #46 would have mapped is mapped first.
+      (let [^I32 stop3 (cells-len out)
+            ^:mut ^I32 fi mark]
+        (while (< fi stop3)
+          (let [^I32 dc (cells-at out fi)]
+            (if (== (forbidden-domain dc) 1)
+              (do (cells-drop out mark) (return -1)))
+            (cells-set out fi (lower dc))
+            (set fi (+ fi 1))))))
     (let [^I32 stop2 (cells-len out)]
       (if (== (ends-in-number out mark stop2 tmp) 1)
         (let [^I32 tmark (cells-len tmp)]
@@ -1011,7 +1061,9 @@
         (return span)))))
 
 (defn ^:pub ^I32 parse [^:mut ^Cells out ^:mut ^Cells recs ^:mut ^Cells tmp
-                        ^Cells in ^I32 ia ^I32 ib ^I32 base]
+                        ^Cells in ^I32 ia ^I32 ib ^I32 base
+                        ^:mut ^Cells i1 ^:mut ^Cells i2 ^:mut ^Cells i3
+                        ^:mut ^Cells i4 ^:mut ^Cells i5]
   (comment "Answers the new record's offset in `recs`. `uf-valid` says whether")
   (comment "it parsed -- a record is written either way, because a failure")
   (comment "that says WHY is worth more than one that says nothing, and")
@@ -1130,7 +1182,8 @@
                   (set i (+ i 1))
                   (set skipping 0)))))
           (set state (st-authority))))
-    (return (finish out recs tmp in i ib base r state special code path-mark))))
+    (return (finish out recs tmp in i ib base r state special code path-mark
+                    i1 i2 i3 i4 i5))))
 
 (defn ^I32 same-scheme [^Cells out ^Cells recs ^I32 r ^I32 base]
   (let [^I32 a (cells-at recs (+ r (uf-scheme-at)))
@@ -1189,7 +1242,9 @@
 
 (defn ^I32 finish [^:mut ^Cells out ^:mut ^Cells recs ^:mut ^Cells tmp
                    ^Cells in ^I32 i0 ^I32 ib ^I32 base ^I32 r ^I32 state0
-                   ^I32 special0 ^I32 code0 ^I32 path-mark0]
+                   ^I32 special0 ^I32 code0 ^I32 path-mark0
+                   ^:mut ^Cells i1 ^:mut ^Cells i2 ^:mut ^Cells i3
+                   ^:mut ^Cells i4 ^:mut ^Cells i5]
   (comment "Everything from the authority onward. Split from `parse` because")
   (comment "one function carrying twenty states and a dozen locals is a")
   (comment "function nobody can check against the standard section by")
@@ -1313,7 +1368,8 @@
             (if (== special 1) (set state (st-fail)))))
         (if (!= state (st-fail))
           (let [^I32 hat (cells-len out)
-                ^I32 span (parse-host out tmp in i hend special)]
+                ^I32 span (parse-host out tmp in i hend special
+                                      i1 i2 i3 i4 i5)]
             (if (== span -2)
               (do (set-field recs r (uf-reason) (rs-idna))
                   (set state (st-fail)))
@@ -1345,11 +1401,14 @@
                   (set-field recs r (uf-port) v)))
               (set state (st-path-start))))))
     (return (finish2 out recs tmp in i ib base r state special code path-mark
+                     i1 i2 i3 i4 i5
                      cur aend))))
 
 (defn ^I32 finish2 [^:mut ^Cells out ^:mut ^Cells recs ^:mut ^Cells tmp
                     ^Cells in ^I32 i0 ^I32 ib ^I32 base ^I32 r ^I32 state0
-                    ^I32 special0 ^I32 code0 ^I32 path-mark0 ^I32 cur0
+                    ^I32 special0 ^I32 code0 ^I32 path-mark0
+                    ^:mut ^Cells i1 ^:mut ^Cells i2 ^:mut ^Cells i3
+                    ^:mut ^Cells i4 ^:mut ^Cells i5 ^I32 cur0
                     ^I32 aend]
   (comment "The file states and the path, query and fragment.")
   (let [^:mut ^I32 i i0
@@ -1460,7 +1519,8 @@
                 (set i hend)
                 (set state (st-path-start)))
             (let [^I32 hat (cells-len out)
-                  ^I32 span (parse-host out tmp in i hend 1)]
+                  ^I32 span (parse-host out tmp in i hend 1
+                                        i1 i2 i3 i4 i5)]
               (if (== span -2)
                 (do (set-field recs r (uf-reason) (rs-idna))
                     (set state (st-fail)))
@@ -1685,7 +1745,9 @@
 ;; ----------------------------------------------------------------- probe
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells recs ^:mut ^Cells tmp
                         ^:mut ^Cells in ^:mut ^Cells sink ^Blob href
-                        ^Blob base]
+                        ^Blob base
+                        ^:mut ^Cells i1 ^:mut ^Cells i2 ^:mut ^Cells i3
+                        ^:mut ^Cells i4 ^:mut ^Cells i5]
   (comment "One relative URL against one base, checksummed -- so the four")
   (comment "languages have to agree about a resolution and not merely about")
   (comment "a corpus harness one of them runs.")
@@ -1696,10 +1758,10 @@
   (comment "is making.")
   (let [^I32 bat (cells-len in)
         ^I32 bn (clean in base 0 (blob-len base))
-        ^I32 br (parse out recs tmp in bat (+ bat bn) -1)
+        ^I32 br (parse out recs tmp in bat (+ bat bn) -1 i1 i2 i3 i4 i5)
         ^I32 at (cells-len in)
         ^I32 n (clean in href 0 (blob-len href))
-        ^I32 r (parse out recs tmp in at (+ at n) br)]
+        ^I32 r (parse out recs tmp in at (+ at n) br i1 i2 i3 i4 i5)]
     (if (== (cells-at recs (+ r (uf-valid))) 0) (return -1))
     (serialize sink out recs r)
     (let [^:mut ^I32 h 17

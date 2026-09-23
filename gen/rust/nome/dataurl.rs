@@ -295,13 +295,13 @@ pub(crate) fn is_ws(c: i32) -> i32 {
     }
     return 0;
 }
-pub fn probe(mut out: &mut crate::port::Cells, mut recs: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut uin: &mut crate::port::Cells, mut mt: &mut crate::port::Cells, mut ps: &mut crate::port::Cells, mut body: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut sink: &mut crate::port::Cells, src: &[u8]) -> i32 {
+pub fn probe(mut out: &mut crate::port::Cells, mut recs: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut uin: &mut crate::port::Cells, mut mt: &mut crate::port::Cells, mut ps: &mut crate::port::Cells, mut body: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut sink: &mut crate::port::Cells, src: &[u8], mut i1: &mut crate::port::Cells, mut i2: &mut crate::port::Cells, mut i3: &mut crate::port::Cells, mut i4: &mut crate::port::Cells, mut i5: &mut crate::port::Cells) -> i32 {
     // One `data:` URL through the whole path -- URL parse, base64
     // decode, MIME parse, MIME serialize -- checksummed, so the four
     // languages have to agree about all four and not about a harness
     // one of them runs.
     let n: i32 = clean(uin, src, 0, crate::port::blob_len(src));
-    let r: i32 = parse(out, recs, tmp, uin, 0, n, -1);
+    let r: i32 = parse(out, recs, tmp, uin, 0, n, -1, i1, i2, i3, i4, i5);
     if crate::port::cells_at(recs, r + uf_valid()) == 0 {
         return -1;
     }

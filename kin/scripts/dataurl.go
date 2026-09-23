@@ -137,8 +137,12 @@ func main() {
 				}
 				out, recs, tmp, uin := port.NewCells(), port.NewCells(),
 					port.NewCells(), port.NewCells()
+				// AND FIVE FOR UTS #46, which `domain to ASCII` needs
+				// and kin cannot allocate for itself.
+				i1, i2, i3, i4, i5 := port.NewCells(), port.NewCells(),
+					port.NewCells(), port.NewCells(), port.NewCells()
 				n := url.Clean(uin, []byte(in), 0, int32(len(in)))
-				rec := url.Parse(out, recs, tmp, uin, 0, n, -1)
+				rec := url.Parse(out, recs, tmp, uin, 0, n, -1, i1, i2, i3, i4, i5)
 
 				mt, ps, body, text := port.NewCells(), port.NewCells(),
 					port.NewCells(), port.NewCells()

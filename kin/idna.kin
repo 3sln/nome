@@ -43,7 +43,61 @@
 
 (defn ^:pub ^I32 idna-dot [] (return 46))
 
-(defn ^I32 idna-map [^Cells in ^I32 from ^I32 to ^:mut ^Cells out]
+;; ---- UTF-8, because the URL Standard hands over bytes ---------------------
+;;
+;; UTS #46 is defined on CODE POINTS and the URL Standard's host parser holds
+;; UTF-8 BYTES: it percent-decodes into bytes and then says `UTF-8 decode
+;; without BOM` before `domain to ASCII`. Handing the bytes straight to the
+;; mapping is the bug that shape hides -- a soft hyphen is 0xC2 0xAD, and two
+;; bytes that are separately valid survive a step that would have deleted the
+;; character they spell.
+;;
+;; THE DECODE HAPPENS INSIDE STEP 1 AND NOT BEFORE IT, which is not tidiness:
+;; a separate pass would need a buffer of its own, and the caller is a URL
+;; parser threading every buffer down from a public entry point. Folding it
+;; into the mapping costs nothing, because the mapping already walks the
+;; input and writes somewhere else.
+;;
+;; AN ILL-FORMED SEQUENCE IS U+FFFD, which the URL Standard asks for by naming
+;; the WHATWG decode -- and U+FFFD is disallowed, so the name fails. That is
+;; the same answer by a better route than refusing here would be.
+
+(defn ^I32 idna-u8-len [^I32 b]
+  (if (< b 128) (return 1))
+  (if (< b 194) (return 0))
+  (if (< b 224) (return 2))
+  (if (< b 240) (return 3))
+  (if (< b 245) (return 4))
+  (return 0))
+
+(defn ^I32 idna-u8-cp [^Cells in ^I32 at ^I32 to ^I32 span]
+  (comment "The code point at `at`, or -1 for a sequence that is not")
+  (comment "well-formed -- a short tail, a byte that is not a")
+  (comment "continuation, an overlong encoding, a surrogate, or a value")
+  (comment "past U+10FFFF.")
+  (if (== span 1)
+    (return (cells-at in at)))
+  (if (> (+ at span) to)
+    (return -1))
+  (let [^:mut ^I32 v 0
+        ^:mut ^I32 k 1]
+    (if (== span 2) (set v (- (cells-at in at) 192)))
+    (if (== span 3) (set v (- (cells-at in at) 224)))
+    (if (== span 4) (set v (- (cells-at in at) 240)))
+    (while (< k span)
+      (do (let [^I32 c (cells-at in (+ at k))]
+            (if (< c 128) (return -1))
+            (if (> c 191) (return -1))
+            (set v (+ (* v 64) (- c 128))))
+          (set k (+ k 1))))
+    (if (== span 2) (if (< v 128) (return -1)))
+    (if (== span 3) (if (< v 2048) (return -1)))
+    (if (== span 4) (if (< v 65536) (return -1)))
+    (if (>= v 55296) (if (<= v 57343) (return -1)))
+    (if (> v 1114111) (return -1))
+    (return v)))
+
+(defn ^I32 idna-map [^Cells in ^I32 from ^I32 to ^:mut ^Cells out ^I32 utf8]
   (comment "Step 1. Answers 0 when a DISALLOWED code point was seen, and")
   (comment "maps the rest of the string anyway -- the caller refuses, and")
   (comment "an early return would make the answer depend on where in the")
@@ -56,26 +110,36 @@
   (let [^:mut ^I32 i from
         ^:mut ^I32 ok 1]
     (while (< i to)
-      (do (let [^I32 cp (cells-at in i)
-                ^I32 row (idna-row-of cp)]
-            (if (< row 0)
-              (cells-push out cp)
-              (let [^I32 st (idna-range-at 0 row 2)]
-                (if (== st (idna-st-valid))
-                  (cells-push out cp))
-                ;; NON-TRANSITIONAL: a deviation stands.
-                (if (== st (idna-st-deviation))
-                  (cells-push out cp))
-                (if (== st (idna-st-disallowed))
-                  (set ok 0))
-                (if (== st (idna-st-mapped))
-                  (let [^I32 at (idna-range-at 0 row 3)
-                        ^I32 span (idna-range-at 0 row 4)
-                        ^:mut ^I32 k 0]
-                    (while (< k span)
-                      (do (cells-push out (idna-map-cp 0 (+ at k)))
-                          (set k (+ k 1)))))))))
-          (set i (+ i 1))))
+      (do (let [^:mut ^I32 step 1
+                ^:mut ^I32 cp (cells-at in i)]
+            (if (== utf8 1)
+              (do (set step (idna-u8-len cp))
+                  (if (== step 0)
+                    (do (set step 1)
+                        (set cp 65533))
+                    (do (set cp (idna-u8-cp in i to step))
+                        (if (< cp 0)
+                          (do (set step 1)
+                              (set cp 65533)))))))
+            (let [^I32 row (idna-row-of cp)]
+              (if (< row 0)
+                (cells-push out cp)
+                (let [^I32 st (idna-range-at 0 row 2)]
+                  (if (== st (idna-st-valid))
+                    (cells-push out cp))
+                  ;; NON-TRANSITIONAL: a deviation stands.
+                  (if (== st (idna-st-deviation))
+                    (cells-push out cp))
+                  (if (== st (idna-st-disallowed))
+                    (set ok 0))
+                  (if (== st (idna-st-mapped))
+                    (let [^I32 at (idna-range-at 0 row 3)
+                          ^I32 span (idna-range-at 0 row 4)
+                          ^:mut ^I32 k 0]
+                      (while (< k span)
+                        (do (cells-push out (idna-map-cp 0 (+ at k)))
+                            (set k (+ k 1)))))))))
+            (set i (+ i step)))))
     (return ok)))
 
 (defn ^I32 idna-is-ace [^Cells s ^I32 from ^I32 to]
@@ -238,10 +302,9 @@
       (return 0))
     (return 1)))
 
-(defn ^:pub ^I32 idna-ascii [^Cells in ^I32 from ^I32 to ^:mut ^Cells out
-                             ^:mut ^Cells mapped ^:mut ^Cells nfc
-                             ^:mut ^Cells lab ^:mut ^Cells chk
-                             ^:mut ^Cells tmp]
+(defn ^I32 idna-run [^Cells in ^I32 from ^I32 to ^:mut ^Cells out
+                     ^:mut ^Cells mapped ^:mut ^Cells nfc
+                     ^:mut ^Cells lab ^:mut ^Cells chk ^I32 utf8]
   (comment "UTS #46's ToASCII, non-transitional, CheckHyphens false.")
   (comment "Answers 1 with the ASCII in `out`, or 0.")
   (comment "")
@@ -249,7 +312,7 @@
   (comment "discipline: four buffers rather than four allocations, and a")
   (comment "caller in a loop reuses all four.")
   (cells-drop out 0)
-  (if (== (idna-map in from to mapped) 0)
+  (if (== (idna-map in from to mapped utf8) 0)
     (return 0))
   (cells-drop nfc 0)
   (nz-nfc mapped nfc lab)
@@ -264,10 +327,32 @@
                 (set cut 1)))
             (if (== cut 1)
               (do (if (> i start)
-                    (if (== (idna-label nfc start i out lab chk tmp) 0)
+                    ;; `mapped` IS DEAD FROM HERE, having been step 2's
+                    ;; input, so it is the re-check's scratch rather than a
+                    ;; sixth buffer for the caller to find.
+                    (if (== (idna-label nfc start i out lab chk mapped) 0)
                       (return 0)))
                   (if (< i n)
                     (cells-push out (idna-dot)))
                   (set start (+ i 1)))))
           (set i (+ i 1))))
     (return 1)))
+
+(defn ^:pub ^I32 idna-ascii [^Cells in ^I32 from ^I32 to ^:mut ^Cells out
+                             ^:mut ^Cells mapped ^:mut ^Cells nfc
+                             ^:mut ^Cells lab ^:mut ^Cells chk]
+  (comment "ToASCII over CODE POINTS, which is how UTS #46 is written and")
+  (comment "how its conformance corpus is scored.")
+  (return (idna-run in from to out mapped nfc lab chk 0)))
+
+(defn ^:pub ^I32 idna-ascii-utf8 [^Cells in ^I32 from ^I32 to ^:mut ^Cells out
+                                  ^:mut ^Cells mapped ^:mut ^Cells nfc
+                                  ^:mut ^Cells lab ^:mut ^Cells chk]
+  (comment "And over UTF-8 BYTES, which is what the URL Standard's host")
+  (comment "parser is holding: it percent-decodes into bytes and then says")
+  (comment "`UTF-8 decode without BOM` before `domain to ASCII`. Two entry")
+  (comment "points rather than two algorithms -- the only difference is how")
+  (comment "step 1 reads its input, and a caller that chose wrong would get")
+  (comment "a soft hyphen that survives, because 0xC2 and 0xAD are each a")
+  (comment "code point the mapping leaves alone.")
+  (return (idna-run in from to out mapped nfc lab chk 1)))

@@ -80,7 +80,7 @@ pub(crate) fn name_is_href(text: &mut crate::port::Cells, at: i32, span: i32) ->
     }
     return 1;
 }
-pub fn document_base(mut out: &mut crate::port::Cells, mut recs: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut r#in: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, config: i32) -> i32 {
+pub fn document_base(mut out: &mut crate::port::Cells, mut recs: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut r#in: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, config: i32, mut i1: &mut crate::port::Cells, mut i2: &mut crate::port::Cells, mut i3: &mut crate::port::Cells, mut i4: &mut crate::port::Cells, mut i5: &mut crate::port::Cells) -> i32 {
     // The document's base URL record: the one `<base href>` names, or
     // `config` when there is none or it does not parse.
     // 
@@ -106,7 +106,7 @@ pub fn document_base(mut out: &mut crate::port::Cells, mut recs: &mut crate::por
         crate::port::cells_push(r#in, crate::port::cells_at(text, at + k));
         k += 1;
     }
-    let r: i32 = parse(out, recs, tmp, r#in, ia, crate::port::cells_len(r#in), config);
+    let r: i32 = parse(out, recs, tmp, r#in, ia, crate::port::cells_len(r#in), config, i1, i2, i3, i4, i5);
     if crate::port::cells_at(recs, r + uf_valid()) == 1 {
         return r;
     }

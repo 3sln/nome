@@ -113,20 +113,28 @@ impl Resources {
         let mut recs = crate::port::Cells::new();
         let mut tmp = crate::port::Cells::new();
         let mut input = crate::port::Cells::new();
+        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
+        // cannot allocate for itself.
+        let mut i1 = crate::port::Cells::new();
+        let mut i2 = crate::port::Cells::new();
+        let mut i3 = crate::port::Cells::new();
+        let mut i4 = crate::port::Cells::new();
+        let mut i5 = crate::port::Cells::new();
         let mut base_rec: i32 = -1;
         if !base.is_empty() {
             let at = crate::port::cells_len(&input);
             let n = url::clean(&mut input, base.as_bytes(), 0,
                                base.len() as i32);
             let r = url::parse(&mut out, &mut recs, &mut tmp, &mut input,
-                               at, at + n, -1);
+                               at, at + n, -1, &mut i1, &mut i2, &mut i3, &mut i4, &mut i5);
             if url::field(&mut recs, r, url::uf_valid()) == 1 {
                 base_rec = r;
             }
         }
         let at = crate::port::cells_len(&input);
         let n = url::clean(&mut input, reference.as_bytes(), 0, reference.len() as i32);
-        let r = url::parse(&mut out, &mut recs, &mut tmp, &mut input, at, at + n, base_rec);
+        let r = url::parse(&mut out, &mut recs, &mut tmp, &mut input, at, at + n,
+                           base_rec, &mut i1, &mut i2, &mut i3, &mut i4, &mut i5);
         if url::field(&mut recs, r, url::uf_valid()) == 0 {
             return None;
         }
@@ -206,8 +214,15 @@ impl Resources {
         let mut recs = crate::port::Cells::new();
         let mut tmp = crate::port::Cells::new();
         let mut input = crate::port::Cells::new();
+        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
+        // cannot allocate for itself.
+        let mut i1 = crate::port::Cells::new();
+        let mut i2 = crate::port::Cells::new();
+        let mut i3 = crate::port::Cells::new();
+        let mut i4 = crate::port::Cells::new();
+        let mut i5 = crate::port::Cells::new();
         let n = url::clean(&mut input, u.as_bytes(), 0, u.len() as i32);
-        let r = url::parse(&mut out, &mut recs, &mut tmp, &mut input, 0, n, -1);
+        let r = url::parse(&mut out, &mut recs, &mut tmp, &mut input, 0, n, -1, &mut i1, &mut i2, &mut i3, &mut i4, &mut i5);
         let mut mt = crate::port::Cells::new();
         let mut ps = crate::port::Cells::new();
         let mut body = crate::port::Cells::new();

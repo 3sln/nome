@@ -79,7 +79,7 @@ public final class Docurl {
         }
         return 1;
     }
-    public static int documentBase(nome.Port.Cells out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells in, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, int config) {
+    public static int documentBase(nome.Port.Cells out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells in, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, int config, nome.Port.Cells i1, nome.Port.Cells i2, nome.Port.Cells i3, nome.Port.Cells i4, nome.Port.Cells i5) {
         // The document's base URL record: the one `<base href>` names, or
         // `config` when there is none or it does not parse.
         // 
@@ -105,7 +105,7 @@ public final class Docurl {
             nome.Port.cellsPush(in, nome.Port.cellsAt(text, at + k));
             k += 1;
         }
-        int r = Url.parse(out, recs, tmp, in, ia, nome.Port.cellsLen(in), config);
+        int r = Url.parse(out, recs, tmp, in, ia, nome.Port.cellsLen(in), config, i1, i2, i3, i4, i5);
         if (nome.Port.cellsAt(recs, r + Url.ufValid()) == 1) {
             return r;
         }

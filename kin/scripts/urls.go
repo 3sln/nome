@@ -43,16 +43,23 @@ type row struct {
 // the records, and the scratch the host parsers use.
 type arena struct {
 	out, recs, tmp, in *port.Cells
+	// AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin cannot
+	// allocate: it maps into one, normalises into a second with a third
+	// for the ordering, decodes a label into a fourth and re-normalises
+	// it into a fifth.
+	i1, i2, i3, i4, i5 *port.Cells
 }
 
 func newArena() *arena {
-	return &arena{port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()}
+	return &arena{port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells()}
 }
 
 func (a *arena) parse(src string, base int32) int32 {
 	at := int32(len(a.in.V))
 	n := url.Clean(a.in, []byte(src), 0, int32(len(src)))
-	return url.Parse(a.out, a.recs, a.tmp, a.in, at, at+n, base)
+	return url.Parse(a.out, a.recs, a.tmp, a.in, at, at+n, base, a.i1, a.i2, a.i3, a.i4, a.i5)
 }
 
 func (a *arena) text(at, span int32) string {

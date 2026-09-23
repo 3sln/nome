@@ -17,7 +17,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-urls.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in url; do
+for m in url idna idnatable punycode normalize nztable cells; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

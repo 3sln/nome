@@ -8,7 +8,83 @@ use crate::nome::punycode::*;
 pub fn idna_dot() -> i32 {
     return 46;
 }
-pub(crate) fn idna_map(r#in: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn idna_u8_len(b: i32) -> i32 {
+    if b < 128 {
+        return 1;
+    }
+    if b < 194 {
+        return 0;
+    }
+    if b < 224 {
+        return 2;
+    }
+    if b < 240 {
+        return 3;
+    }
+    if b < 245 {
+        return 4;
+    }
+    return 0;
+}
+pub(crate) fn idna_u8_cp(r#in: &mut crate::port::Cells, at: i32, to: i32, span: i32) -> i32 {
+    // The code point at `at`, or -1 for a sequence that is not
+    // well-formed -- a short tail, a byte that is not a
+    // continuation, an overlong encoding, a surrogate, or a value
+    // past U+10FFFF.
+    if span == 1 {
+        return crate::port::cells_at(r#in, at);
+    }
+    if (at + span) > to {
+        return -1;
+    }
+    let mut v: i32 = 0;
+    let mut k: i32 = 1;
+    if span == 2 {
+        v = crate::port::cells_at(r#in, at) - 192;
+    }
+    if span == 3 {
+        v = crate::port::cells_at(r#in, at) - 224;
+    }
+    if span == 4 {
+        v = crate::port::cells_at(r#in, at) - 240;
+    }
+    while k < span {
+        let c: i32 = crate::port::cells_at(r#in, at + k);
+        if c < 128 {
+            return -1;
+        }
+        if c > 191 {
+            return -1;
+        }
+        v = (v * 64) + (c - 128);
+        k += 1;
+    }
+    if span == 2 {
+        if v < 128 {
+            return -1;
+        }
+    }
+    if span == 3 {
+        if v < 2048 {
+            return -1;
+        }
+    }
+    if span == 4 {
+        if v < 65536 {
+            return -1;
+        }
+    }
+    if v >= 55296 {
+        if v <= 57343 {
+            return -1;
+        }
+    }
+    if v > 1114111 {
+        return -1;
+    }
+    return v;
+}
+pub(crate) fn idna_map(r#in: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells, utf8: i32) -> i32 {
     // Step 1. Answers 0 when a DISALLOWED code point was seen, and
     // maps the rest of the string anyway -- the caller refuses, and
     // an early return would make the answer depend on where in the
@@ -21,7 +97,21 @@ pub(crate) fn idna_map(r#in: &mut crate::port::Cells, from: i32, to: i32, mut ou
     let mut i: i32 = from;
     let mut ok: i32 = 1;
     while i < to {
-        let cp: i32 = crate::port::cells_at(r#in, i);
+        let mut step: i32 = 1;
+        let mut cp: i32 = crate::port::cells_at(r#in, i);
+        if utf8 == 1 {
+            step = idna_u8_len(cp);
+            if step == 0 {
+                step = 1;
+                cp = 65533;
+            } else {
+                cp = idna_u8_cp(r#in, i, to, step);
+                if cp < 0 {
+                    step = 1;
+                    cp = 65533;
+                }
+            }
+        }
         let row: i32 = idna_row_of(cp);
         if row < 0 {
             crate::port::cells_push(out, cp);
@@ -46,7 +136,7 @@ pub(crate) fn idna_map(r#in: &mut crate::port::Cells, from: i32, to: i32, mut ou
                 }
             }
         }
-        i += 1;
+        i += step;
     }
     return ok;
 }
@@ -245,7 +335,7 @@ pub(crate) fn idna_label(s: &mut crate::port::Cells, from: i32, to: i32, mut out
     }
     return 1;
 }
-pub fn idna_ascii(r#in: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells, mut mapped: &mut crate::port::Cells, mut nfc: &mut crate::port::Cells, mut lab: &mut crate::port::Cells, mut chk: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+pub(crate) fn idna_run(r#in: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells, mut mapped: &mut crate::port::Cells, mut nfc: &mut crate::port::Cells, mut lab: &mut crate::port::Cells, mut chk: &mut crate::port::Cells, utf8: i32) -> i32 {
     // UTS #46's ToASCII, non-transitional, CheckHyphens false.
     // Answers 1 with the ASCII in `out`, or 0.
     // 
@@ -253,7 +343,7 @@ pub fn idna_ascii(r#in: &mut crate::port::Cells, from: i32, to: i32, mut out: &m
     // discipline: four buffers rather than four allocations, and a
     // caller in a loop reuses all four.
     crate::port::cells_drop(out, 0);
-    if idna_map(r#in, from, to, mapped) == 0 {
+    if idna_map(r#in, from, to, mapped, utf8) == 0 {
         return 0;
     }
     crate::port::cells_drop(nfc, 0);
@@ -270,7 +360,7 @@ pub fn idna_ascii(r#in: &mut crate::port::Cells, from: i32, to: i32, mut out: &m
         }
         if cut == 1 {
             if i > start {
-                if idna_label(nfc, start, i, out, lab, chk, tmp) == 0 {
+                if idna_label(nfc, start, i, out, lab, chk, mapped) == 0 {
                     return 0;
                 }
             }
@@ -282,4 +372,19 @@ pub fn idna_ascii(r#in: &mut crate::port::Cells, from: i32, to: i32, mut out: &m
         i += 1;
     }
     return 1;
+}
+pub fn idna_ascii(r#in: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells, mut mapped: &mut crate::port::Cells, mut nfc: &mut crate::port::Cells, mut lab: &mut crate::port::Cells, mut chk: &mut crate::port::Cells) -> i32 {
+    // ToASCII over CODE POINTS, which is how UTS #46 is written and
+    // how its conformance corpus is scored.
+    return idna_run(r#in, from, to, out, mapped, nfc, lab, chk, 0);
+}
+pub fn idna_ascii_utf8(r#in: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells, mut mapped: &mut crate::port::Cells, mut nfc: &mut crate::port::Cells, mut lab: &mut crate::port::Cells, mut chk: &mut crate::port::Cells) -> i32 {
+    // And over UTF-8 BYTES, which is what the URL Standard's host
+    // parser is holding: it percent-decodes into bytes and then says
+    // `UTF-8 decode without BOM` before `domain to ASCII`. Two entry
+    // points rather than two algorithms -- the only difference is how
+    // step 1 reads its input, and a caller that chose wrong would get
+    // a soft hyphen that survives, because 0xC2 and 0xAD are each a
+    // code point the mapping leaves alone.
+    return idna_run(r#in, from, to, out, mapped, nfc, lab, chk, 1);
 }

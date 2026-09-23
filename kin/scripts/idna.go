@@ -86,7 +86,7 @@ func main() {
 	}
 
 	out, mapped, nfc := port.NewCells(), port.NewCells(), port.NewCells()
-	lab, chk, tmp := port.NewCells(), port.NewCells(), port.NewCells()
+	lab, chk := port.NewCells(), port.NewCells()
 	for _, r := range c.Rows {
 		// A row that only a check nome has not written would catch is
 		// counted, not scored.
@@ -96,7 +96,7 @@ func main() {
 		}
 		in := cells(r.Source)
 		ok := idna.IdnaAscii(in, 0, int32(len(r.Source)), out, mapped, nfc,
-			lab, chk, tmp)
+			lab, chk)
 		if len(r.Errors) > 0 {
 			if ok == 1 {
 				note("`"+str(r.Source)+"` should be refused ["+

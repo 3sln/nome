@@ -223,13 +223,15 @@
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells recs ^:mut ^Cells tmp
                         ^:mut ^Cells uin ^:mut ^Cells mt ^:mut ^Cells ps
                         ^:mut ^Cells body ^:mut ^Cells text ^:mut ^Cells sink
-                        ^Blob src]
+                        ^Blob src
+                        ^:mut ^Cells i1 ^:mut ^Cells i2 ^:mut ^Cells i3
+                        ^:mut ^Cells i4 ^:mut ^Cells i5]
   (comment "One `data:` URL through the whole path -- URL parse, base64")
   (comment "decode, MIME parse, MIME serialize -- checksummed, so the four")
   (comment "languages have to agree about all four and not about a harness")
   (comment "one of them runs.")
   (let [^I32 n (clean uin src 0 (blob-len src))
-        ^I32 r (parse out recs tmp uin 0 n -1)]
+        ^I32 r (parse out recs tmp uin 0 n -1 i1 i2 i3 i4 i5)]
     (if (== (cells-at recs (+ r (uf-valid))) 0) (return -1))
     (let [^I32 m (process out mt ps body text recs r)]
       (if (< m 0) (return -2))

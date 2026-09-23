@@ -295,13 +295,13 @@ public final class Dataurl {
         }
         return 0;
     }
-    public static int probe(nome.Port.Cells out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells uin, nome.Port.Cells mt, nome.Port.Cells ps, nome.Port.Cells body, nome.Port.Cells text, nome.Port.Cells sink, byte[] src) {
+    public static int probe(nome.Port.Cells out, nome.Port.Cells recs, nome.Port.Cells tmp, nome.Port.Cells uin, nome.Port.Cells mt, nome.Port.Cells ps, nome.Port.Cells body, nome.Port.Cells text, nome.Port.Cells sink, byte[] src, nome.Port.Cells i1, nome.Port.Cells i2, nome.Port.Cells i3, nome.Port.Cells i4, nome.Port.Cells i5) {
         // One `data:` URL through the whole path -- URL parse, base64
         // decode, MIME parse, MIME serialize -- checksummed, so the four
         // languages have to agree about all four and not about a harness
         // one of them runs.
         int n = Url.clean(uin, src, 0, nome.Port.blobLen(src));
-        int r = Url.parse(out, recs, tmp, uin, 0, n, -1);
+        int r = Url.parse(out, recs, tmp, uin, 0, n, -1, i1, i2, i3, i4, i5);
         if (nome.Port.cellsAt(recs, r + Url.ufValid()) == 0) {
             return -1;
         }

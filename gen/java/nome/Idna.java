@@ -8,7 +8,83 @@ public final class Idna {
     public static int idnaDot() {
         return 46;
     }
-    public static int idnaMap(nome.Port.Cells in, int from, int to, nome.Port.Cells out) {
+    public static int idnaU8Len(int b) {
+        if (b < 128) {
+            return 1;
+        }
+        if (b < 194) {
+            return 0;
+        }
+        if (b < 224) {
+            return 2;
+        }
+        if (b < 240) {
+            return 3;
+        }
+        if (b < 245) {
+            return 4;
+        }
+        return 0;
+    }
+    public static int idnaU8Cp(nome.Port.Cells in, int at, int to, int span) {
+        // The code point at `at`, or -1 for a sequence that is not
+        // well-formed -- a short tail, a byte that is not a
+        // continuation, an overlong encoding, a surrogate, or a value
+        // past U+10FFFF.
+        if (span == 1) {
+            return nome.Port.cellsAt(in, at);
+        }
+        if ((at + span) > to) {
+            return -1;
+        }
+        int v = 0;
+        int k = 1;
+        if (span == 2) {
+            v = nome.Port.cellsAt(in, at) - 192;
+        }
+        if (span == 3) {
+            v = nome.Port.cellsAt(in, at) - 224;
+        }
+        if (span == 4) {
+            v = nome.Port.cellsAt(in, at) - 240;
+        }
+        while (k < span) {
+            int c = nome.Port.cellsAt(in, at + k);
+            if (c < 128) {
+                return -1;
+            }
+            if (c > 191) {
+                return -1;
+            }
+            v = (v * 64) + (c - 128);
+            k += 1;
+        }
+        if (span == 2) {
+            if (v < 128) {
+                return -1;
+            }
+        }
+        if (span == 3) {
+            if (v < 2048) {
+                return -1;
+            }
+        }
+        if (span == 4) {
+            if (v < 65536) {
+                return -1;
+            }
+        }
+        if (v >= 55296) {
+            if (v <= 57343) {
+                return -1;
+            }
+        }
+        if (v > 1114111) {
+            return -1;
+        }
+        return v;
+    }
+    public static int idnaMap(nome.Port.Cells in, int from, int to, nome.Port.Cells out, int utf8) {
         // Step 1. Answers 0 when a DISALLOWED code point was seen, and
         // maps the rest of the string anyway -- the caller refuses, and
         // an early return would make the answer depend on where in the
@@ -21,7 +97,21 @@ public final class Idna {
         int i = from;
         int ok = 1;
         while (i < to) {
+            int step = 1;
             int cp = nome.Port.cellsAt(in, i);
+            if (utf8 == 1) {
+                step = idnaU8Len(cp);
+                if (step == 0) {
+                    step = 1;
+                    cp = 65533;
+                } else {
+                    cp = idnaU8Cp(in, i, to, step);
+                    if (cp < 0) {
+                        step = 1;
+                        cp = 65533;
+                    }
+                }
+            }
             int row = Idnatable.idnaRowOf(cp);
             if (row < 0) {
                 nome.Port.cellsPush(out, cp);
@@ -46,7 +136,7 @@ public final class Idna {
                     }
                 }
             }
-            i += 1;
+            i += step;
         }
         return ok;
     }
@@ -245,7 +335,7 @@ public final class Idna {
         }
         return 1;
     }
-    public static int idnaAscii(nome.Port.Cells in, int from, int to, nome.Port.Cells out, nome.Port.Cells mapped, nome.Port.Cells nfc, nome.Port.Cells lab, nome.Port.Cells chk, nome.Port.Cells tmp) {
+    public static int idnaRun(nome.Port.Cells in, int from, int to, nome.Port.Cells out, nome.Port.Cells mapped, nome.Port.Cells nfc, nome.Port.Cells lab, nome.Port.Cells chk, int utf8) {
         // UTS #46's ToASCII, non-transitional, CheckHyphens false.
         // Answers 1 with the ASCII in `out`, or 0.
         // 
@@ -253,7 +343,7 @@ public final class Idna {
         // discipline: four buffers rather than four allocations, and a
         // caller in a loop reuses all four.
         nome.Port.cellsDrop(out, 0);
-        if (idnaMap(in, from, to, mapped) == 0) {
+        if (idnaMap(in, from, to, mapped, utf8) == 0) {
             return 0;
         }
         nome.Port.cellsDrop(nfc, 0);
@@ -270,7 +360,7 @@ public final class Idna {
             }
             if (cut == 1) {
                 if (i > start) {
-                    if (idnaLabel(nfc, start, i, out, lab, chk, tmp) == 0) {
+                    if (idnaLabel(nfc, start, i, out, lab, chk, mapped) == 0) {
                         return 0;
                     }
                 }
@@ -282,5 +372,20 @@ public final class Idna {
             i += 1;
         }
         return 1;
+    }
+    public static int idnaAscii(nome.Port.Cells in, int from, int to, nome.Port.Cells out, nome.Port.Cells mapped, nome.Port.Cells nfc, nome.Port.Cells lab, nome.Port.Cells chk) {
+        // ToASCII over CODE POINTS, which is how UTS #46 is written and
+        // how its conformance corpus is scored.
+        return idnaRun(in, from, to, out, mapped, nfc, lab, chk, 0);
+    }
+    public static int idnaAsciiUtf8(nome.Port.Cells in, int from, int to, nome.Port.Cells out, nome.Port.Cells mapped, nome.Port.Cells nfc, nome.Port.Cells lab, nome.Port.Cells chk) {
+        // And over UTF-8 BYTES, which is what the URL Standard's host
+        // parser is holding: it percent-decodes into bytes and then says
+        // `UTF-8 decode without BOM` before `domain to ASCII`. Two entry
+        // points rather than two algorithms -- the only difference is how
+        // step 1 reads its input, and a caller that chose wrong would get
+        // a soft hyphen that survives, because 0xC2 and 0xAD are each a
+        // code point the mapping leaves alone.
+        return idnaRun(in, from, to, out, mapped, nfc, lab, chk, 1);
     }
 }

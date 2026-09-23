@@ -95,18 +95,23 @@ public final class Resources {
     public String[] resolveAgainst(String against, String reference) {
         Port.Cells out = Port.newCells(), recs = Port.newCells();
         Port.Cells tmp = Port.newCells(), in = Port.newCells();
+        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
+        // cannot allocate for itself.
+        Port.Cells i1 = Port.newCells(), i2 = Port.newCells();
+        Port.Cells i3 = Port.newCells(), i4 = Port.newCells();
+        Port.Cells i5 = Port.newCells();
         int baseRec = -1;
         if (!against.isEmpty()) {
             byte[] bb = utf8(against);
             int at = Port.cellsLen(in);
             int n = Url.clean(in, bb, 0, bb.length);
-            int b = Url.parse(out, recs, tmp, in, at, at + n, -1);
+            int b = Url.parse(out, recs, tmp, in, at, at + n, -1, i1, i2, i3, i4, i5);
             if (Url.field(recs, b, Url.ufValid()) == 1) baseRec = b;
         }
         byte[] rb = utf8(reference);
         int at = Port.cellsLen(in);
         int n = Url.clean(in, rb, 0, rb.length);
-        int rec = Url.parse(out, recs, tmp, in, at, at + n, baseRec);
+        int rec = Url.parse(out, recs, tmp, in, at, at + n, baseRec, i1, i2, i3, i4, i5);
         if (Url.field(recs, rec, Url.ufValid()) == 0) return null;
         String scheme = textOf(out, Url.field(recs, rec, Url.ufSchemeAt()),
                                Url.field(recs, rec, Url.ufSchemeSpan()));
@@ -171,9 +176,14 @@ public final class Resources {
     private Outcome decodeData(String url) {
         Port.Cells out = Port.newCells(), recs = Port.newCells();
         Port.Cells tmp = Port.newCells(), in = Port.newCells();
+        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
+        // cannot allocate for itself.
+        Port.Cells i1 = Port.newCells(), i2 = Port.newCells();
+        Port.Cells i3 = Port.newCells(), i4 = Port.newCells();
+        Port.Cells i5 = Port.newCells();
         byte[] ub = utf8(url);
         int n = Url.clean(in, ub, 0, ub.length);
-        int rec = Url.parse(out, recs, tmp, in, 0, n, -1);
+        int rec = Url.parse(out, recs, tmp, in, 0, n, -1, i1, i2, i3, i4, i5);
         Port.Cells mt = Port.newCells(), ps = Port.newCells();
         Port.Cells body = Port.newCells(), text = Port.newCells();
         if (Dataurl.process(out, mt, ps, body, text, recs, rec) < 0) {
