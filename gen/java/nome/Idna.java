@@ -116,7 +116,7 @@ public final class Idna {
             if (row < 0) {
                 nome.Port.cellsPush(out, cp);
             } else {
-                int st = Idnatable.IDNA_RANGES[row * 5 + 2];
+                int st = Idnatable.IDNA_RANGES[row * 6 + 2];
                 if (st == Idnatable.idnaStValid()) {
                     nome.Port.cellsPush(out, cp);
                 }
@@ -127,8 +127,8 @@ public final class Idna {
                     ok = 0;
                 }
                 if (st == Idnatable.idnaStMapped()) {
-                    int at = Idnatable.IDNA_RANGES[row * 5 + 3];
-                    int span = Idnatable.IDNA_RANGES[row * 5 + 4];
+                    int at = Idnatable.IDNA_RANGES[row * 6 + 3];
+                    int span = Idnatable.IDNA_RANGES[row * 6 + 4];
                     int k = 0;
                     while (k < span) {
                         nome.Port.cellsPush(out, Idnatable.IDNA_MAP_POOL[at + k]);
@@ -172,19 +172,273 @@ public final class Idna {
         }
         return 1;
     }
-    public static int idnaLabelValid(nome.Port.Cells s, int from, int to) {
+    public static int idnaViramaBefore(nome.Port.Cells s, int from, int at) {
+        // RFC 5892 A.1 and A.2 both begin the same way: the character
+        // BEFORE the joiner has Canonical_Combining_Class 9, which is
+        // VIRAMA. An Indic script writes a conjunct by putting a virama
+        // between two consonants, and the joiner after it is asking for
+        // a particular shape rather than smuggling an invisible
+        // character into a name.
+        if (at <= from) {
+            return 0;
+        }
+        if (Normalize.nzCccOf(nome.Port.cellsAt(s, at - 1)) == 9) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int idnaJtOk(nome.Port.Cells s, int from, int at) {
+        // A.1's second clause, as a walk rather than a regular
+        // expression: skipping TRANSPARENT characters backwards from the
+        // joiner must reach one that joins to its LEFT or BOTH, and
+        // skipping them forwards must reach one that joins to its RIGHT
+        // or both. 4 is L, 2 is D, 1 is R and 5 is T in `nome.jntable`.
+        // 
+        // THE SPEC WRITES IT AS A REGEX AND kin HAS NO REGEX, which is
+        // the whole of why this is a walk -- and the walk is the honest
+        // reading: `(L|D)T*ZWNJ T*(R|D)` says exactly `skip the
+        // transparent ones and look at what is left`.
+        int i = at - 1;
+        int before = -1;
+        while (i >= from) {
+            int jt = Jntable.jnClassOf(nome.Port.cellsAt(s, i));
+            if (jt != 5) {
+                before = jt;
+                i = from;
+            }
+            i -= 1;
+        }
+        if (before != 4) {
+            if (before != 2) {
+                return 0;
+            }
+        }
+        int j = at + 1;
+        int after = -1;
+        int n = nome.Port.cellsLen(s);
+        while (j < n) {
+            int jt = Jntable.jnClassOf(nome.Port.cellsAt(s, j));
+            if (jt != 5) {
+                after = jt;
+                j = n;
+            }
+            j += 1;
+        }
+        if (after == 1) {
+            return 1;
+        }
+        if (after == 2) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int idnaContextj(nome.Port.Cells s, int from, int to) {
+        // RFC 5892's ContextJ, which UTS #46 asks for when CheckJoiners
+        // is true -- and the URL Standard asks for it true.
+        // 
+        // A ZERO WIDTH JOINER OR NON-JOINER IS NOT A CHARACTER A NAME
+        // MAY SIMPLY CONTAIN. Both are invisible, so a name that could
+        // hold one anywhere could hold two spellings of one word -- the
+        // attack these rules exist for. They are allowed exactly where a
+        // script NEEDS them, which is after a virama, and for the
+        // non-joiner also between two letters that would otherwise join.
+        int i = from;
+        while (i < to) {
+            int cp = nome.Port.cellsAt(s, i);
+            if (cp == 8205) {
+                if (idnaViramaBefore(s, from, i) == 0) {
+                    return 0;
+                }
+            }
+            if (cp == 8204) {
+                if (idnaViramaBefore(s, from, i) == 0) {
+                    if (idnaJtOk(s, from, i) == 0) {
+                        return 0;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int idnaRtlClass(int t) {
+        // Is this Bidi_Class one that makes a label right-to-left? RFC
+        // 5893 §1.4: R, AL or AN.
+        if (t == Bidi.bcR()) {
+            return 1;
+        }
+        if (t == Bidi.bcAl()) {
+            return 1;
+        }
+        if (t == Bidi.bcAn()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int idnaIsBidi(nome.Port.Cells s, int from, int to) {
+        // Is this a BIDI DOMAIN NAME -- does any character anywhere in
+        // it have Bidi_Class R, AL or AN? RFC 5893 §2 applies to every
+        // label of such a name and to no label of any other, so this is
+        // a question about the WHOLE NAME and the one place `nome.idna`
+        // looks past the label it is checking.
+        int i = from;
+        while (i < to) {
+            if (idnaRtlClass(Bidi.bcClass(nome.Port.cellsAt(s, i))) == 1) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int idnaBidiTail(nome.Port.Cells s, int from, int to) {
+        // Where a label ends once trailing NSM are ignored, which rules
+        // 3 and 6 both ask for: a non-spacing mark at the end says
+        // nothing about the direction of what it is attached to.
+        int e = to;
+        while (e > from) {
+            if (Bidi.bcClass(nome.Port.cellsAt(s, e - 1)) != Bidi.bcNsm()) {
+                return e;
+            }
+            e -= 1;
+        }
+        return from;
+    }
+    public static int idnaBidiRtl(nome.Port.Cells s, int from, int to) {
+        // RFC 5893 §2 rules 2, 3 and 4, for a right-to-left label.
+        int i = from;
+        int seenEn = 0;
+        int seenAn = 0;
+        while (i < to) {
+            int t = Bidi.bcClass(nome.Port.cellsAt(s, i));
+            if (t == Bidi.bcEn()) {
+                seenEn = 1;
+            }
+            if (t == Bidi.bcAn()) {
+                seenAn = 1;
+            }
+            if (t != Bidi.bcR()) {
+                if (t != Bidi.bcAl()) {
+                    if (t != Bidi.bcAn()) {
+                        if (t != Bidi.bcEn()) {
+                            if (t != Bidi.bcEs()) {
+                                if (t != Bidi.bcCs()) {
+                                    if (t != Bidi.bcEt()) {
+                                        if (t != Bidi.bcOn()) {
+                                            if (t != Bidi.bcBn()) {
+                                                if (t != Bidi.bcNsm()) {
+                                                    return 0;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (seenEn == 1) {
+            if (seenAn == 1) {
+                return 0;
+            }
+        }
+        int e = idnaBidiTail(s, from, to);
+        if (e <= from) {
+            return 0;
+        }
+        int endt = Bidi.bcClass(nome.Port.cellsAt(s, e - 1));
+        if (endt == Bidi.bcR()) {
+            return 1;
+        }
+        if (endt == Bidi.bcAl()) {
+            return 1;
+        }
+        if (endt == Bidi.bcEn()) {
+            return 1;
+        }
+        if (endt == Bidi.bcAn()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int idnaBidiLtr(nome.Port.Cells s, int from, int to) {
+        // And rules 5 and 6, for a left-to-right label in a name that
+        // has at least one right-to-left one.
+        int i = from;
+        while (i < to) {
+            int t = Bidi.bcClass(nome.Port.cellsAt(s, i));
+            if (t != Bidi.bcL()) {
+                if (t != Bidi.bcEn()) {
+                    if (t != Bidi.bcEs()) {
+                        if (t != Bidi.bcCs()) {
+                            if (t != Bidi.bcEt()) {
+                                if (t != Bidi.bcOn()) {
+                                    if (t != Bidi.bcBn()) {
+                                        if (t != Bidi.bcNsm()) {
+                                            return 0;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        int e = idnaBidiTail(s, from, to);
+        if (e <= from) {
+            return 0;
+        }
+        int endt = Bidi.bcClass(nome.Port.cellsAt(s, e - 1));
+        if (endt == Bidi.bcL()) {
+            return 1;
+        }
+        if (endt == Bidi.bcEn()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int idnaBidiLabel(nome.Port.Cells s, int from, int to) {
+        // RFC 5893 §2 rule 1 decides which of the two sets of rules a
+        // label is judged by, and it looks at the FIRST character only:
+        // R or AL makes it right-to-left, L makes it left-to-right, and
+        // anything else fails outright.
+        if (from >= to) {
+            return 1;
+        }
+        int t = Bidi.bcClass(nome.Port.cellsAt(s, from));
+        if (t == Bidi.bcR()) {
+            return idnaBidiRtl(s, from, to);
+        }
+        if (t == Bidi.bcAl()) {
+            return idnaBidiRtl(s, from, to);
+        }
+        if (t == Bidi.bcL()) {
+            return idnaBidiLtr(s, from, to);
+        }
+        return 0;
+    }
+    public static int idnaLabelValid(nome.Port.Cells s, int from, int to, int bidi) {
         // §4.1's validity criteria, less the three named in
         // `idna-needs-context`. Every code point must be valid or a
         // deviation -- a MAPPED code point reaching here means the label
         // came out of punycode carrying something the mapping would have
         // changed, which §4.1 makes an error rather than a second
         // mapping pass.
+        if (from < to) {
+            if (Idnatable.idnaIsMark(nome.Port.cellsAt(s, from)) == 1) {
+                return 0;
+            }
+        }
         int i = from;
         while (i < to) {
             int cp = nome.Port.cellsAt(s, i);
             int row = Idnatable.idnaRowOf(cp);
             if (row >= 0) {
-                int st = Idnatable.IDNA_RANGES[row * 5 + 2];
+                int st = Idnatable.IDNA_RANGES[row * 6 + 2];
                 if (st == Idnatable.idnaStMapped()) {
                     return 0;
                 }
@@ -197,7 +451,56 @@ public final class Idna {
             }
             i += 1;
         }
+        if (idnaContextj(s, from, to) == 0) {
+            return 0;
+        }
+        if (bidi == 1) {
+            if (idnaBidiLabel(s, from, to) == 0) {
+                return 0;
+            }
+        }
         return 1;
+    }
+    public static int idnaAnyRtl(nome.Port.Cells s, int from, int to, nome.Port.Cells lab) {
+        // Is this NAME a bidi domain name? The question has to be asked
+        // of the DECODED labels and not of what is written, which is the
+        // thing an `xn--` label hides: `xn--4db` is all ASCII and is a
+        // Hebrew word, so a name containing it is right-to-left and every
+        // label in it -- including the plain ASCII ones -- is judged by
+        // RFC 5893. `0a.xn--4db` is the row: `0a` begins with a digit,
+        // which rule 1 refuses, and only the OTHER label says so.
+        // 
+        // SO EVERY ACE LABEL IS DECODED TWICE, here and again when it is
+        // validated. That is the price of not keeping every decoded label
+        // alive at once, which would be a buffer per label and a bound on
+        // how many a name may have.
+        int start = from;
+        int i = from;
+        while (i <= to) {
+            int cut = 0;
+            if (i == to) {
+                cut = 1;
+            } else if (nome.Port.cellsAt(s, i) == idnaDot()) {
+                cut = 1;
+            }
+            if (cut == 1) {
+                if (i > start) {
+                    if (idnaIsAce(s, start, i) == 1) {
+                        nome.Port.cellsDrop(lab, 0);
+                        if (Punycode.pyDecode(s, start + 4, i, lab) == 1) {
+                            if (idnaIsBidi(lab, 0, nome.Port.cellsLen(lab)) == 1) {
+                                return 1;
+                            }
+                        }
+                    } else if (idnaIsBidi(s, start, i) == 1) {
+                        return 1;
+                    }
+                }
+                start = i + 1;
+            }
+            i += 1;
+        }
+        return 0;
     }
     public static int idnaNeedsContext(nome.Port.Cells s, int from, int to) {
         // Would this label's verdict depend on one of the three checks
@@ -271,7 +574,7 @@ public final class Idna {
         }
         return 1;
     }
-    public static int idnaLabel(nome.Port.Cells s, int from, int to, nome.Port.Cells out, nome.Port.Cells lab, nome.Port.Cells chk, nome.Port.Cells tmp) {
+    public static int idnaLabel(nome.Port.Cells s, int from, int to, nome.Port.Cells out, nome.Port.Cells lab, nome.Port.Cells chk, nome.Port.Cells tmp, int bidi) {
         // Step 4 for one label: convert, validate, and encode.
         // 
         // AN `xn--` LABEL IS DECODED AND THEN RE-ENCODED, which is how a
@@ -300,7 +603,7 @@ public final class Idna {
             if (idnaIsAce(lab, 0, nome.Port.cellsLen(lab)) == 1) {
                 return 0;
             }
-            if (idnaLabelValid(lab, 0, nome.Port.cellsLen(lab)) == 0) {
+            if (idnaLabelValid(lab, 0, nome.Port.cellsLen(lab), bidi) == 0) {
                 return 0;
             }
             if (idnaAllAscii(lab, 0, nome.Port.cellsLen(lab)) == 1) {
@@ -315,7 +618,7 @@ public final class Idna {
             }
             return 1;
         }
-        if (idnaLabelValid(s, lo, hi) == 0) {
+        if (idnaLabelValid(s, lo, hi, bidi) == 0) {
             return 0;
         }
         if (idnaAllAscii(s, lo, hi) == 1) {
@@ -349,6 +652,7 @@ public final class Idna {
         nome.Port.cellsDrop(nfc, 0);
         Normalize.nzNfc(mapped, nfc, lab);
         int n = nome.Port.cellsLen(nfc);
+        int bidi = idnaAnyRtl(nfc, 0, nome.Port.cellsLen(nfc), lab);
         int start = 0;
         int i = 0;
         while (i <= n) {
@@ -360,7 +664,7 @@ public final class Idna {
             }
             if (cut == 1) {
                 if (i > start) {
-                    if (idnaLabel(nfc, start, i, out, lab, chk, mapped) == 0) {
+                    if (idnaLabel(nfc, start, i, out, lab, chk, mapped, bidi) == 0) {
                         return 0;
                     }
                 }

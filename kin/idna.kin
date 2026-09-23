@@ -35,8 +35,11 @@
             [nome.idnatable :refer [idna-row-of idna-range-at idna-map-cp
                                     idna-st-valid idna-st-ignored
                                     idna-st-mapped idna-st-deviation
-                                    idna-st-disallowed]]
-            [nome.normalize :refer [nz-nfc]]
+                                    idna-st-disallowed idna-is-mark]]
+            [nome.normalize :refer [nz-nfc nz-ccc-of]]
+            [nome.jntable :refer [jn-class-of]]
+            [nome.bidi :refer [bc-class bc-l bc-r bc-al bc-en bc-es bc-et
+                               bc-an bc-cs bc-nsm bc-bn bc-on]]
             [nome.punycode :refer [py-encode py-decode]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -163,13 +166,202 @@
           (set i (+ i 1))))
     (return 1)))
 
-(defn ^I32 idna-label-valid [^Cells s ^I32 from ^I32 to]
+;; ---- §4.1's three context-sensitive criteria -----------------------------
+;;
+;; These three are the ones that need a Unicode property beyond the mapping
+;; table, and all three are REFUSALS: without them a bad name is accepted,
+;; never a good one rejected. That is why they could be deferred at all, and
+;; why 2088 of IdnaTestV2's rows were counted rather than scored.
+
+(defn ^I32 idna-virama-before [^Cells s ^I32 from ^I32 at]
+  (comment "RFC 5892 A.1 and A.2 both begin the same way: the character")
+  (comment "BEFORE the joiner has Canonical_Combining_Class 9, which is")
+  (comment "VIRAMA. An Indic script writes a conjunct by putting a virama")
+  (comment "between two consonants, and the joiner after it is asking for")
+  (comment "a particular shape rather than smuggling an invisible")
+  (comment "character into a name.")
+  (if (<= at from)
+    (return 0))
+  (if (== (nz-ccc-of (cells-at s (- at 1))) 9)
+    (return 1))
+  (return 0))
+
+(defn ^I32 idna-jt-ok [^Cells s ^I32 from ^I32 at]
+  (comment "A.1's second clause, as a walk rather than a regular")
+  (comment "expression: skipping TRANSPARENT characters backwards from the")
+  (comment "joiner must reach one that joins to its LEFT or BOTH, and")
+  (comment "skipping them forwards must reach one that joins to its RIGHT")
+  (comment "or both. 4 is L, 2 is D, 1 is R and 5 is T in `nome.jntable`.")
+  (comment "")
+  (comment "THE SPEC WRITES IT AS A REGEX AND kin HAS NO REGEX, which is")
+  (comment "the whole of why this is a walk -- and the walk is the honest")
+  (comment "reading: `(L|D)T*ZWNJ T*(R|D)` says exactly `skip the")
+  (comment "transparent ones and look at what is left`.")
+  (let [^:mut ^I32 i (- at 1)
+        ^:mut ^I32 before -1]
+    (while (>= i from)
+      (do (let [^I32 jt (jn-class-of (cells-at s i))]
+            (if (!= jt 5)
+              (do (set before jt)
+                  (set i from))))
+          (set i (- i 1))))
+    (if (!= before 4)
+      (if (!= before 2)
+        (return 0))))
+  (let [^:mut ^I32 j (+ at 1)
+        ^:mut ^I32 after -1
+        ^I32 n (cells-len s)]
+    (while (< j n)
+      (do (let [^I32 jt (jn-class-of (cells-at s j))]
+            (if (!= jt 5)
+              (do (set after jt)
+                  (set j n))))
+          (set j (+ j 1))))
+    (if (== after 1) (return 1))
+    (if (== after 2) (return 1))
+    (return 0)))
+
+(defn ^I32 idna-contextj [^Cells s ^I32 from ^I32 to]
+  (comment "RFC 5892's ContextJ, which UTS #46 asks for when CheckJoiners")
+  (comment "is true -- and the URL Standard asks for it true.")
+  (comment "")
+  (comment "A ZERO WIDTH JOINER OR NON-JOINER IS NOT A CHARACTER A NAME")
+  (comment "MAY SIMPLY CONTAIN. Both are invisible, so a name that could")
+  (comment "hold one anywhere could hold two spellings of one word -- the")
+  (comment "attack these rules exist for. They are allowed exactly where a")
+  (comment "script NEEDS them, which is after a virama, and for the")
+  (comment "non-joiner also between two letters that would otherwise join.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 cp (cells-at s i)]
+            (if (== cp 8205)
+              (if (== (idna-virama-before s from i) 0)
+                (return 0)))
+            (if (== cp 8204)
+              (if (== (idna-virama-before s from i) 0)
+                (if (== (idna-jt-ok s from i) 0)
+                  (return 0)))))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 idna-rtl-class [^I32 t]
+  (comment "Is this Bidi_Class one that makes a label right-to-left? RFC")
+  (comment "5893 §1.4: R, AL or AN.")
+  (if (== t (bc-r)) (return 1))
+  (if (== t (bc-al)) (return 1))
+  (if (== t (bc-an)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 idna-is-bidi [^Cells s ^I32 from ^I32 to]
+  (comment "Is this a BIDI DOMAIN NAME -- does any character anywhere in")
+  (comment "it have Bidi_Class R, AL or AN? RFC 5893 §2 applies to every")
+  (comment "label of such a name and to no label of any other, so this is")
+  (comment "a question about the WHOLE NAME and the one place `nome.idna`")
+  (comment "looks past the label it is checking.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (== (idna-rtl-class (bc-class (cells-at s i))) 1)
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 idna-bidi-tail [^Cells s ^I32 from ^I32 to]
+  (comment "Where a label ends once trailing NSM are ignored, which rules")
+  (comment "3 and 6 both ask for: a non-spacing mark at the end says")
+  (comment "nothing about the direction of what it is attached to.")
+  (let [^:mut ^I32 e to]
+    (while (> e from)
+      (do (if (!= (bc-class (cells-at s (- e 1))) (bc-nsm))
+            (return e))
+          (set e (- e 1))))
+    (return from)))
+
+(defn ^I32 idna-bidi-rtl [^Cells s ^I32 from ^I32 to]
+  (comment "RFC 5893 §2 rules 2, 3 and 4, for a right-to-left label.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 seen-en 0
+        ^:mut ^I32 seen-an 0]
+    (while (< i to)
+      (do (let [^I32 t (bc-class (cells-at s i))]
+            (if (== t (bc-en)) (set seen-en 1))
+            (if (== t (bc-an)) (set seen-an 1))
+            ;; Rule 2: only these twelve classes may appear.
+            (if (!= t (bc-r))
+              (if (!= t (bc-al))
+                (if (!= t (bc-an))
+                  (if (!= t (bc-en))
+                    (if (!= t (bc-es))
+                      (if (!= t (bc-cs))
+                        (if (!= t (bc-et))
+                          (if (!= t (bc-on))
+                            (if (!= t (bc-bn))
+                              (if (!= t (bc-nsm))
+                                (return 0))))))))))))
+          (set i (+ i 1))))
+    ;; Rule 4: EN and AN may not both appear.
+    (if (== seen-en 1)
+      (if (== seen-an 1)
+        (return 0))))
+  ;; Rule 3: the last character, trailing NSM ignored, is R, AL, EN or AN.
+  (let [^I32 e (idna-bidi-tail s from to)]
+    (if (<= e from)
+      (return 0))
+    (let [^I32 endt (bc-class (cells-at s (- e 1)))]
+      (if (== endt (bc-r)) (return 1))
+      (if (== endt (bc-al)) (return 1))
+      (if (== endt (bc-en)) (return 1))
+      (if (== endt (bc-an)) (return 1))
+      (return 0))))
+
+(defn ^I32 idna-bidi-ltr [^Cells s ^I32 from ^I32 to]
+  (comment "And rules 5 and 6, for a left-to-right label in a name that")
+  (comment "has at least one right-to-left one.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 t (bc-class (cells-at s i))]
+            (if (!= t (bc-l))
+              (if (!= t (bc-en))
+                (if (!= t (bc-es))
+                  (if (!= t (bc-cs))
+                    (if (!= t (bc-et))
+                      (if (!= t (bc-on))
+                        (if (!= t (bc-bn))
+                          (if (!= t (bc-nsm))
+                            (return 0)))))))))) 
+          (set i (+ i 1))))
+    (let [^I32 e (idna-bidi-tail s from to)]
+      (if (<= e from)
+        (return 0))
+      (let [^I32 endt (bc-class (cells-at s (- e 1)))]
+        (if (== endt (bc-l)) (return 1))
+        (if (== endt (bc-en)) (return 1))
+        (return 0)))))
+
+(defn ^I32 idna-bidi-label [^Cells s ^I32 from ^I32 to]
+  (comment "RFC 5893 §2 rule 1 decides which of the two sets of rules a")
+  (comment "label is judged by, and it looks at the FIRST character only:")
+  (comment "R or AL makes it right-to-left, L makes it left-to-right, and")
+  (comment "anything else fails outright.")
+  (if (>= from to)
+    (return 1))
+  (let [^I32 t (bc-class (cells-at s from))]
+    (if (== t (bc-r)) (return (idna-bidi-rtl s from to)))
+    (if (== t (bc-al)) (return (idna-bidi-rtl s from to)))
+    (if (== t (bc-l)) (return (idna-bidi-ltr s from to)))
+    (return 0)))
+
+(defn ^I32 idna-label-valid [^Cells s ^I32 from ^I32 to ^I32 bidi]
   (comment "§4.1's validity criteria, less the three named in")
   (comment "`idna-needs-context`. Every code point must be valid or a")
   (comment "deviation -- a MAPPED code point reaching here means the label")
   (comment "came out of punycode carrying something the mapping would have")
   (comment "changed, which §4.1 makes an error rather than a second")
   (comment "mapping pass.")
+  ;; §4.1 V6: a label must not begin with a combining mark. A mark is a
+  ;; mark about the character BEFORE it, and a label has none.
+  (if (< from to)
+    (if (== (idna-is-mark (cells-at s from)) 1)
+      (return 0)))
   (let [^:mut ^I32 i from]
     (while (< i to)
       (do (let [^I32 cp (cells-at s i)
@@ -180,7 +372,47 @@
                 (if (== st (idna-st-ignored)) (return 0))
                 (if (== st (idna-st-disallowed)) (return 0)))))
           (set i (+ i 1))))
+    ;; §4.1 V8 and V9, the two that need a property beyond the table.
+    (if (== (idna-contextj s from to) 0)
+      (return 0))
+    (if (== bidi 1)
+      (if (== (idna-bidi-label s from to) 0)
+        (return 0)))
     (return 1)))
+
+(defn ^I32 idna-any-rtl [^Cells s ^I32 from ^I32 to ^:mut ^Cells lab]
+  (comment "Is this NAME a bidi domain name? The question has to be asked")
+  (comment "of the DECODED labels and not of what is written, which is the")
+  (comment "thing an `xn--` label hides: `xn--4db` is all ASCII and is a")
+  (comment "Hebrew word, so a name containing it is right-to-left and every")
+  (comment "label in it -- including the plain ASCII ones -- is judged by")
+  (comment "RFC 5893. `0a.xn--4db` is the row: `0a` begins with a digit,")
+  (comment "which rule 1 refuses, and only the OTHER label says so.")
+  (comment "")
+  (comment "SO EVERY ACE LABEL IS DECODED TWICE, here and again when it is")
+  (comment "validated. That is the price of not keeping every decoded label")
+  (comment "alive at once, which would be a buffer per label and a bound on")
+  (comment "how many a name may have.")
+  (let [^:mut ^I32 start from
+        ^:mut ^I32 i from]
+    (while (<= i to)
+      (do (let [^:mut ^I32 cut 0]
+            (if (== i to)
+              (set cut 1)
+              (if (== (cells-at s i) (idna-dot))
+                (set cut 1)))
+            (if (== cut 1)
+              (do (if (> i start)
+                    (do (if (== (idna-is-ace s start i) 1)
+                          (do (cells-drop lab 0)
+                              (if (== (py-decode s (+ start 4) i lab) 1)
+                                (if (== (idna-is-bidi lab 0 (cells-len lab)) 1)
+                                  (return 1))))
+                          (if (== (idna-is-bidi s start i) 1)
+                            (return 1)))))
+                  (set start (+ i 1)))))
+          (set i (+ i 1))))
+    (return 0)))
 
 (defn ^:pub ^I32 idna-needs-context [^Cells s ^I32 from ^I32 to]
   (comment "Would this label's verdict depend on one of the three checks")
@@ -239,7 +471,8 @@
   (return 1))
 
 (defn ^I32 idna-label [^Cells s ^I32 from ^I32 to ^:mut ^Cells out
-                       ^:mut ^Cells lab ^:mut ^Cells chk ^:mut ^Cells tmp]
+                       ^:mut ^Cells lab ^:mut ^Cells chk ^:mut ^Cells tmp
+                       ^I32 bidi]
   (comment "Step 4 for one label: convert, validate, and encode.")
   (comment "")
   (comment "AN `xn--` LABEL IS DECODED AND THEN RE-ENCODED, which is how a")
@@ -275,7 +508,7 @@
           ;; which would otherwise decode a second time somewhere else.
           (if (== (idna-is-ace lab 0 (cells-len lab)) 1)
             (return 0))
-          (if (== (idna-label-valid lab 0 (cells-len lab)) 0)
+          (if (== (idna-label-valid lab 0 (cells-len lab) bidi) 0)
             (return 0))
           (if (== (idna-all-ascii lab 0 (cells-len lab)) 1)
             (return 0))
@@ -286,7 +519,7 @@
           (if (== (py-encode lab 0 (cells-len lab) out) 0)
             (return 0))
           (return 1)))
-    (if (== (idna-label-valid s lo hi) 0)
+    (if (== (idna-label-valid s lo hi bidi) 0)
       (return 0))
     (if (== (idna-all-ascii s lo hi) 1)
       (do (let [^:mut ^I32 i lo]
@@ -317,6 +550,11 @@
   (cells-drop nfc 0)
   (nz-nfc mapped nfc lab)
   (let [^I32 n (cells-len nfc)
+        ;; A BIDI DOMAIN NAME IS A FACT ABOUT THE WHOLE NAME, asked once:
+        ;; RFC 5893's rules apply to EVERY label of a name containing any
+        ;; right-to-left character and to no label of any other name, so
+        ;; `a.<hebrew>` judges BOTH labels by them and `a.b` neither.
+        ^I32 bidi (idna-any-rtl nfc 0 (cells-len nfc) lab)
         ^:mut ^I32 start 0
         ^:mut ^I32 i 0]
     (while (<= i n)
@@ -330,7 +568,8 @@
                     ;; `mapped` IS DEAD FROM HERE, having been step 2's
                     ;; input, so it is the re-check's scratch rather than a
                     ;; sixth buffer for the caller to find.
-                    (if (== (idna-label nfc start i out lab chk mapped) 0)
+                    (if (== (idna-label nfc start i out lab chk mapped
+                                        bidi) 0)
                       (return 0)))
                   (if (< i n)
                     (cells-push out (idna-dot)))

@@ -540,4 +540,26 @@ public static class Jntable {
         917536, 917631, 5,
         917760, 917999, 5
     };
+    public static int JnClassOf(int cp) {
+        // The joining type of a code point, or 0 -- which is U, the
+        // non-joining default, and is why a code point with no entry
+        // needs none.
+        int lo = 0;
+        int hi = 534 - 1;
+        int found = 0;
+        while (lo <= hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int first = JnRanges[mid * 3 + 0];
+            int last = JnRanges[mid * 3 + 1];
+            if (cp < first) {
+                hi = mid - 1;
+            } else if (cp > last) {
+                lo = mid + 1;
+            } else {
+                found = JnRanges[mid * 3 + 2];
+                lo = hi + 1;
+            }
+        }
+        return found;
+    }
 }

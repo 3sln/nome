@@ -121,8 +121,8 @@ func main() {
 	fmt.Printf("  idna: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
 	if deferred > 0 {
-		fmt.Printf("    %d rows need a check nome has not written -- bidi,"+
-			" ContextJ, or a leading combining mark. See README\n", deferred)
+		fmt.Printf("    %d rows carry an unpaired surrogate, which is not a"+
+			" code point and not a string nome's types can hold\n", deferred)
 	}
 	if fail > 0 {
 		os.Exit(1)

@@ -13,7 +13,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-dataurl.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in url base64 mime dataurl idna idnatable punycode normalize nztable cells; do
+for m in url base64 mime dataurl idna idnatable punycode normalize nztable cells bidi bctable bptable jntable; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

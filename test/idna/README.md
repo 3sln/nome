@@ -74,6 +74,45 @@ from the first draft — the gate found them and named them:
   *because* CheckHyphens is false. `xn--xn---epa` is an ACE label whose
   payload is another ACE label.
 
+## The three context-sensitive criteria
+
+§4.1's V6, V8 and V9 each need a Unicode property beyond the mapping table,
+and all three are **refusals**: without them a bad name is accepted, never a
+good one rejected. That is why they could be deferred at all — and why the
+2088 rows they cost were counted rather than hidden.
+
+* **V6, a label must not begin with a combining mark.** The property is
+  General_Category = Mn, Mc or Me, and it **rides in the IDNA table** rather
+  than in one of its own: a second table means a second binary search for
+  every code point, and two searches for one code point are two chances to
+  land in different rows. A *valid* code point that is a mark therefore keeps
+  its row, so the absence still means something — it just means *valid and
+  not a mark*.
+* **V8, ContextJ.** A zero width joiner or non-joiner is not a character a
+  name may simply contain: both are invisible, so a name that could hold one
+  anywhere could hold two spellings of one word. RFC 5892 allows them exactly
+  where a script needs them — after a virama, and for the non-joiner also
+  between two letters that would otherwise join. The spec writes the second
+  rule as a regular expression and kin has none, so it is a walk: skip the
+  transparent characters and look at what is left, which is what the regex
+  says.
+* **V9, bidi.** RFC 5893's six rules, and the trap is in *when* they apply.
+
+### `xn--4db` is a Hebrew word that looks like ASCII
+
+A bidi domain name is one containing any right-to-left character, and the
+rules then apply to **every** label in it — including the plain ASCII ones. So
+the question has to be asked of the **decoded** labels, which is exactly what
+an ACE label hides: `xn--4db` is all ASCII and is Hebrew.
+
+`0a.xn--4db` is the row that says so. `0a` begins with a digit, which rule 1
+refuses, and **only the other label makes that a refusal**. Judging bidi-ness
+on what is written passed 197 rows that should have failed.
+
+So every ACE label is decoded twice — once to ask the question, once to
+validate. The alternative is keeping every decoded label alive at once, which
+is a buffer per label and a bound on how many a name may have.
+
 ## What the gate does not score, and why the number is printed
 
 A row carries the status codes a conformant implementation would raise, and
@@ -83,17 +122,12 @@ three things can be true of one:
   UseSTD3ASCIIRules. The file's own legend says which codes each flag
   governs, and `extract.py` removes them. Not an error for nome at all.
 * **a check nome makes.** Scored: nome must refuse.
-* **a check nome has not written** — bidi (RFC 5893), ContextJ (RFC 5892),
-  or a leading combining mark. nome will *accept a name it should reject*,
-  so the row is **counted and not scored**, and the count prints every run:
-  **2088 rows**.
+* **input nome cannot represent.** An unpaired surrogate is not a code point,
+  and a row carrying one is a row about a string this engine's own types will
+  not hold. **13 rows**, and the count prints every run.
 
-A row whose codes are a mixture is still scored, because the check nome does
-make is enough to refuse it — that is 2826 of the 6396.
-
-The direction of the gap is the part worth stating: every missing check is a
-**refusal nome does not make**, so what is wrong is that a bad name is
-accepted, never that a good one is rejected.
+Bidi, ContextJ and the combining mark were in that third list and are not any
+more: **6383 of 6383**.
 
 ## What is not here yet
 
@@ -105,8 +139,11 @@ entry point with **26 call sites** across the four-language identity harness
 and the Go host. Threading them is mechanical and wide, and worth doing
 deliberately rather than at the end of a long change.
 
-**Bidi, ContextJ and the combining-mark check**, each needing a Unicode
-property nome has not generated for this purpose: General_Category=M,
-Joining_Type beside it, and Bidi_Class over the whole name rather than the
-label. `nome.jntable` and `nome.bctable` already exist for shaping and UAX #9,
-so two of the three are a search away rather than a table away.
+Nothing, for UTS #46 itself. The 13 unpaired-surrogate rows are about input
+nome has no way to hold, not about processing it has not written.
+
+`nome.jntable` gained a **generated search** on the way — `nome.shape` had
+written that search by hand, byte for byte the one `ucd.py` emits for every
+other table, and `nome.idna` wanting the same property is what made the
+second copy imminent. D282 is the rule; this is the third time it has been
+the right call.

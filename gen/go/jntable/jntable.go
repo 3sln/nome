@@ -539,3 +539,26 @@ var JnRanges [1602]int32 = [1602]int32{
 	917536, 917631, 5,
 	917760, 917999, 5,
 }
+
+func JnClassOf(cp int32) int32 {
+	// The joining type of a code point, or 0 -- which is U, the
+	// non-joining default, and is why a code point with no entry
+	// needs none.
+	var lo int32 = 0
+	var hi int32 = 534 - 1
+	var found int32 = 0
+	for lo <= hi {
+		var mid int32 = lo + ((hi - lo) / 2)
+		var first int32 = JnRanges[mid*3+0]
+		var last int32 = JnRanges[mid*3+1]
+		if cp < first {
+			hi = mid - 1
+		} else if cp > last {
+			lo = mid + 1
+		} else {
+			found = JnRanges[mid*3+2]
+			lo = hi + 1
+		}
+	}
+	return found
+}

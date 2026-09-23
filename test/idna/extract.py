@@ -27,14 +27,17 @@ import sys
 # VerifyDnsLength, CheckHyphens and UseSTD3ASCIIRules, per the file's legend.
 BY_FLAG = {"A4_1", "A4_2", "V2", "V3", "U1"}
 
-# Checks nome does not make yet. Each is a REFUSAL nome does not make, so a
-# name that should be rejected is accepted -- which is the direction that
-# matters and is why they are counted rather than hidden.
-DEFERRED = {"B1", "B2", "B3", "B4", "B5", "B6",   # RFC 5893, bidi
-            "C1", "C2",                            # RFC 5892, ContextJ
-            "V6",                                  # a leading combining mark
-            "A3",                                  # an ill-formed string
-            "P4"}                                  # likewise
+# Checks nome does not make. Each is a REFUSAL nome does not make, so a name
+# that should be rejected is accepted -- which is the direction that matters
+# and is why they are counted rather than hidden.
+#
+# BIDI, ContextJ AND THE LEADING COMBINING MARK USED TO BE HERE and are not
+# any more: `nome.idna` makes all three. What is left is the pair about
+# INPUT nome cannot represent -- an unpaired surrogate is not a code point,
+# and a corpus row carrying one is a row about a string this engine's own
+# type system will not hold.
+DEFERRED = {"A3",   # a Punycode encoding error, from an unpaired surrogate
+            "P4"}   # likewise, in the processing
 
 ESCAPE = re.compile(r"\\u([0-9A-Fa-f]{4})|\\x\{([0-9A-Fa-f]{1,6})\}")
 

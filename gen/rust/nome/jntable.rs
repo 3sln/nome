@@ -537,3 +537,25 @@ pub static JN_RANGES: [i32; 1602] = [
     917536, 917631, 5,
     917760, 917999, 5
 ];
+pub fn jn_class_of(cp: i32) -> i32 {
+    // The joining type of a code point, or 0 -- which is U, the
+    // non-joining default, and is why a code point with no entry
+    // needs none.
+    let mut lo: i32 = 0;
+    let mut hi: i32 = 534 - 1;
+    let mut found: i32 = 0;
+    while lo <= hi {
+        let mid: i32 = lo + ((hi - lo) / 2);
+        let first: i32 = JN_RANGES[(mid * 3 + 0) as usize];
+        let last: i32 = JN_RANGES[(mid * 3 + 1) as usize];
+        if cp < first {
+            hi = mid - 1;
+        } else if cp > last {
+            lo = mid + 1;
+        } else {
+            found = JN_RANGES[(mid * 3 + 2) as usize];
+            lo = hi + 1;
+        }
+    }
+    return found;
+}

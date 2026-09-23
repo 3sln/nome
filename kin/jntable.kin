@@ -14,7 +14,8 @@
 ;; 534 ranges from 856 explicit entries.
 (ns nome.jntable
   (:require [nome.lang :refer [I32]]
-            [kin.lang :refer [defdata]]))
+            [kin.lang :refer [defdata defn return let set while if
+                              comment do + - < > <= >= == != quot]]))
 
 ;; first, last, joining type
 (defdata ^:pub jn-ranges
@@ -556,3 +557,33 @@
          917760 917999 5]
   :accessors {^I32 jn-range-count [^I32 ignored]
               ^I32 jn-range-at [^I32 ignored ^I32 row ^I32 field]})
+
+;; ------------------------------------------------------ the lookup
+;;
+;; EMITTED BESIDE THE TABLE, which is D282's rule and which this
+;; table was breaking: `nome.shape` wrote this search by hand,
+;; because a `defdata` accessor is inlined at its call site (D281)
+;; and nothing outside the table module can be handed the table to
+;; search. That is true and it does not force a copy per consumer --
+;; the search can be emitted HERE, where the accessor is in scope.
+;; UTS #46 needs the joining types too, for RFC 5892's ContextJ
+;; rules, and a second hand-written copy is how the range-end gap
+;; shipped twice before.
+(defn ^:pub ^I32 jn-class-of [^I32 cp]
+  (comment "The joining type of a code point, or 0 -- which is U, the")
+  (comment "non-joining default, and is why a code point with no entry")
+  (comment "needs none.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (jn-range-count 0) 1)
+        ^:mut ^I32 found 0]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 first (jn-range-at 0 mid 0)
+                ^I32 last (jn-range-at 0 mid 1)]
+            (if (< cp first)
+              (set hi (- mid 1))
+              (if (> cp last)
+                (set lo (+ mid 1))
+                (do (set found (jn-range-at 0 mid 2))
+                    (set lo (+ hi 1))))))))
+    (return found)))
