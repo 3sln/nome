@@ -201,6 +201,54 @@ func gateOf(prop int32, k int32) int32 {
 	return -1
 }
 
+func pairSlot(prop int32) int32 {
+	// Which longhand slot is the one AFTER the solidus inside a `||`
+	// operand, or -1.
+	//
+	// THE `slash-slot` FIELD IS SHARED AND THE SHAPE SAYS WHOSE IT
+	// IS. Shape 5 uses it for the longhand its trailing `[ / ... ]?`
+	// group names -- `font`'s `line-height`, `columns`' height --
+	// and shape 10 for the tail of a slash PAIR inside one operand.
+	// Reading it without asking the shape first is what briefly
+	// turned `font`, `columns` and `container` red: `solve` shut the
+	// slot that shape 5 most needs open.
+	if propname.ShapeOf(prop) != propname.ShClany() {
+		return -1
+	}
+	return propname.SlashSlotOf(prop)
+}
+
+func pairSplit(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, lha int32, lhb int32, at int32, end int32) int32 {
+	// Where the solidus sits inside the run `at` to `end` when that
+	// run is `<A> / <B>` -- or -1 when it is not.
+	//
+	// ONE `||` OPERAND COVERING TWO LONGHANDS, which is the thing no
+	// number of naming rules could ever fix. `background`'s layer
+	// writes `<bg-position> [ / <bg-size> ]?` as a single operand
+	// because a size may only appear AFTER a position, and a search
+	// that hands out one run per longhand has nowhere to put that.
+	// So the head takes the run before the solidus and the tail the
+	// run after it, and the table says which slot is the tail.
+	//
+	// THE FIRST SOLIDUS AND NOT A SEARCH OVER THEM. Two top-level
+	// solidi in one operand's run is not a value this grammar has --
+	// and `values/check-sheet` has already dropped a declaration its
+	// property cannot take (D175) -- so there is nothing to choose
+	// between.
+	var p int32 = at + 1
+	for p < (end - 1) {
+		if isSlash(vals, toks, b, p) == 1 {
+			if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lha, at, p) == 1 {
+				if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lhb, p+1, end) == 1 {
+					return p
+				}
+			}
+		}
+		p += 1
+	}
+	return -1
+}
+
 func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, at int32, used int32, got *port.Cells) int32 {
 	// How many ways the components from `at` on can be handed out
 	// among the longhands not yet in `used` -- 0, 1, or 2 meaning
@@ -238,6 +286,9 @@ func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []by
 				free = 0
 			}
 		}
+		if k == pairSlot(prop) {
+			free = 0
+		}
 		if free == 1 {
 			var lh int32 = propname.LonghandAt(prop, k)
 			var end int32 = at + 1
@@ -256,6 +307,24 @@ func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []by
 						total += sub
 						if total > 1 {
 							total = 2
+						}
+					}
+				}
+				if (k + 1) == pairSlot(prop) {
+					var sp int32 = pairSplit(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, propname.LonghandAt(prop, k+1), at, end)
+					if sp >= 0 {
+						var two int32 = solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, (used|bitOf(k))|bitOf(k+1), got)
+						if two > 0 {
+							if total == 0 {
+								port.CellsSet(got, k*2, at)
+								port.CellsSet(got, (k*2)+1, sp)
+								port.CellsSet(got, (k+1)*2, sp+1)
+								port.CellsSet(got, ((k+1)*2)+1, end)
+							}
+							total += two
+							if total > 1 {
+								total = 2
+							}
 						}
 					}
 				}

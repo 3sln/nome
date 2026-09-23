@@ -189,6 +189,52 @@ public static class Shorthand {
         }
         return -1;
     }
+    internal static int PairSlot(int prop) {
+        // Which longhand slot is the one AFTER the solidus inside a `||`
+        // operand, or -1.
+        // 
+        // THE `slash-slot` FIELD IS SHARED AND THE SHAPE SAYS WHOSE IT
+        // IS. Shape 5 uses it for the longhand its trailing `[ / ... ]?`
+        // group names -- `font`'s `line-height`, `columns`' height --
+        // and shape 10 for the tail of a slash PAIR inside one operand.
+        // Reading it without asking the shape first is what briefly
+        // turned `font`, `columns` and `container` red: `solve` shut the
+        // slot that shape 5 most needs open.
+        if (Propname.ShapeOf(prop) != Propname.ShClany()) {
+            return -1;
+        }
+        return Propname.SlashSlotOf(prop);
+    }
+    internal static int PairSplit(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int lha, int lhb, int at, int end) {
+        // Where the solidus sits inside the run `at` to `end` when that
+        // run is `<A> / <B>` -- or -1 when it is not.
+        // 
+        // ONE `||` OPERAND COVERING TWO LONGHANDS, which is the thing no
+        // number of naming rules could ever fix. `background`'s layer
+        // writes `<bg-position> [ / <bg-size> ]?` as a single operand
+        // because a size may only appear AFTER a position, and a search
+        // that hands out one run per longhand has nowhere to put that.
+        // So the head takes the run before the solidus and the tail the
+        // run after it, and the table says which slot is the tail.
+        // 
+        // THE FIRST SOLIDUS AND NOT A SEARCH OVER THEM. Two top-level
+        // solidi in one operand's run is not a value this grammar has --
+        // and `values/check-sheet` has already dropped a declaration its
+        // property cannot take (D175) -- so there is nothing to choose
+        // between.
+        int p = at + 1;
+        while (p < (end - 1)) {
+            if (IsSlash(vals, toks, b, p) == 1) {
+                if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lha, at, p) == 1) {
+                    if (Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lhb, p + 1, end) == 1) {
+                        return p;
+                    }
+                }
+            }
+            p += 1;
+        }
+        return -1;
+    }
     internal static int Solve(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int nk, int at, int used, nome.Port.Cells got) {
         // How many ways the components from `at` on can be handed out
         // among the longhands not yet in `used` -- 0, 1, or 2 meaning
@@ -226,6 +272,9 @@ public static class Shorthand {
                     free = 0;
                 }
             }
+            if (k == PairSlot(prop)) {
+                free = 0;
+            }
             if (free == 1) {
                 int lh = Propname.LonghandAt(prop, k);
                 int end = at + 1;
@@ -244,6 +293,24 @@ public static class Shorthand {
                             total += sub;
                             if (total > 1) {
                                 total = 2;
+                            }
+                        }
+                    }
+                    if ((k + 1) == PairSlot(prop)) {
+                        int sp = PairSplit(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, Propname.LonghandAt(prop, k + 1), at, end);
+                        if (sp >= 0) {
+                            int two = Solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, (used | BitOf(k)) | BitOf(k + 1), got);
+                            if (two > 0) {
+                                if (total == 0) {
+                                    nome.Port.CellsSet(got, k * 2, at);
+                                    nome.Port.CellsSet(got, (k * 2) + 1, sp);
+                                    nome.Port.CellsSet(got, (k + 1) * 2, sp + 1);
+                                    nome.Port.CellsSet(got, ((k + 1) * 2) + 1, end);
+                                }
+                                total += two;
+                                if (total > 1) {
+                                    total = 2;
+                                }
                             }
                         }
                     }

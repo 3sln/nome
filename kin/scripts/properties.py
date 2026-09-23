@@ -18,6 +18,7 @@ optional -- `font` expands into `font-stretch`, which mdn marks obsolete
 because the spec renamed it, and a shorthand whose longhand is missing is a
 shorthand that cannot be expanded.
 """
+import glob
 import json
 import os
 import re
@@ -34,6 +35,47 @@ try:
                           "syntaxes.json"))).items()}
 except FileNotFoundError:
     SYNTAXES = {}
+
+
+def _webref_values(dirname):
+    """Every `<type>` definition webref carries, at its HIGHEST level.
+
+    WHY A SECOND SOURCE FOR THIS ONE THING. mdn is the only file that
+    records which longhands a shorthand expands into, which is the
+    argument for using it; webref is generated from the specs and is the
+    better authority on a GRAMMAR, which `kin/props.kin`'s own header has
+    said since it was written. `background` is where the difference stops
+    being academic: mdn transcribes css-backgrounds-3's layer, which ends
+    `<visual-box> || <visual-box>`, while carrying css-backgrounds-4's
+    longhand syntaxes, where `background-origin` is `<visual-box>#` and
+    `background-clip` is `<bg-clip>#`. THE FILE DISAGREES WITH ITSELF, and
+    no rule about names can match two identical operands onto two
+    different longhands. css-backgrounds-4 writes the same layer as
+    `<visual-box> || <bg-clip>` and every operand lands. See D551.
+
+    A LEVEL IS THE `-N` ON THE FILE NAME and an unsuffixed file is the
+    base one, so `css-backgrounds-4.json` wins over `css-backgrounds.json`
+    for a name both define.
+    """
+    out, lvl = {}, {}
+    for path in sorted(glob.glob(os.path.join(dirname, "webref", "*.json"))):
+        base = os.path.basename(path)[:-len(".json")]
+        tail = base.rsplit("-", 1)[-1]
+        level = int(tail) if tail.isdigit() else 0
+        try:
+            doc = json.load(open(path))
+        except (ValueError, OSError):
+            continue
+        for v in doc.get("values", []):
+            n, val = v.get("name"), v.get("value")
+            if not n or not val:
+                continue
+            if n not in out or level > lvl[n]:
+                out[n], lvl[n] = val, level
+    return out
+
+
+WEBREF = _webref_values(os.path.dirname(sys.argv[1]))
 
 
 def named_operands(name):
@@ -337,13 +379,45 @@ def clany_order(name, kids):
     carry `<bg-position> [ / <bg-size> ]?`, one operand for two
     longhands. See D549.
     """
-    m = re.fullmatch(r"<([-a-zA-Z0-9]+)>#", syntax_of(name).strip())
+    got = clany_layer(name, kids)
+    return got[0] if got else None
+
+
+def clany_layer(name, kids):
+    """The layer grammar resolved onto the longhands, and its slash slot.
+
+    TWO SHAPES OF LIST. `<layer>#` repeats one grammar, which is
+    `animation`, `transition` and `mask`. `<layer>#? , <final-layer>` is
+    `background`, whose LAST layer is the only one that may carry the
+    colour -- and the final layer is the one used, for both. That is not
+    a simplification: a single-layer `background` IS the final layer, and
+    a multi-layer one has already been checked against the real grammar
+    by `values/check-sheet` (D175), so a colour in a non-final layer
+    never reaches here to be mis-assigned.
+    """
+    syn = syntax_of(name).strip()
+    m = re.fullmatch(r"<([-a-zA-Z0-9]+)>#", syn)
+    if not m:
+        m = re.fullmatch(r"<[-a-zA-Z0-9]+>#\? , <([-a-zA-Z0-9]+)>", syn)
     if not m:
         return None
-    layer = SYNTAXES.get(m.group(1))
-    if not layer:
-        return None
-    return any_operands(layer, kids, name)
+    # mdn FIRST, because mdn is where the longhand list comes from and a
+    # layer has to name exactly those. webref is the fallback for when
+    # mdn's own grammar contradicts mdn's own longhands -- `background`,
+    # where the layer is css-backgrounds-3's and the longhands are level
+    # 4's. It cannot be the default: webref's `<single-animation>` is
+    # css-animations-2's and names `<'animation-delay-start'>`, a split
+    # mdn's longhand list has not made, so preferring it would lose
+    # `animation` to gain `background`. WHICHEVER SOURCE NAMES THE
+    # LONGHANDS THIS FILE LISTS is the one that describes this property.
+    for layer in (SYNTAXES.get(m.group(1)),
+                  WEBREF.get("<" + m.group(1) + ">")):
+        if not layer:
+            continue
+        got = any_operands(layer, kids, name)
+        if got:
+            return got
+    return None
 
 
 def clist_order(name, kids):
@@ -543,6 +617,31 @@ def hashed(syn):
 GATED = {"animation", "transition"}
 
 
+SLASH_PAIR = re.compile(r"(.+?)\s*\[\s*/\s*(<[^<>]+>)\s*\]\?$")
+
+
+def slash_pair(op, left, owner):
+    """`<A> [ / <B> ]?` as the two longhands it covers, or None.
+
+    ONE OPERAND, TWO LONGHANDS, which is what no amount of naming rules
+    could fix: `background`'s layer writes the position and the size as a
+    single `||` operand because a size may only appear after a position.
+    Both halves are named by the ordinary rules; what is new is that the
+    operand answers with a PAIR, and the table records which slot is the
+    one after the solidus so the search can ask for it.
+    """
+    m = SLASH_PAIR.fullmatch(op.strip())
+    if not m:
+        return None
+    a = operand_of(m.group(1), left, owner)
+    if a is None:
+        return None
+    b = operand_of(m.group(2), [k for k in left if k != a], owner)
+    if b is None or b == a:
+        return None
+    return [a, b]
+
+
 def any_operands(syn, kids, owner):
     """A `||` syntax's operands as longhands, one each, or None.
 
@@ -552,20 +651,36 @@ def any_operands(syn, kids, owner):
     left all nine unassigned for no reason the data supports.
     """
     ops = top_split(syn, "||")
-    if len(ops) < 2 or len(ops) != len(kids):
+    # AT MOST ONE OPERAND COVERS TWO LONGHANDS, so the operand count is
+    # the longhand count or one less than it.
+    if len(ops) < 2 or len(ops) not in (len(kids), len(kids) - 1):
         return None
-    out, left = [], list(kids)
+    out, left, slot = [], list(kids), -1
     for o in ops:
+        pair = slash_pair(o, left, owner)
+        if pair:
+            if slot >= 0:
+                return None          # two slash pairs is not this shape
+            out.extend(pair)
+            left.remove(pair[0])
+            left.remove(pair[1])
+            slot = len(out) - 1
+            continue
         hit = operand_of(o, left, owner)
         if hit is None:
             return None
         out.append(hit)
         left.remove(hit)
-    return out
+    if len(out) != len(kids):
+        return None
+    return (out, slot)
 
 
 def any_order(name, kids):
-    return any_operands(syntax_of(name), kids, name)
+    got = any_operands(syntax_of(name), kids, name)
+    # A `||` with a slash pair in it is shape 10's, not shape 3's -- the
+    # table has one slash slot and shape 3 does not read it.
+    return got[0] if got and got[1] < 0 else None
 
 
 def slash_box_order(name, kids):
@@ -893,6 +1008,12 @@ for n in order:
     initial = v["initial"] if isinstance(v["initial"], str) else ""
     flags = (1 if v.get("inherited") else 0) | (2 if kids else 0)
     slot, must = -1, 0
+    if shape == SH_CLANY:
+        # WHICH SLOT IS THE ONE AFTER THE SOLIDUS. `background`'s layer
+        # writes the position and the size as ONE `||` operand, because a
+        # size may only follow a position; the slot before this one is
+        # the position. -1 when the layer has no such operand.
+        slot = clany_layer(n, kids)[1]
     if shape == SH_SREFS:
         extra = slash_refs_extra(n, kids)
         if extra is None:

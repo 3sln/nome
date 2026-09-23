@@ -2859,6 +2859,192 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "background, just a colour",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-color": "red",
+    "background-image": "",
+    "background-position": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background, an image and a repeat",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: url(x.png) no-repeat }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-image": "url(x.png)",
+    "background-repeat": "no-repeat",
+    "background-color": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background, a position and a size across the solidus",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: center / cover }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-position": "center",
+    "background-size": "cover",
+    "background-image": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background, a multi-token position and size",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: left top / 50% 60% }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-position": "left top",
+    "background-size": "50% 60%"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background, a position with no size leaves the size alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: center }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-position": "center",
+    "background-size": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background, the full one-layer form",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: url(x.png) center / cover no-repeat red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-image": "url(x.png)",
+    "background-position": "center",
+    "background-size": "cover",
+    "background-repeat": "no-repeat",
+    "background-color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background with box values is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: padding-box content-box }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-origin": "",
+    "background-clip": "",
+    "background-image": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a longhand after background still wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: red; background-color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-color": "blue"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background with one box value is left alone too",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: padding-box }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-origin": "",
+    "background-clip": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "background with a bare size is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { background: cover }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "background-size": "",
+    "background-image": ""
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

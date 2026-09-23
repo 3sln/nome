@@ -58,7 +58,7 @@
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; 9 properties are box shorthands, 29 are pairs, 18 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand 1 is a grammar-found repetition 2 are comma lists of pairs and 2 are comma lists of `||`. mdn's own array
+;; 9 properties are box shorthands, 29 are pairs, 18 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand 1 is a grammar-found repetition 2 are comma lists of pairs and 3 are comma lists of `||`. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.
@@ -549,7 +549,7 @@
          0 0 -1 0 287 10 0 96 4 9 0 0 -1 0 297 12
          0 100 4 9 0 0 -1 0 309 15 0 104 4 9 0 0
          -1 0 324 19 0 108 7 9 0 0 -1 0 343 10 2 115
-         0 9 8 0 -1 0 353 21 0 115 6 17 0 0 -1 0
+         0 9 8 10 2 0 353 21 0 115 6 17 0 0 -1 0
          374 21 0 121 6 17 0 0 -1 0 395 15 0 127 10 17
          0 0 -1 0 410 16 0 137 11 17 0 0 -1 0 426 16
          0 148 4 17 0 0 -1 0 442 17 0 152 11 17 0 0
@@ -978,7 +978,7 @@
 
 (defdata ^:pub longhand-rows
   :emitter kin.lang/flat-array
-  :data [10 16 8 12 9 11 14 13 15 27 29 33 32 28 25 23
+  :data [10 16 8 12 9 11 14 13 15 27 29 33 32 23 28 25
          26 98 91 57 49 48 39 45 41 43 42 41 47 46 45 46
          42 47 43 55 54 51 93 84 51 79 64 63 65 61 62 77
          76 67 73 69 71 70 69 75 74 73 74 70 75 71 81 80

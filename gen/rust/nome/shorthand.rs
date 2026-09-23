@@ -191,6 +191,52 @@ pub(crate) fn gate_of(prop: i32, k: i32) -> i32 {
     }
     return -1;
 }
+pub(crate) fn pair_slot(prop: i32) -> i32 {
+    // Which longhand slot is the one AFTER the solidus inside a `||`
+    // operand, or -1.
+    // 
+    // THE `slash-slot` FIELD IS SHARED AND THE SHAPE SAYS WHOSE IT
+    // IS. Shape 5 uses it for the longhand its trailing `[ / ... ]?`
+    // group names -- `font`'s `line-height`, `columns`' height --
+    // and shape 10 for the tail of a slash PAIR inside one operand.
+    // Reading it without asking the shape first is what briefly
+    // turned `font`, `columns` and `container` red: `solve` shut the
+    // slot that shape 5 most needs open.
+    if shape_of(prop) != sh_clany() {
+        return -1;
+    }
+    return slash_slot_of(prop);
+}
+pub(crate) fn pair_split(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, lha: i32, lhb: i32, at: i32, end: i32) -> i32 {
+    // Where the solidus sits inside the run `at` to `end` when that
+    // run is `<A> / <B>` -- or -1 when it is not.
+    // 
+    // ONE `||` OPERAND COVERING TWO LONGHANDS, which is the thing no
+    // number of naming rules could ever fix. `background`'s layer
+    // writes `<bg-position> [ / <bg-size> ]?` as a single operand
+    // because a size may only appear AFTER a position, and a search
+    // that hands out one run per longhand has nowhere to put that.
+    // So the head takes the run before the solidus and the tail the
+    // run after it, and the table says which slot is the tail.
+    // 
+    // THE FIRST SOLIDUS AND NOT A SEARCH OVER THEM. Two top-level
+    // solidi in one operand's run is not a value this grammar has --
+    // and `values/check-sheet` has already dropped a declaration its
+    // property cannot take (D175) -- so there is nothing to choose
+    // between.
+    let mut p: i32 = at + 1;
+    while p < (end - 1) {
+        if is_slash(vals, toks, b, p) == 1 {
+            if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lha, at, p) == 1 {
+                if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lhb, p + 1, end) == 1 {
+                    return p;
+                }
+            }
+        }
+        p += 1;
+    }
+    return -1;
+}
 pub(crate) fn solve(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, prop: i32, nk: i32, at: i32, used: i32, mut got: &mut crate::port::Cells) -> i32 {
     // How many ways the components from `at` on can be handed out
     // among the longhands not yet in `used` -- 0, 1, or 2 meaning
@@ -228,6 +274,9 @@ pub(crate) fn solve(mut work: &mut crate::port::Cells, mut accs: &mut crate::por
                 free = 0;
             }
         }
+        if k == pair_slot(prop) {
+            free = 0;
+        }
         if free == 1 {
             let lh: i32 = longhand_at(prop, k);
             let mut end: i32 = at + 1;
@@ -246,6 +295,24 @@ pub(crate) fn solve(mut work: &mut crate::port::Cells, mut accs: &mut crate::por
                         total += sub;
                         if total > 1 {
                             total = 2;
+                        }
+                    }
+                }
+                if (k + 1) == pair_slot(prop) {
+                    let sp: i32 = pair_split(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, longhand_at(prop, k + 1), at, end);
+                    if sp >= 0 {
+                        let two: i32 = solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, end, (used | bit_of(k)) | bit_of(k + 1), got);
+                        if two > 0 {
+                            if total == 0 {
+                                crate::port::cells_set(got, k * 2, at);
+                                crate::port::cells_set(got, (k * 2) + 1, sp);
+                                crate::port::cells_set(got, (k + 1) * 2, sp + 1);
+                                crate::port::cells_set(got, ((k + 1) * 2) + 1, end);
+                            }
+                            total += two;
+                            if total > 1 {
+                                total = 2;
+                            }
                         }
                     }
                 }
