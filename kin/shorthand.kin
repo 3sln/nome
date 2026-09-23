@@ -39,8 +39,10 @@
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
                                    sh-pair sh-any sh-slash-box sh-slash-refs
                                    sh-grid-lines sh-all sh-reps sh-clist
+                                   sh-clany
                                    slash-slot-of must-mask-of
-                                   row-list-style row-list-style-image]]
+                                   row-list-style row-list-style-image
+                                   row-animation row-animation-delay]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
             [nome.csstokens :refer [ct-delim ct-comma ct-ident name-cp name-next]]
             [nome.values :refer [values-of value-start value-end match-node
@@ -56,10 +58,13 @@
 (declarefn expand-any)
 (declarefn spread-empty)
 (declarefn list-style-rule)
+(declarefn animation-rule)
 (declarefn split-reps)
 (declarefn expand-reps)
 (declarefn reps-shape)
 (declarefn expand-clist)
+(declarefn expand-clany)
+(declarefn layer-mask)
 
 ;; ------------------------------------------------------------- the spread
 ;;
@@ -450,6 +455,62 @@
             (set j (+ j 1)))))
     (return 1)))
 
+(defn ^I32 animation-rule [^:mut ^Cells work ^:mut ^Cells accs
+                          ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks
+                          ^:mut ^Cells flags ^:mut ^Cells mprog
+                          ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx
+                          ^I32 prop ^I32 nk ^I32 at ^:mut ^Cells got]
+  (comment "THE SENTENCE css-animations HAS THAT THE GRAMMAR DOES NOT:")
+  (comment "\"the first value that can be parsed as a <time> is assigned to")
+  (comment "animation-duration, and the second to animation-delay\".")
+  (comment "Answers 1 when it settled the expansion.")
+  (comment "")
+  (comment "WHY NO RULE ABOUT THE LONGHANDS CAN SAY IT. `animation-duration`")
+  (comment "is `[ auto | <time [0s,inf]> ]` and `animation-delay` is")
+  (comment "`<time>`. They OVERLAP without being identical, so the test")
+  (comment "that separates `marker`'s longhands from `stroke`'s -- same")
+  (comment "syntax or not -- does not apply, and the generic search finds")
+  (comment "two readings of `animation: slide 2s` that differ in which of")
+  (comment "the two the `2s` went to.")
+  (comment "")
+  (comment "THE SAME MECHANISM `list-style-rule` USES, and for the same")
+  (comment "reason: the search is re-run with the DELAY ruled out, which")
+  (comment "is what forces the first time onto the duration. It is the")
+  (comment "spec's sentence written as a constraint rather than as a")
+  (comment "tie-break, so it cannot pick a wrong reading -- it can only")
+  (comment "fail to find one.")
+  (comment "")
+  (comment "AND IT COVERS ONE TIME, NOT TWO. `animation: slide 2s 1s` has")
+  (comment "a delay, so ruling the delay out leaves the second time with")
+  (comment "nowhere to go and the declaration is left alone. Expressing")
+  (comment "the SECOND half of the sentence needs the search to be told")
+  (comment "that one longhand's run must precede another's, which is a")
+  (comment "parameter it does not have. A shorthand left unexpanded is a")
+  (comment "missing style rather than a wrong one, and one time is the")
+  (comment "form nearly every animation is written in.")
+  (comment "")
+  (comment "IT DOES NOT TOUCH THE OTHER AMBIGUITIES. `animation: none` is")
+  (comment "a `<keyframes-name>` and an `animation-fill-mode`, and ruling")
+  (comment "out the delay does not separate those, so it stays refused.")
+  (if (!= prop (row-animation))
+    (return 0))
+  (let [^:mut ^I32 dly -1
+        ^:mut ^I32 k 0]
+    (while (< k nk)
+      (do (if (== (longhand-at prop k) (row-animation-delay))
+            (set dly k))
+          (set k (+ k 1))))
+    (if (< dly 0)
+      (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i (* nk 2))
+        (do (cells-set got i -1)
+            (set i (+ i 1)))))
+    (if (!= (solve work accs vals n b toks flags mprog mops mstack mctx prop
+                   nk at (bit-of dly) got) 1)
+      (return 0))
+    (return 1)))
+
 (defn ^I32 expand-any [^:mut ^Cells rules ^:mut ^Cells decls
                        ^:mut ^Cells vals ^Cells toks ^Blob b
                        ^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells flags
@@ -467,7 +528,9 @@
                  0 0 got) 1)
     (if (!= (list-style-rule work accs vals n b toks flags mprog mops mstack
                              mctx prop nk got) 1)
-      (return -1)))
+      (if (!= (animation-rule work accs vals n b toks flags mprog mops mstack
+                              mctx prop nk 0 got) 1)
+        (return -1))))
   (let [^I32 name (decl-at decls d (df-name))
         ^I32 imp (decl-at decls d (df-important))
         ^I32 none (decl-at decls d (df-value))
@@ -784,6 +847,126 @@
               (drop-decl rules decls d)
               (return top))))))))
 
+(defn ^I32 layer-mask [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
+                       ^Blob b ^Cells toks ^:mut ^Cells flags
+                       ^:mut ^Cells mprog ^:mut ^Cells mops
+                       ^:mut ^Cells mstack ^Cells mctx ^:mut ^Cells got
+                       ^I32 prop ^I32 nk ^I32 at ^I32 z]
+  (comment "Which longhands the layer `at` to `z` fills, as a bit per")
+  (comment "longhand -- or -1 when the layer does not have exactly one")
+  (comment "reading.")
+  (comment "")
+  (comment "`solve` ANSWERS THIS ALREADY and the bound is the only new")
+  (comment "part: it stops when `at` reaches the component count it was")
+  (comment "given, so handing it the ITEM's end rather than the value's")
+  (comment "solves one layer and no more.")
+  (cells-drop got 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (* nk 2))
+      (do (cells-push got -1)
+          (set i (+ i 1)))))
+  (if (!= (solve work accs vals z b toks flags mprog mops mstack mctx prop nk
+                 at 0 got) 1)
+    (if (!= (animation-rule work accs vals z b toks flags mprog mops mstack
+                            mctx prop nk at got) 1)
+      (return -1)))
+  (let [^:mut ^I32 m 0
+        ^:mut ^I32 k 0]
+    (while (< k nk)
+      (do (if (>= (cells-at got (* k 2)) 0)
+            (set m (bit-or m (bit-of k))))
+          (set k (+ k 1))))
+    (return m)))
+
+(defn ^I32 expand-clany [^:mut ^Cells rules ^:mut ^Cells decls
+                         ^:mut ^Cells vals ^:mut ^Cells toks ^Blob b
+                         ^:mut ^Cells work ^:mut ^Cells accs
+                         ^:mut ^Cells flags ^:mut ^Cells mprog
+                         ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx
+                         ^:mut ^Cells got ^I32 d ^I32 prop ^I32 nk
+                         ^I32 count]
+  (comment "A comma list whose layer is a `||`.")
+  (comment "")
+  (comment "ONE LAYER IS SHAPE 3 EXACTLY, so a value with no comma in it")
+  (comment "is handed straight to `expand-any` -- which is not a")
+  (comment "shortcut but the definition: `animation: slide 2s` means what")
+  (comment "the same declaration would mean if `animation` took no list.")
+  (comment "It is also the common form, and it copies nothing.")
+  (comment "")
+  (comment "OTHERWISE EVERY LAYER MUST FILL THE SAME LONGHANDS, for")
+  (comment "D548's reason: a layer that omits one would need that")
+  (comment "longhand's INITIAL VALUE at that position in the list, and")
+  (comment "the text of it may be nowhere in the sheet. Longhands no")
+  (comment "layer fills take the empty range, which is `initial`, and a")
+  (comment "list of those is what one of them already means.")
+  (let [^:mut ^I32 comma -1
+        ^:mut ^I32 c 0]
+    (while (< c count)
+      (do (if (== (is-comma vals toks c) 1)
+            (do (set comma c)
+                (set c count)))
+          (set c (+ c 1))))
+    (if (< comma 0)
+      (return (expand-any rules decls vals toks b work accs flags mprog mops
+                          mstack mctx got d prop nk count)))
+    ;; pass one: every layer reads, and they all read the same way
+    (let [^:mut ^I32 want -1
+          ^:mut ^I32 i 0]
+      (while (< i count)
+        (do (let [^I32 z (item-end vals toks i count)]
+              (if (<= z i)
+                (return -1))
+              (let [^I32 m (layer-mask work accs vals b toks flags mprog mops
+                                       mstack mctx got prop nk i z)]
+                (if (< m 0)
+                  (return -1))
+                (if (< want 0)
+                  (set want m))
+                (if (!= m want)
+                  (return -1)))
+              (set i (+ z 1)))))
+      (if (<= want 0)
+        (return -1))
+      ;; pass two: one longhand at a time, because each one's list has to
+      ;; be a CONTIGUOUS run of the arena and two of them cannot be built
+      ;; at once.
+      (let [^I32 name (decl-at decls d (df-name))
+            ^I32 imp (decl-at decls d (df-important))
+            ^I32 none (decl-at decls d (df-value))
+            ^:mut ^I32 head -1
+            ^:mut ^I32 k (- nk 1)]
+        (while (>= k 0)
+          (do (let [^I32 lh (longhand-at prop k)]
+                (if (== (bit-and want (bit-of k)) 0)
+                  (set head (insert-decl rules decls d name none none imp lh)))
+                (if (!= (bit-and want (bit-of k)) 0)
+                  (let [^I32 start (cells-len toks)]
+                    (let [^:mut ^I32 j 0
+                          ^:mut ^I32 lead 1]
+                      (while (< j count)
+                        (do (let [^I32 z (item-end vals toks j count)]
+                              (layer-mask work accs vals b toks flags mprog
+                                          mops mstack mctx got prop nk j z)
+                              (if (== lead 0)
+                                (copy-tokens toks (value-start vals comma)
+                                             (value-end vals comma)))
+                              (set lead 0)
+                              (copy-tokens toks
+                                           (value-start vals
+                                                        (cells-at got (* k 2)))
+                                           (value-end vals
+                                                      (- (cells-at got
+                                                                   (+ (* k 2)
+                                                                      1))
+                                                         1)))
+                              (set j (+ z 1))))))
+                    (let [^I32 stop (cells-len toks)]
+                      (set head (insert-decl rules decls d name start stop
+                                             imp lh))))))
+              (set k (- k 1))))
+        (drop-decl rules decls d)
+        (return head)))))
+
 (defn ^I32 bare-ident [^Cells vals ^Cells toks ^Blob b ^I32 p ^I32 q]
   (comment "Is this run of components a bare `<custom-ident>` -- one ident")
   (comment "token that is not `auto`?")
@@ -1051,6 +1234,9 @@
           (if (== shape (sh-grid-lines))
             (return (expand-grid-lines rules decls vals toks b got d prop
                                        n count)))
+          (if (== shape (sh-clany))
+            (return (expand-clany rules decls vals toks b work accs flags
+                                  mprog mops mstack mctx got d prop n count)))
           (if (== shape (sh-clist))
             (return (expand-clist rules decls vals toks b work accs flags
                                   mprog mops mstack mctx d prop count)))

@@ -405,6 +405,64 @@ func listStyleRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32
 	return 1
 }
 
+func animationRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, at int32, got *port.Cells) int32 {
+	// THE SENTENCE css-animations HAS THAT THE GRAMMAR DOES NOT:
+	// "the first value that can be parsed as a <time> is assigned to
+	// animation-duration, and the second to animation-delay".
+	// Answers 1 when it settled the expansion.
+	//
+	// WHY NO RULE ABOUT THE LONGHANDS CAN SAY IT. `animation-duration`
+	// is `[ auto | <time [0s,inf]> ]` and `animation-delay` is
+	// `<time>`. They OVERLAP without being identical, so the test
+	// that separates `marker`'s longhands from `stroke`'s -- same
+	// syntax or not -- does not apply, and the generic search finds
+	// two readings of `animation: slide 2s` that differ in which of
+	// the two the `2s` went to.
+	//
+	// THE SAME MECHANISM `list-style-rule` USES, and for the same
+	// reason: the search is re-run with the DELAY ruled out, which
+	// is what forces the first time onto the duration. It is the
+	// spec's sentence written as a constraint rather than as a
+	// tie-break, so it cannot pick a wrong reading -- it can only
+	// fail to find one.
+	//
+	// AND IT COVERS ONE TIME, NOT TWO. `animation: slide 2s 1s` has
+	// a delay, so ruling the delay out leaves the second time with
+	// nowhere to go and the declaration is left alone. Expressing
+	// the SECOND half of the sentence needs the search to be told
+	// that one longhand's run must precede another's, which is a
+	// parameter it does not have. A shorthand left unexpanded is a
+	// missing style rather than a wrong one, and one time is the
+	// form nearly every animation is written in.
+	//
+	// IT DOES NOT TOUCH THE OTHER AMBIGUITIES. `animation: none` is
+	// a `<keyframes-name>` and an `animation-fill-mode`, and ruling
+	// out the delay does not separate those, so it stays refused.
+	if prop != propname.RowAnimation() {
+		return 0
+	}
+	var dly int32 = -1
+	var k int32 = 0
+	for k < nk {
+		if propname.LonghandAt(prop, k) == propname.RowAnimationDelay() {
+			dly = k
+		}
+		k += 1
+	}
+	if dly < 0 {
+		return 0
+	}
+	var i int32 = 0
+	for i < (nk * 2) {
+		port.CellsSet(got, i, -1)
+		i += 1
+	}
+	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, bitOf(dly), got) != 1 {
+		return 0
+	}
+	return 1
+}
+
 func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
 	// One `||` shorthand spread over its longhands, or -1 when there
 	// is not exactly one way to do it.
@@ -416,7 +474,9 @@ func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *por
 	}
 	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1 {
 		if listStyleRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got) != 1 {
-			return -1
+			if animationRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, got) != 1 {
+				return -1
+			}
 		}
 	}
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
@@ -730,6 +790,119 @@ func expandClist(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *p
 	return top
 }
 
+func layerMask(work *port.Cells, accs *port.Cells, vals *port.Cells, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, prop int32, nk int32, at int32, z int32) int32 {
+	// Which longhands the layer `at` to `z` fills, as a bit per
+	// longhand -- or -1 when the layer does not have exactly one
+	// reading.
+	//
+	// `solve` ANSWERS THIS ALREADY and the bound is the only new
+	// part: it stops when `at` reaches the component count it was
+	// given, so handing it the ITEM's end rather than the value's
+	// solves one layer and no more.
+	port.CellsDrop(got, 0)
+	var i int32 = 0
+	for i < (nk * 2) {
+		port.CellsPush(got, -1)
+		i += 1
+	}
+	if solve(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, 0, got) != 1 {
+		if animationRule(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, got) != 1 {
+			return -1
+		}
+	}
+	var m int32 = 0
+	var k int32 = 0
+	for k < nk {
+		if port.CellsAt(got, k*2) >= 0 {
+			m |= bitOf(k)
+		}
+		k += 1
+	}
+	return m
+}
+
+func expandClany(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, nk int32, count int32) int32 {
+	// A comma list whose layer is a `||`.
+	//
+	// ONE LAYER IS SHAPE 3 EXACTLY, so a value with no comma in it
+	// is handed straight to `expand-any` -- which is not a
+	// shortcut but the definition: `animation: slide 2s` means what
+	// the same declaration would mean if `animation` took no list.
+	// It is also the common form, and it copies nothing.
+	//
+	// OTHERWISE EVERY LAYER MUST FILL THE SAME LONGHANDS, for
+	// D548's reason: a layer that omits one would need that
+	// longhand's INITIAL VALUE at that position in the list, and
+	// the text of it may be nowhere in the sheet. Longhands no
+	// layer fills take the empty range, which is `initial`, and a
+	// list of those is what one of them already means.
+	var comma int32 = -1
+	var c int32 = 0
+	for c < count {
+		if isComma(vals, toks, c) == 1 {
+			comma = c
+			c = count
+		}
+		c += 1
+	}
+	if comma < 0 {
+		return expandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, nk, count)
+	}
+	var want int32 = -1
+	var i int32 = 0
+	for i < count {
+		var z int32 = itemEnd(vals, toks, i, count)
+		if z <= i {
+			return -1
+		}
+		var m int32 = layerMask(work, accs, vals, b, toks, flags, mprog, mops, mstack, mctx, got, prop, nk, i, z)
+		if m < 0 {
+			return -1
+		}
+		if want < 0 {
+			want = m
+		}
+		if m != want {
+			return -1
+		}
+		i = z + 1
+	}
+	if want <= 0 {
+		return -1
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var none int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+	var head int32 = -1
+	var k int32 = nk - 1
+	for k >= 0 {
+		var lh int32 = propname.LonghandAt(prop, k)
+		if (want & bitOf(k)) == 0 {
+			head = sheet.InsertDecl(rules, decls, d, name, none, none, imp, lh)
+		}
+		if (want & bitOf(k)) != 0 {
+			var start int32 = port.CellsLen(toks)
+			var j int32 = 0
+			var lead int32 = 1
+			for j < count {
+				var z int32 = itemEnd(vals, toks, j, count)
+				layerMask(work, accs, vals, b, toks, flags, mprog, mops, mstack, mctx, got, prop, nk, j, z)
+				if lead == 0 {
+					copyTokens(toks, values.ValueStart(vals, comma), values.ValueEnd(vals, comma))
+				}
+				lead = 0
+				copyTokens(toks, values.ValueStart(vals, port.CellsAt(got, k*2)), values.ValueEnd(vals, port.CellsAt(got, (k*2)+1)-1))
+				j = z + 1
+			}
+			var stop int32 = port.CellsLen(toks)
+			head = sheet.InsertDecl(rules, decls, d, name, start, stop, imp, lh)
+		}
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
 func bareIdent(vals *port.Cells, toks *port.Cells, b []byte, p int32, q int32) int32 {
 	// Is this run of components a bare `<custom-ident>` -- one ident
 	// token that is not `auto`?
@@ -1037,6 +1210,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	}
 	if shape == propname.ShGridLines() {
 		return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count)
+	}
+	if shape == propname.ShClany() {
+		return expandClany(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
 	}
 	if shape == propname.ShClist() {
 		return expandClist(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, d, prop, count)

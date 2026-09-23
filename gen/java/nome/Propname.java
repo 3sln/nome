@@ -147,6 +147,12 @@ public final class Propname {
     public static int rowListStyleImage() {
         return Props.propListStyleImage();
     }
+    public static int rowAnimation() {
+        return Props.propAnimation();
+    }
+    public static int rowAnimationDelay() {
+        return Props.propAnimationDelay();
+    }
     public static int shNone() {
         return 0;
     }
@@ -176,6 +182,9 @@ public final class Propname {
     }
     public static int shClist() {
         return 9;
+    }
+    public static int shClany() {
+        return 10;
     }
     public static int shapeOf(int row) {
         // Which generic expansion rule this shorthand follows, or `sh-none`

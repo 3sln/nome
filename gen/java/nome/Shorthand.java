@@ -389,6 +389,63 @@ public final class Shorthand {
         }
         return 1;
     }
+    public static int animationRule(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int prop, int nk, int at, nome.Port.Cells got) {
+        // THE SENTENCE css-animations HAS THAT THE GRAMMAR DOES NOT:
+        // "the first value that can be parsed as a <time> is assigned to
+        // animation-duration, and the second to animation-delay".
+        // Answers 1 when it settled the expansion.
+        // 
+        // WHY NO RULE ABOUT THE LONGHANDS CAN SAY IT. `animation-duration`
+        // is `[ auto | <time [0s,inf]> ]` and `animation-delay` is
+        // `<time>`. They OVERLAP without being identical, so the test
+        // that separates `marker`'s longhands from `stroke`'s -- same
+        // syntax or not -- does not apply, and the generic search finds
+        // two readings of `animation: slide 2s` that differ in which of
+        // the two the `2s` went to.
+        // 
+        // THE SAME MECHANISM `list-style-rule` USES, and for the same
+        // reason: the search is re-run with the DELAY ruled out, which
+        // is what forces the first time onto the duration. It is the
+        // spec's sentence written as a constraint rather than as a
+        // tie-break, so it cannot pick a wrong reading -- it can only
+        // fail to find one.
+        // 
+        // AND IT COVERS ONE TIME, NOT TWO. `animation: slide 2s 1s` has
+        // a delay, so ruling the delay out leaves the second time with
+        // nowhere to go and the declaration is left alone. Expressing
+        // the SECOND half of the sentence needs the search to be told
+        // that one longhand's run must precede another's, which is a
+        // parameter it does not have. A shorthand left unexpanded is a
+        // missing style rather than a wrong one, and one time is the
+        // form nearly every animation is written in.
+        // 
+        // IT DOES NOT TOUCH THE OTHER AMBIGUITIES. `animation: none` is
+        // a `<keyframes-name>` and an `animation-fill-mode`, and ruling
+        // out the delay does not separate those, so it stays refused.
+        if (prop != Propname.rowAnimation()) {
+            return 0;
+        }
+        int dly = -1;
+        int k = 0;
+        while (k < nk) {
+            if (Propname.longhandAt(prop, k) == Propname.rowAnimationDelay()) {
+                dly = k;
+            }
+            k += 1;
+        }
+        if (dly < 0) {
+            return 0;
+        }
+        int i = 0;
+        while (i < (nk * 2)) {
+            nome.Port.cellsSet(got, i, -1);
+            i += 1;
+        }
+        if (solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, bitOf(dly), got) != 1) {
+            return 0;
+        }
+        return 1;
+    }
     public static int expandAny(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d, int prop, int nk, int n) {
         // One `||` shorthand spread over its longhands, or -1 when there
         // is not exactly one way to do it.
@@ -400,7 +457,9 @@ public final class Shorthand {
         }
         if (solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1) {
             if (listStyleRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got) != 1) {
-                return -1;
+                if (animationRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, got) != 1) {
+                    return -1;
+                }
             }
         }
         int name = Sheet.declAt(decls, d, Sheet.dfName());
@@ -705,6 +764,117 @@ public final class Shorthand {
         Sheet.dropDecl(rules, decls, d);
         return top;
     }
+    public static int layerMask(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int prop, int nk, int at, int z) {
+        // Which longhands the layer `at` to `z` fills, as a bit per
+        // longhand -- or -1 when the layer does not have exactly one
+        // reading.
+        // 
+        // `solve` ANSWERS THIS ALREADY and the bound is the only new
+        // part: it stops when `at` reaches the component count it was
+        // given, so handing it the ITEM's end rather than the value's
+        // solves one layer and no more.
+        nome.Port.cellsDrop(got, 0);
+        int i = 0;
+        while (i < (nk * 2)) {
+            nome.Port.cellsPush(got, -1);
+            i += 1;
+        }
+        if (solve(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, 0, got) != 1) {
+            if (animationRule(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, got) != 1) {
+                return -1;
+            }
+        }
+        int m = 0;
+        int k = 0;
+        while (k < nk) {
+            if (nome.Port.cellsAt(got, k * 2) >= 0) {
+                m |= bitOf(k);
+            }
+            k += 1;
+        }
+        return m;
+    }
+    public static int expandClany(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d, int prop, int nk, int count) {
+        // A comma list whose layer is a `||`.
+        // 
+        // ONE LAYER IS SHAPE 3 EXACTLY, so a value with no comma in it
+        // is handed straight to `expand-any` -- which is not a
+        // shortcut but the definition: `animation: slide 2s` means what
+        // the same declaration would mean if `animation` took no list.
+        // It is also the common form, and it copies nothing.
+        // 
+        // OTHERWISE EVERY LAYER MUST FILL THE SAME LONGHANDS, for
+        // D548's reason: a layer that omits one would need that
+        // longhand's INITIAL VALUE at that position in the list, and
+        // the text of it may be nowhere in the sheet. Longhands no
+        // layer fills take the empty range, which is `initial`, and a
+        // list of those is what one of them already means.
+        int comma = -1;
+        int c = 0;
+        while (c < count) {
+            if (isComma(vals, toks, c) == 1) {
+                comma = c;
+                c = count;
+            }
+            c += 1;
+        }
+        if (comma < 0) {
+            return expandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, nk, count);
+        }
+        int want = -1;
+        int i = 0;
+        while (i < count) {
+            int z = itemEnd(vals, toks, i, count);
+            if (z <= i) {
+                return -1;
+            }
+            int m = layerMask(work, accs, vals, b, toks, flags, mprog, mops, mstack, mctx, got, prop, nk, i, z);
+            if (m < 0) {
+                return -1;
+            }
+            if (want < 0) {
+                want = m;
+            }
+            if (m != want) {
+                return -1;
+            }
+            i = z + 1;
+        }
+        if (want <= 0) {
+            return -1;
+        }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int none = Sheet.declAt(decls, d, Sheet.dfValue());
+        int head = -1;
+        int k = nk - 1;
+        while (k >= 0) {
+            int lh = Propname.longhandAt(prop, k);
+            if ((want & bitOf(k)) == 0) {
+                head = Sheet.insertDecl(rules, decls, d, name, none, none, imp, lh);
+            }
+            if ((want & bitOf(k)) != 0) {
+                int start = nome.Port.cellsLen(toks);
+                int j = 0;
+                int lead = 1;
+                while (j < count) {
+                    int z = itemEnd(vals, toks, j, count);
+                    layerMask(work, accs, vals, b, toks, flags, mprog, mops, mstack, mctx, got, prop, nk, j, z);
+                    if (lead == 0) {
+                        copyTokens(toks, Values.valueStart(vals, comma), Values.valueEnd(vals, comma));
+                    }
+                    lead = 0;
+                    copyTokens(toks, Values.valueStart(vals, nome.Port.cellsAt(got, k * 2)), Values.valueEnd(vals, nome.Port.cellsAt(got, (k * 2) + 1) - 1));
+                    j = z + 1;
+                }
+                int stop = nome.Port.cellsLen(toks);
+                head = Sheet.insertDecl(rules, decls, d, name, start, stop, imp, lh);
+            }
+            k -= 1;
+        }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
     public static int bareIdent(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int p, int q) {
         // Is this run of components a bare `<custom-ident>` -- one ident
         // token that is not `auto`?
@@ -1007,6 +1177,9 @@ public final class Shorthand {
         }
         if (shape == Propname.shGridLines()) {
             return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count);
+        }
+        if (shape == Propname.shClany()) {
+            return expandClany(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
         }
         if (shape == Propname.shClist()) {
             return expandClist(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, d, prop, count);

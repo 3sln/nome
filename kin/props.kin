@@ -38,11 +38,14 @@
 ;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
 ;;   7  ALL, one value to every longhand -- `marker`. Claimed only when
 ;;      every longhand's syntax IS the shorthand's
-;;   8  REPS, a `(1, 'list-style-image')` whose repetition is more than one component, so
+;;   8  REPS, a `(1, 'animation-delay')` whose repetition is more than one component, so
 ;;      the repetitions are found by the grammar and the 1-to-n rule
 ;;      runs over THEM -- `contain-intrinsic-size`
 ;;   9  CLIST, `[ <'A'> <'B'>? ]#`, each longhand taking the
 ;;      comma-joined list of its own halves
+;;  10  CLANY, `<layer>#` where the layer is a `||` over the longhands
+;;      -- `animation`. Shape 3 per item, then the same comma-joined
+;;      lists shape 9 builds
 ;;   0  no generic rule -- `font`, `grid`, `flex`, `transition`
 ;;   1  BOX, four longhands, the 1-to-4-value rule, walked clockwise:
 ;;      top right bottom left for an edge list, and top-left top-right
@@ -55,7 +58,7 @@
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; 9 properties are box shorthands, 29 are pairs, 18 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand 1 is a grammar-found repetition and 2 are comma lists of pairs. mdn's own array
+;; 9 properties are box shorthands, 29 are pairs, 18 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand 1 is a grammar-found repetition 2 are comma lists of pairs and 1 is a comma list of `||`. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.
@@ -536,7 +539,7 @@
          0 0 -1 0 25 11 0 10 6 0 0 0 -1 0 36 10
          0 16 4 0 0 0 -1 0 46 18 0 20 8 0 0 0
          -1 0 64 3 0 28 23 0 0 0 -1 0 67 9 2 51
-         0 0 9 0 -1 0 76 21 0 51 7 9 0 0 -1 0
+         0 0 9 10 -1 0 76 21 0 51 7 9 0 0 -1 0
          97 15 0 58 2 9 0 0 -1 0 112 19 0 60 6 9
          0 0 -1 0 131 18 0 66 2 9 0 0 -1 0 149 19
          0 68 4 9 0 0 -1 0 168 25 0 72 1 9 0 0
@@ -975,7 +978,7 @@
 
 (defdata ^:pub longhand-rows
   :emitter kin.lang/flat-array
-  :data [13 10 16 8 12 9 11 14 15 27 29 33 32 28 25 23
+  :data [10 16 8 12 9 11 14 13 15 27 29 33 32 28 25 23
          26 98 91 57 49 48 39 45 41 43 42 41 47 46 45 46
          42 47 43 55 54 51 93 84 51 79 64 63 65 61 62 77
          76 67 73 69 71 70 69 75 74 73 74 70 75 71 81 80
@@ -1002,3 +1005,5 @@
 (defn ^:pub ^I32 prop-color [] (return 114))
 (defn ^:pub ^I32 prop-list-style [] (return 259))
 (defn ^:pub ^I32 prop-list-style-image [] (return 260))
+(defn ^:pub ^I32 prop-animation [] (return 6))
+(defn ^:pub ^I32 prop-animation-delay [] (return 8))

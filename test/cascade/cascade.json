@@ -2555,6 +2555,178 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "animation, one layer, name and duration",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation: slide 2s }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-name": "slide",
+    "animation-duration": "2s",
+    "animation-timing-function": "",
+    "animation-delay": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "animation with two times is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation: 2s 1s slide }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-duration": "",
+    "animation-delay": "",
+    "animation-name": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "animation, one layer with an easing function",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation: slide 2s ease-in-out }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-name": "slide",
+    "animation-duration": "2s",
+    "animation-timing-function": "ease-in-out"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "animation, one layer with a count and a direction",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation: slide 2s 3 reverse }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-name": "slide",
+    "animation-duration": "2s",
+    "animation-iteration-count": "3",
+    "animation-direction": "reverse"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "animation, two layers filling the same longhands",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation: slide 2s, fade 3s }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-name": "slide , fade",
+    "animation-duration": "2s, 3s"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "animation, two layers filling different longhands is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation: slide 2s, fade }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-name": "",
+    "animation-duration": "",
+    "animation-timing-function": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a longhand after animation still wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation: slide 2s; animation-duration: 5s }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-name": "slide",
+    "animation-duration": "5s"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "animation: none is still ambiguous and left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation: none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-name": "",
+    "animation-fill-mode": "",
+    "animation-duration": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "animation, a full one-layer form",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation: slide 2s ease-in-out infinite }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-name": "slide",
+    "animation-duration": "2s",
+    "animation-timing-function": "ease-in-out",
+    "animation-iteration-count": "infinite"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

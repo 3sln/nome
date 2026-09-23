@@ -175,6 +175,14 @@ func RowListStyleImage() int32 {
 	return props.PropListStyleImage()
 }
 
+func RowAnimation() int32 {
+	return props.PropAnimation()
+}
+
+func RowAnimationDelay() int32 {
+	return props.PropAnimationDelay()
+}
+
 func ShNone() int32 {
 	return 0
 }
@@ -213,6 +221,10 @@ func ShReps() int32 {
 
 func ShClist() int32 {
 	return 9
+}
+
+func ShClany() int32 {
+	return 10
 }
 
 func ShapeOf(row int32) int32 {

@@ -123,7 +123,8 @@ def longhands(name):
 # `border-block-width` from `<line-width>` exactly as it names
 # `border-top-width`.
 (SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH, SH_SREFS,
- SH_GRID, SH_ALL, SH_REPS, SH_CLIST) = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+ SH_GRID, SH_ALL, SH_REPS, SH_CLIST,
+ SH_CLANY) = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
 # is the same walk `SIDES` is for an edge list. `border-radius`'s longhands
@@ -319,6 +320,32 @@ def axis_pair_order(name, kids):
     return None
 
 
+def clany_order(name, kids):
+    """`<layer>#` where the layer is a `||` over the longhands.
+
+    `animation` is the one that reaches this: nine operands and nine
+    longhands, every one named by `operand_of`'s three rules with
+    nothing left over.
+
+    THE OTHER THREE COMMA SHORTHANDS DO NOT, AND THE REASON IS WORTH
+    SAYING because it is not a gap in this rule. `transition` repeats
+    `<time>` -- once for the duration and once for the delay -- and
+    `background` and `mask` repeat a box type for the origin and the
+    clip. Two identical operands cannot be told apart by any rule about
+    NAMES, because what distinguishes them is a sentence saying the
+    first is one and the second the other. `background` and `mask` also
+    carry `<bg-position> [ / <bg-size> ]?`, one operand for two
+    longhands. See D549.
+    """
+    m = re.fullmatch(r"<([-a-zA-Z0-9]+)>#", syntax_of(name).strip())
+    if not m:
+        return None
+    layer = SYNTAXES.get(m.group(1))
+    if not layer:
+        return None
+    return any_operands(layer, kids)
+
+
 def clist_order(name, kids):
     """`[ <\'A\'> <\'B\'>? ]#` -- a comma list of pairs.
 
@@ -437,30 +464,63 @@ def pair_order(name, kids):
     return [a, b] if x == "start" else [b, a]
 
 
-def any_order(name, kids):
-    syn = syntax_of(name)
-    if not ANY_SYNTAX.fullmatch(syn):
+def operand_of(op, left):
+    """Which longhand a `||` operand names, or None.
+
+    THREE RULES, TRIED IN ORDER, and every one of them is about the
+    NAME rather than about the grammar:
+
+      1. `<'p'>` names `p` outright.
+      2. a type whose name is a longhand with `single-` in front --
+         `<single-animation-fill-mode>` is `animation-fill-mode`, which
+         is how css-animations writes the per-layer form of a list
+         property.
+      3. a type whose LAST WORD matches exactly one longhand still
+         unclaimed -- `<line-width>` is the one ending `-width`.
+
+    THE OPERAND MAY BE BRACKETED, and then the rules are asked of the
+    single TYPE inside it: `[ none | <keyframes-name> ]` is
+    `animation-name` by rule 3. An operand holding more than one type is
+    not one longhand's and answers None -- `<bg-position> [ / <bg-size> ]?`
+    is two, which is why `background` is not claimed here.
+    """
+    op = op.strip()
+    m = re.fullmatch(r"<'([-a-zA-Z0-9]+)'>", op)
+    if m:
+        return m.group(1) if m.group(1) in left else None
+    types = re.findall(r"<'?([-a-zA-Z0-9]+)'?>", op)
+    if len(types) != 1:
         return None
-    ops = [o.strip()[1:-1] for o in syn.split("||")]
-    if len(ops) != len(kids):
-        return None
-    # Named outright: `<'column-rule-width'> || ...`
-    if all(o.startswith("'") for o in ops):
-        named = [o.strip("'") for o in ops]
-        return named if set(named) == set(kids) else None
-    # Or named by TYPE, matched on the last word: `<line-width>` is the
-    # longhand whose name ends `-width`.
-    if any(o.startswith("'") for o in ops):
+    t = types[0]
+    if t.startswith("single-") and t[len("single-"):] in left:
+        return t[len("single-"):]
+    hit = [k for k in left if words(k)[-1] == words(t)[-1]]
+    return hit[0] if len(hit) == 1 else None
+
+
+def any_operands(syn, kids):
+    """A `||` syntax's operands as longhands, one each, or None.
+
+    MIXED NAMES AND TYPES ARE FINE, which the first version of this
+    refused outright. `animation` names its duration and delay with
+    `<'...'>` and everything else with a type, and refusing the mixture
+    left all nine unassigned for no reason the data supports.
+    """
+    ops = top_split(syn, "||")
+    if len(ops) < 2 or len(ops) != len(kids):
         return None
     out, left = [], list(kids)
     for o in ops:
-        tail = words(o)[-1]
-        hit = [k for k in left if words(k)[-1] == tail]
-        if len(hit) != 1:
+        hit = operand_of(o, left)
+        if hit is None:
             return None
-        out.append(hit[0])
-        left.remove(hit[0])
+        out.append(hit)
+        left.remove(hit)
     return out
+
+
+def any_order(name, kids):
+    return any_operands(syntax_of(name), kids)
 
 
 def slash_box_order(name, kids):
@@ -745,6 +805,9 @@ def shape_of(name):
     o = clist_order(name, kids)
     if o:
         return SH_CLIST, o
+    o = clany_order(name, kids)
+    if o:
+        return SH_CLANY, o
     o = any_order(name, kids)
     if o:
         return SH_ANY, o
@@ -772,7 +835,8 @@ index = {n: i for i, n in enumerate(order)}
 
 blob, initials, rows, lh = [], [], [], []
 shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0, SH_SLASH: 0,
-          SH_SREFS: 0, SH_GRID: 0, SH_ALL: 0, SH_REPS: 0, SH_CLIST: 0}
+          SH_SREFS: 0, SH_GRID: 0, SH_ALL: 0, SH_REPS: 0, SH_CLIST: 0,
+          SH_CLANY: 0}
 for n in order:
     v = raw[n]
     shape, kids = shape_of(n)
@@ -853,7 +917,8 @@ def flat(xs, per=16, ind="         "):
 # carries -- and kin has no string literal to look one up with. So the
 # generator emits the handful of rows by name, which keeps the numbers a
 # derived fact rather than a typed one.
-WELL_KNOWN = ["color", "list-style", "list-style-image"]
+WELL_KNOWN = ["color", "list-style", "list-style-image",
+              "animation", "animation-delay"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(
@@ -907,6 +972,9 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      runs over THEM -- `contain-intrinsic-size`
 ;;   9  CLIST, `[ <'A'> <'B'>? ]#`, each longhand taking the
 ;;      comma-joined list of its own halves
+;;  10  CLANY, `<layer>#` where the layer is a `||` over the longhands
+;;      -- `animation`. Shape 3 per item, then the same comma-joined
+;;      lists shape 9 builds
 ;;   0  no generic rule -- `font`, `grid`, `flex`, `transition`
 ;;   1  BOX, four longhands, the 1-to-4-value rule, walked clockwise:
 ;;      top right bottom left for an edge list, and top-left top-right
@@ -919,7 +987,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition and {shapes[SH_CLIST]} are comma lists of pairs. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs and {shapes[SH_CLANY]} is a comma list of `||`. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

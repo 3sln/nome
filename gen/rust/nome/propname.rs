@@ -146,6 +146,12 @@ pub fn row_list_style() -> i32 {
 pub fn row_list_style_image() -> i32 {
     return prop_list_style_image();
 }
+pub fn row_animation() -> i32 {
+    return prop_animation();
+}
+pub fn row_animation_delay() -> i32 {
+    return prop_animation_delay();
+}
 pub fn sh_none() -> i32 {
     return 0;
 }
@@ -175,6 +181,9 @@ pub fn sh_reps() -> i32 {
 }
 pub fn sh_clist() -> i32 {
     return 9;
+}
+pub fn sh_clany() -> i32 {
+    return 10;
 }
 pub fn shape_of(row: i32) -> i32 {
     // Which generic expansion rule this shorthand follows, or `sh-none`

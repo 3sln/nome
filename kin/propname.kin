@@ -17,7 +17,8 @@
             [nome.csstokens :refer [ct-ident name-cp name-next]]
             [nome.props :refer [prop-byte prop-at prop-count initial-byte
                                 longhand-row prop-color prop-list-style
-                                prop-list-style-image]]
+                                prop-list-style-image prop-animation
+                                prop-animation-delay]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot]]))
 
@@ -137,6 +138,14 @@
 (defn ^:pub ^I32 row-color [] (return (prop-color)))
 (defn ^:pub ^I32 row-list-style [] (return (prop-list-style)))
 (defn ^:pub ^I32 row-list-style-image [] (return (prop-list-style-image)))
+;; css-animations has the same kind of sentence css-lists does: "the first
+;; value that can be parsed as a <time> is assigned to animation-duration,
+;; and the second to animation-delay". The grammar cannot say it, because
+;; `animation-duration` is `[ auto | <time> ]` and `animation-delay` is
+;; `<time>` -- overlapping, not identical, so no rule about the longhands'
+;; own syntaxes separates them. See D549.
+(defn ^:pub ^I32 row-animation [] (return (prop-animation)))
+(defn ^:pub ^I32 row-animation-delay [] (return (prop-animation-delay)))
 
 (defn ^:pub ^I32 sh-none [] (return 0))
 (defn ^:pub ^I32 sh-box [] (return 1))
@@ -208,6 +217,13 @@
 ;; initial value AT THAT POSITION, whose text may be nowhere in the sheet --
 ;; D539's open problem -- and such a declaration is left alone. See D548.
 (defn ^:pub ^I32 sh-clist [] (return 9))
+
+;; A COMMA LIST WHOSE LAYER IS A `||` -- `animation`. Shape 3 decides one
+;; layer and shape 9's lists carry the rest: every layer must fill the SAME
+;; longhands, because a layer that omits one would need that longhand's
+;; initial value at that position (D539, D548). A single layer is the
+;; common form and is shape 3 exactly. See D549.
+(defn ^:pub ^I32 sh-clany [] (return 10))
 
 (defn ^:pub ^I32 shape-of [^I32 row]
   (comment "Which generic expansion rule this shorthand follows, or `sh-none`")
