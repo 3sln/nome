@@ -3325,6 +3325,85 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "timeline-trigger, a name, a source and a range",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger: --t auto normal }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-name": "--t",
+    "timeline-trigger-source": "auto",
+    "timeline-trigger-activation-range-start": "normal",
+    "timeline-trigger-active-range-start": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "timeline-trigger, both ranges across the solidus",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger: --t auto cover exit / contain }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-name": "--t",
+    "timeline-trigger-source": "auto",
+    "timeline-trigger-activation-range-start": "cover",
+    "timeline-trigger-activation-range-end": "exit",
+    "timeline-trigger-active-range-start": "contain",
+    "timeline-trigger-active-range-end": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "timeline-trigger: none is ambiguous and left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger: none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-name": "",
+    "timeline-trigger-source": "",
+    "timeline-trigger-activation-range-start": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a longhand after timeline-trigger still wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { timeline-trigger: --t auto normal; timeline-trigger-source: none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "timeline-trigger-name": "--t",
+    "timeline-trigger-source": "none"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

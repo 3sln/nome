@@ -264,7 +264,7 @@ def one_component(syn, depth=0):
         if re.fullmatch(r"<?[-a-zA-Z0-9]+\(\)>?", a):    # a function: one block
             continue
         # A PROPERTY REFERENCE is one component exactly when that
-        # property's own value is: `margin`'s `<\'margin-top\'>{1,4}` is a
+        # property's own value is: `margin`'s `<'margin-top'>{1,4}` is a
         # box because `margin-top` is `<length-percentage> | auto`.
         m = re.fullmatch(r"<'([-a-zA-Z0-9]+)'>", a)
         if m:
@@ -395,7 +395,17 @@ def clany_layer(name, kids):
     by `values/check-sheet` (D175), so a colour in a non-final layer
     never reaches here to be mis-assigned.
     """
-    syn = syntax_of(name).strip()
+    # A QUOTED SOLIDUS IS A SOLIDUS. `timeline-trigger` is the only
+    # property in the file that writes it `'/'`, which is how some specs
+    # spell a literal, and nothing downstream cares: the VALUE has a
+    # plain solidus token either way.
+    syn = syntax_of(name).strip().replace("'/'", "/")
+    # A LAYER WRITTEN INLINE rather than as a named type --
+    # `none | [ ... ]#`. The alternative before it is a whole-value
+    # keyword and not a layer, so it is dropped.
+    inline = re.fullmatch(r"(?:[a-z-]+ \| )?\[ (.*) \]#", syn)
+    if inline:
+        return any_operands(inline.group(1), kids, name)
     m = re.fullmatch(r"<([-a-zA-Z0-9]+)>#", syn)
     if not m:
         m = re.fullmatch(r"<[-a-zA-Z0-9]+>#\? , <([-a-zA-Z0-9]+)>", syn)
@@ -421,7 +431,7 @@ def clany_layer(name, kids):
 
 
 def clist_order(name, kids):
-    """`[ <\'A\'> <\'B\'>? ]#` -- a comma list of pairs.
+    """`[ <'A'> <'B'>? ]#` -- a comma list of pairs.
 
     NAMED OUTRIGHT, which is the whole reason these two are reachable
     and the other comma shorthands are not. `background`, `mask`,
@@ -617,6 +627,43 @@ def hashed(syn):
 GATED = {"animation", "transition"}
 
 
+def top_items(syn):
+    """A juxtaposition's operands, at bracket depth zero.
+
+    A LAYER NEED NOT BE A `||`. `timeline-trigger` writes its four in a
+    fixed SEQUENCE, and reading it as a `||` is safe for the reason the
+    final background layer is: `values/check-sheet` has already checked
+    the declaration against the property's real grammar (D175), so
+    anything reaching expansion is a valid sequence, and a search that
+    would also have accepted another order never sees one.
+
+    A BRACKET GROUP BEGINNING WITH A SOLIDUS BELONGS TO THE ITEM BEFORE
+    IT, because that is what `slash_run` reads -- a head and its tails
+    are one operand however the grammar spaces them.
+    """
+    out, depth, cur = [], 0, ""
+    for ch in syn:
+        if ch in "[(":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        if ch.isspace() and depth == 0:
+            if cur.strip():
+                out.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        out.append(cur.strip())
+    merged = []
+    for it in out:
+        if merged and re.match(r"\[\s*/", it):
+            merged[-1] = merged[-1] + " " + it
+        else:
+            merged.append(it)
+    return merged
+
+
 def slash_run(op, left, owner):
     """`<A> [ / <B> … ]?` as the longhands it covers, head first, or None.
 
@@ -673,6 +720,8 @@ def any_operands(syn, kids, owner):
     left all nine unassigned for no reason the data supports.
     """
     ops = top_split(syn, "||")
+    if len(ops) == 1:
+        ops = top_items(syn)
     # AT MOST ONE OPERAND COVERS A SLASH RUN, and a run is at most three
     # longhands, so the operand count is the longhand count or one or two
     # short of it.
