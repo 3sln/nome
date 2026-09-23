@@ -497,9 +497,51 @@ func main() {
 			" to degrees and back, out by %.6f", worst))
 		fmt.Printf("  a radian survives the trip to 64ths of a degree"+
 			" and back within %.6f\n", worst)
-		// And the constants are what they claim.
-		ok(mathfn.MtRadian() == 3667 && mathfn.MtLog2e() == 94548 &&
+		// And the constants are what they claim. The radian boundary is
+		// a RATIO and not a rounded integer: 64 degrees-worth over a
+		// radian is 11520/pi, and over `mt-one` both halves carry 2^16
+		// and reduce to these two. It used to be the integer 3667 --
+		// 3666.93 rounded -- and the error was proportional to the
+		// angle, which is why fifty radians drifted three and a half
+		// 64ths of a degree.
+		ok(mathfn.MtRadNum() == 17578125 && mathfn.MtRadDen() == 314159265 &&
+			mathfn.MtLog2e() == 94548 &&
 			mathfn.MtOne() == 65536, "a constant is not what it says")
+		// 11520/pi to eight digits, against the ratio as it is carried.
+		ratio := float64(mathfn.MtRadDen()) / float64(mathfn.MtRadNum())
+		want := 65536.0 * math.Pi / 11520.0
+		ok(math.Abs(ratio-want)/want < 1e-8,
+			fmt.Sprintf("the radian ratio is %.9f where 65536*pi/11520 is %.9f",
+				ratio, want))
+		// AND THE TRIP IS THE IDENTITY OVER A WHOLE TURN, exhaustively:
+		// every one of the 46081 angles from minus a turn to plus a
+		// turn, to radians and back, is itself. That is why
+		// `nome.cssvalues` may take the turn's residue BEFORE narrowing
+		// -- the magnitude is what the round trip could not carry, not
+		// the rounding -- and it is why sending an angle straight to
+		// `mt-sin-at` is a simplification rather than a second fix. A
+		// property proved over its whole domain says more than a
+		// mutation could, which is the same bargain `bb breaks` makes.
+		turn := int32(360 * 64)
+		moved, worstTrip := 0, int32(0)
+		for a := -turn; a <= turn; a++ {
+			back := mathfn.MtFromRadians(mathfn.MtToRadians(a))
+			if d := back - a; d != 0 {
+				moved++
+				if d < 0 {
+					d = -d
+				}
+				if d > worstTrip {
+					worstTrip = d
+				}
+			}
+		}
+		ok(moved == 0, fmt.Sprintf("%d of %d angles in a turn did not survive"+
+			" the trip to radians and back, the worst by %d 64ths",
+			moved, 2*turn+1, worstTrip))
+		fmt.Printf("  radians and back is the identity for all %d angles"+
+			" in a turn, which is why the residue may be taken first\n",
+			2*turn+1)
 	}
 
 	for _, sh := range shown {

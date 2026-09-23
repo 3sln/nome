@@ -149,15 +149,40 @@ its way onto the stack.
   clamps to the pixel limit where `calc()` carries the number on and clamps at
   the end.
 
-### And one thing that is still open
+### The two ways into a sine, which now agree
 
-**`sin(50rad)` and `sin(50)` differ by a thousandth**, which §10.4 says they
-should not — it reads a number as radians and an angle as itself, so the two
-are one value. nome answers −0.262512 and −0.261459, and the true sine is
-−0.2623749: the **angle** path is 1.4e−4 out and the **number** path 9.2e−4,
-past `nome.mathfn`'s own measured 3.8e−4. The cause is `mt-radian`, which is
-the integer 3667 where a radian is 3666.93 sixty-fourths of a degree — its own
-comment calls it a fifth of a thousandth out, and fifty radians accumulate
-three and a half of them. Both numbers are asserted so the gap cannot widen
-unnoticed. See ROADMAP P2.11.
+§10.4 reads a **number** as radians and an **angle** as itself, so `sin(50rad)`
+and `sin(50)` are one value. They were a thousandth apart, because the radian
+boundary was the rounded integer 3667 where a radian is 3666.93 sixty-fourths
+of a degree — and **that error is proportional to the angle**, so fifty radians
+drifted three and a half of them and a sixty-fourth of a degree moves a sine by
+2.7e−4. It is a ratio now: 17578125 over 314159265, which is 11520/π with both
+halves' 2^16 divided out. A sine's measured error fell from 0.00038 to 0.00014.
+
+Both rows assert −0.262512, and the true sine of fifty radians is −0.2623749 —
+so what is left is the sine table's own error and nothing else.
+
+**And the round trip was hiding a wrap.** A CSS angle used to be converted to
+radians so `mt-sin` could convert it straight back, and radians are *seventeen
+times smaller* than 64ths of a degree at `mt-one` — so the intermediate is
+seventeen times larger than the value on either side of it, and past 1.88
+million degrees it left an `i32`. `sin(10000000deg)` answered **+0.28** where
+the sine of two hundred and eighty degrees is −0.98, and nothing in any corpus
+asked.
+
+The fix is that **the turn comes off first**: `tg-sin` wraps its argument
+anyway and says it is the only place that does, so taking the residue before
+narrowing is the same answer with a smaller number — and a smaller number
+always fits. `cos(1000000turn)` is the row that holds it.
+
+Sending the angle straight to the sine, rather than through radians, is a
+**simplification and not a second fix**, and `bb mathfn` proves it: over a
+whole turn — all 46081 angles — radians and back is the identity. Mutating it
+away turns nothing red, which is recorded here rather than hidden. What it
+removes is a conversion pair, not an error.
+
+The angle's own ceiling is now the stack's — a thousand million degrees — so
+two and three quarter million turns is the largest angle nome can tell apart,
+and `cos(1000000000turn)` answering what `cos(1000000000deg)` answers is how
+the gate says so.
 

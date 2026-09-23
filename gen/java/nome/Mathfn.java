@@ -11,12 +11,11 @@ public final class Mathfn {
         // degree because `nome.trig` is.
         return 65536;
     }
-    public static int mtRadian() {
-        // One radian in 64ths of a degree: 180/pi degrees is
-        // 57.29577951, and times 64 is 3666.93 -- so 3667, which is a
-        // fifth of a thousandth out and is the unit the whole boundary
-        // between radians and degrees is measured in.
-        return 3667;
+    public static int mtRadNum() {
+        return 17578125;
+    }
+    public static int mtRadDen() {
+        return 314159265;
     }
     public static int mtLog2e() {
         // log2(e) at 65536, which is 1.44269504 -- the constant that
@@ -49,29 +48,56 @@ public final class Mathfn {
         // 
         // IN SIXTY-FOUR BITS, because three radians at 65536 times
         // 3667 is already past an i32.
-        return mtRound(((long) radians) * ((long) mtRadian()), (long) 65536);
+        return mtRound(((long) radians) * ((long) mtRadNum()), (long) mtRadDen());
     }
     public static int mtToRadians(int angle) {
         // And back: an angle in 64ths of a degree as a number of
         // radians at `mt-one`, which is what `asin`, `acos`, `atan`
         // and `atan2` answer before a caller turns them into whatever
         // unit the stylesheet asked for.
-        return mtRound(((long) angle) * ((long) 65536), (long) mtRadian());
+        // 
+        // AND IT SATURATES, which it did not and should have. Radians
+        // are seventeen times SMALLER than 64ths of a degree at
+        // `mt-one`, so an angle past 1.88 million degrees answers more
+        // than an i32 holds -- and `mt-round` narrows with a cast. It
+        // wrapped, and `sin(10000000deg)` came back 0.28 where the
+        // sine of two hundred and eighty degrees is -0.98. Nothing
+        // reaches it now that a CSS angle goes to `mt-sin-at` instead,
+        // but a narrowing that wraps is a bug whether or not a caller
+        // is standing on it.
+        long r = (((long) angle) * ((long) mtRadDen())) / ((long) mtRadNum());
+        if (r > ((long) 2147483647)) {
+            return 2147483647;
+        }
+        if (r < (((long) 0) - ((long) 2147483647))) {
+            return 0 - 2147483647;
+        }
+        return mtRound(((long) angle) * ((long) mtRadDen()), (long) mtRadNum());
+    }
+    public static int mtSinAt(int angle) {
+        // The sine of an angle already in 64ths of a degree.
+        return Trig.tgSin(angle);
+    }
+    public static int mtCosAt(int angle) {
+        return Trig.tgCos(angle);
+    }
+    public static int mtTanAt(int angle) {
+        return Trig.tgTan(angle);
     }
     public static int mtSin(int radians) {
         // §10.4: `sin() and cos() will always return a number between
         // -1 and 1`, which `tg-sin` already answers at the same 65536.
-        return Trig.tgSin(mtFromRadians(radians));
+        return mtSinAt(mtFromRadians(radians));
     }
     public static int mtCos(int radians) {
-        return Trig.tgCos(mtFromRadians(radians));
+        return mtCosAt(mtFromRadians(radians));
     }
     public static int mtTan(int radians) {
         // §10.4: `tan() can return any number between -infinity and
         // +infinity`. SPEC §7 has neither, and says what happens
         // instead: a result that would be infinite SATURATES. `tg-tan`
         // does exactly that at a quarter turn, so this inherits it.
-        return Trig.tgTan(mtFromRadians(radians));
+        return mtTanAt(mtFromRadians(radians));
     }
     public static int mtAtan(int v) {
         // §10.4's `atan()`, as radians. `tg-atan2` takes a direction
@@ -380,7 +406,8 @@ public final class Mathfn {
             k += 1;
         }
         acc = (acc * 31) + (mtOne() + 1);
-        acc = (acc * 31) + (mtRadian() + 1);
+        acc = (acc * 31) + (mtRadNum() + 1);
+        acc = (acc * 31) + (mtRadDen() + 1);
         acc = (acc * 31) + (mtLog2e() + 1);
         return acc;
     }

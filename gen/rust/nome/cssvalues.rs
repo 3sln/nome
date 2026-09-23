@@ -3222,15 +3222,46 @@ pub(crate) fn eval_trig(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     let t: i32 = st_sort(stack, 1);
     let v: i64 = st_v64(stack, 1);
     pop_cells(stack, ent_cells());
-    let mut rad: i32 = 0;
+    // THE TURN COMES OFF FIRST, AND THAT IS THE FIX. `tg-sin`
+    // wraps its argument anyway and says in its own comment that
+    // it is the only place that does, so taking the residue here
+    // is the same answer with a smaller number -- and a smaller
+    // number always fits. Without it an angle past 33 million
+    // degrees saturates on the way down and answers a different
+    // angle; `cos(1000000turn)` is the row.
+    // 
+    // AN ANGLE THEN GOES STRAIGHT IN, in the 64ths of a degree
+    // the sine is computed at, where a NUMBER is radians and
+    // converts. Both used to go by way of radians, and that
+    // round trip NARROWED: radians are seventeen times smaller
+    // than 64ths of a degree at `mt-one`, so an angle past 1.88
+    // million degrees overflowed an i32 in the middle and
+    // `sin(10000000deg)` answered 0.28 where the sine of two
+    // hundred and eighty degrees is -0.98.
+    // 
+    // THE TWO OVERLAP AND BOTH ARE KEPT. Either one alone would
+    // answer that row, because the residue removes the magnitude
+    // the round trip could not carry -- `bb mathfn` proves the
+    // trip is the IDENTITY over a whole turn, so going straight
+    // in is a simplification and not a second fix. What it
+    // removes is a conversion pair, not an error.
     if t == ev_angle() {
-        rad = mt_to_radians(mf_deg_down64(v));
-    } else {
-        if t != ev_number() {
-            return 0;
+        let at: i32 = mf_deg_down64(v % (360000000 as i64));
+        if op == pg_sin() {
+            push_entry(stack, ev_number(), mf_up(mt_sin_at(at)));
+            return 1;
         }
-        rad = mf_down(i64_i32(v));
+        if op == pg_cos() {
+            push_entry(stack, ev_number(), mf_up(mt_cos_at(at)));
+            return 1;
+        }
+        push_entry(stack, ev_number(), mf_up(mt_tan_at(at)));
+        return 1;
     }
+    if t != ev_number() {
+        return 0;
+    }
+    let rad: i32 = mf_down(i64_i32(v));
     if op == pg_sin() {
         push_entry(stack, ev_number(), mf_up(mt_sin(rad)));
         return 1;

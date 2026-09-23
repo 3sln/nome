@@ -17,12 +17,12 @@ func MtOne() int32 {
 	return 65536
 }
 
-func MtRadian() int32 {
-	// One radian in 64ths of a degree: 180/pi degrees is
-	// 57.29577951, and times 64 is 3666.93 -- so 3667, which is a
-	// fifth of a thousandth out and is the unit the whole boundary
-	// between radians and degrees is measured in.
-	return 3667
+func MtRadNum() int32 {
+	return 17578125
+}
+
+func MtRadDen() int32 {
+	return 314159265
 }
 
 func MtLog2e() int32 {
@@ -58,7 +58,7 @@ func MtFromRadians(radians int32) int32 {
 	//
 	// IN SIXTY-FOUR BITS, because three radians at 65536 times
 	// 3667 is already past an i32.
-	return mtRound(int64(radians)*int64(MtRadian()), int64(65536))
+	return mtRound(int64(radians)*int64(MtRadNum()), int64(MtRadDen()))
 }
 
 func MtToRadians(angle int32) int32 {
@@ -66,17 +66,47 @@ func MtToRadians(angle int32) int32 {
 	// radians at `mt-one`, which is what `asin`, `acos`, `atan`
 	// and `atan2` answer before a caller turns them into whatever
 	// unit the stylesheet asked for.
-	return mtRound(int64(angle)*int64(65536), int64(MtRadian()))
+	//
+	// AND IT SATURATES, which it did not and should have. Radians
+	// are seventeen times SMALLER than 64ths of a degree at
+	// `mt-one`, so an angle past 1.88 million degrees answers more
+	// than an i32 holds -- and `mt-round` narrows with a cast. It
+	// wrapped, and `sin(10000000deg)` came back 0.28 where the
+	// sine of two hundred and eighty degrees is -0.98. Nothing
+	// reaches it now that a CSS angle goes to `mt-sin-at` instead,
+	// but a narrowing that wraps is a bug whether or not a caller
+	// is standing on it.
+	var r int64 = (int64(angle) * int64(MtRadDen())) / int64(MtRadNum())
+	if r > int64(2147483647) {
+		return 2147483647
+	}
+	if r < (int64(0) - int64(2147483647)) {
+		return 0 - 2147483647
+	}
+	return mtRound(int64(angle)*int64(MtRadDen()), int64(MtRadNum()))
+}
+
+func MtSinAt(angle int32) int32 {
+	// The sine of an angle already in 64ths of a degree.
+	return trig.TgSin(angle)
+}
+
+func MtCosAt(angle int32) int32 {
+	return trig.TgCos(angle)
+}
+
+func MtTanAt(angle int32) int32 {
+	return trig.TgTan(angle)
 }
 
 func MtSin(radians int32) int32 {
 	// §10.4: `sin() and cos() will always return a number between
 	// -1 and 1`, which `tg-sin` already answers at the same 65536.
-	return trig.TgSin(MtFromRadians(radians))
+	return MtSinAt(MtFromRadians(radians))
 }
 
 func MtCos(radians int32) int32 {
-	return trig.TgCos(MtFromRadians(radians))
+	return MtCosAt(MtFromRadians(radians))
 }
 
 func MtTan(radians int32) int32 {
@@ -84,7 +114,7 @@ func MtTan(radians int32) int32 {
 	// +infinity`. SPEC §7 has neither, and says what happens
 	// instead: a result that would be infinite SATURATES. `tg-tan`
 	// does exactly that at a quarter turn, so this inherits it.
-	return trig.TgTan(MtFromRadians(radians))
+	return MtTanAt(MtFromRadians(radians))
 }
 
 func MtAtan(v int32) int32 {
@@ -409,7 +439,8 @@ func Probe(vs *port.Cells) int32 {
 		k += 1
 	}
 	acc = (acc * 31) + (MtOne() + 1)
-	acc = (acc * 31) + (MtRadian() + 1)
+	acc = (acc * 31) + (MtRadNum() + 1)
+	acc = (acc * 31) + (MtRadDen() + 1)
 	acc = (acc * 31) + (MtLog2e() + 1)
 	return acc
 }

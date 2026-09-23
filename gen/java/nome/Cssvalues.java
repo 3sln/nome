@@ -3219,15 +3219,46 @@ public final class Cssvalues {
         int t = stSort(stack, 1);
         long v = stV64(stack, 1);
         popCells(stack, entCells());
-        int rad = 0;
+        // THE TURN COMES OFF FIRST, AND THAT IS THE FIX. `tg-sin`
+        // wraps its argument anyway and says in its own comment that
+        // it is the only place that does, so taking the residue here
+        // is the same answer with a smaller number -- and a smaller
+        // number always fits. Without it an angle past 33 million
+        // degrees saturates on the way down and answers a different
+        // angle; `cos(1000000turn)` is the row.
+        // 
+        // AN ANGLE THEN GOES STRAIGHT IN, in the 64ths of a degree
+        // the sine is computed at, where a NUMBER is radians and
+        // converts. Both used to go by way of radians, and that
+        // round trip NARROWED: radians are seventeen times smaller
+        // than 64ths of a degree at `mt-one`, so an angle past 1.88
+        // million degrees overflowed an i32 in the middle and
+        // `sin(10000000deg)` answered 0.28 where the sine of two
+        // hundred and eighty degrees is -0.98.
+        // 
+        // THE TWO OVERLAP AND BOTH ARE KEPT. Either one alone would
+        // answer that row, because the residue removes the magnitude
+        // the round trip could not carry -- `bb mathfn` proves the
+        // trip is the IDENTITY over a whole turn, so going straight
+        // in is a simplification and not a second fix. What it
+        // removes is a conversion pair, not an error.
         if (t == evAngle()) {
-            rad = Mathfn.mtToRadians(mfDegDown64(v));
-        } else {
-            if (t != evNumber()) {
-                return 0;
+            int at = mfDegDown64(v % ((long) 360000000));
+            if (op == pgSin()) {
+                pushEntry(stack, evNumber(), mfUp(Mathfn.mtSinAt(at)));
+                return 1;
             }
-            rad = mfDown(i64I32(v));
+            if (op == pgCos()) {
+                pushEntry(stack, evNumber(), mfUp(Mathfn.mtCosAt(at)));
+                return 1;
+            }
+            pushEntry(stack, evNumber(), mfUp(Mathfn.mtTanAt(at)));
+            return 1;
         }
+        if (t != evNumber()) {
+            return 0;
+        }
+        int rad = mfDown(i64I32(v));
         if (op == pgSin()) {
             pushEntry(stack, evNumber(), mfUp(Mathfn.mtSin(rad)));
             return 1;

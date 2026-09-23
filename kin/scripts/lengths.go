@@ -395,6 +395,20 @@ func main() {
 			// 120 too -- so a row written with three thousand cannot
 			// tell a clamp from no clamp. Two thousand is 200 degrees
 			// and 1200 is 120, which can.
+			// A CSS ANGLE NEVER GOES BY WAY OF RADIANS NOW, and this is
+			// the row that says why it used to matter: radians are
+			// seventeen times smaller than 64ths of a degree at
+			// `mt-one`, so an angle past 1.88 million degrees
+			// overflowed the intermediate and WRAPPED. Ten million
+			// degrees is two hundred and eighty, whose sine is -0.9848;
+			// nome answered +0.28.
+			{"calc(1px * sin(10000000deg))", cssvalues.EvLength(), -63,
+				"ten million degrees is two hundred and eighty"},
+			// And the turn comes off before the narrowing, so there is
+			// no angle left that does not fit: a million turns is
+			// nothing at all, exactly.
+			{"calc(1px * cos(1000000turn))", cssvalues.EvLength(), 64,
+				"a million turns is nothing at all"},
 			{"calc(1px * sin(2000deg))", cssvalues.EvLength(), -22,
 				"and two thousand degrees is two hundred, not the clamp's hundred and twenty"},
 			// THE READER READS IT WHOLE AND THE EXIT STILL SATURATES,
@@ -429,34 +443,29 @@ func main() {
 				pass++
 			}
 		}
-		// AND THE TWO WAYS INTO A SINE DO NOT QUITE AGREE, which 10.4
-		// says they should: a trigonometric function reads a NUMBER as
-		// radians and an ANGLE as itself, so `sin(50rad)` and `sin(50)`
-		// are the same value. nome answers -0.262512 and -0.261459, a
-		// thousandth apart, and the true sine of fifty radians is
-		// -0.2623749 -- so the ANGLE is the accurate one, at 1.4e-4,
-		// and the NUMBER is 9.2e-4 out, past `nome.mathfn`'s own 3.8e-4.
+		// THE TWO WAYS INTO A SINE AGREE, which 10.4 requires: a
+		// trigonometric function reads a NUMBER as radians and an ANGLE
+		// as itself, so `sin(50rad)` and `sin(50)` are one value. They
+		// were a thousandth apart until the radian boundary stopped
+		// being the rounded integer 3667 -- 3666.93 is what a radian is
+		// in 64ths of a degree, and the error was PROPORTIONAL to the
+		// angle, so fifty radians drifted three and a half of them and
+		// a 64th of a degree moves a sine by 2.7e-4.
 		//
-		// THE CAUSE IS `mt-radian` AND NOT THIS FILE. A radian is
-		// 3666.93 sixty-fourths of a degree and `nome.mathfn` carries
-		// the integer 3667, which its own comment calls a fifth of a
-		// thousandth out; fifty radians accumulate three and a half
-		// sixty-fourths of that, and a sixty-fourth of a degree moves a
-		// sine by 2.7e-4. The angle path never multiplies by it -- a
-		// radian literal converts through 180/pi at a million instead.
-		// Both numbers are asserted so the gap cannot widen unnoticed.
-		// See ROADMAP P2.11.
+		// The value is asserted too: the true sine of fifty radians is
+		// -0.2623749 and nome answers -0.262512, which is 1.4e-4 out
+		// and is `nome.mathfn`'s whole measured error for a sine.
 		{
 			for _, r := range []struct {
 				src  string
 				want int32
 			}{
 				{"sin(50rad)", -262512},
-				{"sin(50)", -261459},
+				{"sin(50)", -262512},
 			} {
 				t, v, okr := resolve(r.src, lctx)
 				if !okr || t != cssvalues.EvNumber() || v != r.want {
-					note("i64-stack", r.src+" -- the two ways in differ",
+					note("i64-stack", r.src+" -- the two ways in agree now",
 						show(cssvalues.EvNumber(), r.want), show(t, v))
 				} else {
 					pass++
@@ -472,6 +481,13 @@ func main() {
 			// where the conversion's own product would leave an i64, so
 			// anything past it answers what it answers.
 			{"calc(1px * sin(1000000000rad))", "calc(1px * sin(50000rad))"},
+			// AND THE ANGLE'S OWN CEILING IS THE STACK'S: a thousand
+			// million degrees is what the stack holds at a million, so
+			// a thousand million TURNS -- which is three hundred and
+			// sixty times more -- saturates to exactly that and the two
+			// answer alike. Two and three quarter million turns is the
+			// largest angle nome can tell apart.
+			{"calc(1px * cos(1000000000turn))", "calc(1px * cos(1000000000deg))"},
 		} {
 			at, av, aok := resolve(pair[0], lctx)
 			bt, bv, bok := resolve(pair[1], lctx)

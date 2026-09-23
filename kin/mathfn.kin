@@ -36,12 +36,23 @@
   (comment "degree because `nome.trig` is.")
   (return 65536))
 
-(defn ^:pub ^I32 mt-radian []
-  (comment "One radian in 64ths of a degree: 180/pi degrees is")
-  (comment "57.29577951, and times 64 is 3666.93 -- so 3667, which is a")
-  (comment "fifth of a thousandth out and is the unit the whole boundary")
-  (comment "between radians and degrees is measured in.")
-  (return 3667))
+;; ---- the boundary between radians and degrees -----------------------------
+;;
+;; A RATIO AND NOT A ROUNDED CONSTANT, and the difference is measurable. One
+;; radian is 57.29577951 degrees and so 3666.93 sixty-fourths of one; carrying
+;; that as the integer 3667 is a fifth of a thousandth out, which sounds like
+;; nothing and is not, because THE ERROR IS PROPORTIONAL TO THE ANGLE. Fifty
+;; radians accumulate three and a half sixty-fourths of it, a sixty-fourth of
+;; a degree moves a sine by 2.7e-4, and `sin(50)` came out 9.2e-4 from the
+;; true sine of fifty radians -- past this module's own measured 3.8e-4, and
+;; a thousandth away from `sin(50rad)`, which §10.4 says is the same value.
+;;
+;; The ratio is exact arithmetic on eight digits of pi: 64 degrees-worth over
+;; a radian is 11520/pi, and over `mt-one` that reduces -- both halves carry
+;; 2^16 -- to 17578125 over 314159265. Eight digits is 3e-9, four thousand
+;; times finer than the integer was.
+(defn ^:pub ^I32 mt-rad-num [] (return 17578125))
+(defn ^:pub ^I32 mt-rad-den [] (return 314159265))
 
 (defn ^:pub ^I32 mt-log2e []
   (comment "log2(e) at 65536, which is 1.44269504 -- the constant that")
@@ -72,31 +83,79 @@
   (comment "")
   (comment "IN SIXTY-FOUR BITS, because three radians at 65536 times")
   (comment "3667 is already past an i32.")
-  (return (mt-round (* (i64 radians) (i64 (mt-radian))) (i64 65536))))
+  (return (mt-round (* (i64 radians) (i64 (mt-rad-num)))
+                    (i64 (mt-rad-den)))))
 
 (defn ^:pub ^I32 mt-to-radians [^I32 angle]
   (comment "And back: an angle in 64ths of a degree as a number of")
   (comment "radians at `mt-one`, which is what `asin`, `acos`, `atan`")
   (comment "and `atan2` answer before a caller turns them into whatever")
   (comment "unit the stylesheet asked for.")
-  (return (mt-round (* (i64 angle) (i64 65536)) (i64 (mt-radian)))))
+  (comment "")
+  (comment "AND IT SATURATES, which it did not and should have. Radians")
+  (comment "are seventeen times SMALLER than 64ths of a degree at")
+  (comment "`mt-one`, so an angle past 1.88 million degrees answers more")
+  (comment "than an i32 holds -- and `mt-round` narrows with a cast. It")
+  (comment "wrapped, and `sin(10000000deg)` came back 0.28 where the")
+  (comment "sine of two hundred and eighty degrees is -0.98. Nothing")
+  (comment "reaches it now that a CSS angle goes to `mt-sin-at` instead,")
+  (comment "but a narrowing that wraps is a bug whether or not a caller")
+  (comment "is standing on it.")
+  (let [^I64 r (quot (* (i64 angle) (i64 (mt-rad-den))) (i64 (mt-rad-num)))]
+    (if (> r (i64 2147483647))
+      (return 2147483647))
+    (if (< r (- (i64 0) (i64 2147483647)))
+      (return (- 0 2147483647)))
+    (return (mt-round (* (i64 angle) (i64 (mt-rad-den)))
+                      (i64 (mt-rad-num))))))
 
 ;; ------------------------------------------------ §10.4's trigonometry
+
+;; AN ANGLE DOES NOT HAVE TO GO ROUND BY WAY OF RADIANS, and these three are
+;; why. §10.4 reads a NUMBER as radians and an ANGLE as itself, and
+;; `nome.trig` counts in 64ths of a degree -- so an argument that arrived as
+;; an angle is ALREADY in the sine's own unit, and converting it to radians
+;; for `mt-sin` to convert it straight back is two roundings for nothing.
+;;
+;; WHAT MADE THAT A BUG WAS MAGNITUDE AND NOT ROUNDING. Radians are seventeen
+;; times SMALLER than 64ths of a degree at `mt-one`, so the intermediate is
+;; seventeen times larger than the value on either side of it, and past 1.88
+;; million degrees it left an i32 -- where `mt-round` narrows with a cast and
+;; wrapped. `sin(10000000deg)` answered 0.28 where the sine of two hundred
+;; and eighty degrees is -0.98.
+;;
+;; THE ROUNDING ITSELF COSTS NOTHING, AND THE GATE PROVES IT rather than
+;; asserting it: over a whole turn -- every one of the 46081 angles from
+;; minus a turn to plus a turn -- radians and back is the IDENTITY. So taking
+;; the residue first (which `nome.cssvalues` does, because `tg-sin` wraps
+;; anyway) removes the magnitude, and these three then remove a conversion
+;; pair that is provably a no-op. Mutating them away does not turn a gate
+;; red, and that is the right outcome recorded rather than hidden: they are a
+;; simplification, and the residue is the fix.
+(defn ^:pub ^I32 mt-sin-at [^I32 angle]
+  (comment "The sine of an angle already in 64ths of a degree.")
+  (return (tg-sin angle)))
+
+(defn ^:pub ^I32 mt-cos-at [^I32 angle]
+  (return (tg-cos angle)))
+
+(defn ^:pub ^I32 mt-tan-at [^I32 angle]
+  (return (tg-tan angle)))
 
 (defn ^:pub ^I32 mt-sin [^I32 radians]
   (comment "§10.4: `sin() and cos() will always return a number between")
   (comment "-1 and 1`, which `tg-sin` already answers at the same 65536.")
-  (return (tg-sin (mt-from-radians radians))))
+  (return (mt-sin-at (mt-from-radians radians))))
 
 (defn ^:pub ^I32 mt-cos [^I32 radians]
-  (return (tg-cos (mt-from-radians radians))))
+  (return (mt-cos-at (mt-from-radians radians))))
 
 (defn ^:pub ^I32 mt-tan [^I32 radians]
   (comment "§10.4: `tan() can return any number between -infinity and")
   (comment "+infinity`. SPEC §7 has neither, and says what happens")
   (comment "instead: a result that would be infinite SATURATES. `tg-tan`")
   (comment "does exactly that at a quarter turn, so this inherits it.")
-  (return (tg-tan (mt-from-radians radians))))
+  (return (mt-tan-at (mt-from-radians radians))))
 
 (defn ^:pub ^I32 mt-atan [^I32 v]
   (comment "§10.4's `atan()`, as radians. `tg-atan2` takes a direction")
@@ -384,6 +443,7 @@
             (set acc (+ (* acc 31) (+ (mt-hypot vs) 1)))
             (set k (+ k 1)))))
     (set acc (+ (* acc 31) (+ (mt-one) 1)))
-    (set acc (+ (* acc 31) (+ (mt-radian) 1)))
+    (set acc (+ (* acc 31) (+ (mt-rad-num) 1)))
+    (set acc (+ (* acc 31) (+ (mt-rad-den) 1)))
     (set acc (+ (* acc 31) (+ (mt-log2e) 1)))
     (return acc)))

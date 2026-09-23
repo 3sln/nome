@@ -15,7 +15,8 @@
                                cells-drop]]
             [nome.colornames :refer [color-byte color-at color-count]]
             [nome.lu :refer [lu-one lu-limit lu-clamp round-div]]
-            [nome.mathfn :refer [mt-one mt-sin mt-cos mt-tan mt-asin
+            [nome.mathfn :refer [mt-one mt-sin mt-cos mt-tan
+                                 mt-sin-at mt-cos-at mt-tan-at mt-asin
                                  mt-acos mt-atan mt-atan2 mt-sqrt mt-pow
                                  mt-exp mt-log mt-log-base mt-hypot-add
                                  mt-hypot-root mt-to-radians
@@ -2662,12 +2663,42 @@
   (let [^I32 t (st-sort stack 1)
         ^I64 v (st-v64 stack 1)]
     (pop-cells stack (ent-cells))
-    (let [^:mut ^I32 rad 0]
-      (if (== t (ev-angle))
-        (set rad (mt-to-radians (mf-deg-down64 v)))
-        (do (if (!= t (ev-number))
-              (return 0))
-            (set rad (mf-down (i64-i32 v)))))
+    (comment "THE TURN COMES OFF FIRST, AND THAT IS THE FIX. `tg-sin`")
+    (comment "wraps its argument anyway and says in its own comment that")
+    (comment "it is the only place that does, so taking the residue here")
+    (comment "is the same answer with a smaller number -- and a smaller")
+    (comment "number always fits. Without it an angle past 33 million")
+    (comment "degrees saturates on the way down and answers a different")
+    (comment "angle; `cos(1000000turn)` is the row.")
+    (comment "")
+    (comment "AN ANGLE THEN GOES STRAIGHT IN, in the 64ths of a degree")
+    (comment "the sine is computed at, where a NUMBER is radians and")
+    (comment "converts. Both used to go by way of radians, and that")
+    (comment "round trip NARROWED: radians are seventeen times smaller")
+    (comment "than 64ths of a degree at `mt-one`, so an angle past 1.88")
+    (comment "million degrees overflowed an i32 in the middle and")
+    (comment "`sin(10000000deg)` answered 0.28 where the sine of two")
+    (comment "hundred and eighty degrees is -0.98.")
+    (comment "")
+    (comment "THE TWO OVERLAP AND BOTH ARE KEPT. Either one alone would")
+    (comment "answer that row, because the residue removes the magnitude")
+    (comment "the round trip could not carry -- `bb mathfn` proves the")
+    (comment "trip is the IDENTITY over a whole turn, so going straight")
+    (comment "in is a simplification and not a second fix. What it")
+    (comment "removes is a conversion pair, not an error.")
+    (if (== t (ev-angle))
+      (let [^I32 at (mf-deg-down64 (rem v (i64 360000000)))]
+        (if (== op (pg-sin))
+          (do (push-entry stack (ev-number) (mf-up (mt-sin-at at)))
+              (return 1)))
+        (if (== op (pg-cos))
+          (do (push-entry stack (ev-number) (mf-up (mt-cos-at at)))
+              (return 1)))
+        (push-entry stack (ev-number) (mf-up (mt-tan-at at)))
+        (return 1)))
+    (if (!= t (ev-number))
+      (return 0))
+    (let [^I32 rad (mf-down (i64-i32 v))]
       (if (== op (pg-sin))
         (do (push-entry stack (ev-number) (mf-up (mt-sin rad)))
             (return 1)))
