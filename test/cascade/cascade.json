@@ -1402,6 +1402,173 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "container, name only",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { container: tall }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "container-name": "tall",
+    "container-type": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "container, name and type",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { container: tall / inline-size }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "container-name": "tall",
+    "container-type": "inline-size"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "columns, width only",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { columns: 12em }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "column-width": "12em",
+    "column-count": "",
+    "column-height": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "columns, count only",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { columns: 3 }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "column-width": "",
+    "column-count": "3",
+    "column-height": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "columns, width and count",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { columns: 12em 3 }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "column-width": "12em",
+    "column-count": "3",
+    "column-height": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "columns, count and width, the other order",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { columns: 3 12em }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "column-width": "12em",
+    "column-count": "3",
+    "column-height": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "columns with a slashed height",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { columns: 12em 3 / 40em }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "column-width": "12em",
+    "column-count": "3",
+    "column-height": "40em"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "columns beats an earlier column-count",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { column-count: 9; columns: 12em }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "column-width": "12em",
+    "column-count": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "container with a trailing slash is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { container: tall / }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "container-name": "",
+    "container-type": ""
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

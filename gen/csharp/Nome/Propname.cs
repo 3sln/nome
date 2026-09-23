@@ -156,6 +156,9 @@ public static class Propname {
     public static int ShSlashBox() {
         return 4;
     }
+    public static int ShSlashRefs() {
+        return 5;
+    }
     public static int ShapeOf(int row) {
         // Which generic expansion rule this shorthand follows, or `sh-none`
         // -- which is what a longhand answers too, and correctly: a

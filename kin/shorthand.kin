@@ -37,8 +37,8 @@
                                 df-value-end df-important df-prop
                                 insert-decl drop-decl]]
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
-                                   sh-pair sh-any sh-slash-box row-list-style
-                                   row-list-style-image]]
+                                   sh-pair sh-any sh-slash-box sh-slash-refs
+                                   row-list-style row-list-style-image]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
             [nome.csstokens :refer [ct-delim]]
             [nome.values :refer [values-of value-start value-end match-node
@@ -463,6 +463,74 @@
       (drop-decl rules decls d)
       (return head))))
 
+(defn ^I32 expand-slash-refs [^:mut ^Cells rules ^:mut ^Cells decls
+                              ^:mut ^Cells vals ^Cells toks ^Blob b
+                              ^:mut ^Cells work ^:mut ^Cells accs
+                              ^:mut ^Cells flags ^:mut ^Cells mprog
+                              ^:mut ^Cells mops ^:mut ^Cells mstack
+                              ^Cells mctx ^:mut ^Cells got
+                              ^I32 d ^I32 prop ^I32 nk ^I32 n]
+  (comment "`<refs...> [ / <'one'> ]?` -- `container`, `columns`, `offset`.")
+  (comment "")
+  (comment "THE HEAD IS THE `||` PROBLEM AGAIN, so it is the `||` solver:")
+  (comment "which contiguous run of components does each longhand's own")
+  (comment "grammar accept, counted, and refused when there is more than")
+  (comment "one reading. What this shorthand's grammar adds is the SPLIT")
+  (comment "and the ORDER -- and `solve` takes the bounds it needs already,")
+  (comment "so restricting it to the head is passing a smaller `n` and a")
+  (comment "smaller longhand count rather than a mask.")
+  (comment "")
+  (comment "THE TAIL IS THE WHOLE SEGMENT AND THE LAST LONGHAND, which is")
+  (comment "`properties.py`'s doing: a grammar whose tail is more than one")
+  (comment "reference is refused there and stays shape 0. So this asks")
+  (comment "`fits` once rather than solving, because there is nothing to")
+  (comment "hand out.")
+  (let [^I32 sl (slash-at vals toks b n)
+        ^:mut ^I32 hn n]
+    (if (>= sl 0)
+      (set hn sl))
+    ;; A SLASH WITH NOTHING ON EITHER SIDE IS NOT THIS SHAPE.
+    (if (<= hn 0)
+      (return -1))
+    (if (>= sl 0)
+      (if (>= (+ sl 1) n)
+        (return -1)))
+    (cells-drop got 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i (* nk 2))
+        (do (cells-push got -1)
+            (set i (+ i 1)))))
+    (if (!= (solve work accs vals hn b toks flags mprog mops mstack mctx prop
+                   (- nk 1) 0 0 got) 1)
+      (return -1))
+    (if (>= sl 0)
+      (do (if (!= (fits work accs vals n b toks flags mprog mops mstack mctx
+                        (longhand-at prop (- nk 1)) (+ sl 1) n) 1)
+            (return -1))
+          (cells-set got (* (- nk 1) 2) (+ sl 1))
+          (cells-set got (+ (* (- nk 1) 2) 1) n)))
+    (let [^I32 name (decl-at decls d (df-name))
+          ^I32 imp (decl-at decls d (df-important))
+          ^I32 none (decl-at decls d (df-value))
+          ^:mut ^I32 k (- nk 1)
+          ^:mut ^I32 head -1]
+      (while (>= k 0)
+        (do (let [^I32 p (cells-at got (* k 2))
+                  ^I32 q (cells-at got (+ (* k 2) 1))
+                  ^:mut ^I32 vs none
+                  ^:mut ^I32 ve none]
+              ;; AN OMITTED LONGHAND GETS AN EMPTY RANGE, which is
+              ;; `initial` -- the same sentence `expand-any` says, and a
+              ;; declaration rather than an absence for the same reason.
+              (if (>= p 0)
+                (do (set vs (value-start vals p))
+                    (set ve (value-end vals (- q 1)))))
+              (let [^I32 lh (longhand-at prop k)]
+                (set head (insert-decl rules decls d name vs ve imp lh))))
+            (set k (- k 1))))
+      (drop-decl rules decls d)
+      (return head))))
+
 (defn ^I32 one-decl [^:mut ^Cells rules ^:mut ^Cells decls ^:mut ^Cells vals
                      ^:mut ^Cells toks ^Blob b ^:mut ^Cells work ^:mut ^Cells accs
                      ^:mut ^Cells flags ^:mut ^Cells mprog ^:mut ^Cells mops
@@ -507,6 +575,10 @@
                                 mprog mops mstack mctx got d prop n count)))
           (if (== shape (sh-slash-box))
             (return (expand-slash rules decls vals toks b d prop n count)))
+          (if (== shape (sh-slash-refs))
+            (return (expand-slash-refs rules decls vals toks b work accs
+                                       flags mprog mops mstack mctx got
+                                       d prop n count)))
           (if (< (spread shape count 0) 0)
             (return -1))
           ;; BACKWARDS, because each insert goes immediately after `d`, so

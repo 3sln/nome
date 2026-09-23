@@ -152,6 +152,16 @@
 ;; OWN TOKENS -- `border-top-left-radius` takes one component from each side
 ;; of the slash and those are not adjacent. See D539.
 (defn ^:pub ^I32 sh-slash-box [] (return 4))
+;; A HEAD OF LONGHAND REFERENCES AND A TRAILING `[ / <'one'> ]?` --
+;; `container`, `columns` and `offset`. The head is handed out by the same
+;; solver `||` uses, because the question is the same one: which contiguous
+;; run of components does each longhand's own grammar accept. What the
+;; shorthand's grammar adds is the SPLIT and the ORDER.
+;;
+;; THE TAIL IS THE LAST LONGHAND and carries no mask, because
+;; `properties.py` refuses a grammar whose tail is more than one reference
+;; -- so the list's last entry IS the tail, by construction. See D541.
+(defn ^:pub ^I32 sh-slash-refs [] (return 5))
 
 (defn ^:pub ^I32 shape-of [^I32 row]
   (comment "Which generic expansion rule this shorthand follows, or `sh-none`")

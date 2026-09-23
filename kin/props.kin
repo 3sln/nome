@@ -25,8 +25,10 @@
 ;; `shape` SAYS HOW A MULTI-VALUE SHORTHAND ASSIGNS TO THEM, and for a shape
 ;; that is not 0 the longhand list is in VALUE ORDER rather than mdn's:
 ;;
-;;   4  two box groups separated by a top-level `/`, each longhand taking
-;;      one component from each -- `border-radius`
+;;   4  two box groups separated by a `/`, each longhand taking one
+;;      component from each -- `border-radius`
+;;   5  a head of longhand references and a trailing `[ / <'one'> ]?`, the
+;;      LAST longhand being the tail -- `container`, `columns`, `offset`
 ;;   0  no generic rule -- `font`, `grid`, `flex`, `corner-top-shape`
 ;;   1  BOX, four longhands, the 1-to-4-value rule, top right bottom left
 ;;   2  PAIR, two longhands, one value for both or one each
@@ -35,7 +37,7 @@
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; 8 properties are box shorthands, 25 are pairs, 18 are `||` and 1 is a slash-box. mdn's own array
+;; 8 properties are box shorthands, 25 are pairs, 18 are `||`, 1 is a slash-box and 3 are a head with a slashed tail. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.
@@ -576,10 +578,10 @@
          1983 17 0 522 12 89 0 0 2000 17 0 534 4 89 0 0
          2017 17 0 538 6 89 0 0 2034 11 0 544 4 89 0 0
          2045 12 0 548 4 89 0 0 2057 11 0 552 4 89 0 0
-         2068 7 2 556 0 89 3 0 2075 7 0 556 4 92 0 0
+         2068 7 2 556 0 89 3 5 2075 7 0 556 4 92 0 0
          2082 28 0 560 4 92 0 0 2110 24 0 564 4 92 0 0
          2134 29 0 568 4 92 0 0 2163 22 2 572 0 92 2 0
-         2185 23 0 572 4 94 0 0 2208 9 2 576 0 94 2 0
+         2185 23 0 572 4 94 0 0 2208 9 2 576 0 94 2 5
          2217 14 0 576 4 96 0 0 2231 14 0 580 6 96 0 0
          2245 7 0 586 6 96 0 0 2252 18 0 592 7 96 0 0
          2270 22 2 599 0 96 2 2 2292 24 2 599 0 98 2 2
@@ -666,7 +668,7 @@
          4508 10 0 1224 4 189 0 0 4518 15 0 1228 1 189 0 0
          4533 9 0 1229 4 189 0 0 4542 14 0 1233 6 189 0 0
          4556 10 0 1239 4 189 0 0 4566 15 0 1243 7 189 0 0
-         4581 6 2 1250 0 189 5 0 4587 13 0 1250 4 194 0 0
+         4581 6 2 1250 0 189 5 5 4587 13 0 1250 4 194 0 0
          4600 15 0 1254 1 194 0 0 4615 11 0 1255 4 194 0 0
          4626 15 0 1259 6 194 0 0 4641 13 0 1265 4 194 0 0
          4654 7 0 1269 1 194 0 0 4661 5 0 1270 1 194 0 0
@@ -905,7 +907,7 @@
          220 218 224 222 227 228 226 460 362 99 253 241 240 244 243 248
          247 262 261 260 273 272 267 271 266 265 270 269 277 276 275 288
          289 292 291 286 290 293 287 280 281 282 283 284 285 312 311 310
-         309 313 321 320 318 345 344 339 343 338 337 342 341 1 250 2
+         313 309 321 320 318 345 344 339 343 338 337 342 341 1 250 2
          251 3 252 383 382 377 381 376 375 380 379 395 394 389 393 388
          387 392 391 410 411 412 413 414 415 416 430 432 428 433 437 435
          458 459 452 455 454 453 457 456 468 469 470 471 467]

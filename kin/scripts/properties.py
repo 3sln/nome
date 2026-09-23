@@ -111,7 +111,7 @@ def longhands(name):
 # border shorthands get the `||` rule for free -- the type-tail match names
 # `border-block-width` from `<line-width>` exactly as it names
 # `border-top-width`.
-SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH = 0, 1, 2, 3, 4
+SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH, SH_SREFS = 0, 1, 2, 3, 4, 5
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
 # is the same walk `SIDES` is for an edge list. `border-radius`'s longhands
@@ -231,6 +231,42 @@ def slash_box_order(name, kids):
     return [seen[c] for c in CORNERS]
 
 
+TRAILING_SLASH = re.compile(r"^(?P<head>.*?)\s*\[\s*/\s*(?P<tail>.*?)\s*\]\?$")
+REF = re.compile(r"<'([-a-z0-9]+)'>")
+REFS_ONLY = re.compile(r"^[\s\[\]|&!?*+{},0-9]*(<'[-a-z0-9]+'>[\s\[\]|&!?*+{},0-9]*)+$")
+
+
+def slash_refs_order(name, kids):
+    """`<refs...> [ / <'one'> ]?` -- a head of longhand references and a
+    trailing optional segment that is exactly ONE more.
+
+    THE SLASH IS NOT AT THE TOP LEVEL AND NEVER IS. Every grammar of this
+    family writes it inside the optional group -- `<'A'> [ / <'B'> ]?` --
+    so this recognises the bracketed form rather than splitting the string
+    at depth zero, which would find nothing. The top-level slash is a fact
+    about the VALUE, where a solidus is a component of its own. See D540.
+
+    THE TAIL IS ONE REFERENCE, and that is a condition and not an
+    assumption: it is what lets the runtime say `the last longhand is the
+    tail` and carry no mask. A grammar with two references after the slash
+    is refused here and stays shape 0, which is a missing style rather
+    than a wrong one.
+    """
+    m = TRAILING_SLASH.match(syntax_of(name))
+    if not m:
+        return None
+    head, tail = m.group("head"), m.group("tail")
+    if not REFS_ONLY.match(head) or not REFS_ONLY.match(tail):
+        return None
+    hr, tr = REF.findall(head), REF.findall(tail)
+    if len(tr) != 1 or len(hr) < 1:
+        return None
+    order = hr + tr
+    if len(order) != len(set(order)) or set(order) != set(kids):
+        return None
+    return order
+
+
 def shape_of(name):
     kids = longhands(name)
     if not kids:
@@ -247,6 +283,9 @@ def shape_of(name):
     o = any_order(name, kids)
     if o:
         return SH_ANY, o
+    o = slash_refs_order(name, kids)
+    if o:
+        return SH_SREFS, o
     return SH_NONE, kids
 
 
@@ -267,7 +306,8 @@ order = sorted(names)
 index = {n: i for i, n in enumerate(order)}
 
 blob, initials, rows, lh = [], [], [], []
-shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0, SH_SLASH: 0}
+shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0, SH_SLASH: 0,
+          SH_SREFS: 0}
 for n in order:
     v = raw[n]
     shape, kids = shape_of(n)
@@ -303,6 +343,10 @@ for i, n in enumerate(order):
     if shape == SH_SLASH:
         assert len(kids) == 4, (n, kids)
         assert len(set(kids)) == 4, (n, kids)
+    if shape == SH_SREFS:
+        assert len(kids) >= 2, (n, kids)
+        assert len(kids) == len(set(kids)), (n, kids)
+        assert set(kids) == set(longhands(n)), (n, kids)
 
 # Consistency, checked here rather than trusted: every longhand resolves, and
 # a shorthand's own longhands are not itself.
@@ -363,8 +407,10 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;; `shape` SAYS HOW A MULTI-VALUE SHORTHAND ASSIGNS TO THEM, and for a shape
 ;; that is not 0 the longhand list is in VALUE ORDER rather than mdn's:
 ;;
-;;   4  two box groups separated by a top-level `/`, each longhand taking
-;;      one component from each -- `border-radius`
+;;   4  two box groups separated by a `/`, each longhand taking one
+;;      component from each -- `border-radius`
+;;   5  a head of longhand references and a trailing `[ / <'one'> ]?`, the
+;;      LAST longhand being the tail -- `container`, `columns`, `offset`
 ;;   0  no generic rule -- `font`, `grid`, `flex`, `corner-top-shape`
 ;;   1  BOX, four longhands, the 1-to-4-value rule, top right bottom left
 ;;   2  PAIR, two longhands, one value for both or one each
@@ -373,7 +419,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||` and {shapes[SH_SLASH]} is a slash-box. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box and {shapes[SH_SREFS]} are a head with a slashed tail. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

@@ -415,6 +415,73 @@ func expandSlash(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *p
 	return head
 }
 
+func expandSlashRefs(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
+	// `<refs...> [ / <'one'> ]?` -- `container`, `columns`, `offset`.
+	//
+	// THE HEAD IS THE `||` PROBLEM AGAIN, so it is the `||` solver:
+	// which contiguous run of components does each longhand's own
+	// grammar accept, counted, and refused when there is more than
+	// one reading. What this shorthand's grammar adds is the SPLIT
+	// and the ORDER -- and `solve` takes the bounds it needs already,
+	// so restricting it to the head is passing a smaller `n` and a
+	// smaller longhand count rather than a mask.
+	//
+	// THE TAIL IS THE WHOLE SEGMENT AND THE LAST LONGHAND, which is
+	// `properties.py`'s doing: a grammar whose tail is more than one
+	// reference is refused there and stays shape 0. So this asks
+	// `fits` once rather than solving, because there is nothing to
+	// hand out.
+	var sl int32 = slashAt(vals, toks, b, n)
+	var hn int32 = n
+	if sl >= 0 {
+		hn = sl
+	}
+	if hn <= 0 {
+		return -1
+	}
+	if sl >= 0 {
+		if (sl + 1) >= n {
+			return -1
+		}
+	}
+	port.CellsDrop(got, 0)
+	var i int32 = 0
+	for i < (nk * 2) {
+		port.CellsPush(got, -1)
+		i += 1
+	}
+	if solve(work, accs, vals, hn, b, toks, flags, mprog, mops, mstack, mctx, prop, nk-1, 0, 0, got) != 1 {
+		return -1
+	}
+	if sl >= 0 {
+		if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, nk-1), sl+1, n) != 1 {
+			return -1
+		}
+		port.CellsSet(got, (nk-1)*2, sl+1)
+		port.CellsSet(got, ((nk-1)*2)+1, n)
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var none int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+	var k int32 = nk - 1
+	var head int32 = -1
+	for k >= 0 {
+		var p int32 = port.CellsAt(got, k*2)
+		var q int32 = port.CellsAt(got, (k*2)+1)
+		var vs int32 = none
+		var ve int32 = none
+		if p >= 0 {
+			vs = values.ValueStart(vals, p)
+			ve = values.ValueEnd(vals, q-1)
+		}
+		var lh int32 = propname.LonghandAt(prop, k)
+		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
 func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32) int32 {
 	// One declaration expanded, if it is a shorthand with a shape.
 	// Answers the FIRST declaration spliced in, or -1 when the
@@ -460,6 +527,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	}
 	if shape == propname.ShSlashBox() {
 		return expandSlash(rules, decls, vals, toks, b, d, prop, n, count)
+	}
+	if shape == propname.ShSlashRefs() {
+		return expandSlashRefs(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
 	}
 	if spread(shape, count, 0) < 0 {
 		return -1

@@ -398,6 +398,72 @@ public final class Shorthand {
         Sheet.dropDecl(rules, decls, d);
         return head;
     }
+    public static int expandSlashRefs(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d, int prop, int nk, int n) {
+        // `<refs...> [ / <'one'> ]?` -- `container`, `columns`, `offset`.
+        // 
+        // THE HEAD IS THE `||` PROBLEM AGAIN, so it is the `||` solver:
+        // which contiguous run of components does each longhand's own
+        // grammar accept, counted, and refused when there is more than
+        // one reading. What this shorthand's grammar adds is the SPLIT
+        // and the ORDER -- and `solve` takes the bounds it needs already,
+        // so restricting it to the head is passing a smaller `n` and a
+        // smaller longhand count rather than a mask.
+        // 
+        // THE TAIL IS THE WHOLE SEGMENT AND THE LAST LONGHAND, which is
+        // `properties.py`'s doing: a grammar whose tail is more than one
+        // reference is refused there and stays shape 0. So this asks
+        // `fits` once rather than solving, because there is nothing to
+        // hand out.
+        int sl = slashAt(vals, toks, b, n);
+        int hn = n;
+        if (sl >= 0) {
+            hn = sl;
+        }
+        if (hn <= 0) {
+            return -1;
+        }
+        if (sl >= 0) {
+            if ((sl + 1) >= n) {
+                return -1;
+            }
+        }
+        nome.Port.cellsDrop(got, 0);
+        int i = 0;
+        while (i < (nk * 2)) {
+            nome.Port.cellsPush(got, -1);
+            i += 1;
+        }
+        if (solve(work, accs, vals, hn, b, toks, flags, mprog, mops, mstack, mctx, prop, nk - 1, 0, 0, got) != 1) {
+            return -1;
+        }
+        if (sl >= 0) {
+            if (fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.longhandAt(prop, nk - 1), sl + 1, n) != 1) {
+                return -1;
+            }
+            nome.Port.cellsSet(got, (nk - 1) * 2, sl + 1);
+            nome.Port.cellsSet(got, ((nk - 1) * 2) + 1, n);
+        }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int none = Sheet.declAt(decls, d, Sheet.dfValue());
+        int k = nk - 1;
+        int head = -1;
+        while (k >= 0) {
+            int p = nome.Port.cellsAt(got, k * 2);
+            int q = nome.Port.cellsAt(got, (k * 2) + 1);
+            int vs = none;
+            int ve = none;
+            if (p >= 0) {
+                vs = Values.valueStart(vals, p);
+                ve = Values.valueEnd(vals, q - 1);
+            }
+            int lh = Propname.longhandAt(prop, k);
+            head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lh);
+            k -= 1;
+        }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
     public static int oneDecl(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d) {
         // One declaration expanded, if it is a shorthand with a shape.
         // Answers the FIRST declaration spliced in, or -1 when the
@@ -443,6 +509,9 @@ public final class Shorthand {
         }
         if (shape == Propname.shSlashBox()) {
             return expandSlash(rules, decls, vals, toks, b, d, prop, n, count);
+        }
+        if (shape == Propname.shSlashRefs()) {
+            return expandSlashRefs(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
         }
         if (spread(shape, count, 0) < 0) {
             return -1;

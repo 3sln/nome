@@ -155,6 +155,9 @@ pub fn sh_any() -> i32 {
 pub fn sh_slash_box() -> i32 {
     return 4;
 }
+pub fn sh_slash_refs() -> i32 {
+    return 5;
+}
 pub fn shape_of(row: i32) -> i32 {
     // Which generic expansion rule this shorthand follows, or `sh-none`
     // -- which is what a longhand answers too, and correctly: a

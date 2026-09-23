@@ -400,6 +400,72 @@ pub(crate) fn expand_slash(mut rules: &mut crate::port::Cells, mut decls: &mut c
     drop_decl(rules, decls, d);
     return head;
 }
+pub(crate) fn expand_slash_refs(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, mut got: &mut crate::port::Cells, d: i32, prop: i32, nk: i32, n: i32) -> i32 {
+    // `<refs...> [ / <'one'> ]?` -- `container`, `columns`, `offset`.
+    // 
+    // THE HEAD IS THE `||` PROBLEM AGAIN, so it is the `||` solver:
+    // which contiguous run of components does each longhand's own
+    // grammar accept, counted, and refused when there is more than
+    // one reading. What this shorthand's grammar adds is the SPLIT
+    // and the ORDER -- and `solve` takes the bounds it needs already,
+    // so restricting it to the head is passing a smaller `n` and a
+    // smaller longhand count rather than a mask.
+    // 
+    // THE TAIL IS THE WHOLE SEGMENT AND THE LAST LONGHAND, which is
+    // `properties.py`'s doing: a grammar whose tail is more than one
+    // reference is refused there and stays shape 0. So this asks
+    // `fits` once rather than solving, because there is nothing to
+    // hand out.
+    let sl: i32 = slash_at(vals, toks, b, n);
+    let mut hn: i32 = n;
+    if sl >= 0 {
+        hn = sl;
+    }
+    if hn <= 0 {
+        return -1;
+    }
+    if sl >= 0 {
+        if (sl + 1) >= n {
+            return -1;
+        }
+    }
+    crate::port::cells_drop(got, 0);
+    let mut i: i32 = 0;
+    while i < (nk * 2) {
+        crate::port::cells_push(got, -1);
+        i += 1;
+    }
+    if solve(work, accs, vals, hn, b, toks, flags, mprog, mops, mstack, mctx, prop, nk - 1, 0, 0, got) != 1 {
+        return -1;
+    }
+    if sl >= 0 {
+        if fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, nk - 1), sl + 1, n) != 1 {
+            return -1;
+        }
+        crate::port::cells_set(got, (nk - 1) * 2, sl + 1);
+        crate::port::cells_set(got, ((nk - 1) * 2) + 1, n);
+    }
+    let name: i32 = decl_at(decls, d, df_name());
+    let imp: i32 = decl_at(decls, d, df_important());
+    let none: i32 = decl_at(decls, d, df_value());
+    let mut k: i32 = nk - 1;
+    let mut head: i32 = -1;
+    while k >= 0 {
+        let p: i32 = crate::port::cells_at(got, k * 2);
+        let q: i32 = crate::port::cells_at(got, (k * 2) + 1);
+        let mut vs: i32 = none;
+        let mut ve: i32 = none;
+        if p >= 0 {
+            vs = value_start(vals, p);
+            ve = value_end(vals, q - 1);
+        }
+        let lh: i32 = longhand_at(prop, k);
+        head = insert_decl(rules, decls, d, name, vs, ve, imp, lh);
+        k -= 1;
+    }
+    drop_decl(rules, decls, d);
+    return head;
+}
 pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: &[u8], mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, mut got: &mut crate::port::Cells, d: i32) -> i32 {
     // One declaration expanded, if it is a shorthand with a shape.
     // Answers the FIRST declaration spliced in, or -1 when the
@@ -445,6 +511,9 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     }
     if shape == sh_slash_box() {
         return expand_slash(rules, decls, vals, toks, b, d, prop, n, count);
+    }
+    if shape == sh_slash_refs() {
+        return expand_slash_refs(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
     }
     if spread(shape, count, 0) < 0 {
         return -1;
