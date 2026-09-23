@@ -461,6 +461,10 @@ func LkDppx() int32 {
 	return 31
 }
 
+func LkFr() int32 {
+	return 32
+}
+
 func TimeLimit() int32 {
 	return 2000000000
 }
@@ -470,6 +474,13 @@ func IsTime(kind int32) int32 {
 		return 1
 	}
 	if kind == LkMs() {
+		return 1
+	}
+	return 0
+}
+
+func IsFlex(kind int32) int32 {
+	if kind == LkFr() {
 		return 1
 	}
 	return 0
@@ -924,6 +935,9 @@ func UnitKind(b []byte, at int32, end int32) int32 {
 	}
 	if unitIs3(b, at, end, 120, -1, -1) == 1 {
 		return LkDppx()
+	}
+	if unitIs3(b, at, end, 102, 114, -1) == 1 {
+		return LkFr()
 	}
 	return LkNone()
 }
@@ -1574,6 +1588,10 @@ func EvResolution() int32 {
 	return 6
 }
 
+func EvFlex() int32 {
+	return 7
+}
+
 func CxFontSize() int32 {
 	return 0
 }
@@ -1766,6 +1784,37 @@ func unitMetric(ctx *port.Cells, kind int32) int32 {
 		return port.CellsAt(ctx, CxLh())
 	}
 	return port.CellsAt(ctx, CxRlh())
+}
+
+func IsLength(kind int32) int32 {
+	// Is this unit a LENGTH unit? `px` and the absolute units that
+	// fold into it, the font-relative ones, and the viewport ones.
+	//
+	// ASKED POSITIVELY, AND THAT IS THE WHOLE POINT. The question
+	// used to be asked as `unit-kind` answered something other than
+	// `lk-none` -- which was true of every unit this file could name,
+	// and the only ones it could name were lengths WHEN THAT LINE WAS
+	// WRITTEN. It has been wrong since the angle kinds arrived:
+	// `width: 1deg` was a length. D558's time and resolution kinds
+	// widened it and a flex would have widened it again. A rule
+	// written as the complement of what it excludes grows wrong when
+	// the world grows -- which is D558's own sentence, about a
+	// different line, in the same layer. See D564.
+	//
+	// A RANGE OVER THE ENUM, the way `is-viewport` already asks its
+	// question: `lk-em` through `lk-vmax` are the relatives in one
+	// run, and `lk-percent` and `lk-number` sit below them on purpose
+	// because neither is a unit a length is written in.
+	if kind == LkPx() {
+		return 1
+	}
+	if kind < LkEm() {
+		return 0
+	}
+	if kind > LkVmax() {
+		return 0
+	}
+	return 1
 }
 
 func isViewport(kind int32) int32 {
@@ -2960,6 +3009,8 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 					push64(stack, EvTime(), TimeOf64(kind, wide))
 				} else if IsResolution(kind) == 1 {
 					push64(stack, EvResolution(), ResOf64(kind, wide))
+				} else if IsFlex(kind) == 1 {
+					push64(stack, EvFlex(), v64Clamp(wide))
 				} else {
 					pushEntry(stack, EvLength(), ResolveDim(ctx, kind, v))
 				}

@@ -272,7 +272,7 @@ pub(crate) fn is_dimension_unit(b: &[u8], toks: &mut crate::port::Cells, t: i32,
     let at: i32 = crate::port::cells_at(toks, t + 4);
     let end: i32 = at + crate::port::cells_at(toks, t + 5);
     if which == 0 {
-        if unit_kind(b, at, end) != lk_none() {
+        if is_length(unit_kind(b, at, end)) == 1 {
             return 1;
         }
         return 0;
@@ -1208,10 +1208,11 @@ pub(crate) fn math_kind_of(code: i32) -> i32 {
     // over a time was INVALID. The permissiveness described here was
     // unreachable because the value never got this far. See D558.
     // 
-    // FREQUENCY AND FLEX ARE STILL LENGTHS, and that IS the stated
-    // gap the sentence above was reaching for: `Hz` and `fr` have no
-    // kind either, so the same thing is true of them and nothing in
-    // the corpus asks yet.
+    // A FLEX HAS A SORT NOW TOO (D564). FREQUENCY IS STILL A LENGTH
+    // and stays one: `Hz` and `kHz` are css-values types that no
+    // property in this engine takes, so a kind for them would be
+    // written against nothing -- the reason `seac` and the CID branch
+    // are refused in the font layer.
     if code == tm_number() {
         return 1;
     }
@@ -1239,10 +1240,10 @@ pub(crate) fn math_kind_of(code: i32) -> i32 {
     if code == tm_resolution() {
         return 8;
     }
-    if code == tm_frequency() {
-        return 2;
-    }
     if code == tm_flex() {
+        return 9;
+    }
+    if code == tm_frequency() {
         return 2;
     }
     if code == tm_dimension() {
@@ -1311,6 +1312,9 @@ pub(crate) fn math_type(b: &[u8], toks: &mut crate::port::Cells, t: i32, e: i32,
     }
     if plain == ev_resolution() {
         return 8;
+    }
+    if plain == ev_flex() {
+        return 9;
     }
     crate::port::cells_drop(mstack, 0);
     crate::port::cells_set(mctx, cx_basis_ok(), 1);

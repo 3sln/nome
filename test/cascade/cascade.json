@@ -3574,6 +3574,176 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a flex multiplied in a calc",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid-template-columns: calc(1fr * 2) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-columns": "calc(1fr * 2)"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a plain flex still parses",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid-template-columns: 1fr }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-columns": "1fr"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a flex is not a minmax minimum",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid-auto-columns: minmax(1fr, 2fr) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-auto-columns": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a time is not a length",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: 1s }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "width": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a resolution is not a length",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: 1dppx }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "width": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a flex is not a length",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: 1fr }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "width": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an angle is not a length",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: 1deg }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "width": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a turn is not a length either",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: 1turn }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "width": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and a millisecond is not a margin",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { margin-top: 3ms }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "margin-top": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a length still is one",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "width": "2px"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

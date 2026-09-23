@@ -407,6 +407,9 @@ pub fn lk_dpcm() -> i32 {
 pub fn lk_dppx() -> i32 {
     return 31;
 }
+pub fn lk_fr() -> i32 {
+    return 32;
+}
 pub fn time_limit() -> i32 {
     return 2000000000;
 }
@@ -415,6 +418,12 @@ pub fn is_time(kind: i32) -> i32 {
         return 1;
     }
     if kind == lk_ms() {
+        return 1;
+    }
+    return 0;
+}
+pub fn is_flex(kind: i32) -> i32 {
+    if kind == lk_fr() {
         return 1;
     }
     return 0;
@@ -851,6 +860,9 @@ pub fn unit_kind(b: &[u8], at: i32, end: i32) -> i32 {
     }
     if unit_is3(b, at, end, 120, -1, -1) == 1 {
         return lk_dppx();
+    }
+    if unit_is3(b, at, end, 102, 114, -1) == 1 {
+        return lk_fr();
     }
     return lk_none();
 }
@@ -1444,6 +1456,9 @@ pub fn ev_time() -> i32 {
 pub fn ev_resolution() -> i32 {
     return 6;
 }
+pub fn ev_flex() -> i32 {
+    return 7;
+}
 pub fn cx_font_size() -> i32 {
     return 0;
 }
@@ -1609,6 +1624,36 @@ pub(crate) fn unit_metric(ctx: &mut crate::port::Cells, kind: i32) -> i32 {
         return crate::port::cells_at(ctx, cx_lh());
     }
     return crate::port::cells_at(ctx, cx_rlh());
+}
+pub fn is_length(kind: i32) -> i32 {
+    // Is this unit a LENGTH unit? `px` and the absolute units that
+    // fold into it, the font-relative ones, and the viewport ones.
+    // 
+    // ASKED POSITIVELY, AND THAT IS THE WHOLE POINT. The question
+    // used to be asked as `unit-kind` answered something other than
+    // `lk-none` -- which was true of every unit this file could name,
+    // and the only ones it could name were lengths WHEN THAT LINE WAS
+    // WRITTEN. It has been wrong since the angle kinds arrived:
+    // `width: 1deg` was a length. D558's time and resolution kinds
+    // widened it and a flex would have widened it again. A rule
+    // written as the complement of what it excludes grows wrong when
+    // the world grows -- which is D558's own sentence, about a
+    // different line, in the same layer. See D564.
+    // 
+    // A RANGE OVER THE ENUM, the way `is-viewport` already asks its
+    // question: `lk-em` through `lk-vmax` are the relatives in one
+    // run, and `lk-percent` and `lk-number` sit below them on purpose
+    // because neither is a unit a length is written in.
+    if kind == lk_px() {
+        return 1;
+    }
+    if kind < lk_em() {
+        return 0;
+    }
+    if kind > lk_vmax() {
+        return 0;
+    }
+    return 1;
 }
 pub(crate) fn is_viewport(kind: i32) -> i32 {
     if kind < lk_vw() {
@@ -2745,6 +2790,8 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                     push64(stack, ev_time(), time_of64(kind, wide));
                 } else if is_resolution(kind) == 1 {
                     push64(stack, ev_resolution(), res_of64(kind, wide));
+                } else if is_flex(kind) == 1 {
+                    push64(stack, ev_flex(), v64_clamp(wide));
                 } else {
                     push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
                 }

@@ -270,7 +270,7 @@ public static class Values {
         int at = nome.Port.CellsAt(toks, t + 4);
         int end = at + nome.Port.CellsAt(toks, t + 5);
         if (which == 0) {
-            if (Cssvalues.UnitKind(b, at, end) != Cssvalues.LkNone()) {
+            if (Cssvalues.IsLength(Cssvalues.UnitKind(b, at, end)) == 1) {
                 return 1;
             }
             return 0;
@@ -1206,10 +1206,11 @@ public static class Values {
         // over a time was INVALID. The permissiveness described here was
         // unreachable because the value never got this far. See D558.
         // 
-        // FREQUENCY AND FLEX ARE STILL LENGTHS, and that IS the stated
-        // gap the sentence above was reaching for: `Hz` and `fr` have no
-        // kind either, so the same thing is true of them and nothing in
-        // the corpus asks yet.
+        // A FLEX HAS A SORT NOW TOO (D564). FREQUENCY IS STILL A LENGTH
+        // and stays one: `Hz` and `kHz` are css-values types that no
+        // property in this engine takes, so a kind for them would be
+        // written against nothing -- the reason `seac` and the CID branch
+        // are refused in the font layer.
         if (code == TmNumber()) {
             return 1;
         }
@@ -1237,10 +1238,10 @@ public static class Values {
         if (code == TmResolution()) {
             return 8;
         }
-        if (code == TmFrequency()) {
-            return 2;
-        }
         if (code == TmFlex()) {
+            return 9;
+        }
+        if (code == TmFrequency()) {
             return 2;
         }
         if (code == TmDimension()) {
@@ -1309,6 +1310,9 @@ public static class Values {
         }
         if (plain == Cssvalues.EvResolution()) {
             return 8;
+        }
+        if (plain == Cssvalues.EvFlex()) {
+            return 9;
         }
         nome.Port.CellsDrop(mstack, 0);
         nome.Port.CellsSet(mctx, Cssvalues.CxBasisOk(), 1);

@@ -404,6 +404,9 @@ public final class Cssvalues {
     public static int lkDppx() {
         return 31;
     }
+    public static int lkFr() {
+        return 32;
+    }
     public static int timeLimit() {
         return 2000000000;
     }
@@ -412,6 +415,12 @@ public final class Cssvalues {
             return 1;
         }
         if (kind == lkMs()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int isFlex(int kind) {
+        if (kind == lkFr()) {
             return 1;
         }
         return 0;
@@ -848,6 +857,9 @@ public final class Cssvalues {
         }
         if (unitIs3(b, at, end, 120, -1, -1) == 1) {
             return lkDppx();
+        }
+        if (unitIs3(b, at, end, 102, 114, -1) == 1) {
+            return lkFr();
         }
         return lkNone();
     }
@@ -1441,6 +1453,9 @@ public final class Cssvalues {
     public static int evResolution() {
         return 6;
     }
+    public static int evFlex() {
+        return 7;
+    }
     public static int cxFontSize() {
         return 0;
     }
@@ -1606,6 +1621,36 @@ public final class Cssvalues {
             return nome.Port.cellsAt(ctx, cxLh());
         }
         return nome.Port.cellsAt(ctx, cxRlh());
+    }
+    public static int isLength(int kind) {
+        // Is this unit a LENGTH unit? `px` and the absolute units that
+        // fold into it, the font-relative ones, and the viewport ones.
+        // 
+        // ASKED POSITIVELY, AND THAT IS THE WHOLE POINT. The question
+        // used to be asked as `unit-kind` answered something other than
+        // `lk-none` -- which was true of every unit this file could name,
+        // and the only ones it could name were lengths WHEN THAT LINE WAS
+        // WRITTEN. It has been wrong since the angle kinds arrived:
+        // `width: 1deg` was a length. D558's time and resolution kinds
+        // widened it and a flex would have widened it again. A rule
+        // written as the complement of what it excludes grows wrong when
+        // the world grows -- which is D558's own sentence, about a
+        // different line, in the same layer. See D564.
+        // 
+        // A RANGE OVER THE ENUM, the way `is-viewport` already asks its
+        // question: `lk-em` through `lk-vmax` are the relatives in one
+        // run, and `lk-percent` and `lk-number` sit below them on purpose
+        // because neither is a unit a length is written in.
+        if (kind == lkPx()) {
+            return 1;
+        }
+        if (kind < lkEm()) {
+            return 0;
+        }
+        if (kind > lkVmax()) {
+            return 0;
+        }
+        return 1;
     }
     public static int isViewport(int kind) {
         if (kind < lkVw()) {
@@ -2742,6 +2787,8 @@ public final class Cssvalues {
                         push64(stack, evTime(), timeOf64(kind, wide));
                     } else if (isResolution(kind) == 1) {
                         push64(stack, evResolution(), resOf64(kind, wide));
+                    } else if (isFlex(kind) == 1) {
+                        push64(stack, evFlex(), v64Clamp(wide));
                     } else {
                         pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
                     }

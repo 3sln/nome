@@ -556,12 +556,22 @@
 (defn ^:pub ^I32 lk-dpi [] (return 29))
 (defn ^:pub ^I32 lk-dpcm [] (return 30))
 (defn ^:pub ^I32 lk-dppx [] (return 31))
+;; `fr`, WHICH IS ITS OWN SORT AND NOT A LENGTH. css-values 4 makes `<flex>`
+;; a math-capable type -- `grid-template-columns: calc(1fr * 2)` is CSS --
+;; and without a kind for it the literal answered `lk-none` and every such
+;; `calc()` was invalid, which is exactly what a time did before D558. The
+;; canonical unit is `fr` itself, so there is nothing to convert. See D564.
+(defn ^:pub ^I32 lk-fr [] (return 32))
 
 (defn ^:pub ^I32 time-limit [] (return 2000000000))
 
 (defn ^:pub ^I32 is-time [^I32 kind]
   (if (== kind (lk-s)) (return 1))
   (if (== kind (lk-ms)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 is-flex [^I32 kind]
+  (if (== kind (lk-fr)) (return 1))
   (return 0))
 
 (defn ^:pub ^I32 is-resolution [^I32 kind]
@@ -882,6 +892,7 @@
     (if (== (unit-is4 b at end 100 112 99 109) 1) (return (lk-dpcm)))
     (if (== (unit-is4 b at end 100 112 112 120) 1) (return (lk-dppx)))
     (if (== (unit-is3 b at end 120 -1 -1) 1) (return (lk-dppx)))
+    (if (== (unit-is3 b at end 102 114 -1) 1) (return (lk-fr)))
     (return (lk-none))))
 
 (defn ^I32 unit-is4 [^Blob b ^I32 at ^I32 end ^I32 a ^I32 c ^I32 d ^I32 e]
@@ -1346,6 +1357,9 @@
 ;; put a second in it could do neither. See D558.
 (defn ^:pub ^I32 ev-time [] (return 5))
 (defn ^:pub ^I32 ev-resolution [] (return 6))
+;; AND A FLEX, for the reason a time is one: `1fr + 1px` is nothing and
+;; `1fr + 1fr` is two. See D564.
+(defn ^:pub ^I32 ev-flex [] (return 7))
 
 ;; ---- the context a relative unit needs ------------------------------------
 ;;
@@ -1467,6 +1481,30 @@
   (if (== kind (lk-ric)) (return (cells-at ctx (cx-ric))))
   (if (== kind (lk-lh)) (return (cells-at ctx (cx-lh))))
   (return (cells-at ctx (cx-rlh))))
+
+(defn ^:pub ^I32 is-length [^I32 kind]
+  (comment "Is this unit a LENGTH unit? `px` and the absolute units that")
+  (comment "fold into it, the font-relative ones, and the viewport ones.")
+  (comment "")
+  (comment "ASKED POSITIVELY, AND THAT IS THE WHOLE POINT. The question")
+  (comment "used to be asked as `unit-kind` answered something other than")
+  (comment "`lk-none` -- which was true of every unit this file could name,")
+  (comment "and the only ones it could name were lengths WHEN THAT LINE WAS")
+  (comment "WRITTEN. It has been wrong since the angle kinds arrived:")
+  (comment "`width: 1deg` was a length. D558's time and resolution kinds")
+  (comment "widened it and a flex would have widened it again. A rule")
+  (comment "written as the complement of what it excludes grows wrong when")
+  (comment "the world grows -- which is D558's own sentence, about a")
+  (comment "different line, in the same layer. See D564.")
+  (comment "")
+  (comment "A RANGE OVER THE ENUM, the way `is-viewport` already asks its")
+  (comment "question: `lk-em` through `lk-vmax` are the relatives in one")
+  (comment "run, and `lk-percent` and `lk-number` sit below them on purpose")
+  (comment "because neither is a unit a length is written in.")
+  (if (== kind (lk-px)) (return 1))
+  (if (< kind (lk-em)) (return 0))
+  (if (> kind (lk-vmax)) (return 0))
+  (return 1))
 
 (defn ^I32 is-viewport [^I32 kind]
   (if (< kind (lk-vw)) (return 0))
@@ -2309,8 +2347,10 @@
                           (push64 stack (ev-time) (time-of64 kind wide))
                         (if (== (is-resolution kind) 1)
                           (push64 stack (ev-resolution) (res-of64 kind wide))
+                        (if (== (is-flex kind) 1)
+                          (push64 stack (ev-flex) (v64-clamp wide))
                           (push-entry stack (ev-length)
-                                      (resolve-dim ctx kind v))))))))))
+                                      (resolve-dim ctx kind v)))))))))))
               (set j (+ j 4)))
           (do (if (< (cells-len stack) (ent-cells))
                 (return (ev-invalid)))
