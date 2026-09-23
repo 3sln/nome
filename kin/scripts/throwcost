@@ -1,0 +1,24 @@
+#!/bin/sh
+# What does `^:throws` cost in Go?
+#
+#     kin/scripts/throwcost
+#
+# NOT A GATE. It prints a measurement and exits 0 whatever it finds, the way
+# `bb bench` does -- a number that moves with the machine it runs on has no
+# business failing a build.
+#
+# ROADMAP P2.2 leaves `limit-breach` unwinding through the host language and
+# says the alternative -- marking it `:throws true`, which cascades to every
+# caller of the fixpoint -- is "not free in Go". This is the number that was
+# missing from that sentence. See `bench/README.md`.
+set -e
+cd "$(dirname "$0")/../.."
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-throwcost.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+cp bench/go/throwcost.go "$work/main.go"
+printf 'module throwcost\n\ngo 1.21\n' > "$work/go.mod"
+cd "$work" && go run .

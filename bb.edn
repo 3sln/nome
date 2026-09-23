@@ -30,6 +30,8 @@
           :task (shell "kin/scripts/limits")}
   shaping {:doc "Does nome's shaping agree with HarfBuzz, in bulk?"
            :task (shell "kin/scripts/shaping")}
+  throwcost {:doc "What does `^:throws` cost in Go? P2.2's missing number."
+             :task (shell "kin/scripts/throwcost")}
   bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
          :task (shell "kin/scripts/bench")}
   boxtree {:doc "Does nome build the box tree CSS Display 3 describes?"
