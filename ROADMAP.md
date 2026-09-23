@@ -3616,6 +3616,19 @@ live with it.
         `width: 50%` is `50%` in CSS; resolving it is the USED value's job.
         `bb absolute` resolves one when a basis is supplied, which is the
         right number at the wrong stage — the stage boundary is P2.20's.
+    - [ ] **THE `style` ATTRIBUTE IS NEVER APPLIED.** `cascade/cc-inline`
+      exists, has a rank of its own (`cc-rank`'s inline bit) and is proved
+      by `bb cascade` — which calls it DIRECTLY, at
+      `kin/scripts/cascade.go:220`, and is the only caller outside the
+      module's own probe. `Engine.collectSheets` switches on `tagOf(el)`,
+      so `case "style"` matches the `<style>` ELEMENT; nothing reads the
+      attribute. `<p style="color:red">` does nothing.
+      THIRD INSTANCE OF D560'S CLASS — a function proved by a gate that
+      calls it directly, with no caller in the engine — after
+      `nome.logical` (D560) and `bb absolute`'s own cascade (D562). The
+      pattern is worth a check of its own: a `^:pub` function whose only
+      non-probe caller lives under `kin/scripts` is a function the engine
+      does not use. D565.
     - [~] **Shorthand expansion.** `kin/shorthand.kin`, run after the
       validity pass and before anything is collected: a shorthand has no
       cascaded value of its own, so `margin: 1px 2px` becomes four
@@ -4841,6 +4854,12 @@ live with it.
         `/CreationDate` and `/ID` — phase 6, unbuilt. Putting them on the
         config now would add fields nothing reads, which is the defect
         D505 removed and D504 measured. It lands with `emit`.
+  - [ ] **A gate that compiles each host tree's EMBEDDER API.** `bb hosts`
+    checks arity through `@kin:link:` annotations and the embedder API
+    carries none, so the only thing that has ever compiled
+    `host/rust/src/nome.rs` is `bb identity` — which was red. The cheap
+    version is `bb harnesses`' own shape: build every host tree, run
+    none of them. D565.
   - [ ] **`mix` IS WRITTEN FOUR TIMES**, once per host language — a SplitMix
     step with two 64-bit constants and three shifts, which four languages
     must agree about byte for byte, and which the comments show has already
@@ -4910,6 +4929,30 @@ live with it.
 - [~] **P2.24 — Identity gate live.** Rust and Go produce byte-identical
   `Document`s from the same input. `host/rust/src/nome.rs`, `bb identity` —
   **5044 bytes, agreed**. See D226.
+  - [ ] **THE GATE IS RED AND HAS BEEN, IN TWO INDEPENDENT WAYS** (D565).
+    Nothing else in the repository could report either, which is the
+    finding underneath both.
+    - [ ] **Layer 1: `host/rust/src/nome.rs` does not compile.**
+      `kin/url.kin` gained five scratch arenas for UTS #46 (`5a518b6`);
+      `host/go/nome/document.go` took the change and
+      `host/rust/src/resources.rs` took it, and `nome.rs` did not —
+      `url::parse` called with 7 arguments against 12,
+      `docurl::document_base` with 9 against 14. A repair, not a feature,
+      and it is written already on branch `worktree-agent-a35a4853ba8b98a61`
+      (`8afce88`).
+    - [ ] **Layer 2: with it compiling, the two `Document`s differ by
+      TWELVE bundle sections.** `nome.rs` computes `4 + 5*sheets` where Go
+      computes `4 + 5*sheets + 2*faces + 2*images + 1` — the hint sheet
+      (5), `sc-face` and `sc-font` (2), two images' bytes (4) and
+      `sc-imageat` (1). That is the resolve phase's Rust half and is real
+      P2.20/P2.23 work.
+    - [ ] **AND NOTHING COMPILES THE EMBEDDER API AT ALL**, which is why
+      layer 1 rotted silently: `bb harnesses` builds Go only; `bb hosts`
+      reads `@kin:link:` annotations and the embedder API carries ZERO of
+      them (verified: `port.rs` 17, `port.go` 17, `nome.rs` 0,
+      `document.go` 0, `resources.rs` 0); `bb check` and `bb limits` link
+      GENERATED modules, not the host layer. 6,207 lines of hand-written
+      embedder API guarded by one gate, and that gate was the red one.
   - [x] **The Rust host layer**, the same shape as the Go one allowing for
     spelling — which is not a nicety: the gate is only a test of nome if the
     two do the same things in the same order.
@@ -7481,6 +7524,7 @@ would rather kin stayed still).
 | [ ] | D562 | A GATE THAT RUNS ITS OWN CASCADE PROVES THE FOLD AND NOT THE ENGINE | D561 wired `cc-fold-logical` into `bb absolute` and eight rows went green, which proved the FUNCTION. It did not prove the engine: that gate builds its own candidate arena precisely so it can ask about one element at a time, so the host could still have been leaving `margin-block-start` unmapped -- and was. The same twenty lines in `document.go`, and four rows now ask `Document.Value`, which is what an embedder gets. Removing the fold from the host is red at 155 of 158 with `bb absolute` still at 121 of 121, which is the whole point: the two sites are separately observable and a gate is only evidence about the path it runs. THE KEYWORD IS SPELLED TWICE and that is recorded rather than solved. `writing-mode`'s five values are read from the winning declaration's text in both places, because kin owns the CODE and the host spells the name -- the division D518 settled for a medium, where the argument was that a POSITION typed by hand drifts when a table is reordered and a CSS keyword does not. Two spellings is still one more than necessary, and the place for one is wherever layout first needs `writing-mode`'s computed value rather than a third copy made now to hold it |
 | [ ] | D563 | A THIRD COPY IS THE SIGNAL, AND THE PROJECT ALREADY HAD THE MECHANISM FOR NOT MAKING IT | D562 folded logical properties in the host and noted the `writing-mode` keyword was now spelled twice, `two spellings is still one more than necessary`. Folding the third cascade site would have made it THREE, which is where a note stops being enough. `bb harnesses` already documents the answer: a gate may copy a SHARED `.go` file beside its main, which is how `bb color` gets `valuefmt.go` -- so the two harnesses that run their own cascade now share `kin/scripts/wmkeyword.go` and the spelling is in two places rather than three. The host keeps its own because it is a different package and cannot copy a harness file; that copy joins the others when layout first needs `writing-mode`'s computed value, rather than a fourth being made now to hold it. THE POINT OF FOLDING THE THIRD SITE AT ALL is D562's lesson read the other way round: a gate that does not fold can PASS on a document the engine answers differently, so three arenas mean three folds or the set is not closed. Three rows in `test/computed` and the mutation that removes its fold is red at 172 of 175. AND `bb harnesses` EARNED ITS KEEP TWICE IN ONE CHANGE: it caught `absolute.go` still importing `nome/wm` after the two functions moved out of it, which is precisely the `does the harness still fit` question it was written for -- and the module-list half added in D561 stayed quiet, correctly, because no module list changed |
 | [ ] | D564 | A UNIT THE FILE COULD NAME WAS THEREBY A LENGTH, AND THAT LINE HAD BEEN WRONG SINCE THE ANGLES ARRIVED | Adding a sort for `fr` -- css-values 4 makes `<flex>` math-capable, so `grid-template-columns: calc(1fr * 2)` is CSS and nome refused it, the same gap a time had before D558 -- turned `minmax(1fr, 2fr)` from correctly INVALID into accepted. minmax's minimum is an `<inflexible-breadth>` and a flex is not one, so the new kind had leaked into the length test. THE TEST WAS `unit-kind` ANSWERED SOMETHING OTHER THAN `lk-none`, which is the complement of what it excludes -- and that was true of every unit this file could name, which was fine WHEN THE ONLY UNITS IT COULD NAME WERE LENGTHS. It stopped being fine when the angle kinds arrived: `width: 1deg` and `width: 1turn` have been lengths ever since, long before this session. D558 widened it to `width: 1s`, `width: 1dppx` and `margin-top: 3ms` -- A REGRESSION I SHIPPED TWO ITERATIONS AGO AND DID NOT NOTICE, because every row I wrote asked whether a time works where a time belongs and none asked whether it works where it does not. D558's own decision row says `a rule written as the complement of what it excludes grows wrong when the world grows`, about `math-accepts`, in the same layer, in the same commit that widened this one. Writing the sentence down did not make me look for the second instance. `is-length` now asks POSITIVELY, as a range over the enum the way `is-viewport` already did, and seven rows pin it -- one per unit family that is not a length, and one that still is. The flex sort it was found by is in the same change: `calc(1fr * 2)` parses, `minmax(1fr, 2fr)` does not. FREQUENCY STAYS A LENGTH DELIBERATELY: `Hz` is a css-values type no property in this engine takes, so a kind for it would be written against nothing |
+| [ ] | D565 | A TESTING REVIEW THAT FOUND THE GATE MEANT TO CATCH THIS WAS ITSELF RED, AND HAD BEEN | A subagent was asked to evaluate a proposed testing architecture -- kin unit tests compiling to each target's framework, a black-box driver CLI over an HTML path, and a bb script driving both -- and to prototype it. The proposal's verdict is in `docs/testing-architecture.md` on branch `worktree-agent-a35a4853ba8b98a61` (`8afce88`), and it is NOT the finding. THE FINDING IS WHAT THE BASELINE RUN TURNED UP BEFORE ANY PROTOTYPE EXISTED: `bb identity`, the one gate that claims two targets produce the same bytes, was RED, and red in two independent ways. First `host/rust/src/nome.rs` does not compile -- `kin/url.kin` grew five scratch arenas in `5a518b6`, the Go host and the Rust RESOURCES half took the change and this file did not, `url::parse` at 7 arguments against 12. Second, once it compiles, the bundles differ by twelve whole sections because Rust's resolve phase emits neither faces nor images. NOTHING ELSE IN THE REPOSITORY COULD REPORT EITHER, and that is the part to keep: `bb harnesses` builds Go only, `bb hosts` checks arity through `@kin:link:` annotations and the embedder API carries ZERO of them (verified here: 17 in each port, 0 in `nome.rs`, `document.go` and `resources.rs`), and `bb check` and `bb limits` link GENERATED modules rather than the host layer. Six thousand two hundred lines of hand-written embedder API, guarded by one gate, and that gate was the red one. A GATE NOBODY RUNS IS A GATE THAT ROTS, which the parking lot has said since D487; what it had not said is that the gate can be the ONLY thing standing over a whole layer. AND A THIRD INSTANCE OF D560'S CLASS CAME WITH IT: `cascade/cc-inline` is called from `kin/scripts/cascade.go` and from its own probe, and from nowhere in the engine -- `Engine.collectSheets` switches on `tagOf`, so it collects the `<style>` ELEMENT and never the `style` ATTRIBUTE, and `<p style=\"color:red\">` does nothing. Verified here by reading both call sites, not taken on the agent's word. THE PROPOSAL'S OWN NUMBERS ARE WORTH KEEPING TOO, and the one that changes how this loop runs is that `emit` costs 83 to 142 seconds and every gate invocation pays it: a seven-gate sweep re-emits eight times for identical bytes, ten of its nineteen minutes. The compilers are not the cost -- building every module is 5.0s in Go and 23.4s in Rust. The prototype driver answers 196 cascade cases in Go AND Rust, byte-identical, in 6.2 seconds, where `bb cascade` answers the same 196 in one language in 86 |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
 | [ ] | D243 | 6.4's MAPPING IS A TABLE AND NOT A SET OF RULES, and 6.3's prose is the trap that proves it | The prose says the line-relative "top" usually corresponds to the block-start side but not always: in Mongolian typesetting, and so by default in `vertical-lr`, it corresponds to the block-END side. A careful reader stops there and writes the rule -- and the table then says `vertical-lr`'s `over` is `right`, its block-end side, while `sideways-lr`'s is `left`, its block-START side, though the prose reads exactly the same way for both. A rule derived from 6.3 gets one of the two wrong whichever way it is written. So the mapping is generated from the vendored spec, ten terms over five modes and two directions, and the mutation that makes `vertical-lr`'s `over` agree with its `block-start` -- which is what the prose alone gives -- turns four rows red. THE COLSPANS CARRY THE MEANING: a row whose answer does not vary across a mode's two directions writes one cell spanning both, so reading the cells in order without expanding them gives `block-start` three answers for four modes. And the markup has no closing tags, HTML making `</td>` optional, so a cell runs to the next cell's start tag |
@@ -7656,6 +7700,35 @@ issues if nome ever needs them.
 ---
 
 ## Parking lot
+
+- **`emit` runs once per gate invocation and costs 83–142 seconds**, for
+  identical bytes. A seven-gate sweep re-emits eight times: ~10 minutes of
+  a 19.6-minute run, measured by the testing review (D565). The compilers
+  are not the cost — copying and building EVERY module is 5.0s in Go and
+  23.4s in Rust. Caching `emit` on a hash of its sources is the single
+  cheapest thing available to this loop, and it is independent of any
+  testing-architecture decision.
+
+- **`kin/scripts/harnesses` decides WHETHER a file is a harness with an
+  unanchored grep and WHICH files to copy with an anchored sed**, so an
+  indented `cp` line passes one test and fails the other. Found by the
+  testing review while adding a gate; worked around rather than fixed.
+  D565.
+
+- **A `^:pub` function whose only non-probe caller is under `kin/scripts`
+  is a function the engine does not use.** Three instances so far:
+  `nome.logical` (D560, now wired), `cc-fold-logical` at two of three
+  cascade sites (D562/D563, now wired), and `cascade/cc-inline` (D565,
+  still unwired — the `style` attribute does nothing). A generated list
+  of such functions would be a dozen lines and would have found all three
+  before a person did.
+
+- **A nested git worktree cannot run any gate without a symlink**:
+  `bb.edn`'s `:paths ["kin/src" "../kin/src"]` cannot resolve the kin
+  repository from `.claude/worktrees/<name>`, and `BABASHKA_CLASSPATH`
+  does not help because `:paths` overrides it. The testing review created
+  `.claude/worktrees/kin -> ~/Projects/@3sln/kin` to work around it. If
+  worktrees are to be used routinely this wants a real answer. D565.
 
 - **The value layer and the shorthand layer read different spec levels**,
   and `animation-delay` is where it showed. `kin/scripts/valuegrammar.py`
