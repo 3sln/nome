@@ -928,7 +928,7 @@ func (d *Document) resolveCSSImages(res *resources.Resources) int {
 				at := sheet.RefAt(src, toks, t)
 				span := sheet.RefSpan(src, toks, t)
 				if span > 0 {
-					if im := d.imageAt(res, base, refText(src, toks, at, span)); im != nil {
+					if im := d.imageAt(res, base, refText(src, at, span)); im != nil {
 						d.cssImages[imgKey{el, prop, n}] = im
 						got++
 					}
@@ -1008,7 +1008,7 @@ func (d *Document) pickImageSet(src []byte, toks *port.Cells, at, end int32) (st
 		ta := port.CellsAt(types, k*imageset.IsStride()+imageset.IfTypeAt())
 		if ta >= 0 {
 			ts := port.CellsAt(types, k*imageset.IsStride()+imageset.IfTypeSpan())
-			if !readsType(string(src[ta : ta+ts])) {
+			if !readsType(refText(src, ta, ts)) {
 				continue
 			}
 		}
@@ -1032,7 +1032,7 @@ func (d *Document) pickImageSet(src []byte, toks *port.Cells, at, end int32) (st
 	if span <= 0 {
 		return "", 0, false
 	}
-	return string(src[u : u+span]), srcset.SsAt(out, k, srcset.SfValue()), true
+	return refText(src, u, span), srcset.SsAt(out, k, srcset.SfValue()), true
 }
 
 // imageAt fetches one reference and reads its header, once per resolved URL
@@ -1540,7 +1540,7 @@ func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base st
 		if span <= 0 {
 			continue
 		}
-		ref := refText(s.Src, s.Toks, at, span)
+		ref := refText(s.Src, at, span)
 		u, _, ok := res.ResolveAgainst(base, ref)
 		if !ok {
 			continue
@@ -1625,7 +1625,7 @@ func (d *Document) spliceImports(res *resources.Resources, at int,
 			}
 		}
 		start := sheet.RefAt(s.Src, s.Toks, t)
-		ref := refText(s.Src, s.Toks, start, span)
+		ref := refText(s.Src, start, span)
 		// A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own rule: an
 		// `@import` naming a sheet already in the chain this one was
 		// reached through is not performed. `a.css` importing itself is
@@ -1703,7 +1703,7 @@ func tokenText(src []byte, toks *port.Cells, from, to int32) string {
 // when it tokenises, so `url(a\.css)` refers to `a.css`; slicing the source
 // hands the backslash to the URL parser, which then percent-encodes it. See
 // D556.
-func refText(src []byte, toks *port.Cells, from, span int32) string {
+func refText(src []byte, from, span int32) string {
 	if span <= 0 {
 		return ""
 	}

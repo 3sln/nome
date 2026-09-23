@@ -752,6 +752,19 @@ func main() {
 		fmt.Sprintf("%d %d", mcalls,
 			pngOrJpeg(d, byID(d, "t"), "background-image")), "1 7")
 
+	// AND AN ESCAPE IN AN OPTION IS DECODED, which is the same rule
+	// D556 gave `@import` and a plain `url()`: `"a\\2e png"` names
+	// `a.png`. The option is a STRING here rather than a url token, so
+	// this is the other spelling of the same reference.
+	mcalls = 0
+	d = engM.Expand(`<html><head><style>` +
+		`p { background-image: image-set("a\2e png" 1x, "b.jpg" 2x) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engM)
+	check("a CSS escape in an `image-set()` option is decoded",
+		fmt.Sprintf("%d %d", mcalls,
+			pngOrJpeg(d, byID(d, "t"), "background-image")), "1 7")
+
 	// AND IT IS ONE LAYER, not one per option: `image-set(…), url(…)` is
 	// two images, and the second is the second.
 	d = engM.Expand(`<html><head><style>` +
