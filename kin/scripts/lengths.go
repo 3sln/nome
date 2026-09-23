@@ -330,6 +330,139 @@ func main() {
 			" -- and a mixture of sorts is a refusal\n")
 	}
 
+	// ------------------------ THE EVALUATOR'S STACK IS AN i64, which is
+	// SPEC 7.1 rule 2 and is what lets `sin(50rad)` be the sine of fifty
+	// radians. These rows are nome's own, transcribed, and they are here
+	// rather than in a vendored corpus because what they pin is a WIDTH:
+	// a corpus asks for answers, and the answers only differ once an
+	// intermediate has grown past an i32.
+	{
+		lctx := context(16*64, 100*64, 200*64, 100*64)
+		for _, r := range []struct {
+			src  string
+			kind int32
+			want int32
+			why  string
+		}{
+			// Fifty radians is 2864.79 degrees. At a million that is
+			// 2.86e9 and an i32 stops at 2.15e9, so this used to clamp
+			// at 1200 degrees and answer the sine of something else.
+			{"calc(1000deg * 5)", cssvalues.EvAngle(), 1200000000,
+				"an angle result still clamps to the degree limit"},
+			{"calc(100000px * 1000 * 1000)", cssvalues.EvLength(), 1200000000,
+				"and a length result to the pixel limit"},
+			// Dividing by a dimension: 10.9 inverts the right type and
+			// multiplies, so two of a sort cancel to a number.
+			{"calc(50rad / 50rad)", cssvalues.EvNumber(), 1000000,
+				"two of a sort cancel to the number one"},
+			{"calc(10px / 2px)", cssvalues.EvNumber(), 5000000,
+				"and a ratio of lengths is a plain five"},
+			// Rounding, half away from zero: 1.5 x 1.000001 is
+			// 1.5000015, which is a half exactly at a million.
+			{"calc(1.5 * 1.000001)", cssvalues.EvNumber(), 1500002,
+				"a product rounds half away from zero"},
+			// A remainder past nine million million cannot be scaled up
+			// inside an i64, so the divisor is scaled down instead. Take
+			// the guard away and 9.9e12 x 1e6 wraps NEGATIVE.
+			// A literal's whole part is capped by the reader, so ten
+			// million has to be built rather than written.
+			{"calc(1000 * 1000 * 9.9 / (1000 * 1000 * 10))",
+				cssvalues.EvNumber(), 990000,
+				"a division by ten million keeps its remainder"},
+			// The exits saturate rather than wrapping. A thousand times
+			// three is three thousand, which at a million is 3e9 and is
+			// not an i32 -- so the value layer's own ceiling shows here
+			// and is a saturation, not a wrap to minus one.
+			{"calc(1000 * 3)", cssvalues.EvNumber(), 2147483647,
+				"a number past an i32 at a million saturates"},
+			// And the guard on a product's whole part, which SPEC 7.1
+			// calls load-bearing whether or not removing it changes an
+			// answer: here it does, and the sign is how you can tell.
+			{"calc(1000 * 1000 * 1000 * 1000 * (2000 * 5))",
+				cssvalues.EvNumber(), 2147483647,
+				"and a product whose whole part would overflow an i64 does too"},
+			// THREE THOUSAND DEGREES IS SIN(120), and reaching it takes
+			// a multiplication: a dimension LITERAL is read into an i32
+			// cell of the math program, so `3000deg` is capped before
+			// `angle-of` ever sees it while `1000deg * 3` is not. The
+			// width this change bought is the EVALUATOR's, not the
+			// reader's -- see ROADMAP P2.11's `A large literal`.
+			{"calc(1px * sin(1000deg * 3))", cssvalues.EvLength(), 55,
+				"three thousand degrees is a hundred and twenty"},
+		} {
+			t, v, okr := resolve(r.src, lctx)
+			if !okr || t != r.kind || v != r.want {
+				note("i64-stack", r.src+" -- "+r.why,
+					show(r.kind, r.want), show(t, v))
+			} else {
+				pass++
+			}
+		}
+		// AND THE TWO WAYS INTO A SINE DO NOT QUITE AGREE, which 10.4
+		// says they should: a trigonometric function reads a NUMBER as
+		// radians and an ANGLE as itself, so `sin(50rad)` and `sin(50)`
+		// are the same value. nome answers -0.262512 and -0.261459, a
+		// thousandth apart, and the true sine of fifty radians is
+		// -0.2623749 -- so the ANGLE is the accurate one, at 1.4e-4,
+		// and the NUMBER is 9.2e-4 out, past `nome.mathfn`'s own 3.8e-4.
+		//
+		// THE CAUSE IS `mt-radian` AND NOT THIS FILE. A radian is
+		// 3666.93 sixty-fourths of a degree and `nome.mathfn` carries
+		// the integer 3667, which its own comment calls a fifth of a
+		// thousandth out; fifty radians accumulate three and a half
+		// sixty-fourths of that, and a sixty-fourth of a degree moves a
+		// sine by 2.7e-4. The angle path never multiplies by it -- a
+		// radian literal converts through 180/pi at a million instead.
+		// Both numbers are asserted so the gap cannot widen unnoticed.
+		// See ROADMAP P2.11.
+		{
+			for _, r := range []struct {
+				src  string
+				want int32
+			}{
+				{"sin(50rad)", -262512},
+				{"sin(50)", -261459},
+			} {
+				t, v, okr := resolve(r.src, lctx)
+				if !okr || t != cssvalues.EvNumber() || v != r.want {
+					note("i64-stack", r.src+" -- the two ways in differ",
+						show(cssvalues.EvNumber(), r.want), show(t, v))
+				} else {
+					pass++
+				}
+			}
+		}
+		// Within the angle path they agree exactly, which is the claim
+		// the width buys: ten turns past a right angle is a right angle.
+		for _, pair := range [][2]string{
+			{"calc(1px * sin(10turn + 45deg))", "calc(1px * sin(45deg))"},
+			{"calc(1px * cos(20turn))", "calc(1px * cos(0deg))"},
+		} {
+			at, av, aok := resolve(pair[0], lctx)
+			bt, bv, bok := resolve(pair[1], lctx)
+			if !aok || !bok || at != bt || av != bv {
+				note("i64-stack", pair[0]+" is "+pair[1],
+					show(bt, bv), show(at, av))
+			} else {
+				pass++
+			}
+		}
+		// AND A MIXTURE STILL DOES NOT DIVIDE. A sort here is a flat
+		// name and not a map of exponents, so `1px / 1deg` is a sort
+		// nome has no cell for.
+		for _, src := range []string{"calc(1px / 1deg)", "calc(1px * 1px)",
+			"calc(1deg / 1px)"} {
+			if _, _, okr := resolve(src, lctx); okr {
+				note("i64-stack", src, "a refusal", "a value")
+			} else {
+				pass++
+			}
+		}
+		fmt.Printf("  the evaluator's stack is an i64, so sin(50rad) is the" +
+			" sine of fifty radians -- and a sort still has no exponents," +
+			" so 1px / 1deg is a refusal\n")
+	}
+
 	total := pass + fail
 	fmt.Printf("  lengths: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

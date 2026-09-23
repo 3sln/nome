@@ -487,60 +487,51 @@ func clampDeg(v int32) int32 {
 	return v
 }
 
-func clampTo(v int32, bound int32) int32 {
-	if v < (0 - bound) {
-		return 0 - bound
+func AngleOf64(kind int32, v int32) int64 {
+	// One angle literal in DEGREES AT `one`, in the evaluator's
+	// width. §10.4 reads a trigonometric function's argument as an
+	// angle whatever unit it was written in, and `tg-sin` wraps a
+	// large one -- so what the conversion owes the sine is the WHOLE
+	// angle, and an i32 at a million cannot hold fifty radians.
+	//
+	// EACH UNIT USED TO CLAMP ITS INPUT BEFORE MULTIPLYING, and the
+	// bounds differed because the multipliers do: a turn is 360
+	// degrees so six turns was all an i32 held, and a radian is
+	// 180/pi so twelve of them was. In an i64 neither bound is
+	// needed -- a turn at a million times 360 is 3.6e8 and the
+	// largest number a stylesheet can write here is bounded by the
+	// reader -- so the only limit left is the stack's own.
+	//
+	// IT STILL DOES NOT WRAP, which is the difference from
+	// `angle-degrees`: `calc(2turn + 50deg)` is 770 degrees and a hue
+	// wraps it at the end, so wrapping here would turn two additions
+	// into a wrong answer rather than a large one.
+	if kind == LkDeg() {
+		return int64(v)
 	}
-	if v > bound {
-		return bound
+	if kind == LkGrad() {
+		return (int64(v) * int64(9)) / int64(10)
 	}
-	return v
-}
-
-func signedMulDiv(v int32, b int32, d int32) int32 {
-	// `mul-div` with a sign, which it cannot have: its split on the
-	// divisor is a statement about magnitudes.
-	if v < 0 {
-		return 0 - MulDiv(0-v, b, d)
+	if kind == LkTurn() {
+		return int64(v) * int64(360)
 	}
-	return MulDiv(v, b, d)
+	// ROUNDED HALF AWAY FROM ZERO, like every other division here,
+	// which the old long division did a digit at a time and an i64
+	// does in one: 9e15 is the largest numerator this can build and
+	// an i64 holds a thousand times that.
+	var d int64 = int64(3141593)
+	var n int64 = int64(v) * int64(180000000)
+	if n < int64(0) {
+		return v64Clamp((n - (d / int64(2))) / d)
+	}
+	return v64Clamp((n + (d / int64(2))) / d)
 }
 
 func AngleOf(kind int32, v int32) int32 {
-	// One angle literal in DEGREES AT `one`, clamped.
-	//
-	// EACH UNIT CLAMPS ITS INPUT BEFORE MULTIPLYING, and the bounds
-	// differ because the multipliers do: a turn is 360 degrees so six
-	// turns is all an i32 holds, and a radian is 180/pi so twelve of
-	// them is. `deg` needs no input bound at all, and `grad` needs
-	// none either because nine tenths is a shrink.
-	//
-	// IT DOES NOT WRAP, which is the difference from `angle-degrees`:
-	// `calc(2turn + 50deg)` is 770 degrees and a hue wraps it at the
-	// end, so wrapping here would turn two additions into a wrong
-	// answer rather than a large one.
-	if kind == LkDeg() {
-		return clampDeg(v)
-	}
-	if kind == LkGrad() {
-		return clampDeg(signedMulDiv(v, 9, 10))
-	}
-	if kind == LkTurn() {
-		return clampDeg(clampTo(v, 5900000) * 360)
-	}
-	var c int32 = clampTo(v, 11900000)
-	if c < 0 {
-		return 0 - radDeg(0-c)
-	}
-	return radDeg(c)
-}
-
-func radDeg(v int32) int32 {
-	// A NONNEGATIVE angle in radians at `one`, in degrees at `one`.
-	// The same long division `angle-degrees` does, and for the same
-	// reason: 180/pi has to be recovered a digit at a time.
-	var num int32 = v * 180
-	return clampDeg(((num / 3141593) * One()) + scaledQuot(num%3141593, 3141593))
+	// And the same literal as a VALUE, which is clamped to the
+	// degree range like any other -- this is the caller that is not
+	// inside a calculation.
+	return clampDeg(i64I32(AngleOf64(kind, v)))
 }
 
 func LengthPx(b []byte, at int32, span int32, rnum int32, rden int32) int32 {
@@ -2283,19 +2274,150 @@ func DivOne(a int32, b int32) int32 {
 	return sign * lu.LuClamp((q*One())+scaledQuot(aa%bb, bb))
 }
 
+func entCells() int32 {
+	return 3
+}
+
+func v64Split() int64 {
+	return int64(1000000000)
+}
+
+func v64Limit() int64 {
+	return int64(1000000000) * int64(1000000)
+}
+
+func v64Clamp(v int64) int64 {
+	if v > v64Limit() {
+		return v64Limit()
+	}
+	if v < (int64(0) - v64Limit()) {
+		return int64(0) - v64Limit()
+	}
+	return v
+}
+
+func i64I32(v int64) int32 {
+	// Saturating, and at 2147483647 in both directions rather than at
+	// the true floor -- an i32's most negative value is one a literal
+	// cannot spell in all four languages, and a symmetric range is
+	// one fewer thing for the four to disagree about.
+	if v > int64(2147483647) {
+		return 2147483647
+	}
+	if v < (int64(0) - int64(2147483647)) {
+		return 0 - 2147483647
+	}
+	return int32(v)
+}
+
 func stSort(stack *port.Cells, depth int32) int32 {
 	// The sort of the entry `depth` from the top, counting from one.
-	return port.CellsAt(stack, port.CellsLen(stack)-(depth*2))
+	return port.CellsAt(stack, port.CellsLen(stack)-(depth*entCells()))
+}
+
+func stV64(stack *port.Cells, depth int32) int64 {
+	var base int32 = port.CellsLen(stack) - (depth * entCells())
+	return (int64(port.CellsAt(stack, base+1)) * v64Split()) + int64(port.CellsAt(stack, base+2))
 }
 
 func stValue(stack *port.Cells, depth int32) int32 {
-	return port.CellsAt(stack, (port.CellsLen(stack)-(depth*2))+1)
+	// The same entry NARROWED, for the callers that are about to hand
+	// it to `nome.mathfn` -- whose scales are i32 by construction, so
+	// the narrowing is the crossing and not a loss this file chose.
+	return i64I32(stV64(stack, depth))
+}
+
+func push64(stack *port.Cells, sort int32, v int64) int32 {
+	var c int64 = v64Clamp(v)
+	port.CellsPush(stack, sort)
+	port.CellsPush(stack, int32(c/v64Split()))
+	port.CellsPush(stack, int32(c%v64Split()))
+	return 0
 }
 
 func pushEntry(stack *port.Cells, sort int32, v int32) int32 {
-	port.CellsPush(stack, sort)
-	port.CellsPush(stack, v)
-	return 0
+	return push64(stack, sort, int64(v))
+}
+
+func mul64(a int64, b int64) int64 {
+	// `a * b / one` in an i64, rounded half away from zero and
+	// saturating at the stack's limit -- `mul-one` one width up.
+	//
+	// BOTH OPERANDS SPLIT AT A MILLION, which is `mul-one`'s own
+	// argument made again at the wider type: `a*b/one` is
+	// `ah*bh*one + ah*bl + al*bh + al*bl/one`, and with `a` and `b`
+	// inside the stack's limit every partial is at most 1e15 while
+	// an i64 holds 9.2e18. `ah*bh` is the answer's whole part, so
+	// that is the one that has to be TESTED rather than trusted.
+	var x int64 = a
+	var y int64 = b
+	var sign int64 = int64(1)
+	if x < int64(0) {
+		x = int64(0) - x
+		sign = int64(0) - sign
+	}
+	if y < int64(0) {
+		y = int64(0) - y
+		sign = int64(0) - sign
+	}
+	var m int64 = int64(One())
+	var ah int64 = x / m
+	var al int64 = x % m
+	var bh int64 = y / m
+	var bl int64 = y % m
+	var hh int64 = ah * bh
+	if hh > (v64Limit() / m) {
+		return sign * v64Limit()
+	}
+	var lo int64 = (al * bl) + (m / int64(2))
+	return sign * v64Clamp((hh*m)+((ah*bl)+((al*bh)+(lo/m))))
+}
+
+func div64(a int64, b int64) int64 {
+	// `a / b` where `b` is a number at `one`: the same scale in and
+	// out, saturating -- `div-one` one width up, and the whole part
+	// and the fraction are still separate divisions for the reason
+	// given there.
+	//
+	// AND A REMAINDER PAST NINE MILLION MILLION CANNOT BE SCALED UP,
+	// so past that the divisor is scaled DOWN instead. The two are
+	// the same quotient; the second keeps the numerator inside an
+	// i64 and costs one part in nine million million.
+	var x int64 = a
+	var y int64 = b
+	var sign int64 = int64(1)
+	if x < int64(0) {
+		x = int64(0) - x
+		sign = int64(0) - sign
+	}
+	if y < int64(0) {
+		y = int64(0) - y
+		sign = int64(0) - sign
+	}
+	if y == int64(0) {
+		return int64(0)
+	}
+	var m int64 = int64(One())
+	var q int64 = x / y
+	var r int64 = x % y
+	if q > (v64Limit() / m) {
+		return sign * v64Limit()
+	}
+	if r <= int64(9000000000000) {
+		return sign * v64Clamp((q*m)+((r*m)/y))
+	}
+	return sign * v64Clamp((q*m)+(r/(y/m)))
+}
+
+func floorMul64(a int64, m int64) int64 {
+	// The largest multiple of `m` that is not above `a`, for `m > 0`,
+	// which is `floor-mul` one width up and truncates toward zero in
+	// all four languages for the same reason.
+	var q int64 = a / m
+	if (a % m) < int64(0) {
+		q -= int64(1)
+	}
+	return q * m
 }
 
 func evalTimes(stack *port.Cells) int32 {
@@ -2304,19 +2426,19 @@ func evalTimes(stack *port.Cells) int32 {
 	// decides nothing else, since both orders mean the same product.
 	var ta int32 = stSort(stack, 2)
 	var tb int32 = stSort(stack, 1)
-	var va int32 = stValue(stack, 2)
-	var vb int32 = stValue(stack, 1)
-	popCells(stack, 4)
+	var va int64 = stV64(stack, 2)
+	var vb int64 = stV64(stack, 1)
+	popCells(stack, 2*entCells())
 	if ta == EvNumber() {
 		if tb == EvNumber() {
-			pushEntry(stack, EvNumber(), mulOneSigned(va, vb))
+			push64(stack, EvNumber(), mul64(va, vb))
 			return 1
 		}
-		pushEntry(stack, tb, clampSort(tb, mulOneSigned(vb, va)))
+		push64(stack, tb, mul64(vb, va))
 		return 1
 	}
 	if tb == EvNumber() {
-		pushEntry(stack, ta, clampSort(ta, mulOneSigned(va, vb)))
+		push64(stack, ta, mul64(va, vb))
 		return 1
 	}
 	return 0
@@ -2324,6 +2446,15 @@ func evalTimes(stack *port.Cells) int32 {
 
 func clampSort(sort int32, v int32) int32 {
 	// A length is clamped to the pixel range and nothing else is.
+	//
+	// THIS IS THE EXIT AND NOT A STEP. It used to run after every
+	// multiplication and every sum, which made a calculation's
+	// INTERMEDIATE answer a value -- and an intermediate is not one
+	// yet. `sin(l * (50rad / 50))` is the row that says so: fifty
+	// radians is 2864.79 degrees, the sine wants all of it, and
+	// clamping the product at 1200 degrees answered the sine of a
+	// different angle. §10.11 checks a range against the target
+	// context; the target context is where the value comes out.
 	//
 	// A PERCENTAGE HAS NO PIXEL RANGE TO BE CLAMPED INTO -- it is not
 	// a length until something says what it is a percentage of -- so
@@ -2339,20 +2470,39 @@ func clampSort(sort int32, v int32) int32 {
 }
 
 func evalOver(stack *port.Cells) int32 {
-	// Division. The RIGHT side must be a number, and zero is not one:
-	// CSS Values calls division by zero invalid rather than infinite.
+	// Division, and ZERO IS NEVER A DIVISOR: CSS Values calls
+	// division by zero invalid rather than infinite.
+	//
+	// TWO CASES, AND THE SECOND IS A CANCELLATION. §10.9 says a `/`
+	// sub-expression INVERTS the right type and multiplies, and adds
+	// a note that earlier versions restricted division to a number
+	// and that `this version now relaxes those restrictions`. So
+	// dividing by a dimension is legal, and `50rad / 50rad` is the
+	// number one.
+	//
+	// WHAT IS STILL REFUSED IS WHAT THIS FILE CANNOT SPELL. A sort
+	// here is a flat name and not a map of exponents, so `1px / 1s`
+	// would be a sort nome has no cell for -- and neither would
+	// `1px * 1px`, which is why multiplication keeps its own rule
+	// too. The case that DOES fit is the one where the exponents
+	// cancel, which is both sides being the same sort, and it is
+	// the case a stylesheet actually writes: a ratio.
 	var tb int32 = stSort(stack, 1)
-	var vb int32 = stValue(stack, 1)
+	var vb int64 = stV64(stack, 1)
 	var ta int32 = stSort(stack, 2)
-	var va int32 = stValue(stack, 2)
-	popCells(stack, 4)
+	var va int64 = stV64(stack, 2)
+	popCells(stack, 2*entCells())
+	if vb == int64(0) {
+		return 0
+	}
 	if tb != EvNumber() {
-		return 0
+		if ta != tb {
+			return 0
+		}
+		push64(stack, EvNumber(), div64(va, vb))
+		return 1
 	}
-	if vb == 0 {
-		return 0
-	}
-	pushEntry(stack, ta, DivOne(va, vb))
+	push64(stack, ta, div64(va, vb))
 	return 1
 }
 
@@ -2361,13 +2511,13 @@ func evalSum(stack *port.Cells, sign int32) int32 {
 	// same sort and nothing else.
 	var ta int32 = stSort(stack, 2)
 	var tb int32 = stSort(stack, 1)
-	var va int32 = stValue(stack, 2)
-	var vb int32 = stValue(stack, 1)
-	popCells(stack, 4)
+	var va int64 = stV64(stack, 2)
+	var vb int64 = stV64(stack, 1)
+	popCells(stack, 2*entCells())
 	if ta != tb {
 		return 0
 	}
-	pushEntry(stack, ta, clampSort(ta, va+(sign*vb)))
+	push64(stack, ta, va+(int64(sign)*vb))
 	return 1
 }
 
@@ -2378,17 +2528,17 @@ func evalPick(stack *port.Cells, argc int32, biggest int32) int32 {
 	if argc < 1 {
 		return 0
 	}
-	if port.CellsLen(stack) < (argc * 2) {
+	if port.CellsLen(stack) < (argc * entCells()) {
 		return 0
 	}
 	var sort int32 = stSort(stack, 1)
-	var best int32 = stValue(stack, 1)
+	var best int64 = stV64(stack, 1)
 	var k int32 = 2
 	for k <= argc {
 		if stSort(stack, k) != sort {
 			return 0
 		}
-		var v int32 = stValue(stack, k)
+		var v int64 = stV64(stack, k)
 		if biggest == 1 {
 			if v > best {
 				best = v
@@ -2400,8 +2550,8 @@ func evalPick(stack *port.Cells, argc int32, biggest int32) int32 {
 		}
 		k += 1
 	}
-	popCells(stack, argc*2)
-	pushEntry(stack, sort, best)
+	popCells(stack, argc*entCells())
+	push64(stack, sort, best)
 	return 1
 }
 
@@ -2410,10 +2560,10 @@ func evalClamp(stack *port.Cells) int32 {
 	// those words -- so a smaller maximum than minimum answers the
 	// minimum, which is not what a reading of `clamp` would guess.
 	var t int32 = stSort(stack, 3)
-	var lo int32 = stValue(stack, 3)
-	var v int32 = stValue(stack, 2)
-	var hi int32 = stValue(stack, 1)
-	var r int32 = v
+	var lo int64 = stV64(stack, 3)
+	var v int64 = stV64(stack, 2)
+	var hi int64 = stV64(stack, 1)
+	var r int64 = v
 	if stSort(stack, 2) != t {
 		return 0
 	}
@@ -2426,8 +2576,8 @@ func evalClamp(stack *port.Cells) int32 {
 	if r < lo {
 		r = lo
 	}
-	popCells(stack, 6)
-	pushEntry(stack, t, r)
+	popCells(stack, 3*entCells())
+	push64(stack, t, r)
 	return 1
 }
 
@@ -2469,14 +2619,14 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 						pushEntry(stack, EvLength(), ResolveDim(ctx, kind, v))
 					}
 				} else if IsAngle(kind) == 1 {
-					pushEntry(stack, EvAngle(), AngleOf(kind, v))
+					push64(stack, EvAngle(), AngleOf64(kind, v))
 				} else {
 					pushEntry(stack, EvLength(), ResolveDim(ctx, kind, v))
 				}
 			}
 			j += 3
 		} else {
-			if port.CellsLen(stack) < 2 {
+			if port.CellsLen(stack) < entCells() {
 				return EvInvalid()
 			}
 			if op == PgAdd() {
@@ -2500,7 +2650,7 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 				}
 			}
 			if op == PgClamp() {
-				if port.CellsLen(stack) < 6 {
+				if port.CellsLen(stack) < (3 * entCells()) {
 					return EvInvalid()
 				}
 				if evalClamp(stack) == 0 {
@@ -2508,7 +2658,7 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 				}
 			}
 			if isRound(op) == 1 {
-				if port.CellsLen(stack) < 4 {
+				if port.CellsLen(stack) < (2 * entCells()) {
 					return EvInvalid()
 				}
 				if evalRound(stack, op) == 0 {
@@ -2516,7 +2666,7 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 				}
 			}
 			if op == PgMod() {
-				if port.CellsLen(stack) < 4 {
+				if port.CellsLen(stack) < (2 * entCells()) {
 					return EvInvalid()
 				}
 				if evalModrem(stack, 1) == 0 {
@@ -2524,7 +2674,7 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 				}
 			}
 			if op == PgRem() {
-				if port.CellsLen(stack) < 4 {
+				if port.CellsLen(stack) < (2 * entCells()) {
 					return EvInvalid()
 				}
 				if evalModrem(stack, 0) == 0 {
@@ -2619,7 +2769,7 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 			j += 1
 		}
 	}
-	if port.CellsLen(stack) != 2 {
+	if port.CellsLen(stack) != entCells() {
 		return EvInvalid()
 	}
 	return port.CellsAt(stack, 0)
@@ -2836,8 +2986,11 @@ func AbsFontSize(b []byte, toks *port.Cells, from int32, to int32, parent int32,
 }
 
 func MathValue(stack *port.Cells) int32 {
-	// The answer a successful `eval-math` left behind.
-	return port.CellsAt(stack, 1)
+	// The answer a successful `eval-math` left behind, NARROWED AND
+	// CLAMPED TO ITS SORT -- which is the one place a calculation's
+	// result becomes a value, and therefore the one place §10.11's
+	// range check belongs.
+	return clampSort(port.CellsAt(stack, 0), i64I32((int64(port.CellsAt(stack, 1))*v64Split())+int64(port.CellsAt(stack, 2))))
 }
 
 func CtxProbe(ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, b []byte, toks *port.Cells) int32 {
@@ -2929,20 +3082,6 @@ func takeStrategy(b []byte, toks *port.Cells, ops *port.Cells, i int32, n int32)
 	return past + 3
 }
 
-func floorMul(a int32, m int32) int32 {
-	// The largest multiple of `m` that is not above `a`, for `m > 0`.
-	//
-	// ALL FOUR LANGUAGES TRUNCATE TOWARD ZERO, so a negative `a`
-	// needs the quotient pushed down by one -- which is the whole
-	// difference between `mod` and `rem` further down, made once
-	// here.
-	var q int32 = a / m
-	if (a % m) < 0 {
-		q -= 1
-	}
-	return q * m
-}
-
 func evalRound(stack *port.Cells, op int32) int32 {
 	// `round(strategy, A, B)` answers the multiple of B the strategy
 	// picks. Ties go UP -- toward positive infinity, not away from
@@ -2950,45 +3089,45 @@ func evalRound(stack *port.Cells, op int32) int32 {
 	// 1px)` against a 75px basis is 8px rather than 7px.
 	var ta int32 = stSort(stack, 2)
 	var tb int32 = stSort(stack, 1)
-	var a int32 = stValue(stack, 2)
-	var b int32 = stValue(stack, 1)
-	popCells(stack, 4)
+	var a int64 = stV64(stack, 2)
+	var b int64 = stV64(stack, 1)
+	popCells(stack, 2*entCells())
 	if ta != tb {
 		return 0
 	}
-	if b == 0 {
+	if b == int64(0) {
 		return 0
 	}
-	var m int32 = b
-	if m < 0 {
-		m = 0 - m
+	var m int64 = b
+	if m < int64(0) {
+		m = int64(0) - m
 	}
-	var low int32 = floorMul(a, m)
-	var high int32 = low + m
+	var low int64 = floorMul64(a, m)
+	var high int64 = low + m
 	if low == a {
 		high = a
 	}
 	if op == PgRoundDown() {
-		pushEntry(stack, ta, low)
+		push64(stack, ta, low)
 		return 1
 	}
 	if op == PgRoundUp() {
-		pushEntry(stack, ta, high)
+		push64(stack, ta, high)
 		return 1
 	}
 	if op == PgRoundZero() {
-		if a < 0 {
-			pushEntry(stack, ta, high)
+		if a < int64(0) {
+			push64(stack, ta, high)
 			return 1
 		}
-		pushEntry(stack, ta, low)
+		push64(stack, ta, low)
 		return 1
 	}
 	if (a - low) < (high - a) {
-		pushEntry(stack, ta, low)
+		push64(stack, ta, low)
 		return 1
 	}
-	pushEntry(stack, ta, high)
+	push64(stack, ta, high)
 	return 1
 }
 
@@ -2998,33 +3137,33 @@ func evalModrem(stack *port.Cells, floored int32) int32 {
 	// 5)` is 2 and `rem(-18, 5)` is -3.
 	var ta int32 = stSort(stack, 2)
 	var tb int32 = stSort(stack, 1)
-	var a int32 = stValue(stack, 2)
-	var b int32 = stValue(stack, 1)
-	popCells(stack, 4)
+	var a int64 = stV64(stack, 2)
+	var b int64 = stV64(stack, 1)
+	popCells(stack, 2*entCells())
 	if ta != tb {
 		return 0
 	}
-	if b == 0 {
+	if b == int64(0) {
 		return 0
 	}
 	if floored == 0 {
-		pushEntry(stack, ta, a%b)
+		push64(stack, ta, a%b)
 		return 1
 	}
-	var m int32 = b
-	if m < 0 {
-		m = 0 - m
+	var m int64 = b
+	if m < int64(0) {
+		m = int64(0) - m
 	}
-	var r int32 = a - floorMul(a, m)
-	if b < 0 {
-		if r == 0 {
-			pushEntry(stack, ta, 0)
+	var r int64 = a - floorMul64(a, m)
+	if b < int64(0) {
+		if r == int64(0) {
+			push64(stack, ta, int64(0))
 			return 1
 		}
-		pushEntry(stack, ta, r-m)
+		push64(stack, ta, r-m)
 		return 1
 	}
-	pushEntry(stack, ta, r)
+	push64(stack, ta, r)
 	return 1
 }
 
@@ -3053,6 +3192,20 @@ func mfDegDown(v int32) int32 {
 	return mixRat(int64(v), int64(64), int64(One()))
 }
 
+func mfDegDown64(v int64) int32 {
+	// The same crossing from the STACK's width, which is where a
+	// large rotation survives: 2864.79 degrees does not fit an i32
+	// at a million and is 183,346 sixty-fourths of a degree, which
+	// fits with room to spare. `tg-sin` wraps it from there, and
+	// says in its own comment that it is the only place that does.
+	var m int64 = int64(One())
+	var n int64 = v * int64(64)
+	if n < int64(0) {
+		return i64I32((n - (m / int64(2))) / m)
+	}
+	return i64I32((n + (m / int64(2))) / m)
+}
+
 func mfDegUp(v int32) int32 {
 	// And back.
 	return mixRat(int64(v), int64(One()), int64(64))
@@ -3065,20 +3218,20 @@ func evalTrig(stack *port.Cells, op int32) int32 {
 	// `sin(45deg)`, `sin(.125turn)` and `sin(3.14159 / 4)` are one
 	// value. That is the only place in this file where a SORT
 	// chooses a conversion rather than a result.
-	if port.CellsLen(stack) < 2 {
+	if port.CellsLen(stack) < entCells() {
 		return 0
 	}
 	var t int32 = stSort(stack, 1)
-	var v int32 = stValue(stack, 1)
-	popCells(stack, 2)
+	var v int64 = stV64(stack, 1)
+	popCells(stack, entCells())
 	var rad int32 = 0
 	if t == EvAngle() {
-		rad = mathfn.MtToRadians(mfDegDown(v))
+		rad = mathfn.MtToRadians(mfDegDown64(v))
 	} else {
 		if t != EvNumber() {
 			return 0
 		}
-		rad = mfDown(v)
+		rad = mfDown(i64I32(v))
 	}
 	if op == PgSin() {
 		pushEntry(stack, EvNumber(), mfUp(mathfn.MtSin(rad)))
@@ -3106,12 +3259,12 @@ func evalArc(stack *port.Cells, op int32) int32 {
 	// the wrong answer to the declaration -- so the validity is
 	// decided here, where the value is parsed, and the two
 	// questions stay apart.
-	if port.CellsLen(stack) < 2 {
+	if port.CellsLen(stack) < entCells() {
 		return 0
 	}
 	var t int32 = stSort(stack, 1)
 	var v int32 = stValue(stack, 1)
-	popCells(stack, 2)
+	popCells(stack, entCells())
 	if t != EvNumber() {
 		return 0
 	}
@@ -3149,14 +3302,14 @@ func evalTwo(stack *port.Cells, op int32) int32 {
 	// two are, only how they compare -- so its arguments go
 	// through in whatever scale they arrived in, and §10.5's
 	// `atan2(1px, 1px)` is a quarter of a right angle exactly.
-	if port.CellsLen(stack) < 4 {
+	if port.CellsLen(stack) < (2 * entCells()) {
 		return 0
 	}
 	var ta int32 = stSort(stack, 2)
 	var tb int32 = stSort(stack, 1)
 	var va int32 = stValue(stack, 2)
 	var vb int32 = stValue(stack, 1)
-	popCells(stack, 4)
+	popCells(stack, 2*entCells())
 	// AND THE TWO SORTS MUST MATCH, which is the same rule
 	// `hypot()` keeps: a ratio of a length to a number is not
 	// an angle.
@@ -3190,12 +3343,12 @@ func evalTwo(stack *port.Cells, op int32) int32 {
 
 func evalOne(stack *port.Cells, op int32) int32 {
 	// `sqrt()`, `exp()` and the one-argument `log()`.
-	if port.CellsLen(stack) < 2 {
+	if port.CellsLen(stack) < entCells() {
 		return 0
 	}
 	var t int32 = stSort(stack, 1)
 	var v int32 = stValue(stack, 1)
-	popCells(stack, 2)
+	popCells(stack, entCells())
 	if t != EvNumber() {
 		return 0
 	}
@@ -3247,7 +3400,7 @@ func evalHypot(stack *port.Cells, argc int32) int32 {
 	if argc < 1 {
 		return 0
 	}
-	if port.CellsLen(stack) < (2 * argc) {
+	if port.CellsLen(stack) < (argc * entCells()) {
 		return 0
 	}
 	var sort int32 = stSort(stack, argc)
@@ -3260,8 +3413,8 @@ func evalHypot(stack *port.Cells, argc int32) int32 {
 		acc = mathfn.MtHypotAdd(acc, stValue(stack, argc-i))
 		i += 1
 	}
-	popCells(stack, 2*argc)
-	pushEntry(stack, sort, clampSort(sort, mathfn.MtHypotRoot(acc)))
+	popCells(stack, argc*entCells())
+	pushEntry(stack, sort, mathfn.MtHypotRoot(acc))
 	return 1
 }
 
@@ -3274,14 +3427,14 @@ func evalLog(stack *port.Cells, argc int32) int32 {
 	if argc != 2 {
 		return 0
 	}
-	if port.CellsLen(stack) < 4 {
+	if port.CellsLen(stack) < (2 * entCells()) {
 		return 0
 	}
 	var ta int32 = stSort(stack, 2)
 	var tb int32 = stSort(stack, 1)
 	var va int32 = stValue(stack, 2)
 	var vb int32 = stValue(stack, 1)
-	popCells(stack, 4)
+	popCells(stack, 2*entCells())
 	if ta != EvNumber() {
 		return 0
 	}
@@ -3309,21 +3462,21 @@ func evalUnary(stack *port.Cells, op int32) int32 {
 	// whatever it was given, which is what makes `1 / sign(x)` the
 	// corpus's way of asking which zero a zero is.
 	var t int32 = stSort(stack, 1)
-	var v int32 = stValue(stack, 1)
-	popCells(stack, 2)
+	var v int64 = stV64(stack, 1)
+	popCells(stack, entCells())
 	if op == PgAbs() {
-		if v < 0 {
-			pushEntry(stack, t, 0-v)
+		if v < int64(0) {
+			push64(stack, t, int64(0)-v)
 			return 1
 		}
-		pushEntry(stack, t, v)
+		push64(stack, t, v)
 		return 1
 	}
-	if v > 0 {
+	if v > int64(0) {
 		pushEntry(stack, EvNumber(), One())
 		return 1
 	}
-	if v < 0 {
+	if v < int64(0) {
 		pushEntry(stack, EvNumber(), 0-One())
 		return 1
 	}

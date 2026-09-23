@@ -65,3 +65,67 @@ Nearly everything else in that directory asserts through `getComputedStyle`,
 which needs the cascade and a layout — neither of which exists yet. Those tests
 become available as evidence at P2.17, not before, and vendoring them now would
 mean vendoring a corpus that could only be excluded.
+
+## The evaluator's stack is an i64, and these rows are nome's own
+
+Transcribed, not extracted: the five vendored files ask for answers, and what
+these rows pin is a **width**. Answers only diverge once an intermediate has
+grown past an `i32`, and no WPT file is written to make one.
+
+`sin(l * (50rad / 50))` is the sine of fifty radians. Fifty radians is 2864.79
+degrees, an angle is carried in degrees at a million, and 2.86e9 is not an
+`i32` — so the product used to clamp at 1200 degrees and the sine answered a
+different angle. SPEC §7.1 rule 2 already said where the narrowing belongs:
+
+> Every intermediate that can exceed an `i32` is taken in an `i64`, and the
+> module says where.
+
+So a stack entry is three cells now — the sort, and the value split across two
+— and the clamp runs **once**, where the answer is read off. That is CSS's own
+division of labour and not an optimisation: §10.11 checks a range against the
+*target context*, not against every step on the way to it.
+
+### What each row is holding up
+
+* **`calc(1000deg * 5)` is 1200 degrees and `calc(100000px * 1000 * 1000)` is
+  the pixel limit** — the exit still clamps, and clamps *by sort*.
+* **`calc(50rad / 50rad)` is one** and `calc(10px / 2px)` is five. §10.9 says
+  a `/` inverts the right type and multiplies, and notes that earlier versions
+  restricted division to a number and that *this version now relaxes those
+  restrictions*. What nome takes is the **cancelling** case — both sides the
+  same sort — because a sort here is a flat name and not a map of exponents.
+  `1px / 1deg` and `1px * 1px` are sorts nome has no cell for, and the three
+  refusal rows say so.
+* **`calc(1.5 * 1.000001)` is 1.500002**, which is a half exactly at a
+  million: the widened multiply rounds half away from zero like everything
+  else.
+* **`calc(1000 * 1000 * 9.9 / (1000 * 1000 * 10))` is 0.99.** A remainder past
+  nine million million cannot be scaled up inside an `i64`, so the divisor is
+  scaled down instead. Take that guard away and 9.9e12 × a million wraps
+  **negative** — the shape SPEC §7.1 warns no identity gate can catch, because
+  four arms wrap alike. Here the sign is visible.
+* **Two saturations.** `calc(1000 * 3)` is three thousand, which at a million
+  is 3e9 and is not an `i32`, so the exit saturates rather than wrapping to
+  minus one. And `calc(1000 * 1000 * 1000 * 1000 * (2000 * 5))` reaches the
+  guard on a product's *whole part*: `ah*bh` is the answer's whole part, and a
+  mutation that trusts it flips the sign instead of enlarging the number.
+* **Ten turns past a right angle is a right angle**, exactly, and twenty turns
+  is nothing.
+
+### Two things the width did not fix, both asserted
+
+**A large literal is still capped.** A dimension's value is read into an `i32`
+cell of the math *program*, so `3000deg` is capped before the angle conversion
+sees it while `1000deg * 3` is not, and the two spellings of one angle answer
+differently. The row asserts the spelling that works and names the other.
+
+**`sin(50rad)` and `sin(50)` differ by a thousandth**, which §10.4 says they
+should not — it reads a number as radians and an angle as itself, so the two
+are one value. nome answers −0.262512 and −0.261459, and the true sine is
+−0.2623749: the **angle** path is 1.4e−4 out and the **number** path 9.2e−4,
+past `nome.mathfn`'s own measured 3.8e−4. The cause is `mt-radian`, which is
+the integer 3667 where a radian is 3666.93 sixty-fourths of a degree — its own
+comment calls it a fifth of a thousandth out, and fifty radians accumulate
+three and a half of them. Both numbers are asserted so the gap cannot widen
+unnoticed. See ROADMAP P2.11.
+

@@ -325,21 +325,3 @@
 "color(from color(xyz 7 -20.5 100) xyz calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))"
 "color(from color(xyz-d50 7 -20.5 100) xyz-d50 calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))"
 "color(from color(xyz-d65 7 -20.5 100) xyz-d65 calc(x * 100%) calc(y * 100%) calc(z * 100%) / calc(alpha * 100%))"
-
-# --- fifty radians, which is two thousand eight hundred degrees ----------
-#
-# TWO ROWS, and they reach a limit this roadmap already has open:
-# **P2.11's `A large rotation`**, which says the math layer's angle range is
-# about plus or minus 1200 degrees. `sin(l * (50rad / 50))` is `sin(50rad)`,
-# and fifty radians is 2864.79 degrees -- so the multiplication clamps at
-# 1200 before the sine ever sees it, and `sin(1200deg)` is not `sin(50rad)`.
-#
-# AN ANGLE IS CARRIED IN DEGREES AT A MILLION, which is why: 2864.79 degrees
-# is 2.86e9 and an i32 stops at 2.15e9. The other ten rows of this family
-# pass, because `sin(50)` -- fifty as a NUMBER, read as radians by §10.4 --
-# crosses to `nome.mathfn` as a number and never becomes an angle at all.
-#
-# So this is the angle SCALE and not the trigonometry, and the item that
-# owns it is the one that has owned it since the angle sort arrived.
-"hsl(from hsl(50 50 50) h s calc((sin(l * (50rad / 50)) + 1) * 50))"
-"hsl(from hsl(50 50 50) h s calc((sin(l * (50rad / (50deg * (180 / pi)))) + 1) * 50))"

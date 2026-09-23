@@ -431,57 +431,50 @@ public final class Cssvalues {
         }
         return v;
     }
-    public static int clampTo(int v, int bound) {
-        if (v < (0 - bound)) {
-            return 0 - bound;
-        }
-        if (v > bound) {
-            return bound;
-        }
-        return v;
-    }
-    public static int signedMulDiv(int v, int b, int d) {
-        // `mul-div` with a sign, which it cannot have: its split on the
-        // divisor is a statement about magnitudes.
-        if (v < 0) {
-            return 0 - mulDiv(0 - v, b, d);
-        }
-        return mulDiv(v, b, d);
-    }
-    public static int angleOf(int kind, int v) {
-        // One angle literal in DEGREES AT `one`, clamped.
+    public static long angleOf64(int kind, int v) {
+        // One angle literal in DEGREES AT `one`, in the evaluator's
+        // width. §10.4 reads a trigonometric function's argument as an
+        // angle whatever unit it was written in, and `tg-sin` wraps a
+        // large one -- so what the conversion owes the sine is the WHOLE
+        // angle, and an i32 at a million cannot hold fifty radians.
         // 
-        // EACH UNIT CLAMPS ITS INPUT BEFORE MULTIPLYING, and the bounds
-        // differ because the multipliers do: a turn is 360 degrees so six
-        // turns is all an i32 holds, and a radian is 180/pi so twelve of
-        // them is. `deg` needs no input bound at all, and `grad` needs
-        // none either because nine tenths is a shrink.
+        // EACH UNIT USED TO CLAMP ITS INPUT BEFORE MULTIPLYING, and the
+        // bounds differed because the multipliers do: a turn is 360
+        // degrees so six turns was all an i32 held, and a radian is
+        // 180/pi so twelve of them was. In an i64 neither bound is
+        // needed -- a turn at a million times 360 is 3.6e8 and the
+        // largest number a stylesheet can write here is bounded by the
+        // reader -- so the only limit left is the stack's own.
         // 
-        // IT DOES NOT WRAP, which is the difference from `angle-degrees`:
-        // `calc(2turn + 50deg)` is 770 degrees and a hue wraps it at the
-        // end, so wrapping here would turn two additions into a wrong
-        // answer rather than a large one.
+        // IT STILL DOES NOT WRAP, which is the difference from
+        // `angle-degrees`: `calc(2turn + 50deg)` is 770 degrees and a hue
+        // wraps it at the end, so wrapping here would turn two additions
+        // into a wrong answer rather than a large one.
         if (kind == lkDeg()) {
-            return clampDeg(v);
+            return (long) v;
         }
         if (kind == lkGrad()) {
-            return clampDeg(signedMulDiv(v, 9, 10));
+            return (((long) v) * ((long) 9)) / ((long) 10);
         }
         if (kind == lkTurn()) {
-            return clampDeg(clampTo(v, 5900000) * 360);
+            return ((long) v) * ((long) 360);
         }
-        int c = clampTo(v, 11900000);
-        if (c < 0) {
-            return 0 - radDeg(0 - c);
+        // ROUNDED HALF AWAY FROM ZERO, like every other division here,
+        // which the old long division did a digit at a time and an i64
+        // does in one: 9e15 is the largest numerator this can build and
+        // an i64 holds a thousand times that.
+        long d = (long) 3141593;
+        long n = ((long) v) * ((long) 180000000);
+        if (n < ((long) 0)) {
+            return v64Clamp((n - (d / ((long) 2))) / d);
         }
-        return radDeg(c);
+        return v64Clamp((n + (d / ((long) 2))) / d);
     }
-    public static int radDeg(int v) {
-        // A NONNEGATIVE angle in radians at `one`, in degrees at `one`.
-        // The same long division `angle-degrees` does, and for the same
-        // reason: 180/pi has to be recovered a digit at a time.
-        int num = v * 180;
-        return clampDeg(((num / 3141593) * one()) + scaledQuot(num % 3141593, 3141593));
+    public static int angleOf(int kind, int v) {
+        // And the same literal as a VALUE, which is clamped to the
+        // degree range like any other -- this is the caller that is not
+        // inside a calculation.
+        return clampDeg(i64I32(angleOf64(kind, v)));
     }
     public static int lengthPx(byte[] b, int at, int span, int rnum, int rden) {
         // A CSS number in 1/64 of a pixel, given how many pixels its unit
@@ -2103,17 +2096,138 @@ public final class Cssvalues {
         }
         return sign * Lu.luClamp((q * one()) + scaledQuot(aa % bb, bb));
     }
+    public static int entCells() {
+        return 3;
+    }
+    public static long v64Split() {
+        return (long) 1000000000;
+    }
+    public static long v64Limit() {
+        return ((long) 1000000000) * ((long) 1000000);
+    }
+    public static long v64Clamp(long v) {
+        if (v > v64Limit()) {
+            return v64Limit();
+        }
+        if (v < (((long) 0) - v64Limit())) {
+            return ((long) 0) - v64Limit();
+        }
+        return v;
+    }
+    public static int i64I32(long v) {
+        // Saturating, and at 2147483647 in both directions rather than at
+        // the true floor -- an i32's most negative value is one a literal
+        // cannot spell in all four languages, and a symmetric range is
+        // one fewer thing for the four to disagree about.
+        if (v > ((long) 2147483647)) {
+            return 2147483647;
+        }
+        if (v < (((long) 0) - ((long) 2147483647))) {
+            return 0 - 2147483647;
+        }
+        return (int) v;
+    }
     public static int stSort(nome.Port.Cells stack, int depth) {
         // The sort of the entry `depth` from the top, counting from one.
-        return nome.Port.cellsAt(stack, nome.Port.cellsLen(stack) - (depth * 2));
+        return nome.Port.cellsAt(stack, nome.Port.cellsLen(stack) - (depth * entCells()));
+    }
+    public static long stV64(nome.Port.Cells stack, int depth) {
+        int base = nome.Port.cellsLen(stack) - (depth * entCells());
+        return (((long) nome.Port.cellsAt(stack, base + 1)) * v64Split()) + ((long) nome.Port.cellsAt(stack, base + 2));
     }
     public static int stValue(nome.Port.Cells stack, int depth) {
-        return nome.Port.cellsAt(stack, (nome.Port.cellsLen(stack) - (depth * 2)) + 1);
+        // The same entry NARROWED, for the callers that are about to hand
+        // it to `nome.mathfn` -- whose scales are i32 by construction, so
+        // the narrowing is the crossing and not a loss this file chose.
+        return i64I32(stV64(stack, depth));
+    }
+    public static int push64(nome.Port.Cells stack, int sort, long v) {
+        long c = v64Clamp(v);
+        nome.Port.cellsPush(stack, sort);
+        nome.Port.cellsPush(stack, (int) (c / v64Split()));
+        nome.Port.cellsPush(stack, (int) (c % v64Split()));
+        return 0;
     }
     public static int pushEntry(nome.Port.Cells stack, int sort, int v) {
-        nome.Port.cellsPush(stack, sort);
-        nome.Port.cellsPush(stack, v);
-        return 0;
+        return push64(stack, sort, (long) v);
+    }
+    public static long mul64(long a, long b) {
+        // `a * b / one` in an i64, rounded half away from zero and
+        // saturating at the stack's limit -- `mul-one` one width up.
+        // 
+        // BOTH OPERANDS SPLIT AT A MILLION, which is `mul-one`'s own
+        // argument made again at the wider type: `a*b/one` is
+        // `ah*bh*one + ah*bl + al*bh + al*bl/one`, and with `a` and `b`
+        // inside the stack's limit every partial is at most 1e15 while
+        // an i64 holds 9.2e18. `ah*bh` is the answer's whole part, so
+        // that is the one that has to be TESTED rather than trusted.
+        long x = a;
+        long y = b;
+        long sign = (long) 1;
+        if (x < ((long) 0)) {
+            x = ((long) 0) - x;
+            sign = ((long) 0) - sign;
+        }
+        if (y < ((long) 0)) {
+            y = ((long) 0) - y;
+            sign = ((long) 0) - sign;
+        }
+        long m = (long) one();
+        long ah = x / m;
+        long al = x % m;
+        long bh = y / m;
+        long bl = y % m;
+        long hh = ah * bh;
+        if (hh > (v64Limit() / m)) {
+            return sign * v64Limit();
+        }
+        long lo = (al * bl) + (m / ((long) 2));
+        return sign * v64Clamp((hh * m) + ((ah * bl) + ((al * bh) + (lo / m))));
+    }
+    public static long div64(long a, long b) {
+        // `a / b` where `b` is a number at `one`: the same scale in and
+        // out, saturating -- `div-one` one width up, and the whole part
+        // and the fraction are still separate divisions for the reason
+        // given there.
+        // 
+        // AND A REMAINDER PAST NINE MILLION MILLION CANNOT BE SCALED UP,
+        // so past that the divisor is scaled DOWN instead. The two are
+        // the same quotient; the second keeps the numerator inside an
+        // i64 and costs one part in nine million million.
+        long x = a;
+        long y = b;
+        long sign = (long) 1;
+        if (x < ((long) 0)) {
+            x = ((long) 0) - x;
+            sign = ((long) 0) - sign;
+        }
+        if (y < ((long) 0)) {
+            y = ((long) 0) - y;
+            sign = ((long) 0) - sign;
+        }
+        if (y == ((long) 0)) {
+            return (long) 0;
+        }
+        long m = (long) one();
+        long q = x / y;
+        long r = x % y;
+        if (q > (v64Limit() / m)) {
+            return sign * v64Limit();
+        }
+        if (r <= ((long) 9000000000000L)) {
+            return sign * v64Clamp((q * m) + ((r * m) / y));
+        }
+        return sign * v64Clamp((q * m) + (r / (y / m)));
+    }
+    public static long floorMul64(long a, long m) {
+        // The largest multiple of `m` that is not above `a`, for `m > 0`,
+        // which is `floor-mul` one width up and truncates toward zero in
+        // all four languages for the same reason.
+        long q = a / m;
+        if ((a % m) < ((long) 0)) {
+            q -= (long) 1;
+        }
+        return q * m;
     }
     public static int evalTimes(nome.Port.Cells stack) {
         // Multiplication. ONE SIDE MUST BE A NUMBER -- a length times a
@@ -2121,25 +2235,34 @@ public final class Cssvalues {
         // decides nothing else, since both orders mean the same product.
         int ta = stSort(stack, 2);
         int tb = stSort(stack, 1);
-        int va = stValue(stack, 2);
-        int vb = stValue(stack, 1);
-        popCells(stack, 4);
+        long va = stV64(stack, 2);
+        long vb = stV64(stack, 1);
+        popCells(stack, 2 * entCells());
         if (ta == evNumber()) {
             if (tb == evNumber()) {
-                pushEntry(stack, evNumber(), mulOneSigned(va, vb));
+                push64(stack, evNumber(), mul64(va, vb));
                 return 1;
             }
-            pushEntry(stack, tb, clampSort(tb, mulOneSigned(vb, va)));
+            push64(stack, tb, mul64(vb, va));
             return 1;
         }
         if (tb == evNumber()) {
-            pushEntry(stack, ta, clampSort(ta, mulOneSigned(va, vb)));
+            push64(stack, ta, mul64(va, vb));
             return 1;
         }
         return 0;
     }
     public static int clampSort(int sort, int v) {
         // A length is clamped to the pixel range and nothing else is.
+        // 
+        // THIS IS THE EXIT AND NOT A STEP. It used to run after every
+        // multiplication and every sum, which made a calculation's
+        // INTERMEDIATE answer a value -- and an intermediate is not one
+        // yet. `sin(l * (50rad / 50))` is the row that says so: fifty
+        // radians is 2864.79 degrees, the sine wants all of it, and
+        // clamping the product at 1200 degrees answered the sine of a
+        // different angle. §10.11 checks a range against the target
+        // context; the target context is where the value comes out.
         // 
         // A PERCENTAGE HAS NO PIXEL RANGE TO BE CLAMPED INTO -- it is not
         // a length until something says what it is a percentage of -- so
@@ -2154,20 +2277,39 @@ public final class Cssvalues {
         return v;
     }
     public static int evalOver(nome.Port.Cells stack) {
-        // Division. The RIGHT side must be a number, and zero is not one:
-        // CSS Values calls division by zero invalid rather than infinite.
+        // Division, and ZERO IS NEVER A DIVISOR: CSS Values calls
+        // division by zero invalid rather than infinite.
+        // 
+        // TWO CASES, AND THE SECOND IS A CANCELLATION. §10.9 says a `/`
+        // sub-expression INVERTS the right type and multiplies, and adds
+        // a note that earlier versions restricted division to a number
+        // and that `this version now relaxes those restrictions`. So
+        // dividing by a dimension is legal, and `50rad / 50rad` is the
+        // number one.
+        // 
+        // WHAT IS STILL REFUSED IS WHAT THIS FILE CANNOT SPELL. A sort
+        // here is a flat name and not a map of exponents, so `1px / 1s`
+        // would be a sort nome has no cell for -- and neither would
+        // `1px * 1px`, which is why multiplication keeps its own rule
+        // too. The case that DOES fit is the one where the exponents
+        // cancel, which is both sides being the same sort, and it is
+        // the case a stylesheet actually writes: a ratio.
         int tb = stSort(stack, 1);
-        int vb = stValue(stack, 1);
+        long vb = stV64(stack, 1);
         int ta = stSort(stack, 2);
-        int va = stValue(stack, 2);
-        popCells(stack, 4);
+        long va = stV64(stack, 2);
+        popCells(stack, 2 * entCells());
+        if (vb == ((long) 0)) {
+            return 0;
+        }
         if (tb != evNumber()) {
-            return 0;
+            if (ta != tb) {
+                return 0;
+            }
+            push64(stack, evNumber(), div64(va, vb));
+            return 1;
         }
-        if (vb == 0) {
-            return 0;
-        }
-        pushEntry(stack, ta, divOne(va, vb));
+        push64(stack, ta, div64(va, vb));
         return 1;
     }
     public static int evalSum(nome.Port.Cells stack, int sign) {
@@ -2175,13 +2317,13 @@ public final class Cssvalues {
         // same sort and nothing else.
         int ta = stSort(stack, 2);
         int tb = stSort(stack, 1);
-        int va = stValue(stack, 2);
-        int vb = stValue(stack, 1);
-        popCells(stack, 4);
+        long va = stV64(stack, 2);
+        long vb = stV64(stack, 1);
+        popCells(stack, 2 * entCells());
         if (ta != tb) {
             return 0;
         }
-        pushEntry(stack, ta, clampSort(ta, va + (sign * vb)));
+        push64(stack, ta, va + (((long) sign) * vb));
         return 1;
     }
     public static int evalPick(nome.Port.Cells stack, int argc, int biggest) {
@@ -2191,17 +2333,17 @@ public final class Cssvalues {
         if (argc < 1) {
             return 0;
         }
-        if (nome.Port.cellsLen(stack) < (argc * 2)) {
+        if (nome.Port.cellsLen(stack) < (argc * entCells())) {
             return 0;
         }
         int sort = stSort(stack, 1);
-        int best = stValue(stack, 1);
+        long best = stV64(stack, 1);
         int k = 2;
         while (k <= argc) {
             if (stSort(stack, k) != sort) {
                 return 0;
             }
-            int v = stValue(stack, k);
+            long v = stV64(stack, k);
             if (biggest == 1) {
                 if (v > best) {
                     best = v;
@@ -2213,8 +2355,8 @@ public final class Cssvalues {
             }
             k += 1;
         }
-        popCells(stack, argc * 2);
-        pushEntry(stack, sort, best);
+        popCells(stack, argc * entCells());
+        push64(stack, sort, best);
         return 1;
     }
     public static int evalClamp(nome.Port.Cells stack) {
@@ -2222,10 +2364,10 @@ public final class Cssvalues {
         // those words -- so a smaller maximum than minimum answers the
         // minimum, which is not what a reading of `clamp` would guess.
         int t = stSort(stack, 3);
-        int lo = stValue(stack, 3);
-        int v = stValue(stack, 2);
-        int hi = stValue(stack, 1);
-        int r = v;
+        long lo = stV64(stack, 3);
+        long v = stV64(stack, 2);
+        long hi = stV64(stack, 1);
+        long r = v;
         if (stSort(stack, 2) != t) {
             return 0;
         }
@@ -2238,8 +2380,8 @@ public final class Cssvalues {
         if (r < lo) {
             r = lo;
         }
-        popCells(stack, 6);
-        pushEntry(stack, t, r);
+        popCells(stack, 3 * entCells());
+        push64(stack, t, r);
         return 1;
     }
     public static int evalMath(nome.Port.Cells stack, nome.Port.Cells prog, nome.Port.Cells ctx) {
@@ -2280,14 +2422,14 @@ public final class Cssvalues {
                             pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
                         }
                     } else if (isAngle(kind) == 1) {
-                        pushEntry(stack, evAngle(), angleOf(kind, v));
+                        push64(stack, evAngle(), angleOf64(kind, v));
                     } else {
                         pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
                     }
                 }
                 j += 3;
             } else {
-                if (nome.Port.cellsLen(stack) < 2) {
+                if (nome.Port.cellsLen(stack) < entCells()) {
                     return evInvalid();
                 }
                 if (op == pgAdd()) {
@@ -2311,7 +2453,7 @@ public final class Cssvalues {
                     }
                 }
                 if (op == pgClamp()) {
-                    if (nome.Port.cellsLen(stack) < 6) {
+                    if (nome.Port.cellsLen(stack) < (3 * entCells())) {
                         return evInvalid();
                     }
                     if (evalClamp(stack) == 0) {
@@ -2319,7 +2461,7 @@ public final class Cssvalues {
                     }
                 }
                 if (isRound(op) == 1) {
-                    if (nome.Port.cellsLen(stack) < 4) {
+                    if (nome.Port.cellsLen(stack) < (2 * entCells())) {
                         return evInvalid();
                     }
                     if (evalRound(stack, op) == 0) {
@@ -2327,7 +2469,7 @@ public final class Cssvalues {
                     }
                 }
                 if (op == pgMod()) {
-                    if (nome.Port.cellsLen(stack) < 4) {
+                    if (nome.Port.cellsLen(stack) < (2 * entCells())) {
                         return evInvalid();
                     }
                     if (evalModrem(stack, 1) == 0) {
@@ -2335,7 +2477,7 @@ public final class Cssvalues {
                     }
                 }
                 if (op == pgRem()) {
-                    if (nome.Port.cellsLen(stack) < 4) {
+                    if (nome.Port.cellsLen(stack) < (2 * entCells())) {
                         return evInvalid();
                     }
                     if (evalModrem(stack, 0) == 0) {
@@ -2430,7 +2572,7 @@ public final class Cssvalues {
                 j += 1;
             }
         }
-        if (nome.Port.cellsLen(stack) != 2) {
+        if (nome.Port.cellsLen(stack) != entCells()) {
             return evInvalid();
         }
         return nome.Port.cellsAt(stack, 0);
@@ -2641,8 +2783,11 @@ public final class Cssvalues {
         return fsMul(parent, 5, 6);
     }
     public static int mathValue(nome.Port.Cells stack) {
-        // The answer a successful `eval-math` left behind.
-        return nome.Port.cellsAt(stack, 1);
+        // The answer a successful `eval-math` left behind, NARROWED AND
+        // CLAMPED TO ITS SORT -- which is the one place a calculation's
+        // result becomes a value, and therefore the one place §10.11's
+        // range check belongs.
+        return clampSort(nome.Port.cellsAt(stack, 0), i64I32((((long) nome.Port.cellsAt(stack, 1)) * v64Split()) + ((long) nome.Port.cellsAt(stack, 2))));
     }
     public static int ctxProbe(nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks) {
         // Through the identity gate: a context built from one font size,
@@ -2730,19 +2875,6 @@ public final class Cssvalues {
         }
         return past + 3;
     }
-    public static int floorMul(int a, int m) {
-        // The largest multiple of `m` that is not above `a`, for `m > 0`.
-        // 
-        // ALL FOUR LANGUAGES TRUNCATE TOWARD ZERO, so a negative `a`
-        // needs the quotient pushed down by one -- which is the whole
-        // difference between `mod` and `rem` further down, made once
-        // here.
-        int q = a / m;
-        if ((a % m) < 0) {
-            q -= 1;
-        }
-        return q * m;
-    }
     public static int evalRound(nome.Port.Cells stack, int op) {
         // `round(strategy, A, B)` answers the multiple of B the strategy
         // picks. Ties go UP -- toward positive infinity, not away from
@@ -2750,45 +2882,45 @@ public final class Cssvalues {
         // 1px)` against a 75px basis is 8px rather than 7px.
         int ta = stSort(stack, 2);
         int tb = stSort(stack, 1);
-        int a = stValue(stack, 2);
-        int b = stValue(stack, 1);
-        popCells(stack, 4);
+        long a = stV64(stack, 2);
+        long b = stV64(stack, 1);
+        popCells(stack, 2 * entCells());
         if (ta != tb) {
             return 0;
         }
-        if (b == 0) {
+        if (b == ((long) 0)) {
             return 0;
         }
-        int m = b;
-        if (m < 0) {
-            m = 0 - m;
+        long m = b;
+        if (m < ((long) 0)) {
+            m = ((long) 0) - m;
         }
-        int low = floorMul(a, m);
-        int high = low + m;
+        long low = floorMul64(a, m);
+        long high = low + m;
         if (low == a) {
             high = a;
         }
         if (op == pgRoundDown()) {
-            pushEntry(stack, ta, low);
+            push64(stack, ta, low);
             return 1;
         }
         if (op == pgRoundUp()) {
-            pushEntry(stack, ta, high);
+            push64(stack, ta, high);
             return 1;
         }
         if (op == pgRoundZero()) {
-            if (a < 0) {
-                pushEntry(stack, ta, high);
+            if (a < ((long) 0)) {
+                push64(stack, ta, high);
                 return 1;
             }
-            pushEntry(stack, ta, low);
+            push64(stack, ta, low);
             return 1;
         }
         if ((a - low) < (high - a)) {
-            pushEntry(stack, ta, low);
+            push64(stack, ta, low);
             return 1;
         }
-        pushEntry(stack, ta, high);
+        push64(stack, ta, high);
         return 1;
     }
     public static int evalModrem(nome.Port.Cells stack, int floored) {
@@ -2797,33 +2929,33 @@ public final class Cssvalues {
         // 5)` is 2 and `rem(-18, 5)` is -3.
         int ta = stSort(stack, 2);
         int tb = stSort(stack, 1);
-        int a = stValue(stack, 2);
-        int b = stValue(stack, 1);
-        popCells(stack, 4);
+        long a = stV64(stack, 2);
+        long b = stV64(stack, 1);
+        popCells(stack, 2 * entCells());
         if (ta != tb) {
             return 0;
         }
-        if (b == 0) {
+        if (b == ((long) 0)) {
             return 0;
         }
         if (floored == 0) {
-            pushEntry(stack, ta, a % b);
+            push64(stack, ta, a % b);
             return 1;
         }
-        int m = b;
-        if (m < 0) {
-            m = 0 - m;
+        long m = b;
+        if (m < ((long) 0)) {
+            m = ((long) 0) - m;
         }
-        int r = a - floorMul(a, m);
-        if (b < 0) {
-            if (r == 0) {
-                pushEntry(stack, ta, 0);
+        long r = a - floorMul64(a, m);
+        if (b < ((long) 0)) {
+            if (r == ((long) 0)) {
+                push64(stack, ta, (long) 0);
                 return 1;
             }
-            pushEntry(stack, ta, r - m);
+            push64(stack, ta, r - m);
             return 1;
         }
-        pushEntry(stack, ta, r);
+        push64(stack, ta, r);
         return 1;
     }
     public static int mfDown(int v) {
@@ -2848,6 +2980,19 @@ public final class Cssvalues {
         // to the 64ths of a degree `nome.trig` counts in.
         return mixRat((long) v, (long) 64, (long) one());
     }
+    public static int mfDegDown64(long v) {
+        // The same crossing from the STACK's width, which is where a
+        // large rotation survives: 2864.79 degrees does not fit an i32
+        // at a million and is 183,346 sixty-fourths of a degree, which
+        // fits with room to spare. `tg-sin` wraps it from there, and
+        // says in its own comment that it is the only place that does.
+        long m = (long) one();
+        long n = v * ((long) 64);
+        if (n < ((long) 0)) {
+            return i64I32((n - (m / ((long) 2))) / m);
+        }
+        return i64I32((n + (m / ((long) 2))) / m);
+    }
     public static int mfDegUp(int v) {
         // And back.
         return mixRat((long) v, (long) one(), (long) 64);
@@ -2859,20 +3004,20 @@ public final class Cssvalues {
         // `sin(45deg)`, `sin(.125turn)` and `sin(3.14159 / 4)` are one
         // value. That is the only place in this file where a SORT
         // chooses a conversion rather than a result.
-        if (nome.Port.cellsLen(stack) < 2) {
+        if (nome.Port.cellsLen(stack) < entCells()) {
             return 0;
         }
         int t = stSort(stack, 1);
-        int v = stValue(stack, 1);
-        popCells(stack, 2);
+        long v = stV64(stack, 1);
+        popCells(stack, entCells());
         int rad = 0;
         if (t == evAngle()) {
-            rad = Mathfn.mtToRadians(mfDegDown(v));
+            rad = Mathfn.mtToRadians(mfDegDown64(v));
         } else {
             if (t != evNumber()) {
                 return 0;
             }
-            rad = mfDown(v);
+            rad = mfDown(i64I32(v));
         }
         if (op == pgSin()) {
             pushEntry(stack, evNumber(), mfUp(Mathfn.mtSin(rad)));
@@ -2899,12 +3044,12 @@ public final class Cssvalues {
         // the wrong answer to the declaration -- so the validity is
         // decided here, where the value is parsed, and the two
         // questions stay apart.
-        if (nome.Port.cellsLen(stack) < 2) {
+        if (nome.Port.cellsLen(stack) < entCells()) {
             return 0;
         }
         int t = stSort(stack, 1);
         int v = stValue(stack, 1);
-        popCells(stack, 2);
+        popCells(stack, entCells());
         if (t != evNumber()) {
             return 0;
         }
@@ -2941,14 +3086,14 @@ public final class Cssvalues {
         // two are, only how they compare -- so its arguments go
         // through in whatever scale they arrived in, and §10.5's
         // `atan2(1px, 1px)` is a quarter of a right angle exactly.
-        if (nome.Port.cellsLen(stack) < 4) {
+        if (nome.Port.cellsLen(stack) < (2 * entCells())) {
             return 0;
         }
         int ta = stSort(stack, 2);
         int tb = stSort(stack, 1);
         int va = stValue(stack, 2);
         int vb = stValue(stack, 1);
-        popCells(stack, 4);
+        popCells(stack, 2 * entCells());
         // AND THE TWO SORTS MUST MATCH, which is the same rule
         // `hypot()` keeps: a ratio of a length to a number is not
         // an angle.
@@ -2981,12 +3126,12 @@ public final class Cssvalues {
     }
     public static int evalOne(nome.Port.Cells stack, int op) {
         // `sqrt()`, `exp()` and the one-argument `log()`.
-        if (nome.Port.cellsLen(stack) < 2) {
+        if (nome.Port.cellsLen(stack) < entCells()) {
             return 0;
         }
         int t = stSort(stack, 1);
         int v = stValue(stack, 1);
-        popCells(stack, 2);
+        popCells(stack, entCells());
         if (t != evNumber()) {
             return 0;
         }
@@ -3037,7 +3182,7 @@ public final class Cssvalues {
         if (argc < 1) {
             return 0;
         }
-        if (nome.Port.cellsLen(stack) < (2 * argc)) {
+        if (nome.Port.cellsLen(stack) < (argc * entCells())) {
             return 0;
         }
         int sort = stSort(stack, argc);
@@ -3050,8 +3195,8 @@ public final class Cssvalues {
             acc = Mathfn.mtHypotAdd(acc, stValue(stack, argc - i));
             i += 1;
         }
-        popCells(stack, 2 * argc);
-        pushEntry(stack, sort, clampSort(sort, Mathfn.mtHypotRoot(acc)));
+        popCells(stack, argc * entCells());
+        pushEntry(stack, sort, Mathfn.mtHypotRoot(acc));
         return 1;
     }
     public static int evalLog(nome.Port.Cells stack, int argc) {
@@ -3063,14 +3208,14 @@ public final class Cssvalues {
         if (argc != 2) {
             return 0;
         }
-        if (nome.Port.cellsLen(stack) < 4) {
+        if (nome.Port.cellsLen(stack) < (2 * entCells())) {
             return 0;
         }
         int ta = stSort(stack, 2);
         int tb = stSort(stack, 1);
         int va = stValue(stack, 2);
         int vb = stValue(stack, 1);
-        popCells(stack, 4);
+        popCells(stack, 2 * entCells());
         if (ta != evNumber()) {
             return 0;
         }
@@ -3097,21 +3242,21 @@ public final class Cssvalues {
         // whatever it was given, which is what makes `1 / sign(x)` the
         // corpus's way of asking which zero a zero is.
         int t = stSort(stack, 1);
-        int v = stValue(stack, 1);
-        popCells(stack, 2);
+        long v = stV64(stack, 1);
+        popCells(stack, entCells());
         if (op == pgAbs()) {
-            if (v < 0) {
-                pushEntry(stack, t, 0 - v);
+            if (v < ((long) 0)) {
+                push64(stack, t, ((long) 0) - v);
                 return 1;
             }
-            pushEntry(stack, t, v);
+            push64(stack, t, v);
             return 1;
         }
-        if (v > 0) {
+        if (v > ((long) 0)) {
             pushEntry(stack, evNumber(), one());
             return 1;
         }
-        if (v < 0) {
+        if (v < ((long) 0)) {
             pushEntry(stack, evNumber(), 0 - one());
             return 1;
         }

@@ -145,7 +145,6 @@
 (declarefn eval-round)
 (declarefn eval-modrem)
 (declarefn eval-unary)
-(declarefn floor-mul)
 (declarefn take-strategy)
 (declarefn parse-math-range)
 (declarefn hue-channel)
@@ -182,12 +181,15 @@
 (declarefn mul-div)
 (declarefn is-angle)
 (declarefn unit-is4)
-(declarefn rad-deg)
 (declarefn angle-of)
-(declarefn signed-mul-div)
-(declarefn clamp-to)
 (declarefn clamp-deg)
 (declarefn clamp-sort)
+(declarefn v64-clamp)
+(declarefn v64-limit)
+(declarefn v64-split)
+(declarefn i64-i32)
+(declarefn st-v64)
+(declarefn push64)
 (declarefn unit-len)
 (declarefn unit-cp)
 (declarefn unit-skip)
@@ -566,50 +568,47 @@
   (if (> v (deg-limit)) (return (deg-limit)))
   (return v))
 
-(defn ^I32 clamp-to [^I32 v ^I32 bound]
-  (if (< v (- 0 bound)) (return (- 0 bound)))
-  (if (> v bound) (return bound))
-  (return v))
-
-(defn ^I32 signed-mul-div [^I32 v ^I32 b ^I32 d]
-  (comment "`mul-div` with a sign, which it cannot have: its split on the")
-  (comment "divisor is a statement about magnitudes.")
-  (if (< v 0)
-    (return (- 0 (mul-div (- 0 v) b d))))
-  (return (mul-div v b d)))
+(defn ^:pub ^I64 angle-of64 [^I32 kind ^I32 v]
+  (comment "One angle literal in DEGREES AT `one`, in the evaluator's")
+  (comment "width. §10.4 reads a trigonometric function's argument as an")
+  (comment "angle whatever unit it was written in, and `tg-sin` wraps a")
+  (comment "large one -- so what the conversion owes the sine is the WHOLE")
+  (comment "angle, and an i32 at a million cannot hold fifty radians.")
+  (comment "")
+  (comment "EACH UNIT USED TO CLAMP ITS INPUT BEFORE MULTIPLYING, and the")
+  (comment "bounds differed because the multipliers do: a turn is 360")
+  (comment "degrees so six turns was all an i32 held, and a radian is")
+  (comment "180/pi so twelve of them was. In an i64 neither bound is")
+  (comment "needed -- a turn at a million times 360 is 3.6e8 and the")
+  (comment "largest number a stylesheet can write here is bounded by the")
+  (comment "reader -- so the only limit left is the stack's own.")
+  (comment "")
+  (comment "IT STILL DOES NOT WRAP, which is the difference from")
+  (comment "`angle-degrees`: `calc(2turn + 50deg)` is 770 degrees and a hue")
+  (comment "wraps it at the end, so wrapping here would turn two additions")
+  (comment "into a wrong answer rather than a large one.")
+  (if (== kind (lk-deg))
+    (return (i64 v)))
+  (if (== kind (lk-grad))
+    (return (quot (* (i64 v) (i64 9)) (i64 10))))
+  (if (== kind (lk-turn))
+    (return (* (i64 v) (i64 360))))
+  ;; radians, the one conversion that is not a ratio of small integers
+  (comment "ROUNDED HALF AWAY FROM ZERO, like every other division here,")
+  (comment "which the old long division did a digit at a time and an i64")
+  (comment "does in one: 9e15 is the largest numerator this can build and")
+  (comment "an i64 holds a thousand times that.")
+  (let [^I64 d (i64 3141593)
+        ^I64 n (* (i64 v) (i64 180000000))]
+    (if (< n (i64 0))
+      (return (v64-clamp (quot (- n (quot d (i64 2))) d))))
+    (return (v64-clamp (quot (+ n (quot d (i64 2))) d)))))
 
 (defn ^:pub ^I32 angle-of [^I32 kind ^I32 v]
-  (comment "One angle literal in DEGREES AT `one`, clamped.")
-  (comment "")
-  (comment "EACH UNIT CLAMPS ITS INPUT BEFORE MULTIPLYING, and the bounds")
-  (comment "differ because the multipliers do: a turn is 360 degrees so six")
-  (comment "turns is all an i32 holds, and a radian is 180/pi so twelve of")
-  (comment "them is. `deg` needs no input bound at all, and `grad` needs")
-  (comment "none either because nine tenths is a shrink.")
-  (comment "")
-  (comment "IT DOES NOT WRAP, which is the difference from `angle-degrees`:")
-  (comment "`calc(2turn + 50deg)` is 770 degrees and a hue wraps it at the")
-  (comment "end, so wrapping here would turn two additions into a wrong")
-  (comment "answer rather than a large one.")
-  (if (== kind (lk-deg))
-    (return (clamp-deg v)))
-  (if (== kind (lk-grad))
-    (return (clamp-deg (signed-mul-div v 9 10))))
-  (if (== kind (lk-turn))
-    (return (clamp-deg (* (clamp-to v 5900000) 360))))
-  ;; radians, the one conversion that is not a ratio of small integers
-  (let [^I32 c (clamp-to v 11900000)]
-    (if (< c 0)
-      (return (- 0 (rad-deg (- 0 c)))))
-    (return (rad-deg c))))
-
-(defn ^I32 rad-deg [^I32 v]
-  (comment "A NONNEGATIVE angle in radians at `one`, in degrees at `one`.")
-  (comment "The same long division `angle-degrees` does, and for the same")
-  (comment "reason: 180/pi has to be recovered a digit at a time.")
-  (let [^I32 num (* v 180)]
-    (return (clamp-deg (+ (* (quot num 3141593) (one))
-                          (scaled-quot (rem num 3141593) 3141593))))))
+  (comment "And the same literal as a VALUE, which is clamped to the")
+  (comment "degree range like any other -- this is the caller that is not")
+  (comment "inside a calculation.")
+  (return (clamp-deg (i64-i32 (angle-of64 kind v)))))
 
 (defn ^:pub ^I32 length-px [^Blob b ^I32 at ^I32 span ^I32 rnum ^I32 rden]
   (comment "A CSS number in 1/64 of a pixel, given how many pixels its unit")
@@ -1713,17 +1712,143 @@
       (return (* sign (lu-clamp (+ (* q (one))
                                    (scaled-quot (rem aa bb) bb))))))))
 
+;; ---- the evaluator's stack ------------------------------------------------
+;;
+;; THREE CELLS AN ENTRY: the sort, and the value as an I64 SPLIT ACROSS TWO.
+;; SPEC §7.1 rule 2 says every intermediate that can exceed an i32 is taken in
+;; an i64 and the module says where -- and this is where. A CALCULATION'S
+;; INTERMEDIATES ARE NOT VALUES YET: `sin(50rad)` needs 2864.79 degrees, which
+;; at a million is 2.86e9 and does not fit an i32, and clamping it to 1200
+;; degrees made the sine of fifty radians the sine of something else.
+;;
+;; THE NARROWING HAPPENS AT THE EDGES AND NOWHERE IN BETWEEN: where a value
+;; leaves for `nome.mathfn`, which counts in its own i32 scales, and where the
+;; calculation ends and `math-value` reads the answer. That is CSS Values 4's
+;; own division of labour -- §10.11 checks a range against the TARGET CONTEXT
+;; and not against every step on the way to it -- and it is why the limit
+;; below is the stack's and the sort limits are still the value layer's.
+;;
+;; A THOUSAND MILLION IS THE SPLIT AND A MILLION TIMES THAT IS THE LIMIT, so
+;; the high cell is never more than a million and every partial product in
+;; `mul64` fits an i64 with three orders of magnitude to spare. The limit is a
+;; billion of whatever the sort counts: a billion degrees, a billion pixels, a
+;; billion as a plain number.
+
+(defn ^I32 ent-cells [] (return 3))
+
+(defn ^I64 v64-split [] (return (i64 1000000000)))
+
+(defn ^I64 v64-limit [] (return (* (i64 1000000000) (i64 1000000))))
+
+(defn ^I64 v64-clamp [^I64 v]
+  (if (> v (v64-limit)) (return (v64-limit)))
+  (if (< v (- (i64 0) (v64-limit))) (return (- (i64 0) (v64-limit))))
+  (return v))
+
+(defn ^I32 i64-i32 [^I64 v]
+  (comment "Saturating, and at 2147483647 in both directions rather than at")
+  (comment "the true floor -- an i32's most negative value is one a literal")
+  (comment "cannot spell in all four languages, and a symmetric range is")
+  (comment "one fewer thing for the four to disagree about.")
+  (if (> v (i64 2147483647)) (return 2147483647))
+  (if (< v (- (i64 0) (i64 2147483647))) (return (- 0 2147483647)))
+  (return (i32 v)))
+
 (defn ^I32 st-sort [^Cells stack ^I32 depth]
   (comment "The sort of the entry `depth` from the top, counting from one.")
-  (return (cells-at stack (- (cells-len stack) (* depth 2)))))
+  (return (cells-at stack (- (cells-len stack) (* depth (ent-cells))))))
+
+(defn ^I64 st-v64 [^Cells stack ^I32 depth]
+  (let [^I32 base (- (cells-len stack) (* depth (ent-cells)))]
+    (return (+ (* (i64 (cells-at stack (+ base 1))) (v64-split))
+               (i64 (cells-at stack (+ base 2)))))))
 
 (defn ^I32 st-value [^Cells stack ^I32 depth]
-  (return (cells-at stack (+ (- (cells-len stack) (* depth 2)) 1))))
+  (comment "The same entry NARROWED, for the callers that are about to hand")
+  (comment "it to `nome.mathfn` -- whose scales are i32 by construction, so")
+  (comment "the narrowing is the crossing and not a loss this file chose.")
+  (return (i64-i32 (st-v64 stack depth))))
+
+(defn ^I32 push64 [^:mut ^Cells stack ^I32 sort ^I64 v]
+  (let [^I64 c (v64-clamp v)]
+    (cells-push stack sort)
+    (cells-push stack (i32 (quot c (v64-split))))
+    (cells-push stack (i32 (rem c (v64-split)))))
+  (return 0))
 
 (defn ^I32 push-entry [^:mut ^Cells stack ^I32 sort ^I32 v]
-  (cells-push stack sort)
-  (cells-push stack v)
-  (return 0))
+  (return (push64 stack sort (i64 v))))
+
+(defn ^I64 mul64 [^I64 a ^I64 b]
+  (comment "`a * b / one` in an i64, rounded half away from zero and")
+  (comment "saturating at the stack's limit -- `mul-one` one width up.")
+  (comment "")
+  (comment "BOTH OPERANDS SPLIT AT A MILLION, which is `mul-one`'s own")
+  (comment "argument made again at the wider type: `a*b/one` is")
+  (comment "`ah*bh*one + ah*bl + al*bh + al*bl/one`, and with `a` and `b`")
+  (comment "inside the stack's limit every partial is at most 1e15 while")
+  (comment "an i64 holds 9.2e18. `ah*bh` is the answer's whole part, so")
+  (comment "that is the one that has to be TESTED rather than trusted.")
+  (let [^:mut ^I64 x a
+        ^:mut ^I64 y b
+        ^:mut ^I64 sign (i64 1)]
+    (if (< x (i64 0))
+      (do (set x (- (i64 0) x))
+          (set sign (- (i64 0) sign))))
+    (if (< y (i64 0))
+      (do (set y (- (i64 0) y))
+          (set sign (- (i64 0) sign))))
+    (let [^I64 m (i64 (one))
+          ^I64 ah (quot x m)
+          ^I64 al (rem x m)
+          ^I64 bh (quot y m)
+          ^I64 bl (rem y m)
+          ^I64 hh (* ah bh)]
+      (if (> hh (quot (v64-limit) m))
+        (return (* sign (v64-limit))))
+      (let [^I64 lo (+ (* al bl) (quot m (i64 2)))]
+        (return (* sign (v64-clamp (+ (* hh m)
+                                      (+ (* ah bl)
+                                         (+ (* al bh) (quot lo m)))))))))))
+
+(defn ^I64 div64 [^I64 a ^I64 b]
+  (comment "`a / b` where `b` is a number at `one`: the same scale in and")
+  (comment "out, saturating -- `div-one` one width up, and the whole part")
+  (comment "and the fraction are still separate divisions for the reason")
+  (comment "given there.")
+  (comment "")
+  (comment "AND A REMAINDER PAST NINE MILLION MILLION CANNOT BE SCALED UP,")
+  (comment "so past that the divisor is scaled DOWN instead. The two are")
+  (comment "the same quotient; the second keeps the numerator inside an")
+  (comment "i64 and costs one part in nine million million.")
+  (let [^:mut ^I64 x a
+        ^:mut ^I64 y b
+        ^:mut ^I64 sign (i64 1)]
+    (if (< x (i64 0))
+      (do (set x (- (i64 0) x))
+          (set sign (- (i64 0) sign))))
+    (if (< y (i64 0))
+      (do (set y (- (i64 0) y))
+          (set sign (- (i64 0) sign))))
+    (if (== y (i64 0))
+      (return (i64 0)))
+    (let [^I64 m (i64 (one))
+          ^I64 q (quot x y)
+          ^I64 r (rem x y)]
+      (if (> q (quot (v64-limit) m))
+        (return (* sign (v64-limit))))
+      (if (<= r (i64 9000000000000))
+        (return (* sign (v64-clamp (+ (* q m) (quot (* r m) y))))))
+      (return (* sign (v64-clamp (+ (* q m) (quot r (quot y m)))))))))
+
+(defn ^I64 floor-mul64 [^I64 a ^I64 m]
+  (comment "The largest multiple of `m` that is not above `a`, for `m > 0`,")
+  (comment "which is `floor-mul` one width up and truncates toward zero in")
+  (comment "all four languages for the same reason.")
+  (let [^:mut ^I64 q (quot a m)]
+    (if (< (rem a m) (i64 0))
+      (set q (- q (i64 1))))
+    (return (* q m))))
 
 (defn ^I32 eval-times [^:mut ^Cells stack]
   (comment "Multiplication. ONE SIDE MUST BE A NUMBER -- a length times a")
@@ -1731,26 +1856,35 @@
   (comment "decides nothing else, since both orders mean the same product.")
   (let [^I32 ta (st-sort stack 2)
         ^I32 tb (st-sort stack 1)
-        ^I32 va (st-value stack 2)
-        ^I32 vb (st-value stack 1)]
-    (pop-cells stack 4)
+        ^I64 va (st-v64 stack 2)
+        ^I64 vb (st-v64 stack 1)]
+    (pop-cells stack (* 2 (ent-cells)))
     (if (== ta (ev-number))
       (do (if (== tb (ev-number))
-            (do (push-entry stack (ev-number) (mul-one-signed va vb))
+            (do (push64 stack (ev-number) (mul64 va vb))
                 (return 1)))
           ;; THE PRODUCT IS THE OTHER SIDE'S SORT, whichever side that is.
           ;; This used to say `ev-length` outright, which was true while a
           ;; length was the only sort a number could scale; a percentage is
-          ;; a second one, and an angle will be a third.
-          (push-entry stack tb (clamp-sort tb (mul-one-signed vb va)))
+          ;; a second one, and an angle is the third.
+          (push64 stack tb (mul64 vb va))
           (return 1)))
     (if (== tb (ev-number))
-      (do (push-entry stack ta (clamp-sort ta (mul-one-signed va vb)))
+      (do (push64 stack ta (mul64 va vb))
           (return 1)))
     (return 0)))
 
 (defn ^I32 clamp-sort [^I32 sort ^I32 v]
   (comment "A length is clamped to the pixel range and nothing else is.")
+  (comment "")
+  (comment "THIS IS THE EXIT AND NOT A STEP. It used to run after every")
+  (comment "multiplication and every sum, which made a calculation's")
+  (comment "INTERMEDIATE answer a value -- and an intermediate is not one")
+  (comment "yet. `sin(l * (50rad / 50))` is the row that says so: fifty")
+  (comment "radians is 2864.79 degrees, the sine wants all of it, and")
+  (comment "clamping the product at 1200 degrees answered the sine of a")
+  (comment "different angle. §10.11 checks a range against the target")
+  (comment "context; the target context is where the value comes out.")
   (comment "")
   (comment "A PERCENTAGE HAS NO PIXEL RANGE TO BE CLAMPED INTO -- it is not")
   (comment "a length until something says what it is a percentage of -- so")
@@ -1763,18 +1897,36 @@
   (return v))
 
 (defn ^I32 eval-over [^:mut ^Cells stack]
-  (comment "Division. The RIGHT side must be a number, and zero is not one:")
-  (comment "CSS Values calls division by zero invalid rather than infinite.")
+  (comment "Division, and ZERO IS NEVER A DIVISOR: CSS Values calls")
+  (comment "division by zero invalid rather than infinite.")
+  (comment "")
+  (comment "TWO CASES, AND THE SECOND IS A CANCELLATION. §10.9 says a `/`")
+  (comment "sub-expression INVERTS the right type and multiplies, and adds")
+  (comment "a note that earlier versions restricted division to a number")
+  (comment "and that `this version now relaxes those restrictions`. So")
+  (comment "dividing by a dimension is legal, and `50rad / 50rad` is the")
+  (comment "number one.")
+  (comment "")
+  (comment "WHAT IS STILL REFUSED IS WHAT THIS FILE CANNOT SPELL. A sort")
+  (comment "here is a flat name and not a map of exponents, so `1px / 1s`")
+  (comment "would be a sort nome has no cell for -- and neither would")
+  (comment "`1px * 1px`, which is why multiplication keeps its own rule")
+  (comment "too. The case that DOES fit is the one where the exponents")
+  (comment "cancel, which is both sides being the same sort, and it is")
+  (comment "the case a stylesheet actually writes: a ratio.")
   (let [^I32 tb (st-sort stack 1)
-        ^I32 vb (st-value stack 1)
+        ^I64 vb (st-v64 stack 1)
         ^I32 ta (st-sort stack 2)
-        ^I32 va (st-value stack 2)]
-    (pop-cells stack 4)
+        ^I64 va (st-v64 stack 2)]
+    (pop-cells stack (* 2 (ent-cells)))
+    (if (== vb (i64 0))
+      (return 0))
     (if (!= tb (ev-number))
-      (return 0))
-    (if (== vb 0)
-      (return 0))
-    (push-entry stack ta (div-one va vb))
+      (do (if (!= ta tb)
+            (return 0))
+          (push64 stack (ev-number) (div64 va vb))
+          (return 1)))
+    (push64 stack ta (div64 va vb))
     (return 1)))
 
 (defn ^I32 eval-sum [^:mut ^Cells stack ^I32 sign]
@@ -1782,12 +1934,12 @@
   (comment "same sort and nothing else.")
   (let [^I32 ta (st-sort stack 2)
         ^I32 tb (st-sort stack 1)
-        ^I32 va (st-value stack 2)
-        ^I32 vb (st-value stack 1)]
-    (pop-cells stack 4)
+        ^I64 va (st-v64 stack 2)
+        ^I64 vb (st-v64 stack 1)]
+    (pop-cells stack (* 2 (ent-cells)))
     (if (!= ta tb)
       (return 0))
-    (push-entry stack ta (clamp-sort ta (+ va (* sign vb))))
+    (push64 stack ta (+ va (* (i64 sign) vb)))
     (return 1)))
 
 (defn ^I32 eval-pick [^:mut ^Cells stack ^I32 argc ^I32 biggest]
@@ -1796,21 +1948,21 @@
   (comment "costs nothing.")
   (if (< argc 1)
     (return 0))
-  (if (< (cells-len stack) (* argc 2))
+  (if (< (cells-len stack) (* argc (ent-cells)))
     (return 0))
   (let [^I32 sort (st-sort stack 1)
-        ^:mut ^I32 best (st-value stack 1)
+        ^:mut ^I64 best (st-v64 stack 1)
         ^:mut ^I32 k 2]
     (while (<= k argc)
       (do (if (!= (st-sort stack k) sort)
             (return 0))
-          (let [^I32 v (st-value stack k)]
+          (let [^I64 v (st-v64 stack k)]
             (if (== biggest 1)
               (do (if (> v best) (set best v)))
               (do (if (< v best) (set best v)))))
           (set k (+ k 1))))
-    (pop-cells stack (* argc 2))
-    (push-entry stack sort best)
+    (pop-cells stack (* argc (ent-cells)))
+    (push64 stack sort best)
     (return 1)))
 
 (defn ^I32 eval-clamp [^:mut ^Cells stack]
@@ -1818,16 +1970,16 @@
   (comment "those words -- so a smaller maximum than minimum answers the")
   (comment "minimum, which is not what a reading of `clamp` would guess.")
   (let [^I32 t (st-sort stack 3)
-        ^I32 lo (st-value stack 3)
-        ^I32 v (st-value stack 2)
-        ^I32 hi (st-value stack 1)
-        ^:mut ^I32 r v]
+        ^I64 lo (st-v64 stack 3)
+        ^I64 v (st-v64 stack 2)
+        ^I64 hi (st-v64 stack 1)
+        ^:mut ^I64 r v]
     (if (!= (st-sort stack 2) t) (return 0))
     (if (!= (st-sort stack 1) t) (return 0))
     (if (> r hi) (set r hi))
     (if (< r lo) (set r lo))
-    (pop-cells stack 6)
-    (push-entry stack t r)
+    (pop-cells stack (* 3 (ent-cells)))
+    (push64 stack t r)
     (return 1)))
 
 (defn ^:pub ^I32 eval-math [^:mut ^Cells stack ^Cells prog ^Cells ctx]
@@ -1868,11 +2020,11 @@
                           (push-entry stack (ev-length)
                                       (resolve-dim ctx kind v)))
                         (if (== (is-angle kind) 1)
-                          (push-entry stack (ev-angle) (angle-of kind v))
+                          (push64 stack (ev-angle) (angle-of64 kind v))
                           (push-entry stack (ev-length)
                                       (resolve-dim ctx kind v))))))))
               (set j (+ j 3)))
-          (do (if (< (cells-len stack) 2)
+          (do (if (< (cells-len stack) (ent-cells))
                 (return (ev-invalid)))
               (if (== op (pg-add))
                 (do (if (== (eval-sum stack 1) 0) (return (ev-invalid)))))
@@ -1883,16 +2035,20 @@
               (if (== op (pg-div))
                 (do (if (== (eval-over stack) 0) (return (ev-invalid)))))
               (if (== op (pg-clamp))
-                (do (if (< (cells-len stack) 6) (return (ev-invalid)))
+                (do (if (< (cells-len stack) (* 3 (ent-cells)))
+                      (return (ev-invalid)))
                     (if (== (eval-clamp stack) 0) (return (ev-invalid)))))
               (if (== (is-round op) 1)
-                (do (if (< (cells-len stack) 4) (return (ev-invalid)))
+                (do (if (< (cells-len stack) (* 2 (ent-cells)))
+                      (return (ev-invalid)))
                     (if (== (eval-round stack op) 0) (return (ev-invalid)))))
               (if (== op (pg-mod))
-                (do (if (< (cells-len stack) 4) (return (ev-invalid)))
+                (do (if (< (cells-len stack) (* 2 (ent-cells)))
+                      (return (ev-invalid)))
                     (if (== (eval-modrem stack 1) 0) (return (ev-invalid)))))
               (if (== op (pg-rem))
-                (do (if (< (cells-len stack) 4) (return (ev-invalid)))
+                (do (if (< (cells-len stack) (* 2 (ent-cells)))
+                      (return (ev-invalid)))
                     (if (== (eval-modrem stack 0) 0) (return (ev-invalid)))))
               (if (== op (pg-abs))
                 (do (if (== (eval-unary stack op) 0) (return (ev-invalid)))))
@@ -1936,7 +2092,7 @@
                       (return (ev-invalid)))
                     (set j (+ j 1))))
               (set j (+ j 1))))))
-    (if (!= (cells-len stack) 2)
+    (if (!= (cells-len stack) (ent-cells))
       (return (ev-invalid)))
     (return (cells-at stack 0))))
 
@@ -2101,8 +2257,13 @@
       (return (fs-mul parent 5 6)))))
 
 (defn ^:pub ^I32 math-value [^Cells stack]
-  (comment "The answer a successful `eval-math` left behind.")
-  (return (cells-at stack 1)))
+  (comment "The answer a successful `eval-math` left behind, NARROWED AND")
+  (comment "CLAMPED TO ITS SORT -- which is the one place a calculation's")
+  (comment "result becomes a value, and therefore the one place §10.11's")
+  (comment "range check belongs.")
+  (return (clamp-sort (cells-at stack 0)
+                      (i64-i32 (+ (* (i64 (cells-at stack 1)) (v64-split))
+                                  (i64 (cells-at stack 2)))))))
 
 (defn ^:pub ^I32 ctx-probe [^:mut ^Cells ctx ^:mut ^Cells prog
                            ^:mut ^Cells ops ^:mut ^Cells stack ^Blob b
@@ -2190,18 +2351,6 @@
           (return -1))
         (return (+ past 3))))))
 
-(defn ^I32 floor-mul [^I32 a ^I32 m]
-  (comment "The largest multiple of `m` that is not above `a`, for `m > 0`.")
-  (comment "")
-  (comment "ALL FOUR LANGUAGES TRUNCATE TOWARD ZERO, so a negative `a`")
-  (comment "needs the quotient pushed down by one -- which is the whole")
-  (comment "difference between `mod` and `rem` further down, made once")
-  (comment "here.")
-  (let [^:mut ^I32 q (quot a m)]
-    (if (< (rem a m) 0)
-      (set q (- q 1)))
-    (return (* q m))))
-
 (defn ^I32 eval-round [^:mut ^Cells stack ^I32 op]
   (comment "`round(strategy, A, B)` answers the multiple of B the strategy")
   (comment "picks. Ties go UP -- toward positive infinity, not away from")
@@ -2209,36 +2358,36 @@
   (comment "1px)` against a 75px basis is 8px rather than 7px.")
   (let [^I32 ta (st-sort stack 2)
         ^I32 tb (st-sort stack 1)
-        ^I32 a (st-value stack 2)
-        ^I32 b (st-value stack 1)]
-    (pop-cells stack 4)
+        ^I64 a (st-v64 stack 2)
+        ^I64 b (st-v64 stack 1)]
+    (pop-cells stack (* 2 (ent-cells)))
     (if (!= ta tb)
       (return 0))
-    (if (== b 0)
+    (if (== b (i64 0))
       (return 0))
-    (let [^:mut ^I32 m b]
-      (if (< m 0)
-        (set m (- 0 m)))
-      (let [^I32 low (floor-mul a m)
-            ^:mut ^I32 high (+ low m)]
+    (let [^:mut ^I64 m b]
+      (if (< m (i64 0))
+        (set m (- (i64 0) m)))
+      (let [^I64 low (floor-mul64 a m)
+            ^:mut ^I64 high (+ low m)]
         (if (== low a)
           (set high a))
         (if (== op (pg-round-down))
-          (do (push-entry stack ta low)
+          (do (push64 stack ta low)
               (return 1)))
         (if (== op (pg-round-up))
-          (do (push-entry stack ta high)
+          (do (push64 stack ta high)
               (return 1)))
         (if (== op (pg-round-zero))
-          (do (if (< a 0)
-                (do (push-entry stack ta high)
+          (do (if (< a (i64 0))
+                (do (push64 stack ta high)
                     (return 1)))
-              (push-entry stack ta low)
+              (push64 stack ta low)
               (return 1)))
         (if (< (- a low) (- high a))
-          (do (push-entry stack ta low)
+          (do (push64 stack ta low)
               (return 1)))
-        (push-entry stack ta high)
+        (push64 stack ta high)
         (return 1)))))
 
 (defn ^I32 eval-modrem [^:mut ^Cells stack ^I32 floored]
@@ -2247,27 +2396,27 @@
   (comment "5)` is 2 and `rem(-18, 5)` is -3.")
   (let [^I32 ta (st-sort stack 2)
         ^I32 tb (st-sort stack 1)
-        ^I32 a (st-value stack 2)
-        ^I32 b (st-value stack 1)]
-    (pop-cells stack 4)
+        ^I64 a (st-v64 stack 2)
+        ^I64 b (st-v64 stack 1)]
+    (pop-cells stack (* 2 (ent-cells)))
     (if (!= ta tb)
       (return 0))
-    (if (== b 0)
+    (if (== b (i64 0))
       (return 0))
     (if (== floored 0)
-      (do (push-entry stack ta (rem a b))
+      (do (push64 stack ta (rem a b))
           (return 1)))
-    (let [^:mut ^I32 m b]
-      (if (< m 0)
-        (set m (- 0 m)))
-      (let [^I32 r (- a (floor-mul a m))]
-        (if (< b 0)
-          (do (if (== r 0)
-                (do (push-entry stack ta 0)
+    (let [^:mut ^I64 m b]
+      (if (< m (i64 0))
+        (set m (- (i64 0) m)))
+      (let [^I64 r (- a (floor-mul64 a m))]
+        (if (< b (i64 0))
+          (do (if (== r (i64 0))
+                (do (push64 stack ta (i64 0))
                     (return 1)))
-              (push-entry stack ta (- r m))
+              (push64 stack ta (- r m))
               (return 1)))
-        (push-entry stack ta r)
+        (push64 stack ta r)
         (return 1)))))
 
 (defn ^I32 mf-down [^I32 v]
@@ -2292,6 +2441,18 @@
   (comment "to the 64ths of a degree `nome.trig` counts in.")
   (return (mix-rat (i64 v) (i64 64) (i64 (one)))))
 
+(defn ^I32 mf-deg-down64 [^I64 v]
+  (comment "The same crossing from the STACK's width, which is where a")
+  (comment "large rotation survives: 2864.79 degrees does not fit an i32")
+  (comment "at a million and is 183,346 sixty-fourths of a degree, which")
+  (comment "fits with room to spare. `tg-sin` wraps it from there, and")
+  (comment "says in its own comment that it is the only place that does.")
+  (let [^I64 m (i64 (one))
+        ^I64 n (* v (i64 64))]
+    (if (< n (i64 0))
+      (return (i64-i32 (quot (- n (quot m (i64 2))) m))))
+    (return (i64-i32 (quot (+ n (quot m (i64 2))) m)))))
+
 (defn ^I32 mf-deg-up [^I32 v]
   (comment "And back.")
   (return (mix-rat (i64 v) (i64 (one)) (i64 64))))
@@ -2303,17 +2464,17 @@
   (comment "`sin(45deg)`, `sin(.125turn)` and `sin(3.14159 / 4)` are one")
   (comment "value. That is the only place in this file where a SORT")
   (comment "chooses a conversion rather than a result.")
-  (if (< (cells-len stack) 2)
+  (if (< (cells-len stack) (ent-cells))
     (return 0))
   (let [^I32 t (st-sort stack 1)
-        ^I32 v (st-value stack 1)]
-    (pop-cells stack 2)
+        ^I64 v (st-v64 stack 1)]
+    (pop-cells stack (ent-cells))
     (let [^:mut ^I32 rad 0]
       (if (== t (ev-angle))
-        (set rad (mt-to-radians (mf-deg-down v)))
+        (set rad (mt-to-radians (mf-deg-down64 v)))
         (do (if (!= t (ev-number))
               (return 0))
-            (set rad (mf-down v))))
+            (set rad (mf-down (i64-i32 v)))))
       (if (== op (pg-sin))
         (do (push-entry stack (ev-number) (mf-up (mt-sin rad)))
             (return 1)))
@@ -2337,11 +2498,11 @@
   (comment "the wrong answer to the declaration -- so the validity is")
   (comment "decided here, where the value is parsed, and the two")
   (comment "questions stay apart.")
-  (if (< (cells-len stack) 2)
+  (if (< (cells-len stack) (ent-cells))
     (return 0))
   (let [^I32 t (st-sort stack 1)
         ^I32 v (st-value stack 1)]
-    (pop-cells stack 2)
+    (pop-cells stack (ent-cells))
     (if (!= t (ev-number))
       (return 0))
     (if (!= op (pg-atan))
@@ -2371,13 +2532,13 @@
   (comment "two are, only how they compare -- so its arguments go")
   (comment "through in whatever scale they arrived in, and §10.5's")
   (comment "`atan2(1px, 1px)` is a quarter of a right angle exactly.")
-  (if (< (cells-len stack) 4)
+  (if (< (cells-len stack) (* 2 (ent-cells)))
     (return 0))
   (let [^I32 ta (st-sort stack 2)
         ^I32 tb (st-sort stack 1)
         ^I32 va (st-value stack 2)
         ^I32 vb (st-value stack 1)]
-    (pop-cells stack 4)
+    (pop-cells stack (* 2 (ent-cells)))
     (comment "AND THE TWO SORTS MUST MATCH, which is the same rule")
     (comment "`hypot()` keeps: a ratio of a length to a number is not")
     (comment "an angle.")
@@ -2408,11 +2569,11 @@
 
 (defn ^I32 eval-one [^:mut ^Cells stack ^I32 op]
   (comment "`sqrt()`, `exp()` and the one-argument `log()`.")
-  (if (< (cells-len stack) 2)
+  (if (< (cells-len stack) (ent-cells))
     (return 0))
   (let [^I32 t (st-sort stack 1)
         ^I32 v (st-value stack 1)]
-    (pop-cells stack 2)
+    (pop-cells stack (ent-cells))
     (if (!= t (ev-number))
       (return 0))
     (comment "AND `sqrt(-1)` AND `log(-1)` ARE REFUSALS for the same")
@@ -2457,7 +2618,7 @@
   (comment "arguments`: a length and a number have no common square.")
   (if (< argc 1)
     (return 0))
-  (if (< (cells-len stack) (* 2 argc))
+  (if (< (cells-len stack) (* argc (ent-cells)))
     (return 0))
   (let [^I32 sort (st-sort stack argc)
         ^:mut ^I64 acc (i64 0)
@@ -2467,8 +2628,8 @@
             (return 0))
           (set acc (mt-hypot-add acc (st-value stack (- argc i))))
           (set i (+ i 1))))
-    (pop-cells stack (* 2 argc))
-    (push-entry stack sort (clamp-sort sort (mt-hypot-root acc)))
+    (pop-cells stack (* argc (ent-cells)))
+    (push-entry stack sort (mt-hypot-root acc))
     (return 1)))
 
 (defn ^I32 eval-log [^:mut ^Cells stack ^I32 argc]
@@ -2478,13 +2639,13 @@
     (return (eval-one stack (pg-log))))
   (if (!= argc 2)
     (return 0))
-  (if (< (cells-len stack) 4)
+  (if (< (cells-len stack) (* 2 (ent-cells)))
     (return 0))
   (let [^I32 ta (st-sort stack 2)
         ^I32 tb (st-sort stack 1)
         ^I32 va (st-value stack 2)
         ^I32 vb (st-value stack 1)]
-    (pop-cells stack 4)
+    (pop-cells stack (* 2 (ent-cells)))
     (if (!= ta (ev-number))
       (return 0))
     (if (!= tb (ev-number))
@@ -2507,18 +2668,18 @@
   (comment "whatever it was given, which is what makes `1 / sign(x)` the")
   (comment "corpus's way of asking which zero a zero is.")
   (let [^I32 t (st-sort stack 1)
-        ^I32 v (st-value stack 1)]
-    (pop-cells stack 2)
+        ^I64 v (st-v64 stack 1)]
+    (pop-cells stack (ent-cells))
     (if (== op (pg-abs))
-      (do (if (< v 0)
-            (do (push-entry stack t (- 0 v))
+      (do (if (< v (i64 0))
+            (do (push64 stack t (- (i64 0) v))
                 (return 1)))
-          (push-entry stack t v)
+          (push64 stack t v)
           (return 1)))
-    (if (> v 0)
+    (if (> v (i64 0))
       (do (push-entry stack (ev-number) (one))
           (return 1)))
-    (if (< v 0)
+    (if (< v (i64 0))
       (do (push-entry stack (ev-number) (- 0 (one)))
           (return 1)))
     (push-entry stack (ev-number) 0)

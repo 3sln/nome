@@ -434,57 +434,50 @@ pub(crate) fn clamp_deg(v: i32) -> i32 {
     }
     return v;
 }
-pub(crate) fn clamp_to(v: i32, bound: i32) -> i32 {
-    if v < (0 - bound) {
-        return 0 - bound;
-    }
-    if v > bound {
-        return bound;
-    }
-    return v;
-}
-pub(crate) fn signed_mul_div(v: i32, b: i32, d: i32) -> i32 {
-    // `mul-div` with a sign, which it cannot have: its split on the
-    // divisor is a statement about magnitudes.
-    if v < 0 {
-        return 0 - mul_div(0 - v, b, d);
-    }
-    return mul_div(v, b, d);
-}
-pub fn angle_of(kind: i32, v: i32) -> i32 {
-    // One angle literal in DEGREES AT `one`, clamped.
+pub fn angle_of64(kind: i32, v: i32) -> i64 {
+    // One angle literal in DEGREES AT `one`, in the evaluator's
+    // width. §10.4 reads a trigonometric function's argument as an
+    // angle whatever unit it was written in, and `tg-sin` wraps a
+    // large one -- so what the conversion owes the sine is the WHOLE
+    // angle, and an i32 at a million cannot hold fifty radians.
     // 
-    // EACH UNIT CLAMPS ITS INPUT BEFORE MULTIPLYING, and the bounds
-    // differ because the multipliers do: a turn is 360 degrees so six
-    // turns is all an i32 holds, and a radian is 180/pi so twelve of
-    // them is. `deg` needs no input bound at all, and `grad` needs
-    // none either because nine tenths is a shrink.
+    // EACH UNIT USED TO CLAMP ITS INPUT BEFORE MULTIPLYING, and the
+    // bounds differed because the multipliers do: a turn is 360
+    // degrees so six turns was all an i32 held, and a radian is
+    // 180/pi so twelve of them was. In an i64 neither bound is
+    // needed -- a turn at a million times 360 is 3.6e8 and the
+    // largest number a stylesheet can write here is bounded by the
+    // reader -- so the only limit left is the stack's own.
     // 
-    // IT DOES NOT WRAP, which is the difference from `angle-degrees`:
-    // `calc(2turn + 50deg)` is 770 degrees and a hue wraps it at the
-    // end, so wrapping here would turn two additions into a wrong
-    // answer rather than a large one.
+    // IT STILL DOES NOT WRAP, which is the difference from
+    // `angle-degrees`: `calc(2turn + 50deg)` is 770 degrees and a hue
+    // wraps it at the end, so wrapping here would turn two additions
+    // into a wrong answer rather than a large one.
     if kind == lk_deg() {
-        return clamp_deg(v);
+        return v as i64;
     }
     if kind == lk_grad() {
-        return clamp_deg(signed_mul_div(v, 9, 10));
+        return ((v as i64) * (9 as i64)) / (10 as i64);
     }
     if kind == lk_turn() {
-        return clamp_deg(clamp_to(v, 5900000) * 360);
+        return (v as i64) * (360 as i64);
     }
-    let c: i32 = clamp_to(v, 11900000);
-    if c < 0 {
-        return 0 - rad_deg(0 - c);
+    // ROUNDED HALF AWAY FROM ZERO, like every other division here,
+    // which the old long division did a digit at a time and an i64
+    // does in one: 9e15 is the largest numerator this can build and
+    // an i64 holds a thousand times that.
+    let d: i64 = 3141593 as i64;
+    let n: i64 = (v as i64) * (180000000 as i64);
+    if n < (0 as i64) {
+        return v64_clamp((n - (d / (2 as i64))) / d);
     }
-    return rad_deg(c);
+    return v64_clamp((n + (d / (2 as i64))) / d);
 }
-pub(crate) fn rad_deg(v: i32) -> i32 {
-    // A NONNEGATIVE angle in radians at `one`, in degrees at `one`.
-    // The same long division `angle-degrees` does, and for the same
-    // reason: 180/pi has to be recovered a digit at a time.
-    let num: i32 = v * 180;
-    return clamp_deg(((num / 3141593) * one()) + scaled_quot(num % 3141593, 3141593));
+pub fn angle_of(kind: i32, v: i32) -> i32 {
+    // And the same literal as a VALUE, which is clamped to the
+    // degree range like any other -- this is the caller that is not
+    // inside a calculation.
+    return clamp_deg(i64_i32(angle_of64(kind, v)));
 }
 pub fn length_px(b: &[u8], at: i32, span: i32, rnum: i32, rden: i32) -> i32 {
     // A CSS number in 1/64 of a pixel, given how many pixels its unit
@@ -2106,17 +2099,138 @@ pub fn div_one(a: i32, b: i32) -> i32 {
     }
     return sign * lu_clamp((q * one()) + scaled_quot(aa % bb, bb));
 }
+pub(crate) fn ent_cells() -> i32 {
+    return 3;
+}
+pub(crate) fn v64_split() -> i64 {
+    return 1000000000 as i64;
+}
+pub(crate) fn v64_limit() -> i64 {
+    return (1000000000 as i64) * (1000000 as i64);
+}
+pub(crate) fn v64_clamp(v: i64) -> i64 {
+    if v > v64_limit() {
+        return v64_limit();
+    }
+    if v < ((0 as i64) - v64_limit()) {
+        return (0 as i64) - v64_limit();
+    }
+    return v;
+}
+pub(crate) fn i64_i32(v: i64) -> i32 {
+    // Saturating, and at 2147483647 in both directions rather than at
+    // the true floor -- an i32's most negative value is one a literal
+    // cannot spell in all four languages, and a symmetric range is
+    // one fewer thing for the four to disagree about.
+    if v > (2147483647 as i64) {
+        return 2147483647;
+    }
+    if v < ((0 as i64) - (2147483647 as i64)) {
+        return 0 - 2147483647;
+    }
+    return v as i32;
+}
 pub(crate) fn st_sort(stack: &mut crate::port::Cells, depth: i32) -> i32 {
     // The sort of the entry `depth` from the top, counting from one.
-    return crate::port::cells_at(stack, crate::port::cells_len(stack) - (depth * 2));
+    return crate::port::cells_at(stack, crate::port::cells_len(stack) - (depth * ent_cells()));
+}
+pub(crate) fn st_v64(stack: &mut crate::port::Cells, depth: i32) -> i64 {
+    let base: i32 = crate::port::cells_len(stack) - (depth * ent_cells());
+    return ((crate::port::cells_at(stack, base + 1) as i64) * v64_split()) + (crate::port::cells_at(stack, base + 2) as i64);
 }
 pub(crate) fn st_value(stack: &mut crate::port::Cells, depth: i32) -> i32 {
-    return crate::port::cells_at(stack, (crate::port::cells_len(stack) - (depth * 2)) + 1);
+    // The same entry NARROWED, for the callers that are about to hand
+    // it to `nome.mathfn` -- whose scales are i32 by construction, so
+    // the narrowing is the crossing and not a loss this file chose.
+    return i64_i32(st_v64(stack, depth));
+}
+pub(crate) fn push64(mut stack: &mut crate::port::Cells, sort: i32, v: i64) -> i32 {
+    let c: i64 = v64_clamp(v);
+    crate::port::cells_push(stack, sort);
+    crate::port::cells_push(stack, (c / v64_split()) as i32);
+    crate::port::cells_push(stack, (c % v64_split()) as i32);
+    return 0;
 }
 pub(crate) fn push_entry(mut stack: &mut crate::port::Cells, sort: i32, v: i32) -> i32 {
-    crate::port::cells_push(stack, sort);
-    crate::port::cells_push(stack, v);
-    return 0;
+    return push64(stack, sort, v as i64);
+}
+pub(crate) fn mul64(a: i64, b: i64) -> i64 {
+    // `a * b / one` in an i64, rounded half away from zero and
+    // saturating at the stack's limit -- `mul-one` one width up.
+    // 
+    // BOTH OPERANDS SPLIT AT A MILLION, which is `mul-one`'s own
+    // argument made again at the wider type: `a*b/one` is
+    // `ah*bh*one + ah*bl + al*bh + al*bl/one`, and with `a` and `b`
+    // inside the stack's limit every partial is at most 1e15 while
+    // an i64 holds 9.2e18. `ah*bh` is the answer's whole part, so
+    // that is the one that has to be TESTED rather than trusted.
+    let mut x: i64 = a;
+    let mut y: i64 = b;
+    let mut sign: i64 = 1 as i64;
+    if x < (0 as i64) {
+        x = (0 as i64) - x;
+        sign = (0 as i64) - sign;
+    }
+    if y < (0 as i64) {
+        y = (0 as i64) - y;
+        sign = (0 as i64) - sign;
+    }
+    let m: i64 = one() as i64;
+    let ah: i64 = x / m;
+    let al: i64 = x % m;
+    let bh: i64 = y / m;
+    let bl: i64 = y % m;
+    let hh: i64 = ah * bh;
+    if hh > (v64_limit() / m) {
+        return sign * v64_limit();
+    }
+    let lo: i64 = (al * bl) + (m / (2 as i64));
+    return sign * v64_clamp((hh * m) + ((ah * bl) + ((al * bh) + (lo / m))));
+}
+pub(crate) fn div64(a: i64, b: i64) -> i64 {
+    // `a / b` where `b` is a number at `one`: the same scale in and
+    // out, saturating -- `div-one` one width up, and the whole part
+    // and the fraction are still separate divisions for the reason
+    // given there.
+    // 
+    // AND A REMAINDER PAST NINE MILLION MILLION CANNOT BE SCALED UP,
+    // so past that the divisor is scaled DOWN instead. The two are
+    // the same quotient; the second keeps the numerator inside an
+    // i64 and costs one part in nine million million.
+    let mut x: i64 = a;
+    let mut y: i64 = b;
+    let mut sign: i64 = 1 as i64;
+    if x < (0 as i64) {
+        x = (0 as i64) - x;
+        sign = (0 as i64) - sign;
+    }
+    if y < (0 as i64) {
+        y = (0 as i64) - y;
+        sign = (0 as i64) - sign;
+    }
+    if y == (0 as i64) {
+        return 0 as i64;
+    }
+    let m: i64 = one() as i64;
+    let q: i64 = x / y;
+    let r: i64 = x % y;
+    if q > (v64_limit() / m) {
+        return sign * v64_limit();
+    }
+    if r <= (9000000000000 as i64) {
+        return sign * v64_clamp((q * m) + ((r * m) / y));
+    }
+    return sign * v64_clamp((q * m) + (r / (y / m)));
+}
+pub(crate) fn floor_mul64(a: i64, m: i64) -> i64 {
+    // The largest multiple of `m` that is not above `a`, for `m > 0`,
+    // which is `floor-mul` one width up and truncates toward zero in
+    // all four languages for the same reason.
+    let mut q: i64 = a / m;
+    if (a % m) < (0 as i64) {
+        q -= 1 as i64;
+    }
+    return q * m;
 }
 pub(crate) fn eval_times(mut stack: &mut crate::port::Cells) -> i32 {
     // Multiplication. ONE SIDE MUST BE A NUMBER -- a length times a
@@ -2124,25 +2238,34 @@ pub(crate) fn eval_times(mut stack: &mut crate::port::Cells) -> i32 {
     // decides nothing else, since both orders mean the same product.
     let ta: i32 = st_sort(stack, 2);
     let tb: i32 = st_sort(stack, 1);
-    let va: i32 = st_value(stack, 2);
-    let vb: i32 = st_value(stack, 1);
-    pop_cells(stack, 4);
+    let va: i64 = st_v64(stack, 2);
+    let vb: i64 = st_v64(stack, 1);
+    pop_cells(stack, 2 * ent_cells());
     if ta == ev_number() {
         if tb == ev_number() {
-            push_entry(stack, ev_number(), mul_one_signed(va, vb));
+            push64(stack, ev_number(), mul64(va, vb));
             return 1;
         }
-        push_entry(stack, tb, clamp_sort(tb, mul_one_signed(vb, va)));
+        push64(stack, tb, mul64(vb, va));
         return 1;
     }
     if tb == ev_number() {
-        push_entry(stack, ta, clamp_sort(ta, mul_one_signed(va, vb)));
+        push64(stack, ta, mul64(va, vb));
         return 1;
     }
     return 0;
 }
 pub(crate) fn clamp_sort(sort: i32, v: i32) -> i32 {
     // A length is clamped to the pixel range and nothing else is.
+    // 
+    // THIS IS THE EXIT AND NOT A STEP. It used to run after every
+    // multiplication and every sum, which made a calculation's
+    // INTERMEDIATE answer a value -- and an intermediate is not one
+    // yet. `sin(l * (50rad / 50))` is the row that says so: fifty
+    // radians is 2864.79 degrees, the sine wants all of it, and
+    // clamping the product at 1200 degrees answered the sine of a
+    // different angle. §10.11 checks a range against the target
+    // context; the target context is where the value comes out.
     // 
     // A PERCENTAGE HAS NO PIXEL RANGE TO BE CLAMPED INTO -- it is not
     // a length until something says what it is a percentage of -- so
@@ -2157,20 +2280,39 @@ pub(crate) fn clamp_sort(sort: i32, v: i32) -> i32 {
     return v;
 }
 pub(crate) fn eval_over(mut stack: &mut crate::port::Cells) -> i32 {
-    // Division. The RIGHT side must be a number, and zero is not one:
-    // CSS Values calls division by zero invalid rather than infinite.
+    // Division, and ZERO IS NEVER A DIVISOR: CSS Values calls
+    // division by zero invalid rather than infinite.
+    // 
+    // TWO CASES, AND THE SECOND IS A CANCELLATION. §10.9 says a `/`
+    // sub-expression INVERTS the right type and multiplies, and adds
+    // a note that earlier versions restricted division to a number
+    // and that `this version now relaxes those restrictions`. So
+    // dividing by a dimension is legal, and `50rad / 50rad` is the
+    // number one.
+    // 
+    // WHAT IS STILL REFUSED IS WHAT THIS FILE CANNOT SPELL. A sort
+    // here is a flat name and not a map of exponents, so `1px / 1s`
+    // would be a sort nome has no cell for -- and neither would
+    // `1px * 1px`, which is why multiplication keeps its own rule
+    // too. The case that DOES fit is the one where the exponents
+    // cancel, which is both sides being the same sort, and it is
+    // the case a stylesheet actually writes: a ratio.
     let tb: i32 = st_sort(stack, 1);
-    let vb: i32 = st_value(stack, 1);
+    let vb: i64 = st_v64(stack, 1);
     let ta: i32 = st_sort(stack, 2);
-    let va: i32 = st_value(stack, 2);
-    pop_cells(stack, 4);
+    let va: i64 = st_v64(stack, 2);
+    pop_cells(stack, 2 * ent_cells());
+    if vb == (0 as i64) {
+        return 0;
+    }
     if tb != ev_number() {
-        return 0;
+        if ta != tb {
+            return 0;
+        }
+        push64(stack, ev_number(), div64(va, vb));
+        return 1;
     }
-    if vb == 0 {
-        return 0;
-    }
-    push_entry(stack, ta, div_one(va, vb));
+    push64(stack, ta, div64(va, vb));
     return 1;
 }
 pub(crate) fn eval_sum(mut stack: &mut crate::port::Cells, sign: i32) -> i32 {
@@ -2178,13 +2320,13 @@ pub(crate) fn eval_sum(mut stack: &mut crate::port::Cells, sign: i32) -> i32 {
     // same sort and nothing else.
     let ta: i32 = st_sort(stack, 2);
     let tb: i32 = st_sort(stack, 1);
-    let va: i32 = st_value(stack, 2);
-    let vb: i32 = st_value(stack, 1);
-    pop_cells(stack, 4);
+    let va: i64 = st_v64(stack, 2);
+    let vb: i64 = st_v64(stack, 1);
+    pop_cells(stack, 2 * ent_cells());
     if ta != tb {
         return 0;
     }
-    push_entry(stack, ta, clamp_sort(ta, va + (sign * vb)));
+    push64(stack, ta, va + ((sign as i64) * vb));
     return 1;
 }
 pub(crate) fn eval_pick(mut stack: &mut crate::port::Cells, argc: i32, biggest: i32) -> i32 {
@@ -2194,17 +2336,17 @@ pub(crate) fn eval_pick(mut stack: &mut crate::port::Cells, argc: i32, biggest: 
     if argc < 1 {
         return 0;
     }
-    if crate::port::cells_len(stack) < (argc * 2) {
+    if crate::port::cells_len(stack) < (argc * ent_cells()) {
         return 0;
     }
     let sort: i32 = st_sort(stack, 1);
-    let mut best: i32 = st_value(stack, 1);
+    let mut best: i64 = st_v64(stack, 1);
     let mut k: i32 = 2;
     while k <= argc {
         if st_sort(stack, k) != sort {
             return 0;
         }
-        let v: i32 = st_value(stack, k);
+        let v: i64 = st_v64(stack, k);
         if biggest == 1 {
             if v > best {
                 best = v;
@@ -2216,8 +2358,8 @@ pub(crate) fn eval_pick(mut stack: &mut crate::port::Cells, argc: i32, biggest: 
         }
         k += 1;
     }
-    pop_cells(stack, argc * 2);
-    push_entry(stack, sort, best);
+    pop_cells(stack, argc * ent_cells());
+    push64(stack, sort, best);
     return 1;
 }
 pub(crate) fn eval_clamp(mut stack: &mut crate::port::Cells) -> i32 {
@@ -2225,10 +2367,10 @@ pub(crate) fn eval_clamp(mut stack: &mut crate::port::Cells) -> i32 {
     // those words -- so a smaller maximum than minimum answers the
     // minimum, which is not what a reading of `clamp` would guess.
     let t: i32 = st_sort(stack, 3);
-    let lo: i32 = st_value(stack, 3);
-    let v: i32 = st_value(stack, 2);
-    let hi: i32 = st_value(stack, 1);
-    let mut r: i32 = v;
+    let lo: i64 = st_v64(stack, 3);
+    let v: i64 = st_v64(stack, 2);
+    let hi: i64 = st_v64(stack, 1);
+    let mut r: i64 = v;
     if st_sort(stack, 2) != t {
         return 0;
     }
@@ -2241,8 +2383,8 @@ pub(crate) fn eval_clamp(mut stack: &mut crate::port::Cells) -> i32 {
     if r < lo {
         r = lo;
     }
-    pop_cells(stack, 6);
-    push_entry(stack, t, r);
+    pop_cells(stack, 3 * ent_cells());
+    push64(stack, t, r);
     return 1;
 }
 pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cells, ctx: &mut crate::port::Cells) -> i32 {
@@ -2283,14 +2425,14 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                         push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
                     }
                 } else if is_angle(kind) == 1 {
-                    push_entry(stack, ev_angle(), angle_of(kind, v));
+                    push64(stack, ev_angle(), angle_of64(kind, v));
                 } else {
                     push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
                 }
             }
             j += 3;
         } else {
-            if crate::port::cells_len(stack) < 2 {
+            if crate::port::cells_len(stack) < ent_cells() {
                 return ev_invalid();
             }
             if op == pg_add() {
@@ -2314,7 +2456,7 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                 }
             }
             if op == pg_clamp() {
-                if crate::port::cells_len(stack) < 6 {
+                if crate::port::cells_len(stack) < (3 * ent_cells()) {
                     return ev_invalid();
                 }
                 if eval_clamp(stack) == 0 {
@@ -2322,7 +2464,7 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                 }
             }
             if is_round(op) == 1 {
-                if crate::port::cells_len(stack) < 4 {
+                if crate::port::cells_len(stack) < (2 * ent_cells()) {
                     return ev_invalid();
                 }
                 if eval_round(stack, op) == 0 {
@@ -2330,7 +2472,7 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                 }
             }
             if op == pg_mod() {
-                if crate::port::cells_len(stack) < 4 {
+                if crate::port::cells_len(stack) < (2 * ent_cells()) {
                     return ev_invalid();
                 }
                 if eval_modrem(stack, 1) == 0 {
@@ -2338,7 +2480,7 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                 }
             }
             if op == pg_rem() {
-                if crate::port::cells_len(stack) < 4 {
+                if crate::port::cells_len(stack) < (2 * ent_cells()) {
                     return ev_invalid();
                 }
                 if eval_modrem(stack, 0) == 0 {
@@ -2433,7 +2575,7 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
             j += 1;
         }
     }
-    if crate::port::cells_len(stack) != 2 {
+    if crate::port::cells_len(stack) != ent_cells() {
         return ev_invalid();
     }
     return crate::port::cells_at(stack, 0);
@@ -2644,8 +2786,11 @@ pub fn abs_font_size(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32
     return fs_mul(parent, 5, 6);
 }
 pub fn math_value(stack: &mut crate::port::Cells) -> i32 {
-    // The answer a successful `eval-math` left behind.
-    return crate::port::cells_at(stack, 1);
+    // The answer a successful `eval-math` left behind, NARROWED AND
+    // CLAMPED TO ITS SORT -- which is the one place a calculation's
+    // result becomes a value, and therefore the one place §10.11's
+    // range check belongs.
+    return clamp_sort(crate::port::cells_at(stack, 0), i64_i32(((crate::port::cells_at(stack, 1) as i64) * v64_split()) + (crate::port::cells_at(stack, 2) as i64)));
 }
 pub fn ctx_probe(mut ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a context built from one font size,
@@ -2733,19 +2878,6 @@ pub(crate) fn take_strategy(b: &[u8], toks: &mut crate::port::Cells, mut ops: &m
     }
     return past + 3;
 }
-pub(crate) fn floor_mul(a: i32, m: i32) -> i32 {
-    // The largest multiple of `m` that is not above `a`, for `m > 0`.
-    // 
-    // ALL FOUR LANGUAGES TRUNCATE TOWARD ZERO, so a negative `a`
-    // needs the quotient pushed down by one -- which is the whole
-    // difference between `mod` and `rem` further down, made once
-    // here.
-    let mut q: i32 = a / m;
-    if (a % m) < 0 {
-        q -= 1;
-    }
-    return q * m;
-}
 pub(crate) fn eval_round(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     // `round(strategy, A, B)` answers the multiple of B the strategy
     // picks. Ties go UP -- toward positive infinity, not away from
@@ -2753,45 +2885,45 @@ pub(crate) fn eval_round(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     // 1px)` against a 75px basis is 8px rather than 7px.
     let ta: i32 = st_sort(stack, 2);
     let tb: i32 = st_sort(stack, 1);
-    let a: i32 = st_value(stack, 2);
-    let b: i32 = st_value(stack, 1);
-    pop_cells(stack, 4);
+    let a: i64 = st_v64(stack, 2);
+    let b: i64 = st_v64(stack, 1);
+    pop_cells(stack, 2 * ent_cells());
     if ta != tb {
         return 0;
     }
-    if b == 0 {
+    if b == (0 as i64) {
         return 0;
     }
-    let mut m: i32 = b;
-    if m < 0 {
-        m = 0 - m;
+    let mut m: i64 = b;
+    if m < (0 as i64) {
+        m = (0 as i64) - m;
     }
-    let low: i32 = floor_mul(a, m);
-    let mut high: i32 = low + m;
+    let low: i64 = floor_mul64(a, m);
+    let mut high: i64 = low + m;
     if low == a {
         high = a;
     }
     if op == pg_round_down() {
-        push_entry(stack, ta, low);
+        push64(stack, ta, low);
         return 1;
     }
     if op == pg_round_up() {
-        push_entry(stack, ta, high);
+        push64(stack, ta, high);
         return 1;
     }
     if op == pg_round_zero() {
-        if a < 0 {
-            push_entry(stack, ta, high);
+        if a < (0 as i64) {
+            push64(stack, ta, high);
             return 1;
         }
-        push_entry(stack, ta, low);
+        push64(stack, ta, low);
         return 1;
     }
     if (a - low) < (high - a) {
-        push_entry(stack, ta, low);
+        push64(stack, ta, low);
         return 1;
     }
-    push_entry(stack, ta, high);
+    push64(stack, ta, high);
     return 1;
 }
 pub(crate) fn eval_modrem(mut stack: &mut crate::port::Cells, floored: i32) -> i32 {
@@ -2800,33 +2932,33 @@ pub(crate) fn eval_modrem(mut stack: &mut crate::port::Cells, floored: i32) -> i
     // 5)` is 2 and `rem(-18, 5)` is -3.
     let ta: i32 = st_sort(stack, 2);
     let tb: i32 = st_sort(stack, 1);
-    let a: i32 = st_value(stack, 2);
-    let b: i32 = st_value(stack, 1);
-    pop_cells(stack, 4);
+    let a: i64 = st_v64(stack, 2);
+    let b: i64 = st_v64(stack, 1);
+    pop_cells(stack, 2 * ent_cells());
     if ta != tb {
         return 0;
     }
-    if b == 0 {
+    if b == (0 as i64) {
         return 0;
     }
     if floored == 0 {
-        push_entry(stack, ta, a % b);
+        push64(stack, ta, a % b);
         return 1;
     }
-    let mut m: i32 = b;
-    if m < 0 {
-        m = 0 - m;
+    let mut m: i64 = b;
+    if m < (0 as i64) {
+        m = (0 as i64) - m;
     }
-    let r: i32 = a - floor_mul(a, m);
-    if b < 0 {
-        if r == 0 {
-            push_entry(stack, ta, 0);
+    let r: i64 = a - floor_mul64(a, m);
+    if b < (0 as i64) {
+        if r == (0 as i64) {
+            push64(stack, ta, 0 as i64);
             return 1;
         }
-        push_entry(stack, ta, r - m);
+        push64(stack, ta, r - m);
         return 1;
     }
-    push_entry(stack, ta, r);
+    push64(stack, ta, r);
     return 1;
 }
 pub(crate) fn mf_down(v: i32) -> i32 {
@@ -2851,6 +2983,19 @@ pub(crate) fn mf_deg_down(v: i32) -> i32 {
     // to the 64ths of a degree `nome.trig` counts in.
     return mix_rat(v as i64, 64 as i64, one() as i64);
 }
+pub(crate) fn mf_deg_down64(v: i64) -> i32 {
+    // The same crossing from the STACK's width, which is where a
+    // large rotation survives: 2864.79 degrees does not fit an i32
+    // at a million and is 183,346 sixty-fourths of a degree, which
+    // fits with room to spare. `tg-sin` wraps it from there, and
+    // says in its own comment that it is the only place that does.
+    let m: i64 = one() as i64;
+    let n: i64 = v * (64 as i64);
+    if n < (0 as i64) {
+        return i64_i32((n - (m / (2 as i64))) / m);
+    }
+    return i64_i32((n + (m / (2 as i64))) / m);
+}
 pub(crate) fn mf_deg_up(v: i32) -> i32 {
     // And back.
     return mix_rat(v as i64, one() as i64, 64 as i64);
@@ -2862,20 +3007,20 @@ pub(crate) fn eval_trig(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     // `sin(45deg)`, `sin(.125turn)` and `sin(3.14159 / 4)` are one
     // value. That is the only place in this file where a SORT
     // chooses a conversion rather than a result.
-    if crate::port::cells_len(stack) < 2 {
+    if crate::port::cells_len(stack) < ent_cells() {
         return 0;
     }
     let t: i32 = st_sort(stack, 1);
-    let v: i32 = st_value(stack, 1);
-    pop_cells(stack, 2);
+    let v: i64 = st_v64(stack, 1);
+    pop_cells(stack, ent_cells());
     let mut rad: i32 = 0;
     if t == ev_angle() {
-        rad = mt_to_radians(mf_deg_down(v));
+        rad = mt_to_radians(mf_deg_down64(v));
     } else {
         if t != ev_number() {
             return 0;
         }
-        rad = mf_down(v);
+        rad = mf_down(i64_i32(v));
     }
     if op == pg_sin() {
         push_entry(stack, ev_number(), mf_up(mt_sin(rad)));
@@ -2902,12 +3047,12 @@ pub(crate) fn eval_arc(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     // the wrong answer to the declaration -- so the validity is
     // decided here, where the value is parsed, and the two
     // questions stay apart.
-    if crate::port::cells_len(stack) < 2 {
+    if crate::port::cells_len(stack) < ent_cells() {
         return 0;
     }
     let t: i32 = st_sort(stack, 1);
     let v: i32 = st_value(stack, 1);
-    pop_cells(stack, 2);
+    pop_cells(stack, ent_cells());
     if t != ev_number() {
         return 0;
     }
@@ -2944,14 +3089,14 @@ pub(crate) fn eval_two(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     // two are, only how they compare -- so its arguments go
     // through in whatever scale they arrived in, and §10.5's
     // `atan2(1px, 1px)` is a quarter of a right angle exactly.
-    if crate::port::cells_len(stack) < 4 {
+    if crate::port::cells_len(stack) < (2 * ent_cells()) {
         return 0;
     }
     let ta: i32 = st_sort(stack, 2);
     let tb: i32 = st_sort(stack, 1);
     let va: i32 = st_value(stack, 2);
     let vb: i32 = st_value(stack, 1);
-    pop_cells(stack, 4);
+    pop_cells(stack, 2 * ent_cells());
     // AND THE TWO SORTS MUST MATCH, which is the same rule
     // `hypot()` keeps: a ratio of a length to a number is not
     // an angle.
@@ -2984,12 +3129,12 @@ pub(crate) fn eval_two(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
 }
 pub(crate) fn eval_one(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     // `sqrt()`, `exp()` and the one-argument `log()`.
-    if crate::port::cells_len(stack) < 2 {
+    if crate::port::cells_len(stack) < ent_cells() {
         return 0;
     }
     let t: i32 = st_sort(stack, 1);
     let v: i32 = st_value(stack, 1);
-    pop_cells(stack, 2);
+    pop_cells(stack, ent_cells());
     if t != ev_number() {
         return 0;
     }
@@ -3040,7 +3185,7 @@ pub(crate) fn eval_hypot(mut stack: &mut crate::port::Cells, argc: i32) -> i32 {
     if argc < 1 {
         return 0;
     }
-    if crate::port::cells_len(stack) < (2 * argc) {
+    if crate::port::cells_len(stack) < (argc * ent_cells()) {
         return 0;
     }
     let sort: i32 = st_sort(stack, argc);
@@ -3053,8 +3198,8 @@ pub(crate) fn eval_hypot(mut stack: &mut crate::port::Cells, argc: i32) -> i32 {
         acc = mt_hypot_add(acc, st_value(stack, argc - i));
         i += 1;
     }
-    pop_cells(stack, 2 * argc);
-    push_entry(stack, sort, clamp_sort(sort, mt_hypot_root(acc)));
+    pop_cells(stack, argc * ent_cells());
+    push_entry(stack, sort, mt_hypot_root(acc));
     return 1;
 }
 pub(crate) fn eval_log(mut stack: &mut crate::port::Cells, argc: i32) -> i32 {
@@ -3066,14 +3211,14 @@ pub(crate) fn eval_log(mut stack: &mut crate::port::Cells, argc: i32) -> i32 {
     if argc != 2 {
         return 0;
     }
-    if crate::port::cells_len(stack) < 4 {
+    if crate::port::cells_len(stack) < (2 * ent_cells()) {
         return 0;
     }
     let ta: i32 = st_sort(stack, 2);
     let tb: i32 = st_sort(stack, 1);
     let va: i32 = st_value(stack, 2);
     let vb: i32 = st_value(stack, 1);
-    pop_cells(stack, 4);
+    pop_cells(stack, 2 * ent_cells());
     if ta != ev_number() {
         return 0;
     }
@@ -3100,21 +3245,21 @@ pub(crate) fn eval_unary(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     // whatever it was given, which is what makes `1 / sign(x)` the
     // corpus's way of asking which zero a zero is.
     let t: i32 = st_sort(stack, 1);
-    let v: i32 = st_value(stack, 1);
-    pop_cells(stack, 2);
+    let v: i64 = st_v64(stack, 1);
+    pop_cells(stack, ent_cells());
     if op == pg_abs() {
-        if v < 0 {
-            push_entry(stack, t, 0 - v);
+        if v < (0 as i64) {
+            push64(stack, t, (0 as i64) - v);
             return 1;
         }
-        push_entry(stack, t, v);
+        push64(stack, t, v);
         return 1;
     }
-    if v > 0 {
+    if v > (0 as i64) {
         push_entry(stack, ev_number(), one());
         return 1;
     }
-    if v < 0 {
+    if v < (0 as i64) {
         push_entry(stack, ev_number(), 0 - one());
         return 1;
     }
