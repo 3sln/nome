@@ -8,6 +8,12 @@ public final class Shorthand {
     public static int spread(int shape, int count, int k) {
         // Which component value longhand `k` gets, or -1 if this count is
         // not one the shape allows.
+        if (shape == Propname.shAll()) {
+            if (count == 1) {
+                return 0;
+            }
+            return -1;
+        }
         if (shape == Propname.shPair()) {
             if (count == 1) {
                 return 0;
@@ -791,6 +797,7 @@ public final class Shorthand {
             while (j < 4) {
                 acc = (acc * 31) + (spread(Propname.shBox(), c, j) + 2);
                 acc = (acc * 7) + (spread(Propname.shPair(), c, j) + 2);
+                acc = (acc * 11) + (spread(Propname.shAll(), c, j) + 2);
                 j += 1;
             }
             c += 1;

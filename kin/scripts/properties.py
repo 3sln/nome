@@ -123,7 +123,7 @@ def longhands(name):
 # `border-block-width` from `<line-width>` exactly as it names
 # `border-top-width`.
 (SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH, SH_SREFS,
- SH_GRID) = 0, 1, 2, 3, 4, 5, 6
+ SH_GRID, SH_ALL) = 0, 1, 2, 3, 4, 5, 6, 7
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
 # is the same walk `SIDES` is for an edge list. `border-radius`'s longhands
@@ -317,6 +317,38 @@ def axis_pair_order(name, kids):
         if {x, y} == {first, second}:
             return [a, b] if x == first else [b, a]
     return None
+
+
+def all_order(name, kids):
+    """ONE value to every longhand -- `marker`.
+
+    CLAIMED ONLY WHEN EVERY LONGHAND'S SYNTAX IS THE SHORTHAND'S, which
+    is the checkable form of css-markers' sentence "sets `marker-start`,
+    `marker-mid` and `marker-end` to the same value": if the same value
+    goes to all of them, they all take the same values.
+
+    That test is the whole point rather than a formality, because mdn's
+    data has a shorthand this shape would otherwise claim and ruin.
+    `stroke` is listed with seven `stroke-*` longhands and a syntax of
+    `<paint>`, which would make `stroke: red` set `stroke-width` and
+    `stroke-linecap` to `red`. Every one of those seven has a different
+    syntax, so the rule refuses it and says why. See D546.
+    """
+    if len(kids) < 2:
+        return None
+    syn = syntax_of(name)
+    if not syn or any(syntax_of(k) != syn for k in kids):
+        return None
+    # AND ONE COMPONENT, because `spread` answers with a single component
+    # index and so cannot say "both of these, to all of them". A shape
+    # that cannot express a value is one that should not claim it. This
+    # is also what makes `spread`'s `count 1` guard a STATED bound rather
+    # than a branch nothing can reach: every value this shape sees is
+    # valid (D175) and one component, so the guard is belt-and-braces of
+    # the same kind `one-decl`'s own spread guard is.
+    if not one_component(syn):
+        return None
+    return list(kids)
 
 
 def box_order(name, kids):
@@ -654,6 +686,9 @@ def shape_of(name):
     o = axis_pair_order(name, kids)
     if o:
         return SH_PAIR, o
+    o = all_order(name, kids)
+    if o:
+        return SH_ALL, o
     o = any_order(name, kids)
     if o:
         return SH_ANY, o
@@ -681,7 +716,7 @@ index = {n: i for i, n in enumerate(order)}
 
 blob, initials, rows, lh = [], [], [], []
 shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0, SH_SLASH: 0,
-          SH_SREFS: 0, SH_GRID: 0}
+          SH_SREFS: 0, SH_GRID: 0, SH_ALL: 0}
 for n in order:
     v = raw[n]
     shape, kids = shape_of(n)
@@ -809,6 +844,8 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;   6  `<grid-line>` slots separated by `/`, a missing one taking the
 ;;      slot two before it when that is a bare custom-ident and `auto`
 ;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
+;;   7  ALL, one value to every longhand -- `marker`. Claimed only when
+;;      every longhand's syntax IS the shorthand's
 ;;   0  no generic rule -- `font`, `grid`, `flex`, `transition`
 ;;   1  BOX, four longhands, the 1-to-4-value rule, walked clockwise:
 ;;      top right bottom left for an edge list, and top-left top-right
@@ -821,7 +858,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

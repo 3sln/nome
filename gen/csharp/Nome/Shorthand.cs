@@ -8,6 +8,12 @@ public static class Shorthand {
     internal static int Spread(int shape, int count, int k) {
         // Which component value longhand `k` gets, or -1 if this count is
         // not one the shape allows.
+        if (shape == Propname.ShAll()) {
+            if (count == 1) {
+                return 0;
+            }
+            return -1;
+        }
         if (shape == Propname.ShPair()) {
             if (count == 1) {
                 return 0;
@@ -791,6 +797,7 @@ public static class Shorthand {
             while (j < 4) {
                 acc = (acc * 31) + (Spread(Propname.ShBox(), c, j) + 2);
                 acc = (acc * 7) + (Spread(Propname.ShPair(), c, j) + 2);
+                acc = (acc * 11) + (Spread(Propname.ShAll(), c, j) + 2);
                 j += 1;
             }
             c += 1;

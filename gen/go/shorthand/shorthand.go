@@ -15,6 +15,12 @@ import (
 func spread(shape int32, count int32, k int32) int32 {
 	// Which component value longhand `k` gets, or -1 if this count is
 	// not one the shape allows.
+	if shape == propname.ShAll() {
+		if count == 1 {
+			return 0
+		}
+		return -1
+	}
 	if shape == propname.ShPair() {
 		if count == 1 {
 			return 0
@@ -816,6 +822,7 @@ func Probe(shape int32, count int32, k int32) int32 {
 		for j < 4 {
 			acc = (acc * 31) + (spread(propname.ShBox(), c, j) + 2)
 			acc = (acc * 7) + (spread(propname.ShPair(), c, j) + 2)
+			acc = (acc * 11) + (spread(propname.ShAll(), c, j) + 2)
 			j += 1
 		}
 		c += 1

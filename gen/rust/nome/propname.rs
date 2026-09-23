@@ -167,6 +167,9 @@ pub fn sh_slash_refs() -> i32 {
 pub fn sh_grid_lines() -> i32 {
     return 6;
 }
+pub fn sh_all() -> i32 {
+    return 7;
+}
 pub fn shape_of(row: i32) -> i32 {
     // Which generic expansion rule this shorthand follows, or `sh-none`
     // -- which is what a longhand answers too, and correctly: a

@@ -10,6 +10,12 @@ use crate::nome::values::*;
 pub(crate) fn spread(shape: i32, count: i32, k: i32) -> i32 {
     // Which component value longhand `k` gets, or -1 if this count is
     // not one the shape allows.
+    if shape == sh_all() {
+        if count == 1 {
+            return 0;
+        }
+        return -1;
+    }
     if shape == sh_pair() {
         if count == 1 {
             return 0;
@@ -793,6 +799,7 @@ pub fn probe(shape: i32, count: i32, k: i32) -> i32 {
         while j < 4 {
             acc = (acc * 31) + (spread(sh_box(), c, j) + 2);
             acc = (acc * 7) + (spread(sh_pair(), c, j) + 2);
+            acc = (acc * 11) + (spread(sh_all(), c, j) + 2);
             j += 1;
         }
         c += 1;

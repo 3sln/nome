@@ -2190,6 +2190,101 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "marker, one value to all three",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { marker: url(#arrow) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "marker-start": "url(#arrow)",
+    "marker-mid": "url(#arrow)",
+    "marker-end": "url(#arrow)"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "marker: none reaches all three",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { marker: none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "marker-start": "none",
+    "marker-mid": "none",
+    "marker-end": "none"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "marker with two values is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { marker: url(#a) url(#b) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "marker-start": "",
+    "marker-mid": "",
+    "marker-end": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a longhand after marker still wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { marker: none; marker-mid: url(#dot) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "marker-start": "none",
+    "marker-mid": "url(#dot)",
+    "marker-end": "none"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "stroke is not expanded, whatever mdn's longhand list says",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { stroke: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "stroke-width": "",
+    "stroke-linecap": "",
+    "stroke-opacity": ""
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

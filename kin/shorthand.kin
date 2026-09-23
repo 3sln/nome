@@ -38,7 +38,7 @@
                                 insert-decl drop-decl]]
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
                                    sh-pair sh-any sh-slash-box sh-slash-refs
-                                   sh-grid-lines slash-slot-of must-mask-of
+                                   sh-grid-lines sh-all slash-slot-of must-mask-of
                                    row-list-style row-list-style-image]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
             [nome.csstokens :refer [ct-delim ct-ident name-cp name-next]]
@@ -78,6 +78,9 @@
 (defn ^I32 spread [^I32 shape ^I32 count ^I32 k]
   (comment "Which component value longhand `k` gets, or -1 if this count is")
   (comment "not one the shape allows.")
+  (if (== shape (sh-all))
+    (do (if (== count 1) (return 0))
+        (return -1)))
   (if (== shape (sh-pair))
     (do (if (== count 1) (return 0))
         (if (== count 2) (return k))
@@ -842,6 +845,7 @@
             (while (< j 4)
               (do (set acc (+ (* acc 31) (+ (spread (sh-box) c j) 2)))
                   (set acc (+ (* acc 7) (+ (spread (sh-pair) c j) 2)))
+                  (set acc (+ (* acc 11) (+ (spread (sh-all) c j) 2)))
                   (set j (+ j 1)))))
           (set c (+ c 1))))
     (return (+ (* acc 4) (+ (spread shape count k) 2)))))

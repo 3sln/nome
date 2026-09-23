@@ -180,6 +180,16 @@
 ;; for the second, and the two-slot form is the same arithmetic. See D542.
 (defn ^:pub ^I32 sh-grid-lines [] (return 6))
 
+;; ONE VALUE TO EVERY LONGHAND, which is `marker`'s whole sentence in
+;; css-markers: it sets `marker-start`, `marker-mid` and `marker-end` to
+;; the same value. THE GENERATOR DOES NOT TAKE THAT ON TRUST -- it claims
+;; this shape only when every longhand's own syntax is IDENTICAL to the
+;; shorthand's, which is the checkable form of "the same value goes to
+;; all of them". That test is also what refuses `stroke`, whose mdn
+;; longhand list names seven `stroke-*` properties that a `<paint>`
+;; cannot possibly set. See D546.
+(defn ^:pub ^I32 sh-all [] (return 7))
+
 (defn ^:pub ^I32 shape-of [^I32 row]
   (comment "Which generic expansion rule this shorthand follows, or `sh-none`")
   (comment "-- which is what a longhand answers too, and correctly: a")

@@ -168,6 +168,9 @@ public static class Propname {
     public static int ShGridLines() {
         return 6;
     }
+    public static int ShAll() {
+        return 7;
+    }
     public static int ShapeOf(int row) {
         // Which generic expansion rule this shorthand follows, or `sh-none`
         // -- which is what a longhand answers too, and correctly: a

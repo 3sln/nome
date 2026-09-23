@@ -203,6 +203,10 @@ func ShGridLines() int32 {
 	return 6
 }
 
+func ShAll() int32 {
+	return 7
+}
+
 func ShapeOf(row int32) int32 {
 	// Which generic expansion rule this shorthand follows, or `sh-none`
 	// -- which is what a longhand answers too, and correctly: a
