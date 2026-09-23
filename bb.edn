@@ -307,6 +307,8 @@
             :task (apply shell "kin/scripts/imageset" (concat *command-line-args* ["" ""]))}
   srcset {:doc "Does nome read a srcset, and choose the way browsers do?"
           :task (apply shell "kin/scripts/srcset" (concat *command-line-args* ["" ""]))}
+  punycode {:doc "Does nome punycode the way RFC 3492 says?"
+            :task (apply shell "kin/scripts/punycode" (concat *command-line-args* ["" ""]))}
   urange {:doc "Does nome read a unicode-range the way CSS Fonts says?"
           :task (apply shell "kin/scripts/urange" (concat *command-line-args* ["" ""]))}
   fontface {:doc "Does nome take an @font-face src descriptor apart?"

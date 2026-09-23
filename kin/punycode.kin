@@ -1,0 +1,246 @@
+;; P2.2: punycode, RFC 3492 -- the bounded-ASCII encoding a domain name is
+;; carried in once UTS #46 has finished with it.
+;;
+;; IT IS A GENERALISED VARIABLE-LENGTH INTEGER AND NOT AN ESCAPE. The
+;; obvious design for "ASCII-only Unicode" is an escape per character, and
+;; punycode is not that: the basic code points are copied out unchanged, and
+;; what follows is a sequence of DELTAS in a number system whose digit
+;; boundaries move as it goes. Each delta says how far to step through the
+;; cross-product of (code point, position) to reach the next character to
+;; insert. That is why `münchen` is `mnchen-3ya` and not `mnchen-xxu` -- the
+;; suffix is one number, not one escape per accent.
+;;
+;; THE BIAS IS THE WHOLE TRICK, and it is adaptive: after each character the
+;; bias moves toward the size of the delta just written, so a name whose
+;; non-ASCII characters are close together in the code space spends few
+;; digits on each. A fixed bias would be correct and much longer.
+;;
+;; AND OVERFLOW IS A REFUSAL, not a wrap. RFC 3492 §6.4 requires an
+;; implementation to detect it, and SPEC §7.1 says the same thing in its own
+;; words: an integer that overflows is a bug and not a wrap. The one place it
+;; can happen is the delta's growth, which is a product of a code-point
+;; distance and a position, so it is taken in an i64 and compared before it
+;; is narrowed.
+(ns nome.punycode
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
+            [nome.port :refer [cells-len cells-at cells-push]]
+            [nome.cells :refer [insert-at]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; RFC 3492 §5's parameters, which are not adjustable: a decoder that chose
+;; differently would not be reading the same names.
+(defn ^:pub ^I32 py-base [] (return 36))
+(defn ^:pub ^I32 py-tmin [] (return 1))
+(defn ^:pub ^I32 py-tmax [] (return 26))
+(defn ^:pub ^I32 py-skew [] (return 38))
+(defn ^:pub ^I32 py-damp [] (return 700))
+(defn ^:pub ^I32 py-first-bias [] (return 72))
+(defn ^:pub ^I32 py-first-n [] (return 128))
+;; The delimiter is a HYPHEN, and it is the LAST one that counts: a name may
+;; contain hyphens of its own and they are basic code points like any other.
+(defn ^:pub ^I32 py-delim [] (return 45))
+
+(defn ^I32 py-digit [^I32 d]
+  (comment "A digit value as its ASCII letter: 0-25 are `a`-`z` and 26-35")
+  (comment "are `0`-`9`, which is the order RFC 3492 §5 states and not the")
+  (comment "order a reader expects.")
+  (if (< d 26)
+    (return (+ 97 d)))
+  (return (+ 48 (- d 26))))
+
+(defn ^I32 py-value [^I32 c]
+  (comment "And back, case-insensitively -- §5 says case carries no")
+  (comment "information -- or -1 for a code point that is not a digit.")
+  (if (>= c 97)
+    (if (<= c 122)
+      (return (- c 97))))
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (- c 65))))
+  (if (>= c 48)
+    (if (<= c 57)
+      (return (+ 26 (- c 48)))))
+  (return -1))
+
+(defn ^I32 py-threshold [^I32 k ^I32 bias]
+  (comment "§6.1's `t`, clamped into [tmin, tmax]. Written as a function")
+  (comment "because both directions need it and a second copy is a second")
+  (comment "chance to get the clamp backwards.")
+  (if (<= k bias)
+    (return (py-tmin)))
+  (if (>= k (+ bias (py-tmax)))
+    (return (py-tmax)))
+  (return (- k bias)))
+
+(defn ^:pub ^I32 py-adapt [^I32 delta ^I32 numpoints ^I32 firsttime]
+  (comment "§6.1's bias adaptation. The first delta of a name is damped by")
+  (comment "700 and every later one is halved, which is what makes the")
+  (comment "first character expensive and the rest cheap.")
+  (let [^:mut ^I32 d delta
+        ^:mut ^I32 k 0]
+    (if (== firsttime 1)
+      (set d (quot d (py-damp)))
+      (set d (quot d 2)))
+    (set d (+ d (quot d numpoints)))
+    (while (> d (quot (* (- (py-base) (py-tmin)) (py-tmax)) 2))
+      (do (set d (quot d (- (py-base) (py-tmin))))
+          (set k (+ k (py-base)))))
+    (return (+ k (quot (* (+ (- (py-base) (py-tmin)) 1) d)
+                       (+ d (py-skew)))))))
+
+(defn ^I32 py-next-above [^Cells in ^I32 from ^I32 to ^I32 n]
+  (comment "The smallest code point at or above `n`, or 1114112 when there")
+  (comment "is none -- which is one past the last code point there is, so a")
+  (comment "caller comparing against it needs no second flag.")
+  (let [^:mut ^I32 best 1114112
+        ^:mut ^I32 j from]
+    (while (< j to)
+      (do (let [^I32 c (cells-at in j)]
+            (if (>= c n)
+              (if (< c best)
+                (set best c))))
+          (set j (+ j 1))))
+    (return best)))
+
+(defn ^:pub ^I32 py-encode [^Cells in ^I32 from ^I32 to ^:mut ^Cells out]
+  (comment "§6.3. Answers 1, or 0 when the delta overflows -- which RFC")
+  (comment "3492 §6.4 requires be detected and which SPEC §7.1 calls a bug")
+  (comment "rather than a wrap.")
+  (comment "")
+  (comment "THE BASIC CODE POINTS GO OUT FIRST AND IN ORDER, then a hyphen")
+  (comment "if there were any, then the deltas. A name that is ALL basic")
+  (comment "still gets its hyphen, which is what makes the encoding")
+  (comment "reversible: the decoder reads to the LAST hyphen.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 b 0]
+    (while (< i to)
+      (do (let [^I32 c (cells-at in i)]
+            (if (< c 128)
+              (do (cells-push out c)
+                  (set b (+ b 1)))))
+          (set i (+ i 1))))
+    (if (> b 0)
+      (cells-push out (py-delim)))
+    (let [^:mut ^I32 h b
+          ^:mut ^I32 n (py-first-n)
+          ^:mut ^I32 delta 0
+          ^:mut ^I32 bias (py-first-bias)
+          ^I32 total (- to from)]
+      (while (< h total)
+        (do (let [^I32 m (py-next-above in from to n)
+                  ^I64 grew (+ (i64 delta)
+                               (* (i64 (- m n)) (i64 (+ h 1))))]
+              (if (> grew (i64 2147483647))
+                (return 0))
+              (set delta (i32 grew))
+              (set n m))
+            (let [^:mut ^I32 j from]
+              (while (< j to)
+                (do (let [^I32 c (cells-at in j)]
+                      (if (< c n)
+                        (do (set delta (+ delta 1))
+                            (if (< delta 0)
+                              (return 0))))
+                      (if (== c n)
+                        (do (let [^:mut ^I32 q delta
+                                  ^:mut ^I32 k (py-base)
+                                  ^:mut ^I32 going 1]
+                              (while (== going 1)
+                                (do (let [^I32 t (py-threshold k bias)]
+                                      (if (< q t)
+                                        (set going 0)
+                                        (do (cells-push
+                                             out (py-digit
+                                                  (+ t (rem (- q t)
+                                                            (- (py-base) t)))))
+                                            (set q (quot (- q t)
+                                                         (- (py-base) t)))
+                                            (set k (+ k (py-base))))))))
+                              (cells-push out (py-digit q)))
+                            (let [^:mut ^I32 first 0]
+                              (if (== h b)
+                                (set first 1))
+                              (set bias (py-adapt delta (+ h 1) first)))
+                            (set delta 0)
+                            (set h (+ h 1)))))
+                    (set j (+ j 1)))))
+            (set delta (+ delta 1))
+            (set n (+ n 1))))
+      (return 1))))
+
+(defn ^I32 py-last-delim [^Cells in ^I32 from ^I32 to]
+  (comment "Where the basic run ends: the LAST hyphen, or -1 when there is")
+  (comment "none and the whole input is deltas.")
+  (let [^:mut ^I32 at -1
+        ^:mut ^I32 j from]
+    (while (< j to)
+      (do (if (== (cells-at in j) (py-delim))
+            (set at j))
+          (set j (+ j 1))))
+    (return at)))
+
+(defn ^:pub ^I32 py-decode [^Cells in ^I32 from ^I32 to ^:mut ^Cells out]
+  (comment "§6.2. Answers 1, or 0 for input that is not punycode: a digit")
+  (comment "that is not one, a delta that overflows, or an insertion point")
+  (comment "past the end of what has been decoded so far.")
+  (comment "")
+  (comment "IT IS NEEDED FOR VALIDATION AND NOT FOR OUTPUT. UTS #46 checks")
+  (comment "an `xn--` label by decoding it and asking whether re-encoding")
+  (comment "the answer gives back what it was handed -- a label that")
+  (comment "decodes to something which would encode differently is in")
+  (comment "error, and nothing but a decoder can say so.")
+  (let [^I32 delim (py-last-delim in from to)
+        ^:mut ^I32 n (py-first-n)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 bias (py-first-bias)
+        ^:mut ^I32 j from]
+    (if (>= delim 0)
+      (do (while (< j delim)
+            (do (let [^I32 c (cells-at in j)]
+                  (if (>= c 128)
+                    (return 0))
+                  (cells-push out c))
+                (set j (+ j 1))))
+          (set j (+ delim 1))))
+    (while (< j to)
+      (do (let [^I32 old at
+                ^:mut ^I32 w 1
+                ^:mut ^I32 k (py-base)
+                ^:mut ^I32 going 1]
+            (while (== going 1)
+              (do (if (>= j to)
+                    (return 0))
+                  (let [^I32 d (py-value (cells-at in j))]
+                    (if (< d 0)
+                      (return 0))
+                    (set j (+ j 1))
+                    (let [^I64 grew (+ (i64 at) (* (i64 d) (i64 w)))]
+                      (if (> grew (i64 2147483647))
+                        (return 0))
+                      (set at (i32 grew)))
+                    (let [^I32 t (py-threshold k bias)]
+                      (if (< d t)
+                        (set going 0)
+                        (do (let [^I64 wider (* (i64 w) (i64 (- (py-base) t)))]
+                              (if (> wider (i64 2147483647))
+                                (return 0))
+                              (set w (i32 wider)))
+                            (set k (+ k (py-base)))))))))
+            (let [^I32 count (+ (cells-len out) 1)
+                  ^:mut ^I32 first 0]
+              (if (== old 0)
+                (set first 1))
+              (set bias (py-adapt (- at old) count first))
+              (let [^I64 moved (+ (i64 n) (i64 (quot at count)))]
+                (if (> moved (i64 1114111))
+                  (return 0))
+                (set n (i32 moved)))
+              (set at (rem at count))
+              ;; INSERTED, NOT APPENDED, which is the half a reader skips:
+              ;; a delta names a position in the string being built, so a
+              ;; character decoded later may belong before one decoded
+              ;; earlier. `mnchen-3ya` puts the `u` back at index one.
+              (insert-at out at n)
+              (set at (+ at 1))))))
+    (return 1)))
