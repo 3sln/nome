@@ -928,7 +928,7 @@ func (d *Document) resolveCSSImages(res *resources.Resources) int {
 				at := sheet.RefAt(src, toks, t)
 				span := sheet.RefSpan(src, toks, t)
 				if span > 0 {
-					if im := d.imageAt(res, base, string(src[at:at+span])); im != nil {
+					if im := d.imageAt(res, base, refText(src, toks, at, span)); im != nil {
 						d.cssImages[imgKey{el, prop, n}] = im
 						got++
 					}
@@ -1540,7 +1540,7 @@ func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base st
 		if span <= 0 {
 			continue
 		}
-		ref := string(s.Src[at : at+span])
+		ref := refText(s.Src, s.Toks, at, span)
 		u, _, ok := res.ResolveAgainst(base, ref)
 		if !ok {
 			continue
@@ -1625,7 +1625,7 @@ func (d *Document) spliceImports(res *resources.Resources, at int,
 			}
 		}
 		start := sheet.RefAt(s.Src, s.Toks, t)
-		ref := string(s.Src[start : start+span])
+		ref := refText(s.Src, s.Toks, start, span)
 		// A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own rule: an
 		// `@import` naming a sheet already in the chain this one was
 		// reached through is not performed. `a.css` importing itself is
@@ -1696,6 +1696,24 @@ func tokenText(src []byte, toks *port.Cells, from, to int32) string {
 		}
 	}
 	return strings.TrimSpace(string(src[start:end]))
+}
+
+// refText answers what a `url()` or a string REFERS TO -- its CSS escapes
+// decoded -- rather than the bytes as written. CSS Syntax decodes an escape
+// when it tokenises, so `url(a\.css)` refers to `a.css`; slicing the source
+// hands the backslash to the URL parser, which then percent-encodes it. See
+// D556.
+func refText(src []byte, toks *port.Cells, from, span int32) string {
+	if span <= 0 {
+		return ""
+	}
+	out := port.NewCells()
+	n := csstokens.TextDecode(src, from, from+span, out)
+	r := make([]rune, 0, n)
+	for i := int32(0); i < n; i++ {
+		r = append(r, rune(port.CellsAt(out, i)))
+	}
+	return string(r)
 }
 
 func inChain(chain []string, u string) bool {

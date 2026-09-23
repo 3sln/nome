@@ -817,6 +817,39 @@ pub fn name_next(b: &[u8], j: i32, n: i32) -> i32 {
     }
     return j + wide(b, j, n);
 }
+pub fn text_decode(b: &[u8], from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The code points of `from` to `to` with CSS escapes decoded,
+    // pushed onto `out`. Answers how many.
+    // 
+    // CSS SYNTAX DECODES AN ESCAPE WHEN IT TOKENISES, so the TEXT a
+    // `url()` or a string refers to is not the bytes as written:
+    // `url(a\.css)` refers to `a.css`. Callers that sliced the source
+    // got the backslash. See D556.
+    // 
+    // IT IS NOT A SECOND DECODER -- `name-cp` and `name-next` are the
+    // tokeniser's own and this is a walk over them -- and it does not
+    // fight the URL parser's percent-decoding, because the two are
+    // LAYERS rather than two passes over one string: this produces
+    // the reference, and the URL Standard then encodes whatever it is
+    // handed. `url(a\25 b)` yields `a%b`, and a `%` the URL Standard
+    // cannot read as an escape it writes back as `%25`.
+    // 
+    // CODE POINTS RATHER THAN BYTES, which is what `idna-map` answers
+    // in and what spares this file a UTF-8 encoder.
+    let mut j: i32 = from;
+    let mut count: i32 = 0;
+    while j < to {
+        crate::port::cells_push(out, name_cp(b, j, to));
+        count += 1;
+        let nxt: i32 = name_next(b, j, to);
+        let mut step: i32 = nxt;
+        if nxt <= j {
+            step = j + 1;
+        }
+        j = step;
+    }
+    return count;
+}
 pub(crate) fn url_char(k: i32) -> i32 {
     if k == 0 {
         return 117;

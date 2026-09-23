@@ -194,6 +194,13 @@ func main() {
 		case "https://example.org/a/loop.css":
 			return resources.Outcome{Kind: resources.Found,
 				Bytes: []byte(`@import url("loop.css"); p{width:5px}`)}
+		// A CSS ESCAPE IN A URL IS PART OF THE TOKEN AND NOT OF THE
+		// REFERENCE: `url(esc\2e css)` refers to `esc.css`, which is
+		// this file. Before D556 the bytes went to the URL parser as
+		// written and it percent-encoded the backslash.
+		case "https://example.org/a/esc.css":
+			return resources.Outcome{Kind: resources.Found,
+				Bytes: []byte(`p{height:7px}`)}
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
@@ -201,6 +208,11 @@ func main() {
 	d = engI.Expand(`<html><head><link rel=stylesheet href=top.css>` +
 		`</head><body><p id=t>hi</p></body></html>`)
 	check("an @import is followed", fmt.Sprint(d.Resolve(engI)), "3")
+	// D556: the escape is decoded before the reference is resolved.
+	dEsc := engI.Expand(`<html><head><style>@import url(esc\2e css);</style>` +
+		`</head><body><p id=t>hi</p></body></html>`)
+	check("a CSS escape in an @import url is decoded",
+		fmt.Sprint(dEsc.Resolve(engI)), "1")
 	// THE IMPORTED RULES COME FIRST, which CSS says of an `@import`: its
 	// rules act as though written where it is, and it may only precede the
 	// sheet's own -- so the importing sheet wins the tie.

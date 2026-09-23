@@ -25,7 +25,7 @@
             [nome.csstokens :refer [ct-ident ct-lbrace ct-rbrace ct-lbracket
                                     ct-rbracket ct-lparen ct-rparen
                                     ct-function ct-semicolon ct-colon
-                                    ct-whitespace ct-comment name-cp
+                                    ct-whitespace ct-comment name-cp text-decode
                                     ct-string ct-url cs-space
                                     name-next]]
             [nome.cssparse :refer [pe-token pe-close pe-block pe-function
@@ -655,12 +655,10 @@
   (comment "The first byte of what a reference token REFERS TO -- inside")
   (comment "the quotes of a string, or past the `url(` of a url token.")
   (comment "")
-  (comment "A CSS ESCAPE INSIDE A URL IS NOT DECODED, and that is a stated")
-  (comment "gap rather than an oversight: `url(a\\.css)` answers the bytes")
-  (comment "as written. Decoding one here would mean a second decoder")
-  (comment "beside `name-cp`'s, over a string the URL parser then")
-  (comment "percent-decodes again -- two decodings of one string is how a")
-  (comment "URL ends up wrong in a way nobody can read off the source.")
+  (comment "THIS ANSWERS A SPAN OF THE SOURCE AND SO CANNOT DECODE AN")
+  (comment "ESCAPE -- `ref-decode` is the one that does, and a caller")
+  (comment "wanting the TEXT of a reference should ask it rather than")
+  (comment "slice the bytes here. See D556.")
   (let [^I32 at (cells-at toks (+ t 1))]
     (if (== (cells-at toks t) (ct-string))
       (return (+ at 1)))
@@ -680,6 +678,13 @@
       (if (< shut start)
         (return 0))
       (return (- shut start)))))
+
+(defn ^:pub ^I32 ref-decode [^Blob b ^Cells toks ^I32 t ^:mut ^Cells out]
+  (comment "A reference's TEXT -- its CSS escapes decoded -- as code points")
+  (comment "pushed onto `out`. Answers how many. `ref-at` and `ref-span`")
+  (comment "say where it is and `csstokens/text-decode` says what it says.")
+  (let [^I32 start (ref-at b toks t)]
+    (return (text-decode b start (+ start (ref-span b toks t)) out))))
 
 (defn ^I32 space-from [^Blob b ^I32 i ^I32 end]
   (comment "Past any leading whitespace.")

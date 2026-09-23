@@ -557,6 +557,48 @@
     (return (escape-end b j n)))
   (return (+ j (wide b j n))))
 
+(defn ^:pub ^I32 text-decode [^Blob b ^I32 from ^I32 to ^:mut ^Cells out]
+  (comment "The code points of `from` to `to` with CSS escapes decoded,")
+  (comment "pushed onto `out`. Answers how many.")
+  (comment "")
+  (comment "CSS SYNTAX DECODES AN ESCAPE WHEN IT TOKENISES, so the TEXT a")
+  (comment "`url()` or a string refers to is not the bytes as written:")
+  (comment "`url(a\\.css)` refers to `a.css`. Callers that sliced the source")
+  (comment "got the backslash. See D556.")
+  (comment "")
+  (comment "IT IS NOT A SECOND DECODER -- `name-cp` and `name-next` are the")
+  (comment "tokeniser's own and this is a walk over them -- and it does not")
+  (comment "fight the URL parser's percent-decoding, because the two are")
+  (comment "LAYERS rather than two passes over one string: this produces")
+  (comment "the reference, and the URL Standard then encodes whatever it is")
+  (comment "handed. `url(a\\25 b)` yields `a%b`, and a `%` the URL Standard")
+  (comment "cannot read as an escape it writes back as `%25`.")
+  (comment "")
+  (comment "CODE POINTS RATHER THAN BYTES, which is what `idna-map` answers")
+  (comment "in and what spares this file a UTF-8 encoder.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 count 0]
+    (while (< j to)
+      (do (cells-push out (name-cp b j to))
+          (set count (+ count 1))
+          ;; PROGRESS IS STRUCTURAL AND NOT TRUSTED. `name-next` advances
+          ;; at every input this walk can reach; a loop that depends on
+          ;; that does not go RED when it stops being true, it HANGS, and
+          ;; a mutation of `fl-next-bottom` once cost a gate half an hour
+          ;; that way (D528).
+          ;; ONE ASSIGNMENT TO `j`, decided first. Written as two `if`s
+          ;; that each set it, the second tests what the FIRST has
+          ;; already changed -- so `j` advanced twice and every other
+          ;; code point was dropped: `base.css` decoded as `bs.s`. Two
+          ;; conditions are only exclusive when neither moves what the
+          ;; other reads.
+          (let [^I32 nxt (name-next b j to)
+                ^:mut ^I32 step nxt]
+            (if (<= nxt j)
+              (set step (+ j 1)))
+            (set j step))))
+    (return count)))
+
 (defn ^I32 url-char [^I32 k]
   (if (== k 0) (return 117))
   (if (== k 1) (return 114))

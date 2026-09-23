@@ -831,12 +831,10 @@ pub fn ref_at(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
     // The first byte of what a reference token REFERS TO -- inside
     // the quotes of a string, or past the `url(` of a url token.
     // 
-    // A CSS ESCAPE INSIDE A URL IS NOT DECODED, and that is a stated
-    // gap rather than an oversight: `url(a\.css)` answers the bytes
-    // as written. Decoding one here would mean a second decoder
-    // beside `name-cp`'s, over a string the URL parser then
-    // percent-decodes again -- two decodings of one string is how a
-    // URL ends up wrong in a way nobody can read off the source.
+    // THIS ANSWERS A SPAN OF THE SOURCE AND SO CANNOT DECODE AN
+    // ESCAPE -- `ref-decode` is the one that does, and a caller
+    // wanting the TEXT of a reference should ask it rather than
+    // slice the bytes here. See D556.
     let at: i32 = crate::port::cells_at(toks, t + 1);
     if crate::port::cells_at(toks, t) == ct_string() {
         return at + 1;
@@ -859,6 +857,13 @@ pub fn ref_span(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
         return 0;
     }
     return shut - start;
+}
+pub fn ref_decode(b: &[u8], toks: &mut crate::port::Cells, t: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // A reference's TEXT -- its CSS escapes decoded -- as code points
+    // pushed onto `out`. Answers how many. `ref-at` and `ref-span`
+    // say where it is and `csstokens/text-decode` says what it says.
+    let start: i32 = ref_at(b, toks, t);
+    return text_decode(b, start, start + ref_span(b, toks, t), out);
 }
 pub(crate) fn space_from(b: &[u8], i: i32, end: i32) -> i32 {
     // Past any leading whitespace.
