@@ -153,6 +153,18 @@ public static class Propname {
     public static int RowAnimationDelay() {
         return Props.PropAnimationDelay();
     }
+    public static int RowAnimationDuration() {
+        return Props.PropAnimationDuration();
+    }
+    public static int RowTransition() {
+        return Props.PropTransition();
+    }
+    public static int RowTransitionDelay() {
+        return Props.PropTransitionDelay();
+    }
+    public static int RowTransitionDuration() {
+        return Props.PropTransitionDuration();
+    }
     public static int ShNone() {
         return 0;
     }

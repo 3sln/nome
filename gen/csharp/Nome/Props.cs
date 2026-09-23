@@ -934,7 +934,7 @@ public static class Props {
         6970, 13, 0, 1816, 8, 248, 0, 0, -1, 0,
         6983, 16, 0, 1824, 9, 248, 0, 0, -1, 0,
         6999, 15, 0, 1833, 4, 248, 0, 0, -1, 0,
-        7014, 10, 2, 1837, 0, 248, 5, 0, -1, 0,
+        7014, 10, 2, 1837, 0, 248, 5, 10, -1, 0,
         7024, 19, 0, 1837, 6, 253, 0, 0, -1, 0,
         7043, 16, 0, 1843, 2, 253, 0, 0, -1, 0,
         7059, 19, 0, 1845, 2, 253, 0, 0, -1, 0,
@@ -1105,7 +1105,7 @@ public static class Props {
         313, 309, 321, 320, 318, 345, 344, 339, 343, 338, 337, 342, 341, 1, 250, 2,
         251, 3, 252, 383, 382, 377, 381, 376, 375, 380, 379, 395, 394, 389, 393, 388,
         387, 392, 391, 410, 411, 412, 413, 414, 415, 416, 430, 432, 428, 433, 437, 435,
-        458, 459, 452, 455, 454, 453, 457, 456, 468, 469, 470, 471, 467
+        458, 459, 452, 455, 454, 453, 457, 456, 470, 468, 471, 469, 467
     };
     public static int PropColor() {
         return 114;
@@ -1121,5 +1121,17 @@ public static class Props {
     }
     public static int PropAnimationDelay() {
         return 8;
+    }
+    public static int PropAnimationDuration() {
+        return 10;
+    }
+    public static int PropTransition() {
+        return 466;
+    }
+    public static int PropTransitionDelay() {
+        return 468;
+    }
+    public static int PropTransitionDuration() {
+        return 469;
     }
 }

@@ -18,7 +18,10 @@
             [nome.props :refer [prop-byte prop-at prop-count initial-byte
                                 longhand-row prop-color prop-list-style
                                 prop-list-style-image prop-animation
-                                prop-animation-delay]]
+                                prop-animation-delay
+                                prop-animation-duration prop-transition
+                                prop-transition-delay
+                                prop-transition-duration]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot]]))
 
@@ -146,6 +149,10 @@
 ;; own syntaxes separates them. See D549.
 (defn ^:pub ^I32 row-animation [] (return (prop-animation)))
 (defn ^:pub ^I32 row-animation-delay [] (return (prop-animation-delay)))
+(defn ^:pub ^I32 row-animation-duration [] (return (prop-animation-duration)))
+(defn ^:pub ^I32 row-transition [] (return (prop-transition)))
+(defn ^:pub ^I32 row-transition-delay [] (return (prop-transition-delay)))
+(defn ^:pub ^I32 row-transition-duration [] (return (prop-transition-duration)))
 
 (defn ^:pub ^I32 sh-none [] (return 0))
 (defn ^:pub ^I32 sh-box [] (return 1))

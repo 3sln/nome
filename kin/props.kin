@@ -38,7 +38,7 @@
 ;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
 ;;   7  ALL, one value to every longhand -- `marker`. Claimed only when
 ;;      every longhand's syntax IS the shorthand's
-;;   8  REPS, a `(1, 'animation-delay')` whose repetition is more than one component, so
+;;   8  REPS, a `(1, 'transition-duration')` whose repetition is more than one component, so
 ;;      the repetitions are found by the grammar and the 1-to-n rule
 ;;      runs over THEM -- `contain-intrinsic-size`
 ;;   9  CLIST, `[ <'A'> <'B'>? ]#`, each longhand taking the
@@ -58,7 +58,7 @@
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; 9 properties are box shorthands, 29 are pairs, 18 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand 1 is a grammar-found repetition 2 are comma lists of pairs and 1 is a comma list of `||`. mdn's own array
+;; 9 properties are box shorthands, 29 are pairs, 18 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand 1 is a grammar-found repetition 2 are comma lists of pairs and 2 are comma lists of `||`. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.
@@ -826,7 +826,7 @@
          -1 0 6949 12 0 1808 4 248 0 0 -1 0 6961 9 0 1812
          4 248 0 0 -1 0 6970 13 0 1816 8 248 0 0 -1 0
          6983 16 0 1824 9 248 0 0 -1 0 6999 15 0 1833 4 248
-         0 0 -1 0 7014 10 2 1837 0 248 5 0 -1 0 7024 19
+         0 0 -1 0 7014 10 2 1837 0 248 5 10 -1 0 7024 19
          0 1837 6 253 0 0 -1 0 7043 16 0 1843 2 253 0 0
          -1 0 7059 19 0 1845 2 253 0 0 -1 0 7078 19 0 1847
          3 253 0 0 -1 0 7097 26 0 1850 4 253 0 0 -1 0
@@ -993,7 +993,7 @@
          313 309 321 320 318 345 344 339 343 338 337 342 341 1 250 2
          251 3 252 383 382 377 381 376 375 380 379 395 394 389 393 388
          387 392 391 410 411 412 413 414 415 416 430 432 428 433 437 435
-         458 459 452 455 454 453 457 456 468 469 470 471 467]
+         458 459 452 455 454 453 457 456 470 468 471 469 467]
   :accessors {^I32 longhand-total [^I32 ignored]
               ^I32 longhand-row [^I32 ignored ^I32 i]})
 
@@ -1007,3 +1007,7 @@
 (defn ^:pub ^I32 prop-list-style-image [] (return 260))
 (defn ^:pub ^I32 prop-animation [] (return 6))
 (defn ^:pub ^I32 prop-animation-delay [] (return 8))
+(defn ^:pub ^I32 prop-animation-duration [] (return 10))
+(defn ^:pub ^I32 prop-transition [] (return 466))
+(defn ^:pub ^I32 prop-transition-delay [] (return 468))
+(defn ^:pub ^I32 prop-transition-duration [] (return 469))

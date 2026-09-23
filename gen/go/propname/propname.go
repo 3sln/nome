@@ -183,6 +183,22 @@ func RowAnimationDelay() int32 {
 	return props.PropAnimationDelay()
 }
 
+func RowAnimationDuration() int32 {
+	return props.PropAnimationDuration()
+}
+
+func RowTransition() int32 {
+	return props.PropTransition()
+}
+
+func RowTransitionDelay() int32 {
+	return props.PropTransitionDelay()
+}
+
+func RowTransitionDuration() int32 {
+	return props.PropTransitionDuration()
+}
+
 func ShNone() int32 {
 	return 0
 }

@@ -42,7 +42,10 @@
                                    sh-clany
                                    slash-slot-of must-mask-of
                                    row-list-style row-list-style-image
-                                   row-animation row-animation-delay]]
+                                   row-animation row-animation-delay
+                                   row-animation-duration row-transition
+                                   row-transition-delay
+                                   row-transition-duration]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
             [nome.csstokens :refer [ct-delim ct-comma ct-ident name-cp name-next]]
             [nome.values :refer [values-of value-start value-end match-node
@@ -58,7 +61,8 @@
 (declarefn expand-any)
 (declarefn spread-empty)
 (declarefn list-style-rule)
-(declarefn animation-rule)
+(declarefn gate-of)
+(declarefn slot-of)
 (declarefn split-reps)
 (declarefn expand-reps)
 (declarefn reps-shape)
@@ -198,6 +202,65 @@
         (return -1))
       (return 0))))
 
+(defn ^I32 slot-of [^I32 prop ^I32 row]
+  (comment "Which of a shorthand's longhand slots holds property `row`, or")
+  (comment "-1. A slot index is what `solve` masks with, and the row is")
+  (comment "what a rule about ONE property can name.")
+  (let [^I32 nk (longhands-of prop)
+        ^:mut ^I32 j 0]
+    (while (< j nk)
+      (do (if (== (longhand-at prop j) row)
+            (return j))
+          (set j (+ j 1)))))
+  (return -1))
+
+(defn ^I32 gate-of [^I32 prop ^I32 k]
+  (comment "Which longhand must ALREADY have a run before longhand `k` may")
+  (comment "take one -- or -1 when nothing gates it.")
+  (comment "")
+  (comment "THE SENTENCE css-animations HAS THAT THE GRAMMAR DOES NOT:")
+  (comment "the first value that parses as a <time> is the")
+  (comment "`animation-duration` and the second is the `animation-delay`.")
+  (comment "The grammar cannot say it -- `animation-duration` is")
+  (comment "`[ auto | <time> ]` and `animation-delay` is `<time>`, which")
+  (comment "OVERLAP without being identical, so the same-syntax test that")
+  (comment "separates `marker`'s longhands from `stroke`'s (D546) has")
+  (comment "nothing to say and both read `2s`.")
+  (comment "")
+  (comment "AND IT IS A GATE RATHER THAN A RULING-OUT BECAUSE `solve`")
+  (comment "ASSIGNS RUNS IN COMPONENT ORDER. It walks `at` forward and")
+  (comment "hands out the run that starts there, so the longhands are used")
+  (comment "left to right -- and `the delay's run comes after the")
+  (comment "duration's` is therefore exactly `the delay may not be used")
+  (comment "until the duration is`. One sentence, one test, and it says")
+  (comment "BOTH halves: one time goes to the duration because the delay")
+  (comment "is shut, and a second goes to the delay because by then the")
+  (comment "duration is used. An earlier version ruled the delay out")
+  (comment "entirely, which said the first half and could not say the")
+  (comment "second. See D550.")
+  (comment "")
+  (comment "IT CANNOT PICK A WRONG READING, only refuse to find one:")
+  (comment "`animation: none` is a `<keyframes-name>` AND an")
+  (comment "`animation-fill-mode`, the gate says nothing about either, and")
+  (comment "it stays ambiguous and is left alone.")
+  (comment "")
+  (comment "css-transitions HAS THE SAME SENTENCE, word for word about its")
+  (comment "own two, so the two properties are one rule asked twice rather")
+  (comment "than two rules. The generator keeps the matching list under")
+  (comment "the name `GATED` and says so, because an operand that matches")
+  (comment "two longhands equally -- `<time>` is a `transition-duration`")
+  (comment "and it is a `transition-delay` -- may only be handed out at")
+  (comment "all when something downstream can say which is which.")
+  (if (== prop (row-animation))
+    (do (if (!= (longhand-at prop k) (row-animation-delay))
+          (return -1))
+        (return (slot-of prop (row-animation-duration)))))
+  (if (== prop (row-transition))
+    (do (if (!= (longhand-at prop k) (row-transition-delay))
+          (return -1))
+        (return (slot-of prop (row-transition-duration)))))
+  (return -1))
+
 (defn ^I32 solve [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals ^I32 n
                   ^Blob b ^Cells toks ^:mut ^Cells flags ^:mut ^Cells mprog
                   ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx
@@ -227,7 +290,14 @@
   (let [^:mut ^I32 total 0
         ^:mut ^I32 k 0]
     (while (< k nk)
-      (do (if (== (bit-and used (bit-of k)) 0)
+      (do (let [^:mut ^I32 free 0]
+            (if (== (bit-and used (bit-of k)) 0)
+              (set free 1))
+            (let [^I32 g (gate-of prop k)]
+              (if (>= g 0)
+                (if (== (bit-and used (bit-of g)) 0)
+                  (set free 0))))
+            (if (== free 1)
             (let [^I32 lh (longhand-at prop k)
                   ^:mut ^I32 end (+ at 1)]
               (while (<= end n)
@@ -247,7 +317,7 @@
                                 (set total (+ total sub))
                                 (if (> total 1)
                                   (set total 2)))))))
-                    (set end (+ end 1))))))
+                    (set end (+ end 1)))))))
           (set k (+ k 1))))
     (return total)))
 
@@ -455,62 +525,6 @@
             (set j (+ j 1)))))
     (return 1)))
 
-(defn ^I32 animation-rule [^:mut ^Cells work ^:mut ^Cells accs
-                          ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks
-                          ^:mut ^Cells flags ^:mut ^Cells mprog
-                          ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx
-                          ^I32 prop ^I32 nk ^I32 at ^:mut ^Cells got]
-  (comment "THE SENTENCE css-animations HAS THAT THE GRAMMAR DOES NOT:")
-  (comment "\"the first value that can be parsed as a <time> is assigned to")
-  (comment "animation-duration, and the second to animation-delay\".")
-  (comment "Answers 1 when it settled the expansion.")
-  (comment "")
-  (comment "WHY NO RULE ABOUT THE LONGHANDS CAN SAY IT. `animation-duration`")
-  (comment "is `[ auto | <time [0s,inf]> ]` and `animation-delay` is")
-  (comment "`<time>`. They OVERLAP without being identical, so the test")
-  (comment "that separates `marker`'s longhands from `stroke`'s -- same")
-  (comment "syntax or not -- does not apply, and the generic search finds")
-  (comment "two readings of `animation: slide 2s` that differ in which of")
-  (comment "the two the `2s` went to.")
-  (comment "")
-  (comment "THE SAME MECHANISM `list-style-rule` USES, and for the same")
-  (comment "reason: the search is re-run with the DELAY ruled out, which")
-  (comment "is what forces the first time onto the duration. It is the")
-  (comment "spec's sentence written as a constraint rather than as a")
-  (comment "tie-break, so it cannot pick a wrong reading -- it can only")
-  (comment "fail to find one.")
-  (comment "")
-  (comment "AND IT COVERS ONE TIME, NOT TWO. `animation: slide 2s 1s` has")
-  (comment "a delay, so ruling the delay out leaves the second time with")
-  (comment "nowhere to go and the declaration is left alone. Expressing")
-  (comment "the SECOND half of the sentence needs the search to be told")
-  (comment "that one longhand's run must precede another's, which is a")
-  (comment "parameter it does not have. A shorthand left unexpanded is a")
-  (comment "missing style rather than a wrong one, and one time is the")
-  (comment "form nearly every animation is written in.")
-  (comment "")
-  (comment "IT DOES NOT TOUCH THE OTHER AMBIGUITIES. `animation: none` is")
-  (comment "a `<keyframes-name>` and an `animation-fill-mode`, and ruling")
-  (comment "out the delay does not separate those, so it stays refused.")
-  (if (!= prop (row-animation))
-    (return 0))
-  (let [^:mut ^I32 dly -1
-        ^:mut ^I32 k 0]
-    (while (< k nk)
-      (do (if (== (longhand-at prop k) (row-animation-delay))
-            (set dly k))
-          (set k (+ k 1))))
-    (if (< dly 0)
-      (return 0))
-    (let [^:mut ^I32 i 0]
-      (while (< i (* nk 2))
-        (do (cells-set got i -1)
-            (set i (+ i 1)))))
-    (if (!= (solve work accs vals n b toks flags mprog mops mstack mctx prop
-                   nk at (bit-of dly) got) 1)
-      (return 0))
-    (return 1)))
-
 (defn ^I32 expand-any [^:mut ^Cells rules ^:mut ^Cells decls
                        ^:mut ^Cells vals ^Cells toks ^Blob b
                        ^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells flags
@@ -528,9 +542,7 @@
                  0 0 got) 1)
     (if (!= (list-style-rule work accs vals n b toks flags mprog mops mstack
                              mctx prop nk got) 1)
-      (if (!= (animation-rule work accs vals n b toks flags mprog mops mstack
-                              mctx prop nk 0 got) 1)
-        (return -1))))
+      (return -1)))
   (let [^I32 name (decl-at decls d (df-name))
         ^I32 imp (decl-at decls d (df-important))
         ^I32 none (decl-at decls d (df-value))
@@ -867,9 +879,7 @@
           (set i (+ i 1)))))
   (if (!= (solve work accs vals z b toks flags mprog mops mstack mctx prop nk
                  at 0 got) 1)
-    (if (!= (animation-rule work accs vals z b toks flags mprog mops mstack
-                            mctx prop nk at got) 1)
-      (return -1)))
+    (return -1))
   (let [^:mut ^I32 m 0
         ^:mut ^I32 k 0]
     (while (< k nk)

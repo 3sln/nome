@@ -343,7 +343,7 @@ def clany_order(name, kids):
     layer = SYNTAXES.get(m.group(1))
     if not layer:
         return None
-    return any_operands(layer, kids)
+    return any_operands(layer, kids, name)
 
 
 def clist_order(name, kids):
@@ -464,7 +464,7 @@ def pair_order(name, kids):
     return [a, b] if x == "start" else [b, a]
 
 
-def operand_of(op, left):
+def operand_of(op, left, owner):
     """Which longhand a `||` operand names, or None.
 
     THREE RULES, TRIED IN ORDER, and every one of them is about the
@@ -495,10 +495,55 @@ def operand_of(op, left):
     if t.startswith("single-") and t[len("single-"):] in left:
         return t[len("single-"):]
     hit = [k for k in left if words(k)[-1] == words(t)[-1]]
-    return hit[0] if len(hit) == 1 else None
+    if len(hit) == 1:
+        return hit[0]
+    # 4. THE LONGHAND WHOSE OWN SYNTAX IS THIS OPERAND REPEATED. A list
+    #    property's longhand is `<T>#` and the shorthand's layer holds
+    #    `<T>`, which is the same fact stated at the two ends:
+    #    `transition-duration` is `<time>#` and the layer has `<time>`.
+    #    It is tried last because it is about grammar rather than names,
+    #    and the name rules are the ones that carry intent.
+    same = [k for k in left if hashed(syntax_of(k)) == unwrap(op)]
+    if len(same) == 1:
+        return same[0]
+    # SEVERAL MATCH EQUALLY -- `<time>` is `transition-duration` and it is
+    # `transition-delay`. The operand occurs once per candidate, so any
+    # bijection uses each exactly once and the LIST is right whichever
+    # way round it is built; which value lands in which is then settled
+    # at expansion time by `gate-of`, whose test is the longhand's
+    # IDENTITY and not its slot.
+    #
+    # WITHOUT A GATE THAT WOULD BE ARBITRARY, so a property that has no
+    # sentence saying which is which does not get this shape. `GATED` is
+    # the list of the ones that do, and it is the same list `gate-of`
+    # implements -- stated here so the two cannot drift apart silently.
+    if len(same) > 1 and owner not in GATED:
+        return None
+    return same[0] if same else None
 
 
-def any_operands(syn, kids):
+def unwrap(op):
+    """An operand with its outermost `[ ]` taken off."""
+    op = op.strip()
+    while op.startswith("[") and op.endswith("]"):
+        op = op[1:-1].strip()
+    return op
+
+
+def hashed(syn):
+    """A longhand's syntax with the list `#` taken off the end."""
+    syn = unwrap(syn.strip())
+    return syn[:-1].strip() if syn.endswith("#") else None
+
+
+# The shorthands whose spec says which of two equally-matching longhands
+# a value belongs to. Both sentences are the same one: the first value
+# that parses as a <time> is the duration and the second is the delay.
+# `gate-of` in `kin/shorthand.kin` is the other half of this.
+GATED = {"animation", "transition"}
+
+
+def any_operands(syn, kids, owner):
     """A `||` syntax's operands as longhands, one each, or None.
 
     MIXED NAMES AND TYPES ARE FINE, which the first version of this
@@ -511,7 +556,7 @@ def any_operands(syn, kids):
         return None
     out, left = [], list(kids)
     for o in ops:
-        hit = operand_of(o, left)
+        hit = operand_of(o, left, owner)
         if hit is None:
             return None
         out.append(hit)
@@ -520,7 +565,7 @@ def any_operands(syn, kids):
 
 
 def any_order(name, kids):
-    return any_operands(syntax_of(name), kids)
+    return any_operands(syntax_of(name), kids, name)
 
 
 def slash_box_order(name, kids):
@@ -918,7 +963,8 @@ def flat(xs, per=16, ind="         "):
 # generator emits the handful of rows by name, which keeps the numbers a
 # derived fact rather than a typed one.
 WELL_KNOWN = ["color", "list-style", "list-style-image",
-              "animation", "animation-delay"]
+              "animation", "animation-delay", "animation-duration",
+              "transition", "transition-delay", "transition-duration"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(
@@ -987,7 +1033,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs and {shapes[SH_CLANY]} is a comma list of `||`. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs and {shapes[SH_CLANY]} are comma lists of `||`. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

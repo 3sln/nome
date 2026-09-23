@@ -152,6 +152,18 @@ pub fn row_animation() -> i32 {
 pub fn row_animation_delay() -> i32 {
     return prop_animation_delay();
 }
+pub fn row_animation_duration() -> i32 {
+    return prop_animation_duration();
+}
+pub fn row_transition() -> i32 {
+    return prop_transition();
+}
+pub fn row_transition_delay() -> i32 {
+    return prop_transition_delay();
+}
+pub fn row_transition_duration() -> i32 {
+    return prop_transition_duration();
+}
 pub fn sh_none() -> i32 {
     return 0;
 }

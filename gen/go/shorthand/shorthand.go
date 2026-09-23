@@ -134,6 +134,73 @@ func fits(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byt
 	return 0
 }
 
+func slotOf(prop int32, row int32) int32 {
+	// Which of a shorthand's longhand slots holds property `row`, or
+	// -1. A slot index is what `solve` masks with, and the row is
+	// what a rule about ONE property can name.
+	var nk int32 = propname.LonghandsOf(prop)
+	var j int32 = 0
+	for j < nk {
+		if propname.LonghandAt(prop, j) == row {
+			return j
+		}
+		j += 1
+	}
+	return -1
+}
+
+func gateOf(prop int32, k int32) int32 {
+	// Which longhand must ALREADY have a run before longhand `k` may
+	// take one -- or -1 when nothing gates it.
+	//
+	// THE SENTENCE css-animations HAS THAT THE GRAMMAR DOES NOT:
+	// the first value that parses as a <time> is the
+	// `animation-duration` and the second is the `animation-delay`.
+	// The grammar cannot say it -- `animation-duration` is
+	// `[ auto | <time> ]` and `animation-delay` is `<time>`, which
+	// OVERLAP without being identical, so the same-syntax test that
+	// separates `marker`'s longhands from `stroke`'s (D546) has
+	// nothing to say and both read `2s`.
+	//
+	// AND IT IS A GATE RATHER THAN A RULING-OUT BECAUSE `solve`
+	// ASSIGNS RUNS IN COMPONENT ORDER. It walks `at` forward and
+	// hands out the run that starts there, so the longhands are used
+	// left to right -- and `the delay's run comes after the
+	// duration's` is therefore exactly `the delay may not be used
+	// until the duration is`. One sentence, one test, and it says
+	// BOTH halves: one time goes to the duration because the delay
+	// is shut, and a second goes to the delay because by then the
+	// duration is used. An earlier version ruled the delay out
+	// entirely, which said the first half and could not say the
+	// second. See D550.
+	//
+	// IT CANNOT PICK A WRONG READING, only refuse to find one:
+	// `animation: none` is a `<keyframes-name>` AND an
+	// `animation-fill-mode`, the gate says nothing about either, and
+	// it stays ambiguous and is left alone.
+	//
+	// css-transitions HAS THE SAME SENTENCE, word for word about its
+	// own two, so the two properties are one rule asked twice rather
+	// than two rules. The generator keeps the matching list under
+	// the name `GATED` and says so, because an operand that matches
+	// two longhands equally -- `<time>` is a `transition-duration`
+	// and it is a `transition-delay` -- may only be handed out at
+	// all when something downstream can say which is which.
+	if prop == propname.RowAnimation() {
+		if propname.LonghandAt(prop, k) != propname.RowAnimationDelay() {
+			return -1
+		}
+		return slotOf(prop, propname.RowAnimationDuration())
+	}
+	if prop == propname.RowTransition() {
+		if propname.LonghandAt(prop, k) != propname.RowTransitionDelay() {
+			return -1
+		}
+		return slotOf(prop, propname.RowTransitionDuration())
+	}
+	return -1
+}
+
 func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, at int32, used int32, got *port.Cells) int32 {
 	// How many ways the components from `at` on can be handed out
 	// among the longhands not yet in `used` -- 0, 1, or 2 meaning
@@ -161,7 +228,17 @@ func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []by
 	var total int32 = 0
 	var k int32 = 0
 	for k < nk {
+		var free int32 = 0
 		if (used & bitOf(k)) == 0 {
+			free = 1
+		}
+		var g int32 = gateOf(prop, k)
+		if g >= 0 {
+			if (used & bitOf(g)) == 0 {
+				free = 0
+			}
+		}
+		if free == 1 {
 			var lh int32 = propname.LonghandAt(prop, k)
 			var end int32 = at + 1
 			for end <= n {
@@ -405,64 +482,6 @@ func listStyleRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32
 	return 1
 }
 
-func animationRule(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, prop int32, nk int32, at int32, got *port.Cells) int32 {
-	// THE SENTENCE css-animations HAS THAT THE GRAMMAR DOES NOT:
-	// "the first value that can be parsed as a <time> is assigned to
-	// animation-duration, and the second to animation-delay".
-	// Answers 1 when it settled the expansion.
-	//
-	// WHY NO RULE ABOUT THE LONGHANDS CAN SAY IT. `animation-duration`
-	// is `[ auto | <time [0s,inf]> ]` and `animation-delay` is
-	// `<time>`. They OVERLAP without being identical, so the test
-	// that separates `marker`'s longhands from `stroke`'s -- same
-	// syntax or not -- does not apply, and the generic search finds
-	// two readings of `animation: slide 2s` that differ in which of
-	// the two the `2s` went to.
-	//
-	// THE SAME MECHANISM `list-style-rule` USES, and for the same
-	// reason: the search is re-run with the DELAY ruled out, which
-	// is what forces the first time onto the duration. It is the
-	// spec's sentence written as a constraint rather than as a
-	// tie-break, so it cannot pick a wrong reading -- it can only
-	// fail to find one.
-	//
-	// AND IT COVERS ONE TIME, NOT TWO. `animation: slide 2s 1s` has
-	// a delay, so ruling the delay out leaves the second time with
-	// nowhere to go and the declaration is left alone. Expressing
-	// the SECOND half of the sentence needs the search to be told
-	// that one longhand's run must precede another's, which is a
-	// parameter it does not have. A shorthand left unexpanded is a
-	// missing style rather than a wrong one, and one time is the
-	// form nearly every animation is written in.
-	//
-	// IT DOES NOT TOUCH THE OTHER AMBIGUITIES. `animation: none` is
-	// a `<keyframes-name>` and an `animation-fill-mode`, and ruling
-	// out the delay does not separate those, so it stays refused.
-	if prop != propname.RowAnimation() {
-		return 0
-	}
-	var dly int32 = -1
-	var k int32 = 0
-	for k < nk {
-		if propname.LonghandAt(prop, k) == propname.RowAnimationDelay() {
-			dly = k
-		}
-		k += 1
-	}
-	if dly < 0 {
-		return 0
-	}
-	var i int32 = 0
-	for i < (nk * 2) {
-		port.CellsSet(got, i, -1)
-		i += 1
-	}
-	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, bitOf(dly), got) != 1 {
-		return 0
-	}
-	return 1
-}
-
 func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
 	// One `||` shorthand spread over its longhands, or -1 when there
 	// is not exactly one way to do it.
@@ -474,9 +493,7 @@ func expandAny(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *por
 	}
 	if solve(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, 0, got) != 1 {
 		if listStyleRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, got) != 1 {
-			if animationRule(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, 0, got) != 1 {
-				return -1
-			}
+			return -1
 		}
 	}
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
@@ -806,9 +823,7 @@ func layerMask(work *port.Cells, accs *port.Cells, vals *port.Cells, b []byte, t
 		i += 1
 	}
 	if solve(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, 0, got) != 1 {
-		if animationRule(work, accs, vals, z, b, toks, flags, mprog, mops, mstack, mctx, prop, nk, at, got) != 1 {
-			return -1
-		}
+		return -1
 	}
 	var m int32 = 0
 	var k int32 = 0

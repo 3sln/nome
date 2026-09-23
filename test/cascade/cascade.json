@@ -2577,7 +2577,7 @@
    "vh": 38400
   },
   {
-   "name": "animation with two times is left alone",
+   "name": "animation, the first time is the duration and the second the delay",
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
@@ -2588,9 +2588,9 @@
    ],
    "on": "p",
    "want": {
-    "animation-duration": "",
-    "animation-delay": "",
-    "animation-name": ""
+    "animation-duration": "2s",
+    "animation-delay": "1s",
+    "animation-name": "slide"
    },
    "vw": 51200,
    "vh": 38400
@@ -2724,6 +2724,138 @@
     "animation-duration": "2s",
     "animation-timing-function": "ease-in-out",
     "animation-iteration-count": "infinite"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "animation, a delay with no other longhands after it",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { animation: slide 2s 1s ease-in }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "animation-name": "slide",
+    "animation-duration": "2s",
+    "animation-delay": "1s",
+    "animation-timing-function": "ease-in"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "transition, a property and a duration",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { transition: color 2s }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "transition-property": "color",
+    "transition-duration": "2s",
+    "transition-delay": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "transition, the first time is the duration and the second the delay",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { transition: color 2s 1s }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "transition-property": "color",
+    "transition-duration": "2s",
+    "transition-delay": "1s"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "transition, a full one-layer form",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { transition: color 2s 1s ease-in-out }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "transition-property": "color",
+    "transition-duration": "2s",
+    "transition-delay": "1s",
+    "transition-timing-function": "ease-in-out"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "transition, two layers filling the same longhands",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { transition: color 2s, width 3s }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "transition-property": "color , width",
+    "transition-duration": "2s, 3s"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "transition, two layers filling different longhands is left alone",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { transition: color 2s, width }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "transition-property": "",
+    "transition-duration": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a longhand after transition still wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { transition: color 2s; transition-duration: 5s }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "transition-property": "color",
+    "transition-duration": "5s"
    },
    "vw": 51200,
    "vh": 38400
