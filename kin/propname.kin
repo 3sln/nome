@@ -190,6 +190,15 @@
 ;; cannot possibly set. See D546.
 (defn ^:pub ^I32 sh-all [] (return 7))
 
+;; A `{1,n}` WHOSE REPETITION IS NOT ONE COMPONENT. `contain-intrinsic-size`
+;; is `[ auto? [ none | <length> ] ]{1,2}`, so `auto 100px` is ONE
+;; repetition of two tokens and `100px 200px` is two of one. Counting
+;; components cannot tell those apart -- which is exactly why shapes 1 and 2
+;; refuse a group that is not one component (D545). THE REPETITIONS ARE
+;; FOUND BY THE GRAMMAR and the 1-to-N rule then runs over THEM rather than
+;; over components, so `spread` is reused unchanged. See D547.
+(defn ^:pub ^I32 sh-reps [] (return 8))
+
 (defn ^:pub ^I32 shape-of [^I32 row]
   (comment "Which generic expansion rule this shorthand follows, or `sh-none`")
   (comment "-- which is what a longhand answers too, and correctly: a")

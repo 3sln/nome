@@ -179,6 +179,128 @@ public final class Shorthand {
         }
         return total;
     }
+    public static int repsShape(int n) {
+        // Which 1-to-N rule a shorthand with `n` longhands follows. TWO
+        // spread like a pair and FOUR like a box, because that is what
+        // the 1-to-N rule IS -- it was never about components, it is
+        // about how few of something may stand for how many, and here
+        // the somethings are repetitions. Written as a function rather
+        // than inline because a three-arm `if` is not an expression in
+        // a `let` binding.
+        if (n == 2) {
+            return Propname.shPair();
+        }
+        return Propname.shBox();
+    }
+    public static int splitReps(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int lh, int at, int reps, int slot, nome.Port.Cells got) {
+        // How many ways components `at` to `n` split into exactly `reps`
+        // contiguous non-empty runs, each one a whole value of longhand
+        // `lh` -- 0, 1, or 2 meaning "more than one".
+        // 
+        // THE SAME SHAPE OF SEARCH AS `solve`, and for the same reason:
+        // the question is how many READINGS there are, and a grammar
+        // with two of them does not get one picked for it. What differs
+        // is only that every run is asked of the SAME longhand -- the
+        // repetition of a `{1,n}` is one grammar repeated, not a set of
+        // different ones to be handed out -- so there is no `used` mask
+        // and no choice of which longhand to try.
+        // 
+        // IT TERMINATES because `reps` falls by one every call and `at`
+        // rises by at least one.
+        // 
+        // RECORDED UNDER A SENTINEL rather than on the first success,
+        // because the caller runs this once per repetition count and a
+        // later count must not overwrite an earlier one's answer. A slot
+        // still holding -1 has not been written; anything else stands.
+        // It does not matter which reading is kept when there is more
+        // than one, because the caller refuses that case outright.
+        if (reps == 0) {
+            if (at == n) {
+                return 1;
+            }
+            return 0;
+        }
+        int total = 0;
+        int end = at + 1;
+        while (end <= n) {
+            int ok = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end);
+            if (ok < 0) {
+                return 2;
+            }
+            if (ok == 1) {
+                int sub = splitReps(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, end, reps - 1, slot + 1, got);
+                if (sub > 1) {
+                    return 2;
+                }
+                if (sub == 1) {
+                    if (nome.Port.cellsAt(got, slot * 2) == -1) {
+                        nome.Port.cellsSet(got, slot * 2, at);
+                        nome.Port.cellsSet(got, (slot * 2) + 1, end);
+                    }
+                    total += 1;
+                    if (total > 1) {
+                        return 2;
+                    }
+                }
+            }
+            end += 1;
+        }
+        return total;
+    }
+    public static int expandReps(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d, int prop, int n, int count) {
+        // A `{1,n}` over a repetition the grammar has to find.
+        // 
+        // EVERY REPETITION COUNT IS TRIED AND THE READINGS ARE ADDED UP,
+        // not stopped at the first that works. `100px` splits one way
+        // into one repetition and no way into two, so it is unambiguous;
+        // a value that split both ways would have two meanings and the
+        // spec does not say which, so it is left alone -- the same
+        // refusal `expand-any` makes and for the same reason.
+        // 
+        // EVERY LONGHAND HAS THE SAME GRAMMAR HERE, which the generator
+        // checked before claiming this shape, so the search asks longhand
+        // nought and the answer holds for all of them.
+        int lh0 = Propname.longhandAt(prop, 0);
+        nome.Port.cellsDrop(got, 0);
+        int i = 0;
+        while (i < (n * 2)) {
+            nome.Port.cellsPush(got, -1);
+            i += 1;
+        }
+        int total = 0;
+        int chosen = -1;
+        int r = 1;
+        while (r <= n) {
+            int ways = splitReps(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lh0, 0, r, 0, got);
+            if (ways > 1) {
+                return -1;
+            }
+            if (ways == 1) {
+                if (total == 0) {
+                    chosen = r;
+                }
+                total += 1;
+            }
+            r += 1;
+        }
+        if (total != 1) {
+            return -1;
+        }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int k = n - 1;
+        int head = -1;
+        while (k >= 0) {
+            int p = spread(repsShape(n), chosen, k);
+            int lh = Propname.longhandAt(prop, k);
+            int vs = Values.valueStart(vals, nome.Port.cellsAt(got, p * 2));
+            int ve = Values.valueEnd(vals, nome.Port.cellsAt(got, (p * 2) + 1) - 1);
+            head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lh);
+            k -= 1;
+        }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
     public static int spreadEmpty(nome.Port.Cells rules, nome.Port.Cells decls, int d, int prop, int n) {
         // A shorthand whose value is the EMPTY RANGE -- `initial` -- over
         // every one of its longhands, whatever its shape.
@@ -723,6 +845,9 @@ public final class Shorthand {
         }
         if (shape == Propname.shGridLines()) {
             return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count);
+        }
+        if (shape == Propname.shReps()) {
+            return expandReps(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
         }
         if (shape == Propname.shSlashRefs()) {
             return expandSlashRefs(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);

@@ -38,7 +38,8 @@
                                 insert-decl drop-decl]]
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
                                    sh-pair sh-any sh-slash-box sh-slash-refs
-                                   sh-grid-lines sh-all slash-slot-of must-mask-of
+                                   sh-grid-lines sh-all sh-reps
+                                   slash-slot-of must-mask-of
                                    row-list-style row-list-style-image]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
             [nome.csstokens :refer [ct-delim ct-ident name-cp name-next]]
@@ -55,6 +56,9 @@
 (declarefn expand-any)
 (declarefn spread-empty)
 (declarefn list-style-rule)
+(declarefn split-reps)
+(declarefn expand-reps)
+(declarefn reps-shape)
 
 ;; ------------------------------------------------------------- the spread
 ;;
@@ -240,6 +244,126 @@
                     (set end (+ end 1))))))
           (set k (+ k 1))))
     (return total)))
+
+(defn ^I32 reps-shape [^I32 n]
+  (comment "Which 1-to-N rule a shorthand with `n` longhands follows. TWO")
+  (comment "spread like a pair and FOUR like a box, because that is what")
+  (comment "the 1-to-N rule IS -- it was never about components, it is")
+  (comment "about how few of something may stand for how many, and here")
+  (comment "the somethings are repetitions. Written as a function rather")
+  (comment "than inline because a three-arm `if` is not an expression in")
+  (comment "a `let` binding.")
+  (if (== n 2)
+    (return (sh-pair)))
+  (return (sh-box)))
+
+(defn ^I32 split-reps [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
+                       ^I32 n ^Blob b ^Cells toks ^:mut ^Cells flags
+                       ^:mut ^Cells mprog ^:mut ^Cells mops
+                       ^:mut ^Cells mstack ^Cells mctx
+                       ^I32 lh ^I32 at ^I32 reps ^I32 slot ^:mut ^Cells got]
+  (comment "How many ways components `at` to `n` split into exactly `reps`")
+  (comment "contiguous non-empty runs, each one a whole value of longhand")
+  (comment "`lh` -- 0, 1, or 2 meaning \"more than one\".")
+  (comment "")
+  (comment "THE SAME SHAPE OF SEARCH AS `solve`, and for the same reason:")
+  (comment "the question is how many READINGS there are, and a grammar")
+  (comment "with two of them does not get one picked for it. What differs")
+  (comment "is only that every run is asked of the SAME longhand -- the")
+  (comment "repetition of a `{1,n}` is one grammar repeated, not a set of")
+  (comment "different ones to be handed out -- so there is no `used` mask")
+  (comment "and no choice of which longhand to try.")
+  (comment "")
+  (comment "IT TERMINATES because `reps` falls by one every call and `at`")
+  (comment "rises by at least one.")
+  (comment "")
+  (comment "RECORDED UNDER A SENTINEL rather than on the first success,")
+  (comment "because the caller runs this once per repetition count and a")
+  (comment "later count must not overwrite an earlier one's answer. A slot")
+  (comment "still holding -1 has not been written; anything else stands.")
+  (comment "It does not matter which reading is kept when there is more")
+  (comment "than one, because the caller refuses that case outright.")
+  (if (== reps 0)
+    (do (if (== at n)
+          (return 1))
+        (return 0)))
+  (let [^:mut ^I32 total 0
+        ^:mut ^I32 end (+ at 1)]
+    (while (<= end n)
+      (do (let [^I32 ok (fits work accs vals n b toks flags mprog mops
+                              mstack mctx lh at end)]
+            (if (< ok 0)
+              (return 2))
+            (if (== ok 1)
+              (let [^I32 sub (split-reps work accs vals n b toks flags mprog
+                                         mops mstack mctx lh end (- reps 1)
+                                         (+ slot 1) got)]
+                (if (> sub 1)
+                  (return 2))
+                (if (== sub 1)
+                  (do (if (== (cells-at got (* slot 2)) -1)
+                        (do (cells-set got (* slot 2) at)
+                            (cells-set got (+ (* slot 2) 1) end)))
+                      (set total (+ total 1))
+                      (if (> total 1)
+                        (return 2)))))))
+          (set end (+ end 1))))
+    (return total)))
+
+(defn ^I32 expand-reps [^:mut ^Cells rules ^:mut ^Cells decls ^Cells vals
+                        ^Cells toks ^Blob b ^:mut ^Cells work
+                        ^:mut ^Cells accs ^:mut ^Cells flags
+                        ^:mut ^Cells mprog ^:mut ^Cells mops
+                        ^:mut ^Cells mstack ^Cells mctx ^:mut ^Cells got
+                        ^I32 d ^I32 prop ^I32 n ^I32 count]
+  (comment "A `{1,n}` over a repetition the grammar has to find.")
+  (comment "")
+  (comment "EVERY REPETITION COUNT IS TRIED AND THE READINGS ARE ADDED UP,")
+  (comment "not stopped at the first that works. `100px` splits one way")
+  (comment "into one repetition and no way into two, so it is unambiguous;")
+  (comment "a value that split both ways would have two meanings and the")
+  (comment "spec does not say which, so it is left alone -- the same")
+  (comment "refusal `expand-any` makes and for the same reason.")
+  (comment "")
+  (comment "EVERY LONGHAND HAS THE SAME GRAMMAR HERE, which the generator")
+  (comment "checked before claiming this shape, so the search asks longhand")
+  (comment "nought and the answer holds for all of them.")
+  (let [^I32 lh0 (longhand-at prop 0)]
+    (cells-drop got 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i (* n 2))
+        (do (cells-push got -1)
+            (set i (+ i 1)))))
+    (let [^:mut ^I32 total 0
+          ^:mut ^I32 chosen -1
+          ^:mut ^I32 r 1]
+      (while (<= r n)
+        (do (let [^I32 ways (split-reps work accs vals count b toks flags
+                                        mprog mops mstack mctx lh0 0 r 0
+                                        got)]
+              (if (> ways 1)
+                (return -1))
+              (if (== ways 1)
+                (do (if (== total 0)
+                      (set chosen r))
+                    (set total (+ total 1)))))
+            (set r (+ r 1))))
+      (if (!= total 1)
+        (return -1))
+      (let [^I32 name (decl-at decls d (df-name))
+            ^I32 imp (decl-at decls d (df-important))
+            ^:mut ^I32 k (- n 1)
+            ^:mut ^I32 head -1]
+        (while (>= k 0)
+          (do (let [^I32 p (spread (reps-shape n) chosen k)
+                    ^I32 lh (longhand-at prop k)]
+                (let [^I32 vs (value-start vals (cells-at got (* p 2)))
+                      ^I32 ve (value-end vals (- (cells-at got
+                                                            (+ (* p 2) 1)) 1))]
+                  (set head (insert-decl rules decls d name vs ve imp lh))))
+              (set k (- k 1))))
+        (drop-decl rules decls d)
+        (return head)))))
 
 (defn ^I32 spread-empty [^:mut ^Cells rules ^:mut ^Cells decls ^I32 d
                          ^I32 prop ^I32 n]
@@ -757,6 +881,9 @@
           (if (== shape (sh-grid-lines))
             (return (expand-grid-lines rules decls vals toks b got d prop
                                        n count)))
+          (if (== shape (sh-reps))
+            (return (expand-reps rules decls vals toks b work accs flags
+                                 mprog mops mstack mctx got d prop n count)))
           (if (== shape (sh-slash-refs))
             (return (expand-slash-refs rules decls vals toks b work accs
                                        flags mprog mops mstack mctx got

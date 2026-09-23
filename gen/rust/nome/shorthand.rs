@@ -181,6 +181,128 @@ pub(crate) fn solve(mut work: &mut crate::port::Cells, mut accs: &mut crate::por
     }
     return total;
 }
+pub(crate) fn reps_shape(n: i32) -> i32 {
+    // Which 1-to-N rule a shorthand with `n` longhands follows. TWO
+    // spread like a pair and FOUR like a box, because that is what
+    // the 1-to-N rule IS -- it was never about components, it is
+    // about how few of something may stand for how many, and here
+    // the somethings are repetitions. Written as a function rather
+    // than inline because a three-arm `if` is not an expression in
+    // a `let` binding.
+    if n == 2 {
+        return sh_pair();
+    }
+    return sh_box();
+}
+pub(crate) fn split_reps(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, lh: i32, at: i32, reps: i32, slot: i32, mut got: &mut crate::port::Cells) -> i32 {
+    // How many ways components `at` to `n` split into exactly `reps`
+    // contiguous non-empty runs, each one a whole value of longhand
+    // `lh` -- 0, 1, or 2 meaning "more than one".
+    // 
+    // THE SAME SHAPE OF SEARCH AS `solve`, and for the same reason:
+    // the question is how many READINGS there are, and a grammar
+    // with two of them does not get one picked for it. What differs
+    // is only that every run is asked of the SAME longhand -- the
+    // repetition of a `{1,n}` is one grammar repeated, not a set of
+    // different ones to be handed out -- so there is no `used` mask
+    // and no choice of which longhand to try.
+    // 
+    // IT TERMINATES because `reps` falls by one every call and `at`
+    // rises by at least one.
+    // 
+    // RECORDED UNDER A SENTINEL rather than on the first success,
+    // because the caller runs this once per repetition count and a
+    // later count must not overwrite an earlier one's answer. A slot
+    // still holding -1 has not been written; anything else stands.
+    // It does not matter which reading is kept when there is more
+    // than one, because the caller refuses that case outright.
+    if reps == 0 {
+        if at == n {
+            return 1;
+        }
+        return 0;
+    }
+    let mut total: i32 = 0;
+    let mut end: i32 = at + 1;
+    while end <= n {
+        let ok: i32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end);
+        if ok < 0 {
+            return 2;
+        }
+        if ok == 1 {
+            let sub: i32 = split_reps(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, end, reps - 1, slot + 1, got);
+            if sub > 1 {
+                return 2;
+            }
+            if sub == 1 {
+                if crate::port::cells_at(got, slot * 2) == -1 {
+                    crate::port::cells_set(got, slot * 2, at);
+                    crate::port::cells_set(got, (slot * 2) + 1, end);
+                }
+                total += 1;
+                if total > 1 {
+                    return 2;
+                }
+            }
+        }
+        end += 1;
+    }
+    return total;
+}
+pub(crate) fn expand_reps(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, mut got: &mut crate::port::Cells, d: i32, prop: i32, n: i32, count: i32) -> i32 {
+    // A `{1,n}` over a repetition the grammar has to find.
+    // 
+    // EVERY REPETITION COUNT IS TRIED AND THE READINGS ARE ADDED UP,
+    // not stopped at the first that works. `100px` splits one way
+    // into one repetition and no way into two, so it is unambiguous;
+    // a value that split both ways would have two meanings and the
+    // spec does not say which, so it is left alone -- the same
+    // refusal `expand-any` makes and for the same reason.
+    // 
+    // EVERY LONGHAND HAS THE SAME GRAMMAR HERE, which the generator
+    // checked before claiming this shape, so the search asks longhand
+    // nought and the answer holds for all of them.
+    let lh0: i32 = longhand_at(prop, 0);
+    crate::port::cells_drop(got, 0);
+    let mut i: i32 = 0;
+    while i < (n * 2) {
+        crate::port::cells_push(got, -1);
+        i += 1;
+    }
+    let mut total: i32 = 0;
+    let mut chosen: i32 = -1;
+    let mut r: i32 = 1;
+    while r <= n {
+        let ways: i32 = split_reps(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lh0, 0, r, 0, got);
+        if ways > 1 {
+            return -1;
+        }
+        if ways == 1 {
+            if total == 0 {
+                chosen = r;
+            }
+            total += 1;
+        }
+        r += 1;
+    }
+    if total != 1 {
+        return -1;
+    }
+    let name: i32 = decl_at(decls, d, df_name());
+    let imp: i32 = decl_at(decls, d, df_important());
+    let mut k: i32 = n - 1;
+    let mut head: i32 = -1;
+    while k >= 0 {
+        let p: i32 = spread(reps_shape(n), chosen, k);
+        let lh: i32 = longhand_at(prop, k);
+        let vs: i32 = value_start(vals, crate::port::cells_at(got, p * 2));
+        let ve: i32 = value_end(vals, crate::port::cells_at(got, (p * 2) + 1) - 1);
+        head = insert_decl(rules, decls, d, name, vs, ve, imp, lh);
+        k -= 1;
+    }
+    drop_decl(rules, decls, d);
+    return head;
+}
 pub(crate) fn spread_empty(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, d: i32, prop: i32, n: i32) -> i32 {
     // A shorthand whose value is the EMPTY RANGE -- `initial` -- over
     // every one of its longhands, whatever its shape.
@@ -725,6 +847,9 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     }
     if shape == sh_grid_lines() {
         return expand_grid_lines(rules, decls, vals, toks, b, got, d, prop, n, count);
+    }
+    if shape == sh_reps() {
+        return expand_reps(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
     }
     if shape == sh_slash_refs() {
         return expand_slash_refs(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);

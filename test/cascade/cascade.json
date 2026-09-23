@@ -2174,24 +2174,6 @@
    "vh": 38400
   },
   {
-   "name": "contain-intrinsic-size is left alone",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
-   "sheets": [
-    {
-     "css": "p { contain-intrinsic-size: auto 100px }",
-     "origin": "author",
-     "ctx": 0
-    }
-   ],
-   "on": "p",
-   "want": {
-    "contain-intrinsic-width": "",
-    "contain-intrinsic-height": ""
-   },
-   "vw": 51200,
-   "vh": 38400
-  },
-  {
    "name": "marker, one value to all three",
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
@@ -2282,6 +2264,150 @@
     "stroke-width": "",
     "stroke-linecap": "",
     "stroke-opacity": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "contain-intrinsic-size, one repetition of two tokens",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { contain-intrinsic-size: auto 100px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "contain-intrinsic-width": "auto 100px",
+    "contain-intrinsic-height": "auto 100px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "contain-intrinsic-size, two repetitions of one token",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { contain-intrinsic-size: 100px 200px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "contain-intrinsic-width": "100px",
+    "contain-intrinsic-height": "200px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "contain-intrinsic-size, one repetition of one token",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { contain-intrinsic-size: 100px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "contain-intrinsic-width": "100px",
+    "contain-intrinsic-height": "100px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "contain-intrinsic-size, none is a repetition too",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { contain-intrinsic-size: none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "contain-intrinsic-width": "none",
+    "contain-intrinsic-height": "none"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "contain-intrinsic-size, two repetitions of two tokens",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { contain-intrinsic-size: auto 100px auto 200px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "contain-intrinsic-width": "auto 100px",
+    "contain-intrinsic-height": "auto 200px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "contain-intrinsic-size, a repetition of two and one of one",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { contain-intrinsic-size: auto 100px 200px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "contain-intrinsic-width": "auto 100px",
+    "contain-intrinsic-height": "200px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "contain-intrinsic-size, a repetition of one and one of two",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { contain-intrinsic-size: 100px auto 200px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "contain-intrinsic-width": "100px",
+    "contain-intrinsic-height": "auto 200px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a longhand after contain-intrinsic-size still wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { contain-intrinsic-size: 100px; contain-intrinsic-height: 300px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "contain-intrinsic-width": "100px",
+    "contain-intrinsic-height": "300px"
    },
    "vw": 51200,
    "vh": 38400

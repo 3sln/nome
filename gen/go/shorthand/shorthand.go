@@ -190,6 +190,131 @@ func solve(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []by
 	return total
 }
 
+func repsShape(n int32) int32 {
+	// Which 1-to-N rule a shorthand with `n` longhands follows. TWO
+	// spread like a pair and FOUR like a box, because that is what
+	// the 1-to-N rule IS -- it was never about components, it is
+	// about how few of something may stand for how many, and here
+	// the somethings are repetitions. Written as a function rather
+	// than inline because a three-arm `if` is not an expression in
+	// a `let` binding.
+	if n == 2 {
+		return propname.ShPair()
+	}
+	return propname.ShBox()
+}
+
+func splitReps(work *port.Cells, accs *port.Cells, vals *port.Cells, n int32, b []byte, toks *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, lh int32, at int32, reps int32, slot int32, got *port.Cells) int32 {
+	// How many ways components `at` to `n` split into exactly `reps`
+	// contiguous non-empty runs, each one a whole value of longhand
+	// `lh` -- 0, 1, or 2 meaning "more than one".
+	//
+	// THE SAME SHAPE OF SEARCH AS `solve`, and for the same reason:
+	// the question is how many READINGS there are, and a grammar
+	// with two of them does not get one picked for it. What differs
+	// is only that every run is asked of the SAME longhand -- the
+	// repetition of a `{1,n}` is one grammar repeated, not a set of
+	// different ones to be handed out -- so there is no `used` mask
+	// and no choice of which longhand to try.
+	//
+	// IT TERMINATES because `reps` falls by one every call and `at`
+	// rises by at least one.
+	//
+	// RECORDED UNDER A SENTINEL rather than on the first success,
+	// because the caller runs this once per repetition count and a
+	// later count must not overwrite an earlier one's answer. A slot
+	// still holding -1 has not been written; anything else stands.
+	// It does not matter which reading is kept when there is more
+	// than one, because the caller refuses that case outright.
+	if reps == 0 {
+		if at == n {
+			return 1
+		}
+		return 0
+	}
+	var total int32 = 0
+	var end int32 = at + 1
+	for end <= n {
+		var ok int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, at, end)
+		if ok < 0 {
+			return 2
+		}
+		if ok == 1 {
+			var sub int32 = splitReps(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, lh, end, reps-1, slot+1, got)
+			if sub > 1 {
+				return 2
+			}
+			if sub == 1 {
+				if port.CellsAt(got, slot*2) == -1 {
+					port.CellsSet(got, slot*2, at)
+					port.CellsSet(got, (slot*2)+1, end)
+				}
+				total += 1
+				if total > 1 {
+					return 2
+				}
+			}
+		}
+		end += 1
+	}
+	return total
+}
+
+func expandReps(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, n int32, count int32) int32 {
+	// A `{1,n}` over a repetition the grammar has to find.
+	//
+	// EVERY REPETITION COUNT IS TRIED AND THE READINGS ARE ADDED UP,
+	// not stopped at the first that works. `100px` splits one way
+	// into one repetition and no way into two, so it is unambiguous;
+	// a value that split both ways would have two meanings and the
+	// spec does not say which, so it is left alone -- the same
+	// refusal `expand-any` makes and for the same reason.
+	//
+	// EVERY LONGHAND HAS THE SAME GRAMMAR HERE, which the generator
+	// checked before claiming this shape, so the search asks longhand
+	// nought and the answer holds for all of them.
+	var lh0 int32 = propname.LonghandAt(prop, 0)
+	port.CellsDrop(got, 0)
+	var i int32 = 0
+	for i < (n * 2) {
+		port.CellsPush(got, -1)
+		i += 1
+	}
+	var total int32 = 0
+	var chosen int32 = -1
+	var r int32 = 1
+	for r <= n {
+		var ways int32 = splitReps(work, accs, vals, count, b, toks, flags, mprog, mops, mstack, mctx, lh0, 0, r, 0, got)
+		if ways > 1 {
+			return -1
+		}
+		if ways == 1 {
+			if total == 0 {
+				chosen = r
+			}
+			total += 1
+		}
+		r += 1
+	}
+	if total != 1 {
+		return -1
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var k int32 = n - 1
+	var head int32 = -1
+	for k >= 0 {
+		var p int32 = spread(repsShape(n), chosen, k)
+		var lh int32 = propname.LonghandAt(prop, k)
+		var vs int32 = values.ValueStart(vals, port.CellsAt(got, p*2))
+		var ve int32 = values.ValueEnd(vals, port.CellsAt(got, (p*2)+1)-1)
+		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
 func spreadEmpty(rules *port.Cells, decls *port.Cells, d int32, prop int32, n int32) int32 {
 	// A shorthand whose value is the EMPTY RANGE -- `initial` -- over
 	// every one of its longhands, whatever its shape.
@@ -746,6 +871,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	}
 	if shape == propname.ShGridLines() {
 		return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count)
+	}
+	if shape == propname.ShReps() {
+		return expandReps(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
 	}
 	if shape == propname.ShSlashRefs() {
 		return expandSlashRefs(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)

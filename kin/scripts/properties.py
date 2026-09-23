@@ -123,7 +123,7 @@ def longhands(name):
 # `border-block-width` from `<line-width>` exactly as it names
 # `border-top-width`.
 (SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH, SH_SREFS,
- SH_GRID, SH_ALL) = 0, 1, 2, 3, 4, 5, 6, 7
+ SH_GRID, SH_ALL, SH_REPS) = 0, 1, 2, 3, 4, 5, 6, 7, 8
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
 # is the same walk `SIDES` is for an edge list. `border-radius`'s longhands
@@ -317,6 +317,37 @@ def axis_pair_order(name, kids):
         if {x, y} == {first, second}:
             return [a, b] if x == first else [b, a]
     return None
+
+
+def reps_order(name, kids):
+    """`<group>{1,n}` where the group is NOT one component.
+
+    `box_order` and `pair_order` refuse this (D545) because `values-of`
+    splits by counting top-level components and a repetition here is not
+    one of them: `contain-intrinsic-size: auto 100px` is ONE repetition
+    of two tokens. So the repetitions are found by the GRAMMAR at
+    expansion time and the 1-to-N rule runs over them.
+
+    CLAIMED ONLY WHEN THE GROUP IS EVERY LONGHAND'S OWN SYNTAX, which is
+    what lets the search ask one longhand and believe the answer for all
+    of them -- and what makes "a repetition" mean something checkable
+    rather than a shape guessed from the punctuation.
+    """
+    if len(kids) not in (2, 4):
+        return None
+    m = re.fullmatch(r"(.*)\{1,([24])\}", syntax_of(name).strip())
+    if not m or int(m.group(2)) != len(kids):
+        return None
+    group = m.group(1).strip()
+    if group.startswith("[") and group.endswith("]"):
+        group = group[1:-1].strip()
+    # A group that IS one component is shape 1 or 2, which is cheaper and
+    # needs no grammar. This shape is for the ones those refuse.
+    if one_component(group):
+        return None
+    if any(syntax_of(k) != group for k in kids):
+        return None
+    return list(kids)
 
 
 def all_order(name, kids):
@@ -689,6 +720,9 @@ def shape_of(name):
     o = all_order(name, kids)
     if o:
         return SH_ALL, o
+    o = reps_order(name, kids)
+    if o:
+        return SH_REPS, o
     o = any_order(name, kids)
     if o:
         return SH_ANY, o
@@ -716,7 +750,7 @@ index = {n: i for i, n in enumerate(order)}
 
 blob, initials, rows, lh = [], [], [], []
 shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0, SH_SLASH: 0,
-          SH_SREFS: 0, SH_GRID: 0, SH_ALL: 0}
+          SH_SREFS: 0, SH_GRID: 0, SH_ALL: 0, SH_REPS: 0}
 for n in order:
     v = raw[n]
     shape, kids = shape_of(n)
@@ -846,6 +880,9 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
 ;;   7  ALL, one value to every longhand -- `marker`. Claimed only when
 ;;      every longhand's syntax IS the shorthand's
+;;   8  REPS, a `{1,n}` whose repetition is more than one component, so
+;;      the repetitions are found by the grammar and the 1-to-n rule
+;;      runs over THEM -- `contain-intrinsic-size`
 ;;   0  no generic rule -- `font`, `grid`, `flex`, `transition`
 ;;   1  BOX, four longhands, the 1-to-4-value rule, walked clockwise:
 ;;      top right bottom left for an edge list, and top-left top-right
@@ -858,7 +895,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand and {shapes[SH_REPS]} is a grammar-found repetition. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

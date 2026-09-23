@@ -38,6 +38,9 @@
 ;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
 ;;   7  ALL, one value to every longhand -- `marker`. Claimed only when
 ;;      every longhand's syntax IS the shorthand's
+;;   8  REPS, a `(1, 'list-style-image')` whose repetition is more than one component, so
+;;      the repetitions are found by the grammar and the 1-to-n rule
+;;      runs over THEM -- `contain-intrinsic-size`
 ;;   0  no generic rule -- `font`, `grid`, `flex`, `transition`
 ;;   1  BOX, four longhands, the 1-to-4-value rule, walked clockwise:
 ;;      top right bottom left for an edge list, and top-left top-right
@@ -50,7 +53,7 @@
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; 9 properties are box shorthands, 29 are pairs, 18 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand. mdn's own array
+;; 9 properties are box shorthands, 29 are pairs, 18 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand and 1 is a grammar-found repetition. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.
@@ -610,7 +613,7 @@
          2068 7 2 556 0 89 3 5 2 0 2075 7 0 556 4 92
          0 0 -1 0 2082 28 0 560 4 92 0 0 -1 0 2110 24
          0 564 4 92 0 0 -1 0 2134 29 0 568 4 92 0 0
-         -1 0 2163 22 2 572 0 92 2 0 -1 0 2185 23 0 572
+         -1 0 2163 22 2 572 0 92 2 8 -1 0 2185 23 0 572
          4 94 0 0 -1 0 2208 9 2 576 0 94 2 5 1 1
          2217 14 0 576 4 96 0 0 -1 0 2231 14 0 580 6 96
          0 0 -1 0 2245 7 0 586 6 96 0 0 -1 0 2252 18
