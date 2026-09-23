@@ -35,6 +35,7 @@ import (
 	"nome/tree"
 	"nome/url"
 	"nome/values"
+	"nome/wm"
 	"nome/woff"
 )
 
@@ -2051,6 +2052,13 @@ func (e *Engine) cascade(d *Document) {
 	// expanded. That is the exact opposite of what SPEC §2.0.1 calls the
 	// whole point of the idiom.
 	reg := e.definedRegistry(d)
+	// THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH.
+	// Both properties INHERIT, so this is a walk in document order with the
+	// parent's answer standing when the element declares nothing.
+	wmRow := propname.PropertyRow([]byte("writing-mode"), 0, 12)
+	dirRow := propname.PropertyRow([]byte("direction"), 0, 9)
+	wmOf := map[int32]int32{}
+	dirOf := map[int32]int32{}
 	for _, el := range d.Elements() {
 		cand := port.NewCells()
 		for i, s := range d.sheets {
@@ -2059,6 +2067,25 @@ func (e *Engine) cascade(d *Document) {
 				d.ords[s.Origin], s.Applies, el, docEl, d.SlotOf, reg, -1,
 				int32(i), s.Origin, s.Ctx)
 		}
+		// A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER
+		// IS ASKED FOR, which is what lets `cc-beats` compare the two by
+		// declaration order -- CSS Logical 4.1's rule, got for nothing. It
+		// cannot run inside the cascade that produces `writing-mode`, so it
+		// runs between the collect and the winners. D561.
+		parent := dom.NodeAt(d.Nodes, el, dom.NfParent())
+		mode, dir := wmOf[parent], dirOf[parent]
+		if w := cascade.CcWinner(cand, wmRow); w >= 0 {
+			mode = wmCode(d.sheets[cascade.CandAt(cand, w,
+				cascade.CfSheet())].declText(cascade.CandAt(cand, w,
+				cascade.CfDecl())))
+		}
+		if w := cascade.CcWinner(cand, dirRow); w >= 0 {
+			dir = dirCode(d.sheets[cascade.CandAt(cand, w,
+				cascade.CfSheet())].declText(cascade.CandAt(cand, w,
+				cascade.CfDecl())))
+		}
+		wmOf[el], dirOf[el] = mode, dir
+		cascade.CcFoldLogical(cand, mode, dir)
 		for _, row := range props {
 			if w := cascade.CcWinner(cand, row); w >= 0 {
 				d.add(el, row, cascade.CandAt(cand, w, cascade.CfOrigin()),
@@ -2174,6 +2201,34 @@ func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 		func(which, decl int32) string {
 			return d.sheets[which].declText(decl)
 		}, nil)
+}
+
+// wmCode and dirCode read the two keywords the logical fold needs. THE
+// HOST SPELLS THE KEYWORD AND KIN OWNS THE CODE, which is the division D518
+// settled for a medium: a position typed by hand drifts when a table is
+// reordered, a CSS keyword does not. The same two functions are in
+// `kin/scripts/absolute.go`, because that gate runs its own cascade -- when
+// layout needs `writing-mode`'s computed value (P3.4) the spelling should
+// move to one place. D561.
+func wmCode(v string) int32 {
+	switch strings.TrimSpace(v) {
+	case "vertical-rl":
+		return wm.WmVerticalRl()
+	case "vertical-lr":
+		return wm.WmVerticalLr()
+	case "sideways-rl":
+		return wm.WmSidewaysRl()
+	case "sideways-lr":
+		return wm.WmSidewaysLr()
+	}
+	return wm.WmHorizontalTb()
+}
+
+func dirCode(v string) int32 {
+	if strings.TrimSpace(v) == "rtl" {
+		return wm.WmRtl()
+	}
+	return wm.WmLtr()
 }
 
 func (s *Sheet) declText(decl int32) string {

@@ -1528,6 +1528,32 @@ func main() {
 		fmt.Sprint(nomeapi.New(nomeapi.NewConfig()).Expand(qks).Quirks(),
 			nomeapi.New(nomeapi.NewConfig()).Expand(std).Quirks()),
 		"true false")
+	// --- CSS Logical: the ENGINE resolves a logical name to a physical one
+	//
+	// `bb absolute` runs its own cascade, so it proves the fold and not the
+	// engine. This asks `Document.Value`, which is the engine's own answer.
+	// D561.
+	logicalOf := func(css, prop string) string {
+		doc := nomeapi.New(nomeapi.NewConfig()).Expand(
+			`<html><head><style>` + css + `</style></head>` +
+				`<body><div id=a><p id=c>t</p></div></body></html>`)
+		return doc.Value(byID(doc, "c"), prop)
+	}
+	check("the engine resolves a logical property to a physical one",
+		logicalOf(`#c { margin-block-start: 5px }`, "margin-top"), "5px")
+	// CSS Logical 4.1: the LATER declaration wins, both ways round.
+	check("a later logical declaration beats an earlier physical one",
+		logicalOf(`#c { margin-top: 1px; margin-block-start: 5px }`,
+			"margin-top"), "5px")
+	check("a later physical declaration beats an earlier logical one",
+		logicalOf(`#c { margin-block-start: 5px; margin-top: 1px }`,
+			"margin-top"), "1px")
+	// AND THE MODE IS THE ELEMENT'S OWN, inherited from an ancestor here --
+	// in `vertical-rl` the block start is the right edge.
+	check("an inherited vertical mode sends the block start to the right",
+		logicalOf(`#a { writing-mode: vertical-rl } `+
+			`#c { margin-block-start: 5px }`, "margin-right"), "5px")
+
 	// EACH ROW IS THE SAME DOCUMENT TWICE, differing only by the doctype,
 	// so what it measures is the sheet and not the markup.
 	check("the quirks sheet gives a form its bottom margin",
