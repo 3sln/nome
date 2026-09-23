@@ -99,6 +99,19 @@ func deg(v int32) string {
 	return num(v) + "deg"
 }
 
+// sec prints a time and dppx a resolution, in the canonical units the math
+// layer carries each in -- SECONDS and DOTS PER PIXEL, both at a millionth,
+// which is the same scale `num` already reads. Printing them is what makes a
+// registered `<time>` or `<resolution>` observable, for the reason printing
+// an angle made a registered `<angle>` one. See D559.
+func sec(v int32) string {
+	return num(v) + "s"
+}
+
+func dppx(v int32) string {
+	return num(v) + "dppx"
+}
+
 type built struct {
 	src   []byte
 	rules *port.Cells
@@ -270,6 +283,23 @@ func main() {
 		var rows []int32
 		for _, name := range names {
 			nb := []byte(name)
+			// A CUSTOM PROPERTY IS ASKED FOR BY ITS OWN NAME, which the
+			// property table does not hold -- so `--x` looked up as a
+			// standard property answered -1 and printed `?unknown
+			// property`. `cn-find` is the table that does hold it, and a
+			// custom key is what the cascade already collects by. It is
+			// the only way to observe a registered type no standard
+			// property takes: nothing in the file takes a
+			// `<resolution>`. See D559.
+			if strings.HasPrefix(name, "--") {
+				if i := custom.CnFind(cnames, ctext, nb, 0,
+					int32(len(nb))); i >= 0 {
+					rows = append(rows, custom.CpKey(i))
+					continue
+				}
+				rows = append(rows, -1)
+				continue
+			}
 			rows = append(rows, propname.PropertyRow(nb, 0, int32(len(nb))))
 		}
 		// `font-size` IS ALWAYS COLLECTED, whether the case asks about it or
@@ -407,7 +437,9 @@ func main() {
 				t != grammar.ApiTyLengthPercentage() &&
 				t != grammar.ApiTyNumber() &&
 				t != grammar.ApiTyInteger() &&
-				t != grammar.ApiTyAngle() {
+				t != grammar.ApiTyAngle() &&
+				t != grammar.ApiTyTime() &&
+				t != grammar.ApiTyResolution() {
 				return src
 			}
 			stack := port.NewCells()
@@ -419,6 +451,10 @@ func main() {
 				return num(cssvalues.MathValue(stack))
 			case cssvalues.EvAngle():
 				return deg(cssvalues.MathValue(stack))
+			case cssvalues.EvTime():
+				return sec(cssvalues.MathValue(stack))
+			case cssvalues.EvResolution():
+				return dppx(cssvalues.MathValue(stack))
 			}
 			return src
 		}
@@ -491,7 +527,11 @@ func main() {
 		for k, name := range names {
 			row := rows[k]
 			got := "?unknown property"
-			if row >= 0 {
+			// -1 IS THE ONLY KEY THAT MEANS NOTHING, which the collect
+			// loop below already says and this one did not: a custom
+			// property's key is NEGATIVE, so `>= 0` called every one of
+			// them an unknown property. D559.
+			if row != -1 {
 				got = "?no length"
 				v := resolve(el, row, 0)
 				if v.Initial {
@@ -520,6 +560,14 @@ func main() {
 						// `hsl()` cannot take a `calc()` hue, so a colour
 						// is no use for looking at one.
 						got = deg(cssvalues.MathValue(stack))
+					case cssvalues.EvTime():
+						// AND A TIME AND A RESOLUTION, for the same
+						// reason again -- the math layer has sorts for
+						// them since D558, so a property that takes one
+						// can be asked about here.
+						got = sec(cssvalues.MathValue(stack))
+					case cssvalues.EvResolution():
+						got = dppx(cssvalues.MathValue(stack))
 					default:
 						// NOT A LENGTH IS NOT NOTHING. A colour reached
 						// through the cascade resolves against THE

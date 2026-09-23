@@ -1653,6 +1653,74 @@
    "want": {
     "rotate": "-45.000000deg"
    }
+  },
+  {
+   "name": "a registered time computes where it was written",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --t { syntax: \"<time>\"; inherits: true; initial-value: 0s } #a { font-size: 20px; --t: calc(1s * sign(1em - 10px)) } #c { font-size: 5px; transition-duration: var(--t) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "transition-duration": "1.000000s"
+   }
+  },
+  {
+   "name": "a registered time in milliseconds is scaled to seconds",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --t { syntax: \"<time>\"; inherits: false; initial-value: 0s } #c { --t: calc(1s + 500ms); transition-duration: var(--t) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "transition-duration": "1.500000s"
+   }
+  },
+  {
+   "name": "a registered resolution is canonically dots per pixel",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --r { syntax: \"<resolution>\"; inherits: false; initial-value: 0dppx } #c { --r: calc(192dpi / 2) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "--r": "1.000000dppx"
+   }
+  },
+  {
+   "name": "a resolution in dots per centimetre is converted too",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@property --r { syntax: \"<resolution>\"; inherits: false; initial-value: 0dppx } #c { --r: 96dpcm }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "--r": "2.540000dppx"
+   }
   }
  ]
 }

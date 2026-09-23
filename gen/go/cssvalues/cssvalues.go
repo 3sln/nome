@@ -3117,9 +3117,11 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 
 func AbsLength(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
 	// One declaration's value made ABSOLUTE against a context.
-	// Answers the sort -- `ev-length`, `ev-number` or `ev-invalid` --
-	// and on success `math-value` reads the answer, in 1/64 of a pixel
-	// for a length.
+	// Answers the sort -- any of `ev-length`, `ev-number`,
+	// `ev-percent`, `ev-angle`, `ev-time`, `ev-resolution` or
+	// `ev-invalid` -- and on success `math-value` reads the answer, in
+	// 1/64 of a pixel for a length and in each other sort's own
+	// canonical unit at `one`.
 	//
 	// A TOKEN RANGE RATHER THAN A DECLARATION, because a declaration
 	// index means nothing without the sheet it belongs to and kin has

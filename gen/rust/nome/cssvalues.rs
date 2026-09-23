@@ -2901,9 +2901,11 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
 }
 pub fn abs_length(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // One declaration's value made ABSOLUTE against a context.
-    // Answers the sort -- `ev-length`, `ev-number` or `ev-invalid` --
-    // and on success `math-value` reads the answer, in 1/64 of a pixel
-    // for a length.
+    // Answers the sort -- any of `ev-length`, `ev-number`,
+    // `ev-percent`, `ev-angle`, `ev-time`, `ev-resolution` or
+    // `ev-invalid` -- and on success `math-value` reads the answer, in
+    // 1/64 of a pixel for a length and in each other sort's own
+    // canonical unit at `one`.
     // 
     // A TOKEN RANGE RATHER THAN A DECLARATION, because a declaration
     // index means nothing without the sheet it belongs to and kin has

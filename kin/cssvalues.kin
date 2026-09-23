@@ -2388,9 +2388,11 @@
                             ^:mut ^Cells stack ^Cells ctx ^Blob b
                             ^Cells toks ^I32 from ^I32 to]
   (comment "One declaration's value made ABSOLUTE against a context.")
-  (comment "Answers the sort -- `ev-length`, `ev-number` or `ev-invalid` --")
-  (comment "and on success `math-value` reads the answer, in 1/64 of a pixel")
-  (comment "for a length.")
+  (comment "Answers the sort -- any of `ev-length`, `ev-number`,")
+  (comment "`ev-percent`, `ev-angle`, `ev-time`, `ev-resolution` or")
+  (comment "`ev-invalid` -- and on success `math-value` reads the answer, in")
+  (comment "1/64 of a pixel for a length and in each other sort's own")
+  (comment "canonical unit at `one`.")
   (comment "")
   (comment "A TOKEN RANGE RATHER THAN A DECLARATION, because a declaration")
   (comment "index means nothing without the sheet it belongs to and kin has")

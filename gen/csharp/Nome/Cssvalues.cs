@@ -2898,9 +2898,11 @@ public static class Cssvalues {
     }
     public static int AbsLength(nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks, int from, int to) {
         // One declaration's value made ABSOLUTE against a context.
-        // Answers the sort -- `ev-length`, `ev-number` or `ev-invalid` --
-        // and on success `math-value` reads the answer, in 1/64 of a pixel
-        // for a length.
+        // Answers the sort -- any of `ev-length`, `ev-number`,
+        // `ev-percent`, `ev-angle`, `ev-time`, `ev-resolution` or
+        // `ev-invalid` -- and on success `math-value` reads the answer, in
+        // 1/64 of a pixel for a length and in each other sort's own
+        // canonical unit at `one`.
         // 
         // A TOKEN RANGE RATHER THAN A DECLARATION, because a declaration
         // index means nothing without the sheet it belongs to and kin has
