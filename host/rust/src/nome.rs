@@ -44,6 +44,7 @@ use crate::nome::tree;
 use crate::nome::url;
 use crate::nome::ua;
 use crate::nome::values;
+use crate::nome::wm;
 use crate::nome::woff;
 use crate::port;
 use crate::resources;
@@ -235,6 +236,10 @@ pub struct Sheet {
     pub applies: port::Cells,
     pub origin: i32,
     pub ctx: i32,
+    /// Whether this `Sheet` is a `style` ATTRIBUTE and not a stylesheet. It
+    /// never appears in `sheets`, is never serialized as a sheet section and
+    /// is never answered by `style_sheets` — see `Document::inline`.
+    pub inline: bool,
     /// The reference a `<link rel=stylesheet>` named, and empty for a sheet
     /// whose bytes the document already had.
     ///
@@ -281,6 +286,10 @@ pub struct Document {
     /// with nothing to ask. This arm did exactly that until D571.
     quirks: bool,
     sheets: Vec<Sheet>,
+    /// One per element carrying a `style` attribute, indexed PAST the end of
+    /// `sheets`. Rebuilt every cascade, because the cascade runs twice and an
+    /// attribute that stopped applying must stop existing.
+    inline: Vec<Sheet>,
     style: port::Cells,
     /// A chain per (element, property) over `style`, built once the arena
     /// is finished. An empty one means "scan".
@@ -295,8 +304,15 @@ pub struct Document {
     /// Every `<img>` the resolve phase reached, by element, and the same
     /// answers by RESOLVED URL -- SPEC §5.3 rule 7 for a decoded image,
     /// which here is its intrinsic size.
-    images: HashMap<i32, Image>,
-    img_by_url: HashMap<String, Image>,
+    /// EVERY DISTINCT IMAGE ONCE, and the maps below hold an INDEX into
+    /// this rather than a copy. SPEC §5.3 rule 7 makes two places at one URL
+    /// ONE image, and an `Image` stored by value in two maps has no way to
+    /// say so: the Go half compares POINTERS, which is the same fact in a
+    /// language that has them. An index is the fact both languages can hold
+    /// and neither has to keep a URL around to recompute. D573.
+    imgs: Vec<Image>,
+    images: HashMap<i32, usize>,
+    img_by_url: HashMap<String, usize>,
     /// How dense the picture each `<img>` ended up with is, at
     /// `srcset::ss_one()`. It belongs to the ELEMENT and not to the Image,
     /// because the Image is keyed by URL and shared.
@@ -304,7 +320,7 @@ pub struct Document {
     /// The same answers for an image a VALUE names rather than an element,
     /// keyed by the element, the property row and WHICH image — because
     /// `background-image` takes a list and each layer is its own.
-    css_images: HashMap<(i32, i32, i32), Image>,
+    css_images: HashMap<(i32, i32, i32), usize>,
     /// How dense each of those is, at `srcset::ss_one()`. Only an
     /// `image-set()` ever makes it anything but one times.
     css_density: HashMap<(i32, i32, i32), i32>,
@@ -397,6 +413,7 @@ impl Document {
             root: 0,
             quirks: false,
             sheets: Vec::new(),
+            inline: Vec::new(),
             style: port::Cells::new(),
             style_index: port::Cells::new(),
             cnames: port::Cells::new(),
@@ -405,6 +422,7 @@ impl Document {
             ly_text: Vec::new(),
             images: HashMap::new(),
             img_by_url: HashMap::new(),
+            imgs: Vec::new(),
             img_density: HashMap::new(),
             css_images: HashMap::new(),
             css_density: HashMap::new(),
@@ -789,6 +807,7 @@ impl Engine {
                     owner: port::Cells::new(),
                     applies: port::Cells::new(),
                     origin: cascade::or_author(),
+                    inline: false,
                     ctx: 0,
                     href,
                     loaded: false,
@@ -814,6 +833,12 @@ impl Engine {
 pub struct Image {
     pub width: i32,
     pub height: i32,
+    /// The image as it was fetched, ENCODED. Nothing here decodes -- SPEC
+    /// §2.1 asks the resolve phase for the header and not the pixels -- but
+    /// §9.1 asks a bundle to carry "encoded images", and its first promise
+    /// is that a `Document` opens nothing: one that kept only the size would
+    /// have to FETCH again to paint. The Go half says the same. D573.
+    pub bytes: Vec<u8>,
     /// "png" or "jpeg", and empty for bytes neither reader recognised --
     /// a fetched resource that is not an image, which is a different answer
     /// from one that was never fetched.
@@ -890,6 +915,7 @@ fn placeholder() -> Sheet {
         owner: port::Cells::new(),
         applies: port::Cells::new(),
         origin: cascade::or_author(),
+        inline: false,
         ctx: 0,
         href: String::new(),
         loaded: false,
@@ -917,6 +943,7 @@ fn clone_sheet(s: &Sheet) -> Sheet {
         applies: s.applies.clone(),
         origin: s.origin,
         ctx: s.ctx,
+        inline: s.inline,
         href: s.href.clone(),
         loaded: true,
         layer: s.layer,
@@ -1163,6 +1190,7 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
         applies: port::Cells::new(),
         origin,
         ctx,
+        inline: false,
         href: String::new(),
         loaded: true,
         layer: -1,
@@ -1319,6 +1347,7 @@ impl Engine {
         // has a resolve phase, and one line either way.
         port::cells_drop(&mut d.style, 0);
         port::cells_drop(&mut d.style_index, 0);
+        d.inline.clear();
         for i in 0..d.lys.len() {
             let mut ord = port::Cells::new();
             layers::ly_order(&mut d.lys[i].1, &mut ord);
@@ -1335,6 +1364,14 @@ impl Engine {
         }
         let props = declared_properties(d);
         let mut reg = port::Cells::new();
+        // THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH.
+        // Both properties inherit, so this is a walk in document order with
+        // the parent's answer standing when the element declares nothing.
+        // The Go half's comment is the argument. D562.
+        let wm_row = propname::property_row(b"writing-mode", 0, 12);
+        let dir_row = propname::property_row(b"direction", 0, 9);
+        let mut wm_of: HashMap<i32, i32> = HashMap::new();
+        let mut dir_of: HashMap<i32, i32> = HashMap::new();
         let els = d.elements();
         // THE ROWS ARE GATHERED FIRST AND PUSHED AFTER, because collecting
         // borrows the sheets and pushing borrows the style arena, and Rust
@@ -1364,6 +1401,65 @@ impl Engine {
                     i as i32, *origin, *ctx,
                 );
             }
+            // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing
+            // and says something: an inline declaration wins its tier on the
+            // style BIT rather than on the row index, so putting it where the
+            // index most favours it is the arrangement that would hide a
+            // missing bit. D569, and the Go half's comment is the argument.
+            let sv = d.attr(el, "style");
+            if !sv.trim().is_empty() {
+                let ab = sv.into_bytes();
+                let mut is = placeholder();
+                is.src = ab.clone();
+                is.loaded = true;
+                is.inline = true;
+                csstokens::css_tokenize(&mut is.toks, &ab);
+                let at = sheet::build_style(
+                    &mut is.rules, &mut is.decls, &mut is.sels,
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new(), &ab, &mut is.toks,
+                );
+                // THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is
+                // not a place where an invalid declaration becomes valid, and
+                // skipping it would let `style="width: 1s"` reach the cascade
+                // where `p { width: 1s }` cannot (D564).
+                values::check_sheet(
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new(),
+                    &mut is.rules, &mut is.decls, &ab, &mut is.toks,
+                );
+                let which = (d.sheets.len() + d.inline.len()) as i32;
+                let (rules, decls) = (&mut is.rules, &mut is.decls);
+                cascade::cc_inline(&mut cand, rules, decls, at, which, 0);
+                d.inline.push(is);
+            }
+            // A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY
+            // WINNER IS ASKED FOR, which is what lets `cc-beats` compare the
+            // two by declaration order -- CSS Logical 4.1's rule, got for
+            // nothing. It cannot run inside the cascade that produces
+            // `writing-mode`, so it runs between the collect and the
+            // winners. D561, and the Go half is the same eight lines.
+            let parent = dom::node_at(&mut d.nodes, el, dom::nf_parent());
+            let mut mode = *wm_of.get(&parent).unwrap_or(&0);
+            let mut dir = *dir_of.get(&parent).unwrap_or(&0);
+            let w = cascade::cc_winner(&mut cand, wm_row);
+            if w >= 0 {
+                let which = cascade::cand_at(&mut cand, w, cascade::cf_sheet());
+                let decl = cascade::cand_at(&mut cand, w, cascade::cf_decl());
+                mode = wm_code(&d.decl_text(which, decl));
+            }
+            let w = cascade::cc_winner(&mut cand, dir_row);
+            if w >= 0 {
+                let which = cascade::cand_at(&mut cand, w, cascade::cf_sheet());
+                let decl = cascade::cand_at(&mut cand, w, cascade::cf_decl());
+                dir = dir_code(&d.decl_text(which, decl));
+            }
+            wm_of.insert(el, mode);
+            dir_of.insert(el, dir);
+            cascade::cc_fold_logical(&mut cand, mode, dir);
             for &row in props.iter() {
                 let w = cascade::cc_winner(&mut cand, row);
                 if w >= 0 {
@@ -1438,8 +1534,32 @@ fn declared_properties(d: &mut Document) -> Vec<i32> {
     seen
 }
 
+/// The two keywords a logical fold needs, read from the text of a winning
+/// declaration. THE HOST SPELLS THE KEYWORD AND KIN OWNS THE CODE, which is
+/// the division D518 settled and `kin/scripts/wmkeyword.go` restates: a
+/// POSITION typed by hand drifts when a table is reordered, a CSS keyword
+/// does not. `wm/wm-mode-of` answers the same question from a `Cells` arena
+/// of computed text, and the cascade has a `String`. D563.
+fn wm_code(v: &str) -> i32 {
+    match v.trim() {
+        "vertical-rl" => wm::wm_vertical_rl(),
+        "vertical-lr" => wm::wm_vertical_lr(),
+        "sideways-rl" => wm::wm_sideways_rl(),
+        "sideways-lr" => wm::wm_sideways_lr(),
+        _ => wm::wm_horizontal_tb(),
+    }
+}
+
+fn dir_code(v: &str) -> i32 {
+    if v.trim() == "rtl" {
+        wm::wm_rtl()
+    } else {
+        wm::wm_ltr()
+    }
+}
+
 fn wide_of(d: &mut Document, which: i32, decl: i32) -> i32 {
-    let s = &mut d.sheets[which as usize];
+    let s = d.sheet_at(which);
     let from = sheet::decl_at(&mut s.decls, decl, sheet::df_value());
     let to = sheet::decl_at(&mut s.decls, decl, sheet::df_value_end());
     let prop = sheet::decl_at(&mut s.decls, decl, sheet::df_prop());
@@ -1447,8 +1567,24 @@ fn wide_of(d: &mut Document, which: i32, decl: i32) -> i32 {
 }
 
 impl Document {
+    /// AN ATTRIBUTE IS NOT A STYLESHEET, so it does not go in `sheets`: an
+    /// embedder asking a document for its stylesheets should not be handed
+    /// one per styled element, and SPEC §9.1's bundle would grow a pair of
+    /// sections with the markup rather than with the CSS. The candidates
+    /// carry an index PAST THE END of `sheets` and this answers from the
+    /// inline store — the same trick `custom` plays with a negative property
+    /// key: one number space, two kinds of thing, one place that knows. D569.
+    fn sheet_at(&mut self, which: i32) -> &mut Sheet {
+        if (which as usize) < self.sheets.len() {
+            &mut self.sheets[which as usize]
+        } else {
+            let i = which as usize - self.sheets.len();
+            &mut self.inline[i]
+        }
+    }
+
     fn decl_text(&mut self, which: i32, decl: i32) -> String {
-        let s = &mut self.sheets[which as usize];
+        let s = self.sheet_at(which);
         let from = sheet::decl_at(&mut s.decls, decl, sheet::df_value());
         let to = sheet::decl_at(&mut s.decls, decl, sheet::df_value_end());
         if from >= to {
@@ -1610,7 +1746,7 @@ impl Document {
             Some(&d) if d > 0 => d,
             _ => srcset::ss_one(),
         };
-        match self.images.get(&el) {
+        match self.images.get(&el).map(|&i| &self.imgs[i]) {
             Some(im) if !im.kind.is_empty() =>
                 (at_density(im.width, den), at_density(im.height, den), true),
             _ => (0, 0, false),
@@ -1822,7 +1958,7 @@ impl Document {
             Some(&d) if d > 0 => d,
             _ => srcset::ss_one(),
         };
-        match self.css_images.get(&(el, row, n)) {
+        match self.css_images.get(&(el, row, n)).map(|&i| &self.imgs[i]) {
             Some(im) if !im.kind.is_empty() =>
                 (at_density(im.width, den), at_density(im.height, den), true),
             _ => (0, 0, false),
@@ -1904,19 +2040,20 @@ impl Document {
     /// fetch fails, which is a different thing from bytes that are not an
     /// image: those answer an Image with an empty kind.
     fn image_at(&mut self, res: &mut resources::Resources, base: &str,
-                reference: &str) -> Option<Image> {
+                reference: &str) -> Option<usize> {
         let u = match res.resolve_against(base, reference) {
             Some((u, _)) => u,
             None => return None,
         };
-        if let Some(hit) = self.img_by_url.get(&u) {
-            return Some(hit.clone());
+        if let Some(&hit) = self.img_by_url.get(&u) {
+            return Some(hit);
         }
         let bytes = match res.get(&u) {
             resources::Outcome::Found(b) => b,
             _ => return None,
         };
-        let mut im = Image { width: 0, height: 0, kind: String::new() };
+        let mut im = Image { width: 0, height: 0, bytes: bytes.clone(),
+                             kind: String::new() };
         if pngread::pr_signature(&bytes) == 1 {
             im.kind = "png".to_string();
             im.width = pngread::pr_width(&bytes);
@@ -1926,8 +2063,13 @@ impl Document {
             im.width = jpeg::jg_width(&bytes);
             im.height = jpeg::jg_height(&bytes);
         }
-        self.img_by_url.insert(u, im.clone());
-        Some(im)
+        // INTERNED ONCE, and the index is what rule 7 hands out: a second
+        // place naming this URL gets the same number and the bundle carries
+        // the bytes once.
+        let ix = self.imgs.len();
+        self.imgs.push(im);
+        self.img_by_url.insert(u, ix);
+        Some(ix)
     }
 
     /// How many `@font-face` rules the resolve phase filled.
@@ -2588,8 +2730,13 @@ impl Document {
     /// report a difference that is not one.
     pub fn marshal(&mut self) -> String {
         let mut s = String::new();
+        // THE ROWS ARE BUILT BEFORE THE HEADER, because the header states how
+        // many sections follow and the images are not countable until they
+        // have been deduplicated.
+        let (imgs, mut img_at) = self.image_rows();
         let sections = 4 + 5 * self.sheets.len() as i32
-            + 2 * self.faces.len() as i32;
+            + 2 * self.faces.len() as i32
+            + 2 * imgs.len() as i32 + 1;
         bundle::bn_begin(&mut s, sections);
         bundle::bn_section(&mut s, bundle::sc_nodes(), &mut self.nodes);
         bundle::bn_section(&mut s, bundle::sc_attrs(), &mut self.attrs);
@@ -2617,7 +2764,63 @@ impl Document {
             let mut fb = cells_of(&self.faces[i].sfnt);
             bundle::bn_section(&mut s, bundle::sc_font(), &mut fb);
         }
+        // THE IMAGES ONCE EACH AND THE PLACES POINTING AT THEM, because SPEC
+        // §5.3 rule 7 makes two elements at one URL ONE image -- a bundle
+        // that inlined an image per place would hand each place its own copy
+        // and quietly undo the rule the resolve phase exists to keep.
+        for &ix in imgs.iter() {
+            let mut head = image_head(&self.imgs[ix]);
+            bundle::bn_section(&mut s, bundle::sc_image(), &mut head);
+            let mut ib = cells_of(&self.imgs[ix].bytes);
+            bundle::bn_section(&mut s, bundle::sc_imagebytes(), &mut ib);
+        }
+        bundle::bn_section(&mut s, bundle::sc_imageat(), &mut img_at);
         s
+    }
+
+    /// Every distinct image the resolve phase reached, and the places that
+    /// name them as rows of six cells: which kind of place, the element, the
+    /// property and index for a value, the image, the density.
+    ///
+    /// NUMBERED IN THE ORDER THE ROWS ARE WALKED and not in the order the
+    /// images were fetched, because the Go half numbers them that way and
+    /// the gate compares the two byte for byte. A css image fetched before
+    /// an `<img src>` would otherwise be image 0 here and image 1 there.
+    ///
+    /// IN A SETTLED ORDER, because a map is not one and a bundle that
+    /// changed between two marshals of one document would fail the round
+    /// trip for a reason that had nothing to do with images.
+    fn image_rows(&mut self) -> (Vec<usize>, port::Cells) {
+        let mut order: Vec<usize> = Vec::new();
+        let mut at = port::Cells::new();
+        let mut els: Vec<i32> = self.images.keys().cloned().collect();
+        els.sort();
+        let mut keys: Vec<(i32, i32, i32)> =
+            self.css_images.keys().cloned().collect();
+        keys.sort();
+        for el in els {
+            let ix = self.images[&el];
+            let which = match order.iter().position(|&o| o == ix) {
+                Some(i) => i as i32,
+                None => { order.push(ix); order.len() as i32 - 1 }
+            };
+            let den = *self.img_density.get(&el).unwrap_or(&0);
+            for v in [0, el, 0, 0, which, den] {
+                port::cells_push(&mut at, v);
+            }
+        }
+        for k in keys {
+            let ix = self.css_images[&k];
+            let which = match order.iter().position(|&o| o == ix) {
+                Some(i) => i as i32,
+                None => { order.push(ix); order.len() as i32 - 1 }
+            };
+            let den = *self.css_density.get(&k).unwrap_or(&0);
+            for v in [1, k.0, k.1, k.2, which, den] {
+                port::cells_push(&mut at, v);
+            }
+        }
+        (order, at)
     }
 }
 
@@ -2626,6 +2829,19 @@ impl Document {
 ///
 /// THE SAME CELLS THE GO HALF'S `faceHead` WRITES, in the same order,
 /// because the gate compares the two byte for byte. D572.
+/// What was read out of an image: its intrinsic size and its kind. Carried
+/// rather than re-derived -- see `sc-image`.
+fn image_head(im: &Image) -> port::Cells {
+    let mut c = port::Cells::new();
+    port::cells_push(&mut c, im.width);
+    port::cells_push(&mut c, im.height);
+    port::cells_push(&mut c, im.kind.len() as i32);
+    for by in im.kind.as_bytes() {
+        port::cells_push(&mut c, *by as i32);
+    }
+    c
+}
+
 fn face_head(f: &Face) -> port::Cells {
     let mut c = port::Cells::new();
     for s in [&f.family, &f.kind] {

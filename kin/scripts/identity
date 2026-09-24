@@ -44,7 +44,7 @@ i { background-image: image-set("pic.png" 1x, "gone.png" 3x) }
 u { background-image: image-set(url(gone.png) type("image/avif"),
                                 url(pic.png) type("image/png") 2x) }
 </style></head><body>
-<div id=a class="x y"><p>hello <b>there</b></p><i>i</i><u>u</u>
+<div id=a class="x y"><p style="color: fuchsia; margin-block-start: 4px; width: 1s">hello <b>there</b></p><i>i</i><u>u</u>
 <img src=pic.png><img src=pic.png><img src=gone.png>
 <picture><source media="(min-width: 100px)" srcset="pic.png 2x">
 <img src=gone.png></picture>
@@ -220,6 +220,17 @@ RS
 (cd "$work/rust" && rustc --edition 2021 -O -o ident main.rs 2> rustc.log \
   || { echo "  FAIL rust refused the host layer:"; sed 's/^/    /' rustc.log | head -25; exit 1; })
 "$work/rust/ident" "$work/doc.html" > "$work/rust.bundle"
+
+# --- BOTH BUNDLES KEPT, when asked. The gate's own report is three numbers,
+# and three numbers name a difference without locating it: "48 ints apart" is
+# where D573 sat for an hour. With the two files in hand a ten-line decoder
+# walks the sections, finds the one whose cell count differs, and prints the
+# rows one side has and the other does not -- which is how the missing
+# logical fold was named rather than guessed. Off unless the variable is set,
+# because the gate itself must stay a pass/fail.
+if [ -n "$NOME_KEEP_BUNDLES" ]; then
+  cp "$work/go.bundle" "$work/rust.bundle" "$NOME_KEEP_BUNDLES/" 2>/dev/null || true
+fi
 
 # --- compare
 gosz=$(wc -c < "$work/go.bundle" | tr -d ' ')

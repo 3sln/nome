@@ -26,14 +26,16 @@ Set by D565's review. Cross off here and in the phase item both.
    runs none of it, and asks whether each host source is TEXT. Both
    failure modes that hid D567 are caught by name. D568.
 4. [x] **`cascade/cc-inline` is wired**, so the `style` attribute
-   applies. Five rows through `Document.Value`. D569.
+   applies. Five rows through `Document.Value`. D569 — and on the Rust
+   side in D575, with the identity fixture carrying one so the gate
+   compares it.
 5. [ ] **Then the testing architecture**, starting with the 93
    row-shaped corpora — they need only the `Port`, which all four
    languages have, so that is where four-arm coverage is cheapest. The
    proposal and a working two-language prototype are on the branch
-   above; `bb identity` layer 2 (Rust's resolve phase emitting faces and
-   images) waits behind this, being the largest piece and the most
-   likely to be reshaped by the decision. P2.24, D565.
+   above. P2.24's layer 2 — the one thing listed as waiting behind this —
+   turned out not to need the decision and is DONE: `bb identity` is
+   green at 190093 bytes, 41 sections, byte for byte. D571–D574.
 
 ---
 
@@ -4981,8 +4983,8 @@ live with it.
         an ordering can change.
 - [~] **P2.24 — Identity gate live.** Rust and Go produce byte-identical
   `Document`s from the same input. `host/rust/src/nome.rs`, `bb identity` —
-  **5044 bytes, agreed**. See D226.
-  - [ ] **THE GATE IS RED AND HAS BEEN, IN TWO INDEPENDENT WAYS** (D565).
+  **190093 bytes, agreed**. See D226.
+  - [x] **THE GATE IS RED AND HAS BEEN, IN TWO INDEPENDENT WAYS** (D565).
     Nothing else in the repository could report either, which is the
     finding underneath both.
     - [x] **Layer 1: `host/rust/src/nome.rs` compiles again.** The
@@ -4997,8 +4999,9 @@ live with it.
         The Go half writes the same comment escaped and is ordinary
         text. Searching the host layer for `url::parse` or `marshal`
         found nothing — not because they were absent. D567.
-    - [~] **Layer 2: twelve bundle sections apart, now SEVEN.** The Go
-      half writes `4 + 5*sheets + 2*faces + 2*images + 1`.
+    - [x] **Layer 2: twelve bundle sections apart, now NONE.** The Go
+      half writes `4 + 5*sheets + 2*faces + 2*images + 1`, and Rust
+      writes the same 41 with the same cells in them.
       - [x] **The five sheet sections**, which were one missing SHEET:
         Rust's `expand` added the config's sheets and went straight to
         `collect_sheets`, so HTML's rendering section arrived without its
@@ -5012,18 +5015,34 @@ live with it.
         it answers the same `resolved 12` Go does — so this was never
         P2.20's Rust half. `marshal` simply stopped after the sheets.
         36 sections now. D572.
-      - [ ] **The five image sections** — two images with their bytes
+      - [x] **The five image sections** — two images with their bytes
         and `sc-imageat`. Harder than the faces for a reason that is not
         about images: Go dedupes them BY POINTER, which is what SPEC
         §5.3 rule 7 actually made equal, and Rust stores an `Image` by
-        VALUE in two maps, so there is no pointer to compare. D572.
-    - [ ] **AND NOTHING COMPILES THE EMBEDDER API AT ALL**, which is why
+        VALUE in two maps, so there is no pointer to compare. Fixed by
+        interning: `imgs: Vec<Image>` holds the distinct images and all
+        three maps hold a `usize` into it, so the INDEX is the identity
+        Go's pointer was. D573.
+      - [x] **And then the cells, not the sections: six style rows.**
+        41 sections each and still 48 ints apart, all of them in
+        `sc-style` — `margin-top` and `margin-bottom` on one element,
+        each in its three `vf-overall` flavours. The UA sheet declares
+        `margin-block-start/end` and the Go engine FOLDS a logical name
+        onto its physical one before asking for a winner; the Rust host
+        never had that fold, so its cascade produced fewer winners and
+        the difference was six rows rather than a stage. D574.
+      - [x] **And `cc-inline` on the Rust side too**, found by looking
+        rather than by a red gate: the Go half grew it in D569 and this
+        one never did. The fixture now carries a `style` attribute, so
+        the gate asks. D575.
+    - [x] **AND NOTHING COMPILES THE EMBEDDER API AT ALL**, which is why
       layer 1 rotted silently: `bb harnesses` builds Go only; `bb hosts`
       reads `@kin:link:` annotations and the embedder API carries ZERO of
       them (verified: `port.rs` 17, `port.go` 17, `nome.rs` 0,
       `document.go` 0, `resources.rs` 0); `bb check` and `bb limits` link
       GENERATED modules, not the host layer. 6,207 lines of hand-written
       embedder API guarded by one gate, and that gate was the red one.
+      `bb embedders` now builds all of it and runs none of it. D568.
   - [x] **The Rust host layer**, the same shape as the Go one allowing for
     spelling — which is not a nicety: the gate is only a test of nome if the
     two do the same things in the same order.
@@ -7602,6 +7621,9 @@ would rather kin stayed still).
 | [ ] | D569 | AN ATTRIBUTE IS NOT A STYLESHEET, AND THAT IS WHAT MADE THE WIRING A DECISION RATHER THAN A CALL | `cascade/cc-inline` was written with a rank tier of its own, proved by eleven rows of `test/cascade`, and called by no host: `Engine.collectSheets` switches on `tagOf`, so it collected the `<style>` ELEMENT and never the attribute, and `<p style=\"color:red\">` did nothing (D565). SPEC section 6.1 names element-attached styles among the cascade steps nome implements, so this was a conformance gap and not an open question. THE HARD PART IS WHERE THE DECLARATIONS LIVE. A candidate carries a SHEET INDEX and the host reads `d.sheets[which]` for the declaration's text, in six places -- so the obvious wiring appends a `Sheet` per styled element. That is wrong twice: `StyleSheets` would hand an embedder one sheet per element, and section 9.1's bundle counts `5 * sheets` sections, so a bundle would grow with the MARKUP rather than with the CSS. Instead the candidates carry an index PAST THE END of `d.sheets` and `sheetAt` answers from a separate inline store -- one number space, two kinds of thing, and one place that knows, which is exactly the trick `nome.custom` already plays with a negative property key. THE STORE IS EMPTIED WHERE THE STYLE ARENA IS, because the cascade runs twice and the arena's indices point into the store: one that survived a re-cascade would be read through indices the new pass never issued. AND THE ATTRIBUTE GETS THE VALIDITY PASS EVERY SHEET GETS, which is a row of its own: an attribute is not a place where an invalid declaration becomes valid, and `style=\"width: 1s\"` is no more a width than `p { width: 1s }` is (D564). Mutations: never reading the attribute is red at 160 of 163, skipping the validity pass at 162. WHAT IS LEFT IS THE FOURTH ARENA: `bb absolute` and `bb computed` run their own cascade and do not collect an attribute, and neither corpus uses one -- so nothing is wrong and nothing is proved. Adding it would make a third copy of the collection block, which by D563 is the signal to share it rather than write it again |
 | [ ] | D570 | THE THIRD COPY WAS THE SIGNAL, AND SHARING IT FIRST MADE THE REFACTOR PROVABLE | D569 wired the `style` attribute into the engine and left `bb absolute` and `bb computed` not collecting one -- four candidate arenas, two of them blind. Adding the block to each would have been a third and fourth copy, which by D563 is where a note stops being enough. SO THE SHARING CAME FIRST: `kin/scripts/inlinestyle.go` holds the parse, the validity pass and the rule index, `bb cascade` was switched onto it BEFORE the other two were given it, and its 415 rows passing is what says the extraction changed nothing. A refactor proved by the gate that already exercised the code, then applied to the two that did not -- rather than three edits at once and a hope. THE SHARED FILE READS THE ATTRIBUTE ITSELF, because only one of the three harnesses defines an `attrOf` and a shared file cannot depend on a helper two of its callers lack; `str` it can use, because all three have it. ONE MUTATION IS RED IN ALL THREE GATES -- 409 of 415, 121 of 122, 176 of 177 -- and that is the evidence worth keeping: four arenas means four places a declaration can fail to arrive, and a single gate going red would have said only that one of them works. The engine keeps its own copy, being a different package, so the count is two and not four |
 | [ ] | D571 | THE FIVE MISSING SECTIONS WERE ONE MISSING SHEET, AND THE STATE ARENA DROPPED ON THE FLOOR AGAIN | `bb identity` reported the two bundles twelve sections apart and the review read the twelve as four separate absences. Five of them are ONE: Rust's `expand` added the config's sheets and went straight to `collect_sheets`, so HTML's rendering section arrived without the three blocks the engine supplies itself -- the presentational hints, the quirks block and the ISO-8859-8 block -- and a bundle counts `5 * sheets`. NOTHING HAD TO BE PORTED TO FIND THEM: all three are `nome.ua` fills, which every language already holds, so the whole of it was three calls and two things the Rust host had never carried. One is a `quirks` flag: `tree::build` decides the document's quirks mode while parsing and writes it into `st-doc-quirks`, and Rust handed `build` a FRESH state arena and dropped it -- which is word for word the bug the Go half's own comment describes having had, `every caller until now handed Build a fresh one and dropped it on the floor, which is why five blocks of HTML's rendering section had nothing to ask`. The same mistake, in the same place, in the other language, with the first one's post-mortem sitting in the file beside it. The other is `Config.encoding`, which Go carries and Rust did not, so the one block conditional on ISO-8859-8 had nothing to test. MEASURED: Rust goes from 29 sections and 116119 bytes to 34 and 189297, Go unchanged at 41 and 190093. WHAT IS LEFT IS SEVEN and is a different kind of thing -- `sc-face`, `sc-font`, two images with their bytes and `sc-imageat` -- because Rust's resolve phase produces neither faces nor images. That is P2.20's Rust half and not a serialisation fix, which is why the twelve were worth splitting before any of them were worked |
+| [ ] | D575 | A PORT IS NOT DONE WHEN THE GATE IS GREEN, IT IS DONE WHEN THE GATE ASKS | D574 turned `bb identity` green and the Rust host still had no `cc_inline`: D569 wired the `style` attribute into the Go engine and the other arm never grew it, and the gate said ok because the fixture carried no `style=` anywhere. THE GATE COMPARES TWO ARMS ON ONE DOCUMENT, so a feature neither arm is asked about is a feature both agree on. So the port came with the QUESTION: `<p style="color: fuchsia; margin-block-start: 4px; width: 1s">` in the fixture, which asks three things at once -- that an inline declaration reaches the cascade, that it is FOLDED like any other (D574's `margin-top` appears beside it), and that `check-sheet` still refuses `1s` for a length in a place where no `{}` block was written (D564). Measured after: 190442 bytes, and the winning rows carry `which = 6` against six real sheets -- the index PAST THE END that `sheet_at` reads from the inline store, and no `width` row at all. The Rust shape is Go's: `Sheet.inline`, `Document.inline` cleared each cascade, `sheet_at` in `decl_text` and `wide_of` |
+| [ ] | D573 | AN INDEX IS A POINTER YOU CAN COMPARE IN A LANGUAGE THAT WILL NOT GIVE YOU ONE | SPEC 5.3 rule 7 says two places at one URL are ONE image, and Go represents that identity with a `*Image` held in three maps -- the pointer IS the identity, and `imageRows` dedupes by it. The Rust half stored an `Image` BY VALUE in `images` and `css_images`, so rule 7 had no representation on that side and D572 read that as the hard part. IT IS FIVE LINES: `imgs: Vec<Image>` owns the distinct images, all three maps hold a `usize` into it, `image_at` interns and returns that index, and the accessors `.map(|&i| &self.imgs[i])`. The index is what the pointer was. WHAT ACTUALLY TOOK THE TIME was the NUMBERING, and it is the kind of difference no type system reports: Go's `want()` numbers an image by the order the ROWS are walked -- sorted element keys, then sorted css keys -- and the obvious Rust reading numbers it by the order it was FETCHED. The two agree on this document only by luck. So `image_rows` builds a local `order: Vec<usize>` in walk order and asks `position()`, which is Go's rule written out rather than Go's rule happened upon. Measured: 36 sections and 189521 bytes become 41 and 189923, against Go's 41 and 190093 |
+| [ ] | D574 | THE SECTIONS AGREED AND THE CELLS DID NOT, and the six rows named the missing STAGE that counting sections could not | 41 sections on both sides and still 48 ints apart, every one of them in `sc-style`: 800 cells against 752, and at `sv-stride` 8 that is exactly six rows. THREE NUMBERS CANNOT LOCATE A DIFFERENCE -- the gate reports sizes and the first differing integer, and `48 ints` is a fact about arithmetic. So `kin/scripts/identity` keeps both bundles under `NOME_KEEP_BUNDLES` and a ten-line decoder walks the sections, finds the one whose count differs, and prints the rows one side has and the other does not. They were `margin-top` and `margin-bottom` on one element, each in its three `vf-overall` flavours -- and the UA sheet declares those as `margin-block-start/end`. So the cause was the LOGICAL FOLD (D561/D562): the Go engine rewrites a logical candidate onto its physical row before asking for any winner, and the Rust host had no such step, so its cascade produced fewer winners. Ported: `wm_code`/`dir_code` beside `wide_of` -- the host spells the keyword and kin owns the code, D563's division, because `wm/wm-mode-of` reads a `Cells` arena of computed text and the cascade holds a `String` -- two inheriting `HashMap`s, and `cc_fold_logical` between the collect and the winners. `bb identity` IS GREEN: 190093 bytes, byte for byte, which is the first time SPEC 9.1's gate has ever actually held. AND A COUNT OF SECTIONS IS A TEST OF THE SERIALISER, NOT OF THE ENGINE -- five commits of this work were spent making the counts match, and the last difference was not in `marshal` at all |
 | [ ] | D572 | THE RESOLVE PHASE WAS NEVER THE PROBLEM; `marshal` STOPPED AFTER THE SHEETS | D565 read the twelve missing bundle sections as `Rust's resolve phase emits neither faces nor images` and D571 repeated it. IT RESOLVES BOTH. The gate prints `resolved 12` from either arm and has all along -- the same twelve resources, fetched and parsed -- and what stops is `marshal`, which counts `4 + 5 * sheets` and writes the sheets and returns. Two sections for a face are twenty lines: a head of the family and the container kind as length-prefixed bytes then the units per em, and the sfnt beside it. THE DIFFERENCE BETWEEN `IT DOES NOT DO X` AND `IT DOES NOT WRITE X DOWN` IS THE WHOLE ESTIMATE, and the first reading had this as P2.20's Rust half -- a phase -- when it is a serialiser missing its last two loops. A bundle that is short is evidence about the BUNDLE and only about the bundle; the rest was inference. Measured: 34 sections and 189297 bytes become 36 and 189521, Go unchanged at 41 and 190093. THE IMAGES ARE GENUINELY HARDER and not for a reason about images: Go's `imageRows` dedupes DISTINCT BY POINTER, which it says is `what rule 7 actually made equal -- two places share an Image or they do not, and the URL that produced it is not kept on the Image to be compared`, and the Rust half stores an `Image` BY VALUE in two maps. There is no pointer to compare, so the identity rule 7 established has no representation on that side to read it off -- which is a design difference between the two hosts and not a missing loop |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
