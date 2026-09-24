@@ -1,0 +1,260 @@
+;; Does nome allow a break where css-break-3 §4.4 says, and force one where
+;; §4.3 says?
+;;
+;; THE MODULE HAS NO STATE AND NO ARENA: every answer is a function of its
+;; arguments, and there are twelve values, three fragmentainer kinds and three
+;; relaxation levels. So these laws are EXHAUSTIVE over the whole space rather
+;; than a corpus of examples -- 12 x 12 x 12 x 3 x 3 for class A alone -- and
+;; the rules are written out a SECOND TIME here, straight from the
+;; specification's own sentences, which are quoted beside each one.
+;;
+;; AN EXHAUSTIVE GATE OVER A SECOND IMPLEMENTATION is the strongest thing
+;; available when there is no oracle, and it is only available because the
+;; answer space is small. It is not available for line breaking, where the
+;; input is every string.
+;;
+;; THE SECOND IMPLEMENTATION IS WRITTEN FROM THE PROSE AND NOT FROM THE
+;; MODULE, which is the discipline `kin/bookmarktest.kin` rests on: the point
+;; is two routes to one answer, and a transcription of `nome.breaks` would be
+;; one route written twice.
+(ns nome.breakstest
+  (:require [nome.lang :refer [I32]]
+            [nome.test :refer [deftest assert-eq-at assert-that-at]]
+            [nome.breaks :refer [bk-auto bk-avoid bk-avoid-page bk-page
+                                 bk-left bk-right bk-recto bk-verso
+                                 bk-avoid-column bk-column bk-avoid-region
+                                 bk-region bk-type-page bk-type-column
+                                 bk-type-region bk-forces bk-avoids
+                                 bk-combine bk-no bk-yes bk-must bk-class-a
+                                 bk-class-b bk-class-c bk-monolithic]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - < > <= >= == != or and]]))
+
+;; ------------------------------------------------- the second implementation
+
+;; §4.3: "a forced break occurs at a class A break point if ... there is at
+;; least one with a forced break value". A PAGE break is also a COLUMN break,
+;; because leaving the page leaves the column that was on it.
+;; A COMPARISON IS A `Bool` AND A PREDICATE IS AN `I32`, and kin will not let
+;; one stand where the other belongs -- which is the same split `assert-that`
+;; exists for (D587). So `sided` is a function answering nought or one rather
+;; than a bound comparison.
+(defn ^I32 is-sided [^I32 v]
+  (if (and (>= v 4) (<= v 7)) (return 1))
+  (return 0))
+
+(defn ^I32 forces2 [^I32 v ^I32 kind]
+  (if (== kind 0)
+    (do (if (or (== v 3) (== (is-sided v) 1)) (return 1))
+        (return 0)))
+  (if (== kind 1)
+    (do (if (or (or (== v 9) (== v 3)) (== (is-sided v) 1)) (return 1))
+        (return 0)))
+  (if (== v 11) (return 1))
+  (return 0))
+
+;; §4.4: plain `avoid` forbids EVERY kind; the qualified ones forbid theirs.
+(defn ^I32 avoids2 [^I32 v ^I32 kind]
+  (if (== v 1) (return 1))
+  (if (== kind 0)
+    (do (if (== v 2) (return 1))
+        (return 0)))
+  (if (== kind 1)
+    (do (if (== v 8) (return 1))
+        (return 0)))
+  (if (== v 10) (return 1))
+  (return 0))
+
+;; A FORCED BREAK OUTRANKS EVERY AVOID, which is why the force test comes
+;; first and is not guarded by the relaxation level: relaxing may add break
+;; points and may not take the forced one away.
+(defn ^I32 class-a2 [^I32 before ^I32 after ^I32 inside ^I32 kind
+                     ^I32 relaxed]
+  (if (or (== (forces2 before kind) 1) (== (forces2 after kind) 1))
+    (return 2))
+  (if (>= relaxed 2) (return 1))
+  (if (or (or (== (avoids2 before kind) 1) (== (avoids2 after kind) 1))
+          (== (avoids2 inside kind) 1))
+    (return 0))
+  (return 1))
+
+;; CLASS B IS ORPHANS AND WIDOWS, and the relaxation levels bite in a stated
+;; order: level 2 allows everything, then `avoid` inside still forbids, then
+;; level 1 allows, and only at level 0 do the line counts decide.
+(defn ^I32 class-b2 [^I32 before ^I32 after ^I32 orphans ^I32 widows
+                     ^I32 inside ^I32 kind ^I32 relaxed]
+  (if (>= relaxed 2) (return 1))
+  (if (== (avoids2 inside kind) 1) (return 0))
+  (if (>= relaxed 1) (return 1))
+  (if (or (< before orphans) (< after widows)) (return 0))
+  (return 1))
+
+(defn ^I32 class-c2 [^I32 inside ^I32 kind ^I32 relaxed]
+  (if (>= relaxed 2) (return 1))
+  (if (== (avoids2 inside kind) 1) (return 0))
+  (return 1))
+
+;; TWO FORCED VALUES COMBINE, and a SIDED value wins over a plain one -- a
+;; `left` beside a `page` is still a left page. The later one wins among the
+;; sided, which is what `side` being assigned twice says.
+(defn ^I32 combine2 [^I32 earlier ^I32 later]
+  (let [^:mut ^I32 side 0]
+    (if (and (>= earlier 4) (<= earlier 7)) (set side earlier))
+    (if (and (>= later 4) (<= later 7)) (set side later))
+    (if (!= side 0) (return side))
+    (if (or (== earlier 3) (== later 3)) (return 3))
+    (if (or (== earlier 9) (== later 9)) (return 9))
+    (if (or (== earlier 11) (== later 11)) (return 11))
+    (return 0)))
+
+;; ------------------------------------------------- the laws
+
+;; THE TWO PREDICATES UNDER EVERYTHING, over all thirty-six pairs.
+(deftest test-forces-and-avoids-agree-with-the-prose
+  (let [^:mut ^I32 v 0]
+    (while (< v 12)
+      (let [^:mut ^I32 k 0]
+        (while (< k 3)
+          (do (assert-eq-at (bk-forces v k) (forces2 v k)
+                            "forces a break of this kind" v k 0)
+              (assert-eq-at (bk-avoids v k) (avoids2 v k)
+                            "avoids a break of this kind" v k 1)
+              (set k (+ k 1))))
+        (set v (+ v 1))))))
+
+;; CLASS A, EXHAUSTIVELY: 12 x 12 x 12 x 3 x 3.
+(deftest test-class-a-exhaustively
+  (let [^:mut ^I32 b 0]
+    (while (< b 12)
+      (let [^:mut ^I32 a 0]
+        (while (< a 12)
+          (let [^:mut ^I32 in 0]
+            (while (< in 12)
+              (let [^:mut ^I32 k 0]
+                (while (< k 3)
+                  (let [^:mut ^I32 r 0]
+                    (while (< r 3)
+                      (do (assert-eq-at (bk-class-a b a in k r)
+                                        (class-a2 b a in k r)
+                                        "class A" b a in)
+                          (set r (+ r 1))))
+                    (set k (+ k 1)))))
+              (set in (+ in 1))))
+          (set a (+ a 1))))
+      (set b (+ b 1)))))
+
+;; CLASS B, over the avoid values and a range of line counts.
+(deftest test-class-b-exhaustively
+  (let [^:mut ^I32 before 0]
+    (while (<= before 4)
+      (let [^:mut ^I32 after 0]
+        (while (<= after 4)
+          (let [^:mut ^I32 orphans 1]
+            (while (<= orphans 3)
+              (let [^:mut ^I32 widows 1]
+                (while (<= widows 3)
+                  (let [^:mut ^I32 in 0]
+                    (while (< in 12)
+                      (let [^:mut ^I32 k 0]
+                        (while (< k 3)
+                          (let [^:mut ^I32 r 0]
+                            (while (< r 3)
+                              (do (assert-eq-at
+                                   (bk-class-b before after orphans widows
+                                               in k r)
+                                   (class-b2 before after orphans widows
+                                             in k r)
+                                   "class B" before after in)
+                                  (set r (+ r 1))))
+                            (set k (+ k 1)))))
+                      (set in (+ in 1))))
+                  (set widows (+ widows 1))))
+              (set orphans (+ orphans 1))))
+          (set after (+ after 1))))
+      (set before (+ before 1)))))
+
+(deftest test-class-c-exhaustively
+  (let [^:mut ^I32 in 0]
+    (while (< in 12)
+      (let [^:mut ^I32 k 0]
+        (while (< k 3)
+          (let [^:mut ^I32 r 0]
+            (while (< r 3)
+              (do (assert-eq-at (bk-class-c in k r) (class-c2 in k r)
+                                "class C" in k r)
+                  (set r (+ r 1))))
+            (set k (+ k 1))))
+        (set in (+ in 1))))))
+
+(deftest test-combining-two-forced-values
+  (let [^:mut ^I32 e 0]
+    (while (< e 12)
+      (let [^:mut ^I32 l 0]
+        (while (< l 12)
+          (do (assert-eq-at (bk-combine e l) (combine2 e l)
+                            "two forced values combine" e l 0)
+              (set l (+ l 1))))
+        (set e (+ e 1))))))
+
+;; AND THE INVARIANTS, which are about the RULES rather than the values: a
+;; forced break is never refused, relaxing never takes a break point away, and
+;; monolithic content has none at any level.
+;;
+;; THESE SAY SOMETHING THE EXHAUSTIVE COMPARISON DOES NOT. The comparison
+;; would pass if both implementations were wrong the same way; these three are
+;; properties of the rule set, so they hold against the module alone.
+(deftest test-a-forced-break-is-never-refused
+  (let [^:mut ^I32 b 0]
+    (while (< b 12)
+      (let [^:mut ^I32 a 0]
+        (while (< a 12)
+          (let [^:mut ^I32 in 0]
+            (while (< in 12)
+              (let [^:mut ^I32 k 0]
+                (while (< k 3)
+                  (do (if (or (== (forces2 b k) 1) (== (forces2 a k) 1))
+                        (assert-eq-at (bk-class-a b a in k 0) (bk-must)
+                                      "a forced break is never refused"
+                                      b a in))
+                      (set k (+ k 1))))
+                (set in (+ in 1)))))
+          (set a (+ a 1))))
+      (set b (+ b 1)))))
+
+(deftest test-relaxing-never-takes-a-break-point-away
+  (let [^:mut ^I32 b 0]
+    (while (< b 12)
+      (let [^:mut ^I32 a 0]
+        (while (< a 12)
+          (let [^:mut ^I32 in 0]
+            (while (< in 12)
+              (let [^:mut ^I32 k 0]
+                (while (< k 3)
+                  (let [^:mut ^I32 r 1]
+                    (while (< r 3)
+                      (do (assert-that-at (>= (bk-class-a b a in k r)
+                                              (bk-class-a b a in k (- r 1)))
+                                          "relaxing never takes one away"
+                                          b a in)
+                          (set r (+ r 1))))
+                    (set k (+ k 1)))))
+              (set in (+ in 1))))
+          (set a (+ a 1))))
+      (set b (+ b 1)))))
+
+(deftest test-monolithic-content-has-no-break-points
+  (let [^:mut ^I32 b 0]
+    (while (< b 12)
+      (let [^:mut ^I32 a 0]
+        (while (< a 12)
+          (let [^:mut ^I32 in 0]
+            (while (< in 12)
+              (let [^:mut ^I32 k 0]
+                (while (< k 3)
+                  (do (assert-eq-at
+                       (bk-monolithic (bk-class-a b a in k 2) 1) (bk-no)
+                       "monolithic content allows no break" b a in)
+                      (set k (+ k 1))))
+                (set in (+ in 1)))))
+          (set a (+ a 1))))
+      (set b (+ b 1)))))

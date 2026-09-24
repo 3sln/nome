@@ -80,8 +80,6 @@
           :task (apply shell "kin/scripts/hyphen" (concat *command-line-args* ["" ""]))}
   floats {:doc "Does nome place a float where CSS 2.1 9.5 says?"
           :task (apply shell "kin/scripts/floats" (concat *command-line-args* ["" ""]))}
-  breaks {:doc "Does nome allow a break where css-break-3 says?"
-          :task (apply shell "kin/scripts/breaks" (concat *command-line-args* ["" ""]))}
   pagebox {:doc "Do the page-margin boxes share an edge the way css-page-3 says?"
            :task (apply shell "kin/scripts/pagebox" (concat *command-line-args* ["" ""]))}
   counterstyle {:doc "Does nome number a list the way css-counter-styles-3 says?"
