@@ -1,6 +1,7 @@
 package main
 
 import (
+	"nome/cssvalues"
 	"nome/media"
 	"nome/port"
 	"nome/srcset"
@@ -158,4 +159,22 @@ func engineMedium(vw, vh, dpr int32) *port.Cells {
 // what `Config`'s own default is.
 func medium(vw, vh int32) *port.Cells {
 	return engineMedium(vw, vh, srcset.SsOne())
+}
+
+// lengthContext is what a relative length in a CONDITION resolves against,
+// and it is here for the reason `medium` is: the three cascade harnesses
+// each wrote their own and each passed a ZERO VIEWPORT where the engine
+// passes the real one, so `@media (min-width: 200vw)` was true in the
+// harness -- 200 times nothing -- and false in the engine. Nothing was red,
+// because no corpus row had ever used a viewport unit in a condition; the
+// row that does is in `test/cascade` now and was red before this line.
+//
+// THE INITIAL FONT SIZE AND NOT AN ELEMENT'S, which is the part that was
+// always right: a condition is asked before there is an element to take a
+// font from, so the root size stands for both. `Config`'s own default is
+// 16px, and 64ths is the layout unit.
+func lengthContext(vw, vh int32) *port.Cells {
+	c := port.NewCells()
+	cssvalues.CtxFill(c, 16*64, 16*64, 0, 0, 0, 0, vw, vh, 0)
+	return c
 }

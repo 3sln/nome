@@ -4107,6 +4107,23 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a viewport unit in a condition resolves against the viewport",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @media (min-width: 200vw) { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

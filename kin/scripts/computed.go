@@ -26,7 +26,6 @@ import (
 	"nome/computed"
 	"nome/conds"
 	"nome/csstokens"
-	"nome/cssvalues"
 	"nome/custom"
 	"nome/dom"
 	"nome/layers"
@@ -418,21 +417,12 @@ func add(style *port.Cells, sheets []built, el, row, origin, overall,
 		sheets[which].wide(decl), cascade.CandAt(cand, w, cascade.CfRank()))
 }
 
-// lengthContext is what a relative length in a condition resolves against:
-// the INITIAL font size, because a condition is asked before there is an
-// element to take one from.
-func lengthContext() *port.Cells {
-	c := port.NewCells()
-	cssvalues.CtxFill(c, 16*64, 16*64, 0, 0, 0, 0, 0, 0, 0)
-	return c
-}
-
 // mark is `nome.conds` with its dozen scratch arenas supplied.
 func mark(b built, vw, vh int32) *port.Cells {
 	applies := port.NewCells()
 	conds.CdMark(applies, b.rules, b.src, b.toks,
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		medium(vw, vh), lengthContext(),
+		medium(vw, vh), lengthContext(vw, vh),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells())
