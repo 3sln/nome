@@ -530,6 +530,7 @@ fn rows(kind: &str) {
             "bidiclasses" => bidi_row(&mut out, &mut c, false),
             "bidichars" => bidi_row(&mut out, &mut c, true),
             "wm" => wm_row(&mut out, &mut c),
+            "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
         nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(), &mut out);
@@ -860,4 +861,30 @@ fn wm_row(out: &mut port::Cells, c: &mut port::Cells) {
     }
     let v = nome::wm::wm_vertical(m);
     port::cells_push(out, v);
+}
+
+/// One of CSS Logical Properties 1's worked cases. The Go half documents the
+/// layout: the case is `prop mode dir` and the answer is `found n (len bytes…)`,
+/// the one string being the physical property's NAME.
+fn logical_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let prop = case_field(c, 0).unwrap_or_default();
+    let mode = case_field(c, 1).unwrap_or_default();
+    let dir = case_field(c, 2).unwrap_or_default();
+    let pb = prop.as_bytes();
+    let row = nome::logical::lg_find(pb, 0, pb.len() as i32);
+    if row < 0 {
+        port::cells_push(out, 0);
+        port::cells_push(out, 0);
+        return;
+    }
+    let (m, d) = (wm_mode(&mode), wm_dir(&dir));
+    let at = nome::logical::lg_physical_name(row, m, d);
+    let n = nome::logical::lg_physical_len(row, m, d);
+    port::cells_push(out, 1);
+    port::cells_push(out, 1);
+    port::cells_push(out, n);
+    for i in 0..n {
+        let b = nome::logical::lg_name_byte(at + i);
+        port::cells_push(out, b);
+    }
 }

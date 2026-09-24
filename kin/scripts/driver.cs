@@ -328,6 +328,31 @@ static class Driver {
         nome.Port.CellsPush(outv, nome.Wm.WmVertical(m));
     }
 
+    // One of CSS Logical Properties 1's worked cases. `driver.go` documents
+    // the layout: the case is `prop mode dir` and the answer is
+    // `found n (len bytes...)`, the one string being the physical name.
+    static void LogicalRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string prop = CaseField(c, 0);
+        string mode = CaseField(c, 1);
+        string dir = CaseField(c, 2);
+        byte[] pb = Encoding.UTF8.GetBytes(prop);
+        int row = nome.Logical.LgFind(pb, 0, pb.Length);
+        if (row < 0) {
+            nome.Port.CellsPush(outv, 0);
+            nome.Port.CellsPush(outv, 0);
+            return;
+        }
+        int m = WmMode(mode), d = WmDir(dir);
+        int at = nome.Logical.LgPhysicalName(row, m, d);
+        int n = nome.Logical.LgPhysicalLen(row, m, d);
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, n);
+        for (int i = 0; i < n; i++) {
+            nome.Port.CellsPush(outv, nome.Logical.LgNameByte(at + i));
+        }
+    }
+
     static int Main(string[] argv) {
         string stage = "", kind = "";
         foreach (var a in argv) {
@@ -369,6 +394,7 @@ static class Driver {
                 case "bidiclasses": BidiRow(outv, c2, false); break;
                 case "bidichars": BidiRow(outv, c2, true); break;
                 case "wm": WmRow(outv, c2); break;
+                case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }
             nome.Bundle.BnSection(sb, nome.Bundle.ScAnswer(), outv);

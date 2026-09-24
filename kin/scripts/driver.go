@@ -43,6 +43,7 @@ import (
 	"nome/resources"
 	"nome/graphemes"
 	"nome/linebreak"
+	"nome/logical"
 	"nome/normalize"
 	"nome/sheet"
 	"nome/srcset"
@@ -570,6 +571,8 @@ func rows(kind string) {
 			bidiRow(out, c, true)
 		case "wm":
 			wmRow(out, c)
+		case "logical":
+			logicalRow(out, c)
 		default:
 			die("unknown --kind " + kind)
 		}
@@ -1003,4 +1006,41 @@ func wmRow(out, c *port.Cells) {
 		}
 	}
 	port.CellsPush(out, wm.WmVertical(m))
+}
+
+// logicalRow answers one of CSS Logical Properties 1's worked cases: which
+// PHYSICAL property a logical one is, in a given writing mode and direction.
+//
+// THE CASE IS `prop mode dir` and the answer is
+//
+//	found n (len bytes…)×n
+//
+// with `found` 1 when the table has the property and 0 when it does not, and
+// `n` 1 or 0 to match -- the one string being the physical property's NAME.
+//
+// THE NAME AND NOT A ROW INDEX, which is the whole reason this is worth
+// comparing across arms: the pairing comes from `kin/scripts/logical.py`,
+// which derives it from the spec's naming convention, and a row index would
+// compare the table against itself. A NAME can be compared against what CSS
+// Logical Properties 1 says in prose -- which is what the corpus holds.
+func logicalRow(out, c *port.Cells) {
+	prop, _ := caseField(c, 0)
+	mode, _ := caseField(c, 1)
+	dir, _ := caseField(c, 2)
+	pb := []byte(prop)
+	row := logical.LgFind(pb, 0, int32(len(pb)))
+	if row < 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return
+	}
+	m, d := wmMode(mode), wmDir(dir)
+	at := logical.LgPhysicalName(row, m, d)
+	n := logical.LgPhysicalLen(row, m, d)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, n)
+	for i := int32(0); i < n; i++ {
+		port.CellsPush(out, logical.LgNameByte(at+i))
+	}
 }

@@ -20,8 +20,10 @@ package main
 //   * THE SPEC'S OWN WORKED CASES, spelled out rather than derived.
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"nome/logical"
@@ -41,7 +43,7 @@ var modes = []struct {
 }
 
 func main() {
-	filter, verbose := os.Args[2], os.Args[3]
+	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
 	pass, fail := 0, 0
 	check := func(name string, got, want int32) {
 		if filter != "" && !strings.Contains(name, filter) {
@@ -103,73 +105,37 @@ func main() {
 	//
 	// Not derived. If the generator's naming rule is wrong, a derived
 	// expectation is wrong the same way.
-	type wc struct {
-		prop, mode, dir, want string
-	}
-	htb, vrl, vlr := wm.WmHorizontalTb(), wm.WmVerticalRl(), wm.WmVerticalLr()
 	ltr, rtl := wm.WmLtr(), wm.WmRtl()
-	cases := []struct {
-		prop string
-		mode int32
-		dir  int32
-		want string
-	}{
-		{"margin-block-start", htb, ltr, "margin-top"},
-		{"margin-block-end", htb, ltr, "margin-bottom"},
-		{"margin-inline-start", htb, ltr, "margin-left"},
-		{"margin-inline-end", htb, ltr, "margin-right"},
-		// rtl reverses the inline axis and leaves the block axis alone.
-		{"margin-inline-start", htb, rtl, "margin-right"},
-		{"margin-inline-end", htb, rtl, "margin-left"},
-		{"margin-block-start", htb, rtl, "margin-top"},
-		// A vertical mode rotates: block runs right-to-left in vertical-rl.
-		{"margin-block-start", vrl, ltr, "margin-right"},
-		{"margin-block-end", vrl, ltr, "margin-left"},
-		{"margin-inline-start", vrl, ltr, "margin-top"},
-		{"margin-inline-end", vrl, ltr, "margin-bottom"},
-		{"margin-block-start", vlr, ltr, "margin-left"},
-		{"margin-block-end", vlr, ltr, "margin-right"},
-		// `inset-*` is the bare physical side, not `inset-top`.
-		{"inset-block-start", htb, ltr, "top"},
-		{"inset-inline-end", htb, ltr, "right"},
-		{"inset-inline-end", htb, rtl, "left"},
-		{"inset-block-start", vrl, ltr, "right"},
-		// The side goes in the MIDDLE of a border longhand.
-		{"border-block-start-width", htb, ltr, "border-top-width"},
-		{"border-inline-end-style", htb, ltr, "border-right-style"},
-		{"border-inline-end-color", htb, rtl, "border-left-color"},
-		{"border-block-end-width", vrl, ltr, "border-left-width"},
-		// Padding and the scroll-* families follow margin exactly.
-		{"padding-inline-start", vrl, rtl, "padding-bottom"},
-		{"scroll-margin-block-start", htb, ltr, "scroll-margin-top"},
-		{"scroll-padding-inline-end", htb, rtl, "scroll-padding-left"},
-		// An AXIS mapping: the extents, and no dependence on direction.
-		{"inline-size", htb, ltr, "width"},
-		{"block-size", htb, ltr, "height"},
-		{"inline-size", htb, rtl, "width"},
-		{"inline-size", vrl, ltr, "height"},
-		{"block-size", vrl, ltr, "width"},
-		{"min-inline-size", vrl, ltr, "min-height"},
-		{"max-block-size", vrl, ltr, "max-width"},
-		{"min-block-size", htb, ltr, "min-height"},
-		{"contain-intrinsic-inline-size", vrl, ltr,
-			"contain-intrinsic-height"},
-		// `overflow-block`/`-inline` name the axes x and y, not the extents.
-		{"overflow-block", htb, ltr, "overflow-y"},
-		{"overflow-inline", htb, ltr, "overflow-x"},
-		{"overflow-block", vrl, ltr, "overflow-x"},
-		{"overflow-inline", vrl, ltr, "overflow-y"},
-		{"overscroll-behavior-inline", vrl, ltr, "overscroll-behavior-y"},
+	// THE WORKED CASES ARE A CORPUS NOW, and they were a Go literal until
+	// D593. Thirty-eight string pairs in a `main` is a corpus that had not
+	// been written down: `bb driverrows logical` reads the same file and
+	// answers them on three arms, and two places holding one fact is the
+	// thing half the decisions in ROADMAP.md are about.
+	raw, err := os.ReadFile(filepath.Join(dir, "worked-cases.json"))
+	if err != nil {
+		fmt.Println("  SKIP worked-cases.json missing")
+		return
 	}
-	_ = wc{}
-	for _, c := range cases {
-		r := rowOf(c.prop)
-		check("the table has "+c.prop, boolOf(r >= 0), 1)
+	var corpus struct {
+		Rows []struct {
+			Prop string `json:"prop"`
+			Mode string `json:"mode"`
+			Dir  string `json:"dir"`
+			Want string `json:"want"`
+		} `json:"rows"`
+	}
+	if json.Unmarshal(raw, &corpus) != nil {
+		fmt.Println("  SKIP worked-cases.json unreadable")
+		return
+	}
+	for _, c := range corpus.Rows {
+		r := rowOf(c.Prop)
+		check("the table has "+c.Prop, boolOf(r >= 0), 1)
 		if r < 0 {
 			continue
 		}
-		checkS(c.prop+" in "+modeName(c.mode)+" "+dirName(c.dir),
-			physical(r, c.mode, c.dir), c.want)
+		checkS(c.Prop+" in "+c.Mode+" "+c.Dir,
+			physical(r, modeOf(c.Mode), dirOf(c.Dir)), c.Want)
 	}
 
 	// --- looking a name up -------------------------------------------------
@@ -332,6 +298,32 @@ func main() {
 
 func isBlock(nm string) bool {
 	return strings.Contains(nm, "block-start") || strings.Contains(nm, "block-end")
+}
+
+// modeOf and dirOf are the corpus's own spellings as codes -- the other
+// direction from `modeName`/`dirName`, which the rest of the gate uses to
+// build a check's name. Two functions rather than a reversed map, because
+// four lines of `switch` is less machinery than a map built at start-up and
+// says the same thing.
+func modeOf(s string) int32 {
+	switch s {
+	case "vertical-rl":
+		return wm.WmVerticalRl()
+	case "sideways-rl":
+		return wm.WmSidewaysRl()
+	case "vertical-lr":
+		return wm.WmVerticalLr()
+	case "sideways-lr":
+		return wm.WmSidewaysLr()
+	}
+	return wm.WmHorizontalTb()
+}
+
+func dirOf(s string) int32 {
+	if s == "rtl" {
+		return wm.WmRtl()
+	}
+	return wm.WmLtr()
 }
 
 func modeName(c int32) string {

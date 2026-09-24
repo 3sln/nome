@@ -8,6 +8,24 @@ document without knowing which pairs with which.
 
 `bb logical` exits non-zero on any failure. 2350 checks.
 
+## `worked-cases.json`
+
+The worked cases the specification states **in prose**: which physical
+property a logical one is, in a given writing mode and used direction. Each
+row is `{prop, mode, dir, want}`, with `mode` and `dir` in the spec's own
+spellings.
+
+**They are not derived, which is the whole point of them.** An expectation
+derived from the same naming convention `logical.py` uses would be wrong
+exactly where the generator is wrong. These thirty-eight are transcribed from
+the prose instead.
+
+**They were a Go literal until D593** — thirty-eight string pairs inside
+`kin/scripts/logical.go`'s `main`, which is a corpus that had not been written
+down: nothing but that one gate could read them, and that gate runs in one
+language. Now `bb driverrows logical` answers them on three arms and
+`bb logical` reads the same file, so the fact lives in one place.
+
 ## What was missing was the pairing, not a rule
 
 The roadmap entry said it: *"CSS Logical Properties states it and `mdn/data`

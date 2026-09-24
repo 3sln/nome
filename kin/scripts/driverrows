@@ -546,9 +546,55 @@
          [:vertical (str (:vertical a)) (:mode r)]
          :else [:pass nil nil])))})
 
+;; ---------------------------------------------------------------- logical
+;;
+;; CSS Logical Properties and Values 1's WORKED CASES: which physical property
+;; a logical one is, in a given writing mode and direction.
+;;
+;; NOT DERIVED, which is the whole point of them. The pairing comes from
+;; `kin/scripts/logical.py`, which derives it from the spec's naming
+;; convention -- so a derived expectation would be wrong exactly where the
+;; generator is wrong. These thirty-eight are what the spec states in prose,
+;; transcribed, and they were INLINE IN GO until now: a table of thirty-eight
+;; string pairs in a `main`, which is a corpus that had not been written down.
+;;
+;; THE ANSWER IS A NAME AND NOT A ROW INDEX, for the same reason. A row index
+;; would compare the table against itself.
+;;
+;; WHAT THIS DOES NOT MOVE is the rest of `kin/scripts/logical.go`, and for a
+;; reason worth stating: its properties are about NAMES -- a side reverses with
+;; direction and an axis does not, the four sides of a family land on four
+;; DIFFERENT physical properties -- and they are expressed with Go string
+;; comparison, string sets and `pre + "block-start" + suf` concatenation. kin
+;; has none of the three, and adding them for one gate would cost more than the
+;; gate. It stays Go.
+
+(def logical
+  {:name "logical"
+   :gate true
+   :corpus (fn []
+             (let [rows (:rows (json/parse-string
+                                (slurp (str repo "/test/logical/worked-cases.json"))
+                                true))]
+               (when (< (count rows) 30)
+                 (println (format "  FAIL only %d worked cases" (count rows)))
+                 (System/exit 1))
+               (vec rows)))
+   :case (fn [r] [(bytes-of (:prop r)) (bytes-of (:mode r)) (bytes-of (:dir r))])
+   :read (fn [cells]
+           {:found (nth cells 0)
+            :name (first (texts cells 1))})
+   :label (fn [r] (format "%s in %s %s" (:prop r) (:mode r) (:dir r)))
+   :score (fn [r a]
+            (cond
+              (not= 1 (:found a)) [:missing "not in the table" (:prop r)]
+              (not= (:want r) (:name a)) [:physical (:name a) (:want r)]
+              :else [:pass nil nil]))})
+
 (def kinds
   {"urls" urls
    "wm" wm
+   "logical" logical
    "normalize" normalize
    "bidiclasses" bidiclasses
    "bidichars" bidichars

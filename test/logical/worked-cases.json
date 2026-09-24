@@ -1,0 +1,232 @@
+{
+ "rows": [
+  {
+   "prop": "margin-block-start",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "margin-top"
+  },
+  {
+   "prop": "margin-block-end",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "margin-bottom"
+  },
+  {
+   "prop": "margin-inline-start",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "margin-left"
+  },
+  {
+   "prop": "margin-inline-end",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "margin-right"
+  },
+  {
+   "prop": "margin-inline-start",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "margin-right"
+  },
+  {
+   "prop": "margin-inline-end",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "margin-left"
+  },
+  {
+   "prop": "margin-block-start",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "margin-top"
+  },
+  {
+   "prop": "margin-block-start",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "margin-right"
+  },
+  {
+   "prop": "margin-block-end",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "margin-left"
+  },
+  {
+   "prop": "margin-inline-start",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "margin-top"
+  },
+  {
+   "prop": "margin-inline-end",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "margin-bottom"
+  },
+  {
+   "prop": "margin-block-start",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "margin-left"
+  },
+  {
+   "prop": "margin-block-end",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "margin-right"
+  },
+  {
+   "prop": "inset-block-start",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "prop": "inset-inline-end",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "prop": "inset-inline-end",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "prop": "inset-block-start",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "prop": "border-block-start-width",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "border-top-width"
+  },
+  {
+   "prop": "border-inline-end-style",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "border-right-style"
+  },
+  {
+   "prop": "border-inline-end-color",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "border-left-color"
+  },
+  {
+   "prop": "border-block-end-width",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "border-left-width"
+  },
+  {
+   "prop": "padding-inline-start",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "padding-bottom"
+  },
+  {
+   "prop": "scroll-margin-block-start",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "scroll-margin-top"
+  },
+  {
+   "prop": "scroll-padding-inline-end",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "scroll-padding-left"
+  },
+  {
+   "prop": "inline-size",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "width"
+  },
+  {
+   "prop": "block-size",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "height"
+  },
+  {
+   "prop": "inline-size",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "width"
+  },
+  {
+   "prop": "inline-size",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "height"
+  },
+  {
+   "prop": "block-size",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "width"
+  },
+  {
+   "prop": "min-inline-size",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "min-height"
+  },
+  {
+   "prop": "max-block-size",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "max-width"
+  },
+  {
+   "prop": "min-block-size",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "min-height"
+  },
+  {
+   "prop": "contain-intrinsic-inline-size",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "contain-intrinsic-height"
+  },
+  {
+   "prop": "overflow-block",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "overflow-y"
+  },
+  {
+   "prop": "overflow-inline",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "overflow-x"
+  },
+  {
+   "prop": "overflow-block",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "overflow-x"
+  },
+  {
+   "prop": "overflow-inline",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "overflow-y"
+  },
+  {
+   "prop": "overscroll-behavior-inline",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "overscroll-behavior-y"
+  }
+ ]
+}
