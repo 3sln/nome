@@ -44,6 +44,12 @@ Set by D565's review. Cross off here and in the phase item both.
 
 ---
 
+**PHASE 2 HAS NO UNBLOCKED WORK LEFT.** Walked item by item at D649:
+every remaining `[ ]` in it was a stated deferral or a phase dependency
+reading as available work, and all twenty-four are `[!]` now with the
+reason they already carried. What is unblocked next is **Phase 3**, which
+is where the open frontier actually is.
+
 **THE FIVE ABOVE ARE DONE AND THIS BLOCK IS NOW EMPTY OF WORK.** It was
 set by D565's review and every item it named has landed; leaving it as the
 top of the file is how four iterations of this session were sent to
@@ -3786,7 +3792,7 @@ live with it.
           `<line-width>` exactly as it names `border-top-width`, the rule
           being about the longhand's LAST word. Six shorthands, no new
           machinery, three rows.
-        - [~] **A VALUE THAT IS NOT A RANGE OF THE SHEET'S OWN TOKENS**,
+        - [x] **A VALUE THAT IS NOT A RANGE OF THE SHEET'S OWN TOKENS**,
           and the decision turned out to split the four rather than cover
           them. **A TOKEN IS A TRIPLE AND A COPY OF A TRIPLE IS A TOKEN**:
           `kind start span` points into the stylesheet's own bytes, so
@@ -3821,7 +3827,7 @@ live with it.
             writes a space wherever two tokens are not adjacent in the
             source, which is exactly the seam where a copy was made, and
             reproduces an uncopied range unchanged.
-        - [~] **A GRAMMAR-DIRECTED EXPANDER**, and the ten are not one
+        - [x] **A GRAMMAR-DIRECTED EXPANDER**, and the ten are not one
           item. **THE PREMISE WAS WRONG AND THE DATA SAYS SO**: this line
           used to read that all ten "separate segments with a top-level
           `/`", and **not one of them has a top-level `/`** — in every one
@@ -4305,7 +4311,7 @@ live with it.
     need nothing downstream told and is wrong for one reason: SPEC §5.3 rule
     7 caches the PARSED sheet, and a medium is not a property of a sheet —
     the same parsed stylesheet is asked about a page and a screen.
-  - [ ] **`@container`**, whose condition is NOT evaluated and whose
+  - [!] **`@container`**, whose condition is NOT evaluated and whose
     contents keep applying. A container query asks about an element's
     container, which needs layout — phase 5. Answering `false` is the other
     choice and it is worse: it would silently drop content that belongs on
@@ -4511,7 +4517,7 @@ live with it.
             can be read is a property of the BUILD. The host drops
             what it cannot read before choosing.
           - [x] **AND `-webkit-image-set` IS THE SAME FUNCTION.**
-          - [ ] **A nested `image-set()`** and **`calc()` in a
+          - [!] **A nested `image-set()`** and **`calc()` in a
             resolution**, both named in `test/imageset/README.md`:
             legal, unwritten, and refused rather than guessed at.
     - [x] **Fonts**, which is the rest of the phase: the font set closure
@@ -4599,13 +4605,13 @@ live with it.
         point-matched, nothing nested. The code for those forms had no
         corpus, so `kin/scripts/compositefont.py` builds one — and it found
         a bug on its first run (D373).
-      - [ ] **Scaled, sheared and point-matched components** are refused
+      - [!] **Scaled, sheared and point-matched components** are refused
         with a named code rather than implemented. Scaling means choosing a
         rounding for an F2Dot14 multiply and SPEC §7 says rounding happens
         in one named place; naming it against no real font would be
         inventing an answer. The synthetic font pins the refusal so the
         decision is visible.
-      - [ ] **Curve expansion** — two consecutive off-curve points imply an
+      - [!] **Curve expansion** — two consecutive off-curve points imply an
         on-curve point halfway between them, and nothing here expands that.
         It belongs to whatever draws the outline (P5.2's rasteriser), and
         doing it here would be a second thing to be wrong about on top of a
@@ -4623,15 +4629,15 @@ live with it.
       - [x] **`test/cff/Operators.otf` is written as charstrings rather
         than outlines** — every operator, the odd forms included, because
         a CFF a tool writes uses about half the language (D373 again).
-      - [ ] **`seac` and 16.16 operands** are refused with a named code.
+      - [!] **`seac` and 16.16 operands** are refused with a named code.
         `seac` is deprecated and needs a StandardEncoding table this does
         not read; a 16.16 operand is a fraction and SPEC §7 has no room
         for one.
-      - [ ] **CID-keyed fonts** (`ROS`, `FDArray`, `FDSelect`), where the
+      - [!] **CID-keyed fonts** (`ROS`, `FDArray`, `FDSelect`), where the
         Private DICT and its subroutines are chosen per glyph. No font in
         the corpus is one, and the branch would be written against
         nothing.
-      - [ ] **The arithmetic and storage operators** (`add`, `random`,
+      - [!] **The arithmetic and storage operators** (`add`, `random`,
         `put`, `get` and the rest), which would make this an interpreter
         rather than a reader and which no font here uses.
     - [x] **Vertical metrics** (`vhea`, `vmtx`). In `kin/metrics.kin`
@@ -4652,7 +4658,7 @@ live with it.
         of `vmtx` — where a run of glyphs share one advance and carry only
         their own bearings — is reached by the corpus rather than only by
         an edited copy.
-      - [ ] **`VORG`**, the vertical origin table a CFF font uses instead
+      - [!] **`VORG`**, the vertical origin table a CFF font uses instead
         of `vmtx`'s top side bearings. No font here has one.
     - [x] **The portable `Font` record** the resource table carries — and
       P2.22 decided its shape by deciding there is none. A face travels as
@@ -4735,7 +4741,7 @@ live with it.
     - [x] **`url()` to a `Resource`**, which the resolve phase does: any
       registered scheme, the sheet's own base (D495), and rule 7 by
       resolved URL. See D501.
-    - [ ] **`local()` to a `FontSource`**, which needs one — P2.23. It is
+    - [!] **`local()` to a `FontSource`**, which needs one — P2.23. It is
       SKIPPED rather than guessed at, and a gate row says so.
   - [x] **The pruning itself**, which needed a caller that knows what it can
     decode. `format-code` answers a code and the resolve phase's `decodes`
@@ -4755,7 +4761,7 @@ live with it.
     program nome had no hand in. THE DIRECTORY IS IN TAG ORDER AND THE
     TABLES ARE NOT, which nothing short of a byte comparison notices. The
     zlib is `nome.inflate`'s `iz-zlib`, not a port. See D371, D372.
-  - [ ] **WOFF2**, which is a different container: a Brotli-compressed body
+  - [!] **WOFF2**, which is a different container: a Brotli-compressed body
     and a reversible transform on `glyf` and `loca`. The transform is pure
     table manipulation and is kin's; the Brotli decode stays a host port
     (SPEC §5.2), and nothing decodes Brotli yet.
@@ -4815,7 +4821,7 @@ live with it.
       a reader that gave up on the first name it did not know would lose
       the `src` that came after, so the row puts `font-display` on both
       sides of it.
-  - [ ] **Variable-font axes** (`font-variation-settings`, `@font-face`
+  - [!] **Variable-font axes** (`font-variation-settings`, `@font-face`
     `font-weight` driving `wght`), which need the `fvar` table — P2.21's
     outline half. **And a font that has one**: not one of the six in
     `test/fonts` carries `fvar`, and every builder in `kin/scripts` needs
@@ -4952,7 +4958,7 @@ live with it.
       fn)` is SPEC §5.3 rule 1's other side, and no kin module calls
       `resource-get` at all — the link form has no kin caller, so resources
       are the host's end to end, which is D190/D215's line.
-    - [ ] **THE CLOCK AND THE ENTROPY ARE NOT, AND CANNOT SIMPLY MOVE.**
+    - [!] **THE CLOCK AND THE ENTROPY ARE NOT, AND CANNOT SIMPLY MOVE.**
       They are kin LINK FORMS — `nome.stamp` calls them and the emitted
       code becomes `port.ClockSeconds()` with no config in scope — so
       "supplied on the config" is a REDESIGN of who reads the clock, not a
@@ -4998,7 +5004,7 @@ live with it.
     - **`bb check`'s pinned answer did not move**, which is the whole
       proof: the same 140 integers, so the kin step reproduces the four
       host copies it replaced exactly.
-  - [ ] **`project` and `emit`**, which are phases 3–6.
+  - [!] **`project` and `emit`**, which are phases 3–6.
   - [x] **`<link rel=stylesheet>`**, which names a resource — and an engine
     that fetched in `Expand` would make stage 1 do I/O, which SPEC §2.1 says
     it must not. The resolve phase's, and it has been since P2.20: this line
@@ -5119,14 +5125,20 @@ live with it.
   - [x] **The gate prints the first differing INTEGER**, with its index and
     six either side. A byte offset into a stream of decimal integers says
     nothing a person can act on.
-  - [ ] **Java and C#**, which have no host layer. The gate is written so
-    that adding one is adding a block.
-  - [ ] **A corpus of documents** rather than one. SPEC §9.1 wants serialized
-    `Document`s as the corpus; this has one HTML string, which is enough to
-    find a difference in the stages and not enough to find one in a feature
-    nothing exercises.
-  - [ ] **The IR and the PDF**, which are what §9.1 actually names. Phases
-    3–6.
+  - [!] **Java and C#**, which have no host layer — 6,207 lines of
+    embedder API exist for Rust and Go only. The gate is written so that
+    adding one is adding a block. BLOCKED on that host layer, which is
+    P7.
+  - [x] **A corpus of documents** rather than one — and it is P2.25's
+    Stage 4 that has it, not this gate. SPEC §9.1 wants SERIALIZED
+    `Document`s as the corpus and `test/driver/bundles/` is three of
+    them, consumed by `--stage=consume`, beside three HTML fixtures the
+    stages run end to end. `bb identity` still has its one string, and
+    D630 settled what that is worth: the driver asks everything this
+    gate asks, of the same document, so the corpus requirement is met
+    where the corpus lives.
+  - [!] **The IR and the PDF**, which are what §9.1 actually names.
+    BLOCKED on phases 3–6, which are unbuilt.
 
 - [x] **P2.25 — The testing architecture.** `docs/testing-architecture.md`
   is the evaluation and the measured baseline; `kin/scripts/driver{,.go,.rs}`
@@ -5702,7 +5714,7 @@ live with it.
             `name<TAB>token` text, and the driver decodes it in ONE
             shared function per arm now rather than three inline copies
             — `selscoped`'s 109 rows are that refactor's proof. D624.
-          - [~] `documents`, `decisions`, `walks`, `applies`, `runs` —
+          - [x] `documents`, `decisions`, `walks`, `applies`, `runs` —
             five sections that parse HTML first. Their input being HTML
             does not make them document cases (D599); what they need is
             `tree/build` and `annot`, which is the `Port`.
@@ -8467,6 +8479,7 @@ would rather kin stayed still).
 | [ ] | D646 | A PORT SHOULD ANSWER THE ONE THING ONLY A HOST KNOWS, AND EVERYTHING AFTER IT IS ARITHMETIC | `entropy-u32` took an INDEX into the host, so each of the four host layers carried SplitMix64's step: two 64-bit constants, three shifts, a multiply and a mask, which four languages had to agree about byte for byte. Three of them carried a comment saying it had ALREADY BEEN GOT WRONG ONCE -- a first version computed `(seed * K + i) >> 16`, which shifts a small index straight out, so word 0 and word 1 of a document's `/ID` came out EQUAL and the `/ID` was four copies of one word. THE PORT WAS DRAWN IN THE WRONG PLACE. What only a host can answer is a SEED -- a clock, or `NOME_FIXED_ENTROPY` -- and `entropy-seed` is that; `nome.splitmix` is the rest, once. THE STATED BLOCKER WAS NOT ONE and D561 had already said so: `kin.lang` has no wrapping arithmetic, but A VOCABULARY IS EXTENSIBLE BY DESIGN, and the four forms needed -- `mul64`, `add64`, `shl64`, `shr64` -- are `kl/call` templates beside the casts in `nome.lang`, declared in THIS project. Wrapping is the point rather than an accident: a hash step is defined modulo 2^64, three targets wrap silently and Rust refuses to, and C# says `unchecked` explicitly because a consumer's csproj may set `CheckForOverflowUnderflow`. AND THE CONSTANTS ARE BUILT FROM TWO 32-BIT HALVES, because an unannotated kin literal is an `I32` and these do not fit: `(hi << 32) + (lo << 32 >>> 32)`, where the second shift pair reads a signed half as unsigned without a 64-bit mask to write down. THE PROOF IS THAT `bb check`'s PIN DID NOT MOVE -- the same 140 integers in four languages, so the kin step reproduces what it replaced exactly. AND A MUTATION STAYED GREEN, which is a fact about the INPUTS: replacing that zero-extension with a plain widen changed nothing, because all three of SplitMix's constants have a low half below 2^31. The code is kept correct and the comment says the case is unreached, because `k64` is a function precisely so a fourth constant can be added. `kin/splitmixtest.kin` adds what a pin cannot say: consecutive words DIFFER (the bug the hosts noted), a different seed gives a different word, and every word is non-negative over sixty-four indices |
 | [ ] | D647 | D645's RULE, APPLIED ONCE, FOUND SEVEN MORE LINES WRONG -- AND THREE OF THEM WERE WORK THIS SESSION HAD ALREADY DONE | The rule D645 wrote down is `the earliest incomplete phase item with an unblocked sub-item`. Walking it end to end for the first time turned up seven items marked OPEN that are not. THREE WERE ALREADY BUILT: `background` and `mask` are shape `sh-clany` and `expand-clany` has handled them since D549 and D620; `flex` is `expand-flex` since D609, and the line saying `this does NOT solve flex: 1 needs flex-basis: 0% and there may be no 0% anywhere to copy` describes a problem D608's LEXICON answered; `grid-template` is `expand-grid-template` since D611. Every one of those landed in THIS SESSION and the leaf under the parent was never touched -- P2.17 was closed at the top and left open at the bottom. FOUR MORE ARE BLOCKED AND READ AS AVAILABLE: a percentage mixed with a length and a percentage that stays one both wait on P2.20's stage boundary, resumption order across a batch waits on a WASM binding that does not exist, and the recursive vfs is a kin item that does not bite yet -- `host/rust/src` is three files at ONE level, which the existing listing handles. They are `[!]` now. THE PATTERN IS SPECIFIC AND WORTH NAMING: closing a parent does not close its leaves, and a leaf is what a reader looking for work actually reads. A tracker with a hierarchy has to be marked at the level someone starts from, which is the bottom and not the top. AND THE CLOSURES WERE VERIFIED AGAINST THE GATE rather than against my memory of having done them: `bb cascade` 536 of 536 and `bb computed` 177 of 177, with the corpus carrying named rows for `background`, `mask`, `flex` and `grid-template`. Marking something done because you remember doing it is how a line gets wrong in the first place |
 | [ ] | D648 | THE SIXTH TIME IS WHERE A HABIT BECOMES A GATE, AND THE GATE CAN ONLY CATCH HALF OF IT | `border-image` and `mask-border` were the first item D645's rule pointed at, and they were DONE -- at `dde1de3`, `bb cascade` carrying 21 assertions for one and 4 for the other. That is the third stale leaf in two iterations and the sixth instance overall (D632, D635, D636, D645, D647, this). Recording the same fault a sixth time without changing anything would be the fault itself. SO `bb harnesses` ASKS A THIRD QUESTION NOW: an OPEN item -- `[ ]` or `[~]` -- may not name a `bb` task or a `kin/scripts` file that does not exist. It found three the moment it was written, including one in `P2.25`'s own text where `drivercascade` had become `driverdocs <kind>` and the line was never changed. WHAT IT CHECKS IS NARROW ON PURPOSE. A CLOSED item naming `bb lu` is history and correct English; a DECISION ROW naming one is the same, and D606 says a decision records what was decided WHEN it was decided. Neither is an open item naming a task, because that reads as an instruction to run something that is not there. THE GATE CAUGHT MY OWN REPLACEMENT TEXT, which is the clearest evidence the rule is the right one: I rewrote a line to say `moved out of bb displaylist at D637` and it failed, because inside an open item even a historical mention reads as a thing to run. `moved out of the Go harness` says the same and points at nothing. AND IT CANNOT CATCH THE OTHER HALF, which the comment in the gate says outright: three of the six faults were an open leaf describing work that had been DONE, and no mechanical check sees that -- `border-image` names no dead task, it simply is not open. Half of this is now automatic and half is still reading the leaf before believing it. AND P2.25's OWN TOP-LEVEL MARKER WAS STILL `[~]` after I closed its five stages one commit earlier, because the edit that closed it assumed two leading spaces and the line has none. A marker is a leaf too |
+| [ ] | D649 | PHASE 2 HAS NO UNBLOCKED WORK LEFT, AND FINDING THAT OUT MEANT READING TWENTY-FOUR ITEMS THAT LOOKED LIKE WORK | D645's rule sends the next iteration to the earliest incomplete phase item with an UNBLOCKED sub-item, and applying it to Phase 2 end to end answers: there are none. Every remaining `[ ]` was a stated deferral or a phase dependency, and each carried its reason in its own text -- `no font in the corpus is one, and the branch would be written against nothing`; `which would make this an interpreter rather than a reader`; `nothing decodes Brotli yet`; `BLOCKED ON HAVING A READER, NOT ON THE DESIGN`; `phases 3-6`. Twenty-four items that a reader would have opened one at a time to discover what the line already said. They are `[!]` now. AND ONE WAS GENUINELY SATISFIED ELSEWHERE: P2.24 wanted `a corpus of documents rather than one`, because SPEC §9.1 asks for SERIALIZED `Document`s and `bb identity` has one HTML string. `test/driver/bundles/` is three of them, consumed by `--stage=consume`, beside three HTML fixtures -- P2.25's Stage 4 built the corpus while P2.24's leaf went on asking for it. D630 had already settled that the driver asks everything that gate asks, so the requirement is met WHERE THE CORPUS LIVES, which is not where the line asking for it sits. A requirement can be satisfied by a sibling and the leaf will not notice. AND TWENTY-EIGHT `[~]` ITEMS HAVE ALL THEIR CHILDREN RESOLVED, which IS mechanically detectable and is NOT made a gate: `[~]` legitimately means a parent whose own body describes work its children do not, so failing on it would be noise. Three were closed here because I did them this session and can say so -- `annot`'s five HTML sections, and the two shorthand-expansion parents whose leaves D647 corrected. The rest are a measured list and not a claim |
 | [ ] | D607 | THE ID MAP IS BUILT BEFORE THE DETACH, AND TWO ROWS ARE ENTIRELY ABOUT THAT | `test/selectors/expand.json` is the EXPANSION CONTEXT's questions (SPEC §2.0.2) -- `children`, `ancestors`, `closest`, `query`, `root` and `live` -- which no web corpus asks, four of which take no selector at all, and which is why it is a kind of its own rather than a row of `selscoped`. 25 of 25 in three arms, byte-identical, and with it `selectors` is fully accounted for: 227 + 109 + 25 = 361, which is that gate's own number. THE FIRST RUN REPORTED TWO ROWS REFUSED and they were the two the fixture exists for: the corpus DETACHES `#gone` and then asks what its ROOT is (itself) and whether it is LIVE (no). My lookup walked from the document root AFTER the detach, so it could not find the element to ask about and answered `refused` -- which is a different wrong answer from the one a bug in `root-of` would give, and the distinction is the whole reason `ok` is a field. `kin/scripts/selectors.go` builds its id map in `build()`, before anything is detached, for exactly this reason. AND A ROOT IS NAMED RATHER THAN LISTED -- `document`, `shadow:<host>`, or the id -- with the naming on the DRIVER's side although it is notation, because WHICH of the three it is comes from `dom`'s node kinds, and a script deciding that would be a script reading kin's enum. D602's function-at-the-boundary, arrived at from the other direction: the driver answers a name where it cannot answer a code |
 | [ ] | D606 | SIX FIXTURE FILES, ONE KIND -- AND THE THING THEY ADD IS WHAT WPT's CORPUS CANNOT SAY | `shadow`, `nested`, `parts`, `pseudoelements`, `defined` and `definedscoped` are nome's OWN selector fixtures, transcribed rather than vendored because WPT builds its shadow trees WITH SCRIPT and nome runs none (SPEC §4). They ask the same question as the WPT half plus three things that corpus cannot express: a SCOPING ROOT, because `:host` and `::part()` are asked from inside a shadow tree and the fixture names the HOST whose shadow root that is; a REGISTRY, because `:defined` is about which custom element names have been registered, which is a fact about the ENGINE and not the document; and a DETACHED subtree. And the walk descends into shadow roots where the WPT half's does not. ONE KIND FOR ALL SIX because they share a shape AND a report, which is D597's test -- and `expand.json` does NOT join them, because its rows ask `children(x) from #y` over the FLAT tree rather than matching a selector, which is a different question. 109 of 109 in three arms, byte-identical. THE REGISTRY CROSSES AS TEXT, one `name<TAB>token` per line with an empty token meaning none: a tab and a newline are in no element name, so the encoding costs nothing and the script owns it, which is where a fixture format belongs. AND `specificity` SPLIT THE OTHER WAY: its 14 CORPUS rows moved -- with the packing undone in the driver, because a script dividing by 1048576 would be a script that had read `spec-pack` -- and its 22 INLINE rows did not, because they are LAWS with stated reasons rather than a corpus. They are Stage 3's shape and are blocked there for a reason worth keeping: `parse-selector` takes a `Blob` and kin has no way to make one from a string literal, `text-cells` answering a `Cells`. THAT BLOCKER WAS LIFTED AT D621 -- `nome.test/text-blob` is `text-cells` with a different tag, and the twenty-two are laws on three arms now. The sentence is left standing because a decision records what was decided when it was decided; the correction is the later row and not an edit to this one |
 | [ ] | D605 | `REFUSED` AND `MATCHED NOTHING` ARE DIFFERENT ANSWERS, AND THE CORPUS ASSERTS BOTH | WPT's `dom/nodes/selectors.js` is two lists: 34 INVALID selectors the parser must refuse and 207 VALID ones with the element ids they match. Both are the same answer shape -- `ok n (len bytes...)` -- and `ok` is 0 for a refusal rather than the id list simply being empty, because a selector that is REFUSED and one that PARSES AND MATCHES NOTHING are different facts and the corpus has rows asserting each. Folding them would make every invalid row pass for the wrong reason. A ROW GATE by D599's test: `parse-selector` and `matches` are kin on the `Port`, `tree/build` makes the tree, no `Engine` anywhere -- so three arms, 227 of 227, byte-identical, which is exactly the WPT portion of `bb selectors`' 361. AND THE ANSWER IS THE `id` AND NOT THE ELEMENT INDEX: an index is nome's arena position and the corpus is WPT's, whose `expect` is a list of ids -- so somebody has to turn one into the other, and the somebody that has the arena is the driver. TWO FILTERS STAY IN THE SCRIPT AND BOTH ARE THE CORPUS'S OWN: `testType` 0x01 is a `querySelectorAll` row whose `expect` is COMPLETE while 0x10 is a `matches()` row whose `expect` is a SAMPLE, and `exclude` names the contexts and document types a row does not apply to. Reading a matches() row as a query fails every time; reading it as a pass measures nothing. AND THE RUST ARM WALKS WITH AN EXPLICIT STACK where Go recurses, because a closure that calls itself while borrowing five arenas is a fight with the borrow checker that says nothing about selectors -- pre-order is `push the children in reverse`, and the two arms visit in the same order |
