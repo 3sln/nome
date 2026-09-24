@@ -9,6 +9,40 @@ Steps, ideas and decisions get added here as work happens.
 
 ---
 
+## Current milestones
+
+The next five pieces of work, in the order they should be taken. Each is
+also filed under its phase; this block exists so the ORDER survives, since
+the items themselves are scattered across three phases and a parking lot.
+Set by D565's review. Cross off here and in the phase item both.
+
+1. [ ] **Cache `emit` on a hash of its sources.** Independent of every
+   other item and the only one that makes the loop itself cheaper: a
+   seven-gate sweep re-emits eight times for identical bytes, ~10 of its
+   19 minutes. It also removes the `gen/` contention that has produced
+   spurious gate failures when two things run at once. Parking lot, D565.
+2. [ ] **Repair `host/rust/src/nome.rs` and turn `bb identity` green at
+   layer 1.** The arity break from `5a518b6`; written already on branch
+   `worktree-agent-a35a4853ba8b98a61` (`8afce88`), to be cherry-picked
+   APART from that branch's prototype so the repair lands without
+   deciding the architecture. P2.24, D565.
+3. [ ] **A gate that compiles each host tree's embedder API.** Without
+   it, item 2 only resets the clock: nothing but the red gate has ever
+   compiled that file. P2.23, D565.
+4. [ ] **Wire `cascade/cc-inline`**, so the `style` attribute applies.
+   The function is written and proved; the engine has never called it.
+   The smallest real-behaviour win on the list. P2.17, D560's class,
+   D565.
+5. [ ] **Then the testing architecture**, starting with the 93
+   row-shaped corpora — they need only the `Port`, which all four
+   languages have, so that is where four-arm coverage is cheapest. The
+   proposal and a working two-language prototype are on the branch
+   above; `bb identity` layer 2 (Rust's resolve phase emitting faces and
+   images) waits behind this, being the largest piece and the most
+   likely to be reshaped by the decision. P2.24, D565.
+
+---
+
 ## The ordering principle
 
 **Every target exists from day one; every *host layer* does not.**
