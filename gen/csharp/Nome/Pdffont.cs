@@ -323,6 +323,20 @@ public static class Pdffont {
         Pdfwords.FwWrite(body, Pdfwords.FwCmapTail());
         return 0;
     }
+    public static int PfCompact(byte[] b) {
+        // Whether the font program is a CFF rather than a `glyf`, which
+        // decides three things: Table 117's `Subtype`, Table 122's font
+        // file key, and whether there is a `CIDToGIDMap` at all.
+        // 
+        // DETECTED AND NOT PASSED IN. A caller that said which kind of
+        // program it was handing over would be a caller that could say
+        // the wrong one, and the font itself already knows: a `CFF `
+        // table is what `nome.cff` reads and `nome.outline` does not.
+        if (Cmap.TableOffset(b, Cff.CzTagCff()) < 0) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int PfStreamObject(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells body, int len1, int flate) {
         // A stream with a length, optionally a filter, and optionally
         // the `Length1` a font program needs: Table 126 says
@@ -340,6 +354,32 @@ public static class Pdffont {
             Pdfwrite.PwInt(@out, len1);
             Pdfwrite.PwSpace(@out);
         }
+        if (flate == 1) {
+            Pdfwords.FwKey(@out, Pdfwords.FwFilter());
+            Pdfwords.FwName(@out, Pdfwords.FwFlateDecode());
+            Pdfwrite.PwSpace(@out);
+        }
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwLine(@out);
+        Pdfwrite.PwStream(@out, body);
+        Pdfwrite.PwClose(@out);
+        return n;
+    }
+    internal static int PfCffStream(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells body, int flate) {
+        // Table 126's `FontFile3`, which is the same stream with a
+        // `Subtype` and WITHOUT a `Length1`: §9.9 gives the subtype as
+        // `CIDFontType0C for Type 0 compact CIDFonts`, and the
+        // clear-text length a `FontFile2` needs is a Type 1 notion that
+        // a compact program has no use for.
+        int n = Pdfwrite.PwOpen(@out, xref);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwords.FwKey(@out, Pdfwords.FwSubtype());
+        Pdfwords.FwName(@out, Pdfwords.FwCidFontType0c());
+        Pdfwrite.PwSpace(@out);
+        Pdfwords.FwKey(@out, Pdfwords.FwLength());
+        Pdfwrite.PwInt(@out, nome.Port.CellsLen(body));
+        Pdfwrite.PwSpace(@out);
         if (flate == 1) {
             Pdfwords.FwKey(@out, Pdfwords.FwFilter());
             Pdfwords.FwName(@out, Pdfwords.FwFlateDecode());
@@ -394,7 +434,15 @@ public static class Pdffont {
         Pdfwords.FwKey(@out, Pdfwords.FwStemV());
         Pdfwrite.PwInt(@out, PfStemV());
         Pdfwrite.PwSpace(@out);
-        Pdfwords.FwKey(@out, Pdfwords.FwFontFile2());
+        // AND THE KEY NAMES THE FORMAT. Table 122 has one entry per
+        // kind of program and a descriptor carries exactly one of
+        // them -- `FontFile2` for a TrueType program, `FontFile3` for
+        // a compact one.
+        if (PfCompact(b) == 1) {
+            Pdfwords.FwKey(@out, Pdfwords.FwFontFile3());
+        } else {
+            Pdfwords.FwKey(@out, Pdfwords.FwFontFile2());
+        }
         Pdfwrite.PwRef(@out, file);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwDictClose(@out);
@@ -414,8 +462,15 @@ public static class Pdffont {
         Pdfwords.FwKey(@out, Pdfwords.FwType());
         Pdfwords.FwName(@out, Pdfwords.FwFont());
         Pdfwrite.PwSpace(@out);
+        // §9.7.4.2's two kinds, and which one this is follows from
+        // the program rather than from a choice: `the type of CIDFont
+        // shall be CIDFontType0 or CIDFontType2`.
         Pdfwords.FwKey(@out, Pdfwords.FwSubtype());
-        Pdfwords.FwName(@out, Pdfwords.FwCidFontType2());
+        if (PfCompact(b) == 1) {
+            Pdfwords.FwName(@out, Pdfwords.FwCidFontType0());
+        } else {
+            Pdfwords.FwName(@out, Pdfwords.FwCidFontType2());
+        }
         Pdfwrite.PwSpace(@out);
         Pdfwords.FwKey(@out, Pdfwords.FwBaseFont());
         Pdfwrite.PwName(@out, @base);
@@ -457,9 +512,21 @@ public static class Pdffont {
             PfHeights(b, keep, @out);
             Pdfwrite.PwSpace(@out);
         }
-        Pdfwords.FwKey(@out, Pdfwords.FwCidToGidMap());
-        Pdfwords.FwName(@out, Pdfwords.FwIdentity());
-        Pdfwrite.PwSpace(@out);
+        // AND `CIDToGIDMap` IS CIDFontType2's ALONE. Table 117 gives
+        // it as `(CIDFontType2 only)`, and a Type 0 CIDFont does not
+        // need one: §9.7.4.2 says that for a CFF whose Top DICT does
+        // NOT use CIDFont operators -- which is the only kind
+        // `nome.cffsubset` writes, because it refuses the other --
+        // `the CIDs shall be used directly as GID values`. THAT IS
+        // THE ANSWER TO THE CHARSET QUESTION: the identity mapping
+        // this font already uses everywhere is what the
+        // specification asks for, and saying so with a key would be
+        // saying it in a place Table 117 does not have.
+        if (PfCompact(b) == 0) {
+            Pdfwords.FwKey(@out, Pdfwords.FwCidToGidMap());
+            Pdfwords.FwName(@out, Pdfwords.FwIdentity());
+            Pdfwrite.PwSpace(@out);
+        }
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwClose(@out);
         return n;
@@ -502,6 +569,14 @@ public static class Pdffont {
         Pdfwrite.PwClose(@out);
         return n;
     }
+    internal static int PfProgram(byte[] b, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells sub, int len1, int flate) {
+        // The font program's stream, in whichever of Table 126's two
+        // forms the program is.
+        if (PfCompact(b) == 1) {
+            return PfCffStream(@out, xref, sub, flate);
+        }
+        return PfStreamObject(@out, xref, sub, len1, flate);
+    }
     public static int PfEmbed(byte[] b, nome.Port.Cells sub, int len1, int flate, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, int vertical, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp) {
         // All five objects, in the order a reader never needs and a
         // writer does: every object is written after the ones it refers
@@ -525,7 +600,7 @@ public static class Pdffont {
             }
         }
         PfBaseName(sub, name, @base);
-        int file = PfStreamObject(@out, xref, sub, len1, flate);
+        int file = PfProgram(b, @out, xref, sub, len1, flate);
         int desc = PfDescriptor(b, @out, xref, @base, file);
         PfCmap(uni, tmp);
         int text = PfStreamObject(@out, xref, tmp, 0, 0);

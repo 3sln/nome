@@ -323,6 +323,20 @@ public final class Pdffont {
         Pdfwords.fwWrite(body, Pdfwords.fwCmapTail());
         return 0;
     }
+    public static int pfCompact(byte[] b) {
+        // Whether the font program is a CFF rather than a `glyf`, which
+        // decides three things: Table 117's `Subtype`, Table 122's font
+        // file key, and whether there is a `CIDToGIDMap` at all.
+        // 
+        // DETECTED AND NOT PASSED IN. A caller that said which kind of
+        // program it was handing over would be a caller that could say
+        // the wrong one, and the font itself already knows: a `CFF `
+        // table is what `nome.cff` reads and `nome.outline` does not.
+        if (Cmap.tableOffset(b, Cff.czTagCff()) < 0) {
+            return 0;
+        }
+        return 1;
+    }
     public static int pfStreamObject(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells body, int len1, int flate) {
         // A stream with a length, optionally a filter, and optionally
         // the `Length1` a font program needs: Table 126 says
@@ -340,6 +354,32 @@ public final class Pdffont {
             Pdfwrite.pwInt(out, len1);
             Pdfwrite.pwSpace(out);
         }
+        if (flate == 1) {
+            Pdfwords.fwKey(out, Pdfwords.fwFilter());
+            Pdfwords.fwName(out, Pdfwords.fwFlateDecode());
+            Pdfwrite.pwSpace(out);
+        }
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwLine(out);
+        Pdfwrite.pwStream(out, body);
+        Pdfwrite.pwClose(out);
+        return n;
+    }
+    public static int pfCffStream(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells body, int flate) {
+        // Table 126's `FontFile3`, which is the same stream with a
+        // `Subtype` and WITHOUT a `Length1`: §9.9 gives the subtype as
+        // `CIDFontType0C for Type 0 compact CIDFonts`, and the
+        // clear-text length a `FontFile2` needs is a Type 1 notion that
+        // a compact program has no use for.
+        int n = Pdfwrite.pwOpen(out, xref);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwSubtype());
+        Pdfwords.fwName(out, Pdfwords.fwCidFontType0c());
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwLength());
+        Pdfwrite.pwInt(out, nome.Port.cellsLen(body));
+        Pdfwrite.pwSpace(out);
         if (flate == 1) {
             Pdfwords.fwKey(out, Pdfwords.fwFilter());
             Pdfwords.fwName(out, Pdfwords.fwFlateDecode());
@@ -394,7 +434,15 @@ public final class Pdffont {
         Pdfwords.fwKey(out, Pdfwords.fwStemV());
         Pdfwrite.pwInt(out, pfStemV());
         Pdfwrite.pwSpace(out);
-        Pdfwords.fwKey(out, Pdfwords.fwFontFile2());
+        // AND THE KEY NAMES THE FORMAT. Table 122 has one entry per
+        // kind of program and a descriptor carries exactly one of
+        // them -- `FontFile2` for a TrueType program, `FontFile3` for
+        // a compact one.
+        if (pfCompact(b) == 1) {
+            Pdfwords.fwKey(out, Pdfwords.fwFontFile3());
+        } else {
+            Pdfwords.fwKey(out, Pdfwords.fwFontFile2());
+        }
         Pdfwrite.pwRef(out, file);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwDictClose(out);
@@ -414,8 +462,15 @@ public final class Pdffont {
         Pdfwords.fwKey(out, Pdfwords.fwType());
         Pdfwords.fwName(out, Pdfwords.fwFont());
         Pdfwrite.pwSpace(out);
+        // §9.7.4.2's two kinds, and which one this is follows from
+        // the program rather than from a choice: `the type of CIDFont
+        // shall be CIDFontType0 or CIDFontType2`.
         Pdfwords.fwKey(out, Pdfwords.fwSubtype());
-        Pdfwords.fwName(out, Pdfwords.fwCidFontType2());
+        if (pfCompact(b) == 1) {
+            Pdfwords.fwName(out, Pdfwords.fwCidFontType0());
+        } else {
+            Pdfwords.fwName(out, Pdfwords.fwCidFontType2());
+        }
         Pdfwrite.pwSpace(out);
         Pdfwords.fwKey(out, Pdfwords.fwBaseFont());
         Pdfwrite.pwName(out, base);
@@ -457,9 +512,21 @@ public final class Pdffont {
             pfHeights(b, keep, out);
             Pdfwrite.pwSpace(out);
         }
-        Pdfwords.fwKey(out, Pdfwords.fwCidToGidMap());
-        Pdfwords.fwName(out, Pdfwords.fwIdentity());
-        Pdfwrite.pwSpace(out);
+        // AND `CIDToGIDMap` IS CIDFontType2's ALONE. Table 117 gives
+        // it as `(CIDFontType2 only)`, and a Type 0 CIDFont does not
+        // need one: §9.7.4.2 says that for a CFF whose Top DICT does
+        // NOT use CIDFont operators -- which is the only kind
+        // `nome.cffsubset` writes, because it refuses the other --
+        // `the CIDs shall be used directly as GID values`. THAT IS
+        // THE ANSWER TO THE CHARSET QUESTION: the identity mapping
+        // this font already uses everywhere is what the
+        // specification asks for, and saying so with a key would be
+        // saying it in a place Table 117 does not have.
+        if (pfCompact(b) == 0) {
+            Pdfwords.fwKey(out, Pdfwords.fwCidToGidMap());
+            Pdfwords.fwName(out, Pdfwords.fwIdentity());
+            Pdfwrite.pwSpace(out);
+        }
         Pdfwrite.pwDictClose(out);
         Pdfwrite.pwClose(out);
         return n;
@@ -502,6 +569,14 @@ public final class Pdffont {
         Pdfwrite.pwClose(out);
         return n;
     }
+    public static int pfProgram(byte[] b, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells sub, int len1, int flate) {
+        // The font program's stream, in whichever of Table 126's two
+        // forms the program is.
+        if (pfCompact(b) == 1) {
+            return pfCffStream(out, xref, sub, flate);
+        }
+        return pfStreamObject(out, xref, sub, len1, flate);
+    }
     public static int pfEmbed(byte[] b, nome.Port.Cells sub, int len1, int flate, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, int vertical, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp) {
         // All five objects, in the order a reader never needs and a
         // writer does: every object is written after the ones it refers
@@ -525,7 +600,7 @@ public final class Pdffont {
             }
         }
         pfBaseName(sub, name, base);
-        int file = pfStreamObject(out, xref, sub, len1, flate);
+        int file = pfProgram(b, out, xref, sub, len1, flate);
         int desc = pfDescriptor(b, out, xref, base, file);
         pfCmap(uni, tmp);
         int text = pfStreamObject(out, xref, tmp, 0, 0);

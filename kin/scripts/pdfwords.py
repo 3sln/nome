@@ -59,6 +59,13 @@ WORDS = [
     ("cap-height", "CapHeight"),
     ("stem-v", "StemV"),
     ("font-file2", "FontFile2"),
+    # AND ITS CFF TWIN. Table 126 gives `FontFile3` a stream of its own
+    # whose `Subtype` says which compact format it holds -- §9.9's
+    # `CIDFontType0C for Type 0 compact CIDFonts` -- where `FontFile2`
+    # needs a `Length1` and no subtype at all.
+    ("font-file3", "FontFile3"),
+    ("cid-font-type0", "CIDFontType0"),
+    ("cid-font-type0c", "CIDFontType0C"),
     ("length", "Length"),
     ("length1", "Length1"),
     ("filter", "Filter"),

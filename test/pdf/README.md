@@ -112,7 +112,7 @@ All caught.
 # A font, as a PDF holds one
 
 ISO 32000-1 §9.6 to §9.10, now in the extract too. `kin/pdffont.kin`,
-`bb pdffont` — four fonts embedded, **191 of 191**, thirty-nine mutations
+`bb pdffont` — four fonts embedded, **203 of 203**, forty-four mutations
 and none surviving.
 
 `nome.fontsubset` answers what to embed; this answers what to say about it.
@@ -178,6 +178,48 @@ numbers.
   and the length they had before — `Length1` is *the length in bytes of the
   clear-text font program*, which is the one of the two numbers it cannot
   work out for itself.
+
+## And a compact program, which answers the charset question
+
+§9.7.4.2 raises one question about a CFF-based CIDFont and then answers it:
+
+> * The "CFF" font program has a Top DICT that uses CIDFont operators: The
+>   CIDs shall be used to determine the GID value for the glyph procedure
+>   using the charset table in the CFF program.
+> * The "CFF" font program has a Top DICT that does not use CIDFont
+>   operators: **The CIDs shall be used directly as GID values**, and the
+>   glyph procedure shall be retrieved using the CharStrings INDEX.
+
+`nome.cffsubset` refuses a CID-keyed CFF (D662), so every program nome
+embeds is the second kind — and the second kind wants exactly the numbering
+this font already uses everywhere. **The open question was closed by a
+refusal**, and the thing it asked about, a charset that maps CIDs to
+something other than glyph ids, is a font nome does not write.
+
+**The kind is not a choice and not an argument.** A `CFF ` table is what
+makes a program compact, so `pf-compact` reads the font rather than being
+told — a caller that said which kind it was handing over would be a caller
+that could say the wrong one. Three things follow:
+
+| | TrueType | compact |
+|---|---|---|
+| Table 117 `Subtype` | `/CIDFontType2` | `/CIDFontType0` |
+| Table 122 font file | `/FontFile2`, with `Length1` | `/FontFile3`, with a stream `/Subtype /CIDFontType0C` |
+| `CIDToGIDMap` | `/Identity` | **absent** |
+
+`CIDToGIDMap` is *(CIDFontType2 only)* in Table 117, and a Type 0 CIDFont
+does not need one because §9.7.4.2 has already said the CIDs *are* the glyph
+ids. Writing `/Identity` there would be saying it in a place the table does
+not have. And `Length1` is *the length in bytes of the clear-text font
+program* — a Type 1 notion a compact program has no use for, which is why
+the `FontFile3` stream carries a subtype instead.
+
+Then Ghostscript is asked to draw it, with `-sDEVICE=bbox` as the vertical
+half does: three glyphs at 24 points cover something, and a font whose
+CharStrings INDEX a reader could not walk covers nothing at all. Five
+mutations, all red — including both directions of the detection, which is
+the one place a wrong answer produces a file that is valid for the other
+kind of font.
 
 ## And the same font sideways
 

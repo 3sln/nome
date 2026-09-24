@@ -4,6 +4,8 @@
 package pdffont
 
 import (
+	"nome/cff"
+	"nome/cmap"
 	"nome/lu"
 	"nome/metrics"
 	"nome/outline"
@@ -352,6 +354,21 @@ func PfCmap(uni *port.Cells, body *port.Cells) int32 {
 	return 0
 }
 
+func PfCompact(b []byte) int32 {
+	// Whether the font program is a CFF rather than a `glyf`, which
+	// decides three things: Table 117's `Subtype`, Table 122's font
+	// file key, and whether there is a `CIDToGIDMap` at all.
+	//
+	// DETECTED AND NOT PASSED IN. A caller that said which kind of
+	// program it was handing over would be a caller that could say
+	// the wrong one, and the font itself already knows: a `CFF `
+	// table is what `nome.cff` reads and `nome.outline` does not.
+	if cmap.TableOffset(b, cff.CzTagCff()) < 0 {
+		return 0
+	}
+	return 1
+}
+
 func pfStreamObject(out *port.Cells, xref *port.Cells, body *port.Cells, len1 int32, flate int32) int32 {
 	// A stream with a length, optionally a filter, and optionally
 	// the `Length1` a font program needs: Table 126 says
@@ -369,6 +386,33 @@ func pfStreamObject(out *port.Cells, xref *port.Cells, body *port.Cells, len1 in
 		pdfwrite.PwInt(out, len1)
 		pdfwrite.PwSpace(out)
 	}
+	if flate == 1 {
+		pdfwords.FwKey(out, pdfwords.FwFilter())
+		pdfwords.FwName(out, pdfwords.FwFlateDecode())
+		pdfwrite.PwSpace(out)
+	}
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwLine(out)
+	pdfwrite.PwStream(out, body)
+	pdfwrite.PwClose(out)
+	return n
+}
+
+func pfCffStream(out *port.Cells, xref *port.Cells, body *port.Cells, flate int32) int32 {
+	// Table 126's `FontFile3`, which is the same stream with a
+	// `Subtype` and WITHOUT a `Length1`: §9.9 gives the subtype as
+	// `CIDFontType0C for Type 0 compact CIDFonts`, and the
+	// clear-text length a `FontFile2` needs is a Type 1 notion that
+	// a compact program has no use for.
+	var n int32 = pdfwrite.PwOpen(out, xref)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwSubtype())
+	pdfwords.FwName(out, pdfwords.FwCidFontType0c())
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwLength())
+	pdfwrite.PwInt(out, port.CellsLen(body))
+	pdfwrite.PwSpace(out)
 	if flate == 1 {
 		pdfwords.FwKey(out, pdfwords.FwFilter())
 		pdfwords.FwName(out, pdfwords.FwFlateDecode())
@@ -424,7 +468,15 @@ func pfDescriptor(b []byte, out *port.Cells, xref *port.Cells, base *port.Cells,
 	pdfwords.FwKey(out, pdfwords.FwStemV())
 	pdfwrite.PwInt(out, PfStemV())
 	pdfwrite.PwSpace(out)
-	pdfwords.FwKey(out, pdfwords.FwFontFile2())
+	// AND THE KEY NAMES THE FORMAT. Table 122 has one entry per
+	// kind of program and a descriptor carries exactly one of
+	// them -- `FontFile2` for a TrueType program, `FontFile3` for
+	// a compact one.
+	if PfCompact(b) == 1 {
+		pdfwords.FwKey(out, pdfwords.FwFontFile3())
+	} else {
+		pdfwords.FwKey(out, pdfwords.FwFontFile2())
+	}
 	pdfwrite.PwRef(out, file)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictClose(out)
@@ -445,8 +497,15 @@ func pfCidfont(b []byte, keep *port.Cells, vertical int32, out *port.Cells, xref
 	pdfwords.FwKey(out, pdfwords.FwType())
 	pdfwords.FwName(out, pdfwords.FwFont())
 	pdfwrite.PwSpace(out)
+	// §9.7.4.2's two kinds, and which one this is follows from
+	// the program rather than from a choice: `the type of CIDFont
+	// shall be CIDFontType0 or CIDFontType2`.
 	pdfwords.FwKey(out, pdfwords.FwSubtype())
-	pdfwords.FwName(out, pdfwords.FwCidFontType2())
+	if PfCompact(b) == 1 {
+		pdfwords.FwName(out, pdfwords.FwCidFontType0())
+	} else {
+		pdfwords.FwName(out, pdfwords.FwCidFontType2())
+	}
 	pdfwrite.PwSpace(out)
 	pdfwords.FwKey(out, pdfwords.FwBaseFont())
 	pdfwrite.PwName(out, base)
@@ -488,9 +547,21 @@ func pfCidfont(b []byte, keep *port.Cells, vertical int32, out *port.Cells, xref
 		PfHeights(b, keep, out)
 		pdfwrite.PwSpace(out)
 	}
-	pdfwords.FwKey(out, pdfwords.FwCidToGidMap())
-	pdfwords.FwName(out, pdfwords.FwIdentity())
-	pdfwrite.PwSpace(out)
+	// AND `CIDToGIDMap` IS CIDFontType2's ALONE. Table 117 gives
+	// it as `(CIDFontType2 only)`, and a Type 0 CIDFont does not
+	// need one: §9.7.4.2 says that for a CFF whose Top DICT does
+	// NOT use CIDFont operators -- which is the only kind
+	// `nome.cffsubset` writes, because it refuses the other --
+	// `the CIDs shall be used directly as GID values`. THAT IS
+	// THE ANSWER TO THE CHARSET QUESTION: the identity mapping
+	// this font already uses everywhere is what the
+	// specification asks for, and saying so with a key would be
+	// saying it in a place Table 117 does not have.
+	if PfCompact(b) == 0 {
+		pdfwords.FwKey(out, pdfwords.FwCidToGidMap())
+		pdfwords.FwName(out, pdfwords.FwIdentity())
+		pdfwrite.PwSpace(out)
+	}
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwClose(out)
 	return n
@@ -535,6 +606,15 @@ func pfType0(out *port.Cells, xref *port.Cells, base *port.Cells, cid int32, uni
 	return n
 }
 
+func pfProgram(b []byte, out *port.Cells, xref *port.Cells, sub *port.Cells, len1 int32, flate int32) int32 {
+	// The font program's stream, in whichever of Table 126's two
+	// forms the program is.
+	if PfCompact(b) == 1 {
+		return pfCffStream(out, xref, sub, flate)
+	}
+	return pfStreamObject(out, xref, sub, len1, flate)
+}
+
 func PfEmbed(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cells, name *port.Cells, uni *port.Cells, vertical int32, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
 	// All five objects, in the order a reader never needs and a
 	// writer does: every object is written after the ones it refers
@@ -558,7 +638,7 @@ func PfEmbed(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cell
 		}
 	}
 	pfBaseName(sub, name, base)
-	var file int32 = pfStreamObject(out, xref, sub, len1, flate)
+	var file int32 = pfProgram(b, out, xref, sub, len1, flate)
 	var desc int32 = pfDescriptor(b, out, xref, base, file)
 	PfCmap(uni, tmp)
 	var text int32 = pfStreamObject(out, xref, tmp, 0, 0)

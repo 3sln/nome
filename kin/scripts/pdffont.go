@@ -37,6 +37,8 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/cff"
+	"nome/cffsubset"
 	"nome/deflate"
 	"nome/fontsubset"
 	"nome/metrics"
@@ -443,6 +445,67 @@ type built struct {
 	// number out of the font rather than out of the file
 	src       []byte
 	keepCells *port.Cells
+}
+
+// A CFF font, subsetted and embedded -- and the same page around it, so
+// Ghostscript can be asked whether it draws. `pf-embed` is handed the OTF
+// for its metrics and the BARE CFF as the program, which is what §9.9's
+// FontFile3 holds.
+func cffPage(src []byte, keepThese []int32) ([]byte, []byte, *port.Cells) {
+	st := port.NewCells()
+	if cff.CzOpen(src, st) != cff.CzOk() {
+		return nil, nil, nil
+	}
+	keep := port.NewCells()
+	for i := int32(0); i < cff.CzGlyphs(st); i++ {
+		port.CellsPush(keep, 0)
+	}
+	for _, g := range keepThese {
+		port.CellsSet(keep, g, 1)
+	}
+	sub := port.NewCells()
+	if cffsubset.CfSubset(src, keep, sub) != cffsubset.CfOk() {
+		return nil, nil, nil
+	}
+	pairs := port.NewCells()
+	for _, g := range keepThese {
+		port.CellsPush(pairs, g)
+		port.CellsPush(pairs, 'A'+g%26)
+	}
+	out, xref := port.NewCells(), port.NewCells()
+	base, tmp := port.NewCells(), port.NewCells()
+	pdfwrite.PwBegin(out, xref)
+	top := pdffont.PfEmbed(src, sub, port.CellsLen(sub), 0, keep,
+		cellsOf([]byte("Nome-Compact")), pairs, 0, out, xref, base, tmp)
+	if top < 0 {
+		return nil, nil, nil
+	}
+	var codes string
+	for _, g := range keepThese {
+		codes += fmt.Sprintf("%04X", g)
+	}
+	content := cellsOf([]byte(fmt.Sprintf(
+		"BT /F1 24 Tf 60 700 Td <%s> Tj ET\n", codes)))
+	cs := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Length %d >>\n", port.CellsLen(content)))
+	pdfwrite.PwStream(out, content)
+	pdfwrite.PwClose(out)
+	at := pdfwrite.PwObjects(xref) + 1
+	pages := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Pages /Kids [ %d 0 R ] /Count 1 >>",
+		at))
+	pdfwrite.PwClose(out)
+	pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox"+
+		" [ 0 0 300 760 ] /Resources << /Font << /F1 %d 0 R >> >>"+
+		" /Contents %d 0 R >>", pages, top, cs))
+	pdfwrite.PwClose(out)
+	cat := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R >>", pages))
+	pdfwrite.PwClose(out)
+	end := pdfwrite.PwXref(out, xref)
+	pdfwrite.PwTrailer(out, xref, cat, end)
+	return bytesOf(out), bytesOf(sub), keep
 }
 
 // A whole one-page PDF that SHOWS the four glyphs, which is the only thing
@@ -1128,6 +1191,134 @@ func main() {
 				ok(vh >= least,
 					fmt.Sprintf("set down, four glyphs reach %d points and"+
 						" three advances are %d", vh, least))
+			}
+		}
+	}
+
+	// ------------------------------------------- and a compact program
+	//
+	// §9.7.4.2's other kind of CIDFont. THE KIND IS NOT A CHOICE AND NOT
+	// AN ARGUMENT: a `CFF ` table is what makes the program compact, so
+	// `pf-compact` reads the font rather than being told -- and three
+	// things follow from it. Table 117's `Subtype` is `CIDFontType0`,
+	// Table 122's font file key is `FontFile3` with a stream `Subtype`
+	// of `CIDFontType0C` and no `Length1`, and there is NO
+	// `CIDToGIDMap`: Table 117 gives that as `(CIDFontType2 only)`, and
+	// §9.7.4.2 says that for a CFF whose Top DICT does not use CIDFont
+	// operators -- the only kind `nome.cffsubset` writes -- `the CIDs
+	// shall be used directly as GID values`.
+	{
+		src, err := os.ReadFile(filepath.Join(repo,
+			"test/cff/SubsetLatinCFF.otf"))
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		ask := []int32{36, 38, 97}
+		file, sub, keep := cffPage(src, ask)
+		if file == nil {
+			note("the compact font was not embedded")
+		} else {
+			pass++
+			objs, err := objects(file)
+			if err != nil {
+				note(fmt.Sprintf("the compact font: %v", err))
+			} else {
+				pass++
+				var top object
+				for _, o := range objs {
+					if entry(o.body, "Subtype") == "/Type0" {
+						top = o
+					}
+				}
+				cid := objs[refOf(strings.Trim(entry(top.body,
+					"DescendantFonts"), "[] "))]
+				ok(entry(cid.body, "Subtype") == "/CIDFontType0",
+					fmt.Sprintf("a CFF went in as %q",
+						entry(cid.body, "Subtype")))
+				ok(entry(cid.body, "CIDToGIDMap") == "",
+					fmt.Sprintf("a Type 0 CIDFont has CIDToGIDMap %q",
+						entry(cid.body, "CIDToGIDMap")))
+				d := objs[refOf(entry(cid.body, "FontDescriptor"))]
+				ok(entry(d.body, "FontFile2") == "" &&
+					entry(d.body, "FontFile3") != "",
+					fmt.Sprintf("the descriptor names FontFile2 %q and"+
+						" FontFile3 %q", entry(d.body, "FontFile2"),
+						entry(d.body, "FontFile3")))
+				prog := objs[refOf(entry(d.body, "FontFile3"))]
+				ok(entry(prog.body, "Subtype") == "/CIDFontType0C",
+					fmt.Sprintf("the program's Subtype is %q",
+						entry(prog.body, "Subtype")))
+				ok(entry(prog.body, "Length1") == "",
+					fmt.Sprintf("a FontFile3 carries Length1 %q",
+						entry(prog.body, "Length1")))
+				ok(bytes.Equal(prog.data, sub),
+					fmt.Sprintf("the stream is %d bytes and the subset is"+
+						" %d", len(prog.data), len(sub)))
+				// AND THE WIDTHS ARE STILL THE FONT'S. An OTF keeps
+				// `hmtx` whatever its outlines are in, so `W` is read
+				// the same way for both kinds -- which is worth
+				// asserting here because it is the one part of the
+				// dictionary that did NOT change.
+				got, e := widthsOf(entry(cid.body, "W"))
+				if e != nil {
+					note(fmt.Sprintf("the compact font's W: %v", e))
+				} else {
+					pass++
+					upem := u16(tableOf(src, "head"), 18)
+					wrong := 0
+					for _, g := range ask {
+						if got[int(g)] != scale(advanceOf(src, int(g)),
+							upem) {
+							wrong++
+						}
+					}
+					ok(wrong == 0,
+						fmt.Sprintf("%d of %d widths are not the font's",
+							wrong, len(ask)))
+				}
+				_ = keep
+			}
+
+			// AND GHOSTSCRIPT DRAWS IT, which is the claim no
+			// dictionary makes: a CIDFontType0 whose charstrings a
+			// reader can find and run. The ink is asked for by
+			// `-sDEVICE=bbox`, so there is no image and no tolerance --
+			// three glyphs at 24 points cover something, and a font
+			// whose CharStrings INDEX a reader could not walk covers
+			// nothing at all.
+			if gsPath, err := exec.LookPath("gs"); err == nil {
+				work, err := os.MkdirTemp("", "nome-pdfcff")
+				if err == nil {
+					defer os.RemoveAll(work)
+					path := filepath.Join(work, "compact.pdf")
+					os.WriteFile(path, file, 0644)
+					cmd := exec.Command(gsPath, "-q", "-dNOPAUSE",
+						"-dBATCH", "-sDEVICE=bbox", path)
+					var sb bytes.Buffer
+					cmd.Stderr = &sb
+					if cmd.Run() != nil {
+						note(fmt.Sprintf("gs will not render the compact"+
+							" font: %s", sb.String()))
+					} else {
+						pass++
+						w, h := 0, 0
+						for _, line := range strings.Split(sb.String(),
+							"\n") {
+							if !strings.HasPrefix(line, "%%BoundingBox:") {
+								continue
+							}
+							var a, b2, c, dd int
+							fmt.Sscanf(line,
+								"%%%%BoundingBox: %d %d %d %d",
+								&a, &b2, &c, &dd)
+							w, h = c-a, dd-b2
+						}
+						ok(w > 20 && h > 10,
+							fmt.Sprintf("three compact glyphs at 24 points"+
+								" cover %dx%d points", w, h))
+					}
+				}
 			}
 		}
 	}

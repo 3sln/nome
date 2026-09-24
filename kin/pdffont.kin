@@ -47,6 +47,8 @@
                                   vhea-ascender advance-height
                                   top-side-bearing num-v-metrics]]
             [nome.outline :refer [og-y-max]]
+            [nome.cmap :refer [table-offset]]
+            [nome.cff :refer [cz-tag-cff]]
             [nome.pdfwrite :refer [pw-int pw-name pw-ref pw-open pw-close pw-begin
                                    pw-dict-open pw-dict-close pw-array-open
                                    pw-array-close pw-space pw-line
@@ -61,6 +63,7 @@
               fw-identity fw-font-name fw-flags fw-font-bbox fw-italic-angle
               fw-ascent fw-descent fw-cap-height fw-stem-v fw-font-file2
               fw-length fw-length1 fw-filter fw-flate-decode fw-adobe fw-ucs
+              fw-font-file3 fw-cid-font-type0 fw-cid-font-type0c
               fw-cmap-head fw-cmap-tail fw-begin-bfchar fw-end-bfchar]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
@@ -401,6 +404,19 @@
 
 ;; ----------------------------------------------------------- the objects
 
+(defn ^:pub ^I32 pf-compact [^Blob b]
+  (comment "Whether the font program is a CFF rather than a `glyf`, which")
+  (comment "decides three things: Table 117's `Subtype`, Table 122's font")
+  (comment "file key, and whether there is a `CIDToGIDMap` at all.")
+  (comment "")
+  (comment "DETECTED AND NOT PASSED IN. A caller that said which kind of")
+  (comment "program it was handing over would be a caller that could say")
+  (comment "the wrong one, and the font itself already knows: a `CFF `")
+  (comment "table is what `nome.cff` reads and `nome.outline` does not.")
+  (if (< (table-offset b (cz-tag-cff)) 0)
+    (return 0))
+  (return 1))
+
 (defn ^I32 pf-stream-object [^:mut ^Cells out ^:mut ^Cells xref ^Cells body
                              ^I32 len1 ^I32 flate]
   (comment "A stream with a length, optionally a filter, and optionally")
@@ -418,6 +434,32 @@
       (do (fw-key out (fw-length1))
           (pw-int out len1)
           (pw-space out)))
+    (if (== flate 1)
+      (do (fw-key out (fw-filter))
+          (fw-name out (fw-flate-decode))
+          (pw-space out)))
+    (pw-dict-close out)
+    (pw-line out)
+    (pw-stream out body)
+    (pw-close out)
+    (return n)))
+
+(defn ^I32 pf-cff-stream [^:mut ^Cells out ^:mut ^Cells xref ^Cells body
+                         ^I32 flate]
+  (comment "Table 126's `FontFile3`, which is the same stream with a")
+  (comment "`Subtype` and WITHOUT a `Length1`: §9.9 gives the subtype as")
+  (comment "`CIDFontType0C for Type 0 compact CIDFonts`, and the")
+  (comment "clear-text length a `FontFile2` needs is a Type 1 notion that")
+  (comment "a compact program has no use for.")
+  (let [^I32 n (pw-open out xref)]
+    (pw-dict-open out)
+    (pw-space out)
+    (fw-key out (fw-subtype))
+    (fw-name out (fw-cid-font-type0c))
+    (pw-space out)
+    (fw-key out (fw-length))
+    (pw-int out (cells-len body))
+    (pw-space out)
     (if (== flate 1)
       (do (fw-key out (fw-filter))
           (fw-name out (fw-flate-decode))
@@ -472,7 +514,13 @@
     (fw-key out (fw-stem-v))
     (pw-int out (pf-stem-v))
     (pw-space out)
-    (fw-key out (fw-font-file2))
+    (comment "AND THE KEY NAMES THE FORMAT. Table 122 has one entry per")
+    (comment "kind of program and a descriptor carries exactly one of")
+    (comment "them -- `FontFile2` for a TrueType program, `FontFile3` for")
+    (comment "a compact one.")
+    (if (== (pf-compact b) 1)
+      (fw-key out (fw-font-file3))
+      (fw-key out (fw-font-file2)))
     (pw-ref out file)
     (pw-space out)
     (pw-dict-close out)
@@ -494,8 +542,13 @@
     (fw-key out (fw-type))
     (fw-name out (fw-font))
     (pw-space out)
+    (comment "§9.7.4.2's two kinds, and which one this is follows from")
+    (comment "the program rather than from a choice: `the type of CIDFont")
+    (comment "shall be CIDFontType0 or CIDFontType2`.")
     (fw-key out (fw-subtype))
-    (fw-name out (fw-cid-font-type2))
+    (if (== (pf-compact b) 1)
+      (fw-name out (fw-cid-font-type0))
+      (fw-name out (fw-cid-font-type2)))
     (pw-space out)
     (fw-key out (fw-base-font))
     (pw-name out base)
@@ -536,9 +589,20 @@
           (fw-key out (fw-w2))
           (pf-heights b keep out)
           (pw-space out)))
-    (fw-key out (fw-cid-to-gid-map))
-    (fw-name out (fw-identity))
-    (pw-space out)
+    (comment "AND `CIDToGIDMap` IS CIDFontType2's ALONE. Table 117 gives")
+    (comment "it as `(CIDFontType2 only)`, and a Type 0 CIDFont does not")
+    (comment "need one: §9.7.4.2 says that for a CFF whose Top DICT does")
+    (comment "NOT use CIDFont operators -- which is the only kind")
+    (comment "`nome.cffsubset` writes, because it refuses the other --")
+    (comment "`the CIDs shall be used directly as GID values`. THAT IS")
+    (comment "THE ANSWER TO THE CHARSET QUESTION: the identity mapping")
+    (comment "this font already uses everywhere is what the")
+    (comment "specification asks for, and saying so with a key would be")
+    (comment "saying it in a place Table 117 does not have.")
+    (if (== (pf-compact b) 0)
+      (do (fw-key out (fw-cid-to-gid-map))
+          (fw-name out (fw-identity))
+          (pw-space out)))
     (pw-dict-close out)
     (pw-close out)
     (return n)))
@@ -580,6 +644,14 @@
     (pw-close out)
     (return n)))
 
+(defn ^I32 pf-program [^Blob b ^:mut ^Cells out ^:mut ^Cells xref
+                      ^Cells sub ^I32 len1 ^I32 flate]
+  (comment "The font program's stream, in whichever of Table 126's two")
+  (comment "forms the program is.")
+  (if (== (pf-compact b) 1)
+    (return (pf-cff-stream out xref sub flate)))
+  (return (pf-stream-object out xref sub len1 flate)))
+
 (defn ^:pub ^I32 pf-embed [^Blob b ^Cells sub ^I32 len1 ^I32 flate
                            ^Cells keep ^Cells name ^Cells uni
                            ^I32 vertical
@@ -605,7 +677,7 @@
     (if (== (has-vertical b) 0)
       (return -1)))
   (pf-base-name sub name base)
-  (let [^I32 file (pf-stream-object out xref sub len1 flate)]
+  (let [^I32 file (pf-program b out xref sub len1 flate)]
     (let [^I32 desc (pf-descriptor b out xref base file)]
       (pf-cmap uni tmp)
       (let [^I32 text (pf-stream-object out xref tmp 0 0)]
