@@ -2095,6 +2095,16 @@ func (e *Engine) cascade(d *Document) {
 			Applies: port.NewCells(), Origin: cascade.OrAuthor(),
 			Inline: true}
 		csstokens.CssTokenize(is.Toks, ab)
+		// THE LEXICON, exactly as `buildSheet` gives it to a sheet's bytes
+		// (D608): an attribute is a sheet for this purpose too, and a
+		// shorthand expanded below reads text the attribute may not
+		// contain -- `style="flex: 1"` wants `0%`.
+		if shorthand.SynBase(ab) < 0 {
+			for _, c := range shorthand.SynText {
+				ab = append(ab, byte(c))
+			}
+			is.Src = ab
+		}
 		is.at = sheet.BuildStyle(is.Rules, is.Decls, is.Sels,
 			port.NewCells(), port.NewCells(), port.NewCells(), ab, is.Toks)
 		// THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not a
@@ -2105,6 +2115,18 @@ func (e *Engine) cascade(d *Document) {
 			port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(),
 			is.Rules, is.Decls, ab, is.Toks)
+		// AND THE SHORTHANDS, WHICH WERE NEVER EXPANDED HERE AT ALL. An
+		// attribute is not a place where `margin: 1px 2px` means something
+		// different from what it means in a rule, and until this line it
+		// reached the cascade as one declaration of a property no consumer
+		// asks about -- so `style="margin: 1px"` set no margin. AFTER the
+		// prune, for the reason `buildSheet`'s own order is in that order:
+		// a declaration whose value its property cannot take is dropped
+		// before it can be spread over four longhands (D175).
+		shorthand.ShExpand(is.Rules, is.Decls, port.NewCells(), is.Toks,
+			ab, port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells())
 		inlineOf[el] = int32(len(d.inline))
 		d.inline = append(d.inline, is)
 	}

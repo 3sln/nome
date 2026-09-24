@@ -3915,6 +3915,65 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "an inline style's shorthand expands, like a rule's",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"margin: 1px 2px\">t</p></div></body></html>",
+   "sheets": [],
+   "on": "p",
+   "want": {
+    "margin-top": "1px",
+    "margin-right": "2px",
+    "margin-bottom": "1px",
+    "margin-left": "2px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an inline style's shorthand may need the lexicon too",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"flex: 1\">t</p></div></body></html>",
+   "sheets": [],
+   "on": "p",
+   "want": {
+    "flex-grow": "1",
+    "flex-shrink": "1",
+    "flex-basis": "0%"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an inline style's grid-area fills all four slots",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"grid-area: 1 / 2 / 3 / 4\">t</p></div></body></html>",
+   "sheets": [],
+   "on": "p",
+   "want": {
+    "grid-row-start": "1",
+    "grid-column-start": "2",
+    "grid-row-end": "3",
+    "grid-column-end": "4"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an inline shorthand's longhands keep its importance",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"margin: 5px !important\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { margin-top: 9px !important; margin-left: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "margin-top": "5px",
+    "margin-left": "5px"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

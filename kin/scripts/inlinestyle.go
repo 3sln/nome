@@ -7,6 +7,7 @@ import (
 	"nome/dom"
 	"nome/port"
 	"nome/sheet"
+	"nome/shorthand"
 	"nome/values"
 )
 
@@ -52,11 +53,31 @@ func inlineStyleOf(nodes, attrs, text *port.Cells, el int32) *inlineSheet {
 		Decls: port.NewCells(), Sels: port.NewCells(), Toks: port.NewCells(),
 		Owner: port.NewCells(), Applies: port.NewCells()}
 	csstokens.CssTokenize(is.Toks, is.Src)
+	// THE LEXICON, exactly as a sheet's bytes get it (D608): an attribute
+	// is a sheet for this purpose too, and a shorthand expanded here reads
+	// text the attribute may not contain -- `style="flex: 1"` wants `0%`.
+	if shorthand.SynBase(is.Src) < 0 {
+		for _, c := range shorthand.SynText {
+			is.Src = append(is.Src, byte(c))
+		}
+	}
 	is.At = sheet.BuildStyle(is.Rules, is.Decls, is.Sels, port.NewCells(),
 		port.NewCells(), port.NewCells(), is.Src, is.Toks)
 	values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(),
 		is.Rules, is.Decls, is.Src, is.Toks)
+	// AND THE SHORTHANDS, WHICH WERE NEVER EXPANDED HERE AT ALL. An
+	// attribute is not a place where `margin: 1px 2px` means something
+	// different from what it means in a rule, and until this line it
+	// reached the cascade as one declaration of a property no consumer
+	// asks about -- so `style="margin: 1px"` set no margin. It comes
+	// AFTER the prune for the reason `buildSheet`'s own order does: a
+	// declaration whose value its property cannot take is dropped before
+	// it can be spread over four longhands (D175).
+	shorthand.ShExpand(is.Rules, is.Decls, port.NewCells(), is.Toks,
+		is.Src, port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells())
 	return is
 }
