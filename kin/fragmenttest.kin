@@ -28,7 +28,7 @@
 (ns nome.fragmenttest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
-            [nome.port :refer [cells-push]]
+            [nome.port :refer [cells-push cells-at cells-len cells-drop]]
             [nome.fragment :refer [fr-stride fl-stride ff-box ff-inline-size
                                    ff-block-size ff-mode ff-first ff-count
                                    ff-baseline-first ff-baseline-last ff-break
@@ -36,7 +36,7 @@
                                    fr-attach fr-push fr-reset fr-count
                                    fl-count fr-at fr-child fr-child-inline
                                    fr-child-block fr-is-complete
-                                   fr-resume-at]]
+                                   fr-resume-at fr-first-of fr-box-state]]
             [nome.lu :refer [lu-limit]]
             [nome.wm :refer [wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if do comment
@@ -269,3 +269,101 @@
     (assert-eq (fl-count lk) 0 "and the links")
     (assert-eq (fr-push fr 0 0 0 0 0 0 none none (fr-complete)) 0
                "and the next push starts at row zero")))
+
+;; ================================================ SPEC §2.2.1's projection state
+;;
+;; The document state the projection loop compares: one cell per BOX, in box
+;; order, holding the page that box's FIRST fragment landed on.
+;;
+;; `build-tree` gives a real arena to ask it of — six fragments over boxes 1,
+;; 2, 3, 10, 11 and 12 — so these are asked of a tree layout made rather than
+;; of one assembled to suit the answer.
+
+(defn ^I32 fill-pages [^:mut ^Cells pages ^I32 a ^I32 b ^I32 c ^I32 d
+                       ^I32 e ^I32 f]
+  (comment "A page per fragment, in fragment order, as pagination would")
+  (comment "answer it.")
+  (cells-drop pages 0)
+  (cells-push pages a) (cells-push pages b) (cells-push pages c)
+  (cells-push pages d) (cells-push pages e) (cells-push pages f)
+  (return 6))
+
+(deftest test-the-first-fragment-of-each-box
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)]
+    (build-tree fr lk)
+    (assert-eq (fr-first-of fr 1) 0 "box 1's first fragment")
+    (assert-eq (fr-first-of fr 2) 1 "box 2's")
+    (assert-eq (fr-first-of fr 3) 2 "box 3's")
+    (assert-eq (fr-first-of fr 10) 3 "the first parent's")
+    (assert-eq (fr-first-of fr 12) 5 "the root's")
+    (assert-eq (fr-first-of fr 99) -1 "a box with no fragment answers -1")))
+
+;; THE LOWEST-NUMBERED FRAGMENT IS THE FIRST, and this is the law that says
+;; so rather than the comment: a box pushed a SECOND time is a continuation,
+;; and the state must name the page the box STARTS on.
+(deftest test-a-continuation-does-not-move-the-answer
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)]
+    (build-tree fr lk)
+    (let [^I32 again (fr-push fr 1 640 320 0 0 0 256 256 (fr-complete))]
+      (assert-eq again 6 "the continuation is the seventh fragment")
+      (assert-eq (fr-first-of fr 1) 0
+                 "and box 1's first fragment is still the first one"))))
+
+(deftest test-the-state-is-one-cell-per-box-in-box-order
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)
+        ^Cells pages (new-cells)
+        ^Cells state (new-cells)]
+    (build-tree fr lk)
+    ;; the three leaves on page 0, the two parents on 0 and 1, the root on 0
+    (fill-pages pages 0 0 1 0 1 0)
+    (assert-eq (fr-box-state fr pages 13 state) 13
+               "the state is as wide as the box count")
+    (assert-eq (cells-at state 1) 0 "box 1 is on its first fragment's page")
+    (assert-eq (cells-at state 3) 1 "and box 3 on the page that one landed on")
+    (assert-eq (cells-at state 11) 1 "the second parent's page")
+    ;; A BOX WITH NO FRAGMENT IS A VALUE AND NOT A GAP, which is what keeps
+    ;; the vector a fixed width: a box appearing on or vanishing from the
+    ;; page is a CHANGE OF STATE and must be visible to the comparison.
+    (assert-eq (cells-at state 0) -1 "box 0 produced no fragment")
+    (assert-eq (cells-at state 4) -1 "nor did box 4")
+    (assert-eq (cells-len state) 13 "and every box has a cell")))
+
+;; THE WIDTH IS THE BOX COUNT AND NOT THE FRAGMENT COUNT, which is §2.2.1's
+;; whole reason for indexing this way: a round that breaks differently makes a
+;; different number of fragments, and two states of different lengths cannot
+;; be compared cell for cell.
+(deftest test-the-width-does-not-follow-the-fragment-count
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)
+        ^Cells pages (new-cells)
+        ^Cells state (new-cells)]
+    (build-tree fr lk)
+    (fill-pages pages 0 0 0 0 0 0)
+    (fr-box-state fr pages 13 state)
+    (assert-eq (cells-len state) 13 "thirteen boxes, thirteen cells")
+    ;; a seventh fragment, and the state is still thirteen wide
+    (fr-push fr 1 640 320 0 0 0 256 256 (fr-complete))
+    (cells-push pages 1)
+    (fr-box-state fr pages 13 state)
+    (assert-eq (cells-len state) 13
+               "a seventh fragment does not widen the state")))
+
+;; AND THE ARENA IS REUSED, which is what the loop does round to round. The
+;; mutation that drops the reset survived `fg-state` until a law called it
+;; twice (D654), and this is that law written before the mutation rather than
+;; after it.
+(deftest test-the-state-arena-is-reused
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)
+        ^Cells pages (new-cells)
+        ^Cells state (new-cells)]
+    (build-tree fr lk)
+    (fill-pages pages 0 0 1 0 1 0)
+    (fr-box-state fr pages 13 state)
+    (fr-box-state fr pages 13 state)
+    (assert-eq (cells-len state) 13
+               "a second state into the same arena is still thirteen cells")
+    (assert-eq (cells-at state 3) 1 "and says the same thing")))

@@ -182,3 +182,81 @@ func TestTheArenaIsAnOutputNotAStack(t *testing.T) {
 	port.AssertEq(t, fragment.FlCount(lk), 0, "and the links")
 	port.AssertEq(t, fragment.FrPush(fr, 0, 0, 0, 0, 0, 0, none, none, fragment.FrComplete()), 0, "and the next push starts at row zero")
 }
+
+func fillPages(pages *port.Cells, a int32, b int32, c int32, d int32, e int32, f int32) int32 {
+	// A page per fragment, in fragment order, as pagination would
+	// answer it.
+	port.CellsDrop(pages, 0)
+	port.CellsPush(pages, a)
+	port.CellsPush(pages, b)
+	port.CellsPush(pages, c)
+	port.CellsPush(pages, d)
+	port.CellsPush(pages, e)
+	port.CellsPush(pages, f)
+	return 6
+}
+
+func TestTheFirstFragmentOfEachBox(t *testing.T) {
+	var fr *port.Cells = port.NewCells()
+	var lk *port.Cells = port.NewCells()
+	buildTree(fr, lk)
+	port.AssertEq(t, fragment.FrFirstOf(fr, 1), 0, "box 1's first fragment")
+	port.AssertEq(t, fragment.FrFirstOf(fr, 2), 1, "box 2's")
+	port.AssertEq(t, fragment.FrFirstOf(fr, 3), 2, "box 3's")
+	port.AssertEq(t, fragment.FrFirstOf(fr, 10), 3, "the first parent's")
+	port.AssertEq(t, fragment.FrFirstOf(fr, 12), 5, "the root's")
+	port.AssertEq(t, fragment.FrFirstOf(fr, 99), -1, "a box with no fragment answers -1")
+}
+
+func TestAContinuationDoesNotMoveTheAnswer(t *testing.T) {
+	var fr *port.Cells = port.NewCells()
+	var lk *port.Cells = port.NewCells()
+	buildTree(fr, lk)
+	var again int32 = fragment.FrPush(fr, 1, 640, 320, 0, 0, 0, 256, 256, fragment.FrComplete())
+	port.AssertEq(t, again, 6, "the continuation is the seventh fragment")
+	port.AssertEq(t, fragment.FrFirstOf(fr, 1), 0, "and box 1's first fragment is still the first one")
+}
+
+func TestTheStateIsOneCellPerBoxInBoxOrder(t *testing.T) {
+	var fr *port.Cells = port.NewCells()
+	var lk *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	buildTree(fr, lk)
+	fillPages(pages, 0, 0, 1, 0, 1, 0)
+	port.AssertEq(t, fragment.FrBoxState(fr, pages, 13, state), 13, "the state is as wide as the box count")
+	port.AssertEq(t, port.CellsAt(state, 1), 0, "box 1 is on its first fragment's page")
+	port.AssertEq(t, port.CellsAt(state, 3), 1, "and box 3 on the page that one landed on")
+	port.AssertEq(t, port.CellsAt(state, 11), 1, "the second parent's page")
+	port.AssertEq(t, port.CellsAt(state, 0), -1, "box 0 produced no fragment")
+	port.AssertEq(t, port.CellsAt(state, 4), -1, "nor did box 4")
+	port.AssertEq(t, port.CellsLen(state), 13, "and every box has a cell")
+}
+
+func TestTheWidthDoesNotFollowTheFragmentCount(t *testing.T) {
+	var fr *port.Cells = port.NewCells()
+	var lk *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	buildTree(fr, lk)
+	fillPages(pages, 0, 0, 0, 0, 0, 0)
+	fragment.FrBoxState(fr, pages, 13, state)
+	port.AssertEq(t, port.CellsLen(state), 13, "thirteen boxes, thirteen cells")
+	fragment.FrPush(fr, 1, 640, 320, 0, 0, 0, 256, 256, fragment.FrComplete())
+	port.CellsPush(pages, 1)
+	fragment.FrBoxState(fr, pages, 13, state)
+	port.AssertEq(t, port.CellsLen(state), 13, "a seventh fragment does not widen the state")
+}
+
+func TestTheStateArenaIsReused(t *testing.T) {
+	var fr *port.Cells = port.NewCells()
+	var lk *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	buildTree(fr, lk)
+	fillPages(pages, 0, 0, 1, 0, 1, 0)
+	fragment.FrBoxState(fr, pages, 13, state)
+	fragment.FrBoxState(fr, pages, 13, state)
+	port.AssertEq(t, port.CellsLen(state), 13, "a second state into the same arena is still thirteen cells")
+	port.AssertEq(t, port.CellsAt(state, 3), 1, "and says the same thing")
+}

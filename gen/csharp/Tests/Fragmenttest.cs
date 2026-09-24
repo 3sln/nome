@@ -176,4 +176,81 @@ public static class Fragmenttest {
         nome.Port.AssertEq(Fragment.FlCount(lk), 0, "and the links");
         nome.Port.AssertEq(Fragment.FrPush(fr, 0, 0, 0, 0, 0, 0, none, none, Fragment.FrComplete()), 0, "and the next push starts at row zero");
     }
+    internal static int FillPages(nome.Port.Cells pages, int a, int b, int c, int d, int e, int f) {
+        // A page per fragment, in fragment order, as pagination would
+        // answer it.
+        nome.Port.CellsDrop(pages, 0);
+        nome.Port.CellsPush(pages, a);
+        nome.Port.CellsPush(pages, b);
+        nome.Port.CellsPush(pages, c);
+        nome.Port.CellsPush(pages, d);
+        nome.Port.CellsPush(pages, e);
+        nome.Port.CellsPush(pages, f);
+        return 6;
+    }
+    [Xunit.Fact]
+    public static void TestTheFirstFragmentOfEachBox() {
+        nome.Port.Cells fr = nome.Port.NewCells();
+        nome.Port.Cells lk = nome.Port.NewCells();
+        BuildTree(fr, lk);
+        nome.Port.AssertEq(Fragment.FrFirstOf(fr, 1), 0, "box 1's first fragment");
+        nome.Port.AssertEq(Fragment.FrFirstOf(fr, 2), 1, "box 2's");
+        nome.Port.AssertEq(Fragment.FrFirstOf(fr, 3), 2, "box 3's");
+        nome.Port.AssertEq(Fragment.FrFirstOf(fr, 10), 3, "the first parent's");
+        nome.Port.AssertEq(Fragment.FrFirstOf(fr, 12), 5, "the root's");
+        nome.Port.AssertEq(Fragment.FrFirstOf(fr, 99), -1, "a box with no fragment answers -1");
+    }
+    [Xunit.Fact]
+    public static void TestAContinuationDoesNotMoveTheAnswer() {
+        nome.Port.Cells fr = nome.Port.NewCells();
+        nome.Port.Cells lk = nome.Port.NewCells();
+        BuildTree(fr, lk);
+        int again = Fragment.FrPush(fr, 1, 640, 320, 0, 0, 0, 256, 256, Fragment.FrComplete());
+        nome.Port.AssertEq(again, 6, "the continuation is the seventh fragment");
+        nome.Port.AssertEq(Fragment.FrFirstOf(fr, 1), 0, "and box 1's first fragment is still the first one");
+    }
+    [Xunit.Fact]
+    public static void TestTheStateIsOneCellPerBoxInBoxOrder() {
+        nome.Port.Cells fr = nome.Port.NewCells();
+        nome.Port.Cells lk = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        BuildTree(fr, lk);
+        FillPages(pages, 0, 0, 1, 0, 1, 0);
+        nome.Port.AssertEq(Fragment.FrBoxState(fr, pages, 13, state), 13, "the state is as wide as the box count");
+        nome.Port.AssertEq(nome.Port.CellsAt(state, 1), 0, "box 1 is on its first fragment's page");
+        nome.Port.AssertEq(nome.Port.CellsAt(state, 3), 1, "and box 3 on the page that one landed on");
+        nome.Port.AssertEq(nome.Port.CellsAt(state, 11), 1, "the second parent's page");
+        nome.Port.AssertEq(nome.Port.CellsAt(state, 0), -1, "box 0 produced no fragment");
+        nome.Port.AssertEq(nome.Port.CellsAt(state, 4), -1, "nor did box 4");
+        nome.Port.AssertEq(nome.Port.CellsLen(state), 13, "and every box has a cell");
+    }
+    [Xunit.Fact]
+    public static void TestTheWidthDoesNotFollowTheFragmentCount() {
+        nome.Port.Cells fr = nome.Port.NewCells();
+        nome.Port.Cells lk = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        BuildTree(fr, lk);
+        FillPages(pages, 0, 0, 0, 0, 0, 0);
+        Fragment.FrBoxState(fr, pages, 13, state);
+        nome.Port.AssertEq(nome.Port.CellsLen(state), 13, "thirteen boxes, thirteen cells");
+        Fragment.FrPush(fr, 1, 640, 320, 0, 0, 0, 256, 256, Fragment.FrComplete());
+        nome.Port.CellsPush(pages, 1);
+        Fragment.FrBoxState(fr, pages, 13, state);
+        nome.Port.AssertEq(nome.Port.CellsLen(state), 13, "a seventh fragment does not widen the state");
+    }
+    [Xunit.Fact]
+    public static void TestTheStateArenaIsReused() {
+        nome.Port.Cells fr = nome.Port.NewCells();
+        nome.Port.Cells lk = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        BuildTree(fr, lk);
+        FillPages(pages, 0, 0, 1, 0, 1, 0);
+        Fragment.FrBoxState(fr, pages, 13, state);
+        Fragment.FrBoxState(fr, pages, 13, state);
+        nome.Port.AssertEq(nome.Port.CellsLen(state), 13, "a second state into the same arena is still thirteen cells");
+        nome.Port.AssertEq(nome.Port.CellsAt(state, 3), 1, "and says the same thing");
+    }
 }

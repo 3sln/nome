@@ -114,6 +114,46 @@ pub fn fr_reset(mut frags: &mut crate::port::Cells, mut links: &mut crate::port:
     crate::port::cells_drop(links, 0);
     return 0;
 }
+pub fn fr_first_of(frags: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The lowest-numbered fragment of a box, or -1. Lowest-numbered
+    // is FIRST because the arena is append-only and layout is
+    // bottom-up: nothing renumbers, so index order is the order
+    // layout finished things in.
+    let n: i32 = fr_count(frags);
+    let mut i: i32 = 0;
+    while i < n {
+        if fr_at(frags, i, ff_box()) == r#box {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+pub fn fr_box_state(frags: &mut crate::port::Cells, pages: &mut crate::port::Cells, boxes: i32, mut state: &mut crate::port::Cells) -> i32 {
+    // SPEC §2.2.1's state. `pages` is one cell per FRAGMENT holding
+    // the page it landed on, which pagination answers; `boxes` is the
+    // box count, which is fixed across rounds and is what makes the
+    // vector a fixed width.
+    // 
+    // THE STATE IS RESET FIRST, because the loop reuses one arena
+    // round to round and a caller handing over a fresh one cannot
+    // tell a reset from its absence -- which is how the same mutation
+    // survived `fg-state` until a law called it twice (D654).
+    let mut b: i32 = 0;
+    crate::port::cells_drop(state, 0);
+    while b < boxes {
+        let f: i32 = fr_first_of(frags, b);
+        if f < 0 {
+            crate::port::cells_push(state, -1);
+        } else if f < crate::port::cells_len(pages) {
+            crate::port::cells_push(state, crate::port::cells_at(pages, f));
+        } else {
+            crate::port::cells_push(state, -1);
+        }
+        b += 1;
+    }
+    return boxes;
+}
 pub fn fr_count(frags: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(frags) / fr_stride();
 }

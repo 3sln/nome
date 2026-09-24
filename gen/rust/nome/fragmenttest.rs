@@ -176,3 +176,80 @@ fn test_the_arena_is_an_output_not_a_stack() {
     crate::port::assert_eq(fl_count(lk), 0, "and the links");
     crate::port::assert_eq(fr_push(fr, 0, 0, 0, 0, 0, 0, none, none, fr_complete()), 0, "and the next push starts at row zero");
 }
+pub(crate) fn fill_pages(mut pages: &mut crate::port::Cells, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {
+    // A page per fragment, in fragment order, as pagination would
+    // answer it.
+    crate::port::cells_drop(pages, 0);
+    crate::port::cells_push(pages, a);
+    crate::port::cells_push(pages, b);
+    crate::port::cells_push(pages, c);
+    crate::port::cells_push(pages, d);
+    crate::port::cells_push(pages, e);
+    crate::port::cells_push(pages, f);
+    return 6;
+}
+#[test]
+fn test_the_first_fragment_of_each_box() {
+    let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    build_tree(fr, lk);
+    crate::port::assert_eq(fr_first_of(fr, 1), 0, "box 1's first fragment");
+    crate::port::assert_eq(fr_first_of(fr, 2), 1, "box 2's");
+    crate::port::assert_eq(fr_first_of(fr, 3), 2, "box 3's");
+    crate::port::assert_eq(fr_first_of(fr, 10), 3, "the first parent's");
+    crate::port::assert_eq(fr_first_of(fr, 12), 5, "the root's");
+    crate::port::assert_eq(fr_first_of(fr, 99), -1, "a box with no fragment answers -1");
+}
+#[test]
+fn test_a_continuation_does_not_move_the_answer() {
+    let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    build_tree(fr, lk);
+    let again: i32 = fr_push(fr, 1, 640, 320, 0, 0, 0, 256, 256, fr_complete());
+    crate::port::assert_eq(again, 6, "the continuation is the seventh fragment");
+    crate::port::assert_eq(fr_first_of(fr, 1), 0, "and box 1's first fragment is still the first one");
+}
+#[test]
+fn test_the_state_is_one_cell_per_box_in_box_order() {
+    let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    build_tree(fr, lk);
+    fill_pages(pages, 0, 0, 1, 0, 1, 0);
+    crate::port::assert_eq(fr_box_state(fr, pages, 13, state), 13, "the state is as wide as the box count");
+    crate::port::assert_eq(crate::port::cells_at(state, 1), 0, "box 1 is on its first fragment's page");
+    crate::port::assert_eq(crate::port::cells_at(state, 3), 1, "and box 3 on the page that one landed on");
+    crate::port::assert_eq(crate::port::cells_at(state, 11), 1, "the second parent's page");
+    crate::port::assert_eq(crate::port::cells_at(state, 0), -1, "box 0 produced no fragment");
+    crate::port::assert_eq(crate::port::cells_at(state, 4), -1, "nor did box 4");
+    crate::port::assert_eq(crate::port::cells_len(state), 13, "and every box has a cell");
+}
+#[test]
+fn test_the_width_does_not_follow_the_fragment_count() {
+    let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    build_tree(fr, lk);
+    fill_pages(pages, 0, 0, 0, 0, 0, 0);
+    fr_box_state(fr, pages, 13, state);
+    crate::port::assert_eq(crate::port::cells_len(state), 13, "thirteen boxes, thirteen cells");
+    fr_push(fr, 1, 640, 320, 0, 0, 0, 256, 256, fr_complete());
+    crate::port::cells_push(pages, 1);
+    fr_box_state(fr, pages, 13, state);
+    crate::port::assert_eq(crate::port::cells_len(state), 13, "a seventh fragment does not widen the state");
+}
+#[test]
+fn test_the_state_arena_is_reused() {
+    let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    build_tree(fr, lk);
+    fill_pages(pages, 0, 0, 1, 0, 1, 0);
+    fr_box_state(fr, pages, 13, state);
+    fr_box_state(fr, pages, 13, state);
+    crate::port::assert_eq(crate::port::cells_len(state), 13, "a second state into the same arena is still thirteen cells");
+    crate::port::assert_eq(crate::port::cells_at(state, 3), 1, "and says the same thing");
+}

@@ -116,6 +116,46 @@ public final class Fragment {
         nome.Port.cellsDrop(links, 0);
         return 0;
     }
+    public static int frFirstOf(nome.Port.Cells frags, int box) {
+        // The lowest-numbered fragment of a box, or -1. Lowest-numbered
+        // is FIRST because the arena is append-only and layout is
+        // bottom-up: nothing renumbers, so index order is the order
+        // layout finished things in.
+        int n = frCount(frags);
+        int i = 0;
+        while (i < n) {
+            if (frAt(frags, i, ffBox()) == box) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    public static int frBoxState(nome.Port.Cells frags, nome.Port.Cells pages, int boxes, nome.Port.Cells state) {
+        // SPEC §2.2.1's state. `pages` is one cell per FRAGMENT holding
+        // the page it landed on, which pagination answers; `boxes` is the
+        // box count, which is fixed across rounds and is what makes the
+        // vector a fixed width.
+        // 
+        // THE STATE IS RESET FIRST, because the loop reuses one arena
+        // round to round and a caller handing over a fresh one cannot
+        // tell a reset from its absence -- which is how the same mutation
+        // survived `fg-state` until a law called it twice (D654).
+        int b = 0;
+        nome.Port.cellsDrop(state, 0);
+        while (b < boxes) {
+            int f = frFirstOf(frags, b);
+            if (f < 0) {
+                nome.Port.cellsPush(state, -1);
+            } else if (f < nome.Port.cellsLen(pages)) {
+                nome.Port.cellsPush(state, nome.Port.cellsAt(pages, f));
+            } else {
+                nome.Port.cellsPush(state, -1);
+            }
+            b += 1;
+        }
+        return boxes;
+    }
     public static int frCount(nome.Port.Cells frags) {
         return nome.Port.cellsLen(frags) / frStride();
     }

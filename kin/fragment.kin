@@ -155,6 +155,69 @@
 
 ;; ------------------------------------------------------------- reading one
 
+;; ------------------------------------------- SPEC §2.2.1's projection state
+;;
+;; THE DOCUMENT STATE THE PROJECTION LOOP COMPARES: one cell per BOX, in box
+;; order, holding the page that box's FIRST fragment landed on.
+;;
+;; INDEXED BY BOX AND NOT BY FRAGMENT, which §2.2.1 states and D655 got wrong
+;; first: a round's fragments are its own, so breaking differently makes a
+;; different NUMBER of them and a fragment-indexed vector changes LENGTH
+;; between rounds. `se-same` takes one width for the whole history and compares
+;; cell for cell, so two states of different lengths are not comparable at all.
+;; The box tree does not move between rounds -- `bt-build` reads the document
+;; and the computed `display` values, and a page number reaches neither.
+;;
+;; THE FIRST FRAGMENT AND NOT THE LAST, because a box that breaks across pages
+;; is on several and the first is what a cross-reference to it renders, which
+;; is the number the loop is iterating to settle.
+;;
+;; A BOX WITH NO FRAGMENT ANSWERS -1, AND THAT IS A VALUE. A box appearing on
+;; or vanishing from the page is a CHANGE OF STATE and has to be visible to the
+;; comparison; leaving its cell out would make the vector shorter, which is the
+;; failure this indexing exists to avoid.
+;;
+;; THE PAGE PER FRAGMENT IS THE CALLER'S, because pagination produces it and
+;; this module is the fragment record. What is here is the walk, so that two
+;; callers cannot assemble the state two ways -- which is the same argument
+;; `fg-state` makes one module along.
+
+(defn ^:pub ^I32 fr-first-of [^Cells frags ^I32 box]
+  (comment "The lowest-numbered fragment of a box, or -1. Lowest-numbered")
+  (comment "is FIRST because the arena is append-only and layout is")
+  (comment "bottom-up: nothing renumbers, so index order is the order")
+  (comment "layout finished things in.")
+  (let [^I32 n (fr-count frags)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (fr-at frags i (ff-box)) box)
+            (return i))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 fr-box-state [^Cells frags ^Cells pages ^I32 boxes
+                               ^:mut ^Cells state]
+  (comment "SPEC §2.2.1's state. `pages` is one cell per FRAGMENT holding")
+  (comment "the page it landed on, which pagination answers; `boxes` is the")
+  (comment "box count, which is fixed across rounds and is what makes the")
+  (comment "vector a fixed width.")
+  (comment "")
+  (comment "THE STATE IS RESET FIRST, because the loop reuses one arena")
+  (comment "round to round and a caller handing over a fresh one cannot")
+  (comment "tell a reset from its absence -- which is how the same mutation")
+  (comment "survived `fg-state` until a law called it twice (D654).")
+  (let [^:mut ^I32 b 0]
+    (cells-drop state 0)
+    (while (< b boxes)
+      (let [^I32 f (fr-first-of frags b)]
+        (if (< f 0)
+          (cells-push state -1)
+          (if (< f (cells-len pages))
+            (cells-push state (cells-at pages f))
+            (cells-push state -1)))
+        (set b (+ b 1))))
+    (return boxes)))
+
 (defn ^:pub ^I32 fr-count [^Cells frags]
   (return (quot (cells-len frags) (fr-stride))))
 

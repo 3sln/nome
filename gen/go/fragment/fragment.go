@@ -140,6 +140,48 @@ func FrReset(frags *port.Cells, links *port.Cells) int32 {
 	return 0
 }
 
+func FrFirstOf(frags *port.Cells, box int32) int32 {
+	// The lowest-numbered fragment of a box, or -1. Lowest-numbered
+	// is FIRST because the arena is append-only and layout is
+	// bottom-up: nothing renumbers, so index order is the order
+	// layout finished things in.
+	var n int32 = FrCount(frags)
+	var i int32 = 0
+	for i < n {
+		if FrAt(frags, i, FfBox()) == box {
+			return i
+		}
+		i += 1
+	}
+	return -1
+}
+
+func FrBoxState(frags *port.Cells, pages *port.Cells, boxes int32, state *port.Cells) int32 {
+	// SPEC §2.2.1's state. `pages` is one cell per FRAGMENT holding
+	// the page it landed on, which pagination answers; `boxes` is the
+	// box count, which is fixed across rounds and is what makes the
+	// vector a fixed width.
+	//
+	// THE STATE IS RESET FIRST, because the loop reuses one arena
+	// round to round and a caller handing over a fresh one cannot
+	// tell a reset from its absence -- which is how the same mutation
+	// survived `fg-state` until a law called it twice (D654).
+	var b int32 = 0
+	port.CellsDrop(state, 0)
+	for b < boxes {
+		var f int32 = FrFirstOf(frags, b)
+		if f < 0 {
+			port.CellsPush(state, -1)
+		} else if f < port.CellsLen(pages) {
+			port.CellsPush(state, port.CellsAt(pages, f))
+		} else {
+			port.CellsPush(state, -1)
+		}
+		b += 1
+	}
+	return boxes
+}
+
 func FrCount(frags *port.Cells) int32 {
 	return port.CellsLen(frags) / FrStride()
 }
