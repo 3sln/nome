@@ -187,24 +187,27 @@
   ;; the engine never applies" is. Each class names a real gap in the host
   ;; layer, not a failure of this shape:
   ;;
-  ;;   context   NEITHER host's `Config.Sheet(css, origin)` takes an
-  ;;             encapsulation context, so a corpus sheet asking for one
-  ;;             cannot be placed in it through the embedder API and both
-  ;;             arms put it in the document's. Rust's free `add_sheet`
-  ;;             does take a ctx and Go's exported `AddSheet` does not,
-  ;;             which is the difference `host/api-differences.txt` lists
-  ;;             -- but the driver builds through `Config`, so the config
-  ;;             API is the gap and the asymmetry is beside it.
+  ;; THE LIST IS EMPTY, and that is the state to keep it in. Every
+  ;; disagreement now fails the run, because every cause that once
+  ;; explained one has had its gap closed:
   ;;
-  ;; TWO CAUSES WERE REMOVED RATHER THAN LEFT AS DEAD BRANCHES, and that is
-  ;; the point of this list rather than a tidy-up. `inline` said the
-  ;; engine's cascade `collects sheets and never the style ATTRIBUTE`,
-  ;; which stopped being true at D569 and again at D610; `medium` said the
-  ;; harness sets `mc-screen` where the engine sets `mc-print`, which
-  ;; stopped being true at D613. A classifier for a gap that has been
-  ;; CLOSED does not merely go unused -- it stands ready to EXPLAIN AWAY
-  ;; the regression, and an explained disagreement does not fail the run.
-  ;; A cause goes the moment its gap does.
+  ;;   inline    the engine's cascade `collects sheets and never the style
+  ;;             ATTRIBUTE` -- untrue since D569, and again since D610.
+  ;;   medium    the harness sets `mc-screen` where the engine sets
+  ;;             `mc-print` -- untrue since D613, which found that the
+  ;;             harness had no business having a medium of its own.
+  ;;   context   a corpus sheet could name an encapsulation context that no
+  ;;             embedder API could place it in. D616 gave the engine the
+  ;;             path that DOES produce one -- a `<style>` in a shadow tree
+  ;;             -- and the row that asked through the other channel is a
+  ;;             law now, in `kin/cascadetest.kin`, where what it needs is
+  ;;             `cc-rank`'s five arguments and nothing else (D599, D617).
+  ;;
+  ;; A CLASSIFIER FOR A GAP THAT HAS BEEN CLOSED DOES NOT MERELY GO UNUSED
+  ;; -- it stands ready to EXPLAIN AWAY the regression, and an explained
+  ;; disagreement does not fail the run. A cause goes the moment its gap
+  ;; does, and a cause that can never close is an excused failure rather
+  ;; than a classification. D614.
   (let [cs (vec (:cases corpus))
         ;;   notation  the corpus records a HARNESS spelling and not an
         ;;             engine answer. `kin/scripts/computed.go` prints
@@ -216,7 +219,6 @@
                    (let [c (first (filter #(= nm (:name %)) cs))]
                      (cond
                        (str/starts-with? (str want) "?") "notation"
-                       (some #(not= 0 (or (:ctx %) 0)) (:sheets c)) "context"
                        :else "unexplained")))
         bad (for [r results
                   p (:props r)

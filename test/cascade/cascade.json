@@ -287,28 +287,6 @@
    "vh": 38400
   },
   {
-   "name": "an important inner context wins",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
-   "sheets": [
-    {
-     "css": "p { color: blue !important }",
-     "origin": "author",
-     "ctx": 1
-    },
-    {
-     "css": "p { color: red !important }",
-     "origin": "author",
-     "ctx": 0
-    }
-   ],
-   "on": "p",
-   "want": {
-    "color": "blue"
-   },
-   "vw": 51200,
-   "vh": 38400
-  },
-  {
    "name": "a selector list takes the matching member's specificity",
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [

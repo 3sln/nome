@@ -1,0 +1,145 @@
+;; The cascade's SORT KEY, as laws -- CSS Cascade 5 §6.
+;;
+;; WHY THESE ARE LAWS AND NOT CORPUS ROWS, which is D599's test asked about
+;; the cascade rather than about a driver stage: what a rule here NEEDS is
+;; `cc-rank`'s five arguments, and nothing else. A corpus row that states an
+;; encapsulation context states it to a HARNESS -- no document can be written
+;; that makes an embedder put a stylesheet in a context, because a shadow
+;; sheet comes from a shadow ROOT and the depth is then the document's to
+;; compute (D616). So a row asserting the context ordering could be answered
+;; by `bb cascade` and by nothing else, and `bb driverdocs` reported it as a
+;; permanent classified disagreement -- an excused failure, which is the
+;; thing D614 says a gate should not accumulate.
+;;
+;; A RANK IS ONE NUMBER WITH FOUR THINGS IN IT and the laws are about the
+;; ORDER it imposes, not about the number: every one of them compares two
+;; ranks and none of them asserts what a rank IS. That is deliberate. The
+;; packing is arithmetic `cc-rank` may change -- a wider layer span, another
+;; term below the layer -- and a law that named a multiplier would have to
+;; change with it while saying nothing more.
+;;
+;; IMPORTANCE HANDS THE DECISION TO WHOEVER IS FURTHER FROM THE ELEMENT'S OWN
+;; AUTHOR. That one sentence is what the context and the layer both turn on,
+;; in OPPOSITE directions along their own axes, and the four laws below that
+;; look like a contradiction are that sentence four times.
+(ns nome.cascadetest
+  (:require [nome.lang :refer [I32]]
+            [nome.test :refer [deftest assert-eq assert-that]]
+            [nome.cascade :refer [cc-rank cc-rank-layer cc-rank-above
+                                  cc-layer-span or-ua or-user or-author]]
+            [nome.layers :refer [ly-unlayered]]
+            [kin.lang :refer [defn return comment > < ==]]))
+
+;; THE UNLAYERED SLOT IS THE DEFAULT EVERY LAW BUT THE LAYER ONES USE, so it
+;; is named once. A declaration outside every `@layer` is in it.
+(defn ^I32 u [] (return (ly-unlayered)))
+
+(deftest test-the-outer-context-wins-a-normal-declaration
+  (assert-that (> (cc-rank (or-author) 0 0 0 (u))
+                  (cc-rank (or-author) 0 1 0 (u)))
+               "a document rule beats a component's own")
+  (assert-that (> (cc-rank (or-author) 0 1 0 (u))
+                  (cc-rank (or-author) 0 2 0 (u)))
+               "and one tree out beats one tree further in")
+  (assert-that (> (cc-rank (or-author) 0 0 0 (u))
+                  (cc-rank (or-author) 0 7 0 (u)))
+               "however deep the inner one is"))
+
+(deftest test-the-inner-context-wins-an-important-one
+  (assert-that (> (cc-rank (or-author) 1 1 0 (u))
+                  (cc-rank (or-author) 1 0 0 (u)))
+               "an important component rule beats an important document one")
+  (assert-that (> (cc-rank (or-author) 1 2 0 (u))
+                  (cc-rank (or-author) 1 1 0 (u)))
+               "and deeper still beats it")
+  (assert-that (> (cc-rank (or-author) 1 7 0 (u))
+                  (cc-rank (or-author) 1 0 0 (u)))
+               "however deep the inner one is"))
+
+(deftest test-the-style-attribute-is-less-significant-than-the-context
+  (comment "THE ORDER THE SPEC LISTS AND NOT THE ORDER A READER GUESSES: an")
+  (comment "inline style loses to an important rule from an inner tree,")
+  (comment "because the context is decided first and the attribute only")
+  (comment "breaks a tie inside one.")
+  (assert-that (> (cc-rank (or-author) 1 1 0 (u))
+                  (cc-rank (or-author) 1 0 1 (u)))
+               "an important inner rule beats an important inline style")
+  (assert-that (> (cc-rank (or-author) 1 0 1 (u))
+                  (cc-rank (or-author) 1 0 0 (u)))
+               "and the attribute still wins inside one context"))
+
+(deftest test-the-layer-flips-the-other-way
+  (comment "NORMALLY THE LATER LAYER WINS AND THE OUTER CONTEXT WINS; when it")
+  (comment "is important, the EARLIER layer wins and the INNER context wins.")
+  (comment "Both are the same rule pointing opposite ways along their own")
+  (comment "axes, which is why these two laws look like a contradiction and")
+  (comment "are not.")
+  (assert-that (> (cc-rank (or-author) 0 0 0 5)
+                  (cc-rank (or-author) 0 0 0 3))
+               "a later layer wins a normal declaration")
+  (assert-that (> (cc-rank (or-author) 1 0 0 3)
+                  (cc-rank (or-author) 1 0 0 5))
+               "and an earlier layer wins an important one"))
+
+(deftest test-the-layer-is-less-significant-than-the-context
+  (assert-that (> (cc-rank (or-author) 0 0 0 0)
+                  (cc-rank (or-author) 0 1 0 1023))
+               "the outer context wins whatever layer the inner one is in")
+  (assert-that (> (cc-rank (or-author) 1 1 0 1023)
+                  (cc-rank (or-author) 1 0 0 0))
+               "and so does the inner one when it is important"))
+
+(deftest test-the-origin-outranks-everything-below-it
+  (assert-that (> (cc-rank (or-user) 1 0 0 (u))
+                  (cc-rank (or-author) 1 7 1 (u)))
+               "an important user rule beats any important author rule")
+  (assert-that (> (cc-rank (or-author) 0 7 0 (u))
+                  (cc-rank (or-ua) 0 0 1 (u)))
+               "and a normal author rule beats a normal UA one")
+  (assert-that (> (cc-rank (or-author) 1 0 0 (u))
+                  (cc-rank (or-author) 0 7 1 (u)))
+               "importance outranks the context within an origin"))
+
+(deftest test-a-depth-out-of-range-saturates
+  (comment "A DEPTH IS CLAMPED RATHER THAN WRAPPED, which matters because the")
+  (comment "term is packed into a field: a tree deeper than the field can")
+  (comment "hold must keep LOSING to the document normally and keep BEATING")
+  (comment "it when important, not wrap around into the other answer.")
+  (assert-eq (cc-rank (or-author) 1 1000000 0 (u))
+             (cc-rank (or-author) 1 2000000 0 (u))
+             "two depths past the bound rank the same")
+  (assert-eq (cc-rank (or-author) 0 0 0 (u))
+             (cc-rank (or-author) 0 -1 0 (u))
+             "and a negative depth is the document's")
+  (assert-that (> (cc-rank (or-author) 1 1000000 0 (u))
+                  (cc-rank (or-author) 1 0 0 (u)))
+               "a saturated depth still beats the document when important")
+  (assert-that (> (cc-rank (or-author) 0 0 0 (u))
+                  (cc-rank (or-author) 0 1000000 0 (u)))
+               "and still loses to it when it is not"))
+
+(deftest test-a-layer-out-of-range-saturates-into-unlayered
+  (assert-eq (cc-rank (or-author) 0 0 0 -1)
+             (cc-rank (or-author) 0 0 0 (u))
+             "a negative layer is the unlayered slot")
+  (assert-eq (cc-rank (or-author) 0 0 0 999999)
+             (cc-rank (or-author) 0 0 0 (u))
+             "and so is one past the last"))
+
+(deftest test-the-unpacking-is-the-packing-read-back
+  (comment "THE ARITHMETIC THAT PUTS THEM THERE SHOULD BE THE ARITHMETIC")
+  (comment "THAT TAKES THEM OUT, which is what `cc-rank-layer` and")
+  (comment "`cc-rank-above` are for -- and this is the law that would catch")
+  (comment "the two drifting a multiplier apart.")
+  (assert-eq (cc-rank-layer (cc-rank (or-author) 0 0 0 5)) 5
+             "the layer comes back out of a normal rank")
+  (assert-eq (cc-rank-layer (cc-rank (or-author) 0 3 1 7)) 7
+             "whatever else is packed beside it")
+  (assert-that (== (cc-rank-above (cc-rank (or-author) 0 3 1 7))
+                   (cc-rank-above (cc-rank (or-author) 0 3 1 2)))
+               "two layers of the same thing share everything above")
+  (assert-that (< (cc-rank-above (cc-rank (or-author) 0 1 0 (u)))
+                  (cc-rank-above (cc-rank (or-author) 0 0 0 (u))))
+               "and two different contexts do not")
+  (assert-that (> (cc-layer-span) (ly-unlayered))
+               "the layer span holds every slot a layer can have"))
