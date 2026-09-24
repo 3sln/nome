@@ -23,6 +23,8 @@
           :task (apply shell "kin/scripts/driver" *command-line-args*)}
   drivercascade {:doc "The cascade corpus through the driver, in two languages"
                  :task (apply shell "kin/scripts/drivercascade" *command-line-args*)}
+  driverurls {:doc "The URL corpus through the driver, in two languages"
+              :task (apply shell "kin/scripts/driverurls" *command-line-args*)}
 
   drift {:doc "Is the committed generated code what the sources say?"
          :task (shell "kin/scripts/drift")}

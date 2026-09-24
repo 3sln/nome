@@ -87,6 +87,23 @@
 ;; rather than holding them. A bundle that inlined an image per place would
 ;; hand each place its own copy and quietly undo the rule.
 (defn ^:pub ^I32 sc-imageat [] (return 15))
+;; A CORPUS ROW'S INPUTS, and the driver's ANSWER to one. These two are not
+;; part of a `Document` and travel in the bundle FORMAT rather than in a
+;; bundle: `kin/scripts/driver --stage=rows` reads a stream of `sc-case`
+;; sections and writes a stream of `sc-answer` ones, and the reason they are
+;; sections at all is that `bn-load` is then the reader -- written once, in
+;; kin, for four languages, instead of once per arm per corpus.
+;;
+;; A CASE IS `nfields` THEN `len bytes...` PER FIELD, and an answer is
+;; whatever its kind says followed by the same shape. The LAYOUT per corpus is
+;; the driver's and is documented there; what is fixed here is that a row is
+;; ONE SECTION, so the stream is walkable without knowing the corpus.
+;;
+;; NOTHING IS FORMATTED IN EITHER DIRECTION -- a port number travels as an
+;; integer and the script that wrote the case is the thing that turns it back
+;; into `":8080"`. That is the whole reason a second arm costs `cmp`.
+(defn ^:pub ^I32 sc-case [] (return 16))
+(defn ^:pub ^I32 sc-answer [] (return 17))
 
 ;; ------------------------------------------------------------- writing
 

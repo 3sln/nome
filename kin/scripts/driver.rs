@@ -25,6 +25,7 @@ struct Opts {
     sheets: Vec<(String, String)>,
     calls: bool,
     input: String,
+    kind: String,
 }
 
 fn die(msg: &str) -> ! {
@@ -45,6 +46,7 @@ fn parse_args() -> Opts {
         sheets: Vec::new(),
         calls: false,
         input: String::new(),
+        kind: String::new(),
     };
     for a in std::env::args().skip(1) {
         if let Some(v) = a.strip_prefix("--stage=") {
@@ -65,6 +67,8 @@ fn parse_args() -> Opts {
             o.on = v.to_string();
         } else if let Some(v) = a.strip_prefix("--prop=") {
             o.props.push(v.to_string());
+        } else if let Some(v) = a.strip_prefix("--kind=") {
+            o.kind = v.to_string();
         } else if let Some(v) = a.strip_prefix("--sheet=") {
             match v.find('=') {
                 Some(i) => o.sheets.push((v[..i].to_string(), v[i + 1..].to_string())),
@@ -76,7 +80,9 @@ fn parse_args() -> Opts {
             o.input = a;
         }
     }
-    if o.input.is_empty() {
+    // `--stage=rows` READS ITS CORPUS FROM STDIN and has no document, which
+    // is the one stage that is not about a `Document` at all.
+    if o.input.is_empty() && o.stage != "rows" {
         die("no input document");
     }
     o
@@ -297,6 +303,10 @@ fn header_of(text: &str) -> usize {
 
 fn main() {
     let o = parse_args();
+    if o.stage == "rows" {
+        rows(&o.kind);
+        return;
+    }
     let src = match std::fs::read_to_string(&o.input) {
         Ok(s) => s,
         Err(e) => die(&format!("{}", e)),
@@ -412,4 +422,183 @@ fn main() {
         _ => die(&format!("unknown stage {}", o.stage)),
     }
     print!("{}", sb);
+}
+
+// ----------------------------------------------------------------- the rows
+//
+// A ROW CORPUS IS NOT A DOCUMENT, and that is why it gets its own stage. The
+// Go half's comment is the argument; this is the same code with Rust's
+// spelling, and the stream walker under both is `nome.bundle`, which is kin.
+
+/// The `nth` field of a case section: `nfields` then `len bytes…` per field.
+/// `None` for a field the row does not have, which is a real answer — a URL
+/// row with no base has one field and not two.
+fn case_field(c: &mut port::Cells, nth: i32) -> Option<String> {
+    let n = port::cells_at(c, 0);
+    if nth >= n {
+        return None;
+    }
+    let mut i = 1;
+    for f in 0..n {
+        let span = port::cells_at(c, i);
+        if f == nth {
+            let mut b: Vec<u8> = Vec::new();
+            for j in 0..span {
+                b.push(port::cells_at(c, i + 1 + j) as u8);
+            }
+            return Some(String::from_utf8_lossy(&b).to_string());
+        }
+        i += 1 + span;
+    }
+    None
+}
+
+fn push_text(c: &mut port::Cells, s: &str) {
+    let b = s.as_bytes();
+    port::cells_push(c, b.len() as i32);
+    for by in b {
+        port::cells_push(c, *by as i32);
+    }
+}
+
+fn rows(kind: &str) {
+    use std::io::Read;
+    let mut text = String::new();
+    if std::io::stdin().read_to_string(&mut text).is_err() {
+        die("stdin is not text");
+    }
+    let mut sb = String::new();
+    let mut r#in = cells_of(&text);
+    let n = nome::bundle::bn_count(&mut r#in, nome::bundle::sc_case());
+    if n < 0 {
+        die("stdin is not a bundle");
+    }
+    nome::bundle::bn_begin(&mut sb, n);
+    for i in 0..n {
+        let mut c = load_section(&mut r#in, nome::bundle::sc_case(), i);
+        let mut out = port::Cells::new();
+        match kind {
+            "urls" => url_row(&mut out, &mut c),
+            _ => die(&format!("unknown --kind {}", kind)),
+        }
+        nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(), &mut out);
+    }
+    print!("{}", sb);
+}
+
+/// One row of WPT's `urltestdata.json`. The Go half documents the layout:
+///
+///     valid idna port n (len bytes…)×n
+///
+/// with `n` 8 on success and 0 otherwise, and `valid` -1 for a base that did
+/// not parse. Every derived spelling — the colon after a protocol, the
+/// `:port`, the `?`, the `#` — is the script's.
+/// One parse's working state: the text every component points into, the
+/// records, and the scratch the host parsers use — including the five UTS #46
+/// arenas `domain to ASCII` needs and kin cannot allocate for itself.
+struct UrlArena {
+    o: port::Cells,
+    recs: port::Cells,
+    tmp: port::Cells,
+    inp: port::Cells,
+    i1: port::Cells,
+    i2: port::Cells,
+    i3: port::Cells,
+    i4: port::Cells,
+    i5: port::Cells,
+}
+
+impl UrlArena {
+    fn new() -> UrlArena {
+        UrlArena {
+            o: port::Cells::new(), recs: port::Cells::new(),
+            tmp: port::Cells::new(), inp: port::Cells::new(),
+            i1: port::Cells::new(), i2: port::Cells::new(),
+            i3: port::Cells::new(), i4: port::Cells::new(),
+            i5: port::Cells::new(),
+        }
+    }
+
+    fn parse(&mut self, src: &str, base: i32) -> i32 {
+        let at = port::cells_len(&mut self.inp);
+        let b = src.as_bytes();
+        let k = nome::url::clean(&mut self.inp, b, 0, b.len() as i32);
+        nome::url::parse(&mut self.o, &mut self.recs, &mut self.tmp,
+                         &mut self.inp, at, at + k, base,
+                         &mut self.i1, &mut self.i2, &mut self.i3,
+                         &mut self.i4, &mut self.i5)
+    }
+
+    fn field(&mut self, r: i32, f: i32) -> i32 {
+        nome::url::field(&mut self.recs, r, f)
+    }
+
+    fn text(&mut self, r: i32, at_f: i32, span_f: i32) -> String {
+        let at = self.field(r, at_f);
+        let span = self.field(r, span_f);
+        if span <= 0 {
+            return String::new();
+        }
+        let mut b: Vec<u8> = Vec::new();
+        for i in at..at + span {
+            b.push(port::cells_at(&mut self.o, i) as u8);
+        }
+        String::from_utf8_lossy(&b).to_string()
+    }
+}
+
+fn url_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let mut a = UrlArena::new();
+    let u = &mut a;
+    let input = case_field(c, 0).unwrap_or_default();
+    let base = match case_field(c, 1) {
+        Some(s) => {
+            let b = u.parse(&s, -1);
+            if u.field(b, nome::url::uf_valid()) == 0 {
+                // A BASE THAT DOES NOT PARSE MAKES THE ROW UNTESTABLE, and
+                // the corpus has none. Its own state rather than folded into
+                // "invalid", so the day one appears the script names the row.
+                port::cells_push(out, -1);
+                port::cells_push(out, 0);
+                port::cells_push(out, -1);
+                port::cells_push(out, 0);
+                return;
+            }
+            b
+        }
+        None => -1,
+    };
+    let got = u.parse(&input, base);
+    if u.field(got, nome::url::uf_valid()) != 1 {
+        port::cells_push(out, 0);
+        let idna = u.field(got, nome::url::uf_reason()) == nome::url::rs_idna();
+        port::cells_push(out, if idna { 1 } else { 0 });
+        port::cells_push(out, -1);
+        port::cells_push(out, 0);
+        return;
+    }
+    let mut sink = port::Cells::new();
+    nome::url::serialize(&mut sink, &mut u.o, &mut u.recs, got);
+    let mut href: Vec<u8> = Vec::new();
+    for i in 0..port::cells_len(&mut sink) {
+        href.push(port::cells_at(&mut sink, i) as u8);
+    }
+    port::cells_push(out, 1);
+    port::cells_push(out, 0);
+    port::cells_push(out, u.field(got, nome::url::uf_port()));
+    port::cells_push(out, 8);
+    let parts = [
+        (nome::url::uf_scheme_at(), nome::url::uf_scheme_span()),
+        (nome::url::uf_user_at(), nome::url::uf_user_span()),
+        (nome::url::uf_pass_at(), nome::url::uf_pass_span()),
+        (nome::url::uf_host_at(), nome::url::uf_host_span()),
+        (nome::url::uf_path_at(), nome::url::uf_path_span()),
+        (nome::url::uf_query_at(), nome::url::uf_query_span()),
+        (nome::url::uf_frag_at(), nome::url::uf_frag_span()),
+    ];
+    for (a, b) in parts {
+        let t = u.text(got, a, b);
+        push_text(out, &t);
+    }
+    push_text(out, &String::from_utf8_lossy(&href));
 }

@@ -80,6 +80,14 @@ func ScImageat() int32 {
 	return 15
 }
 
+func ScCase() int32 {
+	return 16
+}
+
+func ScAnswer() int32 {
+	return 17
+}
+
 func BnBegin(s *strings.Builder, sections int32) int32 {
 	// The header. The section count is written even though a reader
 	// could count them, because a reader that knows how many can say

@@ -1,0 +1,223 @@
+#!/usr/bin/env bb
+;; Can the ROW DRIVER answer `bb urls`' corpus, in two languages, on one
+;; corpus walk?
+;;
+;;     kin/scripts/driverurls              build (or hit the cache), run both
+;;     kin/scripts/driverurls go           the Go arm alone (the fast loop)
+;;     kin/scripts/driverurls '' -v        and the first few failures
+;;
+;; STAGE 2 OF `docs/testing-architecture.md` §6, and the first row gate to
+;; move. `kin/scripts/urls.go` is 241 lines of Go that allocates nine arenas,
+;; parses a base, reads ten components off a record, concatenates a colon and
+;; a `?` and a `#`, compares ten strings and prints a percentage -- and every
+;; one of those lines is Go, which is the whole reason that gate runs in one
+;; language. Here the ENGINE is the driver and the ASSERTIONS are this file,
+;; and because the driver writes only integers the second arm costs `cmp`.
+;;
+;; THREE CLAIMS, REPORTED SEPARATELY, the same three `drivercascade` makes:
+;;   1. how many of the corpus's rows are answered as the corpus says -- and
+;;      `bb urls` is NOT a gate yet on P2.6e's terms, so this is a number that
+;;      is here to not fall;
+;;   2. whether the two arms agree BYTE FOR BYTE, which needs no expectation
+;;      at all and is the claim this shape exists to make cheap;
+;;   3. what it cost.
+;;
+;; ONE PROCESS PER ARM FOR THE WHOLE CORPUS, not one per row. 893 rows through
+;; `drivercascade`'s one-process-per-case shape would be 893 spawns at 15ms;
+;; a row corpus has no reason to spawn at all, since a row is a section and a
+;; corpus is a stream of them.
+(require '[babashka.fs :as fs]
+         '[cheshire.core :as json]
+         '[clojure.java.shell :as sh]
+         '[clojure.string :as str])
+
+(def repo (str (fs/parent (fs/parent (fs/parent (fs/real-path *file*))))))
+(defn now [] (System/currentTimeMillis))
+
+(def argv *command-line-args*)
+(def arms (if (= "go" (first argv)) ["go"] ["go" "rust"]))
+(def verbose (some #{"-v"} argv))
+
+;; ------------------------------------------------------------- the binaries
+
+(def build-dir
+  (let [t0 (now)
+        r (sh/sh "kin/scripts/driver" "build" :dir repo)
+        line (last (remove str/blank? (str/split-lines (:out r))))
+        d (last (str/split (str/trim (str line)) #"\s+"))]
+    (when-not (zero? (:exit r))
+      (println "  FAIL the driver would not build")
+      (print (:out r)) (print (:err r))
+      (System/exit 1))
+    (println (format "  .. driver ready in %.1fs (%s)"
+                     (/ (- (now) t0) 1000.0)
+                     (if (str/includes? (str line) "cached") "cached" "built")))
+    d))
+
+(def bins (into {} (for [a arms
+                         :let [p (str build-dir "/driver-" a)]
+                         :when (fs/exists? p)]
+                     [a p])))
+(when (empty? bins)
+  (println "  FAIL no driver binary in" build-dir)
+  (System/exit 1))
+
+;; --------------------------------------------------------------- the corpus
+;;
+;; WPT's `url/resources/urltestdata.json`, vendored verbatim. A bare string in
+;; it is a COMMENT and not a row, which is what `map?` filters. A row's `base`
+;; is a string or null, and null is a row with one field rather than two --
+;; the absence is the input, not a missing value to fill in.
+
+(def corpus
+  (vec (filter map? (json/parse-string
+                     (slurp (str repo "/test/url/urltestdata.json")) true))))
+
+;; ------------------------------------------------------- writing the cases
+
+(defn bytes-of [s] (map int (.getBytes (str s) "UTF-8")))
+
+(defn case-cells [r]
+  (let [fields (if (string? (:base r)) [(:input r) (:base r)] [(:input r)])]
+    (concat [(count fields)]
+            (mapcat (fn [f] (let [b (bytes-of f)] (cons (count b) b))) fields))))
+
+(def cases-text
+  (let [secs (map case-cells corpus)]
+    (str/join " " (concat [7699109 1 (count secs)]
+                          (mapcat (fn [c] (concat [16 (count c)] c)) secs)))))
+
+;; ------------------------------------------------------ reading the answers
+
+(defn sections [text]
+  (let [v (mapv parse-long (str/split (str/trim text) #"\s+"))]
+    (when (and (>= (count v) 3) (= 7699109 (nth v 0)) (= 1 (nth v 1)))
+      (loop [i 3 out []]
+        (if (>= i (count v))
+          out
+          (let [n (nth v (inc i))]
+            (recur (+ i 2 n) (conj out (subvec v (+ i 2) (+ i 2 n))))))))))
+
+(defn texts
+  "The `n (len bytes…)×n` tail of an answer, as strings."
+  [cells at]
+  (let [n (nth cells at)]
+    (loop [i (inc at) k 0 out []]
+      (if (= k n)
+        out
+        (let [len (nth cells i)]
+          (recur (+ i 1 len) (inc k)
+                 (conj out (String. (byte-array (map unchecked-byte
+                                                     (subvec cells (inc i) (+ i 1 len))))
+                                    "UTF-8"))))))))
+
+;; THE DERIVED SPELLINGS ARE HERE, which is the split the driver exists for:
+;; a colon after a protocol, a `:port` inside a host, a `?` before a query and
+;; a `#` before a fragment are string concatenation, and they are the same
+;; three lines in four languages. The driver answers the components.
+(defn answer [cells]
+  (let [valid (nth cells 0)
+        idna (nth cells 1)
+        port (nth cells 2)]
+    (cond
+      (= valid -1) {:state :base-refused}
+      (= valid 0) {:state (if (= idna 1) :idna :refused)}
+      :else
+      (let [[scheme user pass host path query frag href] (texts cells 3)
+            pnum (if (neg? port) "" (str port))]
+        {:state :ok
+         :protocol (str scheme ":")
+         :username user
+         :password pass
+         :host (if (str/blank? pnum) host (str host ":" pnum))
+         :hostname host
+         :port pnum
+         :pathname path
+         :search (if (str/blank? query) "" (str "?" query))
+         :hash (if (str/blank? frag) "" (str "#" frag))
+         :href href}))))
+
+;; ----------------------------------------------------------------- the run
+
+(def t0 (now))
+(def outs (into {} (for [[a bin] bins]
+                     (let [r (sh/sh bin "--stage=rows" "--kind=urls"
+                                    :in cases-text :dir repo)]
+                       (when-not (zero? (:exit r))
+                         (println "  FAIL" a "driver refused the corpus")
+                         (print (:err r))
+                         (System/exit 1))
+                       [a (:out r)]))))
+(def elapsed (/ (- (now) t0) 1000.0))
+
+(def answers (mapv answer (sections (get outs "go"))))
+(when (not= (count answers) (count corpus))
+  (println (format "  FAIL the driver answered %d rows for %d cases"
+                   (count answers) (count corpus)))
+  (System/exit 1))
+
+(def names ["protocol" "username" "password" "host" "hostname" "port"
+            "pathname" "search" "hash" "href"])
+
+(defn score [r a]
+  (cond
+    (= :base-refused (:state a)) [:base-refused nil nil]
+    (:failure r) (if (#{:refused :idna} (:state a))
+                   [:pass nil nil]
+                   [:should-refuse (:href a) "failure"])
+    (= :idna (:state a)) [:idna nil nil]
+    (= :refused (:state a)) [:refused "refused" (:href r)]
+    :else
+    (let [bad (first (remove nil?
+                             (for [k names]
+                               (let [mine (get a (keyword k))
+                                     theirs (or (get r (keyword k)) "")]
+                                 (when (not= mine theirs) [k mine theirs])))))]
+      (if bad [(first bad) (second bad) (nth bad 2)] [:pass nil nil]))))
+
+(def scored (mapv score corpus answers))
+(def pass (count (filter #(= :pass (first %)) scored)))
+(def idna (count (filter #(= :idna (first %)) scored)))
+(def buckets (->> scored (remove #(#{:pass :idna} (first %)))
+                  (map (comp name first)) frequencies
+                  (sort-by (comp - val))))
+(def total (- (count scored) idna))
+
+(println)
+(println (format "  corpus      %d rows, %d testable (%d need IDNA)"
+                 (count corpus) total idna))
+(println (format "  urls        %d of %d (%.1f%%)" pass total
+                 (* 100.0 (/ (double pass) total))))
+(if (< (count bins) 2)
+  (println (format "  arms        %s (one arm, no byte comparison)"
+                   (str/join " " (keys bins))))
+  (println (format "  arms        %s%s" (str/join " " (keys bins))
+                   (if (apply = (vals outs))
+                     "  IDENTICAL byte for byte"
+                     "  DIFFER"))))
+;; MILLISECONDS, BECAUSE THE ANSWER IS SMALL ENOUGH TO READ AS ZERO.
+;; 893 rows is 20ms per arm -- the corpus is one process, not one per row --
+;; and `%.1fs` printed `0.0s`, which reads as a broken clock rather than as
+;; the measurement it is.
+(println (format "  cost        %dms for %d rows over %d arm(s)"
+                 (long (* 1000 elapsed)) (count corpus) (count bins)))
+(when (seq buckets)
+  (println)
+  (doseq [[k v] buckets] (println (format "    %-18s %d" k v))))
+(when verbose
+  (println)
+  (doseq [[r [what mine theirs]] (map vector corpus scored)
+          :when (not (#{:pass :idna} what))
+          :let [_ nil]]
+    (println (format "    %-18s %s  base %s" (name what)
+                     (pr-str (:input r)) (pr-str (:base r))))
+    (println (format "      want %s" (pr-str theirs)))
+    (println (format "      got  %s" (pr-str mine)))))
+
+;; THE BYTE COMPARISON IS THE ASSERTION and the percentage is not, on P2.6e's
+;; terms: a corpus becomes a gate once it is green. Two arms disagreeing is a
+;; difference in nome and fails now.
+(when (and (= 2 (count bins)) (not (apply = (vals outs))))
+  (println)
+  (println "  FAIL the two arms answered different bytes")
+  (System/exit 1))

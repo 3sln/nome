@@ -58,6 +58,12 @@ public static class Bundle {
     public static int ScImageat() {
         return 15;
     }
+    public static int ScCase() {
+        return 16;
+    }
+    public static int ScAnswer() {
+        return 17;
+    }
     public static int BnBegin(System.Text.StringBuilder s, int sections) {
         // The header. The section count is written even though a reader
         // could count them, because a reader that knows how many can say

@@ -42,6 +42,7 @@ import (
 	"nome/resources"
 	"nome/sheet"
 	"nome/srcset"
+	"nome/url"
 )
 
 type opts struct {
@@ -55,6 +56,7 @@ type opts struct {
 	sheets [][2]string // origin, path
 	calls  bool
 	input  string
+	kind   string
 }
 
 func die(msg string) {
@@ -84,6 +86,8 @@ func parseArgs(argv []string) opts {
 			o.on = a[5:]
 		case strings.HasPrefix(a, "--prop="):
 			o.props = append(o.props, a[7:])
+		case strings.HasPrefix(a, "--kind="):
+			o.kind = a[7:]
 		case strings.HasPrefix(a, "--sheet="):
 			// --sheet=<origin>=<path>
 			rest := a[8:]
@@ -98,7 +102,9 @@ func parseArgs(argv []string) opts {
 			o.input = a
 		}
 	}
-	if o.input == "" {
+	// `--stage=rows` READS ITS CORPUS FROM STDIN and has no document, which
+	// is the one stage that is not about a `Document` at all.
+	if o.input == "" && o.stage != "rows" {
 		die("no input document")
 	}
 	return o
@@ -303,6 +309,10 @@ func winner(style *port.Cells, el, row int32) (int32, int32) {
 
 func main() {
 	o := parseArgs(os.Args[1:])
+	if o.stage == "rows" {
+		rows(o.kind)
+		return
+	}
 	src, err := os.ReadFile(o.input)
 	if err != nil {
 		die(err.Error())
@@ -438,4 +448,183 @@ func fields3(text string) string {
 		}
 	}
 	return text[:n]
+}
+
+// ----------------------------------------------------------------- the rows
+//
+// A ROW CORPUS IS NOT A DOCUMENT, and that is why it gets its own stage. 93
+// of the 139 gates are shaped like this -- an input, an expectation, and no
+// HTML anywhere -- and they need only the `Port`, which all four targets
+// have. So this is where four-arm coverage is cheapest, and it is Stage 2 of
+// `docs/testing-architecture.md` §6.
+//
+// THE CORPUS ARRIVES AS A BUNDLE ON STDIN and the answers leave as one on
+// stdout, both in `nome.bundle`'s format. That is what keeps the reader from
+// being written once per arm per corpus: `bn-load` is kin, so the stream
+// walker is the same code in four languages, and the only host-written part
+// here is `cellsOf`, which the other stages already needed.
+//
+// NOTHING IS PARSED AND NOTHING IS FORMATTED. The bb script owns the JSON and
+// owns the report; a port number travels as an integer and the script is what
+// turns it back into `":8080"`. The moment the driver formatted one number it
+// would be a second program to keep in step with the other arm, which is the
+// whole argument (see the file header).
+
+// caseField is the `nth` field of a case section: `nfields` then `len bytes…`
+// per field, which is the shape `bundle`'s `sc-case` comment fixes. Answers
+// "" for a field the row does not have, which is a real answer -- a URL row
+// with no base has one field and not two.
+func caseField(c *port.Cells, nth int32) (string, bool) {
+	n := port.CellsAt(c, 0)
+	if nth >= n {
+		return "", false
+	}
+	i := int32(1)
+	for f := int32(0); f < n; f++ {
+		span := port.CellsAt(c, i)
+		if f == nth {
+			var sb strings.Builder
+			for j := int32(0); j < span; j++ {
+				sb.WriteByte(byte(port.CellsAt(c, i+1+j)))
+			}
+			return sb.String(), true
+		}
+		i += 1 + span
+	}
+	return "", false
+}
+
+func pushText(c *port.Cells, s string) {
+	port.CellsPush(c, int32(len(s)))
+	for i := 0; i < len(s); i++ {
+		port.CellsPush(c, int32(s[i]))
+	}
+}
+
+func rows(kind string) {
+	var sb strings.Builder
+	in := cellsOf(readAll())
+	n := bundle.BnCount(in, bundle.ScCase())
+	if n < 0 {
+		die("stdin is not a bundle")
+	}
+	bundle.BnBegin(&sb, n)
+	for i := int32(0); i < n; i++ {
+		c := loadSection(in, bundle.ScCase(), i)
+		out := port.NewCells()
+		switch kind {
+		case "urls":
+			urlRow(out, c)
+		default:
+			die("unknown --kind " + kind)
+		}
+		bundle.BnSection(&sb, bundle.ScAnswer(), out)
+	}
+	fmt.Print(sb.String())
+}
+
+func readAll() string {
+	var sb strings.Builder
+	buf := make([]byte, 1<<16)
+	for {
+		k, err := os.Stdin.Read(buf)
+		if k > 0 {
+			sb.Write(buf[:k])
+		}
+		if err != nil {
+			break
+		}
+	}
+	return sb.String()
+}
+
+// urlRow answers one row of WPT's `urltestdata.json`.
+//
+// THE CASE IS `input` AND OPTIONALLY `base`; the answer is
+//
+//	valid idna port n (len bytes…)×n
+//
+// where `n` is 8 when the parse succeeded and 0 when it did not, and the
+// eight are scheme, username, password, hostname, path, query, fragment and
+// the serialized href. EVERY DERIVED SPELLING IS THE SCRIPT'S: the colon
+// after a protocol, the `:port` in a host, the `?` and the `#`. They are
+// string concatenation, they are the same three lines in four languages, and
+// a driver that did them would be a formatter.
+//
+// AND `idna` IS A FLAG RATHER THAN THE REASON CODE, so the script never
+// carries kin's enum: 30-odd rows of the corpus refuse at the one place IDNA
+// would be used, which `test/url/README.md` records as a known absence, and
+// asking whether the refusal WAS that is a question only the driver can put
+// to `url/rs-idna`. D563's division, one layer along.
+func urlRow(out, c *port.Cells) {
+	arena := [9]*port.Cells{}
+	for i := range arena {
+		arena[i] = port.NewCells()
+	}
+	o, recs, tmp, inp := arena[0], arena[1], arena[2], arena[3]
+	i1, i2, i3, i4, i5 := arena[4], arena[5], arena[6], arena[7], arena[8]
+	parse := func(src string, base int32) int32 {
+		at := int32(port.CellsLen(inp))
+		b := []byte(src)
+		k := url.Clean(inp, b, 0, int32(len(b)))
+		return url.Parse(o, recs, tmp, inp, at, at+k, base, i1, i2, i3, i4, i5)
+	}
+	text := func(r, atF, spanF int32) string {
+		at, span := url.Field(recs, r, atF), url.Field(recs, r, spanF)
+		if span <= 0 {
+			return ""
+		}
+		var b strings.Builder
+		for i := at; i < at+span; i++ {
+			b.WriteByte(byte(port.CellsAt(o, i)))
+		}
+		return b.String()
+	}
+
+	input, _ := caseField(c, 0)
+	base := int32(-1)
+	if s, ok := caseField(c, 1); ok {
+		base = parse(s, -1)
+		if url.Field(recs, base, url.UfValid()) == 0 {
+			// A BASE THAT DOES NOT PARSE MAKES THE ROW UNTESTABLE, and the
+			// corpus has none. Answered as its own state rather than folded
+			// into "invalid", so that the day one appears the script says
+			// which row and does not score it as a refusal.
+			port.CellsPush(out, -1)
+			port.CellsPush(out, 0)
+			port.CellsPush(out, -1)
+			port.CellsPush(out, 0)
+			return
+		}
+	}
+	got := parse(input, base)
+	if url.Field(recs, got, url.UfValid()) != 1 {
+		port.CellsPush(out, 0)
+		if url.Field(recs, got, url.UfReason()) == url.RsIdna() {
+			port.CellsPush(out, 1)
+		} else {
+			port.CellsPush(out, 0)
+		}
+		port.CellsPush(out, -1)
+		port.CellsPush(out, 0)
+		return
+	}
+	sink := port.NewCells()
+	url.Serialize(sink, o, recs, got)
+	var href strings.Builder
+	for i := int32(0); i < int32(port.CellsLen(sink)); i++ {
+		href.WriteByte(byte(port.CellsAt(sink, i)))
+	}
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, url.Field(recs, got, url.UfPort()))
+	port.CellsPush(out, 8)
+	pushText(out, text(got, url.UfSchemeAt(), url.UfSchemeSpan()))
+	pushText(out, text(got, url.UfUserAt(), url.UfUserSpan()))
+	pushText(out, text(got, url.UfPassAt(), url.UfPassSpan()))
+	pushText(out, text(got, url.UfHostAt(), url.UfHostSpan()))
+	pushText(out, text(got, url.UfPathAt(), url.UfPathSpan()))
+	pushText(out, text(got, url.UfQueryAt(), url.UfQuerySpan()))
+	pushText(out, text(got, url.UfFragAt(), url.UfFragSpan()))
+	pushText(out, href.String())
 }
