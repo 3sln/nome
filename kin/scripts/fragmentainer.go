@@ -141,6 +141,36 @@ func second(c caseRow, first, next int32) []box {
 	return append(out, box{start, int32(len(c.blocks)) - start, used})
 }
 
+// SPEC §2.2.1's projection state, derived TWICE and compared: once here from
+// the answer the corpus records, and once by `fg-state` from the arena
+// `fg-fill` wrote. The two say the same thing in opposite directions -- a
+// fragmentainer naming its blocks, and a block naming its fragmentainer --
+// which is what makes this a check and not a restatement.
+func stateOf(boxes []box, blocks int) []int32 {
+	out := make([]int32, blocks)
+	for i := range out {
+		out[i] = -1
+	}
+	for p, b := range boxes {
+		for k := b.start; k < b.start+b.blocks; k++ {
+			if k >= 0 && int(k) < blocks {
+				out[k] = int32(p)
+			}
+		}
+	}
+	return out
+}
+
+func fillArena(c caseRow, first, next int32) *port.Cells {
+	blocks, out := port.NewCells(), port.NewCells()
+	for _, b := range c.blocks {
+		port.CellsPush(blocks, b.height)
+		port.CellsPush(blocks, b.brk)
+	}
+	fragmentainer.FgFill(blocks, first, next, out)
+	return out
+}
+
 func fill(c caseRow, first, next int32) []box {
 	blocks, out := port.NewCells(), port.NewCells()
 	for _, b := range c.blocks {
@@ -194,6 +224,60 @@ func main() {
 				c.line, show(got), show(c.want)))
 		} else {
 			pass++
+		}
+
+		// SPEC §2.2.1'S STATE, over every case rather than a few: the loop
+		// compares `the page assignment of every fragment, in fragment
+		// order`, and this is that vector for the blocks this case flowed.
+		{
+			arena := fillArena(c, c.first, c.next)
+			st := port.NewCells()
+			n := fragmentainer.FgState(arena, int32(len(c.blocks)), st)
+			want := stateOf(got, len(c.blocks))
+			bad := ""
+			if int(n) != len(c.blocks) {
+				bad = fmt.Sprintf("the state is %d cells for %d blocks", n,
+					len(c.blocks))
+			}
+			for i := 0; bad == "" && i < len(want); i++ {
+				if v := port.CellsAt(st, int32(i)); v != want[i] {
+					bad = fmt.Sprintf("block %d landed in %d and the answer "+
+						"says %d", i, want[i], v)
+				}
+			}
+			// AND THE ARENA IS REUSED, which is what the projection loop
+			// does round to round and what a fresh one per call never
+			// exercises: the mutation that drops `cells-drop` stayed GREEN
+			// until this was here, because every other caller hands over an
+			// empty arena and cannot tell a reset from its absence.
+			if bad == "" {
+				m := fragmentainer.FgState(arena, int32(len(c.blocks)), st)
+				if int(m) != len(c.blocks) ||
+					int(port.CellsLen(st)) != len(c.blocks) {
+					bad = fmt.Sprintf("a second state into the same arena is "+
+						"%d cells of %d", port.CellsLen(st), len(c.blocks))
+				}
+				for i := 0; bad == "" && i < len(want); i++ {
+					if v := port.CellsAt(st, int32(i)); v != want[i] {
+						bad = fmt.Sprintf("the second state disagrees at "+
+							"block %d: %d, not %d", i, v, want[i])
+					}
+				}
+			}
+
+			// AND A BLOCK NOBODY TOOK ANSWERS -1, which no case in the
+			// corpus produces -- `fg-fill` places every block -- so it is
+			// asked of an index past the end, where the walk has to fall
+			// through rather than read off the arena.
+			if bad == "" && fragmentainer.FgPageOf(arena,
+				int32(len(c.blocks))) != -1 {
+				bad = "a block past the end was given a fragmentainer"
+			}
+			if bad != "" {
+				note(fmt.Sprintf("%s (line %d): %s", c.name, c.line, bad))
+			} else {
+				pass++
+			}
 		}
 
 		// the boxes partition the blocks, in order, and each holds what it

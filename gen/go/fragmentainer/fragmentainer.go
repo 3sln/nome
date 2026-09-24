@@ -193,6 +193,37 @@ func FgHeight(out *port.Cells, i int32) int32 {
 	return port.CellsAt(out, (i*3)+2)
 }
 
+func FgPageOf(out *port.Cells, block int32) int32 {
+	// Which fragmentainer a block landed in, or -1.
+	var n int32 = FgCount(out)
+	var i int32 = 0
+	for i < n {
+		if block >= FgStart(out, i) {
+			if block < (FgStart(out, i) + FgBlocks(out, i)) {
+				return i
+			}
+		}
+		i += 1
+	}
+	return -1
+}
+
+func FgState(out *port.Cells, blocks int32, state *port.Cells) int32 {
+	// SPEC §2.2.1's state: one cell per block, in BLOCK ORDER, holding
+	// the fragmentainer it landed in. The count is the caller's
+	// because `out` records what was PLACED and the loop compares a
+	// vector of fixed width -- a round that placed fewer blocks than
+	// the round before it must still answer the same number of cells,
+	// or `se-same` would be comparing two different questions.
+	var b int32 = 0
+	port.CellsDrop(state, 0)
+	for b < blocks {
+		port.CellsPush(state, FgPageOf(out, b))
+		b += 1
+	}
+	return blocks
+}
+
 func Probe(blocks *port.Cells, out *port.Cells) int32 {
 	// Through the identity gate: nine blocks of varying height with a
 	// forced break in the middle, flowed into every room from too

@@ -174,6 +174,35 @@ pub fn fg_blocks(out: &mut crate::port::Cells, i: i32) -> i32 {
 pub fn fg_height(out: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(out, (i * 3) + 2);
 }
+pub fn fg_page_of(out: &mut crate::port::Cells, block: i32) -> i32 {
+    // Which fragmentainer a block landed in, or -1.
+    let n: i32 = fg_count(out);
+    let mut i: i32 = 0;
+    while i < n {
+        if block >= fg_start(out, i) {
+            if block < (fg_start(out, i) + fg_blocks(out, i)) {
+                return i;
+            }
+        }
+        i += 1;
+    }
+    return -1;
+}
+pub fn fg_state(out: &mut crate::port::Cells, blocks: i32, mut state: &mut crate::port::Cells) -> i32 {
+    // SPEC §2.2.1's state: one cell per block, in BLOCK ORDER, holding
+    // the fragmentainer it landed in. The count is the caller's
+    // because `out` records what was PLACED and the loop compares a
+    // vector of fixed width -- a round that placed fewer blocks than
+    // the round before it must still answer the same number of cells,
+    // or `se-same` would be comparing two different questions.
+    let mut b: i32 = 0;
+    crate::port::cells_drop(state, 0);
+    while b < blocks {
+        crate::port::cells_push(state, fg_page_of(out, b));
+        b += 1;
+    }
+    return blocks;
+}
 pub fn probe(mut blocks: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: nine blocks of varying height with a
     // forced break in the middle, flowed into every room from too

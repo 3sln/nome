@@ -177,6 +177,35 @@ public final class Fragmentainer {
     public static int fgHeight(nome.Port.Cells out, int i) {
         return nome.Port.cellsAt(out, (i * 3) + 2);
     }
+    public static int fgPageOf(nome.Port.Cells out, int block) {
+        // Which fragmentainer a block landed in, or -1.
+        int n = fgCount(out);
+        int i = 0;
+        while (i < n) {
+            if (block >= fgStart(out, i)) {
+                if (block < (fgStart(out, i) + fgBlocks(out, i))) {
+                    return i;
+                }
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    public static int fgState(nome.Port.Cells out, int blocks, nome.Port.Cells state) {
+        // SPEC §2.2.1's state: one cell per block, in BLOCK ORDER, holding
+        // the fragmentainer it landed in. The count is the caller's
+        // because `out` records what was PLACED and the loop compares a
+        // vector of fixed width -- a round that placed fewer blocks than
+        // the round before it must still answer the same number of cells,
+        // or `se-same` would be comparing two different questions.
+        int b = 0;
+        nome.Port.cellsDrop(state, 0);
+        while (b < blocks) {
+            nome.Port.cellsPush(state, fgPageOf(out, b));
+            b += 1;
+        }
+        return blocks;
+    }
     public static int probe(nome.Port.Cells blocks, nome.Port.Cells out) {
         // Through the identity gate: nine blocks of varying height with a
         // forced break in the middle, flowed into every room from too

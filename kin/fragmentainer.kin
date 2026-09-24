@@ -197,6 +197,52 @@
 (defn ^:pub ^I32 fg-height [^Cells out ^I32 i]
   (return (cells-at out (+ (* i 3) 2))))
 
+;; ------------------------------------------------- SPEC §2.2.1's projection state
+;;
+;; THE STATE THE PROJECTION LOOP COMPARES, which SPEC §2.2.1 specifies as `the
+;; page assignment of every fragment, in fragment order`. `fg-fill` answers the
+;; other way round -- which blocks each fragmentainer took -- because that is
+;; what filling produces and what a caller measuring overflow wants. This is
+;; the transpose, and it is written here rather than at the call site because
+;; the loop compares it with `nome.settle` and a state assembled twice is a
+;; state two callers can assemble differently.
+;;
+;; A BLOCK NO FRAGMENTAINER TOOK ANSWERS -1, which cannot arise from `fg-fill`
+;; -- every block is placed -- and is what the walk answers for an index past
+;; what was filled. That is the same `no answer` every table in this engine
+;; gives rather than a nearest guess, and it makes the function total for a
+;; count a caller supplies rather than reads.
+;;
+;; IT IS A VECTOR AND NOT A HASH, which is §2.2.1's own requirement and not a
+;; choice here: the tie-break for an oscillation is the SMALLEST state under
+;; `se-less`, which is lexicographic over the cells, so a hash would leave
+;; `smallest` undefined.
+
+(defn ^:pub ^I32 fg-page-of [^Cells out ^I32 block]
+  (comment "Which fragmentainer a block landed in, or -1.")
+  (let [^I32 n (fg-count out)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (>= block (fg-start out i))
+            (if (< block (+ (fg-start out i) (fg-blocks out i)))
+              (return i)))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 fg-state [^Cells out ^I32 blocks ^:mut ^Cells state]
+  (comment "SPEC §2.2.1's state: one cell per block, in BLOCK ORDER, holding")
+  (comment "the fragmentainer it landed in. The count is the caller's")
+  (comment "because `out` records what was PLACED and the loop compares a")
+  (comment "vector of fixed width -- a round that placed fewer blocks than")
+  (comment "the round before it must still answer the same number of cells,")
+  (comment "or `se-same` would be comparing two different questions.")
+  (let [^:mut ^I32 b 0]
+    (cells-drop state 0)
+    (while (< b blocks)
+      (do (cells-push state (fg-page-of out b))
+          (set b (+ b 1))))
+    (return blocks)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells blocks ^:mut ^Cells out]
