@@ -69,6 +69,63 @@ static class Driver {
         return Encoding.UTF8.GetString(b);
     }
 
+    // A registry arena from the fixture encoding D606 settled: one
+    // `name<TAB>token` per line, an EMPTY token meaning none. The Go half's
+    // comment is the argument -- shared because two kinds decode it.
+    static void BuildRegistry(nome.Port.Cells reg, nome.Port.Cells text,
+                              string spec) {
+        foreach (var line in spec.Split('\n')) {
+            if (line.Length == 0) continue;
+            int t = line.IndexOf('\t');
+            string name = t < 0 ? line : line.Substring(0, t);
+            string token = t < 0 ? "" : line.Substring(t + 1);
+            byte[] nb = Encoding.UTF8.GetBytes(name);
+            byte[] tb = nb;
+            int tat = 0, tlen = -1;
+            if (token.Length > 0) {
+                byte[] kb = Encoding.UTF8.GetBytes(token);
+                tb = new byte[nb.Length + kb.Length];
+                System.Array.Copy(nb, 0, tb, 0, nb.Length);
+                System.Array.Copy(kb, 0, tb, nb.Length, kb.Length);
+                tat = nb.Length; tlen = kb.Length;
+            }
+            nome.Registry.Register(reg, text, tb, 0, nb.Length, tat, tlen);
+        }
+    }
+
+    // `test/annot`'s `registries` section. The Go half's comment is the
+    // argument.
+    static void AnnotRegistryRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string spec = CaseField(c, 0);
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells reg = nome.Port.NewCells();
+        BuildRegistry(reg, text, spec);
+        nome.Port.Cells w = nome.Port.NewCells();
+        nome.Annot.WriteRegistry(w, reg, text);
+        nome.Port.CellsPush(outv, 1);
+        PushText(outv, RuneText(w, 0, nome.Port.CellsLen(w)));
+    }
+
+    // `test/annot`'s `readBack` section. The Go half's comment is the
+    // argument.
+    static void AnnotReadBackRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string comment = CaseField(c, 0);
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells reg = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        int at = nome.Port.CellsLen(text);
+        foreach (System.Text.Rune r in comment.EnumerateRunes()) {
+            nome.Port.CellsPush(text, r.Value);
+        }
+        int span = nome.Port.CellsLen(text) - at;
+        nome.Annot.ReadRegistry(reg, tmp, text,
+            nome.Annot.PayloadAt(text, at, span), nome.Annot.PayloadLen(span));
+        nome.Port.Cells w = nome.Port.NewCells();
+        nome.Annot.WriteRegistry(w, reg, text);
+        nome.Port.CellsPush(outv, 1);
+        PushText(outv, RuneText(w, 0, nome.Port.CellsLen(w)));
+    }
+
     // `test/annot`'s `payloads` section. The Go half's comment is the
     // argument: three answers and not one, and the read is given the arena
     // run the write went into rather than a fresh arena.
@@ -855,23 +912,7 @@ static class Driver {
         };
 
         var reg = nome.Port.NewCells();
-        foreach (var line in regSpec.Split('\n')) {
-            if (line.Length == 0) continue;
-            int t = line.IndexOf('\t');
-            string name = t < 0 ? line : line.Substring(0, t);
-            string token = t < 0 ? "" : line.Substring(t + 1);
-            byte[] nb = Encoding.UTF8.GetBytes(name);
-            byte[] tb = nb;
-            int tat = 0, tlen = -1;
-            if (token.Length > 0) {
-                byte[] kb = Encoding.UTF8.GetBytes(token);
-                tb = new byte[nb.Length + kb.Length];
-                System.Array.Copy(nb, 0, tb, 0, nb.Length);
-                System.Array.Copy(kb, 0, tb, nb.Length, kb.Length);
-                tat = nb.Length; tlen = kb.Length;
-            }
-            nome.Registry.Register(reg, text, tb, 0, nb.Length, tat, tlen);
-        }
+        BuildRegistry(reg, text, regSpec);
         if (detachId.Length > 0) {
             int n = byId(detachId);
             if (n >= 0) nome.Dom.Detach(nodes, n);
@@ -1100,6 +1141,8 @@ static class Driver {
                 case "specificity": SpecRow(outv, c2); break;
                 case "selexpand": ExpandRow(outv, c2); break;
                 case "annotpayload": AnnotPayloadRow(outv, c2); break;
+                case "annotregistry": AnnotRegistryRow(outv, c2); break;
+                case "annotreadback": AnnotReadBackRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }

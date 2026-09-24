@@ -624,6 +624,66 @@ fn case_field(c: &mut port::Cells, nth: i32) -> Option<String> {
     None
 }
 
+/// A registry arena from the fixture encoding D606 settled: one
+/// `name<TAB>token` per line, an EMPTY token meaning none. The Go half's
+/// comment is the argument -- shared because two kinds decode it.
+fn build_registry(reg: &mut port::Cells, text: &mut port::Cells, spec: &str) {
+    for line in spec.split('\n') {
+        if line.is_empty() {
+            continue;
+        }
+        let (name, token) = match line.find('\t') {
+            Some(i) => (&line[..i], &line[i + 1..]),
+            None => (line, ""),
+        };
+        let nb = name.as_bytes();
+        let mut tb = nb.to_vec();
+        let (mut tat, mut tlen) = (0, -1);
+        if !token.is_empty() {
+            tat = nb.len() as i32;
+            tlen = token.len() as i32;
+            tb.extend_from_slice(token.as_bytes());
+        }
+        nome::registry::register(reg, text, &tb, 0, nb.len() as i32, tat, tlen);
+    }
+}
+
+/// `test/annot`'s `registries` section. The Go half's comment is the argument.
+fn annot_registry_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let spec = case_field(c, 0).unwrap_or_default();
+    let mut text = port::Cells::new();
+    let mut reg = port::Cells::new();
+    build_registry(&mut reg, &mut text, &spec);
+    let mut w = port::Cells::new();
+    nome::annot::write_registry(&mut w, &mut reg, &mut text);
+    port::cells_push(out, 1);
+    let wlen = port::cells_len(&mut w);
+    let s = rune_text(&mut w, 0, wlen);
+    push_text(out, &s);
+}
+
+/// `test/annot`'s `readBack` section. The Go half's comment is the argument.
+fn annot_read_back_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let comment = case_field(c, 0).unwrap_or_default();
+    let mut text = port::Cells::new();
+    let mut reg = port::Cells::new();
+    let mut tmp = port::Cells::new();
+    let at = port::cells_len(&mut text);
+    for ch in comment.chars() {
+        port::cells_push(&mut text, ch as i32);
+    }
+    let span = port::cells_len(&mut text) - at;
+    let pat = nome::annot::payload_at(&mut text, at, span);
+    let plen = nome::annot::payload_len(span);
+    nome::annot::read_registry(&mut reg, &mut tmp, &mut text, pat, plen);
+    let mut w = port::Cells::new();
+    nome::annot::write_registry(&mut w, &mut reg, &mut text);
+    port::cells_push(out, 1);
+    let wlen = port::cells_len(&mut w);
+    let s = rune_text(&mut w, 0, wlen);
+    push_text(out, &s);
+}
+
 /// `test/annot`'s `payloads` section. The Go half's comment is the argument:
 /// three answers and not one, and the read is given the arena run the write
 /// went into rather than a fresh arena, which is what every real caller does.
@@ -734,6 +794,8 @@ fn rows(kind: &str) {
             "specificity" => spec_row(&mut out, &mut c),
             "selexpand" => expand_row(&mut out, &mut c),
             "annotpayload" => annot_payload_row(&mut out, &mut c),
+            "annotregistry" => annot_registry_row(&mut out, &mut c),
+            "annotreadback" => annot_read_back_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
@@ -1736,25 +1798,7 @@ fn scoped_row(out: &mut port::Cells, c: &mut port::Cells) {
     };
 
     let mut reg = port::Cells::new();
-    for line in reg_spec.split('\n') {
-        if line.is_empty() {
-            continue;
-        }
-        let (name, token) = match line.find('\t') {
-            Some(i) => (&line[..i], &line[i + 1..]),
-            None => (line, ""),
-        };
-        let nb = name.as_bytes();
-        let mut tb = nb.to_vec();
-        let (mut tat, mut tlen) = (0, -1);
-        if !token.is_empty() {
-            tat = nb.len() as i32;
-            tlen = token.len() as i32;
-            tb.extend_from_slice(token.as_bytes());
-        }
-        nome::registry::register(&mut reg, &mut text, &tb, 0,
-                                 nb.len() as i32, tat, tlen);
-    }
+    build_registry(&mut reg, &mut text, &reg_spec);
     if !detach_id.is_empty() {
         let n = by_id(&detach_id);
         if n >= 0 {

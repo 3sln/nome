@@ -760,6 +760,10 @@ func rows(kind string) {
 			expandRow(out, c)
 		case "annotpayload":
 			annotPayloadRow(out, c)
+		case "annotregistry":
+			annotRegistryRow(out, c)
+		case "annotreadback":
+			annotReadBackRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1275,6 +1279,67 @@ func docurlRow(out, c *port.Cells) {
 	port.CellsPush(out, 1)
 	port.CellsPush(out, 1)
 	pushText(out, sb.String())
+}
+
+// buildRegistry fills a registry arena from the fixture encoding D606
+// settled: one `name<TAB>token` per line, an EMPTY token meaning none.
+//
+// SHARED BECAUSE TWO KINDS DECODE IT and each had written it out: a tab and
+// a newline are in no element name, so the encoding costs nothing and the
+// SCRIPT owns it -- which is where a fixture format belongs, and which is
+// only true while one function reads it.
+//
+// AN EMPTY TOKEN AND NO TOKEN ARE THE SAME THING HERE, which is the one
+// thing this encoding cannot say. `driverrows` refuses a row whose token is
+// empty or holds a tab, so the seam is a checked assumption rather than a
+// quiet one -- see the kinds' `:case`.
+func buildRegistry(reg, text *port.Cells, spec string) {
+	for _, line := range strings.Split(spec, "\n") {
+		if line == "" {
+			continue
+		}
+		name, token, _ := strings.Cut(line, "\t")
+		nb := []byte(name)
+		tb, tat, tlen := nb, int32(0), int32(-1)
+		if token != "" {
+			tb = append(append([]byte{}, nb...), []byte(token)...)
+			tat, tlen = int32(len(nb)), int32(len(token))
+		}
+		registry.Register(reg, text, tb, 0, int32(len(nb)), tat, tlen)
+	}
+}
+
+// `test/annot`'s `registries` section: a registry built from names and
+// tokens, written out as the comment nome puts in the document.
+func annotRegistryRow(out, c *port.Cells) {
+	spec, _ := caseField(c, 0)
+	text, reg := port.NewCells(), port.NewCells()
+	buildRegistry(reg, text, spec)
+	w := port.NewCells()
+	annot.WriteRegistry(w, reg, text)
+	port.CellsPush(out, 1)
+	pushText(out, runeText(w, 0, int32(port.CellsLen(w))))
+}
+
+// `test/annot`'s `readBack` section: a comment READ into a registry and
+// written out again, which is the other direction through the same format
+// and the reason a normalising reader can be told from a lossy one -- the
+// corpus has rows where the two differ, `extra spaces` and `uppercased
+// name` among them.
+func annotReadBackRow(out, c *port.Cells) {
+	comment, _ := caseField(c, 0)
+	text, reg, tmp := port.NewCells(), port.NewCells(), port.NewCells()
+	at := int32(port.CellsLen(text))
+	for _, r := range comment {
+		port.CellsPush(text, int32(r))
+	}
+	span := int32(port.CellsLen(text)) - at
+	annot.ReadRegistry(reg, tmp, text, annot.PayloadAt(text, at, span),
+		annot.PayloadLen(span))
+	w := port.NewCells()
+	annot.WriteRegistry(w, reg, text)
+	port.CellsPush(out, 1)
+	pushText(out, runeText(w, 0, int32(port.CellsLen(w))))
 }
 
 // ------------------------------------------------------- the annotation
@@ -2017,19 +2082,7 @@ func scopedRow(out, c *port.Cells) {
 	}
 
 	reg := port.NewCells()
-	for _, line := range strings.Split(regSpec, "\n") {
-		if line == "" {
-			continue
-		}
-		name, token, _ := strings.Cut(line, "\t")
-		nb := []byte(name)
-		tb, tat, tlen := nb, int32(0), int32(-1)
-		if token != "" {
-			tb = append(append([]byte{}, nb...), []byte(token)...)
-			tat, tlen = int32(len(nb)), int32(len(token))
-		}
-		registry.Register(reg, text, tb, 0, int32(len(nb)), tat, tlen)
-	}
+	buildRegistry(reg, text, regSpec)
 	if detachID != "" {
 		if n := byID(detachID); n >= 0 {
 			dom.Detach(nodes, n)

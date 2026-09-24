@@ -591,6 +591,80 @@
               (not= (:want r) (:name a)) [:physical (:name a) (:want r)]
               :else [:pass nil nil]))})
 
+;; ----------------------------------------------------- annotregistry / readback
+;;
+;; `test/annot`'s other two module-level sections, and they are the same
+;; format asked in opposite directions: `registries` builds a registry from
+;; names and tokens and WRITES the comment nome puts in the document;
+;; `readBack` READS such a comment and writes it out again.
+;;
+;; TWO KINDS AND NOT ONE, although both answer one text. What distinguishes
+;; them is the INPUT -- a registry against a comment -- and a single kind
+;; would have to tell them apart by which of two fields was empty, which is
+;; a discriminator by absence and the thing D605 says not to build: `refused`
+;; and `matched nothing` are different answers and so are these.
+;;
+;; THE REGISTRY CROSSES AS TEXT, one `name<TAB>token` per line with an empty
+;; token meaning none -- D606's encoding, and the driver decodes it in one
+;; shared function now rather than once per kind. THE ONE THING IT CANNOT
+;; SAY is the difference between an empty token and no token, so this refuses
+;; a row that would need it rather than encoding one as the other. The corpus
+;; has no such row today; the check is here so that adding one fails loudly.
+(defn registry-spec
+  "A corpus `register` list as the driver's fixture text, or a failure."
+  [rows where]
+  (str/join
+   "\n"
+   (for [e rows
+         :when (and (seq e) (some? (first e)))]
+     (let [name (first e) token (second e)]
+       (when (and (some? token) (= "" token))
+         (println (format "  FAIL %s: an empty token is not the same as none, and this encoding cannot tell them apart" where))
+         (System/exit 1))
+       (when (some #(or (str/includes? (str %) "\t") (str/includes? (str %) "\n"))
+                   [name token])
+         (println (format "  FAIL %s: a tab or newline in a name or token breaks the fixture encoding" where))
+         (System/exit 1))
+       (str name "\t" (or token ""))))))
+
+(def annotregistry
+  {:name "annotregistry"
+   :gate true
+   :corpus (fn []
+             (vec (:registries (json/parse-string
+                                (slurp (str repo "/test/annot/annot.json"))
+                                true))))
+   :case (fn [r] [(bytes-of (registry-spec (:register r) (:name r)))])
+   ;; THE COUNT IS AT NOUGHT, because these two answer one text and
+   ;; nothing before it. `annotpayload` has two scalars first and so
+   ;; reads its count at two -- the index is where the driver PUT it
+   ;; and not a constant.
+   :read (fn [cells] {:written (first (texts cells 0))})
+   :label (fn [r] (:name r))
+   :score (fn [r a]
+            (if (= (:written r) (:written a))
+              [:pass nil nil]
+              [:written (:written a) (:written r)]))})
+
+(def annotreadback
+  {:name "annotreadback"
+   :gate true
+   :corpus (fn []
+             (vec (:readBack (json/parse-string
+                              (slurp (str repo "/test/annot/annot.json"))
+                              true))))
+   :case (fn [r] [(bytes-of (:comment r))])
+   ;; THE COUNT IS AT NOUGHT, because these two answer one text and
+   ;; nothing before it. `annotpayload` has two scalars first and so
+   ;; reads its count at two -- the index is where the driver PUT it
+   ;; and not a constant.
+   :read (fn [cells] {:written (first (texts cells 0))})
+   :label (fn [r] (pr-str (:comment r)))
+   :score (fn [r a]
+            (if (= (:written r) (:written a))
+              [:pass nil nil]
+              [:written (:written a) (:written r)]))})
+
 ;; ------------------------------------------------------------ annotpayload
 ;;
 ;; `test/annot`'s `payloads` section: what nome writes into an annotation
@@ -1257,6 +1331,8 @@
 (def kinds
   {"urls" urls
    "annotpayload" annotpayload
+   "annotregistry" annotregistry
+   "annotreadback" annotreadback
    "selexpand" selexpand
    "selscoped" selscoped
    "specificity" specificity
