@@ -333,8 +333,6 @@
             :task (apply shell "kin/scripts/fontface" (concat *command-line-args* ["" ""]))}
   metrics {:doc "Does nome read a font's metrics the way HarfBuzz does?"
            :task (apply shell "kin/scripts/metrics" (concat *command-line-args* ["" ""]))}
-  docurl {:doc "Does nome find the document's base URL the way HTML says?"
-          :task (apply shell "kin/scripts/docurl" (concat *command-line-args* ["" ""]))}
   absolute {:doc "Does nome compute a length from HTML and CSS to a pixel?"
             :task (apply shell "kin/scripts/absolute" (concat *command-line-args* ["" ""]))}
   computed {:doc "Does nome resolve a specified value the way CSS Cascade 5 does?"
@@ -343,8 +341,6 @@
            :task (apply shell "kin/scripts/cascade" (concat *command-line-args* ["" ""]))}
   annot {:doc "Does nome write and read the expansion annotations?"
          :task (apply shell "kin/scripts/annot" (concat *command-line-args* ["" ""]))}
-  treeconf {:doc "How much of the WPT tree-construction corpus builds?"
-            :task (apply shell "kin/scripts/treeconf" (concat *command-line-args* ["" ""]))}
   selectors {:doc "How much of WPT's selectors corpus parses?"
              :task (apply shell "kin/scripts/selectors" (concat *command-line-args* ["" ""]))}
   cssparse {:doc "How much of the CSS parsing corpus passes?"
@@ -357,8 +353,6 @@
            :task (apply shell "kin/scripts/lengths" (concat *command-line-args* ["" ""]))}
   media {:doc "Does nome read a media query the way Media Queries says?"
          :task (apply shell "kin/scripts/media" (concat *command-line-args* ["" ""]))}
-  urls {:doc "Does nome resolve a URL the way the URL Standard says?"
-        :task (apply shell "kin/scripts/urls" (concat *command-line-args* ["" ""]))}
   dataurl {:doc "Does nome read a `data:` URL the way Fetch says?"
            :task (apply shell "kin/scripts/dataurl" (concat *command-line-args* ["" ""]))}
   props {:doc "Does nome read its property table correctly?"
@@ -368,6 +362,4 @@
   values {:doc "Does nome decide declaration validity the way the grammars say?"
           :task (apply shell "kin/scripts/values" (concat *command-line-args* ["" ""]))}
   supports {:doc "Does nome answer @supports the way CSS Conditional says?"
-            :task (apply shell "kin/scripts/supports" (concat *command-line-args* ["" ""]))}
-  conformance {:doc "How much of the html5lib tokenizer suite passes?"
-               :task (apply shell "kin/scripts/conformance" *command-line-args*)}}}
+            :task (apply shell "kin/scripts/supports" (concat *command-line-args* ["" ""]))}}}

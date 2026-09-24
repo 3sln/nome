@@ -2197,12 +2197,12 @@ func treeRow(out, c *port.Cells) {
 // tokenRow answers one html5lib TOKENIZER case: the raw token stream, as the
 // `kind start span` triples `nome.tokens` writes.
 //
-// THE SMALLEST KIND IN THIS FILE, AND THAT IS THE POINT. `kin/scripts/
-// conformance.go` is 361 lines, and all but twenty of them are RECONSTRUCTION:
+// THE SMALLEST KIND IN THIS FILE, AND THAT IS THE POINT. The Go harness this
+// replaced was 361 lines, and all but twenty were RECONSTRUCTION:
 // a text run becomes a Character, a charref becomes the Character it denotes,
 // an attribute name and value pair up into the map a StartTag carries, runs
 // merge, names lowercase, a repeated attribute keeps the first, NUL becomes
-// U+FFFD, CR and CRLF become LF. That file says so itself -- "anything that
+// U+FFFD, CR and CRLF become LF. That file said so itself -- "anything that
 // rewrites belongs to whoever builds the strings" -- and what builds the
 // strings is the consumer, because the stream points INTO the input rather
 // than carrying text.

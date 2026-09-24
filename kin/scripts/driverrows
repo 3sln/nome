@@ -1236,10 +1236,11 @@
 ;; and it is the one rewrite that MOVES THE OFFSETS, so it cannot be done to
 ;; the answer.
 ;;
-;; THE COMPARISON IS ON DATA AND NOT ON JSON. `kin/scripts/conformance.go`
-;; compares `json.Marshal` of both sides, which works because Go sorts a map's
+;; THE COMPARISON IS ON DATA AND NOT ON JSON. The Go harness this replaced
+;; compared `json.Marshal` of both sides, which works because Go sorts a map's
 ;; keys; comparing the structures directly is order-independent by
-;; construction and says the same thing.
+;; construction and says the same thing. (That harness is gone -- D631 -- and
+;; the sentence is kept because the choice it records is still this file's.)
 
 (def tok-kinds
   {0 :text 1 :starttag 2 :endtag 3 :attrname 4 :attrvalue 5 :selfclose
@@ -1335,8 +1336,8 @@
    
    THE SUITE WRITES THEM ON PURPOSE -- `unicodeCharsProblematic.test` is
    nothing else -- and a Java string can HOLD one where a Go string cannot:
-   Go's `strconv.Unquote` turns `\\uD800` into U+FFFD on the way in, so
-   `kin/scripts/conformance.go` never sees one. Reading the escape faithfully
+   Go's `strconv.Unquote` turns `\\uD800` into U+FFFD on the way in, so the
+   Go harness this replaced never saw one. Reading the escape faithfully
    and then encoding it as UTF-8 gives `?`, which is neither what the
    tokenizer is asked nor what the corpus expects. So the same rewrite
    happens here, once, to both the input and the expectation."
