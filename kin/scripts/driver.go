@@ -42,6 +42,7 @@ import (
 	"nome/resources"
 	"nome/graphemes"
 	"nome/linebreak"
+	"nome/normalize"
 	"nome/sheet"
 	"nome/srcset"
 	"nome/url"
@@ -549,6 +550,8 @@ func rows(kind string) {
 			boundaryRow(out, c, words.WbBreakBetween, words.WbCount)
 		case "linebreak":
 			boundaryRow(out, c, linebreak.LbBreakBetween, nil)
+		case "normalize":
+			normalizeRow(out, c)
 		default:
 			die("unknown --kind " + kind)
 		}
@@ -705,5 +708,47 @@ func boundaryRow(out, c *port.Cells, between func(*port.Cells, int32) int32,
 	port.CellsPush(out, int32(len(cps))+1)
 	for i := -1; i < len(cps); i++ {
 		port.CellsPush(out, between(text, int32(i)))
+	}
+}
+
+// normalizeRow answers one line of Unicode's `NormalizationTest.txt`.
+//
+// THE CASE IS THE FILE'S FIVE COLUMNS, each a field of code points, and the
+// answer is ALL FOUR NORMAL FORMS OF EACH -- twenty sequences, written
+// column-major as `n (len cells…)×n` with n = 20.
+//
+// ALL TWENTY AND NOT THE TWELVE THE FILE'S HEADER NAMES. The invariants are
+// the SCRIPT's -- `NFC(c1) = NFC(c2) = NFC(c3) = c2` and so on -- and a driver
+// that answered only what the invariants ask would be a driver that knows
+// them. Twenty is what there is to compute; which twenty comparisons that
+// implies is a reading of the file, and a reading of the file is an
+// assertion. The four extra answers cost four calls per line and let the two
+// arms be diffed on all of them.
+func normalizeRow(out, c *port.Cells) {
+	in, buf, tmp := port.NewCells(), port.NewCells(), port.NewCells()
+	port.CellsPush(out, 20)
+	for col := int32(0); col < 5; col++ {
+		cps := caseCells(c, col)
+		for form := 0; form < 4; form++ {
+			port.CellsDrop(in, 0)
+			for _, cp := range cps {
+				port.CellsPush(in, cp)
+			}
+			switch form {
+			case 0:
+				normalize.NzNfc(in, buf, tmp)
+			case 1:
+				normalize.NzNfd(in, buf, tmp)
+			case 2:
+				normalize.NzNfkc(in, buf, tmp)
+			case 3:
+				normalize.NzNfkd(in, buf, tmp)
+			}
+			n := port.CellsLen(buf)
+			port.CellsPush(out, n)
+			for i := int32(0); i < n; i++ {
+				port.CellsPush(out, port.CellsAt(buf, i))
+			}
+		}
 	}
 }

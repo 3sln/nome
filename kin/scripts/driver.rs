@@ -518,6 +518,7 @@ fn rows(kind: &str) {
                 nome::linebreak::lb_break_between,
                 None,
             ),
+            "normalize" => normalize_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
         nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(), &mut out);
@@ -668,5 +669,36 @@ fn boundary_row(
     port::cells_push(out, cps.len() as i32 + 1);
     for i in -1..cps.len() as i32 {
         port::cells_push(out, between(&mut text, i));
+    }
+}
+
+/// One line of Unicode's `NormalizationTest.txt`. The Go half documents the
+/// layout: the five columns in, all four normal forms of each out — twenty
+/// sequences, column-major, as `n (len cells…)×n` with n = 20.
+fn normalize_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let mut r#in = port::Cells::new();
+    let mut buf = port::Cells::new();
+    let mut tmp = port::Cells::new();
+    port::cells_push(out, 20);
+    for col in 0..5 {
+        let cps = case_cells(c, col).unwrap_or_default();
+        for form in 0..4 {
+            port::cells_drop(&mut r#in, 0);
+            for cp in cps.iter() {
+                port::cells_push(&mut r#in, *cp);
+            }
+            match form {
+                0 => nome::normalize::nz_nfc(&mut r#in, &mut buf, &mut tmp),
+                1 => nome::normalize::nz_nfd(&mut r#in, &mut buf, &mut tmp),
+                2 => nome::normalize::nz_nfkc(&mut r#in, &mut buf, &mut tmp),
+                _ => nome::normalize::nz_nfkd(&mut r#in, &mut buf, &mut tmp),
+            };
+            let n = port::cells_len(&mut buf);
+            port::cells_push(out, n);
+            for i in 0..n {
+                let v = port::cells_at(&mut buf, i);
+                port::cells_push(out, v);
+            }
+        }
     }
 }

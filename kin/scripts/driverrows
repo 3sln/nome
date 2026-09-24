@@ -246,8 +246,97 @@
          [:unit-count (str (:count a)) (str units)]
          :else [:pass nil nil])))})
 
+;; -------------------------------------------------------------- normalize
+;;
+;; Unicode's own `NormalizationTest.txt`. A line is five semicolon-separated
+;; columns of code points -- source, NFC, NFD, NFKC, NFKD -- and a `@Part`
+;; header changes nothing about how a line is read.
+;;
+;; THE TWELVE INVARIANTS ARE HERE AND THE TWENTY ANSWERS ARE THERE, which is
+;; the same split every other kind makes and matters more in this one: the
+;; file's header STATES the invariants in prose --
+;;
+;;     NFC(c1) = NFC(c2) = NFC(c3) = c2
+;;     NFD(c1) = NFD(c2) = NFD(c3) = c3
+;;     NFC(c4) = NFC(c5) = c4
+;;     NFD(c4) = NFD(c5) = c5
+;;     NFKC(c1..c5) = c4
+;;     NFKD(c1..c5) = c5
+;;
+;; -- and reading prose into comparisons is an assertion. The driver computes
+;; the twenty answers there are to compute and knows none of this.
+;;
+;; WHAT THIS DOES NOT MOVE is `checkTables`: 1.1M code points read out of
+;; `UnicodeData.txt` and `DerivedNormalizationProps.txt` and compared against
+;; the generated table. That is a check on the GENERATOR, not on the
+;; algorithm, and it stays in `bb normalize`.
+
+(defn nz-cols [s]
+  (let [cols (str/split s #";")]
+    (when (>= (count cols) 5)
+      (let [parsed (map (fn [c] (mapv #(Long/parseLong % 16)
+                                      (remove str/blank? (str/split (str/trim c) #"\s+"))))
+                        (take 5 cols))]
+        (when (every? seq parsed) (vec parsed))))))
+
+(def normalize
+  {:name "normalize"
+   :gate true
+   :corpus
+   (fn []
+     (let [rows (vec (for [[i l] (map-indexed vector
+                                              (str/split-lines
+                                               (slurp (str repo "/test/normalize/NormalizationTest.txt"))))
+                           :let [body (str/trim (let [j (str/index-of l "#")]
+                                                  (if j (subs l 0 j) l)))]
+                           :when (and (not (str/blank? body))
+                                      (not (str/starts-with? body "@")))
+                           :let [cols (nz-cols body)]
+                           :when cols]
+                       {:line (inc i) :cols cols}))]
+       (when (< (count rows) 18000)
+         (println (format "  FAIL only %d cases; the file has over eighteen thousand"
+                          (count rows)))
+         (System/exit 1))
+       rows))
+   :case (fn [r] (:cols r))
+   :read (fn [cells]
+           ;; Twenty sequences, column-major: c1's NFC NFD NFKC NFKD, then
+           ;; c2's, and so on. `[col form]` indexes them.
+           (let [n (nth cells 0)]
+             (loop [i 1 k 0 out []]
+               (if (= k n)
+                 (vec (partition 4 out))
+                 (let [len (nth cells i)]
+                   (recur (+ i 1 len) (inc k)
+                          (conj out (subvec cells (inc i) (+ i 1 len)))))))))
+   :label (fn [r] (format "line %d" (:line r)))
+   :score
+   (fn [r a]
+     (let [c (:cols r)
+           forms {:nfc 0 :nfd 1 :nfkc 2 :nfkd 3}
+           got (fn [col form] (nth (nth a col) (forms form)))
+           ;; THE FILE'S OWN HEADER, transcribed: which column each form of
+           ;; each column must equal.
+           want (concat (for [col [0 1 2]] [:nfc col 1])
+                        (for [col [0 1 2]] [:nfd col 2])
+                        (for [col [3 4]] [:nfc col 3])
+                        (for [col [3 4]] [:nfd col 4])
+                        (for [col [0 1 2 3 4]] [:nfkc col 3])
+                        (for [col [0 1 2 3 4]] [:nfkd col 4]))
+           bad (first (for [[form col expect] want
+                            :when (not= (vec (got col form)) (nth c expect))]
+                        [form col expect]))]
+       (if bad
+         (let [[form col expect] bad]
+           [(keyword (str (name form) "-c" (inc col)))
+            (str/join " " (got col form))
+            (str/join " " (nth c expect))])
+         [:pass nil nil])))})
+
 (def kinds
   {"urls" urls
+   "normalize" normalize
    "graphemes" (break-kind "graphemes"
                            ["test/graphemes/GraphemeBreakTest.txt"] 800 true)
    "words" (break-kind "words" ["test/words/WordBreakTest.txt"] 1800 true)
