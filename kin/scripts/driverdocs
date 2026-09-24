@@ -187,17 +187,24 @@
   ;; the engine never applies" is. Each class names a real gap in the host
   ;; layer, not a failure of this shape:
   ;;
-  ;;   inline    `cascade/cc-inline` is called from `kin/scripts/cascade.go`
-  ;;             and from NOWHERE ELSE -- the engine's cascade collects
-  ;;             sheets and never the `style` ATTRIBUTE. D560's "a gate over
-  ;;             a module is not a gate over its use", in a second place.
-  ;;   medium    the engine is a PRINT engine: `document.go`'s `medium` sets
-  ;;             `media/mc-print`, and `kin/scripts/cascade.go`'s sets
-  ;;             `mc-screen`. `@media print` and `@media screen` therefore
-  ;;             swap. The harness's choice, not the engine's, is the odd one.
-  ;;   context   `Document.AddSheet(e, src, origin)` in Go takes no
-  ;;             encapsulation context; `nome::add_sheet(d, src, origin, ctx)`
-  ;;             in Rust does. SPEC 8 says the two are the same shape.
+  ;;   context   NEITHER host's `Config.Sheet(css, origin)` takes an
+  ;;             encapsulation context, so a corpus sheet asking for one
+  ;;             cannot be placed in it through the embedder API and both
+  ;;             arms put it in the document's. Rust's free `add_sheet`
+  ;;             does take a ctx and Go's exported `AddSheet` does not,
+  ;;             which is the difference `host/api-differences.txt` lists
+  ;;             -- but the driver builds through `Config`, so the config
+  ;;             API is the gap and the asymmetry is beside it.
+  ;;
+  ;; TWO CAUSES WERE REMOVED RATHER THAN LEFT AS DEAD BRANCHES, and that is
+  ;; the point of this list rather than a tidy-up. `inline` said the
+  ;; engine's cascade `collects sheets and never the style ATTRIBUTE`,
+  ;; which stopped being true at D569 and again at D610; `medium` said the
+  ;; harness sets `mc-screen` where the engine sets `mc-print`, which
+  ;; stopped being true at D613. A classifier for a gap that has been
+  ;; CLOSED does not merely go unused -- it stands ready to EXPLAIN AWAY
+  ;; the regression, and an explained disagreement does not fail the run.
+  ;; A cause goes the moment its gap does.
   (let [cs (vec (:cases corpus))
         ;;   notation  the corpus records a HARNESS spelling and not an
         ;;             engine answer. `kin/scripts/computed.go` prints
@@ -210,8 +217,6 @@
                      (cond
                        (str/starts-with? (str want) "?") "notation"
                        (some #(not= 0 (or (:ctx %) 0)) (:sheets c)) "context"
-                       (str/includes? (:html c) "style=") "inline"
-                       (some #(str/includes? (:css %) "@media") (:sheets c)) "medium"
                        :else "unexplained")))
         bad (for [r results
                   p (:props r)
