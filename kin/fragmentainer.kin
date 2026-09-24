@@ -197,10 +197,12 @@
 (defn ^:pub ^I32 fg-height [^Cells out ^I32 i]
   (return (cells-at out (+ (* i 3) 2))))
 
-;; ------------------------------------------------- SPEC §2.2.1's projection state
+;; --------------------------------------- one flow's half of SPEC §2.2.1's state
 ;;
-;; THE STATE THE PROJECTION LOOP COMPARES, which SPEC §2.2.1 specifies as `the
-;; page assignment of every fragment, in fragment order`. `fg-fill` answers the
+;; WHAT THE PROJECTION LOOP COMPARES, FOR ONE FLOW. SPEC §2.2.1 specifies the
+;; document's state as `the page assignment of every BOX, in box order`,
+;; assembled from every flow; this is one flow's contribution to it, indexed by
+;; the blocks that flow was given. `fg-fill` answers the
 ;; other way round -- which blocks each fragmentainer took -- because that is
 ;; what filling produces and what a caller measuring overflow wants. This is
 ;; the transpose, and it is written here rather than at the call site because
@@ -230,8 +232,16 @@
     (return -1)))
 
 (defn ^:pub ^I32 fg-state [^Cells out ^I32 blocks ^:mut ^Cells state]
-  (comment "SPEC §2.2.1's state: one cell per block, in BLOCK ORDER, holding")
-  (comment "the fragmentainer it landed in. The count is the caller's")
+  (comment "ONE FLOW'S HALF of SPEC §2.2.1's state: one cell per block, in")
+  (comment "BLOCK ORDER, holding the fragmentainer it landed in.")
+  (comment "")
+  (comment "NOT THE DOCUMENT'S STATE, which §2.2.1 indexes by BOX and")
+  (comment "assembles from every flow -- a block here is two cells, a height")
+  (comment "and a forced-break flag, which is pagination's input and not the")
+  (comment "box tree. D655 corrected the claim that this was the whole of")
+  (comment "it.")
+  (comment "")
+  (comment "The count is the caller's")
   (comment "because `out` records what was PLACED and the loop compares a")
   (comment "vector of fixed width -- a round that placed fewer blocks than")
   (comment "the round before it must still answer the same number of cells,")

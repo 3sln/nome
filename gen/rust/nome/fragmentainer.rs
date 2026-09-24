@@ -189,8 +189,16 @@ pub fn fg_page_of(out: &mut crate::port::Cells, block: i32) -> i32 {
     return -1;
 }
 pub fn fg_state(out: &mut crate::port::Cells, blocks: i32, mut state: &mut crate::port::Cells) -> i32 {
-    // SPEC §2.2.1's state: one cell per block, in BLOCK ORDER, holding
-    // the fragmentainer it landed in. The count is the caller's
+    // ONE FLOW'S HALF of SPEC §2.2.1's state: one cell per block, in
+    // BLOCK ORDER, holding the fragmentainer it landed in.
+    // 
+    // NOT THE DOCUMENT'S STATE, which §2.2.1 indexes by BOX and
+    // assembles from every flow -- a block here is two cells, a height
+    // and a forced-break flag, which is pagination's input and not the
+    // box tree. D655 corrected the claim that this was the whole of
+    // it.
+    // 
+    // The count is the caller's
     // because `out` records what was PLACED and the loop compares a
     // vector of fixed width -- a round that placed fewer blocks than
     // the round before it must still answer the same number of cells,

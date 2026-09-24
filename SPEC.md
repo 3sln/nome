@@ -824,13 +824,29 @@ guessed at. What this section fixes is that round 0 is a round like any other,
 run in the same stage order, and that the loop's CORRECTNESS does not depend on
 which value is chosen — only its starting point does.
 
-**The state a round is compared on is the page assignment of every fragment, in
-fragment order.** Not a hash of it: the tie-break below needs a total order,
-and the order it uses is lexicographic over this vector. Fragment order is
-deterministic without further rules because the fragment arena is append-only
-and layout is bottom-up — a child is complete before its parent exists, so the
-arena's order is the order layout finished things in, and no two runs of the
-same round can finish them differently.
+**The state a round is compared on is the page assignment of every BOX, in box
+order.** Not a hash of it: the tie-break below needs a total order, and the
+order it uses is lexicographic over this vector.
+
+**It is indexed by box and not by fragment, and the difference is not
+cosmetic.** A round's fragments are its own — breaking differently makes a
+different number of them — so a vector indexed by fragment changes LENGTH
+between rounds, and two states of different lengths cannot be compared cell
+for cell. The box tree does not change: it is built from the `Document` and
+the computed `display` values, neither of which a page number can move, so a
+round that repaginates has the same boxes in the same order as the round
+before it. A box that produced no fragment in a round has no page, and that
+is a value in the vector like any other — a box appearing or disappearing
+from the page IS a change of state and must not be invisible to the
+comparison.
+
+**A box's page is the page its FIRST fragment landed on.** A box that
+fragments across pages is on several; the first is what a cross-reference to
+it renders, which is what the loop is iterating to settle.
+
+Box order is deterministic without further rules because the box arena is
+append-only and built in tree order, and layout is bottom-up — a child is
+complete before its parent exists, so nothing reaches back to renumber.
 
 **Convergence is the state repeating, and a repeat that is not the previous
 round is a cycle.** Two consecutive equal states is a fixpoint. A state equal
