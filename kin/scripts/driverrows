@@ -1038,6 +1038,80 @@
                   [:pass nil nil]
                   [:tree got (:want r)]))))})
 
+;; --------------------------------------------------------------- annotrun
+;;
+;; `test/annot`'s `runs`, the rows that drive the WHOLE fixpoint: SPEC
+;; §2.0.1's loop run to completion with the fixture playing the embedder, and
+;; the tree it leaves behind.
+;;
+;; TWO ANSWERS AND NOT ONE, which is D623's lesson in a fourth place: the
+;; corpus states a COUNT as well as a tree, `declining still counts` is a row
+;; about the count alone, and a row reporting only the tree would go green
+;; while the loop ran twice for one expansion.
+;;
+;; THE EXPANDER'S ANSWER IS WRITTEN ON THE ELEMENT -- `data-shadow`,
+;; `data-children`, `data-state` -- because the loop FINDS the elements and
+;; the script cannot send a part for one it has not seen. That is why the
+;; driver reads attribute names here where `annotapply` takes numbered flags:
+;; the answer is per element, not per row.
+(def annotrun
+  {:name "annotrun"
+   :gate true
+   :corpus (fn []
+             (vec (filter #(contains? % :count)
+                          (:runs (json/parse-string
+                                  (slurp (str repo "/test/annot/annot.json"))
+                                  true)))))
+   :case (fn [r] [(bytes-of (:html r))
+                  (bytes-of (registry-spec (:register r) (:name r)))])
+   :read (fn [cells] {:runs (nth cells 0)
+                      :tree (first (read-stream cells 2 (nth cells 1)))})
+   :label (fn [r] (:name r))
+   :score (fn [r a]
+            (let [got (str/join " " (map annot-show
+                                         (first (annot-nest (:tree a) 0 0))))]
+              (cond
+                (not= (:count r) (:runs a))
+                [:count (str (:runs a)) (str (:count r))]
+                (not= (:want r) got) [:tree got (:want r)]
+                :else [:pass nil nil])))})
+
+;; ------------------------------------------------------------- annotcycle
+;;
+;; The one row in `runs` that asks a different question: what happens when
+;; the embedder FORCES an element whose own ancestor is already on the path.
+;; The driver is stepped once to put the outer element there and then asked
+;; to force the inner one; the answer is a REFUSAL and the path that stood.
+;;
+;; A KIND WITH ONE ROW, and D597's test says so honestly rather than
+;; grudgingly: a kind is a REPORT, and this one answers `refused` plus a path
+;; where `annotrun` answers a count plus a tree. Folding it in would give a
+;; kind whose halves are told apart by which field the corpus LEFT OUT, which
+;; is the discriminator by absence D605 settled against. How many rows a
+;; report has was never the test.
+(def annotcycle
+  {:name "annotcycle"
+   :gate true
+   :corpus (fn []
+             (vec (filter #(contains? % :force)
+                          (:runs (json/parse-string
+                                  (slurp (str repo "/test/annot/annot.json"))
+                                  true)))))
+   :case (fn [r] [(bytes-of (:html r))
+                  (bytes-of (registry-spec (:register r) (:name r)))
+                  (bytes-of (:force r))])
+   :read (fn [cells] {:found (nth cells 0)
+                      :refused (nth cells 1)
+                      :path (vec (texts cells 2))})
+   :label (fn [r] (format "force #%s  %s" (:force r) (:name r)))
+   :score (fn [r a]
+            (cond
+              (not= 1 (:found a)) [:absent "(absent)" (str "#" (:force r))]
+              (not= 1 (:refused a)) [:allowed "(allowed)" "(refused)"]
+              (not= (vec (:path r)) (:path a))
+              [:path (pr-str (:path a)) (pr-str (vec (:path r)))]
+              :else [:pass nil nil]))})
+
 (defn tree-parse-cases
   "The `#data` blocks of one `.dat` file, which is html5lib's own format."
   [src file]
@@ -1541,6 +1615,8 @@
    "annotpending" annotpending
    "annotbatch" annotbatch
    "annotapply" annotapply
+   "annotrun" annotrun
+   "annotcycle" annotcycle
    "selexpand" selexpand
    "selscoped" selscoped
    "specificity" specificity

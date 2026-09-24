@@ -830,6 +830,117 @@ static class Driver {
         return 0;
     }
 
+    // Plays the EMBEDDER for `test/annot`'s `runs`. `driver.go`'s comment is
+    // the argument: the fixture writes the expander's answer onto the
+    // element, and an element carrying none of the three DECLINED.
+    class Answer {
+        public int Flags;
+        public byte[] Shadow = new byte[0];
+        public byte[] Kids = new byte[0];
+        public byte[] State = new byte[0];
+    }
+
+    static Answer ExpanderAnswer(nome.Port.Cells nodes, nome.Port.Cells attrs,
+                                 nome.Port.Cells text, int el) {
+        Answer an = new Answer();
+        for (int a = nome.Dom.NodeAt(nodes, el, nome.Dom.NfAttrs()); a >= 0;
+             a = nome.Dom.AttrAt(attrs, a, nome.Dom.AfNext())) {
+            string nm = RuneText(text,
+                nome.Dom.AttrAt(attrs, a, nome.Dom.AfName()),
+                nome.Dom.AttrAt(attrs, a, nome.Dom.AfNameSpan()));
+            byte[] v = Encoding.UTF8.GetBytes(RuneText(text,
+                nome.Dom.AttrAt(attrs, a, nome.Dom.AfValue()),
+                nome.Dom.AttrAt(attrs, a, nome.Dom.AfValueSpan())));
+            if (nm == "data-shadow") {
+                an.Flags |= nome.Expand.XaShadow();
+                an.Shadow = v;
+            } else if (nm == "data-children") {
+                an.Flags |= nome.Expand.XaChildren();
+                an.Kids = v;
+            } else if (nm == "data-state") {
+                an.Flags |= nome.Expand.XaState();
+                an.State = v;
+            }
+        }
+        return an;
+    }
+
+    // The document element: the document node has no name to print.
+    static int DocElement(nome.Port.Cells nodes, int root) {
+        for (int c = nome.Dom.FirstChild(nodes, root); c >= 0;
+             c = nome.Dom.NodeAt(nodes, c, nome.Dom.NfNext())) {
+            if (nome.Dom.NodeAt(nodes, c, nome.Dom.NfKind())
+                == nome.Dom.NkElement()) return c;
+        }
+        return root;
+    }
+
+    // `test/annot`'s `runs`, the rows that drive the whole fixpoint.
+    // `driver.go`'s comment is the argument: two answers, and the loop is
+    // bounded so a driver that never settles FAILS rather than hangs.
+    static void AnnotRunRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string spec = CaseField(c, 1);
+        AnnotWorld w = AnnotSetup(html, spec);
+        var state = nome.Port.NewCells();
+        nome.Expand.XdInit(state, w.Root);
+        var stack = nome.Port.NewCells();
+        var st = nome.Port.NewCells();
+        var afe = nome.Port.NewCells();
+        var toks = nome.Port.NewCells();
+        int runs = 0;
+        while (runs < 64) {
+            int el = nome.Expand.XdNext(state, w.Reg, w.Was, w.Nodes, w.Text);
+            if (el < 0) break;
+            runs++;
+            Answer an = ExpanderAnswer(w.Nodes, w.Attrs, w.Text, el);
+            nome.Expand.XdApply(state, w.Nodes, w.Attrs, w.Text, stack, st,
+                afe, toks, nome.Port.NewCells(), el, an.Flags, an.Shadow,
+                an.Kids, an.State);
+        }
+        var tw = new TWalk();
+        tw.Nodes = w.Nodes;
+        tw.Attrs = w.Attrs;
+        tw.Text = w.Text;
+        tw.Out = nome.Port.NewCells();
+        tw.N = 0;
+        tw.Walk(DocElement(w.Nodes, w.Root), 0);
+        var rbody = tw.Out;
+        nome.Port.CellsPush(outv, runs);
+        nome.Port.CellsPush(outv, tw.N);
+        for (int i = 0; i < nome.Port.CellsLen(rbody); i++) {
+            nome.Port.CellsPush(outv, nome.Port.CellsAt(rbody, i));
+        }
+    }
+
+    // The one row in `runs` that asks whether a CYCLE is refused.
+    // `driver.go`'s comment is the argument: a kind with one row, because a
+    // kind is a REPORT and this one answers a path.
+    static void AnnotCycleRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string spec = CaseField(c, 1);
+        string force = CaseField(c, 2);
+        AnnotWorld w = AnnotSetup(html, spec);
+        int cel = ByIdIn(w.Nodes, w.Attrs, w.Text, force);
+        if (cel < 0) {
+            nome.Port.CellsPush(outv, 0);
+            nome.Port.CellsPush(outv, 0);
+            nome.Port.CellsPush(outv, 0);
+            return;
+        }
+        var state = nome.Port.NewCells();
+        nome.Expand.XdInit(state, w.Root);
+        nome.Expand.XdNext(state, w.Reg, w.Was, w.Nodes, w.Text);
+        int got = nome.Expand.XdForce(state, w.Reg, w.Was, w.Nodes, w.Text, cel);
+        int cn = nome.Expand.XdDepth(state);
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, got == nome.Expand.XdCycle() ? 1 : 0);
+        nome.Port.CellsPush(outv, cn);
+        for (int i = 0; i < cn; i++) {
+            PushText(outv, AnnotIdOf(w, nome.Expand.XdAt(state, i)));
+        }
+    }
+
     // `test/annot`'s `applies`. `driver.go`'s comment is the argument: the
     // driver hands over the tree and the script writes the notation, the slot
     // assignment is NOT run, and the part flags are the script's numbering.
@@ -1339,6 +1450,8 @@ static class Driver {
                 case "annotpending": AnnotPendingRow(outv, c2); break;
                 case "annotbatch": AnnotBatchRow(outv, c2); break;
                 case "annotapply": AnnotApplyRow(outv, c2); break;
+                case "annotrun": AnnotRunRow(outv, c2); break;
+                case "annotcycle": AnnotCycleRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }

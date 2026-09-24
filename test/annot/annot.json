@@ -674,6 +674,18 @@
    "want": "html[head body[x-card[<!--nome:expanded {\"n\":1}--> \"body\"]]]"
   },
   {
+   "name": "an expander that answers nothing still settles",
+   "html": "<!--nome:registry x-card x-badge x-tabs--><html><body><x-card id=a>body</x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     null
+    ]
+   ],
+   "count": 1,
+   "want": "html[head body[x-card[<!--nome:expanded--> \"body\"]]]"
+  },
+  {
    "name": "nothing registered",
    "html": "<!--nome:registry x-card x-badge x-tabs--><html><body><x-card id=a data-shadow=\"<b>hi</b><slot></slot>\">body</x-card></body></html>",
    "register": [],

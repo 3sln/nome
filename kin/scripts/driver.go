@@ -772,6 +772,10 @@ func rows(kind string) {
 			annotBatchRow(out, c)
 		case "annotapply":
 			annotApplyRow(out, c)
+		case "annotrun":
+			annotRunRow(out, c)
+		case "annotcycle":
+			annotCycleRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1822,6 +1826,126 @@ func treeMode(tag, space int32) int32 {
 		return 4
 	}
 	return 0
+}
+
+// expanderAnswer plays the EMBEDDER for `test/annot`'s `runs`: the fixture
+// writes what an expander would answer onto the element itself, as
+// `data-shadow`, `data-children` and `data-state`, and an element carrying
+// none of them is an expander that DECLINED -- which still counts as a run.
+//
+// THE ATTRIBUTE NAMES ARE THE FIXTURE'S AND THE FLAGS ARE `expand`'s, which
+// is the same division `annotapply` makes with its numbered parts. Here the
+// fixture has no numbers to send, because the answer is per ELEMENT and the
+// loop finds the elements; so the driver reads the names.
+func expanderAnswer(nodes, attrs, text *port.Cells, el int32) (int32, []byte, []byte, []byte) {
+	var flags int32
+	sh, kd, stt := []byte{}, []byte{}, []byte{}
+	if at, span, ok := attrOf(nodes, attrs, text, el, "data-shadow"); ok {
+		flags |= expand.XaShadow()
+		sh = []byte(runeText(text, at, span))
+	}
+	if at, span, ok := attrOf(nodes, attrs, text, el, "data-children"); ok {
+		flags |= expand.XaChildren()
+		kd = []byte(runeText(text, at, span))
+	}
+	if at, span, ok := attrOf(nodes, attrs, text, el, "data-state"); ok {
+		flags |= expand.XaState()
+		stt = []byte(runeText(text, at, span))
+	}
+	return flags, sh, kd, stt
+}
+
+// docElement is what a run's expectation is written against: the document
+// node has no name to print, so the notation starts at the first element
+// under it.
+func docElement(nodes *port.Cells, root int32) int32 {
+	for c := dom.FirstChild(nodes, root); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			return c
+		}
+	}
+	return root
+}
+
+// annotRunRow answers `test/annot`'s `runs`, the rows that drive the whole
+// fixpoint: how many times the loop RAN, and the tree it left behind.
+//
+// TWO ANSWERS AND NOT ONE, for D623's reason: `declining still counts` is a
+// row about the COUNT and `nothing registered` is a row about both, and a
+// row reporting only the tree would go green while the loop ran twice for
+// one expansion. The corpus states both outright.
+//
+// THE LOOP IS BOUNDED AT 64 and that bound is not decoration: a driver that
+// never reached the fixpoint would HANG rather than fail, and a gate that
+// hangs says nothing. The harness this replaces says the same in the same
+// place.
+func annotRunRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	spec, _ := caseField(c, 1)
+	nodes, attrs, text, reg, was, root := annotSetup(html, spec)
+	state := port.NewCells()
+	expand.XdInit(state, root)
+	stack, st, afe := port.NewCells(), port.NewCells(), port.NewCells()
+	toks := port.NewCells()
+	runs := int32(0)
+	for runs < 64 {
+		el := expand.XdNext(state, reg, was, nodes, text)
+		if el < 0 {
+			break
+		}
+		runs++
+		flags, sh, kd, stt := expanderAnswer(nodes, attrs, text, el)
+		expand.XdApply(state, nodes, attrs, text, stack, st, afe, toks,
+			port.NewCells(), el, flags, sh, kd, stt)
+	}
+	w := &twalk{nodes: nodes, attrs: attrs, text: text, slotof: port.NewCells()}
+	body := port.NewCells()
+	w.out, w.n = body, 0
+	w.walk(docElement(nodes, root), 0)
+	port.CellsPush(out, runs)
+	port.CellsPush(out, w.n)
+	for i := int32(0); i < int32(port.CellsLen(body)); i++ {
+		port.CellsPush(out, port.CellsAt(body, i))
+	}
+}
+
+// annotCycleRow answers the one row in `runs` that asks a different question:
+// what happens when the embedder FORCES an element whose own ancestor is
+// already on the path. The driver is stepped once to put the outer element
+// there, and then asked to force the inner one.
+//
+// A KIND WITH ONE ROW, and that is D597's test answered honestly rather than
+// grudgingly: a kind is a REPORT, and this one answers `refused` plus a PATH
+// where `annotrun` answers a count plus a tree. Folding it in would mean a
+// kind whose two halves are told apart by which field the corpus left out,
+// which is the discriminator by absence D605 settled against. The row count
+// is not the test and never was.
+func annotCycleRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	spec, _ := caseField(c, 1)
+	force, _ := caseField(c, 2)
+	nodes, attrs, text, reg, was, root := annotSetup(html, spec)
+	el := byID(nodes, attrs, text, force)
+	if el < 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return
+	}
+	state := port.NewCells()
+	expand.XdInit(state, root)
+	expand.XdNext(state, reg, was, nodes, text)
+	refused := int32(0)
+	if expand.XdForce(state, reg, was, nodes, text, el) == expand.XdCycle() {
+		refused = 1
+	}
+	n := expand.XdDepth(state)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, refused)
+	port.CellsPush(out, n)
+	for i := int32(0); i < n; i++ {
+		pushText(out, idOf(nodes, attrs, text, expand.XdAt(state, i)))
+	}
 }
 
 // annotApplyRow answers `test/annot`'s `applies`: the three parts an expander

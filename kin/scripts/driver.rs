@@ -928,6 +928,8 @@ fn rows(kind: &str) {
             "annotpending" => annot_pending_row(&mut out, &mut c),
             "annotbatch" => annot_batch_row(&mut out, &mut c),
             "annotapply" => annot_apply_row(&mut out, &mut c),
+            "annotrun" => annot_run_row(&mut out, &mut c),
+            "annotcycle" => annot_cycle_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
@@ -1583,6 +1585,121 @@ fn tree_mode(tag: i32, space: i32) -> i32 {
     if tag == t::tag_script() { return 3; }
     if tag == t::tag_plaintext() { return 4; }
     0
+}
+
+/// Plays the EMBEDDER for `test/annot`'s `runs`. The Go half's comment is the
+/// argument: the fixture writes the expander's answer onto the element.
+fn expander_answer(nodes: &mut port::Cells, attrs: &mut port::Cells,
+                   text: &mut port::Cells, el: i32)
+                   -> (i32, String, String, String) {
+    let mut flags = 0;
+    let (mut sh, mut kd, mut stt) =
+        (String::new(), String::new(), String::new());
+    let (at, span, ok) = attr_of(nodes, attrs, text, el, "data-shadow");
+    if ok {
+        flags |= nome::expand::xa_shadow();
+        sh = rune_text(text, at, span);
+    }
+    let (at, span, ok) = attr_of(nodes, attrs, text, el, "data-children");
+    if ok {
+        flags |= nome::expand::xa_children();
+        kd = rune_text(text, at, span);
+    }
+    let (at, span, ok) = attr_of(nodes, attrs, text, el, "data-state");
+    if ok {
+        flags |= nome::expand::xa_state();
+        stt = rune_text(text, at, span);
+    }
+    (flags, sh, kd, stt)
+}
+
+/// The document element: the document node has no name to print.
+fn doc_element(nodes: &mut port::Cells, root: i32) -> i32 {
+    let mut c = nome::dom::first_child(nodes, root);
+    while c >= 0 {
+        if nome::dom::node_at(nodes, c, nome::dom::nf_kind())
+            == nome::dom::nk_element() {
+            return c;
+        }
+        c = nome::dom::node_at(nodes, c, nome::dom::nf_next());
+    }
+    root
+}
+
+/// `test/annot`'s `runs`, the rows that drive the whole fixpoint. The Go
+/// half's comment is the argument: two answers, and the loop is bounded.
+fn annot_run_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let spec = case_field(c, 1).unwrap_or_default();
+    let (mut nodes, mut attrs, mut text, mut reg, mut was, root) =
+        annot_setup(&html, &spec);
+    let mut state = port::Cells::new();
+    nome::expand::xd_init(&mut state, root);
+    let mut stack = port::Cells::new();
+    let mut st = port::Cells::new();
+    let mut afe = port::Cells::new();
+    let mut toks = port::Cells::new();
+    let mut runs = 0;
+    while runs < 64 {
+        let el = nome::expand::xd_next(&mut state, &mut reg, &mut was,
+                                       &mut nodes, &mut text);
+        if el < 0 {
+            break;
+        }
+        runs += 1;
+        let (flags, sh, kd, stt) =
+            expander_answer(&mut nodes, &mut attrs, &mut text, el);
+        nome::expand::xd_apply(&mut state, &mut nodes, &mut attrs, &mut text,
+                               &mut stack, &mut st, &mut afe, &mut toks,
+                               &mut port::Cells::new(), el, flags,
+                               sh.as_bytes(), kd.as_bytes(), stt.as_bytes());
+    }
+    let start = doc_element(&mut nodes, root);
+    let mut w = TWalk {
+        nodes, attrs, text, slotof: port::Cells::new(),
+        out: port::Cells::new(), n: 0,
+    };
+    w.walk(start, 0);
+    let n = w.n;
+    let body = std::mem::replace(&mut w.out, port::Cells::new());
+    port::cells_push(out, runs);
+    port::cells_push(out, n);
+    for i in 0..port::cells_len(&body) {
+        port::cells_push(out, port::cells_at(&body, i));
+    }
+}
+
+/// The one row in `runs` that asks whether a CYCLE is refused. The Go half's
+/// comment is the argument: a kind with one row, because a kind is a report.
+fn annot_cycle_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let spec = case_field(c, 1).unwrap_or_default();
+    let force = case_field(c, 2).unwrap_or_default();
+    let (mut nodes, mut attrs, mut text, mut reg, mut was, root) =
+        annot_setup(&html, &spec);
+    let el = by_id(&mut nodes, &mut attrs, &mut text, &force);
+    if el < 0 {
+        port::cells_push(out, 0);
+        port::cells_push(out, 0);
+        port::cells_push(out, 0);
+        return;
+    }
+    let mut state = port::Cells::new();
+    nome::expand::xd_init(&mut state, root);
+    nome::expand::xd_next(&mut state, &mut reg, &mut was, &mut nodes,
+                          &mut text);
+    let got = nome::expand::xd_force(&mut state, &mut reg, &mut was,
+                                     &mut nodes, &mut text, el);
+    let refused = if got == nome::expand::xd_cycle() { 1 } else { 0 };
+    let n = nome::expand::xd_depth(&mut state);
+    port::cells_push(out, 1);
+    port::cells_push(out, refused);
+    port::cells_push(out, n);
+    for i in 0..n {
+        let e = nome::expand::xd_at(&mut state, i);
+        let id = annot_id_of(&mut nodes, &mut attrs, &mut text, e);
+        push_text(out, &id);
+    }
 }
 
 /// `test/annot`'s `applies`. The Go half's comment is the argument: the driver
