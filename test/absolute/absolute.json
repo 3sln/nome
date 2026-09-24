@@ -1859,6 +1859,23 @@
    "want": {
     "height": "7.000px"
    }
+  },
+  {
+   "name": "a style attribute applies here too",
+   "html": "<html><body><div id=a><div id=b><p id=c style=\"margin-top: 9px\">t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin-top: 1px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "margin-top": "9.000px"
+   }
   }
  ]
 }

@@ -27,19 +27,19 @@ import (
 	"strings"
 
 	"nome/cascade"
-	"nome/computed"
-	"nome/csstokens"
-	"nome/custom"
-	"nome/cssvalues"
-	"nome/conds"
 	"nome/cmap"
+	"nome/computed"
+	"nome/conds"
+	"nome/csstokens"
+	"nome/cssvalues"
+	"nome/custom"
 	"nome/dom"
-	nomeapi "nome/nome"
 	"nome/fontctx"
 	"nome/grammar"
-	"nome/metrics"
 	"nome/layers"
 	"nome/media"
+	"nome/metrics"
+	nomeapi "nome/nome"
 	"nome/port"
 	"nome/propname"
 	"nome/sheet"
@@ -58,15 +58,15 @@ type corpus struct {
 			Origin string `json:"origin"`
 			Ctx    int32  `json:"ctx"`
 		} `json:"sheets"`
-		On    string            `json:"on"`
+		On string `json:"on"`
 		// NO FONT, so that the fallback path has rows of its own. Without
 		// it every row measures in the bundled face and CSS Values 4's
 		// stated ratios are never exercised.
-		NoFont bool             `json:"nofont"`
-		Vw    int32             `json:"vw"`
-		Vh    int32             `json:"vh"`
-		Basis int32             `json:"basis"`
-		Want  map[string]string `json:"want"`
+		NoFont bool              `json:"nofont"`
+		Vw     int32             `json:"vw"`
+		Vh     int32             `json:"vh"`
+		Basis  int32             `json:"basis"`
+		Want   map[string]string `json:"want"`
 	} `json:"cases"`
 }
 
@@ -335,6 +335,18 @@ func main() {
 					ords[originOf(s.Origin)], b.applies, e, docEl, slotof, reg, -1,
 					int32(i), originOf(s.Origin), s.Ctx)
 			}
+			// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing
+			// and says something: an inline declaration wins its tier on the
+			// style BIT rather than on the row index, so putting it where the
+			// index most favours it is the arrangement that would hide a
+			// missing bit. This gate builds its own candidate arena, so the
+			// engine collecting one says nothing about it. D570.
+			if is := inlineStyleOf(nodes, attrs, text, e); is != nil {
+				sheets = append(sheets, built{is.Src, is.Rules, is.Decls,
+					is.Sels, is.Toks, is.Owner, is.Applies})
+				cascade.CcInline(cand, is.Rules, is.Decls, is.At,
+					int32(len(sheets)-1), 0)
+			}
 			// A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY
 			// WINNER IS ASKED FOR, which is what lets `cc-beats` compare the
 			// two by declaration order -- CSS Logical 4.1's rule, got for
@@ -551,7 +563,6 @@ func main() {
 			}
 		}
 
-
 		for k, name := range names {
 			row := rows[k]
 			got := "?unknown property"
@@ -644,7 +655,6 @@ func add(style *port.Cells, sheets []built, el, row, origin, overall,
 	computed.SvAdd(style, el, row, origin, overall, which, decl,
 		sheets[which].wide(decl), cascade.CandAt(cand, w, cascade.CfRank()))
 }
-
 
 // THE MEDIUM AND THE LENGTH CONTEXT a condition is asked against. A print
 // engine's medium is fixed for a render, which is why `nome.conds` MARKS

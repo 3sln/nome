@@ -205,19 +205,10 @@ func main() {
 		// most favours it is the arrangement that would hide a missing bit.
 		// `an inline style loses to an important rule` is the case that then
 		// has to pass anyway.
-		if v := attrOf(nodes, attrs, text, el, "style"); v != "" {
-			ab := []byte(v)
-			b := built{ab, port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells()}
-			csstokens.CssTokenize(b.toks, ab)
-			at := sheet.BuildStyle(b.rules, b.decls, b.sels, port.NewCells(),
-				port.NewCells(), port.NewCells(), ab, b.toks)
-			values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(),
-				b.rules, b.decls, ab, b.toks)
-			sheets = append(sheets, b)
-			cascade.CcInline(cand, b.rules, b.decls, at,
+		if is := inlineStyleOf(nodes, attrs, text, el); is != nil {
+			sheets = append(sheets, built{is.Src, is.Rules, is.Decls,
+				is.Sels, is.Toks, is.Owner, is.Applies})
+			cascade.CcInline(cand, is.Rules, is.Decls, is.At,
 				int32(len(sheets)-1), 0)
 		}
 

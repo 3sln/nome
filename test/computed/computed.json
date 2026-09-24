@@ -2102,6 +2102,40 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a style attribute applies here too",
+   "html": "<html><body><div id=a><div id=b><p id=c style=\"margin-top: 9px\">t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin-top: 1px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "9px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and loses to an important rule",
+   "html": "<html><body><div id=a><div id=b><p id=c style=\"margin-top: 9px\">t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin-top: 1px !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "1px"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

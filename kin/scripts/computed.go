@@ -24,14 +24,14 @@ import (
 
 	"nome/cascade"
 	"nome/computed"
+	"nome/conds"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/custom"
-	"nome/conds"
 	"nome/dom"
-	nomeapi "nome/nome"
 	"nome/layers"
 	"nome/media"
+	nomeapi "nome/nome"
 	"nome/port"
 	"nome/propname"
 	"nome/sheet"
@@ -276,6 +276,18 @@ func main() {
 					ords[originOf(s.Origin)], b.applies, e, docEl, slotof, reg, -1,
 					int32(i), originOf(s.Origin), s.Ctx)
 			}
+			// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing
+			// and says something: an inline declaration wins its tier on the
+			// style BIT rather than on the row index, so putting it where the
+			// index most favours it is the arrangement that would hide a
+			// missing bit. This gate builds its own candidate arena, so the
+			// engine collecting one says nothing about it. D570.
+			if is := inlineStyleOf(nodes, attrs, text, e); is != nil {
+				sheets = append(sheets, built{is.Src, is.Rules, is.Decls,
+					is.Sels, is.Toks, is.Owner, is.Applies})
+				cascade.CcInline(cand, is.Rules, is.Decls, is.At,
+					int32(len(sheets)-1), 0)
+			}
 			// THE THIRD AND LAST CASCADE SITE. A gate that does not fold
 			// can pass on a document the ENGINE answers differently, which
 			// is D562's lesson stated the other way round: three sites
@@ -395,7 +407,6 @@ func add(style *port.Cells, sheets []built, el, row, origin, overall,
 	computed.SvAdd(style, el, row, origin, overall, which, decl,
 		sheets[which].wide(decl), cascade.CandAt(cand, w, cascade.CfRank()))
 }
-
 
 // THE MEDIUM AND THE LENGTH CONTEXT a condition is asked against. A print
 // engine's medium is fixed for a render, which is why `nome.conds` MARKS

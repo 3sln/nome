@@ -28,5 +28,6 @@ done
 mkdir -p "$work/port"
 cp host/go/port/port.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/inlinestyle.go "$work/inlinestyle.go"
 cp kin/scripts/cascade.go "$work/main.go"
 cd "$work" && go run . "$repo/test/cascade" "$1" "$2"
