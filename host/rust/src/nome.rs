@@ -110,6 +110,12 @@ pub struct Config {
     /// — so 1000000 is a one-times device and 2000000 a two-times one. It is
     /// what `srcset` is chosen against.
     pub device_pixel_ratio: i32,
+    /// The document's character encoding, as the Encoding Standard's
+    /// canonical name. THE EMBEDDER STATES IT because nome never sees the
+    /// bytes: by the time a document reaches `expand` it is already text and
+    /// no `<meta charset>` or BOM is reachable (D521). The one block of
+    /// HTML's rendering section that reads it is ISO-8859-8's. D571.
+    pub encoding: String,
     /// SHEETS SUPPLIED HERE, before the document's own, so that a user-agent
     /// sheet is in the cascade before an author's and loses to it on origin.
     /// `add_sheet` on a finished `Document` deliberately does not re-run it.
@@ -132,6 +138,7 @@ impl Default for Config {
             viewport_height: 600 * 64,
             root_font_size: 16 * 64,
             device_pixel_ratio: srcset::ss_one(),
+            encoding: String::new(),
             sheets: Vec::new(),
             base_url: String::new(),
             resolvers: Vec::new(),
@@ -267,6 +274,12 @@ pub struct Document {
     pub text: port::Cells,
     pub slot_of: port::Cells,
     pub root: i32,
+    /// Whether the tree builder found no doctype. `tree::build` writes it
+    /// into `st-doc-quirks` and this reads it -- the Go half's comment says
+    /// why: every caller used to hand `build` a fresh state arena and drop
+    /// it on the floor, which left five blocks of HTML's rendering section
+    /// with nothing to ask. This arm did exactly that until D571.
+    quirks: bool,
     sheets: Vec<Sheet>,
     style: port::Cells,
     /// A chain per (element, property) over `style`, built once the arena
@@ -382,6 +395,7 @@ impl Document {
             text: port::Cells::new(),
             slot_of: port::Cells::new(),
             root: 0,
+            quirks: false,
             sheets: Vec::new(),
             style: port::Cells::new(),
             style_index: port::Cells::new(),
@@ -599,16 +613,21 @@ impl Engine {
         let full = format!("{}{}", self.registry_comment(), source);
         let b = full.as_bytes().to_vec();
         let mut d = Document::empty(self.cfg.clone());
+        // THE STATE ARENA IS KEPT, not handed over fresh and dropped: the
+        // builder decides the document's quirks mode while parsing and
+        // writes it into `st-doc-quirks`. D571.
+        let mut st = port::Cells::new();
         d.root = tree::build(
             &b,
             &mut d.nodes,
             &mut d.attrs,
             &mut d.text,
             &mut port::Cells::new(),
-            &mut port::Cells::new(),
+            &mut st,
             &mut port::Cells::new(),
             &mut port::Cells::new(),
         );
+        d.quirks = port::cells_at(&mut st, tree::st_doc_quirks()) == 1;
         self.run_fixpoint(&mut d);
         slots::assign(&mut d.slot_of, &mut d.nodes, &mut d.attrs, &mut d.text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
@@ -616,6 +635,19 @@ impl Engine {
         for (css, origin) in self.cfg.sheets.clone() {
             add_sheet(&mut d, css.as_bytes(), origin, 0);
         }
+        // THE THREE CONDITIONAL BLOCKS OF HTML'S RENDERING SECTION, in the
+        // Go half's order and at its origins. The gate compares the two
+        // bundles byte for byte, so `before any author sheet` is not a
+        // preference: `collect_sheets` below adds those, and an author rule
+        // beats a hint on specificity because every selector in the hints
+        // sheet is wrapped in `:where()`. D571.
+        if is_visual_hebrew(&self.cfg.encoding) {
+            add_sheet(&mut d, encoding_sheet().as_bytes(), 0, 0);
+        }
+        if d.quirks {
+            add_sheet(&mut d, quirks_sheet().as_bytes(), 0, 0);
+        }
+        add_sheet(&mut d, hints_sheet().as_bytes(), cascade::or_author(), 0);
         self.collect_sheets(&mut d);
         self.cascade(&mut d);
         d
@@ -1086,6 +1118,40 @@ pub fn user_agent_sheet() -> String {
 }
 
 /// Parses a stylesheet into the document at a given origin.
+/// The three blocks of HTML's rendering section the engine supplies itself.
+///
+/// FROM `nome.ua` AND NOT FROM A STRING HERE, which is what makes them the
+/// same bytes in every language: the sheet is a kin table and these only
+/// copy it out a byte at a time. The Go half says the same beside its own
+/// three.
+fn ua_fill(fill: fn(&mut port::Cells) -> i32) -> String {
+    let mut cs = port::Cells::new();
+    let n = fill(&mut cs);
+    let mut b = Vec::with_capacity(n as usize);
+    for i in 0..n {
+        b.push(port::cells_at(&mut cs, i) as u8);
+    }
+    String::from_utf8_lossy(&b).into_owned()
+}
+
+fn quirks_sheet() -> String {
+    ua_fill(ua::quirks_fill)
+}
+
+fn hints_sheet() -> String {
+    ua_fill(ua::hints_fill)
+}
+
+fn encoding_sheet() -> String {
+    ua_fill(ua::encoding_fill)
+}
+
+/// VISUAL-ORDER HEBREW is what ISO-8859-8 is: the bytes are already in
+/// display order, so the bidi algorithm must not reorder them again.
+fn is_visual_hebrew(name: &str) -> bool {
+    name.eq_ignore_ascii_case("ISO-8859-8")
+}
+
 pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
     let s = Sheet {
         src: src.to_vec(),
