@@ -178,4 +178,34 @@ public static class Port {
             default: return 0;
         }
     }
+
+    // ------------------------------------------------------------ the laws
+    //
+    // The assertions `nome.test` calls. The Go half's comment is the argument
+    // for their being here rather than in each framework's own vocabulary arm,
+    // and for their carrying no host-linkage annotation.
+    //
+    // A PLAIN EXCEPTION AND NOT `Xunit.Assert`, so that this file needs no
+    // xunit reference: `Port.cs` is compiled into every C# build of nome and a
+    // test-framework dependency in it would reach the engine. xunit reports a
+    // thrown exception as a failed test with its message, which is all the
+    // assert API would have given.
+    public static int AssertEq(int got, int want, string name) {
+        if (got != want) {
+            throw new System.Exception(
+                name + "\n      want " + want + "\n      got  " + got);
+        }
+        return 0;
+    }
+
+    // kin has no `Bool` in its arithmetic -- every predicate in this engine
+    // answers 0 or 1 -- so this asks about the integer rather than inventing a
+    // conversion at the boundary.
+    public static int AssertTrue(int v, string name) {
+        if (v != 1) {
+            throw new System.Exception(
+                name + "\n      want 1 (true)\n      got  " + v);
+        }
+        return 0;
+    }
 }

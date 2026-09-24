@@ -15,7 +15,7 @@
             [nome.targets :as targets]))
 
 (def project
-  (delay (kp/load-project {:vocabularies '[nome.lang kin.lang]
+  (delay (kp/load-project {:vocabularies '[nome.lang nome.test kin.lang]
                            :targets targets/targets
                            :target-order [:rust :go :java :csharp]
                            ;; `:sources` IS WHAT MAKES THE DRIFT GATE POSSIBLE.

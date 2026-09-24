@@ -1,0 +1,54 @@
+package port
+
+import "fmt"
+
+// The assertions `nome.test` calls, and the reason they are HERE rather than
+// in each framework's own vocabulary arm.
+//
+// `assert_eq!` in Rust, `t.Errorf` in Go and `Assert.Equal` in C# take their
+// arguments in three orders and report in three shapes, so a law that read
+// differently per target would be a law written three times. One function per
+// target, and the kin source says the same thing everywhere.
+//
+// THEY CARRY NO HOST-LINKAGE ANNOTATION, deliberately. `bb hosts` compares the
+// four trees' annotations against each other and reports a form three of them
+// declare and the fourth does not -- which is exactly right for a PORT and
+// exactly wrong for these: Java has no test arm at all (no JDK on this
+// machine, see `nome.test`), so annotating them would make that deliberate
+// absence look like drift. The templates live in the vocabulary instead.
+//
+// GO TAKES AN INTERFACE AND NOT `*testing.T`, so that `nome/port` does not
+// import `testing`. Every binary in this project imports the port; one that
+// dragged the testing package in with it would carry that package's flag
+// registration and its init into a print engine. `*testing.T` satisfies this
+// without being named.
+
+// T is what a Go test failure is reported to. `*testing.T` implements it.
+type T interface {
+	Errorf(format string, args ...interface{})
+}
+
+// AssertEq fails the test unless `got` equals `want`, naming the law.
+//
+// IT REPORTS AND DOES NOT STOP, which is `Errorf` rather than `Fatalf` and is
+// the same choice every gate in this project already makes: a run that halts
+// on the first failure answers one question per run, and the thing a person
+// wants from a law suite is the whole list.
+func AssertEq(t T, got, want int32, name string) int32 {
+	if got != want {
+		t.Errorf("%s\n      want %d\n      got  %d", name, want, got)
+	}
+	return 0
+}
+
+// AssertTrue fails the test unless `v` is 1. kin has no `Bool` in its
+// arithmetic -- every predicate in this engine answers 0 or 1 -- so this asks
+// about the integer rather than inventing a conversion at the boundary.
+func AssertTrue(t T, v int32, name string) int32 {
+	if v != 1 {
+		t.Errorf("%s\n      want 1 (true)\n      got  %d", name, v)
+	}
+	return 0
+}
+
+var _ = fmt.Sprintf

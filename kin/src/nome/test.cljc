@@ -1,0 +1,135 @@
+(ns nome.test
+  "nome's UNIT vocabulary: a law, written once, run as a native test on every
+  target that has a framework here.
+
+  WHY THIS EXISTS AND WHAT IT IS NOT FOR. `docs/testing-architecture.md` §4.3
+  divides the 139 gates three ways. The corpus-shaped ones belong to the row
+  driver (Stage 2, done): an input, an expectation, and a file that somebody
+  else wrote. The ORACLE-heavy ones stay hand-written Go until kin has a
+  bignum, which is a bigger project than this one. What is left is 29 gates
+  that construct their inputs IN CODE -- `bb lu`, `bb geom`, `bb adjoin`,
+  `bb wm`, `bb strut` and the rest -- and every one of them is a kin function
+  fed literal integers and checked against literal integers, with a NAME per
+  assertion. Those are laws, they need no oracle, and written in Go they run
+  in one language. Written here they run in three.
+
+  WHAT A DRIVER CANNOT DO, and the reason this is not simply a seventh corpus
+  kind: a failing law names a FUNCTION and a sentence, not an integer offset
+  in a forty-thousand-integer stream. The corpus shape buys breadth; this buys
+  the diagnosis.
+
+  THREE TARGETS AND NOT FOUR, stated in `:targets` rather than worked around.
+  Go has `go test`, Rust has `cargo test`, C# has xunit -- all three verified
+  on this machine. Java has JUnit and this machine has no JDK at all
+  (`/usr/bin/javac` is macOS's stub), so a source requiring this vocabulary
+  generates for three targets and kin says so rather than emitting a fourth
+  arm nothing can compile. Adding Java is one keyword here and one `case` arm
+  per form below, the day a toolchain exists.
+
+  THE TEST NAME IS THE kin NAME. `(deftest test-a-pixel-is-64-units ...)`
+  becomes `TestAPixelIs64Units` in Go and C# and `test_a_pixel_is_64_units` in
+  Rust, through each target's own `:fn-name` -- so Go's `TestXxx` convention
+  is satisfied by the source spelling `test-` and nothing here knows about it.
+
+  WHERE THE FILE LANDS IS THE GATE'S BUSINESS, not kin's. A test namespace
+  emits an ORDINARY module -- `gen/go/lutest/lutest.go`, `gen/rust/nome/
+  lutest.rs`, `gen/csharp/Nome/Lutest.cs` -- and `kin/scripts/unit` copies it
+  where each framework insists it lives (Go wants `_test.go`). Emitting
+  `lutest/lutest_test.go` directly would leave a Go package with no non-test
+  file in it, which `go build ./...` refuses and which every script that does
+  `cp gen/go/$m/$m.go` would trip over."
+  (:require [kin]
+            [kin.lang :as kl]
+            [nome.lang :as nl]))
+
+;; ---------------------------------------------------------------- deftest
+;;
+;; A SHAPE FORM, modelled on `kin.lang`'s `defn` and much smaller: no
+;; parameters, no return, no receiver, no `^:throws`. Three slots all the
+;; same -- declare the name so a later form in the file can reach it,
+;; generate the frame, generate the body.
+
+(defn- frame
+  "The lines each framework wants around a test body, OPENING LINES AND A
+  CLOSE. A vector rather than one string with newlines in it, because every
+  line is emitted against `indent-of` and a `\n` inside one would put the
+  attribute and the signature at two different depths -- which is what the
+  first draft did, and C#'s `[Xunit.Fact]` sat four spaces in front of a
+  method at column zero."
+  [target n]
+  (case target
+    :go [[(str "func " n "(t *testing.T) {")] "}"]
+    :rust [["#[test]" (str "fn " n "() {")] "}"]
+    ;; XUNIT FINDS A `[Fact]` ON A STATIC METHOD of a static class, which is
+    ;; what kin emits a module as. `Xunit.Fact` fully qualified for the reason
+    ;; `Sink` gives about `StringBuilder`: a generated file has no `using`
+    ;; list of its own to add to.
+    :csharp [["[Xunit.Fact]" (str "public static void " n "() {")] "}"]
+    (throw (ex-info (str "nome.test: no test frame for " target)
+                    {:target target}))))
+
+(def ^:private deftest
+  {:declare
+   (fn [ctx form]
+     (kin/define-form! ctx {:scope :public} (second form) {}))
+   :generate
+   (fn [ctx form]
+     (let [[_ nm0 & body] form
+           target (:target ctx)
+           ;; A TEST IS ALWAYS EXPORTED, which is not a choice: Go finds a
+           ;; test by the name beginning `Test` and an unexported one is
+           ;; simply not run, and xunit needs a `public` method. `^:pub`
+           ;; reaches the target's `:fn-name` through the symbol's metadata
+           ;; (Go spells visibility IN the name), so saying it here says it
+           ;; in the one place all three read.
+           nm (vary-meta nm0 assoc :pub true)
+           n (kl/target-name ctx nm)
+           [open close] (frame target n)]
+       ;; EVERY TEST NEEDS BOTH, so the frame asks rather than each assertion.
+       ;; Go is the only target that imports anything: `testing` for the
+       ;; parameter's type and `nome/port` for the assertions, which a test
+       ;; with no `Cells` in it would otherwise never register.
+       (when (= :go target)
+         (kl/need! ctx "testing")
+         (kl/need! ctx "nome/port"))
+       (doseq [line open]
+         (kin/emit! ctx (kin/indent-of ctx) line "\n"))
+       (kin/scoped
+        ctx {:key :fn :value nm :indent 1}
+        (fn [inner] (doseq [f body] (kin/statement! inner f))))
+       (kin/emit! ctx (kin/indent-of ctx) close "\n")))})
+
+;; ------------------------------------------------------------ the asserts
+;;
+;; THROUGH THE PORT, not through each framework's own macro. `assert_eq!` in
+;; Rust, `t.Errorf` in Go and `Assert.Equal` in C# take their arguments in
+;; three orders and report in three shapes, and a law that read differently
+;; per target would be a law written three times. One host function per
+;; target, thirty lines each, and the source says the same thing everywhere.
+;;
+;; GO'S TEMPLATE NAMES `t`, which is the parameter `deftest` emits. That
+;; coupling is Go's alone -- `testing.T` carries the failure, so there is
+;; nowhere else for it to come from -- and it is why an assertion outside a
+;; `deftest` will not compile there rather than failing at run time.
+
+(def vocabulary
+  {:namespace 'nome.test
+   :targets #{:rust :go :csharp}
+   :tags {}
+   :names {}
+   :forms
+   {'deftest deftest
+    'assert-eq (kl/call {:go "port.AssertEq(t, {0}, {1}, {2})"
+                         :rust "crate::port::assert_eq({0}, {1}, {2})"
+                         :csharp "nome.Port.AssertEq({0}, {1}, {2})"}
+                        {:tag nl/I32})
+    'assert-true (kl/call {:go "port.AssertTrue(t, {0}, {1})"
+                           :rust "crate::port::assert_true({0}, {1})"
+                           :csharp "nome.Port.AssertTrue({0}, {1})"}
+                          {:tag nl/I32})}
+   ;; A STRING LITERAL IS A `Str`, which is what lets a law carry its own
+   ;; name. `kin/literal` already renders one -- `pr-str`, whose escapes are
+   ;; `\" \\ \n \r \t` and which all three targets spell the same way -- and
+   ;; what was missing was only the TAG, so nothing could infer the type of an
+   ;; argument that was a sentence. Two lines, and §4.3 costed them at twenty.
+   :literal-tag (fn [v] (when (string? v) nl/Str))})

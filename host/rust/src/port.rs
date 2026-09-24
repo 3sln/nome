@@ -270,3 +270,33 @@ fn limit_spec(kind: i32) -> (&'static str, i32) {
         _ => ("UNKNOWN", 0),
     }
 }
+
+// ---------------------------------------------------------------- the laws
+//
+// The assertions `nome.test` calls. The Go half's comment is the argument for
+// their being here rather than in each framework's own vocabulary arm, and
+// for their carrying no host-linkage annotation.
+//
+// RUST PANICS AND DOES NOT COLLECT, which is `cargo test`'s model: a panic is
+// one failed test, and a `deftest` is one test, so a law suite that groups a
+// dozen assertions under one name reports the FIRST failure in that group and
+// runs the other groups. The Go arm reports all of them. That difference is
+// the frameworks' and not nome's, and it is worth saying out loud rather than
+// flattening: both find a broken law, and one of them says more about it.
+
+pub fn assert_eq(got: i32, want: i32, name: &str) -> i32 {
+    if got != want {
+        panic!("{}\n      want {}\n      got  {}", name, want, got);
+    }
+    0
+}
+
+/// kin has no `Bool` in its arithmetic — every predicate in this engine
+/// answers 0 or 1 — so this asks about the integer rather than inventing a
+/// conversion at the boundary.
+pub fn assert_true(v: i32, name: &str) -> i32 {
+    if v != 1 {
+        panic!("{}\n      want 1 (true)\n      got  {}", name, v);
+    }
+    0
+}

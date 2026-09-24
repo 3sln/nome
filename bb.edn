@@ -25,6 +25,8 @@
                  :task (apply shell "kin/scripts/drivercascade" *command-line-args*)}
   driverrows {:doc "The row corpora through the driver, in two languages"
               :task (apply shell "kin/scripts/driverrows" *command-line-args*)}
+  unit {:doc "Do nome's laws hold, as a native test suite on three targets?"
+        :task (apply shell "kin/scripts/unit" *command-line-args*)}
 
   drift {:doc "Is the committed generated code what the sources say?"
          :task (shell "kin/scripts/drift")}

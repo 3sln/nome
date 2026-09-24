@@ -1,0 +1,173 @@
+#!/bin/sh
+# Do nome's LAWS hold, as a native test suite on every target that has one?
+#
+#     kin/scripts/unit              every arm the machine has
+#     kin/scripts/unit go           one arm (the fast loop)
+#
+# A gate: it exits non-zero on any failure.
+#
+# STAGE 3 OF `docs/testing-architecture.md` §6. A law is a kin function fed
+# literal integers and checked against literal integers -- no corpus to
+# extract, no oracle to consult -- and 29 of the 139 gates are nothing else.
+# Written in Go they run in one language; written in kin they run in three,
+# and a failure names a FUNCTION and a sentence rather than an offset in a
+# forty-thousand-integer stream. That is what the row driver cannot give.
+#
+# THREE ARMS AND NOT FOUR. Go has `go test`, Rust has `cargo test`, C# has
+# xunit; Java has JUnit and this machine has no JDK at all. `nome.test`'s
+# `:targets` says so, so a test namespace GENERATES for three targets and kin
+# reports the fourth as ruled out -- which is a statement rather than a
+# silence, and is what `bb drift` then expects to find committed.
+#
+# THE FRAMEWORK DECIDES WHERE THE FILE LIVES AND kin DOES NOT. A test
+# namespace emits an ordinary module -- `gen/go/lutest/lutest.go` -- and this
+# copies it to `lutest/lutest_test.go`, builds a Cargo crate around the Rust
+# tree, and writes an xunit csproj. Emitting `_test.go` directly would leave a
+# Go package with no non-test file in it, which `go build ./...` refuses and
+# which every script doing `cp gen/go/$m/$m.go` would trip over.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+arms=${1:-all}
+case "$arms" in
+  all) arms="go rust csharp" ;;
+  go|rust|csharp) ;;
+  *) echo "unit: unknown arm $arms"; exit 2 ;;
+esac
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-unit.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+
+# WHICH NAMESPACES ARE TESTS, derived and not listed -- D487's rule. A source
+# whose name ends in `test` is one, which is the same convention the three
+# frameworks use and means adding a law file is adding a file.
+tests=""
+for f in kin/*test.kin; do
+  [ -e "$f" ] || continue
+  tests="$tests $(basename "$f" .kin)"
+done
+if [ -z "$tests" ]; then
+  echo "  SKIP no kin/*test.kin"
+  exit 0
+fi
+
+fails=0
+
+# --- Go ----------------------------------------------------------------------
+case "$arms" in *go*)
+  if command -v go > /dev/null; then
+    mkdir -p "$work/go"
+    for m in $(ls gen/go); do
+      mkdir -p "$work/go/$m"
+      cp "gen/go/$m/$m.go" "$work/go/$m/"
+    done
+    mkdir -p "$work/go/port"
+    cp host/go/port/*.go "$work/go/port/"
+    printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+    pkgs=""
+    for tns in $tests; do
+      mv "$work/go/$tns/$tns.go" "$work/go/$tns/${tns}_test.go"
+      pkgs="$pkgs ./$tns"
+    done
+    # THE COUNT IS OF LAWS AND NOT OF PACKAGES, and the same number in all
+    # three arms -- `1 package`, `2 binaries` and `3 laws` for one suite is
+    # three ways of saying nothing comparable, which is the shape `bb check`'s
+    # own report exists to avoid.
+    if out=$(cd "$work/go" && go test -v $pkgs 2>&1); then
+      echo "  ok   go     $(printf '%s\n' "$out" | grep -c '^--- PASS') laws"
+    else
+      echo "  FAIL go"
+      printf '%s\n' "$out" | sed 's/^/    /' | head -40
+      fails=$((fails+1))
+    fi
+  else
+    echo "  SKIP go not on PATH"
+  fi ;;
+esac
+
+# --- Rust --------------------------------------------------------------------
+#
+# A CARGO CRATE, which nothing else in this repository needs: every other Rust
+# gate calls `rustc` directly, because a single crate with no dependencies does
+# not want a package manager. `cargo test` is the exception -- the test HARNESS
+# is cargo's, not rustc's -- so the crate is built here and thrown away.
+case "$arms" in *rust*)
+  if command -v cargo > /dev/null; then
+    mkdir -p "$work/rust/src/nome"
+    cp gen/rust/nome/*.rs "$work/rust/src/nome/"
+    cp host/rust/src/port.rs "$work/rust/src/"
+    cp host/rust/src/resources.rs "$work/rust/src/"
+    cp host/rust/src/nome.rs "$work/rust/src/nome_api.rs"
+    ( for f in gen/rust/nome/*.rs; do echo "pub mod $(basename "$f" .rs);"; done
+    ) > "$work/rust/src/nome.rs"
+    { echo "pub mod nome;"
+      echo "pub mod port;"
+      echo "pub mod resources;"
+      echo "pub mod nome_api;"
+    } > "$work/rust/src/lib.rs"
+    cat > "$work/rust/Cargo.toml" <<'TOML'
+[package]
+name = "nome"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+TOML
+    # WARNINGS OFF, so that a FAILURE is the first thing in the excerpt. The
+    # generated tree is full of `unused import` and `does not need to be
+    # mutable` -- artefacts of a code generator emitting one shape for four
+    # languages -- and forty lines of them in front of the panic is a report
+    # that hides its own answer. `bb check` and `bb identity` pass `-A
+    # warnings` for the same reason.
+    if out=$(cd "$work/rust" && RUSTFLAGS="-A warnings" cargo test --offline -q -- --test-threads=1 2>&1); then
+      echo "  ok   rust   $(printf '%s\n' "$out" | sed -n 's/^test result: ok\. \([0-9]*\) passed.*/\1/p' | awk '{n+=$1} END {print n+0}') laws"
+    else
+      echo "  FAIL rust"
+      printf '%s\n' "$out" | sed 's/^/    /' | head -40
+      fails=$((fails+1))
+    fi
+  else
+    echo "  SKIP cargo not on PATH"
+  fi ;;
+esac
+
+# --- C# ----------------------------------------------------------------------
+case "$arms" in *csharp*)
+  if command -v dotnet > /dev/null; then
+    mkdir -p "$work/cs"
+    cp gen/csharp/Nome/*.cs "$work/cs/"
+    cp gen/csharp/Tests/*.cs "$work/cs/"
+    cp host/csharp/Nome/Port.cs "$work/cs/"
+    cat > "$work/cs/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS1717;CS0164;CS0162;CS0219</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
+    <PackageReference Include="xunit" Version="2.*" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
+  </ItemGroup>
+</Project>
+PROJ
+    if out=$(cd "$work/cs" && dotnet test -v q --nologo 2>&1); then
+      echo "  ok   csharp $(printf '%s\n' "$out" | sed -n 's/.*Passed: *\([0-9]*\).*/\1/p' | head -1) laws"
+    else
+      echo "  FAIL csharp"
+      printf '%s\n' "$out" | sed 's/^/    /' | head -40
+      fails=$((fails+1))
+    fi
+  else
+    echo "  SKIP dotnet not on PATH"
+  fi ;;
+esac
+
+[ "$fails" -eq 0 ] || exit 1
+echo "  ok   one law, three languages"

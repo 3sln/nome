@@ -138,9 +138,29 @@
                   :link (linker :csharp)
                   :data-emitters {'kin.lang/flat-array lang/flat-array}
                   :vfs (vfs/disk-vfs "gen/csharp")
+                  ;; A TEST MODULE GOES IN ITS OWN DIRECTORY, AND ONLY IN C#.
+                  ;;
+                  ;; The asymmetry is the languages' and not the project's. A
+                  ;; generated Go test needs `testing`, which is in the
+                  ;; standard library; a Rust one needs `#[test]`, which is
+                  ;; built into the compiler. Both therefore compile in an
+                  ;; ORDINARY build and every consumer that copies the tree can
+                  ;; keep copying the whole of it. A C# one needs
+                  ;; `[Xunit.Fact]`, which is a NuGet package -- so a file that
+                  ;; sat beside the modules broke `bb limits`, whose csproj has
+                  ;; no test reference and no reason to grow one.
+                  ;;
+                  ;; EXCLUDED BY PATH AND NOT BY NAME: `gen/csharp/Nome/*.cs`
+                  ;; is what every consumer already globs, so moving the file
+                  ;; out of that directory fixes all of them at once and
+                  ;; without any of them learning a naming rule. A rule spelled
+                  ;; in six places is the thing D561 and D566 are both about.
                   :path (fn [ns-name]
-                          (str (str/join "/" (mapv pascal (butlast (segments ns-name)))) "/"
-                               (pascal (last-seg ns-name)) ".cs")))})
+                          (let [leaf (last-seg ns-name)]
+                            (if (str/ends-with? (str leaf) "test")
+                              (str "Tests/" (pascal leaf) ".cs")
+                              (str (str/join "/" (mapv pascal (butlast (segments ns-name)))) "/"
+                                   (pascal leaf) ".cs")))))})
 
 
 (def scans

@@ -1,0 +1,46 @@
+;; The layout unit's laws, as unit tests -- Stage 3 of
+;; `docs/testing-architecture.md`, and the first gate to move.
+;;
+;; WHAT THIS REPLACES AND WHAT IT DOES NOT. `kin/scripts/lu.go` is 143 lines
+;; of Go asserting the same things in one language; every row of it is a kin
+;; function fed literal integers and checked against literal integers, which
+;; is what makes it a LAW rather than a corpus. There is no file to extract
+;; and no oracle to consult: 1/64 of a CSS pixel in an i32 is nome's decision
+;; and not CSS's, so what a gate can check is that the decision is kept.
+;;
+;; THE BOUNDARIES ARE THE POINT. The middle of the range is where integer
+;; arithmetic is uninteresting; the saturation, the rounding at a half and the
+;; sign of a floor are where four languages could differ and SPEC 7 says they
+;; must not.
+(ns nome.lutest
+  (:require [nome.lang :refer [I32]]
+            [nome.test :refer [deftest assert-eq]]
+            [nome.lu :refer [lu-one lu-limit lu-from-px lu-px lu-round lu-floor
+                             lu-ceil lu-add lu-sub lu-mul lu-div lu-scale
+                             lu-min lu-max lu-clamp lu-abs]]
+            [kin.lang :refer [let -]]))
+
+(deftest test-the-unit
+  (assert-eq (lu-one) 64 "a pixel is 64 units")
+  (assert-eq (lu-from-px 3) 192 "a whole number of pixels converts")
+  (assert-eq (lu-px 192) 3 "and back"))
+
+(deftest test-rounding-is-one-rule-for-the-whole-engine
+  (assert-eq (lu-px 32) 1 "half a pixel rounds away from zero")
+  (assert-eq (lu-px -32) -1 "and so does minus half")
+  (assert-eq (lu-px 31) 0 "just under half rounds down")
+  (assert-eq (lu-px 33) 1 "just over half rounds up")
+  (assert-eq (lu-round 33) 64 "round keeps it a length")
+  (assert-eq (lu-floor -32) -64 "floor goes DOWN and not toward zero")
+  (assert-eq (lu-floor 96) 64 "floor of a positive")
+  (assert-eq (lu-floor -64) -64 "floor of a whole pixel is itself")
+  (assert-eq (lu-ceil 33) 64 "ceil goes up")
+  (assert-eq (lu-ceil -96) -64 "ceil of a negative")
+  (assert-eq (lu-ceil 64) 64 "ceil of a whole pixel is itself"))
+
+(deftest test-saturation-is-a-stated-divergence
+  (let [^I32 lim (lu-limit)]
+    (assert-eq (lu-add lim lim) lim "addition saturates")
+    (assert-eq (lu-sub (- 0 lim) lim) (- 0 lim) "and the other way")
+    (assert-eq (lu-mul lim 2) lim "multiplication saturates")
+    (assert-eq (lu-add 1 2) 3 "and ordinary arithmetic does not")))
