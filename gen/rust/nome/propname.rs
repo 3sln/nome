@@ -200,6 +200,9 @@ pub fn sh_grid_lines() -> i32 {
 pub fn sh_flex() -> i32 {
     return 11;
 }
+pub fn sh_grid_template() -> i32 {
+    return 12;
+}
 pub fn sh_all() -> i32 {
     return 7;
 }

@@ -3974,6 +3974,139 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "grid-template: none sets all three, and the sheet holds one",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid-template: none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "none",
+    "grid-template-columns": "none",
+    "grid-template-areas": "none"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid-template: the pair, and the areas are none",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid-template: 1fr auto / 20px 1fr }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "1fr auto",
+    "grid-template-columns": "20px 1fr",
+    "grid-template-areas": "none"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid-template: the drawing splits three ways",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid-template: \"a a\" 1fr \"b c\" 2fr / auto 1fr }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "1fr 2fr",
+    "grid-template-columns": "auto 1fr",
+    "grid-template-areas": "\"a a\" \"b c\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid-template: a drawing with no column list",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid-template: \"a\" 1fr \"b\" 2fr }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "1fr 2fr",
+    "grid-template-columns": "none",
+    "grid-template-areas": "\"a\" \"b\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid-template: a row with no track size takes auto",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid-template: \"a\" \"b\" 2fr }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "auto 2fr",
+    "grid-template-columns": "none",
+    "grid-template-areas": "\"a\" \"b\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid-template: the last row may be the one with no size",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid-template: \"a\" 1fr \"b\" }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "1fr auto",
+    "grid-template-columns": "none",
+    "grid-template-areas": "\"a\" \"b\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid-template: a CSS-wide keyword goes to every longhand",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid-template: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "inherit",
+    "grid-template-columns": "inherit",
+    "grid-template-areas": "inherit"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

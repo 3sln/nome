@@ -39,7 +39,7 @@
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
                                    sh-pair sh-any sh-slash-box sh-slash-refs
                                    sh-grid-lines sh-all sh-reps sh-clist
-                                   sh-clany sh-flex
+                                   sh-clany sh-flex sh-grid-template
                                    slash-slot-of must-mask-of
                                    row-list-style row-list-style-image
                                    row-list-style-type
@@ -50,7 +50,8 @@
                                    row-transition-delay
                                    row-transition-duration]]
             [nome.grammar :refer [gram-entry prop-grammar-at]]
-            [nome.csstokens :refer [ct-delim ct-comma ct-ident name-cp name-next]]
+            [nome.csstokens :refer [ct-delim ct-comma ct-ident ct-string
+                                    ct-lbracket name-cp name-next]]
             [nome.values :refer [values-of value-start value-end match-node
                                  math-context wide-keyword]]
             [kin.lang :refer [defn defdata declarefn return let set while if
@@ -78,6 +79,8 @@
 (declarefn split-reps)
 (declarefn expand-reps)
 (declarefn expand-flex)
+(declarefn expand-grid-template)
+(declarefn comp-kind)
 (declarefn reps-shape)
 (declarefn expand-clist)
 (declarefn expand-clany)
@@ -1537,6 +1540,9 @@
                                 mprog mops mstack mctx got d prop n count)))
           (if (== shape (sh-slash-box))
             (return (expand-slash rules decls vals toks b d prop n count)))
+          (if (== shape (sh-grid-template))
+            (return (expand-grid-template rules decls vals toks b got d
+                                          prop n count)))
           (if (== shape (sh-flex))
             (return (expand-flex rules decls vals toks b work accs flags
                                  mprog mops mstack mctx got d prop n count)))
@@ -1726,6 +1732,194 @@
             (set k (- k 1))))
       (drop-decl rules decls d)
       (return head))))
+
+;; ------------------------------------------------------------ grid-template
+;;
+;; THREE GRAMMARS IN ONE, and the first shape that needs BOTH halves of D539.
+;;
+;;     none
+;;     <'grid-template-rows'> / <'grid-template-columns'>
+;;     [ <line-names>? <string> <track-size>? <line-names>? ]+
+;;       [ / <explicit-track-list> ]?
+;;
+;; The third is an ASCII drawing of the grid, and it is the one that was
+;; unreachable. Its `grid-template-areas` is the STRINGS and its
+;; `grid-template-rows` is EVERYTHING ELSE -- the track sizes and the line
+;; names, threaded between the strings -- so neither longhand is a range of
+;; the sheet's own tokens and both want D539's copy. And a row written with
+;; no track size takes `auto`, which is text the sheet need not contain, so
+;; it wants D608's lexicon as well. Neither alone answers this shorthand,
+;; which is why it stayed parked while `border-radius` (copy only) and
+;; `flex` (lexicon only) did not.
+;;
+;; `values-of` HAS ALREADY DONE THE HARD PART. A `<string>` is one token and
+;; `<line-names>` is a bracket BLOCK, and a block is one component -- so the
+;; drawing arrives as a flat list in which each element is exactly one of the
+;; three things it can be, and the walk below asks only which. A
+;; `minmax(1fr, 2fr)` is one component for the same reason and needs no case
+;; of its own.
+(defn ^I32 comp-kind [^Cells vals ^Cells toks ^I32 p]
+  (comment "The token kind that OPENS component `p`, which is all the")
+  (comment "drawing's walk needs to tell its three elements apart.")
+  (return (cells-at toks (value-start vals p))))
+
+(defn ^I32 expand-grid-template [^:mut ^Cells rules ^:mut ^Cells decls
+                                 ^Cells vals ^:mut ^Cells toks ^Blob b
+                                 ^:mut ^Cells got ^I32 d ^I32 prop
+                                 ^I32 nk ^I32 n]
+  (comment "`grid-template`, expanded. Answers the first declaration")
+  (comment "spliced in, or -1 when the declaration was left alone.")
+  (comment "")
+  (comment "`got` HOLDS SIX CELLS, a token range per longhand in the")
+  (comment "shape's order -- rows, columns, areas.")
+  (if (!= nk 3)
+    (return -1))
+  (let [^I32 base (syn-base b)]
+    (if (< base 0)
+      (return -1))
+    (cells-drop got 0)
+    (let [^:mut ^I32 z 0]
+      (while (< z 6)
+        (do (cells-push got -1)
+            (set z (+ z 1)))))
+    ;; ONE TOP-LEVEL SOLIDUS AT MOST. Two is not a value this grammar has,
+    ;; and a shorthand it cannot spread is one it does not touch.
+    (let [^:mut ^I32 sl -1
+          ^:mut ^I32 p 0]
+      (while (< p n)
+        (do (if (== (is-slash vals toks b p) 1)
+              (do (if (>= sl 0)
+                    (return -1))
+                  (set sl p)))
+            (set p (+ p 1))))
+      (let [^:mut ^I32 hend n]
+        (if (>= sl 0)
+          (set hend sl))
+        (let [^:mut ^I32 nstr 0
+              ^:mut ^I32 q 0]
+          (while (< q hend)
+            (do (if (== (comp-kind vals toks q) (ct-string))
+                  (set nstr (+ nstr 1)))
+                (set q (+ q 1))))
+          ;; WHICH BRANCH IS DECIDED BY WHAT IS THERE and not by a
+          ;; re-parse: a string in the head means the drawing, a solidus
+          ;; with no string means the pair, and neither means the
+          ;; keyword -- because `values/check-sheet` has already checked
+          ;; the declaration against the real grammar (D175), so nothing
+          ;; else can arrive here. D555's argument, third use.
+          (if (== nstr 0)
+            (do (if (< sl 0)
+                  (do (if (!= n 1)
+                        (return -1))
+                      ;; A CSS-WIDE KEYWORD IS NOT `none` AND IS ASKED
+                      ;; FIRST, exactly as it is for `flex`: `inherit`
+                      ;; must reach all three longhands as itself.
+                      (if (== (wide-keyword b toks (value-start vals 0)) 1)
+                        (do (cells-set got 0 (value-start vals 0))
+                            (cells-set got 1 (value-end vals 0))
+                            (cells-set got 2 (value-start vals 0))
+                            (cells-set got 3 (value-end vals 0))
+                            (cells-set got 4 (value-start vals 0))
+                            (cells-set got 5 (value-end vals 0)))
+                        ;; `none` SETS ALL THREE, and the sheet holds one
+                        ;; `none` where three are wanted -- so two of them
+                        ;; come out of the lexicon and the third may as
+                        ;; well, which keeps the three slots alike.
+                        (let [^:mut ^I32 w 0]
+                          (while (< w 3)
+                            (do (cells-set got (* w 2) (cells-len toks))
+                                (syn-push toks base (syn-none))
+                                (cells-set got (+ (* w 2) 1) (cells-len toks))
+                                (set w (+ w 1)))))))
+                  ;; THE PAIR: rows before the solidus, columns after, and
+                  ;; the areas are `none` because a form that does not draw
+                  ;; the grid has no areas to name.
+                  (do (if (<= sl 0)
+                        (return -1))
+                      (if (>= (+ sl 1) n)
+                        (return -1))
+                      (cells-set got 0 (value-start vals 0))
+                      (cells-set got 1 (value-end vals (- sl 1)))
+                      (cells-set got 2 (value-start vals (+ sl 1)))
+                      (cells-set got 3 (value-end vals (- n 1)))
+                      (cells-set got 4 (cells-len toks))
+                      (syn-push toks base (syn-none))
+                      (cells-set got 5 (cells-len toks)))))
+            (do
+            ;; THE DRAWING. Rows first, as one contiguous run of copies at
+            ;; the end of the arena; then the areas, the same way.
+            ;;
+            ;; A ROW IS OPEN FROM ITS STRING UNTIL ITS TRACK SIZE, and
+            ;; ANYTHING ELSE CLOSES IT WITH `auto` -- the next string, a
+            ;; line-name list, or the end of the head. That is css-grid's
+            ;; `<track-size>?` written once, and writing it as a FLUSH
+            ;; rather than as a look-ahead is what keeps `auto` in the
+            ;; right place when a line-name list comes between two rows:
+            ;; `"a" [x] "b" 2fr` is `auto [x] 2fr` and not `[x] auto 2fr`.
+            (let [^I32 rvs (cells-len toks)
+                  ^:mut ^I32 pend 0
+                  ^:mut ^I32 i 0]
+              (while (< i hend)
+                ;; `ek` AND NOT `k`, because the insert loop below uses
+                ;; `k` and C# refuses a name an enclosing scope defines
+                ;; even where Go and Rust allow it. D594, third time.
+                (do (let [^I32 ek (comp-kind vals toks i)]
+                      (if (== ek (ct-string))
+                        (do (if (== pend 1)
+                              (syn-push toks base (syn-auto)))
+                            (set pend 1))
+                        (if (== ek (ct-lbracket))
+                          (do (if (== pend 1)
+                                (do (syn-push toks base (syn-auto))
+                                    (set pend 0)))
+                              (copy-tokens toks (value-start vals i)
+                                           (value-end vals i)))
+                          ;; A TRACK SIZE WITH NO ROW OPEN is not a value
+                          ;; this grammar has -- the size follows its
+                          ;; string -- so the declaration is left alone.
+                          (do (if (== pend 0)
+                                (return -1))
+                              (copy-tokens toks (value-start vals i)
+                                           (value-end vals i))
+                              (set pend 0)))))
+                    (set i (+ i 1))))
+              (if (== pend 1)
+                (syn-push toks base (syn-auto)))
+              (cells-set got 0 rvs)
+              (cells-set got 1 (cells-len toks)))
+            (let [^I32 avs (cells-len toks)
+                  ^:mut ^I32 j 0]
+              (while (< j hend)
+                (do (if (== (comp-kind vals toks j) (ct-string))
+                      (copy-tokens toks (value-start vals j)
+                                   (value-end vals j)))
+                    (set j (+ j 1))))
+              (cells-set got 4 avs)
+              (cells-set got 5 (cells-len toks)))
+            ;; AND THE COLUMNS ARE WHATEVER FOLLOWS THE SOLIDUS, or `none`
+            ;; when the drawing stands on its own.
+            (if (>= sl 0)
+              (do (if (>= (+ sl 1) n)
+                    (return -1))
+                  (cells-set got 2 (value-start vals (+ sl 1)))
+                  (cells-set got 3 (value-end vals (- n 1))))
+              (do (cells-set got 2 (cells-len toks))
+                  (syn-push toks base (syn-none))
+                  (cells-set got 3 (cells-len toks))))))
+          ;; BACKWARDS, for the reason `one-decl`'s own loop is.
+          (let [^I32 name (decl-at decls d (df-name))
+                ^I32 imp (decl-at decls d (df-important))
+                ^:mut ^I32 k (- nk 1)
+                ^:mut ^I32 head -1]
+            (while (>= k 0)
+              (do (let [^I32 lh (longhand-at prop k)]
+                    (set head (insert-decl rules decls d name
+                                           (cells-at got (* k 2))
+                                           (cells-at got (+ (* k 2) 1))
+                                           imp lh)))
+                  (set k (- k 1))))
+            (drop-decl rules decls d)
+            (return head)))))))
 
 (defn ^:pub ^I32 sh-expand [^:mut ^Cells rules ^:mut ^Cells decls
                             ^:mut ^Cells vals ^:mut ^Cells toks ^Blob b

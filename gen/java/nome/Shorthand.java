@@ -1445,6 +1445,9 @@ public final class Shorthand {
         if (shape == Propname.shSlashBox()) {
             return expandSlash(rules, decls, vals, toks, b, d, prop, n, count);
         }
+        if (shape == Propname.shGridTemplate()) {
+            return expandGridTemplate(rules, decls, vals, toks, b, got, d, prop, n, count);
+        }
         if (shape == Propname.shFlex()) {
             return expandFlex(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
         }
@@ -1590,6 +1593,154 @@ public final class Shorthand {
             }
             int lh = Propname.longhandAt(prop, k);
             head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lh);
+            k -= 1;
+        }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
+    public static int compKind(nome.Port.Cells vals, nome.Port.Cells toks, int p) {
+        // The token kind that OPENS component `p`, which is all the
+        // drawing's walk needs to tell its three elements apart.
+        return nome.Port.cellsAt(toks, Values.valueStart(vals, p));
+    }
+    public static int expandGridTemplate(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells got, int d, int prop, int nk, int n) {
+        // `grid-template`, expanded. Answers the first declaration
+        // spliced in, or -1 when the declaration was left alone.
+        // 
+        // `got` HOLDS SIX CELLS, a token range per longhand in the
+        // shape's order -- rows, columns, areas.
+        if (nk != 3) {
+            return -1;
+        }
+        int base = synBase(b);
+        if (base < 0) {
+            return -1;
+        }
+        nome.Port.cellsDrop(got, 0);
+        int z = 0;
+        while (z < 6) {
+            nome.Port.cellsPush(got, -1);
+            z += 1;
+        }
+        int sl = -1;
+        int p = 0;
+        while (p < n) {
+            if (isSlash(vals, toks, b, p) == 1) {
+                if (sl >= 0) {
+                    return -1;
+                }
+                sl = p;
+            }
+            p += 1;
+        }
+        int hend = n;
+        if (sl >= 0) {
+            hend = sl;
+        }
+        int nstr = 0;
+        int q = 0;
+        while (q < hend) {
+            if (compKind(vals, toks, q) == Csstokens.ctString()) {
+                nstr += 1;
+            }
+            q += 1;
+        }
+        if (nstr == 0) {
+            if (sl < 0) {
+                if (n != 1) {
+                    return -1;
+                }
+                if (Values.wideKeyword(b, toks, Values.valueStart(vals, 0)) == 1) {
+                    nome.Port.cellsSet(got, 0, Values.valueStart(vals, 0));
+                    nome.Port.cellsSet(got, 1, Values.valueEnd(vals, 0));
+                    nome.Port.cellsSet(got, 2, Values.valueStart(vals, 0));
+                    nome.Port.cellsSet(got, 3, Values.valueEnd(vals, 0));
+                    nome.Port.cellsSet(got, 4, Values.valueStart(vals, 0));
+                    nome.Port.cellsSet(got, 5, Values.valueEnd(vals, 0));
+                } else {
+                    int w = 0;
+                    while (w < 3) {
+                        nome.Port.cellsSet(got, w * 2, nome.Port.cellsLen(toks));
+                        synPush(toks, base, synNone());
+                        nome.Port.cellsSet(got, (w * 2) + 1, nome.Port.cellsLen(toks));
+                        w += 1;
+                    }
+                }
+            } else {
+                if (sl <= 0) {
+                    return -1;
+                }
+                if ((sl + 1) >= n) {
+                    return -1;
+                }
+                nome.Port.cellsSet(got, 0, Values.valueStart(vals, 0));
+                nome.Port.cellsSet(got, 1, Values.valueEnd(vals, sl - 1));
+                nome.Port.cellsSet(got, 2, Values.valueStart(vals, sl + 1));
+                nome.Port.cellsSet(got, 3, Values.valueEnd(vals, n - 1));
+                nome.Port.cellsSet(got, 4, nome.Port.cellsLen(toks));
+                synPush(toks, base, synNone());
+                nome.Port.cellsSet(got, 5, nome.Port.cellsLen(toks));
+            }
+        } else {
+            int rvs = nome.Port.cellsLen(toks);
+            int pend = 0;
+            int i = 0;
+            while (i < hend) {
+                int ek = compKind(vals, toks, i);
+                if (ek == Csstokens.ctString()) {
+                    if (pend == 1) {
+                        synPush(toks, base, synAuto());
+                    }
+                    pend = 1;
+                } else if (ek == Csstokens.ctLbracket()) {
+                    if (pend == 1) {
+                        synPush(toks, base, synAuto());
+                        pend = 0;
+                    }
+                    copyTokens(toks, Values.valueStart(vals, i), Values.valueEnd(vals, i));
+                } else {
+                    if (pend == 0) {
+                        return -1;
+                    }
+                    copyTokens(toks, Values.valueStart(vals, i), Values.valueEnd(vals, i));
+                    pend = 0;
+                }
+                i += 1;
+            }
+            if (pend == 1) {
+                synPush(toks, base, synAuto());
+            }
+            nome.Port.cellsSet(got, 0, rvs);
+            nome.Port.cellsSet(got, 1, nome.Port.cellsLen(toks));
+            int avs = nome.Port.cellsLen(toks);
+            int j = 0;
+            while (j < hend) {
+                if (compKind(vals, toks, j) == Csstokens.ctString()) {
+                    copyTokens(toks, Values.valueStart(vals, j), Values.valueEnd(vals, j));
+                }
+                j += 1;
+            }
+            nome.Port.cellsSet(got, 4, avs);
+            nome.Port.cellsSet(got, 5, nome.Port.cellsLen(toks));
+            if (sl >= 0) {
+                if ((sl + 1) >= n) {
+                    return -1;
+                }
+                nome.Port.cellsSet(got, 2, Values.valueStart(vals, sl + 1));
+                nome.Port.cellsSet(got, 3, Values.valueEnd(vals, n - 1));
+            } else {
+                nome.Port.cellsSet(got, 2, nome.Port.cellsLen(toks));
+                synPush(toks, base, synNone());
+                nome.Port.cellsSet(got, 3, nome.Port.cellsLen(toks));
+            }
+        }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int k = nk - 1;
+        int head = -1;
+        while (k >= 0) {
+            int lh = Propname.longhandAt(prop, k);
+            head = Sheet.insertDecl(rules, decls, d, name, nome.Port.cellsAt(got, k * 2), nome.Port.cellsAt(got, (k * 2) + 1), imp, lh);
             k -= 1;
         }
         Sheet.dropDecl(rules, decls, d);

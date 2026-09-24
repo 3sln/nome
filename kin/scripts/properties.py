@@ -166,7 +166,7 @@ def longhands(name):
 # `border-top-width`.
 (SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH, SH_SREFS,
  SH_GRID, SH_ALL, SH_REPS, SH_CLIST,
- SH_CLANY, SH_FLEX) = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
+ SH_CLANY, SH_FLEX, SH_GTMPL) = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
 # is the same walk `SIDES` is for an edge list. `border-radius`'s longhands
@@ -1041,6 +1041,40 @@ def flex_order(name, kids):
     return o
 
 
+GRID_TEMPLATE = re.compile(
+    r"none \| \[ <'([-a-z0-9]+)'> / <'([-a-z0-9]+)'> \] \| "
+    r"\[ <line-names>\? <string> <track-size>\? <line-names>\? \]\+ "
+    r"\[ / <explicit-track-list> \]\?")
+
+
+def grid_template_order(name, kids):
+    """`none | [ <'r'> / <'c'> ] | [ …<string>… ]+ [ / …]?` -- `grid-template`.
+
+    THE THIRD LONGHAND IS THE ONE THE GRAMMAR DOES NOT NAME, and that is
+    the check rather than an assumption: two of the three appear as
+    `<'longhand'>` references and the areas are written as `<string>+`,
+    so the remaining longhand is identified by ELIMINATION and refused
+    unless exactly one remains. That is the same move `grid_lines_order`
+    makes for a different reason -- there no longhand is named and the
+    order comes from the names; here two are named and the third is what
+    is left.
+
+    THE ORDER IS ROWS, COLUMNS, AREAS, which is the order the second
+    branch writes the two it names and then the one it does not. It is
+    not a value order -- no form of this shorthand lays its three
+    longhands out in a line -- so what the order means here is only which
+    slot `nome.shorthand` fills first; the expander names all three.
+    """
+    m = GRID_TEMPLATE.fullmatch(syntax_of(name))
+    if not m:
+        return None
+    rows, cols = m.groups()
+    rest = [k for k in kids if k not in (rows, cols)]
+    if len(kids) != 3 or len(rest) != 1:
+        return None
+    return [rows, cols, rest[0]]
+
+
 def shape_of(name):
     kids = longhands(name)
     if not kids:
@@ -1051,6 +1085,9 @@ def shape_of(name):
     o = flex_order(name, kids)
     if o:
         return SH_FLEX, o
+    o = grid_template_order(name, kids)
+    if o:
+        return SH_GTMPL, o
     o = slash_box_order(name, kids)
     if o:
         return SH_SLASH, o
@@ -1106,7 +1143,7 @@ index = {n: i for i, n in enumerate(order)}
 blob, initials, rows, lh = [], [], [], []
 shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0, SH_SLASH: 0,
           SH_SREFS: 0, SH_GRID: 0, SH_ALL: 0, SH_REPS: 0, SH_CLIST: 0,
-          SH_CLANY: 0, SH_FLEX: 0}
+          SH_CLANY: 0, SH_FLEX: 0, SH_GTMPL: 0}
 for n in order:
     v = raw[n]
     shape, kids = shape_of(n)
@@ -1275,7 +1312,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs {shapes[SH_CLANY]} are comma lists of `||` and {shapes[SH_FLEX]} is `flex`, whose omitted longhands take a default that is not their initial value. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs {shapes[SH_CLANY]} are comma lists of `||` {shapes[SH_FLEX]} is `flex`, whose omitted longhands take a default that is not their initial value, and {shapes[SH_GTMPL]} is `grid-template`, three grammars in one. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

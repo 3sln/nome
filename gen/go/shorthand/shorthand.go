@@ -1495,6 +1495,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	if shape == propname.ShSlashBox() {
 		return expandSlash(rules, decls, vals, toks, b, d, prop, n, count)
 	}
+	if shape == propname.ShGridTemplate() {
+		return expandGridTemplate(rules, decls, vals, toks, b, got, d, prop, n, count)
+	}
 	if shape == propname.ShFlex() {
 		return expandFlex(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
 	}
@@ -1641,6 +1644,156 @@ func expandFlex(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *po
 		}
 		var lh int32 = propname.LonghandAt(prop, k)
 		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
+func compKind(vals *port.Cells, toks *port.Cells, p int32) int32 {
+	// The token kind that OPENS component `p`, which is all the
+	// drawing's walk needs to tell its three elements apart.
+	return port.CellsAt(toks, values.ValueStart(vals, p))
+}
+
+func expandGridTemplate(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
+	// `grid-template`, expanded. Answers the first declaration
+	// spliced in, or -1 when the declaration was left alone.
+	//
+	// `got` HOLDS SIX CELLS, a token range per longhand in the
+	// shape's order -- rows, columns, areas.
+	if nk != 3 {
+		return -1
+	}
+	var base int32 = SynBase(b)
+	if base < 0 {
+		return -1
+	}
+	port.CellsDrop(got, 0)
+	var z int32 = 0
+	for z < 6 {
+		port.CellsPush(got, -1)
+		z += 1
+	}
+	var sl int32 = -1
+	var p int32 = 0
+	for p < n {
+		if isSlash(vals, toks, b, p) == 1 {
+			if sl >= 0 {
+				return -1
+			}
+			sl = p
+		}
+		p += 1
+	}
+	var hend int32 = n
+	if sl >= 0 {
+		hend = sl
+	}
+	var nstr int32 = 0
+	var q int32 = 0
+	for q < hend {
+		if compKind(vals, toks, q) == csstokens.CtString() {
+			nstr += 1
+		}
+		q += 1
+	}
+	if nstr == 0 {
+		if sl < 0 {
+			if n != 1 {
+				return -1
+			}
+			if values.WideKeyword(b, toks, values.ValueStart(vals, 0)) == 1 {
+				port.CellsSet(got, 0, values.ValueStart(vals, 0))
+				port.CellsSet(got, 1, values.ValueEnd(vals, 0))
+				port.CellsSet(got, 2, values.ValueStart(vals, 0))
+				port.CellsSet(got, 3, values.ValueEnd(vals, 0))
+				port.CellsSet(got, 4, values.ValueStart(vals, 0))
+				port.CellsSet(got, 5, values.ValueEnd(vals, 0))
+			} else {
+				var w int32 = 0
+				for w < 3 {
+					port.CellsSet(got, w*2, port.CellsLen(toks))
+					synPush(toks, base, SynNone())
+					port.CellsSet(got, (w*2)+1, port.CellsLen(toks))
+					w += 1
+				}
+			}
+		} else {
+			if sl <= 0 {
+				return -1
+			}
+			if (sl + 1) >= n {
+				return -1
+			}
+			port.CellsSet(got, 0, values.ValueStart(vals, 0))
+			port.CellsSet(got, 1, values.ValueEnd(vals, sl-1))
+			port.CellsSet(got, 2, values.ValueStart(vals, sl+1))
+			port.CellsSet(got, 3, values.ValueEnd(vals, n-1))
+			port.CellsSet(got, 4, port.CellsLen(toks))
+			synPush(toks, base, SynNone())
+			port.CellsSet(got, 5, port.CellsLen(toks))
+		}
+	} else {
+		var rvs int32 = port.CellsLen(toks)
+		var pend int32 = 0
+		var i int32 = 0
+		for i < hend {
+			var ek int32 = compKind(vals, toks, i)
+			if ek == csstokens.CtString() {
+				if pend == 1 {
+					synPush(toks, base, SynAuto())
+				}
+				pend = 1
+			} else if ek == csstokens.CtLbracket() {
+				if pend == 1 {
+					synPush(toks, base, SynAuto())
+					pend = 0
+				}
+				copyTokens(toks, values.ValueStart(vals, i), values.ValueEnd(vals, i))
+			} else {
+				if pend == 0 {
+					return -1
+				}
+				copyTokens(toks, values.ValueStart(vals, i), values.ValueEnd(vals, i))
+				pend = 0
+			}
+			i += 1
+		}
+		if pend == 1 {
+			synPush(toks, base, SynAuto())
+		}
+		port.CellsSet(got, 0, rvs)
+		port.CellsSet(got, 1, port.CellsLen(toks))
+		var avs int32 = port.CellsLen(toks)
+		var j int32 = 0
+		for j < hend {
+			if compKind(vals, toks, j) == csstokens.CtString() {
+				copyTokens(toks, values.ValueStart(vals, j), values.ValueEnd(vals, j))
+			}
+			j += 1
+		}
+		port.CellsSet(got, 4, avs)
+		port.CellsSet(got, 5, port.CellsLen(toks))
+		if sl >= 0 {
+			if (sl + 1) >= n {
+				return -1
+			}
+			port.CellsSet(got, 2, values.ValueStart(vals, sl+1))
+			port.CellsSet(got, 3, values.ValueEnd(vals, n-1))
+		} else {
+			port.CellsSet(got, 2, port.CellsLen(toks))
+			synPush(toks, base, SynNone())
+			port.CellsSet(got, 3, port.CellsLen(toks))
+		}
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var k int32 = nk - 1
+	var head int32 = -1
+	for k >= 0 {
+		var lh int32 = propname.LonghandAt(prop, k)
+		head = sheet.InsertDecl(rules, decls, d, name, port.CellsAt(got, k*2), port.CellsAt(got, (k*2)+1), imp, lh)
 		k -= 1
 	}
 	sheet.DropDecl(rules, decls, d)

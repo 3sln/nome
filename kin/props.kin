@@ -58,7 +58,7 @@
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; 9 properties are box shorthands, 29 are pairs, 20 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand 1 is a grammar-found repetition 2 are comma lists of pairs 4 are comma lists of `||` and 1 is `flex`, whose omitted longhands take a default that is not their initial value. mdn's own array
+;; 9 properties are box shorthands, 29 are pairs, 20 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand 1 is a grammar-found repetition 2 are comma lists of pairs 4 are comma lists of `||` 1 is `flex`, whose omitted longhands take a default that is not their initial value, and 1 is `grid-template`, three grammars in one. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.
@@ -676,7 +676,7 @@
          -1 0 3450 8 2 932 0 146 2 6 -1 0 3458 12 0 932
          4 148 0 0 -1 0 3470 12 0 936 1 148 0 0 -1 0
          3482 14 0 937 4 148 0 0 -1 0 3496 13 2 941 0 148
-         3 0 -1 0 3509 19 0 941 4 151 0 0 -1 0 3528 21
+         3 12 -1 0 3509 19 0 941 4 151 0 0 -1 0 3528 21
          0 945 4 151 0 0 -1 0 3549 18 0 949 4 151 0 0
          -1 0 3567 19 1 953 4 151 0 0 -1 0 3586 6 0 957
          4 151 0 0 -1 0 3592 19 1 961 4 151 0 0 -1 0
@@ -987,7 +987,7 @@
          146 145 153 152 142 143 152 145 153 152 154 142 155 143 154 155
          143 142 154 155 177 179 174 175 180 194 199 208 193 191 258 185
          364 119 228 227 226 216 214 215 219 223 119 364 224 220 222 218
-         220 218 224 222 227 228 226 460 362 99 253 241 240 244 243 248
+         220 218 224 222 228 227 226 460 362 99 253 241 240 244 243 248
          247 262 261 260 273 272 267 271 266 265 270 269 277 276 275 288
          289 292 291 286 290 293 287 284 283 285 281 282 280 312 311 310
          313 309 321 320 318 345 344 339 343 338 337 342 341 1 250 2

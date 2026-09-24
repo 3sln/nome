@@ -247,6 +247,10 @@ func ShFlex() int32 {
 	return 11
 }
 
+func ShGridTemplate() int32 {
+	return 12
+}
+
 func ShAll() int32 {
 	return 7
 }

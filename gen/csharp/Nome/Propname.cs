@@ -201,6 +201,9 @@ public static class Propname {
     public static int ShFlex() {
         return 11;
     }
+    public static int ShGridTemplate() {
+        return 12;
+    }
     public static int ShAll() {
         return 7;
     }

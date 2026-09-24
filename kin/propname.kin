@@ -214,6 +214,25 @@
 ;; say what an unfilled slot means. See D539 and `nome.shorthand`.
 (defn ^:pub ^I32 sh-flex [] (return 11))
 
+;; `none | [ <'grid-template-rows'> / <'grid-template-columns'> ] |
+;;  [ <line-names>? <string> <track-size>? <line-names>? ]+
+;;  [ / <explicit-track-list> ]?` -- `grid-template`, and THREE GRAMMARS IN
+;; ONE rather than one grammar with three readings. A keyword; a pair of
+;; longhand references either side of a solidus; and an ASCII drawing whose
+;; rows are strings with the track sizes threaded BETWEEN them.
+;;
+;; IT IS THE FIRST SHAPE THAT NEEDS BOTH HALVES OF D539. The ASCII form's
+;; `grid-template-rows` is the track sizes and line names with the strings
+;; taken out -- parts of the value that are not adjacent, which is the copy
+;; -- and a row written with no track size takes `auto`, which is text the
+;; sheet need not contain, which is the lexicon. Neither alone answers it.
+;;
+;; THE THIRD LONGHAND IS THE ONE THE GRAMMAR DOES NOT NAME. Two appear as
+;; references and the areas are written `<string>+`, so `properties.py`
+;; identifies the third by elimination and refuses the shape unless exactly
+;; one is left over. See D611.
+(defn ^:pub ^I32 sh-grid-template [] (return 12))
+
 ;; ONE VALUE TO EVERY LONGHAND, which is `marker`'s whole sentence in
 ;; css-markers: it sets `marker-start`, `marker-mid` and `marker-end` to
 ;; the same value. THE GENERATOR DOES NOT TAKE THAT ON TRUST -- it claims
