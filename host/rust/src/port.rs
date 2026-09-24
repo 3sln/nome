@@ -313,6 +313,32 @@ pub fn assert_that(v: bool, name: &str) -> i32 {
 /// A string as an arena of CODE POINTS. The Go half's comment is the argument;
 /// this one returns by value and the vocabulary's template borrows it, because
 /// the `Cells` tag is `&mut crate::port::Cells`.
+/// A SINK A LAW CAN WRITE TO, and the way to read back what it wrote. The Go
+/// half's comment is the argument: `nome.bundle` writes through a `Sink`
+/// because SPEC §5 says kin may not allocate, and a law about the bundle
+/// format has no host to be given one by.
+pub fn new_sink() -> String {
+    String::new()
+}
+
+/// A sink's text as the arena `bn_ok` and `bn_load` read. A field that is not
+/// an integer answers an EMPTY arena, which makes that a failed law rather
+/// than a panicked one.
+pub fn sink_cells(s: &mut String) -> Cells {
+    let mut c = Cells::new();
+    for f in s.split_whitespace() {
+        match f.parse::<i32>() {
+            // `cells_push` ANSWERS AN i32 and this arm is a statement, so
+            // the semicolon is load-bearing rather than punctuation.
+            Ok(v) => {
+                cells_push(&mut c, v);
+            }
+            Err(_) => return Cells::new(),
+        }
+    }
+    c
+}
+
 /// A string as a `Blob` -- UTF-8 BYTES. The Go half's comment is the argument;
 /// this one returns an owned `Vec` and the vocabulary's template SLICES it,
 /// because the `Blob` tag is `&[u8]`. A temporary borrowed as an argument

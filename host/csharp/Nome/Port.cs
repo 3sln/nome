@@ -256,6 +256,28 @@ public static class Port {
     // A string as an arena of CODE POINTS. The Go half's comment is the
     // argument. `EnumerateRunes` rather than indexing, because a C# `char` is
     // a UTF-16 unit and a code point past the BMP is two of them.
+    // A SINK A LAW CAN WRITE TO, and the way to read back what it wrote.
+    // The Go half's comment is the argument.
+    public static System.Text.StringBuilder NewSink() {
+        return new System.Text.StringBuilder();
+    }
+
+    // A sink's text as the arena `bn-ok` and `bn-load` read. A field that is
+    // not an integer answers an EMPTY arena, which makes that a failed law
+    // rather than a thrown one.
+    public static Cells SinkCells(System.Text.StringBuilder s) {
+        Cells c = NewCells();
+        foreach (string f in s.ToString().Split(
+                     (char[])null, System.StringSplitOptions.RemoveEmptyEntries)) {
+            int v;
+            if (!int.TryParse(f, out v)) {
+                return NewCells();
+            }
+            CellsPush(c, v);
+        }
+        return c;
+    }
+
     // A string as a `Blob` -- UTF-8 BYTES. The Go half's comment is the
     // argument. `GetBytes` and not a cast, because a C# string is UTF-16.
     public static byte[] TextBlob(string s) {

@@ -218,7 +218,31 @@
     'new-cells (kl/call {:go "port.NewCells()"
                          :rust "(&mut crate::port::Cells::new())"
                          :csharp "nome.Port.NewCells()"}
-                        {:tag nl/Cells :arity 0})}
+                        {:tag nl/Cells :arity 0})
+    ;; AND A SINK, for the same reason and with the same restriction.
+    ;; `nome.bundle` WRITES through one -- SPEC §5 says kin may not allocate,
+    ;; so everything the engine writes goes somewhere the host supplied -- and
+    ;; a law about the bundle format has no host to be given one by, exactly
+    ;; as a law about an arena has none to be given a `Cells` by.
+    ;;
+    ;; RUST PROMOTES THE TEMPORARY the way `new-cells` does, and for the same
+    ;; reason: `&mut String::new()` is a constructor call, so this may be
+    ;; bound by `let` where `text-blob` may only be nested.
+    'new-sink (kl/call {:go "port.NewSink()"
+                        :rust "(&mut crate::port::new_sink())"
+                        :csharp "nome.Port.NewSink()"}
+                       {:tag nl/Sink :arity 0})
+    ;; AND THE WAY BACK. A bundle is written as text and READ as an arena, so
+    ;; a law that round trips one needs the seam the harness used to own --
+    ;; `kin/scripts/bundle.go` split the sink's text and parsed each field,
+    ;; once, in Go. THREE HOSTS DOING IT IS THE POINT rather than the cost: a
+    ;; law that round trips a bundle now asks all three whether they agree
+    ;; about what an integer looks like written down, which is a question
+    ;; about the FORMAT and not about the arm count.
+    'sink-cells (kl/call {:go "port.SinkCells({0})"
+                          :rust "(&mut crate::port::sink_cells({0}))"
+                          :csharp "nome.Port.SinkCells({0})"}
+                         {:tag nl/Cells})}
    ;; A STRING LITERAL IS A `Str`, which is what lets a law carry its own
    ;; name. `kin/literal` already renders one -- `pr-str`, whose escapes are
    ;; `\" \\ \n \r \t` and which all three targets spell the same way -- and

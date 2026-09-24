@@ -3,6 +3,7 @@ package port
 import (
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 // The assertions `nome.test` calls, and the reason they are HERE rather than
@@ -115,6 +116,36 @@ func AssertThat(t T, v bool, name string) int32 {
 // IT IS BESIDE THE ASSERTIONS AND NOT IN `port.go`, for the same reason they
 // are: nothing in the engine needs it. A `Cells` reaching a kin function comes
 // from the document, and a string literal is a thing only a test has.
+// NewSink and SinkCells are a SINK A LAW CAN WRITE TO and the way to read
+// back what it wrote. `nome.bundle` writes through a `Sink` -- SPEC §5 says
+// kin may not allocate, so everything the engine writes goes somewhere the
+// host supplied -- and a law about the bundle FORMAT has no host to be given
+// one by, exactly as a law about an arena has none to be given a `Cells` by.
+//
+// THE SPLIT WAS THE HARNESS'S AND IS NOW THE PORT'S, which is the part worth
+// having. `kin/scripts/bundle.go` wrote this loop once, in Go; three hosts
+// writing it means a law that round-trips a bundle is asking all three
+// whether they agree about what an integer looks like written down. That is
+// a question about the FORMAT and not about the arm count.
+func NewSink() *strings.Builder {
+	return &strings.Builder{}
+}
+
+// SinkCells is a sink's text as the arena `bn-ok` and `bn-load` read. A field
+// that is not an integer is a bundle that is not a bundle, and answering an
+// EMPTY arena is what makes that a failed law rather than a crashed one.
+func SinkCells(s *strings.Builder) *Cells {
+	c := NewCells()
+	for _, f := range strings.Fields(s.String()) {
+		v, err := strconv.Atoi(f)
+		if err != nil {
+			return NewCells()
+		}
+		CellsPush(c, int32(v))
+	}
+	return c
+}
+
 // TextBlob is a string as a `Blob` -- UTF-8 BYTES, which is the other thing a
 // law may need and the opposite of `TextCells`. The two exist side by side
 // because the engine holds both: an arena of code points is what the text

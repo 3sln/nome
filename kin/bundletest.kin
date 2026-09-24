@@ -1,0 +1,157 @@
+;; The bundle FORMAT, as laws -- SPEC §9.1's serialized `Document`.
+;;
+;; WHAT A LAW ABOUT A FORMAT IS FOR. `bb driver`'s `--stage=roundtrip` asks
+;; whether a host reads back what it wrote, and `--stage=bundle` asks whether
+;; two hosts write the same thing. Neither asks what happens to a reader
+;; handed a bundle that is WRONG -- a bad magic, a truncated header, a kind
+;; nothing wrote -- because no engine produces one. Those are the rules a
+;; READER has to get right, and they are sentences about `nome.bundle` rather
+;; than facts about any document.
+;;
+;; THEY RAN ON ONE ARM UNTIL NOW, in `kin/scripts/bundle.go`, and the reason
+;; was one missing capability: `bn-begin` and `bn-section` write through a
+;; `Sink`, and `nome.test` had no way to make one. `new-sink` and
+;; `sink-cells` are that way, and `sink-cells` is the more interesting half
+;; -- the harness owned the split from a sink's TEXT back to the arena a
+;; reader takes, and three hosts owning it means these laws ask all three
+;; whether they agree about what an integer looks like written down. D622.
+;;
+;; A SECTION'S CONTENT IS A FUNCTION OF ITS INDEX, which is `struttest.kin`'s
+;; idiom and is forced: kin cannot allocate an array, so "each of these eight
+;; sections" is a dispatch rather than a table.
+(ns nome.bundletest
+  (:require [nome.lang :refer [I32 Cells Sink]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that
+                               new-cells new-sink sink-cells]]
+            [nome.port :refer [cells-push cells-at cells-len]]
+            [nome.bundle :refer [bn-begin bn-section bn-ok bn-sections
+                                 bn-load bn-count bn-magic bn-version
+                                 sc-nodes sc-attrs sc-text sc-slotof
+                                 sc-rules sc-decls sc-sels sc-toks
+                                 sc-style sc-font]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * == != < >]]))
+
+;; THE EIGHT KINDS A DOCUMENT CARRIES, as a function from an index.
+(defn ^I32 kind-at [^I32 k]
+  (if (== k 0) (return (sc-nodes)))
+  (if (== k 1) (return (sc-attrs)))
+  (if (== k 2) (return (sc-text)))
+  (if (== k 3) (return (sc-slotof)))
+  (if (== k 4) (return (sc-rules)))
+  (if (== k 5) (return (sc-decls)))
+  (if (== k 6) (return (sc-sels)))
+  (return (sc-toks)))
+
+;; AND ITS CONTENT, so that a section read back can be told from its
+;; neighbour: `k + 1` cells whose values start at `k * 10`.
+(defn ^I32 fill-at [^:mut ^Cells c ^I32 k]
+  (let [^:mut ^I32 i 0]
+    (while (< i (+ k 1))
+      (do (cells-push c (+ (* k 10) i))
+          (set i (+ i 1)))))
+  (return (+ k 1)))
+
+(deftest test-a-written-bundle-reads-back
+  (comment "THE HEADER AND EVERY SECTION, which is the law `--stage=roundtrip`")
+  (comment "asks of a whole document and this asks of the format alone.")
+  (let [^:mut ^Sink s (new-sink)
+        ^:mut ^I32 w 0]
+    (bn-begin s 8)
+    (while (< w 8)
+      (do (let [^:mut ^Cells sc (new-cells)]
+            (fill-at sc w)
+            (bn-section s (kind-at w) sc))
+          (set w (+ w 1))))
+    (let [^:mut ^Cells in (sink-cells s)]
+      (assert-eq (bn-ok in) 1 "the header is recognised")
+      (assert-eq (bn-sections in) 8 "the section count round trips")
+      (let [^:mut ^I32 r 0]
+        (while (< r 8)
+          (do (let [^:mut ^Cells out (new-cells)
+                    ^I32 n (bn-load out in (kind-at r) 0)]
+                (assert-eq-at n (+ r 1)
+                              "a section reads back the cells it wrote"
+                              r -1 -1)
+                (assert-eq-at (cells-at out 0) (* r 10)
+                              "and the first of them is the one written"
+                              r -1 -1))
+              (set r (+ r 1))))))))
+
+(deftest test-a-missing-section-is-not-an-empty-one
+  (comment "MINUS ONE AND ZERO ARE DIFFERENT ANSWERS, which is the rule a")
+  (comment "reader gets wrong by treating `no cells` as `no section`: a font")
+  (comment "nothing wrote and a style section with nothing in it are not the")
+  (comment "same fact, and `unmarshal` branches on which it is.")
+  (let [^:mut ^Sink s (new-sink)
+        ^:mut ^Cells empty (new-cells)]
+    (bn-begin s 1)
+    (bn-section s (sc-style) empty)
+    (let [^:mut ^Cells in (sink-cells s)
+          ^:mut ^Cells out (new-cells)]
+      (assert-eq (bn-load out in (sc-style) 0) 0
+                 "an empty section is 0, not missing")
+      (assert-eq (bn-load out in (sc-font) 0) -1
+                 "and a missing one is -1, not empty"))))
+
+(deftest test-an-unknown-kind-is-stepped-over
+  (comment "A READER OLDER THAN ITS INPUT still finds what it does know,")
+  (comment "which is the whole reason a section carries its length: a kind")
+  (comment "from a later version is skipped by its span rather than ending")
+  (comment "the walk.")
+  (let [^:mut ^Sink s (new-sink)
+        ^:mut ^Cells odd (new-cells)
+        ^:mut ^Cells known (new-cells)]
+    (cells-push odd 1)
+    (cells-push odd 2)
+    (cells-push odd 3)
+    (cells-push known 7)
+    (cells-push known 8)
+    (bn-begin s 2)
+    (bn-section s 999 odd)
+    (bn-section s (sc-nodes) known)
+    (let [^:mut ^Cells in (sink-cells s)
+          ^:mut ^Cells out (new-cells)]
+      (assert-eq (bn-load out in (sc-nodes) 0) 2
+                 "a section after an unknown one is still found")
+      (assert-eq (cells-at out 0) 7 "and it is the one that was written"))))
+
+(deftest test-two-sections-of-one-kind-are-told-apart-by-order
+  (comment "WHICH IS WHAT A DOCUMENT WITH TWO STYLESHEETS NEEDS, and the")
+  (comment "reason `bn-load` takes an `nth` at all rather than answering the")
+  (comment "first match.")
+  (let [^:mut ^Sink s (new-sink)
+        ^:mut ^Cells one (new-cells)
+        ^:mut ^Cells two (new-cells)]
+    (cells-push one 1)
+    (cells-push two 2)
+    (cells-push two 2)
+    (bn-begin s 2)
+    (bn-section s (sc-toks) one)
+    (bn-section s (sc-toks) two)
+    (let [^:mut ^Cells in (sink-cells s)
+          ^:mut ^Cells o0 (new-cells)
+          ^:mut ^Cells o1 (new-cells)]
+      (assert-eq (bn-count in (sc-toks)) 2 "both are counted")
+      (assert-eq (bn-load o0 in (sc-toks) 0) 1 "the first has one cell")
+      (assert-eq (bn-load o1 in (sc-toks) 1) 2 "the second has two")
+      (assert-eq (cells-at o0 0) 1 "and the first is the first written")
+      (assert-eq (cells-at o1 0) 2 "and the second the second"))))
+
+(deftest test-a-header-that-is-not-one-is-refused
+  (comment "THREE WAYS TO NOT BE A BUNDLE, and a reader that answered `ok`")
+  (comment "to any of them would go on to read cells that are not sections.")
+  (let [^:mut ^Cells bad-magic (new-cells)
+        ^:mut ^Cells bad-version (new-cells)
+        ^:mut ^Cells short-header (new-cells)]
+    (cells-push bad-magic 1)
+    (cells-push bad-magic (bn-version))
+    (cells-push bad-magic 0)
+    (assert-eq (bn-ok bad-magic) 0 "a wrong magic is refused")
+    (cells-push bad-version (bn-magic))
+    (cells-push bad-version 99)
+    (cells-push bad-version 0)
+    (assert-eq (bn-ok bad-version) 0 "a wrong version is refused")
+    (cells-push short-header (bn-magic))
+    (cells-push short-header (bn-version))
+    (assert-eq (bn-ok short-header) 0 "a truncated header is refused")))
