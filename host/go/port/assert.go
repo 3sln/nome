@@ -160,6 +160,18 @@ func TextBlob(s string) []byte {
 	return []byte(s)
 }
 
+// CellsBlob is a `Cells` of BYTE VALUES as a `Blob`, which is the seam a law
+// needs and the engine does not: a module that holds a name blob reads it a
+// byte at a time, and asking it to FIND that name wants the bytes back as the
+// type its own lookup takes. See `nome.test`.
+func CellsBlob(c *Cells) []byte {
+	b := make([]byte, len(c.V))
+	for i, v := range c.V {
+		b[i] = byte(v)
+	}
+	return b
+}
+
 func TextCells(s string) *Cells {
 	c := NewCells()
 	for _, r := range s {

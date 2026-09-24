@@ -563,13 +563,15 @@
 ;; THE ANSWER IS A NAME AND NOT A ROW INDEX, for the same reason. A row index
 ;; would compare the table against itself.
 ;;
-;; WHAT THIS DOES NOT MOVE is the rest of `kin/scripts/logical.go`, and for a
-;; reason worth stating: its properties are about NAMES -- a side reverses with
-;; direction and an axis does not, the four sides of a family land on four
-;; DIFFERENT physical properties -- and they are expressed with Go string
-;; comparison, string sets and `pre + "block-start" + suf` concatenation. kin
-;; has none of the three, and adding them for one gate would cost more than the
-;; gate. It stays Go.
+;; WHAT THIS DOES NOT MOVE is the rest of that gate, and the reason this note
+;; used to give was wrong. It said the remaining properties are about NAMES --
+;; a side reverses with direction and an axis does not, the four sides of a
+;; family land on four DIFFERENT physical properties -- expressed with Go
+;; string comparison, string sets and `pre + "block-start" + suf`
+;; concatenation, none of which kin has. They are not about strings: a name in
+;; that table IS an (offset, length) into one blob, and comparing two is a loop
+;; over `lg-name-byte`. The laws are `kin/logicaltest.kin` now and the harness
+;; is gone. D634.
 
 (def logical
   {:name "logical"

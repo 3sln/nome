@@ -347,6 +347,13 @@ pub fn text_blob(s: &str) -> Vec<u8> {
     s.as_bytes().to_vec()
 }
 
+/// A `Cells` of BYTE VALUES as a `Blob`. The Go half's comment is the
+/// argument: a law that asks a module to FIND a name it read out a byte at a
+/// time needs the bytes back as the type the lookup takes.
+pub fn cells_blob(c: &Cells) -> Vec<u8> {
+    c.v.iter().map(|v| *v as u8).collect()
+}
+
 pub fn text_cells(s: &str) -> Cells {
     let mut c = Cells::new();
     for ch in s.chars() {

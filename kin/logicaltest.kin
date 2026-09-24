@@ -1,0 +1,278 @@
+;; The logical-property table's laws -- everything the generator cannot see.
+;;
+;; `kin/scripts/logical.py` DERIVES the pairing from CSS Logical Properties 1's
+;; naming convention and asserts every physical name it produces against mdn's
+;; standard-property list, so the generator's claim is checkable at generation
+;; time. The spec's 38 worked cases are `bb driverrows logical`. What is left
+;; is what neither can ask, and it was a Go harness until D634:
+;;
+;;   * THE TWO ENUMERATIONS MUST AGREE. The table's side codes and `nome.wm`'s
+;;     `lg-*` terms are separate numberings, and a table whose codes drifted
+;;     from the module that reads them is a table read wrongly.
+;;   * A SIDE MAPPING DEPENDS ON DIRECTION AND AN AXIS MAPPING DOES NOT, which
+;;     is the whole difference between the two kinds of row.
+;;   * THE MAPPING IS A BIJECTION over the four sides in every writing mode, so
+;;     no two logical sides land on one physical property and all four physical
+;;     ones are reached. A table pairing two sides with one property passes
+;;     every named worked case and fails here.
+;;
+;; THE BLOCKER WAS ONE FORM AND NOT THE LANGUAGE. An earlier Stage 3 line said
+;; these laws "stay in Go" because they are about NAMES and kin has no strings.
+;; They are not about strings: every name in this table is an (offset, length)
+;; into one blob, and comparing two of them is a loop over `lg-name-byte`. The
+;; one thing that genuinely could not be spelled was handing a name BACK to
+;; `lg-find`, which takes a `Blob` -- so `nome.test/cells-blob` is that, three
+;; lines per port, shipped with its first caller the way `text-blob`,
+;; `new-cells`, `new-sink` and `text-blob` all were.
+(ns nome.logicaltest
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that
+                               assert-that-at new-cells cells-blob text-blob]]
+            [nome.port :refer [cells-push cells-drop]]
+            [nome.logical :refer [lg-count lg-field lg-blob-len lg-name-byte
+                                  lg-find lg-physical-name lg-physical-len
+                                  lg-physical-slot lg-kind-axis
+                                  lf-name lf-name-len lf-kind lf-code]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl
+                             wm-vertical-lr wm-sideways-lr wm-ltr wm-rtl
+                             wm-physical lg-block-start lg-block-end
+                             lg-inline-start lg-inline-end]]
+            [kin.lang :refer [defn declarefn return let set while if do comment
+                              + - < > <= >= == !=]]))
+
+(declarefn mode-at)
+
+;; --------------------------------------------------------------- helpers
+;;
+;; THE FIVE MODES ARE A DISPATCH FUNCTION AND NOT A TABLE, which is
+;; `kin/struttest.kin`'s shape: kin cannot allocate a table and a loop needs
+;; one number at a time, so the five are a function of an index.
+(defn ^I32 mode-count [] (return 5))
+
+(defn ^I32 mode-at [^I32 i]
+  (if (== i 0) (return (wm-horizontal-tb)))
+  (if (== i 1) (return (wm-vertical-rl)))
+  (if (== i 2) (return (wm-sideways-rl)))
+  (if (== i 3) (return (wm-vertical-lr)))
+  (return (wm-sideways-lr)))
+
+(defn ^I32 dir-at [^I32 i]
+  (if (== i 0) (return (wm-ltr)))
+  (return (wm-rtl)))
+
+(defn ^I32 blob-eq [^I32 a ^I32 alen ^I32 b ^I32 blen]
+  (comment "Two names in the blob, compared where they lie. No strings and")
+  (comment "no copy: a name here IS an offset and a length.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 same 1]
+    (if (!= alen blen)
+      (return 0))
+    (while (< i alen)
+      (do (if (!= (lg-name-byte (+ a i)) (lg-name-byte (+ b i)))
+            (set same 0))
+          (set i (+ i 1))))
+    (return same)))
+
+(defn ^I32 upper [^I32 c]
+  (if (< c 97) (return c))
+  (if (> c 122) (return c))
+  (return (- c 32)))
+
+;; --------------------------------------------------------------- the laws
+
+(deftest test-the-table-has-rows
+  (assert-that (> (lg-count) 0) "the table has rows"))
+
+;; Every row is found by its own name, and case-insensitively -- which is what
+;; every property-name comparison in this engine is. The name goes out of the
+;; blob into an arena and back in as a `Blob`, because that is the type
+;; `lg-find` takes.
+(deftest test-every-row-is-found-by-its-own-name
+  (let [^Cells buf (new-cells)
+        ^Cells up (new-cells)
+        ^:mut ^I32 row 0]
+    (while (< row (lg-count))
+      (let [^I32 at (lg-field row (lf-name))
+            ^I32 n (lg-field row (lf-name-len))
+            ^:mut ^I32 i 0]
+        (cells-drop buf 0)
+        (cells-drop up 0)
+        (while (< i n)
+          (do (cells-push buf (lg-name-byte (+ at i)))
+              (cells-push up (upper (lg-name-byte (+ at i))))
+              (set i (+ i 1))))
+        (assert-eq-at (lg-find (cells-blob buf) 0 n) row
+                      "lg-find finds a row by its own name" row n 0)
+        (assert-eq-at (lg-find (cells-blob up) 0 n) row
+                      "and is case-insensitive" row n 1)
+        (set row (+ row 1))))))
+
+;; THE NAMES ARE DISTINCT, which is what makes `lg-find`'s "stop once found"
+;; guard redundant rather than load-bearing: with unique names the first match
+;; and the last match are the same row. A mutation pass reports that guard as a
+;; survivor and it is an EQUIVALENT mutant -- this is the law that makes the
+;; equivalence true rather than assumed.
+(deftest test-the-names-are-distinct
+  (let [^:mut ^I32 a 0]
+    (while (< a (lg-count))
+      (let [^:mut ^I32 b (+ a 1)]
+        (while (< b (lg-count))
+          (do (assert-eq-at (blob-eq (lg-field a (lf-name))
+                                     (lg-field a (lf-name-len))
+                                     (lg-field b (lf-name))
+                                     (lg-field b (lf-name-len)))
+                            0 "the table's names are distinct" a b 0)
+              (set b (+ b 1))))
+        (set a (+ a 1))))))
+
+;; What is NOT in the table, which is four different questions: a physical
+;; property, a logical SHORTHAND the cascade expands rather than maps, a name
+;; longer than a row, and a prefix of one.
+(deftest test-what-the-table-does-not-hold
+  (assert-eq (lg-find (text-blob "margin-top") 0 10) -1
+             "a PHYSICAL property is not in this table")
+  (assert-eq (lg-find (text-blob "margin-block") 0 12) -1
+             "and neither is a logical SHORTHAND, which the cascade expands")
+  (assert-eq (lg-find (text-blob "margin-block-startX") 0 19) -1
+             "a longer name does not match a prefix of it")
+  (assert-eq (lg-find (text-blob "margin-block-startX") 0 12) -1
+             "nor does a prefix match a longer row"))
+
+;; A side depends on direction and an axis does not -- for every row, not for
+;; the ones a worked case happens to name. A BLOCK side also ignores it:
+;; §6.4's table only reverses the inline axis.
+(deftest test-direction-reaches-only-the-inline-sides
+  (let [^:mut ^I32 row 0]
+    (while (< row (lg-count))
+      (let [^:mut ^I32 m 0
+            ^I32 code (lg-field row (lf-code))
+            ^I32 kind (lg-field row (lf-kind))]
+        (while (< m (mode-count))
+          ;; NOT `t`. The Go arm's assertions take the framework's `*testing.T`
+          ;; as their first argument and it is spelled `t`, so a local of that
+          ;; name shadows it and every assertion in the function stops
+          ;; compiling. D594's CS0136 with a different language in it: the
+          ;; test vocabulary reserves one identifier per host and says so
+          ;; nowhere. Parked.
+          (let [^I32 mode (mode-at m)
+                ^I32 lf (lg-physical-name row mode (wm-ltr))
+                ^I32 lflen (lg-physical-len row mode (wm-ltr))
+                ^I32 rt (lg-physical-name row mode (wm-rtl))
+                ^I32 rtlen (lg-physical-len row mode (wm-rtl))]
+            (if (== kind (lg-kind-axis))
+              (assert-eq-at (blob-eq lf lflen rt rtlen) 1
+                            "an axis mapping ignores direction" row m 0)
+              (if (< code 2)
+                (assert-eq-at (blob-eq lf lflen rt rtlen) 1
+                              "a block side ignores direction" row m 1)
+                (assert-eq-at (blob-eq lf lflen rt rtlen) 0
+                              "an inline side reverses with direction"
+                              row m 2)))
+            (set m (+ m 1))))
+        (set row (+ row 1))))))
+
+;; THE MAPPING IS A BIJECTION, stated where it actually lives. The Go harness
+;; grouped rows into FAMILIES by name -- `margin-`, `padding-`, `border-*-width`
+;; -- and asserted that a family's four sides land on four different physical
+;; properties. That grouping was an artefact of having strings: the slot a side
+;; resolves to depends on its CODE, its mode and its direction and NOT on which
+;; family the row belongs to, so the property is about `lg-physical-slot` and
+;; can be said without naming a family at all.
+;;
+;; TWO ROWS WITH DIFFERENT CODES RESOLVE TO DIFFERENT SLOTS, and two with the
+;; SAME code resolve to the same one. The first half is the bijection -- a
+;; table pairing two logical sides with one physical property fails it -- and
+;; the second is what makes the first a statement about codes rather than a
+;; coincidence about rows.
+(defn ^I32 slots-agree [^I32 a ^I32 b]
+  (if (== a b) (return 1))
+  (return 0))
+
+(defn ^I32 is-side [^I32 row]
+  (if (== (lg-field row (lf-kind)) (lg-kind-axis)) (return 0))
+  (return 1))
+
+(defn ^I32 both-sides [^I32 a ^I32 b]
+  (if (== (is-side a) 0) (return 0))
+  (return (is-side b)))
+
+(deftest test-the-side-mapping-is-a-bijection-on-codes
+  (let [^:mut ^I32 a 0]
+    (while (< a (lg-count))
+      (let [^:mut ^I32 b 0]
+        (while (< b (lg-count))
+          (let [^:mut ^I32 m 0]
+            (while (< m (mode-count))
+              (let [^:mut ^I32 d 0]
+                (while (< d 2)
+                  (let [^I32 sa (lg-physical-slot a (mode-at m) (dir-at d))
+                        ^I32 sb (lg-physical-slot b (mode-at m) (dir-at d))]
+                    (if (== (both-sides a b) 1)
+                      (if (== (lg-field a (lf-code)) (lg-field b (lf-code)))
+                        (assert-eq-at sa sb "one code, one slot" a b m)
+                        (assert-eq-at (slots-agree sa sb) 0
+                                      "different codes, different slots"
+                                      a b m)))
+                    (set d (+ d 1))))
+                (set m (+ m 1))))
+          (set b (+ b 1))))
+        (set a (+ a 1))))))
+
+;; THE TWO ENUMERATIONS AGREE. The table's side codes are 0..3 for
+;; block-start, block-end, inline-start, inline-end; `nome.wm`'s `lg-*` are its
+;; own numbering. `lg-physical-slot` is where the two meet, so the law is that
+;; each code resolves to the SLOT `nome.wm` says that term does.
+(defn ^I32 term-of [^I32 code]
+  (if (== code 0) (return (lg-block-start)))
+  (if (== code 1) (return (lg-block-end)))
+  (if (== code 2) (return (lg-inline-start)))
+  (return (lg-inline-end)))
+
+(deftest test-the-two-enumerations-agree
+  (let [^:mut ^I32 row 0]
+    (while (< row (lg-count))
+      ;; THE `do` IS NOT DECORATION. D612: a `while` body is ONE form, and a
+      ;; second one written beside it is dropped without a word.
+      (do (if (!= (lg-field row (lf-kind)) (lg-kind-axis))
+            (let [^:mut ^I32 m 0]
+              (while (< m (mode-count))
+                (let [^:mut ^I32 d 0]
+                  (while (< d 2)
+                    (do (assert-eq-at
+                         (lg-physical-slot row (mode-at m) (dir-at d))
+                         (wm-physical (term-of (lg-field row (lf-code)))
+                                      (mode-at m) (dir-at d))
+                         "the table's codes agree with nome.wm's terms"
+                         row m d)
+                        (set d (+ d 1))))
+                  (set m (+ m 1))))))
+          (set row (+ row 1))))))
+
+;; Every row resolves to a real name in every mode: not empty, and not the
+;; logical name itself.
+(deftest test-every-row-resolves-to-a-physical-name
+  (let [^:mut ^I32 row 0]
+    (while (< row (lg-count))
+      (let [^:mut ^I32 m 0]
+        (while (< m (mode-count))
+          (let [^:mut ^I32 d 0]
+            (while (< d 2)
+              (let [^I32 p (lg-physical-name row (mode-at m) (dir-at d))
+                    ^I32 plen (lg-physical-len row (mode-at m) (dir-at d))]
+                (assert-that-at (> plen 0) "a resolved name is not empty"
+                                row m d)
+                (assert-eq-at (blob-eq p plen
+                                       (lg-field row (lf-name))
+                                       (lg-field row (lf-name-len)))
+                              0 "and is not the logical name itself" row m d)
+                (set d (+ d 1))))
+            (set m (+ m 1))))
+        (set row (+ row 1))))))
+
+;; The blob refuses an index outside itself, which is the same answer every
+;; table in this engine gives: a question about nothing has a value.
+(deftest test-the-blob-refuses-an-index-outside-itself
+  (assert-eq (lg-name-byte -1) -1 "a negative blob index is refused")
+  (assert-eq (lg-name-byte (lg-blob-len)) -1 "and one past the end")
+  (assert-that (>= (lg-name-byte (- (lg-blob-len) 1)) 0)
+               "while the last byte is readable"))

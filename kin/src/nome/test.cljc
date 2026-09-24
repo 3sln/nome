@@ -202,6 +202,19 @@
                          :rust "(&crate::port::text_blob({0})[..])"
                          :csharp "nome.Port.TextBlob({0})"}
                         {:tag nl/Blob})
+    ;; AND THE WAY BACK FROM AN ARENA TO A BLOB, which is D634's blocker and
+    ;; the same shape as `text-blob`'s: a module that owns a name blob reads it
+    ;; a byte at a time -- `lg-name-byte` -- and its own lookup takes a `Blob`,
+    ;; so a law that asks it to FIND a name it just read has no way to spell
+    ;; the argument. `text-blob` cannot help: the name is not a literal.
+    ;;
+    ;; NESTED AND NOT BOUND, for `text-blob`'s reason: Rust borrows a temporary
+    ;; that lives to the end of the statement, which is exactly as long as the
+    ;; call.
+    'cells-blob (kl/call {:go "port.CellsBlob({0})"
+                          :rust "(&crate::port::cells_blob({0})[..])"
+                          :csharp "nome.Port.CellsBlob({0})"}
+                         {:tag nl/Blob})
     ;; A SCRATCH ARENA, AND IT IS TEST-ONLY BY DESIGN RATHER THAN BY OMISSION.
     ;; `nome.port` has sixteen forms and no allocator: every arena the engine
     ;; touches comes FROM the host, which is SPEC §5's line about what kin may

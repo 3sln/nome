@@ -284,6 +284,17 @@ public static class Port {
         return System.Text.Encoding.UTF8.GetBytes(s);
     }
 
+    // A `Cells` of BYTE VALUES as a `Blob`. `assert.go`'s comment is the
+    // argument: a law that asks a module to FIND a name it read out a byte
+    // at a time needs the bytes back as the type the lookup takes.
+    public static byte[] CellsBlob(Cells c) {
+        byte[] b = new byte[CellsLen(c)];
+        for (int i = 0; i < b.Length; i++) {
+            b[i] = (byte)CellsAt(c, i);
+        }
+        return b;
+    }
+
     public static Cells TextCells(string s) {
         Cells c = NewCells();
         foreach (System.Text.Rune r in s.EnumerateRunes()) {
