@@ -24,6 +24,8 @@
          :task (shell "kin/scripts/drift")}
   hosts {:doc "Do the four host trees agree, and do the call sites match?"
          :task (shell "kin/scripts/hosts")}
+  embedders {:doc "Does every host tree's embedder API still compile, and is it text?"
+             :task (shell "kin/scripts/embedders")}
   resources {:doc "Do the four resource registries answer the same? (SPEC 5.3)"
              :task (shell "kin/scripts/resources")}
   limits {:doc "Is every wired bound of SPEC 5.5 configurable and named alike?"

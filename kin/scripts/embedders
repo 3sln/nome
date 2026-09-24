@@ -1,0 +1,143 @@
+#!/bin/sh
+# Does every host tree's EMBEDDER API still compile, and is it still text?
+#
+#     kin/scripts/embedders
+#
+# `bb harnesses`' shape, one layer up: build every host tree, run none of
+# them. It exists because nothing else compiles the embedder API at all.
+# `bb hosts` checks arity through `@kin:link:` annotations and the embedder
+# API carries ZERO of them -- 17 in each port, none in `nome.rs`,
+# `document.go` or `resources.rs`. `bb harnesses` builds Go only, and
+# `bb check` and `bb limits` link the GENERATED modules rather than the host
+# layer. So 6,207 lines of hand-written API were guarded by one gate,
+# `bb identity`, and that gate was red -- for a signature change made five
+# commits earlier that this would have caught the same day (D565, D567).
+#
+# AND IT ASKS WHETHER THE FILES ARE TEXT, which is the other half of how
+# that one hid. A comment in `host/rust/src/nome.rs` held the sfnt version
+# tag's RAW bytes, so `file(1)` called the whole file `data` and every
+# `grep` over it answered nothing without `-a`: the file no gate compiled
+# was also the file no SEARCH could see. A person grepping the host layer
+# for the changed signature found the two call sites that had been updated
+# and silence where the third is, which reads exactly like "only two places
+# use this". D567.
+#
+# JAVA AND C# HAVE NO EMBEDDER API, which is P7's and is reported as an
+# absence rather than passed over: a gate that silently checks two of four
+# trees is a gate that will keep saying ok when the fourth arrives broken.
+set -e
+cd "$(dirname "$0")/../.."
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-embedders.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+
+bad=0
+
+# ---- every host file is text ------------------------------------------------
+notext=""
+for f in $(find host -type f \( -name '*.go' -o -name '*.rs' -o -name '*.java' \
+                                -o -name '*.cs' \) | sort); do
+  # `file` says `data` for anything with a control byte in it. A source file
+  # that is not text is a source file that `grep` skips.
+  case "$(file -b "$f")" in
+    *text*) ;;
+    *) notext="$notext $f" ;;
+  esac
+done
+if [ -n "$notext" ]; then
+  echo "  FAIL these host files are not text, so grep cannot see them:"
+  for f in $notext; do echo "    $f -- $(file -b "$f")"; done
+  bad=1
+else
+  echo "  ok   every host source is text"
+fi
+
+# ---- Go ---------------------------------------------------------------------
+if command -v go > /dev/null; then
+  for m in $(ls gen/go); do
+    mkdir -p "$work/go/$m"
+    cp "gen/go/$m/$m.go" "$work/go/$m/"
+  done
+  for h in host/go/*/; do
+    m=$(basename "$h")
+    mkdir -p "$work/go/$m"
+    cp "$h"*.go "$work/go/$m/"
+  done
+  printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+  if (cd "$work/go" && go build ./... 2> "$work/go.err"); then
+    echo "  ok   the Go embedder API compiles"
+  else
+    echo "  FAIL the Go embedder API does not compile:"
+    sed 's/^/    /' < "$work/go.err" | head -12
+    bad=1
+  fi
+else
+  echo "  SKIP go not on PATH"
+fi
+
+# ---- Rust -------------------------------------------------------------------
+if command -v rustc > /dev/null; then
+  mkdir -p "$work/rust/nome"
+  cp gen/rust/nome/*.rs "$work/rust/nome/"
+  cp host/rust/src/port.rs "$work/rust/port.rs"
+  cp host/rust/src/resources.rs "$work/rust/resources.rs"
+  cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
+  { echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
+    echo "pub mod port;"
+    echo "pub mod resources;"
+    echo "pub mod nome_api;"
+    echo "pub mod nome {"
+    for f in gen/rust/nome/*.rs; do
+      echo "  pub mod $(basename "$f" .rs);"
+    done
+    echo "}"
+  } > "$work/rust/lib.rs"
+  # A LIBRARY AND NOT A PROGRAM, because there is nothing to run: the
+  # question is whether the API type-checks against the modules kin just
+  # wrote, and a `main` would only add a way to fail for another reason.
+  # `--emit=metadata` RATHER THAN A BINARY, and an output path inside the
+  # work dir: `-o /dev/null` makes rustc try to put its temporaries beside
+  # it, in `/dev`, and fail with `Operation not permitted`.
+  if (cd "$work/rust" && rustc --crate-type lib --edition 2021 \
+        -A warnings --emit=metadata -o "$work/lib.rmeta" lib.rs \
+        2> "$work/rust.err"); then
+    echo "  ok   the Rust embedder API compiles"
+  else
+    echo "  FAIL the Rust embedder API does not compile:"
+    grep -a "^error" "$work/rust.err" | sed 's/^/    /' | head -12
+    bad=1
+  fi
+else
+  echo "  SKIP rustc not on PATH"
+fi
+
+# ---- Java and C# ------------------------------------------------------------
+#
+# THEIR HOST TREES HOLD PORTS AND NOT AN EMBEDDER API, and the ports are
+# already compiled elsewhere -- `Port.java` and `Port.cs` by `bb check`,
+# `Resources.java` and `Resources.cs` by `bb resources` and `bb limits`. So
+# there is nothing here to build and nothing to skip quietly.
+#
+# WHAT IS CHECKED IS THE ABSENCE. When an `Engine` or a `Document` arrives in
+# either tree this gate must grow to build it, and the way to make sure that
+# happens is to fail the moment one appears rather than to keep answering ok
+# about two trees out of four.
+api=""
+for f in $(find host/java host/csharp -type f \( -name '*.java' -o -name '*.cs' \) \
+             2> /dev/null | sort); do
+  case "$(basename "$f")" in
+    Port.java|Port.cs|Resources.java|Resources.cs) ;;
+    *) api="$api $f" ;;
+  esac
+done
+if [ -n "$api" ]; then
+  echo "  FAIL an embedder API has arrived and this gate does not build it:"
+  for f in $api; do echo "    $f"; done
+  bad=1
+else
+  echo "  ok   java and csharp carry ports only, which other gates compile"
+fi
+
+[ "$bad" = 0 ] || exit 1
