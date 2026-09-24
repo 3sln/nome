@@ -159,3 +159,67 @@ if [ "$broken" -gt 0 ]; then
   exit 1
 fi
 echo "  ok   every harness still fits the modules it imports"
+
+# ---- and that an OPEN roadmap item names nothing that is gone --------------
+#
+# THE THIRD THING THIS GATE ASKS, and the one that is not about Go. D632,
+# D635, D636, D645 and D647 are five decisions recording the same fault: a
+# line in ROADMAP.md that was true when written, is not now, and is what a
+# reader looking for work starts from. Four of those five cost an iteration
+# re-deriving a decision the tracker had already made.
+#
+# WHAT IS CHECKED IS NARROW ON PURPOSE. A CLOSED item naming `bb lu` is
+# history and correct English -- that gate existed and this is the record of
+# it. A DECISION ROW naming one is the same, and D606 says so outright: a
+# decision records what was decided when it was decided. What is neither is
+# an OPEN item -- `[ ]` or `[~]` -- naming a `bb` task or a `kin/scripts`
+# file that does not exist, because that is an instruction to run something
+# that is not there.
+#
+# IT CANNOT CATCH THE OTHER HALF, and saying so is the point: three of the
+# five faults above were an open leaf describing work that had been DONE,
+# which no mechanical check sees. This catches the half that is mechanical
+# and leaves the half that is not to the discipline of reading the leaf.
+python3 - "$repo" <<'PY' || { echo "  FAIL an open roadmap item names something that is gone"; exit 1; }
+import os, re, sys
+
+repo = sys.argv[1]
+road = open(os.path.join(repo, "ROADMAP.md")).read()
+# The decisions log is everything from the first `| [ ] | D<N> |` row on.
+cut = re.search(r"\n\| \[ \] \| D\d+ \|", road)
+live = road[:cut.start()] if cut else road
+
+tasks = set(re.findall(r"\n  ([a-z][a-z0-9-]*) \{:doc",
+                       open(os.path.join(repo, "bb.edn")).read()))
+
+def block_items(text):
+    """Each `- [state] …` bullet with the lines under it, until the next."""
+    state, head, buf = None, "", []
+    for line in text.split("\n"):
+        m = re.match(r"^\s*- (\[[ x~!]\])\s*(.*)", line)
+        if m:
+            if state is not None:
+                yield state, head, "\n".join(buf)
+            state, head, buf = m.group(1), m.group(2), [line]
+        elif state is not None:
+            buf.append(line)
+    if state is not None:
+        yield state, head, "\n".join(buf)
+
+bad = 0
+for state, head, text in block_items(live):
+    if state not in ("[ ]", "[~]"):
+        continue
+    gone = sorted(set(re.findall(r"`bb ([a-z][a-z0-9-]*)", text)) - tasks)
+    missing = sorted(s for s in set(re.findall(r"`kin/scripts/([A-Za-z0-9_.-]+)`", text))
+                     if not os.path.exists(os.path.join(repo, "kin/scripts", s)))
+    if gone or missing:
+        bad += 1
+        print("    %s %s" % (state, re.sub(r"\*\*", "", head)[:70]))
+        for g in gone:
+            print("      names `bb %s`, which is not a task" % g)
+        for m2 in missing:
+            print("      names `kin/scripts/%s`, which is not a file" % m2)
+sys.exit(1 if bad else 0)
+PY
+echo "  ok   every open roadmap item names only things that exist"
