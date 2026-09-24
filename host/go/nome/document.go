@@ -151,9 +151,15 @@ type Sheet struct {
 	Origin                   int32
 	Ctx                      int32
 	// Inline: this Sheet is a `style` ATTRIBUTE and not a stylesheet. It
-	// never appears in `d.sheets`, is never serialized as a sheet section
-	// and is never answered by `StyleSheets` -- see `d.inline`.
+	// never appears in `d.sheets` and is never answered by `StyleSheets`
+	// -- see `d.inline`. It IS serialized as a sheet section, because the
+	// bundle is not the API and a candidate's `which` has to index it (D576).
 	Inline bool
+	// at: the rule `build-style` synthesized for an attribute's declaration
+	// list, which is what `cc-inline` is given. Kept because the sheet is
+	// built in one pass and collected in another, and a rule index is not
+	// recoverable from the arenas without knowing it was one rule.
+	at int32
 	// Href: the reference a `<link rel=stylesheet>` named, and "" for a
 	// sheet whose bytes the document already had.
 	//
@@ -2057,6 +2063,37 @@ func (e *Engine) cascade(d *Document) {
 			break
 		}
 	}
+	// THE `style` ATTRIBUTES ARE BUILT BEFORE THE PROPERTY LIST IS ASKED
+	// FOR, and that ordering is the whole of D577: the walk only asks about
+	// properties something DECLARES, and an attribute declares. Building
+	// them here rather than inside the walk also costs nothing -- an
+	// attribute does not depend on the cascade.
+	inlineOf := map[int32]int32{}
+	for _, el := range d.Elements() {
+		v := d.attr(el, "style")
+		if strings.TrimSpace(v) == "" {
+			continue
+		}
+		ab := []byte(v)
+		is := &Sheet{Src: ab, Rules: port.NewCells(),
+			Decls: port.NewCells(), Sels: port.NewCells(),
+			Toks: port.NewCells(), Owner: port.NewCells(),
+			Applies: port.NewCells(), Origin: cascade.OrAuthor(),
+			Inline: true}
+		csstokens.CssTokenize(is.Toks, ab)
+		is.at = sheet.BuildStyle(is.Rules, is.Decls, is.Sels,
+			port.NewCells(), port.NewCells(), port.NewCells(), ab, is.Toks)
+		// THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not a
+		// place where an invalid declaration becomes valid, and skipping it
+		// would let `style="width: 1s"` reach the cascade where
+		// `p { width: 1s }` cannot (D564).
+		values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			is.Rules, is.Decls, ab, is.Toks)
+		inlineOf[el] = int32(len(d.inline))
+		d.inline = append(d.inline, is)
+	}
 	props := d.declaredProperties()
 	// `:defined` READS THIS, and it used to read an EMPTY arena -- so
 	// every custom element answered undefined however it was registered,
@@ -2087,27 +2124,10 @@ func (e *Engine) cascade(d *Document) {
 		// `test/cascade` since it was added, and no host had ever called it
 		// -- `collectSheets` switches on `tagOf`, so it collected the
 		// `<style>` ELEMENT and never the attribute. D569.
-		if v := d.attr(el, "style"); strings.TrimSpace(v) != "" {
-			ab := []byte(v)
-			is := &Sheet{Src: ab, Rules: port.NewCells(),
-				Decls: port.NewCells(), Sels: port.NewCells(),
-				Toks: port.NewCells(), Owner: port.NewCells(),
-				Applies: port.NewCells(), Origin: cascade.OrAuthor(),
-				Inline: true}
-			csstokens.CssTokenize(is.Toks, ab)
-			at := sheet.BuildStyle(is.Rules, is.Decls, is.Sels,
-				port.NewCells(), port.NewCells(), port.NewCells(), ab, is.Toks)
-			// THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not
-			// a place where an invalid declaration becomes valid, and
-			// skipping it would let `style="width: 1s"` reach the cascade
-			// where `p { width: 1s }` cannot (D564).
-			values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(),
-				is.Rules, is.Decls, ab, is.Toks)
-			d.inline = append(d.inline, is)
-			cascade.CcInline(cand, is.Rules, is.Decls, at,
-				int32(len(d.sheets)+len(d.inline)-1), 0)
+		if k, ok := inlineOf[el]; ok {
+			is := d.inline[k]
+			cascade.CcInline(cand, is.Rules, is.Decls, is.at,
+				int32(len(d.sheets))+k, 0)
 		}
 		// A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER
 		// IS ASKED FOR, which is what lets `cc-beats` compare the two by
@@ -2160,10 +2180,16 @@ func (e *Engine) cascade(d *Document) {
 // declaredProperties is every property key any sheet mentions. Collecting
 // only what is declared keeps the style arena the size of the stylesheets
 // rather than the size of the property table times the document.
+// AND THE `style` ATTRIBUTES, which is why they are built before this is
+// asked. A property declared ONLY in an attribute used to be declared
+// nowhere: `<p style="color: teal">` with no stylesheet mentioning `color`
+// produced no style row at all, because this list is what the walk asks for
+// and it read `d.sheets` alone. D569 wired the attribute into the cascade and
+// the cascade was never asked about it. D577.
 func (d *Document) declaredProperties() []int32 {
 	seen := map[int32]bool{}
 	var out []int32
-	for _, s := range d.sheets {
+	for _, s := range append(append([]*Sheet{}, d.sheets...), d.inline...) {
 		n := sheet.DeclCount(s.Decls)
 		for i := int32(0); i < n; i++ {
 			p := sheet.DeclAt(s.Decls, i, sheet.DfProp())
@@ -2317,7 +2343,8 @@ func (d *Document) Marshal() string {
 	// many sections follow and the images are not countable until they
 	// have been deduplicated.
 	imgs, imgAt := d.imageRows()
-	sections := 4 + 5*len(d.sheets) + 2*len(d.faces) + 2*len(imgs) + 1
+	sections := 4 + 5*(len(d.sheets)+len(d.inline)) +
+		2*len(d.faces) + 2*len(imgs) + 1
 	bundle.BnBegin(&sb, int32(sections))
 	bundle.BnSection(&sb, bundle.ScNodes(), d.Nodes)
 	bundle.BnSection(&sb, bundle.ScAttrs(), d.Attrs)
@@ -2325,7 +2352,15 @@ func (d *Document) Marshal() string {
 	bundle.BnSection(&sb, bundle.ScStyle(), d.style)
 	// EACH SHEET'S SECTIONS TOGETHER AND IN THIS ORDER, because they are told
 	// apart by order and nothing else -- see `bundle`'s `section-at`.
-	for _, s := range d.sheets {
+	//
+	// AND THE INLINE SHEETS AFTER THEM, in the order `sheetAt` reads them,
+	// so that a style row's `vf-sheet` indexes the bundle the way it indexes
+	// the engine. An attribute is not a stylesheet and `StyleSheets` still
+	// does not answer one -- but the bundle is not the API, it is SPEC §9.1's
+	// SELF-CONTAINED VALUE, and a `which` that indexes nothing is a bundle a
+	// reader cannot resolve. `bb drivercascade` found it by panicking on six
+	// cases the moment the engine started applying the attribute. D576.
+	for _, s := range append(append([]*Sheet{}, d.sheets...), d.inline...) {
 		src := port.NewCells()
 		for _, by := range s.Src {
 			port.CellsPush(src, int32(by))

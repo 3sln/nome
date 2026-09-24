@@ -1,0 +1,22 @@
+<!doctype html><html><head><style>
+@layer base, theme;
+@layer theme { p { color: blue } }
+@layer base { p { color: red } }
+@property --k { syntax: "<length>"; inherits: false; initial-value: 9px }
+@font-face { font-family: Acme; src: url(x.woff2) format("woff2"), url(face.ttf) }
+#a .x, p > b { margin: 1px 2px; --k: 3px }
+</style><link rel=stylesheet href=css/extra.css><style>
+@media print { i { color: green } }
+@media screen { u { color: teal } }
+p { width: calc(var(--k) + 1px); font-size: 12pt }
+p { background-image: url(pic.png) }
+i { background-image: image-set("pic.png" 1x, "gone.png" 3x) }
+u { background-image: image-set(url(gone.png) type("image/avif"),
+                                url(pic.png) type("image/png") 2x) }
+</style></head><body>
+<div id=a class="x y"><p>hello <b>there</b></p><i>i</i><u>u</u>
+<img src=pic.png><img src=pic.png><img src=gone.png>
+<picture><source media="(min-width: 100px)" srcset="pic.png 2x">
+<img src=gone.png></picture>
+<img sizes="(min-width: 100px) 20px, 400px" srcset="pic.png 100w"></div>
+</body></html>

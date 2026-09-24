@@ -1,0 +1,441 @@
+package main
+
+// nome-driver: ONE black-box CLI over the embedder API (SPEC §8), whose every
+// output is SPEC §9.1's integer stream and nothing else.
+//
+// WHY A DRIVER RATHER THAN A HARNESS PER GATE. A harness is a `main` that
+// wires the stages itself and then FORMATS an answer -- a percentage, a
+// `%q`, a JSON row. That formatting is the reason a gate runs in one
+// language: `fmt.Printf("%.1f%%")` is Go's and has no meaning in the other
+// three, so an arm in Rust would be a second program that has to be kept
+// saying the same thing. A driver that writes ONLY integers has nothing to
+// keep in step: two builds of it are compared with `cmp`, and the assertions
+// live in a bb script that reads the integers.
+//
+// IT IS NOT A NEW API. Everything below goes through what SPEC §8 already
+// exposes -- `Config`, `Engine.Expand`, `Document.Resolve`, `Document.Marshal`
+// -- and then reads the bundle back with `nome.bundle`, which is kin and so is
+// the same code in four languages. The only host-written parts are argument
+// parsing, reading a file, and splitting a string of decimals into a `Cells`.
+//
+// `--root` IS A RESOLVER, NOT A BYPASS. SPEC §5.3 says every URL reaches the
+// registry and is dispatched by scheme; a filesystem root is one resolver
+// registered for one scheme, so the cache (rule 4), the parsed-form cache
+// (rule 7) and the byte limits (§5.5) all still apply, and `--calls` prints
+// how many times the resolver was actually entered so `fetch once` stays
+// observable from outside.
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"nome/bundle"
+	"nome/cascade"
+	"nome/computed"
+	"nome/dom"
+	nomeapi "nome/nome"
+	"nome/port"
+	"nome/propname"
+	"nome/resources"
+	"nome/sheet"
+	"nome/srcset"
+)
+
+type opts struct {
+	stage  string
+	base   string
+	root   string
+	ua     bool
+	vw, vh int32
+	on     string
+	props  []string
+	sheets [][2]string // origin, path
+	calls  bool
+	input  string
+}
+
+func die(msg string) {
+	fmt.Fprintln(os.Stderr, "driver: "+msg)
+	os.Exit(2)
+}
+
+func parseArgs(argv []string) opts {
+	o := opts{stage: "bundle", ua: true, vw: 800 * 64, vh: 600 * 64}
+	for _, a := range argv {
+		switch {
+		case strings.HasPrefix(a, "--stage="):
+			o.stage = a[8:]
+		case strings.HasPrefix(a, "--base="):
+			o.base = a[7:]
+		case strings.HasPrefix(a, "--root="):
+			o.root = a[7:]
+		case a == "--no-ua":
+			o.ua = false
+		case a == "--calls":
+			o.calls = true
+		case strings.HasPrefix(a, "--vw="):
+			o.vw = atoi32(a[5:])
+		case strings.HasPrefix(a, "--vh="):
+			o.vh = atoi32(a[5:])
+		case strings.HasPrefix(a, "--on="):
+			o.on = a[5:]
+		case strings.HasPrefix(a, "--prop="):
+			o.props = append(o.props, a[7:])
+		case strings.HasPrefix(a, "--sheet="):
+			// --sheet=<origin>=<path>
+			rest := a[8:]
+			i := strings.Index(rest, "=")
+			if i < 0 {
+				die("--sheet wants <origin>=<path>")
+			}
+			o.sheets = append(o.sheets, [2]string{rest[:i], rest[i+1:]})
+		case strings.HasPrefix(a, "--"):
+			die("unknown flag " + a)
+		default:
+			o.input = a
+		}
+	}
+	if o.input == "" {
+		die("no input document")
+	}
+	return o
+}
+
+func atoi32(s string) int32 {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		die("not a number: " + s)
+	}
+	return int32(n)
+}
+
+func originOf(name string) int32 {
+	switch name {
+	case "ua":
+		return cascade.OrUa()
+	case "user":
+		return cascade.OrUser()
+	case "author":
+		return cascade.OrAuthor()
+	}
+	die("unknown origin " + name)
+	return 0
+}
+
+// rootResolver is the filesystem registered as ONE SCHEME'S resolver.
+//
+// THE MAPPING IS BY PREFIX and the prefix is the base URL, so a document at
+// `https://example.org/d/` with `--root=X` reads `https://example.org/d/a/b`
+// out of `X/a/b`. A reference that escapes the base is ABSENT rather than an
+// error, which is what a resolver that does not hold something says.
+func rootResolver(base, root string) func(string) resources.Outcome {
+	return func(u string) resources.Outcome {
+		rel, ok := strings.CutPrefix(u, base)
+		if !ok || rel == "" || strings.Contains(rel, "..") {
+			return resources.Outcome{Kind: resources.Absent}
+		}
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			return resources.Outcome{Kind: resources.Absent}
+		}
+		return resources.Outcome{Kind: resources.Found, Bytes: b}
+	}
+}
+
+func schemeOf(u string) string {
+	s, _, ok := strings.Cut(u, ":")
+	if !ok {
+		return ""
+	}
+	return s
+}
+
+// cellsOf turns a bundle's text back into the arena `nome.bundle` reads.
+// The bundle's own header says this is the host's job: splitting on
+// whitespace is trivial in every target and knowing what the integers MEAN
+// is not.
+func cellsOf(text string) *port.Cells {
+	c := port.NewCells()
+	for _, f := range strings.Fields(text) {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			die("the bundle held something that is not an integer: " + f)
+		}
+		port.CellsPush(c, int32(n))
+	}
+	return c
+}
+
+func loadSection(bn *port.Cells, kind, nth int32) *port.Cells {
+	c := port.NewCells()
+	bundle.BnLoad(c, bn, kind, nth)
+	return c
+}
+
+func copySection(sb *strings.Builder, bn *port.Cells, kind, nth int32) {
+	bundle.BnSection(sb, kind, loadSection(bn, kind, nth))
+}
+
+// ---------------------------------------------------------------- the DOM
+
+func textEq(text *port.Cells, at, span int32, want string) bool {
+	if span != int32(len(want)) {
+		return false
+	}
+	for i := int32(0); i < span; i++ {
+		if port.CellsAt(text, at+i) != int32(want[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func attrOf(nodes, attrs, text *port.Cells, el int32, want string) (int32, int32, bool) {
+	for a := dom.NodeAt(nodes, el, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+		if textEq(text, dom.AttrAt(attrs, a, dom.AfName()),
+			dom.AttrAt(attrs, a, dom.AfNameSpan()), want) {
+			return dom.AttrAt(attrs, a, dom.AfValue()),
+				dom.AttrAt(attrs, a, dom.AfValueSpan()), true
+		}
+	}
+	return 0, 0, false
+}
+
+// byID walks the node arena rather than the tree, because the arena IS the
+// document order and a walk that followed `first`/`next` would have to know
+// about shadow roots to see into them.
+func byID(nodes, attrs, text *port.Cells, want string) int32 {
+	n := port.CellsLen(nodes) / dom.NodeStride()
+	for el := int32(0); el < n; el++ {
+		if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+			continue
+		}
+		at, span, ok := attrOf(nodes, attrs, text, el, "id")
+		if ok && textEq(text, at, span, want) {
+			return el
+		}
+	}
+	return -1
+}
+
+// ------------------------------------------------------------- the winner
+
+// declValue is the winning declaration's value as it was WRITTEN, and it is a
+// walk over the tokens rather than one byte span.
+//
+// A shorthand may leave a value that has no contiguous source text --
+// `border-radius: 1px 2px / 8px 9px` gives `border-top-left-radius` two
+// tokens that are not adjacent in the stylesheet and are COPIES appended to
+// the end of the arena. So each token contributes its own bytes and a SPACE
+// is written wherever two are not adjacent in the source, which is exactly
+// the seam where a copy was made.
+func declValue(out, decls, toks, src *port.Cells, d int32) {
+	from := sheet.DeclAt(decls, d, sheet.DfValue())
+	to := sheet.DeclAt(decls, d, sheet.DfValueEnd())
+	if from >= to {
+		return
+	}
+	prevEnd := int32(-1)
+	for i := from; i < to; i += 3 {
+		if port.CellsAt(toks, i) >= 25 {
+			continue
+		}
+		at := port.CellsAt(toks, i+1)
+		span := port.CellsAt(toks, i+2)
+		if prevEnd >= 0 && at != prevEnd {
+			port.CellsPush(out, ' ')
+		}
+		for j := at; j < at+span; j++ {
+			port.CellsPush(out, port.CellsAt(src, j))
+		}
+		prevEnd = at + span
+	}
+	trim(out)
+}
+
+func trim(c *port.Cells) {
+	n := port.CellsLen(c)
+	for n > 0 && isSpace(port.CellsAt(c, n-1)) {
+		n--
+	}
+	port.CellsDrop(c, n)
+	// AND THE FRONT, by shifting: a `Cells` has no way to drop from the
+	// head, so the kept run is copied down over the dropped one.
+	lead := int32(0)
+	for lead < n && isSpace(port.CellsAt(c, lead)) {
+		lead++
+	}
+	if lead == 0 {
+		return
+	}
+	for i := lead; i < n; i++ {
+		port.CellsSet(c, i-lead, port.CellsAt(c, i))
+	}
+	port.CellsDrop(c, n-lead)
+}
+
+func isSpace(v int32) bool {
+	return v == ' ' || v == '\t' || v == '\n' || v == '\r' || v == '\f'
+}
+
+// winner is the OVERALL winner's (sheet, decl) for one element and one
+// property row, or (-1, -1). `vf-overall` is 1 for the overall winner, 0 for
+// an origin's own and 2 for a layer's, and only the first is the cascade's
+// answer.
+func winner(style *port.Cells, el, row int32) (int32, int32) {
+	n := computed.SvCount(style)
+	for r := int32(0); r < n; r++ {
+		if computed.SvAt(style, r, computed.VfEl()) != el ||
+			computed.SvAt(style, r, computed.VfProp()) != row ||
+			computed.SvAt(style, r, computed.VfOverall()) != 1 {
+			continue
+		}
+		return computed.SvAt(style, r, computed.VfSheet()),
+			computed.SvAt(style, r, computed.VfDecl())
+	}
+	return -1, -1
+}
+
+// ------------------------------------------------------------------ main
+
+func main() {
+	o := parseArgs(os.Args[1:])
+	src, err := os.ReadFile(o.input)
+	if err != nil {
+		die(err.Error())
+	}
+
+	var cfg *nomeapi.Config
+	if o.ua {
+		cfg = nomeapi.NewConfig()
+	} else {
+		// `Config` WITHOUT THE USER-AGENT SHEET, which is the one thing
+		// `NewConfig` adds that a stage-level comparison does not want --
+		// and the composite literal is how the Go half says so, the way
+		// `Config::default()` is how the Rust half does.
+		cfg = &nomeapi.Config{ViewportWidth: 800 * 64, ViewportHeight: 600 * 64,
+			RootFontSize: 16 * 64, DevicePixelRatio: srcset.SsOne()}
+	}
+	cfg.ViewportWidth, cfg.ViewportHeight = o.vw, o.vh
+	cfg.BaseURL = o.base
+	for _, s := range o.sheets {
+		b, err := os.ReadFile(s[1])
+		if err != nil {
+			die(err.Error())
+		}
+		cfg.Sheet(string(b), originOf(s[0]))
+	}
+	if o.root != "" {
+		if o.base == "" {
+			die("--root needs --base")
+		}
+		cfg.Resolver(schemeOf(o.base), rootResolver(o.base, o.root))
+	}
+
+	eng := nomeapi.New(cfg)
+	d := eng.Expand(string(src))
+	resolved := int32(0)
+	if o.root != "" {
+		resolved = int32(d.Resolve(eng))
+	}
+	text := d.Marshal()
+
+	if o.stage == "bundle" && !o.calls {
+		fmt.Print(text)
+		return
+	}
+	bn := cellsOf(text)
+	var sb strings.Builder
+
+	switch o.stage {
+	case "bundle":
+		// THE SAME BYTES WITH THE RESOLVE COUNT IN FRONT, as its own
+		// section, so that `--calls` changes what is compared and never
+		// how the rest of it is written.
+		n := bundle.BnSections(bn)
+		bundle.BnBegin(&sb, n+1)
+		calls := port.NewCells()
+		port.CellsPush(calls, resolved)
+		bundle.BnSection(&sb, bundle.ScMetrics(), calls)
+		sb.WriteString(strings.TrimPrefix(text, fields3(text)))
+	case "parse":
+		// THE DOM AND NOTHING ELSE: the three arenas that are the
+		// document before any stylesheet has been looked at.
+		bundle.BnBegin(&sb, 3)
+		copySection(&sb, bn, bundle.ScNodes(), 0)
+		copySection(&sb, bn, bundle.ScAttrs(), 0)
+		copySection(&sb, bn, bundle.ScText(), 0)
+	case "cascade":
+		// THE CASCADE'S ANSWER AND WHAT IT POINTS INTO. A style row names
+		// a sheet and a declaration, so the sheets travel with it or every
+		// row is an index into nothing.
+		ns := bundle.BnCount(bn, bundle.ScSource())
+		bundle.BnBegin(&sb, 1+5*ns)
+		copySection(&sb, bn, bundle.ScStyle(), 0)
+		for i := int32(0); i < ns; i++ {
+			copySection(&sb, bn, bundle.ScSource(), i)
+			copySection(&sb, bn, bundle.ScToks(), i)
+			copySection(&sb, bn, bundle.ScRules(), i)
+			copySection(&sb, bn, bundle.ScDecls(), i)
+			copySection(&sb, bn, bundle.ScSels(), i)
+		}
+	case "winner":
+		// ONE SECTION PER PROPERTY, holding the winning declaration's
+		// bytes -- and an EMPTY one where nothing won, which is a
+		// different answer from a section that is not there.
+		//
+		// A CUSTOM PROPERTY ALWAYS ANSWERS EMPTY, and that is a stated
+		// bound rather than a bug to find later. Its key is assigned per
+		// DOCUMENT by `custom/cp-register` into that document's own
+		// `cnames` arena; `propname/property-row` does not know it, and a
+		// row that does not match answers nothing rather than answering
+		// wrongly. Closing it means carrying `cnames` in the bundle. It
+		// is D559's negative key under another name.
+		if o.on == "" {
+			die("--stage=winner wants --on=<id>")
+		}
+		nodes := loadSection(bn, bundle.ScNodes(), 0)
+		attrs := loadSection(bn, bundle.ScAttrs(), 0)
+		txt := loadSection(bn, bundle.ScText(), 0)
+		style := loadSection(bn, bundle.ScStyle(), 0)
+		el := byID(nodes, attrs, txt, o.on)
+		bundle.BnBegin(&sb, int32(len(o.props)))
+		for _, p := range o.props {
+			out := port.NewCells()
+			pb := []byte(p)
+			row := propname.PropertyRow(pb, 0, int32(len(pb)))
+			if el >= 0 {
+				which, decl := winner(style, el, row)
+				if which >= 0 {
+					declValue(out,
+						loadSection(bn, bundle.ScDecls(), which),
+						loadSection(bn, bundle.ScToks(), which),
+						loadSection(bn, bundle.ScSource(), which), decl)
+				}
+			}
+			bundle.BnSection(&sb, bundle.ScStyle(), out)
+		}
+	default:
+		die("unknown stage " + o.stage)
+	}
+	fmt.Print(sb.String())
+}
+
+// fields3 is a bundle's three header integers as they were written, so that
+// the rest of the text can be appended after a replacement header.
+func fields3(text string) string {
+	n, seen := 0, 0
+	for i := 0; i < len(text); i++ {
+		if text[i] == ' ' {
+			seen++
+			n = i + 1
+			if seen == 3 {
+				break
+			}
+		}
+	}
+	return text[:n]
+}

@@ -237,9 +237,15 @@ pub struct Sheet {
     pub origin: i32,
     pub ctx: i32,
     /// Whether this `Sheet` is a `style` ATTRIBUTE and not a stylesheet. It
-    /// never appears in `sheets`, is never serialized as a sheet section and
-    /// is never answered by `style_sheets` — see `Document::inline`.
+    /// never appears in `sheets` and is never answered by `style_sheets` —
+    /// see `Document::inline`. It IS serialized as a sheet section, because
+    /// the bundle is not the API and a candidate's `which` has to index it
+    /// (D576).
     pub inline: bool,
+    /// The rule `build_style` synthesized for an attribute's declaration
+    /// list, which is what `cc_inline` is given. Kept because the sheet is
+    /// built in one pass and collected in another. D577.
+    at: i32,
     /// The reference a `<link rel=stylesheet>` named, and empty for a sheet
     /// whose bytes the document already had.
     ///
@@ -808,6 +814,7 @@ impl Engine {
                     applies: port::Cells::new(),
                     origin: cascade::or_author(),
                     inline: false,
+                    at: -1,
                     ctx: 0,
                     href,
                     loaded: false,
@@ -916,6 +923,7 @@ fn placeholder() -> Sheet {
         applies: port::Cells::new(),
         origin: cascade::or_author(),
         inline: false,
+        at: -1,
         ctx: 0,
         href: String::new(),
         loaded: false,
@@ -944,6 +952,7 @@ fn clone_sheet(s: &Sheet) -> Sheet {
         origin: s.origin,
         ctx: s.ctx,
         inline: s.inline,
+        at: s.at,
         href: s.href.clone(),
         loaded: true,
         layer: s.layer,
@@ -1191,6 +1200,7 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
         origin,
         ctx,
         inline: false,
+        at: -1,
         href: String::new(),
         loaded: true,
         layer: -1,
@@ -1362,6 +1372,43 @@ impl Engine {
             }
             c = dom::node_at(&mut d.nodes, c, dom::nf_next());
         }
+        // THE `style` ATTRIBUTES ARE BUILT BEFORE THE PROPERTY LIST IS
+        // ASKED FOR, and that ordering is the whole of D577: the walk only
+        // asks about properties something DECLARES, and an attribute
+        // declares. Building them here rather than inside the walk also
+        // costs nothing — an attribute does not depend on the cascade.
+        let mut inline_of: HashMap<i32, i32> = HashMap::new();
+        for el in d.elements() {
+            let sv = d.attr(el, "style");
+            if sv.trim().is_empty() {
+                continue;
+            }
+            let ab = sv.into_bytes();
+            let mut is = placeholder();
+            is.src = ab.clone();
+            is.loaded = true;
+            is.inline = true;
+            csstokens::css_tokenize(&mut is.toks, &ab);
+            is.at = sheet::build_style(
+                &mut is.rules, &mut is.decls, &mut is.sels,
+                &mut port::Cells::new(), &mut port::Cells::new(),
+                &mut port::Cells::new(), &ab, &mut is.toks,
+            );
+            // THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not a
+            // place where an invalid declaration becomes valid, and skipping
+            // it would let `style="width: 1s"` reach the cascade where
+            // `p { width: 1s }` cannot (D564).
+            values::check_sheet(
+                &mut port::Cells::new(), &mut port::Cells::new(),
+                &mut port::Cells::new(), &mut port::Cells::new(),
+                &mut port::Cells::new(), &mut port::Cells::new(),
+                &mut port::Cells::new(), &mut port::Cells::new(),
+                &mut port::Cells::new(),
+                &mut is.rules, &mut is.decls, &ab, &mut is.toks,
+            );
+            inline_of.insert(el, d.inline.len() as i32);
+            d.inline.push(is);
+        }
         let props = declared_properties(d);
         let mut reg = port::Cells::new();
         // THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH.
@@ -1406,35 +1453,10 @@ impl Engine {
             // style BIT rather than on the row index, so putting it where the
             // index most favours it is the arrangement that would hide a
             // missing bit. D569, and the Go half's comment is the argument.
-            let sv = d.attr(el, "style");
-            if !sv.trim().is_empty() {
-                let ab = sv.into_bytes();
-                let mut is = placeholder();
-                is.src = ab.clone();
-                is.loaded = true;
-                is.inline = true;
-                csstokens::css_tokenize(&mut is.toks, &ab);
-                let at = sheet::build_style(
-                    &mut is.rules, &mut is.decls, &mut is.sels,
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(), &ab, &mut is.toks,
-                );
-                // THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is
-                // not a place where an invalid declaration becomes valid, and
-                // skipping it would let `style="width: 1s"` reach the cascade
-                // where `p { width: 1s }` cannot (D564).
-                values::check_sheet(
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(),
-                    &mut is.rules, &mut is.decls, &ab, &mut is.toks,
-                );
-                let which = (d.sheets.len() + d.inline.len()) as i32;
-                let (rules, decls) = (&mut is.rules, &mut is.decls);
-                cascade::cc_inline(&mut cand, rules, decls, at, which, 0);
-                d.inline.push(is);
+            if let Some(&k) = inline_of.get(&el) {
+                let which = d.sheets.len() as i32 + k;
+                let Sheet { rules, decls, at, .. } = &mut d.inline[k as usize];
+                cascade::cc_inline(&mut cand, rules, decls, *at, which, 0);
             }
             // A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY
             // WINNER IS ASKED FOR, which is what lets `cc-beats` compare the
@@ -1519,9 +1541,15 @@ impl Engine {
 /// Every property key any sheet mentions. Collecting only what is declared
 /// keeps the style arena the size of the stylesheets rather than the size of
 /// the property table times the document.
+/// AND THE `style` ATTRIBUTES, which is why they are built before this is
+/// asked. A property declared ONLY in an attribute used to be declared
+/// nowhere: `<p style="color: teal">` with no stylesheet mentioning `color`
+/// produced no style row at all, because this list is what the walk asks for
+/// and it read `sheets` alone. D569 wired the attribute into the cascade and
+/// the cascade was never asked about it. D577.
 fn declared_properties(d: &mut Document) -> Vec<i32> {
     let mut seen: Vec<i32> = Vec::new();
-    for s in d.sheets.iter_mut() {
+    for s in d.sheets.iter_mut().chain(d.inline.iter_mut()) {
         let n = sheet::decl_count(&mut s.decls);
         for i in 0..n {
             let p = sheet::decl_at(&mut s.decls, i, sheet::df_prop());
@@ -2734,7 +2762,8 @@ impl Document {
         // many sections follow and the images are not countable until they
         // have been deduplicated.
         let (imgs, mut img_at) = self.image_rows();
-        let sections = 4 + 5 * self.sheets.len() as i32
+        let sections = 4
+            + 5 * (self.sheets.len() + self.inline.len()) as i32
             + 2 * self.faces.len() as i32
             + 2 * imgs.len() as i32 + 1;
         bundle::bn_begin(&mut s, sections);
@@ -2742,7 +2771,10 @@ impl Document {
         bundle::bn_section(&mut s, bundle::sc_attrs(), &mut self.attrs);
         bundle::bn_section(&mut s, bundle::sc_text(), &mut self.text);
         bundle::bn_section(&mut s, bundle::sc_style(), &mut self.style);
-        for sh in self.sheets.iter_mut() {
+        // AND THE INLINE SHEETS AFTER THEM, in the order `sheet_at` reads
+        // them, so that a style row's `vf-sheet` indexes the bundle the way
+        // it indexes the engine. The Go half's comment is the argument. D576.
+        for sh in self.sheets.iter_mut().chain(self.inline.iter_mut()) {
             let mut src = cells_of(&sh.src);
             bundle::bn_section(&mut s, bundle::sc_source(), &mut src);
             bundle::bn_section(&mut s, bundle::sc_toks(), &mut sh.toks);

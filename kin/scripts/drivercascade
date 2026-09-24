@@ -1,0 +1,203 @@
+#!/usr/bin/env bb
+;; Can ONE driver binary, driven by THIS script, answer `bb cascade`'s corpus?
+;;
+;;     kin/scripts/drivercascade                 build, then run every case
+;;     kin/scripts/drivercascade <dir>           use the binaries already in <dir>
+;;     kin/scripts/drivercascade <dir> go        the Go arm alone (the fast loop)
+;;
+;; THE ASSERTIONS ARE HERE AND THE ENGINE IS THERE, which is the whole
+;; proposal in one file. `kin/scripts/cascade.go` is 362 lines of Go that
+;; wires eight stages, walks a token arena, formats a value and compares it
+;; against a JSON field -- and every one of those lines is Go, so the gate
+;; runs in one language. This script does the comparing; the driver does the
+;; engine; and the driver's output is a stream of integers, so a second arm
+;; costs `cmp` rather than a second program.
+;;
+;; IT REPORTS THREE NUMBERS, not one, because there are three claims:
+;;   1. how many of the corpus's assertions the driver answers as the corpus
+;;      says -- which is NOT expected to be all of them, and the difference is
+;;      the finding rather than a failure (see the report at the end);
+;;   2. whether the two arms agree BYTE FOR BYTE, which is the claim this
+;;      whole shape exists to make cheap;
+;;   3. what it cost.
+;; `clojure.java.shell` AND NOT `babashka.process`, which is a measurement
+;; rather than a preference: `process` registers a shutdown hook per child to
+;; destroy its tree, and 392 of those -- 196 cases times two arms -- exhausts
+;; the thread stacks and dies with `Cannot allocate memory`. A driver run is
+;; hundreds of short processes by design, so the cheap spawn is the one to
+;; use.
+(require '[babashka.fs :as fs]
+         '[babashka.process :refer [shell]]
+         '[cheshire.core :as json]
+         '[clojure.java.shell :as sh]
+         '[clojure.string :as str])
+
+(def repo (str (fs/parent (fs/parent (fs/parent (fs/real-path *file*))))))
+
+(defn now [] (System/currentTimeMillis))
+
+;; ------------------------------------------------------------- the binaries
+
+(def argv *command-line-args*)
+(def given-dir (first argv))
+(def arms (if (= "go" (second argv)) ["go"] ["go" "rust"]))
+
+(def build-dir
+  (or given-dir
+      (let [d (str (fs/create-temp-dir {:prefix "nome-drivercascade"}))]
+        (println "  .. building the driver (emit + two compiles)")
+        (let [t0 (now)]
+          (shell {:dir repo} "kin/scripts/driver" "build" d)
+          (println (format "  .. built in %.1fs" (/ (- (now) t0) 1000.0))))
+        d)))
+
+(def bins (into {} (for [a arms
+                         :let [p (str build-dir "/driver-" a)]
+                         :when (fs/exists? p)]
+                     [a p])))
+(when (empty? bins)
+  (println "  FAIL no driver binary in" build-dir)
+  (System/exit 1))
+
+;; --------------------------------------------------------------- the corpus
+
+(def corpus
+  (json/parse-string (slurp (str repo "/test/cascade/cascade.json")) true))
+
+;; -------------------------------------------------------- reading the answer
+;;
+;; The driver writes SPEC 9.1's bundle: `magic version sections`, then each
+;; section as `kind length cell...`. A winner's section holds the BYTES of the
+;; declaration that won, so turning one back into text is a map over the cells
+;; -- and an EMPTY section is `nothing won`, which is a different answer from
+;; a section that is not there.
+(defn sections [text]
+  (let [v (mapv parse-long (str/split (str/trim text) #"\s+"))]
+    (when (and (>= (count v) 3) (= 7699109 (nth v 0)) (= 1 (nth v 1)))
+      (loop [i 3 out []]
+        (if (>= i (count v))
+          out
+          (let [n (nth v (inc i))]
+            (recur (+ i 2 n) (conj out (subvec v (+ i 2) (+ i 2 n))))))))))
+
+(defn as-text [cells] (str/join (map char cells)))
+
+;; ----------------------------------------------------------------- the run
+
+(def work (str (fs/create-temp-dir {:prefix "nome-drivercascade-cases"})))
+
+(defn case-files
+  "One case on disk: its document, and one file per stylesheet. A sheet is a
+  FILE rather than a flag because a stylesheet is bytes and a shell argument
+  is not -- a `}` or a newline in a corpus case would otherwise be the
+  script's problem rather than the engine's."
+  [i cs]
+  (let [d (str work "/" i)]
+    (fs/create-dirs d)
+    (spit (str d "/doc.html") (:html cs))
+    (vec (for [[j s] (map-indexed vector (:sheets cs))
+               :let [p (str d "/s" j ".css")]]
+           (do (spit p (:css s)) [(:origin s) p])))))
+
+(defn run-one [bin cs dir sheets props]
+  (let [args (concat ["--no-ua"
+                      (str "--vw=" (:vw cs)) (str "--vh=" (:vh cs))
+                      "--stage=winner" (str "--on=" (:on cs))]
+                     (map #(str "--prop=" %) props)
+                     (map (fn [[o p]] (str "--sheet=" o "=" p)) sheets)
+                     [(str dir "/doc.html")])
+        r (apply sh/sh bin args)]
+    (if (zero? (:exit r))
+      (:out r)
+      (do (println "    driver failed on" (pr-str (:name cs)) (:err r)) nil))))
+
+(let [t0 (now)
+      results
+      (doall
+       (for [[i cs] (map-indexed vector (:cases corpus))]
+         (let [props (sort (map name (keys (:want cs))))
+               sheets (case-files i cs)
+               dir (str work "/" i)
+               outs (into {} (for [[a bin] bins]
+                               [a (run-one bin cs dir sheets props)]))
+               go (get outs "go")
+               secs (when go (sections go))
+               got (when secs (zipmap props (map as-text secs)))]
+           {:name (:name cs)
+            :props props
+            :want (into {} (for [[k v] (:want cs)] [(name k) v]))
+            :got got
+            :outs outs})))
+      elapsed (/ (- (now) t0) 1000.0)
+
+      assertions (reduce + (map #(count (:props %)) results))
+      agree (reduce + (for [r results
+                            p (:props r)]
+                        (if (= (get (:got r) p) (get (:want r) p)) 1 0)))
+      ;; and the byte comparison, which is the claim that does not depend on
+      ;; the corpus being reproducible at all
+      both (filter #(and (get (:outs %) "go") (get (:outs %) "rust")) results)
+      same (count (filter #(= (get (:outs %) "go") (get (:outs %) "rust")) both))]
+
+  (println)
+  (println (format "  corpus      %d cases, %d assertions"
+                   (count results) assertions))
+  (println (format "  answered    %d of %d as the corpus says (%.1f%%)"
+                   agree assertions (* 100.0 (/ agree (double assertions)))))
+  (when (seq bins)
+    (println (format "  arms        %s" (str/join " " (sort (keys bins))))))
+  (when (seq both)
+    (println (format "  identical   %d of %d cases byte-identical across arms"
+                     same (count both))))
+  (println (format "  cost        %.1fs for %d cases over %d arm(s), %.0fms/case/arm"
+                   elapsed (count results) (count bins)
+                   (/ (* 1000.0 elapsed) (max 1 (* (count results) (count bins))))))
+
+  ;; WHAT DID NOT MATCH, CLASSIFIED, because "10 disagreements" is not a
+  ;; sentence anybody can act on and "10, of which 6 are a `style` attribute
+  ;; the engine never applies" is. Each class names a real gap in the host
+  ;; layer, not a failure of this shape:
+  ;;
+  ;;   inline    `cascade/cc-inline` is called from `kin/scripts/cascade.go`
+  ;;             and from NOWHERE ELSE -- the engine's cascade collects
+  ;;             sheets and never the `style` ATTRIBUTE. D560's "a gate over
+  ;;             a module is not a gate over its use", in a second place.
+  ;;   medium    the engine is a PRINT engine: `document.go`'s `medium` sets
+  ;;             `media/mc-print`, and `kin/scripts/cascade.go`'s sets
+  ;;             `mc-screen`. `@media print` and `@media screen` therefore
+  ;;             swap. The harness's choice, not the engine's, is the odd one.
+  ;;   context   `Document.AddSheet(e, src, origin)` in Go takes no
+  ;;             encapsulation context; `nome::add_sheet(d, src, origin, ctx)`
+  ;;             in Rust does. SPEC 8 says the two are the same shape.
+  (let [cs (vec (:cases corpus))
+        classify (fn [nm]
+                   (let [c (first (filter #(= nm (:name %)) cs))]
+                     (cond
+                       (some #(not= 0 (or (:ctx %) 0)) (:sheets c)) "context"
+                       (str/includes? (:html c) "style=") "inline"
+                       (some #(str/includes? (:css %) "@media") (:sheets c)) "medium"
+                       :else "unexplained")))
+        bad (for [r results
+                  p (:props r)
+                  :when (not= (get (:got r) p) (get (:want r) p))]
+              [(classify (:name r)) (:name r) p (get (:want r) p) (get (:got r) p)])
+        by-class (frequencies (map first bad))]
+    (when (seq bad)
+      (println)
+      (println (format "  %d disagreements, by cause: %s" (count bad)
+                       (str/join ", " (for [[k n] (sort-by (comp - val) by-class)]
+                                        (str n " " k)))))
+      (doseq [[k n p w g] bad]
+        (println (format "    %-9s %-52s %-14s want %-10s got %s"
+                         k (subs n 0 (min 52 (count n))) p (pr-str w) (pr-str g)))))
+    ;; A NUMBER THAT IS HERE SO IT DOES NOT FALL, which is `bb urls`' terms:
+    ;; the driver is not expected to answer all 405 until the three causes
+    ;; above are closed, and an UNEXPLAINED disagreement is a failure now.
+    (when (pos? (get by-class "unexplained" 0))
+      (println)
+      (println "  FAIL a disagreement none of the three known causes explains")
+      (System/exit 1)))
+  (when (and (seq both) (not= same (count both)))
+    (println)
+    (println "  FAIL the two arms do not agree, which is the claim that matters")
+    (System/exit 1)))

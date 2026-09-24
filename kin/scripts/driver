@@ -1,0 +1,192 @@
+#!/bin/sh
+# Does ONE CLI, built twice, answer the same bytes?
+#
+#     kin/scripts/driver                  build both arms and compare them
+#     kin/scripts/driver build <dir>      build only, into <dir>, and stop
+#     kin/scripts/driver go               only the Go arm (the fast loop)
+#
+# A gate: it exits non-zero on any difference.
+#
+# WHY THIS EXISTS. Every other gate is a `main` that wires the stages itself
+# and then FORMATS an answer -- a percentage, a `%q`, a JSON row. The
+# formatting is why a gate runs in one language: `fmt.Printf("%.1f%%")` is
+# Go's and has no meaning in the other three, so a second arm would be a
+# second program that has to be kept saying the same thing. `driver.go` and
+# `driver.rs` print ONLY SPEC 9.1's integer stream, so keeping them in step
+# costs `cmp` and nothing else.
+#
+# THE MODULE LIST IS `$(ls gen/go)`, deliberately -- D487's fix rather than
+# D561's failure. A hand-kept subset is a second place that has to learn
+# about a new `:require`, and a driver is the one program that will reach
+# every module eventually.
+#
+# THE BUILD IS CACHEABLE, which is the other half of the argument. `build
+# <dir>` leaves two binaries behind, so a runner that drives 196 corpus cases
+# pays the emit-and-compile once instead of once per case -- which is what a
+# gate per corpus cannot do.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+mode=${1:-all}
+out=${2:-}
+case "$mode" in
+  build)
+    [ -n "$out" ] || { echo "driver: build wants a directory"; exit 2; }
+    arms="go rust" ;;
+  go)    arms="go" ;;
+  rust)  arms="rust" ;;
+  all)   arms="go rust" ;;
+  *) echo "driver: unknown mode $mode"; exit 2 ;;
+esac
+
+if [ -z "$out" ]; then
+  out=$(mktemp -d "${TMPDIR:-/tmp}/nome-driver.XXXXXX")
+  trap 'rm -rf "$out"' EXIT
+fi
+mkdir -p "$out"
+work="$out/build"
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+case "$arms" in *rust*)
+  command -v rustc > /dev/null || { echo "  SKIP rustc not on PATH"; arms="go"; } ;;
+esac
+
+./kin/scripts/emit > /dev/null
+
+# --- Go ---------------------------------------------------------------------
+case "$arms" in *go*)
+  rm -rf "$work/go"; mkdir -p "$work/go"
+  for m in $(ls gen/go); do
+    mkdir -p "$work/go/$m"
+    cp "gen/go/$m/$m.go" "$work/go/$m/"
+  done
+  # AND EVERY HAND-WRITTEN HOST PACKAGE, because the host layer names its
+  # own siblings and `nome` reaches `resources`.
+  for h in host/go/*/; do
+    m=$(basename "$h")
+    mkdir -p "$work/go/$m"
+    cp "$h"*.go "$work/go/$m/"
+  done
+  printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+# AT COLUMN ZERO, AND IT HAS TO BE. `kin/scripts/harnesses` reads a gate's
+# file set off the wrapper with `sed -n 's|^cp kin/scripts/\(.*\.go\) .*|\1|p'`
+# -- ANCHORED -- while the grep that decides whether a `.go` file is a
+# harness at all is not. An indented line therefore passes the first test and
+# fails the second, and the gate dies on `mv: no such file`. Which is this
+# document's own argument in miniature: two places that have to agree about
+# one fact, and only one of them anchored.
+cp kin/scripts/driver.go "$work/go/main.go"
+  (cd "$work/go" && go build -o "$out/driver-go" .)
+  ;;
+esac
+
+# --- Rust -------------------------------------------------------------------
+case "$arms" in *rust*)
+  rm -rf "$work/rust"; mkdir -p "$work/rust/nome"
+  cp gen/rust/nome/*.rs "$work/rust/nome/"
+  cp host/rust/src/port.rs "$work/rust/port.rs"
+  cp host/rust/src/resources.rs "$work/rust/resources.rs"
+  cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
+  ( for f in gen/rust/nome/*.rs; do echo "pub mod $(basename "$f" .rs);"; done \
+  ) > "$work/rust/nome.rs"
+  cp kin/scripts/driver.rs "$work/rust/main.rs"
+  (cd "$work/rust" && rustc --edition 2021 -O -o "$out/driver-rust" main.rs \
+     2> "$work/rustc.log" \
+     || { echo "  FAIL rust refused the driver:"; sed 's/^/    /' "$work/rustc.log" | head -30; exit 1; })
+  ;;
+esac
+
+[ "$mode" = build ] && { echo "  ok   built $arms into $out"; exit 0; }
+
+# --- the comparison ---------------------------------------------------------
+#
+# ONE DOCUMENT AND ITS RESOURCES ON DISK, which is `bb identity`'s document
+# laid out as a filesystem root -- so what this compares is what that gate
+# compares, reached through the RESOLVER PORT rather than through a switch
+# statement inside the harness. `--root` is one resolver registered for one
+# scheme (SPEC 5.3), not a way around the registry: the cache, the
+# parsed-form cache and the byte limits all still apply.
+doc="$repo/test/driver/identity/doc.html"
+root="$repo/test/driver/identity"
+base="https://example.org/d/"
+fails=0
+
+run() {                         # run <stage-args...> ; leaves $out/go.txt etc
+  "$out/driver-go" --base="$base" --root="$root" "$@" "$doc" > "$out/go.txt"
+  case "$arms" in *rust*)
+    "$out/driver-rust" --base="$base" --root="$root" "$@" "$doc" > "$out/rust.txt" ;;
+  esac
+}
+
+firstdiff() {
+  python3 - "$out/go.txt" "$out/rust.txt" <<'PY'
+import sys
+a = open(sys.argv[1]).read().split()
+b = open(sys.argv[2]).read().split()
+for i, (x, y) in enumerate(zip(a, b)):
+    if x != y:
+        lo = max(0, i - 6)
+        print("    first difference at integer %d" % i)
+        print("      go   … %s" % " ".join(a[lo:i + 7]))
+        print("      rust … %s" % " ".join(b[lo:i + 7]))
+        break
+else:
+    print("    one is a prefix of the other: %d vs %d integers" % (len(a), len(b)))
+PY
+}
+
+compare() {                     # compare <label> <assert|diagnose>
+  n=$(wc -w < "$out/go.txt" | tr -d ' ')
+  if [ "$n" -lt 8 ]; then
+    echo "  FAIL $1 answered $n integers, which is not a document"
+    fails=$((fails+1)); return
+  fi
+  case "$arms" in
+    *rust*) ;;
+    *) echo "  ok   $1: go answered $n integers (rust not run)"; return ;;
+  esac
+  if cmp -s "$out/go.txt" "$out/rust.txt"; then
+    echo "  ok   $1: go and rust agree on $n integers"
+    return
+  fi
+  if [ "$2" = diagnose ]; then
+    # A KNOWN DIVERGENCE, REPORTED AND NOT FAILED, on the terms `bb urls`
+    # already uses: a number that is here so it does not fall. The two host
+    # layers are not the same document yet and this is where that shows --
+    # `host/rust/src/nome.rs`'s `marshal` writes `4 + 5*sheets` sections
+    # against the Go half's `4 + 5*sheets + 2*faces + 2*images + 1`, and
+    # `expand` there never adds the presentational-hint sheet. It becomes an
+    # assertion the day those two are written. `bb identity` says the same
+    # thing about the same document.
+    echo "  ..   $1: DIVERGES -- go $(wc -w < "$out/go.txt" | tr -d ' ') vs rust $(wc -w < "$out/rust.txt" | tr -d ' ') integers"
+    firstdiff | sed 's/^/  /'
+    return
+  fi
+  echo "  FAIL $1: the two differ"
+  firstdiff
+  fails=$((fails+1))
+}
+
+# THE DOM IS THE STAGE THE TWO HOST LAYERS ALREADY AGREE ON, so it is an
+# assertion. `nome.tree` is kin; a difference here would be a difference in
+# nome and not in a hand-written half.
+run --stage=parse
+compare "--stage=parse " assert
+
+# AND THE WINNER, which is what a cascade corpus asks for: the element, the
+# property, and the bytes of the declaration that won. It is an assertion
+# and it is the interesting one -- the two halves cascade DIFFERENT sheet
+# sets (see below) and still answer the same declaration, because a winner
+# is a projection that the difference does not reach.
+run --stage=winner --on=a --prop=display --prop=color --prop=margin-top
+compare "--stage=winner" assert
+
+# THE TWO THAT CARRY THE WHOLE ARENA, and so carry the divergence too.
+run --stage=cascade
+compare "--stage=cascade" diagnose
+run --stage=bundle
+compare "--stage=bundle " diagnose
+
+[ "$fails" -eq 0 ] || exit 1
+echo "  ok   one CLI, built twice, answers the same bytes where the hosts agree"

@@ -19,6 +19,10 @@
          :task (shell "kin/scripts/check")}
   harnesses {:doc "Does every gate's harness still compile against its modules?"
              :task (shell "kin/scripts/harnesses")}
+  driver {:doc "One CLI, built twice: do the two arms answer the same bytes?"
+          :task (apply shell "kin/scripts/driver" *command-line-args*)}
+  drivercascade {:doc "The cascade corpus through the driver, in two languages"
+                 :task (apply shell "kin/scripts/drivercascade" *command-line-args*)}
 
   drift {:doc "Is the committed generated code what the sources say?"
          :task (shell "kin/scripts/drift")}
