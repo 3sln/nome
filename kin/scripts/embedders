@@ -140,4 +140,88 @@ else
   echo "  ok   java and csharp carry ports only, which other gates compile"
 fi
 
+# ---- and the two APIs are the SAME SHAPE ------------------------------------
+#
+# SPEC §8 says the Go and Rust host layers are "the same shape, allowing for
+# spelling", and until D602 NOTHING ASKED. `bb hosts` compares the four trees'
+# `@kin:link:` annotations and the embedder API carries zero of them (D567);
+# everything above compiles each tree and compares nothing. So
+# `Document.DocumentElement` and `Document.ChildTextOf` sat in Go and not in
+# Rust for months, and were found by a driver stage calling both.
+#
+# THE COMPARISON IS OF NAMES AND NOT OF SIGNATURES, which is the honest scope:
+# a name in one tree and not the other is a difference anybody can check, and
+# an arity or a type is what `bb hosts` does for the PORTS through
+# `@kin:link:` annotations the embedder API does not carry. Widening this to
+# signatures means giving the API those annotations, which is a bigger
+# decision than a gate.
+#
+# AND THE KNOWN DIFFERENCES ARE A FILE, on the terms `test/url/exclusions.txt`
+# and `bb ua`'s unparsed list already use: every one names a cause, an
+# unlisted difference in EITHER direction fails, and a listed one that has
+# gone away fails too -- so the list gets shorter and never longer without a
+# sentence.
+if out=$(python3 - <<'PY'
+import re, sys
+
+def snake(n):
+    s = re.sub(r'(.)([A-Z][a-z]+)', r'\1_\2', n)
+    s = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', s)
+    return s.lower()
+
+TYPES = ('Document', 'Engine', 'Config', 'Sheet', 'Face', 'Image')
+
+go = set()
+for f in ('host/go/nome/document.go', 'host/go/nome/nome.go',
+          'host/go/nome/substitute.go'):
+    for m in re.finditer(r'^func (?:\(\w+ \*?(\w+)\) )?([A-Z]\w*)\(',
+                         open(f).read(), re.M):
+        if m.group(1) is None or m.group(1) in TYPES:
+            go.add(snake(m.group(2)))
+
+rs, cur = set(), None
+for line in open('host/rust/src/nome.rs'):
+    mi = re.match(r'^impl (?:\w+ for )?(\w+)', line)
+    if mi:
+        cur = mi.group(1)
+    if re.match(r'^\}', line):
+        cur = None
+    m = re.match(r'^\s*pub fn (\w+)\s*[(<]', line)
+    if m and (cur is None or cur in TYPES):
+        rs.add(m.group(1))
+
+known = {}
+for line in open('host/api-differences.txt'):
+    line = line.rstrip()
+    if not line or line.lstrip().startswith('#') or line[0].isspace():
+        continue
+    name, _, why = line.partition(' ')
+    known[name] = why.strip()
+
+bad = []
+for n in sorted(go - rs):
+    if n not in known:
+        bad.append('  in Go and not in Rust, and not listed: ' + n)
+for n in sorted(rs - go):
+    if n not in known:
+        bad.append('  in Rust and not in Go, and not listed: ' + n)
+for n in sorted(known):
+    if n in go and n in rs:
+        bad.append('  listed as a difference and is in both now: ' + n)
+    if n not in go and n not in rs:
+        bad.append('  listed as a difference and is in neither: ' + n)
+if bad:
+    print('\n'.join(bad))
+    sys.exit(1)
+print('%d names shared, %d differences, every one listed' %
+      (len(go & rs), len(known)))
+PY
+); then
+  echo "  ok   the two embedder APIs agree -- $out"
+else
+  echo "  FAIL the two embedder APIs have drifted:"
+  printf '%s\n' "$out" | sed 's/^/  /'
+  bad=1
+fi
+
 [ "$bad" = 0 ] || exit 1

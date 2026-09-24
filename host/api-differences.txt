@@ -1,0 +1,46 @@
+# WHERE THE TWO EMBEDDER APIs DIFFER, AND WHY.
+#
+# SPEC §8 says the Go and Rust host layers are "the same shape, allowing for
+# spelling", and until D602 nothing asked: `bb hosts` compares the four trees'
+# `@kin:link:` annotations and the embedder API carries none (D567), and
+# `bb embedders` compiles each tree without comparing them. Two methods --
+# `Document.DocumentElement` and `Document.ChildTextOf` -- had been in Go and
+# not in Rust for months, and were found by a driver stage calling both.
+#
+# `kin/scripts/embedders` now compares the two public surfaces and fails on
+# any difference NOT listed here, in either direction, and on any listed one
+# that has gone away. Each line is a name in snake_case and the reason.
+#
+# ON P2.6e's TERMS: a list becomes shorter and never longer without a
+# sentence. An entry here is a deferral with a stated cause, not a licence.
+
+# --- an idiom rather than an absence ----------------------------------------
+new_config   Go spells a constructor `NewConfig` at package level where Rust
+             spells it `Config::new`. The same function; `bb check` links both.
+
+# --- the Rust half has it PRIVATE, and the Go half exports it ---------------
+#
+# Each of these is used by both `expand` implementations and is public in Go
+# only because Go's `bb ua` harness reads the sheet directly. Making the Rust
+# ones `pub` is a one-word change; whether an EMBEDDER should see them is the
+# question, and SPEC §8 does not say.
+has_var          private in Rust, exported in Go
+quirks_sheet     private in Rust, exported in Go
+hints_sheet      private in Rust, exported in Go
+encoding_sheet   private in Rust, exported in Go
+child_text       private in Rust, exported in Go
+quirks           a field read in Rust, a method in Go
+
+# --- genuinely absent from the Rust half ------------------------------------
+#
+# P7 work, and each is the resolve phase's or the registry's surface rather
+# than the cascade's -- which is why `bb identity` and `bb driver` never
+# reached them.
+image_bytes      Rust has no accessor for an image's encoded bytes
+registry_count   Rust has no count of the custom-element registry
+same_image       Rust cannot be asked whether two elements share one image
+shadow_text      Rust has no accessor for a shadow root's text
+resolver_for     Go's `ResolverFor` builds the `var()` resolver closure for
+                 `bb absolute` and `bb computed`; Rust's is inline
+provider         Go's `Config.Provider` registers an expansion provider;
+                 Rust's `Config` has no provider slot yet
