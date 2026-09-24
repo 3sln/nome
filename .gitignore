@@ -13,3 +13,7 @@ obj/
 # kin reads; this is the interpreter's own scratch.
 __pycache__/
 .emit-stamp
+# The driver's build cache, keyed on a stamp over everything the two binaries
+# are a function of. Same argument as `.emit-stamp`: a cache is a fact about
+# this checkout at this moment and not about the project.
+.cache/

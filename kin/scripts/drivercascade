@@ -42,13 +42,24 @@
 (def given-dir (first argv))
 (def arms (if (= "go" (second argv)) ["go"] ["go" "rust"]))
 
+;; THE CACHED BUILD, and `driver build` with no directory is what keys it on
+;; a stamp over `gen/`, the host layer, the two mains and the two compilers.
+;; A run that changed no source pays 0.5s here instead of 26s. The path is
+;; read off the script's own last line rather than recomputed, so the stamp
+;; is spelled in one place.
 (def build-dir
   (or given-dir
-      (let [d (str (fs/create-temp-dir {:prefix "nome-drivercascade"}))]
-        (println "  .. building the driver (emit + two compiles)")
-        (let [t0 (now)]
-          (shell {:dir repo} "kin/scripts/driver" "build" d)
-          (println (format "  .. built in %.1fs" (/ (- (now) t0) 1000.0))))
+      (let [t0 (now)
+            r (sh/sh "kin/scripts/driver" "build" :dir repo)
+            line (last (remove str/blank? (str/split-lines (:out r))))
+            d (last (str/split (str/trim (str line)) #"\s+"))]
+        (when-not (zero? (:exit r))
+          (println "  FAIL the driver would not build")
+          (print (:out r)) (print (:err r))
+          (System/exit 1))
+        (println (format "  .. driver ready in %.1fs (%s)"
+                         (/ (- (now) t0) 1000.0)
+                         (if (str/includes? (str line) "cached") "cached" "built")))
         d)))
 
 (def bins (into {} (for [a arms

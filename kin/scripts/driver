@@ -2,6 +2,7 @@
 # Does ONE CLI, built twice, answer the same bytes?
 #
 #     kin/scripts/driver                  build both arms and compare them
+#     kin/scripts/driver build            build into the cache, print its path
 #     kin/scripts/driver build <dir>      build only, into <dir>, and stop
 #     kin/scripts/driver go               only the Go arm (the fast loop)
 #
@@ -20,10 +21,23 @@
 # about a new `:require`, and a driver is the one program that will reach
 # every module eventually.
 #
-# THE BUILD IS CACHEABLE, which is the other half of the argument. `build
-# <dir>` leaves two binaries behind, so a runner that drives 196 corpus cases
-# pays the emit-and-compile once instead of once per case -- which is what a
-# gate per corpus cannot do.
+# THE BUILD IS CACHED, which is the other half of the argument. `build <dir>`
+# leaves two binaries behind, so a runner that drives 196 corpus cases pays
+# the emit-and-compile once instead of once per case -- which is what a gate
+# per corpus cannot do. And `build` with no directory goes to
+# `.cache/driver/<stamp>`, so a runner that changed no source pays NOTHING:
+# not the emit, not either compile.
+#
+# THE STAMP IS OVER WHAT THE BINARIES ARE A FUNCTION OF, which is a longer
+# list than `emit`'s and for a reason: `emit`'s stamp covers its own inputs,
+# and a driver binary is `gen/` PLUS the hand-written host layer PLUS this
+# driver's own two mains PLUS the two compilers. A stamp over `gen/` alone
+# would serve a stale binary after an edit to `document.go`, which is exactly
+# the layer `bb embedders` exists because nothing else compiles.
+#
+# AND THE COMPILER VERSIONS ARE IN IT, for D566's reason one level up: a
+# toolchain upgrade changes the binary with no source changing, and a cache
+# that missed that would report yesterday's answer about today's compiler.
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -31,31 +45,54 @@ repo=$(pwd)
 mode=${1:-all}
 out=${2:-}
 case "$mode" in
-  build)
-    [ -n "$out" ] || { echo "driver: build wants a directory"; exit 2; }
-    arms="go rust" ;;
+  build) arms="go rust" ;;
   go)    arms="go" ;;
   rust)  arms="rust" ;;
   all)   arms="go rust" ;;
   *) echo "driver: unknown mode $mode"; exit 2 ;;
 esac
 
-if [ -z "$out" ]; then
-  out=$(mktemp -d "${TMPDIR:-/tmp}/nome-driver.XXXXXX")
-  trap 'rm -rf "$out"' EXIT
-fi
-mkdir -p "$out"
-work="$out/build"
-
 command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
 case "$arms" in *rust*)
   command -v rustc > /dev/null || { echo "  SKIP rustc not on PATH"; arms="go"; } ;;
 esac
 
-./kin/scripts/emit > /dev/null
+# --- the stamp. Committed files only, which is what `git ls-files` answers
+# and what `kin/scripts/drift` already uses: an untracked `.rs` in `host/` is
+# not part of the build, and hashing it would make the cache miss on a scratch
+# file. `shasum` over the LIST AND THE CONTENTS, so a deletion moves it too.
+srcs="gen/ host/ kin/scripts/driver.go kin/scripts/driver.rs kin/scripts/driver"
+vers=$(go version)
+case "$arms" in *rust*) vers="$vers $(rustc --version)" ;; esac
+stamp=$(git ls-files $srcs | sort | xargs shasum 2>/dev/null |
+        { cat; echo "$vers"; echo "arms $arms"; } | shasum | cut -d' ' -f1)
+
+# AN ABSOLUTE PATH, because the two compiles run inside `cd "$work/..."` and
+# a relative `-o` would then land somewhere nobody asked for. `mktemp -d`
+# answers absolute, which is why this only bites the cache.
+cached="$repo/.cache/driver/$stamp"
+# A NAMED DIRECTORY IS ALWAYS BUILT and the cache is never named -- a caller
+# who says where wants a build there, and one who does not wants an answer.
+if [ -z "$out" ]; then out="$cached"; given=0; else given=1; fi
+mkdir -p "$out"
+work="$out/build"
+
+# A HIT IS THE BINARY BEING THERE, and nothing else: the stamp already says
+# it is current, so asking again would be asking twice. PER ARM, so
+# `driver go` followed by `driver` pays for the Rust compile only.
+todo=""
+for a in $arms; do
+  if [ "$given" = 1 ] || [ ! -x "$out/driver-$a" ]; then todo="$todo $a"; fi
+done
+if [ -z "$todo" ]; then
+  [ "$mode" = build ] && { echo "  ok   cached $arms in $out"; exit 0; }
+  echo "  ..   cached $arms in $out"
+fi
+
+[ -n "$todo" ] && ./kin/scripts/emit > /dev/null
 
 # --- Go ---------------------------------------------------------------------
-case "$arms" in *go*)
+case "$todo" in *go*)
   rm -rf "$work/go"; mkdir -p "$work/go"
   for m in $(ls gen/go); do
     mkdir -p "$work/go/$m"
@@ -82,7 +119,7 @@ cp kin/scripts/driver.go "$work/go/main.go"
 esac
 
 # --- Rust -------------------------------------------------------------------
-case "$arms" in *rust*)
+case "$todo" in *rust*)
   rm -rf "$work/rust"; mkdir -p "$work/rust/nome"
   cp gen/rust/nome/*.rs "$work/rust/nome/"
   cp host/rust/src/port.rs "$work/rust/port.rs"
@@ -151,14 +188,11 @@ compare() {                     # compare <label> <assert|diagnose>
     return
   fi
   if [ "$2" = diagnose ]; then
-    # A KNOWN DIVERGENCE, REPORTED AND NOT FAILED, on the terms `bb urls`
-    # already uses: a number that is here so it does not fall. The two host
-    # layers are not the same document yet and this is where that shows --
-    # `host/rust/src/nome.rs`'s `marshal` writes `4 + 5*sheets` sections
-    # against the Go half's `4 + 5*sheets + 2*faces + 2*images + 1`, and
-    # `expand` there never adds the presentational-hint sheet. It becomes an
-    # assertion the day those two are written. `bb identity` says the same
-    # thing about the same document.
+    # RESERVED, AND NOTHING USES IT. It held the two whole-arena stages while
+    # the Rust host's `marshal` was twelve sections short of the Go half's;
+    # D571-D577 closed that, so both are assertions now. A comparison that
+    # reports and never fails is not a gate, so the mode stays available and
+    # unused rather than staying in front of a stage that passes.
     echo "  ..   $1: DIVERGES -- go $(wc -w < "$out/go.txt" | tr -d ' ') vs rust $(wc -w < "$out/rust.txt" | tr -d ' ') integers"
     firstdiff | sed 's/^/  /'
     return
@@ -182,11 +216,15 @@ compare "--stage=parse " assert
 run --stage=winner --on=a --prop=display --prop=color --prop=margin-top
 compare "--stage=winner" assert
 
-# THE TWO THAT CARRY THE WHOLE ARENA, and so carry the divergence too.
+# AND THE TWO THAT CARRY THE WHOLE ARENA, which are the strongest assertions
+# here and were `diagnose` until D577: every style row of every element, and
+# then the whole serialized `Document`. `bb identity` asks the second one of
+# its own fixture; this asks it of a document on disk, reached through the
+# resolver port.
 run --stage=cascade
-compare "--stage=cascade" diagnose
+compare "--stage=cascade" assert
 run --stage=bundle
-compare "--stage=bundle " diagnose
+compare "--stage=bundle " assert
 
 [ "$fails" -eq 0 ] || exit 1
 echo "  ok   one CLI, built twice, answers the same bytes where the hosts agree"
