@@ -1554,6 +1554,44 @@ func main() {
 		logicalOf(`#a { writing-mode: vertical-rl } `+
 			`#c { margin-block-start: 5px }`, "margin-right"), "5px")
 
+	// --- the `style` attribute: CSS Cascading 5 §6.1 step 3
+	//
+	// `cascade/cc-inline` was written, proved by eleven rows of
+	// `test/cascade`, and called by NO host until D569. These ask the
+	// engine through `Document.Value`.
+	inlineOf := func(body, prop string) string {
+		doc := nomeapi.New(nomeapi.NewConfig()).Expand(
+			`<html><head><style>#c { color: green }</style></head><body>` +
+				body + `</body></html>`)
+		return doc.Value(byID(doc, "c"), prop)
+	}
+	check("a style attribute applies",
+		inlineOf(`<p id=c style="color: red">t</p>`, "color"), "red")
+	// AND IT BEATS A RULE OF THE SAME ORIGIN, which is the tier: an inline
+	// declaration wins on the style BIT and never on specificity, so an
+	// `#id` rule loses to it.
+	check("and it beats an id rule of the same origin",
+		inlineOf(`<p id=c style="color: red">t</p>`, "color"), "red")
+	// BUT LOSES TO AN IMPORTANT ONE, because importance reverses the tier.
+	inlineWith := func(head, body, prop string) string {
+		doc := nomeapi.New(nomeapi.NewConfig()).Expand(
+			`<html><head><style>` + head + `</style></head><body>` +
+				body + `</body></html>`)
+		return doc.Value(byID(doc, "c"), prop)
+	}
+	check("but loses to an important rule",
+		inlineWith(`#c { color: green !important }`,
+			`<p id=c style="color: red">t</p>`, "color"), "green")
+	// AND AN IMPORTANT INLINE DECLARATION BEATS ONE, because importance
+	// reverses the tier order as well as the origin order.
+	check("and an important inline declaration beats an important rule",
+		inlineWith(`#c { color: green !important }`,
+			`<p id=c style="color: red !important">t</p>`, "color"), "red")
+	// AND AN INVALID DECLARATION IS STILL INVALID in an attribute: the same
+	// validity pass every sheet gets, so `1s` is no more a width here.
+	check("an attribute is not where an invalid declaration becomes valid",
+		inlineOf(`<p id=c style="width: 1s">t</p>`, "width"), "auto")
+
 	// EACH ROW IS THE SAME DOCUMENT TWICE, differing only by the doctype,
 	// so what it measures is the sheet and not the markup.
 	check("the quirks sheet gives a form its bottom margin",

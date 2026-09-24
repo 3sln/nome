@@ -48,6 +48,10 @@ type Document struct {
 	Root               int32
 
 	sheets []*Sheet
+	// inline: one per element carrying a `style` attribute, indexed PAST
+	// the end of `sheets`. Rebuilt every cascade, because the cascade runs
+	// twice and an attribute that stopped applying must stop existing.
+	inline []*Sheet
 	// style is the cascade's answer per (element, property, origin). One
 	// arena for the whole document, because `computed/cv-specified` reads
 	// across elements.
@@ -146,6 +150,10 @@ type Sheet struct {
 	Owner, Applies           *port.Cells
 	Origin                   int32
 	Ctx                      int32
+	// Inline: this Sheet is a `style` ATTRIBUTE and not a stylesheet. It
+	// never appears in `d.sheets`, is never serialized as a sheet section
+	// and is never answered by `StyleSheets` -- see `d.inline`.
+	Inline bool
 	// Href: the reference a `<link rel=stylesheet>` named, and "" for a
 	// sheet whose bytes the document already had.
 	//
@@ -900,7 +908,7 @@ func (d *Document) resolveCSSImages(res *resources.Resources) int {
 			base := d.baseURL()
 			if v.Row >= 0 {
 				base = d.innerBase(
-					d.sheets[computed.SvAt(d.style, v.Row, computed.VfSheet())])
+					d.sheetAt(computed.SvAt(d.style, v.Row, computed.VfSheet())))
 			}
 			n := int32(0)
 			for i := int32(0); i < end; i += 3 {
@@ -962,7 +970,7 @@ func (d *Document) urlProperties() []int32 {
 			continue
 		}
 		which := computed.SvAt(d.style, r, computed.VfSheet())
-		raw := d.sheets[which].declText(computed.SvAt(d.style, r, computed.VfDecl()))
+		raw := d.sheetAt(which).declText(computed.SvAt(d.style, r, computed.VfDecl()))
 		if raw == "" {
 			continue
 		}
@@ -2035,6 +2043,10 @@ func (e *Engine) cascade(d *Document) {
 	// half works.
 	port.CellsDrop(d.style, 0)
 	port.CellsDrop(d.styleIndex, 0)
+	// AND THE INLINE STORE WITH THEM, for the same reason: the indices in
+	// the style arena point into it, so a store that survived a re-cascade
+	// would be read through indices the new pass never issued.
+	d.inline = nil
 	for o, ly := range d.lys {
 		layers.LyOrder(ly, d.ords[o])
 	}
@@ -2067,6 +2079,36 @@ func (e *Engine) cascade(d *Document) {
 				d.ords[s.Origin], s.Applies, el, docEl, d.SlotOf, reg, -1,
 				int32(i), s.Origin, s.Ctx)
 		}
+		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
+		// says something: an inline declaration wins its tier on the style
+		// BIT rather than on the row index, so putting it where the index
+		// most favours it is the arrangement that would hide a missing bit.
+		// `cascade/cc-inline` has been written and proved by eleven rows of
+		// `test/cascade` since it was added, and no host had ever called it
+		// -- `collectSheets` switches on `tagOf`, so it collected the
+		// `<style>` ELEMENT and never the attribute. D569.
+		if v := d.attr(el, "style"); strings.TrimSpace(v) != "" {
+			ab := []byte(v)
+			is := &Sheet{Src: ab, Rules: port.NewCells(),
+				Decls: port.NewCells(), Sels: port.NewCells(),
+				Toks: port.NewCells(), Owner: port.NewCells(),
+				Applies: port.NewCells(), Origin: cascade.OrAuthor(),
+				Inline: true}
+			csstokens.CssTokenize(is.Toks, ab)
+			at := sheet.BuildStyle(is.Rules, is.Decls, is.Sels,
+				port.NewCells(), port.NewCells(), port.NewCells(), ab, is.Toks)
+			// THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not
+			// a place where an invalid declaration becomes valid, and
+			// skipping it would let `style="width: 1s"` reach the cascade
+			// where `p { width: 1s }` cannot (D564).
+			values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				is.Rules, is.Decls, ab, is.Toks)
+			d.inline = append(d.inline, is)
+			cascade.CcInline(cand, is.Rules, is.Decls, at,
+				int32(len(d.sheets)+len(d.inline)-1), 0)
+		}
 		// A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER
 		// IS ASKED FOR, which is what lets `cc-beats` compare the two by
 		// declaration order -- CSS Logical 4.1's rule, got for nothing. It
@@ -2075,13 +2117,13 @@ func (e *Engine) cascade(d *Document) {
 		parent := dom.NodeAt(d.Nodes, el, dom.NfParent())
 		mode, dir := wmOf[parent], dirOf[parent]
 		if w := cascade.CcWinner(cand, wmRow); w >= 0 {
-			mode = wmCode(d.sheets[cascade.CandAt(cand, w,
-				cascade.CfSheet())].declText(cascade.CandAt(cand, w,
+			mode = wmCode(d.sheetAt(cascade.CandAt(cand, w,
+				cascade.CfSheet())).declText(cascade.CandAt(cand, w,
 				cascade.CfDecl())))
 		}
 		if w := cascade.CcWinner(cand, dirRow); w >= 0 {
-			dir = dirCode(d.sheets[cascade.CandAt(cand, w,
-				cascade.CfSheet())].declText(cascade.CandAt(cand, w,
+			dir = dirCode(d.sheetAt(cascade.CandAt(cand, w,
+				cascade.CfSheet())).declText(cascade.CandAt(cand, w,
 				cascade.CfDecl())))
 		}
 		wmOf[el], dirOf[el] = mode, dir
@@ -2142,8 +2184,25 @@ func (d *Document) add(el, row, origin, overall, w int32, cand *port.Cells) {
 		d.wideOf(which, decl), cascade.CandAt(cand, w, cascade.CfRank()))
 }
 
+// sheetAt answers the source a candidate names, which may be a `style`
+// ATTRIBUTE rather than a stylesheet.
+//
+// AN ATTRIBUTE IS NOT A STYLESHEET, so it does not go in `d.sheets`: an
+// embedder asking a document for its stylesheets should not be handed one
+// per styled element, and SPEC §9.1's bundle would grow a pair of sections
+// with the markup rather than with the CSS. The candidates carry an index
+// PAST THE END of `d.sheets` and this answers from the inline store, which
+// is the same trick `custom` plays with a negative property key -- one
+// number space, two kinds of thing, and one place that knows. D569.
+func (d *Document) sheetAt(which int32) *Sheet {
+	if int(which) < len(d.sheets) {
+		return d.sheets[which]
+	}
+	return d.inline[int(which)-len(d.sheets)]
+}
+
 func (d *Document) wideOf(which, decl int32) int32 {
-	s := d.sheets[which]
+	s := d.sheetAt(which)
 	return values.DeclWide(s.Src, s.Toks,
 		sheet.DeclAt(s.Decls, decl, sheet.DfValue()),
 		sheet.DeclAt(s.Decls, decl, sheet.DfValueEnd()),
@@ -2199,7 +2258,7 @@ func (d *Document) Value(el int32, property string) string {
 func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 	return ResolverFor(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
 		func(which, decl int32) string {
-			return d.sheets[which].declText(decl)
+			return d.sheetAt(which).declText(decl)
 		}, nil)
 }
 
