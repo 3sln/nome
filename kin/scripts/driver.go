@@ -41,9 +41,11 @@ import (
 	"nome/propname"
 	"nome/resources"
 	"nome/graphemes"
+	"nome/linebreak"
 	"nome/sheet"
 	"nome/srcset"
 	"nome/url"
+	"nome/words"
 )
 
 type opts struct {
@@ -542,7 +544,11 @@ func rows(kind string) {
 		case "urls":
 			urlRow(out, c)
 		case "graphemes":
-			graphemeRow(out, c)
+			boundaryRow(out, c, graphemes.GrBreakBetween, graphemes.GrCount)
+		case "words":
+			boundaryRow(out, c, words.WbBreakBetween, words.WbCount)
+		case "linebreak":
+			boundaryRow(out, c, linebreak.LbBreakBetween, nil)
 		default:
 			die("unknown --kind " + kind)
 		}
@@ -657,30 +663,47 @@ func urlRow(out, c *port.Cells) {
 	pushText(out, href.String())
 }
 
-// graphemeRow answers one line of UAX #29's `GraphemeBreakTest.txt`.
+// boundaryRow answers one line of a Unicode break-test file -- UAX #29's
+// `GraphemeBreakTest.txt` and `WordBreakTest.txt`, UAX #14's
+// `LineBreakTest.txt`. All three are the same corpus shape: a run of code
+// points with a marker before the first, between every pair, and after the
+// last.
 //
 // THE CASE IS ONE FIELD OF CODE POINTS; the answer is
 //
-//	nclusters nbounds b0 b1 … b(n)
+//	count nbounds b0 b1 … b(n)
 //
-// where `nbounds` is one more than the number of code points, because a line
-// of the file has a marker before the first and after the last -- GB1 and
-// GB2, which the walk answers as `at = -1` and `at = len-1`.
+// where `nbounds` is one more than the number of code points -- the leading
+// marker is `at = -1` and the trailing one `at = len-1`, which is what GB1
+// and GB2 answer -- and `count` is -1 for a corpus that asks no count
+// question. `nome.linebreak` has no `lb-count`: a line breaking OPPORTUNITY is
+// not a division of the text into units the way a cluster or a word is, so
+// there is nothing to count and the absence is the right answer rather than a
+// gap to fill.
 //
-// THE CLUSTER COUNT IS A SECOND QUESTION AND NOT A SUMMARY of the flags, which
-// is why it travels beside them: `gr-count` walks with `gr-next` rather than
-// asking pairwise, so a walk that skipped or repeated a cluster is wrong here
-// while every boundary answer is right. The script derives what the file
-// implies and compares; deriving it HERE would compare the walk with itself.
-func graphemeRow(out, c *port.Cells) {
+// THE COUNT IS A SECOND QUESTION AND NOT A SUMMARY of the flags, which is why
+// it travels beside them: `gr-count` walks with `gr-next` rather than asking
+// pairwise, so a walk that skipped or repeated a cluster is wrong here while
+// every boundary answer is right. The script derives what the file implies and
+// compares; deriving it HERE would compare the walk with itself.
+//
+// THREE KINDS AND ONE FUNCTION, taking the two entry points as arguments.
+// The alternative is three copies differing in a module prefix, and a copy
+// that differs in a prefix is the copy that gets edited once.
+func boundaryRow(out, c *port.Cells, between func(*port.Cells, int32) int32,
+	count func(*port.Cells) int32) {
 	cps := caseCells(c, 0)
 	text := port.NewCells()
 	for _, cp := range cps {
 		port.CellsPush(text, cp)
 	}
-	port.CellsPush(out, graphemes.GrCount(text))
+	if count == nil {
+		port.CellsPush(out, -1)
+	} else {
+		port.CellsPush(out, count(text))
+	}
 	port.CellsPush(out, int32(len(cps))+1)
 	for i := -1; i < len(cps); i++ {
-		port.CellsPush(out, graphemes.GrBreakBetween(text, int32(i)))
+		port.CellsPush(out, between(text, int32(i)))
 	}
 }

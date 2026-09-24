@@ -149,28 +149,38 @@
                                     (when (not= mine theirs) [k mine theirs])))))]
          (if bad [(first bad) (second bad) (nth bad 2)] [:pass nil nil]))))})
 
-;; -------------------------------------------------------------- graphemes
+;; --------------------------------------------------- the break-test corpora
 ;;
-;; Unicode's own `GraphemeBreakTest.txt`. Each line is a string of code points
-;; with ÷ (break) or × (no break) between them, and a marker before the first
-;; and after the last:
+;; Three of Unicode's own files are one corpus SHAPE: `GraphemeBreakTest.txt`
+;; and `WordBreakTest.txt` from UAX #29, `LineBreakTest.txt` from UAX #14.
+;; Each line is a string of code points with ÷ (break) or × (no break) between
+;; them, and a marker before the first and after the last:
 ;;
 ;;     ÷ 000D × 000A ÷   # CR does not break before LF
 ;;
 ;; so a LINE is a full expected boundary set rather than one assertion.
 ;;
-;; THE CLUSTER COUNT IS DERIVED HERE AND ANSWERED THERE, which is the point of
-;; carrying it: the driver walks with `gr-next` and this counts the file's own
-;; markers, so a walk that skipped or repeated a cluster fails while every
-;; boundary answer is right. Deriving it on the driver's side would be
-;; comparing the walk with itself.
+;; THE COUNT IS DERIVED HERE AND ANSWERED THERE, which is the point of
+;; carrying it: the driver walks with `gr-next`/`wb-next` and this counts the
+;; file's own markers, so a walk that skipped or repeated a unit fails while
+;; every boundary answer is right. Deriving it on the driver's side would be
+;; comparing the walk with itself. `linebreak` has NO count -- a break
+;; OPPORTUNITY is not a division of the text into units the way a cluster or a
+;; word is -- and the driver answers -1, which this does not score.
 ;;
-;; WHAT THIS DOES NOT MOVE is the rest of `kin/scripts/graphemes.go`: the class
-;; spot-checks, the reachability of the table's first and last ranges, and the
-;; double-ZWJ cases the conformance file has none of. Those construct their
-;; inputs in code and are Stage 3's -- kin unit tests, not a corpus.
+;; WHAT THIS DOES NOT MOVE is the rest of each gate, and in two of the three
+;; that is most of it: `graphemes.go`'s class spot-checks and its double-ZWJ
+;; cases, `words.go`'s `wb-before`/`wb-after` edges, and `linebreak.go`'s
+;; verification of the generated table against four UCD files. The first two
+;; construct their inputs in code and are Stage 3's; the third is a TABLE
+;; check rather than a corpus and stays where it is.
 
-(defn gr-parse-line [s n]
+(defn break-line
+  "One line of a ÷/× file, or nil for a comment or a malformed one. A
+   well-formed line alternates marker, code point, … marker, so there is one
+   more marker than code point -- which is the check that a parse which
+   stopped matching cannot pass silently."
+  [s n]
   (let [i (str/index-of s "#")
         body (str/trim (if i (subs s 0 i) s))
         note (if i (str/trim (subs s (inc i))) "")]
@@ -178,44 +188,75 @@
       (let [toks (str/split body #"\s+")
             marks (vec (keep #(case % "÷" true "×" false nil) toks))
             cps (vec (keep #(when-not (#{"÷" "×"} %)
-                              (Long/parseLong % 16)) toks))]
+                              (try (Long/parseLong % 16) (catch Exception _ nil)))
+                           toks))]
         (when (= (count marks) (inc (count cps)))
           {:line n :note note :cps cps :marks marks})))))
 
-(def graphemes
-  {:name "graphemes"
+(defn break-corpus
+  "Every ÷/× line of these files, with a floor on how many there must be. A
+   conformance file that shrank because a parse stopped matching would
+   otherwise look like a pass, which is the check each existing gate makes."
+  [files least]
+  (fn []
+    (let [rows (vec (for [f files
+                          [i l] (map-indexed vector
+                                             (str/split-lines
+                                              (slurp (str repo "/" f))))
+                          :let [r (break-line l (inc i))]
+                          :when r]
+                      (assoc r :file (last (str/split f #"/")))))]
+      (when (< (count rows) least)
+        (println (format "  FAIL only %d lines parsed; there should be %d or more"
+                         (count rows) least))
+        (System/exit 1))
+      rows)))
+
+;; A BREAK OR NOT, WHICH IS LESS THAN THE DRIVER ANSWERED. `lb-break-between`
+;; has THREE answers -- 0 no break, 1 an opportunity, 2 MANDATORY -- because a
+;; line layout may ignore an opportunity and must not ignore a `<br>`, and
+;; `LineBreakTest.txt` writes ÷ for both. So the score compares truthiness,
+;; the way `kin/scripts/linebreak.go` does with `!= 0`, and the distinction
+;; between 1 and 2 is not something this corpus can check.
+;;
+;; IT IS STILL COMPARED, though, and by the claim that needs no expectation:
+;; the two arms are diffed on the RAW answer, so the arms have to agree that a
+;; given break is mandatory even though the corpus has no opinion. That is the
+;; one thing this shape gives for free that the existing gate cannot.
+(defn broke? [v] (if (pos? v) 1 0))
+
+(defn break-kind [name files least counts?]
+  {:name name
    :gate true
-   :corpus
-   (fn []
-     (let [path (str repo "/test/graphemes/GraphemeBreakTest.txt")
-           rows (vec (keep-indexed (fn [i l] (gr-parse-line l (inc i)))
-                                   (str/split-lines (slurp path))))]
-       ;; THE COUNT IS ASSERTED, whatever it is. A conformance file that shrank
-       ;; because a parse stopped matching would otherwise look like a pass --
-       ;; `kin/scripts/graphemes.go` makes the same check and for the same
-       ;; reason.
-       (when (< (count rows) 800)
-         (println (format "  FAIL only %d lines parsed; the file has ~853"
-                          (count rows)))
-         (System/exit 1))
-       rows))
+   :corpus (break-corpus files least)
    :case (fn [r] [(:cps r)])
    :read (fn [cells]
            {:count (nth cells 0)
             :bounds (subvec cells 2 (+ 2 (nth cells 1)))})
-   :label (fn [r] (format "line %d  %s" (:line r) (:note r)))
+   :label (fn [r] (format "%s line %d  %s" (:file r) (:line r) (:note r)))
    :score
    (fn [r a]
      (let [want (mapv #(if % 1 0) (:marks r))
-           clusters (count (filter true? (butlast (:marks r))))]
+           got (mapv broke? (:bounds a))
+           units (count (filter true? (butlast (:marks r))))]
        (cond
-         (not= want (:bounds a))
+         (not= want got)
          [:boundary (str/join " " (:bounds a)) (str/join " " want)]
-         (not= clusters (:count a))
-         [:cluster-count (str (:count a)) (str clusters)]
+         (and counts? (not= units (:count a)))
+         [:unit-count (str (:count a)) (str units)]
          :else [:pass nil nil])))})
 
-(def kinds {"urls" urls "graphemes" graphemes})
+(def kinds
+  {"urls" urls
+   "graphemes" (break-kind "graphemes"
+                           ["test/graphemes/GraphemeBreakTest.txt"] 800 true)
+   "words" (break-kind "words" ["test/words/WordBreakTest.txt"] 1800 true)
+   ;; `extra.txt` BESIDE UNICODE'S, which `kin/scripts/linebreak.go` reads the
+   ;; same way: cases this project added in the file's own notation, so they
+   ;; are run by the same code rather than by a second path.
+   "linebreak" (break-kind "linebreak"
+                           ["test/linebreak/LineBreakTest.txt"
+                            "test/linebreak/extra.txt"] 9000 false)})
 
 ;; ------------------------------------------------------------- the binaries
 

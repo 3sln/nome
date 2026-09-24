@@ -503,7 +503,21 @@ fn rows(kind: &str) {
         let mut out = port::Cells::new();
         match kind {
             "urls" => url_row(&mut out, &mut c),
-            "graphemes" => grapheme_row(&mut out, &mut c),
+            "graphemes" => boundary_row(
+                &mut out, &mut c,
+                nome::graphemes::gr_break_between,
+                Some(nome::graphemes::gr_count),
+            ),
+            "words" => boundary_row(
+                &mut out, &mut c,
+                nome::words::wb_break_between,
+                Some(nome::words::wb_count),
+            ),
+            "linebreak" => boundary_row(
+                &mut out, &mut c,
+                nome::linebreak::lb_break_between,
+                None,
+            ),
             _ => die(&format!("unknown --kind {}", kind)),
         }
         nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(), &mut out);
@@ -628,22 +642,31 @@ fn url_row(out: &mut port::Cells, c: &mut port::Cells) {
     push_text(out, &String::from_utf8_lossy(&href));
 }
 
-/// One line of UAX #29's `GraphemeBreakTest.txt`. The Go half documents the
-/// layout:
+/// One line of a Unicode break-test file. The Go half documents the layout:
 ///
-///     nclusters nbounds b0 b1 … b(n)
+///     count nbounds b0 b1 … b(n)
 ///
 /// with `nbounds` one more than the number of code points — GB1 and GB2, which
-/// the walk answers as `at = -1` and `at = len-1`.
-fn grapheme_row(out: &mut port::Cells, c: &mut port::Cells) {
+/// the walk answers as `at = -1` and `at = len-1` — and `count` -1 for a
+/// corpus that asks no count question.
+fn boundary_row(
+    out: &mut port::Cells,
+    c: &mut port::Cells,
+    between: fn(&mut port::Cells, i32) -> i32,
+    count: Option<fn(&mut port::Cells) -> i32>,
+) {
     let cps = case_cells(c, 0).unwrap_or_default();
     let mut text = port::Cells::new();
     for cp in cps.iter() {
         port::cells_push(&mut text, *cp);
     }
-    port::cells_push(out, nome::graphemes::gr_count(&mut text));
+    let n = match count {
+        Some(f) => f(&mut text),
+        None => -1,
+    };
+    port::cells_push(out, n);
     port::cells_push(out, cps.len() as i32 + 1);
     for i in -1..cps.len() as i32 {
-        port::cells_push(out, nome::graphemes::gr_break_between(&mut text, i));
+        port::cells_push(out, between(&mut text, i));
     }
 }
