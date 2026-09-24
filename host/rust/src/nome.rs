@@ -2588,7 +2588,8 @@ impl Document {
     /// report a difference that is not one.
     pub fn marshal(&mut self) -> String {
         let mut s = String::new();
-        let sections = 4 + 5 * self.sheets.len() as i32;
+        let sections = 4 + 5 * self.sheets.len() as i32
+            + 2 * self.faces.len() as i32;
         bundle::bn_begin(&mut s, sections);
         bundle::bn_section(&mut s, bundle::sc_nodes(), &mut self.nodes);
         bundle::bn_section(&mut s, bundle::sc_attrs(), &mut self.attrs);
@@ -2602,8 +2603,39 @@ impl Document {
             bundle::bn_section(&mut s, bundle::sc_decls(), &mut sh.decls);
             bundle::bn_section(&mut s, bundle::sc_sels(), &mut sh.sels);
         }
+        // AND EACH FACE'S TWO, together and in order for the same reason.
+        // What the RULE said travels beside the bytes because neither half
+        // is in the other: a font names itself in `name` and a page may
+        // declare it under any family it likes, and the container is
+        // unwrapped by the time the bytes are here.
+        //
+        // THE STRINGS TRAVEL AS TEXT AND NOT AS CODES, so there is no enum
+        // for two languages to agree about. The Go half says the same.
+        for i in 0..self.faces.len() {
+            let mut head = face_head(&self.faces[i]);
+            bundle::bn_section(&mut s, bundle::sc_face(), &mut head);
+            let mut fb = cells_of(&self.faces[i].sfnt);
+            bundle::bn_section(&mut s, bundle::sc_font(), &mut fb);
+        }
         s
     }
+}
+
+/// One face's head section: its family and its container kind as
+/// length-prefixed bytes, then its units per em.
+///
+/// THE SAME CELLS THE GO HALF'S `faceHead` WRITES, in the same order,
+/// because the gate compares the two byte for byte. D572.
+fn face_head(f: &Face) -> port::Cells {
+    let mut c = port::Cells::new();
+    for s in [&f.family, &f.kind] {
+        port::cells_push(&mut c, s.len() as i32);
+        for by in s.as_bytes() {
+            port::cells_push(&mut c, *by as i32);
+        }
+    }
+    port::cells_push(&mut c, f.units_per_em);
+    c
 }
 
 fn context_for(d: &mut Document, el: i32) -> Context {
