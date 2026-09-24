@@ -217,4 +217,15 @@ public static class Port {
         }
         return 0;
     }
+
+    // A string as an arena of CODE POINTS. The Go half's comment is the
+    // argument. `EnumerateRunes` rather than indexing, because a C# `char` is
+    // a UTF-16 unit and a code point past the BMP is two of them.
+    public static Cells TextCells(string s) {
+        Cells c = NewCells();
+        foreach (System.Text.Rune r in s.EnumerateRunes()) {
+            CellsPush(c, r.Value);
+        }
+        return c;
+    }
 }

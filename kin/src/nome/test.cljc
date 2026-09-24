@@ -137,7 +137,27 @@
     'assert-that (kl/call {:go "port.AssertThat(t, {0}, {1})"
                            :rust "crate::port::assert_that({0}, {1})"
                            :csharp "nome.Port.AssertThat({0}, {1})"}
-                          {:tag nl/I32})}
+                          {:tag nl/I32})
+    ;; A STRING LITERAL AS A `Cells` OF CODE POINTS, which is what a law
+    ;; feeding text to a kin function needs: `wm-mode-of` takes an arena and
+    ;; a span, and the engine's callers hand it the computed value's text.
+    ;; A test has a sentence.
+    ;;
+    ;; CODE POINTS AND NOT UTF-8 BYTES, because that is what every arena in
+    ;; this engine holds -- `word-is`, `gr-break-between` and the rest compare
+    ;; cells against code points -- and the two agree only for ASCII, which is
+    ;; exactly the case a law would not notice getting wrong.
+    ;;
+    ;; RUST TAKES `&mut` OF A TEMPORARY, which is the one place the three
+    ;; spellings differ in more than punctuation: the `Cells` tag is
+    ;; `&mut crate::port::Cells` and this produces an owned one, so the borrow
+    ;; is written into the template. A temporary borrowed as an argument lives
+    ;; to the end of the statement, which is exactly as long as the call --
+    ;; and is why this may be nested in a call and not bound to a `let`.
+    'text-cells (kl/call {:go "port.TextCells({0})"
+                          :rust "(&mut crate::port::text_cells({0}))"
+                          :csharp "nome.Port.TextCells({0})"}
+                         {:tag nl/Cells})}
    ;; A STRING LITERAL IS A `Str`, which is what lets a law carry its own
    ;; name. `kin/literal` already renders one -- `pr-str`, whose escapes are
    ;; `\" \\ \n \r \t` and which all three targets spell the same way -- and

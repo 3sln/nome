@@ -62,4 +62,21 @@ func AssertThat(t T, v bool, name string) int32 {
 	return 0
 }
 
+// TextCells is a string as an arena of CODE POINTS, which is what every arena
+// in this engine holds: `word-is`, `gr-break-between` and the rest compare
+// cells against code points, and bytes agree with them only for ASCII. A law
+// that fed UTF-8 bytes to `wm-mode-of` would pass on every keyword CSS has and
+// be wrong the day one of them is not ASCII.
+//
+// IT IS BESIDE THE ASSERTIONS AND NOT IN `port.go`, for the same reason they
+// are: nothing in the engine needs it. A `Cells` reaching a kin function comes
+// from the document, and a string literal is a thing only a test has.
+func TextCells(s string) *Cells {
+	c := NewCells()
+	for _, r := range s {
+		CellsPush(c, int32(r))
+	}
+	return c
+}
+
 var _ = fmt.Sprintf

@@ -1,0 +1,92 @@
+;; The writing-mode rules that are NOT in CSS Writing Modes 4 §6.4's table.
+;;
+;; WHAT WENT THE OTHER WAY. §6.4's table itself is a CORPUS -- extracted from
+;; the vendored spec by `kin/scripts/wm.py` -- and belongs to the row driver,
+;; where it runs as `bb driverrows wm` on three arms (D588). What is left is
+;; this: three rules stated in the spec's PROSE, and the keyword lookups,
+;; neither of which has a table to read.
+;;
+;; THE KEYWORDS ARE HERE AND NOT IN A CORPUS on purpose. A corpus of
+;; `"vertical-rl" -> 1` would be the enum restated in a second file: the
+;; interesting rows are the REFUSALS -- a value from the wrong property, and a
+;; PREFIX of a real keyword -- and those are laws about the matcher rather than
+;; cells of a table.
+(ns nome.wmtest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq text-cells]]
+            [nome.port :refer [cells-len]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-vertical-lr
+                             wm-sideways-rl wm-sideways-lr wm-ltr wm-rtl
+                             wm-mixed wm-upright wm-sideways wm-vertical
+                             wm-used-dir wm-mode-of wm-dir-of wm-orient-of]]
+            [kin.lang :refer [defn return]]))
+
+;; THE SPAN IS THE ARENA'S OWN LENGTH, which is what lets a law write the
+;; keyword once. `wm-mode-of` takes `(text at span)` because its engine caller
+;; has one arena holding many values; a law has an arena holding exactly the
+;; word, so `cells-len` is the span and these three helpers say so once each
+;; instead of every row saying it.
+(defn ^I32 mode-of [^Cells c] (return (wm-mode-of c 0 (cells-len c))))
+(defn ^I32 dir-of [^Cells c] (return (wm-dir-of c 0 (cells-len c))))
+(defn ^I32 orient-of [^Cells c] (return (wm-orient-of c 0 (cells-len c))))
+
+(deftest test-which-modes-are-vertical
+  (assert-eq (wm-vertical (wm-horizontal-tb)) 0
+             "horizontal-tb is not a vertical writing mode")
+  (assert-eq (wm-vertical (wm-vertical-rl)) 1
+             "vertical-rl is a vertical writing mode")
+  (assert-eq (wm-vertical (wm-vertical-lr)) 1
+             "vertical-lr is a vertical writing mode")
+  (assert-eq (wm-vertical (wm-sideways-rl)) 1
+             "sideways-rl is a vertical writing mode")
+  (assert-eq (wm-vertical (wm-sideways-lr)) 1
+             "sideways-lr is a vertical writing mode"))
+
+;; §6.4's note: in a vertical writing mode, `text-orientation: upright` forces
+;; the USED direction to `ltr`. It is a note in the spec and a function here,
+;; because the table is indexed by the used value -- a caller passing the
+;; computed one would read the wrong column for every `upright` box, and
+;; `upright` is what a vertical document uses for the Latin runs in it.
+(deftest test-upright-forces-the-used-direction
+  (assert-eq (wm-used-dir (wm-vertical-rl) (wm-rtl) (wm-upright)) (wm-ltr)
+             "upright forces ltr in a vertical mode")
+  (assert-eq (wm-used-dir (wm-vertical-rl) (wm-ltr) (wm-upright)) (wm-ltr)
+             "and leaves ltr alone")
+  (assert-eq (wm-used-dir (wm-vertical-rl) (wm-rtl) (wm-mixed)) (wm-rtl)
+             "mixed does not force it")
+  (assert-eq (wm-used-dir (wm-vertical-rl) (wm-rtl) (wm-sideways)) (wm-rtl)
+             "sideways does not force it either")
+  (assert-eq (wm-used-dir (wm-horizontal-tb) (wm-rtl) (wm-upright)) (wm-rtl)
+             "and it does nothing in a horizontal mode"))
+
+;; THE REFUSALS ARE THE INTERESTING ROWS. A keyword matcher that compared a
+;; PREFIX would accept `vertical` for `vertical-rl`, and one that did not know
+;; which property it was reading would accept `upright` -- a `text-orientation`
+;; value -- as a writing mode. Both are -1 here and both are why the accepting
+;; rows are not the whole of it.
+(deftest test-the-keywords
+  (assert-eq (mode-of (text-cells "horizontal-tb")) (wm-horizontal-tb)
+             "writing-mode: horizontal-tb")
+  (assert-eq (mode-of (text-cells "vertical-rl")) (wm-vertical-rl)
+             "writing-mode: vertical-rl")
+  (assert-eq (mode-of (text-cells "vertical-lr")) (wm-vertical-lr)
+             "writing-mode: vertical-lr")
+  (assert-eq (mode-of (text-cells "sideways-rl")) (wm-sideways-rl)
+             "writing-mode: sideways-rl")
+  (assert-eq (mode-of (text-cells "sideways-lr")) (wm-sideways-lr)
+             "writing-mode: sideways-lr")
+  (assert-eq (mode-of (text-cells "upright")) -1
+             "writing-mode: nonsense is refused")
+  (assert-eq (mode-of (text-cells "vertical")) -1
+             "writing-mode: a prefix is refused")
+  (assert-eq (dir-of (text-cells "ltr")) (wm-ltr) "direction: ltr")
+  (assert-eq (dir-of (text-cells "rtl")) (wm-rtl) "direction: rtl")
+  (assert-eq (dir-of (text-cells "ltrx")) -1 "direction: nonsense is refused")
+  (assert-eq (orient-of (text-cells "mixed")) (wm-mixed)
+             "text-orientation: mixed")
+  (assert-eq (orient-of (text-cells "upright")) (wm-upright)
+             "text-orientation: upright")
+  (assert-eq (orient-of (text-cells "sideways")) (wm-sideways)
+             "text-orientation: sideways")
+  (assert-eq (orient-of (text-cells "mixedup")) -1
+             "text-orientation: nonsense is refused"))

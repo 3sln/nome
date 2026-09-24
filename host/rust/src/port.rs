@@ -309,3 +309,14 @@ pub fn assert_that(v: bool, name: &str) -> i32 {
     }
     0
 }
+
+/// A string as an arena of CODE POINTS. The Go half's comment is the argument;
+/// this one returns by value and the vocabulary's template borrows it, because
+/// the `Cells` tag is `&mut crate::port::Cells`.
+pub fn text_cells(s: &str) -> Cells {
+    let mut c = Cells::new();
+    for ch in s.chars() {
+        cells_push(&mut c, ch as i32);
+    }
+    c
+}
