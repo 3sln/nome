@@ -1334,6 +1334,39 @@ An engine is a value and its registry does not change after construction —
 which is what lets the registry comment describe a whole run, and what keeps
 expansion a pure function of (source, config).
 
+### 8.1 What a `Document` answers
+
+The list above is the STAGES, and a `Document` is the value stage 1 produces;
+both host layers grew accessors on it and this section is what they are for.
+Spelled here because "small, and the same shape in all four languages" is a
+claim about a surface, and a surface nobody wrote down is one that drifts:
+`document_element` and `child_text_of` were in one host and not the other for
+months, and nothing could report it until `bb embedders` was taught to compare
+the two (§9's gate list, and `host/api-differences.txt`).
+
+A `Document` answers about **the document and its cascade**, and nothing that
+needs a medium:
+
+    .elements() / .document_element() / .tag_name(el) / .attr(el, name)
+    .child_text(el) / .child_text_of(n) / .shadow_text(el)
+                                          the tree, as an embedder sees it
+    .value(el, property)                  the SPECIFIED value, as TEXT
+    .face_count() / .face_at(i) / .face_bytes(i)
+    .image_of(el) / .image_in(el, prop, n) / .image_bytes(el)
+                                          what the resolve phase reached
+    .same_image(a, b)                     §5.3 rule 7, asked directly
+    .quirks() / .registry_comment() / .registry_count()
+    .marshal() / unmarshal(text)          §9.1's bundle, both ways
+    .resolve(engine) / .add_sheet(…)      the resolve phase (§2.1)
+
+**A LENGTH IN PIXELS IS NOT HERE, AND THAT IS THE STAGING AND NOT AN
+OMISSION.** `value(el, "width")` answers `calc(2em + 10%)` because that is what
+the cascade decided; turning it into a number needs a font context and a
+viewport, and the viewport is the MEDIUM. So an absolute length is what
+`project(doc, medium)` produces and belongs to a `Projection`, not to a
+`Document` — which is why a `Document` may be serialized, shipped and read
+back (§9.1) without anybody having said what it will be rendered onto.
+
 ---
 
 ## 9. Conformance and testing
