@@ -778,6 +778,53 @@
               [:pass nil nil]
               [:batch (pr-str (:els a)) (pr-str (vec (:batch r)))]))})
 
+;; --------------------------------------------------------------- annotdoc
+;;
+;; `test/annot`'s `documents`: what a PARSED DOCUMENT already says about
+;; annotation, before any embedder is involved. How many `nome:registry`
+;; comments it carries, and what state the `nome:expanded` annotation on a
+;; named element holds.
+;;
+;; NO REGISTRY IS BUILT, unlike every other `annot` kind here, and the case
+;; carries none. `count-registry` counts comments and `expanded-at` finds an
+;; annotation; neither takes one. Sending a registry would be stating that
+;; the answer depends on it.
+;;
+;; FOUR ANSWERS, AND TWO OF THEM ARE D605's DISTINCTION. `present` says
+;; whether there is an annotation AT ALL, which `not annotated` asks and `no
+;; state` does not -- a kind reporting only the text would call those two the
+;; same thing. `ok` says whether the payload could be READ, which is
+;; different again from reading as nothing. The corpus spells the difference
+;; as `null` against `""` and this keeps it.
+(def annotdoc
+  {:name "annotdoc"
+   :gate true
+   :corpus (fn []
+             (vec (:documents (json/parse-string
+                               (slurp (str repo "/test/annot/annot.json"))
+                               true))))
+   :case (fn [r] [(bytes-of (:html r)) (bytes-of (or (:on r) ""))])
+   :read (fn [cells] {:registries (nth cells 0)
+                      :found (nth cells 1)
+                      :present (nth cells 2)
+                      :ok (nth cells 3)
+                      :state (first (texts cells 4))})
+   :label (fn [r] (:name r))
+   :score (fn [r a]
+            (cond
+              (not= (:registries r) (:registries a))
+              [:registries (str (:registries a)) (str (:registries r))]
+              (str/blank? (:on r)) [:pass nil nil]
+              (not= 1 (:found a)) [:absent "(absent)" (str "#" (:on r))]
+              (nil? (:state r))
+              (if (zero? (:present a))
+                [:pass nil nil]
+                [:expanded "(present)" "(none)"])
+              (zero? (:present a)) [:expanded "(none)" (:state r)]
+              (not= 1 (:ok a)) [:refused "(refused)" (:state r)]
+              (not= (:state r) (:state a)) [:state (:state a) (:state r)]
+              :else [:pass nil nil]))})
+
 ;; ------------------------------------------------------------ annotpayload
 ;;
 ;; `test/annot`'s `payloads` section: what nome writes into an annotation
@@ -1617,6 +1664,7 @@
    "annotapply" annotapply
    "annotrun" annotrun
    "annotcycle" annotcycle
+   "annotdoc" annotdoc
    "selexpand" selexpand
    "selscoped" selscoped
    "specificity" specificity

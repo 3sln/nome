@@ -830,6 +830,45 @@ static class Driver {
         return 0;
     }
 
+    // `test/annot`'s `documents`. `driver.go`'s comment is the argument: no
+    // registry is built, and `present` and `ok` are answers of their own
+    // rather than a state text that happens to be empty.
+    static void AnnotDocBlank(nome.Port.Cells outv, int found) {
+        nome.Port.CellsPush(outv, found);
+        nome.Port.CellsPush(outv, 0);
+        nome.Port.CellsPush(outv, 0);
+        nome.Port.CellsPush(outv, 1);
+        PushText(outv, "");
+    }
+
+    static void AnnotDocRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string on = CaseField(c, 1);
+        var nodes = nome.Port.NewCells();
+        var attrs = nome.Port.NewCells();
+        var text = nome.Port.NewCells();
+        int root = nome.Tree.Build(Encoding.UTF8.GetBytes(html), nodes, attrs,
+            text, nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells());
+        nome.Port.CellsPush(outv, nome.Annot.CountRegistry(nodes, text, root));
+        if (on.Length == 0) { AnnotDocBlank(outv, 1); return; }
+        int del = ByIdIn(nodes, attrs, text, on);
+        if (del < 0) { AnnotDocBlank(outv, 0); return; }
+        int ann = nome.Annot.ExpandedAt(nodes, text, del);
+        if (ann < 0) { AnnotDocBlank(outv, 1); return; }
+        int at = nome.Annot.CommentAt(nodes, ann);
+        int span = nome.Annot.CommentLen(nodes, ann);
+        var dw = nome.Port.NewCells();
+        int ok = nome.Annot.ReadPayload(dw, text,
+            nome.Annot.PayloadAt(text, at, span),
+            nome.Annot.PayloadLen(span));
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, ok);
+        nome.Port.CellsPush(outv, 1);
+        PushText(outv, RuneText(dw, 0, nome.Port.CellsLen(dw)));
+    }
+
     // Plays the EMBEDDER for `test/annot`'s `runs`. `driver.go`'s comment is
     // the argument: the fixture writes the expander's answer onto the
     // element, and an element carrying none of the three DECLINED.
@@ -1452,6 +1491,7 @@ static class Driver {
                 case "annotapply": AnnotApplyRow(outv, c2); break;
                 case "annotrun": AnnotRunRow(outv, c2); break;
                 case "annotcycle": AnnotCycleRow(outv, c2); break;
+                case "annotdoc": AnnotDocRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }

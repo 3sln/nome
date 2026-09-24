@@ -930,6 +930,7 @@ fn rows(kind: &str) {
             "annotapply" => annot_apply_row(&mut out, &mut c),
             "annotrun" => annot_run_row(&mut out, &mut c),
             "annotcycle" => annot_cycle_row(&mut out, &mut c),
+            "annotdoc" => annot_doc_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
@@ -1585,6 +1586,62 @@ fn tree_mode(tag: i32, space: i32) -> i32 {
     if tag == t::tag_script() { return 3; }
     if tag == t::tag_plaintext() { return 4; }
     0
+}
+
+/// `test/annot`'s `documents`. The Go half's comment is the argument: no
+/// registry is built, and `present` and `ok` are separate answers from the
+/// state text.
+fn annot_doc_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let on = case_field(c, 1).unwrap_or_default();
+    let mut nodes = port::Cells::new();
+    let mut attrs = port::Cells::new();
+    let mut text = port::Cells::new();
+    let mut stack = port::Cells::new();
+    let mut st = port::Cells::new();
+    let mut afe = port::Cells::new();
+    let mut toks = port::Cells::new();
+    let root = nome::tree::build(html.as_bytes(), &mut nodes, &mut attrs,
+                                 &mut text, &mut stack, &mut st, &mut afe,
+                                 &mut toks);
+    let n = nome::annot::count_registry(&mut nodes, &mut text, root);
+    port::cells_push(out, n);
+    let blank = |out: &mut port::Cells, found: i32| {
+        port::cells_push(out, found);
+        port::cells_push(out, 0);
+        port::cells_push(out, 0);
+        port::cells_push(out, 1);
+    };
+    if on.is_empty() {
+        blank(out, 1);
+        push_text(out, "");
+        return;
+    }
+    let el = by_id(&mut nodes, &mut attrs, &mut text, &on);
+    if el < 0 {
+        blank(out, 0);
+        push_text(out, "");
+        return;
+    }
+    let ann = nome::annot::expanded_at(&mut nodes, &mut text, el);
+    if ann < 0 {
+        blank(out, 1);
+        push_text(out, "");
+        return;
+    }
+    let at = nome::annot::comment_at(&mut nodes, ann);
+    let span = nome::annot::comment_len(&mut nodes, ann);
+    let mut w = port::Cells::new();
+    let pat = nome::annot::payload_at(&mut text, at, span);
+    let plen = nome::annot::payload_len(span);
+    let ok = nome::annot::read_payload(&mut w, &mut text, pat, plen);
+    port::cells_push(out, 1);
+    port::cells_push(out, 1);
+    port::cells_push(out, ok);
+    port::cells_push(out, 1);
+    let wn = port::cells_len(&w);
+    let s = rune_text(&mut w, 0, wn);
+    push_text(out, &s);
 }
 
 /// Plays the EMBEDDER for `test/annot`'s `runs`. The Go half's comment is the

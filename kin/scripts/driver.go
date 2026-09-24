@@ -776,6 +776,8 @@ func rows(kind string) {
 			annotRunRow(out, c)
 		case "annotcycle":
 			annotCycleRow(out, c)
+		case "annotdoc":
+			annotDocRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1826,6 +1828,70 @@ func treeMode(tag, space int32) int32 {
 		return 4
 	}
 	return 0
+}
+
+// annotDocRow answers `test/annot`'s `documents`: what a PARSED DOCUMENT
+// already says about annotation, before any embedder is involved -- how many
+// registry comments it carries, and what state the annotation on a named
+// element holds.
+//
+// NO REGISTRY IS BUILT HERE, unlike every other `annot` kind. These rows ask
+// about the document ALONE: `CountRegistry` counts comments and `ExpandedAt`
+// finds an annotation, and neither takes a registry. A row that built one
+// would be a row implying the answer depends on it.
+//
+// FOUR ANSWERS, AND THE LAST TWO ARE D605's DISTINCTION TWICE OVER. `present`
+// says whether there is an annotation at all, which is a different answer
+// from one whose state is empty -- `not annotated` and `no state` are the two
+// rows, and a kind reporting only the text would call them the same thing.
+// `ok` says whether the payload could be READ, which is different again from
+// reading as nothing.
+func annotDocRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	on, _ := caseField(c, 1)
+	nodes, attrs := port.NewCells(), port.NewCells()
+	text := port.NewCells()
+	stack, st, afe := port.NewCells(), port.NewCells(), port.NewCells()
+	toks := port.NewCells()
+	root := tree.Build([]byte(html), nodes, attrs, text, stack, st, afe, toks)
+
+	port.CellsPush(out, annot.CountRegistry(nodes, text, root))
+	if on == "" {
+		port.CellsPush(out, 1)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 1)
+		pushText(out, "")
+		return
+	}
+	el := byID(nodes, attrs, text, on)
+	if el < 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 1)
+		pushText(out, "")
+		return
+	}
+	ann := annot.ExpandedAt(nodes, text, el)
+	if ann < 0 {
+		port.CellsPush(out, 1)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 1)
+		pushText(out, "")
+		return
+	}
+	at := annot.CommentAt(nodes, ann)
+	span := annot.CommentLen(nodes, ann)
+	w := port.NewCells()
+	ok := annot.ReadPayload(w, text, annot.PayloadAt(text, at, span),
+		annot.PayloadLen(span))
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, ok)
+	port.CellsPush(out, 1)
+	pushText(out, runeText(w, 0, int32(port.CellsLen(w))))
 }
 
 // expanderAnswer plays the EMBEDDER for `test/annot`'s `runs`: the fixture
