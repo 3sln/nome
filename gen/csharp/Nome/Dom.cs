@@ -281,6 +281,19 @@ public static class Dom {
         NodePut(nodes, child, NfNext(), -1);
         return child;
     }
+    public static int ShadowDepth(nome.Port.Cells nodes, int n) {
+        // How many shadow roots stand between `n` and the document.
+        // Zero for a node in the document's own tree.
+        int at = n;
+        int d = 0;
+        while (at >= 0) {
+            if (NodeAt(nodes, at, NfKind()) == NkShadow()) {
+                d += 1;
+            }
+            at = NodeAt(nodes, at, NfParent());
+        }
+        return d;
+    }
     public static int AddAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, int node, int ns, int nspan, int vs, int vspan) {
         // Appends an attribute record and chains it onto the node.
         int at = nome.Port.CellsPush(attrs, ns) / AttrStride();

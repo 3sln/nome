@@ -344,6 +344,20 @@ func Detach(nodes *port.Cells, child int32) int32 {
 	return child
 }
 
+func ShadowDepth(nodes *port.Cells, n int32) int32 {
+	// How many shadow roots stand between `n` and the document.
+	// Zero for a node in the document's own tree.
+	var at int32 = n
+	var d int32 = 0
+	for at >= 0 {
+		if NodeAt(nodes, at, NfKind()) == NkShadow() {
+			d += 1
+		}
+		at = NodeAt(nodes, at, NfParent())
+	}
+	return d
+}
+
 func AddAttr(nodes *port.Cells, attrs *port.Cells, node int32, ns int32, nspan int32, vs int32, vspan int32) int32 {
 	// Appends an attribute record and chains it onto the node.
 	var at int32 = port.CellsPush(attrs, ns) / AttrStride()

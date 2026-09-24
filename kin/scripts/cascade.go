@@ -142,6 +142,26 @@ func main() {
 		}
 		docEl := docElement(nodes, root)
 
+		// THE DOCUMENT'S OWN `<style>` ELEMENTS, AFTER THE CORPUS'S
+		// SHEETS, which is the engine's order: `collectSheets` runs after
+		// the config's sheets are in. Until this existed the corpus could
+		// not put a rule inside a SHADOW TREE at all -- a `ctx` field on a
+		// corpus sheet states a context, and only a real shadow root
+		// PRODUCES one. The depth is `dom/shadow-depth`, the same function
+		// the engine calls, so the number is not computed twice. D616.
+		type sheetIn struct {
+			css, origin string
+			ctx         int32
+		}
+		var ins []sheetIn
+		for _, s := range cs.Sheets {
+			ins = append(ins, sheetIn{s.CSS, s.Origin, s.Ctx})
+		}
+		for _, se := range styleElements(nodes, attrs, text, root) {
+			ins = append(ins, sheetIn{styleTextOf(nodes, text, se), "author",
+				dom.ShadowDepth(nodes, se)})
+		}
+
 		var sheets []built
 		cand := port.NewCells()
 		reg := port.NewCells()
@@ -153,8 +173,8 @@ func main() {
 		lys := map[int32]*port.Cells{}
 		lyText := map[int32]*port.Cells{}
 		ords := map[int32]*port.Cells{}
-		for _, s := range cs.Sheets {
-			sb := []byte(s.CSS)
+		for _, s := range ins {
+			sb := []byte(s.css)
 			b := built{sb, port.NewCells(), port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells(), port.NewCells()}
 			csstokens.CssTokenize(b.toks, sb)
@@ -189,7 +209,7 @@ func main() {
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells())
 			b.applies = mark(b, cs.Vw, cs.Vh)
-			o := originOf(s.Origin)
+			o := originOf(s.origin)
 			if lys[o] == nil {
 				lys[o], lyText[o], ords[o] = port.NewCells(), port.NewCells(),
 					port.NewCells()
@@ -200,12 +220,12 @@ func main() {
 		for o, ly := range lys {
 			layers.LyOrder(ly, ords[o])
 		}
-		for i, s := range cs.Sheets {
-			o := originOf(s.Origin)
+		for i, s := range ins {
+			o := originOf(s.origin)
 			b := sheets[i]
 			cascade.CcCollect(cand, b.rules, b.decls, b.sels, nodes, attrs,
 				text, b.src, b.toks, port.NewCells(), b.owner, ords[o], b.applies, el,
-				docEl, slotof, reg, -1, int32(i), o, s.Ctx)
+				docEl, slotof, reg, -1, int32(i), o, s.ctx)
 		}
 
 		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
@@ -324,4 +344,48 @@ func byId(nodes, attrs, text *port.Cells, root int32, want string) int32 {
 	}
 	walk(root)
 	return found
+}
+
+// styleElements is every `<style>` in the tree, shadow trees included, in
+// document order -- the same walk `Document.Elements` does in the host, and
+// the same order `collectSheets` relies on.
+func styleElements(nodes, attrs, text *port.Cells, root int32) []int32 {
+	var out []int32
+	var walk func(int32)
+	walk = func(n int32) {
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() &&
+			tagOf(nodes, text, n) == "style" {
+			out = append(out, n)
+		}
+		if sh := dom.NodeAt(nodes, n, dom.NfShadow()); sh >= 0 {
+			for c := dom.FirstChild(nodes, sh); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+				walk(c)
+			}
+		}
+		for c := dom.FirstChild(nodes, n); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+			walk(c)
+		}
+	}
+	walk(root)
+	return out
+}
+
+// tagOf is `Document.tagOf` in the host: an element's NAME is its own
+// `nf-start`/`nf-span`, the same two cells a text node's data uses.
+func tagOf(nodes, text *port.Cells, el int32) string {
+	return str(text, dom.NodeAt(nodes, el, dom.NfStart()),
+		dom.NodeAt(nodes, el, dom.NfSpan()))
+}
+
+// styleTextOf is a `<style>`'s text children joined, which is what the
+// element's stylesheet IS -- the engine's `collectSheets` says the same.
+func styleTextOf(nodes, text *port.Cells, el int32) string {
+	var sb strings.Builder
+	for c := dom.FirstChild(nodes, el); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkText() {
+			sb.WriteString(str(text, dom.NodeAt(nodes, c, dom.NfStart()),
+				dom.NodeAt(nodes, c, dom.NfSpan())))
+		}
+	}
+	return sb.String()
 }

@@ -575,7 +575,16 @@ func (e *Engine) collectSheets(d *Document) {
 						dom.NodeAt(d.Nodes, c, dom.NfSpan())))
 				}
 			}
-			d.addSheet(e, []byte(sb.String()), cascade.OrAuthor(), 0)
+			// AT ITS OWN ENCAPSULATION CONTEXT, which until D616 was
+			// always the document's. `Elements` walks into shadow trees
+			// -- it says so -- so a `<style>` inside one arrives here
+			// exactly like a document `<style>` and was given the
+			// document's context, which is the one thing that makes a
+			// shadow sheet a shadow sheet. `cascade/cc-rank` has carried
+			// the rule the whole time and nothing in the engine ever
+			// handed it a depth other than zero.
+			d.addSheet(e, []byte(sb.String()), cascade.OrAuthor(),
+				dom.ShadowDepth(d.Nodes, el))
 		case "link":
 			// `rel` IS A LIST AND IT IS CASE-INSENSITIVE, which HTML says
 			// of every link type -- `rel="Stylesheet alternate"` names two.

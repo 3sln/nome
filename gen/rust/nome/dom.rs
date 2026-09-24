@@ -279,6 +279,19 @@ pub fn detach(mut nodes: &mut crate::port::Cells, child: i32) -> i32 {
     node_put(nodes, child, nf_next(), -1);
     return child;
 }
+pub fn shadow_depth(nodes: &mut crate::port::Cells, n: i32) -> i32 {
+    // How many shadow roots stand between `n` and the document.
+    // Zero for a node in the document's own tree.
+    let mut at: i32 = n;
+    let mut d: i32 = 0;
+    while at >= 0 {
+        if node_at(nodes, at, nf_kind()) == nk_shadow() {
+            d += 1;
+        }
+        at = node_at(nodes, at, nf_parent());
+    }
+    return d;
+}
 pub fn add_attr(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, node: i32, ns: i32, nspan: i32, vs: i32, vspan: i32) -> i32 {
     // Appends an attribute record and chains it onto the node.
     let at: i32 = crate::port::cells_push(attrs, ns) / attr_stride();

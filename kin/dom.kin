@@ -265,6 +265,35 @@
       (node-put nodes child (nf-next) -1)
       (return child))))
 
+;; ------------------------------------------------- the encapsulation context
+;;
+;; HOW DEEP A NODE'S TREE IS, which `nome.cascade` calls the encapsulation
+;; CONTEXT and reads as a number rather than an identity: `cc-rank`'s comment
+;; says `ctx is how deep the rule's tree is -- zero for the document`, and it
+;; uses the depth to decide that a NORMAL declaration from the outer context
+;; wins and an IMPORTANT one from the inner context does.
+;;
+;; IT IS A WALK UP `nf-parent` AND NOTHING ELSE, because a shadow root's
+;; parent IS its host -- `nome.expand` sets it so and says why in as many
+;; words. So the chain from a node inside a shadow tree runs through the
+;; shadow root, out through the host, and on up to the document, and every
+;; `nk-shadow` on the way is one tree boundary crossed.
+;;
+;; IT IS HERE AND NOT IN A HOST, which is the whole reason it exists as a
+;; function: both engines and every harness that stands in for one have to
+;; answer this the same way, and two of them answering it separately is
+;; D613's failure with a different fact in it.
+(defn ^:pub ^I32 shadow-depth [^Cells nodes ^I32 n]
+  (comment "How many shadow roots stand between `n` and the document.")
+  (comment "Zero for a node in the document's own tree.")
+  (let [^:mut ^I32 at n
+        ^:mut ^I32 d 0]
+    (while (>= at 0)
+      (do (if (== (node-at nodes at (nf-kind)) (nk-shadow))
+            (set d (+ d 1)))
+          (set at (node-at nodes at (nf-parent)))))
+    (return d)))
+
 ;; ------------------------------------------------------------ the attrs
 (defn ^:pub ^I32 add-attr [^:mut ^Cells nodes ^:mut ^Cells attrs ^I32 node
                            ^I32 ns ^I32 nspan ^I32 vs ^I32 vspan]

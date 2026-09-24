@@ -796,7 +796,12 @@ impl Engine {
         // document's arenas and `add_sheet` borrows the document. The Go
         // half does the same thing and does not have to say so.
         enum Found {
-            Inline(String),
+            // THE DEPTH RIDES WITH THE TEXT, because the element is gone by
+            // the time the sheet is added: this arm collects first and adds
+            // afterwards so that the walk and `add_sheet` do not borrow the
+            // document at once. The Go half adds as it walks and needs no
+            // second field.
+            Inline(String, i32),
             Linked(String),
         }
         let mut found: Vec<Found> = Vec::new();
@@ -815,7 +820,12 @@ impl Engine {
                         }
                         c = dom::node_at(&mut d.nodes, c, dom::nf_next());
                     }
-                    found.push(Found::Inline(s));
+                    // AT ITS OWN ENCAPSULATION CONTEXT, which until D616
+                    // was always the document's: `elements` walks into
+                    // shadow trees, so a `<style>` inside one arrived here
+                    // exactly like a document `<style>`.
+                    let depth = dom::shadow_depth(&mut d.nodes, el);
+                    found.push(Found::Inline(s, depth));
                 }
                 "link" => {
                     // `rel` IS A LIST AND IT IS CASE-INSENSITIVE, which HTML
@@ -834,8 +844,8 @@ impl Engine {
         }
         for f in found {
             match f {
-                Found::Inline(s) => {
-                    add_sheet(d, s.as_bytes(), cascade::or_author(), 0)
+                Found::Inline(s, ctx) => {
+                    add_sheet(d, s.as_bytes(), cascade::or_author(), ctx)
                 }
                 Found::Linked(href) => d.sheets.push(Sheet {
                     src: Vec::new(),
