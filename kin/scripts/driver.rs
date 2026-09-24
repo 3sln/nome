@@ -680,6 +680,7 @@ fn rows(kind: &str) {
             "docurl" => docurl_row(&mut out, &mut c),
             "treeconf" => tree_row(&mut out, &mut c),
             "conformance" => token_row(&mut out, &mut c),
+            "selectors" => selector_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
@@ -1479,4 +1480,101 @@ fn box_record(d: &mut nome_api::Document, boxes: &mut port::Cells, kids: &mut po
         wrote += box_record(d, boxes, kids, kid, out);
     }
     wrote
+}
+
+/// One row of WPT's `dom/nodes/selectors.js`. The Go half documents the
+/// layout and why this is a ROW and not a document.
+fn selector_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let sel = case_field(c, 1).unwrap_or_default();
+    let mut nodes = port::Cells::new();
+    let mut attrs = port::Cells::new();
+    let mut text = port::Cells::new();
+    let mut slotof = port::Cells::new();
+    let root = nome::tree::build(html.as_bytes(), &mut nodes, &mut attrs,
+                                 &mut text, &mut port::Cells::new(),
+                                 &mut port::Cells::new(),
+                                 &mut port::Cells::new(),
+                                 &mut port::Cells::new());
+    nome::slots::assign(&mut slotof, &mut nodes, &mut attrs, &mut text);
+
+    let sb = sel.as_bytes().to_vec();
+    let mut toks = port::Cells::new();
+    nome::csstokens::css_tokenize(&mut toks, &sb);
+    let mut prog = port::Cells::new();
+    if nome::selectors::parse_selector(&mut prog, &sb, &mut toks) < 0 {
+        port::cells_push(out, 0);
+        port::cells_push(out, 0);
+        return;
+    }
+    // THE DOCUMENT ELEMENT IS THE ROOT FOR `:root`, and it is the LAST
+    // element child rather than the first — the Go half says why.
+    let mut doc_el = -1;
+    let mut k = nome::dom::first_child(&mut nodes, root);
+    while k >= 0 {
+        if nome::dom::node_at(&mut nodes, k, nome::dom::nf_kind())
+            == nome::dom::nk_element() {
+            doc_el = k;
+        }
+        k = nome::dom::node_at(&mut nodes, k, nome::dom::nf_next());
+    }
+    let mut bounds = port::Cells::new();
+    let mut reg = port::Cells::new();
+    let mut ids: Vec<String> = Vec::new();
+    let mut stack: Vec<i32> = vec![root];
+    // AN EXPLICIT STACK AND NOT RECURSION, because a closure that calls
+    // itself and borrows five arenas is a fight with the borrow checker that
+    // says nothing about selectors. Pre-order is `push the children in
+    // reverse`, which is the same order the Go half's recursion visits.
+    while let Some(n) = stack.pop() {
+        if nome::dom::node_at(&mut nodes, n, nome::dom::nf_kind())
+            == nome::dom::nk_element() {
+            let m = nome::selectors::matches(&mut nodes, &mut attrs, &mut text,
+                                             &sb, &mut toks, &mut prog,
+                                             &mut bounds, n, doc_el,
+                                             &mut slotof, &mut reg, -1);
+            if m == 1 {
+                let mut id = String::new();
+                let mut a = nome::dom::node_at(&mut nodes, n, nome::dom::nf_attrs());
+                while a >= 0 {
+                    let na = nome::dom::attr_at(&mut attrs, a, nome::dom::af_name());
+                    let ns = nome::dom::attr_at(&mut attrs, a, nome::dom::af_name_span());
+                    let mut nm = String::new();
+                    for i in na..na + ns {
+                        if let Some(ch) = char::from_u32(port::cells_at(&mut text, i) as u32) {
+                            nm.push(ch);
+                        }
+                    }
+                    if nm == "id" {
+                        let va = nome::dom::attr_at(&mut attrs, a, nome::dom::af_value());
+                        let vs = nome::dom::attr_at(&mut attrs, a, nome::dom::af_value_span());
+                        for i in va..va + vs {
+                            if let Some(ch) = char::from_u32(port::cells_at(&mut text, i) as u32) {
+                                id.push(ch);
+                            }
+                        }
+                        break;
+                    }
+                    a = nome::dom::attr_at(&mut attrs, a, nome::dom::af_next());
+                }
+                if !id.is_empty() {
+                    ids.push(id);
+                }
+            }
+        }
+        let mut kids: Vec<i32> = Vec::new();
+        let mut ch = nome::dom::first_child(&mut nodes, n);
+        while ch >= 0 {
+            kids.push(ch);
+            ch = nome::dom::node_at(&mut nodes, ch, nome::dom::nf_next());
+        }
+        for ch in kids.into_iter().rev() {
+            stack.push(ch);
+        }
+    }
+    port::cells_push(out, 1);
+    port::cells_push(out, ids.len() as i32);
+    for id in ids {
+        push_text(out, &id);
+    }
 }

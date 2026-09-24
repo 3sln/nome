@@ -50,6 +50,7 @@ import (
 	"nome/linebreak"
 	"nome/logical"
 	"nome/normalize"
+	"nome/selectors"
 	"nome/sheet"
 	"nome/slots"
 	"nome/srcset"
@@ -746,6 +747,8 @@ func rows(kind string) {
 			treeRow(out, c)
 		case "conformance":
 			tokenRow(out, c)
+		case "selectors":
+			selectorRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1740,4 +1743,95 @@ func anonCode(inner int32) int32 {
 		return 4
 	}
 	return 0
+}
+
+
+// selectorRow answers one row of WPT's `dom/nodes/selectors.js`: does the
+// selector COMPILE, and if it does, which elements of the document match it.
+//
+// A ROW AND NOT A DOCUMENT, by D599's test: `selectors/parse-selector` and
+// `selectors/matches` are kin on the `Port`, `tree/build` makes the tree, and
+// no `Engine` is anywhere near it. So it runs in three arms.
+//
+// THE CASE IS `html selector` and the answer is `ok n (len bytes…)×n`, the
+// strings being the matching elements' `id`s IN DOCUMENT ORDER. `ok` is 0 for
+// a selector the parser refuses, which is what the corpus's INVALID list is
+// entirely about -- and it is a state of its own rather than an empty match
+// list, because "refused" and "matched nothing" are different answers and the
+// corpus asserts both. D605.
+//
+// THE `id` AND NOT THE ELEMENT INDEX, because an index is nome's arena
+// position and the corpus is WPT's: `expect` is a list of ids, so an index
+// would have to be turned back into one by somebody, and the somebody that
+// has the arena is this side.
+func selectorRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	sel, _ := caseField(c, 1)
+	nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+	slotof := port.NewCells()
+	root := tree.Build([]byte(html), nodes, attrs, text, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells())
+	slots.Assign(slotof, nodes, attrs, text)
+
+	sb := []byte(sel)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, sb)
+	prog := port.NewCells()
+	if selectors.ParseSelector(prog, sb, toks) < 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return
+	}
+	str := func(at, span int32) string {
+		if span <= 0 {
+			return ""
+		}
+		var b strings.Builder
+		for i := at; i < at+span; i++ {
+			b.WriteRune(rune(port.CellsAt(text, i)))
+		}
+		return b.String()
+	}
+	idOf := func(n int32) string {
+		for a := dom.NodeAt(nodes, n, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+			if str(dom.AttrAt(attrs, a, dom.AfName()),
+				dom.AttrAt(attrs, a, dom.AfNameSpan())) == "id" {
+				return str(dom.AttrAt(attrs, a, dom.AfValue()),
+					dom.AttrAt(attrs, a, dom.AfValueSpan()))
+			}
+		}
+		return ""
+	}
+	// THE DOCUMENT ELEMENT IS THE ROOT FOR `:root`, and it is the LAST
+	// element child rather than the first -- which is what `bb selectors`
+	// does and what a document with a comment before `<html>` needs.
+	docEl := int32(-1)
+	for k := dom.FirstChild(nodes, root); k >= 0; k = dom.NodeAt(nodes, k, dom.NfNext()) {
+		if dom.NodeAt(nodes, k, dom.NfKind()) == dom.NkElement() {
+			docEl = k
+		}
+	}
+	bounds := port.NewCells()
+	reg := port.NewCells()
+	var ids []string
+	var walk func(int32)
+	walk = func(n int32) {
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+			if selectors.Matches(nodes, attrs, text, sb, toks, prog, bounds,
+				n, docEl, slotof, reg, -1) == 1 {
+				if id := idOf(n); id != "" {
+					ids = append(ids, id)
+				}
+			}
+		}
+		for k := dom.FirstChild(nodes, n); k >= 0; k = dom.NodeAt(nodes, k, dom.NfNext()) {
+			walk(k)
+		}
+	}
+	walk(root)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, int32(len(ids)))
+	for _, id := range ids {
+		pushText(out, id)
+	}
 }

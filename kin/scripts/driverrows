@@ -992,8 +992,79 @@
          [:pass nil nil]
          [:tokens (pr-str got) (pr-str (:want r))])))})
 
+;; ------------------------------------------------------------- selectors
+;;
+;; WPT's `dom/nodes/selectors.js`, and a ROW corpus by D599's test:
+;; `parse-selector` and `matches` are kin on the `Port`, `tree/build` makes
+;; the tree, and no `Engine` is anywhere near it.
+;;
+;; TWO LISTS AND ONE QUESTION. The INVALID list asserts the parser REFUSES a
+;; selector; the VALID list asserts which element ids it matches in a fixed
+;; document. Both are `ok` plus a list of ids, and `ok` is 0 for a refusal --
+;; a state of its own and not an empty match list, because `refused` and
+;; `matched nothing` are different answers and the corpus asserts both.
+;;
+;; TWO FILTERS, BOTH THE CORPUS'S OWN. `testType` is a bitmask: 0x01 is a
+;; `querySelectorAll` row, whose `expect` is the COMPLETE match list, and 0x10
+;; is a `matches()` row, whose `expect` is a SAMPLE of elements that match.
+;; Reading a matches() row as a query fails every time; reading it as a pass
+;; measures nothing. And `exclude` names the CONTEXTS a row does not apply to
+;; -- this queries the whole document, so a row excluding `document` is for
+;; the element, fragment or detached context instead -- and the DOCUMENT TYPES,
+;; so a row excluding `html` is the XHTML half of a case-sensitivity pair.
+;;
+;; WHAT THIS DOES NOT MOVE is `selectors.json`'s seven siblings --
+;; `shadow.json`, `nested.json`, `parts.json`, `pseudoelements.json`,
+;; `defined.json`, `definedscoped.json`, `expand.json` -- and `specificity`.
+;; Each carries its own document, some register custom elements and one
+;; DETACHES a subtree, so each is a kind of its own rather than a row of this
+;; one. `bb selectors` still runs all of them.
+
+(def selectors
+  {:name "selectors"
+   :gate true
+   :corpus
+   (fn []
+     (let [d (json/parse-string (slurp (str repo "/test/selectors/selectors.json"))
+                                true)
+           html (slurp (str repo "/test/selectors/content.html"))
+           skip (set (for [l (str/split-lines
+                             (slurp (str repo "/test/selectors/exclusions.txt")))
+                           :let [l (str/trim l)]
+                           :when (and (seq l) (not (str/starts-with? l "#")))]
+                       (json/parse-string l)))
+           bad (for [t (:invalid d)]
+                 {:kind :invalid :name (:name t) :sel (:selector t)
+                  :html html :want nil})
+           good (for [t (:valid d)
+                      :when (and (pos? (bit-and (or (:testType t) 0) 0x01))
+                                 (not (some #{"document" "html"} (:exclude t)))
+                                 (not (skip (:selector t))))]
+                  {:kind :valid :name (:name t) :sel (:selector t)
+                   :html html :want (vec (or (:expect t) []))})
+           rows (vec (concat bad good))]
+       (when (< (count rows) 150)
+         (println (format "  FAIL only %d rows" (count rows)))
+         (System/exit 1))
+       rows))
+   :case (fn [r] [(bytes-of (:html r)) (bytes-of (:sel r))])
+   :read (fn [cells]
+           {:ok (nth cells 0)
+            :ids (texts cells 1)})
+   :label (fn [r] (format "%s %s" (:name r) (pr-str (:sel r))))
+   :score
+   (fn [r a]
+     (if (= :invalid (:kind r))
+       (if (zero? (:ok a)) [:pass nil nil] [:invalid-accepted "accepted" "refused"])
+       (cond
+         (zero? (:ok a)) [:valid-refused "refused" "parsed"]
+         (not= (:want r) (vec (:ids a)))
+         [:wrong-matches (str/join "," (:ids a)) (str/join "," (:want r))]
+         :else [:pass nil nil])))})
+
 (def kinds
   {"urls" urls
+   "selectors" selectors
    "conformance" conformance
    "treeconf" treeconf
    "docurl" docurl
