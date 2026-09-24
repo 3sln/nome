@@ -1,0 +1,356 @@
+;; Is the display list a contract a writer can rely on?
+;;
+;; There is no specification for this, so a gate cannot transcribe one. What
+;; it can do is hold the artefact to the promises SPEC §2.3 makes of it, and
+;; those promises are testable:
+;;
+;;   * EVERYTHING ROUND TRIPS. What goes onto the tape comes back off it,
+;;     command for command and operand for operand. A contract that lost a
+;;     field would be found the first time a backend needed that field and
+;;     not before.
+;;   * A TAPE IS WALKABLE BY LENGTH ALONE. A reader that knows no opcodes
+;;     visits exactly the commands a reader that knows all of them visits.
+;;     That is what lets a display-list-to-display-list pass copy through what
+;;     it does not understand, and it is checked by giving the tape a command
+;;     FROM THE FUTURE and walking past it.
+;;   * CLIPS BALANCE, and the depth is watched in the MIDDLE and not only at
+;;     the end: a tape that pops before it pushes finishes at zero, so a check
+;;     on the end alone would call it balanced when a writer had been asked to
+;;     restore a state nobody saved.
+;;   * AND A PATH BECOMES THE EDGES THE RASTERISER TAKES, ring by ring, each
+;;     closed. This is the one place `nome.displaylist` and `nome.raster` have
+;;     to agree, so these laws rasterise what came off the tape and compare
+;;     with rasterising edges built here.
+;;
+;; THE PATHS ARE BUILT BY PUSHING AND NOT BY A LITERAL, because kin allocates
+;; nothing and a path is `rings, then per ring: points, then x y of each`.
+;; Three functions build the three shapes, which is the dispatch-function
+;; shape `kin/struttest.kin` settled on for the same reason.
+(ns nome.displaylisttest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that
+                               new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at]]
+            [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-clip-push
+                                      dl-clip-pop dl-op dl-len dl-arg dl-next
+                                      dl-walkable dl-count dl-clips
+                                      dl-put-fill dl-put-clip dl-put-unclip
+                                      dl-put-glyphs dl-put-image
+                                      dl-fill-rule dl-fill-space
+                                      dl-fill-colour dl-fill-path-at
+                                      dl-fill-path-len dl-clip-rule
+                                      dl-clip-path-at dl-clip-path-len
+                                      dl-glyph-font dl-glyph-size
+                                      dl-glyph-space dl-glyph-colour
+                                      dl-glyph-count dl-glyph-id dl-glyph-x
+                                      dl-glyph-y dl-image-id dl-image-x
+                                      dl-image-y dl-image-w dl-image-h
+                                      dl-edges]]
+            [nome.raster :refer [ra-nonzero ra-evenodd ra-row]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+;; --------------------------------------------------------------- the shapes
+
+(defn ^I32 square [^:mut ^Cells p]
+  (comment "One ring, four points, 1024 units on a side.")
+  (cells-push p 1) (cells-push p 4)
+  (cells-push p 0) (cells-push p 0)
+  (cells-push p 1024) (cells-push p 0)
+  (cells-push p 1024) (cells-push p 1024)
+  (cells-push p 0) (cells-push p 1024)
+  (return (cells-len p)))
+
+(defn ^I32 holed [^:mut ^Cells p]
+  (comment "Two rings, which is what `evenodd` is for.")
+  (cells-push p 2) (cells-push p 4)
+  (cells-push p 0) (cells-push p 0)
+  (cells-push p 1280) (cells-push p 0)
+  (cells-push p 1280) (cells-push p 768)
+  (cells-push p 0) (cells-push p 768)
+  (cells-push p 4)
+  (cells-push p 300) (cells-push p 200)
+  (cells-push p 300) (cells-push p 560)
+  (cells-push p 900) (cells-push p 560)
+  (cells-push p 900) (cells-push p 200)
+  (return (cells-len p)))
+
+(defn ^I32 tri [^:mut ^Cells p]
+  (cells-push p 1) (cells-push p 3)
+  (cells-push p 0) (cells-push p 0)
+  (cells-push p 1024) (cells-push p 0)
+  (cells-push p 0) (cells-push p 256)
+  (return (cells-len p)))
+
+(defn ^I32 shape-at [^:mut ^Cells p ^I32 i]
+  (if (== i 0) (return (square p)))
+  (if (== i 1) (return (holed p)))
+  (return (tri p)))
+
+;; --------------------------------------------------------------- helpers
+
+(defn ^I32 same-run [^Cells a ^Cells b]
+  (comment "Two arenas, compared as sequences. A length difference is a")
+  (comment "difference: a prefix is not an answer.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 same 1]
+    (if (!= (cells-len a) (cells-len b))
+      (return 0))
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i))
+            (set same 0))
+          (set i (+ i 1))))
+    (return same)))
+
+(defn ^I32 tape-run [^Cells tape ^I32 at ^I32 n ^:mut ^Cells out]
+  (comment "A span of the tape copied out, so a path can be compared with")
+  (comment "the one that was put on.")
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (cells-at tape (+ at i)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 direct-edges [^Cells p ^:mut ^Cells out]
+  (comment "The edges a path makes, built HERE rather than by the module --")
+  (comment "which is the whole point of the law that uses it. Each ring is")
+  (comment "closed by joining its last point to its first.")
+  (let [^I32 rings (cells-at p 0)
+        ^:mut ^I32 at 1
+        ^:mut ^I32 r 0]
+    (while (< r rings)
+      (let [^I32 n (cells-at p at)
+            ^:mut ^I32 i 0]
+        (set at (+ at 1))
+        (while (< i n)
+          ;; `k` is `(i + 1) mod n` written without a modulo: kin has
+          ;; `quot` and no `rem`, and the closing edge is the whole reason
+          ;; this wraps.
+          (let [^I32 k (- (+ i 1) (* n (quot (+ i 1) n)))]
+            (cells-push out (cells-at p (+ at (* i 2))))
+            (cells-push out (cells-at p (+ at (+ (* i 2) 1))))
+            (cells-push out (cells-at p (+ at (* k 2))))
+            (cells-push out (cells-at p (+ at (+ (* k 2) 1))))
+            (set i (+ i 1))))
+        (set at (+ at (* n 2)))
+        (set r (+ r 1))))
+    (return (cells-len out))))
+
+(defn ^I32 build-tape [^:mut ^Cells tape ^:mut ^Cells sq ^:mut ^Cells ho
+                       ^:mut ^Cells tr]
+  (comment "The six-command tape every round-trip law reads.")
+  (square sq)
+  (holed ho)
+  (tri tr)
+  (dl-put-fill tape (ra-nonzero) 1 1122867 sq)
+  (dl-put-clip tape (ra-evenodd) ho)
+  (let [^Cells run (new-cells)]
+    (cells-push run 3)
+    (cells-push run 100) (cells-push run 200)
+    (cells-push run 9) (cells-push run 340) (cells-push run 200)
+    (cells-push run 11) (cells-push run 580) (cells-push run 205)
+    (dl-put-glyphs tape 7 1600 1 4478310 run))
+  (dl-put-image tape 4 10 20 300 400)
+  (dl-put-unclip tape)
+  (dl-put-fill tape (ra-nonzero) 2 7833721 tr)
+  (return (cells-len tape)))
+
+;; --------------------------------------------------------------- the laws
+
+(deftest test-the-tape-walks-and-balances
+  (let [^Cells tape (new-cells)
+        ^Cells sq (new-cells)
+        ^Cells ho (new-cells)
+        ^Cells tr (new-cells)]
+    (build-tape tape sq ho tr)
+    (assert-eq (dl-walkable tape) 1 "the tape walks to its end")
+    (assert-eq (dl-count tape) 6 "six commands were put on")
+    (assert-eq (dl-clips tape) 0 "the clip depth ends at zero")))
+
+;; EVERYTHING ROUND TRIPS, field by field. The four commands that carry
+;; operands are read back in the order they were written.
+(deftest test-a-fill-round-trips
+  (let [^Cells tape (new-cells)
+        ^Cells sq (new-cells)
+        ^Cells ho (new-cells)
+        ^Cells tr (new-cells)
+        ^Cells got (new-cells)]
+    (build-tape tape sq ho tr)
+    (assert-eq (dl-op tape 0) (dl-fill) "the first command is a fill")
+    (assert-eq (dl-fill-rule tape 0) (ra-nonzero) "its rule")
+    (assert-eq (dl-fill-space tape 0) 1 "its space")
+    (assert-eq (dl-fill-colour tape 0) 1122867 "its colour")
+    ;; THE SPAN IS BOUND FIRST. `tape-run` takes the arena mutably and the
+    ;; two readers take it again, which Rust refuses in one expression and Go
+    ;; and C# accept -- so the two-arm version compiles and the three-arm one
+    ;; says where the aliasing is.
+    (let [^I32 at (dl-fill-path-at tape 0)
+          ^I32 n (dl-fill-path-len tape 0)]
+      (tape-run tape at n got))
+    (assert-eq (same-run got sq) 1 "and its path")))
+
+(deftest test-a-clip-round-trips
+  (let [^Cells tape (new-cells)
+        ^Cells sq (new-cells)
+        ^Cells ho (new-cells)
+        ^Cells tr (new-cells)
+        ^Cells got (new-cells)]
+    (build-tape tape sq ho tr)
+    (let [^I32 at (dl-next tape 0)]
+      (assert-eq (dl-op tape at) (dl-clip-push) "the second command is a clip")
+      (assert-eq (dl-clip-rule tape at) (ra-evenodd) "its rule")
+      (let [^I32 pat (dl-clip-path-at tape at)
+            ^I32 plen (dl-clip-path-len tape at)]
+        (tape-run tape pat plen got))
+      (assert-eq (same-run got ho) 1 "and its path"))))
+
+(deftest test-a-glyph-run-round-trips
+  (let [^Cells tape (new-cells)
+        ^Cells sq (new-cells)
+        ^Cells ho (new-cells)
+        ^Cells tr (new-cells)]
+    (build-tape tape sq ho tr)
+    ;; ONE STEP PER BINDING, for the reason above: `dl-next` takes the arena
+    ;; mutably, so nesting two of them borrows it twice in one expression.
+    (let [^I32 a1 (dl-next tape 0)
+          ^I32 at (dl-next tape a1)]
+      (assert-eq (dl-op tape at) (dl-glyphs) "the third command is a run")
+      (assert-eq (dl-glyph-font tape at) 7 "its font")
+      (assert-eq (dl-glyph-size tape at) 1600 "its size")
+      (assert-eq (dl-glyph-space tape at) 1 "its space")
+      (assert-eq (dl-glyph-colour tape at) 4478310 "its colour")
+      (assert-eq (dl-glyph-count tape at) 3 "its count")
+      (assert-eq (dl-glyph-id tape at 0) 3 "glyph 0's id")
+      (assert-eq (dl-glyph-x tape at 0) 100 "glyph 0's x")
+      (assert-eq (dl-glyph-y tape at 0) 200 "glyph 0's y")
+      (assert-eq (dl-glyph-id tape at 1) 9 "glyph 1's id")
+      (assert-eq (dl-glyph-x tape at 1) 340 "glyph 1's x")
+      (assert-eq (dl-glyph-y tape at 1) 200 "glyph 1's y")
+      (assert-eq (dl-glyph-id tape at 2) 11 "glyph 2's id")
+      (assert-eq (dl-glyph-x tape at 2) 580 "glyph 2's x")
+      (assert-eq (dl-glyph-y tape at 2) 205 "glyph 2's y"))))
+
+(deftest test-an-image-round-trips
+  (let [^Cells tape (new-cells)
+        ^Cells sq (new-cells)
+        ^Cells ho (new-cells)
+        ^Cells tr (new-cells)]
+    (build-tape tape sq ho tr)
+    (let [^I32 a1 (dl-next tape 0)
+          ^I32 a2 (dl-next tape a1)
+          ^I32 at (dl-next tape a2)]
+      (assert-eq (dl-op tape at) (dl-image) "the fourth command is an image")
+      (assert-eq (dl-image-id tape at) 4 "its id")
+      (assert-eq (dl-image-x tape at) 10 "its x")
+      (assert-eq (dl-image-y tape at) 20 "its y")
+      (assert-eq (dl-image-w tape at) 300 "its width")
+      (assert-eq (dl-image-h tape at) 400 "its height"))))
+
+;; A READER THAT KNOWS NO OPCODES WALKS THE SAME COMMANDS. The tape is given a
+;; command from the future -- opcode 99, which nothing defines -- and the walk
+;; must still reach every real command after it, intact.
+(deftest test-an-unknown-command-is-walked-past
+  (let [^Cells tape (new-cells)
+        ^Cells sq (new-cells)
+        ^Cells ho (new-cells)
+        ^Cells tr (new-cells)]
+    (build-tape tape sq ho tr)
+    (cells-push tape 99)
+    (cells-push tape 3)
+    (cells-push tape 1)
+    (cells-push tape 2)
+    (cells-push tape 3)
+    (dl-put-fill tape (ra-nonzero) 1 11189196 tr)
+    (assert-eq (dl-walkable tape) 1 "a tape with an unknown command walks")
+    (assert-eq (dl-count tape) 8 "and has eight commands")
+    (let [^:mut ^I32 a 0
+          ^:mut ^I32 last 0]
+      (while (< a (cells-len tape))
+        (do (set last a)
+            (set a (dl-next tape a))))
+      (assert-eq (dl-op tape last) (dl-fill)
+                 "the command after an unknown one is reached")
+      (assert-eq (dl-fill-colour tape last) 11189196 "and is intact"))))
+
+;; A MALFORMED TAPE IS REFUSED RATHER THAN READ. Six ways to be malformed, and
+;; the last two are the ones a length check alone would miss: a NEGATIVE
+;; length, and one that does not advance the cursor at all.
+(defn ^I32 bad-tape [^:mut ^Cells t ^I32 which]
+  (if (== which 0) (do (cells-push t 1) (return 0)))
+  (if (== which 1) (do (cells-push t 1) (cells-push t 9) (return 0)))
+  (if (== which 2) (do (cells-push t 1) (cells-push t 0)
+                       (cells-push t 1) (cells-push t 40) (return 0)))
+  (if (== which 3) (do (cells-push t 0) (cells-push t 0) (return 0)))
+  (if (== which 4) (do (cells-push t 1) (cells-push t -1) (return 0)))
+  (do (cells-push t 1) (cells-push t -2) (return 0)))
+
+(deftest test-a-malformed-tape-is-refused
+  (let [^:mut ^I32 i 0]
+    (while (< i 6)
+      ;; NOT `t`: the Go arm's assertions take the framework's `*testing.T`
+      ;; as their first argument and it is spelled `t`. Parked at D634.
+      (let [^Cells tp (new-cells)]
+        (bad-tape tp i)
+        (assert-eq-at (dl-walkable tp) 0 "a malformed tape does not walk"
+                      i 0 0)
+        (set i (+ i 1))))))
+
+;; AND CLIPS THAT DO NOT BALANCE ARE SEEN, including one that goes negative
+;; and comes back: a tape that pops before it pushes ends at a depth of zero,
+;; so only noticing the END would call it balanced.
+;; ONE LAW PER FIXTURE, which is D594's finding and not a style choice: kin's
+;; `let` does not open a block, so two sequential `let`s in one `deftest` are
+;; two declarations in one Go function and the second `sq` is a redeclaration.
+;; Splitting is what these wanted anyway -- a `deftest` is what a failure
+;; names.
+(deftest test-a-pop-with-no-push
+  (let [^Cells un (new-cells)]
+    (dl-put-unclip un)
+    (assert-eq (dl-clips un) -1 "a pop with no push")))
+
+(deftest test-a-pop-before-its-push
+  (let [^Cells swapped (new-cells)
+        ^Cells sq (new-cells)]
+    (square sq)
+    (dl-put-unclip swapped)
+    (dl-put-clip swapped (ra-nonzero) sq)
+    (assert-eq (dl-clips swapped) -1 "a pop BEFORE its push")))
+
+(deftest test-an-unclosed-clip
+  (let [^Cells open (new-cells)
+        ^Cells sq (new-cells)]
+    (square sq)
+    (dl-put-clip open (ra-nonzero) sq)
+    (assert-eq (dl-clips open) 1 "an unclosed clip")))
+
+;; THE PATH BECOMES THE EDGES THE RASTERISER TAKES. Rasterising what came off
+;; the tape must equal rasterising edges built here -- this is the one place
+;; the two modules have to agree, and comparing the EDGES alone would not say
+;; it, because two edge lists can differ and cover the same pixels.
+(deftest test-a-path-becomes-the-edges-the-rasteriser-takes
+  (let [^:mut ^I32 s 0]
+    (while (< s 3)
+      (let [^Cells p (new-cells)
+            ^Cells tp (new-cells)
+            ^Cells edges (new-cells)
+            ^Cells direct (new-cells)]
+        (shape-at p s)
+        (dl-put-fill tp (ra-nonzero) 1 0 p)
+        (let [^I32 pat (dl-fill-path-at tp 0)
+              ^I32 plen (dl-fill-path-len tp 0)]
+          (dl-edges tp pat plen edges))
+        (direct-edges p direct)
+        (assert-eq-at (same-run edges direct) 1
+                      "the tape's edges are the path's edges" s 0 0)
+        (let [^Cells acc (new-cells)
+              ^Cells hits (new-cells)
+              ^Cells acc2 (new-cells)
+              ^Cells hits2 (new-cells)
+              ^:mut ^I32 py -1]
+          (while (<= py 4)
+            (do (ra-row edges (ra-nonzero) py 0 6 acc hits)
+                (ra-row direct (ra-nonzero) py 0 6 acc2 hits2)
+                (assert-eq-at (same-run acc acc2) 1
+                              "and they rasterise the same" s py 0)
+                (set py (+ py 1)))))
+        (set s (+ s 1))))))
