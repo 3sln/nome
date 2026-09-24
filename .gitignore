@@ -12,3 +12,4 @@ obj/
 # PRODUCE -- `kin/tags.kin` and the rest -- is committed like everything else
 # kin reads; this is the interpreter's own scratch.
 __pycache__/
+.emit-stamp
