@@ -36,7 +36,39 @@ func PiSpace(components int32) int32 {
 	return -1
 }
 
-func PiJpeg(body *port.Cells, w int32, h int32, components int32, inverted int32, out *port.Cells, xref *port.Cells) int32 {
+func piColourSpace(out *port.Cells, icc int32, components int32) int32 {
+	// The VALUE of `/ColorSpace`, which is §8.6.5.5's ICCBased
+	// reference when the picture brought a profile and §8.6.4's
+	// device name otherwise.
+	//
+	// ONE FUNCTION BECAUSE IT IS ONE REPORT. A JPEG and a page of
+	// samples are two pictures and two streams, but the colour
+	// space they name is the same key with the same two forms --
+	// and a profile that was named one way here and another way
+	// there would be two readings of §8.6.5.5 in one file.
+	if icc >= 0 {
+		pdfwrite.PwArrayOpen(out)
+		pdfwrite.PwSpace(out)
+		pdfwords.FwName(out, pdfwords.FwIccBased())
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwRef(out, icc)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwArrayClose(out)
+		return 0
+	}
+	if components == 1 {
+		pdfwords.FwName(out, pdfwords.FwDeviceGray())
+	}
+	if components == 3 {
+		pdfwords.FwName(out, pdfwords.FwDeviceRgb())
+	}
+	if components == 4 {
+		pdfwords.FwName(out, pdfwords.FwDeviceCmyk())
+	}
+	return 0
+}
+
+func PiJpeg(body *port.Cells, w int32, h int32, components int32, inverted int32, icc int32, out *port.Cells, xref *port.Cells) int32 {
 	// Table 89's image XObject, and its bytes are the JPEG's.
 	// Answers the object number, or -1 for a picture that has no
 	// colour space.
@@ -49,8 +81,14 @@ func PiJpeg(body *port.Cells, w int32, h int32, components int32, inverted int32
 	// Whether it IS complemented is `nome.jpeg`'s answer, not this
 	// module's: there is no flag in the file and the rule is about
 	// who wrote it.
-	var space int32 = PiSpace(components)
-	if space < 0 {
+	//
+	// AND A PROFILE IF THE FILE BROUGHT ONE. APP2 carries it split
+	// across segments and `nome.jpeg` puts it back together; what
+	// arrives here is an object number or -1, because whether the
+	// profile can be the picture's colour space at all is a
+	// question about the PROFILE -- how many components it
+	// describes -- and `nome.icc` is where that is read.
+	if PiSpace(components) < 0 {
 		return -1
 	}
 	var n int32 = pdfwrite.PwOpen(out, xref)
@@ -69,7 +107,7 @@ func PiJpeg(body *port.Cells, w int32, h int32, components int32, inverted int32
 	pdfwrite.PwInt(out, h)
 	pdfwrite.PwSpace(out)
 	pdfwords.FwKey(out, pdfwords.FwColorSpace())
-	pdfwords.FwName(out, space)
+	piColourSpace(out, icc, components)
 	pdfwrite.PwSpace(out)
 	pdfwords.FwKey(out, pdfwords.FwBitsPerComponent())
 	pdfwrite.PwInt(out, PiDepth())
@@ -242,15 +280,7 @@ func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32
 	// BOTH: an indexed image's samples are indices, and what
 	// the entries are in is the BASE space, which is where a
 	// profile would go if a palette ever carried one.
-	if (icc >= 0) && (n == 0) {
-		pdfwrite.PwArrayOpen(out)
-		pdfwrite.PwSpace(out)
-		pdfwords.FwName(out, pdfwords.FwIccBased())
-		pdfwrite.PwSpace(out)
-		pdfwrite.PwRef(out, icc)
-		pdfwrite.PwSpace(out)
-		pdfwrite.PwArrayClose(out)
-	} else if n > 0 {
+	if n > 0 {
 		pdfwrite.PwArrayOpen(out)
 		pdfwrite.PwSpace(out)
 		pdfwords.FwName(out, pdfwords.FwIndexed())
@@ -263,15 +293,7 @@ func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32
 		pdfwrite.PwSpace(out)
 		pdfwrite.PwArrayClose(out)
 	} else {
-		if components == 1 {
-			pdfwords.FwName(out, pdfwords.FwDeviceGray())
-		}
-		if components == 3 {
-			pdfwords.FwName(out, pdfwords.FwDeviceRgb())
-		}
-		if components == 4 {
-			pdfwords.FwName(out, pdfwords.FwDeviceCmyk())
-		}
+		piColourSpace(out, icc, components)
 	}
 	pdfwrite.PwSpace(out)
 	pdfwords.FwKey(out, pdfwords.FwBitsPerComponent())
@@ -317,10 +339,14 @@ func Probe(body *port.Cells, out *port.Cells, xref *port.Cells, empty *port.Cell
 		i += 1
 	}
 	pdfwrite.PwBegin(out, xref)
-	acc = (acc * 31) + (PiJpeg(body, 32, 24, 1, 0, out, xref) + 2)
-	acc = (acc * 31) + (PiJpeg(body, 17, 5, 3, 0, out, xref) + 2)
-	acc = (acc * 31) + (PiJpeg(body, 1, 1, 4, 1, out, xref) + 2)
-	acc = (acc * 31) + (PiJpeg(body, 8, 8, 2, 0, out, xref) + 2)
+	acc = (acc * 31) + (PiJpeg(body, 32, 24, 1, 0, -1, out, xref) + 2)
+	acc = (acc * 31) + (PiJpeg(body, 17, 5, 3, 0, -1, out, xref) + 2)
+	acc = (acc * 31) + (PiJpeg(body, 1, 1, 4, 1, -1, out, xref) + 2)
+	acc = (acc * 31) + (PiJpeg(body, 8, 8, 2, 0, -1, out, xref) + 2)
+	// And a profiled one of each kind, which is the only place
+	// four languages are asked to agree on an ICCBased colour
+	// space -- the branch every other gate reaches on one arm.
+	acc = (acc * 31) + (PiJpeg(body, 9, 7, 3, 0, 4, out, xref) + 2)
 	// And the other kind of image: samples, with and without
 	// PNG's own filtering left in them, with and without a
 	// palette, with and without a mask.
@@ -328,6 +354,7 @@ func Probe(body *port.Cells, out *port.Cells, xref *port.Cells, empty *port.Cell
 	acc = (acc * 31) + (PiSamples(body, 5, 3, 1, 16, PiNone(), 2, -1, empty, out, xref) + 2)
 	acc = (acc * 31) + (PiSamples(body, 4, 4, 1, 4, PiPngPredictor(), -1, -1, pal, out, xref) + 2)
 	acc = (acc * 31) + (PiSamples(body, 4, 4, 0, 8, PiNone(), -1, -1, empty, out, xref) + 2)
+	acc = (acc * 31) + (PiSamples(body, 6, 2, 4, 8, PiNone(), -1, 4, empty, out, xref) + 2)
 	var n int32 = port.CellsLen(out)
 	var k int32 = 0
 	acc = (acc * 31) + n

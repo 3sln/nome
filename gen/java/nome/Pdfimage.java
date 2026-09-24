@@ -30,7 +30,38 @@ public final class Pdfimage {
         }
         return -1;
     }
-    public static int piJpeg(nome.Port.Cells body, int w, int h, int components, int inverted, nome.Port.Cells out, nome.Port.Cells xref) {
+    public static int piColourSpace(nome.Port.Cells out, int icc, int components) {
+        // The VALUE of `/ColorSpace`, which is §8.6.5.5's ICCBased
+        // reference when the picture brought a profile and §8.6.4's
+        // device name otherwise.
+        // 
+        // ONE FUNCTION BECAUSE IT IS ONE REPORT. A JPEG and a page of
+        // samples are two pictures and two streams, but the colour
+        // space they name is the same key with the same two forms --
+        // and a profile that was named one way here and another way
+        // there would be two readings of §8.6.5.5 in one file.
+        if (icc >= 0) {
+            Pdfwrite.pwArrayOpen(out);
+            Pdfwrite.pwSpace(out);
+            Pdfwords.fwName(out, Pdfwords.fwIccBased());
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwRef(out, icc);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwArrayClose(out);
+            return 0;
+        }
+        if (components == 1) {
+            Pdfwords.fwName(out, Pdfwords.fwDeviceGray());
+        }
+        if (components == 3) {
+            Pdfwords.fwName(out, Pdfwords.fwDeviceRgb());
+        }
+        if (components == 4) {
+            Pdfwords.fwName(out, Pdfwords.fwDeviceCmyk());
+        }
+        return 0;
+    }
+    public static int piJpeg(nome.Port.Cells body, int w, int h, int components, int inverted, int icc, nome.Port.Cells out, nome.Port.Cells xref) {
         // Table 89's image XObject, and its bytes are the JPEG's.
         // Answers the object number, or -1 for a picture that has no
         // colour space.
@@ -43,8 +74,14 @@ public final class Pdfimage {
         // Whether it IS complemented is `nome.jpeg`'s answer, not this
         // module's: there is no flag in the file and the rule is about
         // who wrote it.
-        int space = piSpace(components);
-        if (space < 0) {
+        // 
+        // AND A PROFILE IF THE FILE BROUGHT ONE. APP2 carries it split
+        // across segments and `nome.jpeg` puts it back together; what
+        // arrives here is an object number or -1, because whether the
+        // profile can be the picture's colour space at all is a
+        // question about the PROFILE -- how many components it
+        // describes -- and `nome.icc` is where that is read.
+        if (piSpace(components) < 0) {
             return -1;
         }
         int n = Pdfwrite.pwOpen(out, xref);
@@ -63,7 +100,7 @@ public final class Pdfimage {
         Pdfwrite.pwInt(out, h);
         Pdfwrite.pwSpace(out);
         Pdfwords.fwKey(out, Pdfwords.fwColorSpace());
-        Pdfwords.fwName(out, space);
+        piColourSpace(out, icc, components);
         Pdfwrite.pwSpace(out);
         Pdfwords.fwKey(out, Pdfwords.fwBitsPerComponent());
         Pdfwrite.pwInt(out, piDepth());
@@ -230,15 +267,7 @@ public final class Pdfimage {
         // BOTH: an indexed image's samples are indices, and what
         // the entries are in is the BASE space, which is where a
         // profile would go if a palette ever carried one.
-        if ((icc >= 0) && (n == 0)) {
-            Pdfwrite.pwArrayOpen(out);
-            Pdfwrite.pwSpace(out);
-            Pdfwords.fwName(out, Pdfwords.fwIccBased());
-            Pdfwrite.pwSpace(out);
-            Pdfwrite.pwRef(out, icc);
-            Pdfwrite.pwSpace(out);
-            Pdfwrite.pwArrayClose(out);
-        } else if (n > 0) {
+        if (n > 0) {
             Pdfwrite.pwArrayOpen(out);
             Pdfwrite.pwSpace(out);
             Pdfwords.fwName(out, Pdfwords.fwIndexed());
@@ -251,15 +280,7 @@ public final class Pdfimage {
             Pdfwrite.pwSpace(out);
             Pdfwrite.pwArrayClose(out);
         } else {
-            if (components == 1) {
-                Pdfwords.fwName(out, Pdfwords.fwDeviceGray());
-            }
-            if (components == 3) {
-                Pdfwords.fwName(out, Pdfwords.fwDeviceRgb());
-            }
-            if (components == 4) {
-                Pdfwords.fwName(out, Pdfwords.fwDeviceCmyk());
-            }
+            piColourSpace(out, icc, components);
         }
         Pdfwrite.pwSpace(out);
         Pdfwords.fwKey(out, Pdfwords.fwBitsPerComponent());
@@ -304,10 +325,14 @@ public final class Pdfimage {
             i += 1;
         }
         Pdfwrite.pwBegin(out, xref);
-        acc = (acc * 31) + (piJpeg(body, 32, 24, 1, 0, out, xref) + 2);
-        acc = (acc * 31) + (piJpeg(body, 17, 5, 3, 0, out, xref) + 2);
-        acc = (acc * 31) + (piJpeg(body, 1, 1, 4, 1, out, xref) + 2);
-        acc = (acc * 31) + (piJpeg(body, 8, 8, 2, 0, out, xref) + 2);
+        acc = (acc * 31) + (piJpeg(body, 32, 24, 1, 0, -1, out, xref) + 2);
+        acc = (acc * 31) + (piJpeg(body, 17, 5, 3, 0, -1, out, xref) + 2);
+        acc = (acc * 31) + (piJpeg(body, 1, 1, 4, 1, -1, out, xref) + 2);
+        acc = (acc * 31) + (piJpeg(body, 8, 8, 2, 0, -1, out, xref) + 2);
+        // And a profiled one of each kind, which is the only place
+        // four languages are asked to agree on an ICCBased colour
+        // space -- the branch every other gate reaches on one arm.
+        acc = (acc * 31) + (piJpeg(body, 9, 7, 3, 0, 4, out, xref) + 2);
         // And the other kind of image: samples, with and without
         // PNG's own filtering left in them, with and without a
         // palette, with and without a mask.
@@ -315,6 +340,7 @@ public final class Pdfimage {
         acc = (acc * 31) + (piSamples(body, 5, 3, 1, 16, piNone(), 2, -1, empty, out, xref) + 2);
         acc = (acc * 31) + (piSamples(body, 4, 4, 1, 4, piPngPredictor(), -1, -1, pal, out, xref) + 2);
         acc = (acc * 31) + (piSamples(body, 4, 4, 0, 8, piNone(), -1, -1, empty, out, xref) + 2);
+        acc = (acc * 31) + (piSamples(body, 6, 2, 4, 8, piNone(), -1, 4, empty, out, xref) + 2);
         int n = nome.Port.cellsLen(out);
         int k = 0;
         acc = (acc * 31) + n;

@@ -125,15 +125,110 @@ func entry(body, key string) string {
 	return f[0]
 }
 
+// §7.2.6's data colour space, as a component count, read out of the
+// profile's own header rather than asked of `nome.icc`. `GRAY`, `RGB ` and
+// `CMYK` are the three §8.6.5.5 has a colour space for.
+func componentsOf(profile []byte) int {
+	if len(profile) < 20 {
+		return 0
+	}
+	switch string(profile[16:20]) {
+	case "GRAY":
+		return 1
+	case "RGB ", "Lab ":
+		return 3
+	case "CMYK":
+		return 4
+	}
+	return 0
+}
+
+// The profile a JPEG carries, read by a walk over the markers that shares
+// nothing with `nome.jpeg` -- which is what makes the expectation below a
+// second derivation rather than a restatement. ICC's `Embedding ICC
+// profiles in JPEG` puts `ICC_PROFILE\0` and a two-byte count at the front
+// of every APP2 that belongs to it, and the pieces go back together IN
+// SEQUENCE ORDER.
+//
+// It exists because a truncated profile and no profile at all are
+// different answers and `nome.icc` gives the same one for both: asking
+// nome whether the file has a profile would let a reader that lost half of
+// it look exactly like a file that never had one.
+func app2Profile(img []byte) []byte {
+	pieces := map[int][]byte{}
+	last := 0
+	for i := 2; i+4 <= len(img); {
+		if img[i] != 0xFF {
+			break
+		}
+		m := img[i+1]
+		if m == 0xD8 || m == 0xD9 {
+			i += 2
+			continue
+		}
+		n := int(binary.BigEndian.Uint16(img[i+2:]))
+		if m == 0xDA {
+			break
+		}
+		if m == 0xE2 && i+18 <= len(img) &&
+			string(img[i+4:i+16]) == "ICC_PROFILE\x00" {
+			seq := int(img[i+16])
+			pieces[seq] = img[i+18 : i+2+n]
+			if int(img[i+17]) > last {
+				last = int(img[i+17])
+			}
+		}
+		i += 2 + n
+	}
+	var out []byte
+	for k := 1; k <= last; k++ {
+		out = append(out, pieces[k]...)
+	}
+	// §7.2.1: the first four bytes are the size the profile claims, and
+	// a profile that arrived in pieces is whole exactly when they agree.
+	if len(out) < 4 || int(binary.BigEndian.Uint32(out)) != len(out) {
+		return nil
+	}
+	return out
+}
+
+// A JPEG's profile, written as its own stream and answered as an object
+// number -- or -1 for a file that brought none.
+//
+// A PROFILE THAT DOES NOT FIT THE PICTURE IS NOT THE PICTURE'S COLOUR
+// SPACE. §8.9.5.1 gives an image's colour space as the one its samples are
+// in, so a three-component profile on a one-component JPEG describes
+// something else the file happened to carry -- `icc-big.jpg` is exactly
+// that, and the picture goes in with a device space rather than with a
+// dictionary that contradicts itself.
+func jpegProfile(img []byte, out, xref *port.Cells) int32 {
+	p := port.NewCells()
+	if jpeg.JgIcc(img, p) <= 0 || icc.IcStatus(p) != icc.IcOk() {
+		return -1
+	}
+	if icc.IcComponents(p) != jpeg.JgComponents(img) {
+		return -1
+	}
+	z := port.NewCells()
+	nomedeflate.DzZlib(p, z, port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells())
+	return pdfimage.PiIcc(z, icc.IcComponents(p), 1, out, xref)
+}
+
 // A whole one-page PDF with the image drawn at its own size, which is what
 // something else can be asked to render.
-func page(img []byte, invert int32) []byte {
+func page(img []byte, invert int32, withProfile bool) []byte {
 	body := cellsOf(img)
 	w, h := jpeg.JgWidth(img), jpeg.JgHeight(img)
 	out, xref := port.NewCells(), port.NewCells()
 	pdfwrite.PwBegin(out, xref)
-	xo := pdfimage.PiJpeg(body, w, h, jpeg.JgComponents(img), invert, out,
-		xref)
+	profile := int32(-1)
+	if withProfile {
+		profile = jpegProfile(img, out, xref)
+	}
+	xo := pdfimage.PiJpeg(body, w, h, jpeg.JgComponents(img), invert,
+		profile, out, xref)
 	content := port.NewCells()
 	rawStr(content, fmt.Sprintf("q %d 0 0 %d 0 0 cm /Im1 Do Q\n", w, h))
 	cs := pdfwrite.PwOpen(out, xref)
@@ -412,7 +507,7 @@ func main() {
 			fmt.Printf("  FAIL %v\n", err)
 			os.Exit(1)
 		}
-		file := page(img, jpeg.JgInverted(img))
+		file := page(img, jpeg.JgInverted(img), true)
 		objs, err := objects(file)
 		if err != nil {
 			note(fmt.Sprintf("%s: %v", name, err))
@@ -439,10 +534,45 @@ func main() {
 			fmt.Sprintf("%s: the XObject is %sx%s and the file is %dx%d",
 				name, entry(xo.body, "Width"), entry(xo.body, "Height"),
 				jpeg.JgWidth(img), jpeg.JgHeight(img)))
-		ok(entry(xo.body, "ColorSpace") ==
-			spaces[jpeg.JgComponents(img)],
-			fmt.Sprintf("%s: %d components went into %q", name,
-				jpeg.JgComponents(img), entry(xo.body, "ColorSpace")))
+		// §8.6.5.5 IF THE FILE BROUGHT A PROFILE THAT FITS IT, and
+		// §8.6.4's device name otherwise. The two are told apart by
+		// the profile rather than by the picture: `icc-big.jpg` has a
+		// three-component profile on a one-component image, which is
+		// something the file carries and not the colour its samples
+		// are in.
+		own := app2Profile(img)
+		fits := len(own) > 0 &&
+			componentsOf(own) == int(jpeg.JgComponents(img))
+		space := entry(xo.body, "ColorSpace")
+		if fits {
+			ok(strings.HasPrefix(space, "[ /ICCBased"),
+				fmt.Sprintf("%s: a profiled image is in %q", name, space))
+			p := objs[refOf(strings.TrimSuffix(strings.TrimPrefix(space,
+				"[ /ICCBased "), " ]"))]
+			flat, err := inflate(p.data)
+			if err != nil {
+				note(fmt.Sprintf("%s: the profile is not zlib: %v", name,
+					err))
+			} else {
+				pass++
+				// THE PROFILE IS PUT BACK TOGETHER FIRST. A JPEG
+				// segment holds 65533 bytes at most, so `icc-big.jpg`
+				// arrives in two pieces and `icc-split.jpg` in two
+				// small ones -- what goes into the PDF is one stream
+				// either way, and the bytes are the file's.
+				ok(bytes.Equal(flat, own),
+					fmt.Sprintf("%s: the embedded profile is %d bytes and"+
+						" the file's is %d", name, len(flat), len(own)))
+				ok(entry(p.body, "N") == fmt.Sprint(componentsOf(own)),
+					fmt.Sprintf("%s: /N is %q and the profile has %d"+
+						" components", name, entry(p.body, "N"),
+						componentsOf(own)))
+			}
+		} else {
+			ok(space == spaces[jpeg.JgComponents(img)],
+				fmt.Sprintf("%s: %d components went into %q", name,
+					jpeg.JgComponents(img), space))
+		}
 		ok(entry(xo.body, "BitsPerComponent") == "8",
 			fmt.Sprintf("%s: BitsPerComponent is %q", name,
 				entry(xo.body, "BitsPerComponent")))
@@ -471,7 +601,7 @@ func main() {
 		}
 
 		// One input, one file.
-		ok(bytes.Equal(file, page(img, jpeg.JgInverted(img))),
+		ok(bytes.Equal(file, page(img, jpeg.JgInverted(img), true)),
 			fmt.Sprintf("%s: two pages differ", name))
 	}
 
@@ -482,7 +612,7 @@ func main() {
 		pdfwrite.PwBegin(out, xref)
 		before := port.CellsLen(out)
 		for _, n := range []int32{0, 2, 5, -1, 256} {
-			ok(pdfimage.PiJpeg(body, 4, 4, n, 0, out, xref) == -1,
+			ok(pdfimage.PiJpeg(body, 4, 4, n, 0, -1, out, xref) == -1,
 				fmt.Sprintf("%d components was written anyway", n))
 		}
 		ok(port.CellsLen(out) == before,
@@ -534,7 +664,7 @@ func main() {
 			img, _ := os.ReadFile(filepath.Join(dir, name))
 			comps := jpeg.JgComponents(img)
 			pdf := filepath.Join(work, name+".pdf")
-			os.WriteFile(pdf, page(img, jpeg.JgInverted(img)), 0644)
+			os.WriteFile(pdf, page(img, jpeg.JgInverted(img), true), 0644)
 			drawn := filepath.Join(work, name+".drawn."+suffix[comps])
 			cmd := exec.Command(gs, "-q", "-dNOPAUSE", "-dBATCH",
 				"-sDEVICE="+device[comps], "-r72",
@@ -563,9 +693,44 @@ func main() {
 			cmp.Stderr = &sb
 			cmp.Run()
 			rendered++
-			ok(strings.HasPrefix(sb.String(), "0 (0"),
-				fmt.Sprintf("%s: the page differs from the picture: %s",
-					name, sb.String()))
+			// A PROFILED PICTURE IS NOT EXPECTED TO MATCH, which is
+			// the whole point of one: Ghostscript colour-manages
+			// through it and ImageMagick's decode does not, so the two
+			// legitimately differ. What can be said exactly is said
+			// twice instead -- the same page written WITHOUT the
+			// profile matches, and the profiled one does not -- which
+			// is the shape the PNG half of this gate already uses.
+			pr := app2Profile(img)
+			managed := len(pr) > 0 && componentsOf(pr) == int(comps)
+			if !managed {
+				ok(strings.HasPrefix(sb.String(), "0 (0"),
+					fmt.Sprintf("%s: the page differs from the picture:"+
+						" %s", name, sb.String()))
+				continue
+			}
+			bare := filepath.Join(work, name+".bare.pdf")
+			os.WriteFile(bare, page(img, jpeg.JgInverted(img), false),
+				0644)
+			barePng := filepath.Join(work, name+".bare."+suffix[comps])
+			if err := exec.Command(gs, "-q", "-dNOPAUSE", "-dBATCH",
+				"-sDEVICE="+device[comps], "-r72",
+				"-sOutputFile="+barePng, bare).Run(); err != nil {
+				note(fmt.Sprintf("%s: gs will not render it without the"+
+					" profile: %v", name, err))
+				continue
+			}
+			pass++
+			var same bytes.Buffer
+			c2 := exec.Command(magick, "compare", "-metric", "RMSE",
+				barePng, want, "null:")
+			c2.Stderr = &same
+			c2.Run()
+			ok(strings.HasPrefix(same.String(), "0 (0"),
+				fmt.Sprintf("%s without its profile still differs: %s",
+					name, same.String()))
+			ok(!strings.HasPrefix(sb.String(), "0 (0"),
+				fmt.Sprintf("%s renders the same with and without a"+
+					" profile, so the profile is doing nothing", name))
 		}
 
 		// AND THE NEGATIVE. The same CMYK file written without the
@@ -574,7 +739,7 @@ func main() {
 		img, err := os.ReadFile(filepath.Join(dir, "cmyk.jpg"))
 		if err == nil {
 			pdf := filepath.Join(work, "plain.pdf")
-			os.WriteFile(pdf, page(img, 0), 0644)
+			os.WriteFile(pdf, page(img, 0, true), 0644)
 			drawn := filepath.Join(work, "plain.tif")
 			exec.Command(gs, "-q", "-dNOPAUSE", "-dBATCH",
 				"-sDEVICE=tiff32nc", "-r72", "-sOutputFile="+drawn,
@@ -858,7 +1023,7 @@ func main() {
 	// about the image still has to be a PDF.
 	{
 		img, _ := os.ReadFile(filepath.Join(dir, "gray.jpg"))
-		file := page(img, 0)
+		file := page(img, 0, true)
 		ok(bytes.HasPrefix(file, []byte("%PDF-1.7")),
 			"the file does not begin with a header")
 		ok(bytes.Contains(file, []byte("startxref")),

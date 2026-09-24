@@ -82,9 +82,9 @@ really is, or −1. A contract, rather than a second guard.
 
 # And a PNG, which goes in whole too
 
-`bb pdfimage` again — 40 PNGs through five routes, **677 of 677** with the
-JPEGs, twenty-four mutations across `nome.pdfimage` and `nome.pngread` and
-none surviving.
+`bb pdfimage` again — 40 PNGs through five routes, **687 of 687** with the
+JPEGs, twenty-seven mutations across `nome.pdfimage`, `nome.pngread` and
+`nome.jpeg`, and none surviving.
 
 **SPEC §2.3 was amended for this.** It said JPEG and JPEG 2000 pass through
 and everything else is decoded and re-encoded. But ISO 32000-1 §7.4.4.4's
@@ -152,6 +152,47 @@ row*, which is the only thing a PNG's own data can be read as. Both are
 checked, because a mutation that wrote the parameters on every stream, and
 one that wrote `10` instead of `15`, both decode correctly and neither is
 the file nome means to write.
+
+## And a profile, which the picture may not be in
+
+A JPEG carries its ICC profile in **APP2**, split across segments because a
+segment holds 65533 bytes at most, and `jg-icc` puts it back together. What
+this gate adds is that it goes into the PDF: §8.6.5.5's `[ /ICCBased n 0 R
+]` in place of §8.6.4's device name, with `/N` read out of the profile and
+the stream holding the profile's own bytes.
+
+**A profile that does not fit the picture is not the picture's colour
+space.** `icc-big.jpg` is a one-component image carrying a three-component
+RGB profile — something the file happens to hold, not the colour its
+samples are in — and it goes in with `/DeviceGray`. Dropping that test is
+red at two.
+
+**And the expectation is read from the file, not asked of nome.** A walk
+over the markers in the harness concatenates the `ICC_PROFILE` pieces in
+sequence order and checks the size the profile claims against the size that
+arrived; the component count comes from §7.2.6's data colour space in the
+header. That is not fussiness: **a truncated profile and no profile at all
+are different answers, and `nome.icc` gives the same one for both.** A
+mutation that took only the first APP2 segment was GREEN while the gate
+asked nome whether the file had a profile — `ic-status` refused the half
+that arrived, so a file whose profile had been lost looked exactly like a
+file that never had one. Read independently it is red at three. (D605 said
+it in another module: *refused* and *matched nothing* are different
+answers.)
+
+**A profiled picture is not expected to match the raw decode**, which is
+the whole point of a profile: Ghostscript colour-manages through it and
+ImageMagick does not. So the exact claim is made twice instead — the same
+page written *without* the profile matches, and the profiled one does not,
+which together say the profile arrived and is doing something. The PNG half
+of this gate already worked that way; the JPEG half does now.
+
+And **four languages agree on those bytes**. `pi-colour-space` is one
+function because the colour space is one report: a JPEG and a page of
+samples are two streams naming the same key in the same two forms, and a
+profile named one way here and another way there would be two readings of
+§8.6.5.5 in one file. `bb check`'s probe writes both, which is the only
+place all four arms are asked.
 
 ## What the corpus did not have
 
