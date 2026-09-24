@@ -215,6 +215,10 @@ func RowListStyleType() int32 {
 	return props.PropListStyleType()
 }
 
+func RowGridTemplate() int32 {
+	return props.PropGridTemplate()
+}
+
 func ShNone() int32 {
 	return 0
 }
@@ -249,6 +253,10 @@ func ShFlex() int32 {
 
 func ShGridTemplate() int32 {
 	return 12
+}
+
+func ShGrid() int32 {
+	return 13
 }
 
 func ShAll() int32 {

@@ -40,6 +40,7 @@
                                    sh-pair sh-any sh-slash-box sh-slash-refs
                                    sh-grid-lines sh-all sh-reps sh-clist
                                    sh-clany sh-flex sh-grid-template
+                                   sh-grid row-grid-template
                                    slash-slot-of must-mask-of
                                    row-list-style row-list-style-image
                                    row-list-style-type
@@ -80,6 +81,8 @@
 (declarefn expand-reps)
 (declarefn expand-flex)
 (declarefn expand-grid-template)
+(declarefn expand-grid)
+(declarefn is-word)
 (declarefn comp-kind)
 (declarefn reps-shape)
 (declarefn expand-clist)
@@ -839,12 +842,21 @@
 ;; rather than a token pointing at somebody else's text. A rule stated is not
 ;; a rule enforced; the enforcement is a function at the boundary (D602).
 
-;; `none auto 0% 0 1`, one space between entries. The separators are not
-;; decoration: they keep each entry's span from running into the next if an
-;; offset is ever wrong, so a mistake reads as `0%` and not as `0% 0 1`.
+;; `none auto 0% 0 1 row column dense`, one space between entries. The
+;; separators are not decoration: they keep each entry's span from running
+;; into the next if an offset is ever wrong, so a mistake reads as `0%` and
+;; not as `0% 0 1`.
+;;
+;; IT GROWS WHEN A SHORTHAND NEEDS A WORD AND NOT BEFORE. `row`, `column` and
+;; `dense` arrived with `grid` (D619), which resets `grid-auto-flow` in every
+;; one of its branches -- and `row` is that property's INITIAL value, so this
+;; is the second shorthand after `flex` whose reset cannot be done by leaving
+;; a longhand unset. A word nothing asks for would be bytes in every sheet's
+;; blob for nobody.
 (defdata ^:pub syn-text
   :emitter kin.lang/flat-array
-  :data [110 111 110 101 32 97 117 116 111 32 48 37 32 48 32 49]
+  :data [110 111 110 101 32 97 117 116 111 32 48 37 32 48 32 49 32 114 111 119
+         32 99 111 108 117 109 110 32 100 101 110 115 101]
   :accessors {^I32 syn-text-len [^I32 ignored]
               ^I32 syn-byte-at [^I32 ignored ^I32 i]})
 
@@ -859,7 +871,10 @@
          0 5 4
          10 10 2
          9 13 1
-         9 15 1]
+         9 15 1
+         0 17 3
+         0 21 6
+         0 28 5]
   :accessors {^I32 syn-count [^I32 ignored]
               ^I32 syn-slot-at [^I32 ignored ^I32 k ^I32 field]})
 
@@ -868,6 +883,9 @@
 (defn ^:pub ^I32 syn-zero-pct [] (return 2))
 (defn ^:pub ^I32 syn-zero [] (return 3))
 (defn ^:pub ^I32 syn-one [] (return 4))
+(defn ^:pub ^I32 syn-row [] (return 5))
+(defn ^:pub ^I32 syn-column [] (return 6))
+(defn ^:pub ^I32 syn-dense [] (return 7))
 
 (defn ^:pub ^I32 syn-base [^Blob b]
   (comment "Where the lexicon starts in this blob, or -1 when the blob does")
@@ -1540,6 +1558,8 @@
                                 mprog mops mstack mctx got d prop n count)))
           (if (== shape (sh-slash-box))
             (return (expand-slash rules decls vals toks b d prop n count)))
+          (if (== shape (sh-grid))
+            (return (expand-grid rules decls vals toks b got d prop n count)))
           (if (== shape (sh-grid-template))
             (return (expand-grid-template rules decls vals toks b got d
                                           prop n count)))
@@ -1920,6 +1940,230 @@
                   (set k (- k 1))))
             (drop-decl rules decls d)
             (return head)))))))
+
+;; -------------------------------------------------------------------- grid
+;;
+;; THREE BRANCHES OVER SIX LONGHANDS, and every branch sets all six.
+;;
+;;     <'grid-template'>
+;;     <'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>?
+;;     [ auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>
+;;
+;; THE FIRST BRANCH IS DELEGATED AND NOT RESTATED. `grid-template` has three
+;; grammars of its own (D611) and copying them here would be the second place
+;; an ASCII drawing is parsed -- so this splices a `grid-template`
+;; declaration in and lets `sh-expand`'s walk expand it next, which is the
+;; mechanism `one-decl` already documents: a shorthand may name a shorthand,
+;; and the walk handles it without a second pass. What this branch adds is
+;; the three IMPLICIT longhands, which css-grid-2 §7.8 resets to their
+;; initial values -- and `grid-auto-flow: row` is an initial value the sheet
+;; need not contain, so it comes out of D608's lexicon exactly as `flex`'s
+;; defaults do.
+;;
+;; THE OTHER TWO ARE MIRRORS OF EACH OTHER. One axis is given explicitly and
+;; the other is auto-flowed: the explicit side takes the track list, the
+;; other explicit side is `none`, the flowed side takes the trailing track
+;; sizes or `auto`, the other implicit side is `auto`, and `grid-auto-flow`
+;; is the axis that FLOWS -- `column` when the ROWS were given, `row` when
+;; the columns were -- plus `dense` when the value said so.
+;;
+;; WHICH BRANCH IS DECIDED BY WHERE `auto-flow` IS, and by nothing else:
+;; before the solidus is the third branch, after it the second, and absent
+;; the first. `values/check-sheet` has already checked the declaration
+;; against the real grammar (D175), so no other shape arrives -- D555's
+;; argument, fourth use.
+(defn ^I32 is-word [^Cells vals ^Cells toks ^Blob b ^I32 p ^I32 c0 ^I32 n]
+  (comment "Is component `p` a single IDENT whose text is `n` bytes long")
+  (comment "and starts with byte `c0`? That is enough to tell `auto-flow`")
+  (comment "from `dense` from a track size, and it is enough BECAUSE the")
+  (comment "grammar has already been checked: the only idents this branch")
+  (comment "can see are those two.")
+  (let [^I32 at (value-start vals p)]
+    (if (!= (value-end vals p) (+ at 3))
+      (return 0))
+    (if (!= (cells-at toks at) (ct-ident))
+      (return 0))
+    (if (!= (cells-at toks (+ at 2)) n)
+      (return 0))
+    (if (!= (blob-u8 b (cells-at toks (+ at 1))) c0)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 expand-grid [^:mut ^Cells rules ^:mut ^Cells decls
+                        ^Cells vals ^:mut ^Cells toks ^Blob b
+                        ^:mut ^Cells got ^I32 d ^I32 prop ^I32 nk ^I32 n]
+  (comment "`grid`, expanded. Answers the first declaration spliced in, or")
+  (comment "-1 when the declaration was left alone.")
+  (comment "")
+  (comment "`got` HOLDS TWELVE CELLS, a token range per longhand in the")
+  (comment "shape's order -- rows, columns, areas, auto-rows, auto-columns,")
+  (comment "auto-flow. A range of (-1, -1) means the slot is not set here")
+  (comment "and the delegated `grid-template` will set it.")
+  (if (!= nk 6)
+    (return -1))
+  (let [^I32 base (syn-base b)]
+    (if (< base 0)
+      (return -1))
+    (cells-drop got 0)
+    (let [^:mut ^I32 z 0]
+      (while (< z 12)
+        (do (cells-push got -1)
+            (set z (+ z 1)))))
+    (let [^:mut ^I32 sl -1
+          ^:mut ^I32 af -1
+          ^:mut ^I32 dn -1
+          ^:mut ^I32 p 0]
+      (while (< p n)
+        (do (if (== (is-slash vals toks b p) 1)
+              (do (if (>= sl 0)
+                    (return -1))
+                  (set sl p)))
+            ;; `auto-flow` IS NINE BYTES AND `dense` IS FIVE, and both are
+            ;; one ident -- which `is-word` asks without a string compare
+            ;; for the reason the header gives.
+            (if (== (is-word vals toks b p 97 9) 1)
+              (do (if (>= af 0)
+                    (return -1))
+                  (set af p)))
+            (if (== (is-word vals toks b p 100 5) 1)
+              (do (if (>= dn 0)
+                    (return -1))
+                  (set dn p)))
+            (set p (+ p 1))))
+      ;; THE FIRST BRANCH: no `auto-flow` anywhere, so the whole value is a
+      ;; `grid-template` and the three implicit longhands take their
+      ;; initial values.
+      (if (< af 0)
+        (do (if (>= dn 0)
+              (return -1))
+            ;; `dname`, `dimp` AND `dhead` AND NOT `name`, `imp`, `head`,
+            ;; because the insert loop at the bottom of this function uses
+            ;; those three and C# refuses a name an enclosing scope
+            ;; defines even where Go and Rust allow it. D594, fourth time
+            ;; -- see the parking lot: every expander repeats this same
+            ;; four-line preamble, and each repetition is another chance
+            ;; to meet CS0136.
+            (let [^I32 dname (decl-at decls d (df-name))
+                  ^I32 dimp (decl-at decls d (df-important))
+                  ^I32 vs (decl-at decls d (df-value))
+                  ^I32 ve (decl-at decls d (df-value-end))
+                  ^:mut ^I32 dhead -1]
+              ;; BACKWARDS, and `grid-template` LAST so that `head` names
+              ;; it: the walk continues from the first declaration spliced
+              ;; in, and that one has to be the shorthand if it is to be
+              ;; expanded in turn.
+              (let [^I32 fs (cells-len toks)]
+                (syn-push toks base (syn-row))
+                (set dhead (insert-decl rules decls d dname fs (cells-len toks)
+                                        dimp (longhand-at prop 5))))
+              (let [^I32 cs (cells-len toks)]
+                (syn-push toks base (syn-auto))
+                (set dhead (insert-decl rules decls d dname cs (cells-len toks)
+                                        dimp (longhand-at prop 4))))
+              (let [^I32 rs (cells-len toks)]
+                (syn-push toks base (syn-auto))
+                (set dhead (insert-decl rules decls d dname rs (cells-len toks)
+                                        dimp (longhand-at prop 3))))
+              (set dhead (insert-decl rules decls d dname vs ve dimp
+                                      (row-grid-template)))
+              (drop-decl rules decls d)
+              (return dhead))))
+      ;; THE OTHER TWO NEED A SOLIDUS, and `auto-flow` on one side of it.
+      (if (< sl 0)
+        (return -1))
+      (if (<= sl 0)
+        (if (>= (+ sl 1) n)
+          (return -1)))
+      (let [^:mut ^I32 flowrow 0]
+        (if (< af sl)
+          (set flowrow 1))
+        ;; `flowrow` 1 IS THE THIRD BRANCH -- `auto-flow` before the
+        ;; solidus -- where the COLUMNS are explicit and the ROWS flow.
+        (if (== flowrow 1)
+          (do (if (>= (+ sl 1) n)
+                (return -1))
+              ;; columns explicit, rows none
+              (cells-set got 2 (value-start vals (+ sl 1)))
+              (cells-set got 3 (value-end vals (- n 1)))
+              (cells-set got 0 (cells-len toks))
+              (syn-push toks base (syn-none))
+              (cells-set got 1 (cells-len toks))
+              ;; the flowed axis is the rows: the head minus its keywords
+              (let [^:mut ^I32 hs -1
+                    ^:mut ^I32 he -1
+                    ^:mut ^I32 q 0]
+                (while (< q sl)
+                  (do (if (!= q af)
+                        (if (!= q dn)
+                          (do (if (< hs 0)
+                                (set hs (value-start vals q)))
+                              (set he (value-end vals q)))))
+                      (set q (+ q 1))))
+                (if (>= hs 0)
+                  (do (cells-set got 6 hs)
+                      (cells-set got 7 he))
+                  (do (cells-set got 6 (cells-len toks))
+                      (syn-push toks base (syn-auto))
+                      (cells-set got 7 (cells-len toks)))))
+              (cells-set got 8 (cells-len toks))
+              (syn-push toks base (syn-auto))
+              (cells-set got 9 (cells-len toks))
+              (cells-set got 10 (cells-len toks))
+              (syn-push toks base (syn-row))
+              (if (>= dn 0)
+                (syn-push toks base (syn-dense)))
+              (cells-set got 11 (cells-len toks)))
+          (do (if (<= sl 0)
+                (return -1))
+              ;; rows explicit, columns none
+              (cells-set got 0 (value-start vals 0))
+              (cells-set got 1 (value-end vals (- sl 1)))
+              (cells-set got 2 (cells-len toks))
+              (syn-push toks base (syn-none))
+              (cells-set got 3 (cells-len toks))
+              ;; the flowed axis is the columns: the tail minus its keywords
+              (let [^:mut ^I32 ts -1
+                    ^:mut ^I32 te -1
+                    ^:mut ^I32 w (+ sl 1)]
+                (while (< w n)
+                  (do (if (!= w af)
+                        (if (!= w dn)
+                          (do (if (< ts 0)
+                                (set ts (value-start vals w)))
+                              (set te (value-end vals w)))))
+                      (set w (+ w 1))))
+                (if (>= ts 0)
+                  (do (cells-set got 8 ts)
+                      (cells-set got 9 te))
+                  (do (cells-set got 8 (cells-len toks))
+                      (syn-push toks base (syn-auto))
+                      (cells-set got 9 (cells-len toks)))))
+              (cells-set got 6 (cells-len toks))
+              (syn-push toks base (syn-auto))
+              (cells-set got 7 (cells-len toks))
+              (cells-set got 10 (cells-len toks))
+              (syn-push toks base (syn-column))
+              (if (>= dn 0)
+                (syn-push toks base (syn-dense)))
+              (cells-set got 11 (cells-len toks))))
+        ;; AND THE AREAS ARE `none` IN BOTH: a form that does not draw the
+        ;; grid names no areas.
+        (cells-set got 4 (cells-len toks))
+        (syn-push toks base (syn-none))
+        (cells-set got 5 (cells-len toks)))
+      (let [^I32 name (decl-at decls d (df-name))
+            ^I32 imp (decl-at decls d (df-important))
+            ^:mut ^I32 k (- nk 1)
+            ^:mut ^I32 head -1]
+        (while (>= k 0)
+          (do (let [^I32 lh (longhand-at prop k)]
+                (set head (insert-decl rules decls d name
+                                       (cells-at got (* k 2))
+                                       (cells-at got (+ (* k 2) 1))
+                                       imp lh)))
+              (set k (- k 1))))
+        (drop-decl rules decls d)
+        (return head)))))
 
 (defn ^:pub ^I32 sh-expand [^:mut ^Cells rules ^:mut ^Cells decls
                             ^:mut ^Cells vals ^:mut ^Cells toks ^Blob b

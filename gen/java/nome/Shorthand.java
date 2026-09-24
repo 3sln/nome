@@ -717,13 +717,20 @@ public final class Shorthand {
         }
         return 0;
     }
-    public static final int[] SYN_TEXT = {110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49};
+    public static final int[] SYN_TEXT = {
+        110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
+        32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
+        101
+    };
     public static final int[] SYN_SLOTS = {
         0, 0, 4,
         0, 5, 4,
         10, 10, 2,
         9, 13, 1,
-        9, 15, 1
+        9, 15, 1,
+        0, 17, 3,
+        0, 21, 6,
+        0, 28, 5
     };
     public static int synNone() {
         return 0;
@@ -740,6 +747,15 @@ public final class Shorthand {
     public static int synOne() {
         return 4;
     }
+    public static int synRow() {
+        return 5;
+    }
+    public static int synColumn() {
+        return 6;
+    }
+    public static int synDense() {
+        return 7;
+    }
     public static int synBase(byte[] b) {
         // Where the lexicon starts in this blob, or -1 when the blob does
         // not end with it.
@@ -752,7 +768,7 @@ public final class Shorthand {
         // lexicon only to a blob that does not already end with it, so a
         // sheet rebuilt from a bundle -- whose bytes came back WITH the
         // lexicon -- does not grow a second copy each time it is read.
-        int n = 16;
+        int n = 33;
         int at = nome.Port.blobLen(b) - n;
         int i = 0;
         if (at < 0) {
@@ -1445,6 +1461,9 @@ public final class Shorthand {
         if (shape == Propname.shSlashBox()) {
             return expandSlash(rules, decls, vals, toks, b, d, prop, n, count);
         }
+        if (shape == Propname.shGrid()) {
+            return expandGrid(rules, decls, vals, toks, b, got, d, prop, n, count);
+        }
         if (shape == Propname.shGridTemplate()) {
             return expandGridTemplate(rules, decls, vals, toks, b, got, d, prop, n, count);
         }
@@ -1734,6 +1753,203 @@ public final class Shorthand {
                 nome.Port.cellsSet(got, 3, nome.Port.cellsLen(toks));
             }
         }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int k = nk - 1;
+        int head = -1;
+        while (k >= 0) {
+            int lh = Propname.longhandAt(prop, k);
+            head = Sheet.insertDecl(rules, decls, d, name, nome.Port.cellsAt(got, k * 2), nome.Port.cellsAt(got, (k * 2) + 1), imp, lh);
+            k -= 1;
+        }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
+    public static int isWord(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int p, int c0, int n) {
+        // Is component `p` a single IDENT whose text is `n` bytes long
+        // and starts with byte `c0`? That is enough to tell `auto-flow`
+        // from `dense` from a track size, and it is enough BECAUSE the
+        // grammar has already been checked: the only idents this branch
+        // can see are those two.
+        int at = Values.valueStart(vals, p);
+        if (Values.valueEnd(vals, p) != (at + 3)) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, at) != Csstokens.ctIdent()) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, at + 2) != n) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, nome.Port.cellsAt(toks, at + 1)) != c0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int expandGrid(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells got, int d, int prop, int nk, int n) {
+        // `grid`, expanded. Answers the first declaration spliced in, or
+        // -1 when the declaration was left alone.
+        // 
+        // `got` HOLDS TWELVE CELLS, a token range per longhand in the
+        // shape's order -- rows, columns, areas, auto-rows, auto-columns,
+        // auto-flow. A range of (-1, -1) means the slot is not set here
+        // and the delegated `grid-template` will set it.
+        if (nk != 6) {
+            return -1;
+        }
+        int base = synBase(b);
+        if (base < 0) {
+            return -1;
+        }
+        nome.Port.cellsDrop(got, 0);
+        int z = 0;
+        while (z < 12) {
+            nome.Port.cellsPush(got, -1);
+            z += 1;
+        }
+        int sl = -1;
+        int af = -1;
+        int dn = -1;
+        int p = 0;
+        while (p < n) {
+            if (isSlash(vals, toks, b, p) == 1) {
+                if (sl >= 0) {
+                    return -1;
+                }
+                sl = p;
+            }
+            if (isWord(vals, toks, b, p, 97, 9) == 1) {
+                if (af >= 0) {
+                    return -1;
+                }
+                af = p;
+            }
+            if (isWord(vals, toks, b, p, 100, 5) == 1) {
+                if (dn >= 0) {
+                    return -1;
+                }
+                dn = p;
+            }
+            p += 1;
+        }
+        if (af < 0) {
+            if (dn >= 0) {
+                return -1;
+            }
+            int dname = Sheet.declAt(decls, d, Sheet.dfName());
+            int dimp = Sheet.declAt(decls, d, Sheet.dfImportant());
+            int vs = Sheet.declAt(decls, d, Sheet.dfValue());
+            int ve = Sheet.declAt(decls, d, Sheet.dfValueEnd());
+            int dhead = -1;
+            int fs = nome.Port.cellsLen(toks);
+            synPush(toks, base, synRow());
+            dhead = Sheet.insertDecl(rules, decls, d, dname, fs, nome.Port.cellsLen(toks), dimp, Propname.longhandAt(prop, 5));
+            int cs = nome.Port.cellsLen(toks);
+            synPush(toks, base, synAuto());
+            dhead = Sheet.insertDecl(rules, decls, d, dname, cs, nome.Port.cellsLen(toks), dimp, Propname.longhandAt(prop, 4));
+            int rs = nome.Port.cellsLen(toks);
+            synPush(toks, base, synAuto());
+            dhead = Sheet.insertDecl(rules, decls, d, dname, rs, nome.Port.cellsLen(toks), dimp, Propname.longhandAt(prop, 3));
+            dhead = Sheet.insertDecl(rules, decls, d, dname, vs, ve, dimp, Propname.rowGridTemplate());
+            Sheet.dropDecl(rules, decls, d);
+            return dhead;
+        }
+        if (sl < 0) {
+            return -1;
+        }
+        if (sl <= 0) {
+            if ((sl + 1) >= n) {
+                return -1;
+            }
+        }
+        int flowrow = 0;
+        if (af < sl) {
+            flowrow = 1;
+        }
+        if (flowrow == 1) {
+            if ((sl + 1) >= n) {
+                return -1;
+            }
+            nome.Port.cellsSet(got, 2, Values.valueStart(vals, sl + 1));
+            nome.Port.cellsSet(got, 3, Values.valueEnd(vals, n - 1));
+            nome.Port.cellsSet(got, 0, nome.Port.cellsLen(toks));
+            synPush(toks, base, synNone());
+            nome.Port.cellsSet(got, 1, nome.Port.cellsLen(toks));
+            int hs = -1;
+            int he = -1;
+            int q = 0;
+            while (q < sl) {
+                if (q != af) {
+                    if (q != dn) {
+                        if (hs < 0) {
+                            hs = Values.valueStart(vals, q);
+                        }
+                        he = Values.valueEnd(vals, q);
+                    }
+                }
+                q += 1;
+            }
+            if (hs >= 0) {
+                nome.Port.cellsSet(got, 6, hs);
+                nome.Port.cellsSet(got, 7, he);
+            } else {
+                nome.Port.cellsSet(got, 6, nome.Port.cellsLen(toks));
+                synPush(toks, base, synAuto());
+                nome.Port.cellsSet(got, 7, nome.Port.cellsLen(toks));
+            }
+            nome.Port.cellsSet(got, 8, nome.Port.cellsLen(toks));
+            synPush(toks, base, synAuto());
+            nome.Port.cellsSet(got, 9, nome.Port.cellsLen(toks));
+            nome.Port.cellsSet(got, 10, nome.Port.cellsLen(toks));
+            synPush(toks, base, synRow());
+            if (dn >= 0) {
+                synPush(toks, base, synDense());
+            }
+            nome.Port.cellsSet(got, 11, nome.Port.cellsLen(toks));
+        } else {
+            if (sl <= 0) {
+                return -1;
+            }
+            nome.Port.cellsSet(got, 0, Values.valueStart(vals, 0));
+            nome.Port.cellsSet(got, 1, Values.valueEnd(vals, sl - 1));
+            nome.Port.cellsSet(got, 2, nome.Port.cellsLen(toks));
+            synPush(toks, base, synNone());
+            nome.Port.cellsSet(got, 3, nome.Port.cellsLen(toks));
+            int ts = -1;
+            int te = -1;
+            int w = sl + 1;
+            while (w < n) {
+                if (w != af) {
+                    if (w != dn) {
+                        if (ts < 0) {
+                            ts = Values.valueStart(vals, w);
+                        }
+                        te = Values.valueEnd(vals, w);
+                    }
+                }
+                w += 1;
+            }
+            if (ts >= 0) {
+                nome.Port.cellsSet(got, 8, ts);
+                nome.Port.cellsSet(got, 9, te);
+            } else {
+                nome.Port.cellsSet(got, 8, nome.Port.cellsLen(toks));
+                synPush(toks, base, synAuto());
+                nome.Port.cellsSet(got, 9, nome.Port.cellsLen(toks));
+            }
+            nome.Port.cellsSet(got, 6, nome.Port.cellsLen(toks));
+            synPush(toks, base, synAuto());
+            nome.Port.cellsSet(got, 7, nome.Port.cellsLen(toks));
+            nome.Port.cellsSet(got, 10, nome.Port.cellsLen(toks));
+            synPush(toks, base, synColumn());
+            if (dn >= 0) {
+                synPush(toks, base, synDense());
+            }
+            nome.Port.cellsSet(got, 11, nome.Port.cellsLen(toks));
+        }
+        nome.Port.cellsSet(got, 4, nome.Port.cellsLen(toks));
+        synPush(toks, base, synNone());
+        nome.Port.cellsSet(got, 5, nome.Port.cellsLen(toks));
         int name = Sheet.declAt(decls, d, Sheet.dfName());
         int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
         int k = nk - 1;

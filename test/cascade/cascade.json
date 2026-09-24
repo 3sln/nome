@@ -4136,6 +4136,182 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "grid: a grid-template delegates, and resets the implicit three",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid: 1fr auto / 20px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "1fr auto",
+    "grid-template-columns": "20px",
+    "grid-template-areas": "none",
+    "grid-auto-rows": "auto",
+    "grid-auto-columns": "auto",
+    "grid-auto-flow": "row"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid: none reaches all six through the delegation",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid: none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "none",
+    "grid-template-columns": "none",
+    "grid-template-areas": "none",
+    "grid-auto-rows": "auto",
+    "grid-auto-columns": "auto",
+    "grid-auto-flow": "row"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid: the drawing delegates too",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid: \"a a\" 1fr \"b c\" 2fr / auto 1fr }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "1fr 2fr",
+    "grid-template-columns": "auto 1fr",
+    "grid-template-areas": "\"a a\" \"b c\"",
+    "grid-auto-rows": "auto",
+    "grid-auto-columns": "auto",
+    "grid-auto-flow": "row"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid: rows explicit, columns auto-flowed",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid: 1fr 2fr / auto-flow 40px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "1fr 2fr",
+    "grid-template-columns": "none",
+    "grid-template-areas": "none",
+    "grid-auto-rows": "auto",
+    "grid-auto-columns": "40px",
+    "grid-auto-flow": "column"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid: and the flowed track list may be omitted",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid: 1fr / auto-flow }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "1fr",
+    "grid-template-columns": "none",
+    "grid-template-areas": "none",
+    "grid-auto-rows": "auto",
+    "grid-auto-columns": "auto",
+    "grid-auto-flow": "column"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid: columns explicit, rows auto-flowed",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid: auto-flow 40px / 1fr 2fr }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "none",
+    "grid-template-columns": "1fr 2fr",
+    "grid-template-areas": "none",
+    "grid-auto-rows": "40px",
+    "grid-auto-columns": "auto",
+    "grid-auto-flow": "row"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid: dense rides with the flow axis",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid: auto-flow dense 40px / 1fr }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "none",
+    "grid-template-columns": "1fr",
+    "grid-template-areas": "none",
+    "grid-auto-rows": "40px",
+    "grid-auto-columns": "auto",
+    "grid-auto-flow": "row dense"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "grid: and dense may come after the axis keyword the other way",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { grid: 1fr / auto-flow dense }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "grid-template-rows": "1fr",
+    "grid-template-columns": "none",
+    "grid-template-areas": "none",
+    "grid-auto-rows": "auto",
+    "grid-auto-columns": "auto",
+    "grid-auto-flow": "column dense"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

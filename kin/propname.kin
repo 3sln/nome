@@ -15,7 +15,8 @@
             [nome.port :refer [blob-u8 cells-at cells-push cells-len cells-set
                                cells-drop]]
             [nome.csstokens :refer [ct-ident name-cp name-next]]
-            [nome.props :refer [prop-byte prop-at prop-count initial-byte
+            [nome.props :refer [prop-grid-template
+                                prop-byte prop-at prop-count initial-byte
                                 longhand-row prop-color prop-list-style
                                 prop-list-style-image prop-animation
                                 prop-animation-delay
@@ -163,6 +164,13 @@
 (defn ^:pub ^I32 row-background-origin [] (return (prop-background-origin)))
 (defn ^:pub ^I32 row-list-style-type [] (return (prop-list-style-type)))
 
+;; `grid` DELEGATES ITS FIRST BRANCH rather than restating `grid-template`'s
+;; three grammars, so it needs to name that property as a row: it splices a
+;; `grid-template` declaration in and `sh-expand`'s own walk expands it next,
+;; which is the mechanism `one-decl` already documents -- "a shorthand may
+;; name a shorthand, and the walk handles it without a second pass". D619.
+(defn ^:pub ^I32 row-grid-template [] (return (prop-grid-template)))
+
 (defn ^:pub ^I32 sh-none [] (return 0))
 (defn ^:pub ^I32 sh-box [] (return 1))
 (defn ^:pub ^I32 sh-pair [] (return 2))
@@ -232,6 +240,20 @@
 ;; identifies the third by elimination and refuses the shape unless exactly
 ;; one is left over. See D611.
 (defn ^:pub ^I32 sh-grid-template [] (return 12))
+
+;; `<'grid-template'> | <'grid-template-rows'> / [ auto-flow && dense? ]
+;;  <'grid-auto-columns'>? | [ auto-flow && dense? ] <'grid-auto-rows'>? /
+;;  <'grid-template-columns'>` -- `grid`. Three branches over SIX longhands,
+;; and every branch sets all six: the explicit three through
+;; `grid-template`, and the implicit three -- `grid-auto-rows`,
+;; `grid-auto-columns` and `grid-auto-flow` -- which css-grid-2 §7.8 says
+;; are reset "to their initial values" by the branch that does not name them.
+;;
+;; mdn's LONGHAND LIST FOR IT NAMES TEN, four of which are gutters an older
+;; draft reset and this one does not. `properties.py` DERIVES the six from
+;; the grammar and refuses the shape unless the leftovers are exactly those
+;; four -- see D619, and D549 for the same disagreement in `background`.
+(defn ^:pub ^I32 sh-grid [] (return 13))
 
 ;; ONE VALUE TO EVERY LONGHAND, which is `marker`'s whole sentence in
 ;; css-markers: it sets `marker-start`, `marker-mid` and `marker-end` to

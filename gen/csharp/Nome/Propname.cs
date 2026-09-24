@@ -177,6 +177,9 @@ public static class Propname {
     public static int RowListStyleType() {
         return Props.PropListStyleType();
     }
+    public static int RowGridTemplate() {
+        return Props.PropGridTemplate();
+    }
     public static int ShNone() {
         return 0;
     }
@@ -203,6 +206,9 @@ public static class Propname {
     }
     public static int ShGridTemplate() {
         return 12;
+    }
+    public static int ShGrid() {
+        return 13;
     }
     public static int ShAll() {
         return 7;

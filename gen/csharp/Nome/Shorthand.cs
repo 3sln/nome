@@ -717,13 +717,20 @@ public static class Shorthand {
         }
         return 0;
     }
-    public static readonly int[] SynText = new int[] {110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49};
+    public static readonly int[] SynText = new int[] {
+        110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
+        32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
+        101
+    };
     public static readonly int[] SynSlots = new int[] {
         0, 0, 4,
         0, 5, 4,
         10, 10, 2,
         9, 13, 1,
-        9, 15, 1
+        9, 15, 1,
+        0, 17, 3,
+        0, 21, 6,
+        0, 28, 5
     };
     public static int SynNone() {
         return 0;
@@ -740,6 +747,15 @@ public static class Shorthand {
     public static int SynOne() {
         return 4;
     }
+    public static int SynRow() {
+        return 5;
+    }
+    public static int SynColumn() {
+        return 6;
+    }
+    public static int SynDense() {
+        return 7;
+    }
     public static int SynBase(byte[] b) {
         // Where the lexicon starts in this blob, or -1 when the blob does
         // not end with it.
@@ -752,7 +768,7 @@ public static class Shorthand {
         // lexicon only to a blob that does not already end with it, so a
         // sheet rebuilt from a bundle -- whose bytes came back WITH the
         // lexicon -- does not grow a second copy each time it is read.
-        int n = 16;
+        int n = 33;
         int at = nome.Port.BlobLen(b) - n;
         int i = 0;
         if (at < 0) {
@@ -1445,6 +1461,9 @@ public static class Shorthand {
         if (shape == Propname.ShSlashBox()) {
             return ExpandSlash(rules, decls, vals, toks, b, d, prop, n, count);
         }
+        if (shape == Propname.ShGrid()) {
+            return ExpandGrid(rules, decls, vals, toks, b, got, d, prop, n, count);
+        }
         if (shape == Propname.ShGridTemplate()) {
             return ExpandGridTemplate(rules, decls, vals, toks, b, got, d, prop, n, count);
         }
@@ -1734,6 +1753,203 @@ public static class Shorthand {
                 nome.Port.CellsSet(got, 3, nome.Port.CellsLen(toks));
             }
         }
+        int name = Sheet.DeclAt(decls, d, Sheet.DfName());
+        int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+        int k = nk - 1;
+        int head = -1;
+        while (k >= 0) {
+            int lh = Propname.LonghandAt(prop, k);
+            head = Sheet.InsertDecl(rules, decls, d, name, nome.Port.CellsAt(got, k * 2), nome.Port.CellsAt(got, (k * 2) + 1), imp, lh);
+            k -= 1;
+        }
+        Sheet.DropDecl(rules, decls, d);
+        return head;
+    }
+    internal static int IsWord(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int p, int c0, int n) {
+        // Is component `p` a single IDENT whose text is `n` bytes long
+        // and starts with byte `c0`? That is enough to tell `auto-flow`
+        // from `dense` from a track size, and it is enough BECAUSE the
+        // grammar has already been checked: the only idents this branch
+        // can see are those two.
+        int at = Values.ValueStart(vals, p);
+        if (Values.ValueEnd(vals, p) != (at + 3)) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(toks, at) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(toks, at + 2) != n) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, nome.Port.CellsAt(toks, at + 1)) != c0) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int ExpandGrid(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells got, int d, int prop, int nk, int n) {
+        // `grid`, expanded. Answers the first declaration spliced in, or
+        // -1 when the declaration was left alone.
+        // 
+        // `got` HOLDS TWELVE CELLS, a token range per longhand in the
+        // shape's order -- rows, columns, areas, auto-rows, auto-columns,
+        // auto-flow. A range of (-1, -1) means the slot is not set here
+        // and the delegated `grid-template` will set it.
+        if (nk != 6) {
+            return -1;
+        }
+        int @base = SynBase(b);
+        if (@base < 0) {
+            return -1;
+        }
+        nome.Port.CellsDrop(got, 0);
+        int z = 0;
+        while (z < 12) {
+            nome.Port.CellsPush(got, -1);
+            z += 1;
+        }
+        int sl = -1;
+        int af = -1;
+        int dn = -1;
+        int p = 0;
+        while (p < n) {
+            if (IsSlash(vals, toks, b, p) == 1) {
+                if (sl >= 0) {
+                    return -1;
+                }
+                sl = p;
+            }
+            if (IsWord(vals, toks, b, p, 97, 9) == 1) {
+                if (af >= 0) {
+                    return -1;
+                }
+                af = p;
+            }
+            if (IsWord(vals, toks, b, p, 100, 5) == 1) {
+                if (dn >= 0) {
+                    return -1;
+                }
+                dn = p;
+            }
+            p += 1;
+        }
+        if (af < 0) {
+            if (dn >= 0) {
+                return -1;
+            }
+            int dname = Sheet.DeclAt(decls, d, Sheet.DfName());
+            int dimp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+            int vs = Sheet.DeclAt(decls, d, Sheet.DfValue());
+            int ve = Sheet.DeclAt(decls, d, Sheet.DfValueEnd());
+            int dhead = -1;
+            int fs = nome.Port.CellsLen(toks);
+            SynPush(toks, @base, SynRow());
+            dhead = Sheet.InsertDecl(rules, decls, d, dname, fs, nome.Port.CellsLen(toks), dimp, Propname.LonghandAt(prop, 5));
+            int cs = nome.Port.CellsLen(toks);
+            SynPush(toks, @base, SynAuto());
+            dhead = Sheet.InsertDecl(rules, decls, d, dname, cs, nome.Port.CellsLen(toks), dimp, Propname.LonghandAt(prop, 4));
+            int rs = nome.Port.CellsLen(toks);
+            SynPush(toks, @base, SynAuto());
+            dhead = Sheet.InsertDecl(rules, decls, d, dname, rs, nome.Port.CellsLen(toks), dimp, Propname.LonghandAt(prop, 3));
+            dhead = Sheet.InsertDecl(rules, decls, d, dname, vs, ve, dimp, Propname.RowGridTemplate());
+            Sheet.DropDecl(rules, decls, d);
+            return dhead;
+        }
+        if (sl < 0) {
+            return -1;
+        }
+        if (sl <= 0) {
+            if ((sl + 1) >= n) {
+                return -1;
+            }
+        }
+        int flowrow = 0;
+        if (af < sl) {
+            flowrow = 1;
+        }
+        if (flowrow == 1) {
+            if ((sl + 1) >= n) {
+                return -1;
+            }
+            nome.Port.CellsSet(got, 2, Values.ValueStart(vals, sl + 1));
+            nome.Port.CellsSet(got, 3, Values.ValueEnd(vals, n - 1));
+            nome.Port.CellsSet(got, 0, nome.Port.CellsLen(toks));
+            SynPush(toks, @base, SynNone());
+            nome.Port.CellsSet(got, 1, nome.Port.CellsLen(toks));
+            int hs = -1;
+            int he = -1;
+            int q = 0;
+            while (q < sl) {
+                if (q != af) {
+                    if (q != dn) {
+                        if (hs < 0) {
+                            hs = Values.ValueStart(vals, q);
+                        }
+                        he = Values.ValueEnd(vals, q);
+                    }
+                }
+                q += 1;
+            }
+            if (hs >= 0) {
+                nome.Port.CellsSet(got, 6, hs);
+                nome.Port.CellsSet(got, 7, he);
+            } else {
+                nome.Port.CellsSet(got, 6, nome.Port.CellsLen(toks));
+                SynPush(toks, @base, SynAuto());
+                nome.Port.CellsSet(got, 7, nome.Port.CellsLen(toks));
+            }
+            nome.Port.CellsSet(got, 8, nome.Port.CellsLen(toks));
+            SynPush(toks, @base, SynAuto());
+            nome.Port.CellsSet(got, 9, nome.Port.CellsLen(toks));
+            nome.Port.CellsSet(got, 10, nome.Port.CellsLen(toks));
+            SynPush(toks, @base, SynRow());
+            if (dn >= 0) {
+                SynPush(toks, @base, SynDense());
+            }
+            nome.Port.CellsSet(got, 11, nome.Port.CellsLen(toks));
+        } else {
+            if (sl <= 0) {
+                return -1;
+            }
+            nome.Port.CellsSet(got, 0, Values.ValueStart(vals, 0));
+            nome.Port.CellsSet(got, 1, Values.ValueEnd(vals, sl - 1));
+            nome.Port.CellsSet(got, 2, nome.Port.CellsLen(toks));
+            SynPush(toks, @base, SynNone());
+            nome.Port.CellsSet(got, 3, nome.Port.CellsLen(toks));
+            int ts = -1;
+            int te = -1;
+            int w = sl + 1;
+            while (w < n) {
+                if (w != af) {
+                    if (w != dn) {
+                        if (ts < 0) {
+                            ts = Values.ValueStart(vals, w);
+                        }
+                        te = Values.ValueEnd(vals, w);
+                    }
+                }
+                w += 1;
+            }
+            if (ts >= 0) {
+                nome.Port.CellsSet(got, 8, ts);
+                nome.Port.CellsSet(got, 9, te);
+            } else {
+                nome.Port.CellsSet(got, 8, nome.Port.CellsLen(toks));
+                SynPush(toks, @base, SynAuto());
+                nome.Port.CellsSet(got, 9, nome.Port.CellsLen(toks));
+            }
+            nome.Port.CellsSet(got, 6, nome.Port.CellsLen(toks));
+            SynPush(toks, @base, SynAuto());
+            nome.Port.CellsSet(got, 7, nome.Port.CellsLen(toks));
+            nome.Port.CellsSet(got, 10, nome.Port.CellsLen(toks));
+            SynPush(toks, @base, SynColumn());
+            if (dn >= 0) {
+                SynPush(toks, @base, SynDense());
+            }
+            nome.Port.CellsSet(got, 11, nome.Port.CellsLen(toks));
+        }
+        nome.Port.CellsSet(got, 4, nome.Port.CellsLen(toks));
+        SynPush(toks, @base, SynNone());
+        nome.Port.CellsSet(got, 5, nome.Port.CellsLen(toks));
         int name = Sheet.DeclAt(decls, d, Sheet.DfName());
         int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
         int k = nk - 1;

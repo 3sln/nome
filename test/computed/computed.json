@@ -901,14 +901,14 @@
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
-     "css": "#c { grid: 100px / 200px }",
+     "css": "#c { mask: none no-repeat }",
      "origin": "author",
      "ctx": 0
     }
    ],
    "on": "c",
    "want": {
-    "grid-template-rows": "none"
+    "mask-repeat": "repeat"
    },
    "vw": 51200,
    "vh": 38400

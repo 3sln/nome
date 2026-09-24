@@ -177,6 +177,9 @@ public final class Propname {
     public static int rowListStyleType() {
         return Props.propListStyleType();
     }
+    public static int rowGridTemplate() {
+        return Props.propGridTemplate();
+    }
     public static int shNone() {
         return 0;
     }
@@ -203,6 +206,9 @@ public final class Propname {
     }
     public static int shGridTemplate() {
         return 12;
+    }
+    public static int shGrid() {
+        return 13;
     }
     public static int shAll() {
         return 7;

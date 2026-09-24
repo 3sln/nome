@@ -744,14 +744,21 @@ func copyTokens(toks *port.Cells, from int32, to int32) int32 {
 	return 0
 }
 
-var SynText [16]int32 = [16]int32{110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49}
+var SynText [33]int32 = [33]int32{
+	110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
+	32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
+	101,
+}
 
-var SynSlots [15]int32 = [15]int32{
+var SynSlots [24]int32 = [24]int32{
 	0, 0, 4,
 	0, 5, 4,
 	10, 10, 2,
 	9, 13, 1,
 	9, 15, 1,
+	0, 17, 3,
+	0, 21, 6,
+	0, 28, 5,
 }
 
 func SynNone() int32 {
@@ -774,6 +781,18 @@ func SynOne() int32 {
 	return 4
 }
 
+func SynRow() int32 {
+	return 5
+}
+
+func SynColumn() int32 {
+	return 6
+}
+
+func SynDense() int32 {
+	return 7
+}
+
 func SynBase(b []byte) int32 {
 	// Where the lexicon starts in this blob, or -1 when the blob does
 	// not end with it.
@@ -786,7 +805,7 @@ func SynBase(b []byte) int32 {
 	// lexicon only to a blob that does not already end with it, so a
 	// sheet rebuilt from a bundle -- whose bytes came back WITH the
 	// lexicon -- does not grow a second copy each time it is read.
-	var n int32 = 16
+	var n int32 = 33
 	var at int32 = port.BlobLen(b) - n
 	var i int32 = 0
 	if at < 0 {
@@ -1495,6 +1514,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	if shape == propname.ShSlashBox() {
 		return expandSlash(rules, decls, vals, toks, b, d, prop, n, count)
 	}
+	if shape == propname.ShGrid() {
+		return expandGrid(rules, decls, vals, toks, b, got, d, prop, n, count)
+	}
 	if shape == propname.ShGridTemplate() {
 		return expandGridTemplate(rules, decls, vals, toks, b, got, d, prop, n, count)
 	}
@@ -1787,6 +1809,205 @@ func expandGridTemplate(rules *port.Cells, decls *port.Cells, vals *port.Cells, 
 			port.CellsSet(got, 3, port.CellsLen(toks))
 		}
 	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var k int32 = nk - 1
+	var head int32 = -1
+	for k >= 0 {
+		var lh int32 = propname.LonghandAt(prop, k)
+		head = sheet.InsertDecl(rules, decls, d, name, port.CellsAt(got, k*2), port.CellsAt(got, (k*2)+1), imp, lh)
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
+func isWord(vals *port.Cells, toks *port.Cells, b []byte, p int32, c0 int32, n int32) int32 {
+	// Is component `p` a single IDENT whose text is `n` bytes long
+	// and starts with byte `c0`? That is enough to tell `auto-flow`
+	// from `dense` from a track size, and it is enough BECAUSE the
+	// grammar has already been checked: the only idents this branch
+	// can see are those two.
+	var at int32 = values.ValueStart(vals, p)
+	if values.ValueEnd(vals, p) != (at + 3) {
+		return 0
+	}
+	if port.CellsAt(toks, at) != csstokens.CtIdent() {
+		return 0
+	}
+	if port.CellsAt(toks, at+2) != n {
+		return 0
+	}
+	if port.BlobU8(b, port.CellsAt(toks, at+1)) != c0 {
+		return 0
+	}
+	return 1
+}
+
+func expandGrid(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
+	// `grid`, expanded. Answers the first declaration spliced in, or
+	// -1 when the declaration was left alone.
+	//
+	// `got` HOLDS TWELVE CELLS, a token range per longhand in the
+	// shape's order -- rows, columns, areas, auto-rows, auto-columns,
+	// auto-flow. A range of (-1, -1) means the slot is not set here
+	// and the delegated `grid-template` will set it.
+	if nk != 6 {
+		return -1
+	}
+	var base int32 = SynBase(b)
+	if base < 0 {
+		return -1
+	}
+	port.CellsDrop(got, 0)
+	var z int32 = 0
+	for z < 12 {
+		port.CellsPush(got, -1)
+		z += 1
+	}
+	var sl int32 = -1
+	var af int32 = -1
+	var dn int32 = -1
+	var p int32 = 0
+	for p < n {
+		if isSlash(vals, toks, b, p) == 1 {
+			if sl >= 0 {
+				return -1
+			}
+			sl = p
+		}
+		if isWord(vals, toks, b, p, 97, 9) == 1 {
+			if af >= 0 {
+				return -1
+			}
+			af = p
+		}
+		if isWord(vals, toks, b, p, 100, 5) == 1 {
+			if dn >= 0 {
+				return -1
+			}
+			dn = p
+		}
+		p += 1
+	}
+	if af < 0 {
+		if dn >= 0 {
+			return -1
+		}
+		var dname int32 = sheet.DeclAt(decls, d, sheet.DfName())
+		var dimp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+		var vs int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+		var ve int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
+		var dhead int32 = -1
+		var fs int32 = port.CellsLen(toks)
+		synPush(toks, base, SynRow())
+		dhead = sheet.InsertDecl(rules, decls, d, dname, fs, port.CellsLen(toks), dimp, propname.LonghandAt(prop, 5))
+		var cs int32 = port.CellsLen(toks)
+		synPush(toks, base, SynAuto())
+		dhead = sheet.InsertDecl(rules, decls, d, dname, cs, port.CellsLen(toks), dimp, propname.LonghandAt(prop, 4))
+		var rs int32 = port.CellsLen(toks)
+		synPush(toks, base, SynAuto())
+		dhead = sheet.InsertDecl(rules, decls, d, dname, rs, port.CellsLen(toks), dimp, propname.LonghandAt(prop, 3))
+		dhead = sheet.InsertDecl(rules, decls, d, dname, vs, ve, dimp, propname.RowGridTemplate())
+		sheet.DropDecl(rules, decls, d)
+		return dhead
+	}
+	if sl < 0 {
+		return -1
+	}
+	if sl <= 0 {
+		if (sl + 1) >= n {
+			return -1
+		}
+	}
+	var flowrow int32 = 0
+	if af < sl {
+		flowrow = 1
+	}
+	if flowrow == 1 {
+		if (sl + 1) >= n {
+			return -1
+		}
+		port.CellsSet(got, 2, values.ValueStart(vals, sl+1))
+		port.CellsSet(got, 3, values.ValueEnd(vals, n-1))
+		port.CellsSet(got, 0, port.CellsLen(toks))
+		synPush(toks, base, SynNone())
+		port.CellsSet(got, 1, port.CellsLen(toks))
+		var hs int32 = -1
+		var he int32 = -1
+		var q int32 = 0
+		for q < sl {
+			if q != af {
+				if q != dn {
+					if hs < 0 {
+						hs = values.ValueStart(vals, q)
+					}
+					he = values.ValueEnd(vals, q)
+				}
+			}
+			q += 1
+		}
+		if hs >= 0 {
+			port.CellsSet(got, 6, hs)
+			port.CellsSet(got, 7, he)
+		} else {
+			port.CellsSet(got, 6, port.CellsLen(toks))
+			synPush(toks, base, SynAuto())
+			port.CellsSet(got, 7, port.CellsLen(toks))
+		}
+		port.CellsSet(got, 8, port.CellsLen(toks))
+		synPush(toks, base, SynAuto())
+		port.CellsSet(got, 9, port.CellsLen(toks))
+		port.CellsSet(got, 10, port.CellsLen(toks))
+		synPush(toks, base, SynRow())
+		if dn >= 0 {
+			synPush(toks, base, SynDense())
+		}
+		port.CellsSet(got, 11, port.CellsLen(toks))
+	} else {
+		if sl <= 0 {
+			return -1
+		}
+		port.CellsSet(got, 0, values.ValueStart(vals, 0))
+		port.CellsSet(got, 1, values.ValueEnd(vals, sl-1))
+		port.CellsSet(got, 2, port.CellsLen(toks))
+		synPush(toks, base, SynNone())
+		port.CellsSet(got, 3, port.CellsLen(toks))
+		var ts int32 = -1
+		var te int32 = -1
+		var w int32 = sl + 1
+		for w < n {
+			if w != af {
+				if w != dn {
+					if ts < 0 {
+						ts = values.ValueStart(vals, w)
+					}
+					te = values.ValueEnd(vals, w)
+				}
+			}
+			w += 1
+		}
+		if ts >= 0 {
+			port.CellsSet(got, 8, ts)
+			port.CellsSet(got, 9, te)
+		} else {
+			port.CellsSet(got, 8, port.CellsLen(toks))
+			synPush(toks, base, SynAuto())
+			port.CellsSet(got, 9, port.CellsLen(toks))
+		}
+		port.CellsSet(got, 6, port.CellsLen(toks))
+		synPush(toks, base, SynAuto())
+		port.CellsSet(got, 7, port.CellsLen(toks))
+		port.CellsSet(got, 10, port.CellsLen(toks))
+		synPush(toks, base, SynColumn())
+		if dn >= 0 {
+			synPush(toks, base, SynDense())
+		}
+		port.CellsSet(got, 11, port.CellsLen(toks))
+	}
+	port.CellsSet(got, 4, port.CellsLen(toks))
+	synPush(toks, base, SynNone())
+	port.CellsSet(got, 5, port.CellsLen(toks))
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
 	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
 	var k int32 = nk - 1

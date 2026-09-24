@@ -176,6 +176,9 @@ pub fn row_background_origin() -> i32 {
 pub fn row_list_style_type() -> i32 {
     return prop_list_style_type();
 }
+pub fn row_grid_template() -> i32 {
+    return prop_grid_template();
+}
 pub fn sh_none() -> i32 {
     return 0;
 }
@@ -202,6 +205,9 @@ pub fn sh_flex() -> i32 {
 }
 pub fn sh_grid_template() -> i32 {
     return 12;
+}
+pub fn sh_grid() -> i32 {
+    return 13;
 }
 pub fn sh_all() -> i32 {
     return 7;
