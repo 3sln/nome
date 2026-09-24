@@ -43,16 +43,21 @@
             [nome.metrics :refer [units-per-em advance glyph-count
                                   bbox-x-min bbox-y-min bbox-x-max
                                   bbox-y-max hhea-ascender hhea-descender
-                                  cap-height italic-angle]]
+                                  cap-height italic-angle has-vertical
+                                  vhea-ascender advance-height
+                                  top-side-bearing num-v-metrics]]
+            [nome.outline :refer [og-y-max]]
             [nome.pdfwrite :refer [pw-int pw-name pw-ref pw-open pw-close pw-begin
                                    pw-dict-open pw-dict-close pw-array-open
                                    pw-array-close pw-space pw-line
                                    pw-stream pw-string]]
             [nome.pdfwords :refer
              [fw-write fw-key fw-name fw-type fw-font fw-subtype fw-type0 fw-base-font
-              fw-encoding fw-identity-h fw-descendant-fonts fw-to-unicode
+              fw-encoding fw-identity-h fw-identity-v fw-descendant-fonts
+              fw-to-unicode
               fw-cid-font-type2 fw-cid-system-info fw-registry fw-ordering
-              fw-supplement fw-font-descriptor fw-dw fw-w fw-cid-to-gid-map
+              fw-supplement fw-font-descriptor fw-dw fw-w fw-dw2 fw-w2
+              fw-cid-to-gid-map
               fw-identity fw-font-name fw-flags fw-font-bbox fw-italic-angle
               fw-ascent fw-descent fw-cap-height fw-stem-v fw-font-file2
               fw-length fw-length1 fw-filter fw-flate-decode fw-adobe fw-ucs
@@ -203,6 +208,111 @@
                   (while (== (pf-kept keep k) 1)
                     (do (pw-space out)
                         (pw-int out (pf-width b k))
+                        (set k (+ k 1))))
+                  (pw-space out)
+                  (pw-array-close out)
+                  (set g k)))
+            (set g (+ g 1)))))
+    (pw-space out)
+    (pw-array-close out))
+  (return 0))
+
+;; ------------------------------------------------- and the same sideways
+;;
+;; §9.7.4.3: `glyphs from a CIDFont may be shown in vertical writing mode.
+;; This is selected by the WMode entry in the associated CMap dictionary ...
+;; To be used in this way, the CIDFont shall define the vertical
+;; displacement for each glyph and the position vector that relates the
+;; horizontal and vertical writing origins.`
+;;
+;; TWO VECTORS AND ONLY THREE NUMBERS. The displacement's horizontal
+;; component `shall be 0` and is not written; what is left is w1y, the
+;; distance to the next glyph's origin, and v, from the horizontal origin to
+;; the vertical one. The `NOTE` says why w1y is negative: `vertical
+;; coordinates in a standard coordinate system increase from bottom to top`,
+;; so going DOWN the page is going down the axis.
+;;
+;; AND THE NUMBERS ARE THE FONT'S, WHICH IS WHY THIS NEEDS `nome.outline`.
+;; `vmtx` gives the advance and the TOP side bearing, and a bearing is a gap
+;; rather than a position -- the vertical origin is `yMax + tsb`, so the
+;; glyph's own bounding box has to be read. A font-wide value would be wrong
+;; for every glyph that is not as tall as whatever it was taken from.
+;;
+;; A FONT WITHOUT `vhea` AND `vmtx` IS REFUSED RATHER THAN SYNTHESISED.
+;; CSS Writing Modes 4 §4.3 allows a UA to synthesise vertical metrics and
+;; `nome.metrics` deliberately does not, because synthesis needs a rule and
+;; SPEC §7 wants that rule in one named place. Writing a vertical font out
+;; of zeroes would put it here instead, and in the worst form: a file that
+;; renders, with every glyph on top of the last.
+
+(defn ^:pub ^I32 pf-height [^Blob b ^I32 g]
+  (comment "w1y: the vertical displacement, downward and therefore")
+  (comment "negative. The magnitude is `vmtx`'s advance height.")
+  (return (- 0 (pf-em b (advance-height b g)))))
+
+(defn ^:pub ^I32 pf-origin-y [^Blob b ^I32 g]
+  (comment "vy: the vertical origin, which OpenType stores as a GAP above")
+  (comment "the glyph -- `yMax + tsb` -- and PDF wants as a distance from")
+  (comment "the horizontal origin.")
+  (return (pf-em b (+ (og-y-max b g) (top-side-bearing b g)))))
+
+(defn ^:pub ^I32 pf-origin-x [^Blob b ^I32 g]
+  (comment "vx, which §9.7.4.3 gives as `half the glyph width` where DW2")
+  (comment "leaves it implied. HALF OF THE NUMBER THIS FILE ALREADY SAYS")
+  (comment "THE WIDTH IS, so a reader that halves the `W` entry gets the")
+  (comment "same answer nome wrote rather than one rounded differently")
+  (comment "out of the font.")
+  (return (quot (pf-width b g) 2)))
+
+(defn ^:pub ^I32 pf-dw2 [^Blob b ^:mut ^Cells out]
+  (comment "§9.7.4.3's default pair, `the vertical component of the")
+  (comment "position vector v and the vertical component of the")
+  (comment "displacement vector w1`, for the glyphs `W2` does not name.")
+  (comment "")
+  (comment "THE FONT'S OWN NUMBERS AND NOT THE SPECIFICATION'S [880")
+  (comment "-1000]. The default vertical origin is `vhea`'s ascender --")
+  (comment "the one number in the font that is a vertical origin rather")
+  (comment "than a per-glyph correction to one -- and the default advance")
+  (comment "is the last of `vmtx`'s long metrics, which is the value")
+  (comment "every glyph past `numOfLongVerMetrics` already shares.")
+  (pw-array-open out)
+  (pw-space out)
+  (pw-int out (pf-em b (vhea-ascender b)))
+  (pw-space out)
+  (pw-int out (pf-height b (- (num-v-metrics b) 1)))
+  (pw-space out)
+  (pw-array-close out)
+  (return 0))
+
+(defn ^:pub ^I32 pf-heights [^Blob b ^Cells keep ^:mut ^Cells out]
+  (comment "§9.7.4.3's `W2` in its first form, `c [ w11y v1x v1y w12y v2x")
+  (comment "v2y ... ]` -- a starting CID and then THREES. The same run")
+  (comment "grouping `pf-widths` uses, for the same reason: a dropped")
+  (comment "glyph cannot be shown, so the groups are the runs of kept")
+  (comment "ones.")
+  (comment "")
+  (comment "EVERY KEPT GLYPH IS LISTED, even where its numbers are the")
+  (comment "defaults, which is what `W` does with `DW` beside it. A")
+  (comment "vertical origin is per-glyph in a way a width is not -- it")
+  (comment "depends on the glyph's own bounding box -- so the array that")
+  (comment "left out the agreeing ones would be shorter and no clearer.")
+  (pw-array-open out)
+  (let [^I32 n (cells-len keep)
+        ^:mut ^I32 g 0]
+    (while (< g n)
+      (do (if (== (pf-kept keep g) 1)
+            (do (pw-space out)
+                (pw-int out g)
+                (pw-space out)
+                (pw-array-open out)
+                (let [^:mut ^I32 k g]
+                  (while (== (pf-kept keep k) 1)
+                    (do (pw-space out)
+                        (pw-int out (pf-height b k))
+                        (pw-space out)
+                        (pw-int out (pf-origin-x b k))
+                        (pw-space out)
+                        (pw-int out (pf-origin-y b k))
                         (set k (+ k 1))))
                   (pw-space out)
                   (pw-array-close out)
@@ -369,7 +479,7 @@
     (pw-close out)
     (return n)))
 
-(defn ^I32 pf-cidfont [^Blob b ^Cells keep ^:mut ^Cells out
+(defn ^I32 pf-cidfont [^Blob b ^Cells keep ^I32 vertical ^:mut ^Cells out
                        ^:mut ^Cells xref ^Cells base ^I32 desc
                        ^:mut ^Cells tmp]
   (comment "Table 117's CIDFont dictionary. `CIDSystemInfo` is Adobe's")
@@ -413,6 +523,19 @@
     (fw-key out (fw-w))
     (pf-widths b keep out)
     (pw-space out)
+    (comment "AND THE VERTICAL PAIR ONLY FOR A VERTICAL FONT. §9.7.4.3")
+    (comment "says of both that they apply `only to CIDFonts used for")
+    (comment "vertical writing`, and which way a CIDFont is used is")
+    (comment "decided by the CMap above it -- so writing them beside an")
+    (comment "`Identity-H` encoding would be writing metrics for a")
+    (comment "direction this font is not set in.")
+    (if (== vertical 1)
+      (do (fw-key out (fw-dw2))
+          (pf-dw2 b out)
+          (pw-space out)
+          (fw-key out (fw-w2))
+          (pf-heights b keep out)
+          (pw-space out)))
     (fw-key out (fw-cid-to-gid-map))
     (fw-name out (fw-identity))
     (pw-space out)
@@ -421,7 +544,7 @@
     (return n)))
 
 (defn ^I32 pf-type0 [^:mut ^Cells out ^:mut ^Cells xref ^Cells base
-                     ^I32 cid ^I32 uni]
+                     ^I32 cid ^I32 uni ^I32 vertical]
   (let [^I32 n (pw-open out xref)]
     (pw-dict-open out)
     (pw-space out)
@@ -434,8 +557,14 @@
     (fw-key out (fw-base-font))
     (pw-name out base)
     (pw-space out)
+    (comment "§9.7.5: `a CMap shall specify the writing mode -- horizontal")
+    (comment "or vertical -- for any CIDFont with which the CMap is used`,")
+    (comment "which is why the direction is chosen HERE and the metrics")
+    (comment "for it are written one object down.")
     (fw-key out (fw-encoding))
-    (fw-name out (fw-identity-h))
+    (if (== vertical 1)
+      (fw-name out (fw-identity-v))
+      (fw-name out (fw-identity-h)))
     (pw-space out)
     (fw-key out (fw-descendant-fonts))
     (pw-array-open out)
@@ -453,6 +582,7 @@
 
 (defn ^:pub ^I32 pf-embed [^Blob b ^Cells sub ^I32 len1 ^I32 flate
                            ^Cells keep ^Cells name ^Cells uni
+                           ^I32 vertical
                            ^:mut ^Cells out ^:mut ^Cells xref
                            ^:mut ^Cells base ^:mut ^Cells tmp]
   (comment "All five objects, in the order a reader never needs and a")
@@ -466,13 +596,21 @@
   (comment "them. `uni` is the glyph-to-character pairs. `base` and `tmp`")
   (comment "are scratch, and they are two arenas rather than one because")
   (comment "the name is still needed while the CIDFont is being written.")
+  (comment "")
+  (comment "A VERTICAL FONT NEEDS VERTICAL METRICS AND IS REFUSED WITHOUT")
+  (comment "THEM. -1 rather than a file, because CSS Writing Modes 4 §4.3")
+  (comment "puts synthesis in the caller and a font written out of zeroes")
+  (comment "would draw every glyph on top of the last.")
+  (if (== vertical 1)
+    (if (== (has-vertical b) 0)
+      (return -1)))
   (pf-base-name sub name base)
   (let [^I32 file (pf-stream-object out xref sub len1 flate)]
     (let [^I32 desc (pf-descriptor b out xref base file)]
       (pf-cmap uni tmp)
       (let [^I32 text (pf-stream-object out xref tmp 0 0)]
-        (let [^I32 cid (pf-cidfont b keep out xref base desc tmp)]
-          (return (pf-type0 out xref base cid text)))))))
+        (let [^I32 cid (pf-cidfont b keep vertical out xref base desc tmp)]
+          (return (pf-type0 out xref base cid text vertical)))))))
 
 ;; ------------------------------------------------------------- the probe
 
@@ -515,7 +653,16 @@
     (cells-push uni 131134)
     (pw-begin out xref)
     (set acc (+ (* acc 31)
-                (+ (pf-embed b sub 64 0 keep name uni out xref base tmp) 1)))
+                (+ (pf-embed b sub 64 0 keep name uni 0 out xref base tmp)
+                   1)))
+    (comment "AND THE REFUSAL, which is the one new answer four languages")
+    (comment "can be asked for here: every font the driver carries is a")
+    (comment "horizontal one, so a vertical embed of it is -1 and the")
+    (comment "bytes are unchanged -- which is the half of §9.7.4.3 that")
+    (comment "does not need a font with `vhea` to state.")
+    (set acc (+ (* acc 31)
+                (+ (pf-embed b sub 64 0 keep name uni 1 out xref base tmp)
+                   1)))
     (let [^I32 m (cells-len out)
           ^:mut ^I32 k 0]
       (set acc (+ (* acc 31) m))

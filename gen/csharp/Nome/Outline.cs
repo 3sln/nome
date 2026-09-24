@@ -171,6 +171,37 @@ public static class Outline {
         }
         return 0;
     }
+    public static int OgYMax(byte[] b, int g) {
+        // `yMax` out of the glyph header -- the top of the glyph's own
+        // bounding box, which is not the font's and not any other
+        // glyph's. §5.3.1's header is five int16s and this is the last.
+        // 
+        // IT IS HERE AND NOT IN `nome.metrics` because it needs `loca`,
+        // and a second module that read `loca` would be a second module
+        // that could read it differently -- the format bit is in `head`
+        // and the entries are halved or not by it.
+        // 
+        // AND AN EMPTY GLYPH HAS NO HEADER AT ALL, so there is no box
+        // to answer: `space` is a width and nothing else. Zero, which
+        // is also what a glyph whose box reaches the baseline gives --
+        // and the two are the same answer because they are the same
+        // height.
+        if (OgReady(b) == 0) {
+            return 0;
+        }
+        if (OgEmpty(b, g) == 1) {
+            return 0;
+        }
+        int glyf = OgTable(b, OgTagGlyf(), 0);
+        int from = OgGlyphStart(b, g);
+        if (glyf < 0) {
+            return 0;
+        }
+        if (OgFits(b, (glyf + from) + 8, 2) == 0) {
+            return 0;
+        }
+        return nome.Port.BlobI16(b, (glyf + from) + 8);
+    }
     public static int OgContourCount(byte[] b, int g) {
         // `numberOfContours`, which is NEGATIVE for a composite: `if the
         // number of contours is greater than or equal to zero, this is a

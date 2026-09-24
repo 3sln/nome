@@ -112,7 +112,7 @@ All caught.
 # A font, as a PDF holds one
 
 ISO 32000-1 §9.6 to §9.10, now in the extract too. `kin/pdffont.kin`,
-`bb pdffont` — four fonts embedded, **177 of 177**, thirty-three mutations
+`bb pdffont` — four fonts embedded, **191 of 191**, thirty-nine mutations
 and none surviving.
 
 `nome.fontsubset` answers what to embed; this answers what to say about it.
@@ -178,6 +178,61 @@ numbers.
   and the length they had before — `Length1` is *the length in bytes of the
   clear-text font program*, which is the one of the two numbers it cannot
   work out for itself.
+
+## And the same font sideways
+
+§9.7.4.3: *glyphs from a CIDFont may be shown in vertical writing mode. This
+is selected by the WMode entry in the associated CMap dictionary … To be used
+in this way, the CIDFont shall define the vertical displacement for each
+glyph and the position vector that relates the horizontal and vertical
+writing origins.*
+
+**Two vectors and only three numbers.** The displacement's horizontal
+component *shall be 0* and is not written; what is left is `w1y`, the
+distance to the next glyph's origin, and `v`, from the horizontal origin to
+the vertical one. The spec's own `NOTE` says why `w1y` is negative: *vertical
+coordinates in a standard coordinate system increase from bottom to top*, so
+going down the page is going down the axis.
+
+**The direction is chosen by the encoding and the metrics follow it.** §9.7.5
+puts the writing mode in the CMap, so `/Identity-V` on the Type 0 font is
+what makes the CIDFont a vertical one — and `DW2` and `W2` are written only
+beside it, because §9.7.4.3 says both apply *only to CIDFonts used for
+vertical writing*.
+
+**The vertical origin is `yMax + tsb`, which is why this needs
+`nome.outline`.** `vmtx` stores a top side *bearing* — a gap above the glyph
+— and PDF wants a position. A font-wide value would be wrong for every glyph
+that is not as tall as whatever it was taken from, so the glyph's own
+bounding box has to be read, and reading `loca` a second time inside
+`nome.metrics` would be a second place the format bit in `head` could be got
+wrong.
+
+**And `vx` is half the width this same file already gave**, which
+§9.7.4.3 makes the implied default and `W2` has to repeat: a reader that
+halves the `W` entry gets the number nome wrote, rather than one rounded
+differently out of the font.
+
+**A font without `vhea` and `vmtx` is refused.** CSS Writing Modes 4 §4.3
+allows a UA to synthesise vertical metrics and `nome.metrics` deliberately
+does not, because synthesis needs a rule and SPEC §7 wants that rule in one
+named place. Writing a vertical font out of zeroes would put it here instead,
+and in the worst form: a file that renders, with every glyph on top of the
+last.
+
+Every number is recomputed from `vhea`, `vmtx` and `glyf` by readers in the
+harness that share no code with nome — and the corpus font's metrics are
+chosen so no two glyphs agree (advances 900 + 7i, bearings −13 − 3i), so a
+reader that returned the wrong field returns a number that belongs to nobody.
+
+**Then Ghostscript is asked where the ink went**, which is the claim a
+dictionary cannot make: that a reader *uses* the metrics. The same four
+glyphs at the same size, once through `Identity-H` and once through
+`Identity-V`, with `-sDEVICE=bbox` printing the box it drew into — so the two
+answers are compared without an image, a reference file or a tolerance. Set
+across they are wider than tall; set down, taller than wide, and at least as
+far down as the three advances between their four origins. A `W2` a reader
+ignored would stack them in one place and leave a box one glyph tall.
 
 ## Independent confirmation
 

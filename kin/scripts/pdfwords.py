@@ -29,6 +29,11 @@ WORDS = [
     ("base-font", "BaseFont"),
     ("encoding", "Encoding"),
     ("identity-h", "Identity-H"),
+    # And its vertical twin, whose CMap carries `WMode 1` -- §9.7.5:
+    # `a CMap shall specify the writing mode ... for any CIDFont with
+    # which the CMap is used`, so the encoding is where vertical
+    # writing is chosen and not the CIDFont.
+    ("identity-v", "Identity-V"),
     ("descendant-fonts", "DescendantFonts"),
     ("to-unicode", "ToUnicode"),
     ("cid-font-type2", "CIDFontType2"),
@@ -39,6 +44,10 @@ WORDS = [
     ("font-descriptor", "FontDescriptor"),
     ("dw", "DW"),
     ("w", "W"),
+    # §9.7.4.3's vertical pair, which `applies only to CIDFonts used
+    # for vertical writing`.
+    ("dw2", "DW2"),
+    ("w2", "W2"),
     ("cid-to-gid-map", "CIDToGIDMap"),
     ("identity", "Identity"),
     ("font-name", "FontName"),

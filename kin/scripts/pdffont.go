@@ -228,6 +228,118 @@ func refOf(v string) int {
 }
 
 // The W array, back to {cid: width}.
+// The vertical three, out of `vhea`, `vmtx` and `glyf` -- read here so the
+// numbers in the file are compared against the FONT and not against the
+// module that wrote them.
+func vAdvanceOf(d []byte, g int) int {
+	vhea, vmtx := tableOf(d, "vhea"), tableOf(d, "vmtx")
+	if vhea == nil || vmtx == nil {
+		return 0
+	}
+	num := u16(vhea, 34)
+	if num == 0 {
+		return 0
+	}
+	if g >= num {
+		g = num - 1
+	}
+	if 4*g+2 > len(vmtx) {
+		return 0
+	}
+	return u16(vmtx, 4*g)
+}
+
+// And the top side bearing, which the tail array does carry -- the same
+// two-array shape `hmtx` has.
+func tsbOf(d []byte, g int) int {
+	vhea, vmtx := tableOf(d, "vhea"), tableOf(d, "vmtx")
+	if vhea == nil || vmtx == nil {
+		return 0
+	}
+	num := u16(vhea, 34)
+	if num == 0 {
+		return 0
+	}
+	if g < num {
+		return i16(vmtx, 4*g+2)
+	}
+	return i16(vmtx, 4*num+2*(g-num))
+}
+
+// The top of the glyph's own box, out of `glyf` through `loca` -- and the
+// format bit is in `head`, which is the reason nome keeps this in
+// `nome.outline` beside the rest of `loca` rather than in `nome.metrics`.
+func yMaxOf(d []byte, g int) int {
+	head, loca, glyf := tableOf(d, "head"), tableOf(d, "loca"),
+		tableOf(d, "glyf")
+	if head == nil || loca == nil || glyf == nil {
+		return 0
+	}
+	long := u16(head, 50) == 1
+	at := func(i int) int {
+		if long {
+			if 4*i+4 > len(loca) {
+				return -1
+			}
+			return int(loca[4*i])<<24 | int(loca[4*i+1])<<16 |
+				int(loca[4*i+2])<<8 | int(loca[4*i+3])
+		}
+		if 2*i+2 > len(loca) {
+			return -1
+		}
+		return u16(loca, 2*i) * 2
+	}
+	from, to := at(g), at(g+1)
+	if from < 0 || to < 0 || to <= from || from+10 > len(glyf) {
+		return 0
+	}
+	return i16(glyf, from+8)
+}
+
+// §9.7.4.3's first form, `c [ w1y vx vy ... ]` in groups of THREE -- which
+// is the one difference from `W` and the one a reader that copied the width
+// parser would get wrong.
+func heightsOf(w string) (map[int][3]int, error) {
+	out := map[int][3]int{}
+	toks := strings.Fields(strings.NewReplacer("[", " [ ", "]", " ] ").
+		Replace(w))
+	if len(toks) < 2 || toks[0] != "[" || toks[len(toks)-1] != "]" {
+		return nil, fmt.Errorf("W2 is not an array: %q", w)
+	}
+	toks = toks[1 : len(toks)-1]
+	for len(toks) > 0 {
+		c, err := strconv.Atoi(toks[0])
+		if err != nil {
+			return nil, fmt.Errorf("W2: %q is not a CID", toks[0])
+		}
+		if len(toks) < 2 || toks[1] != "[" {
+			return nil, fmt.Errorf("W2: CID %d is not followed by a list", c)
+		}
+		toks = toks[2:]
+		var group []int
+		for len(toks) > 0 && toks[0] != "]" {
+			v, err := strconv.Atoi(toks[0])
+			if err != nil {
+				return nil, fmt.Errorf("W2: %q is not a number", toks[0])
+			}
+			group = append(group, v)
+			toks = toks[1:]
+		}
+		if len(toks) == 0 {
+			return nil, fmt.Errorf("W2: CID %d's list does not end", c)
+		}
+		toks = toks[1:]
+		if len(group)%3 != 0 {
+			return nil, fmt.Errorf("W2: CID %d has %d numbers, not a"+
+				" multiple of three", c, len(group))
+		}
+		for i := 0; i < len(group); i += 3 {
+			out[c+i/3] = [3]int{group[i], group[i+1], group[i+2]}
+		}
+	}
+	return out, nil
+}
+
 func widthsOf(w string) (map[int]int, error) {
 	out := map[int]int{}
 	toks := strings.Fields(strings.NewReplacer("[", " [ ", "]", " ] ").
@@ -327,6 +439,67 @@ type built struct {
 	top     int
 	uni     map[int][]rune
 	uniList []int32
+	// the font and the keep set, for the assertions that recompute a
+	// number out of the font rather than out of the file
+	src       []byte
+	keepCells *port.Cells
+}
+
+// A whole one-page PDF that SHOWS the four glyphs, which is the only thing
+// that can say a reader uses the metrics rather than merely accepting them.
+// The codes are the glyph ids themselves, two bytes each, because
+// `Identity-H` and `Identity-V` both map a code to the CID unchanged.
+func showPage(src []byte, vertical int32) []byte {
+	keep := port.NewCells()
+	fontsubset.SbKeepNone(src, keep)
+	for _, g := range []int32{36, 37, 38, 97} {
+		fontsubset.SbAsk(keep, g)
+	}
+	fontsubset.SbClose(keep, src)
+	sub, lo, dir := port.NewCells(), port.NewCells(), port.NewCells()
+	fontsubset.SbSubset(src, keep, sub, lo, dir)
+	pairs := port.NewCells()
+	for _, p := range [][2]int32{{36, 'A'}, {37, 'B'}, {38, 'C'},
+		{97, 0xE9}} {
+		port.CellsPush(pairs, p[0])
+		port.CellsPush(pairs, p[1])
+	}
+	out, xref := port.NewCells(), port.NewCells()
+	base, tmp := port.NewCells(), port.NewCells()
+	pdfwrite.PwBegin(out, xref)
+	top := pdffont.PfEmbed(src, sub, port.CellsLen(sub), 0, keep,
+		cellsOf([]byte("Nome-Show")), pairs, vertical, out, xref, base, tmp)
+	if top < 0 {
+		return nil
+	}
+	text := "BT /F1 24 Tf 60 700 Td <0024002500260061> Tj ET\n"
+	content := cellsOf([]byte(text))
+	cs := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Length %d >>\n", port.CellsLen(content)))
+	pdfwrite.PwStream(out, content)
+	pdfwrite.PwClose(out)
+	at := pdfwrite.PwObjects(xref) + 1
+	pages := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Pages /Kids [ %d 0 R ] /Count 1 >>",
+		at))
+	pdfwrite.PwClose(out)
+	pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox"+
+		" [ 0 0 300 760 ] /Resources << /Font << /F1 %d 0 R >> >>"+
+		" /Contents %d 0 R >>", pages, top, cs))
+	pdfwrite.PwClose(out)
+	cat := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R >>", pages))
+	pdfwrite.PwClose(out)
+	end := pdfwrite.PwXref(out, xref)
+	pdfwrite.PwTrailer(out, xref, cat, end)
+	return bytesOf(out)
+}
+
+func rawStr(out *port.Cells, s string) {
+	for _, v := range []byte(s) {
+		port.CellsPush(out, int32(v))
+	}
 }
 
 func main() {
@@ -352,8 +525,8 @@ func main() {
 	// them in the smallest PDF that is a PDF -- a catalog, a page tree and
 	// a page that names the font in its resources, so the file can be
 	// handed to something else.
-	embed := func(fontPath string, ask []int32, uni map[int][]rune,
-		flate bool) (*built, error) {
+	embedAt := func(fontPath string, ask []int32, uni map[int][]rune,
+		flate bool, vertical int32) (*built, error) {
 		src, err := os.ReadFile(filepath.Join(repo, fontPath))
 		if err != nil {
 			return nil, err
@@ -407,10 +580,15 @@ func main() {
 			flag = 1
 		}
 		top := pdffont.PfEmbed(src, body, len1, flag, keep, name, pairs,
-			out, xref, base, tmp)
+			vertical, out, xref, base, tmp)
 		return &built{file: bytesOf(out), sub: bytesOf(sub),
 			body: bytesOf(body), kept: kept, top: int(top), uni: uni,
-			uniList: uniList}, nil
+			uniList: uniList, src: src, keepCells: keep}, nil
+	}
+
+	embed := func(fontPath string, ask []int32, uni map[int][]rune,
+		flate bool) (*built, error) {
+		return embedAt(fontPath, ask, uni, flate, 0)
 	}
 
 	fonts := []struct {
@@ -769,6 +947,210 @@ func main() {
 		}
 	}
 
+	// ------------------------------------------- and the same sideways
+	//
+	// §9.7.4.3's vertical metrics, which apply `only to CIDFonts used
+	// for vertical writing` -- and which way a CIDFont is used is
+	// decided by the CMap, so the two claims are that the encoding says
+	// vertical and that the numbers beside it are the font's.
+	//
+	// EVERY NUMBER IS RECOMPUTED FROM `vhea`, `vmtx` AND `glyf` by the
+	// readers above, which share no code with nome. The vertical origin
+	// is the interesting one: `vmtx` stores a top side BEARING, a gap
+	// above the glyph, and PDF wants a position -- so `yMax + tsb`, and
+	// a font-wide value would be wrong for every glyph of a different
+	// height.
+	{
+		vb, err := embedAt("test/fonts/VerticalLatin.ttf",
+			[]int32{36, 37, 38, 97}, map[int][]rune{36: {'A'}, 37: {'B'},
+				38: {'C'}, 97: {0xE9}}, false, 1)
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		objs, err := objects(vb.file)
+		if err != nil {
+			note(fmt.Sprintf("the vertical font: %v", err))
+		} else {
+			pass++
+			top := objs[vb.top]
+			ok(entry(top.body, "Encoding") == "/Identity-V",
+				fmt.Sprintf("a vertical font is encoded %q",
+					entry(top.body, "Encoding")))
+			cid := objs[refOf(strings.Trim(entry(top.body,
+				"DescendantFonts"), "[] "))]
+			src := vb.src
+			upem := u16(tableOf(src, "head"), 18)
+			vhea := tableOf(src, "vhea")
+			// DW2 is the pair for the glyphs W2 does not name: the
+			// font's vertical ascender, and the advance every glyph
+			// past `numOfLongVerMetrics` already shares.
+			wantDw2 := fmt.Sprintf("[ %d %d ]",
+				scale(i16(vhea, 4), upem),
+				-scale(vAdvanceOf(src, u16(vhea, 34)-1), upem))
+			ok(entry(cid.body, "DW2") == wantDw2,
+				fmt.Sprintf("DW2 is %q and the font says %q",
+					entry(cid.body, "DW2"), wantDw2))
+
+			got, err := heightsOf(entry(cid.body, "W2"))
+			if err != nil {
+				note(fmt.Sprintf("the vertical font: %v", err))
+			} else {
+				pass++
+				wrong, missing := 0, 0
+				for _, g := range vb.kept {
+					want := [3]int{
+						-scale(vAdvanceOf(src, g), upem),
+						scale(advanceOf(src, g), upem) / 2,
+						scale(yMaxOf(src, g)+tsbOf(src, g), upem),
+					}
+					if v, there := got[g]; !there {
+						missing++
+					} else if v != want {
+						wrong++
+						if wrong == 1 {
+							note(fmt.Sprintf("glyph %d is %v and the font"+
+								" says %v", g, v, want))
+						}
+					}
+				}
+				ok(missing == 0,
+					fmt.Sprintf("%d of %d kept glyphs have no W2 entry",
+						missing, len(vb.kept)))
+				ok(wrong == 0,
+					fmt.Sprintf("%d of %d W2 entries are not the font's",
+						wrong, len(vb.kept)))
+				// AND THE POSITION VECTOR'S x IS HALF THE WIDTH THIS
+				// FILE ALREADY GAVE, which §9.7.4.3 makes the default
+				// and W2 has to repeat -- so the two numbers in the
+				// file agree with each other, not only with the font.
+				w, e := widthsOf(entry(cid.body, "W"))
+				if e == nil {
+					off := 0
+					for _, g := range vb.kept {
+						if got[g][1] != w[g]/2 {
+							off++
+						}
+					}
+					ok(off == 0,
+						fmt.Sprintf("%d position vectors are not half the"+
+							" width the same file gives", off))
+				}
+				// AND NO TWO GLYPHS AGREE, which is what makes the
+				// three columns distinguishable: the corpus font's
+				// advances are 900 + 7i and its bearings -13 - 3i, so
+				// a reader that returned the wrong field would return a
+				// number that belongs to nobody.
+				seen := map[[3]int]bool{}
+				dup := 0
+				for _, g := range vb.kept {
+					if seen[got[g]] {
+						dup++
+					}
+					seen[got[g]] = true
+				}
+				ok(dup == 0,
+					fmt.Sprintf("%d glyphs share a vertical triple", dup))
+			}
+		}
+	}
+
+	// AND GHOSTSCRIPT IS ASKED WHERE THE INK WENT, which is the claim a
+	// dictionary cannot make: that a reader USES the metrics. The same
+	// four glyphs at the same size, once through `Identity-H` and once
+	// through `Identity-V`, and `-sDEVICE=bbox` prints the box it drew
+	// into -- so the two answers can be compared without an image, a
+	// reference file or a tolerance.
+	//
+	// HORIZONTAL IS WIDER THAN TALL AND VERTICAL IS TALLER THAN WIDE.
+	// That is not a restatement of the numbers: a W2 array a reader
+	// ignored, or whose displacement had the wrong sign, would put the
+	// four glyphs in one place or off the top of the page, and either
+	// leaves a box that is not this shape.
+	if gsPath, err := exec.LookPath("gs"); err == nil {
+		work, err := os.MkdirTemp("", "nome-pdffont")
+		if err == nil {
+			defer os.RemoveAll(work)
+			box := func(name string, src []byte, vertical int32) (w, h int,
+				ok bool) {
+				file := showPage(src, vertical)
+				if file == nil {
+					return 0, 0, false
+				}
+				path := filepath.Join(work, name+".pdf")
+				os.WriteFile(path, file, 0644)
+				cmd := exec.Command(gsPath, "-q", "-dNOPAUSE", "-dBATCH",
+					"-sDEVICE=bbox", path)
+				var sb bytes.Buffer
+				cmd.Stderr = &sb
+				if cmd.Run() != nil {
+					note(fmt.Sprintf("gs will not render %s: %s", name,
+						sb.String()))
+					return 0, 0, false
+				}
+				for _, line := range strings.Split(sb.String(), "\n") {
+					if !strings.HasPrefix(line, "%%BoundingBox:") {
+						continue
+					}
+					var a, b, c, d int
+					fmt.Sscanf(line, "%%%%BoundingBox: %d %d %d %d",
+						&a, &b, &c, &d)
+					return c - a, d - b, true
+				}
+				note(fmt.Sprintf("gs printed no bounding box for %s: %s",
+					name, sb.String()))
+				return 0, 0, false
+			}
+			vsrc, err := os.ReadFile(filepath.Join(repo,
+				"test/fonts/VerticalLatin.ttf"))
+			if err != nil {
+				fmt.Printf("  FAIL %v\n", err)
+				os.Exit(1)
+			}
+			hw, hh, okh := box("horizontal", vsrc, 0)
+			vw, vh, okv := box("vertical", vsrc, 1)
+			if okh && okv {
+				pass++
+				ok(hw > hh,
+					fmt.Sprintf("four glyphs set across are %dx%d", hw, hh))
+				ok(vh > vw,
+					fmt.Sprintf("four glyphs set down are %dx%d", vw, vh))
+				// AND FAR ENOUGH DOWN TO BE FOUR GLYPHS. The run's
+				// height is at least the three advances between the
+				// four origins, which is a number out of `vmtx` at 24
+				// points -- a reader that ignored `W2` would stack
+				// them in one place and leave a box one glyph tall.
+				upem := u16(tableOf(vsrc, "head"), 18)
+				least := 0
+				for _, g := range []int{36, 37, 38} {
+					least += 24 * scale(vAdvanceOf(vsrc, g), upem) / 1000
+				}
+				ok(vh >= least,
+					fmt.Sprintf("set down, four glyphs reach %d points and"+
+						" three advances are %d", vh, least))
+			}
+		}
+	}
+
+	// AND A FONT WITHOUT VERTICAL METRICS IS REFUSED. CSS Writing Modes
+	// 4 §4.3 allows a UA to synthesise them and `nome.metrics` does not,
+	// so this is the one place the refusal can be stated: a file written
+	// out of zeroes would draw every glyph on top of the last.
+	{
+		hb, err := embedAt("test/fonts/SubsetLatin.ttf", []int32{36},
+			map[int][]rune{36: {'A'}}, false, 1)
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		ok(hb.top < 0,
+			fmt.Sprintf("a font with no vhea was embedded vertically as"+
+				" object %d", hb.top))
+		ok(!bytes.Contains(hb.file, []byte("/Identity-V")) &&
+			!bytes.Contains(hb.file, []byte("/DW2")),
+			"the refused vertical font left something in the file")
+	}
+
 	// AN ITALIC FONT LEANS. Every font in test/fonts is upright, so
 	// ItalicAngle was zero whatever this module did with it -- the same
 	// blindness the subsetter's transforms had. `post`'s italicAngle is
@@ -809,7 +1191,7 @@ func main() {
 			base, tmp := port.NewCells(), port.NewCells()
 			pdfwrite.PwBegin(out, xref)
 			top := pdffont.PfEmbed(d, sub, port.CellsLen(sub), 0, keep,
-				cellsOf([]byte("Slanted")), pairs, out, xref, base, tmp)
+				cellsOf([]byte("Slanted")), pairs, 0, out, xref, base, tmp)
 			objs, err := objects(bytesOf(out))
 			if err != nil {
 				note(fmt.Sprintf("the slanted font: %v", err))

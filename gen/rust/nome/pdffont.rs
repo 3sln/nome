@@ -3,6 +3,7 @@
 
 use crate::nome::lu::*;
 use crate::nome::metrics::*;
+use crate::nome::outline::*;
 use crate::nome::pdfwords::*;
 use crate::nome::pdfwrite::*;
 
@@ -151,6 +152,87 @@ pub fn pf_widths(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::p
             while pf_kept(keep, k) == 1 {
                 pw_space(out);
                 pw_int(out, pf_width(b, k));
+                k += 1;
+            }
+            pw_space(out);
+            pw_array_close(out);
+            g = k;
+        } else {
+            g += 1;
+        }
+    }
+    pw_space(out);
+    pw_array_close(out);
+    return 0;
+}
+pub fn pf_height(b: &[u8], g: i32) -> i32 {
+    // w1y: the vertical displacement, downward and therefore
+    // negative. The magnitude is `vmtx`'s advance height.
+    return 0 - pf_em(b, advance_height(b, g));
+}
+pub fn pf_origin_y(b: &[u8], g: i32) -> i32 {
+    // vy: the vertical origin, which OpenType stores as a GAP above
+    // the glyph -- `yMax + tsb` -- and PDF wants as a distance from
+    // the horizontal origin.
+    return pf_em(b, og_y_max(b, g) + top_side_bearing(b, g));
+}
+pub fn pf_origin_x(b: &[u8], g: i32) -> i32 {
+    // vx, which §9.7.4.3 gives as `half the glyph width` where DW2
+    // leaves it implied. HALF OF THE NUMBER THIS FILE ALREADY SAYS
+    // THE WIDTH IS, so a reader that halves the `W` entry gets the
+    // same answer nome wrote rather than one rounded differently
+    // out of the font.
+    return pf_width(b, g) / 2;
+}
+pub fn pf_dw2(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
+    // §9.7.4.3's default pair, `the vertical component of the
+    // position vector v and the vertical component of the
+    // displacement vector w1`, for the glyphs `W2` does not name.
+    // 
+    // THE FONT'S OWN NUMBERS AND NOT THE SPECIFICATION'S [880
+    // -1000]. The default vertical origin is `vhea`'s ascender --
+    // the one number in the font that is a vertical origin rather
+    // than a per-glyph correction to one -- and the default advance
+    // is the last of `vmtx`'s long metrics, which is the value
+    // every glyph past `numOfLongVerMetrics` already shares.
+    pw_array_open(out);
+    pw_space(out);
+    pw_int(out, pf_em(b, vhea_ascender(b)));
+    pw_space(out);
+    pw_int(out, pf_height(b, num_v_metrics(b) - 1));
+    pw_space(out);
+    pw_array_close(out);
+    return 0;
+}
+pub fn pf_heights(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // §9.7.4.3's `W2` in its first form, `c [ w11y v1x v1y w12y v2x
+    // v2y ... ]` -- a starting CID and then THREES. The same run
+    // grouping `pf-widths` uses, for the same reason: a dropped
+    // glyph cannot be shown, so the groups are the runs of kept
+    // ones.
+    // 
+    // EVERY KEPT GLYPH IS LISTED, even where its numbers are the
+    // defaults, which is what `W` does with `DW` beside it. A
+    // vertical origin is per-glyph in a way a width is not -- it
+    // depends on the glyph's own bounding box -- so the array that
+    // left out the agreeing ones would be shorter and no clearer.
+    pw_array_open(out);
+    let n: i32 = crate::port::cells_len(keep);
+    let mut g: i32 = 0;
+    while g < n {
+        if pf_kept(keep, g) == 1 {
+            pw_space(out);
+            pw_int(out, g);
+            pw_space(out);
+            pw_array_open(out);
+            let mut k: i32 = g;
+            while pf_kept(keep, k) == 1 {
+                pw_space(out);
+                pw_int(out, pf_height(b, k));
+                pw_space(out);
+                pw_int(out, pf_origin_x(b, k));
+                pw_space(out);
+                pw_int(out, pf_origin_y(b, k));
                 k += 1;
             }
             pw_space(out);
@@ -321,7 +403,7 @@ pub(crate) fn pf_descriptor(b: &[u8], mut out: &mut crate::port::Cells, mut xref
     pw_close(out);
     return n;
 }
-pub(crate) fn pf_cidfont(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, base: &mut crate::port::Cells, desc: i32, mut tmp: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pf_cidfont(b: &[u8], keep: &mut crate::port::Cells, vertical: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, base: &mut crate::port::Cells, desc: i32, mut tmp: &mut crate::port::Cells) -> i32 {
     // Table 117's CIDFont dictionary. `CIDSystemInfo` is Adobe's
     // Identity ordering because the CIDs are glyph ids and belong
     // to no character collection; `DW` is the default width a CID
@@ -363,6 +445,20 @@ pub(crate) fn pf_cidfont(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut 
     fw_key(out, fw_w());
     pf_widths(b, keep, out);
     pw_space(out);
+    // AND THE VERTICAL PAIR ONLY FOR A VERTICAL FONT. §9.7.4.3
+    // says of both that they apply `only to CIDFonts used for
+    // vertical writing`, and which way a CIDFont is used is
+    // decided by the CMap above it -- so writing them beside an
+    // `Identity-H` encoding would be writing metrics for a
+    // direction this font is not set in.
+    if vertical == 1 {
+        fw_key(out, fw_dw2());
+        pf_dw2(b, out);
+        pw_space(out);
+        fw_key(out, fw_w2());
+        pf_heights(b, keep, out);
+        pw_space(out);
+    }
     fw_key(out, fw_cid_to_gid_map());
     fw_name(out, fw_identity());
     pw_space(out);
@@ -370,7 +466,7 @@ pub(crate) fn pf_cidfont(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut 
     pw_close(out);
     return n;
 }
-pub(crate) fn pf_type0(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, base: &mut crate::port::Cells, cid: i32, uni: i32) -> i32 {
+pub(crate) fn pf_type0(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, base: &mut crate::port::Cells, cid: i32, uni: i32, vertical: i32) -> i32 {
     let n: i32 = pw_open(out, xref);
     pw_dict_open(out);
     pw_space(out);
@@ -383,8 +479,16 @@ pub(crate) fn pf_type0(mut out: &mut crate::port::Cells, mut xref: &mut crate::p
     fw_key(out, fw_base_font());
     pw_name(out, base);
     pw_space(out);
+    // §9.7.5: `a CMap shall specify the writing mode -- horizontal
+    // or vertical -- for any CIDFont with which the CMap is used`,
+    // which is why the direction is chosen HERE and the metrics
+    // for it are written one object down.
     fw_key(out, fw_encoding());
-    fw_name(out, fw_identity_h());
+    if vertical == 1 {
+        fw_name(out, fw_identity_v());
+    } else {
+        fw_name(out, fw_identity_h());
+    }
     pw_space(out);
     fw_key(out, fw_descendant_fonts());
     pw_array_open(out);
@@ -400,7 +504,7 @@ pub(crate) fn pf_type0(mut out: &mut crate::port::Cells, mut xref: &mut crate::p
     pw_close(out);
     return n;
 }
-pub fn pf_embed(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, keep: &mut crate::port::Cells, name: &mut crate::port::Cells, uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+pub fn pf_embed(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, keep: &mut crate::port::Cells, name: &mut crate::port::Cells, uni: &mut crate::port::Cells, vertical: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
     // All five objects, in the order a reader never needs and a
     // writer does: every object is written after the ones it refers
     // to, so a forward reference never has to be guessed and
@@ -412,13 +516,23 @@ pub fn pf_embed(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, k
     // them. `uni` is the glyph-to-character pairs. `base` and `tmp`
     // are scratch, and they are two arenas rather than one because
     // the name is still needed while the CIDFont is being written.
+    // 
+    // A VERTICAL FONT NEEDS VERTICAL METRICS AND IS REFUSED WITHOUT
+    // THEM. -1 rather than a file, because CSS Writing Modes 4 §4.3
+    // puts synthesis in the caller and a font written out of zeroes
+    // would draw every glyph on top of the last.
+    if vertical == 1 {
+        if has_vertical(b) == 0 {
+            return -1;
+        }
+    }
     pf_base_name(sub, name, base);
     let file: i32 = pf_stream_object(out, xref, sub, len1, flate);
     let desc: i32 = pf_descriptor(b, out, xref, base, file);
     pf_cmap(uni, tmp);
     let text: i32 = pf_stream_object(out, xref, tmp, 0, 0);
-    let cid: i32 = pf_cidfont(b, keep, out, xref, base, desc, tmp);
-    return pf_type0(out, xref, base, cid, text);
+    let cid: i32 = pf_cidfont(b, keep, vertical, out, xref, base, desc, tmp);
+    return pf_type0(out, xref, base, cid, text, vertical);
 }
 pub fn probe(b: &[u8], mut sub: &mut crate::port::Cells, mut keep: &mut crate::port::Cells, mut name: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: five objects for a font with a
@@ -459,7 +573,13 @@ pub fn probe(b: &[u8], mut sub: &mut crate::port::Cells, mut keep: &mut crate::p
     crate::port::cells_push(uni, 17);
     crate::port::cells_push(uni, 131134);
     pw_begin(out, xref);
-    acc = (acc * 31) + (pf_embed(b, sub, 64, 0, keep, name, uni, out, xref, base, tmp) + 1);
+    acc = (acc * 31) + (pf_embed(b, sub, 64, 0, keep, name, uni, 0, out, xref, base, tmp) + 1);
+    // AND THE REFUSAL, which is the one new answer four languages
+    // can be asked for here: every font the driver carries is a
+    // horizontal one, so a vertical embed of it is -1 and the
+    // bytes are unchanged -- which is the half of §9.7.4.3 that
+    // does not need a font with `vhea` to state.
+    acc = (acc * 31) + (pf_embed(b, sub, 64, 0, keep, name, uni, 1, out, xref, base, tmp) + 1);
     let m: i32 = crate::port::cells_len(out);
     let mut k: i32 = 0;
     acc = (acc * 31) + m;

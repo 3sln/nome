@@ -163,6 +163,87 @@ public final class Pdffont {
         Pdfwrite.pwArrayClose(out);
         return 0;
     }
+    public static int pfHeight(byte[] b, int g) {
+        // w1y: the vertical displacement, downward and therefore
+        // negative. The magnitude is `vmtx`'s advance height.
+        return 0 - pfEm(b, Metrics.advanceHeight(b, g));
+    }
+    public static int pfOriginY(byte[] b, int g) {
+        // vy: the vertical origin, which OpenType stores as a GAP above
+        // the glyph -- `yMax + tsb` -- and PDF wants as a distance from
+        // the horizontal origin.
+        return pfEm(b, Outline.ogYMax(b, g) + Metrics.topSideBearing(b, g));
+    }
+    public static int pfOriginX(byte[] b, int g) {
+        // vx, which §9.7.4.3 gives as `half the glyph width` where DW2
+        // leaves it implied. HALF OF THE NUMBER THIS FILE ALREADY SAYS
+        // THE WIDTH IS, so a reader that halves the `W` entry gets the
+        // same answer nome wrote rather than one rounded differently
+        // out of the font.
+        return pfWidth(b, g) / 2;
+    }
+    public static int pfDw2(byte[] b, nome.Port.Cells out) {
+        // §9.7.4.3's default pair, `the vertical component of the
+        // position vector v and the vertical component of the
+        // displacement vector w1`, for the glyphs `W2` does not name.
+        // 
+        // THE FONT'S OWN NUMBERS AND NOT THE SPECIFICATION'S [880
+        // -1000]. The default vertical origin is `vhea`'s ascender --
+        // the one number in the font that is a vertical origin rather
+        // than a per-glyph correction to one -- and the default advance
+        // is the last of `vmtx`'s long metrics, which is the value
+        // every glyph past `numOfLongVerMetrics` already shares.
+        Pdfwrite.pwArrayOpen(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, pfEm(b, Metrics.vheaAscender(b)));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, pfHeight(b, Metrics.numVMetrics(b) - 1));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwArrayClose(out);
+        return 0;
+    }
+    public static int pfHeights(byte[] b, nome.Port.Cells keep, nome.Port.Cells out) {
+        // §9.7.4.3's `W2` in its first form, `c [ w11y v1x v1y w12y v2x
+        // v2y ... ]` -- a starting CID and then THREES. The same run
+        // grouping `pf-widths` uses, for the same reason: a dropped
+        // glyph cannot be shown, so the groups are the runs of kept
+        // ones.
+        // 
+        // EVERY KEPT GLYPH IS LISTED, even where its numbers are the
+        // defaults, which is what `W` does with `DW` beside it. A
+        // vertical origin is per-glyph in a way a width is not -- it
+        // depends on the glyph's own bounding box -- so the array that
+        // left out the agreeing ones would be shorter and no clearer.
+        Pdfwrite.pwArrayOpen(out);
+        int n = nome.Port.cellsLen(keep);
+        int g = 0;
+        while (g < n) {
+            if (pfKept(keep, g) == 1) {
+                Pdfwrite.pwSpace(out);
+                Pdfwrite.pwInt(out, g);
+                Pdfwrite.pwSpace(out);
+                Pdfwrite.pwArrayOpen(out);
+                int k = g;
+                while (pfKept(keep, k) == 1) {
+                    Pdfwrite.pwSpace(out);
+                    Pdfwrite.pwInt(out, pfHeight(b, k));
+                    Pdfwrite.pwSpace(out);
+                    Pdfwrite.pwInt(out, pfOriginX(b, k));
+                    Pdfwrite.pwSpace(out);
+                    Pdfwrite.pwInt(out, pfOriginY(b, k));
+                    k += 1;
+                }
+                Pdfwrite.pwSpace(out);
+                Pdfwrite.pwArrayClose(out);
+                g = k;
+            } else {
+                g += 1;
+            }
+        }
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwArrayClose(out);
+        return 0;
+    }
     public static int pfHexDigit(int v) {
         // UPPERCASE, because §7.3.4.3 allows either and one file cannot
         // have both: `white-space characters ... shall be ignored` and
@@ -320,7 +401,7 @@ public final class Pdffont {
         Pdfwrite.pwClose(out);
         return n;
     }
-    public static int pfCidfont(byte[] b, nome.Port.Cells keep, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, int desc, nome.Port.Cells tmp) {
+    public static int pfCidfont(byte[] b, nome.Port.Cells keep, int vertical, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, int desc, nome.Port.Cells tmp) {
         // Table 117's CIDFont dictionary. `CIDSystemInfo` is Adobe's
         // Identity ordering because the CIDs are glyph ids and belong
         // to no character collection; `DW` is the default width a CID
@@ -362,6 +443,20 @@ public final class Pdffont {
         Pdfwords.fwKey(out, Pdfwords.fwW());
         pfWidths(b, keep, out);
         Pdfwrite.pwSpace(out);
+        // AND THE VERTICAL PAIR ONLY FOR A VERTICAL FONT. §9.7.4.3
+        // says of both that they apply `only to CIDFonts used for
+        // vertical writing`, and which way a CIDFont is used is
+        // decided by the CMap above it -- so writing them beside an
+        // `Identity-H` encoding would be writing metrics for a
+        // direction this font is not set in.
+        if (vertical == 1) {
+            Pdfwords.fwKey(out, Pdfwords.fwDw2());
+            pfDw2(b, out);
+            Pdfwrite.pwSpace(out);
+            Pdfwords.fwKey(out, Pdfwords.fwW2());
+            pfHeights(b, keep, out);
+            Pdfwrite.pwSpace(out);
+        }
         Pdfwords.fwKey(out, Pdfwords.fwCidToGidMap());
         Pdfwords.fwName(out, Pdfwords.fwIdentity());
         Pdfwrite.pwSpace(out);
@@ -369,7 +464,7 @@ public final class Pdffont {
         Pdfwrite.pwClose(out);
         return n;
     }
-    public static int pfType0(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, int cid, int uni) {
+    public static int pfType0(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, int cid, int uni, int vertical) {
         int n = Pdfwrite.pwOpen(out, xref);
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
@@ -382,8 +477,16 @@ public final class Pdffont {
         Pdfwords.fwKey(out, Pdfwords.fwBaseFont());
         Pdfwrite.pwName(out, base);
         Pdfwrite.pwSpace(out);
+        // §9.7.5: `a CMap shall specify the writing mode -- horizontal
+        // or vertical -- for any CIDFont with which the CMap is used`,
+        // which is why the direction is chosen HERE and the metrics
+        // for it are written one object down.
         Pdfwords.fwKey(out, Pdfwords.fwEncoding());
-        Pdfwords.fwName(out, Pdfwords.fwIdentityH());
+        if (vertical == 1) {
+            Pdfwords.fwName(out, Pdfwords.fwIdentityV());
+        } else {
+            Pdfwords.fwName(out, Pdfwords.fwIdentityH());
+        }
         Pdfwrite.pwSpace(out);
         Pdfwords.fwKey(out, Pdfwords.fwDescendantFonts());
         Pdfwrite.pwArrayOpen(out);
@@ -399,7 +502,7 @@ public final class Pdffont {
         Pdfwrite.pwClose(out);
         return n;
     }
-    public static int pfEmbed(byte[] b, nome.Port.Cells sub, int len1, int flate, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp) {
+    public static int pfEmbed(byte[] b, nome.Port.Cells sub, int len1, int flate, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, int vertical, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp) {
         // All five objects, in the order a reader never needs and a
         // writer does: every object is written after the ones it refers
         // to, so a forward reference never has to be guessed and
@@ -411,13 +514,23 @@ public final class Pdffont {
         // them. `uni` is the glyph-to-character pairs. `base` and `tmp`
         // are scratch, and they are two arenas rather than one because
         // the name is still needed while the CIDFont is being written.
+        // 
+        // A VERTICAL FONT NEEDS VERTICAL METRICS AND IS REFUSED WITHOUT
+        // THEM. -1 rather than a file, because CSS Writing Modes 4 §4.3
+        // puts synthesis in the caller and a font written out of zeroes
+        // would draw every glyph on top of the last.
+        if (vertical == 1) {
+            if (Metrics.hasVertical(b) == 0) {
+                return -1;
+            }
+        }
         pfBaseName(sub, name, base);
         int file = pfStreamObject(out, xref, sub, len1, flate);
         int desc = pfDescriptor(b, out, xref, base, file);
         pfCmap(uni, tmp);
         int text = pfStreamObject(out, xref, tmp, 0, 0);
-        int cid = pfCidfont(b, keep, out, xref, base, desc, tmp);
-        return pfType0(out, xref, base, cid, text);
+        int cid = pfCidfont(b, keep, vertical, out, xref, base, desc, tmp);
+        return pfType0(out, xref, base, cid, text, vertical);
     }
     public static int probe(byte[] b, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp) {
         // Through the identity gate: five objects for a font with a
@@ -458,7 +571,13 @@ public final class Pdffont {
         nome.Port.cellsPush(uni, 17);
         nome.Port.cellsPush(uni, 131134);
         Pdfwrite.pwBegin(out, xref);
-        acc = (acc * 31) + (pfEmbed(b, sub, 64, 0, keep, name, uni, out, xref, base, tmp) + 1);
+        acc = (acc * 31) + (pfEmbed(b, sub, 64, 0, keep, name, uni, 0, out, xref, base, tmp) + 1);
+        // AND THE REFUSAL, which is the one new answer four languages
+        // can be asked for here: every font the driver carries is a
+        // horizontal one, so a vertical embed of it is -1 and the
+        // bytes are unchanged -- which is the half of §9.7.4.3 that
+        // does not need a font with `vhea` to state.
+        acc = (acc * 31) + (pfEmbed(b, sub, 64, 0, keep, name, uni, 1, out, xref, base, tmp) + 1);
         int m = nome.Port.cellsLen(out);
         int k = 0;
         acc = (acc * 31) + m;
