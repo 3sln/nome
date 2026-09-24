@@ -58,8 +58,6 @@
 
 
 
-  sizing {:doc "Does nome resolve an inline size the way CSS 2.1 10.3.3 says?"
-          :task (apply shell "kin/scripts/sizing" (concat *command-line-args* ["" ""]))}
 
   blocklayout {:doc "Does nome lay a block box out the way 8.3.1 and 10.6.3 say?"
                :task (apply shell "kin/scripts/blocklayout" (concat *command-line-args* ["" ""]))}

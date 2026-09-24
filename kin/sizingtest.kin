@@ -1,0 +1,341 @@
+;; Does nome resolve a block-level box's inline size the way CSS 2.1 §10.3.3
+;; says?
+;;
+;; §10.3.3 is ONE EQUALITY and five rules in a stated ORDER, and the order is
+;; the whole difficulty: the rules overlap, and applying them in another order
+;; gives different answers for cases that occur constantly. So these laws are:
+;;
+;;   * THE EQUALITY, over every combination of the inputs. It is what §10.3.3
+;;     opens with and every rule is a way of satisfying it, so it holds for
+;;     every input that is not over-constrained -- and for the over-constrained
+;;     ones it holds too, because the ignored margin is RECOMPUTED to make it
+;;     hold. That makes it a property over the whole input space and not a case.
+;;   * EACH RULE'S OWN CASE, named, with the inputs the spec's prose describes.
+;;   * THE ORDERINGS THAT MATTER. Rule one protects rule five; rule four
+;;     precedes rule five. Both are checked with the case that tells the two
+;;     orders apart, and each states the value the WRONG order would give --
+;;     so dropping a rule fails rather than passing differently.
+(ns nome.sizingtest
+  (:require [nome.lang :refer [I32]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that
+                               assert-that-at]]
+            [nome.sizing :refer [sz-auto sz-is-auto sz-size sz-margin-start
+                                 sz-margin-end sz-inline sz-outer]]
+            [nome.lu :refer [lu-limit]]
+            [nome.wm :refer [wm-ltr wm-rtl]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot or]]))
+
+;; The three answers, each read out of ONE resolution.
+(defn ^I32 size [^I32 avail ^I32 ms ^I32 me ^I32 es ^I32 ee ^I32 sz ^I32 dir]
+  (return (sz-inline avail ms me es ee sz dir (sz-size))))
+
+(defn ^I32 m-start [^I32 avail ^I32 ms ^I32 me ^I32 es ^I32 ee ^I32 sz
+                    ^I32 dir]
+  (return (sz-inline avail ms me es ee sz dir (sz-margin-start))))
+
+(defn ^I32 m-end [^I32 avail ^I32 ms ^I32 me ^I32 es ^I32 ee ^I32 sz ^I32 dir]
+  (return (sz-inline avail ms me es ee sz dir (sz-margin-end))))
+
+;; SIX VALUES, spanning `auto`, zero, a small length, a NEGATIVE one, a length
+;; that fits and one that does not.
+(defn ^I32 value-count [] (return 6))
+
+(defn ^I32 value-at [^I32 i]
+  (if (== i 0) (return (sz-auto)))
+  (if (== i 1) (return 0))
+  (if (== i 2) (return 640))
+  (if (== i 3) (return -320))
+  (if (== i 4) (return 6400))
+  (return 25600))
+
+(defn ^I32 dir-at [^I32 i]
+  (if (== i 0) (return (wm-ltr)))
+  (return (wm-rtl)))
+
+;; ------------------------------------------------- `auto` is not a length
+
+(deftest test-auto-is-not-a-length
+  (assert-that (or (< (sz-auto) (- 0 (lu-limit))) (> (sz-auto) (lu-limit)))
+               "auto is outside every length's range")
+  (assert-eq (sz-is-auto 0) 0 "zero is not auto")
+  (assert-eq (sz-is-auto -640) 0 "a negative margin is not auto")
+  (assert-eq (sz-is-auto (lu-limit)) 0 "the limit is not auto")
+  (assert-eq (sz-is-auto (sz-auto)) 1 "only auto is"))
+
+;; ------------------------------------------------- the equality
+;;
+;; §10.3.3's opening sentence, over 3,456 inputs. Every rule is a way of
+;; satisfying it, so it must hold for every one -- INCLUDING the
+;; over-constrained, where the ignored margin is recomputed to make it hold.
+(deftest test-the-equality-holds-over-the-whole-input-space
+  (let [^:mut ^I32 a 0]
+    (while (< a (value-count))
+      (let [^:mut ^I32 b 0]
+        (while (< b (value-count))
+          (let [^:mut ^I32 c 0]
+            (while (< c (value-count))
+              (let [^:mut ^I32 e 0]
+                (while (< e 2)
+                  (let [^:mut ^I32 f 0]
+                    (while (< f 2)
+                      (let [^:mut ^I32 d 0]
+                        (while (< d 2)
+                          (let [^:mut ^I32 v 0]
+                            (while (< v 2)
+                              (let [^I32 es (* e 64)
+                                    ^I32 ee (* f 128)
+                                    ^I32 avail (* v 12800)]
+                                (assert-eq-at
+                                 (sz-outer avail (value-at a) (value-at b)
+                                           es ee (value-at c) (dir-at d))
+                                 avail "the equality holds" a b c)
+                                (set v (+ v 1)))))
+                          (set d (+ d 1))))
+                      (set f (+ f 1))))
+                  (set e (+ e 1))))
+              (set c (+ c 1))))
+          (set b (+ b 1))))
+      (set a (+ a 1)))))
+
+;; ------------------------------------------------- rule 3
+;;
+;; Exactly one auto follows from the equality.
+(deftest test-rule-3-one-auto-is-solved-for
+  (let [^I32 auto (sz-auto)
+        ^I32 ltr (wm-ltr)]
+    (assert-eq (m-start 12800 auto 640 64 128 6400 ltr) 5568
+               "3. an auto start margin takes what is left")
+    (assert-eq (m-end 12800 640 auto 64 128 6400 ltr) 5568
+               "3. and an auto end margin")
+    (assert-eq (size 12800 auto 640 64 128 6400 ltr) 6400
+               "3. the size is untouched either way")
+    (assert-eq (m-end 1280 640 auto 64 128 6400 ltr) -5952
+               "3. an auto margin can come out negative when the box overflows")))
+
+;; ------------------------------------------------- rule 4
+;;
+;; An auto size takes what is left, and other autos become ZERO rather than
+;; being solved for.
+(deftest test-rule-4-an-auto-size-takes-what-is-left
+  (let [^I32 auto (sz-auto)
+        ^I32 ltr (wm-ltr)]
+    (assert-eq (size 12800 640 320 64 128 auto ltr) 11648
+               "4. an auto size takes what is left")
+    (assert-eq (size 12800 auto auto 64 128 auto ltr) 12608
+               "4. with auto margins zeroed, not solved for")
+    (assert-eq (m-start 12800 auto auto 64 128 auto ltr) 0
+               "4. and those margins are zero")
+    (assert-eq (m-end 12800 auto auto 64 128 auto ltr) 0 "4. both of them")
+    (assert-eq (m-start 12800 auto 320 64 128 auto ltr) 0
+               "4. one auto margin beside an auto size is also zero")
+    (assert-eq (size 12800 auto 320 64 128 auto ltr) 12288
+               "4. and the size takes the rest")
+    ;; AN AUTO SIZE CAN COME OUT NEGATIVE. §10.3.3 does not floor it; that is
+    ;; `min-width`'s job in §10.4, whose initial value is nought -- so the raw
+    ;; answer is the honest one here and the flooring is deferred.
+    (assert-eq (size 640 6400 6400 64 128 auto ltr) -12352
+               "4. an auto size can come out negative, and is not floored here")))
+
+;; ------------------------------------------------- rule 5
+;;
+;; Two auto margins centre the box.
+(deftest test-rule-5-two-auto-margins-centre-the-box
+  (let [^I32 auto (sz-auto)
+        ^I32 ltr (wm-ltr)
+        ^I32 rtl (wm-rtl)]
+    (assert-eq (m-start 12800 auto auto 0 0 6400 ltr)
+               (m-end 12800 auto auto 0 0 6400 ltr)
+               "5. two auto margins are equal")
+    (assert-eq (m-start 12800 auto auto 0 0 6400 ltr) 3200
+               "5. and each is half the free space")
+    (assert-eq (size 12800 auto auto 0 0 6400 ltr) 6400
+               "5. the size is untouched")
+    (assert-eq (m-start 12800 auto auto 0 0 6400 rtl) 3200
+               "5. centring is the same in rtl")
+    (assert-eq (m-start 12800 auto auto 64 128 6400 ltr) 3104
+               "5. and borders and padding count against the free space")))
+
+;; THE EQUALITY IS EXACT AND THE ODD UNIT GOES TO THE START MARGIN. Free space
+;; is a whole number of 64ths and half of an odd one is not, so something takes
+;; the remainder -- and which is decided by `lu-div`, the project's single
+;; rounding rule, which rounds half AWAY FROM ZERO. The first version of this
+;; asserted the END margin, on the reasoning Chromium's truncating division
+;; would give; nome rounds, so the extra unit lands on the start. Picking by
+;; the unit's own rule rather than by taste is what D245 argued for.
+(deftest test-rule-5-an-odd-free-space
+  (let [^I32 auto (sz-auto)
+        ^I32 ltr (wm-ltr)]
+    (assert-eq (sz-outer 12801 auto auto 0 0 6400 ltr) 12801
+               "5. an odd free space still satisfies the equality exactly")
+    (assert-eq (m-start 12801 auto auto 0 0 6400 ltr) 3201
+               "5. with the extra unit on the START margin, per lu-div")
+    (assert-eq (- (m-start 12801 auto auto 0 0 6400 ltr)
+                  (m-end 12801 auto auto 0 0 6400 ltr)) 1
+               "5. so the two differ by exactly one")
+    (assert-eq (- (m-start 12800 auto auto 0 0 6400 ltr)
+                  (m-end 12800 auto auto 0 0 6400 ltr)) 0
+               "5. and an even free space splits exactly")))
+
+;; AN ODD FREE SPACE IN BOTH DIRECTIONS. Rule two is unconditional and runs
+;; LAST, so it recomputes one margin from the other: in ltr the end margin, in
+;; rtl the start one. That makes each of rule five's two assignments live in
+;; exactly ONE direction, so an odd free space has to be checked in both or
+;; half of rule five is untested. A mutation replacing the remainder with a
+;; second halving survived on ltr alone.
+(deftest test-rule-5-an-odd-free-space-in-rtl-too
+  (let [^I32 auto (sz-auto)
+        ^I32 ltr (wm-ltr)
+        ^I32 rtl (wm-rtl)]
+    (assert-eq (sz-outer 12801 auto auto 0 0 6400 rtl) 12801
+               "5. an odd free space in rtl satisfies the equality exactly")
+    (assert-eq (m-start 12801 auto auto 0 0 6400 rtl)
+               (m-start 12801 auto auto 0 0 6400 ltr)
+               "5. and puts the extra unit on the start margin there too")
+    (assert-eq (m-end 12801 auto auto 0 0 6400 rtl)
+               (m-end 12801 auto auto 0 0 6400 ltr)
+               "5. so the two directions agree on an odd split")
+    (assert-eq (- (m-start 12801 auto auto 0 0 6400 rtl)
+                  (m-end 12801 auto auto 0 0 6400 rtl)) 1
+               "5. and they differ by one in rtl as well")))
+
+;; ------------------------------------------------- rule 2
+;;
+;; Nothing is auto and the numbers do not add up. §10.3.3: in `ltr` the END
+;; margin is ignored, in `rtl` the START one.
+(deftest test-rule-2-over-constrained
+  (let [^I32 ltr (wm-ltr)
+        ^I32 rtl (wm-rtl)]
+    (assert-eq (m-end 12800 640 999999 64 128 6400 ltr) 5568
+               "2. ltr ignores the end margin")
+    (assert-eq (m-start 12800 640 999999 64 128 6400 ltr) 640
+               "2. and keeps the start one")
+    (assert-eq (m-start 12800 999999 640 64 128 6400 rtl) 5568
+               "2. rtl ignores the start margin")
+    (assert-eq (m-end 12800 999999 640 64 128 6400 rtl) 640
+               "2. and keeps the end one")
+    ;; IT IS UNCONDITIONAL AND THAT IS CORRECT: when the equality already
+    ;; holds, recomputing the ignored margin answers the value it had. So
+    ;; there is no `is it over-constrained` test that could be wrong.
+    (assert-eq (m-end 12800 640 5568 64 128 6400 ltr) 5568
+               "2. a box that already fits is unchanged")
+    (assert-eq (m-start 12800 640 5568 64 128 6400 ltr) 640
+               "2. and its start margin too")
+    (assert-eq (size 12800 640 5568 64 128 6400 ltr) 6400 "2. and its size")))
+
+;; ------------------------------------------------- rule 1 protects rule 5
+;;
+;; A box WIDER than its container with two auto margins. Without rule one,
+;; rule five would centre it on NEGATIVE free space and give it two equal
+;; negative margins. With rule one the margins become zero first, and the box
+;; then over-constrains and overflows on the end side.
+(deftest test-rule-1-protects-rule-5
+  (let [^I32 auto (sz-auto)
+        ^I32 ltr (wm-ltr)
+        ^I32 rtl (wm-rtl)]
+    (assert-eq (m-start 1280 auto auto 0 0 6400 ltr) 0
+               "1. an overflowing box's auto start margin is zeroed, not halved")
+    (assert-eq (m-end 1280 auto auto 0 0 6400 ltr) -5120
+               "1. and the overflow lands on the end margin in ltr")
+    (assert-eq (m-start 1280 auto auto 0 0 6400 rtl) -5120
+               "1. on the start margin in rtl")
+    (assert-eq (size 1280 auto auto 0 0 6400 ltr) 6400
+               "1. and the size is not touched")
+    ;; WITHOUT RULE ONE the answer would be a centred overflow: both margins
+    ;; equal to half of -5120. Stating the value rule one exists to AVOID, so
+    ;; it fails if rule one is dropped.
+    (assert-that (!= (m-start 1280 auto auto 0 0 6400 ltr) -2560)
+                 "1. rule one's whole purpose: NOT half the negative free space")
+    ;; AND IT ONLY FIRES WHEN THE SIZE IS DEFINITE. §10.3.3 guards rule one
+    ;; with `if width is not auto`, so an auto-size box that overflows through
+    ;; its margins alone does not get them zeroed by rule one -- rule four
+    ;; zeroes them instead, a different rule with the same effect here.
+    (assert-eq (size 1280 auto auto 0 0 auto ltr) 1280
+               "1. it does not fire for an auto size")
+    ;; A BOX THAT EXACTLY FITS IS NOT OVERFLOWING: rule one asks for STRICTLY
+    ;; larger, so the margins stay auto and rule five centres on zero.
+    (assert-eq (m-start 6400 auto auto 0 0 6400 ltr) 0
+               "1. a box that exactly fills its container still centres")
+    (assert-eq (m-end 6400 auto auto 0 0 6400 ltr) 0 "1. on zero free space")
+    (assert-eq (m-end 6400 auto auto 0 0 6464 ltr) -64
+               "1. and one unit wider does not centre")))
+
+;; RULE ONE COUNTS THE DEFINITE MARGIN. §10.3.3: `plus any of margin-left or
+;; margin-right that are not auto`. A mutation dropping that clause survived
+;; every law above, because they all put the `auto` margin on the side
+;; over-constraint IGNORES -- and there the two paths coincide: zeroing an
+;; auto margin and then solving for the ignored one gives the same number as
+;; solving for the auto one directly.
+;;
+;; THE CASE THAT TELLS THEM APART IS THE OTHER WAY ROUND: the `auto` margin is
+;; the one over-constraint does NOT ignore.
+(deftest test-rule-1-counts-the-definite-margin
+  (let [^I32 auto (sz-auto)
+        ^I32 ltr (wm-ltr)
+        ^I32 rtl (wm-rtl)]
+    (assert-eq (m-start 6400 auto 1000 0 0 6000 ltr) 0
+               "1. counts the definite margin: auto start, definite end, ltr")
+    (assert-eq (m-end 6400 auto 1000 0 0 6000 ltr) 400
+               "1. and the ignored end margin takes the rest")
+    (assert-that (!= (m-start 6400 auto 1000 0 0 6000 ltr) -600)
+                 "1. NOT the negative margin a missed rule one would give")
+    (assert-eq (m-end 6400 1000 auto 0 0 6000 rtl) 0
+               "1. counts the definite margin: definite start, auto end, rtl")
+    (assert-eq (m-start 6400 1000 auto 0 0 6000 rtl) 400
+               "1. and the ignored start margin takes the rest")
+    (assert-that (!= (m-end 6400 1000 auto 0 0 6000 rtl) -600)
+                 "1. NOT the negative margin a missed rule one would give, rtl")
+    ;; The COINCIDING cases, kept so the pair is visible together: here the
+    ;; auto margin IS the ignored one and both paths agree.
+    (assert-eq (m-end 6400 1000 auto 0 0 6000 ltr) -600
+               "1. the coinciding case: auto END margin in ltr")
+    (assert-eq (m-start 6400 auto 1000 0 0 6000 rtl) -600
+               "1. and auto START margin in rtl")))
+
+;; ------------------------------------------------- rule 4 precedes rule 5
+;;
+;; Both an auto size and two auto margins. Rule four first means the margins
+;; are zeroed and the size takes everything; rule five first would centre a box
+;; whose size is not yet known.
+(deftest test-rule-4-precedes-rule-5
+  (let [^I32 auto (sz-auto)
+        ^I32 ltr (wm-ltr)]
+    (assert-eq (size 12800 auto auto 0 0 auto ltr) 12800
+               "4 before 5: the size takes everything")
+    (assert-eq (m-start 12800 auto auto 0 0 auto ltr) 0
+               "4 before 5: and the margins are zero, not half of anything")))
+
+(deftest test-a-zero-width-container
+  (let [^I32 auto (sz-auto)
+        ^I32 ltr (wm-ltr)]
+    (assert-eq (m-end 0 0 0 0 0 6400 ltr) -6400
+               "a zero-width container over-constrains everything")
+    (assert-eq (size 0 0 0 64 128 auto ltr) -192
+               "and an auto size in one comes out negative only by its edges")))
+
+;; ------------------------------------------------- one resolution
+;;
+;; `which` picks an answer from ONE resolution rather than running three. What
+;; these say is that the three agree with each other -- which they cannot fail
+;; to do unless the rule is implemented more than once.
+(deftest test-the-three-answers-are-one-resolution
+  (let [^:mut ^I32 a 0]
+    (while (< a (value-count))
+      (let [^:mut ^I32 b 0]
+        (while (< b (value-count))
+          (let [^:mut ^I32 c 0]
+            (while (< c (value-count))
+              (let [^:mut ^I32 d 0]
+                (while (< d 2)
+                  (let [^I32 ms (m-start 12800 (value-at a) (value-at b)
+                                         64 128 (value-at c) (dir-at d))
+                        ^I32 me (m-end 12800 (value-at a) (value-at b)
+                                       64 128 (value-at c) (dir-at d))
+                        ^I32 sz (size 12800 (value-at a) (value-at b)
+                                      64 128 (value-at c) (dir-at d))]
+                    (assert-eq-at (+ (+ (+ ms me) sz) 192) 12800
+                                  "the three answers agree" a b c)
+                    (set d (+ d 1)))))
+              (set c (+ c 1))))
+          (set b (+ b 1))))
+      (set a (+ a 1)))))
