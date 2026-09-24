@@ -1,0 +1,626 @@
+;; P5.6: GIF, which SPEC §2.3 decodes and re-encodes.
+;;
+;; The specification is the Graphics Interchange Format, Version 89a (1990),
+;; vendored at `test/gif/gif89a.txt` -- whose COVER SHEET is about the one
+;; thing in it a decoder has no choice about: `when the decoder's table is
+;; full, it must not change the table until a clear code is received`, and
+;; before that, `there is not a requirement to send a clear code when the
+;; string table is full`. An encoder picks; a decoder survives both.
+;;
+;; Two things in one file and they fail in different places: a container of
+;; BLOCKS, and an LZW stream inside it.
+;;
+;; A GIF IS AN INDEXED PICTURE AND THAT IS THE WHOLE REASON IT FITS. What
+;; comes out of here is one byte per pixel -- an index into a colour table --
+;; and `nome.pdfimage` already writes §8.6.6.3's `[/Indexed base hival
+;; lookup]` for a palette PNG. So the picture goes into a PDF through a path
+;; that exists, and the transparent index becomes the `/SMask` D659's palette
+;; work already knows how to build.
+;;
+;; WHAT IS NOT HERE: ANIMATION. A GIF may hold many images with disposal
+;; methods and delays between them, and a document image is one picture --
+;; `gf-images` counts them so a caller can say so, and nothing here
+;; composites. §2.3 asks for a decoder, not a player.
+;;
+;; AND THE NUMBERS ARE LITTLE-ENDIAN, which is the one thing in this format
+;; that catches a reader used to the others: every other file this project
+;; reads -- PNG, JPEG, TrueType, PDF's own cross-reference table -- is
+;; big-endian, and a GIF's `Logical Screen Width` is `Unsigned` with the low
+;; byte first.
+;;
+;; THREE NUMBERS THAT SOUND THE SAME AND ARE NOT:
+;;
+;;   * The LOGICAL SCREEN is the canvas §18 describes. It is not the picture.
+;;   * The IMAGE DESCRIPTOR's width and height are the picture's, and its
+;;     left and top say where on the canvas it goes -- which for a
+;;     single-image file is almost always the whole of it and is not
+;;     guaranteed to be.
+;;   * The LZW MINIMUM CODE SIZE is the width of the first code, which is
+;;     one MORE than it: §22 says `the output codes are of variable length,
+;;     starting at <code size>+1 bits per code`. A reader that starts at the
+;;     minimum reads the first code and everything after it wrong.
+(ns nome.gif
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at
+                               cells-push cells-drop cells-set]]
+            [kin.lang :refer [defn return let set while if comment do and
+                              + - * < > <= >= == != quot rem bit-and
+                              bit-or]]))
+
+(defn ^:pub ^I32 gf-ok [] (return 0))
+(defn ^:pub ^I32 gf-not-gif []
+  (comment "No `GIF87a` or `GIF89a` signature, or a file too short to hold")
+  (comment "a Logical Screen Descriptor.")
+  (return 1))
+(defn ^:pub ^I32 gf-unsupported []
+  (comment "A structure §17 to §27 does not define, or a minimum code size")
+  (comment "outside the two to eight bits §22 allows.")
+  (return 2))
+(defn ^:pub ^I32 gf-bad-data []
+  (comment "An LZW stream that asks for a code it has not defined, which is")
+  (comment "the one error a decoder can name precisely.")
+  (return 3))
+(defn ^:pub ^I32 gf-truncated []
+  (comment "A block that runs off the end of the file.")
+  (return 4))
+
+;; --------------------------------------------------------- the header
+;;
+;; §17: `Signature` and `Version`, three bytes each, then §18's seven-byte
+;; Logical Screen Descriptor.
+
+(defn ^I32 gf-u8 [^Blob b ^I32 at]
+  (if (< at 0)
+    (return 0))
+  (if (>= at (blob-len b))
+    (return 0))
+  (return (blob-u8 b at)))
+
+(defn ^:pub ^I32 gf-u16 [^Blob b ^I32 at]
+  (comment "§2's `Unsigned`: `least significant byte first`.")
+  (return (+ (gf-u8 b at) (* (gf-u8 b (+ at 1)) 256))))
+
+(defn ^:pub ^I32 gf-version [^Blob b]
+  (comment "87 or 89, or -1 for a file that is neither. The version is")
+  (comment "read rather than ignored because it says whether an extension")
+  (comment "may be there at all: §17's 87a has no extension blocks.")
+  (if (< (blob-len b) 13)
+    (return -1))
+  (if (!= (gf-u8 b 0) 71)
+    (return -1))
+  (if (!= (gf-u8 b 1) 73)
+    (return -1))
+  (if (!= (gf-u8 b 2) 70)
+    (return -1))
+  (if (!= (gf-u8 b 3) 56)
+    (return -1))
+  (if (!= (gf-u8 b 5) 97)
+    (return -1))
+  (if (== (gf-u8 b 4) 55)
+    (return 87))
+  (if (== (gf-u8 b 4) 57)
+    (return 89))
+  (return -1))
+
+(defn ^:pub ^I32 gf-width [^Blob b]
+  (comment "§18's `Logical Screen Width`, which is the CANVAS and not the")
+  (comment "picture -- see `gf-image-width`.")
+  (return (gf-u16 b 6)))
+
+(defn ^:pub ^I32 gf-height [^Blob b]
+  (return (gf-u16 b 8)))
+
+(defn ^:pub ^I32 gf-background [^Blob b]
+  (comment "§18's `Background Color Index`, which §18 itself says is")
+  (comment "meaningless when there is no global table.")
+  (return (gf-u8 b 11)))
+
+(defn ^:pub ^I32 gf-table-entries [^I32 packed]
+  (comment "§18 and §20 pack a table's size as three bits meaning `2^(n+1)`")
+  (comment "-- so the sizes are the powers of two from 2 to 256 and never")
+  (comment "anything between. A PICTURE WITH THREE COLOURS IS STORED IN A")
+  (comment "TABLE OF FOUR, and the fourth entry is padding rather than a")
+  (comment "colour: nothing indexes it, and a reader that trimmed the")
+  (comment "table to the colours in use would be reading a different")
+  (comment "file's idea of where the next block starts.")
+  (let [^:mut ^I32 n 2
+        ^:mut ^I32 k (bit-and packed 7)]
+    (while (> k 0)
+      (do (set n (* n 2))
+          (set k (- k 1))))
+    (return n)))
+
+(defn ^:pub ^I32 gf-global-entries [^Blob b]
+  (comment "0 when §18's `Global Color Table Flag` is clear.")
+  (if (< (blob-len b) 13)
+    (return 0))
+  (if (== (bit-and (gf-u8 b 10) 128) 0)
+    (return 0))
+  (return (gf-table-entries (gf-u8 b 10))))
+
+(defn ^:pub ^I32 gf-global-at [^Blob b]
+  (comment "Where the global table starts, or -1. It follows the Logical")
+  (comment "Screen Descriptor immediately, which is the only place §18")
+  (comment "allows.")
+  (if (== (gf-global-entries b) 0)
+    (return -1))
+  (return 13))
+
+;; ------------------------------------------------------- walking blocks
+;;
+;; §15 to §27: after the header the file is a sequence of blocks, each named
+;; by its first byte -- `2C` an image, `21` an extension, `3B` the trailer.
+;; NOTHING SAYS HOW MANY THERE ARE, so a reader walks.
+
+(defn ^:pub ^I32 gf-block-image [] (return 44))
+(defn ^:pub ^I32 gf-block-extension [] (return 33))
+(defn ^:pub ^I32 gf-block-trailer [] (return 59))
+(defn ^:pub ^I32 gf-ext-graphic-control [] (return 249))
+
+(defn ^:pub ^I32 gf-blocks-end [^Blob b ^I32 at]
+  (comment "§15's `Data Sub-blocks`: a length byte, that many bytes, again,")
+  (comment "and a length of zero ends it. Answers one past the terminator,")
+  (comment "or -1 for a run that leaves the file.")
+  (let [^:mut ^I32 p at]
+    (while (< p (blob-len b))
+      (do (let [^I32 n (gf-u8 b p)]
+            (if (== n 0)
+              (return (+ p 1)))
+            (set p (+ (+ p 1) n)))))
+    (return -1)))
+
+(defn ^:pub ^I32 gf-first-image [^Blob b]
+  (comment "The first Image Descriptor, or -1. Every extension in front of")
+  (comment "it is stepped over -- §23's Graphic Control, §24's Comment,")
+  (comment "§25's Plain Text and §26's Application -- because all four")
+  (comment "have the same shape: two bytes and then sub-blocks.")
+  (if (< (gf-version b) 0)
+    (return -1))
+  (let [^:mut ^I32 p (+ 13 (* (gf-global-entries b) 3))]
+    (while (< p (blob-len b))
+      (do (let [^I32 kind (gf-u8 b p)]
+            (if (== kind (gf-block-image))
+              (return p))
+            (if (== kind (gf-block-trailer))
+              (return -1))
+            (if (!= kind (gf-block-extension))
+              (return -1))
+            (let [^I32 after (gf-blocks-end b (+ p 2))]
+              (if (< after 0)
+                (return -1))
+              (set p after)))))
+    (return -1)))
+
+(defn ^:pub ^I32 gf-image-left [^Blob b ^I32 at] (return (gf-u16 b (+ at 1))))
+(defn ^:pub ^I32 gf-image-top [^Blob b ^I32 at] (return (gf-u16 b (+ at 3))))
+(defn ^:pub ^I32 gf-image-width [^Blob b ^I32 at]
+  (comment "§20's `Image Width`, which is the PICTURE's and may be smaller")
+  (comment "than the canvas.")
+  (return (gf-u16 b (+ at 5))))
+(defn ^:pub ^I32 gf-image-height [^Blob b ^I32 at]
+  (return (gf-u16 b (+ at 7))))
+
+(defn ^:pub ^I32 gf-interlaced [^Blob b ^I32 at]
+  (comment "§20's `Interlace Flag`. FOUR PASSES AND NOT SEVEN: Appendix E")
+  (comment "gives rows 0, 8, 16 ...; then 4, 12, 20 ...; then 2, 6, 10")
+  (comment "...; then every odd row -- which is PNG's Adam7 without the")
+  (comment "column halves, because a GIF interlaces by ROW only.")
+  (if (== (bit-and (gf-u8 b (+ at 9)) 64) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 gf-local-entries [^Blob b ^I32 at]
+  (comment "0 when §20's `Local Color Table Flag` is clear, in which case")
+  (comment "the global table is the picture's.")
+  (if (== (bit-and (gf-u8 b (+ at 9)) 128) 0)
+    (return 0))
+  (return (gf-table-entries (gf-u8 b (+ at 9)))))
+
+(defn ^:pub ^I32 gf-local-at [^Blob b ^I32 at]
+  (if (== (gf-local-entries b at) 0)
+    (return -1))
+  (return (+ at 10)))
+
+(defn ^:pub ^I32 gf-entries [^Blob b ^I32 at]
+  (comment "How many colours the picture at `at` has, from whichever table")
+  (comment "is its own: §20's local table `shall` be used `for the")
+  (comment "following image` when it is there.")
+  (let [^I32 n (gf-local-entries b at)]
+    (if (> n 0)
+      (return n))
+    (return (gf-global-entries b))))
+
+(defn ^:pub ^I32 gf-colour [^Blob b ^I32 at ^I32 index ^I32 ch]
+  (comment "One channel of one colour, from the picture's own table --")
+  (comment "§19's `Global Color Table` and §21's local one are the same")
+  (comment "three-byte entries, and which applies is the only difference.")
+  (comment "")
+  (comment "AN INDEX PAST THE TABLE IS BLACK rather than an error, which is")
+  (comment "the reading `nome.pngread` gives a palette index past `PLTE`:")
+  (comment "a document engine that refused a page over one pixel would be")
+  (comment "the wrong kind of strict, and §23's transparent index is")
+  (comment "allowed to be past the table on purpose.")
+  (let [^:mut ^I32 table (gf-local-at b at)
+        ^I32 n (gf-entries b at)]
+    (if (< table 0)
+      (set table (gf-global-at b)))
+    (if (< table 0)
+      (return 0))
+    (if (< index 0)
+      (return 0))
+    (if (>= index n)
+      (return 0))
+    (if (< ch 0)
+      (return 0))
+    (if (> ch 2)
+      (return 0))
+    (return (gf-u8 b (+ (+ table (* index 3)) ch)))))
+
+(defn ^:pub ^I32 gf-transparent [^Blob b ^I32 at]
+  (comment "§23's `Transparency Index`, or -1. The Graphic Control")
+  (comment "Extension applies to `the first graphic rendering block to")
+  (comment "follow`, so the one that counts is the LAST one before this")
+  (comment "image -- and its own flag says whether the index means")
+  (comment "anything at all.")
+  (comment "")
+  (comment "A GIF's TRANSPARENCY IS AN INDEX AND NOT A CHANNEL, which is")
+  (comment "`tRNS` on a palette PNG exactly: one colour of the table is")
+  (comment "not there, and a caller builds a mask out of WHERE it is used")
+  (comment "rather than out of a fourth sample.")
+  (if (< (gf-version b) 0)
+    (return -1))
+  (let [^:mut ^I32 p (+ 13 (* (gf-global-entries b) 3))
+        ^:mut ^I32 found -1]
+    (while (< p (blob-len b))
+      (do (let [^I32 kind (gf-u8 b p)]
+            (if (== kind at)
+              (set p p))
+            (if (>= p at)
+              (return found))
+            (if (== kind (gf-block-trailer))
+              (return found))
+            (if (!= kind (gf-block-extension))
+              (return found))
+            (if (== (gf-u8 b (+ p 1)) (gf-ext-graphic-control))
+              (do (if (== (bit-and (gf-u8 b (+ p 3)) 1) 1)
+                    (set found (gf-u8 b (+ p 6)))
+                    (set found -1))))
+            (let [^I32 after (gf-blocks-end b (+ p 2))]
+              (if (< after 0)
+                (return found))
+              (set p after)))))
+    (return found)))
+
+(defn ^:pub ^I32 gf-images [^Blob b]
+  (comment "How many pictures the file holds, which is how a caller knows")
+  (comment "an animation when it sees one. NOTHING HERE COMPOSITES THEM:")
+  (comment "§23's disposal methods and delays are a player's business and")
+  (comment "a document image is one picture.")
+  (if (< (gf-version b) 0)
+    (return 0))
+  (let [^:mut ^I32 p (+ 13 (* (gf-global-entries b) 3))
+        ^:mut ^I32 n 0]
+    (while (< p (blob-len b))
+      (do (let [^I32 kind (gf-u8 b p)]
+            (if (== kind (gf-block-trailer))
+              (return n))
+            (if (== kind (gf-block-image))
+              (do (set n (+ n 1))
+                  (let [^I32 after (gf-blocks-end b (+ (+ p 10)
+                                                       (+ (* (gf-local-entries b p) 3) 1)))]
+                    (if (< after 0)
+                      (return n))
+                    (set p after)))
+              (do (if (!= kind (gf-block-extension))
+                    (return n))
+                  (let [^I32 after (gf-blocks-end b (+ p 2))]
+                    (if (< after 0)
+                      (return n))
+                    (set p after)))))))
+    (return n)))
+
+;; ------------------------------------------------------------- the LZW
+;;
+;; §22. The variable-width code is what makes this more than a table lookup:
+;; the width starts at the minimum code size plus one and grows by a bit
+;; every time the next free code would not fit, which means a decoder's idea
+;; of the width has to move at exactly the same moment the encoder's did.
+;;
+;; THE DICTIONARY IS TWO ARRAYS AND NOT A TREE. An entry is a PREFIX code
+;; and one SUFFIX byte, so a string is read backwards by following prefixes
+;; and then reversed -- which is why there is a stack.
+
+(defn ^:pub ^I32 gf-max-codes [] (return 4096))
+
+(defn ^:pub ^I32 gf-data-at [^Blob b ^I32 at]
+  (comment "Where the image's `LZW Minimum Code Size` byte is: after the")
+  (comment "ten-byte descriptor and after the local table, if there is")
+  (comment "one.")
+  (return (+ (+ at 10) (* (gf-local-entries b at) 3))))
+
+(defn ^:pub ^I32 gf-raw [^Blob b ^I32 at ^:mut ^Cells raw]
+  (comment "The sub-blocks of the image at `at`, end to end. §15's")
+  (comment "boundaries are INVISIBLE TO THE CODES: a code may straddle")
+  (comment "two sub-blocks, so the bits are read out of one run of bytes")
+  (comment "and the lengths are gone by then.")
+  (cells-drop raw 0)
+  (let [^:mut ^I32 p (+ (gf-data-at b at) 1)]
+    (while (< p (blob-len b))
+      (do (let [^I32 n (gf-u8 b p)]
+            (if (== n 0)
+              (return (gf-ok)))
+            (if (> (+ (+ p 1) n) (blob-len b))
+              (return (gf-truncated)))
+            (let [^:mut ^I32 k 0]
+              (while (< k n)
+                (do (cells-push raw (gf-u8 b (+ (+ p 1) k)))
+                    (set k (+ k 1)))))
+            (set p (+ (+ p 1) n)))))
+    (comment "A RUN THAT ENDS WITHOUT A TERMINATOR IS WHAT ARRIVED, not an")
+    (comment "error: §15 asks for a zero-length block and a file that")
+    (comment "stops instead has still handed over every byte it has.")
+    (return (gf-ok))))
+
+(defn ^:pub ^I32 gf-bit [^I32 k]
+  (comment "Two to the k, for k under 16 -- a shift this vocabulary")
+  (comment "spells as a multiplication.")
+  (let [^:mut ^I32 v 1
+        ^:mut ^I32 n k]
+    (while (> n 0)
+      (do (set v (* v 2))
+          (set n (- n 1))))
+    (return v)))
+
+(defn ^I32 gf-code [^Cells raw ^I32 bit ^I32 width]
+  (comment "The `width` bits at `bit`, LEAST SIGNIFICANT FIRST within a")
+  (comment "byte and across bytes -- §22's codes `are packed starting with")
+  (comment "the least significant bit`. Past the end reads zeroes, which")
+  (comment "is what makes a truncated stream stop rather than wander.")
+  (let [^:mut ^I32 v 0
+        ^:mut ^I32 k 0]
+    (while (< k width)
+      (do (let [^I32 p (quot (+ bit k) 8)
+                ^I32 q (rem (+ bit k) 8)]
+            (if (< p (cells-len raw))
+              (do (if (== (bit-and (cells-at raw p) (gf-bit q)) 0)
+                    (set v v)
+                    (set v (bit-or v (gf-bit k)))))))
+          (set k (+ k 1))))
+    (return v)))
+
+(defn ^I32 gf-first-byte [^Cells dict ^I32 code ^I32 clear]
+  (comment "The first byte of a code's string, which is the one thing the")
+  (comment "KwKwK case needs before the entry it is defining exists.")
+  (let [^:mut ^I32 c code]
+    (while (>= c clear)
+      (do (if (>= (* c 2) (cells-len dict))
+            (return 0))
+          (set c (cells-at dict (* c 2)))))
+    (return c)))
+
+(defn ^I32 gf-emit [^Cells dict ^I32 code ^I32 clear ^:mut ^Cells stack
+                    ^:mut ^Cells out]
+  (comment "One code's string, pushed onto `out`. Read backwards through")
+  (comment "the prefixes onto a stack and then poured off it, because an")
+  (comment "entry knows what comes BEFORE it and not what comes after.")
+  (cells-drop stack 0)
+  (let [^:mut ^I32 c code
+        ^:mut ^I32 guard 0]
+    (while (>= c clear)
+      (do (if (>= (* c 2) (cells-len dict))
+            (return (gf-bad-data)))
+          (cells-push stack (cells-at dict (+ (* c 2) 1)))
+          (set c (cells-at dict (* c 2)))
+          (set guard (+ guard 1))
+          (if (> guard (gf-max-codes))
+            (return (gf-bad-data)))))
+    (cells-push out c))
+  (let [^:mut ^I32 k (cells-len stack)]
+    (while (> k 0)
+      (do (cells-push out (cells-at stack (- k 1)))
+          (set k (- k 1)))))
+  (return (gf-ok)))
+
+(defn ^:pub ^I32 gf-lzw [^Cells raw ^I32 least ^I32 want ^:mut ^Cells out
+                         ^:mut ^Cells dict ^:mut ^Cells stack]
+  (comment "§22's decompression, into `want` bytes of indices.")
+  (comment "")
+  (comment "THE WIDTH GROWS WHEN THE NEXT FREE CODE WOULD NOT FIT, and")
+  (comment "that is one comparison a decoder gets wrong in both")
+  (comment "directions: too early and every code after it is garbage, too")
+  (comment "late and the first wide code is read as two narrow ones.")
+  (comment "")
+  (comment "AND A FULL TABLE IS NOT AN ERROR. A stream may keep sending")
+  (comment "codes after 4096 entries without a Clear -- the table simply")
+  (comment "stops growing -- so the encoder's `deferred clear` is a shape")
+  (comment "a decoder has to survive rather than diagnose.")
+  (cells-drop out 0)
+  (if (< least 2)
+    (return (gf-unsupported)))
+  (if (> least 8)
+    (return (gf-unsupported)))
+  (let [^I32 clear (gf-bit least)
+        ^I32 stop (+ (gf-bit least) 1)
+        ^:mut ^I32 next (+ (gf-bit least) 2)
+        ^:mut ^I32 width (+ least 1)
+        ^:mut ^I32 bit 0
+        ^:mut ^I32 prev -1
+        ^:mut ^I32 bits (* (cells-len raw) 8)]
+    (cells-drop dict 0)
+    (let [^:mut ^I32 k 0]
+      (while (< k (* (gf-max-codes) 2))
+        (do (cells-push dict 0)
+            (set k (+ k 1)))))
+    (while (< (cells-len out) want)
+      (do (if (> (+ bit width) bits)
+            (return (gf-ok)))
+          (let [^I32 code (gf-code raw bit width)]
+            (set bit (+ bit width))
+            (if (== code stop)
+              (return (gf-ok)))
+            (if (== code clear)
+              (do (set next (+ clear 2))
+                  (set width (+ least 1))
+                  (set prev -1))
+              (do (if (> code next)
+                    (return (gf-bad-data)))
+                  (if (== code next)
+                    (do (comment "KwKwK: the code being defined. Its")
+                        (comment "string is the previous one plus the")
+                        (comment "previous one's FIRST byte, which is the")
+                        (comment "only entry a decoder builds before it")
+                        (comment "has been told about it.")
+                        (if (< prev 0)
+                          (return (gf-bad-data)))
+                        (comment "THE FIRST BYTE IS READ BEFORE THE")
+                        (comment "ENTRY IS WRITTEN, which is one of the")
+                        (comment "three languages asking a question: Rust")
+                        (comment "will not borrow the dictionary to read")
+                        (comment "while it is borrowed to write, and the")
+                        (comment "answer is the same in all four -- the")
+                        (comment "byte belongs to the PREVIOUS entry and")
+                        (comment "is not affected by this one.")
+                        (let [^I32 first (gf-first-byte dict prev clear)]
+                          (if (< next (gf-max-codes))
+                            (do (cells-set dict (* next 2) prev)
+                                (cells-set dict (+ (* next 2) 1) first))))))
+                  (if (!= (gf-emit dict code clear stack out) (gf-ok))
+                    (return (gf-bad-data)))
+                  (if (>= prev 0)
+                    (do (let [^I32 head (gf-first-byte dict code clear)]
+                          (if (< next (gf-max-codes))
+                          (do (cells-set dict (* next 2) prev)
+                              (cells-set dict (+ (* next 2) 1) head)
+                              (set next (+ next 1))
+                              (if (== next (gf-bit width))
+                                (do (if (< width 12)
+                                      (set width (+ width 1))))))))))
+                  (set prev code)))))))
+  (return (gf-ok)))
+
+;; ------------------------------------------------------------- a picture
+
+(defn ^I32 gf-pass-start [^I32 pass]
+  (comment "Appendix E's four passes, by the row each starts at.")
+  (if (== pass 0)
+    (return 0))
+  (if (== pass 1)
+    (return 4))
+  (if (== pass 2)
+    (return 2))
+  (return 1))
+
+(defn ^I32 gf-pass-step [^I32 pass]
+  (if (== pass 0)
+    (return 8))
+  (if (== pass 1)
+    (return 8))
+  (if (== pass 2)
+    (return 4))
+  (return 2))
+
+(defn ^:pub ^I32 gf-deinterlace [^I32 w ^I32 h ^:mut ^Cells out
+                                 ^:mut ^Cells scratch]
+  (comment "The four passes scattered back into rows. THE ROWS ARRIVE IN")
+  (comment "PASS ORDER AND NOTHING IN THE STREAM SAYS SO -- the flag in")
+  (comment "the descriptor is the only thing that does, and the number of")
+  (comment "rows in each pass is worked out from the picture's height,")
+  (comment "which is the same arithmetic `nome.pngread` does for Adam7.")
+  (cells-drop scratch 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (* w h))
+      (do (cells-push scratch (cells-at out i))
+          (set i (+ i 1)))))
+  (let [^:mut ^I32 src 0
+        ^:mut ^I32 pass 0]
+    (while (< pass 4)
+      (do (let [^:mut ^I32 y (gf-pass-start pass)]
+            (while (< y h)
+              (do (let [^:mut ^I32 x 0]
+                    (while (< x w)
+                      (do (cells-set out (+ (* y w) x)
+                                     (cells-at scratch (+ (* src w) x)))
+                          (set x (+ x 1)))))
+                  (set src (+ src 1))
+                  (set y (+ y (gf-pass-step pass))))))
+          (set pass (+ pass 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 gf-decode [^Blob b ^I32 at ^:mut ^Cells out
+                            ^:mut ^Cells raw ^:mut ^Cells dict
+                            ^:mut ^Cells stack]
+  (comment "The picture at `at`, as one index per pixel in row order --")
+  (comment "de-interlaced if it arrived that way, and the IMAGE's")
+  (comment "rectangle rather than the canvas's.")
+  (comment "")
+  (comment "WHAT COMES OUT IS INDICES AND NOT COLOURS, for the reason")
+  (comment "`nome.pngread` answers scanlines: the two callers want")
+  (comment "different things of them. A PDF image wants the indices and")
+  (comment "the table as §8.6.6.3's lookup; a rasteriser wants colours.")
+  (comment "`gf-colour` is the second question and this is the first.")
+  (cells-drop out 0)
+  (if (< (gf-version b) 0)
+    (return (gf-not-gif)))
+  (if (< at 0)
+    (return (gf-not-gif)))
+  (if (!= (gf-u8 b at) (gf-block-image))
+    (return (gf-not-gif)))
+  (let [^I32 w (gf-image-width b at)
+        ^I32 h (gf-image-height b at)
+        ^I32 data (gf-data-at b at)]
+    (if (<= w 0)
+      (return (gf-unsupported)))
+    (if (<= h 0)
+      (return (gf-unsupported)))
+    (if (>= data (blob-len b))
+      (return (gf-truncated)))
+    (comment "TWO NAMES FOR TWO STATUSES, because kin's `let` does not")
+    (comment "open a block and a second `bad` in one function is a")
+    (comment "second declaration of one name (D594).")
+    (let [^I32 blocks (gf-raw b at raw)]
+      (if (!= blocks (gf-ok))
+        (return blocks)))
+    (let [^I32 codes (gf-lzw raw (gf-u8 b data) (* w h) out dict stack)]
+      (if (!= codes (gf-ok))
+        (do (cells-drop out 0)
+            (return codes))))
+    (comment "A STREAM THAT STOPPED SHORT IS PADDED RATHER THAN REFUSED,")
+    (comment "because the pixels that arrived are the pixels that")
+    (comment "arrived: a truncated GIF is a picture with a grey tail in")
+    (comment "every viewer there is, and a page that refused it would")
+    (comment "lose the part that came through.")
+    (while (< (cells-len out) (* w h))
+      (cells-push out 0))
+    (cells-drop out (* w h))
+    (if (== (gf-interlaced b at) 1)
+      (gf-deinterlace w h out raw)))
+  (return (gf-ok)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells out ^:mut ^Cells raw
+                        ^:mut ^Cells dict ^:mut ^Cells stack]
+  (comment "Through the identity gate: every number the header answers for")
+  (comment "whatever file the driver carries -- which is not a GIF, so")
+  (comment "what four languages agree on here is the REFUSAL and the")
+  (comment "arithmetic around it.")
+  (let [^:mut ^I32 acc 6421]
+    (set acc (+ (* acc 31) (+ (gf-version b) 2)))
+    (set acc (+ (* acc 31) (gf-width b)))
+    (set acc (+ (* acc 31) (gf-height b)))
+    (set acc (+ (* acc 31) (gf-global-entries b)))
+    (set acc (+ (* acc 31) (+ (gf-first-image b) 2)))
+    (set acc (+ (* acc 31) (gf-images b)))
+    (set acc (+ (* acc 31) (+ (gf-decode b 0 out raw dict stack) 1)))
+    (set acc (+ (* acc 31) (cells-len out)))
+    (comment "And the two table shapes, which are arithmetic rather than")
+    (comment "a reading: every packed size a GIF may carry.")
+    (let [^:mut ^I32 k 0]
+      (while (< k 8)
+        (do (set acc (+ (* acc 31) (gf-table-entries k)))
+            (set k (+ k 1)))))
+    (let [^:mut ^I32 j 0]
+      (while (< j 13)
+        (do (set acc (+ (* acc 31) (gf-bit j)))
+            (set j (+ j 1)))))
+    (return acc)))

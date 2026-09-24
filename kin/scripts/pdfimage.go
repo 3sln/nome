@@ -34,6 +34,7 @@ import (
 	"strings"
 
 	nomedeflate "nome/deflate"
+	nomegif "nome/gif"
 	"nome/icc"
 	"nome/jpeg"
 	"nome/pdfimage"
@@ -262,6 +263,88 @@ func page(img []byte, invert int32, withProfile bool) []byte {
 	end := pdfwrite.PwXref(out, xref)
 	pdfwrite.PwTrailer(out, xref, cat, end)
 	return bytesOf(out)
+}
+
+// A GIF into a page, which is one route and not five: §2.3 decodes
+// everything that is not a JPEG and re-encodes it, and a GIF is INDEXED --
+// so what goes in is `nome.gif`'s indices, `FlateDecode`d, with the colour
+// table as §8.6.6.3's lookup and the transparent index as an `/SMask`.
+//
+// NOTHING IN `nome.pdfimage` KNEW ABOUT GIF AND NOTHING HAD TO. The palette
+// path D659 built for a PNG takes a table of RGB triples and a stream of
+// indices, and that is what a GIF is; the only new code is the arithmetic
+// that turns one transparent INDEX into a plane of 0 and 255.
+func gifPage(img []byte) ([]byte, bool) {
+	at := nomegif.GfFirstImage(img)
+	if at < 0 {
+		return nil, false
+	}
+	indices, raw := port.NewCells(), port.NewCells()
+	dict, stack := port.NewCells(), port.NewCells()
+	if nomegif.GfDecode(img, at, indices, raw, dict, stack) !=
+		nomegif.GfOk() {
+		return nil, false
+	}
+	w, h := nomegif.GfImageWidth(img, at), nomegif.GfImageHeight(img, at)
+	out, xref := port.NewCells(), port.NewCells()
+	pdfwrite.PwBegin(out, xref)
+	deflate := func(src *port.Cells) *port.Cells {
+		o := port.NewCells()
+		nomedeflate.DzZlib(src, o, port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells())
+		return o
+	}
+	// §23's transparent index is a RULE and not a channel, so the mask is
+	// built from WHERE the index is used -- which is what `pr-alpha-plane`
+	// does for a `tRNS` chunk, one level of indirection away.
+	trans := nomegif.GfTransparent(img, at)
+	mask := int32(-1)
+	if trans >= 0 {
+		alpha := port.NewCells()
+		for i := int32(0); i < port.CellsLen(indices); i++ {
+			if port.CellsAt(indices, i) == trans {
+				port.CellsPush(alpha, 0)
+			} else {
+				port.CellsPush(alpha, 255)
+			}
+		}
+		mask = pdfimage.PiSamples(deflate(alpha), w, h, 1, 8,
+			pdfimage.PiNone(), -1, -1, port.NewCells(), out, xref)
+	}
+	palette := port.NewCells()
+	for i := int32(0); i < nomegif.GfEntries(img, at); i++ {
+		for ch := int32(0); ch < 3; ch++ {
+			port.CellsPush(palette, nomegif.GfColour(img, at, i, ch))
+		}
+	}
+	xo := pdfimage.PiSamples(deflate(indices), w, h, 1, 8,
+		pdfimage.PiNone(), mask, -1, palette, out, xref)
+	if xo < 0 {
+		return nil, false
+	}
+	content := port.NewCells()
+	rawStr(content, fmt.Sprintf("q %d 0 0 %d 0 0 cm /Im1 Do Q\n", w, h))
+	cs := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Length %d >>\n", port.CellsLen(content)))
+	pdfwrite.PwStream(out, content)
+	pdfwrite.PwClose(out)
+	first := pdfwrite.PwObjects(xref) + 1
+	pages := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Pages /Kids [ %d 0 R ] /Count 1 >>",
+		first))
+	pdfwrite.PwClose(out)
+	pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox"+
+		" [ 0 0 %d %d ] /Resources << /XObject << /Im1 %d 0 R >> >>"+
+		" /Contents %d 0 R >>", pages, w, h, xo, cs))
+	pdfwrite.PwClose(out)
+	cat := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R >>", pages))
+	pdfwrite.PwClose(out)
+	end := pdfwrite.PwXref(out, xref)
+	pdfwrite.PwTrailer(out, xref, cat, end)
+	return bytesOf(out), true
 }
 
 // A PNG into a page, by whichever route the file needs -- and THE ROUTE IS
@@ -1108,6 +1191,82 @@ func main() {
 			routes["deinterlace+unweave+mask"] > 0,
 			fmt.Sprintf("the routes taken were %v", routes))
 		fmt.Printf("  %d PNGs: %v\n", len(routes), routes)
+	}
+
+	// ------------------------------------------------- and a third format
+	//
+	// §2.3's `everything else is decoded and re-encoded`, for the first
+	// format that is neither a JPEG nor a PNG. A GIF is INDEXED, so the
+	// palette path D659 built takes it unchanged -- and the claim is the
+	// one the PNGs get: Ghostscript draws nome's page, ImageMagick decodes
+	// the original, and the difference is exactly zero.
+	//
+	// THERE IS NO SECOND CLAIM TO MAKE HERE. Whether the indices are right
+	// is `bb gif`'s question and it asks Go's image/gif index for index;
+	// whether an indexed XObject is right is `bb pdfimage`'s and the PNGs
+	// ask it. What is new is only that the two compose, which is what a
+	// rendered page says.
+	if gs != "" && magick != "" {
+		work, err := os.MkdirTemp("", "nome-pdfgif")
+		if err == nil {
+			defer os.RemoveAll(work)
+			dir := filepath.Join(repo, "test", "gif")
+			ents, err := os.ReadDir(dir)
+			if err != nil {
+				fmt.Printf("  FAIL %v\n", err)
+				os.Exit(1)
+			}
+			drawn := 0
+			for _, e := range ents {
+				name := e.Name()
+				if !strings.HasSuffix(name, ".gif") {
+					continue
+				}
+				img, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil {
+					continue
+				}
+				file, made := gifPage(img)
+				if !made {
+					note(fmt.Sprintf("%s was not embedded", name))
+					continue
+				}
+				pass++
+				pdf := filepath.Join(work, name+".pdf")
+				os.WriteFile(pdf, file, 0644)
+				got := filepath.Join(work, name+".drawn.png")
+				if err := exec.Command(gs, "-q", "-dNOPAUSE", "-dBATCH",
+					"-sDEVICE=png16m", "-r72", "-sOutputFile="+got,
+					pdf).Run(); err != nil {
+					note(fmt.Sprintf("%s: gs will not render it: %v", name,
+						err))
+					continue
+				}
+				pass++
+				want := filepath.Join(work, name+".want.png")
+				if err := exec.Command(magick,
+					filepath.Join(dir, name), "-background", "white",
+					"-alpha", "remove", "-alpha", "off", "-depth", "8",
+					"-colorspace", "sRGB", want).Run(); err != nil {
+					note(fmt.Sprintf("%s: magick will not decode it: %v",
+						name, err))
+					continue
+				}
+				pass++
+				cmp := exec.Command(magick, "compare", "-metric", "RMSE",
+					got, want, "null:")
+				var sb bytes.Buffer
+				cmp.Stderr = &sb
+				cmp.Run()
+				drawn++
+				ok(strings.HasPrefix(sb.String(), "0 (0"),
+					fmt.Sprintf("%s: the page differs from the picture: %s",
+						name, sb.String()))
+			}
+			ok(drawn > 10,
+				fmt.Sprintf("only %d GIFs were drawn", drawn))
+			fmt.Printf("  %d GIFs drawn\n", drawn)
+		}
 	}
 
 	// The four-byte header nothing else reads: a page that says nothing

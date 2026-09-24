@@ -1,0 +1,30 @@
+#!/bin/sh
+# Is the picture nome reads out of a GIF the picture in it?
+#
+#     kin/scripts/gif          everything
+#     kin/scripts/gif "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. The corpus is test/gif, written
+# by kin/scripts/gifcorpus.py, and the expected pixels are not committed --
+# Go's image/gif is in the standard library and is asked live, with
+# ImageMagick asked the same question again.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-gif.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in gif cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/gif.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

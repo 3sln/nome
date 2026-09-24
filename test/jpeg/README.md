@@ -82,9 +82,9 @@ really is, or −1. A contract, rather than a second guard.
 
 # And a PNG, which goes in whole too
 
-`bb pdfimage` again — 42 PNGs through five routes, **730 of 730** with the
-JPEGs, thirty-one mutations across `nome.pdfimage`, `nome.pngread` and
-`nome.jpeg`, and none surviving.
+`bb pdfimage` again — 42 PNGs through five routes and 15 GIFs through one,
+**791 of 791** with the JPEGs, thirty-one mutations across
+`nome.pdfimage`, `nome.pngread` and `nome.jpeg`, and none surviving.
 
 **SPEC §2.3 was amended for this.** It said JPEG and JPEG 2000 pass through
 and everything else is decoded and re-encoded. But ISO 32000-1 §7.4.4.4's
@@ -217,6 +217,23 @@ reading half of an indexed colour space and calling it the value is how the
 lookup table stops being compared (two). **`hival` is the largest index and
 not the count**, and the lookup is `PLTE` end to end, both read out of the
 chunk rather than out of what nome wrote.
+
+## And a GIF, which needed no new route at all
+
+§2.3 decodes everything that is not a JPEG and re-encodes it, and a GIF is
+**indexed** — so the palette path exists already. What goes in is
+`nome.gif`'s indices, `FlateDecode`d, with the colour table as §8.6.6.3's
+lookup; the only arithmetic anywhere is turning §23's one transparent
+**index** into a plane of 0 and 255, which is what a `tRNS` chunk needs one
+level of indirection away.
+
+Nothing in `nome.pdfimage` knows about GIF and nothing had to.
+
+**There is no second claim to make here.** Whether the indices are right is
+`bb gif`'s question, and it asks Go's `image/gif` index for index; whether an
+indexed XObject is right is this gate's, and the PNGs ask it. What is new is
+only that the two compose — so the check is the render, and all fifteen
+pictures come back at RMSE zero.
 
 ## What the corpus did not have
 

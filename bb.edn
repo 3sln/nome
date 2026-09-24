@@ -145,6 +145,9 @@
   cff {:doc "CFF and Type 2 charstrings, against fontTools"
        :task (apply shell "kin/scripts/cff" (concat *command-line-args* ["" ""]))}
 
+  gif {:doc "GIF, against Go's image/gif and ImageMagick"
+       :task (apply shell "kin/scripts/gif" (concat *command-line-args* ["" ""]))}
+
   cffsubset {:doc "A CFF with the unused glyphs emptied"
              :task (apply shell "kin/scripts/cffsubset" (concat *command-line-args* ["" ""]))}
 
