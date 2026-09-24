@@ -624,6 +624,55 @@ fn case_field(c: &mut port::Cells, nth: i32) -> Option<String> {
     None
 }
 
+/// `test/annot`'s `payloads` section. The Go half's comment is the argument:
+/// three answers and not one, and the read is given the arena run the write
+/// went into rather than a fresh arena, which is what every real caller does.
+fn annot_payload_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let input = case_field(c, 0).unwrap_or_default();
+    let mut text = port::Cells::new();
+    let at = port::cells_len(&mut text);
+    for ch in input.chars() {
+        port::cells_push(&mut text, ch as i32);
+    }
+    let span = port::cells_len(&mut text) - at;
+    let mut w = port::Cells::new();
+    let enc = nome::annot::write_payload(&mut w, &mut text, at, span, 0);
+    let wlen = port::cells_len(&mut w);
+    let written = rune_text(&mut w, 0, wlen);
+
+    let wat = port::cells_len(&mut text);
+    for ch in written.chars() {
+        port::cells_push(&mut text, ch as i32);
+    }
+    let wspan = port::cells_len(&mut text) - wat;
+    let mut back = port::Cells::new();
+    let ok = nome::annot::read_payload(&mut back, &mut text, wat, wspan);
+
+    port::cells_push(out, enc);
+    port::cells_push(out, ok);
+    // The count of texts, then the texts -- see the Go half.
+    port::cells_push(out, 2);
+    push_text(out, &written);
+    if ok == 1 {
+        let blen = port::cells_len(&mut back);
+        let s = rune_text(&mut back, 0, blen);
+        push_text(out, &s);
+    } else {
+        push_text(out, "");
+    }
+}
+
+/// An arena run as text -- CODE POINTS, which is what every arena here holds.
+fn rune_text(c: &mut port::Cells, at: i32, span: i32) -> String {
+    let mut s = String::new();
+    for i in at..at + span {
+        if let Some(ch) = char::from_u32(port::cells_at(c, i) as u32) {
+            s.push(ch);
+        }
+    }
+    s
+}
+
 fn push_text(c: &mut port::Cells, s: &str) {
     let b = s.as_bytes();
     port::cells_push(c, b.len() as i32);
@@ -684,6 +733,7 @@ fn rows(kind: &str) {
             "selscoped" => scoped_row(&mut out, &mut c),
             "specificity" => spec_row(&mut out, &mut c),
             "selexpand" => expand_row(&mut out, &mut c),
+            "annotpayload" => annot_payload_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }

@@ -69,6 +69,48 @@ static class Driver {
         return Encoding.UTF8.GetString(b);
     }
 
+    // `test/annot`'s `payloads` section. The Go half's comment is the
+    // argument: three answers and not one, and the read is given the arena
+    // run the write went into rather than a fresh arena.
+    static void AnnotPayloadRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string input = CaseField(c, 0);
+        nome.Port.Cells text = nome.Port.NewCells();
+        int at = nome.Port.CellsLen(text);
+        foreach (System.Text.Rune r in input.EnumerateRunes()) {
+            nome.Port.CellsPush(text, r.Value);
+        }
+        int span = nome.Port.CellsLen(text) - at;
+        nome.Port.Cells w = nome.Port.NewCells();
+        int enc = nome.Annot.WritePayload(w, text, at, span, 0);
+        string written = RuneText(w, 0, nome.Port.CellsLen(w));
+
+        int wat = nome.Port.CellsLen(text);
+        foreach (System.Text.Rune r in written.EnumerateRunes()) {
+            nome.Port.CellsPush(text, r.Value);
+        }
+        int wspan = nome.Port.CellsLen(text) - wat;
+        nome.Port.Cells back = nome.Port.NewCells();
+        int ok = nome.Annot.ReadPayload(back, text, wat, wspan);
+
+        nome.Port.CellsPush(outv, enc);
+        nome.Port.CellsPush(outv, ok);
+        // The count of texts, then the texts -- see the Go half.
+        nome.Port.CellsPush(outv, 2);
+        PushText(outv, written);
+        PushText(outv, ok == 1
+            ? RuneText(back, 0, nome.Port.CellsLen(back)) : "");
+    }
+
+    // An arena run as text -- CODE POINTS. `Rune` and not `char`, because a
+    // C# char is a UTF-16 unit and a code point past the BMP is two of them.
+    static string RuneText(nome.Port.Cells c, int at, int span) {
+        var sb = new System.Text.StringBuilder();
+        for (int i = at; i < at + span; i++) {
+            sb.Append(new System.Text.Rune(nome.Port.CellsAt(c, i)).ToString());
+        }
+        return sb.ToString();
+    }
+
     static void PushText(nome.Port.Cells c, string s) {
         var b = Encoding.UTF8.GetBytes(s);
         nome.Port.CellsPush(c, b.Length);
@@ -1057,6 +1099,7 @@ static class Driver {
                 case "selscoped": ScopedRow(outv, c2); break;
                 case "specificity": SpecRow(outv, c2); break;
                 case "selexpand": ExpandRow(outv, c2); break;
+                case "annotpayload": AnnotPayloadRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }

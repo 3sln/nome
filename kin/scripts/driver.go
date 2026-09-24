@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/annot"
 	"nome/bidi"
 	"nome/boxtree"
 	"nome/bundle"
@@ -43,15 +44,15 @@ import (
 	"nome/dom"
 	"nome/expand"
 	"nome/flat"
+	"nome/graphemes"
+	"nome/linebreak"
+	"nome/logical"
 	nomeapi "nome/nome"
+	"nome/normalize"
 	"nome/port"
 	"nome/propname"
 	"nome/registry"
 	"nome/resources"
-	"nome/graphemes"
-	"nome/linebreak"
-	"nome/logical"
-	"nome/normalize"
 	"nome/selectors"
 	"nome/sheet"
 	"nome/slots"
@@ -757,6 +758,8 @@ func rows(kind string) {
 			specRow(out, c)
 		case "selexpand":
 			expandRow(out, c)
+		case "annotpayload":
+			annotPayloadRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1274,6 +1277,66 @@ func docurlRow(out, c *port.Cells) {
 	pushText(out, sb.String())
 }
 
+// ------------------------------------------------------- the annotation
+//
+// `test/annot`'s `payloads` section is a ROW corpus by D599's test: what it
+// NEEDS is `annot/write-payload` and `annot/read-payload` over a `Cells` of
+// code points, which is the Port and nothing else. So it runs in three arms
+// where `bb annot` runs in one.
+//
+// THREE ANSWERS AND NOT ONE, because the section asks three things of each
+// payload and a row that reported only the text would go green while the
+// round trip was broken: what was WRITTEN, whether writing had to ENCODE,
+// and what reading it back gives. The harness asks all three and so does
+// this.
+//
+// AN ARENA RUN AND NOT A FRESH ARENA for the read, which is what every real
+// caller hands over: `read-payload` is given the text it was written into,
+// at the offset it was written at, and the harness's comment says the same.
+func annotPayloadRow(out, c *port.Cells) {
+	in, _ := caseField(c, 0)
+	text := port.NewCells()
+	at := int32(port.CellsLen(text))
+	for _, r := range in {
+		port.CellsPush(text, int32(r))
+	}
+	span := int32(port.CellsLen(text)) - at
+	w := port.NewCells()
+	enc := annot.WritePayload(w, text, at, span, 0)
+	written := runeText(w, 0, int32(port.CellsLen(w)))
+
+	wat := int32(port.CellsLen(text))
+	for _, r := range written {
+		port.CellsPush(text, int32(r))
+	}
+	wspan := int32(port.CellsLen(text)) - wat
+	back := port.NewCells()
+	ok := annot.ReadPayload(back, text, wat, wspan)
+
+	port.CellsPush(out, enc)
+	port.CellsPush(out, ok)
+	// THE COUNT OF TEXTS AND THEN THE TEXTS, which is what `texts` in
+	// `driverrows` reads: a run of `len cells…` is not self-delimiting, so
+	// the stream says how many follow before the first one starts.
+	port.CellsPush(out, 2)
+	pushText(out, written)
+	if ok == 1 {
+		pushText(out, runeText(back, 0, int32(port.CellsLen(back))))
+	} else {
+		pushText(out, "")
+	}
+}
+
+// runeText is an arena run as text -- CODE POINTS, which is what every arena
+// in this engine holds and what `pushText` then writes out as UTF-8.
+func runeText(c *port.Cells, at, span int32) string {
+	var sb strings.Builder
+	for i := at; i < at+span; i++ {
+		sb.WriteRune(rune(port.CellsAt(c, i)))
+	}
+	return sb.String()
+}
+
 // ---------------------------------------------------------- the tree walk
 //
 // `test/treeconf` is html5lib's tree-construction suite, 1,885 cases, and it
@@ -1605,7 +1668,6 @@ func treeRow(out, c *port.Cells) {
 	}
 }
 
-
 // tokenRow answers one html5lib TOKENIZER case: the raw token stream, as the
 // `kind start span` triples `nome.tokens` writes.
 //
@@ -1691,7 +1753,6 @@ func boxRecord(d *nomeapi.Document, boxes, kids *port.Cells, b int32,
 	return wrote
 }
 
-
 // outerCode, innerCode and anonCode map `nome.display`'s enums onto THIS
 // STAGE'S OWN CONTRACT, and they exist because the first draft did not.
 //
@@ -1752,7 +1813,6 @@ func anonCode(inner int32) int32 {
 	}
 	return 0
 }
-
 
 // selectorRow answers one row of WPT's `dom/nodes/selectors.js`: does the
 // selector COMPILE, and if it does, which elements of the document match it.
@@ -1844,7 +1904,6 @@ func selectorRow(out, c *port.Cells) {
 	}
 }
 
-
 // specRow answers one of CSS Selectors 4 §17's worked examples: what a
 // selector COUNTS, as the three numbers §17 writes.
 //
@@ -1875,11 +1934,11 @@ func specRow(out, c *port.Cells) {
 // scopedRow answers one row of nome's OWN selector fixtures: the same question
 // as `--kind=selectors` with three things WPT's corpus cannot express.
 //
-//   * a SCOPING ROOT -- `:host` and `::part()` are asked from inside a shadow
+//   - a SCOPING ROOT -- `:host` and `::part()` are asked from inside a shadow
 //     tree, and the fixture names the HOST whose shadow root that is
-//   * a REGISTRY -- `:defined` is about which custom element names have been
+//   - a REGISTRY -- `:defined` is about which custom element names have been
 //     registered, which is a fact about the engine and not the document
-//   * a DETACHED subtree, because `expand.json` asks what a query answers
+//   - a DETACHED subtree, because `expand.json` asks what a query answers
 //     after one
 //
 // AND THE WALK DESCENDS INTO SHADOW ROOTS where `--kind=selectors`' does not,
@@ -2015,7 +2074,6 @@ func scopedRow(out, c *port.Cells) {
 		pushText(out, id)
 	}
 }
-
 
 // expandRow answers one row of `test/selectors/expand.json`: what the
 // EXPANSION CONTEXT (SPEC §2.0.2) answers about the document.

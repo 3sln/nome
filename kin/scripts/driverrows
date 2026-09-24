@@ -591,6 +591,45 @@
               (not= (:want r) (:name a)) [:physical (:name a) (:want r)]
               :else [:pass nil nil]))})
 
+;; ------------------------------------------------------------ annotpayload
+;;
+;; `test/annot`'s `payloads` section: what nome writes into an annotation
+;; comment for a given payload, whether it had to ENCODE it, and what reading
+;; it back gives.
+;;
+;; A ROW AND NOT A DOCUMENT, by the test D599 settled: what it needs is
+;; `annot/write-payload` and `annot/read-payload` over a `Cells` of code
+;; points, which is the `Port` and nothing else. So it runs in three arms
+;; where `bb annot` runs in one.
+;;
+;; THREE ANSWERS PER ROW, because the section asks three things and a row
+;; that reported only the text would go green while the round trip was
+;; broken. The corpus states two of them outright -- `written` and `encoded`
+;; -- and the third is the row's own input, which is what a round trip means.
+(def annotpayload
+  {:name "annotpayload"
+   :gate true
+   :corpus (fn []
+             (vec (:payloads (json/parse-string
+                              (slurp (str repo "/test/annot/annot.json"))
+                              true))))
+   :case (fn [r] [(bytes-of (:in r))])
+   :read (fn [cells]
+           (let [[written back] (texts cells 2)]
+             {:encoded (nth cells 0)
+              :ok (nth cells 1)
+              :written written
+              :back back}))
+   :label (fn [r] (pr-str (:in r)))
+   :score (fn [r a]
+            (cond
+              (not= (:written r) (:written a)) [:written (:written a) (:written r)]
+              (not= (if (:encoded r) 1 0) (:encoded a))
+              [:encoded (str (= 1 (:encoded a))) (str (:encoded r))]
+              (not= 1 (:ok a)) [:refused "(refused)" (:in r)]
+              (not= (:in r) (:back a)) [:roundtrip (:back a) (:in r)]
+              :else [:pass nil nil]))})
+
 ;; ----------------------------------------------------------------- docurl
 ;;
 ;; What a document's BASE URL is: the config's, unless a `<base href>` in the
@@ -1217,6 +1256,7 @@
 
 (def kinds
   {"urls" urls
+   "annotpayload" annotpayload
    "selexpand" selexpand
    "selscoped" selscoped
    "specificity" specificity
