@@ -320,3 +320,40 @@ pub fn text_cells(s: &str) -> Cells {
     }
     c
 }
+
+/// Which row of a sweep an assertion was about: `" [3]"`, `" [3 7]"`,
+/// `" [3 7 0]"`, or nothing. The Go half's comment says why these are indices
+/// and not values.
+fn at_suffix(i: i32, j: i32, k: i32) -> String {
+    if i < 0 {
+        return String::new();
+    }
+    let mut s = format!(" [{}", i);
+    if j >= 0 {
+        s.push_str(&format!(" {}", j));
+        if k >= 0 {
+            s.push_str(&format!(" {}", k));
+        }
+    }
+    s.push(']');
+    s
+}
+
+/// `assert_eq` for a law over a sweep: the same assertion, plus which row.
+pub fn assert_eq_at(got: i32, want: i32, name: &str, i: i32, j: i32, k: i32) -> i32 {
+    if got != want {
+        panic!("{}{}\n      want {}\n      got  {}",
+               name, at_suffix(i, j, k), want, got);
+    }
+    0
+}
+
+/// `assert_that` for a law over a sweep. It exists because `kin.lang`'s `if`
+/// is a STATEMENT, so a law inside a loop cannot turn a comparison into a 0
+/// or a 1.
+pub fn assert_that_at(v: bool, name: &str, i: i32, j: i32, k: i32) -> i32 {
+    if !v {
+        panic!("{}{}\n      does not hold", name, at_suffix(i, j, k));
+    }
+    0
+}

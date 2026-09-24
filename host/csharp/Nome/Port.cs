@@ -209,6 +209,41 @@ public static class Port {
         return 0;
     }
 
+    // Which row of a sweep an assertion was about: " [3]", " [3 7]",
+    // " [3 7 0]", or nothing. The Go half's comment says why these are indices
+    // and not values.
+    private static string AtSuffix(int i, int j, int k) {
+        if (i < 0) return "";
+        string s = " [" + i;
+        if (j >= 0) {
+            s += " " + j;
+            if (k >= 0) s += " " + k;
+        }
+        return s + "]";
+    }
+
+    // AssertEq for a law over a sweep: the same assertion, plus which row.
+    public static int AssertEqAt(int got, int want, string name,
+                                 int i, int j, int k) {
+        if (got != want) {
+            throw new System.Exception(
+                name + AtSuffix(i, j, k) +
+                "\n      want " + want + "\n      got  " + got);
+        }
+        return 0;
+    }
+
+    // AssertThat for a law over a sweep. It exists because `kin.lang`'s `if`
+    // is a STATEMENT, so a law inside a loop cannot turn a comparison into a
+    // 0 or a 1.
+    public static int AssertThatAt(bool v, string name, int i, int j, int k) {
+        if (!v) {
+            throw new System.Exception(
+                name + AtSuffix(i, j, k) + "\n      does not hold");
+        }
+        return 0;
+    }
+
     // The `bool` half: `kin.lang`'s comparisons produce one, a kin predicate
     // produces 0 or 1, and the two are different types in all three languages.
     public static int AssertThat(bool v, string name) {

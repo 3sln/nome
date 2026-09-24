@@ -127,6 +127,32 @@
                            :rust "crate::port::assert_true({0}, {1})"
                            :csharp "nome.Port.AssertTrue({0}, {1})"}
                           {:tag nl/I32})
+    ;; A LAW OVER A SWEEP NAMES WHICH ROW FAILED, and the three numbers are
+    ;; INDICES rather than values. That is not a preference: `strut`'s sweep
+    ;; contains -1 as a margin, so -1 as a VALUE could not also mean `this
+    ;; slot is unused` -- and an index cannot be negative, so the sentinel is
+    ;; free. A law with one loop passes `i -1 -1`; one with three passes all
+    ;; three; and the reader looks the value up in the law's own table, which
+    ;; is a line away in the same file.
+    ;;
+    ;; THREE AND NOT MORE, because three is the deepest nest in any of the
+    ;; gates this is for -- `strut` over (a, b, c), `geom` over (mode, dir,
+    ;; box), `logical` over (family, row, mode). A fourth would be a table
+    ;; that wants a corpus rather than a law.
+    'assert-eq-at (kl/call {:go "port.AssertEqAt(t, {0}, {1}, {2}, {3}, {4}, {5})"
+                            :rust "crate::port::assert_eq_at({0}, {1}, {2}, {3}, {4}, {5})"
+                            :csharp "nome.Port.AssertEqAt({0}, {1}, {2}, {3}, {4}, {5})"}
+                           {:tag nl/I32})
+    ;; AND THE `Bool` HALF OF IT, for the same reason `assert-that` exists
+    ;; beside `assert-eq`. A law inside a loop that asserts a COMPARISON --
+    ;; `sr-positive` is never below zero, at every reachable state -- has no
+    ;; way to make a 0 or a 1 out of it: `kin.lang`'s `if` is a STATEMENT, so
+    ;; `(if (>= x 0) 1 0)` is not an expression anywhere, and Go says so with
+    ;; `expected operand, found 'if'`. The form takes the `Bool` instead.
+    'assert-that-at (kl/call {:go "port.AssertThatAt(t, {0}, {1}, {2}, {3}, {4})"
+                              :rust "crate::port::assert_that_at({0}, {1}, {2}, {3}, {4})"
+                              :csharp "nome.Port.AssertThatAt({0}, {1}, {2}, {3}, {4})"}
+                             {:tag nl/I32})
     ;; A SECOND SHAPE, AND IT IS A DIFFERENT TYPE AND NOT A CONVENIENCE.
     ;; `assert-true` asks about a kin PREDICATE, every one of which answers 0
     ;; or 1 -- `bc-removed-by-x9`, `is-length`, `gr-break-between`. `(< a b)`

@@ -1,0 +1,317 @@
+;; The margin strut's laws -- CSS 2.1 §8.3.1, as one computation over a set.
+;;
+;; §8.3.1 states the rule as three cases -- both positive, both negative,
+;; mixed -- and the strut keeps two running maxima whose sum reproduces all
+;; three with no branch. So the laws are:
+;;
+;;   * §8.3.1's three cases, asked of `st-collapse` directly, because that is
+;;     how the specification is written and a law should be able to ask the
+;;     specification's question.
+;;   * COLLAPSING IS N-ARY AND NOT A BINARY RULE FOLDED. §8.3.1 describes ONE
+;;     computation over the whole set of adjoining margins, and folding a
+;;     two-margin rule pairwise gives a different answer -- which is exactly
+;;     why ALGORITHMS.md §2.1 says to carry a strut rather than a number.
+;;   * A STRUT WHOSE VALUE IS ZERO IS NOT AN EMPTY STRUT. +10 and -10 collapse
+;;     to nothing and are not nothing; a single margin of 0 is not nothing
+;;     either. Emptiness decides whether a block's position is still open, so
+;;     it cannot be a comparison against the value.
+;;
+;; THE LOOP STARTS AT `(i32 0)` AND NOT AT `0`, which is not decoration.
+;; `kin.lang`'s Go arm gives the counter the type of its START expression --
+;; "writing the tag's type out protects against nothing the compiler would not
+;; catch anyway" -- so an untyped `0` makes an `int` where everything it is
+;; compared and passed to is an `int32`, and Go refuses every use of it. nome
+;; has no other `for` in any source (every loop here is a `while` over a
+;; `^:mut` counter), so this arm had never been exercised in this project.
+;; See the parking lot: `go-for` resolves the tag and then does not use it.
+;;
+;; THE SWEEP IS A DISPATCH FUNCTION AND NOT A TABLE, which is how kin says
+;; `for each of these nine numbers` without allocating: `margin-at` is the
+;; nine, `margin-count` is how many, and the loops read them by index. That is
+;; `lu.kin`'s own `probe-operand` shape, one file along. A failing row names
+;; its INDICES through `assert-eq-at`, and the value is a line away in this
+;; file -- which is why the three context numbers are indices and not values
+;; (this sweep contains -1, so -1 could not have been both a case and a
+;; "slot unused" sentinel).
+(ns nome.struttest
+  (:require [nome.lang :refer [I32 Cells i32]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that-at
+                               new-cells]]
+            [nome.strut :refer [st-stride sr-positive sr-negative sr-seen
+                                st-collapse st-push st-append st-join st-reset
+                                st-copy st-count st-at st-value st-empty
+                                st-drop-to]]
+            [nome.lu :refer [lu-limit lu-min lu-max]]
+            [kin.lang :refer [defn return let - + == >= <= for if]]))
+
+(defn ^I32 margin-count [] (return 9))
+
+;; A sweep that crosses zero in both directions, so every one of §8.3.1's
+;; three cases appears in every permutation below.
+(defn ^I32 margin-at [^I32 i]
+  (if (== i 0) (return 0))
+  (if (== i 1) (return 64))
+  (if (== i 2) (return 640))
+  (if (== i 3) (return -64))
+  (if (== i 4) (return -640))
+  (if (== i 5) (return 1))
+  (if (== i 6) (return -1))
+  (if (== i 7) (return 320))
+  (return -320))
+
+;; §8.3.1's answer for a run of adjoining margins, computed over the whole SET
+;; the way the specification words it: the maximum of the absolute values of
+;; the negative ones deducted from the maximum of the positive ones. Written
+;; here rather than folded from `st-collapse`, because folding is the thing
+;; these laws exist to tell apart.
+(defn ^I32 nary3 [^I32 a ^I32 b ^I32 c]
+  (return (+ (lu-max (lu-max (lu-max 0 a) b) c)
+             (lu-min (lu-min (lu-min 0 a) b) c))))
+
+(deftest test-the-three-cases
+  (assert-eq (st-collapse 640 320) 640 "both positive: the larger wins")
+  (assert-eq (st-collapse 320 640) 640 "in either order")
+  (assert-eq (st-collapse -640 -320) -640
+             "both negative: the more negative wins")
+  (assert-eq (st-collapse -320 -640) -640 "in either order too")
+  (assert-eq (st-collapse 640 -320) 320
+             "mixed: the sum of the largest positive and the most negative")
+  (assert-eq (st-collapse -640 320) -320 "and the other way")
+  (assert-eq (st-collapse 640 0) 640 "a margin collapsed with zero is itself")
+  (assert-eq (st-collapse -640 0) -640 "including a negative one")
+  (assert-eq (st-collapse 0 0) 0 "zero with zero is zero")
+  (assert-eq (st-collapse 640 -640) 0 "equal and opposite cancel")
+  (assert-eq (st-collapse 640 640) 640
+             "a margin collapsed with itself is itself")
+  (assert-eq (st-collapse -64 -64) -64 "and a negative one with itself"))
+
+;; AND THE THREE CASES ARE ONE SUM, said as a property over the sweep: the
+;; answer is always the larger positive part plus the more negative part,
+;; which is what makes the implementation branchless.
+(deftest test-collapse-is-the-sum-of-the-maxima
+  (for [^I32 i (i32 0) (margin-count)]
+    (for [^I32 j (i32 0) (margin-count)]
+      (let [^I32 a (margin-at i)
+            ^I32 b (margin-at j)]
+        (assert-eq-at (st-collapse a b)
+                      (+ (lu-max (lu-max 0 a) b) (lu-min (lu-min 0 a) b))
+                      "collapse is the sum of the maxima" i j -1)
+        (assert-eq-at (st-collapse a b) (st-collapse b a)
+                      "and is commutative" i j -1)))))
+
+;; COLLAPSING IS OVER A SET, NOT A BINARY RULE FOLDED. The smallest case that
+;; tells them apart is {-320, +320, -320}: folding says -320 and the set says
+;; 0, because collapsing -320 with +320 to 0 loses the fact that a positive of
+;; 320 was ever seen. That loss is the whole argument for a strut.
+(deftest test-collapsing-is-over-a-set
+  (let [^Cells st (new-cells)]
+    (assert-eq (nary3 -320 320 -320) 0
+               "the set answer for -320, +320, -320 is zero")
+    (assert-eq (st-collapse (st-collapse -320 320) -320) -320
+               "while folding the two-margin rule says otherwise")
+    (let [^I32 r (st-push st)]
+      (st-append st r -320)
+      (st-append st r 320)
+      (assert-eq (st-append st r -320) 0 "and the strut agrees with the set")
+      (st-drop-to st r))))
+
+(deftest test-a-strut-collapses-a-run
+  (let [^Cells st (new-cells)]
+    (for [^I32 i (i32 0) (margin-count)]
+      (for [^I32 j (i32 0) (margin-count)]
+        (for [^I32 k (i32 0) (margin-count)]
+          (let [^I32 a (margin-at i)
+                ^I32 b (margin-at j)
+                ^I32 c (margin-at k)
+                ^I32 want (nary3 a b c)
+                ^I32 r (st-push st)]
+            (st-append st r a)
+            (st-append st r b)
+            (assert-eq-at (st-append st r c) want
+                          "a strut collapses a run" i j k)
+            ;; AND THE STRUT'S FOLD IS ASSOCIATIVE AND COMMUTATIVE, which is
+            ;; the property that makes two numbers enough -- a max and a min
+            ;; are each order-independent, so the pair is.
+            (let [^I32 r2 (st-push st)]
+              (st-append st r2 c)
+              (st-append st r2 b)
+              (assert-eq-at (st-append st r2 a) want "in any order" i j k))
+            (st-drop-to st r)))))))
+
+(deftest test-empty-is-not-zero-valued
+  (let [^Cells st (new-cells)
+        ^I32 r (st-push st)]
+    (assert-eq (st-empty st r) 1 "a fresh strut is empty")
+    (assert-eq (st-value st r) 0 "and worth nothing")
+    (assert-eq (st-at st r (sr-seen)) 0 "and nothing has been seen")
+    (st-append st r 0)
+    (assert-eq (st-empty st r) 0 "a margin of ZERO makes it non-empty")
+    (assert-eq (st-value st r) 0 "while leaving it worth nothing")
+    (assert-eq (st-at st r (sr-seen)) 1 "because something has now been seen")
+    (let [^I32 r2 (st-push st)]
+      (st-append st r2 640)
+      (st-append st r2 -640)
+      (assert-eq (st-value st r2) 0
+                 "equal and opposite margins are worth nothing")
+      (assert-eq (st-empty st r2) 0 "and the strut is emphatically not empty")
+      (assert-eq (st-at st r2 (sr-positive)) 640 "it remembers both")
+      (assert-eq (st-at st r2 (sr-negative)) -640 "separately")
+      (assert-eq (st-at st r2 (sr-seen)) 2 "and it has seen two"))
+    ;; THE COUNT IS NOT A FLAG, and this is the second question it answers:
+    ;; one margin means a block contributed its own, two means a top and a
+    ;; bottom collapsed together, which is how a self-collapsing block is told
+    ;; apart.
+    (let [^I32 r3 (st-push st)]
+      (st-append st r3 640)
+      (assert-eq (st-at st r3 (sr-seen)) 1 "one margin seen")
+      (st-append st r3 640)
+      (assert-eq (st-at st r3 (sr-seen)) 2
+                 "the same margin twice is still two contributions")
+      (assert-eq (st-value st r3) 640 "though the value did not move"))))
+
+;; THE INVARIANT THE REDUNDANT CLAMP RESTS ON. `sr-positive` is never below
+;; zero and `sr-negative` never above it, at every reachable state -- which is
+;; what makes the inner clamp in `st-append` redundant: `max(p, m)` and
+;; `max(p, max(m, 0))` agree for every p >= 0 and differ the moment p could be
+;; negative. A mutation pass reports that clamp as a SURVIVOR, and it is not:
+;; it is an equivalent mutant, and these laws are why the equivalence holds.
+(deftest test-the-maxima-keep-their-signs
+  (let [^Cells st (new-cells)]
+    (for [^I32 i (i32 0) (margin-count)]
+      (for [^I32 j (i32 0) (margin-count)]
+        (let [^I32 r (st-push st)]
+          (st-append st r (margin-at i))
+          (st-append st r (margin-at j))
+          (assert-that-at (>= (st-at st r (sr-positive)) 0)
+                          "the positive maximum is never negative" i j -1)
+          (assert-that-at (<= (st-at st r (sr-negative)) 0)
+                          "the negative maximum is never positive" i j -1)
+          (st-drop-to st r))))
+    ;; And after a join, and after a reset, which are the other two ways a
+    ;; field is written.
+    (for [^I32 i (i32 0) (margin-count)]
+      (let [^I32 into (st-push st)
+            ^I32 from (st-push st)]
+        (st-append st into (- 0 (margin-at i)))
+        (st-append st from (margin-at i))
+        (st-join st into from)
+        (assert-that-at (>= (st-at st into (sr-positive)) 0)
+                        "a join keeps the positive sign" i -1 -1)
+        (assert-that-at (<= (st-at st into (sr-negative)) 0)
+                        "and the negative sign" i -1 -1)
+        (st-reset st into)
+        (assert-eq-at (+ (st-at st into (sr-positive))
+                         (st-at st into (sr-negative)))
+                      0 "a reset leaves both at zero" i -1 -1)
+        (st-drop-to st into)))
+    ;; A strut given only negative margins must still have a zero positive,
+    ;; which is what makes their sum the answer without a case distinction.
+    (let [^I32 r4 (st-push st)]
+      (st-append st r4 -64)
+      (st-append st r4 -640)
+      (assert-eq (st-at st r4 (sr-positive)) 0
+                 "only negatives leaves the positive maximum at zero")
+      (assert-eq (st-at st r4 (sr-negative)) -640
+                 "and the negative at the most negative")
+      (assert-eq (st-value st r4) -640 "so the value is that one"))
+    (let [^I32 r5 (st-push st)]
+      (st-append st r5 64)
+      (st-append st r5 640)
+      (assert-eq (st-at st r5 (sr-negative)) 0
+                 "only positives leaves the negative maximum at zero")
+      (assert-eq (st-value st r5) 640 "and the value is the largest"))))
+
+;; JOINING A STRUT IS APPENDING ITS MARGINS: what happens when a child's strut
+;; reaches its parent's, so the margins adjoining through an empty block
+;; adjoin whatever the parent had.
+(deftest test-joining-is-collapsing
+  (let [^Cells st (new-cells)]
+    (for [^I32 i (i32 0) (margin-count)]
+      (for [^I32 j (i32 0) (margin-count)]
+        (let [^I32 a (margin-at i)
+              ^I32 b (margin-at j)
+              ^I32 into (st-push st)
+              ^I32 from (st-push st)]
+          (st-append st into a)
+          (st-append st from b)
+          (assert-eq-at (st-join st into from) (st-collapse a b)
+                        "joining is collapsing" i j -1)
+          (assert-eq-at (st-at st into (sr-seen)) 2 "and the counts add" i j -1)
+          (st-drop-to st into))))
+    (let [^I32 e1 (st-push st)
+          ^I32 e2 (st-push st)]
+      (st-append st e1 640)
+      (assert-eq (st-join st e1 e2) 640
+                 "joining an EMPTY strut changes nothing")
+      (assert-eq (st-at st e1 (sr-seen)) 1
+                 "but it is still a contribution of none")
+      (let [^I32 e3 (st-push st)]
+        (assert-eq (st-join st e3 e1) 640
+                   "joining INTO an empty strut takes the other's value")
+        (assert-eq (st-empty st e3) 0 "and stops being empty")))))
+
+;; A RESET IS AN INTERRUPTION. A border, a padding edge or a clearance
+;; interrupts the run of adjoining margins: §8.3.1's adjoining conditions are
+;; all conditions on there being nothing in between.
+(deftest test-a-reset-is-an-interruption
+  (let [^Cells st (new-cells)
+        ^I32 r6 (st-push st)]
+    (st-append st r6 640)
+    (st-append st r6 -320)
+    (st-reset st r6)
+    (assert-eq (st-empty st r6) 1 "a reset strut is empty again")
+    (assert-eq (st-value st r6) 0 "and worth nothing")
+    (assert-eq (st-at st r6 (sr-positive)) 0 "with no positive left")
+    (assert-eq (st-at st r6 (sr-negative)) 0 "and no negative")
+    (assert-eq (st-append st r6 64) 64 "and a margin after it stands alone")))
+
+;; A COPY IS FOR GOING BACK. ALGORITHMS.md §2.1: a BFC offset resolved late may
+;; have to be re-resolved, and a walk that goes back needs the strut it had
+;; before it guessed.
+(deftest test-a-copy-is-for-going-back
+  (let [^Cells st (new-cells)
+        ^I32 r7 (st-push st)]
+    (st-append st r7 640)
+    (st-append st r7 -320)
+    (let [^I32 saved (st-copy st r7)]
+      (assert-eq (st-value st saved) (st-value st r7)
+                 "a copy has the same value")
+      (assert-eq (st-at st saved (sr-positive)) 640 "the same positive")
+      (assert-eq (st-at st saved (sr-negative)) -320 "the same negative")
+      (assert-eq (st-at st saved (sr-seen)) 2 "and the same count")
+      (st-append st r7 1280)
+      (assert-eq (st-value st saved) 320
+                 "changing the original does not touch the copy")
+      (assert-eq (st-value st r7) 960 "while the original moved")
+      (st-reset st r7)
+      (assert-eq (st-value st saved) 320 "nor does resetting it")
+      (assert-eq (st-empty st saved) 0 "and the copy is not empty either"))))
+
+(deftest test-the-arena
+  (let [^Cells st (new-cells)
+        ^I32 before (st-count st)
+        ^I32 deep (st-push st)]
+    (assert-eq (st-count st) (+ before 1) "pushing adds one row")
+    (assert-eq deep before "and the row is the count before it")
+    (assert-eq (st-stride) 3 "the stride is three")
+    (st-drop-to st before)
+    (assert-eq (st-count st) before "dropping gives it back")))
+
+;; A MARGIN IS A LENGTH, so it is clamped like one. The out-of-range value is
+;; the limit plus a thousand rather than twice the limit, because twice the
+;; limit overflows an i32 HERE, in the law.
+(deftest test-margins-out-of-range
+  (let [^Cells st (new-cells)
+        ^I32 lim (lu-limit)
+        ^I32 r8 (st-push st)]
+    (assert-eq (st-append st r8 (+ lim 1000)) lim
+               "an over-range margin is clamped")
+    (assert-eq (st-append st r8 (- (- 0 lim) 1000)) 0
+               "and an under-range one")
+    (assert-eq (st-at st r8 (sr-positive)) lim
+               "the two maxima cannot overflow their sum, because each is")
+    (assert-eq (st-at st r8 (sr-negative)) (- 0 lim)
+               "clamped into the limit first")
+    (assert-eq (st-value st r8) 0
+               "so the value is exactly zero, not a wrapped number")
+    (assert-eq (st-collapse (+ lim 1000) 0) lim "st-collapse clamps too")))

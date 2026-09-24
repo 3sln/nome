@@ -1,6 +1,9 @@
 package port
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 // The assertions `nome.test` calls, and the reason they are HERE rather than
 // in each framework's own vocabulary arm.
@@ -47,6 +50,47 @@ func AssertEq(t T, got, want int32, name string) int32 {
 func AssertTrue(t T, v int32, name string) int32 {
 	if v != 1 {
 		t.Errorf("%s\n      want 1 (true)\n      got  %d", name, v)
+	}
+	return 0
+}
+
+// atSuffix names which row of a sweep an assertion was about: `" [3]"`,
+// `" [3 7]"`, `" [3 7 0]"`, or nothing at all.
+//
+// THE NUMBERS ARE INDICES AND -1 MEANS UNUSED, which is why they are indices:
+// `strut`'s margin sweep contains -1 as a VALUE, so -1 could not have been
+// both a case and a sentinel. An index cannot be negative and the sentinel is
+// free.
+func atSuffix(i, j, k int32) string {
+	if i < 0 {
+		return ""
+	}
+	s := " [" + strconv.Itoa(int(i))
+	if j >= 0 {
+		s += " " + strconv.Itoa(int(j))
+		if k >= 0 {
+			s += " " + strconv.Itoa(int(k))
+		}
+	}
+	return s + "]"
+}
+
+// AssertEqAt is AssertEq for a law over a sweep: the same assertion, plus
+// which row of it this was.
+func AssertEqAt(t T, got, want int32, name string, i, j, k int32) int32 {
+	if got != want {
+		t.Errorf("%s%s\n      want %d\n      got  %d",
+			name, atSuffix(i, j, k), want, got)
+	}
+	return 0
+}
+
+// AssertThatAt is AssertThat for a law over a sweep. It exists because
+// `kin.lang`'s `if` is a STATEMENT, so a law inside a loop cannot turn a
+// comparison into the 0 or 1 `AssertEqAt` wants.
+func AssertThatAt(t T, v bool, name string, i, j, k int32) int32 {
+	if !v {
+		t.Errorf("%s%s\n      does not hold", name, atSuffix(i, j, k))
 	}
 	return 0
 }
