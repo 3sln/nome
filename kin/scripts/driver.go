@@ -364,6 +364,21 @@ func main() {
 		fmt.Print(text)
 		return
 	}
+	// THE BUNDLE READ BACK AND WRITTEN OUT AGAIN, which is SPEC §9.1's own
+	// requirement asked as a question: the corpus is "serialized `Document`s,
+	// not HTML", so the format has to be READABLE and not merely writable.
+	// `marshal(unmarshal(b))` being `b` is what says the two halves agree,
+	// and it says it in each arm separately -- which is a different claim
+	// from the two arms agreeing, and both are worth having.
+	if o.stage == "roundtrip" {
+		back, err := nomeapi.Unmarshal(text)
+		if err != nil {
+			die("the bundle this arm just wrote is one it cannot read: " +
+				err.Error())
+		}
+		fmt.Print(back.Marshal())
+		return
+	}
 	bn := cellsOf(text)
 	var sb strings.Builder
 

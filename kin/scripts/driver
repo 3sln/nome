@@ -273,5 +273,30 @@ compare "--stage=cascade" assert
 run --stage=bundle
 compare "--stage=bundle " assert
 
+# --- and the bundle READ BACK ------------------------------------------------
+#
+# SPEC §9.1 wants the identity corpus to be serialized `Document`s rather than
+# HTML, which needs the format to be READABLE and not merely writable. So each
+# arm is asked `marshal(unmarshal(b)) == b` ON ITS OWN -- a different claim
+# from the two arms agreeing, and one neither `bb identity` nor `--stage=bundle`
+# was making: `Unmarshal` existed in Go, was called only by `kin/scripts/engine`,
+# and had no half in Rust at all. D595.
+cp "$out/go.txt" "$out/go.bundle"
+case "$arms" in *rust*) cp "$out/rust.txt" "$out/rust.bundle" ;; esac
+run --stage=roundtrip
+for a in $arms; do
+  case "$a" in go|rust) ;; *) continue ;; esac
+  if cmp -s "$out/$a.bundle" "$out/$a.txt"; then
+    echo "  ok   --stage=roundtrip: $a reads back what it wrote ($(wc -w < "$out/$a.bundle" | tr -d ' ') integers)"
+  else
+    echo "  FAIL --stage=roundtrip: $a cannot read the bundle it just wrote"
+    fails=$((fails+1))
+  fi
+done
+# AND THE TWO ARMS AGREE ON WHAT THEY READ BACK, which is not implied by the
+# two above: each could round trip its own bundle faithfully and disagree
+# about a field neither of them re-reads.
+compare "--stage=roundtr" assert
+
 [ "$fails" -eq 0 ] || exit 1
 echo "  ok   one CLI, built twice, answers the same bytes where the hosts agree"

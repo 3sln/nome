@@ -360,6 +360,18 @@ fn main() {
         print!("{}", text);
         return;
     }
+    // THE BUNDLE READ BACK AND WRITTEN OUT AGAIN — the Go half's comment is
+    // the argument. SPEC §9.1 wants the corpus to be serialized `Document`s,
+    // so the format has to be READABLE and not merely writable.
+    if o.stage == "roundtrip" {
+        match nome_api::unmarshal(&text) {
+            Some(mut back) => {
+                print!("{}", back.marshal());
+                return;
+            }
+            None => die("the bundle this arm just wrote is one it cannot read"),
+        }
+    }
     let mut bn = cells_of(&text);
     let mut sb = String::new();
 

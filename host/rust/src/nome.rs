@@ -2886,6 +2886,167 @@ fn face_head(f: &Face) -> port::Cells {
     c
 }
 
+/// One image's head read back, or `None` if the section is not one.
+fn image_from_head(c: &mut port::Cells) -> Option<Image> {
+    if port::cells_len(c) < 3 {
+        return None;
+    }
+    let n = port::cells_at(c, 2);
+    if n < 0 || 3 + n > port::cells_len(c) {
+        return None;
+    }
+    let mut b: Vec<u8> = Vec::new();
+    for i in 0..n {
+        b.push(port::cells_at(c, 3 + i) as u8);
+    }
+    Some(Image {
+        width: port::cells_at(c, 0),
+        height: port::cells_at(c, 1),
+        bytes: Vec::new(),
+        kind: String::from_utf8_lossy(&b).to_string(),
+    })
+}
+
+/// One face's head read back, or `None` if the section is not one.
+fn face_from_head(c: &mut port::Cells) -> Option<Face> {
+    let mut out = [String::new(), String::new()];
+    let mut at = 0;
+    for k in 0..2 {
+        if at >= port::cells_len(c) {
+            return None;
+        }
+        let n = port::cells_at(c, at);
+        at += 1;
+        if n < 0 || at + n > port::cells_len(c) {
+            return None;
+        }
+        let mut b: Vec<u8> = Vec::new();
+        for i in 0..n {
+            b.push(port::cells_at(c, at + i) as u8);
+        }
+        at += n;
+        out[k] = String::from_utf8_lossy(&b).to_string();
+    }
+    if at >= port::cells_len(c) {
+        return None;
+    }
+    Some(Face {
+        family: out[0].clone(),
+        kind: out[1].clone(),
+        sfnt: Vec::new(),
+        units_per_em: port::cells_at(c, at),
+    })
+}
+
+/// SPEC §9.1's bundle read back into a `Document`.
+///
+/// THE ARENAS ARE RESTORED EXACTLY AND WHAT A HOST PORT OWNS IS RE-DERIVED,
+/// which is SPEC §5's line and is why there is nothing here to re-derive yet.
+/// The Go half says the same and this is the same function; the only
+/// divergence is Rust's `Option` where Go returns an error, because a bundle
+/// this build cannot read is one fact and not a family of them.
+///
+/// WHAT THE BUNDLE DOES NOT CARRY IS NOT RESTORED, and that is the format
+/// saying what it is for: a sheet's ORIGIN, its owner and applies arenas, its
+/// href and its layer are all the CASCADE's inputs, and the bundle carries
+/// the cascade's ANSWER in `sc-style`. A reader of a serialized `Document`
+/// does not re-cascade it, so it does not need them — which is exactly what
+/// SPEC §9.1 means by a document that "already holds its resources".
+///
+/// AND THE SHARING SURVIVES. Every place that pointed at one image before the
+/// round trip points at one image after it, because `sc-imageat` carries the
+/// INDEX and not a copy — SPEC §5.3 rule 7 surviving the bundle rather than
+/// being re-derived by a second fetch a self-contained document cannot make.
+pub fn unmarshal(text: &str) -> Option<Document> {
+    let mut r#in = port::Cells::new();
+    for f in text.split_whitespace() {
+        match f.parse::<i32>() {
+            Ok(v) => { port::cells_push(&mut r#in, v); }
+            Err(_) => return None,
+        }
+    }
+    if bundle::bn_ok(&mut r#in) != 1 {
+        return None;
+    }
+    let mut d = Document::empty(Config::new());
+    bundle::bn_load(&mut d.nodes, &mut r#in, bundle::sc_nodes(), 0);
+    bundle::bn_load(&mut d.attrs, &mut r#in, bundle::sc_attrs(), 0);
+    bundle::bn_load(&mut d.text, &mut r#in, bundle::sc_text(), 0);
+    bundle::bn_load(&mut d.style, &mut r#in, bundle::sc_style(), 0);
+    let (style, style_index) = (&mut d.style, &mut d.style_index);
+    computed::sv_index(style, style_index);
+    let nsheets = bundle::bn_count(&mut r#in, bundle::sc_source());
+    for n in 0..nsheets {
+        let mut s = placeholder();
+        s.loaded = true;
+        let mut src = port::Cells::new();
+        bundle::bn_load(&mut src, &mut r#in, bundle::sc_source(), n);
+        for i in 0..port::cells_len(&mut src) {
+            s.src.push(port::cells_at(&mut src, i) as u8);
+        }
+        bundle::bn_load(&mut s.toks, &mut r#in, bundle::sc_toks(), n);
+        bundle::bn_load(&mut s.rules, &mut r#in, bundle::sc_rules(), n);
+        bundle::bn_load(&mut s.decls, &mut r#in, bundle::sc_decls(), n);
+        bundle::bn_load(&mut s.sels, &mut r#in, bundle::sc_sels(), n);
+        d.sheets.push(s);
+    }
+    // THE FACES ARE RESTORED RATHER THAN RE-DERIVED, which is SPEC §5's line
+    // read the other way: re-deriving one would mean FETCHING its `src`
+    // again, and the whole point of carrying the bytes is that the machine
+    // reading the bundle may not be able to.
+    let nfaces = bundle::bn_count(&mut r#in, bundle::sc_face());
+    for n in 0..nfaces {
+        let mut head = port::Cells::new();
+        bundle::bn_load(&mut head, &mut r#in, bundle::sc_face(), n);
+        let mut f = face_from_head(&mut head)?;
+        let mut fb = port::Cells::new();
+        bundle::bn_load(&mut fb, &mut r#in, bundle::sc_font(), n);
+        for i in 0..port::cells_len(&mut fb) {
+            f.sfnt.push(port::cells_at(&mut fb, i) as u8);
+        }
+        d.faces.push(f);
+    }
+    let nimgs = bundle::bn_count(&mut r#in, bundle::sc_image());
+    for n in 0..nimgs {
+        let mut head = port::Cells::new();
+        bundle::bn_load(&mut head, &mut r#in, bundle::sc_image(), n);
+        let mut im = image_from_head(&mut head)?;
+        let mut ib = port::Cells::new();
+        bundle::bn_load(&mut ib, &mut r#in, bundle::sc_imagebytes(), n);
+        for i in 0..port::cells_len(&mut ib) {
+            im.bytes.push(port::cells_at(&mut ib, i) as u8);
+        }
+        d.imgs.push(im);
+    }
+    let mut at = port::Cells::new();
+    bundle::bn_load(&mut at, &mut r#in, bundle::sc_imageat(), 0);
+    let n = port::cells_len(&mut at);
+    if n % 6 != 0 {
+        return None;
+    }
+    let mut i = 0;
+    while i < n {
+        let which = port::cells_at(&mut at, i);
+        let el = port::cells_at(&mut at, i + 1);
+        let prop = port::cells_at(&mut at, i + 2);
+        let nth = port::cells_at(&mut at, i + 3);
+        let ix = port::cells_at(&mut at, i + 4);
+        let den = port::cells_at(&mut at, i + 5);
+        if ix < 0 || ix as usize >= d.imgs.len() {
+            return None;
+        }
+        if which == 0 {
+            d.images.insert(el, ix as usize);
+            d.img_density.insert(el, den);
+        } else {
+            d.css_images.insert((el, prop, nth), ix as usize);
+            d.css_density.insert((el, prop, nth), den);
+        }
+        i += 6;
+    }
+    Some(d)
+}
+
 fn context_for(d: &mut Document, el: i32) -> Context {
     let tag = d.tag_name(el);
     let mut attrs = Vec::new();
