@@ -450,6 +450,17 @@ impl Document {
         s
     }
 
+    /// One node's own text — a text node's characters, a comment's body.
+    ///
+    /// THE SECOND METHOD THE GO HALF HAD AND THIS ONE DID NOT, found the same
+    /// way as `document_element` and in the same hour: by a driver stage
+    /// calling both. See the parking lot. D602.
+    pub fn child_text_of(&mut self, n: i32) -> String {
+        let at = dom::node_at(&mut self.nodes, n, dom::nf_start());
+        let span = dom::node_at(&mut self.nodes, n, dom::nf_span());
+        self.str_at(at, span)
+    }
+
     pub fn tag_name(&mut self, el: i32) -> String {
         // BOUND FIRST, because both arguments borrow `nodes` mutably and
         // Rust will not have two at once. The same shape the generated code
@@ -476,6 +487,27 @@ impl Document {
             a = nx;
         }
         String::new()
+    }
+
+    /// The document element — `<html>` in an HTML document — which is the
+    /// first ELEMENT child of the root, and the root itself when there is
+    /// none.
+    ///
+    /// THE GO HALF HAD THIS AND THIS ONE DID NOT, which nothing could report:
+    /// `bb hosts` compares the four trees' `@kin:link:` annotations and the
+    /// embedder API carries none (D567), and `bb embedders` compiles each
+    /// tree without comparing them. SPEC §8 says the two are the same shape;
+    /// until something asks, "the same shape" is a sentence rather than a
+    /// gate. See the parking lot. D602.
+    pub fn document_element(&mut self) -> i32 {
+        let mut c = dom::first_child(&mut self.nodes, self.root);
+        while c >= 0 {
+            if dom::node_at(&mut self.nodes, c, dom::nf_kind()) == dom::nk_element() {
+                return c;
+            }
+            c = dom::node_at(&mut self.nodes, c, dom::nf_next());
+        }
+        self.root
     }
 
     /// Every element, shadow trees included, in document order — the order a

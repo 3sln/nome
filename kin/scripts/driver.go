@@ -33,9 +33,12 @@ import (
 	"strings"
 
 	"nome/bidi"
+	"nome/boxtree"
 	"nome/bundle"
 	"nome/cascade"
 	"nome/computed"
+	"nome/csstokens"
+	"nome/display"
 	"nome/docurl"
 	"nome/dom"
 	"nome/flat"
@@ -437,6 +440,77 @@ func main() {
 			copySection(&sb, bn, bundle.ScDecls(), i)
 			copySection(&sb, bn, bundle.ScSels(), i)
 		}
+	case "boxtree":
+		// CSS Display 3's BOX TREE, as a pre-order stream of boxes: one
+		// record each, carrying a CLASS, a child count and a name.
+		//
+		// THE DISPLAY ARENA IS THE HOST'S, three cells a node plus the
+		// unusual-element kind -- kin cannot hold a collection of
+		// stylesheets and a computed value is TEXT until something parses
+		// it (D208). So the driver computes it, `bt-build` consumes it, and
+		// the notation `html[body[div[p['x']]]]` is the script's: the
+		// brackets, the `|` between siblings, the quotes round a text box
+		// and the `'` on a continuation fragment are all spelling. D602.
+		disp := port.NewCells()
+		els := d.Elements()
+		max := int32(0)
+		for _, el := range els {
+			if el > max {
+				max = el
+			}
+		}
+		for i := int32(0); i <= max; i++ {
+			port.CellsPush(disp, display.OtBlock())
+			port.CellsPush(disp, display.ItFlow())
+			port.CellsPush(disp, 0)
+			port.CellsPush(disp, tags.UnNone())
+		}
+		dpOut := port.NewCells()
+		for _, el := range els {
+			v := d.Value(el, "display")
+			if v == "" {
+				continue
+			}
+			vb := []byte(v)
+			dtoks := port.NewCells()
+			csstokens.CssTokenize(dtoks, vb)
+			if display.DpParse(dpOut, vb, dtoks, 0, port.CellsLen(dtoks)) != 1 {
+				continue
+			}
+			for f := int32(0); f < display.DpSize(); f++ {
+				port.CellsSet(disp, el*display.DpSize()+f,
+					port.CellsAt(dpOut, f))
+			}
+			// WHICH KIND OF UNUSUAL ELEMENT, which is the host's to say
+			// because it is about the ELEMENT and `dp-parse` is handed a
+			// token range.
+			nb := []byte(d.TagName(el))
+			nt := port.NewCells()
+			for _, ch := range nb {
+				port.CellsPush(nt, int32(ch))
+			}
+			port.CellsSet(disp, el*display.DpSize()+display.DpReplaced(),
+				tags.UnusualOf(nt, 0, int32(len(nb))))
+		}
+		boxes, kids := port.NewCells(), port.NewCells()
+		root := boxtree.BtBuild(boxes, kids, port.NewCells(),
+			port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
+			disp, d.DocumentElement())
+		body := port.NewCells()
+		n := boxRecord(d, boxes, kids, root, body)
+		// AND THE ROOT BOX'S OWN OUTER AND INNER TYPES, always. CSS Display
+		// 3 §2.8 gives the root three rules the shape notation cannot show
+		// -- they are about one box's types and not about the tree -- and a
+		// case that is about them says so in a field of its own.
+		out := port.NewCells()
+		port.CellsPush(out, outerCode(boxtree.BxAt(boxes, root, boxtree.BfOuter())))
+		port.CellsPush(out, innerCode(boxtree.BxAt(boxes, root, boxtree.BfInner())))
+		port.CellsPush(out, n)
+		for i := int32(0); i < int32(port.CellsLen(body)); i++ {
+			port.CellsPush(out, port.CellsAt(body, i))
+		}
+		bundle.BnBegin(&sb, 1)
+		bundle.BnSection(&sb, bundle.ScAnswer(), out)
 	case "resolved":
 		// ONE ELEMENT AND MANY PROPERTIES, RESOLVED -- which is
 		// `--stage=winner`'s question one step further on. `winner` answers
@@ -1552,4 +1626,118 @@ func tokenRow(out, c *port.Cells) {
 	for i := int32(0); i < n; i++ {
 		port.CellsPush(out, port.CellsAt(s, i))
 	}
+}
+
+// boxRecord writes one box and its subtree in pre-order, and answers how many
+// records it wrote.
+//
+// A RECORD IS `class inner count` AND A NAME. The classes are this stage's
+// own contract, as `--stage=rows --kind=treeconf`'s are: 0 an element box
+// named by its tag, 1 a text box, 2 an anonymous box named by its inner type,
+// 3 a list marker. `inner` rides along so the script can name an anonymous
+// box -- `anon-table`, `anon-row`, `anon-cell`, `anon-wrap`, or `anon` -- and
+// `count` is how many children follow, so the script rebuilds the nesting
+// without a depth.
+//
+// A TEXT BOX WHOSE TEXT SQUEEZES TO NOTHING IS STILL A RECORD, and the script
+// drops it. The Go harness drops it during the walk, which means its child
+// count and its notation disagree by one wherever that happens; keeping the
+// record and dropping the SPELLING is the same answer and is the split this
+// driver is built on.
+func boxRecord(d *nomeapi.Document, boxes, kids *port.Cells, b int32,
+	out *port.Cells) int32 {
+	if b < 0 {
+		return 0
+	}
+	el := boxtree.BxAt(boxes, b, boxtree.BfEl())
+	inner := boxtree.BxAt(boxes, b, boxtree.BfInner())
+	n := boxtree.BxAt(boxes, b, boxtree.BfCount())
+	cls, name := int32(2), ""
+	switch {
+	case el == boxtree.BxMarker():
+		cls = 3
+	case el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText():
+		cls = 1
+		name = strings.Join(strings.Fields(d.ChildTextOf(el)), "")
+	case el >= 0:
+		cls = 0
+		name = d.TagName(el)
+		// A CONTINUATION FRAGMENT gets a prime in the notation. Without it
+		// `span[…] p[…] span[…]` reads as two sibling spans, which is a
+		// different tree from one span broken around a block.
+		if sp := boxtree.BxAt(boxes, b, boxtree.BfSplit()); sp >= 0 && sp != b {
+			cls = 4
+		}
+	}
+	port.CellsPush(out, cls)
+	port.CellsPush(out, anonCode(inner))
+	port.CellsPush(out, n)
+	pushText(out, name)
+	wrote := int32(1)
+	for k := int32(0); k < n; k++ {
+		wrote += boxRecord(d, boxes, kids, boxtree.BxKid(boxes, kids, b, k), out)
+	}
+	return wrote
+}
+
+
+// outerCode, innerCode and anonCode map `nome.display`'s enums onto THIS
+// STAGE'S OWN CONTRACT, and they exist because the first draft did not.
+//
+// The script had `{0 "block" 1 "inline" 2 "contents" 3 "none"}` written into
+// it, which is `display`'s numbering as somebody guessed it -- and `ot-none`
+// is 0, `ot-contents` 1, `ot-block` 2. Thirty-seven of sixty-four cases
+// failed and the root of every document came out `contents/none`. D518 says
+// a POSITION typed by hand drifts when a table is reordered; here it did not
+// even need reordering, because it was never right. The rule was written for
+// `--kind=treeconf` in this same session and then broken one stage along, so
+// what it needs is not another statement of it but a FUNCTION at the boundary
+// -- which is what these three are. D602.
+func outerCode(o int32) int32 {
+	switch o {
+	case display.OtBlock():
+		return 0
+	case display.OtInline():
+		return 1
+	case display.OtContents():
+		return 2
+	case display.OtNone():
+		return 3
+	}
+	return -1
+}
+
+func innerCode(i int32) int32 {
+	switch i {
+	case display.ItFlow():
+		return 0
+	case display.ItFlowRoot():
+		return 1
+	case display.ItNone():
+		return 2
+	case display.ItTable():
+		return 3
+	case display.ItFlex():
+		return 4
+	case display.ItGrid():
+		return 5
+	}
+	return -1
+}
+
+// anonCode is which RULE made an anonymous box, which is what names it in a
+// row: the table fixup makes five different ones and a tree of
+// `anon[anon[anon[…]]]` says nothing about which is which.
+func anonCode(inner int32) int32 {
+	switch inner {
+	case display.ItTable():
+		return 1
+	case display.ItTableRow():
+		return 2
+	case display.ItTableCell():
+		return 3
+	case display.ItFlowRoot():
+		return 4
+	}
+	return 0
 }

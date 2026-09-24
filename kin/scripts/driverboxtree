@@ -1,0 +1,171 @@
+#!/usr/bin/env bb
+;; Does CSS Display 3's BOX TREE come out the same in both host layers?
+;;
+;;     kin/scripts/driverboxtree            build (or cache), run both arms
+;;     kin/scripts/driverboxtree go         the Go arm alone (the fast loop)
+;;     kin/scripts/driverboxtree '' -v      and what did not match
+;;
+;; ITS OWN SCRIPT AND NOT A THIRD KIND IN `driverdocs`, which is D597's rule
+;; applied: `cascade` and `computed` share a REPORT -- assertions per case,
+;; per property, with a cause classification -- and this does not. A case here
+;; has one expectation and it is a whole TREE, so there is nothing per
+;; property to count and no classification to make. Factoring would put a
+;; shared preamble under two reports that share nothing.
+;;
+;; THE NOTATION IS HERE AND THE TREE IS THERE. `bt-build` answers a box tree;
+;; the driver walks it in pre-order and hands over a class, an inner type, a
+;; child count and a name per box. The brackets, the `|` between siblings, the
+;; quotes round a text box and the `'` on a continuation fragment are
+;; spelling -- and so are `anon`, `anon-table`, `anon-row`, `anon-cell` and
+;; `anon-wrap`, which name an anonymous box by the rule that made it.
+(require '[babashka.fs :as fs]
+         '[cheshire.core :as json]
+         '[clojure.java.shell :as sh]
+         '[clojure.string :as str])
+
+(def repo (str (fs/parent (fs/parent (fs/parent (fs/real-path *file*))))))
+(defn now [] (System/currentTimeMillis))
+
+(def argv *command-line-args*)
+(def arms (if (= "go" (first argv)) ["go"] ["go" "rust"]))
+(def verbose (some #{"-v"} argv))
+
+(def build-dir
+  (let [t0 (now)
+        r (sh/sh "kin/scripts/driver" "build" :dir repo)
+        line (last (remove str/blank? (str/split-lines (:out r))))
+        d (last (str/split (str/trim (str line)) #"\s+"))]
+    (when-not (zero? (:exit r))
+      (println "  FAIL the driver would not build")
+      (print (:out r)) (print (:err r))
+      (System/exit 1))
+    (println (format "  .. driver ready in %.1fs (%s)"
+                     (/ (- (now) t0) 1000.0)
+                     (if (str/includes? (str line) "cached") "cached" "built")))
+    d))
+
+(def bins (into {} (for [a arms
+                         :let [p (str build-dir "/driver-" a)]
+                         :when (fs/exists? p)]
+                     [a p])))
+(when (empty? bins)
+  (println "  FAIL no driver binary in" build-dir)
+  (System/exit 1))
+
+(def corpus (json/parse-string (slurp (str repo "/test/boxtree/boxtree.json"))
+                               true))
+(def work (str (fs/create-temp-dir {:prefix "nome-driverboxtree"})))
+
+(defn case-file [i cs]
+  (let [p (str work "/" i ".html")]
+    (spit p (str "<html><head><style>" (or (:css cs) "")
+                 "</style></head><body>" (:html cs) "</body></html>"))
+    p))
+
+(defn sections [text]
+  (let [v (mapv parse-long (str/split (str/trim text) #"\s+"))]
+    (when (and (>= (count v) 3) (= 7699109 (nth v 0)) (= 1 (nth v 1)))
+      (loop [i 3 out []]
+        (if (>= i (count v))
+          out
+          (let [n (nth v (inc i))]
+            (recur (+ i 2 n) (conj out (subvec v (+ i 2) (+ i 2 n))))))))))
+
+;; THE STAGE'S CONTRACT AND NOT `display`'s ENUM, which the first draft of
+;; this file got wrong in the most instructive way: it had `{0 "block"
+;; 1 "inline" 2 "contents" 3 "none"}`, which is `display`'s numbering as
+;; somebody guessed it, and `ot-none` is 0 while `ot-block` is 2. Every
+;; document's root came out `contents/none` and thirty-seven of sixty-four
+;; cases failed. The driver now maps the enum onto these codes at the
+;; boundary; nothing here knows kin's numbering. D602.
+(def outer-names {0 "block" 1 "inline" 2 "contents" 3 "none" -1 "?"})
+(def inner-names {0 "flow" 1 "flow-root" 2 "none" 3 "table" 4 "flex" 5 "grid"
+                  -1 "?"})
+(def anon-names {1 "anon-table" 2 "anon-row" 3 "anon-cell" 4 "anon-wrap"})
+
+(defn read-box [v i]
+  (let [cls (nth v i) anon (nth v (+ i 1)) n (nth v (+ i 2))
+        len (nth v (+ i 3))
+        nm (String. (byte-array (map unchecked-byte
+                                     (subvec v (+ i 4) (+ i 4 len)))) "UTF-8")]
+    [{:class cls :anon anon :count n :name nm} (+ i 4 len)]))
+
+(defn read-tree
+  "One box and its `count` children, in pre-order."
+  [v i]
+  (let [[b j] (read-box v i)]
+    (loop [k j n (:count b) kids []]
+      (if (zero? n)
+        [(assoc b :kids kids) k]
+        (let [[c m] (read-tree v k)]
+          (recur m (dec n) (conj kids c)))))))
+
+(defn show [b]
+  (case (:class b)
+    3 "marker"
+    1 (let [t (:name b)] (if (str/blank? t) "" (str "'" t "'")))
+    (let [nm (case (:class b)
+               0 (:name b)
+               4 (str (:name b) "'")
+               (get anon-names (:anon b) "anon"))
+          parts (remove str/blank? (map show (:kids b)))]
+      (str nm "[" (str/join "|" parts) "]"))))
+
+(def t0 (now))
+(def results
+  (doall
+   (for [[i cs] (map-indexed vector (:cases corpus))
+         :let [path (case-file i cs)
+               outs (into {} (for [[a bin] bins]
+                               (let [r (sh/sh bin "--stage=boxtree" path
+                                              :dir repo)]
+                                 [a (when (zero? (:exit r)) (:out r))])))
+               v (first (sections (get outs "go")))
+               [tree _] (when v (read-tree v 3))]]
+     {:name (:name cs)
+      :want (:want cs)
+      :want-root (:root cs)
+      :got (when v (show tree))
+      :got-root (when v (str (get outer-names (nth v 0) "?") "/"
+                             (get inner-names (nth v 1) "?")))
+      :outs outs})))
+(def elapsed (/ (- (now) t0) 1000.0))
+
+(defn ok? [r]
+  (and (= (:want r) (:got r))
+       (or (str/blank? (str (:want-root r)))
+           (= (:want-root r) (:got-root r)))))
+
+(def agree (count (filter ok? results)))
+(def both (filter #(and (get (:outs %) "go") (get (:outs %) "rust")) results))
+(def same (count (filter #(= (get (:outs %) "go") (get (:outs %) "rust")) both)))
+
+(println)
+(println (format "  corpus      %d cases from test/boxtree/boxtree.json"
+                 (count results)))
+(println (format "  answered    %d of %d as the corpus says (%.1f%%)"
+                 agree (count results)
+                 (* 100.0 (/ (double agree) (max 1 (count results))))))
+(println (format "  arms        %s" (str/join " " (sort (keys bins)))))
+(when (seq both)
+  (println (format "  identical   %d of %d cases byte-identical across arms"
+                   same (count both))))
+(println (format "  cost        %.1fs for %d cases over %d arm(s)"
+                 elapsed (count results) (count bins)))
+
+(let [bad (remove ok? results)]
+  (when (seq bad)
+    (println)
+    (doseq [r bad]
+      (println (format "    %s" (:name r)))
+      (when (not= (:want r) (:got r))
+        (println (format "      want %s" (:want r)))
+        (println (format "      got  %s" (:got r))))
+      (when (and (seq (str (:want-root r)))
+                 (not= (:want-root r) (:got-root r)))
+        (println (format "      root want %s" (:want-root r)))
+        (println (format "      root got  %s" (:got-root r))))))
+  (when (or (seq bad) (not= same (count both)))
+    (println)
+    (println "  FAIL")
+    (System/exit 1)))

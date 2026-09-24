@@ -441,6 +441,80 @@ fn main() {
                                          &mut out);
             }
         }
+        "boxtree" => {
+            // CSS Display 3's BOX TREE, as a pre-order stream — the Go half
+            // documents the record and why the codes are this stage's
+            // contract and not `display`'s enum. D602.
+            let mut disp = port::Cells::new();
+            let els = d.elements();
+            let mut max = 0;
+            for el in els.iter() {
+                if *el > max { max = *el; }
+            }
+            for _ in 0..=max {
+                port::cells_push(&mut disp, nome::display::ot_block());
+                port::cells_push(&mut disp, nome::display::it_flow());
+                port::cells_push(&mut disp, 0);
+                port::cells_push(&mut disp, nome::tags::un_none());
+            }
+            let mut dp_out = port::Cells::new();
+            for el in els.iter() {
+                let v = d.value(*el, "display");
+                if v.is_empty() {
+                    continue;
+                }
+                let vb = v.as_bytes().to_vec();
+                let mut dtoks = port::Cells::new();
+                nome::csstokens::css_tokenize(&mut dtoks, &vb);
+                let n = port::cells_len(&mut dtoks);
+                if nome::display::dp_parse(&mut dp_out, &vb, &mut dtoks, 0, n) != 1 {
+                    continue;
+                }
+                for f in 0..nome::display::dp_size() {
+                    let x = port::cells_at(&mut dp_out, f);
+                    port::cells_set(&mut disp, el * nome::display::dp_size() + f, x);
+                }
+                let nb = d.tag_name(*el);
+                let nbb = nb.as_bytes();
+                let mut nt = port::Cells::new();
+                for ch in nbb {
+                    port::cells_push(&mut nt, *ch as i32);
+                }
+                let u = nome::tags::unusual_of(&mut nt, 0, nbb.len() as i32);
+                port::cells_set(&mut disp,
+                                el * nome::display::dp_size()
+                                    + nome::display::dp_replaced(), u);
+            }
+            let mut boxes = port::Cells::new();
+            let mut kids = port::Cells::new();
+            let de = d.document_element();
+            let root = {
+                // DESTRUCTURED INTO DISJOINT FIELD BORROWS, for the reason
+                // `cascade` gives: `bt-build` wants three of a `Document`'s
+                // arenas at once and kin emits every one as `&mut`, so
+                // indexing three times would be three overlapping borrows.
+                let nome_api::Document { nodes, slot_of, text, .. } = &mut d;
+                nome::boxtree::bt_build(&mut boxes, &mut kids,
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new(),
+                                        nodes, slot_of, text, &mut disp, de)
+            };
+            let mut body = port::Cells::new();
+            let n = box_record(&mut d, &mut boxes, &mut kids, root, &mut body);
+            let mut out = port::Cells::new();
+            let o = nome::boxtree::bx_at(&mut boxes, root, nome::boxtree::bf_outer());
+            let i = nome::boxtree::bx_at(&mut boxes, root, nome::boxtree::bf_inner());
+            port::cells_push(&mut out, outer_code(o));
+            port::cells_push(&mut out, inner_code(i));
+            port::cells_push(&mut out, n);
+            for k in 0..port::cells_len(&mut body) {
+                let v = port::cells_at(&mut body, k);
+                port::cells_push(&mut out, v);
+            }
+            nome::bundle::bn_begin(&mut sb, 1);
+            nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(), &mut out);
+        }
         "resolved" => {
             // ONE ELEMENT AND MANY PROPERTIES, RESOLVED — the Go half's
             // comment is the argument. D598.
@@ -1334,4 +1408,75 @@ fn token_row(out: &mut port::Cells, c: &mut port::Cells) {
         let v = port::cells_at(&mut s, i);
         port::cells_push(out, v);
     }
+}
+
+/// `nome.display`'s enums onto THIS STAGE'S OWN CONTRACT — the Go half's
+/// comment is the argument, and it is the argument because the first draft
+/// wrote the enum into the bb script and got it wrong. D602.
+fn outer_code(o: i32) -> i32 {
+    use nome::display as dp;
+    if o == dp::ot_block() { 0 }
+    else if o == dp::ot_inline() { 1 }
+    else if o == dp::ot_contents() { 2 }
+    else if o == dp::ot_none() { 3 }
+    else { -1 }
+}
+
+fn inner_code(i: i32) -> i32 {
+    use nome::display as dp;
+    if i == dp::it_flow() { 0 }
+    else if i == dp::it_flow_root() { 1 }
+    else if i == dp::it_none() { 2 }
+    else if i == dp::it_table() { 3 }
+    else if i == dp::it_flex() { 4 }
+    else if i == dp::it_grid() { 5 }
+    else { -1 }
+}
+
+fn anon_code(inner: i32) -> i32 {
+    use nome::display as dp;
+    if inner == dp::it_table() { 1 }
+    else if inner == dp::it_table_row() { 2 }
+    else if inner == dp::it_table_cell() { 3 }
+    else if inner == dp::it_flow_root() { 4 }
+    else { 0 }
+}
+
+/// One box and its subtree in pre-order. The Go half documents the record.
+fn box_record(d: &mut nome_api::Document, boxes: &mut port::Cells, kids: &mut port::Cells,
+              b: i32, out: &mut port::Cells) -> i32 {
+    if b < 0 {
+        return 0;
+    }
+    let el = nome::boxtree::bx_at(boxes, b, nome::boxtree::bf_el());
+    let inner = nome::boxtree::bx_at(boxes, b, nome::boxtree::bf_inner());
+    let n = nome::boxtree::bx_at(boxes, b, nome::boxtree::bf_count());
+    let mut cls = 2;
+    let mut name = String::new();
+    if el == nome::boxtree::bx_marker() {
+        cls = 3;
+    } else if el >= 0
+        && nome::dom::node_at(&mut d.nodes, el, nome::dom::nf_kind())
+            == nome::dom::nk_text()
+    {
+        cls = 1;
+        name = d.child_text_of(el).split_whitespace().collect::<Vec<_>>().join("");
+    } else if el >= 0 {
+        cls = 0;
+        name = d.tag_name(el);
+        let sp = nome::boxtree::bx_at(boxes, b, nome::boxtree::bf_split());
+        if sp >= 0 && sp != b {
+            cls = 4;
+        }
+    }
+    port::cells_push(out, cls);
+    port::cells_push(out, anon_code(inner));
+    port::cells_push(out, n);
+    push_text(out, &name);
+    let mut wrote = 1;
+    for k in 0..n {
+        let kid = nome::boxtree::bx_kid(boxes, kids, b, k);
+        wrote += box_record(d, boxes, kids, kid, out);
+    }
+    wrote
 }
