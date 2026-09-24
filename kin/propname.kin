@@ -205,6 +205,15 @@
 ;; for the second, and the two-slot form is the same arithmetic. See D542.
 (defn ^:pub ^I32 sh-grid-lines [] (return 6))
 
+;; `none | [ <'flex-grow'> <'flex-shrink'>? || <'flex-basis'> ]` -- `flex`,
+;; and today only it. A LONE `none` KEYWORD BESIDE A GROUP, where the group
+;; is a juxtaposition of two references `||` a third, and every longhand the
+;; value does not name takes a stated default that is NOT its initial value:
+;; 1, 1 and 0% against 0, 1 and `auto`. That is why it is a shape of its own
+;; rather than a `||` -- the solver could hand out the runs, and could not
+;; say what an unfilled slot means. See D539 and `nome.shorthand`.
+(defn ^:pub ^I32 sh-flex [] (return 11))
+
 ;; ONE VALUE TO EVERY LONGHAND, which is `marker`'s whole sentence in
 ;; css-markers: it sets `marker-start`, `marker-mid` and `marker-end` to
 ;; the same value. THE GENERATOR DOES NOT TAKE THAT ON TRUST -- it claims

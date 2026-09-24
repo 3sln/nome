@@ -494,7 +494,7 @@ impl Document {
     /// none.
     ///
     /// THE GO HALF HAD THIS AND THIS ONE DID NOT, which nothing could report:
-    /// `bb hosts` compares the four trees' `@kin:link:` annotations and the
+    /// `bb hosts` compares the four trees' `@kin:link` annotations and the
     /// embedder API carries none (D567), and `bb embedders` compiles each
     /// tree without comparing them. SPEC §8 says the two are the same shape;
     /// until something asks, "the same shape" is a sentence rather than a
@@ -1255,10 +1255,23 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
 /// taken and given back rather than borrowed, because it lives in the same
 /// `Document` every one of these calls also borrows.
 fn build_sheet(d: &mut Document, mut s: Sheet) -> Sheet {
-    let src = s.src.clone();
-    let src = &src[..];
+    let mut src = s.src.clone();
     let origin = s.origin;
-    csstokens::css_tokenize(&mut s.toks, src);
+    csstokens::css_tokenize(&mut s.toks, &src[..]);
+    // THE LEXICON, AND IT GOES ON AFTER TOKENIZING. `nome.shorthand` needs
+    // bytes for text a shorthand's longhands require and the sheet may not
+    // contain -- `flex: 1` wants `flex-basis: 0%` -- and it gets them by
+    // having the BLOB carry them rather than by growing a token. Appending
+    // cannot move what is already there, so every offset the tokenizer just
+    // wrote is still the byte it was, and nothing tokenizes the bytes that
+    // arrive afterwards. kin owns what they say; this owns the copy.
+    if shorthand::syn_base(&src[..]) < 0 {
+        for c in shorthand::SYN_TEXT.iter() {
+            src.push(*c as u8);
+        }
+        s.src = src.clone();
+    }
+    let src = &src[..];
     sheet::build(
         &mut s.rules,
         &mut s.decls,

@@ -243,6 +243,10 @@ func ShGridLines() int32 {
 	return 6
 }
 
+func ShFlex() int32 {
+	return 11
+}
+
 func ShAll() int32 {
 	return 7
 }

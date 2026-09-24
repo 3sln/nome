@@ -744,6 +744,73 @@ func copyTokens(toks *port.Cells, from int32, to int32) int32 {
 	return 0
 }
 
+var SynText [16]int32 = [16]int32{110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49}
+
+var SynSlots [15]int32 = [15]int32{
+	0, 0, 4,
+	0, 5, 4,
+	10, 10, 2,
+	9, 13, 1,
+	9, 15, 1,
+}
+
+func SynNone() int32 {
+	return 0
+}
+
+func SynAuto() int32 {
+	return 1
+}
+
+func SynZeroPct() int32 {
+	return 2
+}
+
+func SynZero() int32 {
+	return 3
+}
+
+func SynOne() int32 {
+	return 4
+}
+
+func SynBase(b []byte) int32 {
+	// Where the lexicon starts in this blob, or -1 when the blob does
+	// not end with it.
+	//
+	// COMPUTED AND THEN VERIFIED, so no caller passes an offset and no
+	// signature grew: the length is kin's own and the end of the blob
+	// is arithmetic, and the bytes say whether the guess was right.
+	//
+	// PUBLIC BECAUSE THE APPEND ASKS IT FIRST. A host appends the
+	// lexicon only to a blob that does not already end with it, so a
+	// sheet rebuilt from a bundle -- whose bytes came back WITH the
+	// lexicon -- does not grow a second copy each time it is read.
+	var n int32 = 16
+	var at int32 = port.BlobLen(b) - n
+	var i int32 = 0
+	if at < 0 {
+		return -1
+	}
+	for i < n {
+		if port.BlobU8(b, at+i) != SynText[i] {
+			return -1
+		}
+		i += 1
+	}
+	return at
+}
+
+func synPush(toks *port.Cells, base int32, k int32) int32 {
+	// One lexicon entry onto the END of the token arena, as a token.
+	// Three cells, exactly as `copy-tokens` writes three -- so a run
+	// of the two mixed is still a contiguous range of triples.
+	port.CellsPush(toks, SynSlots[k*3+0])
+	port.CellsPush(toks, base+SynSlots[k*3+1])
+	port.CellsPush(toks, SynSlots[k*3+2])
+	return 0
+}
+
 func isSlash(vals *port.Cells, toks *port.Cells, b []byte, p int32) int32 {
 	// Is this component value a `/`? A solidus is a delim token of
 	// one byte, and `values-of` already answered it as a component
@@ -1428,6 +1495,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	if shape == propname.ShSlashBox() {
 		return expandSlash(rules, decls, vals, toks, b, d, prop, n, count)
 	}
+	if shape == propname.ShFlex() {
+		return expandFlex(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
+	}
 	if shape == propname.ShGridLines() {
 		return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count)
 	}
@@ -1454,6 +1524,121 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 		var p int32 = spread(shape, count, k)
 		var vs int32 = values.ValueStart(vals, p)
 		var ve int32 = values.ValueEnd(vals, p)
+		var lh int32 = propname.LonghandAt(prop, k)
+		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
+func expandFlex(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
+	// `flex`, expanded. Answers the first declaration spliced in, or
+	// -1 when the declaration was left alone.
+	//
+	// `got` HOLDS NINE CELLS: three components -- the one each
+	// longhand takes, or -1 -- then three factor answers, one per
+	// component, then three lexicon entries, the default each
+	// longhand falls back to.
+	if nk != 3 {
+		return -1
+	}
+	if n > 3 {
+		return -1
+	}
+	var base int32 = SynBase(b)
+	if base < 0 {
+		return -1
+	}
+	port.CellsDrop(got, 0)
+	var ci int32 = 0
+	for ci < 6 {
+		port.CellsPush(got, -1)
+		ci += 1
+	}
+	port.CellsPush(got, SynOne())
+	port.CellsPush(got, SynOne())
+	port.CellsPush(got, SynZeroPct())
+	var cj int32 = 0
+	for cj < n {
+		var f int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, 0), cj, cj+1)
+		if f < 0 {
+			return -1
+		}
+		port.CellsSet(got, 3+cj, f)
+		cj += 1
+	}
+	var lone int32 = 0
+	if n == 1 {
+		if port.CellsAt(got, 3) == 0 {
+			if values.WideKeyword(b, toks, values.ValueStart(vals, 0)) == 1 {
+				port.CellsSet(got, 0, 0)
+				port.CellsSet(got, 1, 0)
+				port.CellsSet(got, 2, 0)
+				lone = 1
+			}
+			if lone == 0 {
+				var bs int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, 2), 0, 1)
+				if bs < 0 {
+					return -1
+				}
+				if bs == 0 {
+					port.CellsSet(got, 6, SynZero())
+					port.CellsSet(got, 7, SynZero())
+					port.CellsSet(got, 8, SynAuto())
+					lone = 1
+				}
+			}
+		}
+	}
+	if lone == 0 {
+		var w int32 = 0
+		if w < n {
+			if port.CellsAt(got, 3+w) == 0 {
+				port.CellsSet(got, 2, w)
+				w += 1
+			}
+		}
+		if w < n {
+			if port.CellsAt(got, 3+w) == 1 {
+				port.CellsSet(got, 0, w)
+				w += 1
+			}
+		}
+		if w < n {
+			if port.CellsAt(got, 3+w) == 1 {
+				port.CellsSet(got, 1, w)
+				w += 1
+			}
+		}
+		if w < n {
+			if port.CellsAt(got, 2) < 0 {
+				if port.CellsAt(got, 3+w) == 0 {
+					port.CellsSet(got, 2, w)
+					w += 1
+				}
+			}
+		}
+		if w != n {
+			return -1
+		}
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var k int32 = nk - 1
+	var head int32 = -1
+	for k >= 0 {
+		var c int32 = port.CellsAt(got, k)
+		var vs int32 = 0
+		var ve int32 = 0
+		if c >= 0 {
+			vs = values.ValueStart(vals, c)
+			ve = values.ValueEnd(vals, c)
+		} else {
+			vs = port.CellsLen(toks)
+			synPush(toks, base, port.CellsAt(got, 6+k))
+			ve = port.CellsLen(toks)
+		}
 		var lh int32 = propname.LonghandAt(prop, k)
 		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
 		k -= 1

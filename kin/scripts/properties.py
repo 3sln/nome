@@ -166,7 +166,7 @@ def longhands(name):
 # `border-top-width`.
 (SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH, SH_SREFS,
  SH_GRID, SH_ALL, SH_REPS, SH_CLIST,
- SH_CLANY) = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+ SH_CLANY, SH_FLEX) = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
 # is the same walk `SIDES` is for an edge list. `border-radius`'s longhands
@@ -1011,6 +1011,36 @@ def slash_refs_extra(name, order):
     return slot, mask
 
 
+FLEX = re.compile(
+    r"none \| \[ <'([-a-z0-9]+)'> <'([-a-z0-9]+)'>\? \|\| <'([-a-z0-9]+)'> \]")
+
+
+def flex_order(name, kids):
+    """`none | [ <'a'> <'b'>? || <'c'> ]` -- `flex`, and today only it.
+
+    THE GRAMMAR NAMES ALL THREE LONGHANDS AND IN THE ORDER THE VALUE
+    WRITES THEM, so the order is read out of the syntax rather than
+    taken from the data file's array -- the same test every other shape
+    here applies, and the same refusal when the two disagree.
+
+    WHAT THE SHAPE CANNOT CARRY IS THE DEFAULTS, and it does not try.
+    css-flexbox 7.1.1 gives an omitted `flex-grow` the value 1, an
+    omitted `flex-shrink` 1 and an omitted `flex-basis` 0%, none of
+    which is that property's initial value and none of which is in this
+    file's reach: it knows grammars and longhand lists, and those three
+    numbers are prose. `nome.shorthand` writes them, beside the code
+    that needs them, exactly as it writes css-grid's three sentences
+    about an omitted grid line.
+    """
+    m = FLEX.fullmatch(syntax_of(name))
+    if not m:
+        return None
+    o = list(m.groups())
+    if sorted(o) != sorted(kids) or len(set(o)) != 3:
+        return None
+    return o
+
+
 def shape_of(name):
     kids = longhands(name)
     if not kids:
@@ -1018,6 +1048,9 @@ def shape_of(name):
     o = grid_lines_order(name, kids)
     if o:
         return SH_GRID, o
+    o = flex_order(name, kids)
+    if o:
+        return SH_FLEX, o
     o = slash_box_order(name, kids)
     if o:
         return SH_SLASH, o
@@ -1073,7 +1106,7 @@ index = {n: i for i, n in enumerate(order)}
 blob, initials, rows, lh = [], [], [], []
 shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0, SH_SLASH: 0,
           SH_SREFS: 0, SH_GRID: 0, SH_ALL: 0, SH_REPS: 0, SH_CLIST: 0,
-          SH_CLANY: 0}
+          SH_CLANY: 0, SH_FLEX: 0}
 for n in order:
     v = raw[n]
     shape, kids = shape_of(n)
@@ -1242,7 +1275,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs and {shapes[SH_CLANY]} are comma lists of `||`. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs {shapes[SH_CLANY]} are comma lists of `||` and {shapes[SH_FLEX]} is `flex`, whose omitted longhands take a default that is not their initial value. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

@@ -717,6 +717,64 @@ public final class Shorthand {
         }
         return 0;
     }
+    public static final int[] SYN_TEXT = {110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49};
+    public static final int[] SYN_SLOTS = {
+        0, 0, 4,
+        0, 5, 4,
+        10, 10, 2,
+        9, 13, 1,
+        9, 15, 1
+    };
+    public static int synNone() {
+        return 0;
+    }
+    public static int synAuto() {
+        return 1;
+    }
+    public static int synZeroPct() {
+        return 2;
+    }
+    public static int synZero() {
+        return 3;
+    }
+    public static int synOne() {
+        return 4;
+    }
+    public static int synBase(byte[] b) {
+        // Where the lexicon starts in this blob, or -1 when the blob does
+        // not end with it.
+        // 
+        // COMPUTED AND THEN VERIFIED, so no caller passes an offset and no
+        // signature grew: the length is kin's own and the end of the blob
+        // is arithmetic, and the bytes say whether the guess was right.
+        // 
+        // PUBLIC BECAUSE THE APPEND ASKS IT FIRST. A host appends the
+        // lexicon only to a blob that does not already end with it, so a
+        // sheet rebuilt from a bundle -- whose bytes came back WITH the
+        // lexicon -- does not grow a second copy each time it is read.
+        int n = 16;
+        int at = nome.Port.blobLen(b) - n;
+        int i = 0;
+        if (at < 0) {
+            return -1;
+        }
+        while (i < n) {
+            if (nome.Port.blobU8(b, at + i) != SYN_TEXT[i]) {
+                return -1;
+            }
+            i += 1;
+        }
+        return at;
+    }
+    public static int synPush(nome.Port.Cells toks, int base, int k) {
+        // One lexicon entry onto the END of the token arena, as a token.
+        // Three cells, exactly as `copy-tokens` writes three -- so a run
+        // of the two mixed is still a contiguous range of triples.
+        nome.Port.cellsPush(toks, SYN_SLOTS[k * 3 + 0]);
+        nome.Port.cellsPush(toks, base + SYN_SLOTS[k * 3 + 1]);
+        nome.Port.cellsPush(toks, SYN_SLOTS[k * 3 + 2]);
+        return 0;
+    }
     public static int isSlash(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int p) {
         // Is this component value a `/`? A solidus is a delim token of
         // one byte, and `values-of` already answered it as a component
@@ -1387,6 +1445,9 @@ public final class Shorthand {
         if (shape == Propname.shSlashBox()) {
             return expandSlash(rules, decls, vals, toks, b, d, prop, n, count);
         }
+        if (shape == Propname.shFlex()) {
+            return expandFlex(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
+        }
         if (shape == Propname.shGridLines()) {
             return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count);
         }
@@ -1413,6 +1474,120 @@ public final class Shorthand {
             int p = spread(shape, count, k);
             int vs = Values.valueStart(vals, p);
             int ve = Values.valueEnd(vals, p);
+            int lh = Propname.longhandAt(prop, k);
+            head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lh);
+            k -= 1;
+        }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
+    public static int expandFlex(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d, int prop, int nk, int n) {
+        // `flex`, expanded. Answers the first declaration spliced in, or
+        // -1 when the declaration was left alone.
+        // 
+        // `got` HOLDS NINE CELLS: three components -- the one each
+        // longhand takes, or -1 -- then three factor answers, one per
+        // component, then three lexicon entries, the default each
+        // longhand falls back to.
+        if (nk != 3) {
+            return -1;
+        }
+        if (n > 3) {
+            return -1;
+        }
+        int base = synBase(b);
+        if (base < 0) {
+            return -1;
+        }
+        nome.Port.cellsDrop(got, 0);
+        int ci = 0;
+        while (ci < 6) {
+            nome.Port.cellsPush(got, -1);
+            ci += 1;
+        }
+        nome.Port.cellsPush(got, synOne());
+        nome.Port.cellsPush(got, synOne());
+        nome.Port.cellsPush(got, synZeroPct());
+        int cj = 0;
+        while (cj < n) {
+            int f = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.longhandAt(prop, 0), cj, cj + 1);
+            if (f < 0) {
+                return -1;
+            }
+            nome.Port.cellsSet(got, 3 + cj, f);
+            cj += 1;
+        }
+        int lone = 0;
+        if (n == 1) {
+            if (nome.Port.cellsAt(got, 3) == 0) {
+                if (Values.wideKeyword(b, toks, Values.valueStart(vals, 0)) == 1) {
+                    nome.Port.cellsSet(got, 0, 0);
+                    nome.Port.cellsSet(got, 1, 0);
+                    nome.Port.cellsSet(got, 2, 0);
+                    lone = 1;
+                }
+                if (lone == 0) {
+                    int bs = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.longhandAt(prop, 2), 0, 1);
+                    if (bs < 0) {
+                        return -1;
+                    }
+                    if (bs == 0) {
+                        nome.Port.cellsSet(got, 6, synZero());
+                        nome.Port.cellsSet(got, 7, synZero());
+                        nome.Port.cellsSet(got, 8, synAuto());
+                        lone = 1;
+                    }
+                }
+            }
+        }
+        if (lone == 0) {
+            int w = 0;
+            if (w < n) {
+                if (nome.Port.cellsAt(got, 3 + w) == 0) {
+                    nome.Port.cellsSet(got, 2, w);
+                    w += 1;
+                }
+            }
+            if (w < n) {
+                if (nome.Port.cellsAt(got, 3 + w) == 1) {
+                    nome.Port.cellsSet(got, 0, w);
+                    w += 1;
+                }
+            }
+            if (w < n) {
+                if (nome.Port.cellsAt(got, 3 + w) == 1) {
+                    nome.Port.cellsSet(got, 1, w);
+                    w += 1;
+                }
+            }
+            if (w < n) {
+                if (nome.Port.cellsAt(got, 2) < 0) {
+                    if (nome.Port.cellsAt(got, 3 + w) == 0) {
+                        nome.Port.cellsSet(got, 2, w);
+                        w += 1;
+                    }
+                }
+            }
+            if (w != n) {
+                return -1;
+            }
+        }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int k = nk - 1;
+        int head = -1;
+        while (k >= 0) {
+            int c = nome.Port.cellsAt(got, k);
+            int vs = 0;
+            int ve = 0;
+            if (c >= 0) {
+                vs = Values.valueStart(vals, c);
+                ve = Values.valueEnd(vals, c);
+            } else {
+                vs = nome.Port.cellsLen(toks);
+                synPush(toks, base, nome.Port.cellsAt(got, 6 + k));
+                ve = nome.Port.cellsLen(toks);
+            }
             int lh = Propname.longhandAt(prop, k);
             head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lh);
             k -= 1;

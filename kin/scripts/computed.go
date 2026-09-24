@@ -173,6 +173,17 @@ func main() {
 			b := built{sb, port.NewCells(), port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells(), port.NewCells()}
 			csstokens.CssTokenize(b.toks, sb)
+			// THE LEXICON, exactly as the hosts append it (see
+			// `buildSheet` in host/go/nome): `nome.shorthand` reads text
+			// the sheet may not contain out of the END of the blob, and
+			// appending after tokenizing is what puts it there without
+			// moving a byte the tokenizer already named.
+			if shorthand.SynBase(sb) < 0 {
+				for _, c := range shorthand.SynText {
+					sb = append(sb, byte(c))
+				}
+				b.src = sb
+			}
 			sheet.Build(b.rules, b.decls, b.sels, port.NewCells(),
 				port.NewCells(), port.NewCells(), sb, b.toks)
 			// `@property` FIRST, before the validity pass: a descriptor is

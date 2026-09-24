@@ -3744,6 +3744,177 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "flex: none is 0 0 auto, and none of the three is in the sheet",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { flex: none }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "flex-grow": "0",
+    "flex-shrink": "0",
+    "flex-basis": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "flex: a lone factor takes the two defaults",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { flex: 1 }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "flex-grow": "1",
+    "flex-shrink": "1",
+    "flex-basis": "0%"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "flex: a unitless zero is a factor and not a basis",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { flex: 0 }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "flex-grow": "0",
+    "flex-shrink": "1",
+    "flex-basis": "0%"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "flex: a lone basis takes both factor defaults",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { flex: auto }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "flex-grow": "1",
+    "flex-shrink": "1",
+    "flex-basis": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "flex: two factors leave the basis to default",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { flex: 2 3 }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "flex-grow": "2",
+    "flex-shrink": "3",
+    "flex-basis": "0%"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "flex: a factor and a basis leave the shrink to default",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { flex: 2 30px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "flex-grow": "2",
+    "flex-shrink": "1",
+    "flex-basis": "30px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "flex: all three, written out",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { flex: 2 3 40px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "flex-grow": "2",
+    "flex-shrink": "3",
+    "flex-basis": "40px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "flex: the basis may come first",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { flex: 30px 2 3 }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "flex-grow": "2",
+    "flex-shrink": "3",
+    "flex-basis": "30px"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "flex: a CSS-wide keyword goes to every longhand",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { flex: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "flex-grow": "inherit",
+    "flex-shrink": "inherit",
+    "flex-basis": "inherit"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

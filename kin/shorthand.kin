@@ -31,7 +31,7 @@
 (ns nome.shorthand
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-drop cells-push
-                               cells-set blob-u8]]
+                               cells-set blob-u8 blob-len]]
             [nome.sheet :refer [rule-count rule-at rf-first-decl decl-at
                                 decl-count df-next df-name df-value
                                 df-value-end df-important df-prop
@@ -39,7 +39,7 @@
             [nome.propname :refer [shape-of longhand-at longhands-of sh-box
                                    sh-pair sh-any sh-slash-box sh-slash-refs
                                    sh-grid-lines sh-all sh-reps sh-clist
-                                   sh-clany
+                                   sh-clany sh-flex
                                    slash-slot-of must-mask-of
                                    row-list-style row-list-style-image
                                    row-list-style-type
@@ -52,8 +52,9 @@
             [nome.grammar :refer [gram-entry prop-grammar-at]]
             [nome.csstokens :refer [ct-delim ct-comma ct-ident name-cp name-next]]
             [nome.values :refer [values-of value-start value-end match-node
-                                 math-context]]
-            [kin.lang :refer [defn declarefn return let set while if comment do
+                                 math-context wide-keyword]]
+            [kin.lang :refer [defn defdata declarefn return let set while if
+                              comment do
                               + - * < > <= >= == != quot bit-and bit-or]]))
 
 (declarefn spread)
@@ -76,6 +77,7 @@
 (declarefn is-slash)
 (declarefn split-reps)
 (declarefn expand-reps)
+(declarefn expand-flex)
 (declarefn reps-shape)
 (declarefn expand-clist)
 (declarefn expand-clany)
@@ -799,6 +801,103 @@
           (set j (+ j 1)))))
   (return 0))
 
+;; ------------------------------------------------------------- the lexicon
+;;
+;; D539's OTHER HALF, AND IT IS SOLVED BY GIVING THE BLOB MORE BYTES RATHER
+;; THAN THE TOKEN MORE FIELDS.
+;;
+;; `copy-tokens` above answers a value whose PARTS are scattered. It does not
+;; answer a value whose TEXT IS NOWHERE: `flex: 1` needs `flex-basis: 0%` and
+;; a sheet may contain no `0%` to copy; `grid-template: 1fr / auto` needs
+;; `grid-template-areas: none` and may contain no `none`. Those two were one
+;; roadmap item and are two problems, which is what D539 found and could not
+;; then fix.
+;;
+;; A TOKEN IS `kind start span` POINTING INTO A BLOB, so text the sheet does
+;; not contain becomes copyable the moment the BLOB contains it -- and a blob
+;; may be EXTENDED without moving anything, which is the same sentence
+;; `copy-tokens` makes about the token arena. The host appends these bytes
+;; AFTER tokenizing, so they are in the blob and are not in the sheet:
+;; nothing tokenizes them, no rule names them, no selector can reach them,
+;; and every offset the tokenizer already wrote is still the byte it was.
+;; The declaration record does not change and NO READER CHANGES -- which is
+;; the property that made D539's copy worth having and is the reason this is
+;; that decision's second half rather than a new representation.
+;;
+;; KIN OWNS THE TEXT AND THE HOST OWNS THE APPEND, which is D518's division
+;; over again: four hosts each spelling `0%` for themselves is four chances
+;; to spell it differently and no gate that would notice. A host asks
+;; `syn-text-len` and `syn-byte-at` and copies bytes it does not read; what
+;; the bytes MEAN is here and only here.
+;;
+;; AND THE BASE IS CHECKED RATHER THAN ASSUMED. `syn-base` answers -1 unless
+;; the blob ENDS with exactly these bytes, so a sheet built by a caller that
+;; has not been taught the append refuses to synthesize -- a missing style
+;; rather than a token pointing at somebody else's text. A rule stated is not
+;; a rule enforced; the enforcement is a function at the boundary (D602).
+
+;; `none auto 0% 0 1`, one space between entries. The separators are not
+;; decoration: they keep each entry's span from running into the next if an
+;; offset is ever wrong, so a mistake reads as `0%` and not as `0% 0 1`.
+(defdata ^:pub syn-text
+  :emitter kin.lang/flat-array
+  :data [110 111 110 101 32 97 117 116 111 32 48 37 32 48 32 49]
+  :accessors {^I32 syn-text-len [^I32 ignored]
+              ^I32 syn-byte-at [^I32 ignored ^I32 i]})
+
+;; One row per entry: the TOKEN KIND the tokenizer would have given this
+;; text, its offset in the lexicon and its length. The kind is stored rather
+;; than derived because deriving it means tokenizing, and the whole point of
+;; the lexicon is that nothing tokenizes it.
+(defdata ^:pub syn-slots
+  :emitter kin.lang/flat-array
+  :stride 3
+  :data [0 0 4
+         0 5 4
+         10 10 2
+         9 13 1
+         9 15 1]
+  :accessors {^I32 syn-count [^I32 ignored]
+              ^I32 syn-slot-at [^I32 ignored ^I32 k ^I32 field]})
+
+(defn ^:pub ^I32 syn-none [] (return 0))
+(defn ^:pub ^I32 syn-auto [] (return 1))
+(defn ^:pub ^I32 syn-zero-pct [] (return 2))
+(defn ^:pub ^I32 syn-zero [] (return 3))
+(defn ^:pub ^I32 syn-one [] (return 4))
+
+(defn ^:pub ^I32 syn-base [^Blob b]
+  (comment "Where the lexicon starts in this blob, or -1 when the blob does")
+  (comment "not end with it.")
+  (comment "")
+  (comment "COMPUTED AND THEN VERIFIED, so no caller passes an offset and no")
+  (comment "signature grew: the length is kin's own and the end of the blob")
+  (comment "is arithmetic, and the bytes say whether the guess was right.")
+  (comment "")
+  (comment "PUBLIC BECAUSE THE APPEND ASKS IT FIRST. A host appends the")
+  (comment "lexicon only to a blob that does not already end with it, so a")
+  (comment "sheet rebuilt from a bundle -- whose bytes came back WITH the")
+  (comment "lexicon -- does not grow a second copy each time it is read.")
+  (let [^I32 n (syn-text-len 0)
+        ^I32 at (- (blob-len b) n)
+        ^:mut ^I32 i 0]
+    (if (< at 0)
+      (return -1))
+    (while (< i n)
+      (do (if (!= (blob-u8 b (+ at i)) (syn-byte-at 0 i))
+            (return -1))
+          (set i (+ i 1))))
+    (return at)))
+
+(defn ^I32 syn-push [^:mut ^Cells toks ^I32 base ^I32 k]
+  (comment "One lexicon entry onto the END of the token arena, as a token.")
+  (comment "Three cells, exactly as `copy-tokens` writes three -- so a run")
+  (comment "of the two mixed is still a contiguous range of triples.")
+  (cells-push toks (syn-slot-at 0 k 0))
+  (cells-push toks (+ base (syn-slot-at 0 k 1)))
+  (cells-push toks (syn-slot-at 0 k 2))
+  (return 0))
+
 (defn ^I32 is-slash [^Cells vals ^Cells toks ^Blob b ^I32 p]
   (comment "Is this component value a `/`? A solidus is a delim token of")
   (comment "one byte, and `values-of` already answered it as a component")
@@ -1438,6 +1537,9 @@
                                 mprog mops mstack mctx got d prop n count)))
           (if (== shape (sh-slash-box))
             (return (expand-slash rules decls vals toks b d prop n count)))
+          (if (== shape (sh-flex))
+            (return (expand-flex rules decls vals toks b work accs flags
+                                 mprog mops mstack mctx got d prop n count)))
           (if (== shape (sh-grid-lines))
             (return (expand-grid-lines rules decls vals toks b got d prop
                                        n count)))
@@ -1480,6 +1582,150 @@
                   (set k (- k 1))))
             (drop-decl rules decls d)
             (return head)))))))
+
+;; --------------------------------------------------------------------- flex
+;;
+;; `none | [ <'flex-grow'> <'flex-shrink'>? || <'flex-basis'> ]`, and it is
+;; the shorthand D539 named as the one its copy could not reach: EVERY one of
+;; its forms wants a literal the sheet may not contain. `flex: 1` sets
+;; `flex-basis` to `0%` and a sheet may have no `0%`; `flex: none` sets all
+;; three to `0 0 auto` and may have none of the three. The lexicon above is
+;; what answers that, and this is its first caller.
+;;
+;; THE DEFAULTS ARE NOT THE LONGHANDS' INITIAL VALUES, and that is the whole
+;; reason they have to be written down. css-flexbox 7.1.1 says an omitted
+;; `flex-grow` is 1, an omitted `flex-shrink` is 1 and an omitted
+;; `flex-basis` is 0% -- where the properties' own initial values are 0, 1
+;; and `auto`. A shorthand that left them unset would therefore be WRONG in
+;; two slots out of three, which is the difference from `grid-area`, whose
+;; omitted slot happens to want exactly the initial value and so needs
+;; nothing written at all (D542).
+;;
+;; WHAT IS A FLEX FACTOR IS ASKED OF `flex-grow`'s OWN GRAMMAR rather than of
+;; the token, which is the rule the rest of this file already follows: a
+;; factor is a component `<number>` takes, so `calc(1)` is one and `30px` is
+;; not, and nothing here learns what a number looks like. It also settles
+;; css-flexbox's own footnote about `flex: 0` for free -- a unitless zero is
+;; a `<number>`, the factor slots are filled left to right, and so a zero not
+;; already preceded by two factors becomes a factor, which is what the
+;; specification says in a sentence.
+;;
+;; AND `none` IS RECOGNISED BY ELIMINATION rather than by its spelling. A
+;; declaration that reaches expansion has already been checked against
+;; `flex`'s real grammar (D175), so a lone component that is neither a factor
+;; nor a basis nor a CSS-wide keyword is `none` and can be nothing else --
+;; D555's argument, made about a juxtaposition read as a `||`, in the one
+;; place where it saves a string compare rather than a search.
+(defn ^I32 expand-flex [^:mut ^Cells rules ^:mut ^Cells decls
+                        ^:mut ^Cells vals ^:mut ^Cells toks ^Blob b
+                        ^:mut ^Cells work ^:mut ^Cells accs
+                        ^:mut ^Cells flags ^:mut ^Cells mprog
+                        ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx
+                        ^:mut ^Cells got ^I32 d ^I32 prop ^I32 nk ^I32 n]
+  (comment "`flex`, expanded. Answers the first declaration spliced in, or")
+  (comment "-1 when the declaration was left alone.")
+  (comment "")
+  (comment "`got` HOLDS NINE CELLS: three components -- the one each")
+  (comment "longhand takes, or -1 -- then three factor answers, one per")
+  (comment "component, then three lexicon entries, the default each")
+  (comment "longhand falls back to.")
+  (if (!= nk 3)
+    (return -1))
+  (if (> n 3)
+    (return -1))
+  (let [^I32 base (syn-base b)]
+    (if (< base 0)
+      (return -1))
+    (cells-drop got 0)
+    (let [^:mut ^I32 ci 0]
+      (while (< ci 6)
+        (do (cells-push got -1)
+            (set ci (+ ci 1)))))
+    (cells-push got (syn-one))
+    (cells-push got (syn-one))
+    (cells-push got (syn-zero-pct))
+    (let [^:mut ^I32 cj 0]
+      (while (< cj n)
+        (do (let [^I32 f (fits work accs vals n b toks flags mprog mops
+                               mstack mctx (longhand-at prop 0) cj (+ cj 1))]
+              (if (< f 0)
+                (return -1))
+              (cells-set got (+ 3 cj) f))
+            (set cj (+ cj 1)))))
+    ;; THE TWO LONE-COMPONENT FORMS THAT ARE NOT A VALUE AT ALL, settled
+    ;; before the walk because both give every longhand its answer and
+    ;; neither is a run of components. A CSS-wide keyword goes to all
+    ;; three, which is what `spread` does for every other shape; `none`
+    ;; goes to the lexicon.
+    (let [^:mut ^I32 lone 0]
+      (if (== n 1)
+        (if (== (cells-at got 3) 0)
+          (do (if (== (wide-keyword b toks (value-start vals 0)) 1)
+                (do (cells-set got 0 0)
+                    (cells-set got 1 0)
+                    (cells-set got 2 0)
+                    (set lone 1)))
+              (if (== lone 0)
+                (let [^I32 bs (fits work accs vals n b toks flags mprog
+                                    mops mstack mctx (longhand-at prop 2)
+                                    0 1)]
+                  (if (< bs 0)
+                    (return -1))
+                  (if (== bs 0)
+                    (do (cells-set got 6 (syn-zero))
+                        (cells-set got 7 (syn-zero))
+                        (cells-set got 8 (syn-auto))
+                        (set lone 1))))))))
+      ;; THE `||`'s TWO ORDERS, walked rather than solved: a leading run of
+      ;; up to two factors is grow and shrink, and a component that is not
+      ;; a factor -- before that run or after it -- is the basis. A walk
+      ;; that does not end on `n` has found a shape the grammar does not
+      ;; have, and the declaration is left alone.
+      (if (== lone 0)
+        (let [^:mut ^I32 w 0]
+          (if (< w n)
+            (if (== (cells-at got (+ 3 w)) 0)
+              (do (cells-set got 2 w)
+                  (set w (+ w 1)))))
+          (if (< w n)
+            (if (== (cells-at got (+ 3 w)) 1)
+              (do (cells-set got 0 w)
+                  (set w (+ w 1)))))
+          (if (< w n)
+            (if (== (cells-at got (+ 3 w)) 1)
+              (do (cells-set got 1 w)
+                  (set w (+ w 1)))))
+          (if (< w n)
+            (if (< (cells-at got 2) 0)
+              (if (== (cells-at got (+ 3 w)) 0)
+                (do (cells-set got 2 w)
+                    (set w (+ w 1))))))
+          ;; A BASIS AND NO FACTOR AT ALL leaves both factor slots at -1
+          ;; and they fall to the lexicon, which the defaults above
+          ;; already say -- so there is nothing to do here for it.
+          (if (!= w n)
+            (return -1)))))
+    ;; BACKWARDS, for the reason `one-decl`'s own loop is: each insert goes
+    ;; immediately after `d`, so walking down leaves them in longhand order.
+    (let [^I32 name (decl-at decls d (df-name))
+          ^I32 imp (decl-at decls d (df-important))
+          ^:mut ^I32 k (- nk 1)
+          ^:mut ^I32 head -1]
+      (while (>= k 0)
+        (do (let [^I32 c (cells-at got k)
+                  ^:mut ^I32 vs 0
+                  ^:mut ^I32 ve 0]
+              (if (>= c 0)
+                (do (set vs (value-start vals c))
+                    (set ve (value-end vals c)))
+                (do (set vs (cells-len toks))
+                    (syn-push toks base (cells-at got (+ 6 k)))
+                    (set ve (cells-len toks))))
+              (let [^I32 lh (longhand-at prop k)]
+                (set head (insert-decl rules decls d name vs ve imp lh))))
+            (set k (- k 1))))
+      (drop-decl rules decls d)
+      (return head))))
 
 (defn ^:pub ^I32 sh-expand [^:mut ^Cells rules ^:mut ^Cells decls
                             ^:mut ^Cells vals ^:mut ^Cells toks ^Blob b

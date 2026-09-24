@@ -1858,6 +1858,19 @@ func (d *Document) buildSheet(e *Engine, s *Sheet) {
 	src := s.Src
 	origin := s.Origin
 	csstokens.CssTokenize(s.Toks, src)
+	// THE LEXICON, AND IT GOES ON AFTER TOKENIZING. `nome.shorthand` needs
+	// bytes for text a shorthand's longhands require and the sheet may not
+	// contain -- `flex: 1` wants `flex-basis: 0%` -- and it gets them by
+	// having the BLOB carry them rather than by growing a token. Appending
+	// cannot move what is already there, so every offset the tokenizer just
+	// wrote is still the byte it was, and nothing tokenizes the bytes that
+	// arrive afterwards. kin owns what they say; this owns the copy.
+	if shorthand.SynBase(src) < 0 {
+		for _, c := range shorthand.SynText {
+			src = append(src, byte(c))
+		}
+		s.Src = src
+	}
 	sheet.Build(s.Rules, s.Decls, s.Sels, port.NewCells(), port.NewCells(),
 		port.NewCells(), src, s.Toks)
 	// `@property` FIRST, BEFORE THE PRUNE, which is the one of these five

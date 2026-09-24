@@ -197,6 +197,9 @@ pub fn sh_slash_refs() -> i32 {
 pub fn sh_grid_lines() -> i32 {
     return 6;
 }
+pub fn sh_flex() -> i32 {
+    return 11;
+}
 pub fn sh_all() -> i32 {
     return 7;
 }

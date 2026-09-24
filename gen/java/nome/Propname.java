@@ -198,6 +198,9 @@ public final class Propname {
     public static int shGridLines() {
         return 6;
     }
+    public static int shFlex() {
+        return 11;
+    }
     public static int shAll() {
         return 7;
     }
