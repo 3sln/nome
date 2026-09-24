@@ -126,6 +126,74 @@ static class Driver {
         PushText(outv, RuneText(w, 0, nome.Port.CellsLen(w)));
     }
 
+    // An element by its `id`. THREE OTHER SITES IN THIS FILE STILL DO IT
+    // INLINE and should move here; that is a refactor with its own proof
+    // and not a rider on this one -- see the parking lot.
+    static int ByIdIn(nome.Port.Cells nodes, nome.Port.Cells attrs,
+                      nome.Port.Cells text, string want) {
+        int n = nome.Port.CellsLen(nodes) / nome.Dom.NodeStride();
+        for (int el = 0; el < n; el++) {
+            if (nome.Dom.NodeAt(nodes, el, nome.Dom.NfKind())
+                != nome.Dom.NkElement()) continue;
+            for (int a = nome.Dom.NodeAt(nodes, el, nome.Dom.NfAttrs()); a >= 0;
+                 a = nome.Dom.AttrAt(attrs, a, nome.Dom.AfNext())) {
+                if (RuneText(text, nome.Dom.AttrAt(attrs, a, nome.Dom.AfName()),
+                        nome.Dom.AttrAt(attrs, a, nome.Dom.AfNameSpan())) != "id")
+                    continue;
+                if (RuneText(text, nome.Dom.AttrAt(attrs, a, nome.Dom.AfValue()),
+                        nome.Dom.AttrAt(attrs, a, nome.Dom.AfValueSpan())) == want)
+                    return el;
+            }
+        }
+        return -1;
+    }
+
+    // SPEC 2.0.1's four cases by their own names. The Go half's comment is
+    // the argument: the host spells the keyword and kin owns the code.
+    static string DecisionName(int v) {
+        if (v == nome.Annot.XdUntouched()) return "untouched";
+        if (v == nome.Annot.XdRun()) return "run";
+        if (v == nome.Annot.XdStale()) return "stale";
+        if (v == nome.Annot.XdSkip()) return "skip";
+        return "?";
+    }
+
+    // `test/annot`'s `decisions` section. The Go half's comment is the
+    // argument.
+    static void AnnotDecideRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string spec = CaseField(c, 1);
+        string id = CaseField(c, 2);
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells attrs = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        int root = nome.Tree.Build(Encoding.UTF8.GetBytes(html), nodes, attrs,
+            text, nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells());
+        nome.Port.Cells reg = nome.Port.NewCells();
+        BuildRegistry(reg, text, spec);
+        nome.Port.Cells was = nome.Port.NewCells();
+        int rc = nome.Annot.FirstRegistry(nodes, text, root);
+        if (rc >= 0) {
+            int at = nome.Annot.CommentAt(nodes, rc);
+            int span = nome.Annot.CommentLen(nodes, rc);
+            nome.Annot.ReadRegistry(was, nome.Port.NewCells(), text,
+                nome.Annot.PayloadAt(text, at, span),
+                nome.Annot.PayloadLen(span));
+        }
+        int el = ByIdIn(nodes, attrs, text, id);
+        if (el < 0) {
+            nome.Port.CellsPush(outv, 0);
+            nome.Port.CellsPush(outv, 1);
+            PushText(outv, "");
+            return;
+        }
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, 1);
+        PushText(outv, DecisionName(
+            nome.Annot.Decide(reg, was, nodes, text, el)));
+    }
+
     // `test/annot`'s `payloads` section. The Go half's comment is the
     // argument: three answers and not one, and the read is given the arena
     // run the write went into rather than a fresh arena.
@@ -1143,6 +1211,7 @@ static class Driver {
                 case "annotpayload": AnnotPayloadRow(outv, c2); break;
                 case "annotregistry": AnnotRegistryRow(outv, c2); break;
                 case "annotreadback": AnnotReadBackRow(outv, c2); break;
+                case "annotdecide": AnnotDecideRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }

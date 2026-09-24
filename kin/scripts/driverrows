@@ -665,6 +665,47 @@
               [:pass nil nil]
               [:written (:written a) (:written r)]))})
 
+;; ------------------------------------------------------------- annotdecide
+;;
+;; `test/annot`'s `decisions` section: SPEC §2.0.1's four cases asked of one
+;; element, given what the EMBEDDER has registered now and what the DOCUMENT
+;; recorded -- which is a registry of its own, because the staleness rule
+;; compares the two.
+;;
+;; A ROW AND NOT A DOCUMENT, by D599's test: what it needs is `tree/build`,
+;; `registry` and `annot`, all of them kin on the `Port`, and nothing from
+;; SPEC §8's `Engine`. The input being HTML does not make it a document case.
+;;
+;; THE DRIVER NAMES THE DECISION AND THE SCRIPT DOES NOT, which is the way
+;; round D602 settled the hard way: a script that turned 0, 1, 2, 3 into four
+;; words would be a script that had read the enum, and the day the enum gains
+;; a case it would go on naming three of them and be wrong about the fourth.
+;; The four constants are `nome.annot`'s and the four words are the host's,
+;; which is D518's division -- and three arms spelling them must agree BYTE
+;; FOR BYTE, so a misspelling in one is a failure and not a silence.
+;;
+;; AN ELEMENT THE FIXTURE NAMES AND THE DOCUMENT HAS NOT is its own answer
+;; and not an empty one: `found` is 0, and `:score` says so rather than
+;; comparing a blank against a word.
+(def annotdecide
+  {:name "annotdecide"
+   :gate true
+   :corpus (fn []
+             (vec (:decisions (json/parse-string
+                               (slurp (str repo "/test/annot/annot.json"))
+                               true))))
+   :case (fn [r] [(bytes-of (:html r))
+                  (bytes-of (registry-spec (:register r) (:name r)))
+                  (bytes-of (:on r))])
+   :read (fn [cells] {:found (nth cells 0)
+                      :decision (first (texts cells 1))})
+   :label (fn [r] (format "#%s  %s" (:on r) (:name r)))
+   :score (fn [r a]
+            (cond
+              (not= 1 (:found a)) [:absent "(absent)" (str "#" (:on r))]
+              (not= (:want r) (:decision a)) [:decision (:decision a) (:want r)]
+              :else [:pass nil nil]))})
+
 ;; ------------------------------------------------------------ annotpayload
 ;;
 ;; `test/annot`'s `payloads` section: what nome writes into an annotation
@@ -1333,6 +1374,7 @@
    "annotpayload" annotpayload
    "annotregistry" annotregistry
    "annotreadback" annotreadback
+   "annotdecide" annotdecide
    "selexpand" selexpand
    "selscoped" selscoped
    "specificity" specificity

@@ -764,6 +764,8 @@ func rows(kind string) {
 			annotRegistryRow(out, c)
 		case "annotreadback":
 			annotReadBackRow(out, c)
+		case "annotdecide":
+			annotDecideRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1343,7 +1345,70 @@ func annotReadBackRow(out, c *port.Cells) {
 }
 
 // ------------------------------------------------------- the annotation
+// annotSetup is everything `decisions` and `walks` need before their own
+// question: the document parsed, the registry the EMBEDDER has now, and the
+// registry the DOCUMENT recorded -- which is a registry of its own, because
+// the staleness rule compares the two.
 //
+// SHARED BECAUSE THE QUESTION IS THE ONLY DIFFERENCE. Two kinds asking
+// `Decide` and `NextPending` of the same three arenas is D597's test failing
+// one way and passing the other: they do not share a REPORT, so they are two
+// kinds, and they do share every line before it, so the lines are one
+// function.
+func annotSetup(html, regSpec string) (nodes, attrs, text, reg, was *port.Cells, root int32) {
+	nodes, attrs, text = port.NewCells(), port.NewCells(), port.NewCells()
+	root = tree.Build([]byte(html), nodes, attrs, text, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells())
+	reg = port.NewCells()
+	buildRegistry(reg, text, regSpec)
+	was = port.NewCells()
+	if rc := annot.FirstRegistry(nodes, text, root); rc >= 0 {
+		at := annot.CommentAt(nodes, rc)
+		span := annot.CommentLen(nodes, rc)
+		annot.ReadRegistry(was, port.NewCells(), text,
+			annot.PayloadAt(text, at, span), annot.PayloadLen(span))
+	}
+	return
+}
+
+// decisionName is SPEC §2.0.1's four cases by their own names. THE HOST
+// SPELLS THE KEYWORD AND kin OWNS THE CODE, which is D518's division: the
+// four constants are `nome.annot`'s and the four words are here, in three
+// arms that must agree byte for byte or the gate says so.
+func decisionName(v int32) string {
+	switch v {
+	case annot.XdUntouched():
+		return "untouched"
+	case annot.XdRun():
+		return "run"
+	case annot.XdStale():
+		return "stale"
+	case annot.XdSkip():
+		return "skip"
+	}
+	return "?"
+}
+
+// `test/annot`'s `decisions` section: what SPEC §2.0.1 decides about one
+// element, given what the embedder has registered and what the document
+// recorded.
+func annotDecideRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	spec, _ := caseField(c, 1)
+	id, _ := caseField(c, 2)
+	nodes, attrs, text, reg, was, _ := annotSetup(html, spec)
+	el := byID(nodes, attrs, text, id)
+	if el < 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 1)
+		pushText(out, "")
+		return
+	}
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 1)
+	pushText(out, decisionName(annot.Decide(reg, was, nodes, text, el)))
+}
+
 // `test/annot`'s `payloads` section is a ROW corpus by D599's test: what it
 // NEEDS is `annot/write-payload` and `annot/read-payload` over a `Cells` of
 // code points, which is the Port and nothing else. So it runs in three arms

@@ -684,6 +684,61 @@ fn annot_read_back_row(out: &mut port::Cells, c: &mut port::Cells) {
     push_text(out, &s);
 }
 
+/// SPEC §2.0.1's four cases by their own names. The Go half's comment is the
+/// argument: the host spells the keyword and kin owns the code.
+fn decision_name(v: i32) -> &'static str {
+    if v == nome::annot::xd_untouched() {
+        "untouched"
+    } else if v == nome::annot::xd_run() {
+        "run"
+    } else if v == nome::annot::xd_stale() {
+        "stale"
+    } else if v == nome::annot::xd_skip() {
+        "skip"
+    } else {
+        "?"
+    }
+}
+
+/// `test/annot`'s `decisions` section. The Go half's comment is the argument.
+fn annot_decide_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let spec = case_field(c, 1).unwrap_or_default();
+    let id = case_field(c, 2).unwrap_or_default();
+
+    let mut nodes = port::Cells::new();
+    let mut attrs = port::Cells::new();
+    let mut text = port::Cells::new();
+    let root = nome::tree::build(
+        html.as_bytes(), &mut nodes, &mut attrs, &mut text,
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+    );
+    let mut reg = port::Cells::new();
+    build_registry(&mut reg, &mut text, &spec);
+    let mut was = port::Cells::new();
+    let rc = nome::annot::first_registry(&mut nodes, &mut text, root);
+    if rc >= 0 {
+        let at = nome::annot::comment_at(&mut nodes, rc);
+        let span = nome::annot::comment_len(&mut nodes, rc);
+        let pat = nome::annot::payload_at(&mut text, at, span);
+        let plen = nome::annot::payload_len(span);
+        nome::annot::read_registry(&mut was, &mut port::Cells::new(),
+                                   &mut text, pat, plen);
+    }
+    let el = by_id(&mut nodes, &mut attrs, &mut text, &id);
+    if el < 0 {
+        port::cells_push(out, 0);
+        port::cells_push(out, 1);
+        push_text(out, "");
+        return;
+    }
+    let v = nome::annot::decide(&mut reg, &mut was, &mut nodes, &mut text, el);
+    port::cells_push(out, 1);
+    port::cells_push(out, 1);
+    push_text(out, decision_name(v));
+}
+
 /// `test/annot`'s `payloads` section. The Go half's comment is the argument:
 /// three answers and not one, and the read is given the arena run the write
 /// went into rather than a fresh arena, which is what every real caller does.
@@ -796,6 +851,7 @@ fn rows(kind: &str) {
             "annotpayload" => annot_payload_row(&mut out, &mut c),
             "annotregistry" => annot_registry_row(&mut out, &mut c),
             "annotreadback" => annot_read_back_row(&mut out, &mut c),
+            "annotdecide" => annot_decide_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
