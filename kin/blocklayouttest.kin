@@ -1,0 +1,562 @@
+;; Does nome lay a block box out the way CSS 2.1 §8.3.1 and §10.6.3 say?
+;;
+;; THE FIRST GATE THAT CHECKS A LAYOUT rather than a relation. The fixtures are
+;; little documents written as trees, each with the offsets and sizes computed
+;; BY HAND from the spec -- so a wrong answer here is a wrong answer about a
+;; document, not about a predicate.
+;;
+;; WHAT THE HAND-COMPUTED NUMBERS ARE FOR. Everywhere else in this project a
+;; corpus that re-derived the implementation would be a tautology, so the laws
+;; are properties. Here the properties are not enough on their own: margin
+;; collapsing has an answer per document and the answers are what browsers
+;; agree on, so they are written out. The properties are still here -- the
+;; fragment tree's shape, and what collapsing must never do -- and they catch
+;; the things a fixture set forgets.
+;;
+;; A BOX IS SIXTEEN NUMBERS AND kin HAS NO STRUCT, so `push-box` takes them
+;; positionally and every fixture names its shape in a comment above. The Go
+;; this replaces had a literal with defaults; what that bought was brevity and
+;; what it cost was that a changed field was a bare assignment with no name --
+;; which is the trade D594 settled the other way for `adjoin`.
+(ns nome.blocklayouttest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that
+                               assert-that-at new-cells]]
+            [nome.port :refer [cells-push cells-len]]
+            [nome.adjoin :refer [af-push]]
+            [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride
+                                      bm-at bm-block-size br-stride br-at
+                                      br-margin-start br-margin-end
+                                      br-through]]
+            [nome.boxtree :refer [bf-count]]
+            [nome.floats :refer [fl-add fl-side-start fl-side-end]]
+            [nome.fragment :refer [fr-at fr-count fr-child fr-child-block
+                                   fr-stride ff-block-size ff-inline-size
+                                   ff-count]]
+            [nome.sizing :refer [sz-auto]]
+            [nome.lu :refer [lu-none]]
+            [nome.wm :refer [wm-horizontal-tb wm-ltr]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == !=]]))
+
+;; --------------------------------------------------------------- building
+
+(defn ^I32 push-kid [^:mut ^Cells kids ^I32 k]
+  (cells-push kids k)
+  (return 0))
+
+;; ONE BOX INTO ALL THREE ARENAS AT ONCE, deriving `nome.adjoin`'s facts from
+;; the same description that fills `nome.blocklayout`'s box model -- so the two
+;; cannot disagree, which is the invariant a host has to keep.
+(defn ^I32 push-box [^:mut ^Cells boxes ^:mut ^Cells facts ^:mut ^Cells model
+                     ^I32 first ^I32 count ^I32 block-size
+                     ^I32 ms ^I32 me ^I32 ebs ^I32 ebe ^I32 eis ^I32 eie
+                     ^I32 root ^I32 flow ^I32 bfc ^I32 clear]
+  (let [^:mut ^I32 height-auto 0
+        ^:mut ^I32 height-zero 0
+        ^:mut ^I32 top-edge 0
+        ^:mut ^I32 bottom-edge 0]
+    (if (== block-size (lu-none)) (set height-auto 1))
+    (if (== block-size 0) (set height-zero 1))
+    (if (!= ebs 0) (set top-edge 1))
+    (if (!= ebe 0) (set bottom-edge 1))
+    ;; The box record is seven fields and only the child span matters here:
+    ;; element, outer, inner and marker are the box TREE's business.
+    (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes 0) (cells-push boxes first) (cells-push boxes count)
+    (cells-push boxes -1)
+    (af-push facts flow 1 bfc top-edge bottom-edge height-auto height-zero
+             1 0 0 root clear)
+    (bm-push model ms me 0 0 ebs ebe eis eie block-size)
+    (return 0)))
+
+(defn ^I32 lay [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
+                ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                ^Cells flts ^I32 avail]
+  (let [^Cells struts (new-cells)]
+    (return (bl-layout frags links results struts boxes kids facts model
+                       flts 0 avail (wm-horizontal-tb) (wm-ltr)))))
+
+(defn ^I32 bsize [^Cells frags ^I32 f] (return (fr-at frags f (ff-block-size))))
+(defn ^I32 isize [^Cells frags ^I32 f]
+  (return (fr-at frags f (ff-inline-size))))
+
+;; --------------------------------------------------------------- the laws
+
+;; ONE BLOCK WITH A FIXED HEIGHT. Its fragment is that height, it has no
+;; children, and nothing escapes.
+(deftest test-the-simplest-document
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 0 6400 0 0 0 0 0 0 1 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (bsize frags r) 6400 "a fixed-height block is that tall")
+      (assert-eq (isize frags r) 12800
+                 "and fills its container on the inline axis")
+      (assert-eq (fr-at frags r (ff-count)) 0 "with no children"))))
+
+;; AND ITS EDGES ARE PART OF IT, because a fragment's size is its BORDER BOX
+;; and §10.6.3 measures the CONTENT height.
+(deftest test-a-fragments-block-size-is-its-border-box
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 0 6400 0 0 64 128 0 0 1 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (bsize frags r) 6592
+                 "a fragment's block size is its border box"))))
+
+;; TWO SIBLINGS, AND THEIR MARGINS COLLAPSE -- the case §8.3.1 calls out as
+;; ALWAYS collapsing. Two 100px blocks with 20px and 30px adjoining margins are
+;; 100 + 30 + 100 apart, not 100 + 50 + 100.
+;;
+;; THE FIRST CHILD'S TOP MARGIN DOMINATES THE OTHER TWO, on purpose: with it at
+;; nought, a strut that was never reset between children would still give the
+;; right answer, and the mutation that drops `st-reset` survived until this
+;; margin was here.
+(deftest test-two-siblings-collapse-their-margins
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-kid kids 1) (push-kid kids 2)
+    (push-box boxes facts model 0 2 (lu-none) 0 0 64 64 0 0 1 1 0 0)
+    (push-box boxes facts model 2 0 6400 2560 1280 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 2 0 6400 1920 0 0 0 0 0 0 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (fr-child-block frags links r 0) 2624
+                 "the first child sits below its own top margin")
+      (assert-eq (fr-child-block frags links r 1) 10944
+                 "the second is one COLLAPSED margin below it")
+      (assert-that (!= (fr-child-block frags links r 1) 12224)
+                   "not the sum of the two adjoining margins")
+      (assert-that (!= (fr-child-block frags links r 1) 11584)
+                   "and NOT the first child's top margin, which is settled")
+      (assert-eq (bsize frags r) 17408
+                 "and the parent is as tall as the run"))))
+
+;; §8.3.1's PAIR ONE. The parent has no top edge, so the child's top margin
+;; collapses with the parent's and ends up ABOVE the parent's border edge --
+;; the child sits at offset nought and the margin is reported to whoever
+;; places the parent.
+;;
+;; THE BOX UNDER TEST IS NOT THE ROOT, and it cannot be: §8.3.1's first
+;; exception is that the root element's margins do not collapse at all. The
+;; first version of these fixtures marked box 0 as the root and then expected
+;; its child's margin to escape, which the spec FORBIDS -- the implementation
+;; was right and the fixtures were wrong. A box tree can be walked from
+;; anywhere, so a fixture testing collapsing simply has no root in it.
+(deftest test-a-childs-top-margin-escapes-its-parent
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-kid kids 1)
+    (push-box boxes facts model 0 1 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 1 0 6400 1280 0 0 0 0 0 0 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (fr-child-block frags links r 0) 0
+                 "the child sits at the parent's border edge, not below it")
+      (assert-eq (br-at results r (br-margin-start)) 1280
+                 "and its margin escaped upward")
+      (assert-eq (bsize frags r) 6400
+                 "so the parent is only as tall as the child"))))
+
+;; A TOP EDGE STOPS IT. One unit of padding and the margin is trapped inside,
+;; which is the classic demonstration of §8.3.1.
+(deftest test-a-top-edge-traps-the-childs-margin
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-kid kids 1)
+    (push-box boxes facts model 0 1 (lu-none) 0 0 64 0 0 0 0 1 0 0)
+    (push-box boxes facts model 1 0 6400 1280 0 0 0 0 0 0 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (fr-child-block frags links r 0) 1344
+                 "a top edge traps the child's margin inside")
+      (assert-eq (br-at results r (br-margin-start)) 0 "nothing escapes")
+      (assert-eq (bsize frags r) 7744 "and the parent grew by the margin"))))
+
+;; THE ESCAPE ENDS AT THE FIRST PLACED CHILD. §8.3.1's pair one is about a box
+;; and its FIRST in-flow child; once that child is placed the run of escaping
+;; margins is over, and the second child's top margin collapses with the
+;; first's bottom margin INSIDE the parent.
+(deftest test-the-escape-ends-at-the-first-placed-child
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-kid kids 1) (push-kid kids 2)
+    (push-box boxes facts model 0 2 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 2 0 6400 2560 640 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 2 0 6400 1920 0 0 0 0 0 0 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (fr-child-block frags links r 0) 0
+                 "the first child's margin escapes, so it sits at the top")
+      (assert-eq (br-at results r (br-margin-start)) 2560
+                 "and that margin is what the parent reports")
+      (assert-eq (fr-child-block frags links r 1) 8320
+                 "the second child's margin does NOT escape")
+      (assert-that (!= (fr-child-block frags links r 1) 6400)
+                   "so it is not at the first child's border edge")
+      (assert-eq (bsize frags r) 14720
+                 "and the parent is as tall as what stayed inside"))))
+
+;; OUT-OF-FLOW CHILDREN ARE SKIPPED ENTIRELY. §10.6.3: `Only children in the
+;; normal flow are taken into account (i.e., floating boxes and absolutely
+;; positioned boxes are ignored)`. IGNORED MEANS NOT LAID OUT AT ALL -- no
+;; fragment, not attached, and not between its siblings for §8.3.1's purposes.
+(deftest test-out-of-flow-children-are-skipped
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (push-box boxes facts model 0 3 (lu-none) 0 0 64 64 0 0 0 1 0 0)
+    (push-box boxes facts model 3 0 6400 0 1280 0 0 0 0 0 1 0 0)
+    ;; the float: out of flow and its own formatting context
+    (push-box boxes facts model 3 0 6400 0 0 0 0 0 0 0 0 1 0)
+    (push-box boxes facts model 3 0 6400 1920 0 0 0 0 0 0 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (fr-count frags) 3 "a float gets no fragment at all")
+      (assert-eq (fr-at frags r (ff-count)) 2
+                 "and the parent has two children, not three")
+      (assert-eq (fr-child frags links r 0) 0 "which are the two in-flow ones")
+      (assert-eq (fr-child frags links r 1) 1 "in order")
+      (assert-eq (fr-child-block frags links r 1) 8384
+                 "and the float did not separate their margins"))))
+
+;; A CHILD IS OFFERED THE CONTENT BOX: its parent's used inline size less the
+;; parent's inline edges. Offering the border box instead makes every nested
+;; box wider than its parent, which no fixture WITHOUT inline padding could
+;; notice.
+(deftest test-a-child-is-offered-the-content-box
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-kid kids 1)
+    (push-box boxes facts model 0 1 (lu-none) 0 0 0 0 640 320 0 1 0 0)
+    (push-box boxes facts model 1 0 6400 0 0 0 0 0 0 0 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (isize frags r) 12800 "the parent fills the container")
+      ;; THE CHILD IS BOUND FIRST. `isize` takes the arena and `fr-child`
+      ;; takes it again, which Rust refuses in one expression where Go and C#
+      ;; accept it -- the aliasing question only one of the three asks.
+      (let [^I32 kid (fr-child frags links r 0)]
+        (assert-eq (isize frags kid) 11840
+                   "and the child gets what is left inside its edges")))))
+
+;; §10.6.3 CASE 2 AGAINST CASE 3: the last child's bottom margin either extends
+;; the parent or escapes it, and which one is §8.3.1's pair three.
+(deftest test-10-6-3-case-2-a-bottom-edge-keeps-the-margin-inside
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-kid kids 1)
+    (push-box boxes facts model 0 1 (lu-none) 0 0 64 64 0 0 0 1 0 0)
+    (push-box boxes facts model 1 0 6400 0 1280 0 0 0 0 0 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (bsize frags r) 7808
+                 "case 2: the parent measures to the child's margin edge")
+      ;; AND NOTHING ESCAPES BELOW IT -- the bottom edge is what stops the
+      ;; child's margin reaching the parent's own, which is the only
+      ;; observable difference when §8.3.1's pair three does not hold.
+      (assert-eq (br-at results r (br-margin-end)) 0
+                 "and nothing escapes below a parent with a bottom edge"))))
+
+(deftest test-10-6-3-case-3-no-bottom-edge-lets-it-escape
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-kid kids 1)
+    (push-box boxes facts model 0 1 (lu-none) 0 0 64 0 0 0 0 1 0 0)
+    (push-box boxes facts model 1 0 6400 0 1280 0 0 0 0 0 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (bsize frags r) 6464
+                 "case 3: the parent measures to the child's border edge")
+      (assert-eq (br-at results r (br-margin-end)) 1280
+                 "and the margin escaped below"))))
+
+(deftest test-10-6-3-case-4-no-children-means-zero
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 0 (lu-none) 0 0 64 128 0 0 1 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (bsize frags r) 192
+                 "case 4: no children means zero content height"))))
+
+;; A BOX THAT COLLAPSES THROUGH: an empty block with margins above and below.
+;; The two margins are ONE, the box has no height, and it does not push its
+;; siblings apart twice.
+(deftest test-a-box-that-collapses-through
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (push-box boxes facts model 0 3 (lu-none) 0 0 64 64 0 0 0 1 0 0)
+    (push-box boxes facts model 3 0 6400 0 0 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 3 0 (lu-none) 1280 1920 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 3 0 6400 0 0 0 0 0 0 0 1 0 0)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (let [^I32 empty (fr-child frags links r 1)]
+        (assert-eq (bsize frags empty) 0 "the empty box has no height")
+        (assert-eq (br-at results empty (br-through)) 1
+                   "and reports collapsing through"))
+      ;; Its own two margins collapse to the larger, 1920, and that is what
+      ;; separates the two real siblings.
+      (assert-eq (fr-child-block frags links r 2) 8384
+                 "the two real siblings are one collapsed margin apart")
+      (assert-eq (fr-child-block frags links r 1) 7744
+                 "and the empty box sits on that margin's own resolution")
+      (assert-eq (bsize frags r) 14848
+                 "the parent's height counts the run once"))))
+
+;; --------------------------------------------------- properties
+;;
+;; WHAT THE HAND-COMPUTED NUMBERS CANNOT SAY ON THEIR OWN. Five fixture
+;; shapes, each box after the first given a height and two margins derived
+;; from its index.
+
+(defn ^I32 fixture-count [] (return 5))
+
+(defn ^I32 fixture-boxes [^I32 f]
+  (if (== f 0) (return 1))
+  (if (== f 1) (return 2))
+  (if (== f 2) (return 3))
+  (if (== f 3) (return 4))
+  (return 3))
+
+(defn ^I32 build-fixture [^:mut ^Cells boxes ^:mut ^Cells kids
+                          ^:mut ^Cells facts ^:mut ^Cells model ^I32 f]
+  (comment "Fixtures 0-3 are a root with n-1 children; fixture 4 is a CHAIN,")
+  (comment "root -> 1 -> 2, which is the only shape where a margin can")
+  (comment "escape two levels.")
+  (let [^I32 n (fixture-boxes f)
+        ^:mut ^I32 i 1]
+    (if (== f 4)
+      (do (push-kid kids 1)
+          (push-kid kids 2)
+          (push-box boxes facts model 0 1 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+          (push-box boxes facts model 1 1 6400 128 256 0 0 0 0 0 1 0 0)
+          (push-box boxes facts model 2 0 6400 192 384 0 0 0 0 0 1 0 0)
+          (return n)))
+    (while (< i n)
+      (do (push-kid kids i)
+          (set i (+ i 1))))
+    (push-box boxes facts model 0 (- n 1) (lu-none) 0 0 0 0 0 0 1 1 0 0)
+    (set i 1)
+    (while (< i n)
+      (do (push-box boxes facts model (- n 1) 0 6400
+                    (* 64 (+ i 1)) (* 128 (+ i 1)) 0 0 0 0 0 1 0 0)
+          (set i (+ i 1))))
+    (return n)))
+
+(deftest test-every-box-is-laid-out-once
+  (let [^:mut ^I32 f 0]
+    (while (< f (fixture-count))
+      (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+            ^Cells facts (new-cells) ^Cells model (new-cells)
+            ^Cells frags (new-cells) ^Cells links (new-cells)
+            ^Cells results (new-cells) ^Cells flts (new-cells)
+            ^I32 n (build-fixture boxes kids facts model f)]
+        (lay frags links results boxes kids facts model flts 12800)
+        (assert-eq-at (fr-count frags) n "every box is laid out once" f n 0)
+        (set f (+ f 1))))))
+
+;; A FRAGMENT IS NEVER NEGATIVE IN SIZE. Nothing in §10.6.3 can produce one:
+;; every case measures a distance DOWNWARD.
+(deftest test-no-fragment-has-a-negative-block-size
+  (let [^:mut ^I32 f 0]
+    (while (< f (fixture-count))
+      (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+            ^Cells facts (new-cells) ^Cells model (new-cells)
+            ^Cells frags (new-cells) ^Cells links (new-cells)
+            ^Cells results (new-cells) ^Cells flts (new-cells)]
+        (build-fixture boxes kids facts model f)
+        (lay frags links results boxes kids facts model flts 12800)
+        (let [^:mut ^I32 i 0]
+          (while (< i (fr-count frags))
+            (do (assert-that-at (>= (bsize frags i) 0)
+                                "a fragment's block size is not negative"
+                                f i 0)
+                (set i (+ i 1)))))
+        (set f (+ f 1))))))
+
+;; CHILDREN ARE IN DOCUMENT ORDER AND NEVER ABOVE THEIR PARENT'S BORDER EDGE.
+;; Margins collapse UPWARD OUT of a box; they never pull a child above where
+;; the box begins.
+(deftest test-children-are-in-order-and-never-above-their-parent
+  (let [^:mut ^I32 f 0]
+    (while (< f (fixture-count))
+      (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+            ^Cells facts (new-cells) ^Cells model (new-cells)
+            ^Cells frags (new-cells) ^Cells links (new-cells)
+            ^Cells results (new-cells) ^Cells flts (new-cells)]
+        (build-fixture boxes kids facts model f)
+        (lay frags links results boxes kids facts model flts 12800)
+        (let [^:mut ^I32 i 0]
+          (while (< i (fr-count frags))
+            (let [^I32 cnt (fr-at frags i (ff-count))
+                  ^:mut ^I32 k 0
+                  ^:mut ^I32 prev -1]
+              (while (< k cnt)
+                (let [^I32 off (fr-child-block frags links i k)]
+                  (assert-that-at (>= off 0) "a child is not above its parent"
+                                  f i k)
+                  (assert-that-at (>= off prev) "and children are in order"
+                                  f i k)
+                  (set prev off)
+                  (set k (+ k 1))))
+              (set i (+ i 1)))))
+        (set f (+ f 1))))))
+
+;; LAYOUT IS A PURE FUNCTION -- SPEC §7's claim, CHECKED rather than asserted:
+;; the same input laid out twice writes the same rows.
+(deftest test-layout-is-a-pure-function
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells fa (new-cells) ^Cells la (new-cells) ^Cells ra (new-cells)
+        ^Cells fb (new-cells) ^Cells lb (new-cells) ^Cells rb (new-cells)
+        ^Cells flts (new-cells)]
+    (push-kid kids 1) (push-kid kids 2)
+    (push-box boxes facts model 0 2 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+    (push-box boxes facts model 2 0 6400 0 1280 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 2 0 6400 1920 0 0 0 0 0 0 1 0 0)
+    (lay fa la ra boxes kids facts model flts 12800)
+    (lay fb lb rb boxes kids facts model flts 12800)
+    (assert-eq (fr-count fa) (fr-count fb)
+               "two runs produce the same number of fragments")
+    (let [^:mut ^I32 i 0]
+      (while (< i (fr-count fa))
+        (let [^:mut ^I32 fld 0]
+          (while (< fld (fr-stride))
+            (do (assert-eq-at (fr-at fa i fld) (fr-at fb i fld)
+                              "layout is pure" i fld 0)
+                (set fld (+ fld 1))))
+          (set i (+ i 1)))))))
+
+;; --------------------------------------------------------------- the arenas
+
+(deftest test-the-arenas
+  (assert-eq (bm-stride) 9 "the box model stride is nine")
+  (assert-eq (br-stride) 3 "a result row is three")
+  (assert-eq (bl-margin (sz-auto)) 0 "an auto block margin is zero")
+  (assert-eq (bl-margin 1280) 1280 "and a real one is itself")
+  (let [^Cells empty (new-cells)]
+    (assert-eq (bm-at empty 99 (bm-block-size)) 0
+               "a box past the end of the model reads zero")))
+
+;; --------------------------------------------------------------- `clear`
+;;
+;; §9.5.2 asking `nome.floats` where a box may begin, and §8.3.1 saying its
+;; margins do NOT collapse when the answer moved it.
+;;
+;; CLEARANCE IS INSERTED ABOVE THE BOX'S OWN TOP MARGIN, so the border edge
+;; lands level with the float's bottom and the margin sits INSIDE the gap
+;; rather than being added to it. That is the whole of where the two sections
+;; meet, and it is why every law here is about a POSITION rather than a flag.
+
+(defn ^I32 clear-case [^I32 clear ^I32 side ^I32 fh ^I32 margin]
+  (comment "A parent with one cleared child, against one float. Answers")
+  (comment "where the child's border edge landed.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (fl-add flts side 2000 fh 0 10000)
+    (push-kid kids 1)
+    (push-box boxes facts model 0 1 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+    (push-box boxes facts model 1 0 500 margin 0 0 0 0 0 0 1 0 clear)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 10000)]
+      (return (fr-child-block frags links r 0)))))
+
+;; A float 3000 deep on the start side. A box that clears it begins BELOW it;
+;; one that does not begins at the top.
+(deftest test-clearing-a-float
+  (assert-eq (clear-case 0 (fl-side-start) 3000 0) 0
+             "a box with no clear ignores the float")
+  (assert-eq (clear-case 1 (fl-side-start) 3000 0) 3000
+             "and one that clears the start side begins below it")
+  (assert-eq (clear-case 2 (fl-side-start) 3000 0) 0
+             "clearing the end side ignores a start-side float")
+  (assert-eq (clear-case 3 (fl-side-start) 3000 0) 3000
+             "and clearing both clears either")
+  (assert-eq (clear-case 2 (fl-side-end) 3000 0) 3000
+             "clearing the end side clears an end-side float")
+  ;; A FLOAT OF NO HEIGHT CLEARS NOTHING, which `fl-clear` already says and
+  ;; this is where it becomes a position.
+  (assert-eq (clear-case 3 (fl-side-start) 0 0) 0
+             "a float of no height moves nothing"))
+
+;; AND THE MARGIN, which is where §9.5.2 and §8.3.1 meet.
+(deftest test-clearance-absorbs-the-boxs-own-top-margin
+  (assert-eq (clear-case 3 (fl-side-start) 3000 200) 3000
+             "clearance absorbs the box's own top margin")
+  ;; AND WITH NO FLOAT IN THE WAY THERE IS NO CLEARANCE, so the margin behaves
+  ;; as it always did and the box sits below it. This is the law that says the
+  ;; clearing is CONDITIONAL rather than unconditional.
+  (assert-eq (clear-case 3 (fl-side-start) 0 200) 200
+             "and with nothing in the way the margin still applies")
+  ;; A FLOAT THE MARGIN ALREADY CLEARS INTRODUCES NOTHING, which is the
+  ;; hypothetical position doing its work: the box would have sat at 200
+  ;; anyway, so a float ending at 100 is not in its way.
+  (assert-eq (clear-case 3 (fl-side-start) 100 200) 200
+             "a float the margin already clears moves nothing")
+  ;; AND ONE THAT REACHES PAST IT PUTS THE EDGE AT ITS BOTTOM -- 250, not 250
+  ;; plus the margin, which is the absorption seen at a boundary rather than
+  ;; at a distance.
+  (assert-eq (clear-case 3 (fl-side-start) 250 200) 250
+             "and one that reaches past it absorbs the margin"))
+
+;; A PRECEDING SIBLING is where the collapsed RUN exists at all, and it is the
+;; only shape that can tell the cleared path from the ordinary one: without it
+;; there is no strut to consume and nothing for the hypothetical position to
+;; include.
+(defn ^I32 clear-sibling [^I32 fh ^I32 want-parent]
+  (comment "Answers the second child's offset, or the parent's height when")
+  (comment "`want-parent` is one.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (fl-add flts (fl-side-start) 2000 fh 0 10000)
+    (push-kid kids 1)
+    (push-kid kids 2)
+    (push-box boxes facts model 0 2 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+    (push-box boxes facts model 2 0 300 0 100 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 2 0 500 200 0 0 0 0 0 0 1 0 3)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 10000)]
+      (if (== want-parent 1)
+        (return (bsize frags r)))
+      (return (fr-child-block frags links r 1)))))
+
+(deftest test-a-cleared-box-after-a-sibling
+  ;; 300 of sibling, then the two margins collapse to 200: the box would sit
+  ;; at 500, and a float ending at 400 is not in its way.
+  (assert-eq (clear-sibling 400 0) 500
+             "a cleared box after a sibling collapses its margins normally")
+  ;; AND A FLOAT PAST THAT CONSUMES THE RUN: the border edge is the float's
+  ;; bottom, not the float's bottom plus the collapsed margin.
+  (assert-eq (clear-sibling 900 0) 900
+             "and a float past it absorbs the collapsed run entirely")
+  ;; THE LAW THAT SAYS THE RUN AND THE MARGIN COLLAPSE rather than ADD. The
+  ;; box would sit at 500 -- 300 of sibling and the two margins collapsed to
+  ;; 200 -- so a float ending at 550 IS in its way. Added together the
+  ;; hypothetical would be 600, the float would not reach it, and the box
+  ;; would stay at 500.
+  (assert-eq (clear-sibling 550 0) 550
+             "the run and the box's margin collapse, they do not add")
+  ;; AND THE PARENT'S HEIGHT FOLLOWS THE CLEARED CHILD, which is what reads
+  ;; the strut the clearance consumed.
+  (assert-eq (clear-sibling 900 1) 1400
+             "and the parent measures to the cleared child's bottom"))

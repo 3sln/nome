@@ -59,8 +59,6 @@
 
 
 
-  blocklayout {:doc "Does nome lay a block box out the way 8.3.1 and 10.6.3 say?"
-               :task (apply shell "kin/scripts/blocklayout" (concat *command-line-args* ["" ""]))}
 
 
 
