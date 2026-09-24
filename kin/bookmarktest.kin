@@ -1,0 +1,394 @@
+;; Does a flat list of bookmarks become the right outline tree?
+;;
+;; css-content-3 §3 and ISO 32000-1 §12.3.3. NO CORPUS AND NO BROWSER: nothing
+;; that prints implements `bookmark-*`, so there is nothing to compare against
+;; and this is laws all the way down, like `bd-turn`'s gate (D412).
+;;
+;; WHAT MAKES THAT SOUND RATHER THAN CIRCULAR is that these compute the same
+;; answers A SECOND WAY, from the specification's own wording, and the two have
+;; to meet. `nome.bookmark` walks RUNS FORWARD, because the input is in
+;; document order and a run is a contiguous span; `parent-of` here scans BACK
+;; for the nearest shallower item, which is the definition read literally, and
+;; `visible` RECURSES over the tree those parents describe, which is §12.3.3
+;; step by step. Three different shapes of computation, one answer.
+;;
+;; THE THIRTEEN CASES ARE PUSHED AND NOT LITERAL, which is the dispatch-
+;; function shape `kin/struttest.kin` settled on: kin allocates nothing, so a
+;; table of cases is a function from an index to a filled arena. Between them
+;; they have every shape worth having -- a flat list, a deep chain, levels that
+;; SKIP, a first item that is not top level, closed items at every depth, and
+;; siblings either side of a deeper run.
+(ns nome.bookmarktest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that-at
+                               new-cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [nome.bookmark :refer [bo-open bo-closed bo-none bo-cells
+                                   bo-count bo-root-count bo-tree]]
+            [kin.lang :refer [defn declarefn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+(declarefn visible)
+
+;; --------------------------------------------------------------- the cases
+
+(defn ^I32 case-count [] (return 13))
+
+(defn ^I32 pair [^:mut ^Cells c ^I32 level ^I32 shut]
+  (cells-push c level)
+  (if (== shut 1)
+    (cells-push c (bo-closed))
+    (cells-push c (bo-open)))
+  (return 0))
+
+(defn ^I32 fill-case [^:mut ^Cells c ^I32 which]
+  (comment "One case into `c`. Case 0 is the EMPTY list, which is a shape")
+  (comment "and not an absence: a root count over no items is nought.")
+  (cells-drop c 0)
+  (if (== which 1) (pair c 1 0))
+  (if (== which 2) (do (pair c 1 0) (pair c 1 0) (pair c 1 0)))
+  (if (== which 3) (do (pair c 1 0) (pair c 2 0) (pair c 2 0) (pair c 1 0)))
+  (if (== which 4) (do (pair c 1 0) (pair c 2 0) (pair c 3 0) (pair c 4 0)))
+  ;; LEVELS THAT SKIP, which is the decision this module makes: a 3 after a 1
+  ;; is that item's child, not an error.
+  (if (== which 5) (do (pair c 1 0) (pair c 3 0) (pair c 3 0) (pair c 2 0)))
+  ;; A FIRST ITEM THAT IS NOT TOP LEVEL.
+  (if (== which 6) (do (pair c 3 0) (pair c 4 0) (pair c 1 0)))
+  (if (== which 7) (do (pair c 1 0) (pair c 2 1) (pair c 2 0)))
+  (if (== which 8) (do (pair c 1 0) (pair c 2 1) (pair c 3 0) (pair c 3 0)
+                       (pair c 2 0)))
+  (if (== which 9) (do (pair c 1 1) (pair c 2 0) (pair c 3 0) (pair c 1 0)))
+  (if (== which 10) (do (pair c 1 1) (pair c 2 1) (pair c 3 1)))
+  (if (== which 11) (do (pair c 1 0) (pair c 2 0) (pair c 3 0) (pair c 2 0)
+                        (pair c 3 0) (pair c 3 0) (pair c 1 0) (pair c 2 0)))
+  (if (== which 12) (do (pair c 2 0) (pair c 5 0) (pair c 3 0) (pair c 5 1)
+                        (pair c 6 0) (pair c 2 0)))
+  (return (quot (cells-len c) 2)))
+
+(defn ^I32 fill-moved [^:mut ^Cells c ^Cells src ^I32 n ^I32 mul ^I32 add]
+  (comment "The same case with every level put through `v*mul + add`, which")
+  (comment "is what `levels are RANKS` means.")
+  (let [^:mut ^I32 i 0]
+    (cells-drop c 0)
+    (while (< i n)
+      (do (cells-push c (+ (* (cells-at src (* i 2)) mul) add))
+          (cells-push c (cells-at src (+ (* i 2) 1)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 fill-with-state [^:mut ^Cells c ^Cells src ^I32 n ^I32 which
+                            ^I32 shut]
+  (comment "The same case with item `which` forced open or closed.")
+  (let [^:mut ^I32 i 0]
+    (cells-drop c 0)
+    (while (< i n)
+      (do (cells-push c (cells-at src (* i 2)))
+          (if (== i which)
+            (if (== shut 1)
+              (cells-push c (bo-closed))
+              (cells-push c (bo-open)))
+            (cells-push c (cells-at src (+ (* i 2) 1))))
+          (set i (+ i 1))))
+    (return n)))
+
+;; --------------------------------------------------------- the second opinion
+
+(defn ^I32 lvl [^Cells c ^I32 i] (return (cells-at c (* i 2))))
+
+(defn ^I32 is-shut [^Cells c ^I32 i]
+  (if (== (cells-at c (+ (* i 2) 1)) (bo-closed)) (return 1))
+  (return 0))
+
+(defn ^I32 parent-of [^Cells c ^I32 i]
+  (comment "THE DEFINITION READ LITERALLY: the nearest earlier item whose")
+  (comment "level is strictly smaller, or none. `nome.bookmark` finds the")
+  (comment "same thing by walking runs forward, which is a different walk.")
+  (let [^:mut ^I32 j (- i 1)]
+    (while (>= j 0)
+      (do (if (< (lvl c j) (lvl c i))
+            (return j))
+          (set j (- j 1))))
+    (return -1)))
+
+(defn ^I32 visible [^Cells c ^I32 n ^I32 of]
+  (comment "§12.3.3 step by step: the immediate children, then recurse into")
+  (comment "each child that is open.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 k 0]
+    (while (< i n)
+      (do (if (== (parent-of c i) of)
+            (do (set k (+ k 1))
+                (if (== (is-shut c i) 0)
+                  (set k (+ k (visible c n i))))))
+          (set i (+ i 1))))
+    (return k)))
+
+(defn ^I32 kid-count [^Cells c ^I32 n ^I32 of]
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 k 0]
+    (while (< i n)
+      (do (if (== (parent-of c i) of) (set k (+ k 1)))
+          (set i (+ i 1))))
+    (return k)))
+
+(defn ^I32 nth-kid [^Cells c ^I32 n ^I32 of ^I32 which]
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 k 0]
+    (while (< i n)
+      (do (if (== (parent-of c i) of)
+            (do (if (== k which) (return i))
+                (set k (+ k 1))))
+          (set i (+ i 1))))
+    (return (bo-none))))
+
+(defn ^I32 field [^Cells out ^I32 i ^I32 k]
+  (return (cells-at out (+ (* i (bo-cells)) k))))
+
+(defn ^I32 run-end [^Cells c ^I32 n ^I32 i]
+  (comment "The first later item no deeper than `i`, which is how the")
+  (comment "module bounds a run.")
+  (let [^:mut ^I32 j (+ i 1)]
+    (while (< j n)
+      (do (if (<= (lvl c j) (lvl c i))
+            (return j))
+          (set j (+ j 1))))
+    (return n)))
+
+;; --------------------------------------------------------------- the laws
+
+;; SIX NUMBERS AN ITEM AND NO MORE, and the parent and the count are the two
+;; everything else is derived from.
+(deftest test-the-tree-is-six-numbers-an-item
+  (let [^Cells c (new-cells)
+        ^Cells out (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)]
+        (bo-tree out c)
+        (assert-eq-at (cells-len out) (* n (bo-cells))
+                      "six numbers an item" w n 0)
+        (set w (+ w 1))))))
+
+(deftest test-every-parent-is-the-nearest-shallower-item
+  (let [^Cells c (new-cells)
+        ^Cells out (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)
+            ^:mut ^I32 i 0]
+        (bo-tree out c)
+        (while (< i n)
+          (do (assert-eq-at (field out i 0) (parent-of c i)
+                            "an item's parent" w i 0)
+              (set i (+ i 1))))
+        (set w (+ w 1))))))
+
+;; §12.3.3's COUNT, computed the other way: the visible descendants, negated
+;; when the item is closed. A zero is never negated, which is what lets zero
+;; mean `omit the entry`.
+(deftest test-every-count-is-the-visible-descendants
+  (let [^Cells c (new-cells)
+        ^Cells out (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)
+            ^:mut ^I32 i 0]
+        (bo-tree out c)
+        (while (< i n)
+          (let [^I32 v (visible c n i)
+                ^:mut ^I32 want v]
+            (if (!= v 0)
+              (if (== (is-shut c i) 1)
+                (set want (- 0 v))))
+            (assert-eq-at (field out i 5) want "an item's count" w i 0)
+            (set i (+ i 1))))
+        (set w (+ w 1))))))
+
+;; THE ROOT COUNT IS THE SAME WALK WITH NO PARENT, and it cannot be negative:
+;; the outline dictionary has no state to be closed.
+(deftest test-the-root-count-is-the-same-walk
+  (let [^Cells c (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)
+            ^I32 want (visible c n -1)]
+        (assert-eq-at (bo-root-count c) want "the root count" w n 0)
+        (assert-that-at (>= want 0) "and it is not negative" w n 1)
+        (set w (+ w 1))))))
+
+;; FIRST AND LAST ARE THE ENDS OF THE CHILD LIST, and walking First -> Next
+;; -> ... -> Last visits exactly the children in order. This is the property
+;; a reader depends on: the linked list and the tree describe one thing.
+(deftest test-first-and-last-bound-the-child-list
+  (let [^Cells c (new-cells)
+        ^Cells out (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)
+            ^:mut ^I32 i 0]
+        (bo-tree out c)
+        (while (< i n)
+          (let [^I32 k (kid-count c n i)]
+            (if (== k 0)
+              (do (assert-eq-at (field out i 3) (bo-none)
+                                "a childless item names no first" w i 0)
+                  (assert-eq-at (field out i 4) (bo-none)
+                                "and no last" w i 1))
+              (do (assert-eq-at (field out i 3) (nth-kid c n i 0)
+                                "first is the first child" w i 2)
+                  (assert-eq-at (field out i 4) (nth-kid c n i (- k 1))
+                                "last is the last child" w i 3)))
+            (set i (+ i 1))))
+        (set w (+ w 1))))))
+
+;; AND THE CHAIN BETWEEN THEM AGREES BOTH WAYS. `next` walks the children in
+;; order and `prev` walks back, and the two ends name none.
+(deftest test-the-sibling-chain-agrees-both-ways
+  (let [^Cells c (new-cells)
+        ^Cells out (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)
+            ^:mut ^I32 i -1]
+        (bo-tree out c)
+        (while (< i n)
+          (let [^I32 k (kid-count c n i)
+                ^:mut ^I32 j 0]
+            (while (< j k)
+              (let [^I32 kid (nth-kid c n i j)]
+                (if (== j 0)
+                  (assert-eq-at (field out kid 1) (bo-none)
+                                "the first child has no prev" w kid 0)
+                  (assert-eq-at (field out kid 1) (nth-kid c n i (- j 1))
+                                "prev is the previous child" w kid 1))
+                (if (== j (- k 1))
+                  (assert-eq-at (field out kid 2) (bo-none)
+                                "the last child has no next" w kid 2)
+                  (assert-eq-at (field out kid 2) (nth-kid c n i (+ j 1))
+                                "next is the next child" w kid 3))
+                (set j (+ j 1))))
+            (set i (+ i 1))))
+        (set w (+ w 1))))))
+
+;; A CLOSED ITEM IS THE NEGATIVE OF WHAT IT WOULD BE OPEN. §12.3.3: `its
+;; absolute value is the number of descendants that would be visible if the
+;; outline item were opened`. So opening one flips the sign of its own count
+;; and changes nothing else about it.
+(deftest test-a-closed-count-is-the-negative-of-an-open-one
+  (let [^Cells c (new-cells)
+        ^Cells v (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)
+            ^:mut ^I32 i 0]
+        (while (< i n)
+          (do (fill-with-state v c n i 1)
+              (let [^I32 a (bo-count v i)]
+                (fill-with-state v c n i 0)
+                (assert-eq-at a (- 0 (bo-count v i))
+                              "closed is the negative of open" w i 0))
+              (set i (+ i 1))))
+        (set w (+ w 1))))))
+
+;; ZERO MEANS NO DESCENDANTS AND NOTHING ELSE, which is what lets it be the
+;; sentinel for `omit the entry`. An item with descendants counts at least its
+;; immediate children, so it can never come out zero.
+(deftest test-zero-means-no-descendants
+  (let [^Cells c (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)
+            ^:mut ^I32 i 0]
+        (while (< i n)
+          (let [^I32 k (kid-count c n i)
+                ^I32 got (bo-count c i)]
+            (if (== k 0)
+              (assert-eq-at got 0 "no children, no count" w i 0)
+              (assert-that-at (!= got 0) "children, some count" w i 1))
+            (set i (+ i 1))))
+        (set w (+ w 1))))))
+
+;; A CLOSED ITEM HIDES ITS DESCENDANTS FROM THE ROOT COUNT, and hides exactly
+;; them: closing an item reduces the total by the number that were visible
+;; under it, and never by more. Only if the item was ITSELF visible does
+;; closing it change anything -- one under a closed ancestor was already
+;; hidden -- which is why the law allows the total to be unchanged.
+(deftest test-closing-hides-exactly-its-own-descendants
+  (let [^Cells c (new-cells)
+        ^Cells v (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)
+            ^:mut ^I32 i 0]
+        (while (< i n)
+          (do (if (== (is-shut c i) 0)
+                (let [^I32 before (bo-root-count c)
+                      ^I32 under (bo-count c i)]
+                  (fill-with-state v c n i 1)
+                  (let [^I32 after (bo-root-count v)]
+                    (assert-that-at (<= after before)
+                                    "closing never shows more" w i 0)
+                    (if (!= after before)
+                      (assert-eq-at (- before after) under
+                                    "and hides exactly its own" w i 1)))))
+              (set i (+ i 1))))
+        (set w (+ w 1))))))
+
+;; AND THE LEVELS ARE RANKS, NOT DEPTHS. `bookmark-level: 3` after a `1` is
+;; that item's child -- the tree has two levels and the numbers say one and
+;; three -- so a list whose levels are all shifted or all stretched gives the
+;; SAME TREE. That is the whole of the decision to read a skip as nesting
+;; rather than as an error.
+(defn ^I32 same-tree [^Cells a ^Cells b]
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 same 1]
+    (if (!= (cells-len a) (cells-len b))
+      (return 0))
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (set same 0))
+          (set i (+ i 1))))
+    (return same)))
+
+(deftest test-levels-are-ranks-not-depths
+  (let [^Cells c (new-cells)
+        ^Cells moved (new-cells)
+        ^Cells base (new-cells)
+        ^Cells other (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)]
+        (bo-tree base c)
+        (fill-moved moved c n 1 7)
+        (bo-tree other moved)
+        (assert-eq-at (same-tree base other) 1
+                      "shifting every level by seven" w n 0)
+        (fill-moved moved c n 3 0)
+        (bo-tree other moved)
+        (assert-eq-at (same-tree base other) 1
+                      "stretching every level threefold" w n 1)
+        (fill-moved moved c n 5 2)
+        (bo-tree other moved)
+        (assert-eq-at (same-tree base other) 1
+                      "and both at once" w n 2)
+        (set w (+ w 1))))))
+
+;; EVERY WALK ADVANCES, which is the property that makes the forward reading
+;; terminate at all. A run's end is always STRICTLY past the item whose run it
+;; is, so stepping to it is progress.
+;;
+;; THE MUTATION THIS GUARDS AGAINST IS NOT CATCHABLE BY AN ASSERTION. Taking
+;; one off that step makes the count loop for ever on a closed item whose next
+;; sibling is adjacent, and a gate that hangs has not failed -- it has stopped
+;; answering, and only a clock can tell the difference. What is checkable is
+;; the property underneath, which is this one.
+(deftest test-every-run-ends-strictly-later
+  (let [^Cells c (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 n (fill-case c w)
+            ^:mut ^I32 i 0]
+        (while (< i n)
+          (do (assert-that-at (> (run-end c n i) i)
+                              "a run ends strictly past its own item" w i 0)
+              (set i (+ i 1))))
+        (set w (+ w 1))))))

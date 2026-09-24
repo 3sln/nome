@@ -205,8 +205,6 @@
           :task (apply shell "kin/scripts/filter" (concat *command-line-args* ["" ""]))}
   link {:doc "A link's annotations, ISO 32000-1 12.5"
         :task (apply shell "kin/scripts/link" (concat *command-line-args* ["" ""]))}
-  bookmark {:doc "A flat list of bookmarks as an outline tree, ISO 32000-1 12.3.3"
-            :task (apply shell "kin/scripts/bookmark" (concat *command-line-args* ["" ""]))}
   roles {:doc "Which structure type an element carries, ISO 32000-1 14.8.4"
          :task (apply shell "kin/scripts/roles" (concat *command-line-args* ["" ""]))}
   mathfn {:doc "CSS's math functions, css-values-4 10.4 and 10.5"
