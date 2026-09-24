@@ -1,0 +1,60 @@
+;; SplitMix64's step, as laws.
+;;
+;; `bb check` already compares four languages on `stamp-checksum` against a
+;; PINNED answer, which is what says the kin step reproduces the four host
+;; copies it replaced byte for byte. These say the things a pin cannot: that
+;; consecutive words DIFFER, that a different seed gives a different word, and
+;; that every word is non-negative.
+;;
+;; THE PIN AND THESE ARE DIFFERENT CLAIMS. `bb check` compares the four arms
+;; with each other and with one recorded string; a change to the kin source
+;; moves all four together, so what the pin catches is a change to the ANSWER
+;; and not a change that leaves the answer alone. These are properties of the
+;; step, and they hold against the module by itself.
+(ns nome.splitmixtest
+  (:require [nome.lang :refer [I32]]
+            [nome.test :refer [deftest assert-eq assert-that assert-that-at]]
+            [nome.splitmix :refer [sm-word]]
+            [kin.lang :refer [defn return let set while do comment + < >= !=]]))
+
+;; The two values `bb check` pins, written here as well so a reader can see
+;; what the pin is a pin ON: words 0 and 1 of a document's `/ID` under
+;; `NOME_FIXED_ENTROPY=12345`. If `k64` rebuilt a constant wrongly the hash
+;; would still mix -- it just would not be SplitMix64 -- and only writing the
+;; values down catches that.
+(deftest test-the-step-is-splitmix64
+  (assert-eq (sm-word 12345 0) 1725555247 "word 0 of a fixed seed")
+  (assert-eq (sm-word 12345 1) 1143145649 "word 1 of the same seed"))
+
+;; THE BUG THE FOUR HOST COPIES CARRIED A NOTE ABOUT. A first version computed
+;; `(seed * K + i) >> 16`, which shifts a small index straight out -- so word 0
+;; and word 1 came out EQUAL and an `/ID` built from them was four copies of
+;; one word. This is the law that says they differ, and it is the reason the
+;; index is mixed BEFORE any shift.
+(deftest test-consecutive-words-differ
+  (assert-that (!= (sm-word 12345 0) (sm-word 12345 1))
+               "consecutive words of one seed differ")
+  (assert-that (!= (sm-word 12345 1) (sm-word 12345 2))
+               "and so do the next two")
+  (assert-that (!= (sm-word 12345 0) (sm-word 12345 3))
+               "and two that are not adjacent"))
+
+;; A DIFFERENT SEED IS A DIFFERENT WORD, which is what makes the value entropy
+;; at all rather than a constant with extra steps.
+(deftest test-a-different-seed-is-a-different-word
+  (assert-that (!= (sm-word 12345 0) (sm-word 12346 0))
+               "one more on the seed changes the word")
+  (assert-that (!= (sm-word 0 0) (sm-word 12345 0))
+               "and a zero seed is not the same as another"))
+
+;; EVERY WORD IS NON-NEGATIVE, because every consumer writes it into a PDF
+;; object id or an `/ID` word and a negative one is not a thing the format
+;; has. The mask is what makes that true and this is what says the mask is
+;; there -- over sixty-four indices, because one index proves nothing about a
+;; shift that is wrong only sometimes.
+(deftest test-every-word-is-non-negative
+  (let [^:mut ^I32 i 0]
+    (while (< i 64)
+      (do (assert-that-at (>= (sm-word 999983 i) 0)
+                          "a word is never negative" i 0 0)
+          (set i (+ i 1))))))

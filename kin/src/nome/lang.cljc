@@ -186,6 +186,49 @@
                           :java "((long) {0})"
                           :csharp "((long) {0})"}
                          {:tag I64})
+           ;; ------------------------------------------------ 64-bit bit twiddling
+           ;;
+           ;; FOUR FORMS, ADDED FOR ONE CALLER AND SAID SO: `nome.splitmix`,
+           ;; which is SplitMix64's step and was written FOUR TIMES in four
+           ;; host layers until D646. That is exactly what kin exists to
+           ;; prevent, and the entry that carried it named a blocker that was
+           ;; not one -- `kin.lang` has no wrapping arithmetic, but A
+           ;; VOCABULARY IS EXTENSIBLE BY DESIGN and these live here beside
+           ;; the casts, in this project, until they turn out to be general.
+           ;;
+           ;; WRAPPING IS THE POINT AND NOT AN ACCIDENT. A hash step is
+           ;; defined modulo 2^64; three of the four targets wrap silently
+           ;; and Rust refuses to, so the arithmetic that agrees everywhere
+           ;; is the one written down here. C# is `unchecked` explicitly
+           ;; rather than by default, because a csproj may set
+           ;; `CheckForOverflowUnderflow` and a hash that threw on one
+           ;; consumer's build would be the worst kind of disagreement.
+           ;;
+           ;; AND THE SHIFT IS LOGICAL, WHICH IS THE BUG THIS REPLACES. A
+           ;; SplitMix step shifts an UNSIGNED 64-bit value; an arithmetic
+           ;; shift of a negative one keeps the sign bits and gives a
+           ;; different number. Java spells it `>>>`, and the other three
+           ;; have to say so by going through their unsigned type.
+           'mul64 (kl/call {:rust "({0}).wrapping_mul({1})"
+                            :go "({0} * {1})"
+                            :java "({0} * {1})"
+                            :csharp "unchecked({0} * {1})"}
+                           {:tag I64})
+           'add64 (kl/call {:rust "({0}).wrapping_add({1})"
+                            :go "({0} + {1})"
+                            :java "({0} + {1})"
+                            :csharp "unchecked({0} + {1})"}
+                           {:tag I64})
+           'shl64 (kl/call {:rust "((({0}) as u64) << ({1})) as i64"
+                            :go "int64(uint64({0}) << uint({1}))"
+                            :java "({0} << {1})"
+                            :csharp "unchecked((long)((ulong)({0}) << {1}))"}
+                           {:tag I64})
+           'shr64 (kl/call {:rust "(((({0}) as u64) >> ({1})) as i64)"
+                            :go "int64(uint64({0}) >> uint({1}))"
+                            :java "({0} >>> {1})"
+                            :csharp "((long)((ulong)({0}) >> {1}))"}
+                           {:tag I64})
            'i32 (kl/call {:rust "({0} as i32)"
                           :go "int32({0})"
                           :java "((int) {0})"

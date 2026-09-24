@@ -117,22 +117,15 @@ public static class Port {
         return System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     }
 
-    // @kin:link:form:entropy-u32: {:template "nome.Port.EntropyU32({0})" :arity 1}
-    public static int EntropyU32(int i) {
+    // The ONE THING ONLY A HOST CAN ANSWER: an unpredictable number, or the
+    // fixed one a test asked for. The mixing that turns it into words is
+    // `nome.splitmix`, in kin, once. D646.
+    //
+    // @kin:link:form:entropy-seed: {:template "nome.Port.EntropySeed()" :arity 0}
+    public static long EntropySeed() {
         string v = System.Environment.GetEnvironmentVariable("NOME_FIXED_ENTROPY");
-        long seed = v != null ? long.Parse(v)
-                              : System.DateTime.UtcNow.Ticks % 1000000000L;
-        return Mix(seed, i);
-    }
-
-    // See the Rust half: the index is mixed BEFORE any shift.
-    private static int Mix(long seed, int i) {
-        unchecked {
-            long z = seed + i * -7046029254386353131L;
-            z = (z ^ (long)((ulong) z >> 30)) * -4658895280553007687L;
-            z = (z ^ (long)((ulong) z >> 27)) * -7723592293110705685L;
-            return (int)((ulong) z >> 31) & 0x7FFFFFFF;
-        }
+        if (v != null) return long.Parse(v);
+        return System.DateTime.UtcNow.Ticks % 1000000000L;
     }
 
     // @kin:link:form:limit-of: {:template "nome.Port.LimitOf({0})" :arity 1}

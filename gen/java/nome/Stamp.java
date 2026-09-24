@@ -3,10 +3,17 @@
 
 package nome;
 
+
 public final class Stamp {
     public static int docIdWord(int i) {
         // One word of the /ID, which is four of these in a real document.
-        return nome.Port.entropyU32(i);
+        // 
+        // THE PORT HANDS OVER A SEED AND THE MIXING IS kin'S, which is
+        // D646: `entropy-u32` used to take the index INTO the host, so the
+        // SplitMix step existed four times in four languages and had
+        // already been got wrong once. What only a host can answer is the
+        // seed; everything after it is arithmetic.
+        return Splitmix.smWord(nome.Port.entropySeed(), i);
     }
     public static long createdAt() {
         // Seconds since the epoch, for /CreationDate.

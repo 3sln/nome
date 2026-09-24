@@ -116,23 +116,18 @@ func ClockSeconds() int64 {
 	return time.Now().Unix()
 }
 
-// @kin:link:form:entropy-u32: {:template "port.EntropyU32({0})" :import "nome/port" :arity 1}
-func EntropyU32(i int32) int32 {
-	var seed int64
+// EntropySeed is the ONE THING ONLY A HOST CAN ANSWER: an unpredictable
+// number, or the fixed one a test asked for. The mixing that turns it into
+// words is `nome.splitmix`, in kin, once -- it used to be twenty lines here
+// and in three other languages, which is what D646 removed.
+//
+// @kin:link:form:entropy-seed: {:template "port.EntropySeed()" :import "nome/port" :arity 0}
+func EntropySeed() int64 {
 	if v, ok := os.LookupEnv("NOME_FIXED_ENTROPY"); ok {
-		seed, _ = strconv.ParseInt(v, 10, 64)
-	} else {
-		seed = int64(time.Now().Nanosecond())
+		seed, _ := strconv.ParseInt(v, 10, 64)
+		return seed
 	}
-	return mix(seed, i)
-}
-
-// See the Rust half: the index is mixed BEFORE any shift.
-func mix(seed int64, i int32) int32 {
-	z := seed + int64(i)*-7046029254386353131
-	z = (z ^ int64(uint64(z)>>30)) * -4658895280553007687
-	z = (z ^ int64(uint64(z)>>27)) * -7723592293110705685
-	return int32(uint64(z)>>31) & 0x7FFFFFFF
+	return int64(time.Now().Nanosecond())
 }
 
 // @kin:link:form:limit-of: {:template "port.LimitOf({0})" :import "nome/port" :arity 1}

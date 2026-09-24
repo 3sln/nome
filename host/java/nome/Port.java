@@ -124,19 +124,15 @@ public final class Port {
         return System.currentTimeMillis() / 1000L;
     }
 
-    // @kin:link:form:entropy-u32: {:template "nome.Port.entropyU32({0})" :arity 1}
-    public static int entropyU32(int i) {
+    // The ONE THING ONLY A HOST CAN ANSWER: an unpredictable number, or the
+    // fixed one a test asked for. The mixing that turns it into words is
+    // `nome.splitmix`, in kin, once. D646.
+    //
+    // @kin:link:form:entropy-seed: {:template "nome.Port.entropySeed()" :arity 0}
+    public static long entropySeed() {
         String v = System.getenv("NOME_FIXED_ENTROPY");
-        long seed = v != null ? Long.parseLong(v) : System.nanoTime() % 1000000000L;
-        return mix(seed, i);
-    }
-
-    // See the Rust half: the index is mixed BEFORE any shift.
-    private static int mix(long seed, int i) {
-        long z = seed + i * -7046029254386353131L;
-        z = (z ^ (z >>> 30)) * -4658895280553007687L;
-        z = (z ^ (z >>> 27)) * -7723592293110705685L;
-        return (int) (z >>> 31) & 0x7FFFFFFF;
+        if (v != null) return Long.parseLong(v);
+        return System.nanoTime() % 1000000000L;
     }
 
     // @kin:link:form:limit-of: {:template "nome.Port.limitOf({0})" :arity 1}

@@ -9,19 +9,27 @@
 ;; They are real kin ports, unlike the resource resolver and the provider:
 ;; emission is kin code, so kin is what asks for them.
 ;;
-;; `entropy-u32` TAKES AN INDEX rather than being a generator. A generator has
+;; `doc-id-word` TAKES AN INDEX rather than being a generator. A generator has
 ;; state, and state in a port is state kin would have to thread through every
 ;; caller; an index makes the value a pure function of a position, which is
 ;; also what makes the fixed-value case reproducible rather than merely
-;; repeatable.
+;; repeatable. The PORT below it is smaller still -- it answers a seed and
+;; nothing else, because that is the only part a host knows. D646.
 (ns nome.stamp
   (:require [nome.lang :refer [I32 I64]]
-            [nome.port :refer [clock-seconds entropy-u32]]
+            [nome.port :refer [clock-seconds entropy-seed]]
+            [nome.splitmix :refer [sm-word]]
             [kin.lang :refer [defn return let comment + * bit-xor]]))
 
 (defn ^:pub ^I32 doc-id-word [^I32 i]
   (comment "One word of the /ID, which is four of these in a real document.")
-  (return (entropy-u32 i)))
+  (comment "")
+  (comment "THE PORT HANDS OVER A SEED AND THE MIXING IS kin'S, which is")
+  (comment "D646: `entropy-u32` used to take the index INTO the host, so the")
+  (comment "SplitMix step existed four times in four languages and had")
+  (comment "already been got wrong once. What only a host can answer is the")
+  (comment "seed; everything after it is arithmetic.")
+  (return (sm-word (entropy-seed) i)))
 
 (defn ^:pub ^I64 created-at []
   (comment "Seconds since the epoch, for /CreationDate.")

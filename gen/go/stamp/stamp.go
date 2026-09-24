@@ -5,11 +5,18 @@ package stamp
 
 import (
 	"nome/port"
+	"nome/splitmix"
 )
 
 func DocIdWord(i int32) int32 {
 	// One word of the /ID, which is four of these in a real document.
-	return port.EntropyU32(i)
+	//
+	// THE PORT HANDS OVER A SEED AND THE MIXING IS kin'S, which is
+	// D646: `entropy-u32` used to take the index INTO the host, so the
+	// SplitMix step existed four times in four languages and had
+	// already been got wrong once. What only a host can answer is the
+	// seed; everything after it is arithmetic.
+	return splitmix.SmWord(port.EntropySeed(), i)
 }
 
 func CreatedAt() int64 {

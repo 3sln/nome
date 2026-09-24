@@ -1,0 +1,73 @@
+;; SplitMix64's mixing step, which was written FOUR TIMES until D646.
+;;
+;; `entropy-u32` used to be a port form taking an INDEX, and each of the four
+;; host layers carried the same twenty lines: two 64-bit constants, three
+;; shifts, a multiply and a mask. Four languages had to agree about it byte for
+;; byte, and the comment in three of them records that it was already got wrong
+;; once -- `the index is mixed BEFORE any shift`, after a first version
+;; computed `(seed * K + i) >> 16` and shifted a small index straight out, so
+;; that word 0 and word 1 of a document's `/ID` came out EQUAL.
+;;
+;; THAT IS THE SHAPE kin EXISTS TO REMOVE. The port now hands over a SEED and
+;; nothing else, which is the one thing only a host can answer -- a clock, or
+;; `NOME_FIXED_ENTROPY` -- and the arithmetic is here, once.
+;;
+;; THE CONSTANTS ARE BUILT FROM TWO 32-BIT HALVES because an unannotated
+;; integer literal in kin is an `I32` and these do not fit in one. Building
+;; them is three operations and needs no literal wider than a word:
+;; `(hi << 32) + (lo << 32 >>> 32)`, where the second shift pair is how a
+;; SIGNED 32-bit half is read as an unsigned one without a 64-bit mask to
+;; write down.
+;;
+;; THE SHIFTS ARE LOGICAL, which is the whole difficulty: SplitMix is defined
+;; on `u64` and an arithmetic shift of a negative value keeps its sign bits.
+;; `shr64` says so in all four targets.
+(ns nome.splitmix
+  (:require [nome.lang :refer [I32 I64 i64 i32 mul64 add64 shl64 shr64]]
+            [kin.lang :refer [defn return let comment bit-xor bit-and]]))
+
+(defn ^I64 u32-part [^I32 lo]
+  (comment "A signed 32-bit half read as the unsigned value it stands for.")
+  (comment "")
+  (comment "ITS ZERO-EXTENSION IS DEFENSIVE AND UNEXERCISED, which a")
+  (comment "mutation found rather than a reader: replacing this with a plain")
+  (comment "sign-extending `i64` left `bb check`'s pinned answer UNCHANGED,")
+  (comment "because all three of SplitMix's constants have a low half below")
+  (comment "2^31 and the two widenings agree there. It is written this way")
+  (comment "because a constant whose low half had the top bit set would")
+  (comment "otherwise be silently wrong, and `k64` is a function rather than")
+  (comment "three literals precisely so a fourth constant can be added. See")
+  (comment "D646 -- a green mutation is a fact about the inputs.")
+  (return (shr64 (shl64 (i64 lo) 32) 32)))
+
+(defn ^I64 k64 [^I32 hi ^I32 lo]
+  (comment "One 64-bit constant from its two halves.")
+  (return (add64 (shl64 (i64 hi) 32) (u32-part lo))))
+
+;; The three constants, by the names SplitMix64 gives them. `golden` is
+;; 0x9E3779B97F4A7C15, and the two mixers are 0xBF58476D1CE4E5B9 and
+;; 0x94D049BB133111EB.
+(defn ^I64 sm-golden [] (return (k64 -1640531527 2135587861)))
+(defn ^I64 sm-mix-a [] (return (k64 -1084733587 484763065)))
+(defn ^I64 sm-mix-b [] (return (k64 -1798288965 321982955)))
+
+(defn ^:pub ^I32 sm-word [^I64 seed ^I32 i]
+  (comment "One 31-bit word from a seed and an INDEX.")
+  (comment "")
+  (comment "THE INDEX IS MIXED BEFORE ANY SHIFT, which is the bug the four")
+  (comment "host copies carried a note about: multiplying the index into the")
+  (comment "seed FIRST is what makes word 0 and word 1 differ at all. A")
+  (comment "version that shifted before mixing gave four copies of one word.")
+  (comment "")
+  (comment "AN INDEX AND NOT A GENERATOR, which `nome.stamp` explains: a")
+  (comment "generator has state, and state in this position is state every")
+  (comment "caller would have to thread through. An index makes the value a")
+  (comment "pure function of a POSITION, which is also what makes the fixed")
+  (comment "case reproducible rather than merely repeatable.")
+  (let [^I64 z0 (add64 seed (mul64 (i64 i) (sm-golden)))
+        ^I64 z1 (mul64 (bit-xor z0 (shr64 z0 30)) (sm-mix-a))
+        ^I64 z2 (mul64 (bit-xor z1 (shr64 z1 27)) (sm-mix-b))]
+    ;; THE TOP 33 BITS, MASKED TO 31. The answer is a non-negative `I32`
+    ;; because every consumer writes it into a PDF object id or an `/ID`
+    ;; word, and a negative one there is not a thing the format has.
+    (return (bit-and (i32 (shr64 z2 31)) 2147483647))))
