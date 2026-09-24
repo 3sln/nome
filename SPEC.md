@@ -790,13 +790,62 @@ iterates until page assignments stop changing.
 
 That has three consequences which are requirements, not notes:
 
-* the iteration order is **specified**, because determinism (§7) depends on it;
+* the iteration order is **specified**, because determinism (§7) depends on it,
+  and §2.2.1 below is that specification;
 * the iteration cap is configurable and **hitting it is a named error**, never a
   silent stop at a half-converged document;
 * an oscillation that never converges has a **documented tie-break**, so two
   targets cannot settle differently.
 
 `ALGORITHMS.md` §3 has the reasoning.
+
+##### 2.2.1 The iteration order, and the state a round is compared on
+
+This section exists because the list above promised a specification and the
+document did not contain one. A loop whose order is unstated is a loop two
+targets may run differently, which is the one thing §7 does not allow.
+
+**A round is the five bullets above, in the order they are written**, each run
+to completion before the next begins: box tree, text, layout, fragmentation,
+sheeting. A round never revisits an earlier stage — the feedback that makes
+this a loop is between ROUNDS, not within one.
+
+**Rounds are numbered from zero and run sequentially.** Round *n* reads the page
+assignments round *n−1* produced; round 0 has none to read. Nothing is carried
+between rounds except those assignments: a round is a pure function of the
+`Document`, the medium and the previous round's state, which is what makes the
+loop replayable from any round and what lets a cache key be the round number.
+
+**What an ABSENT page assignment resolves to is not specified here**, and the
+omission is deliberate: it is a question about `target-counter()` and
+`string()` rather than about the loop, and whatever it renders has a WIDTH that
+decides where round 1 starts. It is §13's question 9, carried there rather than
+guessed at. What this section fixes is that round 0 is a round like any other,
+run in the same stage order, and that the loop's CORRECTNESS does not depend on
+which value is chosen — only its starting point does.
+
+**The state a round is compared on is the page assignment of every fragment, in
+fragment order.** Not a hash of it: the tie-break below needs a total order,
+and the order it uses is lexicographic over this vector. Fragment order is
+deterministic without further rules because the fragment arena is append-only
+and layout is bottom-up — a child is complete before its parent exists, so the
+arena's order is the order layout finished things in, and no two runs of the
+same round can finish them differently.
+
+**Convergence is the state repeating, and a repeat that is not the previous
+round is a cycle.** Two consecutive equal states is a fixpoint. A state equal
+to an EARLIER one is an oscillation, and the earliest such round is what names
+the cycle — so the cycle found is the whole cycle and not a suffix of it.
+
+**The tie-break is the smallest state in the cycle, lexicographically.** Its
+one required property is that the answer must not depend on where the cycle was
+noticed, which is why it is a property of the SET of states in the cycle rather
+than of the round the engine happened to be holding when it saw the repeat.
+
+`nome.settle` is this, and only this: it owns the history, the comparison, the
+cycle detection, the cap and the tie-break. It does not own a round. The caller
+runs the round and pushes the state, which is what keeps the fixpoint testable
+without a pipeline to drive it.
 
 The IR is the single most important artefact in this project, because it is the
 **cross-language equality gate**: the same document, projected on four
@@ -1599,3 +1648,13 @@ Carried into `ROADMAP.md` rather than guessed at here.
    container queries interact with fragmentation in a way that can loop.
 8. **Whether `Projection` should be the caching unit** — it is the expensive
    stage and the one whose inputs are easiest to hash.
+9. **What an unresolved page reference renders as in round 0.** §2.2.1 fixes the
+   iteration ORDER and deliberately leaves this open: `target-counter(href,
+   page)` has no pagination to read on the first round, and whatever it renders
+   has a WIDTH that decides where round 1 starts. An empty string is the
+   narrowest and makes the loop converge upward; a placeholder digit is closer
+   to the final width and may converge in fewer rounds; a placeholder of the
+   eventual maximum width would converge in one round and be wrong in every
+   intermediate one. Needs a decision against observed behaviour with P6.4's
+   implementation in hand — and §2.2.1 is written so that the loop's
+   correctness does not depend on which is chosen, only its starting point.
