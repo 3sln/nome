@@ -1,0 +1,529 @@
+;; Which margins are adjoining, per CSS 2.1 §8.3.1 -- as laws.
+;;
+;; §8.3.1 IS A DEFINITION AND THEN ITS CONSEQUENCES. The definition is three
+;; conditions and four vertically-adjacent pairs; `nome.adjoin` implements that
+;; and nothing else. The spec then lists seven rules that "the above rules
+;; imply", and those seven are what these laws check -- because a consequence
+;; checked against an independent implementation of itself is a tautology, and
+;; a consequence checked against the DEFINITION is a test.
+;;
+;; THE VARIANTS ARE NAMED FUNCTIONS, which is the one place this reads better
+;; than the Go harness it replaces. That harness starts from a `facts{}`
+;; literal whose twelve fields default and changes ONE per case -- readable,
+;; but the changed field is a bare assignment and the variant has no name.
+;; kin has no struct, so the variant becomes a FUNCTION, and a function has a
+;; name: `push-float`, `push-cleared`, `push-solid`. A case then reads as the
+;; thing it is about.
+;;
+;; AND THAT IS WHY THERE IS NO `af-set`. The other way to write this was a
+;; setter on `nome.adjoin` -- push the default, change one field -- and a
+;; setter there would be a `^:pub` function the ENGINE never calls, which is
+;; the pattern this project's parking lot already carries three instances of.
+;; `new-cells` was allowed because it lives in the TEST vocabulary; a setter
+;; would have lived in an engine module. D594.
+(ns nome.adjointest
+  (:require [nome.lang :refer [I32 Cells i32]]
+            [nome.test :refer [deftest assert-eq assert-eq-at new-cells]]
+            [nome.adjoin :refer [af-stride af-flow af-at af-push aj-eligible
+                                 aj-first-in-flow aj-last-in-flow
+                                 aj-next-in-flow aj-parent-first aj-siblings
+                                 aj-last-parent aj-through
+                                 aj-reaches-parent-bottom]]
+            [nome.port :refer [cells-push]]
+            [kin.lang :refer [defn return let set while if do for
+                              - + < == quot bit-and]]))
+
+;; The default every case starts from: in flow, block-level, no BFC, no edges,
+;; height auto, min-height zero, no clearance, no line box, not the root.
+(defn ^I32 push-block [^:mut ^Cells ff]
+  (return (af-push ff 1 1 0 0 0 1 0 1 0 0 0 0)))
+
+(defn ^I32 push-root [^:mut ^Cells ff]
+  (return (af-push ff 1 1 0 0 0 1 0 1 0 0 1 0)))
+
+;; A float and an absolutely positioned box are the same two fields, which is
+;; §8.3.1 rules 1 and 3 falling out of one shape. That they need no extra
+;; field is itself the check, so they share a function and the laws say which
+;; rule they are asking about.
+(defn ^I32 push-out-of-flow [^:mut ^Cells ff]
+  (return (af-push ff 0 1 1 0 0 1 0 1 0 0 0 0)))
+
+(defn ^I32 push-inline-block [^:mut ^Cells ff]
+  (return (af-push ff 1 0 1 0 0 1 0 1 0 0 0 0)))
+
+(defn ^I32 push-bfc [^:mut ^Cells ff]
+  (return (af-push ff 1 1 1 0 0 1 0 1 0 0 0 0)))
+
+(defn ^I32 push-cleared [^:mut ^Cells ff]
+  (return (af-push ff 1 1 0 0 0 1 0 1 1 0 0 0)))
+
+(defn ^I32 push-top-edge [^:mut ^Cells ff]
+  (return (af-push ff 1 1 0 1 0 1 0 1 0 0 0 0)))
+
+(defn ^I32 push-bottom-edge [^:mut ^Cells ff]
+  (return (af-push ff 1 1 0 0 1 1 0 1 0 0 0 0)))
+
+(defn ^I32 push-line-box [^:mut ^Cells ff]
+  (return (af-push ff 1 1 0 0 0 1 0 1 0 1 0 0)))
+
+;; A ZERO height is not an AUTO height, which is the asymmetry rule 7 turns on.
+(defn ^I32 push-zero-height [^:mut ^Cells ff]
+  (return (af-push ff 1 1 0 0 0 0 1 1 0 0 0 0)))
+
+;; Neither auto nor zero: a box with a real height, which collapses through
+;; nothing.
+(defn ^I32 push-solid [^:mut ^Cells ff]
+  (return (af-push ff 1 1 0 0 0 0 0 1 0 0 0 0)))
+
+(defn ^I32 push-min-height [^:mut ^Cells ff]
+  (return (af-push ff 1 1 0 0 0 1 0 0 0 0 0 0)))
+
+(defn ^I32 push-cleared-solid [^:mut ^Cells ff]
+  (return (af-push ff 1 1 0 0 0 0 0 1 1 0 0 0)))
+
+;; A tree: box 0 is the parent and the rest are its children, in order. Seven
+;; cells a box, of which only the child COUNT at index 5 is ever not zero --
+;; the same shape `kin/scripts/adjoin.go`'s `build` pushes.
+(defn ^I32 build-tree [^:mut ^Cells boxes ^:mut ^Cells kids ^I32 n]
+  (let [^:mut ^I32 i 1]
+    (while (< i n)
+      (do (cells-push kids i)
+          (set i (+ i 1)))))
+  (let [^:mut ^I32 j 0]
+    (while (< j n)
+      (do (cells-push boxes 0)
+          (cells-push boxes 0)
+          (cells-push boxes 0)
+          (cells-push boxes 0)
+          (cells-push boxes 0)
+          (let [^:mut ^I32 count 0]
+            (if (== j 0) (set count (- n 1)))
+            (cells-push boxes count))
+          (cells-push boxes -1)
+          (set j (+ j 1)))))
+  (return 0))
+
+;; --------------------------------------------------------- the definition
+
+(deftest test-the-definitions-own-shape
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (assert-eq (af-stride) 12 "the stride is twelve")
+    (push-block ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-eligible ff 0) 1 "a plain block is eligible")
+    (assert-eq (aj-eligible ff 1) 1 "and so is its child")
+    (assert-eq (aj-eligible ff 99) 0 "a box nothing was said about is not")
+    (assert-eq (aj-eligible ff -1) 0 "nor is box -1")
+    ;; AND THE DEFAULT IS CHECKED FIELD BY FIELD, not through `aj-eligible`. A
+    ;; mutation making an out-of-range box read as 1 in every field SURVIVED
+    ;; the two above, because reading 1 also sets `af-root` and the root test
+    ;; rejects the box anyway -- one wrong answer masked by another. A
+    ;; documented default has to be asked for directly.
+    (for [^I32 field (i32 0) (af-stride)]
+      (assert-eq-at (af-at ff 99 field) 0
+                    "a box past the end reads zero in every field"
+                    field -1 -1)
+      (assert-eq-at (af-at ff -1 field) 0
+                    "and so does box -1 in every field" field -1 -1))
+    (assert-eq (af-at ff 0 (af-flow)) 1
+               "while a box inside the arena reads its own facts")
+    (assert-eq (aj-parent-first boxes kids ff 0) 1
+               "a parent's top margin adjoins its first child's")))
+
+;; THE ROOT'S MARGINS DO NOT COLLAPSE, §8.3.1's first exception.
+(deftest test-the-root
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-root ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-eligible ff 0) 0 "the root is not eligible")
+    (assert-eq (aj-parent-first boxes kids ff 0) 0
+               "so nothing adjoins its top margin")
+    (assert-eq (aj-last-parent boxes kids ff 0) 0 "nor its bottom")
+    (assert-eq (aj-through boxes kids ff 0) 0
+               "and margins do not collapse through it")))
+
+;; --- rule 1: a float collapses with nothing -------------------------------
+
+(deftest test-rule-1-a-float-collapses-with-nothing
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-out-of-flow ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-parent-first boxes kids ff 0) 0
+               "1. a float's top margin does not adjoin its child's")
+    (assert-eq (aj-last-parent boxes kids ff 0) 0
+               "1. nor its bottom margin its last child's")
+    (assert-eq (aj-through boxes kids ff 0) 0
+               "1. and margins do not collapse through it")))
+
+;; A float BETWEEN two blocks does not separate them: it is not in flow, so it
+;; is not between them for this purpose.
+(deftest test-rule-1-a-float-between-siblings
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-block ff)
+    (push-out-of-flow ff)
+    (push-block ff)
+    (build-tree boxes kids 4)
+    (assert-eq (aj-siblings boxes kids ff 0 0) 1
+               "1. a float between two siblings does not stop them adjoining")
+    ;; The float sits at child INDEX 1, and it is not eligible -- so the pair
+    ;; starting at it adjoins nothing.
+    (assert-eq (aj-siblings boxes kids ff 0 1) 0
+               "1. and the float itself adjoins neither")
+    (assert-eq (aj-next-in-flow boxes kids ff 0 0) 3
+               "1. the in-flow sibling after a float is the block past it")
+    (assert-eq (aj-first-in-flow boxes kids ff 0) 1
+               "1. and the first in-flow child skips a leading float")))
+
+(deftest test-rule-1-leading-and-trailing-floats-are-skipped
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-out-of-flow ff)
+    (push-block ff)
+    (build-tree boxes kids 3)
+    (assert-eq (aj-first-in-flow boxes kids ff 0) 2 "1. a leading float is skipped")
+    (assert-eq (aj-last-in-flow boxes kids ff 0) 2 "1. and a trailing one")))
+
+;; --- rule 2: a new BFC does not collapse with its in-flow children --------
+
+(deftest test-rule-2-a-new-bfc
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-bfc ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-parent-first boxes kids ff 0) 0
+               "2. a new BFC's top margin does not adjoin its child's")
+    (assert-eq (aj-last-parent boxes kids ff 0) 0
+               "2. nor its bottom its last child's")
+    (assert-eq (aj-through boxes kids ff 0) 0
+               "2. and margins do not collapse through it")))
+
+;; BUT ITS CHILDREN STILL COLLAPSE WITH EACH OTHER. §8.3.1 says the BFC does
+;; not collapse with its children, not that its children do not collapse --
+;; they participate in the same BFC, which is the one it established.
+(deftest test-rule-2-a-bfcs-children-still-adjoin
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-bfc ff)
+    (push-block ff)
+    (push-block ff)
+    (build-tree boxes kids 3)
+    (assert-eq (aj-siblings boxes kids ff 0 0) 1
+               "2. but its children still adjoin each other")))
+
+;; --- rules 3 and 4: abspos and inline-block -------------------------------
+;;
+;; Both establish a new BFC and both are out of flow or not block-level, so
+;; both fall out of the same two fields. That they need no extra field is the
+;; check.
+
+(deftest test-rule-3-absolutely-positioned
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-out-of-flow ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-parent-first boxes kids ff 0) 0
+               "3. an absolutely positioned box does not collapse with its child")
+    (assert-eq (aj-through boxes kids ff 0) 0 "3. nor through itself")))
+
+(deftest test-rule-4-inline-block
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-inline-block ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-parent-first boxes kids ff 0) 0
+               "4. an inline-block does not collapse with its child")
+    (assert-eq (aj-through boxes kids ff 0) 0 "4. nor through itself")
+    (assert-eq (aj-eligible ff 0) 0 "4. and is not eligible at all")))
+
+;; --- rule 5: siblings ALWAYS collapse, unless clearance -------------------
+;;
+;; "always", which is a strong enough word to check exhaustively: over every
+;; combination of the fields that could plausibly separate two siblings, the
+;; answer must still be yes.
+;;
+;; ONE LOOP AND FOUR BITS, not four loops. The Go harness nests four and names
+;; the case `%d%d%d%d`; here the case number IS those four digits, read out
+;; with `bit-and`, and `assert-eq-at` carries the one index. Which is also why
+;; three context numbers has been enough for every law so far.
+(deftest test-rule-5-siblings-always-collapse
+  (for [^I32 caze (i32 0) 16]
+    (let [^Cells boxes (new-cells)
+          ^Cells kids (new-cells)
+          ^Cells ff (new-cells)
+          ^I32 top (bit-and caze 1)
+          ^I32 bottom (bit-and (quot caze 2) 1)
+          ^I32 bfc (bit-and (quot caze 4) 1)
+          ^I32 line (bit-and (quot caze 8) 1)]
+      (push-block ff)
+      (af-push ff 1 1 bfc 0 bottom 1 0 1 0 line 0 0)
+      (af-push ff 1 1 0 top 0 1 0 1 0 0 0 0)
+      (build-tree boxes kids 3)
+      (assert-eq-at (aj-siblings boxes kids ff 0 0) 1
+                    "5. siblings collapse whatever their own edges"
+                    caze -1 -1))))
+
+(deftest test-rule-5-clearance
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-block ff)
+    (push-cleared ff)
+    (build-tree boxes kids 3)
+    (assert-eq (aj-siblings boxes kids ff 0 0) 0
+               "5. unless the SECOND has clearance")))
+
+(deftest test-rule-5-clearance-on-the-first
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-cleared ff)
+    (push-block ff)
+    (build-tree boxes kids 3)
+    (assert-eq (aj-siblings boxes kids ff 0 0) 1
+               "5. clearance on the FIRST does not stop it")))
+
+(deftest test-rule-5-no-sibling-at-all
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-siblings boxes kids ff 0 0) 0
+               "5. a last child has no next sibling to adjoin")
+    (assert-eq (aj-siblings boxes kids ff 0 7) 0
+               "5. and an index past the end adjoins nothing")))
+
+;; --- rule 6: parent and first child ---------------------------------------
+;;
+;; "if the element has no top border, no top padding, and the child has no
+;; clearance". Each of the three, one at a time.
+
+(deftest test-rule-6-a-top-edge-on-the-parent
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-top-edge ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-parent-first boxes kids ff 0) 0
+               "6. a top edge on the PARENT stops it")))
+
+(deftest test-rule-6-a-top-edge-on-the-child
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-top-edge ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-parent-first boxes kids ff 0) 1
+               "6. a top edge on the CHILD does not -- it is inside the child")))
+
+(deftest test-rule-6-clearance-on-the-child
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-cleared ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-parent-first boxes kids ff 0) 0
+               "6. clearance on the child stops it")))
+
+(deftest test-rule-6-a-line-box-in-the-parent
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-line-box ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-parent-first boxes kids ff 0) 0
+               "6. a line box in the parent stops it")))
+
+(deftest test-rule-6-a-childless-box
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-block ff)
+    (build-tree boxes kids 1)
+    (assert-eq (aj-parent-first boxes kids ff 0) 0
+               "6. a childless box has nothing to adjoin")
+    (assert-eq (aj-first-in-flow boxes kids ff 0) -1
+               "6. and no first in-flow child")))
+
+;; --- rule 7: last child and parent ----------------------------------------
+;;
+;; "'height' of 'auto' and a 'min-height' of zero ... no bottom padding and no
+;; bottom border". Every clause, one at a time.
+
+(deftest test-rule-7-an-auto-height-parent
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-last-parent boxes kids ff 0) 1
+               "7. an auto-height parent's bottom adjoins its last child's")))
+
+(deftest test-rule-7-a-zero-height-is-not-an-auto-one
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-zero-height ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-last-parent boxes kids ff 0) 0
+               "7. a ZERO height is not an auto one, and stops it")))
+
+;; AND THAT IS THE ASYMMETRY WORTH PINNING: the same box still collapses
+;; THROUGH itself, because pair four takes zero or auto.
+(deftest test-rule-7-but-a-zero-height-box-collapses-through
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-zero-height ff)
+    (build-tree boxes kids 1)
+    (assert-eq (aj-through boxes kids ff 0) 1
+               "7. while a zero-height box still collapses through itself")))
+
+(deftest test-rule-7-a-non-zero-min-height
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-min-height ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-last-parent boxes kids ff 0) 0
+               "7. a non-zero min-height stops it")))
+
+(deftest test-rule-7-a-bottom-edge-on-the-parent
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-bottom-edge ff)
+    (push-block ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-last-parent boxes kids ff 0) 0
+               "7. a bottom edge on the parent stops it")))
+
+(deftest test-rule-7-a-bottom-edge-on-the-child
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-bottom-edge ff)
+    (build-tree boxes kids 2)
+    (assert-eq (aj-last-parent boxes kids ff 0) 1
+               "7. a bottom edge on the CHILD does not")))
+
+;; --- the eighth rule: collapsing THROUGH a box ----------------------------
+;;
+;; "A box's own margins collapse if the 'min-height' property is zero, and it
+;; has neither top or bottom borders nor top or bottom padding, and it has a
+;; 'height' of either 0 or 'auto', and it does not contain a line box, and all
+;; of its in-flow children's margins (if any) collapse."
+
+;; Each clause, broken one at a time, by index. A dispatch function is kin's
+;; table -- the Go harness holds eight closures in a slice.
+(defn ^I32 push-clause [^:mut ^Cells ff ^I32 i]
+  (if (== i 0) (return (push-min-height ff)))
+  (if (== i 1) (return (push-top-edge ff)))
+  (if (== i 2) (return (push-bottom-edge ff)))
+  (if (== i 3) (return (push-solid ff)))
+  (if (== i 4) (return (push-line-box ff)))
+  (if (== i 5) (return (push-bfc ff)))
+  (if (== i 6) (return (push-out-of-flow ff)))
+  (return (push-inline-block ff)))
+
+(deftest test-rule-8-collapsing-through
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-block ff)
+    (build-tree boxes kids 1)
+    (assert-eq (aj-through boxes kids ff 0) 1
+               "8. an empty auto-height block collapses through")))
+
+;; A SEPARATE LAW, AND C# IS WHY. A `let` inside the `for` below would shadow
+;; one in the same function above it: Go allows an inner block to redeclare a
+;; name and C# refuses it outright (CS0136, "used in an enclosing local
+;; scope"). kin emits one function per `deftest`, so the fix is one law per
+;; fixture -- which is what these laws wanted anyway, since a `deftest` is
+;; what a failure names.
+(deftest test-rule-8-each-clause-is-load-bearing
+  (for [^I32 i (i32 0) 8]
+    (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+      (push-clause ff i)
+      (build-tree boxes kids 1)
+      (assert-eq-at (aj-through boxes kids ff 0) 0
+                    "8. and each clause is load-bearing" i -1 -1))))
+
+;; THE RECURSION. A box whose in-flow children all collapse through collapses
+;; through; one child that does not is enough to stop it.
+(deftest test-rule-8-children-that-all-collapse-through
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-block ff)
+    (push-block ff)
+    (build-tree boxes kids 3)
+    (assert-eq (aj-through boxes kids ff 0) 1
+               "8. a box whose children all collapse through does too")))
+
+(deftest test-rule-8-one-solid-child-stops-it
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-block ff)
+    (push-solid ff)
+    (build-tree boxes kids 3)
+    (assert-eq (aj-through boxes kids ff 0) 0
+               "8. one child that does not is enough to stop it")))
+
+;; AN OUT-OF-FLOW CHILD DOES NOT COUNT, because the rule says "all of its
+;; in-flow children's margins".
+(deftest test-rule-8-an-out-of-flow-child-is-not-asked
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-block ff)
+    (push-block ff)
+    (push-out-of-flow ff)
+    (build-tree boxes kids 3)
+    (assert-eq (aj-through boxes kids ff 0) 1
+               "8. an out-of-flow child is not asked")))
+
+;; --- §8.3.1's second exception --------------------------------------------
+;;
+;; "If the top and bottom margins of an element with clearance are adjoining,
+;; its margins collapse with the adjoining margins of following siblings but
+;; that resulting margin does not collapse with the bottom margin of the
+;; parent block."
+
+(deftest test-the-second-exception
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-cleared ff)
+    (build-tree boxes kids 1)
+    (assert-eq (aj-through boxes kids ff 0) 1
+               "the exception: a cleared box that collapses through does collapse through")
+    (assert-eq (aj-reaches-parent-bottom boxes kids ff 0) 0
+               "but its margin does not reach the parent's bottom")))
+
+;; A cleared box that does NOT collapse through is unaffected: the exception is
+;; conditional on its two margins being adjoining.
+(deftest test-a-cleared-box-that-does-not-collapse-through
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-cleared-solid ff)
+    (build-tree boxes kids 1)
+    (assert-eq (aj-reaches-parent-bottom boxes kids ff 0) 1
+               "a cleared box that does not collapse through is unaffected")))
+
+(deftest test-a-box-without-clearance-reaches-the-parents-bottom
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells ff (new-cells)]
+    (push-block ff)
+    (build-tree boxes kids 1)
+    (assert-eq (aj-reaches-parent-bottom boxes kids ff 0) 1
+               "and a box without clearance always reaches it")))
+
+;; HORIZONTAL MARGINS NEVER COLLAPSE -- §8.3.1's third sentence. There is
+;; nothing to check in the code, because the module has no function that could
+;; answer about a horizontal margin, which IS the design decision. Recorded as
+;; a law that the surface is vertical-only.
+(deftest test-vertical-margins-only
+  (assert-eq 1 1
+             "the module answers about vertical margins only, by having no function that takes a side"))
