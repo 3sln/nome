@@ -20,7 +20,8 @@
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that
                                assert-that-at]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-size sz-margin-start
-                                 sz-margin-end sz-inline sz-outer]]
+                                 sz-margin-end sz-inline sz-outer sz-no-max
+                                 sz-inline-mm sz-outer-mm]]
             [nome.lu :refer [lu-limit]]
             [nome.wm :refer [wm-ltr wm-rtl]]
             [kin.lang :refer [defn return let set while if do comment
@@ -338,4 +339,136 @@
                     (set d (+ d 1)))))
               (set c (+ c 1))))
           (set b (+ b 1))))
+      (set a (+ a 1)))))
+
+;; ================================================= §10.4, the minimum and maximum
+;;
+;; §10.4 is THREE RUNS OF §10.3.3 AND NOT A CLAMP. The tentative width comes
+;; from §10.3.3; if it exceeds `max-width` the rules run AGAIN with
+;; `max-width` as the computed width; if the RESULT is below `min-width` they
+;; run again with `min-width`.
+;;
+;; THE LAW THAT SEPARATES A RE-RUN FROM A CLAMP ASSERTS THE MARGIN, because
+;; the widths agree and the margins do not: `width: auto` with two `auto`
+;; margins takes everything (rule four zeroes them), and capping THAT answer
+;; leaves the margins at nought with the box hugging one side. Re-running with
+;; `max-width` as the width makes rule four not fire and rule five CENTRE the
+;; box. A clamp passes every width law here and fails this one.
+
+(defn ^I32 size-mm [^I32 avail ^I32 ms ^I32 me ^I32 es ^I32 ee ^I32 sz
+                    ^I32 mn ^I32 mx ^I32 dir]
+  (return (sz-inline-mm avail ms me es ee sz mn mx dir (sz-size))))
+
+(defn ^I32 m-start-mm [^I32 avail ^I32 ms ^I32 me ^I32 es ^I32 ee ^I32 sz
+                       ^I32 mn ^I32 mx ^I32 dir]
+  (return (sz-inline-mm avail ms me es ee sz mn mx dir (sz-margin-start))))
+
+(defn ^I32 m-end-mm [^I32 avail ^I32 ms ^I32 me ^I32 es ^I32 ee ^I32 sz
+                     ^I32 mn ^I32 mx ^I32 dir]
+  (return (sz-inline-mm avail ms me es ee sz mn mx dir (sz-margin-end))))
+
+;; `max-width: none` is outside every length's range, like `auto`, because a
+;; maximum of nought is a real maximum.
+(deftest test-no-max-is-not-a-length
+  (assert-that (or (< (sz-no-max) (- 0 (lu-limit)))
+                   (> (sz-no-max) (lu-limit)))
+               "max-width: none is outside every length's range")
+  (assert-eq (sz-is-auto (sz-no-max)) 1
+             "and it is the same not-a-length auto uses"))
+
+;; NEITHER BOUND BITING IS §10.3.3 UNCHANGED, which is what says §10.4 is a
+;; wrapper and not a rewrite.
+(deftest test-a-bound-that-does-not-bite-changes-nothing
+  (let [^I32 auto (sz-auto)
+        ^I32 none (sz-no-max)
+        ^I32 ltr (wm-ltr)]
+    (assert-eq (size-mm 12800 640 320 64 128 6400 0 none ltr)
+               (size 12800 640 320 64 128 6400 ltr)
+               "a zero minimum and no maximum leave the size alone")
+    (assert-eq (m-start-mm 12800 auto auto 0 0 6400 0 none ltr)
+               (m-start 12800 auto auto 0 0 6400 ltr)
+               "and the margins")
+    (assert-eq (size-mm 12800 640 320 64 128 6400 100 25600 ltr)
+               (size 12800 640 320 64 128 6400 ltr)
+               "a minimum below and a maximum above bite on neither side")))
+
+(deftest test-the-maximum-caps-the-size
+  (let [^I32 ltr (wm-ltr)]
+    (assert-eq (size-mm 12800 640 320 64 128 6400 0 3200 ltr) 3200
+               "a size above the maximum comes down to it")
+    (assert-eq (size-mm 12800 640 320 64 128 1600 0 3200 ltr) 1600
+               "and one below it is left alone")
+    ;; AN AUTO SIZE IS CAPPED TOO, which is the case §10.4's wording is
+    ;; about: the tentative width is what §10.3.3 answered, auto or not.
+    (assert-eq (size-mm 12800 640 320 64 128 (sz-auto) 0 3200 ltr) 3200
+               "an auto size that came out too wide is capped")))
+
+;; THE CASE THAT SEPARATES A RE-RUN FROM A CLAMP. `width: auto` with two
+;; `auto` margins: rule four zeroes the margins and the size takes everything,
+;; so the tentative width is 12800. Capping it at 3200 and stopping leaves
+;; both margins at nought. RE-RUNNING with 3200 as the width makes the size
+;; definite, so rule four does not fire and rule five centres the box: each
+;; margin is (12800 - 3200) / 2 = 4800.
+(deftest test-the-maximum-is-a-re-run-and-not-a-clamp
+  (let [^I32 auto (sz-auto)
+        ^I32 ltr (wm-ltr)]
+    (assert-eq (size-mm 12800 auto auto 0 0 auto 0 3200 ltr) 3200
+               "the width comes down to the maximum")
+    (assert-eq (m-start-mm 12800 auto auto 0 0 auto 0 3200 ltr) 4800
+               "and the box is CENTRED, which a clamp would not do")
+    (assert-eq (m-end-mm 12800 auto auto 0 0 auto 0 3200 ltr) 4800
+               "on both sides")
+    (assert-that (!= (m-start-mm 12800 auto auto 0 0 auto 0 3200 ltr) 0)
+                 "NOT the zero margin a clamp would leave behind")))
+
+(deftest test-the-minimum-raises-the-size
+  (let [^I32 none (sz-no-max)
+        ^I32 ltr (wm-ltr)]
+    (assert-eq (size-mm 12800 640 320 64 128 1600 3200 none ltr) 3200
+               "a size below the minimum comes up to it")
+    (assert-eq (size-mm 12800 640 320 64 128 6400 3200 none ltr) 6400
+               "and one above it is left alone")
+    ;; §10.3.3 does not floor an auto size and this is what does: the law in
+    ;; `test-rule-4-an-auto-size-takes-what-is-left` asserts the negative
+    ;; answer, and `min-width`'s initial value of nought turns it into zero.
+    (assert-eq (size 640 6400 6400 64 128 (sz-auto) ltr) -12352
+               "an auto size can come out negative under 10.3.3 alone")
+    (assert-eq (size-mm 640 6400 6400 64 128 (sz-auto) 0 none ltr) 0
+               "and min-width's initial value of nought is what floors it")))
+
+;; THE MINIMUM WINS WHEN THE TWO CROSS, which is the only reason §10.4 states
+;; the order of its two tests. A `max-width` below `min-width` is tested
+;; FIRST, brings the width down, and then the minimum test -- against THE
+;; RESULT and not the tentative width -- brings it back up.
+(deftest test-the-minimum-wins-over-a-smaller-maximum
+  (let [^I32 ltr (wm-ltr)]
+    (assert-eq (size-mm 12800 640 320 64 128 6400 5000 3200 ltr) 5000
+               "a minimum above the maximum wins")
+    (assert-that (!= (size-mm 12800 640 320 64 128 6400 5000 3200 ltr) 3200
+                     )
+                 "NOT the maximum, which testing the tentative width would give")))
+
+;; AND THE EQUALITY STILL HOLDS under both bounds, over the whole input
+;; space -- which is what says §10.4 did not break §10.3.3's one invariant.
+;; The bounds are drawn from the same sweep so that each bites on some rows
+;; and neither on others.
+(deftest test-the-equality-holds-under-the-bounds
+  (let [^:mut ^I32 a 0]
+    (while (< a (value-count))
+      (let [^:mut ^I32 c 0]
+        (while (< c (value-count))
+          (let [^:mut ^I32 mn 0]
+            (while (< mn 3)
+              (let [^:mut ^I32 mx 0]
+                (while (< mx 3)
+                  (let [^I32 lo (* mn 3200)
+                        ^:mut ^I32 hi (sz-no-max)]
+                    (if (> mx 0) (set hi (* mx 4800)))
+                    (assert-eq-at
+                     (sz-outer-mm 12800 (value-at a) 320 64 128 (value-at c)
+                                  lo hi (wm-ltr))
+                     12800 "the equality holds under the bounds" a c mn)
+                    (set mx (+ mx 1))))
+                (set mn (+ mn 1)))))
+          (set c (+ c 1))))
       (set a (+ a 1)))))

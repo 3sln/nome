@@ -96,6 +96,41 @@ pub fn sz_outer(avail: i32, margin_start: i32, margin_end: i32, edges_start: i32
     let sz: i32 = sz_inline(avail, margin_start, margin_end, edges_start, edges_end, size, dir, sz_size());
     return lu_add(lu_add(ms, me), lu_add(lu_add(lu_clamp(edges_start), lu_clamp(edges_end)), sz));
 }
+pub fn sz_no_max() -> i32 {
+    // `max-width: none`. A maximum of nought is a real maximum, so
+    // the absence has to be outside the range like `auto`.
+    return lu_none();
+}
+pub fn sz_inline_mm(avail: i32, margin_start: i32, margin_end: i32, edges_start: i32, edges_end: i32, size: i32, min_size: i32, max_size: i32, dir: i32, which: i32) -> i32 {
+    // 10.3.3 under 10.4's minimum and maximum. `which` picks the
+    // answer exactly as `sz-inline` does.
+    // 
+    // THREE RUNS AND NOT A CLAMP -- see the note above. Each run is
+    // the WHOLE of 10.3.3 with a different computed `width`, because
+    // the margins are solved for against that width and a capped
+    // answer would leave them solved against the wrong one.
+    let tentative: i32 = sz_inline(avail, margin_start, margin_end, edges_start, edges_end, size, dir, sz_size());
+    let mut used: i32 = size;
+    let mut got: i32 = tentative;
+    if sz_is_auto(max_size) == 0 {
+        if got > max_size {
+            used = max_size;
+            got = sz_inline(avail, margin_start, margin_end, edges_start, edges_end, used, dir, sz_size());
+        }
+    }
+    if got < min_size {
+        used = min_size;
+    }
+    return sz_inline(avail, margin_start, margin_end, edges_start, edges_end, used, dir, which);
+}
+pub fn sz_outer_mm(avail: i32, margin_start: i32, margin_end: i32, edges_start: i32, edges_end: i32, size: i32, min_size: i32, max_size: i32, dir: i32) -> i32 {
+    // The whole margin box under 10.4, so a law can ask the equality
+    // the same way `sz-outer` lets it ask 10.3.3's.
+    let ms: i32 = sz_inline_mm(avail, margin_start, margin_end, edges_start, edges_end, size, min_size, max_size, dir, sz_margin_start());
+    let me: i32 = sz_inline_mm(avail, margin_start, margin_end, edges_start, edges_end, size, min_size, max_size, dir, sz_margin_end());
+    let sz: i32 = sz_inline_mm(avail, margin_start, margin_end, edges_start, edges_end, size, min_size, max_size, dir, sz_size());
+    return lu_add(lu_add(ms, me), lu_add(lu_add(lu_clamp(edges_start), lu_clamp(edges_end)), sz));
+}
 pub(crate) fn probe_value(i: i32) -> i32 {
     // A sweep that includes `auto`, zero, a negative and two
     // positives, so every rule fires somewhere in the fold.

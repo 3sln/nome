@@ -97,6 +97,41 @@ public final class Sizing {
         int sz = szInline(avail, marginStart, marginEnd, edgesStart, edgesEnd, size, dir, szSize());
         return Lu.luAdd(Lu.luAdd(ms, me), Lu.luAdd(Lu.luAdd(Lu.luClamp(edgesStart), Lu.luClamp(edgesEnd)), sz));
     }
+    public static int szNoMax() {
+        // `max-width: none`. A maximum of nought is a real maximum, so
+        // the absence has to be outside the range like `auto`.
+        return Lu.luNone();
+    }
+    public static int szInlineMm(int avail, int marginStart, int marginEnd, int edgesStart, int edgesEnd, int size, int minSize, int maxSize, int dir, int which) {
+        // 10.3.3 under 10.4's minimum and maximum. `which` picks the
+        // answer exactly as `sz-inline` does.
+        // 
+        // THREE RUNS AND NOT A CLAMP -- see the note above. Each run is
+        // the WHOLE of 10.3.3 with a different computed `width`, because
+        // the margins are solved for against that width and a capped
+        // answer would leave them solved against the wrong one.
+        int tentative = szInline(avail, marginStart, marginEnd, edgesStart, edgesEnd, size, dir, szSize());
+        int used = size;
+        int got = tentative;
+        if (szIsAuto(maxSize) == 0) {
+            if (got > maxSize) {
+                used = maxSize;
+                got = szInline(avail, marginStart, marginEnd, edgesStart, edgesEnd, used, dir, szSize());
+            }
+        }
+        if (got < minSize) {
+            used = minSize;
+        }
+        return szInline(avail, marginStart, marginEnd, edgesStart, edgesEnd, used, dir, which);
+    }
+    public static int szOuterMm(int avail, int marginStart, int marginEnd, int edgesStart, int edgesEnd, int size, int minSize, int maxSize, int dir) {
+        // The whole margin box under 10.4, so a law can ask the equality
+        // the same way `sz-outer` lets it ask 10.3.3's.
+        int ms = szInlineMm(avail, marginStart, marginEnd, edgesStart, edgesEnd, size, minSize, maxSize, dir, szMarginStart());
+        int me = szInlineMm(avail, marginStart, marginEnd, edgesStart, edgesEnd, size, minSize, maxSize, dir, szMarginEnd());
+        int sz = szInlineMm(avail, marginStart, marginEnd, edgesStart, edgesEnd, size, minSize, maxSize, dir, szSize());
+        return Lu.luAdd(Lu.luAdd(ms, me), Lu.luAdd(Lu.luAdd(Lu.luClamp(edgesStart), Lu.luClamp(edgesEnd)), sz));
+    }
     public static int probeValue(int i) {
         // A sweep that includes `auto`, zero, a negative and two
         // positives, so every rule fires somewhere in the fold.

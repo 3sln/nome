@@ -174,6 +174,89 @@
                                     (lu-clamp edges-end))
                             sz)))))
 
+;; ------------------------------------------------- 10.4, the minimum and maximum
+;;
+;; §10.4 is THREE RUNS OF §10.3.3 AND NOT A CLAMP, which is the whole of it:
+;;
+;;     The tentative used width is calculated (without `min-width` and
+;;     `max-width`) following the rules under `Calculating widths and
+;;     margins` above. If the tentative used width is greater than
+;;     `max-width`, the rules above are applied again, but this time using
+;;     the computed value of `max-width` as the computed value for `width`.
+;;     If the resulting width is smaller than `min-width`, the rules above
+;;     are applied again, but this time using the value of `min-width`.
+;;
+;; CLAMPING THE ANSWER WOULD GIVE A DIFFERENT ONE, and the difference is the
+;; MARGINS. `width: auto` with two `auto` margins takes everything and centres
+;; nothing, because rule four zeroes the margins; capping that width at
+;; `max-width` and stopping would leave the margins at nought and the box
+;; hugging one side. Re-running with `max-width` AS the width makes rule four
+;; not fire and rule five centre the box, which is what every browser does and
+;; what the prose says. The law that catches this asserts the MARGIN.
+;;
+;; AND THE SECOND TEST IS AGAINST THE RESULTING WIDTH, not the tentative one.
+;; §10.4 says `if the RESULTING width is smaller than min-width`, so a box
+;; whose max-width run comes out below `min-width` runs a third time -- which
+;; is how `min-width` wins when the two cross, and is the only reason the
+;; order of the two tests is stated at all.
+;;
+;; `max-width: none` IS `sz-no-max`, which is `lu-none` again -- the same
+;; not-a-length `auto` uses, for the same reason: every real maximum is a
+;; length and nought is a real maximum.
+
+(defn ^:pub ^I32 sz-no-max []
+  (comment "`max-width: none`. A maximum of nought is a real maximum, so")
+  (comment "the absence has to be outside the range like `auto`.")
+  (return (lu-none)))
+
+(defn ^:pub ^I32 sz-inline-mm [^I32 avail ^I32 margin-start ^I32 margin-end
+                               ^I32 edges-start ^I32 edges-end ^I32 size
+                               ^I32 min-size ^I32 max-size ^I32 dir
+                               ^I32 which]
+  (comment "10.3.3 under 10.4's minimum and maximum. `which` picks the")
+  (comment "answer exactly as `sz-inline` does.")
+  (comment "")
+  (comment "THREE RUNS AND NOT A CLAMP -- see the note above. Each run is")
+  (comment "the WHOLE of 10.3.3 with a different computed `width`, because")
+  (comment "the margins are solved for against that width and a capped")
+  (comment "answer would leave them solved against the wrong one.")
+  (let [^I32 tentative (sz-inline avail margin-start margin-end edges-start
+                                  edges-end size dir (sz-size))
+        ^:mut ^I32 used size
+        ^:mut ^I32 got tentative]
+    ;; THE MAXIMUM FIRST, and only when there is one.
+    (if (== (sz-is-auto max-size) 0)
+      (if (> got max-size)
+        (do (set used max-size)
+            (set got (sz-inline avail margin-start margin-end edges-start
+                                edges-end used dir (sz-size))))))
+    ;; THEN THE MINIMUM, AGAINST WHAT CAME OUT. A `min-width` above a
+    ;; `max-width` wins, which is what testing the RESULT rather than the
+    ;; tentative width buys.
+    (if (< got min-size)
+      (set used min-size))
+    (return (sz-inline avail margin-start margin-end edges-start edges-end
+                       used dir which))))
+
+(defn ^:pub ^I32 sz-outer-mm [^I32 avail ^I32 margin-start ^I32 margin-end
+                              ^I32 edges-start ^I32 edges-end ^I32 size
+                              ^I32 min-size ^I32 max-size ^I32 dir]
+  (comment "The whole margin box under 10.4, so a law can ask the equality")
+  (comment "the same way `sz-outer` lets it ask 10.3.3's.")
+  (let [^I32 ms (sz-inline-mm avail margin-start margin-end edges-start
+                              edges-end size min-size max-size dir
+                              (sz-margin-start))
+        ^I32 me (sz-inline-mm avail margin-start margin-end edges-start
+                              edges-end size min-size max-size dir
+                              (sz-margin-end))
+        ^I32 sz (sz-inline-mm avail margin-start margin-end edges-start
+                              edges-end size min-size max-size dir
+                              (sz-size))]
+    (return (lu-add (lu-add ms me)
+                    (lu-add (lu-add (lu-clamp edges-start)
+                                    (lu-clamp edges-end))
+                            sz)))))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^I32 probe-value [^I32 i]

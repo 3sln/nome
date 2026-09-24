@@ -224,3 +224,85 @@ func TestTheThreeAnswersAreOneResolution(t *testing.T) {
 		a += 1
 	}
 }
+
+func sizeMm(avail int32, ms int32, me int32, es int32, ee int32, sz int32, mn int32, mx int32, dir int32) int32 {
+	return sizing.SzInlineMm(avail, ms, me, es, ee, sz, mn, mx, dir, sizing.SzSize())
+}
+
+func mStartMm(avail int32, ms int32, me int32, es int32, ee int32, sz int32, mn int32, mx int32, dir int32) int32 {
+	return sizing.SzInlineMm(avail, ms, me, es, ee, sz, mn, mx, dir, sizing.SzMarginStart())
+}
+
+func mEndMm(avail int32, ms int32, me int32, es int32, ee int32, sz int32, mn int32, mx int32, dir int32) int32 {
+	return sizing.SzInlineMm(avail, ms, me, es, ee, sz, mn, mx, dir, sizing.SzMarginEnd())
+}
+
+func TestNoMaxIsNotALength(t *testing.T) {
+	port.AssertThat(t, (sizing.SzNoMax() < (0-lu.LuLimit())) || (sizing.SzNoMax() > lu.LuLimit()), "max-width: none is outside every length's range")
+	port.AssertEq(t, sizing.SzIsAuto(sizing.SzNoMax()), 1, "and it is the same not-a-length auto uses")
+}
+
+func TestABoundThatDoesNotBiteChangesNothing(t *testing.T) {
+	var auto int32 = sizing.SzAuto()
+	var none int32 = sizing.SzNoMax()
+	var ltr int32 = wm.WmLtr()
+	port.AssertEq(t, sizeMm(12800, 640, 320, 64, 128, 6400, 0, none, ltr), size(12800, 640, 320, 64, 128, 6400, ltr), "a zero minimum and no maximum leave the size alone")
+	port.AssertEq(t, mStartMm(12800, auto, auto, 0, 0, 6400, 0, none, ltr), mStart(12800, auto, auto, 0, 0, 6400, ltr), "and the margins")
+	port.AssertEq(t, sizeMm(12800, 640, 320, 64, 128, 6400, 100, 25600, ltr), size(12800, 640, 320, 64, 128, 6400, ltr), "a minimum below and a maximum above bite on neither side")
+}
+
+func TestTheMaximumCapsTheSize(t *testing.T) {
+	var ltr int32 = wm.WmLtr()
+	port.AssertEq(t, sizeMm(12800, 640, 320, 64, 128, 6400, 0, 3200, ltr), 3200, "a size above the maximum comes down to it")
+	port.AssertEq(t, sizeMm(12800, 640, 320, 64, 128, 1600, 0, 3200, ltr), 1600, "and one below it is left alone")
+	port.AssertEq(t, sizeMm(12800, 640, 320, 64, 128, sizing.SzAuto(), 0, 3200, ltr), 3200, "an auto size that came out too wide is capped")
+}
+
+func TestTheMaximumIsAReRunAndNotAClamp(t *testing.T) {
+	var auto int32 = sizing.SzAuto()
+	var ltr int32 = wm.WmLtr()
+	port.AssertEq(t, sizeMm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr), 3200, "the width comes down to the maximum")
+	port.AssertEq(t, mStartMm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr), 4800, "and the box is CENTRED, which a clamp would not do")
+	port.AssertEq(t, mEndMm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr), 4800, "on both sides")
+	port.AssertThat(t, mStartMm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr) != 0, "NOT the zero margin a clamp would leave behind")
+}
+
+func TestTheMinimumRaisesTheSize(t *testing.T) {
+	var none int32 = sizing.SzNoMax()
+	var ltr int32 = wm.WmLtr()
+	port.AssertEq(t, sizeMm(12800, 640, 320, 64, 128, 1600, 3200, none, ltr), 3200, "a size below the minimum comes up to it")
+	port.AssertEq(t, sizeMm(12800, 640, 320, 64, 128, 6400, 3200, none, ltr), 6400, "and one above it is left alone")
+	port.AssertEq(t, size(640, 6400, 6400, 64, 128, sizing.SzAuto(), ltr), -12352, "an auto size can come out negative under 10.3.3 alone")
+	port.AssertEq(t, sizeMm(640, 6400, 6400, 64, 128, sizing.SzAuto(), 0, none, ltr), 0, "and min-width's initial value of nought is what floors it")
+}
+
+func TestTheMinimumWinsOverASmallerMaximum(t *testing.T) {
+	var ltr int32 = wm.WmLtr()
+	port.AssertEq(t, sizeMm(12800, 640, 320, 64, 128, 6400, 5000, 3200, ltr), 5000, "a minimum above the maximum wins")
+	port.AssertThat(t, sizeMm(12800, 640, 320, 64, 128, 6400, 5000, 3200, ltr) != 3200, "NOT the maximum, which testing the tentative width would give")
+}
+
+func TestTheEqualityHoldsUnderTheBounds(t *testing.T) {
+	var a int32 = 0
+	for a < valueCount() {
+		var c int32 = 0
+		for c < valueCount() {
+			var mn int32 = 0
+			for mn < 3 {
+				var mx int32 = 0
+				for mx < 3 {
+					var lo int32 = mn * 3200
+					var hi int32 = sizing.SzNoMax()
+					if mx > 0 {
+						hi = mx * 4800
+					}
+					port.AssertEqAt(t, sizing.SzOuterMm(12800, valueAt(a), 320, 64, 128, valueAt(c), lo, hi, wm.WmLtr()), 12800, "the equality holds under the bounds", a, c, mn)
+					mx += 1
+				}
+				mn += 1
+			}
+			c += 1
+		}
+		a += 1
+	}
+}

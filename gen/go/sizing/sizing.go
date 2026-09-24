@@ -108,6 +108,44 @@ func SzOuter(avail int32, marginStart int32, marginEnd int32, edgesStart int32, 
 	return lu.LuAdd(lu.LuAdd(ms, me), lu.LuAdd(lu.LuAdd(lu.LuClamp(edgesStart), lu.LuClamp(edgesEnd)), sz))
 }
 
+func SzNoMax() int32 {
+	// `max-width: none`. A maximum of nought is a real maximum, so
+	// the absence has to be outside the range like `auto`.
+	return lu.LuNone()
+}
+
+func SzInlineMm(avail int32, marginStart int32, marginEnd int32, edgesStart int32, edgesEnd int32, size int32, minSize int32, maxSize int32, dir int32, which int32) int32 {
+	// 10.3.3 under 10.4's minimum and maximum. `which` picks the
+	// answer exactly as `sz-inline` does.
+	//
+	// THREE RUNS AND NOT A CLAMP -- see the note above. Each run is
+	// the WHOLE of 10.3.3 with a different computed `width`, because
+	// the margins are solved for against that width and a capped
+	// answer would leave them solved against the wrong one.
+	var tentative int32 = SzInline(avail, marginStart, marginEnd, edgesStart, edgesEnd, size, dir, SzSize())
+	var used int32 = size
+	var got int32 = tentative
+	if SzIsAuto(maxSize) == 0 {
+		if got > maxSize {
+			used = maxSize
+			got = SzInline(avail, marginStart, marginEnd, edgesStart, edgesEnd, used, dir, SzSize())
+		}
+	}
+	if got < minSize {
+		used = minSize
+	}
+	return SzInline(avail, marginStart, marginEnd, edgesStart, edgesEnd, used, dir, which)
+}
+
+func SzOuterMm(avail int32, marginStart int32, marginEnd int32, edgesStart int32, edgesEnd int32, size int32, minSize int32, maxSize int32, dir int32) int32 {
+	// The whole margin box under 10.4, so a law can ask the equality
+	// the same way `sz-outer` lets it ask 10.3.3's.
+	var ms int32 = SzInlineMm(avail, marginStart, marginEnd, edgesStart, edgesEnd, size, minSize, maxSize, dir, SzMarginStart())
+	var me int32 = SzInlineMm(avail, marginStart, marginEnd, edgesStart, edgesEnd, size, minSize, maxSize, dir, SzMarginEnd())
+	var sz int32 = SzInlineMm(avail, marginStart, marginEnd, edgesStart, edgesEnd, size, minSize, maxSize, dir, SzSize())
+	return lu.LuAdd(lu.LuAdd(ms, me), lu.LuAdd(lu.LuAdd(lu.LuClamp(edgesStart), lu.LuClamp(edgesEnd)), sz))
+}
+
 func probeValue(i int32) int32 {
 	// A sweep that includes `auto`, zero, a negative and two
 	// positives, so every rule fires somewhere in the fold.

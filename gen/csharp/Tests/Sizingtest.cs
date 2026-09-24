@@ -213,4 +213,83 @@ public static class Sizingtest {
             a += 1;
         }
     }
+    internal static int SizeMm(int avail, int ms, int me, int es, int ee, int sz, int mn, int mx, int dir) {
+        return Sizing.SzInlineMm(avail, ms, me, es, ee, sz, mn, mx, dir, Sizing.SzSize());
+    }
+    internal static int MStartMm(int avail, int ms, int me, int es, int ee, int sz, int mn, int mx, int dir) {
+        return Sizing.SzInlineMm(avail, ms, me, es, ee, sz, mn, mx, dir, Sizing.SzMarginStart());
+    }
+    internal static int MEndMm(int avail, int ms, int me, int es, int ee, int sz, int mn, int mx, int dir) {
+        return Sizing.SzInlineMm(avail, ms, me, es, ee, sz, mn, mx, dir, Sizing.SzMarginEnd());
+    }
+    [Xunit.Fact]
+    public static void TestNoMaxIsNotALength() {
+        nome.Port.AssertThat((Sizing.SzNoMax() < (0 - Lu.LuLimit())) || (Sizing.SzNoMax() > Lu.LuLimit()), "max-width: none is outside every length's range");
+        nome.Port.AssertEq(Sizing.SzIsAuto(Sizing.SzNoMax()), 1, "and it is the same not-a-length auto uses");
+    }
+    [Xunit.Fact]
+    public static void TestABoundThatDoesNotBiteChangesNothing() {
+        int auto = Sizing.SzAuto();
+        int none = Sizing.SzNoMax();
+        int ltr = Wm.WmLtr();
+        nome.Port.AssertEq(SizeMm(12800, 640, 320, 64, 128, 6400, 0, none, ltr), Size(12800, 640, 320, 64, 128, 6400, ltr), "a zero minimum and no maximum leave the size alone");
+        nome.Port.AssertEq(MStartMm(12800, auto, auto, 0, 0, 6400, 0, none, ltr), MStart(12800, auto, auto, 0, 0, 6400, ltr), "and the margins");
+        nome.Port.AssertEq(SizeMm(12800, 640, 320, 64, 128, 6400, 100, 25600, ltr), Size(12800, 640, 320, 64, 128, 6400, ltr), "a minimum below and a maximum above bite on neither side");
+    }
+    [Xunit.Fact]
+    public static void TestTheMaximumCapsTheSize() {
+        int ltr = Wm.WmLtr();
+        nome.Port.AssertEq(SizeMm(12800, 640, 320, 64, 128, 6400, 0, 3200, ltr), 3200, "a size above the maximum comes down to it");
+        nome.Port.AssertEq(SizeMm(12800, 640, 320, 64, 128, 1600, 0, 3200, ltr), 1600, "and one below it is left alone");
+        nome.Port.AssertEq(SizeMm(12800, 640, 320, 64, 128, Sizing.SzAuto(), 0, 3200, ltr), 3200, "an auto size that came out too wide is capped");
+    }
+    [Xunit.Fact]
+    public static void TestTheMaximumIsAReRunAndNotAClamp() {
+        int auto = Sizing.SzAuto();
+        int ltr = Wm.WmLtr();
+        nome.Port.AssertEq(SizeMm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr), 3200, "the width comes down to the maximum");
+        nome.Port.AssertEq(MStartMm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr), 4800, "and the box is CENTRED, which a clamp would not do");
+        nome.Port.AssertEq(MEndMm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr), 4800, "on both sides");
+        nome.Port.AssertThat(MStartMm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr) != 0, "NOT the zero margin a clamp would leave behind");
+    }
+    [Xunit.Fact]
+    public static void TestTheMinimumRaisesTheSize() {
+        int none = Sizing.SzNoMax();
+        int ltr = Wm.WmLtr();
+        nome.Port.AssertEq(SizeMm(12800, 640, 320, 64, 128, 1600, 3200, none, ltr), 3200, "a size below the minimum comes up to it");
+        nome.Port.AssertEq(SizeMm(12800, 640, 320, 64, 128, 6400, 3200, none, ltr), 6400, "and one above it is left alone");
+        nome.Port.AssertEq(Size(640, 6400, 6400, 64, 128, Sizing.SzAuto(), ltr), -12352, "an auto size can come out negative under 10.3.3 alone");
+        nome.Port.AssertEq(SizeMm(640, 6400, 6400, 64, 128, Sizing.SzAuto(), 0, none, ltr), 0, "and min-width's initial value of nought is what floors it");
+    }
+    [Xunit.Fact]
+    public static void TestTheMinimumWinsOverASmallerMaximum() {
+        int ltr = Wm.WmLtr();
+        nome.Port.AssertEq(SizeMm(12800, 640, 320, 64, 128, 6400, 5000, 3200, ltr), 5000, "a minimum above the maximum wins");
+        nome.Port.AssertThat(SizeMm(12800, 640, 320, 64, 128, 6400, 5000, 3200, ltr) != 3200, "NOT the maximum, which testing the tentative width would give");
+    }
+    [Xunit.Fact]
+    public static void TestTheEqualityHoldsUnderTheBounds() {
+        int a = 0;
+        while (a < ValueCount()) {
+            int c = 0;
+            while (c < ValueCount()) {
+                int mn = 0;
+                while (mn < 3) {
+                    int mx = 0;
+                    while (mx < 3) {
+                        int lo = mn * 3200;
+                        int hi = Sizing.SzNoMax();
+                        if (mx > 0) {
+                            hi = mx * 4800;
+                        }
+                        nome.Port.AssertEqAt(Sizing.SzOuterMm(12800, ValueAt(a), 320, 64, 128, ValueAt(c), lo, hi, Wm.WmLtr()), 12800, "the equality holds under the bounds", a, c, mn);
+                        mx += 1;
+                    }
+                    mn += 1;
+                }
+                c += 1;
+            }
+            a += 1;
+        }
+    }
 }

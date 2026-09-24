@@ -213,3 +213,82 @@ fn test_the_three_answers_are_one_resolution() {
         a += 1;
     }
 }
+pub(crate) fn size_mm(avail: i32, ms: i32, me: i32, es: i32, ee: i32, sz: i32, mn: i32, mx: i32, dir: i32) -> i32 {
+    return sz_inline_mm(avail, ms, me, es, ee, sz, mn, mx, dir, sz_size());
+}
+pub(crate) fn m_start_mm(avail: i32, ms: i32, me: i32, es: i32, ee: i32, sz: i32, mn: i32, mx: i32, dir: i32) -> i32 {
+    return sz_inline_mm(avail, ms, me, es, ee, sz, mn, mx, dir, sz_margin_start());
+}
+pub(crate) fn m_end_mm(avail: i32, ms: i32, me: i32, es: i32, ee: i32, sz: i32, mn: i32, mx: i32, dir: i32) -> i32 {
+    return sz_inline_mm(avail, ms, me, es, ee, sz, mn, mx, dir, sz_margin_end());
+}
+#[test]
+fn test_no_max_is_not_a_length() {
+    crate::port::assert_that((sz_no_max() < (0 - lu_limit())) || (sz_no_max() > lu_limit()), "max-width: none is outside every length's range");
+    crate::port::assert_eq(sz_is_auto(sz_no_max()), 1, "and it is the same not-a-length auto uses");
+}
+#[test]
+fn test_a_bound_that_does_not_bite_changes_nothing() {
+    let auto: i32 = sz_auto();
+    let none: i32 = sz_no_max();
+    let ltr: i32 = wm_ltr();
+    crate::port::assert_eq(size_mm(12800, 640, 320, 64, 128, 6400, 0, none, ltr), size(12800, 640, 320, 64, 128, 6400, ltr), "a zero minimum and no maximum leave the size alone");
+    crate::port::assert_eq(m_start_mm(12800, auto, auto, 0, 0, 6400, 0, none, ltr), m_start(12800, auto, auto, 0, 0, 6400, ltr), "and the margins");
+    crate::port::assert_eq(size_mm(12800, 640, 320, 64, 128, 6400, 100, 25600, ltr), size(12800, 640, 320, 64, 128, 6400, ltr), "a minimum below and a maximum above bite on neither side");
+}
+#[test]
+fn test_the_maximum_caps_the_size() {
+    let ltr: i32 = wm_ltr();
+    crate::port::assert_eq(size_mm(12800, 640, 320, 64, 128, 6400, 0, 3200, ltr), 3200, "a size above the maximum comes down to it");
+    crate::port::assert_eq(size_mm(12800, 640, 320, 64, 128, 1600, 0, 3200, ltr), 1600, "and one below it is left alone");
+    crate::port::assert_eq(size_mm(12800, 640, 320, 64, 128, sz_auto(), 0, 3200, ltr), 3200, "an auto size that came out too wide is capped");
+}
+#[test]
+fn test_the_maximum_is_a_re_run_and_not_a_clamp() {
+    let auto: i32 = sz_auto();
+    let ltr: i32 = wm_ltr();
+    crate::port::assert_eq(size_mm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr), 3200, "the width comes down to the maximum");
+    crate::port::assert_eq(m_start_mm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr), 4800, "and the box is CENTRED, which a clamp would not do");
+    crate::port::assert_eq(m_end_mm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr), 4800, "on both sides");
+    crate::port::assert_that(m_start_mm(12800, auto, auto, 0, 0, auto, 0, 3200, ltr) != 0, "NOT the zero margin a clamp would leave behind");
+}
+#[test]
+fn test_the_minimum_raises_the_size() {
+    let none: i32 = sz_no_max();
+    let ltr: i32 = wm_ltr();
+    crate::port::assert_eq(size_mm(12800, 640, 320, 64, 128, 1600, 3200, none, ltr), 3200, "a size below the minimum comes up to it");
+    crate::port::assert_eq(size_mm(12800, 640, 320, 64, 128, 6400, 3200, none, ltr), 6400, "and one above it is left alone");
+    crate::port::assert_eq(size(640, 6400, 6400, 64, 128, sz_auto(), ltr), -12352, "an auto size can come out negative under 10.3.3 alone");
+    crate::port::assert_eq(size_mm(640, 6400, 6400, 64, 128, sz_auto(), 0, none, ltr), 0, "and min-width's initial value of nought is what floors it");
+}
+#[test]
+fn test_the_minimum_wins_over_a_smaller_maximum() {
+    let ltr: i32 = wm_ltr();
+    crate::port::assert_eq(size_mm(12800, 640, 320, 64, 128, 6400, 5000, 3200, ltr), 5000, "a minimum above the maximum wins");
+    crate::port::assert_that(size_mm(12800, 640, 320, 64, 128, 6400, 5000, 3200, ltr) != 3200, "NOT the maximum, which testing the tentative width would give");
+}
+#[test]
+fn test_the_equality_holds_under_the_bounds() {
+    let mut a: i32 = 0;
+    while a < value_count() {
+        let mut c: i32 = 0;
+        while c < value_count() {
+            let mut mn: i32 = 0;
+            while mn < 3 {
+                let mut mx: i32 = 0;
+                while mx < 3 {
+                    let lo: i32 = mn * 3200;
+                    let mut hi: i32 = sz_no_max();
+                    if mx > 0 {
+                        hi = mx * 4800;
+                    }
+                    crate::port::assert_eq_at(sz_outer_mm(12800, value_at(a), 320, 64, 128, value_at(c), lo, hi, wm_ltr()), 12800, "the equality holds under the bounds", a, c, mn);
+                    mx += 1;
+                }
+                mn += 1;
+            }
+            c += 1;
+        }
+        a += 1;
+    }
+}
