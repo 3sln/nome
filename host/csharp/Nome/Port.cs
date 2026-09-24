@@ -256,6 +256,12 @@ public static class Port {
     // A string as an arena of CODE POINTS. The Go half's comment is the
     // argument. `EnumerateRunes` rather than indexing, because a C# `char` is
     // a UTF-16 unit and a code point past the BMP is two of them.
+    // A string as a `Blob` -- UTF-8 BYTES. The Go half's comment is the
+    // argument. `GetBytes` and not a cast, because a C# string is UTF-16.
+    public static byte[] TextBlob(string s) {
+        return System.Text.Encoding.UTF8.GetBytes(s);
+    }
+
     public static Cells TextCells(string s) {
         Cells c = NewCells();
         foreach (System.Text.Rune r in s.EnumerateRunes()) {

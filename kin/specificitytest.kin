@@ -1,0 +1,105 @@
+;; Specificity, as laws -- Selectors 4 §17 and Selectors 5 §8.
+;;
+;; WHY THESE ARE LAWS AND THE OTHER FOURTEEN ARE A CORPUS. §17 works a table
+;; of examples and `kin/scripts/specificity.py` extracts it, which is a
+;; CORPUS and runs in the row driver on three arms. What is here is what the
+;; table does NOT work: the rules about what an argument's count does at the
+;; boundary of a functional pseudo-class, and three keywords §17 predates.
+;; Neither has a table to read, so neither is a corpus row; both are
+;; sentences about the computation, which is what a law is.
+;;
+;; THEY WERE WRITTEN INLINE IN A GO HARNESS UNTIL NOW, and the reason was one
+;; missing capability rather than anything about the rules: `parse-selector`
+;; takes a `Blob` and kin had no way to make one from a string literal.
+;; `nome.test/text-blob` is that way, and it is two lines beside `text-cells`
+;; -- so twenty-two assertions that ran on ONE arm now run on three. D621.
+;;
+;; A LAW COMPARES AGAINST `spec-pack` AND NEVER AGAINST A MULTIPLIER. The
+;; answer is one integer with three fields in it, and a law that divided by
+;; 1048576 would be a law that had read the packing -- the same sentence the
+;; driver's half of this already makes about undoing it.
+(ns nome.specificitytest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.test :refer [deftest assert-eq text-blob new-cells]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.selectors :refer [parse-selector specificity spec-pack]]
+            [kin.lang :refer [defn return let if comment <]]))
+
+;; ONE SELECTOR COMPILED AND ASKED, or -1 when the grammar refuses it. The
+;; refusal is an ANSWER here and not an error: six of these laws are about
+;; shapes the grammar must not accept, and a law that could not tell a
+;; refusal from a specificity could not state them.
+(defn ^I32 spec-of [^Blob b]
+  (let [^:mut ^Cells t (new-cells)
+        ^:mut ^Cells prog (new-cells)]
+    (css-tokenize t b)
+    (if (< (parse-selector prog b t) 0)
+      (return -1))
+    (return (specificity prog 0))))
+
+(deftest test-an-arguments-count-does-not-leak-past-the-pseudo
+  (assert-eq (spec-of (text-blob ":is(table) > form")) (spec-pack 0 0 2)
+             "the argument's count must not leak past the pseudo")
+  (assert-eq (spec-of (text-blob ":is(table) form")) (spec-pack 0 0 2)
+             "a descendant combinator, the same")
+  (assert-eq (spec-of (text-blob ":is(a) > b > c > d")) (spec-pack 0 0 4)
+             "and it leaked once per compound to the right")
+  (assert-eq (spec-of (text-blob ":not(em) > strong")) (spec-pack 0 0 2)
+             ":not() the same")
+  (assert-eq (spec-of (text-blob ":has(em) > strong")) (spec-pack 0 0 2)
+             ":has() the same"))
+
+(deftest test-what-the-argument-contributes
+  (assert-eq (spec-of (text-blob ":where(em) > strong")) (spec-pack 0 0 1)
+             ":where() is replaced by zero wherever it sits")
+  (assert-eq (spec-of (text-blob ":is(#a) > form")) (spec-pack 1 0 1)
+             "the id in the argument still counts")
+  (assert-eq (spec-of (text-blob ":is(a .x, #b) > c")) (spec-pack 1 0 1)
+             "the most specific ARGUMENT, not the sum of them"))
+
+;; MUTATION TESTING ASKED FOR THESE THREE: making the `odd`/`even` branch
+;; refuse everything changed nothing anywhere, because WPT's corpus has no
+;; `:nth-child(even)` row and §17's only one carries an `of` clause nome
+;; defers. A branch nothing reaches both ways is a branch a fix can break in
+;; silence.
+(deftest test-odd-and-even-are-still-accepted
+  (assert-eq (spec-of (text-blob ":nth-child(odd)")) (spec-pack 0 1 0)
+             "`odd` is an An+B and is accepted")
+  (assert-eq (spec-of (text-blob ":nth-child(even)")) (spec-pack 0 1 0)
+             "and so is `even`")
+  (assert-eq (spec-of (text-blob ":nth-child(even) > p")) (spec-pack 0 1 1)
+             "and nothing after the argument leaks into it either"))
+
+;; `:heading` AND `:heading()` ARE BOTH A CLASS, which Selectors 5 §8 states
+;; for each of them separately -- so the levels the functional form lists add
+;; nothing, the way `::part()`'s names do not. `h1:heading(3)` is the spec's
+;; own example of the two halves being independent.
+(deftest test-heading-is-a-class-however-it-is-written
+  (assert-eq (spec-of (text-blob ":heading")) (spec-pack 0 1 0)
+             "the bare form is a class")
+  (assert-eq (spec-of (text-blob ":heading(1)")) (spec-pack 0 1 0)
+             "and so is the functional one")
+  (assert-eq (spec-of (text-blob ":heading(6, 7, 8, 9)")) (spec-pack 0 1 0)
+             "however many levels it lists")
+  (assert-eq (spec-of (text-blob "h1:heading(3)")) (spec-pack 0 1 1)
+             "a type and a class, and §8's example")
+  (assert-eq (spec-of (text-blob ":heading > p")) (spec-pack 0 1 1)
+             "and it is a class before a combinator too, which is D232's shape"))
+
+;; SHAPES THE GRAMMAR REFUSES, and this is the only place that can ask about
+;; them: WPT's corpus predates the pseudo-class and §17 does not work it.
+;; `<level>` is a number token whose type flag is INTEGER and the list is
+;; comma-separated, so each of these breaks one of those two clauses.
+(deftest test-the-shapes-the-grammar-refuses
+  (assert-eq (spec-of (text-blob ":heading()")) -1
+             "an empty argument list is not a `<level>+`")
+  (assert-eq (spec-of (text-blob ":heading(1.5)")) -1
+             "nor is a number that is not an integer")
+  (assert-eq (spec-of (text-blob ":heading(n)")) -1
+             "nor an ident")
+  (assert-eq (spec-of (text-blob ":heading(1,)")) -1
+             "a trailing comma has no level after it")
+  (assert-eq (spec-of (text-blob ":heading(1 2)")) -1
+             "and the list is comma-separated, not juxtaposed")
+  (assert-eq (spec-of (text-blob ":heading(,1)")) -1
+             "and a leading comma has none before it"))

@@ -184,6 +184,24 @@
                           :rust "(&mut crate::port::text_cells({0}))"
                           :csharp "nome.Port.TextCells({0})"}
                          {:tag nl/Cells})
+    ;; AND THE SAME STRING AS BYTES, which is the other thing a law may need
+    ;; and is not interchangeable with the one above. An arena of code points
+    ;; is what the TEXT layer compares against; a `Blob` is what anything
+    ;; reading a STYLESHEET takes, because a sheet arrives as bytes and its
+    ;; tokens are offsets into them. `parse-selector` is the caller this was
+    ;; added for: 22 of `specificity`'s rows were laws written inline in a Go
+    ;; harness because kin had no way to make a `Blob` from a literal, and
+    ;; this is that way.
+    ;;
+    ;; RUST SLICES A TEMPORARY where `text-cells` borrows one, because the
+    ;; `Blob` tag is `&[u8]` and this produces an owned `Vec`. The lifetime
+    ;; argument is `text-cells`' exactly: a temporary borrowed as an argument
+    ;; lives to the end of the statement, so this may be NESTED in a call and
+    ;; not bound to a `let`.
+    'text-blob (kl/call {:go "port.TextBlob({0})"
+                         :rust "(&crate::port::text_blob({0})[..])"
+                         :csharp "nome.Port.TextBlob({0})"}
+                        {:tag nl/Blob})
     ;; A SCRATCH ARENA, AND IT IS TEST-ONLY BY DESIGN RATHER THAN BY OMISSION.
     ;; `nome.port` has sixteen forms and no allocator: every arena the engine
     ;; touches comes FROM the host, which is SPEC §5's line about what kin may

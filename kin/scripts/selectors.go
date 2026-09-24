@@ -38,7 +38,7 @@ type doc struct {
 	// Every element carrying an `id`, taken once when the document was
 	// built. See `elementById`.
 	byId map[string]int32
-	root               int32
+	root int32
 	// THE SCOPING ROOT: the shadow root a rule came from, or -1 for a rule
 	// in the document. `:host` and `::slotted()` are the two selectors that
 	// mean different things depending on it.
@@ -358,70 +358,17 @@ func specificityPass(dir, filter, verbose string) (int, int) {
 	for _, r := range sc.Rows {
 		rows = append(rows, row{r.Selector, r.A, r.B, r.C, ""})
 	}
-	for _, r := range []row{
-		{":is(table) > form", 0, 0, 2,
-			"the argument's count must not leak past the pseudo"},
-		{":is(table) form", 0, 0, 2, "a descendant combinator, the same"},
-		{":is(a) > b > c > d", 0, 0, 4,
-			"and it leaked once per compound to the right"},
-		{":not(em) > strong", 0, 0, 2, ":not() the same"},
-		{":has(em) > strong", 0, 0, 2, ":has() the same"},
-		{":where(em) > strong", 0, 0, 1,
-			":where() is replaced by zero wherever it sits"},
-		{":is(#a) > form", 1, 0, 1, "the id in the argument still counts"},
-		{":is(a .x, #b) > c", 1, 0, 1,
-			"the most specific ARGUMENT, not the sum of them"},
-		// AND THAT `odd` AND `even` ARE STILL ACCEPTED. Mutation testing
-		// asked for these: making the `odd`/`even` branch refuse
-		// everything changed nothing anywhere -- WPT's corpus has no
-		// `:nth-child(even)` row, and §17's only one carries an `of`
-		// clause nome defers. A branch nothing reaches both ways is a
-		// branch a fix can break in silence.
-		{":nth-child(odd)", 0, 1, 0, "`odd` is an An+B and is accepted"},
-		{":nth-child(even)", 0, 1, 0, "and so is `even`"},
-		{":nth-child(even) > p", 0, 1, 1,
-			"and nothing after the argument leaks into it either"},
-		// `:heading` AND `:heading()` ARE BOTH A CLASS, which Selectors 5
-		// §8 states for each of them separately -- so the levels the
-		// functional form lists add nothing, the way `::part()`'s names
-		// do not. `h1:heading(3)` is the spec's own example of the two
-		// halves being independent.
-		{":heading", 0, 1, 0, "the bare form is a class"},
-		{":heading(1)", 0, 1, 0, "and so is the functional one"},
-		{":heading(6, 7, 8, 9)", 0, 1, 0, "however many levels it lists"},
-		{"h1:heading(3)", 0, 1, 1, "a type and a class, and §8's example"},
-		{":heading > p", 0, 1, 1,
-			"and it is a class before a combinator too, which is D232's shape"},
-	} {
-		rows = append(rows, r)
-	}
-	// SHAPES THE GRAMMAR REFUSES, which the specificity pass is the only
-	// place that can ask about `:heading()`: WPT's corpus predates the
-	// pseudo-class and §17 does not work it. `<level>` is a number token
-	// whose type flag is integer and the list is comma-separated, so each
-	// of these breaks one of those two clauses.
-	refuse := []string{
-		":heading()", ":heading(1.5)", ":heading(n)", ":heading(1,)",
-		":heading(1 2)", ":heading(,1)",
-	}
+	// SIXTEEN ROWS AND SIX REFUSALS LEFT HERE, and they are LAWS in
+	// `kin/specificitytest.kin` now -- on three arms instead of this one.
+	// They were written inline because `parse-selector` takes a `Blob` and
+	// kin had no way to make one from a string literal; `nome.test/text-blob`
+	// is that way and is two lines beside `text-cells`. D621.
+	//
+	// WHAT IS LEFT HERE IS THE CORPUS: §17's worked table, which
+	// `kin/scripts/specificity.py` extracts, plus the deferral list above.
+	// Those fourteen rows also run in the row driver on three arms, which
+	// makes this pass a Stage 5 candidate rather than a gate with a job.
 	pass, fail, held := 0, 0, 0
-	for _, sel := range refuse {
-		if filter != "" && !strings.Contains(sel, filter) {
-			continue
-		}
-		b := []byte(sel)
-		t := port.NewCells()
-		csstokens.CssTokenize(t, b)
-		if selectors.ParseSelector(port.NewCells(), b, t) < 0 {
-			pass++
-			continue
-		}
-		fail++
-		if verbose == "-v" {
-			fmt.Printf("    specificity: %q accepted, and the grammar refuses it\n",
-				sel)
-		}
-	}
 	for _, r := range rows {
 		if filter != "" && !strings.Contains(r.sel, filter) {
 			continue

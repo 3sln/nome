@@ -115,6 +115,20 @@ func AssertThat(t T, v bool, name string) int32 {
 // IT IS BESIDE THE ASSERTIONS AND NOT IN `port.go`, for the same reason they
 // are: nothing in the engine needs it. A `Cells` reaching a kin function comes
 // from the document, and a string literal is a thing only a test has.
+// TextBlob is a string as a `Blob` -- UTF-8 BYTES, which is the other thing a
+// law may need and the opposite of `TextCells`. The two exist side by side
+// because the engine holds both: an arena of code points is what the text
+// layer compares against, and a `Blob` is what anything reading a STYLESHEET
+// takes, because a sheet arrives as bytes and its tokens are offsets into
+// them. `parse-selector` is the caller this was added for.
+//
+// WHICH ONE A LAW WANTS IS DECIDED BY THE FUNCTION IT IS TESTING, and getting
+// it wrong is not a compile error in Go -- so the two names say which is
+// which rather than one name guessing.
+func TextBlob(s string) []byte {
+	return []byte(s)
+}
+
 func TextCells(s string) *Cells {
 	c := NewCells()
 	for _, r := range s {
