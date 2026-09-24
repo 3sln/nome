@@ -58,7 +58,7 @@
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; 9 properties are box shorthands, 29 are pairs, 20 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand 1 is a grammar-found repetition 2 are comma lists of pairs 4 are comma lists of `||` 1 is `flex`, whose omitted longhands take a default that is not their initial value, 1 is `grid-template`, three grammars in one, and 1 is `grid`, whose longhands are derived because mdn's list for it is a level out of date. mdn's own array
+;; 9 properties are box shorthands, 29 are pairs, 20 are `||`, 1 is a slash-box, 4 are a head with a slashed tail and 3 are grid-line slots, 1 is one value to every longhand 1 is a grammar-found repetition 2 are comma lists of pairs 5 are comma lists of `||` 1 is `flex`, whose omitted longhands take a default that is not their initial value, 1 is `grid-template`, three grammars in one, and 1 is `grid`, whose longhands are derived because mdn's list for it is a level out of date. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.
@@ -709,7 +709,7 @@
          0 0 -1 0 4174 6 3 1103 0 168 3 7 -1 0 4180 10
          1 1103 4 171 0 0 -1 0 4190 10 1 1107 4 171 0 0
          -1 0 4200 12 1 1111 4 171 0 0 -1 0 4212 4 2 1115
-         0 171 8 0 -1 0 4216 11 2 1115 0 179 6 3 2 2
+         0 171 8 10 2 1 4216 11 2 1115 0 179 6 3 2 2
          4227 16 0 1115 5 185 0 0 -1 0 4243 18 0 1120 1 185
          0 0 -1 0 4261 18 0 1121 7 185 0 0 -1 0 4279 17
          0 1128 1 185 0 0 -1 0 4296 18 0 1129 4 185 0 0
@@ -988,8 +988,8 @@
          143 142 154 155 177 179 174 175 180 194 199 208 193 191 258 185
          364 119 228 227 226 216 214 215 224 220 222 218 220 218 224 222
          228 227 226 460 362 99 253 241 240 244 243 248 247 262 261 260
-         273 272 267 271 266 265 270 269 277 276 275 288 289 292 291 286
-         290 293 287 284 283 285 281 282 280 312 311 310 313 309 321 320
+         273 272 267 271 266 265 270 269 277 276 275 288 291 293 292 290
+         286 287 289 284 283 285 281 282 280 312 311 310 313 309 321 320
          318 345 344 339 343 338 337 342 341 1 250 2 251 3 252 383
          382 377 381 376 375 380 379 395 394 389 393 388 387 392 391 410
          411 412 413 414 415 416 430 432 428 433 437 435 458 459 452 455

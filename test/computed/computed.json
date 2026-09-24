@@ -901,14 +901,14 @@
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
-     "css": "#c { mask: none no-repeat }",
+     "css": "#c { stroke: red }",
      "origin": "author",
      "ctx": 0
     }
    ],
    "on": "c",
    "want": {
-    "mask-repeat": "repeat"
+    "stroke-width": "1px"
    },
    "vw": 51200,
    "vh": 38400

@@ -4312,6 +4312,80 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "mask: no-clip is the clip operand and nothing else",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { mask: none border-box no-clip }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "mask-origin": "border-box",
+    "mask-clip": "no-clip"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "mask: the position and size ride one slash run",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { mask: none left top / 50% 60% }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "mask-position": "left top",
+    "mask-size": "50% 60%"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "mask: the repeat, the mode and the compositing operator",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { mask: none no-repeat luminance subtract }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "mask-repeat": "no-repeat",
+    "mask-mode": "luminance",
+    "mask-composite": "subtract"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "mask: a bare box is left alone, exactly as background's is",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { mask: none padding-box }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "mask-origin": "",
+    "mask-clip": "",
+    "mask-image": ""
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

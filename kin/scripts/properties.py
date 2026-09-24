@@ -604,7 +604,68 @@ def operand_of(op, left, owner):
     # implements -- stated here so the two cannot drift apart silently.
     if len(same) > 1 and owner not in GATED:
         return None
-    return same[0] if same else None
+    if same:
+        return same[0]
+    # 5. THE LONGHAND WHOSE OWN SYNTAX THIS OPERAND STRICTLY CONTAINS,
+    #    compared as SETS OF KEYWORDS rather than as strings.
+    #
+    #    `mask` IS THE ONE THAT NEEDS IT AND THE REASON IS THAT THE SPEC
+    #    DISAGREES WITH ITSELF. css-masking writes its layer with
+    #    `<geometry-box>` and writes `mask-origin` and `mask-clip` with
+    #    `<coord-box>` -- in the SAME DOCUMENT -- and the two types differ
+    #    by `margin-box`. D549's rule cannot settle it, because that rule
+    #    picks whichever SOURCE names the longhands and here both halves
+    #    come from one source; there is nothing to prefer.
+    #
+    #    SO THE MATCH IS BY CONTAINMENT AND THE DIFFERENCE IS KEPT. Every
+    #    value the longhand accepts, the layer accepts, so assigning the
+    #    operand to it can never be wrong about a value they agree on --
+    #    and `margin-box`, the one they do not, reaches expansion where
+    #    `fits` asks the LONGHAND's own grammar and refuses it. A missing
+    #    style, which is what this file does everywhere it cannot decide,
+    #    rather than a wrong one.
+    #
+    #    STRICT, AND UNIQUE, AND BOTH SIDES FULLY RESOLVED: a type that
+    #    reaches something this cannot turn into keywords answers None
+    #    rather than guessing, equality is rule 4's job and not this
+    #    one's, and two candidates mean the operand says nothing about
+    #    which.
+    wide = kw_closure(unwrap(op))
+    if wide:
+        inner = [k for k in left
+                 if (kw_closure(hashed(syntax_of(k)) or "") or set()) < wide]
+        if len(inner) == 1:
+            return inner[0]
+    return None
+
+
+def kw_closure(syn, depth=0):
+    """Every KEYWORD an alternation can be, types followed, or None.
+
+    None means "this reaches something that is not a keyword" -- a
+    `<length>`, a function, a juxtaposition -- and a caller comparing two
+    of these has to treat that as "cannot say" rather than as the empty
+    set, or every such type would contain every other.
+    """
+    if depth > 6:
+        return None
+    out = set()
+    for alt in top_split(unwrap(syn), "|"):
+        alt = unwrap(alt).strip()
+        if re.fullmatch(r"[a-z][-a-z0-9]*", alt):
+            out.add(alt)
+            continue
+        m = re.fullmatch(r"<([-a-zA-Z0-9]+)>", alt)
+        if not m:
+            return None
+        sub = SYNTAXES.get(m.group(1)) or WEBREF.get("<" + m.group(1) + ">")
+        if not sub:
+            return None
+        got = kw_closure(sub, depth + 1)
+        if got is None:
+            return None
+        out |= got
+    return out
 
 
 def unwrap(op):
