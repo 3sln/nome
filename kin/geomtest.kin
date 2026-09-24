@@ -1,0 +1,190 @@
+;; Logical size and offset onto physical, CSS Writing Modes 4 §6 -- as laws.
+;;
+;; THE LAWS ARE PROPERTIES AND ONE ANCHOR, deliberately. The conversion is one
+;; rule expressed over §6.4's table, and a corpus that re-derived the same rule
+;; would be the implementation restated -- it would catch a typo and nothing
+;; else. §6.4's table itself already has a corpus and a gate, in the row driver
+;; (D588). So what is asked here is:
+;;
+;;   * the ANCHOR: `horizontal-tb ltr` is the case CSS2.1 states in prose
+;;     everywhere, where x is the inline offset and y is the block offset.
+;;   * the ROUND TRIP: logical -> physical -> logical is the identity, in every
+;;     writing mode and direction. An off-by-one in either direction of the
+;;     `outer - offset - inner` form breaks it.
+;;   * the CORNERS: a box at logical zero sits at the physical corner that
+;;     `block-start` and `inline-start` name, and a box at the far logical
+;;     corner sits at the corner OPPOSITE it -- in all ten combinations.
+;;   * §6.1's sentence about which dimension is which.
+;;
+;; THE TABLES ARE DISPATCH FUNCTIONS, which is `struttest.kin`'s shape and
+;; `lu.kin`'s `probe-operand` before it: kin cannot allocate an array, so `for
+;; each of these five modes` is a function from an index. A failing row names
+;; its indices through `assert-eq-at` and the values are a line away here.
+;;
+;; THE DEGENERATE BOXES ARE ON PURPOSE: a box the size of its container, and a
+;; container with no room at all, and one at a negative offset.
+(ns nome.geomtest
+  (:require [nome.lang :refer [I32 i32]]
+            [nome.test :refer [deftest assert-eq assert-eq-at]]
+            [nome.geom :refer [gm-width gm-height gm-inline-size gm-block-size
+                               gm-x gm-y gm-inline-offset gm-block-offset]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-vertical-lr
+                             wm-sideways-rl wm-sideways-lr wm-ltr wm-rtl
+                             wm-vertical wm-physical px-right px-bottom
+                             lg-block-start lg-inline-start]]
+            [kin.lang :refer [defn return let set do - + == != for if]]))
+
+(defn ^I32 mode-count [] (return 5))
+
+(defn ^I32 mode-at [^I32 i]
+  (if (== i 0) (return (wm-horizontal-tb)))
+  (if (== i 1) (return (wm-vertical-rl)))
+  (if (== i 2) (return (wm-sideways-rl)))
+  (if (== i 3) (return (wm-vertical-lr)))
+  (return (wm-sideways-lr)))
+
+(defn ^I32 dir-at [^I32 i]
+  (if (== i 0) (return (wm-ltr)))
+  (return (wm-rtl)))
+
+;; Boxes as (inline, block, outer width, outer height, inner width, inner
+;; height), six fields each, read by `(box-at i f)`.
+(defn ^I32 box-count [] (return 5))
+
+(defn ^I32 box-at [^I32 i ^I32 f]
+  (if (== i 0)
+    (do (if (== f 0) (return 64))
+        (if (== f 1) (return 128))
+        (if (== f 2) (return 640))
+        (if (== f 3) (return 320))
+        (if (== f 4) (return 32))
+        (return 16)))
+  (if (== i 1)
+    (do (if (== f 0) (return 0))
+        (if (== f 1) (return 0))
+        (if (== f 2) (return 640))
+        (if (== f 3) (return 320))
+        (if (== f 4) (return 32))
+        (return 16)))
+  (if (== i 2)
+    (do (if (== f 0) (return 0))
+        (if (== f 1) (return 0))
+        (if (== f 2) (return 64))
+        (if (== f 3) (return 64))
+        (if (== f 4) (return 64))
+        (return 64)))
+  (if (== i 3)
+    (do (if (== f 0) (return 96))
+        (if (== f 1) (return 32))
+        (if (== f 2) (return 256))
+        (if (== f 3) (return 512))
+        (if (== f 4) (return 64))
+        (return 128)))
+  (do (if (== f 0) (return -64))
+      (if (== f 1) (return -32))
+      (if (== f 2) (return 640))
+      (if (== f 3) (return 320))
+      (if (== f 4) (return 32))
+      (return 16)))
+
+;; §6.1: WHICH DIMENSION IS WHICH. A logical size of 640 by 320 is 640 wide in
+;; a horizontal mode and 320 wide in a vertical one, and the inverse must be
+;; the inverse whatever the mode.
+(deftest test-which-dimension-is-which
+  (for [^I32 i (i32 0) (mode-count)]
+    (let [^I32 m (mode-at i)
+          ^:mut ^I32 want-w 640
+          ^:mut ^I32 want-h 320]
+      (if (== (wm-vertical m) 1)
+        (do (set want-w 320)
+            (set want-h 640)))
+      (assert-eq-at (gm-width 640 320 m) want-w
+                    "width of a logical size" i -1 -1)
+      (assert-eq-at (gm-height 640 320 m) want-h
+                    "height of a logical size" i -1 -1)
+      (assert-eq-at (gm-inline-size (gm-width 640 320 m)
+                                    (gm-height 640 320 m) m)
+                    640 "inline size round trips" i -1 -1)
+      (assert-eq-at (gm-block-size (gm-width 640 320 m)
+                                   (gm-height 640 320 m) m)
+                    320 "block size round trips" i -1 -1))))
+
+;; THE ANCHOR CSS2.1 STATES IN PROSE EVERYWHERE: in `horizontal-tb ltr`, x is
+;; the inline offset and y is the block offset, with nothing subtracted.
+(deftest test-the-anchor
+  (for [^I32 b (i32 0) (box-count)]
+    (let [^I32 inl (box-at b 0)
+          ^I32 blk (box-at b 1)
+          ^I32 ow (box-at b 2)
+          ^I32 oh (box-at b 3)
+          ^I32 iw (box-at b 4)
+          ^I32 ih (box-at b 5)]
+      (assert-eq-at (gm-x inl blk (wm-horizontal-tb) (wm-ltr) ow oh iw ih)
+                    inl "horizontal-tb ltr is x=inline" b -1 -1)
+      (assert-eq-at (gm-y inl blk (wm-horizontal-tb) (wm-ltr) ow oh iw ih)
+                    blk "horizontal-tb ltr is y=block" b -1 -1))))
+
+;; THE ROUND TRIP, EVERYWHERE. An off-by-one in either direction of the
+;; `outer - offset - inner` form breaks it, and nothing else in these laws
+;; would notice.
+(deftest test-the-round-trip
+  (for [^I32 i (i32 0) (mode-count)]
+    (for [^I32 d (i32 0) 2]
+      (for [^I32 b (i32 0) (box-count)]
+        (let [^I32 m (mode-at i)
+              ^I32 dd (dir-at d)
+              ^I32 inl (box-at b 0)
+              ^I32 blk (box-at b 1)
+              ^I32 ow (box-at b 2)
+              ^I32 oh (box-at b 3)
+              ^I32 iw (box-at b 4)
+              ^I32 ih (box-at b 5)
+              ^I32 x (gm-x inl blk m dd ow oh iw ih)
+              ^I32 y (gm-y inl blk m dd ow oh iw ih)]
+          (assert-eq-at (gm-inline-offset x y m dd ow oh iw ih) inl
+                        "the inline offset round trips" i d b)
+          (assert-eq-at (gm-block-offset x y m dd ow oh iw ih) blk
+                        "the block offset round trips" i d b))))))
+
+;; THE CORNERS. A box at logical (0,0) sits against the block-start and
+;; inline-start sides, so its physical position is whichever corner those two
+;; name. A box at the far logical corner sits at the corner OPPOSITE it -- and
+;; NOT at the bottom right, which is what a reader whose intuition is
+;; `horizontal-tb ltr` writes and which fails nine of these twenty rows.
+(deftest test-the-corners
+  (for [^I32 i (i32 0) (mode-count)]
+    (for [^I32 d (i32 0) 2]
+      (let [^I32 m (mode-at i)
+            ^I32 dd (dir-at d)
+            ^I32 ow 640
+            ^I32 oh 320
+            ^I32 iw 32
+            ^I32 ih 16
+            ^:mut ^I32 want-x0 0
+            ^:mut ^I32 want-y0 0]
+        (if (== (wm-physical (lg-block-start) m dd) (px-right))
+          (set want-x0 (- ow iw)))
+        (if (== (wm-physical (lg-inline-start) m dd) (px-right))
+          (set want-x0 (- ow iw)))
+        (if (== (wm-physical (lg-block-start) m dd) (px-bottom))
+          (set want-y0 (- oh ih)))
+        (if (== (wm-physical (lg-inline-start) m dd) (px-bottom))
+          (set want-y0 (- oh ih)))
+        (assert-eq-at (gm-x 0 0 m dd ow oh iw ih) want-x0
+                      "logical zero is the start corner, x" i d -1)
+        (assert-eq-at (gm-y 0 0 m dd ow oh iw ih) want-y0
+                      "logical zero is the start corner, y" i d -1)
+        ;; The far corner: the largest offset that still fits, which is the
+        ;; corner opposite logical zero.
+        (let [^I32 fi (- (gm-inline-size ow oh m) (gm-inline-size iw ih m))
+              ^I32 fb (- (gm-block-size ow oh m) (gm-block-size iw ih m))
+              ^:mut ^I32 far-x (- ow iw)
+              ^:mut ^I32 far-y (- oh ih)]
+          (if (!= want-x0 0) (set far-x 0))
+          (if (!= want-y0 0) (set far-y 0))
+          (assert-eq-at (gm-x fi fb m dd ow oh iw ih) far-x
+                        "the far logical corner is opposite logical zero, x"
+                        i d -1)
+          (assert-eq-at (gm-y fi fb m dd ow oh iw ih) far-y
+                        "the far logical corner is opposite logical zero, y"
+                        i d -1))))))
