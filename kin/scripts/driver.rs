@@ -683,6 +683,7 @@ fn rows(kind: &str) {
             "selectors" => selector_row(&mut out, &mut c),
             "selscoped" => scoped_row(&mut out, &mut c),
             "specificity" => spec_row(&mut out, &mut c),
+            "selexpand" => expand_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
@@ -1747,6 +1748,190 @@ fn scoped_row(out: &mut port::Cells, c: &mut port::Cells) {
             ids.push(id.clone());
         }
     }
+    port::cells_push(out, 1);
+    port::cells_push(out, ids.len() as i32);
+    for id in ids {
+        push_text(out, &id);
+    }
+}
+
+/// One row of `test/selectors/expand.json`: what the EXPANSION CONTEXT
+/// (SPEC §2.0.2) answers about the document. The Go half documents the case
+/// layout, why a root is NAMED, and why the id map is built before the detach.
+fn expand_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let kind = case_field(c, 1).unwrap_or_default();
+    let from_id = case_field(c, 2).unwrap_or_default();
+    let sel = case_field(c, 3).unwrap_or_default();
+    let detach_id = case_field(c, 4).unwrap_or_default();
+
+    let mut nodes = port::Cells::new();
+    let mut attrs = port::Cells::new();
+    let mut text = port::Cells::new();
+    let mut slotof = port::Cells::new();
+    let root = nome::tree::build(html.as_bytes(), &mut nodes, &mut attrs,
+                                 &mut text, &mut port::Cells::new(),
+                                 &mut port::Cells::new(),
+                                 &mut port::Cells::new(),
+                                 &mut port::Cells::new());
+    nome::slots::assign(&mut slotof, &mut nodes, &mut attrs, &mut text);
+
+    // Every element once, shadow roots included, gathered BEFORE the detach.
+    let mut all: Vec<i32> = Vec::new();
+    let mut stack: Vec<i32> = vec![root];
+    while let Some(n) = stack.pop() {
+        if nome::dom::node_at(&mut nodes, n, nome::dom::nf_kind())
+            == nome::dom::nk_element() {
+            all.push(n);
+        }
+        let mut kids: Vec<i32> = Vec::new();
+        let mut ch = nome::dom::first_child(&mut nodes, n);
+        while ch >= 0 {
+            kids.push(ch);
+            ch = nome::dom::node_at(&mut nodes, ch, nome::dom::nf_next());
+        }
+        for k in kids.into_iter().rev() {
+            stack.push(k);
+        }
+        let sh = nome::dom::node_at(&mut nodes, n, nome::dom::nf_shadow());
+        if sh >= 0 {
+            stack.push(sh);
+        }
+    }
+    let read_id = |nodes: &mut port::Cells, attrs: &mut port::Cells,
+                   text: &mut port::Cells, n: i32| -> String {
+        if n < 0 {
+            return String::new();
+        }
+        let mut a = nome::dom::node_at(nodes, n, nome::dom::nf_attrs());
+        while a >= 0 {
+            let na = nome::dom::attr_at(attrs, a, nome::dom::af_name());
+            let ns = nome::dom::attr_at(attrs, a, nome::dom::af_name_span());
+            let mut nm = String::new();
+            for i in na..na + ns {
+                if let Some(ch) = char::from_u32(port::cells_at(text, i) as u32) {
+                    nm.push(ch);
+                }
+            }
+            if nm == "id" {
+                let va = nome::dom::attr_at(attrs, a, nome::dom::af_value());
+                let vs = nome::dom::attr_at(attrs, a, nome::dom::af_value_span());
+                let mut id = String::new();
+                for i in va..va + vs {
+                    if let Some(ch) = char::from_u32(port::cells_at(text, i) as u32) {
+                        id.push(ch);
+                    }
+                }
+                return id;
+            }
+            a = nome::dom::attr_at(attrs, a, nome::dom::af_next());
+        }
+        String::new()
+    };
+    let mut by_id: Vec<(String, i32)> = Vec::new();
+    for n in all.iter() {
+        let id = read_id(&mut nodes, &mut attrs, &mut text, *n);
+        if !id.is_empty() && !by_id.iter().any(|(k, _)| k == &id) {
+            by_id.push((id, *n));
+        }
+    }
+    let find = |want: &str| -> i32 {
+        for (k, n) in by_id.iter() {
+            if k == want {
+                return *n;
+            }
+        }
+        -1
+    };
+    if !detach_id.is_empty() {
+        let n = find(&detach_id);
+        if n >= 0 {
+            nome::dom::detach(&mut nodes, n);
+        }
+    }
+    let el = find(&from_id);
+    if el < 0 {
+        port::cells_push(out, 0);
+        port::cells_push(out, 0);
+        return;
+    }
+    let mut doc_el = -1;
+    let mut k = nome::dom::first_child(&mut nodes, root);
+    while k >= 0 {
+        if nome::dom::node_at(&mut nodes, k, nome::dom::nf_kind())
+            == nome::dom::nk_element() {
+            doc_el = k;
+        }
+        k = nome::dom::node_at(&mut nodes, k, nome::dom::nf_next());
+    }
+    let mut reg = port::Cells::new();
+    let mut list = port::Cells::new();
+    let mut named: Option<Vec<String>> = None;
+    match kind.as_str() {
+        "children" => { nome::expand::children(&mut list, &mut nodes, el); }
+        "ancestors" => { nome::expand::ancestors(&mut list, &mut nodes, el); }
+        "root" => {
+            let n = nome::expand::root_of(&mut nodes, el);
+            let k = nome::dom::node_at(&mut nodes, n, nome::dom::nf_kind());
+            if k == nome::dom::nk_document() {
+                named = Some(vec!["document".to_string()]);
+            } else if k == nome::dom::nk_shadow() {
+                let host = nome::dom::node_at(&mut nodes, n, nome::dom::nf_parent());
+                let id = read_id(&mut nodes, &mut attrs, &mut text, host);
+                named = Some(vec![format!("shadow:{}", id)]);
+            } else {
+                let id = read_id(&mut nodes, &mut attrs, &mut text, n);
+                named = Some(if id.is_empty() { vec![] } else { vec![id] });
+            }
+        }
+        "live" => {
+            let ok = nome::expand::live(&mut nodes, el, root) == 1;
+            named = Some(if ok { vec![from_id.clone()] } else { vec![] });
+        }
+        "closest" | "query" => {
+            let sb = sel.as_bytes().to_vec();
+            let mut toks = port::Cells::new();
+            nome::csstokens::css_tokenize(&mut toks, &sb);
+            let mut prog = port::Cells::new();
+            if nome::selectors::parse_selector(&mut prog, &sb, &mut toks) < 0 {
+                port::cells_push(out, 0);
+                port::cells_push(out, 0);
+                return;
+            }
+            let mut bounds = port::Cells::new();
+            if kind == "closest" {
+                let n = nome::expand::closest(&mut nodes, &mut attrs, &mut text,
+                                              &sb, &mut toks, &mut prog,
+                                              &mut bounds, el, doc_el,
+                                              &mut slotof, &mut reg, -1);
+                let id = read_id(&mut nodes, &mut attrs, &mut text, n);
+                named = Some(if n < 0 || id.is_empty() { vec![] } else { vec![id] });
+            } else {
+                nome::expand::query(&mut list, &mut nodes, &mut attrs, &mut text,
+                                    &sb, &mut toks, &mut prog, &mut bounds, el,
+                                    doc_el, &mut slotof, &mut reg, -1);
+            }
+        }
+        _ => {
+            port::cells_push(out, 0);
+            port::cells_push(out, 0);
+            return;
+        }
+    }
+    let ids = match named {
+        Some(v) => v,
+        None => {
+            let mut v: Vec<String> = Vec::new();
+            for i in 0..port::cells_len(&mut list) {
+                let n = port::cells_at(&mut list, i);
+                let id = read_id(&mut nodes, &mut attrs, &mut text, n);
+                if !id.is_empty() {
+                    v.push(id);
+                }
+            }
+            v
+        }
+    };
     port::cells_push(out, 1);
     port::cells_push(out, ids.len() as i32);
     for id in ids {

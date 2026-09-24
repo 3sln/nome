@@ -41,6 +41,7 @@ import (
 	"nome/display"
 	"nome/docurl"
 	"nome/dom"
+	"nome/expand"
 	"nome/flat"
 	nomeapi "nome/nome"
 	"nome/port"
@@ -754,6 +755,8 @@ func rows(kind string) {
 			scopedRow(out, c)
 		case "specificity":
 			specRow(out, c)
+		case "selexpand":
+			expandRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -2011,4 +2014,178 @@ func scopedRow(out, c *port.Cells) {
 	for _, id := range ids {
 		pushText(out, id)
 	}
+}
+
+
+// expandRow answers one row of `test/selectors/expand.json`: what the
+// EXPANSION CONTEXT (SPEC §2.0.2) answers about the document.
+//
+// NO WEB CORPUS ASKS THESE, which is why the fixture is nome's own.
+// `ctx.children`, `ctx.ancestors`, `ctx.closest`, `ctx.query`, `ctx.root` and
+// `ctx.live` are what an expander is handed, and they are the FLAT tree's
+// questions -- a shadow root hangs off its host by a second edge (D80), so a
+// plain walk cannot reach it and these six are how an expander does.
+//
+// A ROOT IS OFTEN NOT AN ELEMENT, so it is NAMED rather than listed by id:
+// `document` for the document, `shadow:<host>` for a shadow root, and the id
+// otherwise. That naming is the corpus's notation and would normally be the
+// script's -- it is here because the DISTINCTION is `dom`'s (`nk-document`
+// against `nk-shadow` against an element), and a script deciding it would be
+// a script reading kin's enum. So the driver answers the name and the script
+// compares strings. D607.
+func expandRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	kind, _ := caseField(c, 1)
+	fromID, _ := caseField(c, 2)
+	sel, _ := caseField(c, 3)
+	detachID, _ := caseField(c, 4)
+
+	nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+	slotof := port.NewCells()
+	root := tree.Build([]byte(html), nodes, attrs, text, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells())
+	slots.Assign(slotof, nodes, attrs, text)
+
+	str := func(at, span int32) string {
+		if span <= 0 {
+			return ""
+		}
+		var b strings.Builder
+		for i := at; i < at+span; i++ {
+			b.WriteRune(rune(port.CellsAt(text, i)))
+		}
+		return b.String()
+	}
+	idOf := func(n int32) string {
+		if n < 0 {
+			return ""
+		}
+		for a := dom.NodeAt(nodes, n, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+			if str(dom.AttrAt(attrs, a, dom.AfName()),
+				dom.AttrAt(attrs, a, dom.AfNameSpan())) == "id" {
+				return str(dom.AttrAt(attrs, a, dom.AfValue()),
+					dom.AttrAt(attrs, a, dom.AfValueSpan()))
+			}
+		}
+		return ""
+	}
+	// THE ID MAP IS BUILT BEFORE THE DETACH, and that is what two of this
+	// fixture's rows are about: `root` of a DETACHED element is itself, and
+	// `live` of one is false -- both of which have to be ASKABLE, and a
+	// lookup that walked from the document root after the detach could not
+	// find the element to ask about. `kin/scripts/selectors.go` builds its
+	// map in `build()` for the same reason.
+	byID := map[string]int32{}
+	var index func(int32)
+	index = func(n int32) {
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+			if id := idOf(n); id != "" {
+				if _, seen := byID[id]; !seen {
+					byID[id] = n
+				}
+			}
+		}
+		if sh := dom.NodeAt(nodes, n, dom.NfShadow()); sh >= 0 {
+			index(sh)
+		}
+		for k := dom.FirstChild(nodes, n); k >= 0; k = dom.NodeAt(nodes, k, dom.NfNext()) {
+			index(k)
+		}
+	}
+	index(root)
+	find := func(want string) int32 {
+		if n, ok := byID[want]; ok {
+			return n
+		}
+		return -1
+	}
+	if detachID != "" {
+		if n := find(detachID); n >= 0 {
+			dom.Detach(nodes, n)
+		}
+	}
+	el := find(fromID)
+	if el < 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return
+	}
+	docEl := int32(-1)
+	for k := dom.FirstChild(nodes, root); k >= 0; k = dom.NodeAt(nodes, k, dom.NfNext()) {
+		if dom.NodeAt(nodes, k, dom.NfKind()) == dom.NkElement() {
+			docEl = k
+		}
+	}
+	reg := port.NewCells()
+	answer := func(ids []string) {
+		port.CellsPush(out, 1)
+		port.CellsPush(out, int32(len(ids)))
+		for _, id := range ids {
+			pushText(out, id)
+		}
+	}
+	list := port.NewCells()
+	switch kind {
+	case "children":
+		expand.Children(list, nodes, el)
+	case "ancestors":
+		expand.Ancestors(list, nodes, el)
+	case "root":
+		n := expand.RootOf(nodes, el)
+		switch dom.NodeAt(nodes, n, dom.NfKind()) {
+		case dom.NkDocument():
+			answer([]string{"document"})
+			return
+		case dom.NkShadow():
+			answer([]string{"shadow:" + idOf(dom.NodeAt(nodes, n, dom.NfParent()))})
+			return
+		}
+		if id := idOf(n); id != "" {
+			answer([]string{id})
+			return
+		}
+		answer(nil)
+		return
+	case "live":
+		if expand.Live(nodes, el, root) == 1 {
+			answer([]string{fromID})
+		} else {
+			answer(nil)
+		}
+		return
+	case "closest", "query":
+		sb := []byte(sel)
+		toks := port.NewCells()
+		csstokens.CssTokenize(toks, sb)
+		prog := port.NewCells()
+		if selectors.ParseSelector(prog, sb, toks) < 0 {
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+			return
+		}
+		bounds := port.NewCells()
+		if kind == "closest" {
+			n := expand.Closest(nodes, attrs, text, sb, toks, prog, bounds,
+				el, docEl, slotof, reg, -1)
+			if n < 0 {
+				answer(nil)
+			} else {
+				answer([]string{idOf(n)})
+			}
+			return
+		}
+		expand.Query(list, nodes, attrs, text, sb, toks, prog, bounds, el,
+			docEl, slotof, reg, -1)
+	default:
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return
+	}
+	var ids []string
+	for i := int32(0); i < int32(port.CellsLen(list)); i++ {
+		if id := idOf(port.CellsAt(list, i)); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	answer(ids)
 }

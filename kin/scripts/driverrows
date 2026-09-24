@@ -1174,8 +1174,50 @@
           (str/join "," [(:a r) (:b r) (:c r)])]
          :else [:pass nil nil])))})
 
+;; ------------------------------------------------ the expansion context
+;;
+;; `test/selectors/expand.json`: what the EXPANSION CONTEXT (SPEC §2.0.2)
+;; answers about the document. No web corpus asks these, which is why the
+;; fixture is nome's own -- `ctx.children`, `ctx.ancestors`, `ctx.closest`,
+;; `ctx.query`, `ctx.root` and `ctx.live` are what an expander is handed.
+;;
+;; A DIFFERENT QUESTION FROM `selscoped`, which is why it is a different kind:
+;; those rows match a SELECTOR against a document, and these ask six named
+;; questions of one element, four of which take no selector at all.
+;;
+;; A ROOT IS NAMED AND NOT LISTED, and the naming is the DRIVER's for once:
+;; `document`, `shadow:<host>` or the id, and which of the three it is comes
+;; from `dom`'s node kinds -- so a script deciding it would be a script
+;; reading kin's enum. The driver answers the name; this compares strings.
+
+(def selexpand
+  {:name "selexpand"
+   :gate true
+   :corpus
+   (fn []
+     (let [d (json/parse-string (slurp (str repo "/test/selectors/expand.json"))
+                                true)]
+       (vec (for [r (:rows d)]
+              {:html (:document d)
+               :detach (or (first (:detach d)) "")
+               :kind (:kind r) :from (:from r)
+               :sel (or (:selector r) "")
+               :want (vec (or (:expect r) []))}))))
+   :case (fn [r] [(bytes-of (:html r)) (bytes-of (:kind r)) (bytes-of (:from r))
+                  (bytes-of (:sel r)) (bytes-of (:detach r))])
+   :read (fn [cells] {:ok (nth cells 0) :ids (texts cells 1)})
+   :label (fn [r] (format "%s(%s) from #%s" (:kind r) (pr-str (:sel r)) (:from r)))
+   :score
+   (fn [r a]
+     (cond
+       (zero? (:ok a)) [:refused "refused" "answered"]
+       (not= (:want r) (vec (:ids a)))
+       [:wrong (str/join "," (:ids a)) (str/join "," (:want r))]
+       :else [:pass nil nil]))})
+
 (def kinds
   {"urls" urls
+   "selexpand" selexpand
    "selscoped" selscoped
    "specificity" specificity
    "selectors" selectors

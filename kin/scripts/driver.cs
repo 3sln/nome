@@ -870,6 +870,145 @@ static class Driver {
         foreach (var id in ids) PushText(outv, id);
     }
 
+    // One row of `test/selectors/expand.json`: what the EXPANSION CONTEXT
+    // (SPEC 2.0.2) answers about the document. `driver.go` documents the case
+    // layout, why a root is NAMED, and why the id map is built before the
+    // detach.
+    static void ExpandRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string kind = CaseField(c, 1);
+        string fromId = CaseField(c, 2);
+        string sel = CaseField(c, 3);
+        string detachId = CaseField(c, 4);
+
+        var nodes = nome.Port.NewCells();
+        var attrs = nome.Port.NewCells();
+        var text = nome.Port.NewCells();
+        var slotof = nome.Port.NewCells();
+        int root = nome.Tree.Build(Encoding.UTF8.GetBytes(html), nodes, attrs,
+            text, nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells());
+        nome.Slots.Assign(slotof, nodes, attrs, text);
+
+        System.Func<int, int, string> str = (at, span) => {
+            if (span <= 0) return "";
+            var b = new StringBuilder();
+            for (int i = at; i < at + span; i++) {
+                b.Append(char.ConvertFromUtf32(nome.Port.CellsAt(text, i)));
+            }
+            return b.ToString();
+        };
+        System.Func<int, string> idOf = (n) => {
+            if (n < 0) return "";
+            for (int a = nome.Dom.NodeAt(nodes, n, nome.Dom.NfAttrs()); a >= 0;
+                 a = nome.Dom.AttrAt(attrs, a, nome.Dom.AfNext())) {
+                if (str(nome.Dom.AttrAt(attrs, a, nome.Dom.AfName()),
+                        nome.Dom.AttrAt(attrs, a, nome.Dom.AfNameSpan())) == "id") {
+                    return str(nome.Dom.AttrAt(attrs, a, nome.Dom.AfValue()),
+                               nome.Dom.AttrAt(attrs, a, nome.Dom.AfValueSpan()));
+                }
+            }
+            return "";
+        };
+        var byId = new Dictionary<string, int>();
+        var stack = new List<int> { root };
+        while (stack.Count > 0) {
+            int n = stack[stack.Count - 1];
+            stack.RemoveAt(stack.Count - 1);
+            if (nome.Dom.NodeAt(nodes, n, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                string id = idOf(n);
+                if (id.Length > 0 && !byId.ContainsKey(id)) byId[id] = n;
+            }
+            var kids = new List<int>();
+            for (int ch = nome.Dom.FirstChild(nodes, n); ch >= 0;
+                 ch = nome.Dom.NodeAt(nodes, ch, nome.Dom.NfNext())) {
+                kids.Add(ch);
+            }
+            for (int i = kids.Count - 1; i >= 0; i--) stack.Add(kids[i]);
+            int sh = nome.Dom.NodeAt(nodes, n, nome.Dom.NfShadow());
+            if (sh >= 0) stack.Add(sh);
+        }
+        System.Func<string, int> find = (want) =>
+            byId.ContainsKey(want) ? byId[want] : -1;
+
+        if (detachId.Length > 0) {
+            int n = find(detachId);
+            if (n >= 0) nome.Dom.Detach(nodes, n);
+        }
+        int el = find(fromId);
+        if (el < 0) {
+            nome.Port.CellsPush(outv, 0);
+            nome.Port.CellsPush(outv, 0);
+            return;
+        }
+        int docEl = -1;
+        for (int k = nome.Dom.FirstChild(nodes, root); k >= 0;
+             k = nome.Dom.NodeAt(nodes, k, nome.Dom.NfNext())) {
+            if (nome.Dom.NodeAt(nodes, k, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                docEl = k;
+            }
+        }
+        var reg = nome.Port.NewCells();
+        var list = nome.Port.NewCells();
+        List<string> named = null;
+        if (kind == "children") {
+            nome.Expand.Children(list, nodes, el);
+        } else if (kind == "ancestors") {
+            nome.Expand.Ancestors(list, nodes, el);
+        } else if (kind == "root") {
+            int n = nome.Expand.RootOf(nodes, el);
+            int k = nome.Dom.NodeAt(nodes, n, nome.Dom.NfKind());
+            if (k == nome.Dom.NkDocument()) {
+                named = new List<string> { "document" };
+            } else if (k == nome.Dom.NkShadow()) {
+                named = new List<string> {
+                    "shadow:" + idOf(nome.Dom.NodeAt(nodes, n, nome.Dom.NfParent())) };
+            } else {
+                string id = idOf(n);
+                named = id.Length > 0 ? new List<string> { id } : new List<string>();
+            }
+        } else if (kind == "live") {
+            named = nome.Expand.Live(nodes, el, root) == 1
+                ? new List<string> { fromId } : new List<string>();
+        } else if (kind == "closest" || kind == "query") {
+            byte[] sb = Encoding.UTF8.GetBytes(sel);
+            var toks = nome.Port.NewCells();
+            nome.Csstokens.CssTokenize(toks, sb);
+            var prog = nome.Port.NewCells();
+            if (nome.Selectors.ParseSelector(prog, sb, toks) < 0) {
+                nome.Port.CellsPush(outv, 0);
+                nome.Port.CellsPush(outv, 0);
+                return;
+            }
+            var bounds = nome.Port.NewCells();
+            if (kind == "closest") {
+                int n = nome.Expand.Closest(nodes, attrs, text, sb, toks, prog,
+                                            bounds, el, docEl, slotof, reg, -1);
+                string id = idOf(n);
+                named = (n < 0 || id.Length == 0)
+                    ? new List<string>() : new List<string> { id };
+            } else {
+                nome.Expand.Query(list, nodes, attrs, text, sb, toks, prog,
+                                  bounds, el, docEl, slotof, reg, -1);
+            }
+        } else {
+            nome.Port.CellsPush(outv, 0);
+            nome.Port.CellsPush(outv, 0);
+            return;
+        }
+        var ids = named;
+        if (ids == null) {
+            ids = new List<string>();
+            for (int i = 0; i < nome.Port.CellsLen(list); i++) {
+                string id = idOf(nome.Port.CellsAt(list, i));
+                if (id.Length > 0) ids.Add(id);
+            }
+        }
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, ids.Count);
+        foreach (var id in ids) PushText(outv, id);
+    }
+
     static int Main(string[] argv) {
         string stage = "", kind = "";
         foreach (var a in argv) {
@@ -917,6 +1056,7 @@ static class Driver {
                 case "selectors": SelectorRow(outv, c2); break;
                 case "selscoped": ScopedRow(outv, c2); break;
                 case "specificity": SpecRow(outv, c2); break;
+                case "selexpand": ExpandRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }
