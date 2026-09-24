@@ -273,6 +273,61 @@ static class Driver {
         }
     }
 
+    // CSS Writing Modes 4's own spellings, as kin's codes. The host spells the
+    // name and kin owns the code -- D518, fourth instance.
+    static int WmTerm(string name) {
+        switch (name) {
+            case "block-size": return nome.Wm.LgBlockSize();
+            case "inline-size": return nome.Wm.LgInlineSize();
+            case "block-start": return nome.Wm.LgBlockStart();
+            case "block-end": return nome.Wm.LgBlockEnd();
+            case "inline-start": return nome.Wm.LgInlineStart();
+            case "inline-end": return nome.Wm.LgInlineEnd();
+            case "over": return nome.Wm.LgOver();
+            case "under": return nome.Wm.LgUnder();
+            case "line-left": return nome.Wm.LgLineLeft();
+            case "line-right": return nome.Wm.LgLineRight();
+        }
+        Die("unknown writing-mode term " + name);
+        return -1;
+    }
+
+    static int WmMode(string name) {
+        switch (name) {
+            case "horizontal-tb": return nome.Wm.WmHorizontalTb();
+            case "vertical-rl": return nome.Wm.WmVerticalRl();
+            case "sideways-rl": return nome.Wm.WmSidewaysRl();
+            case "vertical-lr": return nome.Wm.WmVerticalLr();
+            case "sideways-lr": return nome.Wm.WmSidewaysLr();
+        }
+        Die("unknown writing mode " + name);
+        return -1;
+    }
+
+    static int WmDir(string name) {
+        return name == "rtl" ? nome.Wm.WmRtl() : nome.Wm.WmLtr();
+    }
+
+    // One cell of CSS Writing Modes 4 6.4's table. `driver.go` documents the
+    // layout: the case is `term mode dir` and the answer is
+    // `code roundtrip vertical`, with `roundtrip` -1 for a `*-size` term.
+    static void WmRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string term = CaseField(c, 0);
+        string mode = CaseField(c, 1);
+        string dir = CaseField(c, 2);
+        int t = WmTerm(term), m = WmMode(mode), d = WmDir(dir);
+        int code = nome.Wm.WmPhysical(t, m, d);
+        nome.Port.CellsPush(outv, code);
+        if (t < nome.Wm.LgBlockStart()) {
+            nome.Port.CellsPush(outv, -1);
+        } else {
+            int lines = t >= nome.Wm.LgOver() ? 1 : 0;
+            int back = nome.Wm.WmLogical(code, m, d, lines);
+            nome.Port.CellsPush(outv, back == t ? 1 : 0);
+        }
+        nome.Port.CellsPush(outv, nome.Wm.WmVertical(m));
+    }
+
     static int Main(string[] argv) {
         string stage = "", kind = "";
         foreach (var a in argv) {
@@ -313,6 +368,7 @@ static class Driver {
                 case "normalize": NormalizeRow(outv, c2); break;
                 case "bidiclasses": BidiRow(outv, c2, false); break;
                 case "bidichars": BidiRow(outv, c2, true); break;
+                case "wm": WmRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }
             nome.Bundle.BnSection(sb, nome.Bundle.ScAnswer(), outv);

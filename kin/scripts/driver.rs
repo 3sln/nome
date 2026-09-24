@@ -529,6 +529,7 @@ fn rows(kind: &str) {
             "normalize" => normalize_row(&mut out, &mut c),
             "bidiclasses" => bidi_row(&mut out, &mut c, false),
             "bidichars" => bidi_row(&mut out, &mut c, true),
+            "wm" => wm_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
         nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(), &mut out);
@@ -803,4 +804,60 @@ fn bidi_row(out: &mut port::Cells, c: &mut port::Cells, chars: bool) {
         let k = port::cells_at(&mut order, i);
         port::cells_push(out, vis[k as usize]);
     }
+}
+
+/// CSS Writing Modes 4's own spellings, as kin's codes. The host spells the
+/// name and kin owns the code — D518, fourth instance.
+fn wm_term(name: &str) -> i32 {
+    use nome::wm as w;
+    match name {
+        "block-size" => w::lg_block_size(),
+        "inline-size" => w::lg_inline_size(),
+        "block-start" => w::lg_block_start(),
+        "block-end" => w::lg_block_end(),
+        "inline-start" => w::lg_inline_start(),
+        "inline-end" => w::lg_inline_end(),
+        "over" => w::lg_over(),
+        "under" => w::lg_under(),
+        "line-left" => w::lg_line_left(),
+        "line-right" => w::lg_line_right(),
+        _ => die(&format!("unknown writing-mode term {}", name)),
+    }
+}
+
+fn wm_mode(name: &str) -> i32 {
+    use nome::wm as w;
+    match name {
+        "horizontal-tb" => w::wm_horizontal_tb(),
+        "vertical-rl" => w::wm_vertical_rl(),
+        "sideways-rl" => w::wm_sideways_rl(),
+        "vertical-lr" => w::wm_vertical_lr(),
+        "sideways-lr" => w::wm_sideways_lr(),
+        _ => die(&format!("unknown writing mode {}", name)),
+    }
+}
+
+fn wm_dir(name: &str) -> i32 {
+    if name == "rtl" { nome::wm::wm_rtl() } else { nome::wm::wm_ltr() }
+}
+
+/// One cell of CSS Writing Modes 4 §6.4's table. The Go half documents the
+/// layout: the case is `term mode dir` and the answer is
+/// `code roundtrip vertical`, with `roundtrip` -1 for a `*-size` term.
+fn wm_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let term = case_field(c, 0).unwrap_or_default();
+    let mode = case_field(c, 1).unwrap_or_default();
+    let dir = case_field(c, 2).unwrap_or_default();
+    let (t, m, d) = (wm_term(&term), wm_mode(&mode), wm_dir(&dir));
+    let code = nome::wm::wm_physical(t, m, d);
+    port::cells_push(out, code);
+    if t < nome::wm::lg_block_start() {
+        port::cells_push(out, -1);
+    } else {
+        let lines = if t >= nome::wm::lg_over() { 1 } else { 0 };
+        let back = nome::wm::wm_logical(code, m, d, lines);
+        port::cells_push(out, if back == t { 1 } else { 0 });
+    }
+    let v = nome::wm::wm_vertical(m);
+    port::cells_push(out, v);
 }

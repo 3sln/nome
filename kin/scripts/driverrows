@@ -486,8 +486,69 @@
    :label (fn [r] (format "line %d" (:line r)))
    :score (fn [r a] (score-bidi (:para r) (:levels r) (:order r) a))})
 
+;; --------------------------------------------------------------------- wm
+;;
+;; CSS Writing Modes 4 §6.4's table, extracted from the VENDORED SPEC by
+;; `kin/scripts/wm.py` -- so the corpus and the generated table read the same
+;; cells through two different programs, which is the only way a generated
+;; table can be checked against anything but itself. A transcription checked
+;; against a transcription proves the transcriber consistent.
+;;
+;; TWO QUESTIONS PER ROW, and the second is the corpus's own. The forward map
+;; answers a physical side or dimension for an abstract term; the INVERSE
+;; answers which abstract term names a physical side, and a side's abstract
+;; name is whatever the forward map sent there -- so every row that names a
+;; side also asserts a round trip, with no second corpus needed. The driver
+;; answers whether it held, because the comparison is between two kin CODES
+;; and this script has neither.
+;;
+;; THE SPELLINGS ARE HERE. `sideName` and `dimName` are the two tables
+;; `kin/scripts/wm.go` carries, and which one a row reads is decided by the
+;; term's own suffix -- a `*-size` term names a DIMENSION and has no side to
+;; invert, which is why the driver answers -1 there.
+;;
+;; WHAT THIS DOES NOT MOVE is the rest of that gate: `wm-vertical` over the
+;; five modes, `wm-used-direction`'s forcing rules, and the keyword lookups.
+;; Those construct their inputs in code and are Stage 3's.
+
+(def wm-sides ["top" "right" "bottom" "left"])
+(def wm-dims ["width" "height"])
+
+(def wm
+  {:name "wm"
+   :gate true
+   :corpus (fn []
+             (let [rows (:rows (json/parse-string
+                                (slurp (str repo "/test/wm/mapping.json")) true))]
+               (when (< (count rows) 80)
+                 (println (format "  FAIL only %d cells; §6.4's table has more"
+                                  (count rows)))
+                 (System/exit 1))
+               (vec rows)))
+   :case (fn [r] [(bytes-of (:term r)) (bytes-of (:mode r)) (bytes-of (:dir r))])
+   :read (fn [cells] {:code (nth cells 0)
+                      :roundtrip (nth cells 1)
+                      :vertical (nth cells 2)})
+   :label (fn [r] (format "%s of %s %s" (:term r) (:mode r) (:dir r)))
+   :score
+   (fn [r a]
+     (let [size? (str/ends-with? (:term r) "size")
+           got (nth (if size? wm-dims wm-sides) (:code a))]
+       (cond
+         (not= got (:want r)) [:physical got (:want r)]
+         ;; A SIZE TERM HAS NO INVERSE and the driver says so with -1; a side
+         ;; term must round trip. Reading -1 as "did not hold" would fail
+         ;; every dimension row, and reading a 0 as "not asked" would pass a
+         ;; broken one -- which is why the absence is its own value.
+         (and (not size?) (not= 1 (:roundtrip a)))
+         [:inverse "a different term" (:term r)]
+         (not= (if (str/starts-with? (:mode r) "horizontal") 0 1) (:vertical a))
+         [:vertical (str (:vertical a)) (:mode r)]
+         :else [:pass nil nil])))})
+
 (def kinds
   {"urls" urls
+   "wm" wm
    "normalize" normalize
    "bidiclasses" bidiclasses
    "bidichars" bidichars

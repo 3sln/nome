@@ -47,6 +47,7 @@ import (
 	"nome/sheet"
 	"nome/srcset"
 	"nome/url"
+	"nome/wm"
 	"nome/words"
 )
 
@@ -567,6 +568,8 @@ func rows(kind string) {
 			bidiRow(out, c, false)
 		case "bidichars":
 			bidiRow(out, c, true)
+		case "wm":
+			wmRow(out, c)
 		default:
 			die("unknown --kind " + kind)
 		}
@@ -899,4 +902,105 @@ func bidiRow(out, c *port.Cells, chars bool) {
 	for i := int32(0); i < cnt; i++ {
 		port.CellsPush(out, vis[port.CellsAt(order, i)])
 	}
+}
+
+// wmTerm, wmMode and wmDir map CSS Writing Modes 4's own spellings onto kin's
+// codes. THE HOST SPELLS THE NAME AND KIN OWNS THE CODE -- D518, and the
+// fourth time it has settled this: the spec writes `block-start` and
+// `sideways-lr`, and those do not drift when an enum is reordered.
+func wmTerm(name string) int32 {
+	switch name {
+	case "block-size":
+		return wm.LgBlockSize()
+	case "inline-size":
+		return wm.LgInlineSize()
+	case "block-start":
+		return wm.LgBlockStart()
+	case "block-end":
+		return wm.LgBlockEnd()
+	case "inline-start":
+		return wm.LgInlineStart()
+	case "inline-end":
+		return wm.LgInlineEnd()
+	case "over":
+		return wm.LgOver()
+	case "under":
+		return wm.LgUnder()
+	case "line-left":
+		return wm.LgLineLeft()
+	case "line-right":
+		return wm.LgLineRight()
+	}
+	die("unknown writing-mode term " + name)
+	return -1
+}
+
+func wmMode(name string) int32 {
+	switch name {
+	case "horizontal-tb":
+		return wm.WmHorizontalTb()
+	case "vertical-rl":
+		return wm.WmVerticalRl()
+	case "sideways-rl":
+		return wm.WmSidewaysRl()
+	case "vertical-lr":
+		return wm.WmVerticalLr()
+	case "sideways-lr":
+		return wm.WmSidewaysLr()
+	}
+	die("unknown writing mode " + name)
+	return -1
+}
+
+func wmDir(name string) int32 {
+	if name == "rtl" {
+		return wm.WmRtl()
+	}
+	return wm.WmLtr()
+}
+
+// wmRow answers one cell of CSS Writing Modes 4 §6.4's table.
+//
+// THE CASE IS `term mode dir`, three text fields in the spec's own spelling;
+// the answer is
+//
+//	code roundtrip vertical
+//
+// where `code` is the physical side or dimension, `roundtrip` is 1 when the
+// INVERSE map sends that side back to the term it came from and -1 for a
+// `*-size` term (which names a dimension, so there is no side to invert), and
+// `vertical` is whether the mode is a vertical one.
+//
+// THE ROUND TRIP IS ANSWERED AND NOT COMPUTED BY THE SCRIPT, because the
+// comparison is between two kin CODES and the script has neither. What the
+// script has is the spec's spellings, which is what it compares `code`
+// through -- `sideName[code]` or `dimName[code]`, exactly the table
+// `kin/scripts/wm.go` carries.
+//
+// AND WHICH FAMILY THE INVERSE IS ASKED IN COMES FROM THE ENUM: the
+// flow-relative terms and the line-relative ones disagree -- in `vertical-lr`
+// the physical right side is both `block-end` and `over` -- so `wm-logical`
+// takes a `lines` flag, and whether a term is line-relative is `term >=
+// lg-over()`. That is kin's own ordering and belongs on this side of the wire.
+func wmRow(out, c *port.Cells) {
+	term, _ := caseField(c, 0)
+	mode, _ := caseField(c, 1)
+	dir, _ := caseField(c, 2)
+	t, m, d := wmTerm(term), wmMode(mode), wmDir(dir)
+	code := wm.WmPhysical(t, m, d)
+	port.CellsPush(out, code)
+	if t < wm.LgBlockStart() {
+		port.CellsPush(out, -1)
+	} else {
+		lines := int32(0)
+		if t >= wm.LgOver() {
+			lines = 1
+		}
+		if wm.WmLogical(code, m, d, lines) == t {
+			port.CellsPush(out, 1)
+		} else {
+			port.CellsPush(out, 0)
+		}
+	}
+	port.CellsPush(out, wm.WmVertical(m))
 }
