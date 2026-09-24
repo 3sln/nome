@@ -10,7 +10,7 @@ fn test_the_unit() {
     crate::port::assert_eq(lu_px(192), 3, "and back");
 }
 #[test]
-fn test_rounding_is_one_rule_for_the_whole_engine() {
+fn test_rounding() {
     crate::port::assert_eq(lu_px(32), 1, "half a pixel rounds away from zero");
     crate::port::assert_eq(lu_px(-32), -1, "and so does minus half");
     crate::port::assert_eq(lu_px(31), 0, "just under half rounds down");
@@ -24,10 +24,65 @@ fn test_rounding_is_one_rule_for_the_whole_engine() {
     crate::port::assert_eq(lu_ceil(64), 64, "ceil of a whole pixel is itself");
 }
 #[test]
-fn test_saturation_is_a_stated_divergence() {
+fn test_saturation() {
     let lim: i32 = lu_limit();
+    let neg: i32 = 0 - lim;
     crate::port::assert_eq(lu_add(lim, lim), lim, "addition saturates");
-    crate::port::assert_eq(lu_sub(0 - lim, lim), 0 - lim, "and the other way");
-    crate::port::assert_eq(lu_mul(lim, 2), lim, "multiplication saturates");
+    crate::port::assert_eq(lu_sub(neg, lim), neg, "and the other way");
+    crate::port::assert_eq(lu_sub(lim, lim), 0, "subtraction of the limit from itself is zero");
+    crate::port::assert_eq(lu_mul(lim, 3), lim, "multiplication saturates");
+    crate::port::assert_eq(lu_mul(lim, -3), neg, "and keeps the sign");
+    crate::port::assert_eq(lu_mul(neg, 3), neg, "and with a negative operand");
+    crate::port::assert_eq(lu_mul(neg, -3), lim, "and with two");
+    crate::port::assert_eq(lu_mul(lim, 0), 0, "times zero is zero and not the limit");
+    crate::port::assert_eq(lu_mul(lim, 1), lim, "times one is itself");
+    crate::port::assert_eq(lu_scale(lim, 1000, 1), lim, "a scale that would overflow saturates");
+    crate::port::assert_eq(lu_scale(lim, -1000, 1), neg, "and a negative one");
+    crate::port::assert_eq(lu_from_px(100000000), lim, "converting a huge pixel count saturates");
     crate::port::assert_eq(lu_add(1, 2), 3, "and ordinary arithmetic does not");
+}
+#[test]
+fn test_scaling() {
+    crate::port::assert_eq(lu_scale(64, 1, 2), 32, "half of a pixel");
+    crate::port::assert_eq(lu_scale(64, 1, 3), 21, "a third of a pixel rounds");
+    crate::port::assert_eq(lu_scale(64, 2, 3), 43, "and two thirds");
+    crate::port::assert_eq(lu_scale(64000, 50, 100), 32000, "a percentage of a big length is exact");
+    crate::port::assert_eq(lu_scale(64, 1500000, 1000000), 96, "a ratio at millionths");
+    crate::port::assert_eq(lu_scale(-64, 1, 2), -32, "scaling a negative length");
+    crate::port::assert_eq(lu_scale(64, -1, 2), -32, "a negative numerator");
+    crate::port::assert_eq(lu_scale(-64, -1, 2), 32, "two negatives");
+    crate::port::assert_eq(lu_scale(6144, 4800, 4800), 6144, "a centimetre does not overflow on the way");
+}
+#[test]
+fn test_dividing_by_nothing() {
+    crate::port::assert_eq(lu_div(64, 0), 0, "dividing by zero answers zero");
+    crate::port::assert_eq(lu_scale(64, 1, 0), 0, "scaling by a zero denominator answers zero");
+    crate::port::assert_eq(lu_div(64, 3), 21, "a length divided into three");
+    crate::port::assert_eq(lu_div(64, -3), -21, "and into a negative count");
+}
+#[test]
+fn test_the_small_ones() {
+    let lim: i32 = lu_limit();
+    crate::port::assert_eq(lu_min(-32, 32), -32, "min");
+    crate::port::assert_eq(lu_max(-32, 32), 32, "max");
+    crate::port::assert_eq(lu_abs(-32), 32, "abs");
+    crate::port::assert_eq(lu_abs(0), 0, "abs of zero");
+    crate::port::assert_eq(lu_neg(32), -32, "neg");
+    crate::port::assert_eq(lu_clamp(64), 64, "clamp lets a real length through");
+    crate::port::assert_eq(lu_clamp(lim + 1000), lim, "and stops an unreal one");
+}
+#[test]
+fn test_the_not_a_length() {
+    let lim: i32 = lu_limit();
+    let neg: i32 = 0 - lim;
+    let none: i32 = lu_none();
+    crate::port::assert_eq(none, neg - 1, "the not-a-length is one past the limit");
+    crate::port::assert_that((none < neg) || (none > lim), "it is outside the range every length is clamped into");
+    crate::port::assert_that((0 >= neg) && (0 <= lim), "zero is a length");
+    crate::port::assert_that((-1 >= neg) && (-1 <= lim), "minus one is a length");
+    crate::port::assert_that(neg != none, "minus the limit is a length, and is not the not-a-length");
+    crate::port::assert_that(lu_add(neg, neg) != none, "no arithmetic here can produce it: not the sum of two limits");
+    crate::port::assert_that(lu_sub(neg, lim) != none, "nor the difference");
+    crate::port::assert_eq(lu_clamp(none), neg, "a clamp of it is minus the limit, a real length -- which is");
+    crate::port::assert_that(lu_clamp(none) != none, "why nothing may clamp a not-a-length");
 }

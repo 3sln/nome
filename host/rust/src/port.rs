@@ -300,3 +300,12 @@ pub fn assert_true(v: i32, name: &str) -> i32 {
     }
     0
 }
+
+/// The `bool` half: `kin.lang`'s comparisons produce one, a kin predicate
+/// produces 0 or 1, and the two are different types in all three languages.
+pub fn assert_that(v: bool, name: &str) -> i32 {
+    if !v {
+        panic!("{}\n      does not hold", name);
+    }
+    0
+}

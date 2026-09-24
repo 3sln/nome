@@ -2,7 +2,7 @@
 ;; `docs/testing-architecture.md`, and the first gate to move.
 ;;
 ;; WHAT THIS REPLACES AND WHAT IT DOES NOT. `kin/scripts/lu.go` is 143 lines
-;; of Go asserting the same things in one language; every row of it is a kin
+;; of Go asserting the same 55 things in one language; every row of it is a kin
 ;; function fed literal integers and checked against literal integers, which
 ;; is what makes it a LAW rather than a corpus. There is no file to extract
 ;; and no oracle to consult: 1/64 of a CSS pixel in an i32 is nome's decision
@@ -11,21 +11,26 @@
 ;; THE BOUNDARIES ARE THE POINT. The middle of the range is where integer
 ;; arithmetic is uninteresting; the saturation, the rounding at a half and the
 ;; sign of a floor are where four languages could differ and SPEC 7 says they
-;; must not.
+;; must not -- and this file now asks all three of the ones that have a test
+;; framework here, where the Go harness asked one.
 (ns nome.lutest
   (:require [nome.lang :refer [I32]]
-            [nome.test :refer [deftest assert-eq]]
-            [nome.lu :refer [lu-one lu-limit lu-from-px lu-px lu-round lu-floor
-                             lu-ceil lu-add lu-sub lu-mul lu-div lu-scale
-                             lu-min lu-max lu-clamp lu-abs]]
-            [kin.lang :refer [let -]]))
+            [nome.test :refer [deftest assert-eq assert-that]]
+            [nome.lu :refer [lu-one lu-limit lu-none lu-from-px lu-px lu-round
+                             lu-floor lu-ceil lu-add lu-sub lu-mul lu-div
+                             lu-scale lu-min lu-max lu-clamp lu-abs lu-neg]]
+            [kin.lang :refer [let - + < > != >= <= or and]]))
 
 (deftest test-the-unit
   (assert-eq (lu-one) 64 "a pixel is 64 units")
   (assert-eq (lu-from-px 3) 192 "a whole number of pixels converts")
   (assert-eq (lu-px 192) 3 "and back"))
 
-(deftest test-rounding-is-one-rule-for-the-whole-engine
+;; ROUNDING IS ONE RULE FOR THE WHOLE ENGINE, which is why it is asserted at
+;; the half in both directions rather than once: `round-div` rounds away from
+;; zero, and a language that rounded toward it would agree on every positive
+;; length and differ on every negative one.
+(deftest test-rounding
   (assert-eq (lu-px 32) 1 "half a pixel rounds away from zero")
   (assert-eq (lu-px -32) -1 "and so does minus half")
   (assert-eq (lu-px 31) 0 "just under half rounds down")
@@ -38,9 +43,78 @@
   (assert-eq (lu-ceil -96) -64 "ceil of a negative")
   (assert-eq (lu-ceil 64) 64 "ceil of a whole pixel is itself"))
 
-(deftest test-saturation-is-a-stated-divergence
-  (let [^I32 lim (lu-limit)]
+;; SATURATION IS A STATED DIVERGENCE (SPEC 7): an i32 that has overflowed says
+;; nothing about which way it went, so every operation checks BEFORE it
+;; computes rather than after.
+(deftest test-saturation
+  (let [^I32 lim (lu-limit)
+        ^I32 neg (- 0 lim)]
     (assert-eq (lu-add lim lim) lim "addition saturates")
-    (assert-eq (lu-sub (- 0 lim) lim) (- 0 lim) "and the other way")
-    (assert-eq (lu-mul lim 2) lim "multiplication saturates")
+    (assert-eq (lu-sub neg lim) neg "and the other way")
+    (assert-eq (lu-sub lim lim) 0 "subtraction of the limit from itself is zero")
+    (assert-eq (lu-mul lim 3) lim "multiplication saturates")
+    (assert-eq (lu-mul lim -3) neg "and keeps the sign")
+    (assert-eq (lu-mul neg 3) neg "and with a negative operand")
+    (assert-eq (lu-mul neg -3) lim "and with two")
+    (assert-eq (lu-mul lim 0) 0 "times zero is zero and not the limit")
+    (assert-eq (lu-mul lim 1) lim "times one is itself")
+    (assert-eq (lu-scale lim 1000 1) lim "a scale that would overflow saturates")
+    (assert-eq (lu-scale lim -1000 1) neg "and a negative one")
+    (assert-eq (lu-from-px 100000000) lim "converting a huge pixel count saturates")
     (assert-eq (lu-add 1 2) 3 "and ordinary arithmetic does not")))
+
+;; SCALING IS EVERY PERCENTAGE IN THE ENGINE, and the centimetre is what the
+;; split in `lu-scale` is for: `2.54cm` is 96 pixels, 6144 units, and getting
+;; there by multiplying first is 6144 times 4800 -- not an i32.
+(deftest test-scaling
+  (assert-eq (lu-scale 64 1 2) 32 "half of a pixel")
+  (assert-eq (lu-scale 64 1 3) 21 "a third of a pixel rounds")
+  (assert-eq (lu-scale 64 2 3) 43 "and two thirds")
+  (assert-eq (lu-scale 64000 50 100) 32000 "a percentage of a big length is exact")
+  (assert-eq (lu-scale 64 1500000 1000000) 96 "a ratio at millionths")
+  (assert-eq (lu-scale -64 1 2) -32 "scaling a negative length")
+  (assert-eq (lu-scale 64 -1 2) -32 "a negative numerator")
+  (assert-eq (lu-scale -64 -1 2) 32 "two negatives")
+  (assert-eq (lu-scale 6144 4800 4800) 6144
+             "a centimetre does not overflow on the way"))
+
+(deftest test-dividing-by-nothing
+  (assert-eq (lu-div 64 0) 0 "dividing by zero answers zero")
+  (assert-eq (lu-scale 64 1 0) 0 "scaling by a zero denominator answers zero")
+  (assert-eq (lu-div 64 3) 21 "a length divided into three")
+  (assert-eq (lu-div 64 -3) -21 "and into a negative count"))
+
+(deftest test-the-small-ones
+  (let [^I32 lim (lu-limit)]
+    (assert-eq (lu-min -32 32) -32 "min")
+    (assert-eq (lu-max -32 32) 32 "max")
+    (assert-eq (lu-abs -32) 32 "abs")
+    (assert-eq (lu-abs 0) 0 "abs of zero")
+    (assert-eq (lu-neg 32) -32 "neg")
+    (assert-eq (lu-clamp 64) 64 "clamp lets a real length through")
+    (assert-eq (lu-clamp (+ lim 1000)) lim "and stops an unreal one")))
+
+;; THE NOT-A-LENGTH is one past the limit, and that is the whole of why it
+;; works: `lu-clamp` is total, so every length reaching layout is inside the
+;; limit and a value one further out is unreachable by any arithmetic here.
+;; What the laws have to say is that the values a caller might reach for
+;; INSTEAD are all real lengths -- 0 is an empty box, -1 is a box pulled up by
+;; a negative margin -- because that is the reason it is not one of them.
+(deftest test-the-not-a-length
+  (let [^I32 lim (lu-limit)
+        ^I32 neg (- 0 lim)
+        ^I32 none (lu-none)]
+    (assert-eq none (- neg 1) "the not-a-length is one past the limit")
+    (assert-that (or (< none neg) (> none lim))
+                 "it is outside the range every length is clamped into")
+    (assert-that (and (>= 0 neg) (<= 0 lim)) "zero is a length")
+    (assert-that (and (>= -1 neg) (<= -1 lim)) "minus one is a length")
+    (assert-that (!= neg none)
+                 "minus the limit is a length, and is not the not-a-length")
+    (assert-that (!= (lu-add neg neg) none)
+                 "no arithmetic here can produce it: not the sum of two limits")
+    (assert-that (!= (lu-sub neg lim) none) "nor the difference")
+    (assert-eq (lu-clamp none) neg
+               "a clamp of it is minus the limit, a real length -- which is")
+    (assert-that (!= (lu-clamp none) none)
+                 "why nothing may clamp a not-a-length")))

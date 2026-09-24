@@ -15,7 +15,7 @@ func TestTheUnit(t *testing.T) {
 	port.AssertEq(t, lu.LuPx(192), 3, "and back")
 }
 
-func TestRoundingIsOneRuleForTheWholeEngine(t *testing.T) {
+func TestRounding(t *testing.T) {
 	port.AssertEq(t, lu.LuPx(32), 1, "half a pixel rounds away from zero")
 	port.AssertEq(t, lu.LuPx(-32), -1, "and so does minus half")
 	port.AssertEq(t, lu.LuPx(31), 0, "just under half rounds down")
@@ -29,10 +29,65 @@ func TestRoundingIsOneRuleForTheWholeEngine(t *testing.T) {
 	port.AssertEq(t, lu.LuCeil(64), 64, "ceil of a whole pixel is itself")
 }
 
-func TestSaturationIsAStatedDivergence(t *testing.T) {
+func TestSaturation(t *testing.T) {
 	var lim int32 = lu.LuLimit()
+	var neg int32 = 0 - lim
 	port.AssertEq(t, lu.LuAdd(lim, lim), lim, "addition saturates")
-	port.AssertEq(t, lu.LuSub(0-lim, lim), 0-lim, "and the other way")
-	port.AssertEq(t, lu.LuMul(lim, 2), lim, "multiplication saturates")
+	port.AssertEq(t, lu.LuSub(neg, lim), neg, "and the other way")
+	port.AssertEq(t, lu.LuSub(lim, lim), 0, "subtraction of the limit from itself is zero")
+	port.AssertEq(t, lu.LuMul(lim, 3), lim, "multiplication saturates")
+	port.AssertEq(t, lu.LuMul(lim, -3), neg, "and keeps the sign")
+	port.AssertEq(t, lu.LuMul(neg, 3), neg, "and with a negative operand")
+	port.AssertEq(t, lu.LuMul(neg, -3), lim, "and with two")
+	port.AssertEq(t, lu.LuMul(lim, 0), 0, "times zero is zero and not the limit")
+	port.AssertEq(t, lu.LuMul(lim, 1), lim, "times one is itself")
+	port.AssertEq(t, lu.LuScale(lim, 1000, 1), lim, "a scale that would overflow saturates")
+	port.AssertEq(t, lu.LuScale(lim, -1000, 1), neg, "and a negative one")
+	port.AssertEq(t, lu.LuFromPx(100000000), lim, "converting a huge pixel count saturates")
 	port.AssertEq(t, lu.LuAdd(1, 2), 3, "and ordinary arithmetic does not")
+}
+
+func TestScaling(t *testing.T) {
+	port.AssertEq(t, lu.LuScale(64, 1, 2), 32, "half of a pixel")
+	port.AssertEq(t, lu.LuScale(64, 1, 3), 21, "a third of a pixel rounds")
+	port.AssertEq(t, lu.LuScale(64, 2, 3), 43, "and two thirds")
+	port.AssertEq(t, lu.LuScale(64000, 50, 100), 32000, "a percentage of a big length is exact")
+	port.AssertEq(t, lu.LuScale(64, 1500000, 1000000), 96, "a ratio at millionths")
+	port.AssertEq(t, lu.LuScale(-64, 1, 2), -32, "scaling a negative length")
+	port.AssertEq(t, lu.LuScale(64, -1, 2), -32, "a negative numerator")
+	port.AssertEq(t, lu.LuScale(-64, -1, 2), 32, "two negatives")
+	port.AssertEq(t, lu.LuScale(6144, 4800, 4800), 6144, "a centimetre does not overflow on the way")
+}
+
+func TestDividingByNothing(t *testing.T) {
+	port.AssertEq(t, lu.LuDiv(64, 0), 0, "dividing by zero answers zero")
+	port.AssertEq(t, lu.LuScale(64, 1, 0), 0, "scaling by a zero denominator answers zero")
+	port.AssertEq(t, lu.LuDiv(64, 3), 21, "a length divided into three")
+	port.AssertEq(t, lu.LuDiv(64, -3), -21, "and into a negative count")
+}
+
+func TestTheSmallOnes(t *testing.T) {
+	var lim int32 = lu.LuLimit()
+	port.AssertEq(t, lu.LuMin(-32, 32), -32, "min")
+	port.AssertEq(t, lu.LuMax(-32, 32), 32, "max")
+	port.AssertEq(t, lu.LuAbs(-32), 32, "abs")
+	port.AssertEq(t, lu.LuAbs(0), 0, "abs of zero")
+	port.AssertEq(t, lu.LuNeg(32), -32, "neg")
+	port.AssertEq(t, lu.LuClamp(64), 64, "clamp lets a real length through")
+	port.AssertEq(t, lu.LuClamp(lim+1000), lim, "and stops an unreal one")
+}
+
+func TestTheNotALength(t *testing.T) {
+	var lim int32 = lu.LuLimit()
+	var neg int32 = 0 - lim
+	var none int32 = lu.LuNone()
+	port.AssertEq(t, none, neg-1, "the not-a-length is one past the limit")
+	port.AssertThat(t, (none < neg) || (none > lim), "it is outside the range every length is clamped into")
+	port.AssertThat(t, (0 >= neg) && (0 <= lim), "zero is a length")
+	port.AssertThat(t, (-1 >= neg) && (-1 <= lim), "minus one is a length")
+	port.AssertThat(t, neg != none, "minus the limit is a length, and is not the not-a-length")
+	port.AssertThat(t, lu.LuAdd(neg, neg) != none, "no arithmetic here can produce it: not the sum of two limits")
+	port.AssertThat(t, lu.LuSub(neg, lim) != none, "nor the difference")
+	port.AssertEq(t, lu.LuClamp(none), neg, "a clamp of it is minus the limit, a real length -- which is")
+	port.AssertThat(t, lu.LuClamp(none) != none, "why nothing may clamp a not-a-length")
 }

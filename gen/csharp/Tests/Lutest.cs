@@ -12,7 +12,7 @@ public static class Lutest {
         nome.Port.AssertEq(Lu.LuPx(192), 3, "and back");
     }
     [Xunit.Fact]
-    public static void TestRoundingIsOneRuleForTheWholeEngine() {
+    public static void TestRounding() {
         nome.Port.AssertEq(Lu.LuPx(32), 1, "half a pixel rounds away from zero");
         nome.Port.AssertEq(Lu.LuPx(-32), -1, "and so does minus half");
         nome.Port.AssertEq(Lu.LuPx(31), 0, "just under half rounds down");
@@ -26,11 +26,66 @@ public static class Lutest {
         nome.Port.AssertEq(Lu.LuCeil(64), 64, "ceil of a whole pixel is itself");
     }
     [Xunit.Fact]
-    public static void TestSaturationIsAStatedDivergence() {
+    public static void TestSaturation() {
         int lim = Lu.LuLimit();
+        int neg = 0 - lim;
         nome.Port.AssertEq(Lu.LuAdd(lim, lim), lim, "addition saturates");
-        nome.Port.AssertEq(Lu.LuSub(0 - lim, lim), 0 - lim, "and the other way");
-        nome.Port.AssertEq(Lu.LuMul(lim, 2), lim, "multiplication saturates");
+        nome.Port.AssertEq(Lu.LuSub(neg, lim), neg, "and the other way");
+        nome.Port.AssertEq(Lu.LuSub(lim, lim), 0, "subtraction of the limit from itself is zero");
+        nome.Port.AssertEq(Lu.LuMul(lim, 3), lim, "multiplication saturates");
+        nome.Port.AssertEq(Lu.LuMul(lim, -3), neg, "and keeps the sign");
+        nome.Port.AssertEq(Lu.LuMul(neg, 3), neg, "and with a negative operand");
+        nome.Port.AssertEq(Lu.LuMul(neg, -3), lim, "and with two");
+        nome.Port.AssertEq(Lu.LuMul(lim, 0), 0, "times zero is zero and not the limit");
+        nome.Port.AssertEq(Lu.LuMul(lim, 1), lim, "times one is itself");
+        nome.Port.AssertEq(Lu.LuScale(lim, 1000, 1), lim, "a scale that would overflow saturates");
+        nome.Port.AssertEq(Lu.LuScale(lim, -1000, 1), neg, "and a negative one");
+        nome.Port.AssertEq(Lu.LuFromPx(100000000), lim, "converting a huge pixel count saturates");
         nome.Port.AssertEq(Lu.LuAdd(1, 2), 3, "and ordinary arithmetic does not");
+    }
+    [Xunit.Fact]
+    public static void TestScaling() {
+        nome.Port.AssertEq(Lu.LuScale(64, 1, 2), 32, "half of a pixel");
+        nome.Port.AssertEq(Lu.LuScale(64, 1, 3), 21, "a third of a pixel rounds");
+        nome.Port.AssertEq(Lu.LuScale(64, 2, 3), 43, "and two thirds");
+        nome.Port.AssertEq(Lu.LuScale(64000, 50, 100), 32000, "a percentage of a big length is exact");
+        nome.Port.AssertEq(Lu.LuScale(64, 1500000, 1000000), 96, "a ratio at millionths");
+        nome.Port.AssertEq(Lu.LuScale(-64, 1, 2), -32, "scaling a negative length");
+        nome.Port.AssertEq(Lu.LuScale(64, -1, 2), -32, "a negative numerator");
+        nome.Port.AssertEq(Lu.LuScale(-64, -1, 2), 32, "two negatives");
+        nome.Port.AssertEq(Lu.LuScale(6144, 4800, 4800), 6144, "a centimetre does not overflow on the way");
+    }
+    [Xunit.Fact]
+    public static void TestDividingByNothing() {
+        nome.Port.AssertEq(Lu.LuDiv(64, 0), 0, "dividing by zero answers zero");
+        nome.Port.AssertEq(Lu.LuScale(64, 1, 0), 0, "scaling by a zero denominator answers zero");
+        nome.Port.AssertEq(Lu.LuDiv(64, 3), 21, "a length divided into three");
+        nome.Port.AssertEq(Lu.LuDiv(64, -3), -21, "and into a negative count");
+    }
+    [Xunit.Fact]
+    public static void TestTheSmallOnes() {
+        int lim = Lu.LuLimit();
+        nome.Port.AssertEq(Lu.LuMin(-32, 32), -32, "min");
+        nome.Port.AssertEq(Lu.LuMax(-32, 32), 32, "max");
+        nome.Port.AssertEq(Lu.LuAbs(-32), 32, "abs");
+        nome.Port.AssertEq(Lu.LuAbs(0), 0, "abs of zero");
+        nome.Port.AssertEq(Lu.LuNeg(32), -32, "neg");
+        nome.Port.AssertEq(Lu.LuClamp(64), 64, "clamp lets a real length through");
+        nome.Port.AssertEq(Lu.LuClamp(lim + 1000), lim, "and stops an unreal one");
+    }
+    [Xunit.Fact]
+    public static void TestTheNotALength() {
+        int lim = Lu.LuLimit();
+        int neg = 0 - lim;
+        int none = Lu.LuNone();
+        nome.Port.AssertEq(none, neg - 1, "the not-a-length is one past the limit");
+        nome.Port.AssertThat((none < neg) || (none > lim), "it is outside the range every length is clamped into");
+        nome.Port.AssertThat((0 >= neg) && (0 <= lim), "zero is a length");
+        nome.Port.AssertThat((-1 >= neg) && (-1 <= lim), "minus one is a length");
+        nome.Port.AssertThat(neg != none, "minus the limit is a length, and is not the not-a-length");
+        nome.Port.AssertThat(Lu.LuAdd(neg, neg) != none, "no arithmetic here can produce it: not the sum of two limits");
+        nome.Port.AssertThat(Lu.LuSub(neg, lim) != none, "nor the difference");
+        nome.Port.AssertEq(Lu.LuClamp(none), neg, "a clamp of it is minus the limit, a real length -- which is");
+        nome.Port.AssertThat(Lu.LuClamp(none) != none, "why nothing may clamp a not-a-length");
     }
 }

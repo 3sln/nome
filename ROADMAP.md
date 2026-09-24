@@ -5189,10 +5189,27 @@ live with it.
       reference and no reason to grow one. Excluded by PATH rather than by
       name, because `gen/csharp/Nome/*.cs` is what every consumer already
       globs. D586.
-    - [ ] The other 28: `geom`, `adjoin`, `wm`, `strut`, `logical`, `mathfn`,
-      `cspace` and the rest. Each is the same shape — the Go harness's
-      `check(name, got, want)` rows become `assert-eq` rows — and each gains
-      two arms by moving.
+    - [x] **All 55 of `bb lu`'s rows**, not a sample: `kin/lutest.kin` has
+      exactly 55 assertions and `bb lu` reports 55 of 55. Seven `deftest`s,
+      three arms. `assert-that` was added for the nine rows that assert a
+      COMPARISON — `kin.lang`'s `<` produces a `Bool` and a kin predicate
+      produces 0 or 1, which are different types in all three languages, so
+      the vocabulary has an assertion for each rather than a cast every law
+      would have to write. D587.
+    - [ ] **The 28 others are NOT all `lu`'s shape**, which is the finding
+      from reading the second one. `lu` is flat literal rows and moves
+      mechanically. `geom` is PARAMETERISED: Go tables of five writing modes,
+      two directions and five boxes, looped over, with the expectation
+      DERIVED per row — and its assertion names are built by string
+      concatenation (`"round trip in "+m.name+" "+d.name`). kin has neither
+      arrays nor string concatenation, so such a law wants (a) a dispatch
+      function per table, which `lu.kin`'s own `probe-operand` already
+      demonstrates, and (b) an **`assert-eq-at`** carrying an integer index,
+      so a failing row names the law AND which row. Ten lines per port, to
+      be added with its first caller and not before.
+      - Flat, and expected to move mechanically: `wm`, `logical`, `mathfn`,
+        `cspace`, `strut`.
+      - Parameterised, and wanting `assert-eq-at` first: `geom`, `adjoin`.
     - [ ] **Retire `bb lu`** once its replacement has been green beside it
       for a while (Stage 5). Both run today and both say the same thing.
   - [ ] **Stage 4 — the document driver**, and only after

@@ -208,4 +208,13 @@ public static class Port {
         }
         return 0;
     }
+
+    // The `bool` half: `kin.lang`'s comparisons produce one, a kin predicate
+    // produces 0 or 1, and the two are different types in all three languages.
+    public static int AssertThat(bool v, string name) {
+        if (!v) {
+            throw new System.Exception(name + "\n      does not hold");
+        }
+        return 0;
+    }
 }

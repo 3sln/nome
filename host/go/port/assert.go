@@ -51,4 +51,15 @@ func AssertTrue(t T, v int32, name string) int32 {
 	return 0
 }
 
+// AssertThat fails the test unless `v` holds. This is the `Bool` half:
+// `kin.lang`'s comparisons produce one, and a kin predicate produces 0 or 1,
+// and the two are different types in all three languages -- so the vocabulary
+// has an assertion for each rather than a cast every law would have to write.
+func AssertThat(t T, v bool, name string) int32 {
+	if !v {
+		t.Errorf("%s\n      does not hold", name)
+	}
+	return 0
+}
+
 var _ = fmt.Sprintf

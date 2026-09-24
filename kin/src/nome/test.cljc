@@ -126,6 +126,17 @@
     'assert-true (kl/call {:go "port.AssertTrue(t, {0}, {1})"
                            :rust "crate::port::assert_true({0}, {1})"
                            :csharp "nome.Port.AssertTrue({0}, {1})"}
+                          {:tag nl/I32})
+    ;; A SECOND SHAPE, AND IT IS A DIFFERENT TYPE AND NOT A CONVENIENCE.
+    ;; `assert-true` asks about a kin PREDICATE, every one of which answers 0
+    ;; or 1 -- `bc-removed-by-x9`, `is-length`, `gr-break-between`. `(< a b)`
+    ;; is a `Bool`, which is what `kin.lang`'s comparisons produce, and passing
+    ;; one where an `I32` is expected compiles in none of the three. So the
+    ;; vocabulary has both rather than a cast at the boundary, because a cast
+    ;; at the boundary is a thing every law would have to write.
+    'assert-that (kl/call {:go "port.AssertThat(t, {0}, {1})"
+                           :rust "crate::port::assert_that({0}, {1})"
+                           :csharp "nome.Port.AssertThat({0}, {1})"}
                           {:tag nl/I32})}
    ;; A STRING LITERAL IS A `Str`, which is what lets a law carry its own
    ;; name. `kin/literal` already renders one -- `pr-str`, whose escapes are
