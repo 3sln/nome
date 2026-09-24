@@ -604,6 +604,7 @@ fn rows(kind: &str) {
             "bidichars" => bidi_row(&mut out, &mut c, true),
             "wm" => wm_row(&mut out, &mut c),
             "docurl" => docurl_row(&mut out, &mut c),
+            "treeconf" => tree_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
@@ -1009,4 +1010,311 @@ fn docurl_row(out: &mut port::Cells, c: &mut port::Cells) {
     port::cells_push(out, 1);
     port::cells_push(out, 1);
     push_text(out, &String::from_utf8_lossy(&b));
+}
+
+// ---------------------------------------------------------- the tree walk
+//
+// `test/treeconf` is a ROW corpus by D599's test, and the Go half documents
+// the record layout and why the classes are this stage's contract rather than
+// `dom`'s enum. This is the same walk with Rust's spelling.
+
+struct TWalk {
+    nodes: port::Cells,
+    attrs: port::Cells,
+    text: port::Cells,
+    slotof: port::Cells,
+    out: port::Cells,
+    n: i32,
+}
+
+impl TWalk {
+    fn field(&mut self, n: i32, f: i32) -> i32 {
+        nome::dom::node_at(&mut self.nodes, n, f)
+    }
+
+    fn str(&mut self, at: i32, span: i32) -> String {
+        if span <= 0 {
+            return String::new();
+        }
+        let mut s = String::new();
+        for i in at..at + span {
+            let c = port::cells_at(&mut self.text, i) as u32;
+            s.push(char::from_u32(c).unwrap_or('\u{FFFD}'));
+        }
+        s
+    }
+
+    fn marker(&mut self, depth: i32) {
+        port::cells_push(&mut self.out, depth);
+        port::cells_push(&mut self.out, 7);
+        for _ in 0..4 {
+            port::cells_push(&mut self.out, 0);
+        }
+        for _ in 0..4 {
+            push_text(&mut self.out, "");
+        }
+        port::cells_push(&mut self.out, -1);
+        port::cells_push(&mut self.out, -1);
+        self.n += 1;
+    }
+
+    fn selfr(&mut self, n: i32, depth: i32) {
+        let kind = self.field(n, nome::dom::nf_kind());
+        if kind == nome::dom::nk_document() {
+            return;
+        }
+        let cls = tree_class(kind);
+        if cls < 0 {
+            return;
+        }
+        let mut as_: Vec<(i32, String, String)> = Vec::new();
+        if cls == 0 {
+            let mut a = self.field(n, nome::dom::nf_attrs());
+            while a >= 0 {
+                let ans = tree_attr_ns(nome::dom::attr_at(&mut self.attrs, a,
+                                                          nome::dom::af_ns()));
+                let na = nome::dom::attr_at(&mut self.attrs, a, nome::dom::af_name());
+                let ns = nome::dom::attr_at(&mut self.attrs, a, nome::dom::af_name_span());
+                let va = nome::dom::attr_at(&mut self.attrs, a, nome::dom::af_value());
+                let vs = nome::dom::attr_at(&mut self.attrs, a, nome::dom::af_value_span());
+                let nm = self.str(na, ns);
+                let vv = self.str(va, vs);
+                as_.push((ans, nm, vv));
+                a = nome::dom::attr_at(&mut self.attrs, a, nome::dom::af_next());
+            }
+        }
+        let mut mode = 0;
+        let mut flags = 0;
+        if cls == 6 {
+            if self.field(n, nome::dom::nf_shadow_mode()) == nome::dom::sr_closed() {
+                mode = 1;
+            }
+            let raw = self.field(n, nome::dom::nf_shadow_flags());
+            let bits = [nome::dom::sr_delegates_focus(), nome::dom::sr_serializable(),
+                        nome::dom::sr_clonable(), nome::dom::sr_manual_slots(),
+                        nome::dom::sr_scoped_registry()];
+            for (i, bit) in bits.iter().enumerate() {
+                if raw & bit != 0 {
+                    flags |= 1 << i;
+                }
+            }
+        }
+        let ns_code = tree_ns(self.field(n, nome::dom::nf_ns()));
+        let start = self.field(n, nome::dom::nf_start());
+        let span = self.field(n, nome::dom::nf_span());
+        let name = self.str(start, span);
+        // THE DOCTYPE AND PI FIELDS ARE READ ONLY WHERE THEY EXIST — the Go
+        // half's comment is the argument.
+        let mut pub_s = String::new();
+        let mut sys_s = String::new();
+        let mut data = String::new();
+        let mut pub_span = -1;
+        let mut sys_span = -1;
+        if cls == 3 {
+            pub_span = self.field(n, nome::dom::nf_public_span());
+            sys_span = self.field(n, nome::dom::nf_system_span());
+            let pa = self.field(n, nome::dom::nf_public());
+            let sa = self.field(n, nome::dom::nf_system());
+            pub_s = self.str(pa, pub_span);
+            sys_s = self.str(sa, sys_span);
+        }
+        if cls == 4 {
+            let da = self.field(n, nome::dom::nf_data());
+            let ds = self.field(n, nome::dom::nf_data_span());
+            data = self.str(da, ds);
+        }
+        port::cells_push(&mut self.out, depth);
+        port::cells_push(&mut self.out, cls);
+        port::cells_push(&mut self.out, ns_code);
+        port::cells_push(&mut self.out, as_.len() as i32);
+        port::cells_push(&mut self.out, mode);
+        port::cells_push(&mut self.out, flags);
+        push_text(&mut self.out, &name);
+        push_text(&mut self.out, &pub_s);
+        push_text(&mut self.out, &sys_s);
+        push_text(&mut self.out, &data);
+        port::cells_push(&mut self.out, pub_span);
+        port::cells_push(&mut self.out, sys_span);
+        for (ans, nm, vv) in as_ {
+            port::cells_push(&mut self.out, ans);
+            push_text(&mut self.out, &nm);
+            push_text(&mut self.out, &vv);
+        }
+        self.n += 1;
+    }
+
+    fn assigned_to(&mut self, slot: i32) -> Vec<i32> {
+        let mut out: Vec<i32> = Vec::new();
+        if nome::slots::slot_of(&mut self.slotof, slot) != -1 {
+            return out;
+        }
+        let mut root = slot;
+        while root >= 0 && self.field(root, nome::dom::nf_kind()) != nome::dom::nk_shadow() {
+            root = self.field(root, nome::dom::nf_parent());
+        }
+        if root < 0 {
+            return out;
+        }
+        let host = self.field(root, nome::dom::nf_parent());
+        if host < 0 {
+            return out;
+        }
+        let mut c = nome::dom::first_child(&mut self.nodes, host);
+        while c >= 0 {
+            if nome::slots::slot_of(&mut self.slotof, c) == slot {
+                out.push(c);
+            }
+            c = self.field(c, nome::dom::nf_next());
+        }
+        out
+    }
+
+    fn walk(&mut self, n: i32, depth: i32) {
+        self.selfr(n, depth);
+        if self.field(n, nome::dom::nf_kind()) == nome::dom::nk_element() {
+            let kids = self.assigned_to(n);
+            if !kids.is_empty() {
+                self.marker(depth + 1);
+                for k in kids {
+                    self.walk(k, depth + 2);
+                }
+            }
+        }
+        let mut next = depth;
+        if self.field(n, nome::dom::nf_kind()) != nome::dom::nk_document() {
+            next += 1;
+        }
+        let sh = self.field(n, nome::dom::nf_shadow());
+        if sh >= 0 {
+            self.walk(sh, next);
+        }
+        let mut c = nome::dom::first_child(&mut self.nodes, n);
+        while c >= 0 {
+            self.walk(c, next);
+            c = self.field(c, nome::dom::nf_next());
+        }
+    }
+
+    fn flat_walk(&mut self, n: i32, depth: i32) {
+        let mut depth = depth;
+        if self.field(n, nome::dom::nf_kind()) != nome::dom::nk_document() {
+            self.selfr(n, depth);
+            depth += 1;
+        }
+        let mut kids = port::Cells::new();
+        let mut stack = port::Cells::new();
+        let got = nome::flat::flat_children(&mut kids, &mut stack,
+                                            &mut self.nodes, &mut self.slotof, n);
+        for i in 0..got {
+            let k = port::cells_at(&mut kids, i);
+            self.flat_walk(k, depth);
+        }
+    }
+}
+
+fn tree_ns(ns: i32) -> i32 {
+    if ns == nome::dom::ns_mathml() { 1 }
+    else if ns == nome::dom::ns_svg() { 2 }
+    else { 0 }
+}
+
+fn tree_attr_ns(ns: i32) -> i32 {
+    if ns == nome::dom::an_xlink() { 1 }
+    else if ns == nome::dom::an_xml() { 2 }
+    else if ns == nome::dom::an_xmlns() { 3 }
+    else { 0 }
+}
+
+fn tree_class(kind: i32) -> i32 {
+    if kind == nome::dom::nk_element() { 0 }
+    else if kind == nome::dom::nk_text() { 1 }
+    else if kind == nome::dom::nk_comment() { 2 }
+    else if kind == nome::dom::nk_doctype() { 3 }
+    else if kind == nome::dom::nk_pi() { 4 }
+    else if kind == nome::dom::nk_fragment() { 5 }
+    else if kind == nome::dom::nk_shadow() { 6 }
+    else { -1 }
+}
+
+fn tree_context(spec: &str) -> (i32, i32) {
+    let mut space = nome::dom::ns_html();
+    let mut name = spec;
+    if let Some(i) = spec.find(' ') {
+        let (a, b) = spec.split_at(i);
+        name = &b[1..];
+        if a == "svg" { space = nome::dom::ns_svg(); }
+        else if a == "math" { space = nome::dom::ns_mathml(); }
+    }
+    let nb = name.as_bytes();
+    (nome::tags::tag_id_blob(nb, 0, nb.len() as i32), space)
+}
+
+fn tree_mode(tag: i32, space: i32) -> i32 {
+    use nome::tags as t;
+    if space != nome::dom::ns_html() {
+        return 0;
+    }
+    if tag == t::tag_title() || tag == t::tag_textarea() { return 1; }
+    if tag == t::tag_style() || tag == t::tag_xmp() || tag == t::tag_iframe()
+        || tag == t::tag_noembed() || tag == t::tag_noframes() { return 2; }
+    if tag == t::tag_script() { return 3; }
+    if tag == t::tag_plaintext() { return 4; }
+    0
+}
+
+fn tree_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let ctx = case_field(c, 1).unwrap_or_default();
+    let mut w = TWalk {
+        nodes: port::Cells::new(), attrs: port::Cells::new(),
+        text: port::Cells::new(), slotof: port::Cells::new(),
+        out: port::Cells::new(), n: 0,
+    };
+    let b = html.as_bytes();
+    let mut stack = port::Cells::new();
+    let mut st = port::Cells::new();
+    let mut afe = port::Cells::new();
+    let mut toks = port::Cells::new();
+    let root = if ctx.is_empty() {
+        nome::tree::build(b, &mut w.nodes, &mut w.attrs, &mut w.text,
+                          &mut stack, &mut st, &mut afe, &mut toks)
+    } else {
+        let (tag, space) = tree_context(&ctx);
+        nome::tree::build_fragment(b, &mut w.nodes, &mut w.attrs, &mut w.text,
+                                   &mut stack, &mut st, &mut afe, &mut toks,
+                                   tag, space, tree_mode(tag, space), 0)
+    };
+    let TWalk { nodes, attrs, text, slotof, .. } = &mut w;
+    nome::slots::assign(slotof, nodes, attrs, text);
+
+    w.out = port::Cells::new();
+    w.n = 0;
+    if ctx.is_empty() {
+        w.walk(root, 0);
+    } else {
+        let mut k = nome::dom::first_child(&mut w.nodes, root);
+        while k >= 0 {
+            w.walk(k, 0);
+            k = w.field(k, nome::dom::nf_next());
+        }
+    }
+    let ntree = w.n;
+    let body = std::mem::replace(&mut w.out, port::Cells::new());
+    w.n = 0;
+    w.flat_walk(root, 0);
+    let nflat = w.n;
+    let flat_body = std::mem::replace(&mut w.out, port::Cells::new());
+
+    let mut body = body;
+    let mut flat_body = flat_body;
+    port::cells_push(out, ntree);
+    for i in 0..port::cells_len(&mut body) {
+        let v = port::cells_at(&mut body, i);
+        port::cells_push(out, v);
+    }
+    port::cells_push(out, nflat);
+    for i in 0..port::cells_len(&mut flat_body) {
+        let v = port::cells_at(&mut flat_body, i);
+        port::cells_push(out, v);
+    }
 }

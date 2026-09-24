@@ -627,8 +627,153 @@
             (let [got (if (= 1 (:valid a)) (:base a) "?config did not parse")]
               (if (= got (:want r)) [:pass nil nil] [:base got (:want r)])))})
 
+;; -------------------------------------------------------------- treeconf
+;;
+;; html5lib's TREE CONSTRUCTION suite, 1,968 cases across 64 `.dat` files, and
+;; a ROW corpus by D599's test: what it NEEDS is `tree/build`, `dom`, `slots`,
+;; `flat` and `tags` -- all kin on the `Port` -- and nothing from SPEC §8's
+;; `Engine`. Its INPUT being HTML does not make it a document case, and the
+;; testing-architecture doc classified it by the input.
+;;
+;; THE NOTATION IS HERE AND THE WALK IS THERE. html5lib prints `| ` and two
+;; spaces of indent per level, an element as `<name>`, text quoted, a comment
+;; as `<!-- x -->`, a doctype with or without its two ids, attributes SORTED
+;; and namespace-prefixed. Every one of those is a spelling; the driver
+;; answers a depth, a class, a namespace code and the strings. nome's own
+;; extensions -- `assigned`, `content`, `shadow open …` and the `#flat`
+;; section -- are spellings too, and are documented in
+;; `test/shadowdom/README.md`.
+;;
+;; A `#script-on` CASE IS NOT APPLICABLE rather than failing: nome never runs
+;; script, which SPEC §4 makes a boundary and not a gap.
+
+(def tree-classes ["element" "text" "comment" "doctype" "pi" "content"
+                   "shadow" "assigned"])
+(def tree-ns ["" "math " "svg "])
+(def attr-ns ["" "xlink " "xml " "xmlns "])
+(def shadow-flags ["delegatesfocus" "serializable" "clonable" "manualslots"
+                   "scopedregistry"])
+
+(defn read-record
+  "One node record, and where the next one starts."
+  [v i]
+  (let [depth (nth v i) cls (nth v (+ i 1)) ns (nth v (+ i 2))
+        na (nth v (+ i 3)) mode (nth v (+ i 4)) flags (nth v (+ i 5))
+        [strs j] (loop [k (+ i 6) n 0 acc []]
+                   (if (= n 4)
+                     [acc k]
+                     (let [len (nth v k)]
+                       (recur (+ k 1 len) (inc n)
+                              (conj acc (String. (byte-array
+                                                  (map unchecked-byte
+                                                       (subvec v (inc k) (+ k 1 len))))
+                                                 "UTF-8"))))))
+        pub-span (nth v j) sys-span (nth v (+ j 1))
+        [attrs k] (loop [k (+ j 2) n 0 acc []]
+                    (if (= n na)
+                      [acc k]
+                      (let [ans (nth v k)
+                            nl (nth v (+ k 1))
+                            nm (String. (byte-array (map unchecked-byte
+                                                         (subvec v (+ k 2) (+ k 2 nl))))
+                                        "UTF-8")
+                            vl (nth v (+ k 2 nl))
+                            vv (String. (byte-array (map unchecked-byte
+                                                         (subvec v (+ k 3 nl) (+ k 3 nl vl))))
+                                        "UTF-8")]
+                        (recur (+ k 3 nl vl) (inc n) (conj acc [ans nm vv])))))]
+    [{:depth depth :class cls :ns ns :mode mode :flags flags
+      :name (nth strs 0) :public (nth strs 1) :system (nth strs 2)
+      :data (nth strs 3) :pub-span pub-span :sys-span sys-span :attrs attrs}
+     k]))
+
+(defn read-stream [v i n]
+  (loop [i i n n acc []]
+    (if (zero? n)
+      [acc i]
+      (let [[r j] (read-record v i)]
+        (recur j (dec n) (conj acc r))))))
+
+(defn tree-line [r]
+  (let [pad (str "| " (str/join (repeat (:depth r) "  ")))
+        cls (nth tree-classes (:class r))]
+    (case cls
+      "element" (str pad "<" (nth tree-ns (:ns r)) (:name r) ">\n"
+                     (str/join (sort (for [[ans nm vv] (:attrs r)]
+                                       (str pad "  "
+                                            (if (and (= 3 ans) (= "xmlns" nm))
+                                              nm (str (nth attr-ns ans) nm))
+                                            "=\"" vv "\"\n")))))
+      "text"    (str pad "\"" (:name r) "\"\n")
+      "comment" (str pad "<!-- " (:name r) " -->\n")
+      "doctype" (if (or (>= (:pub-span r) 0) (>= (:sys-span r) 0))
+                  (str pad "<!DOCTYPE " (:name r) " \"" (:public r) "\" \""
+                       (:system r) "\">\n")
+                  (str pad "<!DOCTYPE " (:name r) ">\n"))
+      "pi"      (str pad "<?" (:name r) " " (:data r) "?>\n")
+      "content" (str pad "content\n")
+      "shadow"  (str pad "shadow "
+                     (str/join " " (cons (if (= 1 (:mode r)) "closed" "open")
+                                         (for [[i f] (map-indexed vector shadow-flags)
+                                               :when (not (zero? (bit-and (:flags r)
+                                                                          (bit-shift-left 1 i))))]
+                                           f)))
+                     "\n")
+      "assigned" (str pad "assigned\n"))))
+
+(defn tree-parse-cases
+  "The `#data` blocks of one `.dat` file, which is html5lib's own format."
+  [src file]
+  (for [block (str/split src #"\n\n#data\n")
+        :let [block (if (str/starts-with? block "#data\n") (subs block 6) block)
+              di (str/index-of block "\n#errors")]
+        :when di
+        :let [data (subs block 0 di)
+              frag (when-let [k (str/index-of block "\n#document-fragment\n")]
+                     (first (str/split (subs block (+ k 20)) #"\n")))
+              script? (str/includes? block "\n#script-on\n")
+              cut (fn [k n] (when k
+                              (let [t (str/replace (subs block (+ k n)) #"\n+$" "")]
+                                (if-let [j (str/index-of t "\n#")] (subs t 0 j) t))))
+              flat (cut (str/index-of block "\n#flat\n") 7)
+              want (cut (str/index-of block "\n#document\n") 11)]
+        :when (not script?)]
+    {:file file :data data :fragment (or frag "") :flat flat :want (or want "")}))
+
+(def treeconf
+  {:name "treeconf"
+   :gate true
+   :corpus
+   (fn []
+     (let [files (sort (concat (map str (fs/glob (str repo "/test/wpt-html") "*.dat"))
+                               (map str (fs/glob (str repo "/test/shadowdom") "*.dat"))))
+           rows (vec (mapcat (fn [f] (tree-parse-cases (slurp f)
+                                                       (last (str/split f #"/"))))
+                             files))]
+       (when (< (count rows) 1800)
+         (println (format "  FAIL only %d cases; the suite has about 1968"
+                          (count rows)))
+         (System/exit 1))
+       rows))
+   :case (fn [r] [(bytes-of (:data r)) (bytes-of (:fragment r))])
+   :read (fn [cells]
+           (let [[tree i] (read-stream cells 1 (nth cells 0))
+                 [flat _] (read-stream cells (inc i) (nth cells i))]
+             {:tree tree :flat flat}))
+   :label (fn [r] (format "%s %s" (:file r) (pr-str (:data r))))
+   :score
+   (fn [r a]
+     (let [got (str/replace (str/join (map tree-line (:tree a))) #"\n+$" "")
+           got (if (:flat r)
+                 (str got "\n#flat\n"
+                      (str/replace (str/join (map tree-line (:flat a))) #"\n+$" ""))
+                 got)
+           want (if (:flat r) (str (:want r) "\n#flat\n" (:flat r)) (:want r))]
+       (if (= got want) [:pass nil nil] [:tree got want])))})
+
 (def kinds
   {"urls" urls
+   "treeconf" treeconf
    "docurl" docurl
    "wm" wm
    "logical" logical

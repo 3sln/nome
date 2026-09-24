@@ -38,6 +38,7 @@ import (
 	"nome/computed"
 	"nome/docurl"
 	"nome/dom"
+	"nome/flat"
 	nomeapi "nome/nome"
 	"nome/port"
 	"nome/propname"
@@ -47,7 +48,9 @@ import (
 	"nome/logical"
 	"nome/normalize"
 	"nome/sheet"
+	"nome/slots"
 	"nome/srcset"
+	"nome/tags"
 	"nome/tree"
 	"nome/url"
 	"nome/wm"
@@ -664,6 +667,8 @@ func rows(kind string) {
 			wmRow(out, c)
 		case "docurl":
 			docurlRow(out, c)
+		case "treeconf":
+			treeRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1179,4 +1184,335 @@ func docurlRow(out, c *port.Cells) {
 	port.CellsPush(out, 1)
 	port.CellsPush(out, 1)
 	pushText(out, sb.String())
+}
+
+// ---------------------------------------------------------- the tree walk
+//
+// `test/treeconf` is html5lib's tree-construction suite, 1,885 cases, and it
+// is a ROW corpus by the test D599 settled: what it NEEDS is `tree/build`,
+// `dom`, `slots`, `flat` and `tags` -- all kin on top of the `Port` -- and
+// nothing from SPEC §8's `Engine`. Its INPUT being HTML does not make it a
+// document case. So it runs in three arms where `bb treeconf` runs in one.
+//
+// ONE SECTION PER CASE AND NOT PER NODE, because `bn-begin` writes the
+// section count up front and a row corpus is one row one section. A case's
+// answer is therefore
+//
+//	ntree (record…)×ntree  nflat (record…)×nflat
+//
+// and a record is
+//
+//	depth class ns nattrs shadowmode shadowflags
+//	len(name) name… len(public) public… len(system) system… len(data) data…
+//	[ ans len(aname) aname… len(avalue) avalue… ]×nattrs
+//
+// THE CLASSES ARE THIS STAGE'S OWN CONTRACT and not `dom`'s enum: 0 element,
+// 1 text, 2 comment, 3 doctype, 4 processing instruction, 5 template content,
+// 6 shadow root, 7 the `assigned` marker. Same for the namespaces (0 html,
+// 1 math, 2 svg; 0 none, 1 xlink, 2 xml, 3 xmlns) and the shadow flag bits.
+// A stage may define a format; what it may not do is let kin's numbering
+// leak, because a POSITION typed by hand in a bb script drifts when a table
+// is reordered and a documented contract does not. D518's division, and the
+// fifth place it has been settled.
+//
+// AND THE FLAT WALK IS ALWAYS ANSWERED, even for the cases whose corpus says
+// nothing about it. It costs a second walk and it means the three arms are
+// compared on the flattened tree everywhere, not only where html5lib's
+// notation was extended to ask. D600.
+
+type twalk struct {
+	nodes, attrs, text, slotof *port.Cells
+	out                        *port.Cells
+	n                          int32
+}
+
+func (w *twalk) field(n, f int32) int32 { return dom.NodeAt(w.nodes, n, f) }
+
+func (w *twalk) str(at, span int32) string {
+	if span <= 0 {
+		return ""
+	}
+	var sb strings.Builder
+	for i := at; i < at+span; i++ {
+		sb.WriteRune(rune(port.CellsAt(w.text, i)))
+	}
+	return sb.String()
+}
+
+func treeNs(ns int32) int32 {
+	switch ns {
+	case dom.NsMathml():
+		return 1
+	case dom.NsSvg():
+		return 2
+	}
+	return 0
+}
+
+func treeAttrNs(ns int32) int32 {
+	switch ns {
+	case dom.AnXlink():
+		return 1
+	case dom.AnXml():
+		return 2
+	case dom.AnXmlns():
+		return 3
+	}
+	return 0
+}
+
+func treeClass(kind int32) int32 {
+	switch kind {
+	case dom.NkElement():
+		return 0
+	case dom.NkText():
+		return 1
+	case dom.NkComment():
+		return 2
+	case dom.NkDoctype():
+		return 3
+	case dom.NkPi():
+		return 4
+	case dom.NkFragment():
+		return 5
+	case dom.NkShadow():
+		return 6
+	}
+	return -1
+}
+
+// marker emits a record that is not a node -- the `assigned` line, which is
+// nome's notation for what a slot took. See `test/shadowdom/README.md`.
+func (w *twalk) marker(depth int32) {
+	// A RECORD IS A FIXED SHAPE AND THIS ONE IS NO EXCEPTION: six integers,
+	// four length-prefixed strings, two spans. Writing ten where the reader
+	// wants twelve is an off-by-two the READER discovers, four records later,
+	// as an index out of bounds -- which is what a self-describing section
+	// buys and a fixed record does not.
+	port.CellsPush(w.out, depth)
+	port.CellsPush(w.out, 7)
+	for i := 0; i < 4; i++ {
+		port.CellsPush(w.out, 0)
+	}
+	for i := 0; i < 4; i++ {
+		pushText(w.out, "")
+	}
+	port.CellsPush(w.out, -1)
+	port.CellsPush(w.out, -1)
+	w.n++
+}
+
+func (w *twalk) self(n, depth int32) {
+	kind := w.field(n, dom.NfKind())
+	if kind == dom.NkDocument() {
+		return
+	}
+	cls := treeClass(kind)
+	if cls < 0 {
+		return
+	}
+	var as [][3]interface{}
+	if cls == 0 {
+		for a := w.field(n, dom.NfAttrs()); a >= 0; a = dom.AttrAt(w.attrs, a, dom.AfNext()) {
+			as = append(as, [3]interface{}{
+				treeAttrNs(dom.AttrAt(w.attrs, a, dom.AfNs())),
+				w.str(dom.AttrAt(w.attrs, a, dom.AfName()),
+					dom.AttrAt(w.attrs, a, dom.AfNameSpan())),
+				w.str(dom.AttrAt(w.attrs, a, dom.AfValue()),
+					dom.AttrAt(w.attrs, a, dom.AfValueSpan())),
+			})
+		}
+	}
+	mode, flags := int32(0), int32(0)
+	if cls == 6 {
+		if w.field(n, dom.NfShadowMode()) == dom.SrClosed() {
+			mode = 1
+		}
+		raw := w.field(n, dom.NfShadowFlags())
+		for i, bit := range []int32{dom.SrDelegatesFocus(), dom.SrSerializable(),
+			dom.SrClonable(), dom.SrManualSlots(), dom.SrScopedRegistry()} {
+			if raw&bit != 0 {
+				flags |= 1 << uint(i)
+			}
+		}
+	}
+	port.CellsPush(w.out, depth)
+	port.CellsPush(w.out, cls)
+	port.CellsPush(w.out, treeNs(w.field(n, dom.NfNs())))
+	port.CellsPush(w.out, int32(len(as)))
+	port.CellsPush(w.out, mode)
+	port.CellsPush(w.out, flags)
+	pushText(w.out, w.str(w.field(n, dom.NfStart()), w.field(n, dom.NfSpan())))
+	// THE DOCTYPE AND PI FIELDS ARE READ ONLY WHERE THEY EXIST. `dom`'s node
+	// record is one shape for every kind, so `nf-public` on an ELEMENT is
+	// whatever that slot holds for an element -- a real number, pointing at
+	// real text, which came out as three bytes of the tag name shifted by
+	// one. A field that is not this kind's is not empty; it is somebody
+	// else's.
+	pub, sys, data := "", "", ""
+	pubSpan, sysSpan := int32(-1), int32(-1)
+	if cls == 3 {
+		pubSpan = w.field(n, dom.NfPublicSpan())
+		sysSpan = w.field(n, dom.NfSystemSpan())
+		pub = w.str(w.field(n, dom.NfPublic()), pubSpan)
+		sys = w.str(w.field(n, dom.NfSystem()), sysSpan)
+	}
+	if cls == 4 {
+		data = w.str(w.field(n, dom.NfData()), w.field(n, dom.NfDataSpan()))
+	}
+	pushText(w.out, pub)
+	pushText(w.out, sys)
+	pushText(w.out, data)
+	// AND WHETHER A DOCTYPE HAD A PUBLIC OR SYSTEM ID AT ALL, which is not
+	// the same question as whether it was empty: `<!DOCTYPE html>` and
+	// `<!DOCTYPE html "" "">` print differently and both have empty strings.
+	port.CellsPush(w.out, pubSpan)
+	port.CellsPush(w.out, sysSpan)
+	for _, a := range as {
+		port.CellsPush(w.out, a[0].(int32))
+		pushText(w.out, a[1].(string))
+		pushText(w.out, a[2].(string))
+	}
+	w.n++
+}
+
+func (w *twalk) assignedTo(slot int32) []int32 {
+	var out []int32
+	if slots.SlotOf(w.slotof, slot) != -1 {
+		return out
+	}
+	root := slot
+	for root >= 0 && w.field(root, dom.NfKind()) != dom.NkShadow() {
+		root = w.field(root, dom.NfParent())
+	}
+	if root < 0 {
+		return out
+	}
+	host := w.field(root, dom.NfParent())
+	if host < 0 {
+		return out
+	}
+	for c := dom.FirstChild(w.nodes, host); c >= 0; c = w.field(c, dom.NfNext()) {
+		if slots.SlotOf(w.slotof, c) == slot {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (w *twalk) walk(n, depth int32) {
+	w.self(n, depth)
+	if w.field(n, dom.NfKind()) == dom.NkElement() {
+		if kids := w.assignedTo(n); len(kids) > 0 {
+			w.marker(depth + 1)
+			for _, k := range kids {
+				w.walk(k, depth+2)
+			}
+		}
+	}
+	next := depth
+	if w.field(n, dom.NfKind()) != dom.NkDocument() {
+		next++
+	}
+	if sh := w.field(n, dom.NfShadow()); sh >= 0 {
+		w.walk(sh, next)
+	}
+	for c := dom.FirstChild(w.nodes, n); c >= 0; c = w.field(c, dom.NfNext()) {
+		w.walk(c, next)
+	}
+}
+
+func (w *twalk) flatWalk(n, depth int32) {
+	if w.field(n, dom.NfKind()) != dom.NkDocument() {
+		w.self(n, depth)
+		depth++
+	}
+	kids, stack := port.NewCells(), port.NewCells()
+	got := flat.FlatChildren(kids, stack, w.nodes, w.slotof, n)
+	for i := int32(0); i < got; i++ {
+		w.flatWalk(port.CellsAt(kids, i), depth)
+	}
+}
+
+// treeContext turns a `#document-fragment` line into the tag id and namespace
+// the fragment algorithm wants. `svg path` and `math mi` name a namespace; a
+// bare name is HTML.
+func treeContext(spec string) (int32, int32) {
+	space := dom.NsHtml()
+	name := spec
+	if a, b, ok := strings.Cut(spec, " "); ok {
+		name = b
+		switch a {
+		case "svg":
+			space = dom.NsSvg()
+		case "math":
+			space = dom.NsMathml()
+		}
+	}
+	return tags.TagIdBlob([]byte(name), 0, int32(len(name))), space
+}
+
+// treeMode picks the tokenizer state a context element implies -- `innerHTML`
+// on a <title> reads RCDATA, on a <script> script data.
+func treeMode(tag, space int32) int32 {
+	if space != dom.NsHtml() {
+		return 0
+	}
+	switch tag {
+	case tags.TagTitle(), tags.TagTextarea():
+		return 1
+	case tags.TagStyle(), tags.TagXmp(), tags.TagIframe(), tags.TagNoembed(),
+		tags.TagNoframes():
+		return 2
+	case tags.TagScript():
+		return 3
+	case tags.TagPlaintext():
+		return 4
+	}
+	return 0
+}
+
+func treeRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	ctx, _ := caseField(c, 1)
+	w := &twalk{nodes: port.NewCells(), attrs: port.NewCells(),
+		text: port.NewCells(), slotof: port.NewCells()}
+	b := []byte(html)
+	stack, st, afe := port.NewCells(), port.NewCells(), port.NewCells()
+	toks := port.NewCells()
+	var root int32
+	if ctx == "" {
+		root = tree.Build(b, w.nodes, w.attrs, w.text, stack, st, afe, toks)
+	} else {
+		tag, space := treeContext(ctx)
+		root = tree.BuildFragment(b, w.nodes, w.attrs, w.text, stack, st, afe,
+			toks, tag, space, treeMode(tag, space), 0)
+	}
+	slots.Assign(w.slotof, w.nodes, w.attrs, w.text)
+
+	body := port.NewCells()
+	w.out, w.n = body, 0
+	if ctx == "" {
+		w.walk(root, 0)
+	} else {
+		// A fragment's `#document` is the CHILDREN of the root, at depth
+		// zero -- the root itself is scaffolding.
+		for k := dom.FirstChild(w.nodes, root); k >= 0; k = w.field(k, dom.NfNext()) {
+			w.walk(k, 0)
+		}
+	}
+	ntree := w.n
+	flatBody := port.NewCells()
+	w.out, w.n = flatBody, 0
+	w.flatWalk(root, 0)
+	nflat := w.n
+
+	port.CellsPush(out, ntree)
+	for i := int32(0); i < int32(port.CellsLen(body)); i++ {
+		port.CellsPush(out, port.CellsAt(body, i))
+	}
+	port.CellsPush(out, nflat)
+	for i := int32(0); i < int32(port.CellsLen(flatBody)); i++ {
+		port.CellsPush(out, port.CellsAt(flatBody, i))
+	}
 }

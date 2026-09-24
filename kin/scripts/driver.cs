@@ -397,6 +397,249 @@ static class Driver {
         PushText(outv, Encoding.UTF8.GetString(b));
     }
 
+    // ------------------------------------------------------ the tree walk
+    //
+    // `test/treeconf` is a ROW corpus by D599's test, and `driver.go`
+    // documents the record layout and why the classes are this stage's
+    // contract rather than `dom`'s enum. This is the same walk in C#.
+
+    sealed class TWalk {
+        public nome.Port.Cells Nodes = nome.Port.NewCells();
+        public nome.Port.Cells Attrs = nome.Port.NewCells();
+        public nome.Port.Cells Text = nome.Port.NewCells();
+        public nome.Port.Cells Slotof = nome.Port.NewCells();
+        public nome.Port.Cells Out = nome.Port.NewCells();
+        public int N;
+
+        public int Field(int n, int f) { return nome.Dom.NodeAt(Nodes, n, f); }
+
+        public string Str(int at, int span) {
+            if (span <= 0) return "";
+            var sb = new StringBuilder();
+            for (int i = at; i < at + span; i++) {
+                sb.Append(char.ConvertFromUtf32(nome.Port.CellsAt(Text, i)));
+            }
+            return sb.ToString();
+        }
+
+        public void Marker(int depth) {
+            nome.Port.CellsPush(Out, depth);
+            nome.Port.CellsPush(Out, 7);
+            for (int i = 0; i < 4; i++) nome.Port.CellsPush(Out, 0);
+            for (int i = 0; i < 4; i++) PushText(Out, "");
+            nome.Port.CellsPush(Out, -1);
+            nome.Port.CellsPush(Out, -1);
+            N++;
+        }
+
+        public void Self(int n, int depth) {
+            int kind = Field(n, nome.Dom.NfKind());
+            if (kind == nome.Dom.NkDocument()) return;
+            int cls = TreeClass(kind);
+            if (cls < 0) return;
+            var As = new List<(int, string, string)>();
+            if (cls == 0) {
+                for (int a = Field(n, nome.Dom.NfAttrs()); a >= 0;
+                     a = nome.Dom.AttrAt(Attrs, a, nome.Dom.AfNext())) {
+                    int ans = TreeAttrNs(nome.Dom.AttrAt(Attrs, a, nome.Dom.AfNs()));
+                    string nm = Str(nome.Dom.AttrAt(Attrs, a, nome.Dom.AfName()),
+                                    nome.Dom.AttrAt(Attrs, a, nome.Dom.AfNameSpan()));
+                    string vv = Str(nome.Dom.AttrAt(Attrs, a, nome.Dom.AfValue()),
+                                    nome.Dom.AttrAt(Attrs, a, nome.Dom.AfValueSpan()));
+                    As.Add((ans, nm, vv));
+                }
+            }
+            int mode = 0, flags = 0;
+            if (cls == 6) {
+                if (Field(n, nome.Dom.NfShadowMode()) == nome.Dom.SrClosed()) mode = 1;
+                int raw = Field(n, nome.Dom.NfShadowFlags());
+                int[] bits = { nome.Dom.SrDelegatesFocus(), nome.Dom.SrSerializable(),
+                               nome.Dom.SrClonable(), nome.Dom.SrManualSlots(),
+                               nome.Dom.SrScopedRegistry() };
+                for (int i = 0; i < bits.Length; i++) {
+                    if ((raw & bits[i]) != 0) flags |= 1 << i;
+                }
+            }
+            // THE DOCTYPE AND PI FIELDS ARE READ ONLY WHERE THEY EXIST --
+            // `driver.go`'s comment is the argument.
+            string pub = "", sys = "", data = "";
+            int pubSpan = -1, sysSpan = -1;
+            if (cls == 3) {
+                pubSpan = Field(n, nome.Dom.NfPublicSpan());
+                sysSpan = Field(n, nome.Dom.NfSystemSpan());
+                pub = Str(Field(n, nome.Dom.NfPublic()), pubSpan);
+                sys = Str(Field(n, nome.Dom.NfSystem()), sysSpan);
+            }
+            if (cls == 4) {
+                data = Str(Field(n, nome.Dom.NfData()), Field(n, nome.Dom.NfDataSpan()));
+            }
+            nome.Port.CellsPush(Out, depth);
+            nome.Port.CellsPush(Out, cls);
+            nome.Port.CellsPush(Out, TreeNs(Field(n, nome.Dom.NfNs())));
+            nome.Port.CellsPush(Out, As.Count);
+            nome.Port.CellsPush(Out, mode);
+            nome.Port.CellsPush(Out, flags);
+            PushText(Out, Str(Field(n, nome.Dom.NfStart()), Field(n, nome.Dom.NfSpan())));
+            PushText(Out, pub);
+            PushText(Out, sys);
+            PushText(Out, data);
+            nome.Port.CellsPush(Out, pubSpan);
+            nome.Port.CellsPush(Out, sysSpan);
+            foreach (var a in As) {
+                nome.Port.CellsPush(Out, a.Item1);
+                PushText(Out, a.Item2);
+                PushText(Out, a.Item3);
+            }
+            N++;
+        }
+
+        public List<int> AssignedTo(int slot) {
+            var outv = new List<int>();
+            if (nome.Slots.SlotOf(Slotof, slot) != -1) return outv;
+            int root = slot;
+            while (root >= 0 && Field(root, nome.Dom.NfKind()) != nome.Dom.NkShadow()) {
+                root = Field(root, nome.Dom.NfParent());
+            }
+            if (root < 0) return outv;
+            int host = Field(root, nome.Dom.NfParent());
+            if (host < 0) return outv;
+            for (int c = nome.Dom.FirstChild(Nodes, host); c >= 0;
+                 c = Field(c, nome.Dom.NfNext())) {
+                if (nome.Slots.SlotOf(Slotof, c) == slot) outv.Add(c);
+            }
+            return outv;
+        }
+
+        public void Walk(int n, int depth) {
+            Self(n, depth);
+            if (Field(n, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                var kids = AssignedTo(n);
+                if (kids.Count > 0) {
+                    Marker(depth + 1);
+                    foreach (var k in kids) Walk(k, depth + 2);
+                }
+            }
+            int next = depth;
+            if (Field(n, nome.Dom.NfKind()) != nome.Dom.NkDocument()) next++;
+            int sh = Field(n, nome.Dom.NfShadow());
+            if (sh >= 0) Walk(sh, next);
+            for (int c = nome.Dom.FirstChild(Nodes, n); c >= 0;
+                 c = Field(c, nome.Dom.NfNext())) {
+                Walk(c, next);
+            }
+        }
+
+        public void FlatWalk(int n, int depth) {
+            if (Field(n, nome.Dom.NfKind()) != nome.Dom.NkDocument()) {
+                Self(n, depth);
+                depth++;
+            }
+            var kids = nome.Port.NewCells();
+            var stack = nome.Port.NewCells();
+            int got = nome.Flat.FlatChildren(kids, stack, Nodes, Slotof, n);
+            for (int i = 0; i < got; i++) {
+                FlatWalk(nome.Port.CellsAt(kids, i), depth);
+            }
+        }
+    }
+
+    static int TreeNs(int ns) {
+        if (ns == nome.Dom.NsMathml()) return 1;
+        if (ns == nome.Dom.NsSvg()) return 2;
+        return 0;
+    }
+
+    static int TreeAttrNs(int ns) {
+        if (ns == nome.Dom.AnXlink()) return 1;
+        if (ns == nome.Dom.AnXml()) return 2;
+        if (ns == nome.Dom.AnXmlns()) return 3;
+        return 0;
+    }
+
+    static int TreeClass(int kind) {
+        if (kind == nome.Dom.NkElement()) return 0;
+        if (kind == nome.Dom.NkText()) return 1;
+        if (kind == nome.Dom.NkComment()) return 2;
+        if (kind == nome.Dom.NkDoctype()) return 3;
+        if (kind == nome.Dom.NkPi()) return 4;
+        if (kind == nome.Dom.NkFragment()) return 5;
+        if (kind == nome.Dom.NkShadow()) return 6;
+        return -1;
+    }
+
+    static (int, int) TreeContext(string spec) {
+        int space = nome.Dom.NsHtml();
+        string name = spec;
+        int i = spec.IndexOf(' ');
+        if (i >= 0) {
+            string a = spec.Substring(0, i);
+            name = spec.Substring(i + 1);
+            if (a == "svg") space = nome.Dom.NsSvg();
+            else if (a == "math") space = nome.Dom.NsMathml();
+        }
+        byte[] nb = Encoding.UTF8.GetBytes(name);
+        return (nome.Tags.TagIdBlob(nb, 0, nb.Length), space);
+    }
+
+    static int TreeMode(int tag, int space) {
+        if (space != nome.Dom.NsHtml()) return 0;
+        if (tag == nome.Tags.TagTitle() || tag == nome.Tags.TagTextarea()) return 1;
+        if (tag == nome.Tags.TagStyle() || tag == nome.Tags.TagXmp()
+            || tag == nome.Tags.TagIframe() || tag == nome.Tags.TagNoembed()
+            || tag == nome.Tags.TagNoframes()) return 2;
+        if (tag == nome.Tags.TagScript()) return 3;
+        if (tag == nome.Tags.TagPlaintext()) return 4;
+        return 0;
+    }
+
+    static void TreeRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string ctx = CaseField(c, 1);
+        var w = new TWalk();
+        byte[] b = Encoding.UTF8.GetBytes(html);
+        var stack = nome.Port.NewCells();
+        var st = nome.Port.NewCells();
+        var afe = nome.Port.NewCells();
+        var toks = nome.Port.NewCells();
+        int root;
+        if (ctx.Length == 0) {
+            root = nome.Tree.Build(b, w.Nodes, w.Attrs, w.Text, stack, st, afe, toks);
+        } else {
+            var (tag, space) = TreeContext(ctx);
+            root = nome.Tree.BuildFragment(b, w.Nodes, w.Attrs, w.Text, stack, st,
+                                           afe, toks, tag, space,
+                                           TreeMode(tag, space), 0);
+        }
+        nome.Slots.Assign(w.Slotof, w.Nodes, w.Attrs, w.Text);
+
+        w.Out = nome.Port.NewCells();
+        w.N = 0;
+        if (ctx.Length == 0) {
+            w.Walk(root, 0);
+        } else {
+            for (int k = nome.Dom.FirstChild(w.Nodes, root); k >= 0;
+                 k = w.Field(k, nome.Dom.NfNext())) {
+                w.Walk(k, 0);
+            }
+        }
+        int ntree = w.N;
+        var body = w.Out;
+        w.Out = nome.Port.NewCells();
+        w.N = 0;
+        w.FlatWalk(root, 0);
+        int nflat = w.N;
+        var flatBody = w.Out;
+
+        nome.Port.CellsPush(outv, ntree);
+        for (int i = 0; i < nome.Port.CellsLen(body); i++) {
+            nome.Port.CellsPush(outv, nome.Port.CellsAt(body, i));
+        }
+        nome.Port.CellsPush(outv, nflat);
+        for (int i = 0; i < nome.Port.CellsLen(flatBody); i++) {
+            nome.Port.CellsPush(outv, nome.Port.CellsAt(flatBody, i));
+        }
+    }
+
     static int Main(string[] argv) {
         string stage = "", kind = "";
         foreach (var a in argv) {
@@ -439,6 +682,7 @@ static class Driver {
                 case "bidichars": BidiRow(outv, c2, true); break;
                 case "wm": WmRow(outv, c2); break;
                 case "docurl": DocurlRow(outv, c2); break;
+                case "treeconf": TreeRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }
