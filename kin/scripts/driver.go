@@ -1251,8 +1251,8 @@ func wmDir(name string) int32 {
 // THE ROUND TRIP IS ANSWERED AND NOT COMPUTED BY THE SCRIPT, because the
 // comparison is between two kin CODES and the script has neither. What the
 // script has is the spec's spellings, which is what it compares `code`
-// through -- `sideName[code]` or `dimName[code]`, exactly the table
-// `kin/scripts/wm.go` carries.
+// through -- `sideName[code]` or `dimName[code]`, exactly the table the Go
+// harness carried before D632 removed it.
 //
 // AND WHICH FAMILY THE INVERSE IS ASKED IN COMES FROM THE ENUM: the
 // flow-relative terms and the line-relative ones disagree -- in `vertical-lr`

@@ -185,11 +185,12 @@
 ;; word is -- and the driver answers -1, which this does not score.
 ;;
 ;; WHAT THIS DOES NOT MOVE is the rest of each gate, and in two of the three
-;; that is most of it: `graphemes.go`'s class spot-checks and its double-ZWJ
-;; cases, `words.go`'s `wb-before`/`wb-after` edges, and `linebreak.go`'s
-;; verification of the generated table against four UCD files. The first two
-;; construct their inputs in code and are Stage 3's; the third is a TABLE
-;; check rather than a corpus and stays where it is.
+;; that is most of it: the class spot-checks and double-ZWJ cases that were in
+;; `graphemes.go`, the `wb-before`/`wb-after` edges in `words.go`, and
+;; `linebreak.go`'s verification of the generated table against four UCD
+;; files. The first two construct their inputs in code and were Stage 3's --
+;; `kin/graphemestest.kin` is the first of them (D632) -- and the third is a
+;; TABLE check rather than a corpus and stays where it is.
 
 (defn break-line
   "One line of a ÷/× file, or nil for a comment or a malformed one. A
@@ -502,8 +503,8 @@
 ;; answers whether it held, because the comparison is between two kin CODES
 ;; and this script has neither.
 ;;
-;; THE SPELLINGS ARE HERE. `sideName` and `dimName` are the two tables
-;; `kin/scripts/wm.go` carries, and which one a row reads is decided by the
+;; THE SPELLINGS ARE HERE. `sideName` and `dimName` are the two tables the Go
+;; harness carried, and which one a row reads is decided by the
 ;; term's own suffix -- a `*-size` term names a DIMENSION and has no side to
 ;; invert, which is why the driver answers -1 there.
 ;;

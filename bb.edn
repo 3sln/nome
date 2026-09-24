@@ -52,8 +52,6 @@
            :task (apply shell "kin/scripts/boxtree" (concat *command-line-args* ["" ""]))}
   ua {:doc "Does HTML's user-agent sheet reach the cascade, and how much of it parses?"
       :task (apply shell "kin/scripts/ua" (concat *command-line-args* ["" ""]))}
-  wm {:doc "Does nome map abstract box terms onto physical ones? (Writing Modes 4 6.4)"
-      :task (apply shell "kin/scripts/wm" (concat *command-line-args* ["" ""]))}
   lu {:doc "Does the layout unit's arithmetic hold, and saturate where SPEC 7 says?"
       :task (apply shell "kin/scripts/lu" (concat *command-line-args* ["" ""]))}
   geom {:doc "Does a logical size and offset convert to a physical one? (Writing Modes 4 6)"
@@ -82,8 +80,6 @@
   blocklayout {:doc "Does nome lay a block box out the way 8.3.1 and 10.6.3 say?"
                :task (apply shell "kin/scripts/blocklayout" (concat *command-line-args* ["" ""]))}
 
-  graphemes {:doc "Does nome find grapheme cluster boundaries where UAX 29 says?"
-             :task (apply shell "kin/scripts/graphemes" (concat *command-line-args* ["" ""]))}
 
   words {:doc "Does nome find word boundaries where UAX 29 says?"
          :task (apply shell "kin/scripts/words" (concat *command-line-args* ["" ""]))}

@@ -1,0 +1,168 @@
+;; The grapheme layer's laws -- everything `GraphemeBreakTest.txt` cannot ask.
+;;
+;; The conformance file exercises the RULES; these exercise the table
+;; underneath them and the three shapes the file has no case for. Both halves
+;; were one Go harness until D632; the file itself is `bb driverrows
+;; graphemes`, 853 rows on three arms, and what is here is the rest.
+;;
+;; WHY A SPOT-CHECKED TABLE IS NOT REDUNDANT: a conformance line passes if the
+;; RULES agree with the file, and a wrong class can be invisible to every line
+;; that happens not to use it. The classes below name one code point per class
+;; so a table whose numbering shifted is caught by name rather than by a rule
+;; failing somewhere downstream.
+;;
+;; AND THE TWO ENDS OF THE TABLE, which the file genuinely cannot reach: its
+;; highest code point is nowhere near the tag block, so a binary search that
+;; missed its LAST range passed all 853 lines. U+E01F0..U+E0FFF is that range
+;; and U+0000..9 is the first.
+;;
+;; THE CODE POINTS ARE DECIMAL AND THE COMMENT IS HEX, because kin's reader
+;; takes no `0x` and UAX #29 is written in hex. Three of these were transcribed
+;; wrong on the first run and the gate named all three -- which is the argument
+;; for writing both rather than for being careful.
+;;
+;; THE THREE GB11 CASES ARE THE OTHER GAP. `ExtPict Extend* ZWJ x ExtPict`
+;; needs EXACTLY ONE ZWJ, and the string `200D 200D` does not occur anywhere in
+;; Unicode's file -- so a `gc-is-extend` that counted ZWJ as an Extend, which
+;; is how UAX #29 read before Unicode 11, passed every line of it.
+(ns nome.graphemestest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that-at
+                               new-cells]]
+            [nome.port :refer [cells-push]]
+            [nome.graphemes :refer [gc-class gc-other gc-cr gc-lf gc-control
+                                    gc-zwj-incb gc-ri gc-prepend gc-spacingmark
+                                    gc-l gc-v gc-t gc-lv gc-lvt gc-extpict
+                                    gc-consonant gc-extend-incb gc-linker
+                                    gc-linker-other
+                                    gr-break-between gr-next gr-count]]
+            [kin.lang :refer [let while if do set + - < >]]))
+
+;; One code point per class, named. `kin/gbtable.kin`'s order is its
+;; generator's, so a table that gained a class in the middle moves every code
+;; above it and these are what notice.
+(deftest test-one-code-point-per-class
+  (assert-eq (gc-class 13) (gc-cr) "CR")  ; U+000D
+  (assert-eq (gc-class 10) (gc-lf) "LF")  ; U+000A
+  (assert-eq (gc-class 7) (gc-control) "BELL is Control")  ; U+0007
+  (assert-eq (gc-class 65) (gc-other) "LATIN A is Other")  ; U+0041
+  (assert-eq (gc-class 776) (gc-extend-incb)
+             "COMBINING DIAERESIS is Extend, InCB=Extend")  ; U+0308
+  (assert-eq (gc-class 8205) (gc-zwj-incb) "ZWJ is also InCB=Extend")  ; U+200D
+  (assert-eq (gc-class 127462) (gc-ri) "REGIONAL INDICATOR A")  ; U+1F1E6
+  (assert-eq (gc-class 1536) (gc-prepend) "ARABIC NUMBER SIGN is Prepend")  ; U+0600
+  (assert-eq (gc-class 2307) (gc-spacingmark)
+             "DEVANAGARI SIGN VISARGA is SpacingMark")  ; U+0903
+  (assert-eq (gc-class 4352) (gc-l) "HANGUL CHOSEONG KIYEOK is L")  ; U+1100
+  (assert-eq (gc-class 4449) (gc-v) "HANGUL JUNGSEONG A is V")  ; U+1161
+  (assert-eq (gc-class 4520) (gc-t) "HANGUL JONGSEONG KIYEOK is T")  ; U+11A8
+  (assert-eq (gc-class 44032) (gc-lv) "HANGUL SYLLABLE GA is LV")  ; U+AC00
+  (assert-eq (gc-class 44033) (gc-lvt) "HANGUL SYLLABLE GAG is LVT")  ; U+AC01
+  (assert-eq (gc-class 128512) (gc-extpict)
+             "GRINNING FACE is Extended_Pictographic")  ; U+1F600
+  (assert-eq (gc-class 2325) (gc-consonant) "DEVANAGARI KA is InCB=Consonant")  ; U+0915
+  (assert-eq (gc-class 2381) (gc-linker) "DEVANAGARI VIRAMA is InCB=Linker")  ; U+094D
+  (assert-eq (gc-class 72250) (gc-linker-other)
+             "ZANABAZAR SQUARE RA is InCB=Linker, GCB=Other")  ; U+11A3A
+  (assert-eq (gc-class 1114111) (gc-other) "the last code point is Other")  ; U+10FFFF
+  (assert-eq (gc-class 0) (gc-control) "NULL is Control"))  ; U+0000
+
+;; A code point outside Unicode is Other, because the search finds no range
+;; and Other is what no range means. Not an error and not a refusal: the
+;; classes have a value for "nothing said about this".
+(deftest test-outside-unicode-is-other
+  (assert-eq (gc-class 1114112) (gc-other) "a code point past the end")  ; U+110000
+  (assert-eq (gc-class -1) (gc-other) "and a negative one"))
+
+;; Both ENDS of the table, which the conformance file cannot reach.
+(deftest test-both-ends-of-the-table-are-reachable
+  (assert-eq (gc-class 921599) (gc-control) "the table's LAST range")  ; U+E0FFF
+  (assert-eq (gc-class 918000) (gc-control) "including its first code point")  ; U+E01F0
+  (assert-eq (gc-class 917760) (gc-extend-incb)
+             "the range just below it is a different class")  ; U+E0100
+  (assert-eq (gc-class 0) (gc-control) "and the table's FIRST range")  ; U+0000
+  (assert-eq (gc-class 9) (gc-control) "including its last code point"))  ; U+0009
+
+;; The walk agrees with the boundaries, over a string built here rather than
+;; one from the conformance file -- a property over the file's own strings
+;; would be circular. Walking with `gr-next` from 0 must land on exactly the
+;; indices where `gr-break-between` says there is one, and on no others.
+(deftest test-the-walk-lands-on-the-boundaries
+  (let [^Cells text (new-cells)]
+    (cells-push text 65)                ; A
+    (cells-push text 776)               ; combining diaeresis
+    (cells-push text 13)                ; CR
+    (cells-push text 10)                ; LF
+    (cells-push text 127462)            ; RI A
+    (cells-push text 127463)            ; RI B
+    (cells-push text 127464)            ; RI C
+    (cells-push text 2325)              ; DEVANAGARI KA
+    (cells-push text 2381)              ; VIRAMA
+    (cells-push text 2359)              ; DEVANAGARI SHA
+    (cells-push text 128512)            ; GRINNING FACE
+    (cells-push text 8205)              ; ZWJ
+    (cells-push text 128512)            ; GRINNING FACE
+    (let [^:mut ^I32 at 0
+          ^:mut ^I32 steps 0]
+      (while (< at 13)
+        (let [^I32 next (gr-next text at)
+              ^:mut ^I32 i at]
+          ;; THE WALK ADVANCES, asserted rather than assumed: `gr-next`
+          ;; answering `at` would spin this loop for ever, and a gate that
+          ;; hangs says nothing.
+          (assert-that-at (> next at) "the walk advances" at next 0)
+          (assert-eq-at (gr-break-between text (- next 1)) 1
+                        "the walk lands on a boundary" at next 0)
+          (while (< i (- next 1))
+            (do (assert-eq-at (gr-break-between text i) 0
+                              "and none inside the cluster" at next i)
+                (set i (+ i 1))))
+          (set steps (+ steps 1))
+          (set at next)))
+      (assert-eq at 13 "the walk consumed the whole string")
+      (assert-eq steps (gr-count text)
+                 "in as many steps as there are clusters"))))
+
+;; GB11 needs EXACTLY ONE ZWJ. Two do not match: the second is the one before
+;; the boundary, and the first is neither an Extend nor a pictograph, so the
+;; rule fails and GB999 breaks.
+(deftest test-gb11-does-not-reach-past-two-zwjs
+  (let [^Cells text (new-cells)]
+    (cells-push text 128512)
+    (cells-push text 8205)
+    (cells-push text 8205)
+    (cells-push text 128512)
+    (assert-eq (gr-break-between text 0) 0 "no break before the first ZWJ")
+    (assert-eq (gr-break-between text 1) 0 "nor before the second")
+    (assert-eq (gr-break-between text 2) 1
+               "but GB11 does not reach past two ZWJs")
+    (assert-eq (gr-count text) 2 "so it is two clusters")))
+
+;; And the single-ZWJ form joins, so the law above is about the COUNT of ZWJs
+;; and not about GB11 being broken outright.
+(deftest test-one-zwj-joins-two-pictographs
+  (let [^Cells text (new-cells)]
+    (cells-push text 128512)
+    (cells-push text 8205)
+    (cells-push text 128512)
+    (assert-eq (gr-break-between text 1) 0 "one ZWJ joins two pictographs")
+    (assert-eq (gr-count text) 1 "into one cluster")))
+
+;; An Extend between the pictograph and the ZWJ is allowed, which is what
+;; `Extend*` means -- and is the case that fails if the walk stops at the
+;; first non-pictograph.
+(deftest test-an-extend-before-the-zwj-is-allowed
+  (let [^Cells text (new-cells)]
+    (cells-push text 128512)
+    (cells-push text 776)
+    (cells-push text 8205)
+    (cells-push text 128512)
+    (assert-eq (gr-break-between text 2) 0 "an Extend before the ZWJ")
+    (assert-eq (gr-count text) 1 "still one cluster")))
+
+;; Empty text has no clusters, and asking for the next one from 0 answers 0
+;; rather than looping.
+(deftest test-empty-text
+  (let [^Cells empty (new-cells)]
+    (assert-eq (gr-count empty) 0 "empty text has no clusters")
+    (assert-eq (gr-next empty 0) 0 "and gr-next does not move")))
