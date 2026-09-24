@@ -82,8 +82,8 @@ really is, or −1. A contract, rather than a second guard.
 
 # And a PNG, which goes in whole too
 
-`bb pdfimage` again — 40 PNGs through five routes, **687 of 687** with the
-JPEGs, twenty-seven mutations across `nome.pdfimage`, `nome.pngread` and
+`bb pdfimage` again — 42 PNGs through five routes, **730 of 730** with the
+JPEGs, thirty-one mutations across `nome.pdfimage`, `nome.pngread` and
 `nome.jpeg`, and none surviving.
 
 **SPEC §2.3 was amended for this.** It said JPEG and JPEG 2000 pass through
@@ -193,6 +193,30 @@ samples are two streams naming the same key in the same two forms, and a
 profile named one way here and another way there would be two readings of
 §8.6.5.5 in one file. `bb check`'s probe writes both, which is the only
 place all four arms are asked.
+
+## And a palette's profile is one level in
+
+An indexed image's samples are **indices**, which no profile describes.
+What the entries are in is §8.6.6.3's **base** space — `[ /Indexed base
+hival lookup ]`, where the base is *any device or CIE-based colour space* —
+so a palette does not beat a profile and a profile does not beat a palette:
+the profile goes one level in, and `pi-colour-space` writes it there
+because it is the same report again.
+
+**And the base is three components whatever the samples are.** A `PLTE`
+entry is red, green and blue, so `icc-palette-gray.png` — a one-component
+profile on a palette — goes in with `/DeviceRGB` as its base and the
+profile nowhere in the file. The rule is a count and not a presence, and
+the picture that proves it is the one the corpus grew for it.
+
+Four mutations, all red: the base ignoring the profile (three), the profile
+written as the outer space so the indices are read as colours (three), the
+base taking the profile's own component count instead of three (five), and
+`entry` stopping at the first `]` — because an array can hold an array, and
+reading half of an indexed colour space and calling it the value is how the
+lookup table stops being compared (two). **`hival` is the largest index and
+not the count**, and the lookup is `PLTE` end to end, both read out of the
+chunk rather than out of what nome wrote.
 
 ## What the corpus did not have
 

@@ -263,16 +263,20 @@ public static class Pdfimage {
         Pdfwrite.PwInt(@out, h);
         Pdfwrite.PwSpace(@out);
         Pdfwords.FwKey(@out, Pdfwords.FwColorSpace());
-        // A PROFILE BEATS A DEVICE SPACE AND A PALETTE BEATS
-        // BOTH: an indexed image's samples are indices, and what
-        // the entries are in is the BASE space, which is where a
-        // profile would go if a palette ever carried one.
+        // AND A PROFILE ON AN INDEXED IMAGE BELONGS TO THE BASE
+        // SPACE. The samples are INDICES -- a profile cannot
+        // describe them -- and what the palette's entries are in
+        // is the base, which §8.6.6.3 gives as `any device or
+        // CIE-based colour space`. So a palette does not beat a
+        // profile and a profile does not beat a palette: the
+        // profile goes one level in, which is the same report
+        // again and therefore the same function.
         if (n > 0) {
             Pdfwrite.PwArrayOpen(@out);
             Pdfwrite.PwSpace(@out);
             Pdfwords.FwName(@out, Pdfwords.FwIndexed());
             Pdfwrite.PwSpace(@out);
-            Pdfwords.FwName(@out, Pdfwords.FwDeviceRgb());
+            PiColourSpace(@out, icc, 3);
             Pdfwrite.PwSpace(@out);
             Pdfwrite.PwInt(@out, (n / 3) - 1);
             Pdfwrite.PwSpace(@out);
@@ -341,6 +345,9 @@ public static class Pdfimage {
         acc = (acc * 31) + (PiSamples(body, 4, 4, 1, 4, PiPngPredictor(), -1, -1, pal, @out, xref) + 2);
         acc = (acc * 31) + (PiSamples(body, 4, 4, 0, 8, PiNone(), -1, -1, empty, @out, xref) + 2);
         acc = (acc * 31) + (PiSamples(body, 6, 2, 4, 8, PiNone(), -1, 4, empty, @out, xref) + 2);
+        // And a palette whose BASE is a profile, which is the one
+        // colour space here that holds another one.
+        acc = (acc * 31) + (PiSamples(body, 4, 4, 1, 4, PiNone(), -1, 4, pal, @out, xref) + 2);
         int n = nome.Port.CellsLen(@out);
         int k = 0;
         acc = (acc * 31) + n;

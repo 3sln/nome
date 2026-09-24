@@ -106,8 +106,20 @@ func entry(body, key string) string {
 	}
 	rest := body[at+len(key)+2:]
 	if strings.HasPrefix(rest, "[") {
-		if end := strings.Index(rest, "]"); end >= 0 {
-			return rest[:end+1]
+		// BALANCED, because an array can hold an array: an indexed
+		// colour space whose base is a profile is `[ /Indexed [
+		// /ICCBased 2 0 R ] 3 <...> ]`, and stopping at the first `]`
+		// would read half of it and call it the value.
+		depth := 0
+		for i, c := range rest {
+			if c == '[' {
+				depth++
+			} else if c == ']' {
+				depth--
+				if depth == 0 {
+					return rest[:i+1]
+				}
+			}
 		}
 	}
 	if strings.HasPrefix(rest, "<<") {
@@ -290,9 +302,14 @@ func pngPage(img []byte, withProfile bool) ([]byte, string) {
 	{
 		p, z := port.NewCells(), port.NewCells()
 		m := func() *port.Cells { return port.NewCells() }
+		want := pngread.PrColourChannels(img)
+		if pngread.PrColour(img) == 3 {
+			want = 3
+		}
 		if withProfile &&
 			pngread.PrIccp(img, p, z, m(), m(), m(), m(), m(), m()) > 0 &&
-			icc.IcStatus(p) == icc.IcOk() {
+			icc.IcStatus(p) == icc.IcOk() &&
+			icc.IcComponents(p) == want {
 			profile = pdfimage.PiIcc(deflate(p), icc.IcComponents(p), 1,
 				out, xref)
 		}
@@ -443,10 +460,44 @@ func planeOf(magick, path string, img []byte, alphaOnly bool) []byte {
 }
 
 // Whether a PNG brought a colour profile with it.
-func profiled(img []byte) bool {
-	p := port.NewCells()
-	m := func() *port.Cells { return port.NewCells() }
-	return pngread.PrIccp(img, p, m(), m(), m(), m(), m(), m(), m()) > 0
+// The profile a PNG carries, inflated by a reader that shares nothing with
+// `nome.pngread` -- §11.3.2.3's `iCCP` is a name, a null, a compression
+// method and a zlib stream. Asking nome whether the file has a profile
+// would let a reader that lost it look like a file that never had one,
+// which is the hole D658 found on the JPEG side of this gate.
+func pngProfile(img []byte) []byte {
+	at := chunkAt(img, "iCCP")
+	if at < 0 {
+		return nil
+	}
+	n := int(binary.BigEndian.Uint32(img[at:]))
+	d := img[at+8 : at+8+n]
+	k := bytes.IndexByte(d, 0)
+	if k < 0 || k+2 > len(d) {
+		return nil
+	}
+	out, err := inflate(d[k+2:])
+	if err != nil || len(out) < 20 ||
+		int(binary.BigEndian.Uint32(out)) != len(out) {
+		return nil
+	}
+	return out
+}
+
+// And whether it can be the picture's colour space at all, which is a
+// question about how many components it describes. AN INDEXED IMAGE ASKS
+// FOR THREE whatever its samples are: the profile belongs to the BASE
+// space, and a `PLTE` entry is red, green and blue.
+func profileFits(img []byte) bool {
+	p := pngProfile(img)
+	if len(p) == 0 {
+		return false
+	}
+	want := int(pngread.PrColourChannels(img))
+	if pngread.PrColour(img) == 3 {
+		want = 3
+	}
+	return componentsOf(p) == want
 }
 
 func chunkAt(d []byte, tag string) int {
@@ -843,7 +894,7 @@ func main() {
 				ok(got < 256,
 					fmt.Sprintf("%s (%s): the page differs by %s", name,
 						route, sb.String()))
-			} else if profiled(img) {
+			} else if profileFits(img) {
 				// A PROFILE CHANGES WHAT THE NUMBERS MEAN, which is
 				// the whole point of one: Ghostscript colour-manages
 				// through it and ImageMagick's raw decode does not, so
@@ -924,37 +975,77 @@ func main() {
 					entry(xo.body, "SMask"), pngread.PrHasAlpha(img)))
 
 			// §8.6.5.5: a picture that brought a profile names it as
-			// its colour space, and the stream holds the profile. An
-			// indexed image does not -- its samples are indices and a
-			// profile would belong to the BASE space.
+			// its colour space, and the stream holds the profile. AN
+			// INDEXED IMAGE NAMES IT ONE LEVEL IN -- its samples are
+			// indices, which no profile describes, and what the
+			// palette's entries are in is §8.6.6.3's base space.
 			space := entry(xo.body, "ColorSpace")
-			if profiled(img) && pngread.PrColour(img) != 3 {
-				ok(strings.HasPrefix(space, "[ /ICCBased"),
-					fmt.Sprintf("%s: a profiled image is in %q", name,
-						space))
-				p := port.NewCells()
-				m := func() *port.Cells { return port.NewCells() }
-				pngread.PrIccp(img, p, m(), m(), m(), m(), m(), m(), m())
-				prof := objs[refOf(strings.TrimSuffix(strings.TrimPrefix(
-					space, "[ /ICCBased "), " ]"))]
+			own := pngProfile(img)
+
+			// §8.6.6.3's own three numbers, whatever the base is:
+			// `hival` is the LARGEST INDEX and not the count, and the
+			// lookup is `PLTE` end to end. Read out of the file here,
+			// so the space is compared against the chunk rather than
+			// against whatever nome put in it.
+			if pngread.PrColour(img) == 3 {
+				at := chunkAt(img, "PLTE")
+				n := int(binary.BigEndian.Uint32(img[at:]))
+				plte := img[at+8 : at+8+n]
+				var hex strings.Builder
+				for _, v := range plte {
+					fmt.Fprintf(&hex, "%02X", v)
+				}
+				f := strings.Fields(space)
+				ok(len(f) >= 2 && f[len(f)-3] == fmt.Sprint(n/3-1),
+					fmt.Sprintf("%s: %d entries came out as hival %q",
+						name, n/3, space))
+				ok(strings.Contains(space, "<"+hex.String()+">"),
+					fmt.Sprintf("%s: the lookup table is not the PLTE:"+
+						" %q", name, space))
+			}
+			if profileFits(img) {
+				ref := ""
+				if pngread.PrColour(img) == 3 {
+					ok(strings.HasPrefix(space, "[ /Indexed [ /ICCBased"),
+						fmt.Sprintf("%s: a profiled palette is in %q",
+							name, space))
+					if at := strings.Index(space, "/ICCBased "); at >= 0 {
+						if end := strings.Index(space[at:], " ]"); end >= 0 {
+							ref = space[at+len("/ICCBased ") : at+end]
+						}
+					}
+				} else {
+					ok(strings.HasPrefix(space, "[ /ICCBased"),
+						fmt.Sprintf("%s: a profiled image is in %q", name,
+							space))
+					ref = strings.TrimSuffix(strings.TrimPrefix(space,
+						"[ /ICCBased "), " ]")
+				}
+				prof := objs[refOf(ref)]
 				flat, err := inflate(prof.data)
 				if err != nil {
 					note(fmt.Sprintf("%s: the profile is not zlib: %v",
 						name, err))
 				} else {
 					pass++
-					ok(bytes.Equal(flat, bytesOf(p)),
+					ok(bytes.Equal(flat, own),
 						fmt.Sprintf("%s: the embedded profile is %d bytes"+
 							" and the file's is %d", name, len(flat),
-							port.CellsLen(p)))
-					ok(entry(prof.body, "N") ==
-						fmt.Sprint(icc.IcComponents(p)),
+							len(own)))
+					ok(entry(prof.body, "N") == fmt.Sprint(componentsOf(own)),
 						fmt.Sprintf("%s: /N is %q and the profile has %d"+
 							" components", name, entry(prof.body, "N"),
-							icc.IcComponents(p)))
+							componentsOf(own)))
 				}
 			} else {
-				ok(!strings.HasPrefix(space, "[ /ICCBased"),
+				// NOT ANYWHERE IN IT, base included. A profile whose
+				// component count is not the picture's is a profile
+				// that describes something else the file carries --
+				// `icc-palette-gray.png` has a one-component profile
+				// on a palette whose entries are three -- and putting
+				// it in as the base would be a colour space that
+				// contradicts its own lookup table.
+				ok(!strings.Contains(space, "ICCBased"),
 					fmt.Sprintf("%s: an unprofiled image is in %q", name,
 						space))
 			}

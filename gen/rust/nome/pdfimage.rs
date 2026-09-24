@@ -262,16 +262,20 @@ pub fn pi_samples(body: &mut crate::port::Cells, w: i32, h: i32, components: i32
     pw_int(out, h);
     pw_space(out);
     fw_key(out, fw_color_space());
-    // A PROFILE BEATS A DEVICE SPACE AND A PALETTE BEATS
-    // BOTH: an indexed image's samples are indices, and what
-    // the entries are in is the BASE space, which is where a
-    // profile would go if a palette ever carried one.
+    // AND A PROFILE ON AN INDEXED IMAGE BELONGS TO THE BASE
+    // SPACE. The samples are INDICES -- a profile cannot
+    // describe them -- and what the palette's entries are in
+    // is the base, which §8.6.6.3 gives as `any device or
+    // CIE-based colour space`. So a palette does not beat a
+    // profile and a profile does not beat a palette: the
+    // profile goes one level in, which is the same report
+    // again and therefore the same function.
     if n > 0 {
         pw_array_open(out);
         pw_space(out);
         fw_name(out, fw_indexed());
         pw_space(out);
-        fw_name(out, fw_device_rgb());
+        pi_colour_space(out, icc, 3);
         pw_space(out);
         pw_int(out, (n / 3) - 1);
         pw_space(out);
@@ -340,6 +344,9 @@ pub fn probe(mut body: &mut crate::port::Cells, mut out: &mut crate::port::Cells
     acc = (acc * 31) + (pi_samples(body, 4, 4, 1, 4, pi_png_predictor(), -1, -1, pal, out, xref) + 2);
     acc = (acc * 31) + (pi_samples(body, 4, 4, 0, 8, pi_none(), -1, -1, empty, out, xref) + 2);
     acc = (acc * 31) + (pi_samples(body, 6, 2, 4, 8, pi_none(), -1, 4, empty, out, xref) + 2);
+    // And a palette whose BASE is a profile, which is the one
+    // colour space here that holds another one.
+    acc = (acc * 31) + (pi_samples(body, 4, 4, 1, 4, pi_none(), -1, 4, pal, out, xref) + 2);
     let n: i32 = crate::port::cells_len(out);
     let mut k: i32 = 0;
     acc = (acc * 31) + n;

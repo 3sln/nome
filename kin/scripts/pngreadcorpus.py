@@ -429,6 +429,17 @@ def main():
              open(os.path.join(icc, "gray.icc"), "rb").read())
         iccp("rgba8.png", "icc-rgba.png",
              open(os.path.join(icc, "rgb.icc"), "rb").read())
+        # AND ONE ON AN INDEXED PICTURE, whose profile belongs to the
+        # BASE space and not to the samples: the samples are indices
+        # and what the palette's entries are in is a three-component
+        # space. The GREY profile beside it is the one that cannot be
+        # the base -- a lookup table is red, green and blue whatever
+        # the file carries -- and is why the count is checked rather
+        # than the presence.
+        iccp("palette8.png", "icc-palette.png",
+             open(os.path.join(icc, "rgb.icc"), "rb").read())
+        iccp("palette8.png", "icc-palette-gray.png",
+             open(os.path.join(icc, "gray.icc"), "rb").read())
 
     # TWO IDATs, WHICH IS ONE ZLIB STREAM. §12.8: `the encoder may divide
     # the compressed datastream into IDAT chunks however it wishes`, so a

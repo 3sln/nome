@@ -1,8 +1,8 @@
 # Reading a PNG
 
 PNG (Third Edition), the same document `nome.png` writes to and vendored at
-`test/png/png-3.html`. `kin/pngread.kin`, `bb pngread` — 28 images, 19,320
-samples, **238 of 238**, thirty-two mutations with one equivalent.
+`test/png/png-3.html`. `kin/pngread.kin`, `bb pngread` — 42 images, 28,792
+samples, **378 of 378**, thirty-two mutations with one equivalent.
 
 `nome.png` writes a PNG and this reads one, and they are not each other's
 mirror: writing is a choice among filters, reading is whatever the file
@@ -108,4 +108,16 @@ function on every legal input: one, two and four bits both give one, and
 every other legal product is a whole number of bytes. There is no file that
 tells them apart because there is no such file.
 
-(D390.)
+## And two files that are here for another gate
+
+`icc-palette.png` and `icc-palette-gray.png` are `palette8.png` with a
+profile attached, and what they are for is `bb pdfimage`: a profile on an
+INDEXED image belongs to §8.6.6.3's **base** space and not to the samples,
+because the samples are indices and no profile describes an index. The grey
+one is the profile that cannot be the base — a `PLTE` entry is red, green
+and blue whatever the file carries — which is what makes the rule a count
+and not a presence. Nothing here reads them differently from any other
+palette image; they are in this corpus because this is where the pictures
+live.
+
+(D390, D659.)
