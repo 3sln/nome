@@ -14,7 +14,7 @@ i { background-image: image-set("pic.png" 1x, "gone.png" 3x) }
 u { background-image: image-set(url(gone.png) type("image/avif"),
                                 url(pic.png) type("image/png") 2x) }
 </style></head><body>
-<div id=a class="x y"><p>hello <b>there</b></p><i>i</i><u>u</u>
+<div id=a class="x y"><p style="color: fuchsia; margin-block-start: 4px; width: 1s">hello <b>there</b></p><i>i</i><u>u</u>
 <img src=pic.png><img src=pic.png><img src=gone.png>
 <picture><source media="(min-width: 100px)" srcset="pic.png 2x">
 <img src=gone.png></picture>

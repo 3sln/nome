@@ -444,6 +444,63 @@ func main() {
 			copySection(&sb, bn, bundle.ScDecls(), i)
 			copySection(&sb, bn, bundle.ScSels(), i)
 		}
+	case "faces":
+		// THE FONT SET, one section per face: the family, the units per em
+		// and the format's own name, plus HOW MANY BYTES arrived.
+		//
+		// THE BYTES ARE COUNTED AND NOT SENT, which is the only part of
+		// this that is a decision. A face is a font file; putting one
+		// through a stream of decimal integers would make the comparison
+		// about `@font-face`'s src list rather than about the two host
+		// layers agreeing on which source WON -- and the length already
+		// says a different file was picked. What is under test is the
+		// pick, not the file.
+		//
+		// `bb identity` asks this of its own fixture, in Go and Rust, and
+		// it is the reason that gate cannot go until this stage exists:
+		// the font set is written TWICE, once in each host layer, and the
+		// bundle does not carry it.
+		n := int32(d.FaceCount())
+		bundle.BnBegin(&sb, n)
+		for i := int32(0); i < n; i++ {
+			fam, upem, kind := d.FaceAt(int(i))
+			out := port.NewCells()
+			pushText(out, fam)
+			port.CellsPush(out, upem)
+			pushText(out, kind)
+			port.CellsPush(out, int32(len(d.FaceBytes(int(i)))))
+			bundle.BnSection(&sb, bundle.ScAnswer(), out)
+		}
+	case "images":
+		// EVERY ELEMENT'S IMAGE, one section each: the one an `<img>` or a
+		// `<picture>` selected, and then the first image of each property
+		// named by `--prop`.
+		//
+		// TWO QUESTIONS IN ONE SECTION, because they are one answer about
+		// one element and an element that has neither is the common case.
+		// An element with no image answers 0 0 0 -- which is a WIDTH, a
+		// HEIGHT and a FOUND flag, and the flag is what tells "no image"
+		// from "an image nothing could measure". D605 in a sixth place.
+		//
+		// LIKE `faces`, THIS EXISTS SO `bb identity` CAN GO: `ImageOf` and
+		// `ImageIn` are written twice, and the bundle carries the arenas
+		// rather than the host layer's reading of them.
+		els := d.Elements()
+		bundle.BnBegin(&sb, int32(len(els)))
+		for _, el := range els {
+			out := port.NewCells()
+			iw, ih, iok := d.ImageOf(el)
+			port.CellsPush(out, iw)
+			port.CellsPush(out, ih)
+			port.CellsPush(out, boolCell(iok))
+			for _, p := range o.props {
+				cw, ch, cok := d.ImageIn(el, p, 0)
+				port.CellsPush(out, cw)
+				port.CellsPush(out, ch)
+				port.CellsPush(out, boolCell(cok))
+			}
+			bundle.BnSection(&sb, bundle.ScAnswer(), out)
+		}
 	case "boxtree":
 		// CSS Display 3's BOX TREE, as a pre-order stream of boxes: one
 		// record each, carrying a CLASS, a child count and a name.
@@ -697,6 +754,16 @@ func caseField(c *port.Cells, nth int32) (string, bool) {
 		i += 1 + span
 	}
 	return "", false
+}
+
+// boolCell is the one place a bool becomes a cell. A stage that wrote 1 in
+// one arm and -1 in the other would be a stage whose disagreement was about
+// the driver.
+func boolCell(b bool) int32 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func pushText(c *port.Cells, s string) {

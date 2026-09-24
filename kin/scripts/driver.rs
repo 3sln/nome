@@ -441,6 +441,46 @@ fn main() {
                                          &mut out);
             }
         }
+        "faces" => {
+            // THE FONT SET, one section per face. The Go half's comment is
+            // the argument: the bytes are COUNTED and not sent, because what
+            // is under test is which source won.
+            let n = d.face_count();
+            nome::bundle::bn_begin(&mut sb, n as i32);
+            for i in 0..n {
+                let (fam, upem, kind) = d.face_at(i);
+                let len = d.face_bytes(i).len() as i32;
+                let mut out = port::Cells::new();
+                push_text(&mut out, &fam);
+                port::cells_push(&mut out, upem);
+                push_text(&mut out, &kind);
+                port::cells_push(&mut out, len);
+                nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(),
+                                         &mut out);
+            }
+        }
+        "images" => {
+            // EVERY ELEMENT'S IMAGE. The Go half's comment is the argument:
+            // two questions in one section, and the FOUND flag tells "no
+            // image" from "an image nothing could measure".
+            let els = d.elements();
+            nome::bundle::bn_begin(&mut sb, els.len() as i32);
+            for el in els {
+                let mut out = port::Cells::new();
+                let (iw, ih, iok) = d.image_of(el);
+                port::cells_push(&mut out, iw);
+                port::cells_push(&mut out, ih);
+                port::cells_push(&mut out, bool_cell(iok));
+                for p in &o.props {
+                    let (cw, ch, cok) = d.image_in(el, p, 0);
+                    port::cells_push(&mut out, cw);
+                    port::cells_push(&mut out, ch);
+                    port::cells_push(&mut out, bool_cell(cok));
+                }
+                nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(),
+                                         &mut out);
+            }
+        }
         "boxtree" => {
             // CSS Display 3's BOX TREE, as a pre-order stream — the Go half
             // documents the record and why the codes are this stage's
@@ -859,6 +899,12 @@ fn rune_text(c: &mut port::Cells, at: i32, span: i32) -> String {
         }
     }
     s
+}
+
+/// The one place a bool becomes a cell, so a disagreement is never about the
+/// driver.
+fn bool_cell(b: bool) -> i32 {
+    if b { 1 } else { 0 }
 }
 
 fn push_text(c: &mut port::Cells, s: &str) {

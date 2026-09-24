@@ -281,6 +281,12 @@ compare "--stage=bundle " assert
 # from the two arms agreeing, and one neither `bb identity` nor `--stage=bundle`
 # was making: `Unmarshal` existed in Go, was called only by `kin/scripts/engine`,
 # and had no half in Rust at all. D595.
+# THE BASELINE IS RE-RUN AND NOT INHERITED. `run` overwrites `$out/go.txt`,
+# so copying "the last thing that ran" couples this block to whatever stage
+# happens to sit above it -- which is how a stage inserted between the two
+# made both arms report they could not read their own bundle. One extra run
+# costs a second and removes the coupling.
+run --stage=bundle
 cp "$out/go.txt" "$out/go.bundle"
 case "$arms" in *rust*) cp "$out/rust.txt" "$out/rust.bundle" ;; esac
 run --stage=roundtrip
@@ -297,6 +303,31 @@ done
 # two above: each could round trip its own bundle faithfully and disagree
 # about a field neither of them re-reads.
 compare "--stage=roundtr" assert
+
+run --stage=bundle --calls
+compare "--stage=calls " assert
+# --- and everything the BUNDLE DOES NOT CARRY -------------------------------
+#
+# THE BUNDLE IS THE ARENAS, and three things in a `Document` are not in them:
+# a computed VALUE, which is the cascade's answer put through `initial`,
+# `inherit`, `unset`, `revert` and `var()`; the IMAGES an element selected;
+# and the FONT SET. Each is a rule written TWICE -- once in each host layer --
+# so the two arms agreeing about the bundle says the kin agreed and says
+# nothing about these.
+#
+# `bb identity` asks all three of its own fixture, and that is why the
+# roadmap's note calling it "`--stage=bundle` with a different fixture" was
+# wrong: the fixture was folded in long ago and these questions were what it
+# still had. D630.
+for p in width color margin-top --k --gone font-size letter-spacing; do
+  run --stage=values --prop="$p"
+  compare "--stage=values $p" assert
+done
+run --stage=images --prop=background-image --prop=list-style-image
+compare "--stage=images" assert
+run --stage=faces
+compare "--stage=faces " assert
+
 
 # --- the corpus §9.1 actually names -----------------------------------------
 #
