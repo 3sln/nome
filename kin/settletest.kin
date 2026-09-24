@@ -1,0 +1,316 @@
+;; Does nome settle a fixpoint, notice an oscillation, and break the tie the
+;; way it says it does?
+;;
+;; THERE IS NO SPECIFICATION TO QUOTE. SPEC §2.2 requires a tie-break and does
+;; not choose one; the project chose the smallest state in the cycle under a
+;; lexicographic order. So these laws do not check that the answer is right in
+;; some external sense -- there is no such sense -- they check that the rule is
+;; followed and that it has the property the rule was chosen FOR:
+;;
+;;     THE ANSWER DOES NOT DEPEND ON WHERE THE CYCLE WAS NOTICED.
+;;
+;; Which is tested by ROTATING every cycle: the same cycle entered at each of
+;; its members must give the same winning STATE. That is the one thing a
+;; tie-break has to do, and `keep whatever the loop is holding` fails it.
+;;
+;; AND THE CAP IS A NAMED ERROR, which is the half of SPEC §5.5 that matters
+;; most and the one a gate could not previously ask about: `limit-breach` does
+;; not return. `nome.test/assert-throws` is D639's answer to that, and its
+;; negative half is not the absence of a test -- three of the four cap cases
+;; must NOT breach, for three different reasons.
+(ns nome.settletest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that-at
+                               assert-throws assert-no-throw new-cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len
+                               limit-of]]
+            [nome.limits :refer [lk-rounds]]
+            [nome.settle :refer [se-running se-settled se-cycling se-status
+                                 se-repeat-of se-winner se-check-cap
+                                 se-push]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+;; --------------------------------------------------------------- building
+
+(defn ^I32 round1 [^:mut ^Cells h ^I32 a]
+  (comment "One round of a one-wide state. `se-push` copies out of the")
+  (comment "caller's arena, so the scratch is reused.")
+  (let [^Cells s (new-cells)]
+    (cells-push s a)
+    (se-push h s 1)
+    (return 0)))
+
+(defn ^I32 round2 [^:mut ^Cells h ^I32 a ^I32 b]
+  (let [^Cells s (new-cells)]
+    (cells-push s a)
+    (cells-push s b)
+    (se-push h s 2)
+    (return 0)))
+
+(defn ^I32 round3 [^:mut ^Cells h ^I32 a ^I32 b ^I32 c]
+  (let [^Cells s (new-cells)]
+    (cells-push s a)
+    (cells-push s b)
+    (cells-push s c)
+    (se-push h s 3)
+    (return 0)))
+
+(defn ^I32 at [^Cells h ^I32 width ^I32 round ^I32 i]
+  (return (cells-at h (+ (* round width) i))))
+
+;; --------------------------------------------------------------- the cases
+;;
+;; Eleven histories and what each should be. A dispatch function per column,
+;; which is `kin/geomtest.kin`'s shape: kin has no struct and no table, so a
+;; row is read one field at a time.
+
+(defn ^I32 case-count [] (return 11))
+
+(defn ^I32 case-width [^I32 w]
+  (if (== w 8) (return 2))
+  (if (== w 9) (return 3))
+  (if (< w 3) (return 2))
+  (return 1))
+
+(defn ^I32 fill-case [^:mut ^Cells h ^I32 w]
+  (cells-drop h 0)
+  (if (== w 0) (round2 h 1 2))
+  (if (== w 1) (do (round2 h 1 2) (round2 h 3 4)))
+  (if (== w 2) (do (round2 h 1 2) (round2 h 1 2)))
+  (if (== w 3) (do (round1 h 5) (round1 h 7) (round1 h 9) (round1 h 9)))
+  (if (== w 4) (do (round1 h 5) (round1 h 7) (round1 h 5)))
+  (if (== w 5) (do (round1 h 7) (round1 h 5) (round1 h 7)))
+  (if (== w 6) (do (round1 h 9) (round1 h 4) (round1 h 6) (round1 h 9)))
+  (if (== w 7) (do (round1 h 1) (round1 h 2) (round1 h 8) (round1 h 6)
+                   (round1 h 8)))
+  (if (== w 8) (do (round2 h 3 9) (round2 h 3 4) (round2 h 3 9)))
+  (if (== w 9) (do (round3 h 1 2 3) (round3 h 1 2 4) (round3 h 1 2 4)))
+  ;; THE SAME CYCLE SEEN TWICE. The last round repeats round 1 AND round 3;
+  ;; `se-repeat-of` must answer the EARLIER, so the cycle it names is the
+  ;; whole cycle and not half of it.
+  (if (== w 10) (do (round1 h 0) (round1 h 5) (round1 h 7) (round1 h 5)
+                    (round1 h 7) (round1 h 5)))
+  (return (case-width w)))
+
+(defn ^I32 case-status [^I32 w]
+  (if (< w 2) (return (se-running)))
+  (if (== w 2) (return (se-settled)))
+  (if (== w 3) (return (se-settled)))
+  (if (== w 9) (return (se-settled)))
+  (return (se-cycling)))
+
+(defn ^I32 case-repeat [^I32 w]
+  (if (< w 2) (return -1))
+  (if (== w 2) (return 0))
+  (if (== w 3) (return 2))
+  (if (== w 7) (return 2))
+  (if (== w 9) (return 1))
+  (if (== w 10) (return 1))
+  (return 0))
+
+(defn ^I32 case-winner [^I32 w ^I32 i]
+  (comment "The winning STATE, field by field -- not the round it sits in,")
+  (comment "because two rounds of a cycle hold the same state and which one")
+  (comment "the module names is not the claim.")
+  (if (== w 0) (do (if (== i 0) (return 1)) (return 2)))
+  (if (== w 1) (do (if (== i 0) (return 3)) (return 4)))
+  (if (== w 2) (do (if (== i 0) (return 1)) (return 2)))
+  (if (== w 3) (return 9))
+  (if (== w 4) (return 5))
+  (if (== w 5) (return 5))
+  (if (== w 6) (return 4))
+  (if (== w 7) (return 6))
+  (if (== w 8) (do (if (== i 0) (return 3)) (return 4)))
+  (if (== w 9) (do (if (== i 0) (return 1)) (if (== i 1) (return 2)) (return 4)))
+  (return 5))
+
+;; --------------------------------------------------------------- the laws
+
+(deftest test-every-history-has-the-status-it-should
+  (let [^Cells h (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (do (fill-case h w)
+          (assert-eq-at (se-status h (case-width w)) (case-status w)
+                        "the status of a history" w 0 0)
+          (set w (+ w 1))))))
+
+;; `se-repeat-of` IS A CONTRACT OF ITS OWN: the EARLIEST round the last one
+;; repeats. Nothing else here would notice it taking the later one, because
+;; when a cycle is seen twice the winning state is the same either way -- it
+;; is the same cycle.
+(deftest test-the-repeat-is-the-earliest-round
+  (let [^Cells h (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (do (fill-case h w)
+          (assert-eq-at (se-repeat-of h (case-width w)) (case-repeat w)
+                        "the round the last one repeats" w 0 0)
+          (set w (+ w 1))))))
+
+(deftest test-every-history-has-the-winner-it-should
+  (let [^Cells h (new-cells)
+        ^:mut ^I32 w 0]
+    (while (< w (case-count))
+      (let [^I32 width (fill-case h w)
+            ^I32 r (se-winner h width)
+            ^:mut ^I32 i 0]
+        (assert-that-at (>= r 0) "a history has a winner" w 0 0)
+        (while (< i width)
+          (do (assert-eq-at (at h width r i) (case-winner w i)
+                            "the winning state" w i 1)
+              (set i (+ i 1))))
+        (set w (+ w 1))))))
+
+;; --------------------------------------------------- the property the rule exists for
+;;
+;; ROTATING A CYCLE DOES NOT MOVE THE ANSWER. Six cycles, each entered at each
+;; of its members, closed by repeating the entry point.
+
+(defn ^I32 cycle-count [] (return 6))
+
+(defn ^I32 cycle-width [^I32 c]
+  (if (< c 4) (return 1))
+  (return 2))
+
+(defn ^I32 cycle-len [^I32 c]
+  (if (== c 0) (return 2))
+  (if (== c 1) (return 2))
+  (if (== c 2) (return 3))
+  (if (== c 3) (return 4))
+  (if (== c 4) (return 3))
+  (return 4))
+
+(defn ^I32 cycle-cell [^I32 c ^I32 k ^I32 i]
+  (comment "Member `k` of cycle `c`, field `i`.")
+  (if (== c 0) (do (if (== k 0) (return 1)) (return 2)))
+  (if (== c 1) (do (if (== k 0) (return 2)) (return 1)))
+  (if (== c 2) (do (if (== k 0) (return 5)) (if (== k 1) (return 3)) (return 4)))
+  (if (== c 3) (do (if (== k 0) (return 1)) (if (== k 1) (return 9))
+                   (if (== k 2) (return 0)) (return 7)))
+  (if (== c 4) (do (if (== k 0) (do (if (== i 0) (return 4)) (return 1)))
+                   (if (== k 1) (do (if (== i 0) (return 2)) (return 8)))
+                   (if (== i 0) (return 4)) (return 0)))
+  (do (if (== k 0) (do (if (== i 0) (return 7)) (return 7)))
+      (if (== k 1) (do (if (== i 0) (return 7)) (return 6)))
+      (if (== k 2) (do (if (== i 0) (return 6)) (return 9)))
+      (if (== i 0) (return 7)) (return 8)))
+
+(defn ^I32 push-member [^:mut ^Cells h ^I32 c ^I32 k]
+  (let [^Cells s (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (cycle-width c))
+      (do (cells-push s (cycle-cell c k i))
+          (set i (+ i 1))))
+    (se-push h s (cycle-width c))
+    (return 0)))
+
+(defn ^I32 member-less [^I32 c ^I32 a ^I32 b]
+  (comment "Lexicographic, which is the order the tie-break names -- read")
+  (comment "HERE rather than through `se-less`, so the law and the module")
+  (comment "do not share the comparison they are supposed to agree about.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cycle-width c))
+      (do (if (!= (cycle-cell c a i) (cycle-cell c b i))
+            (do (if (< (cycle-cell c a i) (cycle-cell c b i)) (return 1))
+                (return 0)))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 smallest-member [^I32 c]
+  (let [^:mut ^I32 k 1
+        ^:mut ^I32 best 0]
+    (while (< k (cycle-len c))
+      (do (if (== (member-less c k best) 1) (set best k))
+          (set k (+ k 1))))
+    (return best)))
+
+(deftest test-rotating-a-cycle-does-not-move-the-answer
+  (let [^Cells h (new-cells)
+        ^:mut ^I32 c 0]
+    (while (< c (cycle-count))
+      (let [^I32 n (cycle-len c)
+            ^I32 width (cycle-width c)
+            ^I32 best (smallest-member c)
+            ^:mut ^I32 start 0]
+        (while (< start n)
+          (let [^:mut ^I32 j 0]
+            (cells-drop h 0)
+            (while (< j n)
+              (do (push-member h c (- (+ start j) (* n (quot (+ start j) n))))
+                  (set j (+ j 1))))
+            ;; the repeat that closes it
+            (push-member h c start)
+            (assert-eq-at (se-status h width) (se-cycling)
+                          "a rotated cycle is still a cycle" c start 0)
+            (let [^I32 r (se-winner h width)
+                  ^:mut ^I32 i 0]
+              (while (< i width)
+                (do (assert-eq-at (at h width r i) (cycle-cell c best i)
+                                  "and wins with the smallest member"
+                                  c start i)
+                    (set i (+ i 1)))))
+            (set start (+ start 1))))
+        (set c (+ c 1))))))
+
+;; --------------------------------------------------------------- the cap
+;;
+;; A NAMED ERROR AND NOT A SILENT STOP, which is SPEC §5.5's requirement and
+;; what `assert-throws` was written for. The three that must NOT breach are
+;; three different reasons, and a gate that only checked the positive would
+;; pass a cap that fired on everything.
+
+(defn ^I32 fill-moving [^:mut ^Cells h ^I32 n]
+  (comment "A history still moving at round `n`: every round different.")
+  (let [^:mut ^I32 i 0]
+    (cells-drop h 0)
+    (while (< i n)
+      (do (round1 h i)
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 fill-still [^:mut ^Cells h ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (cells-drop h 0)
+    (while (< i n)
+      (do (round1 h 0)
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 fill-flipping [^:mut ^Cells h ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (cells-drop h 0)
+    (while (< i n)
+      (do (round1 h (- i (* 2 (quot i 2))))
+          (set i (+ i 1))))
+    (return n)))
+
+(deftest test-a-loop-still-moving-at-the-cap-breaches
+  (let [^Cells h (new-cells)]
+    (fill-moving h (limit-of (lk-rounds)))
+    (assert-throws (se-check-cap h 1)
+                   "a loop still moving at the cap breaches")))
+
+;; ONE ROUND BELOW THE CAP MUST NOT: the limit is a bound on rounds TAKEN and
+;; not on rounds contemplated.
+(deftest test-one-round-below-the-cap-does-not-breach
+  (let [^Cells h (new-cells)]
+    (fill-moving h (- (limit-of (lk-rounds)) 1))
+    (assert-no-throw (se-check-cap h 1)
+                     "one round below the cap does not breach")))
+
+(deftest test-a-settled-loop-does-not-breach
+  (let [^Cells h (new-cells)]
+    (fill-still h (limit-of (lk-rounds)))
+    (assert-no-throw (se-check-cap h 1)
+                     "a settled loop does not breach, however long it took")))
+
+;; NOR DOES A CYCLING ONE: it HAS an answer, and the tie-break says which.
+;; Only a loop that is still moving when the rounds run out has none, and that
+;; is what the limit is for.
+(deftest test-a-cycling-loop-does-not-breach
+  (let [^Cells h (new-cells)]
+    (fill-flipping h (limit-of (lk-rounds)))
+    (assert-no-throw (se-check-cap h 1)
+                     "a cycling loop does not breach, it has an answer")))

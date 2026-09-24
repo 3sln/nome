@@ -347,6 +347,35 @@ pub fn text_blob(s: &str) -> Vec<u8> {
     s.as_bytes().to_vec()
 }
 
+/// Runs `f` and fails unless it PANICS. The Go half's comment is the
+/// argument: kin has no lambda, so the law writes the CALL and the template
+/// wraps it.
+///
+/// THE PANIC HOOK IS SILENCED AND RESTORED, because a caught panic still
+/// prints its message by default and a law that PASSES should not look like a
+/// crash in the log.
+pub fn assert_throws<F: FnOnce()>(name: &str, f: F) {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    std::panic::set_hook(prev);
+    if r.is_ok() {
+        panic!("{}\n      expected a breach and none came", name);
+    }
+}
+
+/// The other half: a limit that fires when it should not is as wrong as one
+/// that does not fire.
+pub fn assert_no_throw<F: FnOnce()>(name: &str, f: F) {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    std::panic::set_hook(prev);
+    if r.is_err() {
+        panic!("{}\n      unexpected breach", name);
+    }
+}
+
 /// A `Cells` of BYTE VALUES as a `Blob`. The Go half's comment is the
 /// argument: a law that asks a module to FIND a name it read out a byte at a
 /// time needs the bytes back as the type the lookup takes.

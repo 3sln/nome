@@ -202,6 +202,31 @@
                          :rust "(&crate::port::text_blob({0})[..])"
                          :csharp "nome.Port.TextBlob({0})"}
                         {:tag nl/Blob})
+    ;; A BREACH IS AN ANSWER AND A LAW HAS TO BE ABLE TO ASK FOR ONE. SPEC
+    ;; §5.5 requires a limit to be a NAMED ERROR rather than a silent stop, so
+    ;; `limit-breach` does not return -- it panics in Go and Rust and throws in
+    ;; C#. A gate that cannot say `this call breaches` cannot check the half of
+    ;; §5.5 that matters most.
+    ;;
+    ;; THE THUNK IS THE TEMPLATE'S, BECAUSE kin HAS NO LAMBDA. What the law
+    ;; writes is the CALL -- `(assert-throws (se-check-cap h 1) "...")` -- and
+    ;; each arm wraps it in whatever that language spells a deferred call with.
+    ;; The Go arm discards the result because a bare call expression is not a
+    ;; statement there; the C# arm discards it for the same reason.
+    ;;
+    ;; AND THE NEGATIVE IS NOT THE ABSENCE OF A TEST. A limit that fires when
+    ;; it should not is as wrong as one that never fires, and `settle`'s cap
+    ;; has three cases that must NOT breach for three different reasons -- one
+    ;; round below the cap, a loop that settled, and a loop that is cycling
+    ;; and therefore HAS an answer.
+    'assert-throws (kl/call {:go "port.AssertThrows(t, {1}, func() { _ = {0} })"
+                             :rust "crate::port::assert_throws({1}, || { {0}; })"
+                             :csharp "nome.Port.AssertThrows({1}, () => { _ = {0}; })"}
+                            {:tag nl/I32})
+    'assert-no-throw (kl/call {:go "port.AssertNoThrow(t, {1}, func() { _ = {0} })"
+                               :rust "crate::port::assert_no_throw({1}, || { {0}; })"
+                               :csharp "nome.Port.AssertNoThrow({1}, () => { _ = {0}; })"}
+                              {:tag nl/I32})
     ;; AND THE WAY BACK FROM AN ARENA TO A BLOB, which is D634's blocker and
     ;; the same shape as `text-blob`'s: a module that owns a name blob reads it
     ;; a byte at a time -- `lg-name-byte` -- and its own lookup takes a `Blob`,

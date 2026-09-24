@@ -160,6 +160,39 @@ func TextBlob(s string) []byte {
 	return []byte(s)
 }
 
+// AssertThrows runs `f` and fails the test unless it PANICS, which is how a
+// limit breach reaches a caller in all three hosts (`limit-breach` does not
+// return, so a caller cannot forget to check the answer -- P1.2's argument).
+//
+// THE THUNK IS THE VOCABULARY'S AND NOT THE LAW'S. kin has no lambda, so a
+// law cannot pass a function; what it writes is the CALL, and `nome.test`'s
+// template wraps it. That is the same arrangement `text-blob` uses for a
+// literal -- the kin side spells the thing it means and the template spells
+// the language's way of holding it.
+//
+// IT REPORTS AND DOES NOT STOP, like every other assertion here.
+func AssertThrows(t T, name string, f func()) {
+	defer func() {
+		if recover() == nil {
+			t.Errorf("%s\n      expected a breach and none came", name)
+		}
+	}()
+	f()
+}
+
+// AssertNoThrow is the other half, and it is not the absence of a test: a
+// limit that fires when it should not is as wrong as one that does not fire,
+// and `settle`'s cap has three cases that must NOT breach for three different
+// reasons.
+func AssertNoThrow(t T, name string, f func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("%s\n      unexpected breach: %v", name, r)
+		}
+	}()
+	f()
+}
+
 // CellsBlob is a `Cells` of BYTE VALUES as a `Blob`, which is the seam a law
 // needs and the engine does not: a module that holds a name blob reads it a
 // byte at a time, and asking it to FIND that name wants the bytes back as the

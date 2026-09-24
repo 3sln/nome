@@ -94,8 +94,6 @@
                 :task (apply shell "kin/scripts/counterstyle" (concat *command-line-args* ["" ""]))}
   counters {:doc "Does nome put a counter in the scope css-lists-3 says?"
             :task (apply shell "kin/scripts/counters" (concat *command-line-args* ["" ""]))}
-  settle {:doc "Does nome settle a fixpoint and break an oscillation the way it says?"
-          :task (apply shell "kin/scripts/settle" (concat *command-line-args* ["" ""]))}
   flexline {:doc "Does nome resolve flexible lengths the way css-flexbox-1 says?"
             :task (apply shell "kin/scripts/flexline" (concat *command-line-args* ["" ""]))}
   gridplace {:doc "Does nome place a grid item where css-grid-2 says?"

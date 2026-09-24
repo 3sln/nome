@@ -284,6 +284,29 @@ public static class Port {
         return System.Text.Encoding.UTF8.GetBytes(s);
     }
 
+    // Runs `f` and fails unless it THROWS. `assert.go`'s comment is the
+    // argument: kin has no lambda, so the law writes the CALL and the
+    // template wraps it.
+    public static int AssertThrows(string name, System.Action f) {
+        try {
+            f();
+        } catch (System.Exception) {
+            return 0;
+        }
+        throw new System.Exception(name + "\n      expected a breach and none came");
+    }
+
+    // The other half: a limit that fires when it should not is as wrong as
+    // one that does not fire.
+    public static int AssertNoThrow(string name, System.Action f) {
+        try {
+            f();
+        } catch (System.Exception e) {
+            throw new System.Exception(name + "\n      unexpected breach: " + e.Message);
+        }
+        return 0;
+    }
+
     // A `Cells` of BYTE VALUES as a `Blob`. `assert.go`'s comment is the
     // argument: a law that asks a module to FIND a name it read out a byte
     // at a time needs the bytes back as the type the lookup takes.
