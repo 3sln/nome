@@ -1018,7 +1018,7 @@ fn sfnt_of(b: &[u8]) -> (Vec<u8>, String) {
         }
         return (sfnt, "woff".to_string());
     }
-    // AN sfnt IS ITS VERSION TAG: `   ` for TrueType outlines, `OTTO`
+    // AN sfnt IS ITS VERSION TAG: `\0\1\0\0` for TrueType outlines, `OTTO`
     // for CFF ones, `true` for the old Apple spelling.
     if b.len() >= 4 {
         let ok = (b[0] == 0 && b[1] == 1 && b[2] == 0 && b[3] == 0)
@@ -2267,20 +2267,32 @@ impl Document {
         let mut recs = port::Cells::new();
         let mut tmp = port::Cells::new();
         let mut inp = port::Cells::new();
+        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin cannot
+        // allocate for itself: it maps into one, normalises into a second
+        // with a third for the ordering, decodes a label into a fourth and
+        // re-normalises it into a fifth. The Go half says the same beside
+        // the same two calls.
+        let mut i1 = port::Cells::new();
+        let mut i2 = port::Cells::new();
+        let mut i3 = port::Cells::new();
+        let mut i4 = port::Cells::new();
+        let mut i5 = port::Cells::new();
         let mut cfg_rec: i32 = -1;
         if !cfg.is_empty() {
             for c in cfg.as_bytes() {
                 port::cells_push(&mut inp, *c as i32);
             }
             let n = port::cells_len(&mut inp);
-            cfg_rec = url::parse(&mut out, &mut recs, &mut tmp, &mut inp, 0, n, -1);
+            cfg_rec = url::parse(&mut out, &mut recs, &mut tmp, &mut inp, 0, n, -1,
+                                 &mut i1, &mut i2, &mut i3, &mut i4, &mut i5);
             if port::cells_at(&mut recs, cfg_rec + url::uf_valid()) != 1 {
                 cfg_rec = -1;
             }
         }
         let r = docurl::document_base(&mut out, &mut recs, &mut tmp, &mut inp,
                                       &mut self.nodes, &mut self.attrs,
-                                      &mut self.text, self.root, cfg_rec);
+                                      &mut self.text, self.root, cfg_rec,
+                                      &mut i1, &mut i2, &mut i3, &mut i4, &mut i5);
         if r < 0 || port::cells_at(&mut recs, r + url::uf_valid()) != 1 {
             return cfg;
         }
