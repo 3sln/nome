@@ -42,8 +42,12 @@
 (defn now [] (System/currentTimeMillis))
 
 (def argv *command-line-args*)
+;; EVERY ARM THE BUILD LEFT BEHIND, and `go` alone when asked. A row corpus
+;; needs only the `Port`, which all four targets have, so this list grows with
+;; the toolchains on the machine rather than with the host layer -- which is
+;; the whole reason Stage 2 comes before Stage 4.
 (def want-kind (first argv))
-(def arms (if (= "go" (second argv)) ["go"] ["go" "rust"]))
+(def arms (if (= "go" (second argv)) ["go"] ["go" "rust" "csharp" "java"]))
 (def verbose (some #{"-v"} argv))
 
 ;; ------------------------------------------------------- the bundle format
@@ -76,6 +80,18 @@
           out
           (let [n (nth v (inc i))]
             (recur (+ i 2 n) (conj out (subvec v (+ i 2) (+ i 2 n))))))))))
+
+(defn first-diff
+  "Where two integer streams part, as `integer N` -- the same report
+   `kin/scripts/driver` gives, because `they differ` is not something a
+   person can act on."
+  [a b]
+  (let [va (str/split (str/trim a) #"\s+")
+        vb (str/split (str/trim b) #"\s+")]
+    (or (first (keep-indexed (fn [i [x y]] (when (not= x y)
+                                             (format "integer %d (%s vs %s)" i x y)))
+                             (map vector va vb)))
+        (format "length %d vs %d" (count va) (count vb)))))
 
 (defn texts
   "The `n (len cells…)×n` tail of an answer, as strings from UTF-8 bytes."
@@ -544,6 +560,10 @@
                        (cond (< (count bins) 2) "  (one arm, no byte comparison)"
                              identical "  IDENTICAL byte for byte"
                              :else "  DIFFER")))
+      (when-not identical
+        (doseq [[a t] outs
+                :when (not= t (get outs "go"))]
+          (println (format "    %s differs from go at %s" a (first-diff (get outs "go") t)))))
       (println (format "  cost        %dms for %d rows over %d arm(s)"
                        (long (* 1000 elapsed)) (count corpus) (count bins)))
       (when (seq buckets)

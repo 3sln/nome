@@ -6,6 +6,14 @@
 #     kin/scripts/driver build <dir>      build only, into <dir>, and stop
 #     kin/scripts/driver go               only the Go arm (the fast loop)
 #
+# FOUR ARMS FOR ROWS AND TWO FOR DOCUMENTS, which is not a gap but the shape
+# of SPEC 8: a ROW corpus needs only the `Port`, which all four targets have,
+# and a DOCUMENT needs the embedder API, which is hand-written per host and
+# exists for Rust and Go alone (P7). So `driver.cs` and `driver.java` answer
+# `--stage=rows` and refuse everything else, and this script compares the
+# document stages on the two arms that have them. `bb driverrows` uses every
+# binary it finds.
+#
 # A gate: it exits non-zero on any difference.
 #
 # WHY THIS EXISTS. Every other gate is a `main` that wires the stages itself
@@ -45,25 +53,31 @@ repo=$(pwd)
 mode=${1:-all}
 out=${2:-}
 case "$mode" in
-  build) arms="go rust" ;;
+  build) arms="go rust csharp" ;;
   go)    arms="go" ;;
   rust)  arms="rust" ;;
-  all)   arms="go rust" ;;
+  all)   arms="go rust csharp" ;;
   *) echo "driver: unknown mode $mode"; exit 2 ;;
 esac
 
 command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+drop() { arms=$(echo "$arms" | sed "s/$1//;s/  */ /g;s/^ //;s/ $//"); }
 case "$arms" in *rust*)
-  command -v rustc > /dev/null || { echo "  SKIP rustc not on PATH"; arms="go"; } ;;
+  if ! command -v rustc > /dev/null; then echo "  SKIP rustc not on PATH"; drop rust; fi ;;
+esac
+case "$arms" in *csharp*)
+  if ! command -v dotnet > /dev/null; then echo "  SKIP dotnet not on PATH"; drop csharp; fi ;;
 esac
 
 # --- the stamp. Committed files only, which is what `git ls-files` answers
 # and what `kin/scripts/drift` already uses: an untracked `.rs` in `host/` is
 # not part of the build, and hashing it would make the cache miss on a scratch
 # file. `shasum` over the LIST AND THE CONTENTS, so a deletion moves it too.
-srcs="gen/ host/ kin/scripts/driver.go kin/scripts/driver.rs kin/scripts/driver"
+srcs="gen/ host/ kin/scripts/driver.go kin/scripts/driver.rs kin/scripts/driver.cs
+      kin/scripts/driver"
 vers=$(go version)
 case "$arms" in *rust*) vers="$vers $(rustc --version)" ;; esac
+case "$arms" in *csharp*) vers="$vers $(dotnet --version)" ;; esac
 stamp=$(git ls-files $srcs | sort | xargs shasum 2>/dev/null |
         { cat; echo "$vers"; echo "arms $arms"; } | shasum | cut -d' ' -f1)
 
@@ -134,6 +148,35 @@ case "$todo" in *rust*)
   ;;
 esac
 
+# --- C# ----------------------------------------------------------------------
+#
+# A WRAPPER RATHER THAN A BINARY, because `dotnet` publishes into a tree and
+# every other arm is one executable. The caller says `$out/driver-csharp` for
+# all of them, which is what lets `driverrows` treat the arms as a list.
+case "$todo" in *csharp*)
+  rm -rf "$work/cs"; mkdir -p "$work/cs"
+  cp gen/csharp/Nome/*.cs "$work/cs/"
+  cp host/csharp/Nome/Port.cs "$work/cs/"
+  cp kin/scripts/driver.cs "$work/cs/Program.cs"
+  cat > "$work/cs/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);CS1717;CS0164;CS0162;CS0219</NoWarn>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+</Project>
+PROJ
+  (cd "$work/cs" && dotnet build -v q -c Release -o "$work/csbin"      > "$work/cs.log" 2>&1      || { echo "  FAIL dotnet refused the driver:"; sed 's/^/    /' "$work/cs.log" | head -30; exit 1; })
+  printf '#!/bin/sh
+exec dotnet "%s/cs.dll" "$@"
+' "$work/csbin" > "$out/driver-csharp"
+  chmod +x "$out/driver-csharp"
+  ;;
+esac
+
 [ "$mode" = build ] && { echo "  ok   built $arms into $out"; exit 0; }
 
 # --- the comparison ---------------------------------------------------------
@@ -149,6 +192,10 @@ root="$repo/test/driver/identity"
 base="https://example.org/d/"
 fails=0
 
+# THE COMPARISON IS THE TWO DOCUMENT ARMS, and `csharp` is deliberately not
+# among them: it answers `--stage=rows` and refuses the rest, because the
+# document stages want the embedder API and C# has none. `bb driverrows` is
+# where that arm is compared.
 run() {                         # run <stage-args...> ; leaves $out/go.txt etc
   "$out/driver-go" --base="$base" --root="$root" "$@" "$doc" > "$out/go.txt"
   case "$arms" in *rust*)
