@@ -228,6 +228,86 @@ func BnLoad(out *port.Cells, in *port.Cells, kind int32, nth int32) int32 {
 	return span
 }
 
+func BnCursor(in *port.Cells) int32 {
+	// Where the first section's KIND cell is, or -1 for a stream this
+	// build cannot read. A bundle with no sections answers 3 and the
+	// first `bn-step` from it answers -1, which is the same shape as
+	// an empty list rather than a special case.
+	if BnOk(in) == 0 {
+		return -1
+	}
+	if port.CellsLen(in) < 3 {
+		return -1
+	}
+	if 3 >= port.CellsLen(in) {
+		return -1
+	}
+	return 3
+}
+
+func BnKindAt(in *port.Cells, at int32) int32 {
+	// The kind of the section a cursor is on, or -1.
+	if at < 0 {
+		return -1
+	}
+	if (at + 1) >= port.CellsLen(in) {
+		return -1
+	}
+	return port.CellsAt(in, at)
+}
+
+func BnStep(in *port.Cells, at int32) int32 {
+	// The next section's cursor, or -1 at the end. A span that runs
+	// past the end ends the walk rather than reading rubbish: a
+	// truncated stream is one this build cannot read, and answering
+	// -1 is how a reader says so without a second error channel.
+	if at < 0 {
+		return -1
+	}
+	if (at + 1) >= port.CellsLen(in) {
+		return -1
+	}
+	var span int32 = port.CellsAt(in, at+1)
+	if span < 0 {
+		return -1
+	}
+	var next int32 = (at + 2) + span
+	if next > port.CellsLen(in) {
+		return -1
+	}
+	if (next + 1) >= port.CellsLen(in) {
+		return -1
+	}
+	return next
+}
+
+func BnLoadAt(out *port.Cells, in *port.Cells, at int32) int32 {
+	// The section a cursor is on, into an arena which is EMPTIED
+	// first. Answers how many cells, or -1 for a cursor that is not
+	// on one -- the same distinction `bn-load` makes between a
+	// section that is absent and one that is present and empty.
+	if at < 0 {
+		return -1
+	}
+	if (at + 1) >= port.CellsLen(in) {
+		return -1
+	}
+	var span int32 = port.CellsAt(in, at+1)
+	var i int32 = 0
+	if span < 0 {
+		return -1
+	}
+	if ((at + 2) + span) > port.CellsLen(in) {
+		return -1
+	}
+	port.CellsDrop(out, 0)
+	for i < span {
+		port.CellsPush(out, port.CellsAt(in, (at+2)+i))
+		i += 1
+	}
+	return span
+}
+
 func Probe(in *port.Cells, out *port.Cells) int32 {
 	// Through the identity gate: a bundle built by hand, walked, and
 	// one section loaded back.

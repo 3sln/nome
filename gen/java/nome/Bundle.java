@@ -196,6 +196,82 @@ public final class Bundle {
         }
         return span;
     }
+    public static int bnCursor(nome.Port.Cells in) {
+        // Where the first section's KIND cell is, or -1 for a stream this
+        // build cannot read. A bundle with no sections answers 3 and the
+        // first `bn-step` from it answers -1, which is the same shape as
+        // an empty list rather than a special case.
+        if (bnOk(in) == 0) {
+            return -1;
+        }
+        if (nome.Port.cellsLen(in) < 3) {
+            return -1;
+        }
+        if (3 >= nome.Port.cellsLen(in)) {
+            return -1;
+        }
+        return 3;
+    }
+    public static int bnKindAt(nome.Port.Cells in, int at) {
+        // The kind of the section a cursor is on, or -1.
+        if (at < 0) {
+            return -1;
+        }
+        if ((at + 1) >= nome.Port.cellsLen(in)) {
+            return -1;
+        }
+        return nome.Port.cellsAt(in, at);
+    }
+    public static int bnStep(nome.Port.Cells in, int at) {
+        // The next section's cursor, or -1 at the end. A span that runs
+        // past the end ends the walk rather than reading rubbish: a
+        // truncated stream is one this build cannot read, and answering
+        // -1 is how a reader says so without a second error channel.
+        if (at < 0) {
+            return -1;
+        }
+        if ((at + 1) >= nome.Port.cellsLen(in)) {
+            return -1;
+        }
+        int span = nome.Port.cellsAt(in, at + 1);
+        if (span < 0) {
+            return -1;
+        }
+        int next = (at + 2) + span;
+        if (next > nome.Port.cellsLen(in)) {
+            return -1;
+        }
+        if ((next + 1) >= nome.Port.cellsLen(in)) {
+            return -1;
+        }
+        return next;
+    }
+    public static int bnLoadAt(nome.Port.Cells out, nome.Port.Cells in, int at) {
+        // The section a cursor is on, into an arena which is EMPTIED
+        // first. Answers how many cells, or -1 for a cursor that is not
+        // on one -- the same distinction `bn-load` makes between a
+        // section that is absent and one that is present and empty.
+        if (at < 0) {
+            return -1;
+        }
+        if ((at + 1) >= nome.Port.cellsLen(in)) {
+            return -1;
+        }
+        int span = nome.Port.cellsAt(in, at + 1);
+        int i = 0;
+        if (span < 0) {
+            return -1;
+        }
+        if (((at + 2) + span) > nome.Port.cellsLen(in)) {
+            return -1;
+        }
+        nome.Port.cellsDrop(out, 0);
+        while (i < span) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(in, (at + 2) + i));
+            i += 1;
+        }
+        return span;
+    }
     public static int probe(nome.Port.Cells in, nome.Port.Cells out) {
         // Through the identity gate: a bundle built by hand, walked, and
         // one section loaded back.

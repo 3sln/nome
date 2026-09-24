@@ -228,6 +228,81 @@
             (set i (+ i 1))))
       (return span))))
 
+;; ---------------------------------------------------------------- walking
+;;
+;; A LOOKUP AND A WALK ARE DIFFERENT QUESTIONS, and the four above are the
+;; lookup: "the nth section of this kind", which is what a DOCUMENT wants --
+;; its sections are named and few. A STREAM wants the other one. A row corpus
+;; is one section per row, so `bn-load` per row is `section-at` per row, and
+;; `section-at` starts from the beginning: 91707 sections cost 33 seconds an
+;; arm, against 0.4 with a cursor. That is the same quadratic `bn-count`'s own
+;; comment refuses, arriving one level up where the comment could not see it.
+;;
+;; THE CURSOR IS A CELL INDEX AND NOT AN ORDINAL, so stepping is addition and
+;; nothing is counted twice. -1 means there is no section there, which is what
+;; ends a walk.
+
+(defn ^:pub ^I32 bn-cursor [^Cells in]
+  (comment "Where the first section's KIND cell is, or -1 for a stream this")
+  (comment "build cannot read. A bundle with no sections answers 3 and the")
+  (comment "first `bn-step` from it answers -1, which is the same shape as")
+  (comment "an empty list rather than a special case.")
+  (if (== (bn-ok in) 0)
+    (return -1))
+  (if (< (cells-len in) 3)
+    (return -1))
+  (if (>= 3 (cells-len in))
+    (return -1))
+  (return 3))
+
+(defn ^:pub ^I32 bn-kind-at [^Cells in ^I32 at]
+  (comment "The kind of the section a cursor is on, or -1.")
+  (if (< at 0)
+    (return -1))
+  (if (>= (+ at 1) (cells-len in))
+    (return -1))
+  (return (cells-at in at)))
+
+(defn ^:pub ^I32 bn-step [^Cells in ^I32 at]
+  (comment "The next section's cursor, or -1 at the end. A span that runs")
+  (comment "past the end ends the walk rather than reading rubbish: a")
+  (comment "truncated stream is one this build cannot read, and answering")
+  (comment "-1 is how a reader says so without a second error channel.")
+  (if (< at 0)
+    (return -1))
+  (if (>= (+ at 1) (cells-len in))
+    (return -1))
+  (let [^I32 span (cells-at in (+ at 1))]
+    (if (< span 0)
+      (return -1))
+    (let [^I32 next (+ (+ at 2) span)]
+      (if (> next (cells-len in))
+        (return -1))
+      (if (>= (+ next 1) (cells-len in))
+        (return -1))
+      (return next))))
+
+(defn ^:pub ^I32 bn-load-at [^:mut ^Cells out ^Cells in ^I32 at]
+  (comment "The section a cursor is on, into an arena which is EMPTIED")
+  (comment "first. Answers how many cells, or -1 for a cursor that is not")
+  (comment "on one -- the same distinction `bn-load` makes between a")
+  (comment "section that is absent and one that is present and empty.")
+  (if (< at 0)
+    (return -1))
+  (if (>= (+ at 1) (cells-len in))
+    (return -1))
+  (let [^I32 span (cells-at in (+ at 1))
+        ^:mut ^I32 i 0]
+    (if (< span 0)
+      (return -1))
+    (if (> (+ (+ at 2) span) (cells-len in))
+      (return -1))
+    (cells-drop out 0)
+    (while (< i span)
+      (do (cells-push out (cells-at in (+ (+ at 2) i)))
+          (set i (+ i 1))))
+    (return span)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells in ^:mut ^Cells out]

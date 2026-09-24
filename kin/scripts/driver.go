@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/bidi"
 	"nome/bundle"
 	"nome/cascade"
 	"nome/computed"
@@ -530,6 +531,12 @@ func pushText(c *port.Cells, s string) {
 	}
 }
 
+// A CURSOR AND NOT AN ORDINAL. `bn-load(kind, nth)` is a LOOKUP and restarts
+// from the beginning, which is right for a document -- its sections are named
+// and few -- and quadratic for a stream: `bb driverrows bidichars` is 91707
+// sections, and one lookup per section measured 33 seconds an arm against 0.4
+// walking. `nome.bundle` grew `bn-cursor`/`bn-step`/`bn-load-at` for it, so
+// the walk is still kin and still one piece of code in four languages. D584.
 func rows(kind string) {
 	var sb strings.Builder
 	in := cellsOf(readAll())
@@ -538,8 +545,12 @@ func rows(kind string) {
 		die("stdin is not a bundle")
 	}
 	bundle.BnBegin(&sb, n)
-	for i := int32(0); i < n; i++ {
-		c := loadSection(in, bundle.ScCase(), i)
+	c := port.NewCells()
+	for at := bundle.BnCursor(in); at >= 0; at = bundle.BnStep(in, at) {
+		if bundle.BnKindAt(in, at) != bundle.ScCase() {
+			continue
+		}
+		bundle.BnLoadAt(c, in, at)
 		out := port.NewCells()
 		switch kind {
 		case "urls":
@@ -552,6 +563,10 @@ func rows(kind string) {
 			boundaryRow(out, c, linebreak.LbBreakBetween, nil)
 		case "normalize":
 			normalizeRow(out, c)
+		case "bidiclasses":
+			bidiRow(out, c, false)
+		case "bidichars":
+			bidiRow(out, c, true)
 		default:
 			die("unknown --kind " + kind)
 		}
@@ -750,5 +765,138 @@ func normalizeRow(out, c *port.Cells) {
 				port.CellsPush(out, port.CellsAt(buf, i))
 			}
 		}
+	}
+}
+
+// bidiClass maps one of `BidiTest.txt`'s short class names to kin's code.
+//
+// THE HOST SPELLS THE NAME AND KIN OWNS THE CODE, which is D518's division and
+// D563's again: a class POSITION typed by hand in a bb script drifts when the
+// enum is reordered, and `AL` does not. So the case field carries the file's
+// own spelling and this is the only place the two meet.
+func bidiClass(name string) int32 {
+	switch name {
+	case "L":
+		return bidi.BcL()
+	case "R":
+		return bidi.BcR()
+	case "AL":
+		return bidi.BcAl()
+	case "EN":
+		return bidi.BcEn()
+	case "ES":
+		return bidi.BcEs()
+	case "ET":
+		return bidi.BcEt()
+	case "AN":
+		return bidi.BcAn()
+	case "CS":
+		return bidi.BcCs()
+	case "NSM":
+		return bidi.BcNsm()
+	case "BN":
+		return bidi.BcBn()
+	case "B":
+		return bidi.BcB()
+	case "S":
+		return bidi.BcS()
+	case "WS":
+		return bidi.BcWs()
+	case "ON":
+		return bidi.BcOn()
+	case "LRE":
+		return bidi.BcLre()
+	case "LRO":
+		return bidi.BcLro()
+	case "RLE":
+		return bidi.BcRle()
+	case "RLO":
+		return bidi.BcRlo()
+	case "PDF":
+		return bidi.BcPdf()
+	case "LRI":
+		return bidi.BcLri()
+	case "RLI":
+		return bidi.BcRli()
+	case "FSI":
+		return bidi.BcFsi()
+	case "PDI":
+		return bidi.BcPdi()
+	}
+	die("unknown bidi class " + name)
+	return -1
+}
+
+// bidiRow answers one case of UAX #9's two conformance files.
+//
+// THE CASE IS `text level`: field 0 is the input and field 1 is one cell, the
+// paragraph embedding level to use, or -1 to derive it with
+// `bd-paragraph-level`. `chars` says which input this is --
+// `BidiCharacterTest.txt` gives CODE POINTS, whose classes come from the
+// table, and `BidiTest.txt` gives class NAMES, which never touch it. That is
+// why both files exist and why this is two kinds over one function.
+//
+// -1 IS THE DRIVER'S PARAMETER AND NOT THE FILE'S CODE. `BidiTest.txt` writes
+// a bitset (1 auto, 2 LTR, 4 RTL) and `BidiCharacterTest.txt` writes 0 LTR,
+// 1 RTL, 2 auto, and mapping either onto "derive it" is a reading of the file
+// -- so the script does it and hands over a level. One case per direction,
+// which is also what makes the 770000-case file a stream of cases rather than
+// a stream of lines.
+//
+// THE ANSWER IS `para nlevels l… nord o…`, with a level of -1 for a character
+// X9 removed -- which the files write as `x` and omit from the reorder. The
+// PARAGRAPH LEVEL is answered even when it was given, because
+// `BidiCharacterTest.txt` asserts it as its own column and a driver that
+// echoed the input there would make that column untestable.
+func bidiRow(out, c *port.Cells, chars bool) {
+	var classes []int32
+	cps := port.NewCells()
+	if chars {
+		for _, cp := range caseCells(c, 0) {
+			port.CellsPush(cps, cp)
+			classes = append(classes, bidi.BcClass(cp))
+		}
+	} else {
+		names, _ := caseField(c, 0)
+		for _, w := range strings.Fields(names) {
+			classes = append(classes, bidiClass(w))
+		}
+	}
+	n := int32(len(classes))
+	types := port.NewCells()
+	for _, t := range classes {
+		port.CellsPush(types, t)
+	}
+	para := caseCells(c, 1)[0]
+	if para < 0 {
+		para = bidi.BdParagraphLevel(types, 0, n)
+	}
+	levels := port.NewCells()
+	for i := int32(0); i < n; i++ {
+		port.CellsPush(levels, para)
+	}
+	bidi.BdResolve(types, levels, port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), cps, para)
+	// THE VISIBLE CHARACTERS ONLY GO INTO THE REORDER, which is what the
+	// files' own `@Reorder:` lines hold: a character X9 removed has no level
+	// and no position.
+	var vis []int32
+	subLevels := port.NewCells()
+	port.CellsPush(out, para)
+	port.CellsPush(out, n)
+	for i := int32(0); i < n; i++ {
+		if bidi.BcRemovedByX9(classes[i]) == 1 {
+			port.CellsPush(out, -1)
+			continue
+		}
+		port.CellsPush(out, port.CellsAt(levels, i))
+		port.CellsPush(subLevels, port.CellsAt(levels, i))
+		vis = append(vis, i)
+	}
+	order := port.NewCells()
+	cnt := bidi.BdReorder(subLevels, order, 0, int32(len(vis)))
+	port.CellsPush(out, cnt)
+	for i := int32(0); i < cnt; i++ {
+		port.CellsPush(out, vis[port.CellsAt(order, i)])
 	}
 }

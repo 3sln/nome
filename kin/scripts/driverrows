@@ -334,9 +334,147 @@
             (str/join " " (nth c expect))])
          [:pass nil nil])))})
 
+;; ------------------------------------------------------------------- bidi
+;;
+;; UAX #9's two conformance files, and they are two because they ask different
+;; questions. `BidiTest.txt` names CLASSES directly and so never touches the
+;; class table; `BidiCharacterTest.txt` gives real CODE POINTS and so is the
+;; only thing that does. Both want the resolved paragraph level, the levels
+;; with `x` for a character X9 removed, and the visual order over what is left.
+;;
+;; ONE CASE PER DIRECTION, WHICH IS WHY THIS IS THE BIGGEST CORPUS. A
+;; `BidiTest.txt` line carries a BITSET of the directions it applies to -- 1
+;; auto, 2 LTR, 4 RTL -- so ~91000 lines become ~770000 cases. Expanding it
+;; here rather than in the driver is the same rule every other kind follows:
+;; the bitset's meaning is written in the file's header, and reading a header
+;; is an assertion. The driver takes a LEVEL, or -1 to derive one.
+;;
+;; `x` IS -1 ON THE WIRE. A removed character has no level, and the driver
+;; cannot write `x` because it does not format. -1 is not a level, so nothing
+;; is ambiguous.
+;;
+;; WHAT THIS DOES NOT MOVE is the class-table half: 1.1M code points against
+;; `DerivedBidiClass.txt` and the bracket pairs against `BidiBrackets.txt`.
+;; Generator checks, like `normalize`'s.
+
+(defn bidi-rows
+  "`BidiTest.txt` as one row per (line, direction). `@Levels:` and `@Reorder:`
+   set the expectation until the next one, which is why this is a fold rather
+   than a map."
+  []
+  (let [lines (str/split-lines (slurp (str repo "/test/bidi/BidiTest.txt")))]
+    (loop [ls (map-indexed vector lines) levels nil order nil out (transient [])]
+      (if-let [[[i raw] & more] (seq ls)]
+        (let [j (str/index-of raw "#")
+              body (str/trim (if j (subs raw 0 j) raw))]
+          (cond
+            (str/blank? body) (recur more levels order out)
+            (str/starts-with? body "@Levels:")
+            (recur more (vec (str/split (str/trim (subs body 8)) #"\s+")) order out)
+            (str/starts-with? body "@Reorder:")
+            (recur more levels
+                   (mapv parse-long (remove str/blank?
+                                            (str/split (str/trim (subs body 9)) #"\s+")))
+                   out)
+            :else
+            (let [semi (str/last-index-of body ";")
+                  names (str/trim (str/replace (subs body 0 semi) ";" " "))
+                  bits (parse-long (str/trim (subs body (inc semi))))]
+              (recur more levels order
+                     (reduce (fn [acc [bit lvl]]
+                               (if (zero? (bit-and bits bit))
+                                 acc
+                                 (conj! acc {:line (inc i) :names names :level lvl
+                                             :levels levels :order order})))
+                             out
+                             ;; 1 auto -> derive, 2 LTR -> 0, 4 RTL -> 1
+                             [[1 -1] [2 0] [4 1]])))))
+        (persistent! out)))))
+
+(defn bidichar-rows []
+  (vec (for [[i raw] (map-indexed vector
+                                  (str/split-lines
+                                   (slurp (str repo "/test/bidi/BidiCharacterTest.txt"))))
+             :let [j (str/index-of raw "#")
+                   body (str/trim (if j (subs raw 0 j) raw))]
+             :when (not (str/blank? body))
+             :let [parts (str/split body #";")]
+             :when (= 5 (count parts))
+             :let [cps (mapv #(Long/parseLong % 16)
+                             (remove str/blank? (str/split (str/trim (nth parts 0)) #"\s+")))]
+             :when (seq cps)]
+         {:line (inc i)
+          :cps cps
+          ;; THE FILE'S OWN CODES -- 0 LTR, 1 RTL, 2 auto -- mapped to the
+          ;; driver's level-or--1. A different spelling from `BidiTest.txt`'s
+          ;; bitset for the same three choices, which is exactly the kind of
+          ;; per-file convention that has no business in the driver.
+          :level (case (parse-long (str/trim (nth parts 1))) 0 0 1 1 -1)
+          :para (parse-long (str/trim (nth parts 2)))
+          :levels (vec (remove str/blank? (str/split (str/trim (nth parts 3)) #"\s+")))
+          :order (mapv parse-long (remove str/blank?
+                                          (str/split (str/trim (nth parts 4)) #"\s+")))})))
+
+(defn read-bidi [cells]
+  (let [n (nth cells 1)
+        levels (subvec cells 2 (+ 2 n))
+        m (nth cells (+ 2 n))]
+    {:para (nth cells 0)
+     :levels levels
+     :order (subvec cells (+ 3 n) (+ 3 n m))}))
+
+(defn score-bidi
+  "The levels compare as STRINGS because the file writes `x`, which -1 stands
+   for on the wire. The reorder compares as numbers."
+  [want-para levels order a]
+  (let [got (mapv #(if (neg? %) "x" (str %)) (:levels a))]
+    (cond
+      (and want-para (not= want-para (:para a)))
+      [:paragraph-level (str (:para a)) (str want-para)]
+      (not= (vec levels) got)
+      [:levels (str/join " " got) (str/join " " levels)]
+      (not= (vec order) (:order a))
+      [:reorder (str/join " " (:order a)) (str/join " " order)]
+      :else [:pass nil nil])))
+
+(def bidiclasses
+  {:name "bidiclasses"
+   :gate true
+   :corpus (fn []
+             (let [rows (bidi-rows)]
+               (when (< (count rows) 700000)
+                 (println (format "  FAIL only %d cases; the file has about 770000"
+                                  (count rows)))
+                 (System/exit 1))
+               rows))
+   :case (fn [r] [(bytes-of (:names r)) [(:level r)]])
+   :read read-bidi
+   :label (fn [r] (format "line %d level %d  %s" (:line r) (:level r) (:names r)))
+   ;; NO PARAGRAPH LEVEL TO CHECK: `BidiTest.txt` does not state one, it states
+   ;; which directions a line applies to. The driver answers the level it used
+   ;; and the two arms are diffed on it, which is the only check available.
+   :score (fn [r a] (score-bidi nil (:levels r) (:order r) a))})
+
+(def bidichars
+  {:name "bidichars"
+   :gate true
+   :corpus (fn []
+             (let [rows (bidichar-rows)]
+               (when (< (count rows) 90000)
+                 (println (format "  FAIL only %d cases; the file has about 91700"
+                                  (count rows)))
+                 (System/exit 1))
+               rows))
+   :case (fn [r] [(:cps r) [(:level r)]])
+   :read read-bidi
+   :label (fn [r] (format "line %d" (:line r)))
+   :score (fn [r a] (score-bidi (:para r) (:levels r) (:order r) a))})
+
 (def kinds
   {"urls" urls
    "normalize" normalize
+   "bidiclasses" bidiclasses
+   "bidichars" bidichars
    "graphemes" (break-kind "graphemes"
                            ["test/graphemes/GraphemeBreakTest.txt"] 800 true)
    "words" (break-kind "words" ["test/words/WordBreakTest.txt"] 1800 true)

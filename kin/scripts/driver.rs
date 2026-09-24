@@ -498,8 +498,16 @@ fn rows(kind: &str) {
         die("stdin is not a bundle");
     }
     nome::bundle::bn_begin(&mut sb, n);
-    for i in 0..n {
-        let mut c = load_section(&mut r#in, nome::bundle::sc_case(), i);
+    // A CURSOR AND NOT AN ORDINAL — the Go half's comment is the argument, and
+    // the measurement is 33 seconds an arm against 0.4. D584.
+    let mut c = port::Cells::new();
+    let mut at = nome::bundle::bn_cursor(&mut r#in);
+    while at >= 0 {
+        if nome::bundle::bn_kind_at(&mut r#in, at) != nome::bundle::sc_case() {
+            at = nome::bundle::bn_step(&mut r#in, at);
+            continue;
+        }
+        nome::bundle::bn_load_at(&mut c, &mut r#in, at);
         let mut out = port::Cells::new();
         match kind {
             "urls" => url_row(&mut out, &mut c),
@@ -519,9 +527,12 @@ fn rows(kind: &str) {
                 None,
             ),
             "normalize" => normalize_row(&mut out, &mut c),
+            "bidiclasses" => bidi_row(&mut out, &mut c, false),
+            "bidichars" => bidi_row(&mut out, &mut c, true),
             _ => die(&format!("unknown --kind {}", kind)),
         }
         nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(), &mut out);
+        at = nome::bundle::bn_step(&mut r#in, at);
     }
     print!("{}", sb);
 }
@@ -700,5 +711,96 @@ fn normalize_row(out: &mut port::Cells, c: &mut port::Cells) {
                 port::cells_push(out, v);
             }
         }
+    }
+}
+
+/// One of `BidiTest.txt`'s short class names, as kin's code. The host spells
+/// the name and kin owns the code — D518's division, D563's again.
+fn bidi_class(name: &str) -> i32 {
+    use nome::bidi as b;
+    match name {
+        "L" => b::bc_l(),
+        "R" => b::bc_r(),
+        "AL" => b::bc_al(),
+        "EN" => b::bc_en(),
+        "ES" => b::bc_es(),
+        "ET" => b::bc_et(),
+        "AN" => b::bc_an(),
+        "CS" => b::bc_cs(),
+        "NSM" => b::bc_nsm(),
+        "BN" => b::bc_bn(),
+        "B" => b::bc_b(),
+        "S" => b::bc_s(),
+        "WS" => b::bc_ws(),
+        "ON" => b::bc_on(),
+        "LRE" => b::bc_lre(),
+        "LRO" => b::bc_lro(),
+        "RLE" => b::bc_rle(),
+        "RLO" => b::bc_rlo(),
+        "PDF" => b::bc_pdf(),
+        "LRI" => b::bc_lri(),
+        "RLI" => b::bc_rli(),
+        "FSI" => b::bc_fsi(),
+        "PDI" => b::bc_pdi(),
+        _ => die(&format!("unknown bidi class {}", name)),
+    }
+}
+
+/// One case of UAX #9's two conformance files. The Go half documents the
+/// layout: the case is `text level` with -1 for "derive it", and the answer is
+/// `para nlevels l… nord o…` with a level of -1 for a character X9 removed.
+fn bidi_row(out: &mut port::Cells, c: &mut port::Cells, chars: bool) {
+    let mut classes: Vec<i32> = Vec::new();
+    let mut cps = port::Cells::new();
+    if chars {
+        for cp in case_cells(c, 0).unwrap_or_default() {
+            port::cells_push(&mut cps, cp);
+            classes.push(nome::bidi::bc_class(cp));
+        }
+    } else {
+        let names = case_field(c, 0).unwrap_or_default();
+        for w in names.split_whitespace() {
+            classes.push(bidi_class(w));
+        }
+    }
+    let n = classes.len() as i32;
+    let mut types = port::Cells::new();
+    for t in classes.iter() {
+        port::cells_push(&mut types, *t);
+    }
+    let mut para = case_cells(c, 1).unwrap_or_default()[0];
+    if para < 0 {
+        para = nome::bidi::bd_paragraph_level(&mut types, 0, n);
+    }
+    let mut levels = port::Cells::new();
+    for _ in 0..n {
+        port::cells_push(&mut levels, para);
+    }
+    nome::bidi::bd_resolve(
+        &mut types, &mut levels,
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut cps, para,
+    );
+    let mut vis: Vec<i32> = Vec::new();
+    let mut sub_levels = port::Cells::new();
+    port::cells_push(out, para);
+    port::cells_push(out, n);
+    for i in 0..n {
+        if nome::bidi::bc_removed_by_x9(classes[i as usize]) == 1 {
+            port::cells_push(out, -1);
+            continue;
+        }
+        let v = port::cells_at(&mut levels, i);
+        port::cells_push(out, v);
+        port::cells_push(&mut sub_levels, v);
+        vis.push(i);
+    }
+    let mut order = port::Cells::new();
+    let cnt = nome::bidi::bd_reorder(&mut sub_levels, &mut order, 0, vis.len() as i32);
+    port::cells_push(out, cnt);
+    for i in 0..cnt {
+        let k = port::cells_at(&mut order, i);
+        port::cells_push(out, vis[k as usize]);
     }
 }

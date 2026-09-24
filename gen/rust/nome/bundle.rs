@@ -193,6 +193,82 @@ pub fn bn_load(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cells, 
     }
     return span;
 }
+pub fn bn_cursor(r#in: &mut crate::port::Cells) -> i32 {
+    // Where the first section's KIND cell is, or -1 for a stream this
+    // build cannot read. A bundle with no sections answers 3 and the
+    // first `bn-step` from it answers -1, which is the same shape as
+    // an empty list rather than a special case.
+    if bn_ok(r#in) == 0 {
+        return -1;
+    }
+    if crate::port::cells_len(r#in) < 3 {
+        return -1;
+    }
+    if 3 >= crate::port::cells_len(r#in) {
+        return -1;
+    }
+    return 3;
+}
+pub fn bn_kind_at(r#in: &mut crate::port::Cells, at: i32) -> i32 {
+    // The kind of the section a cursor is on, or -1.
+    if at < 0 {
+        return -1;
+    }
+    if (at + 1) >= crate::port::cells_len(r#in) {
+        return -1;
+    }
+    return crate::port::cells_at(r#in, at);
+}
+pub fn bn_step(r#in: &mut crate::port::Cells, at: i32) -> i32 {
+    // The next section's cursor, or -1 at the end. A span that runs
+    // past the end ends the walk rather than reading rubbish: a
+    // truncated stream is one this build cannot read, and answering
+    // -1 is how a reader says so without a second error channel.
+    if at < 0 {
+        return -1;
+    }
+    if (at + 1) >= crate::port::cells_len(r#in) {
+        return -1;
+    }
+    let span: i32 = crate::port::cells_at(r#in, at + 1);
+    if span < 0 {
+        return -1;
+    }
+    let next: i32 = (at + 2) + span;
+    if next > crate::port::cells_len(r#in) {
+        return -1;
+    }
+    if (next + 1) >= crate::port::cells_len(r#in) {
+        return -1;
+    }
+    return next;
+}
+pub fn bn_load_at(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cells, at: i32) -> i32 {
+    // The section a cursor is on, into an arena which is EMPTIED
+    // first. Answers how many cells, or -1 for a cursor that is not
+    // on one -- the same distinction `bn-load` makes between a
+    // section that is absent and one that is present and empty.
+    if at < 0 {
+        return -1;
+    }
+    if (at + 1) >= crate::port::cells_len(r#in) {
+        return -1;
+    }
+    let span: i32 = crate::port::cells_at(r#in, at + 1);
+    let mut i: i32 = 0;
+    if span < 0 {
+        return -1;
+    }
+    if ((at + 2) + span) > crate::port::cells_len(r#in) {
+        return -1;
+    }
+    crate::port::cells_drop(out, 0);
+    while i < span {
+        crate::port::cells_push(out, crate::port::cells_at(r#in, (at + 2) + i));
+        i += 1;
+    }
+    return span;
+}
 pub fn probe(mut r#in: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a bundle built by hand, walked, and
     // one section loaded back.
