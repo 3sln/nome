@@ -110,8 +110,10 @@ func parseArgs(argv []string) opts {
 		}
 	}
 	// `--stage=rows` READS ITS CORPUS FROM STDIN and has no document, which
-	// is the one stage that is not about a `Document` at all.
-	if o.input == "" && o.stage != "rows" {
+	// is the one stage that is not about a `Document` at all. `--stage=
+	// consume` reads a serialized `Document` from stdin, which is the one
+	// stage that has a document and no HTML -- SPEC §9.1's own shape.
+	if o.input == "" && o.stage != "rows" && o.stage != "consume" {
 		die("no input document")
 	}
 	return o
@@ -318,6 +320,21 @@ func main() {
 	o := parseArgs(os.Args[1:])
 	if o.stage == "rows" {
 		rows(o.kind)
+		return
+	}
+	// THE CORPUS §9.1 ACTUALLY NAMES. Every other stage here is handed HTML
+	// and runs stage 0 and stage 1 before it can answer, so what it compares
+	// includes the PARSER and, with `--root`, the resolver. A serialized
+	// `Document` has been through both already: it "already holds its
+	// resources", which is §9.1's phrase and its whole argument -- a
+	// difference this reports is a difference in nome and never in its
+	// surroundings. D596.
+	if o.stage == "consume" {
+		d, err := nomeapi.Unmarshal(readAll())
+		if err != nil {
+			die("stdin is not a bundle this build can read: " + err.Error())
+		}
+		fmt.Print(d.Marshal())
 		return
 	}
 	src, err := os.ReadFile(o.input)

@@ -1,0 +1,17 @@
+<!doctype html><html><head><style>
+@layer base, theme, over;
+@layer over   { p { color: rebeccapurple } }
+@layer theme  { p { color: blue } }
+@layer base   { p { color: red; font-size: 10pt } }
+@property --gap { syntax: "<length>"; inherits: true; initial-value: 4px }
+:root { --gap: 12px; --pair: 1px 2px }
+#a > p        { margin: var(--pair); width: calc(var(--gap) * 2) }
+p.q           { color: green !important }
+p             { color: olive }
+@supports (display: grid) { div { display: grid } }
+@supports not (display: nonsense) { div { column-gap: var(--gap) } }
+@media print  { p { orphans: 3 } }
+@media screen { p { orphans: 9 } }
+</style></head><body>
+<div id=a><p class="q" style="letter-spacing: 2px">one</p><p>two</p></div>
+</body></html>

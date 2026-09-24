@@ -82,7 +82,9 @@ fn parse_args() -> Opts {
     }
     // `--stage=rows` READS ITS CORPUS FROM STDIN and has no document, which
     // is the one stage that is not about a `Document` at all.
-    if o.input.is_empty() && o.stage != "rows" {
+    // `--stage=consume` reads a serialized `Document` from stdin, which is
+    // the one stage that has a document and no HTML — SPEC §9.1's own shape.
+    if o.input.is_empty() && o.stage != "rows" && o.stage != "consume" {
         die("no input document");
     }
     o
@@ -306,6 +308,22 @@ fn main() {
     if o.stage == "rows" {
         rows(&o.kind);
         return;
+    }
+    // THE CORPUS §9.1 ACTUALLY NAMES — the Go half's comment is the argument.
+    // D596.
+    if o.stage == "consume" {
+        use std::io::Read;
+        let mut text = String::new();
+        if std::io::stdin().read_to_string(&mut text).is_err() {
+            die("stdin is not text");
+        }
+        match nome_api::unmarshal(&text) {
+            Some(mut d) => {
+                print!("{}", d.marshal());
+                return;
+            }
+            None => die("stdin is not a bundle this build can read"),
+        }
     }
     let src = match std::fs::read_to_string(&o.input) {
         Ok(s) => s,

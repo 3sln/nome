@@ -298,5 +298,30 @@ done
 # about a field neither of them re-reads.
 compare "--stage=roundtr" assert
 
+# --- the corpus §9.1 actually names -----------------------------------------
+#
+# SERIALIZED `Document`s AND NOT HTML. Every stage above is handed HTML and
+# runs stage 0 and stage 1 before it can answer, so what it compares includes
+# the PARSER and, with `--root`, the resolver. A bundle has been through both
+# already -- it "already holds its resources", which is §9.1's phrase and its
+# whole argument: a difference reported here is a difference in nome and never
+# in its surroundings.
+#
+# THE BUNDLES ARE INPUTS AND NOT EXPECTATIONS, which is what keeps this from
+# being a regression gate that goes red on every intentional change. Nothing
+# is compared against what is committed; the two ARMS are compared with each
+# other, and the committed bundle is only the document they are both given.
+# Regenerate one with `driver --stage=bundle` if the fixture changes; nothing
+# requires it when the engine does.
+for b in "$repo"/test/driver/bundles/*.bundle; do
+  [ -e "$b" ] || continue
+  name=$(basename "$b" .bundle)
+  "$out/driver-go" --stage=consume < "$b" > "$out/go.txt"
+  case "$arms" in *rust*)
+    "$out/driver-rust" --stage=consume < "$b" > "$out/rust.txt" ;;
+  esac
+  compare "consume $(printf '%-8s' "$name")" assert
+done
+
 [ "$fails" -eq 0 ] || exit 1
 echo "  ok   one CLI, built twice, answers the same bytes where the hosts agree"

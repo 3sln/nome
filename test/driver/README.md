@@ -1,6 +1,45 @@
 # test/driver
 
-The corpus `kin/scripts/driver` runs, and it is **one document on purpose**.
+The corpus `kin/scripts/driver` runs: three documents as HTML, and the same
+three as **serialized `Document`s** under `bundles/`.
+
+## `bundles/` — the corpus SPEC §9.1 actually names
+
+§9.1 says the cross-target identity corpus is *"serialized `Document`s, not
+HTML"*, and gives the reason: a `Document` already holds its resources, so the
+gate takes no filesystem, no network and no four-way agreement between
+resolvers — which means **a difference it reports is a difference in nome, and
+never in its surroundings.**
+
+Every other stage in `bb driver` is handed HTML and runs stage 0 and stage 1
+before it can answer, so what it compares includes the parser and, with
+`--root`, the resolver. `driver --stage=consume` reads a bundle from stdin and
+writes the `Document` back out; what is compared is what the two arms make of
+a document that has already been through both.
+
+**The bundles are INPUTS and not expectations.** Nothing is compared against
+what is committed — the two arms are compared with each other, and the
+committed bundle is only the document they are both given. That is what keeps
+this from being a regression gate that goes red on every intentional change.
+Regenerate one with `driver --stage=bundle` if its fixture changes; nothing
+requires it when the engine does.
+
+## `cascade/` and `text/`
+
+Two more documents, with no external resources, chosen so the three between
+them reach different halves of the engine.
+
+`cascade/` is the cascade and the value layer: three `@layer`s in a
+non-declaration order, a registered `@property` with an initial value, `var()`
+inside `calc()`, a shorthand carried through a custom property, `!important`
+against specificity, an inline `style` attribute, `@supports` in both
+polarities, and `@media print` against `@media screen`.
+
+`text/` is writing modes and the Unicode layer: `vertical-rl` with `rtl` and
+`text-orientation: upright` — so the *used* direction is not the computed one
+— logical margin, padding, inset and border longhands that fold onto physical
+sides, Hebrew beside Latin for bidi, a Devanagari cluster, a ZWJ emoji
+sequence, a soft hyphen, and three regional indicators.
 
 ## `identity/`
 
