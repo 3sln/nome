@@ -21,7 +21,7 @@ trap 'rm -rf "$work"' EXIT
 for m in cascade conds supports layers custom shorthand values grammar sheet propname props media mediafeatures \
          csstokens cssparse annot base64 expand \
          selectors registry cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens \
-         entities cells slots limits logical logicaltable wm wmtable; do
+         entities cells slots limits logical logicaltable wm wmtable srcset; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done
@@ -29,5 +29,6 @@ mkdir -p "$work/port"
 cp host/go/port/port.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/inlinestyle.go "$work/inlinestyle.go"
+cp kin/scripts/medium.go "$work/medium.go"
 cp kin/scripts/cascade.go "$work/main.go"
 cd "$work" && go run . "$repo/test/cascade" "$1" "$2"

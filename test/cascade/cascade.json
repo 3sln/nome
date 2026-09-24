@@ -992,7 +992,7 @@
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
-     "css": "p { color: blue } @media print { p { color: red } }",
+     "css": "p { color: blue } @media screen { p { color: red } }",
      "origin": "author",
      "ctx": 0
     }
@@ -1009,7 +1009,7 @@
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
-     "css": "p { color: blue } @media screen { p { color: red } }",
+     "css": "p { color: blue } @media print { p { color: red } }",
      "origin": "author",
      "ctx": 0
     }
@@ -1060,7 +1060,7 @@
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
-     "css": "p { color: blue } @media print { @media screen { p { color: red } } }",
+     "css": "p { color: blue } @media screen { @media print { p { color: red } } }",
      "origin": "author",
      "ctx": 0
     }
@@ -1077,7 +1077,7 @@
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
-     "css": "p { color: blue } @media screen { @media (min-width: 400px) { p { color: red } } }",
+     "css": "p { color: blue } @media print { @media (min-width: 400px) { p { color: red } } }",
      "origin": "author",
      "ctx": 0
     }
@@ -1179,7 +1179,7 @@
    "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
-     "css": "@layer a, b; @layer b { p { color: blue } } @media print { @layer a { p { color: red } } }",
+     "css": "@layer a, b; @layer b { p { color: blue } } @media screen { @layer a { p { color: red } } }",
      "origin": "author",
      "ctx": 0
     }

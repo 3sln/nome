@@ -37,7 +37,6 @@ import (
 	"nome/fontctx"
 	"nome/grammar"
 	"nome/layers"
-	"nome/media"
 	"nome/metrics"
 	nomeapi "nome/nome"
 	"nome/port"
@@ -665,31 +664,6 @@ func add(style *port.Cells, sheets []built, el, row, origin, overall,
 	decl := cascade.CandAt(cand, w, cascade.CfDecl())
 	computed.SvAdd(style, el, row, origin, overall, which, decl,
 		sheets[which].wide(decl), cascade.CandAt(cand, w, cascade.CfRank()))
-}
-
-// THE MEDIUM AND THE LENGTH CONTEXT a condition is asked against. A print
-// engine's medium is fixed for a render, which is why `nome.conds` MARKS
-// rather than prunes: the same parsed sheet is asked about a page and a
-// screen, and SPEC 5.3 rule 7 caches the parsed form.
-func medium(vw, vh int32) *port.Cells {
-	c := port.NewCells()
-	for i := int32(0); i < media.MediaSize(); i++ {
-		port.CellsPush(c, 0)
-	}
-	set := func(name string, a, b int32) {
-		nb := []byte(name)
-		r := media.FeatureRow(nb, 0, int32(len(nb)))
-		if r >= 0 {
-			port.CellsSet(c, r*media.McStride(), a)
-			port.CellsSet(c, r*media.McStride()+1, b)
-		}
-	}
-	set("width", vw, 0)
-	set("height", vh, 0)
-	set("device-width", vw, 0)
-	set("device-height", vh, 0)
-	port.CellsSet(c, media.MediaTypeSlot(), media.McScreen())
-	return c
 }
 
 // lengthContext is what a relative length in a condition resolves against:
