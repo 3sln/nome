@@ -157,9 +157,13 @@ func page(img []byte, invert int32) []byte {
 	return bytesOf(out)
 }
 
-// A PNG into a page, by whichever of the three routes the file needs:
-// straight through, straight through with a mask beside it, or taken apart
-// into two planes.
+// A PNG into a page, by whichever route the file needs -- and THE ROUTE IS
+// NAMED BY ITS CAUSE, because there are two unrelated reasons a picture
+// cannot pass through and a corpus that called them both `split` could not
+// tell whether either had been reached. `/Predictor 15` describes one
+// picture of a stated width, so an INTERLACED file has to be laid out
+// first; and PDF keeps the alpha in a separate object, so an interleaved
+// alpha CHANNEL has to be unwoven. A file can need both.
 func pngPage(img []byte, withProfile bool) ([]byte, string) {
 	raw, z := port.NewCells(), port.NewCells()
 	st := port.NewCells()
@@ -230,12 +234,22 @@ func pngPage(img []byte, withProfile bool) ([]byte, string) {
 		xo = pdfimage.PiSamples(idat, w, h, components, depth,
 			pdfimage.PiPngPredictor(), mask, profile, palette, out, xref)
 	} else {
-		// Either an alpha CHANNEL has to come out of the middle of the
-		// pixels, or the picture arrived in seven pieces -- and what
-		// is left in both cases is re-encoded.
+		// Either the picture arrived in seven pieces, or an alpha
+		// CHANNEL has to come out of the middle of the pixels, or both
+		// -- and what is left in every case is re-encoded. The
+		// de-interlacing is `pr-read`'s and has already happened; what
+		// is named here is why the bytes cannot be the file's.
 		plane := port.NewCells()
 		pngread.PrColourPlane(img, raw, plane)
-		route = "split"
+		if pngread.PrInterlace(img) == 1 {
+			route = "deinterlace"
+		}
+		if pngread.PrOpaqueType(img) == 0 {
+			if route != "" {
+				route += "+"
+			}
+			route += "unweave"
+		}
 		xo = pdfimage.PiSamples(deflate(plane), w, h, components, depth,
 			pdfimage.PiNone(), mask, profile, palette, out, xref)
 	}
@@ -606,6 +620,16 @@ func main() {
 			if err != nil {
 				continue
 			}
+			// §7.4.4.4's predictor describes ONE picture of a stated
+			// width, so an interlaced file cannot offer itself for
+			// pass-through whatever its colour type. That branch of
+			// `pr-passable` is asserted HERE and not in `bb pngread`,
+			// because the reader has no opinion about PDF and said so.
+			if pngread.PrInterlace(img) == 1 {
+				ok(pngread.PrPassable(img) == 0,
+					fmt.Sprintf("%s is interlaced and offered itself for"+
+						" pass-through", name))
+			}
 			file, route := pngPage(img, true)
 			if file == nil {
 				note(fmt.Sprintf("%s: %s", name, route))
@@ -818,10 +842,14 @@ func main() {
 						name))
 			}
 		}
-		// ALL THREE ROUTES ARE TAKEN. A corpus that only ever went one
-		// way would leave the other two saying whatever they liked.
+		// EVERY ROUTE IS TAKEN, AND EACH CAUSE IS REACHED ALONE. A
+		// corpus that only ever went one way would leave the others
+		// saying whatever they liked -- and one that only ever met the
+		// two causes together would not show that either of them is
+		// enough on its own.
 		ok(routes["through"] > 0 && routes["through+mask"] > 0 &&
-			routes["split"] > 0 && routes["split+mask"] > 0,
+			routes["unweave+mask"] > 0 && routes["deinterlace"] > 0 &&
+			routes["deinterlace+unweave+mask"] > 0,
 			fmt.Sprintf("the routes taken were %v", routes))
 		fmt.Printf("  %d PNGs: %v\n", len(routes), routes)
 	}

@@ -82,8 +82,8 @@ really is, or −1. A contract, rather than a second guard.
 
 # And a PNG, which goes in whole too
 
-`bb pdfimage` again — 27 PNGs through three routes, **462 of 462** with the
-JPEGs, twenty-one mutations across `nome.pdfimage` and `nome.pngread` and
+`bb pdfimage` again — 40 PNGs through five routes, **677 of 677** with the
+JPEGs, twenty-four mutations across `nome.pdfimage` and `nome.pngread` and
 none surviving.
 
 **SPEC §2.3 was amended for this.** It said JPEG and JPEG 2000 pass through
@@ -94,18 +94,39 @@ non-interlaced PNG's `IDAT` is already a `FlateDecode` stream a reader
 reconstructs byte for byte. There is nothing to decode and nothing to
 re-encode.
 
-Three routes, and the gate requires all three to be taken:
+**There are two reasons a picture cannot pass through and they are
+unrelated**, so the route is named by its cause rather than by what it
+does. `/Predictor 15` describes *one* picture of a stated width, so an
+**interlaced** file has to be laid out first; and PDF keeps the alpha in a
+separate object, so an interleaved alpha **channel** has to be unwoven. A
+file can need both, and the gate requires each cause to be reached alone:
 
 | route | when | what goes in |
 |---|---|---|
-| **through** | no transparency | the `IDAT`, byte for byte |
+| **through** | no transparency, not interlaced | the `IDAT`, byte for byte |
 | **through + mask** | `tRNS` | the `IDAT`, and the alpha as a second image |
-| **split + mask** | an alpha *channel* | colour and alpha re-encoded apart |
+| **unweave + mask** | an alpha *channel* | colour and alpha re-encoded apart |
+| **deinterlace** | Adam7, no channel | the laid-out scanlines, re-encoded |
+| **deinterlace + unweave + mask** | both | the same, with the alpha lifted out |
 
-An alpha channel is the one case that cannot pass through, because PNG
-interleaves it with the colour and PDF keeps it in a separate `/SMask`
-image. A `tRNS` chunk is not a channel, so the colour data is untouched and
-only the mask is built.
+A `tRNS` chunk is not a channel, so the colour data is untouched and only
+the mask is built.
+
+**A corpus that only ever met the two causes together would not show that
+either is enough on its own**, which is why the five buckets are counted
+and not four: six files are interlaced and opaque, eight have a channel and
+are not interlaced, and one is both. Before they were named apart, `split`
+held two questions and the gate could not say whether either had been
+asked.
+
+The de-interlacing itself is `pr-read`'s and happens before any of this —
+what this gate adds is that **the bytes in the PDF are the laid-out ones**.
+Swapping the two pass origins in `pr-scatter` is red here at eleven
+assertions, and it is red through Ghostscript: the picture a reader draws
+is the picture in the file, pass structure and all. And the branch of
+`pr-passable` that refuses an interlaced file is asserted **here** rather
+than in `bb pngread`, because the reader has no opinion about PDF and said
+so — removing it is red at twelve.
 
 ## Two claims, checked two ways
 
