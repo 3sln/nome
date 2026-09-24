@@ -1,0 +1,30 @@
+#!/bin/sh
+# Is the subset the same font with fewer glyphs in it?
+#
+#     kin/scripts/cffsubset          everything
+#     kin/scripts/cffsubset "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. Adobe TN 5176 for the container,
+# and the claim is made twice -- once by a CFF reader in the harness that
+# shares no code with nome, and once by `nome.cff` drawing the kept glyphs
+# out of the subset and getting what it draws out of the original.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-cffsubset.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in cffsubset cff cmap cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/cffsubset.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

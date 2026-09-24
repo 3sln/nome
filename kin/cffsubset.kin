@@ -1,0 +1,467 @@
+;; P5.5: a CFF, with the glyphs a page did not use taken out.
+;;
+;; `nome.fontsubset` does this for `glyf` and `loca`. A CFF is a different
+;; container and the difference is not the outlines -- it is that almost
+;; everything in a CFF is found by an OFFSET WRITTEN INSIDE IT, so removing
+;; one byte from the middle moves everything after it and invalidates every
+;; number that pointed past it. `glyf` has one index (`loca`) and a CFF has
+;; six structures that name each other.
+;;
+;; THE RULE IS D387's RULE AND THAT IS THE WHOLE DESIGN: glyph ids are not
+;; renumbered, so a dropped glyph is EMPTIED rather than removed. In a CFF
+;; that buys more than it does in `glyf`:
+;;
+;;   * The CharStrings INDEX keeps its count, so `charset` -- which maps
+;;     glyph id to name or CID -- stays valid BYTE FOR BYTE. A subsetter
+;;     that renumbered would have to rewrite it, and §9.7.4.2's CID-keyed
+;;     charset question would have to be answered first.
+;;   * Every subroutine is KEPT, so no charstring is rewritten: a charstring
+;;     calls a subr by a biased number and the bias is a function of how
+;;     many subrs there are, so dropping one renumbers every call in the
+;;     font. The bytes of a kept glyph here are the bytes it had.
+;;   * AND THEREFORE THERE IS NO CLOSURE. `nome.fontsubset` has one because
+;;     a composite glyph names its components; the CFF equivalent is `seac`
+;;     -- `endchar` with four arguments, building an accented glyph out of
+;;     two StandardEncoding codes -- and `nome.cff` refuses to run it
+;;     (D-cff). A font whose kept glyphs are all readable is a font with
+;;     nothing to close over.
+;;
+;; WHAT IS SAVED IS THE CHARSTRINGS, which is what a font weighs: the subrs
+;; and the strings of a text face are a few kilobytes and its charstrings
+;; are most of it.
+;;
+;; WHAT COMES OUT IS A BARE CFF and not an OTF -- which is what PDF embeds:
+;; §9.9's `FontFile3` with `/Subtype /Type1C` or `/CIDFontType0C` is the CFF
+;; table on its own. A caller that wants a font file wraps it.
+;;
+;; AND TWO FONTS ARE REFUSED RATHER THAN GUESSED AT. A CID-keyed CFF (one
+;; with a `ROS` operator) keeps its Private DICTs in an FDArray, one per
+;; group of glyphs, and every one of them would have to move; a font with a
+;; custom `Encoding` carries a table this does not measure. Both answer a
+;; status rather than a file, which is the same choice `nome.cff` makes
+;; about `seac`.
+(ns nome.cffsubset
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at
+                               cells-push cells-drop]]
+            [nome.cmap :refer [table-offset]]
+            [nome.cff :refer [cz-tag-cff cz-index-count cz-index-end
+                              cz-index-at cz-index-size cz-dict-get
+                              cz-dict-step]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 cf-ok [] (return 0))
+(defn ^:pub ^I32 cf-not-cff []
+  (comment "No `CFF ` table, or one too short to hold a header.")
+  (return 1))
+(defn ^:pub ^I32 cf-cid-keyed []
+  (comment "A CID-keyed CFF: its Private DICTs are in an FDArray and this")
+  (comment "moves only one of them.")
+  (return 2))
+(defn ^:pub ^I32 cf-unsupported []
+  (comment "A structure this does not measure and therefore cannot move:")
+  (comment "a custom `Encoding`, or a `charset` in no known format.")
+  (return 3))
+(defn ^:pub ^I32 cf-truncated []
+  (comment "An offset that leaves the table.")
+  (return 4))
+
+;; ------------------------------------------------------------- the operators
+;;
+;; The five Top DICT entries that carry an offset, which are the five that
+;; have to be rewritten. Every other entry is copied byte for byte.
+
+(defn ^:pub ^I32 cf-op-charset [] (return 15))
+(defn ^:pub ^I32 cf-op-encoding [] (return 16))
+(defn ^:pub ^I32 cf-op-charstrings [] (return 17))
+(defn ^:pub ^I32 cf-op-private [] (return 18))
+(defn ^:pub ^I32 cf-op-subrs [] (return 19))
+
+;; ------------------------------------------------------------ writing bytes
+
+(defn ^I32 cf-copy [^Blob b ^I32 from ^I32 to ^:mut ^Cells out]
+  (comment "A span of the original, unchanged. Most of a subset is this.")
+  (let [^:mut ^I32 p from]
+    (while (< p to)
+      (do (cells-push out (blob-u8 b p))
+          (set p (+ p 1)))))
+  (return 0))
+
+(defn ^I32 cf-be32 [^:mut ^Cells out ^I32 v]
+  (cells-push out (rem (quot v 16777216) 256))
+  (cells-push out (rem (quot v 65536) 256))
+  (cells-push out (rem (quot v 256) 256))
+  (cells-push out (rem v 256))
+  (return 0))
+
+(defn ^I32 cf-dict-int [^:mut ^Cells out ^I32 v]
+  (comment "TN 5176 §4: operand 29 is `a 32-bit two's-complement integer`,")
+  (comment "and it is used here for EVERY offset however small.")
+  (comment "")
+  (comment "THAT IS WHAT MAKES ONE PASS ENOUGH. A DICT's operands have")
+  (comment "five widths and the narrow ones are what a font uses, so an")
+  (comment "offset written in the shortest form changes the size of the")
+  (comment "DICT, which moves everything the DICT points at, which changes")
+  (comment "the offsets. A fixed five bytes takes the fixpoint out: the")
+  (comment "Top DICT's length is known before any offset in it is.")
+  (cells-push out 29)
+  (cf-be32 out v)
+  (return 0))
+
+;; --------------------------------------------------------------- the charset
+;;
+;; §13.4: three formats, and the only reason to read it here is to know how
+;; many bytes to move. Nothing in it changes, because nothing is renumbered.
+
+(defn ^I32 cf-range-step [^I32 fmt]
+  (comment "Format 1's `nLeft` is one byte and format 2's is two, which is")
+  (comment "the whole difference between them.")
+  (if (== fmt 1)
+    (return 3))
+  (return 4))
+
+(defn ^I32 cf-range-left [^Blob b ^I32 p ^I32 fmt]
+  (if (== fmt 1)
+    (return (blob-u8 b (+ p 2))))
+  (return (+ (* (blob-u8 b (+ p 2)) 256) (blob-u8 b (+ p 3)))))
+
+(defn ^:pub ^I32 cf-charset-size [^Blob b ^I32 at ^I32 glyphs]
+  (comment "The length of the charset at `at`, or -1 for a format this")
+  (comment "does not know. Format 0 is one SID per glyph AFTER `.notdef`,")
+  (comment "which is not in the table at all; formats 1 and 2 are ranges")
+  (comment "of a first SID and a count of how many follow it, in one byte")
+  (comment "or two.")
+  (if (< at 0)
+    (return -1))
+  (if (>= at (blob-len b))
+    (return -1))
+  (let [^I32 fmt (blob-u8 b at)]
+    (if (== fmt 0)
+      (return (+ 1 (* 2 (- glyphs 1)))))
+    (if (> fmt 2)
+      (return -1))
+    (comment "A RANGE SAYS HOW MANY FOLLOW AND NOT HOW MANY THERE ARE, so")
+    (comment "a range covers nLeft + 1 glyphs -- and the table stops when")
+    (comment "the glyphs run out rather than at a count of its own.")
+    (let [^I32 step (cf-range-step fmt)
+          ^:mut ^I32 seen 1
+          ^:mut ^I32 p (+ at 1)]
+      (while (< seen glyphs)
+        (do (if (> (+ p step) (blob-len b))
+              (return -1))
+            (set seen (+ seen (+ (cf-range-left b p fmt) 1)))
+            (set p (+ p step))))
+      (return (- p at)))))
+
+;; ------------------------------------------------------- the Top DICT again
+;;
+;; Everything but the five offset operators, copied; then the ones that moved,
+;; written in the wide form. THE ORDER OF A DICT'S ENTRIES DOES NOT MATTER --
+;; §4 gives it as `operand(s) operator` pairs with no ordering rule -- so the
+;; rewritten entries go at the end and the copied ones keep their order.
+
+(defn ^I32 cf-op-moves [^I32 op]
+  (comment "Whether an operator's operands are offsets this rewrites.")
+  (if (== op (cf-op-charset))
+    (return 1))
+  (if (== op (cf-op-encoding))
+    (return 1))
+  (if (== op (cf-op-charstrings))
+    (return 1))
+  (if (== op (cf-op-private))
+    (return 1))
+  (return 0))
+
+(defn ^I32 cf-top-kept [^Blob b ^I32 from ^I32 to ^:mut ^Cells out]
+  (comment "The entries that are not offsets, in the order they were in.")
+  (comment "Answers how many bytes were written, and writes nothing when")
+  (comment "`out` is not wanted -- which is how the length is known")
+  (comment "before the file is laid out.")
+  (let [^:mut ^I32 p from
+        ^:mut ^I32 start from
+        ^:mut ^I32 n 0]
+    (while (< p to)
+      (do (let [^I32 v (blob-u8 b p)]
+            (if (>= v 28)
+              (set p (+ p (cz-dict-step b p)))
+              (if (< v 28)
+                (do (let [^:mut ^I32 op v
+                          ^:mut ^I32 size 1]
+                      (if (== v 12)
+                        (do (set op (+ 1200 (blob-u8 b (+ p 1))))
+                            (set size 2)))
+                      (if (== (cf-op-moves op) 0)
+                        (do (cf-copy b start (+ p size) out)
+                            (set n (+ n (- (+ p size) start)))))
+                      (set p (+ p size))
+                      (set start p))))))))
+    (return n)))
+
+;; --------------------------------------------------------------- the subset
+
+(defn ^:pub ^I32 cf-kept [^Cells keep ^I32 g]
+  (comment "Whether glyph g is in the subset. Past the end of the set is")
+  (comment "OUT, so a shorter `keep` than the font has glyphs is a subset")
+  (comment "and not an error -- the same reading `nome.fontsubset` gives.")
+  (if (< g 0)
+    (return 0))
+  (if (>= g (cells-len keep))
+    (return 0))
+  (if (== (cells-at keep g) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 cf-charstrings-size [^Blob b ^I32 at ^Cells keep]
+  (comment "How long the new CharStrings INDEX is: the same count, one")
+  (comment "byte for every dropped glyph, and the kept ones as they are.")
+  (comment "")
+  (comment "OFFSIZE IS FOUR WHATEVER THE FONT WEIGHS, for the reason")
+  (comment "`cf-dict-int` writes five bytes: an offSize chosen from the")
+  (comment "data's length is a length that depends on the offSize.")
+  (let [^I32 n (cz-index-count b at)
+        ^:mut ^I32 data 0
+        ^:mut ^I32 g 0]
+    (if (== n 0)
+      (return 2))
+    (while (< g n)
+      (do (if (== (cf-kept keep g) 1)
+            (set data (+ data (cz-index-size b at g)))
+            (set data (+ data 1)))
+          (set g (+ g 1))))
+    (return (+ (+ 3 (* (+ n 1) 4)) data))))
+
+(defn ^I32 cf-charstrings [^Blob b ^I32 at ^Cells keep ^:mut ^Cells out]
+  (comment "The new CharStrings INDEX. A dropped glyph is ONE BYTE, 14,")
+  (comment "which is `endchar` -- the shortest legal charstring and the")
+  (comment "one that draws nothing. Not zero bytes: §4.8's offsets are")
+  (comment "allowed to be equal and a reader that met an empty charstring")
+  (comment "would be reading a program with no `endchar`, which is the one")
+  (comment "thing TN 5177 says a charstring must have.")
+  (let [^I32 n (cz-index-count b at)]
+    (cells-push out (quot n 256))
+    (cells-push out (rem n 256))
+    (if (== n 0)
+      (return 0))
+    (cells-push out 4)
+    (comment "The offsets, ONE-BASED: the first is always 1.")
+    (let [^:mut ^I32 off 1
+          ^:mut ^I32 g 0]
+      (cf-be32 out off)
+      (while (< g n)
+        (do (if (== (cf-kept keep g) 1)
+              (set off (+ off (cz-index-size b at g)))
+              (set off (+ off 1)))
+            (cf-be32 out off)
+            (set g (+ g 1)))))
+    (comment "AND THEN THE DATA. A SECOND NAME FOR THE COUNTER, because")
+    (comment "kin's `let` does not open a block and two `g`s in one")
+    (comment "function are two declarations of one name (D594).")
+    (let [^:mut ^I32 h 0]
+      (while (< h n)
+        (do (if (== (cf-kept keep h) 1)
+              (cf-copy b (cz-index-at b at h)
+                       (+ (cz-index-at b at h) (cz-index-size b at h)) out)
+              (cells-push out 14))
+            (set h (+ h 1))))))
+  (return 0))
+
+(defn ^I32 cf-more-than-two [^I32 v]
+  (comment "§13.4 and §12: charset 0, 1 and 2 are the three built-in")
+  (comment "charsets and not offsets, so only a larger number is a table.")
+  (if (> v 2)
+    (return 1))
+  (return 0))
+
+(defn ^I32 cf-non-negative [^I32 v]
+  (if (< v 0)
+    (return 0))
+  (return 1))
+
+(defn ^I32 cf-charset-length [^Blob b ^I32 cff ^I32 chset ^I32 glyphs]
+  (comment "The bytes a charset occupies, or none when the font names one")
+  (comment "of the three built-in charsets instead of carrying a table.")
+  (if (<= chset 2)
+    (return 0))
+  (return (cf-charset-size b (+ cff chset) glyphs)))
+
+(defn ^I32 cf-entry-size [^I32 present ^I32 size]
+  (comment "An entry this writes, or nothing when the font had none: a")
+  (comment "charset takes one wide operand and an operator, a Private")
+  (comment "takes two, and a font without either says nothing rather than")
+  (comment "saying zero.")
+  (if (== present 1)
+    (return size))
+  (return 0))
+
+(defn ^:pub ^I32 cf-subset [^Blob b ^Cells keep ^:mut ^Cells out]
+  (comment "The subset, as the bytes of a bare CFF. Answers a status; `out`")
+  (comment "is empty for anything but `cf-ok`.")
+  (comment "")
+  (comment "")
+  (comment "THE TABLE'S OFFSET IS CALLED `base` AND NOT `cff`, which is")
+  (comment "not a preference: `cff` is the name of the module this file")
+  (comment "imports, and in Go a local of that name shadows the package")
+  (comment "-- so every call into it stops compiling and the errors name")
+  (comment "the calls rather than the binding. The same collision D634")
+  (comment "found between a local `t` and Go's `*testing.T`.")
+  (comment "")
+  (comment "THE LAYOUT IS THIS MODULE'S AND NOT THE ORIGINAL'S. §4 fixes")
+  (comment "the order of the first four structures and nothing else, so")
+  (comment "the rest go in the order a writer can compute: charset, then")
+  (comment "the charstrings, then the Private DICT with its Subrs after")
+  (comment "it. Every size is known before the first byte is written,")
+  (comment "which is why there is no second pass.")
+  (cells-drop out 0)
+  (let [^I32 base (table-offset b (cz-tag-cff))]
+    (if (< base 0)
+      (return (cf-not-cff)))
+    (if (> (+ base 4) (blob-len b))
+      (return (cf-not-cff)))
+    (let [^I32 hdr (blob-u8 b (+ base 2))]
+      (if (< hdr 4)
+        (return (cf-not-cff)))
+      (let [^I32 names (+ base hdr)
+            ^I32 tops (cz-index-end b names)
+            ^I32 strings (cz-index-end b tops)
+            ^I32 gsubrs (cz-index-end b strings)
+            ^I32 gend (cz-index-end b gsubrs)]
+        (if (> gend (blob-len b))
+          (return (cf-truncated)))
+        (if (< (cz-index-count b tops) 1)
+          (return (cf-truncated)))
+        (let [^I32 top (cz-index-at b tops 0)
+              ^I32 topend (+ (cz-index-at b tops 0)
+                             (cz-index-size b tops 0))]
+          (comment "A `ROS` operator -- 12 30 -- is what makes a CFF")
+          (comment "CID-keyed, and §18's FDArray is where such a font")
+          (comment "keeps the Private DICTs this moves only one of.")
+          (if (>= (cz-dict-get b top topend 12 30 0) 0)
+            (return (cf-cid-keyed)))
+          (comment "An `Encoding` operand of 0 or 1 names one of the two")
+          (comment "built-in encodings and is not an offset; anything")
+          (comment "larger is a table, and this does not measure it.")
+          (let [^I32 enc (cz-dict-get b top topend (cf-op-encoding) 0 0)]
+            (if (> enc 1)
+              (return (cf-unsupported))))
+          (let [^I32 cs (cz-dict-get b top topend (cf-op-charstrings) 0 0)
+                ^I32 chset (cz-dict-get b top topend (cf-op-charset) 0 0)
+                ^I32 psize (cz-dict-get b top topend (cf-op-private) 0 0)
+                ^I32 poff (cz-dict-get b top topend (cf-op-private) 0 1)]
+            (if (< cs 0)
+              (return (cf-truncated)))
+            (let [^I32 glyphs (cz-index-count b (+ base cs))]
+              (comment "`charset` 0, 1 and 2 are the three built-in")
+              (comment "charsets and not offsets either.")
+              (let [^I32 chsize (cf-charset-length b base chset glyphs)]
+                (if (< chsize 0)
+                  (return (cf-unsupported)))
+                (comment "The local Subrs offset is relative to the")
+                (comment "PRIVATE DICT, so the Subrs go after the DICT at")
+                (comment "the same distance and the DICT copies unchanged.")
+                (let [^:mut ^I32 lsubrs -1
+                      ^:mut ^I32 lsize 0
+                      ^:mut ^I32 lrel 0]
+                  (if (>= poff 0)
+                    (do (let [^I32 rel (cz-dict-get b (+ base poff)
+                                                    (+ (+ base poff) psize)
+                                                    (cf-op-subrs) 0 0)]
+                          (if (>= rel 0)
+                            (do (if (< rel psize)
+                                  (return (cf-unsupported)))
+                                (set lrel rel)
+                                (set lsubrs (+ (+ base poff) rel))
+                                (set lsize (- (cz-index-end b lsubrs)
+                                              lsubrs)))))))
+                  (comment "Now the sizes, and then the offsets, and")
+                  (comment "nothing between them. `cf-top-kept` is asked")
+                  (comment "twice -- once into `out` to measure what it")
+                  (comment "writes and once to write it -- because a")
+                  (comment "second walk that only counted would be a")
+                  (comment "second reading of a DICT.")
+                  (let [^I32 nl (- tops names)
+                        ^I32 sl (- gsubrs strings)
+                        ^I32 gl (- gend gsubrs)
+                        ^I32 has-charset (cf-more-than-two chset)
+                        ^I32 has-private (cf-non-negative poff)
+                        ^I32 kept (cf-top-kept b top topend out)
+                        ^I32 chl (cf-charstrings-size b (+ base cs) keep)
+                        ^I32 tdl (+ kept
+                                    (+ (cf-entry-size has-charset 6)
+                                       (+ 6 (cf-entry-size has-private 11))))
+                        ^I32 at-tops (+ 4 nl)
+                        ^I32 at-strings (+ at-tops (+ 11 tdl))
+                        ^I32 at-gsubrs (+ at-strings sl)
+                        ^I32 at-charset (+ at-gsubrs gl)
+                        ^I32 at-cs (+ at-charset chsize)
+                        ^I32 at-private (+ at-cs chl)]
+                    (cells-drop out 0)
+                    (comment "§4's header: the two version bytes as they")
+                    (comment "were, a header size of four because that is")
+                    (comment "what this writes, and the absolute offset")
+                    (comment "size, which §4 says is unused.")
+                    (cells-push out (blob-u8 b base))
+                    (cells-push out (blob-u8 b (+ base 1)))
+                    (cells-push out 4)
+                    (cells-push out (blob-u8 b (+ base 3)))
+                    (cf-copy b names tops out)
+                    (comment "The Top DICT INDEX: one element, four-byte")
+                    (comment "offsets, one-based as every INDEX is.")
+                    (cells-push out 0)
+                    (cells-push out 1)
+                    (cells-push out 4)
+                    (cf-be32 out 1)
+                    (cf-be32 out (+ 1 tdl))
+                    (cf-top-kept b top topend out)
+                    (if (== has-charset 1)
+                      (do (cf-dict-int out at-charset)
+                          (cells-push out (cf-op-charset))))
+                    (cf-dict-int out at-cs)
+                    (cells-push out (cf-op-charstrings))
+                    (if (== has-private 1)
+                      (do (cf-dict-int out psize)
+                          (cf-dict-int out at-private)
+                          (cells-push out (cf-op-private))))
+                    (cf-copy b strings gsubrs out)
+                    (cf-copy b gsubrs gend out)
+                    (if (== has-charset 1)
+                      (cf-copy b (+ base chset) (+ (+ base chset) chsize) out))
+                    (cf-charstrings b (+ base cs) keep out)
+                    (if (== has-private 1)
+                      (do (cf-copy b (+ base poff) (+ (+ base poff) psize) out)
+                          (if (>= lsubrs 0)
+                            (do (comment "The gap the font left between")
+                                (comment "the Private DICT and its Subrs,")
+                                (comment "which the DICT's own relative")
+                                (comment "offset still measures.")
+                                (let [^:mut ^I32 pad psize]
+                                  (while (< pad lrel)
+                                    (do (cells-push out 0)
+                                        (set pad (+ pad 1)))))
+                                (cf-copy b lsubrs (+ lsubrs lsize)
+                                         out))))))))))))))
+  (return (cf-ok)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells keep ^:mut ^Cells out]
+  (comment "Through the identity gate: a subset of whatever font the")
+  (comment "driver carries, which is a TrueType one -- so the answer is")
+  (comment "`cf-not-cff` and the four languages agree on the refusal.")
+  (let [^:mut ^I32 acc 7919]
+    (cells-drop keep 0)
+    (let [^:mut ^I32 g 0]
+      (while (< g 64)
+        (do (if (== (rem g 5) 2)
+              (cells-push keep 1)
+              (cells-push keep 0))
+            (set g (+ g 1)))))
+    (set acc (+ (* acc 31) (+ (cf-subset b keep out) 1)))
+    (let [^I32 n (cells-len out)
+          ^:mut ^I32 k 0]
+      (set acc (+ (* acc 31) n))
+      (while (< k n)
+        (do (set acc (+ (* acc 33) (+ (cells-at out k) 1)))
+            (set k (+ k 1)))))
+    (set acc (+ (* acc 31) (+ (cf-charset-size b 0 8) 2)))
+    (return acc)))

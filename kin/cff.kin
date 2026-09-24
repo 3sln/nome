@@ -188,7 +188,7 @@
       (return (+ (* (- v 247) 256) (+ (cz-u8 b (+ p 1)) 108))))
     (return (- (- 0 (* (- v 251) 256)) (+ (cz-u8 b (+ p 1)) 108)))))
 
-(defn ^I32 cz-dict-step [^Blob b ^I32 p]
+(defn ^:pub ^I32 cz-dict-step [^Blob b ^I32 p]
   (comment "How many bytes the operand at p occupies. A real number (30)")
   (comment "is binary-coded decimal terminated by a nibble of 15 and is")
   (comment "stepped over rather than read: no value this module wants is")

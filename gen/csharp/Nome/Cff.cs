@@ -153,7 +153,7 @@ public static class Cff {
         }
         return (0 - ((v - 251) * 256)) - (CzU8(b, p + 1) + 108);
     }
-    internal static int CzDictStep(byte[] b, int p) {
+    public static int CzDictStep(byte[] b, int p) {
         // How many bytes the operand at p occupies. A real number (30)
         // is binary-coded decimal terminated by a nibble of 15 and is
         // stepped over rather than read: no value this module wants is

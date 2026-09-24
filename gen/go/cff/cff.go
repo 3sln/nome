@@ -176,7 +176,7 @@ func czDictNum(b []byte, p int32) int32 {
 	return (0 - ((v - 251) * 256)) - (czU8(b, p+1) + 108)
 }
 
-func czDictStep(b []byte, p int32) int32 {
+func CzDictStep(b []byte, p int32) int32 {
 	// How many bytes the operand at p occupies. A real number (30)
 	// is binary-coded decimal terminated by a nibble of 15 and is
 	// stepped over rather than read: no value this module wants is
@@ -227,7 +227,7 @@ func CzDictGet(b []byte, from int32, to int32, op int32, op2 int32, which int32)
 		var v int32 = czU8(b, p)
 		if v >= 32 {
 			count += 1
-			p += czDictStep(b, p)
+			p += CzDictStep(b, p)
 		} else if v == 28 {
 			count += 1
 			p += 3
@@ -236,7 +236,7 @@ func CzDictGet(b []byte, from int32, to int32, op int32, op2 int32, which int32)
 			p += 5
 		} else if v == 30 {
 			count += 1
-			p += czDictStep(b, p)
+			p += CzDictStep(b, p)
 		} else {
 			// An operator: is it the one?
 			var hit int32 = 0
@@ -257,7 +257,7 @@ func CzDictGet(b []byte, from int32, to int32, op int32, op2 int32, which int32)
 				var q int32 = first
 				var k int32 = 0
 				for k < which {
-					q += czDictStep(b, q)
+					q += CzDictStep(b, q)
 					k += 1
 				}
 				if which >= count {

@@ -145,6 +145,9 @@
   cff {:doc "CFF and Type 2 charstrings, against fontTools"
        :task (apply shell "kin/scripts/cff" (concat *command-line-args* ["" ""]))}
 
+  cffsubset {:doc "A CFF with the unused glyphs emptied"
+             :task (apply shell "kin/scripts/cffsubset" (concat *command-line-args* ["" ""]))}
+
   pagesel {:doc "Which @page rules match a page, css-page-3 4.2 to 4.4"
            :task (apply shell "kin/scripts/pagesel" (concat *command-line-args* ["" ""]))}
 

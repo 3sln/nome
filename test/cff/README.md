@@ -98,3 +98,92 @@ empty INDEX, two-byte offsets, all five DICT operand encodings — so those are
 checked against hand-built bytes. They are transcriptions of TN 5176, the
 same kind of expected answer as RFC 1951's length tables, and not a second
 opinion from nome.
+
+---
+
+# And the same font with fewer glyphs in it
+
+`kin/cffsubset.kin`, `bb cffsubset` — two fonts, **56 of 56**, five
+mutations and none surviving.
+
+`nome.fontsubset` does this for `glyf` and `loca`. A CFF is a different
+container, and the difference is not the outlines: almost everything in a
+CFF is found by an **offset written inside it**, so removing one byte from
+the middle moves everything after it and invalidates every number that
+pointed past it. `glyf` has one index and a CFF has six structures that name
+each other.
+
+## The rule is D387's rule, and that is the whole design
+
+Glyph ids are not renumbered, so a dropped glyph is **emptied**. In a CFF
+that buys more than it does in `glyf`:
+
+* The CharStrings INDEX keeps its count, so **`charset` stays valid byte for
+  byte** — it maps glyph id to name or CID, and a subsetter that renumbered
+  would have to rewrite it and answer §9.7.4.2's CID-keyed charset question
+  first.
+* **Every subroutine is kept**, so no charstring is rewritten. A charstring
+  calls a subr by a *biased* number and the bias is a function of how many
+  subrs there are, so dropping one renumbers every call in the font. The
+  bytes of a kept glyph here are the bytes it had.
+* **And therefore there is no closure.** `nome.fontsubset` has one because a
+  composite glyph names its components; the CFF equivalent is `seac` —
+  `endchar` with four arguments — and `nome.cff` refuses to run it. A font
+  whose kept glyphs are all readable is a font with nothing to close over.
+
+What is saved is the charstrings, which is what a font weighs.
+
+## One pass, because every offset is five bytes
+
+A DICT operand has five widths and the narrow ones are what a font uses — so
+an offset written in the shortest form changes the size of the DICT, which
+moves everything the DICT points at, which changes the offset. Writing every
+offset as §4's operand 29, *a 32-bit two's-complement integer*, takes the
+fixpoint out: the Top DICT's length is known before any offset in it is, so
+the layout is computed once and written once.
+
+A dropped glyph is **one byte, 14** — `endchar`. Not zero bytes: §4.8's
+offsets may be equal, but a reader that met an empty charstring would be
+reading a program with no `endchar`, which is the one thing TN 5177 says a
+charstring must have.
+
+## Two claims, and they fail differently
+
+* **A CFF reader in the harness** walks the output — header, the four
+  INDEXes, the Top DICT, the charset, the CharStrings — and checks that every
+  offset lands exactly on the structure it names, that the four INDEXes are
+  the original's byte for byte, and that every Top DICT entry which is *not*
+  an offset still has the value it had. It shares no code with nome.
+* **And `nome.cff` draws every kept glyph out of the subset**, against the
+  same glyph drawn out of the original, to the coordinate. `bb cff` has
+  already compared the original against fontTools, so the subset's glyph 36
+  is fontTools' glyph 36 — transitively, and without fontTools being
+  installed.
+
+A dropped glyph must draw *nothing*, which is what an `endchar` and no
+operands mean.
+
+## Three refusals, and two of the fonts are built here
+
+A CID-keyed CFF keeps its Private DICTs in an FDArray, one per group of
+glyphs, and this moves one; a font with a custom `Encoding` carries a table
+this does not measure. Both answer a status rather than a file, which is the
+choice `nome.cff` makes about `seac`.
+
+**No font in the corpus is either**, so both are built in the harness out of
+a name, a Top DICT holding the operator in question, and two empty INDEXes.
+A branch nothing reaches is a branch that says whatever it likes — and the
+pair beside them matters as much: an `Encoding` of **0 or 1** names one of
+the two built-in encodings and is not an offset, so a font that says `0` is a
+font this writes. The refusal has to be about the value and not about the
+operator being there.
+
+## And the reader in the harness was hardened twice
+
+Both times by a mutation that made it **crash** rather than fail. An INDEX
+whose offsets do not rise gives an element of negative length; a CharStrings
+count that is not the font's makes every later loop index past the end. A
+gate that panics has said less than a gate that fails, so the reader now
+reports both — and the mutations that found them are red with a sentence
+each. (D662.)
+
