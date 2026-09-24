@@ -640,6 +640,23 @@ static class Driver {
         }
     }
 
+    // One html5lib TOKENIZER case: the raw token stream as `kind start span`
+    // triples. `driver.go` documents why this is the smallest kind in the
+    // file -- the reconstruction belongs to whoever builds the strings.
+    static void TokenRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string src = CaseField(c, 0);
+        int mode = CaseCells(c, 1)[0];
+        string tag = CaseField(c, 2);
+        var s = nome.Port.NewCells();
+        nome.Tokens.TokenizeIn(s, Encoding.UTF8.GetBytes(src), mode,
+                               Encoding.UTF8.GetBytes(tag));
+        int n = nome.Port.CellsLen(s);
+        nome.Port.CellsPush(outv, n);
+        for (int i = 0; i < n; i++) {
+            nome.Port.CellsPush(outv, nome.Port.CellsAt(s, i));
+        }
+    }
+
     static int Main(string[] argv) {
         string stage = "", kind = "";
         foreach (var a in argv) {
@@ -683,6 +700,7 @@ static class Driver {
                 case "wm": WmRow(outv, c2); break;
                 case "docurl": DocurlRow(outv, c2); break;
                 case "treeconf": TreeRow(outv, c2); break;
+                case "conformance": TokenRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }

@@ -51,6 +51,7 @@ import (
 	"nome/slots"
 	"nome/srcset"
 	"nome/tags"
+	"nome/tokens"
 	"nome/tree"
 	"nome/url"
 	"nome/wm"
@@ -669,6 +670,8 @@ func rows(kind string) {
 			docurlRow(out, c)
 		case "treeconf":
 			treeRow(out, c)
+		case "conformance":
+			tokenRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1514,5 +1517,39 @@ func treeRow(out, c *port.Cells) {
 	port.CellsPush(out, nflat)
 	for i := int32(0); i < int32(port.CellsLen(flatBody)); i++ {
 		port.CellsPush(out, port.CellsAt(flatBody, i))
+	}
+}
+
+
+// tokenRow answers one html5lib TOKENIZER case: the raw token stream, as the
+// `kind start span` triples `nome.tokens` writes.
+//
+// THE SMALLEST KIND IN THIS FILE, AND THAT IS THE POINT. `kin/scripts/
+// conformance.go` is 361 lines, and all but twenty of them are RECONSTRUCTION:
+// a text run becomes a Character, a charref becomes the Character it denotes,
+// an attribute name and value pair up into the map a StartTag carries, runs
+// merge, names lowercase, a repeated attribute keeps the first, NUL becomes
+// U+FFFD, CR and CRLF become LF. That file says so itself -- "anything that
+// rewrites belongs to whoever builds the strings" -- and what builds the
+// strings is the consumer, because the stream points INTO the input rather
+// than carrying text.
+//
+// So the driver hands over the offsets and nothing else, and the three arms
+// are compared on the RAW STREAM, which is a stronger claim than comparing
+// what a reconstruction made of it. D601.
+//
+// THE CASE IS `src mode tag`: the source with CR and CRLF already turned into
+// LF, because the spec puts that BEFORE the tokenizer -- it is the one rewrite
+// that moves the offsets, so it cannot be done after.
+func tokenRow(out, c *port.Cells) {
+	src, _ := caseField(c, 0)
+	mode := caseCells(c, 1)[0]
+	tag, _ := caseField(c, 2)
+	s := port.NewCells()
+	tokens.TokenizeIn(s, []byte(src), mode, []byte(tag))
+	n := int32(port.CellsLen(s))
+	port.CellsPush(out, n)
+	for i := int32(0); i < n; i++ {
+		port.CellsPush(out, port.CellsAt(s, i))
 	}
 }

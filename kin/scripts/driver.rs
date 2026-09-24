@@ -605,6 +605,7 @@ fn rows(kind: &str) {
             "wm" => wm_row(&mut out, &mut c),
             "docurl" => docurl_row(&mut out, &mut c),
             "treeconf" => tree_row(&mut out, &mut c),
+            "conformance" => token_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
@@ -1315,6 +1316,22 @@ fn tree_row(out: &mut port::Cells, c: &mut port::Cells) {
     port::cells_push(out, nflat);
     for i in 0..port::cells_len(&mut flat_body) {
         let v = port::cells_at(&mut flat_body, i);
+        port::cells_push(out, v);
+    }
+}
+
+/// One html5lib TOKENIZER case: the raw token stream as `kind start span`
+/// triples. The Go half documents why this is the smallest kind in the file.
+fn token_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let src = case_field(c, 0).unwrap_or_default();
+    let mode = case_cells(c, 1).unwrap_or_default()[0];
+    let tag = case_field(c, 2).unwrap_or_default();
+    let mut s = port::Cells::new();
+    nome::tokens::tokenize_in(&mut s, src.as_bytes(), mode, tag.as_bytes());
+    let n = port::cells_len(&mut s);
+    port::cells_push(out, n);
+    for i in 0..n {
+        let v = port::cells_at(&mut s, i);
         port::cells_push(out, v);
     }
 }

@@ -771,8 +771,230 @@
            want (if (:flat r) (str (:want r) "\n#flat\n" (:flat r)) (:want r))]
        (if (= got want) [:pass nil nil] [:tree got want])))})
 
+;; ----------------------------------------------------------- conformance
+;;
+;; html5lib's TOKENIZER suite, 6,810 cases across fourteen `.test` files, and a
+;; ROW corpus by D599's test: it needs `tokens/tokenize-in` and nothing else.
+;;
+;; THE DRIVER HANDS OVER OFFSETS AND THIS DOES EVERYTHING ELSE, which is the
+;; largest notation-to-engine ratio of any kind here. `nome.tokens` emits
+;; `kind start span` triples pointing INTO the input; html5lib expects shaped
+;; tokens carrying text. So a text run becomes a Character, a charref becomes
+;; the Character it denotes, an attribute name and value pair up into the map a
+;; StartTag carries -- and the rewrites the stream shape leaves to its consumer
+;; happen here:
+;;
+;;   * adjacent Character runs are MERGED, because html5lib writes them merged
+;;     and a tokenizer may split a run wherever it likes; nome splits at every
+;;     reference, which is a fact about the output format and not the document
+;;   * tag and attribute names are ASCII-lowercased
+;;   * a repeated attribute keeps the FIRST, not the last
+;;   * NUL becomes U+FFFD in a name or a comment -- one span, nowhere to put a
+;;     replacement. Where the tokenizer emits a STREAM instead it does the
+;;     replacement itself, as a reference token
+;;
+;; AND CR/CRLF BECOME LF BEFORE THE DRIVER SEES THE INPUT, not after: the spec
+;; calls it preprocessing the input stream and puts it BEFORE the tokenizer,
+;; and it is the one rewrite that MOVES THE OFFSETS, so it cannot be done to
+;; the answer.
+;;
+;; THE COMPARISON IS ON DATA AND NOT ON JSON. `kin/scripts/conformance.go`
+;; compares `json.Marshal` of both sides, which works because Go sorts a map's
+;; keys; comparing the structures directly is order-independent by
+;; construction and says the same thing.
+
+(def tok-kinds
+  {0 :text 1 :starttag 2 :endtag 3 :attrname 4 :attrvalue 5 :selfclose
+   6 :charref 7 :comment 8 :doctype 9 :text 10 :docpublic 11 :docsystem
+   12 :docquirks 13 :pi 14 :pidata 15 :cdata})
+
+(def tok-nul (str (char 0)))
+(def tok-fffd (str (char 65533)))
+(defn tok-fix [s] (str/replace s tok-nul tok-fffd))
+(defn tok-lower [s] (tok-fix (str/lower-case s)))
+
+(defn tok-slice [^bytes b st sp]
+  (String. b (int st) (int sp) "UTF-8"))
+
+(defn reconstruct
+  "The triples as html5lib's token list. `b` is the input's UTF-8 bytes, which
+   is what the offsets index."
+  [^bytes b tri]
+  (let [out (volatile! [])
+        nm (volatile! nil)
+        attrs (volatile! [])
+        last-attr (volatile! nil)
+        selfclose (volatile! false)
+        emit (fn [t] (vswap! out conj t))
+        flush (fn []
+                (when @nm
+                  (emit (cond-> ["StartTag" @nm (into {} @attrs)]
+                          @selfclose (conj true)))
+                  (vreset! nm nil) (vreset! attrs [])
+                  (vreset! selfclose false))
+                (vreset! last-attr nil))
+        add (fn [v]
+              (if (and @nm @last-attr)
+                (do (vswap! attrs (fn [as] (mapv (fn [[k x]]
+                                                   (if (= k @last-attr) [k (str x v)] [k x]))
+                                                 as)))
+                    true)
+                false))]
+    (doseq [[k st sp] tri]
+      (case (get tok-kinds k :unknown)
+        :text (do (flush) (emit ["Character" (tok-slice b st sp)]))
+        :starttag (do (flush) (vreset! nm (tok-lower (tok-slice b st sp)))
+                      (vreset! attrs []) (vreset! last-attr nil))
+        :endtag (do (flush) (emit ["EndTag" (tok-lower (tok-slice b st sp))])
+                    (vreset! last-attr nil))
+        :attrname (let [a (tok-lower (tok-slice b st sp))]
+                    ;; A REPEATED ATTRIBUTE KEEPS THE FIRST: the second is
+                    ;; dropped, and so is everything appended to it.
+                    (if (some #(= a (first %)) @attrs)
+                      (vreset! last-attr nil)
+                      (do (vswap! attrs conj [a ""]) (vreset! last-attr a))))
+        :attrvalue (add (tok-slice b st sp))
+        :selfclose (vreset! selfclose true)
+        ;; A CHARREF MAY DENOTE A CODE POINT ABOVE THE BMP, so it is
+        ;; `toChars` and not `char`: `&Afr;` is U+1D504 and a Java `char` is
+        ;; sixteen bits. Go's `string(rune(n))` hides the question.
+        :charref (let [ch (String. (Character/toChars (int st)))]
+                   (when-not (add ch)
+                     (flush)
+                     (emit ["Character" ch])))
+        :cdata (do (flush) (emit ["Comment" (tok-fix (tok-slice b st sp))]))
+        :comment (do (flush) (emit ["Comment" (tok-fix (tok-slice b st sp))]))
+        :doctype (do (flush)
+                     (emit ["DOCTYPE" (when (>= sp 0) (tok-lower (tok-slice b st sp)))
+                            nil nil true]))
+        :pi (do (flush) (emit ["ProcessingInstruction" (tok-slice b st sp) ""]))
+        :pidata (vswap! out (fn [o]
+                              (if (and (seq o) (= "ProcessingInstruction" (first (peek o))))
+                                (conj (pop o) (assoc (peek o) 2 (tok-slice b st sp)))
+                                o)))
+        ;; The three tokens that trail a DOCTYPE and fill in its fields.
+        :docpublic (vswap! out (fn [o] (conj (pop o) (assoc (peek o) 2
+                                                            (tok-fix (tok-slice b st sp))))))
+        :docsystem (vswap! out (fn [o] (conj (pop o) (assoc (peek o) 3
+                                                            (tok-fix (tok-slice b st sp))))))
+        :docquirks (vswap! out (fn [o] (conj (pop o) (assoc (peek o) 4 false))))
+        :unknown nil))
+    (flush)
+    ;; ADJACENT CHARACTER RUNS MERGE.
+    (reduce (fn [acc t]
+              (if (and (= "Character" (first t)) (seq acc)
+                       (= "Character" (first (peek acc))))
+                (conj (pop acc) ["Character" (str (second (peek acc)) (second t))])
+                (conj acc t)))
+            [] @out)))
+
+(def tok-modes
+  {"Data state" 0 "RCDATA state" 1 "RAWTEXT state" 2 "Script data state" 3
+   "PLAINTEXT state" 4 "CDATA section state" 5})
+
+(defn tok-scrub
+  "A lone surrogate becomes U+FFFD.
+   
+   THE SUITE WRITES THEM ON PURPOSE -- `unicodeCharsProblematic.test` is
+   nothing else -- and a Java string can HOLD one where a Go string cannot:
+   Go's `strconv.Unquote` turns `\\uD800` into U+FFFD on the way in, so
+   `kin/scripts/conformance.go` never sees one. Reading the escape faithfully
+   and then encoding it as UTF-8 gives `?`, which is neither what the
+   tokenizer is asked nor what the corpus expects. So the same rewrite
+   happens here, once, to both the input and the expectation."
+  [s]
+  (let [n (count s)]
+    (loop [i 0 out (StringBuilder.)]
+      (if (>= i n)
+        (str out)
+        (let [c (.charAt ^String s i)
+              hi? (Character/isHighSurrogate c)
+              lo? (Character/isLowSurrogate c)
+              pair? (and hi? (< (inc i) n)
+                         (Character/isLowSurrogate (.charAt ^String s (inc i))))]
+          (cond
+            pair? (recur (+ i 2) (.append out (subs s i (+ i 2))))
+            (or hi? lo?) (recur (inc i) (.append out (char 65533)))
+            :else (recur (inc i) (.append out c))))))))
+
+(defn tok-unescape
+  "The suite double-escapes inputs that would otherwise be raw control
+   characters or lone surrogates in the JSON, so a `\\uXXXX` still in the
+   STRING is a second level of escaping and not the JSON reader's."
+  [s]
+  (tok-scrub
+   (str/replace s #"\\u([0-9a-fA-F]{4})"
+                (fn [m] (str (char (Long/parseLong (second m) 16)))))))
+
+(defn tok-unescape-all [v]
+  (cond
+    (string? v) (tok-unescape v)
+    (vector? v) (mapv tok-unescape-all v)
+    (sequential? v) (mapv tok-unescape-all v)
+    (map? v) (into {} (for [[k x] v] [(tok-unescape (name k)) (tok-unescape-all x)]))
+    :else v))
+
+(defn tok-want
+  "One expected token as the shape `reconstruct` produces: a vector, with the
+   attribute map keyed by string."
+  [t double?]
+  (let [v (mapv (fn [x] (if double? (tok-unescape-all x) x)) (vec t))
+        v (mapv (fn [x] (if (map? x)
+                          (into {} (for [[k y] x] [(name k) y]))
+                          x))
+                v)]
+    v))
+
+(def conformance
+  {:name "conformance"
+   :gate true
+   :corpus
+   (fn []
+     (let [skip (set (for [l (str/split-lines
+                             (slurp (str repo "/test/html5lib/exclusions.txt")))
+                           :let [l (str/trim l)]
+                           :when (and (seq l) (not (str/starts-with? l "#")))]
+                       (json/parse-string l)))
+           files (sort (map str (fs/glob (str repo "/test/html5lib") "*.test")))
+           rows (vec (for [f files
+                           t (:tests (json/parse-string (slurp f) true))
+                           :when (not (skip (:input t)))
+                           st (or (seq (:initialStates t)) ["Data state"])
+                           :let [double? (boolean (:doubleEscaped t))
+                                 in (cond-> (:input t) double? tok-unescape)
+                                 ;; CR AND CRLF BECOME LF BEFORE THE DRIVER
+                                 ;; SEES IT -- the one rewrite that moves the
+                                 ;; offsets.
+                                 in (-> in (str/replace "\r\n" "\n")
+                                        (str/replace "\r" "\n"))]]
+                       {:file (last (str/split f #"/"))
+                        :desc (:description t)
+                        :state st
+                        :src in
+                        :tag (or (:lastStartTag t) "")
+                        :want (mapv #(tok-want % double?) (:output t))}))]
+       (when (< (count rows) 6000)
+         (println (format "  FAIL only %d cases; the suite has about 6810"
+                          (count rows)))
+         (System/exit 1))
+       rows))
+   :case (fn [r] [(bytes-of (:src r))
+                  [(or (tok-modes (:state r))
+                       (do (println "  FAIL unknown initial state" (:state r))
+                           (System/exit 1)))]
+                  (bytes-of (:tag r))])
+   :read (fn [cells] {:tri (vec (partition 3 (subvec cells 1 (+ 1 (nth cells 0)))))})
+   :label (fn [r] (format "%s [%s] %s" (:file r) (:state r) (pr-str (:src r))))
+   :score
+   (fn [r a]
+     (let [got (reconstruct (.getBytes ^String (:src r) "UTF-8") (:tri a))]
+       (if (= got (:want r))
+         [:pass nil nil]
+         [:tokens (pr-str got) (pr-str (:want r))])))})
+
 (def kinds
   {"urls" urls
+   "conformance" conformance
    "treeconf" treeconf
    "docurl" docurl
    "wm" wm
