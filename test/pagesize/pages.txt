@@ -5,6 +5,8 @@
 #     name <text> -> <index|->
 #     box <avail> <bs> <ps> <pe> <be> <size|auto> <ms|auto> <me|auto>
 #     -> <margin-start> <size> <margin-end> <containing block>
+#     sheet <bleed|auto> <none|crop|cross|both> <w> <h> <upright|left|right>
+#     -> <used bleed> <bleed width> <bleed height> <sheet w> <sheet h>
 #
 # Lengths are in the engine's unit, 1/64 of a CSS pixel. The named sizes are
 # the specification's own measurements -- seven in millimetres and three in
@@ -97,3 +99,52 @@ box 100 0 0 0 0 400 auto auto -> 0 400 0 400
 # all and disagree with this one.
 box 1000 10 20 30 40 400 100 200 -> 100 400 200 800
 
+
+# ---------------------------------------------------------------- the sheet
+#
+# §7.2's `marks`, §7.3's `bleed` and §7.1.2's `page-orientation`, which are
+# about the SHEET rather than the page box.
+#
+# `bleed: auto` COMPUTES TO 6pt IF `marks` HAS `crop` AND TO ZERO OTHERWISE,
+# which is the one cross-property computed-value rule in this module. Six
+# points is eight CSS pixels exactly -- a point is 1/72 inch and a pixel is
+# 1/96, so a point is 4/3 of a pixel -- which is 512 units with nothing to
+# round.
+
+# auto with no marks at all: nothing bleeds.
+sheet auto none 50797 71841 upright -> 0 50797 71841 50797 71841
+
+# auto with crop: 6pt on every side, so each extent grows by 1024.
+sheet auto crop 50797 71841 upright -> 512 51821 72865 51821 72865
+
+# CROSS ALONE DOES NOT BLEED. The sentence names `crop` and only `crop`, and
+# this is the row that says a reader who took `marks` as a yes/no is wrong.
+sheet auto cross 50797 71841 upright -> 0 50797 71841 50797 71841
+
+# and both is crop, because the value is a SET
+sheet auto both 50797 71841 upright -> 512 51821 72865 51821 72865
+
+# AN EXPLICIT BLEED IGNORES THE MARKS, in both directions: a zero bleed
+# beside crop marks stays zero, and a length beside none stays the length.
+sheet 0 crop 50797 71841 upright -> 0 50797 71841 50797 71841
+sheet 640 none 50797 71841 upright -> 640 52077 73121 52077 73121
+
+# A NEGATIVE BLEED IS LEGAL -- §7.3 says values may be negative and declines
+# to set a limit, so nothing here floors it: the bleed area is INSIDE the
+# page box and the sheet is smaller than the page.
+sheet -320 none 50797 71841 upright -> -320 50157 71201 50157 71201
+
+# §7.1.2's quarter turn exchanges the two extents, and the DIRECTION of the
+# turn decides which way up the content sits rather than how big the sheet
+# is -- so left and right give the same pair.
+sheet auto none 50797 71841 left -> 0 50797 71841 71841 50797
+sheet auto none 50797 71841 right -> 0 50797 71841 71841 50797
+
+# AND THE ROTATION IS AFTER THE BLEED, because §7.1.2 rotates the laid-out
+# page `in the output medium`: the bleed area grows by 1024 each way and
+# THEN the sheet exchanges them.
+sheet auto crop 50797 71841 left -> 512 51821 72865 72865 51821
+
+# a square page turns into itself, which is the case that would hide an
+# exchange that was really a copy
+sheet auto none 50797 50797 left -> 0 50797 50797 50797 50797

@@ -132,6 +132,93 @@ pub fn pz_height(i: i32, landscape: i32) -> i32 {
     }
     return pz_to_units(pz_size_long(i), pz_size_unit(i));
 }
+pub fn pz_marks_none() -> i32 {
+    return 0;
+}
+pub fn pz_marks_crop() -> i32 {
+    return 1;
+}
+pub fn pz_marks_cross() -> i32 {
+    return 2;
+}
+pub fn pz_marks_both() -> i32 {
+    return 3;
+}
+pub fn pz_has_crop(marks: i32) -> i32 {
+    // §7.2's `marks` is `none | [ crop || cross ]`, so the value is a
+    // SET and not a choice -- `crop cross` is both. It travels as two
+    // bits, and this asks for one of them.
+    if (marks - (2 * (marks / 2))) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub fn pz_has_cross(marks: i32) -> i32 {
+    // The other bit. `none` is nought, `crop` is one, `cross` is two
+    // and `crop cross` is three, so this is simply the high bit.
+    if marks >= 2 {
+        return 1;
+    }
+    return 0;
+}
+pub fn pz_bleed_auto() -> i32 {
+    // `bleed: auto`, the initial value. Not a length, like every
+    // other absence in this engine, because a bleed of nought is a
+    // real bleed -- it is what `auto` computes to without crop marks.
+    return lu_none();
+}
+pub fn pz_used_bleed(bleed: i32, marks: i32) -> i32 {
+    // §7.3's computed value. `auto` computes to 6pt if `marks` has
+    // `crop` and to zero otherwise; anything else is itself.
+    // 
+    // `cross` ALONE DOES NOT BLEED, which is the half of the rule a
+    // reader drops: the sentence names `crop` and only `crop`.
+    if bleed != pz_bleed_auto() {
+        return bleed;
+    }
+    if pz_has_crop(marks) == 1 {
+        return lu_from_px(8);
+    }
+    return 0;
+}
+pub fn pz_bleed_size(page_size: i32, bleed: i32, marks: i32) -> i32 {
+    // The bleed area along one axis: the page box's extent plus the
+    // used bleed on BOTH sides of it. §7.3 says the bleed extends
+    // `by how far outward, IN EACH DIRECTION`.
+    let b: i32 = pz_used_bleed(bleed, marks);
+    return lu_add(page_size, lu_add(b, b));
+}
+pub fn pz_upright() -> i32 {
+    return 0;
+}
+pub fn pz_rotate_left() -> i32 {
+    return 1;
+}
+pub fn pz_rotate_right() -> i32 {
+    return 2;
+}
+pub fn pz_turns(orientation: i32) -> i32 {
+    if orientation == pz_upright() {
+        return 0;
+    }
+    return 1;
+}
+pub fn pz_sheet_width(w: i32, h: i32, orientation: i32) -> i32 {
+    // The sheet extent across, after the quarter turn. Both
+    // rotations exchange the axes; the DIRECTION of the turn decides
+    // which way up the content sits and not how big the sheet is,
+    // which is why `pz-turns` answers one for both.
+    if pz_turns(orientation) == 1 {
+        return h;
+    }
+    return w;
+}
+pub fn pz_sheet_height(w: i32, h: i32, orientation: i32) -> i32 {
+    if pz_turns(orientation) == 1 {
+        return w;
+    }
+    return h;
+}
 pub(crate) fn pz_fold(c: i32) -> i32 {
     if c >= 65 {
         if c <= 90 {

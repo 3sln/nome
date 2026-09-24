@@ -147,6 +147,108 @@ func PzHeight(i int32, landscape int32) int32 {
 	return PzToUnits(PzSizeLong(i), PzSizeUnit(i))
 }
 
+func PzMarksNone() int32 {
+	return 0
+}
+
+func PzMarksCrop() int32 {
+	return 1
+}
+
+func PzMarksCross() int32 {
+	return 2
+}
+
+func PzMarksBoth() int32 {
+	return 3
+}
+
+func PzHasCrop(marks int32) int32 {
+	// §7.2's `marks` is `none | [ crop || cross ]`, so the value is a
+	// SET and not a choice -- `crop cross` is both. It travels as two
+	// bits, and this asks for one of them.
+	if (marks - (2 * (marks / 2))) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func PzHasCross(marks int32) int32 {
+	// The other bit. `none` is nought, `crop` is one, `cross` is two
+	// and `crop cross` is three, so this is simply the high bit.
+	if marks >= 2 {
+		return 1
+	}
+	return 0
+}
+
+func PzBleedAuto() int32 {
+	// `bleed: auto`, the initial value. Not a length, like every
+	// other absence in this engine, because a bleed of nought is a
+	// real bleed -- it is what `auto` computes to without crop marks.
+	return lu.LuNone()
+}
+
+func PzUsedBleed(bleed int32, marks int32) int32 {
+	// §7.3's computed value. `auto` computes to 6pt if `marks` has
+	// `crop` and to zero otherwise; anything else is itself.
+	//
+	// `cross` ALONE DOES NOT BLEED, which is the half of the rule a
+	// reader drops: the sentence names `crop` and only `crop`.
+	if bleed != PzBleedAuto() {
+		return bleed
+	}
+	if PzHasCrop(marks) == 1 {
+		return lu.LuFromPx(8)
+	}
+	return 0
+}
+
+func PzBleedSize(pageSize int32, bleed int32, marks int32) int32 {
+	// The bleed area along one axis: the page box's extent plus the
+	// used bleed on BOTH sides of it. §7.3 says the bleed extends
+	// `by how far outward, IN EACH DIRECTION`.
+	var b int32 = PzUsedBleed(bleed, marks)
+	return lu.LuAdd(pageSize, lu.LuAdd(b, b))
+}
+
+func PzUpright() int32 {
+	return 0
+}
+
+func PzRotateLeft() int32 {
+	return 1
+}
+
+func PzRotateRight() int32 {
+	return 2
+}
+
+func PzTurns(orientation int32) int32 {
+	if orientation == PzUpright() {
+		return 0
+	}
+	return 1
+}
+
+func PzSheetWidth(w int32, h int32, orientation int32) int32 {
+	// The sheet extent across, after the quarter turn. Both
+	// rotations exchange the axes; the DIRECTION of the turn decides
+	// which way up the content sits and not how big the sheet is,
+	// which is why `pz-turns` answers one for both.
+	if PzTurns(orientation) == 1 {
+		return h
+	}
+	return w
+}
+
+func PzSheetHeight(w int32, h int32, orientation int32) int32 {
+	if PzTurns(orientation) == 1 {
+		return w
+	}
+	return h
+}
+
 func pzFold(c int32) int32 {
 	if c >= 65 {
 		if c <= 90 {

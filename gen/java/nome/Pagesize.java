@@ -133,6 +133,93 @@ public final class Pagesize {
         }
         return pzToUnits(pzSizeLong(i), pzSizeUnit(i));
     }
+    public static int pzMarksNone() {
+        return 0;
+    }
+    public static int pzMarksCrop() {
+        return 1;
+    }
+    public static int pzMarksCross() {
+        return 2;
+    }
+    public static int pzMarksBoth() {
+        return 3;
+    }
+    public static int pzHasCrop(int marks) {
+        // §7.2's `marks` is `none | [ crop || cross ]`, so the value is a
+        // SET and not a choice -- `crop cross` is both. It travels as two
+        // bits, and this asks for one of them.
+        if ((marks - (2 * (marks / 2))) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int pzHasCross(int marks) {
+        // The other bit. `none` is nought, `crop` is one, `cross` is two
+        // and `crop cross` is three, so this is simply the high bit.
+        if (marks >= 2) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int pzBleedAuto() {
+        // `bleed: auto`, the initial value. Not a length, like every
+        // other absence in this engine, because a bleed of nought is a
+        // real bleed -- it is what `auto` computes to without crop marks.
+        return Lu.luNone();
+    }
+    public static int pzUsedBleed(int bleed, int marks) {
+        // §7.3's computed value. `auto` computes to 6pt if `marks` has
+        // `crop` and to zero otherwise; anything else is itself.
+        // 
+        // `cross` ALONE DOES NOT BLEED, which is the half of the rule a
+        // reader drops: the sentence names `crop` and only `crop`.
+        if (bleed != pzBleedAuto()) {
+            return bleed;
+        }
+        if (pzHasCrop(marks) == 1) {
+            return Lu.luFromPx(8);
+        }
+        return 0;
+    }
+    public static int pzBleedSize(int pageSize, int bleed, int marks) {
+        // The bleed area along one axis: the page box's extent plus the
+        // used bleed on BOTH sides of it. §7.3 says the bleed extends
+        // `by how far outward, IN EACH DIRECTION`.
+        int b = pzUsedBleed(bleed, marks);
+        return Lu.luAdd(pageSize, Lu.luAdd(b, b));
+    }
+    public static int pzUpright() {
+        return 0;
+    }
+    public static int pzRotateLeft() {
+        return 1;
+    }
+    public static int pzRotateRight() {
+        return 2;
+    }
+    public static int pzTurns(int orientation) {
+        if (orientation == pzUpright()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int pzSheetWidth(int w, int h, int orientation) {
+        // The sheet extent across, after the quarter turn. Both
+        // rotations exchange the axes; the DIRECTION of the turn decides
+        // which way up the content sits and not how big the sheet is,
+        // which is why `pz-turns` answers one for both.
+        if (pzTurns(orientation) == 1) {
+            return h;
+        }
+        return w;
+    }
+    public static int pzSheetHeight(int w, int h, int orientation) {
+        if (pzTurns(orientation) == 1) {
+            return w;
+        }
+        return h;
+    }
     public static int pzFold(int c) {
         if (c >= 65) {
             if (c <= 90) {

@@ -43,6 +43,15 @@ type nameRow struct {
 	line int
 }
 
+// A SHEET ROW: §7.2's marks, §7.3's bleed and §7.1.2's page-orientation,
+// which are about the sheet rather than the page box.
+type sheetRow struct {
+	bleed, marks  int32
+	w, h, turn    int32
+	want          [5]int32
+	line          int
+}
+
 type boxRow struct {
 	avail, bs, ps, pe, be  int32
 	size, ms, me           int32
@@ -124,6 +133,7 @@ func main() {
 	}
 	var sizes []sizeRow
 	var names []nameRow
+	var sheets []sheetRow
 	var boxes []boxRow
 	sc := bufio.NewScanner(fh)
 	for n := 1; sc.Scan(); n++ {
@@ -179,6 +189,39 @@ func main() {
 				num(f[5]), num(f[6]), num(f[7]), num(f[8]),
 				[4]int32{num(f[10]), num(f[11]), num(f[12]), num(f[13])}, n}
 			boxes = append(boxes, r)
+		case "sheet":
+			if len(f) != 12 || f[6] != "->" {
+				fmt.Printf("  FAIL %s:%d: sheet wants five fields, `->` and "+
+					"five\n", path, n)
+				os.Exit(1)
+			}
+			// THE THREE KEYWORD COLUMNS ARE SPELLED HERE AND NOT IN kin,
+			// which is D518's division: `crop cross` is a SET and the
+			// corpus writes the four combinations by name, while
+			// `nome.pagesize` carries the two bits.
+			marks := map[string]int32{
+				"none": pagesize.PzMarksNone(), "crop": pagesize.PzMarksCrop(),
+				"cross": pagesize.PzMarksCross(), "both": pagesize.PzMarksBoth(),
+			}
+			turns := map[string]int32{
+				"upright": pagesize.PzUpright(),
+				"left":    pagesize.PzRotateLeft(),
+				"right":   pagesize.PzRotateRight(),
+			}
+			mk, ok1 := marks[f[2]]
+			tn, ok2 := turns[f[5]]
+			if !ok1 || !ok2 {
+				fmt.Printf("  FAIL %s:%d: %q and %q are the keyword "+
+					"columns\n", path, n, f[2], f[5])
+				os.Exit(1)
+			}
+			bl := pagesize.PzBleedAuto()
+			if f[1] != "auto" {
+				bl = num(f[1])
+			}
+			sheets = append(sheets, sheetRow{bl, mk, num(f[3]), num(f[4]), tn,
+				[5]int32{num(f[7]), num(f[8]), num(f[9]), num(f[10]),
+					num(f[11])}, n})
 		default:
 			fmt.Printf("  FAIL %s:%d: %q is not a keyword\n", path, n, f[0])
 			os.Exit(1)
@@ -293,8 +336,28 @@ func main() {
 		pass++
 	}
 
-	fmt.Printf("  %d sizes, %d names, %d page boxes\n", len(sizes),
-		len(names), len(boxes))
+	// ---- the sheet: §7.2, §7.3 and §7.1.2 --------------------------------
+	//
+	// FIVE ANSWERS A ROW, because the used bleed, the bleed AREA and the
+	// SHEET are three different things and a row that reported only the last
+	// would pass an implementation that rotated before bleeding.
+	for _, r := range sheets {
+		b := pagesize.PzUsedBleed(r.bleed, r.marks)
+		bw := pagesize.PzBleedSize(r.w, r.bleed, r.marks)
+		bh := pagesize.PzBleedSize(r.h, r.bleed, r.marks)
+		sw := pagesize.PzSheetWidth(bw, bh, r.turn)
+		sheetH := pagesize.PzSheetHeight(bw, bh, r.turn)
+		got := [5]int32{b, bw, bh, sw, sheetH}
+		if got != r.want {
+			note(fmt.Sprintf("line %d: the sheet is %v and the corpus says %v",
+				r.line, got, r.want))
+			continue
+		}
+		pass++
+	}
+
+	fmt.Printf("  %d sizes, %d names, %d page boxes, %d sheets\n", len(sizes),
+		len(names), len(boxes), len(sheets))
 	for _, sh := range shown {
 		fmt.Println(sh)
 	}

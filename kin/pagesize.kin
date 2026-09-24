@@ -40,7 +40,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set blob-len]]
             [nome.csstokens :refer [name-cp name-next]]
-            [nome.lu :refer [lu-scale lu-from-px]]
+            [nome.lu :refer [lu-scale lu-from-px lu-add lu-none]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -124,6 +124,102 @@
   (if (== landscape 1)
     (return (pz-to-units (pz-size-short i) (pz-size-unit i))))
   (return (pz-to-units (pz-size-long i) (pz-size-unit i))))
+
+;; ----------------------------------------------------- the sheet, §7.2 and §7.3
+;;
+;; THE PAGE BOX IS NOT THE SHEET, and these three properties are the whole of
+;; the difference. §7.2's `marks` puts crop and registration marks OUTSIDE the
+;; page box, §7.3's `bleed` says how far the rendering extends past it, and
+;; §7.1.2's `page-orientation` turns the whole thing a quarter turn when it
+;; reaches the output medium.
+;;
+;; `bleed: auto` IS THE ONE RULE THAT READS ANOTHER PROPERTY. §7.3: "Computes
+;; to 6pt if `marks` has `crop` and to zero otherwise" -- so the two cannot be
+;; computed independently, and `crop` is the only value that triggers it:
+;; `marks: cross` alone still bleeds nothing. That is a cross-property
+;; computed-value rule and there are very few in CSS, which is why it is
+;; written here rather than assumed at a call site.
+;;
+;; SIX POINTS IS EIGHT PIXELS EXACTLY, and it is worth saying why this one
+;; conversion lands whole where `pz-to-units`' do not: a point is 1/72 inch
+;; and a CSS pixel is 1/96, so a point is 4/3 of a pixel and six of them are
+;; eight. 512 units, with no rounding to decide.
+;;
+;; A NEGATIVE BLEED IS LEGAL. §7.3: "Values may be negative, but there may be
+;; implementation-specific limits." So nothing here floors it -- a negative
+;; bleed clips INSIDE the page box, which is a thing a printer may be asked
+;; for, and refusing it would be inventing a limit the spec declines to.
+
+(defn ^:pub ^I32 pz-marks-none [] (return 0))
+(defn ^:pub ^I32 pz-marks-crop [] (return 1))
+(defn ^:pub ^I32 pz-marks-cross [] (return 2))
+(defn ^:pub ^I32 pz-marks-both [] (return 3))
+
+(defn ^:pub ^I32 pz-has-crop [^I32 marks]
+  (comment "§7.2's `marks` is `none | [ crop || cross ]`, so the value is a")
+  (comment "SET and not a choice -- `crop cross` is both. It travels as two")
+  (comment "bits, and this asks for one of them.")
+  (if (== (- marks (* 2 (quot marks 2))) 1)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pz-has-cross [^I32 marks]
+  (comment "The other bit. `none` is nought, `crop` is one, `cross` is two")
+  (comment "and `crop cross` is three, so this is simply the high bit.")
+  (if (>= marks 2)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pz-bleed-auto []
+  (comment "`bleed: auto`, the initial value. Not a length, like every")
+  (comment "other absence in this engine, because a bleed of nought is a")
+  (comment "real bleed -- it is what `auto` computes to without crop marks.")
+  (return (lu-none)))
+
+(defn ^:pub ^I32 pz-used-bleed [^I32 bleed ^I32 marks]
+  (comment "§7.3's computed value. `auto` computes to 6pt if `marks` has")
+  (comment "`crop` and to zero otherwise; anything else is itself.")
+  (comment "")
+  (comment "`cross` ALONE DOES NOT BLEED, which is the half of the rule a")
+  (comment "reader drops: the sentence names `crop` and only `crop`.")
+  (if (!= bleed (pz-bleed-auto))
+    (return bleed))
+  (if (== (pz-has-crop marks) 1)
+    (return (lu-from-px 8)))
+  (return 0))
+
+(defn ^:pub ^I32 pz-bleed-size [^I32 page-size ^I32 bleed ^I32 marks]
+  (comment "The bleed area along one axis: the page box's extent plus the")
+  (comment "used bleed on BOTH sides of it. §7.3 says the bleed extends")
+  (comment "`by how far outward, IN EACH DIRECTION`.")
+  (let [^I32 b (pz-used-bleed bleed marks)]
+    (return (lu-add page-size (lu-add b b)))))
+
+;; §7.1.2's `page-orientation`, which is applied AFTER layout: `change the
+;; orientation post-layout in the output medium`. So it does not touch the
+;; page box's own width and height -- it says how the finished page is placed
+;; on the sheet, and a quarter turn either way exchanges the two.
+(defn ^:pub ^I32 pz-upright [] (return 0))
+(defn ^:pub ^I32 pz-rotate-left [] (return 1))
+(defn ^:pub ^I32 pz-rotate-right [] (return 2))
+
+(defn ^:pub ^I32 pz-turns [^I32 orientation]
+  (if (== orientation (pz-upright)) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pz-sheet-width [^I32 w ^I32 h ^I32 orientation]
+  (comment "The sheet extent across, after the quarter turn. Both")
+  (comment "rotations exchange the axes; the DIRECTION of the turn decides")
+  (comment "which way up the content sits and not how big the sheet is,")
+  (comment "which is why `pz-turns` answers one for both.")
+  (if (== (pz-turns orientation) 1)
+    (return h))
+  (return w))
+
+(defn ^:pub ^I32 pz-sheet-height [^I32 w ^I32 h ^I32 orientation]
+  (if (== (pz-turns orientation) 1)
+    (return w))
+  (return h))
 
 ;; ------------------------------------------------------------ the names
 
