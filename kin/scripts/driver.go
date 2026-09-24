@@ -770,6 +770,8 @@ func rows(kind string) {
 			annotPendingRow(out, c)
 		case "annotbatch":
 			annotBatchRow(out, c)
+		case "annotapply":
+			annotApplyRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1820,6 +1822,74 @@ func treeMode(tag, space int32) int32 {
 		return 4
 	}
 	return 0
+}
+
+// annotApplyRow answers `test/annot`'s `applies`: the three parts an expander
+// gives, put onto a named element, and the TREE that comes out.
+//
+// THE DRIVER HANDS OVER THE TREE AND THE SCRIPT WRITES THE NOTATION, which is
+// D601's division and the reason this kind costs no walker at all: `treeconf`
+// already emits a record stream carrying everything `test/annot`'s notation
+// needs, and what the corpus spells is nome's own shorthand for a subtree
+// rather than a fact about the arena. Handing over the records and comparing
+// what three arms BUILT is the stronger claim; rendering here would compare
+// three copies of a renderer instead.
+//
+// AND THE SLOT ASSIGNMENT IS NOT RUN, unlike `treeconf`'s. `slots/assign` is
+// what makes the walk emit `assigned` markers, and `test/annot`'s notation has
+// none -- its `<slot>` rows are about where the slot LANDED, not what it took.
+//
+// THE FLAGS ARE THE SCRIPT'S NUMBERING AND NOT `expand`'s -- 1 shadow, 2
+// children, 4 state -- because a script sending `expand.XaShadow()` would be a
+// script that had read the enum, which is D602. Which parts an expander
+// ANSWERED is the question these rows ask, and a part that is absent is a
+// different answer from a part that is empty: `empty shadow renders nothing`
+// is a row about exactly that.
+func annotApplyRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	on, _ := caseField(c, 1)
+	parts := caseCells(c, 2)[0]
+	shadow, _ := caseField(c, 3)
+	kids, _ := caseField(c, 4)
+	state, _ := caseField(c, 5)
+
+	w := &twalk{nodes: port.NewCells(), attrs: port.NewCells(),
+		text: port.NewCells(), slotof: port.NewCells()}
+	stack, st, afe := port.NewCells(), port.NewCells(), port.NewCells()
+	toks := port.NewCells()
+	tree.Build([]byte(html), w.nodes, w.attrs, w.text, stack, st, afe, toks)
+	el := byID(w.nodes, w.attrs, w.text, on)
+	if el < 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return
+	}
+	var flags int32
+	sh, kd, stt := []byte{}, []byte{}, []byte{}
+	if parts&1 != 0 {
+		flags |= expand.XaShadow()
+		sh = []byte(shadow)
+	}
+	if parts&2 != 0 {
+		flags |= expand.XaChildren()
+		kd = []byte(kids)
+	}
+	if parts&4 != 0 {
+		flags |= expand.XaState()
+		stt = []byte(state)
+	}
+	expand.ApplyAnswer(w.nodes, w.attrs, w.text, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		el, flags, sh, kd, stt)
+
+	body := port.NewCells()
+	w.out, w.n = body, 0
+	w.walk(el, 0)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, w.n)
+	for i := int32(0); i < int32(port.CellsLen(body)); i++ {
+		port.CellsPush(out, port.CellsAt(body, i))
+	}
 }
 
 func treeRow(out, c *port.Cells) {

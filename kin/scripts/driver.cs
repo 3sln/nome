@@ -830,6 +830,59 @@ static class Driver {
         return 0;
     }
 
+    // `test/annot`'s `applies`. `driver.go`'s comment is the argument: the
+    // driver hands over the tree and the script writes the notation, the slot
+    // assignment is NOT run, and the part flags are the script's numbering.
+    static void AnnotApplyRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string on = CaseField(c, 1);
+        int parts = CaseCells(c, 2)[0];
+        string shadow = CaseField(c, 3);
+        string kids = CaseField(c, 4);
+        string state = CaseField(c, 5);
+
+        var w = new TWalk();
+        var stack = nome.Port.NewCells();
+        var st = nome.Port.NewCells();
+        var afe = nome.Port.NewCells();
+        var toks = nome.Port.NewCells();
+        nome.Tree.Build(Encoding.UTF8.GetBytes(html), w.Nodes, w.Attrs, w.Text,
+                        stack, st, afe, toks);
+        int ael = ByIdIn(w.Nodes, w.Attrs, w.Text, on);
+        if (ael < 0) {
+            nome.Port.CellsPush(outv, 0);
+            nome.Port.CellsPush(outv, 0);
+            return;
+        }
+        int flags = 0;
+        byte[] sh = new byte[0], kd = new byte[0], stt = new byte[0];
+        if ((parts & 1) != 0) {
+            flags |= nome.Expand.XaShadow();
+            sh = Encoding.UTF8.GetBytes(shadow);
+        }
+        if ((parts & 2) != 0) {
+            flags |= nome.Expand.XaChildren();
+            kd = Encoding.UTF8.GetBytes(kids);
+        }
+        if ((parts & 4) != 0) {
+            flags |= nome.Expand.XaState();
+            stt = Encoding.UTF8.GetBytes(state);
+        }
+        nome.Expand.ApplyAnswer(w.Nodes, w.Attrs, w.Text, nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), ael, flags, sh, kd, stt);
+
+        w.Out = nome.Port.NewCells();
+        w.N = 0;
+        w.Walk(ael, 0);
+        var abody = w.Out;
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, w.N);
+        for (int i = 0; i < nome.Port.CellsLen(abody); i++) {
+            nome.Port.CellsPush(outv, nome.Port.CellsAt(abody, i));
+        }
+    }
+
     static void TreeRow(nome.Port.Cells outv, nome.Port.Cells c) {
         string html = CaseField(c, 0);
         string ctx = CaseField(c, 1);
@@ -1285,6 +1338,7 @@ static class Driver {
                 case "annotdecide": AnnotDecideRow(outv, c2); break;
                 case "annotpending": AnnotPendingRow(outv, c2); break;
                 case "annotbatch": AnnotBatchRow(outv, c2); break;
+                case "annotapply": AnnotApplyRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }

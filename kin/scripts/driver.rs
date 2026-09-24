@@ -927,6 +927,7 @@ fn rows(kind: &str) {
             "annotdecide" => annot_decide_row(&mut out, &mut c),
             "annotpending" => annot_pending_row(&mut out, &mut c),
             "annotbatch" => annot_batch_row(&mut out, &mut c),
+            "annotapply" => annot_apply_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
@@ -1582,6 +1583,67 @@ fn tree_mode(tag: i32, space: i32) -> i32 {
     if tag == t::tag_script() { return 3; }
     if tag == t::tag_plaintext() { return 4; }
     0
+}
+
+/// `test/annot`'s `applies`. The Go half's comment is the argument: the driver
+/// hands over the tree and the script writes the notation, the slot
+/// assignment is not run, and the part flags are the script's numbering.
+fn annot_apply_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let on = case_field(c, 1).unwrap_or_default();
+    let parts = case_cells(c, 2).unwrap_or_default()[0];
+    let shadow = case_field(c, 3).unwrap_or_default();
+    let kids = case_field(c, 4).unwrap_or_default();
+    let state = case_field(c, 5).unwrap_or_default();
+
+    let mut w = TWalk {
+        nodes: port::Cells::new(), attrs: port::Cells::new(),
+        text: port::Cells::new(), slotof: port::Cells::new(),
+        out: port::Cells::new(), n: 0,
+    };
+    let mut stack = port::Cells::new();
+    let mut st = port::Cells::new();
+    let mut afe = port::Cells::new();
+    let mut toks = port::Cells::new();
+    nome::tree::build(html.as_bytes(), &mut w.nodes, &mut w.attrs, &mut w.text,
+                      &mut stack, &mut st, &mut afe, &mut toks);
+    let el = by_id(&mut w.nodes, &mut w.attrs, &mut w.text, &on);
+    if el < 0 {
+        port::cells_push(out, 0);
+        port::cells_push(out, 0);
+        return;
+    }
+    let mut flags = 0;
+    let mut sh: &[u8] = b"";
+    let mut kd: &[u8] = b"";
+    let mut stt: &[u8] = b"";
+    if parts & 1 != 0 {
+        flags |= nome::expand::xa_shadow();
+        sh = shadow.as_bytes();
+    }
+    if parts & 2 != 0 {
+        flags |= nome::expand::xa_children();
+        kd = kids.as_bytes();
+    }
+    if parts & 4 != 0 {
+        flags |= nome::expand::xa_state();
+        stt = state.as_bytes();
+    }
+    nome::expand::apply_answer(&mut w.nodes, &mut w.attrs, &mut w.text,
+                               &mut port::Cells::new(), &mut port::Cells::new(),
+                               &mut port::Cells::new(), &mut port::Cells::new(),
+                               &mut port::Cells::new(), el, flags, sh, kd, stt);
+
+    w.out = port::Cells::new();
+    w.n = 0;
+    w.walk(el, 0);
+    let n = w.n;
+    let body = std::mem::replace(&mut w.out, port::Cells::new());
+    port::cells_push(out, 1);
+    port::cells_push(out, n);
+    for i in 0..port::cells_len(&body) {
+        port::cells_push(out, port::cells_at(&body, i));
+    }
 }
 
 fn tree_row(out: &mut port::Cells, c: &mut port::Cells) {

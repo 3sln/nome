@@ -947,6 +947,97 @@
                      "\n")
       "assigned" (str pad "assigned\n"))))
 
+;; ------------------------------------------------------------- annotapply
+;;
+;; `test/annot`'s `applies` section: the three parts an expander gives --
+;; a shadow root, a replacement set of children, a state blob -- put onto a
+;; named element, and the TREE that comes out.
+;;
+;; IT LIVES HERE AND NOT BESIDE THE OTHER `annot` KINDS because it is built
+;; out of `read-record` and `tree-classes`, and this file resolves top to
+;; bottom. Placement follows the dependency; the name says where it belongs.
+;;
+;; THE DRIVER HANDS OVER THE TREE AND THIS WRITES THE NOTATION, which is
+;; D601's division: `treeconf`'s record stream already carries everything the
+;; corpus's shorthand needs, so the kind costs no walker in any arm, and what
+;; three arms are compared on is the TREE THEY BUILT rather than three copies
+;; of a renderer agreeing with each other.
+;;
+;; THE PART FLAGS ARE THIS SCRIPT'S NUMBERING -- 1 shadow, 2 children, 4
+;; state -- and the driver maps them onto `expand`'s. A script sending
+;; `XaShadow()` would be a script that had read the enum, which is D602, and
+;; the wire numbering is the script's to own the same way `tree-classes` is.
+;; AN ABSENT PART IS NOT AN EMPTY ONE: `declined, state only` sends no shadow
+;; and `empty shadow renders nothing` sends one that is empty, and the two
+;; answers differ by a `#shadow[]`. D605 again, in the case encoding.
+
+(defn annot-nest
+  "The records at depth `d` from `i`, each with its own children, and where
+  the run ends. The stream is flat and carries a depth; the notation is
+  nested, so the nesting is rebuilt here rather than sent."
+  [rs i d]
+  (loop [i i acc []]
+    (if (or (>= i (count rs)) (not= d (:depth (nth rs i))))
+      [acc i]
+      (let [[kids j] (annot-nest rs (inc i) (inc d))]
+        (recur j (conj acc [(nth rs i) kids]))))))
+
+(defn annot-show
+  "One node in `test/annot`'s notation. A shadow root prints BEFORE the light
+  children and prints even when it is empty, which is what tells a declined
+  shadow from an empty one.
+
+  BOTH KINDS OF SECOND EDGE PRINT AS `#shadow[]`. D80 hangs a shadow root AND
+  a template's contents off the same `nf-shadow` cell, and the record stream
+  tells them apart -- `shadow` and `content` -- where this notation does not.
+  It is the notation that is coarser here, not the stream, and `a shadow root
+  of its own` is the row that finds out: a `<template>` INSIDE a shadow root,
+  whose own contents the corpus spells the same way."
+  [[r kids]]
+  (let [second-edge #{5 6}
+        cls (nth tree-classes (:class r))
+        sh (first (filter #(second-edge (:class (first %))) kids))
+        light (remove #(second-edge (:class (first %))) kids)]
+    (case cls
+      "text" (str "\"" (:name r) "\"")
+      "comment" (str "<!--" (:name r) "-->")
+      "element" (str (:name r)
+                     (when sh (str "#shadow["
+                                   (str/join " " (map annot-show (second sh)))
+                                   "]"))
+                     (when (seq light)
+                       (str "[" (str/join " " (map annot-show light)) "]")))
+      ;; A record shape the notation has no spelling for is printed rather
+      ;; than dropped: a silent omission would read as a passing row.
+      (str "?" cls))))
+
+(def annotapply
+  {:name "annotapply"
+   :gate true
+   :corpus (fn []
+             (vec (:applies (json/parse-string
+                             (slurp (str repo "/test/annot/annot.json"))
+                             true))))
+   :case (fn [r] [(bytes-of (:html r))
+                  (bytes-of (:on r))
+                  [(bit-or (if (:shadow r) 1 0)
+                           (if (:children r) 2 0)
+                           (if (:state r) 4 0))]
+                  (bytes-of (or (:shadow r) ""))
+                  (bytes-of (or (:children r) ""))
+                  (bytes-of (or (:state r) ""))])
+   :read (fn [cells] {:found (nth cells 0)
+                      :tree (first (read-stream cells 2 (nth cells 1)))})
+   :label (fn [r] (:name r))
+   :score (fn [r a]
+            (if (not= 1 (:found a))
+              [:absent "(absent)" (str "#" (:on r))]
+              (let [got (str/join " " (map annot-show
+                                           (first (annot-nest (:tree a) 0 0))))]
+                (if (= (:want r) got)
+                  [:pass nil nil]
+                  [:tree got (:want r)]))))})
+
 (defn tree-parse-cases
   "The `#data` blocks of one `.dat` file, which is html5lib's own format."
   [src file]
@@ -1449,6 +1540,7 @@
    "annotdecide" annotdecide
    "annotpending" annotpending
    "annotbatch" annotbatch
+   "annotapply" annotapply
    "selexpand" selexpand
    "selscoped" selscoped
    "specificity" specificity
