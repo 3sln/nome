@@ -426,11 +426,13 @@ compile, run, and agree.
     first, omissions NAMED); `kin/scripts/destinations` refuses a short
     answer, and `drift`'s orphan check is real for the first time. See
     D386.
-  - [ ] **A recursive vfs will be needed.** `kin.vfs/disk-vfs` lists one
+  - [!] **A recursive vfs will be needed.** `kin.vfs/disk-vfs` lists one
     directory level, deliberately ("a recursive listing is a thing to add when
     something needs it"). Each scan is therefore rooted where its files are,
     which holds while a language has one port file and will not once
-    `host/rust` has a module per port. A kin item when it bites.
+    `host/rust` has a module per port. A kin item when it bites — and it does
+    not bite yet: `host/rust/src` is three files at ONE level, which is what
+    the existing listing handles. BLOCKED by design, in the other repository.
 
 ---
 
@@ -1846,11 +1848,11 @@ live with it.
       - The angle's own ceiling is now the stack's: a thousand million
         degrees, so **two and three quarter million turns** is the largest
         angle nome can tell apart, and a row says so.
-    - [ ] **A percentage MIXED with a length**, which CSS allows
+    - [!] **A percentage MIXED with a length**, which CSS allows
       (`<length-percentage>`) and resolves at used-value time by carrying a
       length and a percentage side by side. nome refuses the mixture, which
       is a narrowing rather than a wrong answer, and P2.20's stage boundary
-      is where it would be paid for.
+      is where it would be paid for. BLOCKED on that boundary, not open.
   - [x] `sqrt()`, `pow()`, `hypot()`, `exp()`, `log()` and the
     trigonometric functions. `kin/mathfn.kin`, `bb mathfn` — **30 of 30**,
     nineteen mutations. THIS LINE SAID IT WAS `NOT INTEGER WORK` AND IT WAS
@@ -3289,11 +3291,12 @@ live with it.
     expanding one cannot disconnect another. Prepared in any order, applied
     in document order. And the set is not the host's to choose — SPEC now
     says the driver names it. See D191.
-  - [ ] Resumption ORDER across a batch is applied order, which is document
+  - [!] Resumption ORDER across a batch is applied order, which is document
     order; what is still open is the cycle path when several members are
     in flight at once, since the path is per element and there is one. A
     host that expands a batch one member at a time is unaffected, which is
-    every host until there is a WASM binding. `state`, `expand`, `resource`,
+    every host until there is a WASM binding — so this is BLOCKED on a
+    binding that does not exist, not open. `state`, `expand`, `resource`,
   `acquire` are continuation-passing; blocking hosts invoke `k` inline.
 - [x] **`bb limits` is the every-module four-language compile gate**, not
   `bb check` — whose "one source, four languages, one answer" line covers a
@@ -3659,10 +3662,11 @@ live with it.
           resolving them there would be the HARNESS applying the rule
           rather than the engine; `bb absolute` transcribes the row into
           a document instead, and the deferral now says where it went.
-      - [ ] **A percentage that STAYS a percentage.** A computed
+      - [!] **A percentage that STAYS a percentage.** A computed
         `width: 50%` is `50%` in CSS; resolving it is the USED value's job.
         `bb absolute` resolves one when a basis is supplied, which is the
         right number at the wrong stage — the stage boundary is P2.20's.
+        BLOCKED on the same boundary as the mixture above.
     - [x] **The `style` attribute applies**, `cc-inline` called from
       `Engine.cascade`. An attribute is NOT a stylesheet, so it does not
       go in `d.sheets`: an embedder asking for the document's stylesheets
@@ -3796,14 +3800,19 @@ live with it.
             takes one component from EACH side of the slash, and the box
             rule inside a group is `spread` unchanged. `bb cascade` —
             **105 of 105**, ten new rows, four mutations red.
-          - [ ] **`background` and `mask`**, whose comma-joined lists the
+          - [x] **`background` and `mask`**, whose comma-joined lists the
             same mechanism supports — the comma is in the source and so is
-            copyable — but which also need the grammar-directed expander
-            below to say which segment is whose.
-          - [ ] **`flex`**, which this does NOT solve: `flex: 1` needs
-            `flex-basis: 0%` and there may be no `0%` anywhere to copy. A
-            value whose TEXT is nowhere in the sheet is a different
-            problem, and naming it separately is the point of the split.
+            copyable. Both are shape `sh-clany` and `expand-clany` has
+            handled them since D549 (`background`) and D620 (`mask`);
+            `bb cascade` carries rows for each. Their shared last
+            limitation is D551's ambiguity, not this shape.
+          - [x] **`flex`**, which this did NOT solve: `flex: 1` needs
+            `flex-basis: 0%` and there may be no `0%` anywhere to copy.
+            Naming it separately was the point of the split, and the
+            answer was D608's LEXICON — 33 bytes appended to every
+            sheet's blob after tokenizing, so a value whose text is
+            nowhere in the source has somewhere to point. `expand-flex`,
+            shape `sh-flex`. D609.
           - **AND A VALUE MAY NOW HAVE NO CONTIGUOUS SOURCE TEXT**, which
             is the consequence to carry: anything wanting a declaration's
             TEXT must walk its tokens and join them, not take the span
@@ -3869,9 +3878,12 @@ live with it.
               placement (P4.3); an unexpanded `grid-row: 1 / 3` produced no
               longhands at all, so placement silently used the initial
               values.
-          - [ ] **`grid-template`**, which is the fourth and is not this
+          - [x] **`grid-template`**, which is the fourth and is not this
             shape: an alternation of three forms, one of them an
             `<explicit-track-list>` with inline line names and strings.
+            `expand-grid-template`, shape `sh-grid-template`, and `grid`
+            DELEGATES to it rather than restating the drawing. D611,
+            D619.
           - [x] **`font`, and it was `sh-slash-refs` GENERALISED rather than
             a parse.** `bb cascade` — **181 of 181**, eight new rows, six
             mutations red. Built to D543's design; see D544 for what the
@@ -8442,6 +8454,7 @@ would rather kin stayed still).
 | [ ] | D644 | THE ONE GATE WHOSE NUMBERS ARE HAND-COMPUTED, AND THE REASON IT IS ALLOWED TO BE | Every other law gate in this project is properties, because a corpus that re-derived the implementation would be a tautology. `blocklayout` is the exception and it says why: MARGIN COLLAPSING HAS AN ANSWER PER DOCUMENT and the answers are what browsers agree on, so a property alone cannot state them -- `100 + 30 + 100 apart, not 100 + 50 + 100` is a number and not a relation. So the fixtures carry offsets and sizes computed BY HAND from CSS 2.1 §8.3.1 and §10.6.3, and the properties sit beside them catching what a fixture set forgets: every box laid out once, no fragment negative in size, children in document order and NEVER above their parent's border edge, and layout PURE -- the same input twice writes the same rows, which is SPEC §7's claim checked rather than asserted. TWO FIXTURES CARRY A NOTE ABOUT A MUTATION THAT BEAT THEM, and both moved across intact. The first child's top margin DOMINATES the other two on purpose: with it at nought a strut that was never reset between children still gives the right answer, and the mutation dropping `st-reset` survived until that margin was there. And a child is offered its parent's CONTENT box, which no fixture without inline padding could notice. AND ONE FIXTURE RECORDS BEING WRONG: the first version marked box 0 as the root and expected its child's margin to escape, which §8.3.1's first exception FORBIDS -- the root element's margins do not collapse. The implementation was right and the fixture was wrong, and the fix is that a fixture testing collapsing simply has no root in it. A BOX IS SIXTEEN NUMBERS AND kin HAS NO STRUCT, so `push-box` takes them positionally where the Go had a literal with defaults. What that cost is brevity; what it bought is that a changed field is no longer a bare assignment with no name -- D594's trade, made the same way a second time. AND MY OWN ARITHMETIC WAS WRONG BY 400 in four places, which is exactly the hazard a hand-computed gate carries: the numbers were recomputed one term at a time rather than re-checked as a whole |
 | [ ] | D645 | THE TOP OF THE FILE WAS THE STALEST THING IN IT, AND IT IS WHAT SENT ME BACK FOUR TIMES | `## Current milestones` says `the next five pieces of work, in the order they should be taken` and `this block exists so the ORDER survives`. Every one of the five has landed, the last of them across this session, and the block went on describing P2.25 as `Stages 0-3 are done ... Stage 4 wants a bundle corpus next ... Stage 5 waits by design`, with `bb unit` at 63 laws where it is now 210. A tracker whose FIRST SECTION is a snapshot of a finished review is worse than no tracker there, because it is the thing a reader starts from. THAT IS THE SAME FAULT THREE DECISIONS THIS SESSION ALREADY RECORDED, and recording it three times without fixing the section that caused it is its own finding: D632 re-derived `bb wm`'s retirement from the gates when Stage 3 had said it at D588; D635 re-derived six more when the tracker carried `retire once its replacement has been green beside it`; D636 read the doc's eight EXAMPLES as its list of twenty-nine. Each time the code was fine and a line above it was wrong. SO THE BLOCK NOW SAYS IT IS EMPTY, and says where the next work comes from instead: the earliest incomplete phase item with an unblocked sub-item. Naming the RULE rather than a new list of five is the part that survives being right for a while. AND P2.5's OPEN BOUND IS MARKED BLOCKED rather than open: its three reasons -- a stage is the HOST's and not kin's, `bb limits` holds four targets to one sentence and only Go has stages, and `clock-seconds` answers the wrong unit -- are reasons and not a backlog, and an item that reads as available work when it is not costs exactly what the milestone block just cost |
 | [ ] | D646 | A PORT SHOULD ANSWER THE ONE THING ONLY A HOST KNOWS, AND EVERYTHING AFTER IT IS ARITHMETIC | `entropy-u32` took an INDEX into the host, so each of the four host layers carried SplitMix64's step: two 64-bit constants, three shifts, a multiply and a mask, which four languages had to agree about byte for byte. Three of them carried a comment saying it had ALREADY BEEN GOT WRONG ONCE -- a first version computed `(seed * K + i) >> 16`, which shifts a small index straight out, so word 0 and word 1 of a document's `/ID` came out EQUAL and the `/ID` was four copies of one word. THE PORT WAS DRAWN IN THE WRONG PLACE. What only a host can answer is a SEED -- a clock, or `NOME_FIXED_ENTROPY` -- and `entropy-seed` is that; `nome.splitmix` is the rest, once. THE STATED BLOCKER WAS NOT ONE and D561 had already said so: `kin.lang` has no wrapping arithmetic, but A VOCABULARY IS EXTENSIBLE BY DESIGN, and the four forms needed -- `mul64`, `add64`, `shl64`, `shr64` -- are `kl/call` templates beside the casts in `nome.lang`, declared in THIS project. Wrapping is the point rather than an accident: a hash step is defined modulo 2^64, three targets wrap silently and Rust refuses to, and C# says `unchecked` explicitly because a consumer's csproj may set `CheckForOverflowUnderflow`. AND THE CONSTANTS ARE BUILT FROM TWO 32-BIT HALVES, because an unannotated kin literal is an `I32` and these do not fit: `(hi << 32) + (lo << 32 >>> 32)`, where the second shift pair reads a signed half as unsigned without a 64-bit mask to write down. THE PROOF IS THAT `bb check`'s PIN DID NOT MOVE -- the same 140 integers in four languages, so the kin step reproduces what it replaced exactly. AND A MUTATION STAYED GREEN, which is a fact about the INPUTS: replacing that zero-extension with a plain widen changed nothing, because all three of SplitMix's constants have a low half below 2^31. The code is kept correct and the comment says the case is unreached, because `k64` is a function precisely so a fourth constant can be added. `kin/splitmixtest.kin` adds what a pin cannot say: consecutive words DIFFER (the bug the hosts noted), a different seed gives a different word, and every word is non-negative over sixty-four indices |
+| [ ] | D647 | D645's RULE, APPLIED ONCE, FOUND SEVEN MORE LINES WRONG -- AND THREE OF THEM WERE WORK THIS SESSION HAD ALREADY DONE | The rule D645 wrote down is `the earliest incomplete phase item with an unblocked sub-item`. Walking it end to end for the first time turned up seven items marked OPEN that are not. THREE WERE ALREADY BUILT: `background` and `mask` are shape `sh-clany` and `expand-clany` has handled them since D549 and D620; `flex` is `expand-flex` since D609, and the line saying `this does NOT solve flex: 1 needs flex-basis: 0% and there may be no 0% anywhere to copy` describes a problem D608's LEXICON answered; `grid-template` is `expand-grid-template` since D611. Every one of those landed in THIS SESSION and the leaf under the parent was never touched -- P2.17 was closed at the top and left open at the bottom. FOUR MORE ARE BLOCKED AND READ AS AVAILABLE: a percentage mixed with a length and a percentage that stays one both wait on P2.20's stage boundary, resumption order across a batch waits on a WASM binding that does not exist, and the recursive vfs is a kin item that does not bite yet -- `host/rust/src` is three files at ONE level, which the existing listing handles. They are `[!]` now. THE PATTERN IS SPECIFIC AND WORTH NAMING: closing a parent does not close its leaves, and a leaf is what a reader looking for work actually reads. A tracker with a hierarchy has to be marked at the level someone starts from, which is the bottom and not the top. AND THE CLOSURES WERE VERIFIED AGAINST THE GATE rather than against my memory of having done them: `bb cascade` 536 of 536 and `bb computed` 177 of 177, with the corpus carrying named rows for `background`, `mask`, `flex` and `grid-template`. Marking something done because you remember doing it is how a line gets wrong in the first place |
 | [ ] | D607 | THE ID MAP IS BUILT BEFORE THE DETACH, AND TWO ROWS ARE ENTIRELY ABOUT THAT | `test/selectors/expand.json` is the EXPANSION CONTEXT's questions (SPEC §2.0.2) -- `children`, `ancestors`, `closest`, `query`, `root` and `live` -- which no web corpus asks, four of which take no selector at all, and which is why it is a kind of its own rather than a row of `selscoped`. 25 of 25 in three arms, byte-identical, and with it `selectors` is fully accounted for: 227 + 109 + 25 = 361, which is that gate's own number. THE FIRST RUN REPORTED TWO ROWS REFUSED and they were the two the fixture exists for: the corpus DETACHES `#gone` and then asks what its ROOT is (itself) and whether it is LIVE (no). My lookup walked from the document root AFTER the detach, so it could not find the element to ask about and answered `refused` -- which is a different wrong answer from the one a bug in `root-of` would give, and the distinction is the whole reason `ok` is a field. `kin/scripts/selectors.go` builds its id map in `build()`, before anything is detached, for exactly this reason. AND A ROOT IS NAMED RATHER THAN LISTED -- `document`, `shadow:<host>`, or the id -- with the naming on the DRIVER's side although it is notation, because WHICH of the three it is comes from `dom`'s node kinds, and a script deciding that would be a script reading kin's enum. D602's function-at-the-boundary, arrived at from the other direction: the driver answers a name where it cannot answer a code |
 | [ ] | D606 | SIX FIXTURE FILES, ONE KIND -- AND THE THING THEY ADD IS WHAT WPT's CORPUS CANNOT SAY | `shadow`, `nested`, `parts`, `pseudoelements`, `defined` and `definedscoped` are nome's OWN selector fixtures, transcribed rather than vendored because WPT builds its shadow trees WITH SCRIPT and nome runs none (SPEC §4). They ask the same question as the WPT half plus three things that corpus cannot express: a SCOPING ROOT, because `:host` and `::part()` are asked from inside a shadow tree and the fixture names the HOST whose shadow root that is; a REGISTRY, because `:defined` is about which custom element names have been registered, which is a fact about the ENGINE and not the document; and a DETACHED subtree. And the walk descends into shadow roots where the WPT half's does not. ONE KIND FOR ALL SIX because they share a shape AND a report, which is D597's test -- and `expand.json` does NOT join them, because its rows ask `children(x) from #y` over the FLAT tree rather than matching a selector, which is a different question. 109 of 109 in three arms, byte-identical. THE REGISTRY CROSSES AS TEXT, one `name<TAB>token` per line with an empty token meaning none: a tab and a newline are in no element name, so the encoding costs nothing and the script owns it, which is where a fixture format belongs. AND `specificity` SPLIT THE OTHER WAY: its 14 CORPUS rows moved -- with the packing undone in the driver, because a script dividing by 1048576 would be a script that had read `spec-pack` -- and its 22 INLINE rows did not, because they are LAWS with stated reasons rather than a corpus. They are Stage 3's shape and are blocked there for a reason worth keeping: `parse-selector` takes a `Blob` and kin has no way to make one from a string literal, `text-cells` answering a `Cells`. THAT BLOCKER WAS LIFTED AT D621 -- `nome.test/text-blob` is `text-cells` with a different tag, and the twenty-two are laws on three arms now. The sentence is left standing because a decision records what was decided when it was decided; the correction is the later row and not an edit to this one |
 | [ ] | D605 | `REFUSED` AND `MATCHED NOTHING` ARE DIFFERENT ANSWERS, AND THE CORPUS ASSERTS BOTH | WPT's `dom/nodes/selectors.js` is two lists: 34 INVALID selectors the parser must refuse and 207 VALID ones with the element ids they match. Both are the same answer shape -- `ok n (len bytes...)` -- and `ok` is 0 for a refusal rather than the id list simply being empty, because a selector that is REFUSED and one that PARSES AND MATCHES NOTHING are different facts and the corpus has rows asserting each. Folding them would make every invalid row pass for the wrong reason. A ROW GATE by D599's test: `parse-selector` and `matches` are kin on the `Port`, `tree/build` makes the tree, no `Engine` anywhere -- so three arms, 227 of 227, byte-identical, which is exactly the WPT portion of `bb selectors`' 361. AND THE ANSWER IS THE `id` AND NOT THE ELEMENT INDEX: an index is nome's arena position and the corpus is WPT's, whose `expect` is a list of ids -- so somebody has to turn one into the other, and the somebody that has the arena is the driver. TWO FILTERS STAY IN THE SCRIPT AND BOTH ARE THE CORPUS'S OWN: `testType` 0x01 is a `querySelectorAll` row whose `expect` is COMPLETE while 0x10 is a `matches()` row whose `expect` is a SAMPLE, and `exclude` names the contexts and document types a row does not apply to. Reading a matches() row as a query fails every time; reading it as a pass measures nothing. AND THE RUST ARM WALKS WITH AN EXPLICIT STACK where Go recurses, because a closure that calls itself while borrowing five arenas is a fight with the borrow checker that says nothing about selectors -- pre-order is `push the children in reverse`, and the two arms visit in the same order |
