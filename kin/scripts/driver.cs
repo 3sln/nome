@@ -158,30 +158,101 @@ static class Driver {
         return "?";
     }
 
+    // Everything `decisions` and `walks` need before their own question:
+    // the tree, the registry the fixture DECLARES and the one the document
+    // REMEMBERS. The Go half's comment is the argument.
+    class AnnotWorld {
+        public nome.Port.Cells Nodes, Attrs, Text, Reg, Was;
+        public int Root;
+    }
+
+    static AnnotWorld AnnotSetup(string html, string spec) {
+        AnnotWorld w = new AnnotWorld();
+        w.Nodes = nome.Port.NewCells();
+        w.Attrs = nome.Port.NewCells();
+        w.Text = nome.Port.NewCells();
+        w.Root = nome.Tree.Build(Encoding.UTF8.GetBytes(html), w.Nodes, w.Attrs,
+            w.Text, nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells());
+        w.Reg = nome.Port.NewCells();
+        BuildRegistry(w.Reg, w.Text, spec);
+        w.Was = nome.Port.NewCells();
+        int rc = nome.Annot.FirstRegistry(w.Nodes, w.Text, w.Root);
+        if (rc >= 0) {
+            int at = nome.Annot.CommentAt(w.Nodes, rc);
+            int span = nome.Annot.CommentLen(w.Nodes, rc);
+            nome.Annot.ReadRegistry(w.Was, nome.Port.NewCells(), w.Text,
+                nome.Annot.PayloadAt(w.Text, at, span),
+                nome.Annot.PayloadLen(span));
+        }
+        return w;
+    }
+
+    // How a fixture NAMES an element: by its `id`, and "" for one that has
+    // none or for no element at all.
+    static string AnnotIdOf(AnnotWorld w, int el) {
+        if (el < 0) return "";
+        for (int a = nome.Dom.NodeAt(w.Nodes, el, nome.Dom.NfAttrs()); a >= 0;
+             a = nome.Dom.AttrAt(w.Attrs, a, nome.Dom.AfNext())) {
+            if (RuneText(w.Text, nome.Dom.AttrAt(w.Attrs, a, nome.Dom.AfName()),
+                    nome.Dom.AttrAt(w.Attrs, a, nome.Dom.AfNameSpan())) != "id")
+                continue;
+            return RuneText(w.Text,
+                nome.Dom.AttrAt(w.Attrs, a, nome.Dom.AfValue()),
+                nome.Dom.AttrAt(w.Attrs, a, nome.Dom.AfValueSpan()));
+        }
+        return "";
+    }
+
+    // `test/annot`'s `walks`, the rows that answer ONE ELEMENT. The Go half's
+    // comment is the argument: two questions, one report, one kind.
+    static void AnnotPendingRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string spec = CaseField(c, 1);
+        string from = CaseField(c, 2);
+        AnnotWorld w = AnnotSetup(html, spec);
+        if (from == "") {
+            nome.Port.CellsPush(outv, 1);
+            nome.Port.CellsPush(outv, 1);
+            PushText(outv, AnnotIdOf(w, nome.Expand.NextPending(
+                w.Reg, w.Was, w.Nodes, w.Text, w.Root)));
+            return;
+        }
+        int pel = ByIdIn(w.Nodes, w.Attrs, w.Text, from);
+        if (pel < 0) {
+            nome.Port.CellsPush(outv, 0);
+            nome.Port.CellsPush(outv, 1);
+            PushText(outv, "");
+            return;
+        }
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, 1);
+        PushText(outv, AnnotIdOf(w, nome.Expand.OutermostPending(
+            w.Reg, w.Was, w.Nodes, w.Text, pel)));
+    }
+
+    // `test/annot`'s `walks`, the rows that answer A LIST.
+    static void AnnotBatchRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string spec = CaseField(c, 1);
+        AnnotWorld w = AnnotSetup(html, spec);
+        nome.Port.Cells batch = nome.Port.NewCells();
+        nome.Expand.XdBatch(batch, w.Reg, w.Was, w.Nodes, w.Text, w.Root);
+        int bn = nome.Port.CellsLen(batch);
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, bn);
+        for (int i = 0; i < bn; i++)
+            PushText(outv, AnnotIdOf(w, nome.Port.CellsAt(batch, i)));
+    }
+
     // `test/annot`'s `decisions` section. The Go half's comment is the
     // argument.
     static void AnnotDecideRow(nome.Port.Cells outv, nome.Port.Cells c) {
         string html = CaseField(c, 0);
         string spec = CaseField(c, 1);
         string id = CaseField(c, 2);
-        nome.Port.Cells nodes = nome.Port.NewCells();
-        nome.Port.Cells attrs = nome.Port.NewCells();
-        nome.Port.Cells text = nome.Port.NewCells();
-        int root = nome.Tree.Build(Encoding.UTF8.GetBytes(html), nodes, attrs,
-            text, nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells());
-        nome.Port.Cells reg = nome.Port.NewCells();
-        BuildRegistry(reg, text, spec);
-        nome.Port.Cells was = nome.Port.NewCells();
-        int rc = nome.Annot.FirstRegistry(nodes, text, root);
-        if (rc >= 0) {
-            int at = nome.Annot.CommentAt(nodes, rc);
-            int span = nome.Annot.CommentLen(nodes, rc);
-            nome.Annot.ReadRegistry(was, nome.Port.NewCells(), text,
-                nome.Annot.PayloadAt(text, at, span),
-                nome.Annot.PayloadLen(span));
-        }
-        int el = ByIdIn(nodes, attrs, text, id);
+        AnnotWorld w = AnnotSetup(html, spec);
+        int el = ByIdIn(w.Nodes, w.Attrs, w.Text, id);
         if (el < 0) {
             nome.Port.CellsPush(outv, 0);
             nome.Port.CellsPush(outv, 1);
@@ -191,7 +262,7 @@ static class Driver {
         nome.Port.CellsPush(outv, 1);
         nome.Port.CellsPush(outv, 1);
         PushText(outv, DecisionName(
-            nome.Annot.Decide(reg, was, nodes, text, el)));
+            nome.Annot.Decide(w.Reg, w.Was, w.Nodes, w.Text, el)));
     }
 
     // `test/annot`'s `payloads` section. The Go half's comment is the
@@ -1212,6 +1283,8 @@ static class Driver {
                 case "annotregistry": AnnotRegistryRow(outv, c2); break;
                 case "annotreadback": AnnotReadBackRow(outv, c2); break;
                 case "annotdecide": AnnotDecideRow(outv, c2); break;
+                case "annotpending": AnnotPendingRow(outv, c2); break;
+                case "annotbatch": AnnotBatchRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }

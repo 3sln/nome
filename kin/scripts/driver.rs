@@ -700,12 +700,24 @@ fn decision_name(v: i32) -> &'static str {
     }
 }
 
-/// `test/annot`'s `decisions` section. The Go half's comment is the argument.
-fn annot_decide_row(out: &mut port::Cells, c: &mut port::Cells) {
-    let html = case_field(c, 0).unwrap_or_default();
-    let spec = case_field(c, 1).unwrap_or_default();
-    let id = case_field(c, 2).unwrap_or_default();
+/// How a fixture NAMES an element: by its `id`, and "" for one that has none
+/// or for no element at all.
+fn annot_id_of(nodes: &mut port::Cells, attrs: &mut port::Cells,
+                text: &mut port::Cells, el: i32) -> String {
+    if el < 0 {
+        return String::new();
+    }
+    let (at, span, ok) = attr_of(nodes, attrs, text, el, "id");
+    if !ok {
+        return String::new();
+    }
+    rune_text(text, at, span)
+}
 
+/// Everything `decisions`, `walks` and their siblings need before their own
+/// question. The Go half's comment is the argument.
+fn annot_setup(html: &str, spec: &str)
+    -> (port::Cells, port::Cells, port::Cells, port::Cells, port::Cells, i32) {
     let mut nodes = port::Cells::new();
     let mut attrs = port::Cells::new();
     let mut text = port::Cells::new();
@@ -715,7 +727,7 @@ fn annot_decide_row(out: &mut port::Cells, c: &mut port::Cells) {
         &mut port::Cells::new(), &mut port::Cells::new(),
     );
     let mut reg = port::Cells::new();
-    build_registry(&mut reg, &mut text, &spec);
+    build_registry(&mut reg, &mut text, spec);
     let mut was = port::Cells::new();
     let rc = nome::annot::first_registry(&mut nodes, &mut text, root);
     if rc >= 0 {
@@ -726,6 +738,67 @@ fn annot_decide_row(out: &mut port::Cells, c: &mut port::Cells) {
         nome::annot::read_registry(&mut was, &mut port::Cells::new(),
                                    &mut text, pat, plen);
     }
+    (nodes, attrs, text, reg, was, root)
+}
+
+/// `test/annot`'s `walks`, the rows that answer ONE ELEMENT. The Go half's
+/// comment is the argument: two questions, one report, one kind.
+fn annot_pending_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let spec = case_field(c, 1).unwrap_or_default();
+    let from = case_field(c, 2).unwrap_or_default();
+    let (mut nodes, mut attrs, mut text, mut reg, mut was, root) =
+        annot_setup(&html, &spec);
+    if from.is_empty() {
+        let n = nome::expand::next_pending(&mut reg, &mut was, &mut nodes,
+                                           &mut text, root);
+        let id = annot_id_of(&mut nodes, &mut attrs, &mut text, n);
+        port::cells_push(out, 1);
+        port::cells_push(out, 1);
+        push_text(out, &id);
+        return;
+    }
+    let el = by_id(&mut nodes, &mut attrs, &mut text, &from);
+    if el < 0 {
+        port::cells_push(out, 0);
+        port::cells_push(out, 1);
+        push_text(out, "");
+        return;
+    }
+    let n = nome::expand::outermost_pending(&mut reg, &mut was, &mut nodes,
+                                             &mut text, el);
+    let id = annot_id_of(&mut nodes, &mut attrs, &mut text, n);
+    port::cells_push(out, 1);
+    port::cells_push(out, 1);
+    push_text(out, &id);
+}
+
+/// `test/annot`'s `walks`, the rows that answer A LIST.
+fn annot_batch_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let spec = case_field(c, 1).unwrap_or_default();
+    let (mut nodes, mut attrs, mut text, mut reg, mut was, root) =
+        annot_setup(&html, &spec);
+    let mut batch = port::Cells::new();
+    nome::expand::xd_batch(&mut batch, &mut reg, &mut was, &mut nodes,
+                            &mut text, root);
+    let n = port::cells_len(&mut batch);
+    port::cells_push(out, 1);
+    port::cells_push(out, n);
+    for i in 0..n {
+        let e = port::cells_at(&mut batch, i);
+        let id = annot_id_of(&mut nodes, &mut attrs, &mut text, e);
+        push_text(out, &id);
+    }
+}
+
+/// `test/annot`'s `decisions` section. The Go half's comment is the argument.
+fn annot_decide_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let spec = case_field(c, 1).unwrap_or_default();
+    let id = case_field(c, 2).unwrap_or_default();
+    let (mut nodes, mut attrs, mut text, mut reg, mut was, _root) =
+        annot_setup(&html, &spec);
     let el = by_id(&mut nodes, &mut attrs, &mut text, &id);
     if el < 0 {
         port::cells_push(out, 0);
@@ -852,6 +925,8 @@ fn rows(kind: &str) {
             "annotregistry" => annot_registry_row(&mut out, &mut c),
             "annotreadback" => annot_read_back_row(&mut out, &mut c),
             "annotdecide" => annot_decide_row(&mut out, &mut c),
+            "annotpending" => annot_pending_row(&mut out, &mut c),
+            "annotbatch" => annot_batch_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }

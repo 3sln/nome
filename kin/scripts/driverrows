@@ -706,6 +706,78 @@
               (not= (:want r) (:decision a)) [:decision (:decision a) (:want r)]
               :else [:pass nil nil]))})
 
+;; ----------------------------------------------------------- annotpending
+;;
+;; `test/annot`'s `walks`, the rows that answer ONE ELEMENT: which element the
+;; engine would expand next. The section asks that two ways -- `next` from the
+;; document root, and `outermost` when the embedder FORCES a particular
+;; element and the walk has to climb to the outermost pending ancestor first
+;; -- and both answers are one element named by its `id`.
+;;
+;; TWO QUESTIONS AND ONE KIND, by D597's test: a kind is a REPORT, not a
+;; question. Both halves answer `found` plus one name, so both score the same
+;; way and a second kind would be the same twelve lines twice. The `from`
+;; field is what picks the question: empty means from the root.
+;;
+;; A ROW AND NOT A DOCUMENT, by D599's test: `tree/build`, `registry` and
+;; `expand`'s walk are all kin on the `Port`, and none of SPEC §8's `Engine`
+;; is needed to ask which element is next.
+;;
+;; THE DRIVER NAMES THE ELEMENT AND THE SCRIPT DOES NOT -- D602 and D518
+;; again. A node index would be an answer about the arena's layout; an `id`
+;; is an answer about the document, and it is what the corpus states.
+(def annotpending
+  {:name "annotpending"
+   :gate true
+   :corpus (fn []
+             (vec (filter #(or (contains? % :next) (contains? % :force))
+                          (:walks (json/parse-string
+                                   (slurp (str repo "/test/annot/annot.json"))
+                                   true)))))
+   :case (fn [r] [(bytes-of (:html r))
+                  (bytes-of (registry-spec (:register r) (:name r)))
+                  (bytes-of (or (:force r) ""))])
+   :read (fn [cells] {:found (nth cells 0)
+                      :el (first (texts cells 1))})
+   :label (fn [r] (format "%s  %s" (if (:force r) "force" "next") (:name r)))
+   :score (fn [r a]
+            (let [want (if (:force r) (:outermost r) (:next r))]
+              (cond
+                (not= 1 (:found a)) [:absent "(absent)" (str "#" (:force r))]
+                (not= want (:el a))
+                [:element (if (= "" (:el a)) "(none)" (:el a))
+                 (if (= "" want) "(none)" want)]
+                :else [:pass nil nil])))})
+
+;; ------------------------------------------------------------- annotbatch
+;;
+;; `test/annot`'s `walks`, the rows that answer A LIST: every element the
+;; engine would expand in ONE PASS, which is a different report from
+;; `annotpending`'s and so a different kind -- the same D597 test, answering
+;; the other way. A batch stops at a waiting ancestor, crosses a settled host
+;; into its shadow root, and is empty when nothing is registered.
+;;
+;; ORDER IS PART OF THE ANSWER. The corpus states the batch as a sequence and
+;; the score compares it as one: `["inshadow" "inlight"]` and
+;; `["inlight" "inshadow"]` are different answers, because shadow-before-light
+;; is the rule the row upstream of this one exists to pin.
+(def annotbatch
+  {:name "annotbatch"
+   :gate true
+   :corpus (fn []
+             (vec (filter #(contains? % :batch)
+                          (:walks (json/parse-string
+                                   (slurp (str repo "/test/annot/annot.json"))
+                                   true)))))
+   :case (fn [r] [(bytes-of (:html r))
+                  (bytes-of (registry-spec (:register r) (:name r)))])
+   :read (fn [cells] {:els (vec (texts cells 1))})
+   :label (fn [r] (:name r))
+   :score (fn [r a]
+            (if (= (vec (:batch r)) (:els a))
+              [:pass nil nil]
+              [:batch (pr-str (:els a)) (pr-str (vec (:batch r)))]))})
+
 ;; ------------------------------------------------------------ annotpayload
 ;;
 ;; `test/annot`'s `payloads` section: what nome writes into an annotation
@@ -1375,6 +1447,8 @@
    "annotregistry" annotregistry
    "annotreadback" annotreadback
    "annotdecide" annotdecide
+   "annotpending" annotpending
+   "annotbatch" annotbatch
    "selexpand" selexpand
    "selscoped" selscoped
    "specificity" specificity

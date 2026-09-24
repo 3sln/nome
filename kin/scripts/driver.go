@@ -766,6 +766,10 @@ func rows(kind string) {
 			annotReadBackRow(out, c)
 		case "annotdecide":
 			annotDecideRow(out, c)
+		case "annotpending":
+			annotPendingRow(out, c)
+		case "annotbatch":
+			annotBatchRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1387,6 +1391,71 @@ func decisionName(v int32) string {
 		return "skip"
 	}
 	return "?"
+}
+
+// idOf is how a fixture NAMES an element: by its `id`, and "" for one that
+// has none or for no element at all. The two are not the same thing and the
+// rows that care say so with a `found` of their own.
+func idOf(nodes, attrs, text *port.Cells, el int32) string {
+	if el < 0 {
+		return ""
+	}
+	at, span, ok := attrOf(nodes, attrs, text, el, "id")
+	if !ok {
+		return ""
+	}
+	return runeText(text, at, span)
+}
+
+// `test/annot`'s `walks` section, the ten rows that answer ONE ELEMENT.
+//
+// TWO QUESTIONS AND ONE REPORT, which is why they are one kind. Seven rows
+// ask which element the expansion walk reaches NEXT from the document root;
+// three name an element with `force` and ask for the OUTERMOST pending
+// ancestor at or above it. Different functions, same answer -- an element,
+// named by its id -- and the fixture says outright which is being asked, so
+// the starting point is an INPUT and not a guess. D597's test is about the
+// report, and this is one report.
+func annotPendingRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	spec, _ := caseField(c, 1)
+	from, _ := caseField(c, 2)
+	nodes, attrs, text, reg, was, root := annotSetup(html, spec)
+	if from == "" {
+		port.CellsPush(out, 1)
+		port.CellsPush(out, 1)
+		pushText(out, idOf(nodes, attrs, text,
+			expand.NextPending(reg, was, nodes, text, root)))
+		return
+	}
+	el := byID(nodes, attrs, text, from)
+	if el < 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 1)
+		pushText(out, "")
+		return
+	}
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 1)
+	pushText(out, idOf(nodes, attrs, text,
+		expand.OutermostPending(reg, was, nodes, text, el)))
+}
+
+// `test/annot`'s `walks` section, the four rows that answer A LIST -- every
+// element one pass would expand, in the order it would take them. A list is
+// a different report from an element, so it is a different kind.
+func annotBatchRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	spec, _ := caseField(c, 1)
+	nodes, attrs, text, reg, was, root := annotSetup(html, spec)
+	batch := port.NewCells()
+	expand.XdBatch(batch, reg, was, nodes, text, root)
+	n := int32(port.CellsLen(batch))
+	port.CellsPush(out, 1)
+	port.CellsPush(out, n)
+	for i := int32(0); i < n; i++ {
+		pushText(out, idOf(nodes, attrs, text, port.CellsAt(batch, i)))
+	}
 }
 
 // `test/annot`'s `decisions` section: what SPEC §2.0.1 decides about one
