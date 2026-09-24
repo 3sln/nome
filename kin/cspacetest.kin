@@ -1,0 +1,165 @@
+;; The constraint space's invariants, as laws.
+;;
+;; There is no layout yet, so what a gate can check is the record's own
+;; invariants -- and those are worth checking, because two of them are where a
+;; layout algorithm written later would go wrong QUIETLY:
+;;
+;;   * AN INDEFINITE SIZE IS NOT A NUMBER. It has to survive being stored, be
+;;     distinguishable from every real size including zero and negatives, and
+;;     not be clamped into one.
+;;   * THE USED DIRECTION IS NEVER THE STORED ONE. `text-orientation: upright`
+;;     in a vertical mode uses `ltr` whatever `direction` said, so a space has
+;;     to answer the used value and hold the computed one.
+;;
+;; THE FIVE MODES ARE WRITTEN OUT AND NOT LOOPED. `kin/scripts/cspace.go` loops
+;; a table of them; a table is a thing kin cannot allocate and a loop would
+;; cost a dispatch function to read one. Five named constants written five
+;; times is shorter than both, and a failing row names its mode without an
+;; index to look up.
+(ns nome.cspacetest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.cspace :refer [cs-indefinite cs-definite cs-push cs-count
+                                 cs-at cs-used-dir cs-vertical cs-avail cs-pct
+                                 cs-fixed cs-drop-to cf-avail-inline
+                                 cf-avail-block cf-pct-inline cf-pct-block
+                                 cf-mode cf-dir cf-orient cf-fixed-inline
+                                 cf-fixed-block]]
+            [nome.lu :refer [lu-limit]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-vertical-lr
+                             wm-sideways-rl wm-sideways-lr wm-ltr wm-rtl
+                             wm-mixed wm-upright]]
+            [kin.lang :refer [let - + < > or]]))
+
+(deftest test-every-field-round-trips
+  (let [^Cells sp (new-cells)
+        ^I32 row (cs-push sp 6400 3200 1600 800
+                          (wm-vertical-rl) (wm-rtl) (wm-mixed) 1 0)]
+    (assert-eq row 0 "the row index is the count before it")
+    (assert-eq (cs-at sp row (cf-avail-inline)) 6400 "available inline")
+    (assert-eq (cs-at sp row (cf-avail-block)) 3200 "available block")
+    (assert-eq (cs-at sp row (cf-pct-inline)) 1600 "percentage inline")
+    (assert-eq (cs-at sp row (cf-pct-block)) 800 "percentage block")
+    (assert-eq (cs-at sp row (cf-mode)) (wm-vertical-rl) "the writing mode")
+    (assert-eq (cs-at sp row (cf-dir)) (wm-rtl)
+               "the COMPUTED direction is what is stored")
+    (assert-eq (cs-at sp row (cf-orient)) (wm-mixed) "the orientation")
+    (assert-eq (cs-at sp row (cf-fixed-inline)) 1 "fixed inline")
+    (assert-eq (cs-at sp row (cf-fixed-block)) 0 "fixed block")
+    ;; The axis accessors ask the same question twice, which is what they are
+    ;; for: a layout algorithm works in logical axes and the record is stored
+    ;; in named fields.
+    (assert-eq (cs-avail sp row 0) 6400 "avail on the inline axis")
+    (assert-eq (cs-avail sp row 1) 3200 "avail on the block axis")
+    (assert-eq (cs-pct sp row 0) 1600 "pct on the inline axis")
+    (assert-eq (cs-pct sp row 1) 800 "pct on the block axis")
+    (assert-eq (cs-fixed sp row 0) 1 "fixed on the inline axis")
+    (assert-eq (cs-fixed sp row 1) 0 "fixed on the block axis")))
+
+;; THE INDEFINITE SIZE must be distinguishable from every real size, survive
+;; storage, and not be clamped. -1 would fail the second of those and 0 the
+;; third.
+(deftest test-the-indefinite-size
+  (let [^Cells sp (new-cells)
+        ^I32 ind (cs-indefinite)
+        ^I32 lim (lu-limit)]
+    (assert-that (or (< ind (- 0 lim)) (> ind lim))
+                 "the sentinel is outside the engine's range")
+    (assert-eq (cs-definite 0) 1 "zero is a definite size")
+    (assert-eq (cs-definite -6400) 1
+               "a negative size is definite, because over-constrained is a thing")
+    (assert-eq (cs-definite lim) 1 "the limit is definite")
+    (assert-eq (cs-definite (- 0 lim)) 1 "minus the limit is definite")
+    (assert-eq (cs-definite ind) 0 "the sentinel is not")
+    (let [^I32 r2 (cs-push sp ind ind ind ind
+                           (wm-horizontal-tb) (wm-ltr) (wm-mixed) 0 0)]
+      (assert-eq (cs-at sp r2 (cf-avail-block)) ind
+                 "an indefinite size survives being stored")
+      (assert-eq (cs-definite (cs-at sp r2 (cf-avail-block))) 0
+                 "and is not clamped into a length"))
+    ;; A REAL SIZE IS CLAMPED. The out-of-range value is the limit plus a
+    ;; thousand and not the limit times two, because times two overflows an
+    ;; i32 HERE, in the law, and arrives negative -- the same trap `lu-add`'s
+    ;; first version fell into, and the reason this row once read
+    ;; `want 1200000000, got -1200000000`. The check was wrong, not the clamp.
+    (let [^I32 r3 (cs-push sp (+ lim 1000) 0 0 0
+                           (wm-horizontal-tb) (wm-ltr) (wm-mixed) 0 0)]
+      (assert-eq (cs-at sp r3 (cf-avail-inline)) lim
+                 "while a real size IS clamped"))
+    ;; AND THE SENTINEL'S COST, stated so it is not a surprise: the value one
+    ;; past the limit MEANS indefinite, so a caller who passes it meaning a
+    ;; length gets an indefinite size. Every real length is clamped into the
+    ;; limit, so no length can be this value -- but a caller computing one by
+    ;; hand could be.
+    (assert-eq (cs-definite (- (- 0 lim) 1)) 0
+               "one past the limit is the sentinel and not a length")))
+
+;; THE USED DIRECTION IS THE POINT OF ASKING A SPACE. `upright` over `rtl`
+;; uses `ltr` in every vertical mode and leaves `rtl` alone in the horizontal
+;; one, and the STORED direction is `rtl` throughout -- which is the half a
+;; layout algorithm would get wrong by reading the field.
+(deftest test-the-used-direction
+  (let [^Cells sp (new-cells)
+        ^I32 h (cs-push sp 6400 3200 6400 3200
+                        (wm-horizontal-tb) (wm-rtl) (wm-upright) 0 0)
+        ^I32 vr (cs-push sp 6400 3200 6400 3200
+                         (wm-vertical-rl) (wm-rtl) (wm-upright) 0 0)
+        ^I32 vl (cs-push sp 6400 3200 6400 3200
+                         (wm-vertical-lr) (wm-rtl) (wm-upright) 0 0)
+        ^I32 sr (cs-push sp 6400 3200 6400 3200
+                         (wm-sideways-rl) (wm-rtl) (wm-upright) 0 0)
+        ^I32 sl (cs-push sp 6400 3200 6400 3200
+                         (wm-sideways-lr) (wm-rtl) (wm-upright) 0 0)]
+    (assert-eq (cs-used-dir sp h) (wm-rtl)
+               "upright over rtl in horizontal-tb uses rtl")
+    (assert-eq (cs-used-dir sp vr) (wm-ltr)
+               "upright over rtl in vertical-rl uses ltr")
+    (assert-eq (cs-used-dir sp vl) (wm-ltr)
+               "upright over rtl in vertical-lr uses ltr")
+    (assert-eq (cs-used-dir sp sr) (wm-ltr)
+               "upright over rtl in sideways-rl uses ltr")
+    (assert-eq (cs-used-dir sp sl) (wm-ltr)
+               "upright over rtl in sideways-lr uses ltr")
+    (assert-eq (cs-at sp vr (cf-dir)) (wm-rtl)
+               "and the stored direction is still rtl in vertical-rl")
+    (assert-eq (cs-at sp h (cf-dir)) (wm-rtl)
+               "and in horizontal-tb")
+    (assert-eq (cs-at sp vl (cf-dir)) (wm-rtl)
+               "and in vertical-lr")
+    (assert-eq (cs-at sp sr (cf-dir)) (wm-rtl)
+               "and in sideways-rl")
+    (assert-eq (cs-at sp sl (cf-dir)) (wm-rtl)
+               "and in sideways-lr")
+    (assert-eq (cs-vertical sp h) 0 "horizontal-tb is not vertical")
+    (assert-eq (cs-vertical sp vr) 1 "vertical-rl is vertical")
+    (assert-eq (cs-vertical sp vl) 1 "vertical-lr is vertical")
+    (assert-eq (cs-vertical sp sr) 1 "sideways-rl is vertical")
+    (assert-eq (cs-vertical sp sl) 1 "sideways-lr is vertical")))
+
+(deftest test-mixed-does-not-force-the-direction
+  (let [^Cells sp (new-cells)
+        ^I32 h (cs-push sp 6400 3200 6400 3200
+                        (wm-horizontal-tb) (wm-rtl) (wm-mixed) 0 0)
+        ^I32 vr (cs-push sp 6400 3200 6400 3200
+                          (wm-vertical-rl) (wm-rtl) (wm-mixed) 0 0)
+        ^I32 vl (cs-push sp 6400 3200 6400 3200
+                          (wm-vertical-lr) (wm-rtl) (wm-mixed) 0 0)
+        ^I32 sr (cs-push sp 6400 3200 6400 3200
+                          (wm-sideways-rl) (wm-rtl) (wm-mixed) 0 0)
+        ^I32 sl (cs-push sp 6400 3200 6400 3200
+                          (wm-sideways-lr) (wm-rtl) (wm-mixed) 0 0)]
+    (assert-eq (cs-used-dir sp h) (wm-rtl) "mixed over rtl in horizontal-tb")
+    (assert-eq (cs-used-dir sp vr) (wm-rtl) "mixed over rtl in vertical-rl")
+    (assert-eq (cs-used-dir sp vl) (wm-rtl) "mixed over rtl in vertical-lr")
+    (assert-eq (cs-used-dir sp sr) (wm-rtl) "mixed over rtl in sideways-rl")
+    (assert-eq (cs-used-dir sp sl) (wm-rtl) "mixed over rtl in sideways-lr")))
+
+(deftest test-the-arena-grows-and-is-given-back
+  (let [^Cells sp (new-cells)
+        ^I32 before (cs-count sp)
+        ^I32 deep (cs-push sp 1 2 3 4
+                           (wm-horizontal-tb) (wm-ltr) (wm-mixed) 0 0)]
+    (assert-eq (cs-count sp) (+ before 1) "pushing adds one row")
+    (assert-eq deep before "and the row is the one before the new count")
+    (cs-drop-to sp before)
+    (assert-eq (cs-count sp) before "dropping gives it back")))

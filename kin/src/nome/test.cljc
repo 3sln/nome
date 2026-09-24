@@ -157,7 +157,24 @@
     'text-cells (kl/call {:go "port.TextCells({0})"
                           :rust "(&mut crate::port::text_cells({0}))"
                           :csharp "nome.Port.TextCells({0})"}
-                         {:tag nl/Cells})}
+                         {:tag nl/Cells})
+    ;; A SCRATCH ARENA, AND IT IS TEST-ONLY BY DESIGN RATHER THAN BY OMISSION.
+    ;; `nome.port` has sixteen forms and no allocator: every arena the engine
+    ;; touches comes FROM the host, which is SPEC §5's line about what kin may
+    ;; and may not do. A law about an arena -- `cs-push` then `cs-at`, which is
+    ;; most of what a record type can be wrong about -- needs one to push into,
+    ;; and it has no host to be given one by. So the capability is here, where
+    ;; nothing the engine compiles can reach it.
+    ;;
+    ;; RUST EXTENDS THE TEMPORARY'S LIFETIME, which is why this can be bound by
+    ;; `let` where `text-cells` could only be nested: `let x = &mut T::new()`
+    ;; promotes the temporary to the enclosing block, and `let x = &mut f(y)`
+    ;; does not. The difference is a constructor call against a function call,
+    ;; and it is the reason these two forms read differently at a call site.
+    'new-cells (kl/call {:go "port.NewCells()"
+                         :rust "(&mut crate::port::Cells::new())"
+                         :csharp "nome.Port.NewCells()"}
+                        {:tag nl/Cells :arity 0})}
    ;; A STRING LITERAL IS A `Str`, which is what lets a law carry its own
    ;; name. `kin/literal` already renders one -- `pr-str`, whose escapes are
    ;; `\" \\ \n \r \t` and which all three targets spell the same way -- and
