@@ -339,7 +339,92 @@
   (cells-push body 0)
   (return 0))
 
-(defn ^:pub ^I32 pn-encode [^Cells buf ^:mut ^Cells out ^:mut ^Cells raw
+;; ------------------------------------------------- what the numbers mean
+;;
+;; Three chunks that change no pixel and without which a pixel means
+;; nothing in particular. §6.1: `RGB samples represent calibrated color
+;; information if the color space is indicated (by gAMA and cHRM, sRGB,
+;; iCCP, or cICP); or uncalibrated device-dependent color if not` -- so a
+;; file without them is a file whose colours are whatever the display makes
+;; of them, which is not something a print engine may leave open.
+;;
+;; THE SURFACE IS sRGB AND NOTHING HERE DECIDES THAT. `nome.surface` holds
+;; eight bits a channel with sRGB's transfer curve because that is what CSS
+;; colours are; this layer writes down what is already true rather than
+;; choosing it. The one thing that IS chosen is §11.3.2.5's rendering
+;; intent, and it is chosen from the table's own descriptions: RELATIVE
+;; COLORIMETRIC, `for images requiring color appearance matching ... such
+;; as logos`, because a document's colours are specified values and not a
+;; photograph's appearance. Perceptual would be the answer for a scanned
+;; page and is the answer for neither of these.
+;;
+;; AND THE OTHER TWO CARRY NO DECISION AT ALL. §11.3.2.5: `it is
+;; recommended that a PNG encoder that writes the sRGB chunk also write a
+;; gAMA chunk (and optionally a cHRM chunk) for compatibility with decoders
+;; that do not use the sRGB chunk`, and then `only the following values
+;; shall be used` -- so every number below is the specification's, and a
+;; decoder that has never heard of sRGB still gets the gamma right.
+
+(defn ^I32 pn-srgb [^:mut ^Cells body]
+  (comment "§11.3.2.5's one byte, and Table 16's value 1.")
+  (cells-drop body 0)
+  (cells-push body 1)
+  (return 0))
+
+(defn ^I32 pn-gama [^:mut ^Cells body]
+  (comment "§11.3.2.4: `a four-byte unsigned integer, representing gamma")
+  (comment "times 100000`. Table 17 gives 45455, which is 1/2.2 rounded --")
+  (comment "the number, not the division.")
+  (cells-drop body 0)
+  (pn-be32 body (i64 45455))
+  (return 0))
+
+(defn ^I32 pn-chrm [^:mut ^Cells body]
+  (comment "§11.3.2.3's eight values, all of Table 17's: the white point")
+  (comment "and the three primaries, each `times 100000`.")
+  (cells-drop body 0)
+  (pn-be32 body (i64 31270))
+  (pn-be32 body (i64 32900))
+  (pn-be32 body (i64 64000))
+  (pn-be32 body (i64 33000))
+  (pn-be32 body (i64 30000))
+  (pn-be32 body (i64 60000))
+  (pn-be32 body (i64 15000))
+  (pn-be32 body (i64 6000))
+  (return 0))
+
+(defn ^:pub ^I32 pn-ppm [^I32 dpi]
+  (comment "§11.3.4.3 counts in METRES and every caller counts in inches,")
+  (comment "so the conversion is here rather than at each of them: 10000")
+  (comment "over 254, which is 5000 over 127 and is not a whole number for")
+  (comment "any resolution anybody uses.")
+  (comment "")
+  (comment "ROUNDED TO NEAREST, AND HALF GOES UP. The chunk holds an")
+  (comment "integer and 96 dpi is 3779.53 pixels a metre, so SOMETHING has")
+  (comment "to be decided; 3780 is what everything else writes, and a")
+  (comment "resolution that came back a hundredth of a percent small would")
+  (comment "be a page that printed a hundredth of a percent large.")
+  (comment "")
+  (comment "IN 64 BITS, because 5000 times a resolution leaves 32 bits at")
+  (comment "429497 dpi -- which is not a resolution, but neither is it the")
+  (comment "kind of bound a file format should acquire by accident.")
+  (let [^I64 n (+ (* (i64 dpi) (i64 5000)) (i64 64))]
+    (return (i32 (quot n (i64 127))))))
+
+(defn ^I32 pn-phys [^:mut ^Cells body ^I32 dpi]
+  (comment "§11.3.4.3: pixels per unit on each axis and a unit specifier,")
+  (comment "where `1: unit is the metre`. SQUARE PIXELS, because the")
+  (comment "surface has no idea they could be anything else -- a raster of")
+  (comment "a page is one scale in both directions and §13.6's non-square")
+  (comment "pixels are a thing a decoder may ignore anyway.")
+  (cells-drop body 0)
+  (pn-be32 body (i64 (pn-ppm dpi)))
+  (pn-be32 body (i64 (pn-ppm dpi)))
+  (cells-push body 1)
+  (return 0))
+
+(defn ^:pub ^I32 pn-encode [^Cells buf ^I32 dpi ^:mut ^Cells out
+                            ^:mut ^Cells raw
                             ^:mut ^Cells cur ^:mut ^Cells prev
                             ^:mut ^Cells body ^:mut ^Cells zout
                             ^:mut ^Cells ztmp ^:mut ^Cells zst
@@ -362,6 +447,28 @@
   (pn-signature out)
   (pn-ihdr body (su-width buf) (su-height buf))
   (pn-chunk out 73 72 68 82 body)
+  (comment "WHAT THE NUMBERS MEAN, BEFORE THE NUMBERS. §5.6's table puts")
+  (comment "all three `before PLTE and IDAT` and puts no order on them")
+  (comment "relative to each other -- which is a freedom SPEC §7 cannot")
+  (comment "have, so this file fixes one: the colour space, then the two")
+  (comment "chunks that exist for decoders which do not read it.")
+  (pn-srgb body)
+  (pn-chunk out 115 82 71 66 body)
+  (pn-gama body)
+  (pn-chunk out 103 65 77 65 body)
+  (pn-chrm body)
+  (pn-chunk out 99 72 82 77 body)
+  (comment "AND THE PAGE'S REAL SIZE, WHEN THE CALLER KNOWS IT. SPEC §2.2")
+  (comment "gives the medium `page geometry, resolution, colour space and")
+  (comment "the available font set`, and this is where the resolution is")
+  (comment "written down. A caller that has no medium -- a test, a buffer")
+  (comment "that is not a page -- passes nought and the chunk is left")
+  (comment "out, which is not the same as writing a unit specifier of 0:")
+  (comment "that would be a claim about the ASPECT RATIO, and §13.6 says")
+  (comment "a decoder may act on it.")
+  (if (> dpi 0)
+    (do (pn-phys body dpi)
+        (pn-chunk out 112 72 89 115 body)))
   (pn-raw buf raw cur prev)
   (dz-zlib raw zout ztmp zst zhead zprev zbest ztoks)
   (comment "ONE IDAT, whatever the image weighs.")
@@ -395,7 +502,11 @@
                             (+ 200 (rem (* px py) 56)))
                     (set px (+ px 1)))))
             (set py (+ py 1)))))
-    (pn-encode buf out raw cur prev body zout ztmp zst zhead zprev zbest
+    (comment "AT A RESOLUTION, because the chunk that carries one is the")
+    (comment "only part of this file whose bytes depend on arithmetic")
+    (comment "rather than on a table -- 96 dpi is 3780 pixels a metre and")
+    (comment "the rounding is what four languages have to agree on.")
+    (pn-encode buf 96 out raw cur prev body zout ztmp zst zhead zprev zbest
                ztoks)
     (let [^I32 n (cells-len out)
           ^:mut ^I32 i 0]

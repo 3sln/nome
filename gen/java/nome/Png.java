@@ -301,7 +301,65 @@ public final class Png {
         nome.Port.cellsPush(body, 0);
         return 0;
     }
-    public static int pnEncode(nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells raw, nome.Port.Cells cur, nome.Port.Cells prev, nome.Port.Cells body, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+    public static int pnSrgb(nome.Port.Cells body) {
+        // §11.3.2.5's one byte, and Table 16's value 1.
+        nome.Port.cellsDrop(body, 0);
+        nome.Port.cellsPush(body, 1);
+        return 0;
+    }
+    public static int pnGama(nome.Port.Cells body) {
+        // §11.3.2.4: `a four-byte unsigned integer, representing gamma
+        // times 100000`. Table 17 gives 45455, which is 1/2.2 rounded --
+        // the number, not the division.
+        nome.Port.cellsDrop(body, 0);
+        pnBe32(body, (long) 45455);
+        return 0;
+    }
+    public static int pnChrm(nome.Port.Cells body) {
+        // §11.3.2.3's eight values, all of Table 17's: the white point
+        // and the three primaries, each `times 100000`.
+        nome.Port.cellsDrop(body, 0);
+        pnBe32(body, (long) 31270);
+        pnBe32(body, (long) 32900);
+        pnBe32(body, (long) 64000);
+        pnBe32(body, (long) 33000);
+        pnBe32(body, (long) 30000);
+        pnBe32(body, (long) 60000);
+        pnBe32(body, (long) 15000);
+        pnBe32(body, (long) 6000);
+        return 0;
+    }
+    public static int pnPpm(int dpi) {
+        // §11.3.4.3 counts in METRES and every caller counts in inches,
+        // so the conversion is here rather than at each of them: 10000
+        // over 254, which is 5000 over 127 and is not a whole number for
+        // any resolution anybody uses.
+        // 
+        // ROUNDED TO NEAREST, AND HALF GOES UP. The chunk holds an
+        // integer and 96 dpi is 3779.53 pixels a metre, so SOMETHING has
+        // to be decided; 3780 is what everything else writes, and a
+        // resolution that came back a hundredth of a percent small would
+        // be a page that printed a hundredth of a percent large.
+        // 
+        // IN 64 BITS, because 5000 times a resolution leaves 32 bits at
+        // 429497 dpi -- which is not a resolution, but neither is it the
+        // kind of bound a file format should acquire by accident.
+        long n = (((long) dpi) * ((long) 5000)) + ((long) 64);
+        return (int) (n / ((long) 127));
+    }
+    public static int pnPhys(nome.Port.Cells body, int dpi) {
+        // §11.3.4.3: pixels per unit on each axis and a unit specifier,
+        // where `1: unit is the metre`. SQUARE PIXELS, because the
+        // surface has no idea they could be anything else -- a raster of
+        // a page is one scale in both directions and §13.6's non-square
+        // pixels are a thing a decoder may ignore anyway.
+        nome.Port.cellsDrop(body, 0);
+        pnBe32(body, (long) pnPpm(dpi));
+        pnBe32(body, (long) pnPpm(dpi));
+        nome.Port.cellsPush(body, 1);
+        return 0;
+    }
+    public static int pnEncode(nome.Port.Cells buf, int dpi, nome.Port.Cells out, nome.Port.Cells raw, nome.Port.Cells cur, nome.Port.Cells prev, nome.Port.Cells body, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
         // §5.1: `a PNG datastream shall begin with a PNG signature,
         // immediately followed by an IHDR chunk, then one or more IDAT
         // chunks, and shall end with an IEND chunk`.
@@ -321,6 +379,29 @@ public final class Png {
         pnSignature(out);
         pnIhdr(body, Surface.suWidth(buf), Surface.suHeight(buf));
         pnChunk(out, 73, 72, 68, 82, body);
+        // WHAT THE NUMBERS MEAN, BEFORE THE NUMBERS. §5.6's table puts
+        // all three `before PLTE and IDAT` and puts no order on them
+        // relative to each other -- which is a freedom SPEC §7 cannot
+        // have, so this file fixes one: the colour space, then the two
+        // chunks that exist for decoders which do not read it.
+        pnSrgb(body);
+        pnChunk(out, 115, 82, 71, 66, body);
+        pnGama(body);
+        pnChunk(out, 103, 65, 77, 65, body);
+        pnChrm(body);
+        pnChunk(out, 99, 72, 82, 77, body);
+        // AND THE PAGE'S REAL SIZE, WHEN THE CALLER KNOWS IT. SPEC §2.2
+        // gives the medium `page geometry, resolution, colour space and
+        // the available font set`, and this is where the resolution is
+        // written down. A caller that has no medium -- a test, a buffer
+        // that is not a page -- passes nought and the chunk is left
+        // out, which is not the same as writing a unit specifier of 0:
+        // that would be a claim about the ASPECT RATIO, and §13.6 says
+        // a decoder may act on it.
+        if (dpi > 0) {
+            pnPhys(body, dpi);
+            pnChunk(out, 112, 72, 89, 115, body);
+        }
         pnRaw(buf, raw, cur, prev);
         Deflate.dzZlib(raw, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         // ONE IDAT, whatever the image weighs.
@@ -347,7 +428,11 @@ public final class Png {
             }
             py += 1;
         }
-        pnEncode(buf, out, raw, cur, prev, body, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        // AT A RESOLUTION, because the chunk that carries one is the
+        // only part of this file whose bytes depend on arithmetic
+        // rather than on a table -- 96 dpi is 3780 pixels a metre and
+        // the rounding is what four languages have to agree on.
+        pnEncode(buf, 96, out, raw, cur, prev, body, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         int n = nome.Port.cellsLen(out);
         int i = 0;
         while (i < n) {

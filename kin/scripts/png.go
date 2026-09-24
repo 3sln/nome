@@ -35,6 +35,7 @@ import (
 	imgpng "image/png"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -274,10 +275,22 @@ func newScratch() *scratch {
 	return &scratch{n(), n(), n(), n(), n(), n(), n(), n(), n(), n(), n(), n()}
 }
 
-func (s *scratch) encode(buf *port.Cells) (int32, []byte) {
-	st := png.PnEncode(buf, s.out, s.raw, s.cur, s.prev, s.body, s.zout,
-		s.ztmp, s.zst, s.zhead, s.zprev, s.zbest, s.ztoks)
+// THE RESOLUTION EVERY FILE HERE IS WRITTEN AT. A gate needs one number
+// rather than a spread, and 96 is the one CSS counts in: a CSS pixel is
+// 1/96 inch, so a page rastered at one device pixel to the CSS pixel is a
+// 96 dpi picture. It is also the resolution whose metric conversion is not
+// whole -- 3779.53 pixels a metre -- which is what makes it worth writing
+// down rather than assuming.
+const dpi = 96
+
+func (s *scratch) encodeAt(buf *port.Cells, at int) (int32, []byte) {
+	st := png.PnEncode(buf, int32(at), s.out, s.raw, s.cur, s.prev, s.body,
+		s.zout, s.ztmp, s.zst, s.zhead, s.zprev, s.zbest, s.ztoks)
 	return st, bytesOf(s.out)
+}
+
+func (s *scratch) encode(buf *port.Cells) (int32, []byte) {
+	return s.encodeAt(buf, dpi)
 }
 
 func main() {
@@ -453,12 +466,53 @@ func main() {
 		// §5.1: a signature, an IHDR, IDATs, an IEND -- and here exactly
 		// one IDAT, which is this encoder's decision and not §12.8's
 		// freedom.
+		//
+		// AND THE FOUR ANCILLARY CHUNKS IN ONE ORDER. §5.6 puts sRGB,
+		// gAMA and cHRM `before PLTE and IDAT` and pHYs `before IDAT`
+		// and puts no order on them relative to each other, which is a
+		// freedom SPEC §7 cannot have: two targets that chose
+		// differently would write two files for one page. So the
+		// SEQUENCE is asserted and not the set.
 		kinds := make([]string, len(cs))
 		for i, ch := range cs {
 			kinds[i] = ch.typ
 		}
-		ok(strings.Join(kinds, ",") == "IHDR,IDAT,IEND",
+		ok(strings.Join(kinds, ",") ==
+			"IHDR,sRGB,gAMA,cHRM,pHYs,IDAT,IEND",
 			fmt.Sprintf("%s has chunks %v", c.name, kinds))
+
+		// §11.3.2.5's Table 16 value 1, `relative colorimetric`, and
+		// Table 17's `only the following values shall be used` for the
+		// two chunks beside it -- every number here is the
+		// specification's own.
+		ok(bytes.Equal(cs[1].body, []byte{1}),
+			fmt.Sprintf("%s sRGB is % x", c.name, cs[1].body))
+		ok(bytes.Equal(cs[2].body, []byte{0, 0, 0xB1, 0x8F}),
+			fmt.Sprintf("%s gAMA is % x", c.name, cs[2].body))
+		wantChrm := []byte{}
+		for _, v := range []uint32{31270, 32900, 64000, 33000, 30000,
+			60000, 15000, 6000} {
+			wantChrm = append(wantChrm, byte(v>>24), byte(v>>16),
+				byte(v>>8), byte(v))
+		}
+		ok(bytes.Equal(cs[3].body, wantChrm),
+			fmt.Sprintf("%s cHRM is % x", c.name, cs[3].body))
+
+		// §11.3.4.3: pixels per unit on each axis, then `1: unit is
+		// the metre`. THE NUMBER IS COMPUTED A SECOND WAY -- the
+		// conversion is 10000/254 and the rounding is to nearest, so
+		// the answer at 96 dpi is 3780 and not the 3779 a truncation
+		// gives.
+		ppm := uint32((dpi*10000 + 127) / 254)
+		ok(bytes.Equal(cs[4].body, []byte{
+			byte(ppm >> 24), byte(ppm >> 16), byte(ppm >> 8), byte(ppm),
+			byte(ppm >> 24), byte(ppm >> 16), byte(ppm >> 8), byte(ppm),
+			1}),
+			fmt.Sprintf("%s pHYs is % x and %d dpi is %d a metre",
+				c.name, cs[4].body, dpi, ppm))
+		ok(png.PnPpm(int32(dpi)) == int32(ppm),
+			fmt.Sprintf("%d dpi came out %d a metre and not %d", dpi,
+				png.PnPpm(int32(dpi)), ppm))
 
 		// §11.2.1's thirteen bytes, exactly.
 		wantIHDR := []byte{
@@ -479,7 +533,7 @@ func main() {
 
 		// §10.2: the IDAT is a zlib datastream of the filtered
 		// scanlines. Inflated by Go, rebuilt here.
-		zr, err := zlib.NewReader(bytes.NewReader(cs[1].body))
+		zr, err := zlib.NewReader(bytes.NewReader(cs[5].body))
 		if err != nil {
 			note(fmt.Sprintf("%s IDAT is not zlib: %v", c.name, err))
 			continue
@@ -565,6 +619,100 @@ func main() {
 		_, again := sc.encode(buf)
 		ok(bytes.Equal(file, again),
 			fmt.Sprintf("%s encodes differently the second time", c.name))
+	}
+
+	// ------------------------------- and a caller that has no medium
+	//
+	// SPEC §2.2 gives the medium `page geometry, resolution, colour
+	// space and the available font set`, and a buffer that is not a page
+	// has none of it. Nought leaves the chunk OUT -- which is not the
+	// same as writing §11.3.4.3's unit specifier 0, because that is a
+	// claim about the aspect ratio and §13.6 says a decoder may act on
+	// it.
+	//
+	// AND THE FILE IS THE OTHER ONE WITH THE CHUNK REMOVED, byte for
+	// byte, which says the resolution reaches nothing else: not the
+	// IHDR, not the filtering, not the compressed stream.
+	{
+		buf := cases[2].im.buffer()
+		_, with := sc.encode(buf)
+		_, without := sc.encodeAt(buf, 0)
+		cs, err := walk(without)
+		if err != nil {
+			note(fmt.Sprintf("the file without a resolution: %v", err))
+		} else {
+			pass++
+			kinds := make([]string, len(cs))
+			for i, ch := range cs {
+				kinds[i] = ch.typ
+			}
+			ok(strings.Join(kinds, ",") == "IHDR,sRGB,gAMA,cHRM,IDAT,IEND",
+				fmt.Sprintf("without a resolution the chunks are %v",
+					kinds))
+			cut, err := walk(with)
+			if err == nil {
+				var want []byte
+				at := 8
+				for _, ch := range cut {
+					n := 12 + len(ch.body)
+					if ch.typ != "pHYs" {
+						want = append(want, with[at:at+n]...)
+					}
+					at += n
+				}
+				ok(bytes.Equal(without[8:], want),
+					fmt.Sprintf("the file without a resolution is %d bytes"+
+						" and the other one less its pHYs is %d",
+						len(without)-8, len(want)))
+			}
+		}
+	}
+
+	// -------------------------------------- and a decoder that reads them
+	//
+	// Go's image/png ignores every chunk above except IHDR and IDAT, so
+	// the four ancillary ones are asserted byte for byte and by nothing
+	// else. ImageMagick reads all four and says what it found, which is
+	// the difference between `nome wrote the bytes it meant to` and `a
+	// decoder gets the picture nome meant`. It is a SKIP and not a
+	// failure when magick is not installed: the byte assertions above do
+	// not depend on it.
+	if magick, err := exec.LookPath("magick"); err == nil {
+		work, err := os.MkdirTemp("", "nome-png")
+		if err == nil {
+			defer os.RemoveAll(work)
+			buf := cases[2].im.buffer()
+			_, file := sc.encode(buf)
+			path := filepath.Join(work, "gradient.png")
+			os.WriteFile(path, file, 0644)
+			out, err := exec.Command(magick, "identify", "-verbose",
+				path).Output()
+			if err != nil {
+				note(fmt.Sprintf("magick will not read it: %v", err))
+			} else {
+				pass++
+				got := string(out)
+				// §11.3.2.5's Table 16 value 1 by name, not by number:
+				// what a reader DOES with the chunk is the claim, and
+				// `Relative Intent` is ImageMagick's word for it.
+				ok(strings.Contains(got, "png:sRGB: intent=1"),
+					"magick did not read a relative-colorimetric sRGB")
+				ok(strings.Contains(got, "gamma=0.45455"),
+					"magick did not read Table 17's gamma")
+				ok(strings.Contains(got, "png:cHRM: chunk was found"),
+					"magick did not read the chromaticities")
+				ok(strings.Contains(got,
+					"red primary: (0.64,0.33,0.03)"),
+					"magick read different primaries")
+				// AND THE RESOLUTION COMES BACK IN ANOTHER UNIT, which
+				// is the strongest thing this block says: 3780 pixels a
+				// metre is 37.8 a centimetre, and a reader that divided
+				// by something else would not land on it.
+				ok(strings.Contains(got, "Resolution: 37.8x37.8") &&
+					strings.Contains(got, "Units: PixelsPerCentimeter"),
+					"magick read a different physical size")
+			}
+		}
 	}
 
 	// ------------------------------------------- §11.2.1: zero is invalid

@@ -300,7 +300,65 @@ pub(crate) fn pn_ihdr(mut body: &mut crate::port::Cells, w: i32, h: i32) -> i32 
     crate::port::cells_push(body, 0);
     return 0;
 }
-pub fn pn_encode(buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut cur: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut body: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pn_srgb(mut body: &mut crate::port::Cells) -> i32 {
+    // §11.3.2.5's one byte, and Table 16's value 1.
+    crate::port::cells_drop(body, 0);
+    crate::port::cells_push(body, 1);
+    return 0;
+}
+pub(crate) fn pn_gama(mut body: &mut crate::port::Cells) -> i32 {
+    // §11.3.2.4: `a four-byte unsigned integer, representing gamma
+    // times 100000`. Table 17 gives 45455, which is 1/2.2 rounded --
+    // the number, not the division.
+    crate::port::cells_drop(body, 0);
+    pn_be32(body, 45455 as i64);
+    return 0;
+}
+pub(crate) fn pn_chrm(mut body: &mut crate::port::Cells) -> i32 {
+    // §11.3.2.3's eight values, all of Table 17's: the white point
+    // and the three primaries, each `times 100000`.
+    crate::port::cells_drop(body, 0);
+    pn_be32(body, 31270 as i64);
+    pn_be32(body, 32900 as i64);
+    pn_be32(body, 64000 as i64);
+    pn_be32(body, 33000 as i64);
+    pn_be32(body, 30000 as i64);
+    pn_be32(body, 60000 as i64);
+    pn_be32(body, 15000 as i64);
+    pn_be32(body, 6000 as i64);
+    return 0;
+}
+pub fn pn_ppm(dpi: i32) -> i32 {
+    // §11.3.4.3 counts in METRES and every caller counts in inches,
+    // so the conversion is here rather than at each of them: 10000
+    // over 254, which is 5000 over 127 and is not a whole number for
+    // any resolution anybody uses.
+    // 
+    // ROUNDED TO NEAREST, AND HALF GOES UP. The chunk holds an
+    // integer and 96 dpi is 3779.53 pixels a metre, so SOMETHING has
+    // to be decided; 3780 is what everything else writes, and a
+    // resolution that came back a hundredth of a percent small would
+    // be a page that printed a hundredth of a percent large.
+    // 
+    // IN 64 BITS, because 5000 times a resolution leaves 32 bits at
+    // 429497 dpi -- which is not a resolution, but neither is it the
+    // kind of bound a file format should acquire by accident.
+    let n: i64 = ((dpi as i64) * (5000 as i64)) + (64 as i64);
+    return (n / (127 as i64)) as i32;
+}
+pub(crate) fn pn_phys(mut body: &mut crate::port::Cells, dpi: i32) -> i32 {
+    // §11.3.4.3: pixels per unit on each axis and a unit specifier,
+    // where `1: unit is the metre`. SQUARE PIXELS, because the
+    // surface has no idea they could be anything else -- a raster of
+    // a page is one scale in both directions and §13.6's non-square
+    // pixels are a thing a decoder may ignore anyway.
+    crate::port::cells_drop(body, 0);
+    pn_be32(body, pn_ppm(dpi) as i64);
+    pn_be32(body, pn_ppm(dpi) as i64);
+    crate::port::cells_push(body, 1);
+    return 0;
+}
+pub fn pn_encode(buf: &mut crate::port::Cells, dpi: i32, mut out: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut cur: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut body: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     // §5.1: `a PNG datastream shall begin with a PNG signature,
     // immediately followed by an IHDR chunk, then one or more IDAT
     // chunks, and shall end with an IEND chunk`.
@@ -320,6 +378,29 @@ pub fn pn_encode(buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells,
     pn_signature(out);
     pn_ihdr(body, su_width(buf), su_height(buf));
     pn_chunk(out, 73, 72, 68, 82, body);
+    // WHAT THE NUMBERS MEAN, BEFORE THE NUMBERS. §5.6's table puts
+    // all three `before PLTE and IDAT` and puts no order on them
+    // relative to each other -- which is a freedom SPEC §7 cannot
+    // have, so this file fixes one: the colour space, then the two
+    // chunks that exist for decoders which do not read it.
+    pn_srgb(body);
+    pn_chunk(out, 115, 82, 71, 66, body);
+    pn_gama(body);
+    pn_chunk(out, 103, 65, 77, 65, body);
+    pn_chrm(body);
+    pn_chunk(out, 99, 72, 82, 77, body);
+    // AND THE PAGE'S REAL SIZE, WHEN THE CALLER KNOWS IT. SPEC §2.2
+    // gives the medium `page geometry, resolution, colour space and
+    // the available font set`, and this is where the resolution is
+    // written down. A caller that has no medium -- a test, a buffer
+    // that is not a page -- passes nought and the chunk is left
+    // out, which is not the same as writing a unit specifier of 0:
+    // that would be a claim about the ASPECT RATIO, and §13.6 says
+    // a decoder may act on it.
+    if dpi > 0 {
+        pn_phys(body, dpi);
+        pn_chunk(out, 112, 72, 89, 115, body);
+    }
     pn_raw(buf, raw, cur, prev);
     dz_zlib(raw, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     // ONE IDAT, whatever the image weighs.
@@ -346,7 +427,11 @@ pub fn probe(mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells,
         }
         py += 1;
     }
-    pn_encode(buf, out, raw, cur, prev, body, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    // AT A RESOLUTION, because the chunk that carries one is the
+    // only part of this file whose bytes depend on arithmetic
+    // rather than on a table -- 96 dpi is 3780 pixels a metre and
+    // the rounding is what four languages have to agree on.
+    pn_encode(buf, 96, out, raw, cur, prev, body, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     let n: i32 = crate::port::cells_len(out);
     let mut i: i32 = 0;
     while i < n {

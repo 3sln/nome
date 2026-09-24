@@ -1,7 +1,7 @@
 # The pixel buffer as a file
 
 PNG (Third Edition), vendored at `png-3.html`. `bb png` — 17 CRCs, 65
-filtered scanlines, 279 of 279, thirty-five mutations and none surviving.
+filtered scanlines, **328 of 328**, forty mutations and none surviving.
 
 `nome.surface` holds an image that nothing outside the process can see. This
 is the layer that writes it down, and it is what P5.2 exists for: WPT's
@@ -34,6 +34,62 @@ What §12 does leave an encoder, and what `nome.png` fixes:
   values in a pixel are not premultiplied by the alpha value assigned to the
   pixel`. `nome.surface` holds them the other way because compositing wants
   them that way.
+
+## Four chunks that change no pixel
+
+§6.1: `RGB samples represent calibrated color information if the color space
+is indicated (by gAMA and cHRM, sRGB, iCCP, or cICP); or uncalibrated
+device-dependent color if not`. A file without them is a file whose colours
+are whatever the display makes of them — which is not something a print
+engine may leave open, so `nome.png` writes them.
+
+**The surface is sRGB and nothing here decides that.** `nome.surface` holds
+eight bits a channel with sRGB's transfer curve because that is what a CSS
+colour is; this layer writes down what is already true. The one thing chosen
+is §11.3.2.5's rendering intent, and it is chosen from Table 16's own
+descriptions: **relative colorimetric**, *for images requiring color
+appearance matching … such as logos*, because a document's colours are
+specified values and not a photograph's appearance. Perceptual is the answer
+for a scanned page and for neither of these.
+
+**The other two carry no decision at all.** §11.3.2.5 recommends that an
+encoder writing `sRGB` also write `gAMA` (and optionally `cHRM`) *for
+compatibility with decoders that do not use the sRGB chunk*, and then says
+**only the following values shall be used** — so 45455, and the eight
+chromaticities, are the specification's numbers and not a calibration.
+
+**And `pHYs` is where the medium's resolution is written down.** SPEC §2.2
+gives the medium `page geometry, resolution, colour space and the available
+font set`; §11.3.4.3 counts in metres and every caller counts in inches, so
+`pn-ppm` does the conversion once — 10000/254, **rounded to nearest with
+half going up**, which is 3780 at 96 dpi and not the 3779 a truncation
+gives. A resolution a hundredth of a percent small is a page that prints a
+hundredth of a percent large, and 3780 is what every other encoder writes.
+It is computed in 64 bits because 5000 × dpi leaves 32 at 429497 dpi — not a
+resolution, but not a bound a file format should acquire by accident either.
+
+**A caller with no medium passes nought and the chunk is left out**, which
+is not the same as writing §11.3.4.3's unit specifier of 0: that is a claim
+about the *aspect ratio*, and §13.6 says a decoder may act on it. The gate
+asserts that file is the other one with the chunk cut out, byte for byte —
+which says the resolution reaches nothing else, not the IHDR, not the
+filtering, not the compressed stream. The mutation that writes `pHYs`
+unconditionally is red on that one case alone.
+
+**The order is fixed here because §5.6 does not fix it.** All four are
+*before IDAT* and nothing orders them against each other, which is a freedom
+SPEC §7 cannot have: two targets that chose differently would write two
+files for one page. So the gate asserts the *sequence* — `IHDR, sRGB, gAMA,
+cHRM, pHYs, IDAT, IEND` — and swapping two of them is red at twenty-five.
+
+**And ImageMagick is asked what it read**, because Go's `image/png` ignores
+every one of these chunks: `png:sRGB: intent=1`, `gamma=0.45455`, the four
+primaries to two decimal places, and the resolution **in another unit** —
+37.8 per centimetre, which a reader that divided by something else would not
+land on. That is the difference between *nome wrote the bytes it meant to*
+and *a decoder gets the picture nome meant*. It is a skip and not a failure
+where magick is not installed, because the byte assertions do not depend on
+it.
 
 ## Other people's programs
 
@@ -83,4 +139,4 @@ heuristic gives for that row against its true predecessor.** That is a claim
 about the decision and not about the pixels, and it is the only kind of claim
 that can catch an encoder whose output is correct and wrong at once.
 
-(D385.)
+(D385, D660.)
