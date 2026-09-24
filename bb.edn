@@ -53,8 +53,6 @@
   ua {:doc "Does HTML's user-agent sheet reach the cascade, and how much of it parses?"
       :task (apply shell "kin/scripts/ua" (concat *command-line-args* ["" ""]))}
 
-  fragment {:doc "Is a fragment the immutable output SPEC 7 says it is?"
-            :task (apply shell "kin/scripts/fragment" (concat *command-line-args* ["" ""]))}
 
   ortho {:doc "Does an orthogonal flow use each writing mode for its own phase?"
          :task (apply shell "kin/scripts/ortho" (concat *command-line-args* ["" ""]))}

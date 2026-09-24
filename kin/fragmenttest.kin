@@ -1,0 +1,271 @@
+;; Is a fragment the immutable output SPEC §7 says it is?
+;;
+;; `layout(node, constraint-space, break-token) -> fragment`. `nome.cspace` is
+;; the second argument and `nome.fragment` is the answer, and THERE IS NO
+;; LAYOUT YET to produce one -- so what a law can check is the record's own
+;; invariants. Four of them are where a layout algorithm written later would go
+;; wrong QUIETLY:
+;;
+;;   * A FRAGMENT WITH NO BASELINE IS NOT ONE WITH BASELINE ZERO. An empty
+;;     block has nothing to align on; a box whose baseline is at its top edge
+;;     has zero; a box pulled up by a negative margin has a NEGATIVE one. All
+;;     three must be told apart, and the sentinel must not be clamped into the
+;;     range with them.
+;;   * THE CHILDREN ARE A SPAN, and two parents built one after another must
+;;     not see each other's children. The bug this catches is a parent that
+;;     records the link count AFTER attaching rather than before.
+;;   * IMMUTABILITY IS OBSERVABLE FROM OUTSIDE: pushing a parent must not
+;;     disturb the children it names. There is no setter in the module, and
+;;     these are what say so from here.
+;;   * A BREAK TOKEN IS -1 OR A CHILD INDEX, so `finished` and `resume at
+;;     child 0` are different answers. A flag has one bit and cannot tell them
+;;     apart.
+;;
+;; THE TREE IS REBUILT PER LAW rather than shared, because kin's `let` does not
+;; open a block and two `let`s in one `deftest` are two declarations in one Go
+;; function (D594). `build-tree` pushes the same six fragments every time, so
+;; the row indices are constants a law can name.
+(ns nome.fragmenttest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push]]
+            [nome.fragment :refer [fr-stride fl-stride ff-box ff-inline-size
+                                   ff-block-size ff-mode ff-first ff-count
+                                   ff-baseline-first ff-baseline-last ff-break
+                                   fr-no-baseline fr-complete fr-has-baseline
+                                   fr-attach fr-push fr-reset fr-count
+                                   fl-count fr-at fr-child fr-child-inline
+                                   fr-child-block fr-is-complete
+                                   fr-resume-at]]
+            [nome.lu :refer [lu-limit]]
+            [nome.wm :refer [wm-vertical-rl]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or]]))
+
+;; --------------------------------------------------------------- the tree
+;;
+;; Three leaves, two parents, a root. After `fr-reset` the rows are 0,1,2 for
+;; the leaves, 3 and 4 for the parents and 5 for the root; the link spans are
+;; 0, 2 and 3. Those are the constants the laws below name.
+(defn ^I32 build-tree [^:mut ^Cells fr ^:mut ^Cells lk]
+  (let [^I32 done (fr-complete)]
+    (fr-reset fr lk)
+    (fr-push fr 1 640 320 0 0 0 256 256 done)
+    (fr-push fr 2 640 320 0 0 0 256 256 done)
+    (fr-push fr 3 640 320 0 0 0 256 256 done)
+    (fr-attach lk 0 0 0)
+    (fr-attach lk 1 64 320)
+    (fr-push fr 10 1280 640 0 0 2 256 576 done)
+    (fr-attach lk 2 128 0)
+    (fr-push fr 11 640 320 0 2 1 256 256 done)
+    (fr-attach lk 3 0 0)
+    (fr-attach lk 4 0 640)
+    ;; THE ROOT BROKE, and it resumes at its SECOND child -- which is the
+    ;; answer a flag could not give.
+    (fr-push fr 12 1280 960 0 3 2 256 896 1)
+    (return 6)))
+
+;; --------------------------------------------------------------- the laws
+
+(deftest test-every-field-round-trips
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)
+        ^I32 done (fr-complete)]
+    (fr-reset fr lk)
+    (let [^I32 leaf (fr-push fr 7 6400 3200 (wm-vertical-rl) 0 0 256 1024
+                             done)]
+      (assert-eq leaf 0 "the row index is the count before it")
+      (assert-eq (fr-at fr leaf (ff-box)) 7 "the box")
+      (assert-eq (fr-at fr leaf (ff-inline-size)) 6400 "the inline size")
+      (assert-eq (fr-at fr leaf (ff-block-size)) 3200 "the block size")
+      (assert-eq (fr-at fr leaf (ff-mode)) (wm-vertical-rl)
+                 "the writing mode travels with the size")
+      (assert-eq (fr-at fr leaf (ff-first)) 0 "the child span start")
+      (assert-eq (fr-at fr leaf (ff-count)) 0 "a leaf has no children")
+      (assert-eq (fr-at fr leaf (ff-baseline-first)) 256 "the first baseline")
+      (assert-eq (fr-at fr leaf (ff-baseline-last)) 1024 "the last baseline")
+      (assert-eq (fr-at fr leaf (ff-break)) done "the break token"))))
+
+(deftest test-a-fragment-of-no-box-says-so
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)
+        ^I32 none (fr-no-baseline)]
+    (fr-reset fr lk)
+    (let [^I32 r (fr-push fr -1 100 100 0 0 0 none none (fr-complete))]
+      (assert-eq (fr-at fr r (ff-box)) -1 "a fragment of no box says so"))))
+
+;; THE TWO SENTINELS ARE NOT EACH OTHER, and the reason is their ranges:
+;; `no-baseline` has to sit OUTSIDE the engine's length range because a
+;; baseline may be any length; `complete` sits INSIDE it, because it shares a
+;; range with child indices and -1 is what `no child` already means.
+(deftest test-the-two-sentinels-are-not-each-other
+  (let [^I32 none (fr-no-baseline)
+        ^I32 done (fr-complete)]
+    (assert-that (or (< none (- 0 (lu-limit))) (> none (lu-limit)))
+                 "no-baseline is outside the engine's range")
+    (assert-that (and (>= done (- 0 (lu-limit))) (<= done (lu-limit)))
+                 "and complete is not, because it shares a range with indices")
+    (assert-that (!= none done) "they are different values")))
+
+;; A BASELINE OF ZERO IS A BASELINE -- the trap `nome.cspace` fell into, one
+;; concept over. Nought and minus one are both real baselines, so neither can
+;; mean `none`.
+(deftest test-a-baseline-of-zero-is-a-baseline
+  (assert-eq (fr-has-baseline 0) 1 "zero is a baseline")
+  (assert-eq (fr-has-baseline -640) 1
+             "a negative baseline is what a box pulled up by a margin has")
+  (assert-eq (fr-has-baseline -1) 1 "minus one is a baseline")
+  (assert-eq (fr-has-baseline (lu-limit)) 1 "the limit is a baseline")
+  (assert-eq (fr-has-baseline (- 0 (lu-limit))) 1
+             "minus the limit is a baseline")
+  (assert-eq (fr-has-baseline (fr-no-baseline)) 0 "only the sentinel is not")
+  (assert-eq (fr-has-baseline (- (- 0 (lu-limit)) 1)) 0
+             "one past the limit is the sentinel and not a baseline"))
+
+(deftest test-no-baseline-survives-being-stored
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)
+        ^I32 none (fr-no-baseline)]
+    (fr-reset fr lk)
+    (let [^I32 nb (fr-push fr 8 640 640 0 0 0 none none (fr-complete))]
+      (assert-eq (fr-at fr nb (ff-baseline-first)) none
+                 "no-baseline survives being stored in first")
+      (assert-eq (fr-at fr nb (ff-baseline-last)) none "and in last")
+      (assert-eq (fr-has-baseline (fr-at fr nb (ff-baseline-first))) 0
+                 "and is still not a baseline when read back"))))
+
+;; LENGTHS ARE CLAMPED AND THE SENTINEL IS NOT, which is the whole of why the
+;; sentinel lives outside the range: a clamp that caught it would turn `no
+;; baseline` into `a baseline at the limit`.
+;;
+;; THE OUT-OF-RANGE VALUE IS THE LIMIT PLUS A THOUSAND and not twice the
+;; limit, because twice the limit overflows an i32 HERE, in the law, and
+;; arrives negative.
+(deftest test-lengths-are-clamped-and-the-sentinel-is-not
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)
+        ^I32 none (fr-no-baseline)]
+    (fr-reset fr lk)
+    (let [^I32 big (fr-push fr 9 (+ (lu-limit) 1000)
+                            (- (- 0 (lu-limit)) 1000) 0 0 0
+                            (+ (lu-limit) 1000) none (fr-complete))]
+      (assert-eq (fr-at fr big (ff-inline-size)) (lu-limit)
+                 "an over-range inline size is clamped")
+      (assert-eq (fr-at fr big (ff-block-size)) (- 0 (lu-limit))
+                 "an under-range block size is clamped")
+      (assert-eq (fr-at fr big (ff-baseline-first)) (lu-limit)
+                 "an over-range baseline is clamped")
+      (assert-eq (fr-at fr big (ff-baseline-last)) none
+                 "while the no-baseline beside it is left alone"))))
+
+;; THE CHILDREN ARE A SPAN, IN LAYOUT ORDER. A parent that recorded the link
+;; count AFTER attaching rather than before would read its sibling's children
+;; here.
+(deftest test-the-children-are-a-span-in-layout-order
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)]
+    (build-tree fr lk)
+    (assert-eq (fr-at fr 3 (ff-count)) 2 "the first parent has two children")
+    (assert-eq (fr-child fr lk 3 0) 0 "its first child is the first attached")
+    (assert-eq (fr-child fr lk 3 1) 1 "its second is the second")
+    (assert-eq (fr-child-inline fr lk 3 1) 64
+               "with the inline offset it was attached at")
+    (assert-eq (fr-child-block fr lk 3 1) 320 "and the block offset")
+    (assert-eq (fr-child-inline fr lk 3 0) 0
+               "the first child sits at the corner")
+    (assert-eq (fr-at fr 4 (ff-count)) 1 "the second parent has one child")
+    (assert-eq (fr-child fr lk 4 0) 2 "and it is its own, not its sibling's")
+    (assert-eq (fr-child-inline fr lk 4 0) 128 "at its own offset")
+    (assert-that (>= (fr-at fr 4 (ff-first))
+                     (+ (fr-at fr 3 (ff-first)) (fr-at fr 3 (ff-count))))
+                 "the spans do not overlap")))
+
+(deftest test-past-the-ends-there-is-no-child
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)]
+    (build-tree fr lk)
+    (assert-eq (fr-child fr lk 3 -1) -1 "child -1 is no child")
+    (assert-eq (fr-child fr lk 3 2) -1 "child 2 of two is no child")
+    (assert-eq (fr-child fr lk 4 1) -1 "child 1 of one is no child")
+    (assert-eq (fr-child fr lk 0 0) -1 "a leaf has no child 0")))
+
+;; IMMUTABILITY, FROM OUTSIDE. There is no setter in the module; what that
+;; means from here is that building a parent cannot disturb the children it
+;; names, and neither can building anything after it.
+(deftest test-building-a-parent-does-not-disturb-its-children
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)]
+    (build-tree fr lk)
+    (assert-eq (fr-at fr 0 (ff-box)) 1
+               "a child's box is unchanged by its parent's push")
+    (assert-eq (fr-at fr 0 (ff-inline-size)) 640 "and its size")
+    (assert-eq (fr-at fr 0 (ff-break)) (fr-complete) "and its break token")
+    (assert-eq (fr-at fr 3 (ff-first)) 0
+               "a parent's child span is unchanged by the root's push")
+    (assert-eq (fr-at fr 3 (ff-count)) 2 "and its count")
+    (assert-eq (fr-child fr lk 3 1) 1 "and its children still answer")
+    (assert-eq (fr-child fr lk 5 0) 3 "the root's children are the parents")
+    (assert-eq (fr-child fr lk 5 1) 4 "both of them")
+    (assert-eq (fr-child-block fr lk 5 1) 640
+               "the second stacked below the first")))
+
+;; THE BREAK TOKEN IS -1 OR A CHILD INDEX, which is why it cannot be a flag:
+;; `finished` and `resume at child 0` are different answers and a flag has one
+;; bit.
+(deftest test-the-break-token-tells-finished-from-resume-at-zero
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)
+        ^I32 none (fr-no-baseline)]
+    (build-tree fr lk)
+    (assert-eq (fr-is-complete fr 3) 1 "a complete fragment is complete")
+    (assert-eq (fr-resume-at fr 3) -1 "and resumes nowhere")
+    (assert-eq (fr-is-complete fr 5) 0 "the root broke")
+    (assert-eq (fr-resume-at fr 5) 1 "and resumes at its second child")
+    (let [^I32 zero (fr-push fr 13 640 0 0 0 0 none none 0)]
+      (assert-eq (fr-is-complete fr zero) 0
+                 "a fragment that broke before its first child is not complete")
+      (assert-eq (fr-resume-at fr zero) 0
+                 "and resumes at child 0, which is not the same as -1")
+      (assert-eq (fr-at fr zero (ff-block-size)) 0
+                 "a zero block size does not mean complete"))))
+
+;; A CLEAN BREAK RESUMES PAST THE CHILDREN IT HELD, and a SPLIT child is held
+;; by both fragments and named by the break -- so `break == count` is the
+;; clean case and `break == count - 1` the split one. Both are legal, which is
+;; why these assert the SHAPE and not the equation.
+(deftest test-a-clean-break-and-a-split-child
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)]
+    (build-tree fr lk)
+    (let [^I32 clean (fr-push fr 14 640 320 0 0 2 256 256 2)
+          ^I32 split (fr-push fr 15 640 320 0 0 2 256 256 1)]
+      (assert-eq (fr-resume-at fr clean) (fr-at fr clean (ff-count))
+                 "a clean break resumes past the children it held")
+      (assert-eq (fr-resume-at fr split) (- (fr-at fr split (ff-count)) 1)
+                 "a split child is held by this fragment and named by the break")
+      (assert-that (>= (fr-resume-at fr split) 0)
+                   "and either way the break is a valid child index"))))
+
+;; THE ARENA IS AN OUTPUT, NOT A STACK. A constraint space is dropped on the
+;; way back up, so its arena grows with the layout tree's DEPTH; a fragment
+;; tree is walked after it is built, so nothing gives a region of it back and
+;; it grows with the tree's SIZE. There is no `fr-drop-to`.
+(deftest test-the-arena-is-an-output-not-a-stack
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)
+        ^I32 none (fr-no-baseline)]
+    (build-tree fr lk)
+    (let [^I32 n (fr-count fr)
+          ^I32 l (fl-count lk)
+          ^I32 extra (fr-push fr 16 1 1 0 0 0 none none (fr-complete))]
+      (assert-eq (fr-count fr) (+ n 1) "pushing adds one fragment")
+      (assert-eq extra n "and the row is the count before it")
+      (fr-attach lk extra 0 0)
+      (assert-eq (fl-count lk) (+ l 1) "attaching adds one link"))
+    (assert-eq (fr-stride) 9 "the stride is nine")
+    (assert-eq (fl-stride) 3 "and a link is three")
+    (fr-reset fr lk)
+    (assert-eq (fr-count fr) 0 "reset empties the fragments")
+    (assert-eq (fl-count lk) 0 "and the links")
+    (assert-eq (fr-push fr 0 0 0 0 0 0 none none (fr-complete)) 0
+               "and the next push starts at row zero")))
