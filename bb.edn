@@ -213,8 +213,6 @@
          :task (apply shell "kin/scripts/roles" (concat *command-line-args* ["" ""]))}
   mathfn {:doc "CSS's math functions, css-values-4 10.4 and 10.5"
           :task (apply shell "kin/scripts/mathfn" (concat *command-line-args* ["" ""]))}
-  doctype {:doc "Which mode a dead DTD chooses, HTML tree construction"
-           :task (apply shell "kin/scripts/doctype" (concat *command-line-args* ["" ""]))}
   scores {:doc "Does the roadmap still say what the gates say? Slow: runs them all"
           :task (apply shell "kin/scripts/scores" (concat *command-line-args* [""]))}
 

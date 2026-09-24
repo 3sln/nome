@@ -1,0 +1,251 @@
+;; A dead DTD still chooses a mode, and the table is its own corpus.
+;;
+;; HTML's tree construction picks quirks, limited-quirks or no-quirks from a
+;; doctype's force-quirks flag, its name, and a list of public and system
+;; identifiers from the 1990s. The flag and the name are the parser's; this is
+;; the LIST, which `kin/scripts/tagnames.py` extracts from the spec's own text
+;; into `kin/tags.kin`.
+;;
+;; THE TABLE IS ITS OWN CORPUS and there is no fixture. Every row's bytes are
+;; reachable through `dt-byte`, so each law rebuilds an identifier from the
+;; table and asks `doctype-mode` whether it agrees with the row's declared
+;; kind. A hand-written fixture would be a second copy of the spec's list, and
+;; two copies of a list is one copy and one liability.
+;;
+;; html5lib CANNOT HELP HERE, which is why this exists at all: its format
+;; records the TREE and not the MODE, so a document that reaches the table
+;; proves nothing about what the table answered.
+;;
+;; `cells-blob` IS WHAT MAKES THIS A LAW RATHER THAN A HARNESS. D634 added it
+;; so a name read out of a blob a byte at a time could be handed back to a
+;; lookup that takes a `Blob`; here the same form builds an identifier that is
+;; the row's own bytes UPPERCASED, or with a suffix, or one byte short -- three
+;; strings that exist nowhere and cannot be literals.
+(ns nome.doctypetest
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that
+                               new-cells cells-blob text-blob]]
+            [nome.port :refer [cells-push cells-drop cells-len cells-at]]
+            [nome.tags :refer [dt-count dt-at dt-byte doctype-mode
+                               dt-prefix-quirks dt-exact-quirks
+                               dt-prefix-either dt-prefix-limited
+                               dt-system-quirks]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - < > <= >= == !=]]))
+
+;; The three answers, which are `doctype-mode`'s and not this file's.
+(defn ^I32 no-quirks [] (return 0))
+(defn ^I32 quirks [] (return 1))
+(defn ^I32 limited [] (return 2))
+
+(defn ^I32 row-count [] (return (dt-count 0)))
+(defn ^I32 row-at [^I32 row] (return (dt-at 0 row 0)))
+(defn ^I32 row-len [^I32 row] (return (dt-at 0 row 1)))
+(defn ^I32 row-kind [^I32 row] (return (dt-at 0 row 2)))
+
+(defn ^I32 upper [^I32 c]
+  (if (< c 97) (return c))
+  (if (> c 122) (return c))
+  (return (- c 32)))
+
+(defn ^I32 fill [^Cells buf ^I32 row ^I32 how]
+  (comment "The row's identifier into `buf`: 0 as it lies, 1 uppercased, 2")
+  (comment "with `Netscape 4.0` after it, 3 with its last byte removed.")
+  (comment "Answers how many bytes were written.")
+  (let [^I32 at (row-at row)
+        ^I32 n (row-len row)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 stop n]
+    (cells-drop buf 0)
+    (if (== how 3)
+      (set stop (- n 1)))
+    (while (< i stop)
+      (do (if (== how 1)
+            (cells-push buf (upper (dt-byte 0 (+ at i))))
+            (cells-push buf (dt-byte 0 (+ at i))))
+          (set i (+ i 1))))
+    (if (== how 2)
+      (do (cells-push buf 78) (cells-push buf 101) (cells-push buf 116)
+          (cells-push buf 115) (cells-push buf 99) (cells-push buf 97)
+          (cells-push buf 112) (cells-push buf 101) (cells-push buf 32)
+          (cells-push buf 52) (cells-push buf 46) (cells-push buf 48)))
+    (return (cells-len buf))))
+
+;; A PUBLIC identifier and a SYSTEM one, asked the way tree construction asks:
+;; both live in ONE blob as spans, because the tokenizer recorded where each
+;; began in the input and how long it was.
+(defn ^I32 mode-pub [^Cells buf ^I32 n]
+  (return (doctype-mode (cells-blob buf) 0 n n 0)))
+
+(defn ^I32 mode-sys [^Cells buf ^I32 n]
+  (return (doctype-mode (cells-blob buf) 0 0 0 n)))
+
+;; ------------------------------------------------------------- the laws
+
+(deftest test-the-table-has-rows
+  (assert-that (> (row-count) 0) "the doctype table is not empty"))
+
+;; EVERY ROW ANSWERS ITS OWN KIND. This is the whole of the table's meaning: a
+;; row says which of the five questions it answers, and the code has to agree
+;; with it on the row's own bytes.
+(deftest test-every-row-answers-its-own-kind
+  (let [^Cells buf (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (row-count))
+      (let [^I32 n (fill buf i 0)
+            ^I32 kind (row-kind i)]
+        (if (== kind (dt-system-quirks))
+          (assert-eq-at (mode-sys buf n) (quirks)
+                        "a system row answers quirks" i kind 0)
+          (if (== kind (dt-prefix-limited))
+            (assert-eq-at (mode-pub buf n) (limited)
+                          "a limited row answers limited quirks" i kind 1)
+            (assert-eq-at (mode-pub buf n) (quirks)
+                          "a public row answers quirks" i kind 2)))
+        (set i (+ i 1))))))
+
+;; AND THE `either` ROWS TURN ON THE SYSTEM IDENTIFIER, which is the one place
+;; a row answers two different modes: `-//W3C//DTD HTML 4.01 Frameset//` is
+;; full quirks with no system identifier and LIMITED quirks with one. One row
+;; with a kind of its own rather than two rows that disagree.
+(deftest test-the-either-rows-turn-on-the-system-identifier
+  (let [^Cells buf (new-cells)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 seen 0]
+    (while (< i (row-count))
+      (do (if (== (row-kind i) (dt-prefix-either))
+            (let [^I32 n (fill buf i 0)]
+              (set seen (+ seen 1))
+              (assert-eq-at (mode-pub buf n) (quirks)
+                            "an either row with no system identifier" i 0 0)
+              ;; A system identifier of ANY length is enough -- the rule is
+              ;; about its presence, so the bytes may be the row's own.
+              (assert-eq-at (doctype-mode (cells-blob buf) 0 n 0 n) (limited)
+                            "and the same row with one" i 0 1)))
+          (set i (+ i 1))))
+    (assert-that (> seen 0) "some row answers the `either` question")))
+
+;; A PREFIX IS A PREFIX AND AN EXACT MATCH IS NOT. Every prefix row still
+;; answers with anything appended; every exact row stops answering.
+(deftest test-a-prefix-matches-with-more-after-it
+  (let [^Cells buf (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (row-count))
+      (let [^I32 kind (row-kind i)
+            ^I32 n (fill buf i 2)]
+        (if (== kind (dt-prefix-quirks))
+          (assert-eq-at (mode-pub buf n) (quirks)
+                        "a prefix row still answers with more after it"
+                        i kind 0))
+        (if (== kind (dt-prefix-limited))
+          (assert-eq-at (mode-pub buf n) (limited)
+                        "a limited prefix row still answers" i kind 1))
+        (if (== kind (dt-exact-quirks))
+          (assert-eq-at (mode-pub buf n) (no-quirks)
+                        "an exact row stops answering" i kind 2))
+        (if (== kind (dt-system-quirks))
+          (assert-eq-at (mode-sys buf n) (no-quirks)
+                        "a system row is exact and stops answering" i kind 3))
+        (set i (+ i 1))))))
+
+;; AND THE COMPARISON IS ASCII CASE-INSENSITIVE, which the spec says of both
+;; identifiers. The table holds them lowercased, so upper case is the side
+;; that has to be folded.
+(deftest test-the-comparison-is-case-insensitive
+  (let [^Cells buf (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (row-count))
+      (let [^I32 n (fill buf i 1)
+            ^I32 kind (row-kind i)]
+        (if (== kind (dt-system-quirks))
+          (assert-eq-at (mode-sys buf n) (quirks)
+                        "a system row in upper case" i kind 0)
+          (if (== kind (dt-prefix-limited))
+            (assert-eq-at (mode-pub buf n) (limited)
+                          "a limited row in upper case" i kind 1)
+            (assert-eq-at (mode-pub buf n) (quirks)
+                          "a public row in upper case" i kind 2)))
+        (set i (+ i 1))))))
+
+;; A SHORTER STRING STOPS MATCHING, unless it nests inside another row --
+;; several of the spec's entries sit inside each other, `-//IETF//DTD HTML
+;; 2.0//` inside `-//IETF//DTD HTML 2.0 Level 1//` and so on. So the law is
+;; the Go one's: one byte short answers NO QUIRKS, and a shortened identifier
+;; that is itself some row's prefix is excused.
+;;
+;; I WROTE THIS EXPECTATION FROM A GUESS FIRST and the gate said row 60
+;; answered 0 where I had claimed 1. Reading what the harness actually
+;; asserted is what fixed it -- the same lesson D620 records about `mask`.
+(defn ^I32 nests [^Cells buf ^I32 n]
+  (comment "Is the shortened identifier itself a prefix of some row?")
+  (let [^:mut ^I32 r 0
+        ^:mut ^I32 hit 0]
+    (while (< r (row-count))
+      (do (if (<= (row-len r) n)
+            (let [^I32 at (row-at r)
+                  ^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (< k (row-len r))
+                (do (if (!= (cells-at buf k) (dt-byte 0 (+ at k)))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1) (set hit 1))))
+          (set r (+ r 1))))
+    (return hit)))
+
+(deftest test-one-byte-short-stops-matching
+  (let [^Cells buf (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (row-count))
+      (do (if (> (row-len i) 1)
+            (let [^I32 kind (row-kind i)
+                  ^I32 n (fill buf i 3)]
+              (if (== (nests buf n) 0)
+                (if (== kind (dt-system-quirks))
+                  (assert-eq-at (mode-sys buf n) (no-quirks)
+                                "one byte short no longer answers" i kind 0)
+                  (assert-eq-at (mode-pub buf n) (no-quirks)
+                                "one byte short no longer answers" i kind 1)))))
+          (set i (+ i 1))))))
+
+;; AND SOMETHING THAT IS ON NO LIST IS NO QUIRKS, including the two the spec
+;; explicitly leaves in standards mode: HTML 4.01 Strict and XHTML 1.0 Strict.
+;; These are the only literals in the file, and they are literals because they
+;; are identifiers the table must NOT contain -- there is no row to read them
+;; from.
+(deftest test-what-is-on-no-list-is-no-quirks
+  (assert-eq (doctype-mode (text-blob "-//W3C//DTD HTML 4.01//EN") 0 25 25 0)
+             (no-quirks) "HTML 4.01 Strict")
+  (assert-eq (doctype-mode (text-blob "-//W3C//DTD XHTML 1.0 Strict//EN")
+                           0 32 32 0)
+             (no-quirks) "XHTML 1.0 Strict")
+  (assert-eq (doctype-mode (text-blob "-//W3C//DTD XHTML 1.1//EN") 0 25 25 0)
+             (no-quirks) "XHTML 1.1")
+  (assert-eq (doctype-mode (text-blob "x") 0 1 1 0) (no-quirks) "one letter")
+  (assert-eq (doctype-mode (text-blob "-//Nobody//DTD Nothing//EN") 0 26 26 0)
+             (no-quirks) "a name nobody registered")
+  (assert-eq (doctype-mode (text-blob "") 0 0 0 0) (no-quirks)
+             "no identifier at all")
+  ;; And a SYSTEM identifier that is on no list decides nothing.
+  (assert-eq (doctype-mode (text-blob "http://www.w3.org/TR/html4/strict.dtd")
+                           0 0 0 37)
+             (no-quirks) "a system identifier on no list"))
+
+;; THE FIVE KINDS ARE ALL USED. A kind with no rows would mean the extractor
+;; had stopped finding one of the spec's lists -- which is a generator failure
+;; that every law above would survive, because each only asks about the rows
+;; that are there.
+(defn ^I32 kind-count [^I32 want]
+  (let [^:mut ^I32 r 0
+        ^:mut ^I32 k 0]
+    (while (< r (row-count))
+      (do (if (== (row-kind r) want) (set k (+ k 1)))
+          (set r (+ r 1))))
+    (return k)))
+
+(deftest test-every-kind-has-rows
+  (assert-that (> (kind-count (dt-prefix-quirks)) 0) "prefix-quirks has rows")
+  (assert-that (> (kind-count (dt-exact-quirks)) 0) "exact-quirks has rows")
+  (assert-that (> (kind-count (dt-prefix-either)) 0) "either has rows")
+  (assert-that (> (kind-count (dt-prefix-limited)) 0) "prefix-limited has rows")
+  (assert-that (> (kind-count (dt-system-quirks)) 0) "system-quirks has rows"))
