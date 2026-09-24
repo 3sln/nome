@@ -1,0 +1,307 @@
+#!/usr/bin/env bb
+;; Can the ROW DRIVER answer a row gate's corpus, in two languages, on one
+;; corpus walk?
+;;
+;;     kin/scripts/driverrows                 every kind, both arms
+;;     kin/scripts/driverrows urls            one kind
+;;     kin/scripts/driverrows urls go         the Go arm alone (the fast loop)
+;;     kin/scripts/driverrows urls '' -v      and the first few failures
+;;
+;; STAGE 2 OF `docs/testing-architecture.md` §6. A row gate today is a `main`
+;; that allocates the arenas, walks the corpus, formats an answer and prints a
+;; percentage -- and every one of those lines is Go, which is the whole reason
+;; such a gate runs in ONE language. Here the ENGINE is the driver and the
+;; ASSERTIONS are this file, and because the driver writes only integers the
+;; second arm costs `cmp`.
+;;
+;; ONE SCRIPT AND NOT ONE PER CORPUS, which is the shape the SECOND corpus
+;; argued for and the first could not: `driverurls` was 190 lines of which
+;; about 60 were the build, the stream and the report. A kind is now a map of
+;; four functions -- read the corpus, make a case, read an answer, score a row
+;; -- and everything around them is written once.
+;;
+;; THREE CLAIMS, REPORTED SEPARATELY:
+;;   1. how many rows are answered as the corpus says. Some of these corpora
+;;      are gates and some are numbers that are here to not fall (P2.6e), so
+;;      a kind says which it is with `:gate`;
+;;   2. whether the arms agree BYTE FOR BYTE, which needs no expectation at
+;;      all and is the claim this shape exists to make cheap. It always fails
+;;      the run;
+;;   3. what it cost.
+;;
+;; ONE PROCESS PER ARM FOR THE WHOLE CORPUS, not one per row -- a row is a
+;; section and a corpus is a stream of them, so 20171 rows cost one spawn.
+;; `drivercascade` cannot have that shape, because a cascade case is a
+;; DOCUMENT and the driver takes one at a time.
+(require '[babashka.fs :as fs]
+         '[cheshire.core :as json]
+         '[clojure.java.shell :as sh]
+         '[clojure.string :as str])
+
+(def repo (str (fs/parent (fs/parent (fs/parent (fs/real-path *file*))))))
+(defn now [] (System/currentTimeMillis))
+
+(def argv *command-line-args*)
+(def want-kind (first argv))
+(def arms (if (= "go" (second argv)) ["go"] ["go" "rust"]))
+(def verbose (some #{"-v"} argv))
+
+;; ------------------------------------------------------- the bundle format
+;;
+;; `sc-case` is 16 and `sc-answer` is 17, and a field is `len` then `len`
+;; CELLS -- bytes for a corpus whose inputs are text, code points for one
+;; whose inputs are code points. `nome.bundle` is the reader on the driver's
+;; side; this is the writer and reader on ours, and it is the only place in
+;; this file that knows the format.
+
+(def sc-case 16)
+
+(defn bytes-of [s] (map int (.getBytes (str s) "UTF-8")))
+
+(defn field [cells] (cons (count cells) cells))
+
+(defn case-text
+  "A whole corpus as one bundle: `magic version nrows` then one `sc-case`
+   section per row, each `nfields` then a field per field."
+  [rows]
+  (let [secs (map (fn [fs] (concat [(count fs)] (mapcat field fs))) rows)]
+    (str/join " " (concat [7699109 1 (count secs)]
+                          (mapcat (fn [c] (concat [sc-case (count c)] c)) secs)))))
+
+(defn sections [text]
+  (let [v (mapv parse-long (str/split (str/trim text) #"\s+"))]
+    (when (and (>= (count v) 3) (= 7699109 (nth v 0)) (= 1 (nth v 1)))
+      (loop [i 3 out []]
+        (if (>= i (count v))
+          out
+          (let [n (nth v (inc i))]
+            (recur (+ i 2 n) (conj out (subvec v (+ i 2) (+ i 2 n))))))))))
+
+(defn texts
+  "The `n (len cells…)×n` tail of an answer, as strings from UTF-8 bytes."
+  [cells at]
+  (let [n (nth cells at)]
+    (loop [i (inc at) k 0 out []]
+      (if (= k n)
+        out
+        (let [len (nth cells i)]
+          (recur (+ i 1 len) (inc k)
+                 (conj out (String. (byte-array (map unchecked-byte
+                                                     (subvec cells (inc i) (+ i 1 len))))
+                                    "UTF-8"))))))))
+
+;; ------------------------------------------------------------------- urls
+;;
+;; WPT's `url/resources/urltestdata.json`, vendored verbatim. A bare string in
+;; it is a COMMENT and not a row, which is what `map?` filters. A row's `base`
+;; is a string or null, and null is a row with ONE field rather than two --
+;; the absence is the input, not a missing value to fill in.
+;;
+;; THE DERIVED SPELLINGS ARE HERE, which is the split the driver exists for: a
+;; colon after a protocol, a `:port` inside a host, a `?` before a query and a
+;; `#` before a fragment are string concatenation, and they are the same three
+;; lines in four languages. The driver answers the components.
+
+(def url-names ["protocol" "username" "password" "host" "hostname" "port"
+                "pathname" "search" "hash" "href"])
+
+(defn url-answer [cells]
+  (let [valid (nth cells 0) idna (nth cells 1) port (nth cells 2)]
+    (cond
+      (= valid -1) {:state :base-refused}
+      (= valid 0) {:state (if (= idna 1) :idna :refused)}
+      :else
+      (let [[scheme user pass host path query frag href] (texts cells 3)
+            pnum (if (neg? port) "" (str port))]
+        {:state :ok
+         :protocol (str scheme ":") :username user :password pass
+         :host (if (str/blank? pnum) host (str host ":" pnum))
+         :hostname host :port pnum :pathname path
+         :search (if (str/blank? query) "" (str "?" query))
+         :hash (if (str/blank? frag) "" (str "#" frag))
+         :href href}))))
+
+(def urls
+  {:name "urls"
+   :gate false
+   :corpus (fn [] (vec (filter map? (json/parse-string
+                                     (slurp (str repo "/test/url/urltestdata.json"))
+                                     true))))
+   :case (fn [r] (if (string? (:base r))
+                   [(bytes-of (:input r)) (bytes-of (:base r))]
+                   [(bytes-of (:input r))]))
+   :read url-answer
+   :label (fn [r] (format "%s  base %s" (pr-str (:input r)) (pr-str (:base r))))
+   :score
+   (fn [r a]
+     (cond
+       (= :base-refused (:state a)) [:base-refused nil nil]
+       (:failure r) (if (#{:refused :idna} (:state a))
+                      [:pass nil nil]
+                      [:should-refuse (:href a) "failure"])
+       (= :idna (:state a)) [:idna nil nil]
+       (= :refused (:state a)) [:refused "refused" (:href r)]
+       :else
+       (let [bad (first (remove nil?
+                                (for [k url-names]
+                                  (let [mine (get a (keyword k))
+                                        theirs (or (get r (keyword k)) "")]
+                                    (when (not= mine theirs) [k mine theirs])))))]
+         (if bad [(first bad) (second bad) (nth bad 2)] [:pass nil nil]))))})
+
+;; -------------------------------------------------------------- graphemes
+;;
+;; Unicode's own `GraphemeBreakTest.txt`. Each line is a string of code points
+;; with ÷ (break) or × (no break) between them, and a marker before the first
+;; and after the last:
+;;
+;;     ÷ 000D × 000A ÷   # CR does not break before LF
+;;
+;; so a LINE is a full expected boundary set rather than one assertion.
+;;
+;; THE CLUSTER COUNT IS DERIVED HERE AND ANSWERED THERE, which is the point of
+;; carrying it: the driver walks with `gr-next` and this counts the file's own
+;; markers, so a walk that skipped or repeated a cluster fails while every
+;; boundary answer is right. Deriving it on the driver's side would be
+;; comparing the walk with itself.
+;;
+;; WHAT THIS DOES NOT MOVE is the rest of `kin/scripts/graphemes.go`: the class
+;; spot-checks, the reachability of the table's first and last ranges, and the
+;; double-ZWJ cases the conformance file has none of. Those construct their
+;; inputs in code and are Stage 3's -- kin unit tests, not a corpus.
+
+(defn gr-parse-line [s n]
+  (let [i (str/index-of s "#")
+        body (str/trim (if i (subs s 0 i) s))
+        note (if i (str/trim (subs s (inc i))) "")]
+    (when-not (str/blank? body)
+      (let [toks (str/split body #"\s+")
+            marks (vec (keep #(case % "÷" true "×" false nil) toks))
+            cps (vec (keep #(when-not (#{"÷" "×"} %)
+                              (Long/parseLong % 16)) toks))]
+        (when (= (count marks) (inc (count cps)))
+          {:line n :note note :cps cps :marks marks})))))
+
+(def graphemes
+  {:name "graphemes"
+   :gate true
+   :corpus
+   (fn []
+     (let [path (str repo "/test/graphemes/GraphemeBreakTest.txt")
+           rows (vec (keep-indexed (fn [i l] (gr-parse-line l (inc i)))
+                                   (str/split-lines (slurp path))))]
+       ;; THE COUNT IS ASSERTED, whatever it is. A conformance file that shrank
+       ;; because a parse stopped matching would otherwise look like a pass --
+       ;; `kin/scripts/graphemes.go` makes the same check and for the same
+       ;; reason.
+       (when (< (count rows) 800)
+         (println (format "  FAIL only %d lines parsed; the file has ~853"
+                          (count rows)))
+         (System/exit 1))
+       rows))
+   :case (fn [r] [(:cps r)])
+   :read (fn [cells]
+           {:count (nth cells 0)
+            :bounds (subvec cells 2 (+ 2 (nth cells 1)))})
+   :label (fn [r] (format "line %d  %s" (:line r) (:note r)))
+   :score
+   (fn [r a]
+     (let [want (mapv #(if % 1 0) (:marks r))
+           clusters (count (filter true? (butlast (:marks r))))]
+       (cond
+         (not= want (:bounds a))
+         [:boundary (str/join " " (:bounds a)) (str/join " " want)]
+         (not= clusters (:count a))
+         [:cluster-count (str (:count a)) (str clusters)]
+         :else [:pass nil nil])))})
+
+(def kinds {"urls" urls "graphemes" graphemes})
+
+;; ------------------------------------------------------------- the binaries
+
+(def build-dir
+  (let [t0 (now)
+        r (sh/sh "kin/scripts/driver" "build" :dir repo)
+        line (last (remove str/blank? (str/split-lines (:out r))))
+        d (last (str/split (str/trim (str line)) #"\s+"))]
+    (when-not (zero? (:exit r))
+      (println "  FAIL the driver would not build")
+      (print (:out r)) (print (:err r))
+      (System/exit 1))
+    (println (format "  .. driver ready in %.1fs (%s)"
+                     (/ (- (now) t0) 1000.0)
+                     (if (str/includes? (str line) "cached") "cached" "built")))
+    d))
+
+(def bins (into {} (for [a arms
+                         :let [p (str build-dir "/driver-" a)]
+                         :when (fs/exists? p)]
+                     [a p])))
+(when (empty? bins)
+  (println "  FAIL no driver binary in" build-dir)
+  (System/exit 1))
+
+;; ----------------------------------------------------------------- the run
+
+(defn run-kind [k]
+  (let [corpus ((:corpus k))
+        cases (case-text (map (:case k) corpus))
+        t0 (now)
+        outs (into {} (for [[a bin] bins]
+                        (let [r (sh/sh bin "--stage=rows" (str "--kind=" (:name k))
+                                       :in cases :dir repo)]
+                          (when-not (zero? (:exit r))
+                            (println "  FAIL" a "refused the corpus")
+                            (print (:err r))
+                            (System/exit 1))
+                          [a (:out r)])))
+        elapsed (/ (- (now) t0) 1000.0)
+        answers (mapv (:read k) (sections (get outs "go")))]
+    (when (not= (count answers) (count corpus))
+      (println (format "  FAIL the driver answered %d rows for %d cases"
+                       (count answers) (count corpus)))
+      (System/exit 1))
+    (let [scored (mapv (:score k) corpus answers)
+          pass (count (filter #(= :pass (first %)) scored))
+          skipped (count (filter #(= :idna (first %)) scored))
+          total (- (count scored) skipped)
+          buckets (->> scored (remove #(#{:pass :idna} (first %)))
+                       (map (comp name first)) frequencies (sort-by (comp - val)))
+          identical (or (< (count bins) 2) (apply = (vals outs)))]
+      (println)
+      (println (format "  %-11s %d of %d (%.1f%%)%s" (:name k) pass total
+                       (* 100.0 (/ (double pass) (max 1 total)))
+                       (if (pos? skipped) (format "  [%d skipped]" skipped) "")))
+      (println (format "  arms        %s%s" (str/join " " (keys bins))
+                       (cond (< (count bins) 2) "  (one arm, no byte comparison)"
+                             identical "  IDENTICAL byte for byte"
+                             :else "  DIFFER")))
+      (println (format "  cost        %dms for %d rows over %d arm(s)"
+                       (long (* 1000 elapsed)) (count corpus) (count bins)))
+      (when (seq buckets)
+        (doseq [[b v] buckets] (println (format "    %-18s %d" b v))))
+      (when verbose
+        (doseq [[r [what mine theirs]] (map vector corpus scored)
+                :when (not (#{:pass :idna} what))]
+          (println (format "    %-16s %s" (name what) ((:label k) r)))
+          (println (format "      want %s" (pr-str theirs)))
+          (println (format "      got  %s" (pr-str mine)))))
+      ;; THE BYTE COMPARISON ALWAYS FAILS THE RUN -- two arms disagreeing is a
+      ;; difference in nome and needs no expectation to say so. The percentage
+      ;; fails only for a kind that is already a GATE, on P2.6e's terms: a
+      ;; corpus becomes one once it is green, and until then the number is
+      ;; here so it does not fall.
+      (and identical (or (not (:gate k)) (= pass total))))))
+
+(def chosen (if (str/blank? want-kind)
+              (map kinds (sort (keys kinds)))
+              (if-let [k (kinds want-kind)]
+                [k]
+                (do (println "  FAIL unknown kind" want-kind
+                             "-- have" (str/join " " (sort (keys kinds))))
+                    (System/exit 2)))))
+
+(when-not (every? true? (mapv run-kind chosen))
+  (println)
+  (println "  FAIL a row corpus did not answer as it should")
+  (System/exit 1))

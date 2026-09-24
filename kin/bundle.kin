@@ -94,10 +94,14 @@
 ;; sections at all is that `bn-load` is then the reader -- written once, in
 ;; kin, for four languages, instead of once per arm per corpus.
 ;;
-;; A CASE IS `nfields` THEN `len bytes...` PER FIELD, and an answer is
-;; whatever its kind says followed by the same shape. The LAYOUT per corpus is
-;; the driver's and is documented there; what is fixed here is that a row is
-;; ONE SECTION, so the stream is walkable without knowing the corpus.
+;; A CASE IS `nfields` THEN `len cells...` PER FIELD, and an answer is
+;; whatever its kind says followed by the same shape. CELLS AND NOT BYTES: a
+;; URL row's fields are UTF-8 bytes and a grapheme row's are CODE POINTS, and
+;; which one a field holds is the kind's business and not the format's -- the
+;; format's business is that `len` comes first, so a reader can step over a
+;; field it does not understand. The LAYOUT per corpus is the driver's and is
+;; documented there; what is fixed here is that a row is ONE SECTION, so the
+;; stream is walkable without knowing the corpus.
 ;;
 ;; NOTHING IS FORMATTED IN EITHER DIRECTION -- a port number travels as an
 ;; integer and the script that wrote the case is the thing that turns it back

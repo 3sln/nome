@@ -40,6 +40,7 @@ import (
 	"nome/port"
 	"nome/propname"
 	"nome/resources"
+	"nome/graphemes"
 	"nome/sheet"
 	"nome/srcset"
 	"nome/url"
@@ -470,10 +471,35 @@ func fields3(text string) string {
 // would be a second program to keep in step with the other arm, which is the
 // whole argument (see the file header).
 
-// caseField is the `nth` field of a case section: `nfields` then `len bytes…`
-// per field, which is the shape `bundle`'s `sc-case` comment fixes. Answers
-// "" for a field the row does not have, which is a real answer -- a URL row
-// with no base has one field and not two.
+// caseCells is the `nth` field of a case section as its cells: `nfields` then
+// `len cells…` per field, which is the shape `bundle`'s `sc-case` comment
+// fixes. `nil` for a field the row does not have, which is a real answer -- a
+// URL row with no base has one field and not two.
+//
+// CELLS AND NOT BYTES, because which one a field holds is the kind's business:
+// a URL row's are UTF-8 bytes and a grapheme row's are CODE POINTS.
+func caseCells(c *port.Cells, nth int32) []int32 {
+	n := port.CellsAt(c, 0)
+	if nth >= n {
+		return nil
+	}
+	i := int32(1)
+	for f := int32(0); f < n; f++ {
+		span := port.CellsAt(c, i)
+		if f == nth {
+			out := make([]int32, 0, span)
+			for j := int32(0); j < span; j++ {
+				out = append(out, port.CellsAt(c, i+1+j))
+			}
+			return out
+		}
+		i += 1 + span
+	}
+	return nil
+}
+
+// caseField is the same field read as text, for the corpora whose fields are
+// UTF-8 bytes.
 func caseField(c *port.Cells, nth int32) (string, bool) {
 	n := port.CellsAt(c, 0)
 	if nth >= n {
@@ -515,6 +541,8 @@ func rows(kind string) {
 		switch kind {
 		case "urls":
 			urlRow(out, c)
+		case "graphemes":
+			graphemeRow(out, c)
 		default:
 			die("unknown --kind " + kind)
 		}
@@ -627,4 +655,32 @@ func urlRow(out, c *port.Cells) {
 	pushText(out, text(got, url.UfQueryAt(), url.UfQuerySpan()))
 	pushText(out, text(got, url.UfFragAt(), url.UfFragSpan()))
 	pushText(out, href.String())
+}
+
+// graphemeRow answers one line of UAX #29's `GraphemeBreakTest.txt`.
+//
+// THE CASE IS ONE FIELD OF CODE POINTS; the answer is
+//
+//	nclusters nbounds b0 b1 … b(n)
+//
+// where `nbounds` is one more than the number of code points, because a line
+// of the file has a marker before the first and after the last -- GB1 and
+// GB2, which the walk answers as `at = -1` and `at = len-1`.
+//
+// THE CLUSTER COUNT IS A SECOND QUESTION AND NOT A SUMMARY of the flags, which
+// is why it travels beside them: `gr-count` walks with `gr-next` rather than
+// asking pairwise, so a walk that skipped or repeated a cluster is wrong here
+// while every boundary answer is right. The script derives what the file
+// implies and compares; deriving it HERE would compare the walk with itself.
+func graphemeRow(out, c *port.Cells) {
+	cps := caseCells(c, 0)
+	text := port.NewCells()
+	for _, cp := range cps {
+		port.CellsPush(text, cp)
+	}
+	port.CellsPush(out, graphemes.GrCount(text))
+	port.CellsPush(out, int32(len(cps))+1)
+	for i := -1; i < len(cps); i++ {
+		port.CellsPush(out, graphemes.GrBreakBetween(text, int32(i)))
+	}
 }

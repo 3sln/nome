@@ -430,9 +430,33 @@ fn main() {
 // Go half's comment is the argument; this is the same code with Rust's
 // spelling, and the stream walker under both is `nome.bundle`, which is kin.
 
-/// The `nth` field of a case section: `nfields` then `len bytes…` per field.
-/// `None` for a field the row does not have, which is a real answer — a URL
-/// row with no base has one field and not two.
+/// The `nth` field of a case section as its cells: `nfields` then `len cells…`
+/// per field. `None` for a field the row does not have, which is a real
+/// answer — a URL row with no base has one field and not two.
+///
+/// CELLS AND NOT BYTES, because which one a field holds is the kind's
+/// business: a URL row's are UTF-8 bytes and a grapheme row's are CODE POINTS.
+fn case_cells(c: &mut port::Cells, nth: i32) -> Option<Vec<i32>> {
+    let n = port::cells_at(c, 0);
+    if nth >= n {
+        return None;
+    }
+    let mut i = 1;
+    for f in 0..n {
+        let span = port::cells_at(c, i);
+        if f == nth {
+            let mut out: Vec<i32> = Vec::new();
+            for j in 0..span {
+                out.push(port::cells_at(c, i + 1 + j));
+            }
+            return Some(out);
+        }
+        i += 1 + span;
+    }
+    None
+}
+
+/// The same field read as text, for the corpora whose fields are UTF-8 bytes.
 fn case_field(c: &mut port::Cells, nth: i32) -> Option<String> {
     let n = port::cells_at(c, 0);
     if nth >= n {
@@ -479,6 +503,7 @@ fn rows(kind: &str) {
         let mut out = port::Cells::new();
         match kind {
             "urls" => url_row(&mut out, &mut c),
+            "graphemes" => grapheme_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
         nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(), &mut out);
@@ -601,4 +626,24 @@ fn url_row(out: &mut port::Cells, c: &mut port::Cells) {
         push_text(out, &t);
     }
     push_text(out, &String::from_utf8_lossy(&href));
+}
+
+/// One line of UAX #29's `GraphemeBreakTest.txt`. The Go half documents the
+/// layout:
+///
+///     nclusters nbounds b0 b1 … b(n)
+///
+/// with `nbounds` one more than the number of code points — GB1 and GB2, which
+/// the walk answers as `at = -1` and `at = len-1`.
+fn grapheme_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let cps = case_cells(c, 0).unwrap_or_default();
+    let mut text = port::Cells::new();
+    for cp in cps.iter() {
+        port::cells_push(&mut text, *cp);
+    }
+    port::cells_push(out, nome::graphemes::gr_count(&mut text));
+    port::cells_push(out, cps.len() as i32 + 1);
+    for i in -1..cps.len() as i32 {
+        port::cells_push(out, nome::graphemes::gr_break_between(&mut text, i));
+    }
 }
