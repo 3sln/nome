@@ -1,0 +1,313 @@
+;; Does nome handle a box whose writing mode is perpendicular to its
+;; containing block's the way CSS Writing Modes 4 §7.3 says?
+;;
+;; §7.3 divides layout into two phases and the whole of the section is which
+;; mode governs which:
+;;
+;;     SIZING uses the writing mode of THE BOX -- so a vertical child in a
+;;     horizontal parent takes the parent's physical HEIGHT as its available
+;;     inline size.
+;;
+;;     POSITIONING uses the writing mode of THE CONTAINING BLOCK -- so that
+;;     child's vertical margins collapse with its horizontal parent's, even
+;;     though they are in the child's inline axis.
+;;
+;; THE MISTAKE THE SECTION EXISTS TO PREVENT IS USING ONE MODE FOR BOTH, and
+;; it is not a careless mistake: it is what you get by writing the obvious
+;; thing. So these laws are properties that FAIL when either mode is used
+;; twice, plus the two anchors §7.3 states in prose.
+;;
+;; THE FIVE MODES ARE A DISPATCH FUNCTION, which is `kin/logicaltest.kin`'s
+;; shape: kin allocates nothing, so a table of modes is a function from an
+;; index. `vertical-at` is the classification READ FROM THE SPEC rather than
+;; from `wm-vertical`, so the law and the module do not share the thing they
+;; are meant to agree about.
+(ns nome.orthotest
+  (:require [nome.lang :refer [I32]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that-at]]
+            [nome.ortho :refer [or-perpendicular or-parallel or-avail
+                                or-indefinite or-fallback or-place-x
+                                or-place-y]]
+            [nome.geom :refer [gm-width gm-height gm-inline-size gm-block-size
+                               gm-x gm-y]]
+            [nome.lu :refer [lu-none]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl
+                             wm-vertical-lr wm-sideways-lr wm-ltr wm-rtl]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == !=]]))
+
+(defn ^I32 mode-count [] (return 5))
+
+(defn ^I32 mode-at [^I32 i]
+  (if (== i 0) (return (wm-horizontal-tb)))
+  (if (== i 1) (return (wm-vertical-rl)))
+  (if (== i 2) (return (wm-sideways-rl)))
+  (if (== i 3) (return (wm-vertical-lr)))
+  (return (wm-sideways-lr)))
+
+(defn ^I32 vertical-at [^I32 i]
+  (comment "Which of the five are VERTICAL, written from the spec rather")
+  (comment "than asked of `wm-vertical` -- otherwise the classification law")
+  (comment "would compare the module with itself.")
+  (if (== i 0) (return 0))
+  (return 1))
+
+(defn ^I32 dir-at [^I32 i]
+  (if (== i 0) (return (wm-ltr)))
+  (return (wm-rtl)))
+
+;; ------------------------------------------- the classification
+;;
+;; ONLY THE AXIS MATTERS. Five modes make twenty-five pairs and the answer is
+;; whether the two agree about which axis is the block one -- which is why
+;; this is not a comparison of the modes themselves.
+(deftest test-perpendicular-is-a-question-about-axes
+  (let [^:mut ^I32 b 0]
+    (while (< b (mode-count))
+      (let [^:mut ^I32 c 0]
+        (while (< c (mode-count))
+          (let [^:mut ^I32 want 0]
+            (if (!= (vertical-at b) (vertical-at c)) (set want 1))
+            (assert-eq-at (or-perpendicular (mode-at b) (mode-at c)) want
+                          "perpendicular" b c 0)
+            (assert-eq-at (or-parallel (mode-at b) (mode-at c)) (- 1 want)
+                          "parallel" b c 1)
+            ;; EXCLUSIVE AND EXHAUSTIVE, which is what makes `orthogonal
+            ;; flow` a well-defined noun: every pair is exactly one of the
+            ;; two.
+            (assert-eq-at (+ (or-perpendicular (mode-at b) (mode-at c))
+                             (or-parallel (mode-at b) (mode-at c)))
+                          1 "exactly one of the two" b c 2)
+            (set c (+ c 1))))
+        (set b (+ b 1))))))
+
+;; A MODE IS PARALLEL TO ITSELF, so the non-orthogonal case is the diagonal
+;; and nothing about it is special-cased.
+(deftest test-a-mode-is-parallel-to-itself
+  (let [^:mut ^I32 b 0]
+    (while (< b (mode-count))
+      (do (assert-eq-at (or-parallel (mode-at b) (mode-at b)) 1
+                        "a mode is parallel to itself" b 0 0)
+          (set b (+ b 1))))))
+
+;; DIRECTION DOES NOT ENTER INTO IT: a direction reverses an axis and does not
+;; rotate one, which `nome.geom`'s size conversion also relies on. The
+;; classification takes no direction at all, so what these say is that two
+;; vertical modes with OPPOSITE BLOCK FLOW are still parallel.
+(deftest test-direction-does-not-enter-the-classification
+  (assert-eq (or-parallel (wm-vertical-rl) (wm-vertical-lr)) 1
+             "vertical-rl and vertical-lr are parallel")
+  (assert-eq (or-parallel (wm-sideways-rl) (wm-sideways-lr)) 1
+             "sideways-rl and sideways-lr are parallel")
+  (assert-eq (or-parallel (wm-horizontal-tb) (wm-vertical-rl)) 0
+             "horizontal-tb and vertical-rl are not"))
+
+;; ------------------------------------------- the available space
+;;
+;; §7.3.1's anchor, stated in prose: a horizontal containing block with a
+;; definite inline size and an `auto` height offers a vertical child a
+;; DEFINITE BLOCK space and an INDEFINITE INLINE one -- the opposite of the
+;; usual case, and the reason a percentage in the child's inline axis cannot
+;; be resolved.
+(deftest test-the-available-space-swaps-with-the-axes
+  (let [^I32 htb (wm-horizontal-tb)
+        ^I32 vrl (wm-vertical-rl)
+        ^I32 none (lu-none)]
+    (assert-eq (or-avail 6400 3200 htb htb 0) 6400
+               "a parallel box's inline available size passes through")
+    (assert-eq (or-avail 6400 3200 htb htb 1) 3200
+               "and its block available size")
+    (assert-eq (or-avail 6400 3200 vrl htb 0) 3200
+               "a perpendicular box takes the container's BLOCK space")
+    (assert-eq (or-avail 6400 3200 vrl htb 1) 6400
+               "and the container's inline space as block")
+    (assert-eq (or-avail 6400 none htb htb 1) none
+               "an auto-height container offers a parallel box no block size")
+    (assert-eq (or-avail 6400 none htb htb 0) 6400 "and a definite inline one")
+    (assert-eq (or-avail 6400 none vrl htb 0) none
+               "the same container offers a PERPENDICULAR box no INLINE size")
+    (assert-eq (or-avail 6400 none vrl htb 1) 6400
+               "and a definite BLOCK one, which is §7.3.1's opposite")
+    (assert-eq (or-indefinite 6400 none vrl htb 0) 1
+               "indefiniteness travels with the axis, not with the name")
+    (assert-eq (or-indefinite 6400 none vrl htb 1) 0
+               "so the block axis is definite there")
+    (assert-eq (or-indefinite 6400 none htb htb 1) 1
+               "while for a parallel box it is the other way round")
+    (assert-eq (or-indefinite 6400 none htb htb 0) 0
+               "and its inline axis is definite")))
+
+;; THE SWAP IS ITS OWN INVERSE, over every pair: asking for the axis a
+;; perpendicular box calls block gets the container's inline size back. A
+;; version that swapped only ONE of the two axes passes every check above and
+;; fails these.
+(deftest test-the-swap-accounts-for-both-axes
+  (let [^:mut ^I32 b 0]
+    (while (< b (mode-count))
+      (let [^:mut ^I32 c 0]
+        (while (< c (mode-count))
+          (let [^I32 gi (or-avail 6400 3200 (mode-at b) (mode-at c) 0)
+                ^I32 gb (or-avail 6400 3200 (mode-at b) (mode-at c) 1)]
+            (assert-eq-at (+ gi gb) 9600 "both axes are accounted for" b c 0)
+            (assert-that-at (!= gi gb) "and they are different" b c 1)
+            (if (== (or-perpendicular (mode-at b) (mode-at c)) 1)
+              (assert-eq-at gi 3200 "perpendicular means swapped" b c 2)
+              (assert-eq-at gi 6400 "parallel means not" b c 3))
+            (set c (+ c 1))))
+        (set b (+ b 1))))))
+
+;; ------------------------------------------- the fallback
+;;
+;; §7.3.1: when the available inline space is indefinite, a calculation that
+;; needs a definite one uses the SMALLEST of three candidates. Each may be
+;; `not fixed`; the initial containing block never is, which is what makes the
+;; fallback TOTAL -- an orthogonal box does not fail to lay out, it lays out
+;; against a stated fallback.
+(deftest test-the-fallback-is-the-smallest-and-is-total
+  (let [^I32 none (lu-none)
+        ^I32 icb 51200]
+    (assert-eq (or-fallback none none icb) icb
+               "with nothing fixed, the initial containing block answers")
+    (assert-eq (or-fallback 6400 none icb) 6400
+               "a fixed containing block wins when it is smaller")
+    (assert-eq (or-fallback 102400 none icb) icb
+               "and does not when it is larger")
+    (assert-eq (or-fallback none 3200 icb) 3200 "a scrollport counts too")
+    (assert-eq (or-fallback 6400 3200 icb) 3200 "the smallest of all three")
+    (assert-eq (or-fallback 3200 6400 icb) 3200 "in either order")
+    (assert-eq (or-fallback 0 6400 icb) 0
+               "a zero candidate is a candidate, because zero is a size")
+    (assert-eq (or-fallback -6400 none icb) -6400 "and so is a negative one")
+    (assert-that-at (!= (or-fallback none none icb) none)
+                    "the not-a-length is never the answer" 0 0 0)
+    (assert-that-at (!= (or-fallback none none 0) none)
+                    "even when two of three are missing" 0 0 1)))
+
+;; ------------------------------------------- placing the box
+;;
+;; THE COMPATIBILITY ANCHOR: when the two modes are equal, the two-mode
+;; placement is exactly `nome.geom`'s single-mode one. That makes the
+;; orthogonal case the GENERAL one and the old one a special case of it,
+;; rather than two code paths that have to agree.
+(deftest test-one-mode-agrees-with-the-single-mode-placement
+  (let [^:mut ^I32 m 0]
+    (while (< m (mode-count))
+      (let [^:mut ^I32 d 0]
+        (while (< d 2)
+          (let [^I32 mode (mode-at m)
+                ^I32 dir (dir-at d)
+                ^I32 w (gm-width 320 160 mode)
+                ^I32 h (gm-height 320 160 mode)]
+            (assert-eq-at (or-place-x 320 160 mode 64 128 mode dir 1280 640)
+                          (gm-x 64 128 mode dir 1280 640 w h)
+                          "same mode agrees with gm-x" m d 0)
+            (assert-eq-at (or-place-y 320 160 mode 64 128 mode dir 1280 640)
+                          (gm-y 64 128 mode dir 1280 640 w h)
+                          "same mode agrees with gm-y" m d 1)
+            (set d (+ d 1))))
+        (set m (+ m 1))))))
+
+;; THE SIZE IS CONVERTED IN THE BOX'S MODE. A SQUARE box is placed identically
+;; whatever its own writing mode is, because a square's physical size does not
+;; depend on which axis is which -- and a non-square box is not. A placement
+;; that used the CONTAINER's mode for the size passes the first and fails the
+;; second.
+;;
+;; THE CONTAINER IS RTL ON PURPOSE. In an ltr container the x IS the offset
+;; and the box's size never enters the answer, so the same law against `ltr`
+;; is vacuous -- it passes for any size conversion at all, including none.
+;; Measuring back from the far side is what puts the size in the arithmetic.
+(deftest test-a-square-boxs-placement-ignores-its-own-mode
+  (let [^I32 htb (wm-horizontal-tb)
+        ^:mut ^I32 b 0]
+    (while (< b (mode-count))
+      (do (assert-eq-at (or-place-x 320 320 (mode-at b) 64 128 htb (wm-rtl)
+                                    1280 640)
+                        896 "a square box's placement ignores its own mode"
+                        b 0 0)
+          (set b (+ b 1))))))
+
+(deftest test-a-non-square-boxs-placement-does-not
+  (let [^I32 htb (wm-horizontal-tb)
+        ^:mut ^I32 b 0]
+    (while (< b (mode-count))
+      (let [^:mut ^I32 want 896]
+        (if (== (vertical-at b) 1) (set want 1056))
+        (assert-eq-at (or-place-x 320 160 (mode-at b) 64 128 htb (wm-rtl)
+                                  1280 640)
+                      want "and a non-square box's does not" b 0 0)
+        (set b (+ b 1))))))
+
+;; AND THE CONVERSE OF THE SQUARE LAW: the box's mode DOES reach the answer.
+;; Two boxes of the same logical size in different modes are placed
+;; differently in a container that measures from the far side -- which is what
+;; says the size conversion happens at all, where the square law only said it
+;; does not happen twice.
+(deftest test-the-boxs-mode-does-reach-the-answer
+  (let [^I32 vrl (wm-vertical-rl)
+        ^I32 htb (wm-horizontal-tb)]
+    (assert-that-at (!= (or-place-x 320 160 vrl 64 128 vrl (wm-ltr) 1280 640)
+                        (or-place-x 320 160 htb 64 128 vrl (wm-ltr) 1280 640))
+                    "a non-square box's placement follows its own mode" 0 0 0)))
+
+;; THE OFFSET IS CONVERTED IN THE CONTAINER'S MODE. §7.3's worked example: a
+;; vertical child in a horizontal-tb ltr parent. The parent measures x from
+;; its left and y from its top, so the child's INLINE offset is the x and its
+;; BLOCK offset the y -- its own mode does not get a say in that, only in how
+;; its size turns into a width.
+(deftest test-the-offset-is-converted-in-the-containers-mode
+  (let [^I32 htb (wm-horizontal-tb)
+        ^I32 vrl (wm-vertical-rl)]
+    (assert-eq (or-place-x 320 160 vrl 64 128 htb (wm-ltr) 1280 640) 64
+               "§7.3's example: the x is the container's inline offset")
+    (assert-eq (or-place-y 320 160 vrl 64 128 htb (wm-ltr) 1280 640) 128
+               "and the y is its block offset")
+    (assert-eq (or-place-x 320 160 htb 64 128 htb (wm-ltr) 1280 640) 64
+               "which is what a parallel box in the same container gets too")
+    ;; AND IN AN RTL CONTAINER THE X MEASURES BACK, with the child's own
+    ;; width -- the one place both modes are load-bearing in a single number:
+    ;; 1280 - 64 - width, where the width comes from the CHILD's mode. A
+    ;; vertical child's width is its BLOCK size, 160.
+    (assert-eq (or-place-x 320 160 vrl 64 128 htb (wm-rtl) 1280 640) 1056
+               "an rtl container measures the x back, past the child's width")
+    (assert-eq (or-place-x 320 160 htb 64 128 htb (wm-rtl) 1280 640) 896
+               "and a parallel child's width there is its inline size")))
+
+;; ------------------------------------------- only the physical size reaches it
+;;
+;; THE STRONGEST STATEMENT OF §7.3's DIVISION, and the one that does not
+;; restate the implementation: the box's own writing mode enters a placement
+;; ONLY through the size conversion and never through the offset. So a box
+;; placed in a container is where a box of the same PHYSICAL size, written in
+;; the CONTAINER's own mode, would be.
+;;
+;; The left side converts the size in the box's mode and the offset in the
+;; container's; the right side describes the same physical box in the
+;; container's mode, so ITS size conversion is the identity -- and the two
+;; agree exactly when the offset ignored the box's mode. A placement that used
+;; the box's mode for the offset fails this for EVERY perpendicular pair,
+;; which is what the §7.3 example alone did not say often enough.
+(deftest test-only-the-physical-size-reaches-the-placement
+  (let [^:mut ^I32 b 0]
+    (while (< b (mode-count))
+      (let [^:mut ^I32 c 0]
+        (while (< c (mode-count))
+          (let [^:mut ^I32 d 0]
+            (while (< d 2)
+              (let [^I32 bm (mode-at b)
+                    ^I32 cm (mode-at c)
+                    ^I32 dir (dir-at d)
+                    ^I32 w (gm-width 320 160 bm)
+                    ^I32 h (gm-height 320 160 bm)]
+                (let [^I32 si (gm-inline-size w h cm)
+                      ^I32 sb (gm-block-size w h cm)]
+                  (assert-eq-at (or-place-x 320 160 bm 64 128 cm dir 1280 640)
+                                (or-place-x si sb cm 64 128 cm dir 1280 640)
+                                "the x sees only the physical size" b c d)
+                  (assert-eq-at (or-place-y 320 160 bm 64 128 cm dir 1280 640)
+                                (or-place-y si sb cm 64 128 cm dir 1280 640)
+                                "and the y sees only the physical size"
+                                b c (+ d 2))))
+              (set d (+ d 1))))
+          (set c (+ c 1))))
+      (set b (+ b 1)))))

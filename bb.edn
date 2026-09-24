@@ -54,8 +54,6 @@
       :task (apply shell "kin/scripts/ua" (concat *command-line-args* ["" ""]))}
 
 
-  ortho {:doc "Does an orthogonal flow use each writing mode for its own phase?"
-         :task (apply shell "kin/scripts/ortho" (concat *command-line-args* ["" ""]))}
 
 
 
