@@ -382,7 +382,14 @@ func main() {
 
 		for k, name := range names {
 			row := rows[k]
-			got := "?unknown property"
+			// THE EMPTY STRING AND NOT A SENTINEL, which is SPEC 8.1's
+			// rule and was this harness's invention before it was:
+			// `value` answers TEXT, so "there is no value" is no text.
+			// A sentinel would be a value the engine had to reserve, and
+			// it was also the last thing `bb driverdocs computed` had to
+			// excuse -- the corpus recorded a HARNESS spelling where the
+			// engine answered "". D618.
+			got := ""
 			if row >= 0 || custom.CpIsCustom(row) == 1 {
 				if v := resolve(el, row, 0); v.Initial {
 					got = initialOf(row)

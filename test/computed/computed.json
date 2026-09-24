@@ -1268,7 +1268,7 @@
    ],
    "on": "c",
    "want": {
-    "--zz": "?unknown property"
+    "--zz": ""
    },
    "vw": 51200,
    "vh": 38400

@@ -1359,6 +1359,19 @@ needs a medium:
     .marshal() / unmarshal(text)          §9.1's bundle, both ways
     .resolve(engine) / .add_sheet(…)      the resolve phase (§2.1)
 
+**A NAME NOTHING DECLARED ANSWERS THE EMPTY STRING**, and that is a rule
+rather than an accident of the implementation. `value` answers TEXT, so the
+answer for "there is no value" is no text: an unregistered custom property
+nothing has declared, and a name that is not a property at all, both come back
+`""`. A SENTINEL WOULD BE A VALUE, and one the engine would then have to
+reserve — `value(el, "--zz")` cannot answer `?unknown property` without that
+string ceasing to be a legal custom-property value. A caller that needs to tell
+"declared as empty" from "not declared" is asking about the CASCADE rather than
+about a value, and `registry_count` and the style arena are where that lives.
+This was written down because a harness had invented a sentinel of its own and
+the driver reported the difference as a notation gap for as long as the corpus
+recorded the harness's spelling (D618).
+
 **A LENGTH IN PIXELS IS NOT HERE, AND THAT IS THE STAGING AND NOT AN
 OMISSION.** `value(el, "width")` answers `calc(2em + 10%)` because that is what
 the cascade decided; turning it into a number needs a font context and a

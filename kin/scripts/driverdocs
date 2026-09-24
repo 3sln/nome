@@ -182,14 +182,13 @@
                    elapsed (count results) (count bins)
                    (/ (* 1000.0 elapsed) (max 1 (* (count results) (count bins))))))
 
-  ;; WHAT DID NOT MATCH, CLASSIFIED, because "10 disagreements" is not a
-  ;; sentence anybody can act on and "10, of which 6 are a `style` attribute
-  ;; the engine never applies" is. Each class names a real gap in the host
-  ;; layer, not a failure of this shape:
+  ;; WHAT DID NOT MATCH, AND THERE IS NOTHING LEFT TO CLASSIFY IT AS.
   ;;
-  ;; THE LIST IS EMPTY, and that is the state to keep it in. Every
-  ;; disagreement now fails the run, because every cause that once
-  ;; explained one has had its gap closed:
+  ;; This began as a classifier, because "10 disagreements" is not a
+  ;; sentence anybody can act on and "10, of which 6 are a `style` attribute
+  ;; the engine never applies" is. Each class named a real gap in the host
+  ;; layer rather than a failure of this shape. EVERY ONE OF THOSE GAPS IS
+  ;; NOW CLOSED, so the list is empty and every disagreement fails the run:
   ;;
   ;;   inline    the engine's cascade `collects sheets and never the style
   ;;             ATTRIBUTE` -- untrue since D569, and again since D610.
@@ -202,24 +201,23 @@
   ;;             -- and the row that asked through the other channel is a
   ;;             law now, in `kin/cascadetest.kin`, where what it needs is
   ;;             `cc-rank`'s five arguments and nothing else (D599, D617).
+  ;;   notation  the corpus recorded a HARNESS spelling and not an engine
+  ;;             answer: `kin/scripts/computed.go` printed
+  ;;             `?unknown property` where the engine answered "". SPEC 8.1
+  ;;             now SAYS the answer is the empty string -- a sentinel
+  ;;             would be a value the engine had to reserve -- and the
+  ;;             harness and the row say it too (D618).
   ;;
   ;; A CLASSIFIER FOR A GAP THAT HAS BEEN CLOSED DOES NOT MERELY GO UNUSED
   ;; -- it stands ready to EXPLAIN AWAY the regression, and an explained
   ;; disagreement does not fail the run. A cause goes the moment its gap
   ;; does, and a cause that can never close is an excused failure rather
   ;; than a classification. D614.
-  (let [cs (vec (:cases corpus))
-        ;;   notation  the corpus records a HARNESS spelling and not an
-        ;;             engine answer. `kin/scripts/computed.go` prints
-        ;;             `?unknown property` when the name is in no table, and
-        ;;             SPEC 8's `Value` answers "" -- which is the same fact
-        ;;             and not the same string. A driver that produced the
-        ;;             sentinel would be a driver that had read the harness.
-        classify (fn [nm want]
-                   (let [c (first (filter #(= nm (:name %)) cs))]
-                     (cond
-                       (str/starts-with? (str want) "?") "notation"
-                       :else "unexplained")))
+  ;; `classify` STAYS, and answers `unexplained` to everything. It is two
+  ;; lines and it is the seam: the next real gap gets a name here, beside
+  ;; the reason it exists and the decision that closed the last one, rather
+  ;; than a `cond` being reintroduced somewhere else.
+  (let [classify (fn [_nm _want] "unexplained")
         bad (for [r results
                   p (:props r)
                   :when (not= (get (:got r) p) (get (:want r) p))]
