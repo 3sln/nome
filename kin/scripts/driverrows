@@ -591,8 +591,45 @@
               (not= (:want r) (:name a)) [:physical (:name a) (:want r)]
               :else [:pass nil nil]))})
 
+;; ----------------------------------------------------------------- docurl
+;;
+;; What a document's BASE URL is: the config's, unless a `<base href>` in the
+;; head says otherwise -- HTML's own rule, and the one every relative
+;; reference in a document resolves against.
+;;
+;; A ROW AND NOT A DOCUMENT, which is why it has three arms. The question
+;; needs `tree/build`, `url/parse` and `docurl/document-base`, all of them kin
+;; on top of the `Port`, and nothing from SPEC §8's `Engine` -- so it runs
+;; wherever the `Port` does, where `bb driverdocs` stops at two. The input
+;; being HTML does not make a case a DOCUMENT case; needing an `Engine` does.
+;;
+;; A CONFIG URL THAT DOES NOT PARSE is a state of its own and not an empty
+;; base: the corpus records it as `?config did not parse`, which is that
+;; gate's spelling, and the driver answers a flag. The notation stays here.
+
+(def docurl
+  {:name "docurl"
+   :gate true
+   :corpus (fn []
+             (let [rows (:cases (json/parse-string
+                                 (slurp (str repo "/test/docurl/docurl.json"))
+                                 true))]
+               (when (< (count rows) 10)
+                 (println (format "  FAIL only %d cases" (count rows)))
+                 (System/exit 1))
+               (vec rows)))
+   :case (fn [r] [(bytes-of (:html r)) (bytes-of (:config r))])
+   :read (fn [cells]
+           {:valid (nth cells 0)
+            :base (first (texts cells 1))})
+   :label (fn [r] (:name r))
+   :score (fn [r a]
+            (let [got (if (= 1 (:valid a)) (:base a) "?config did not parse")]
+              (if (= got (:want r)) [:pass nil nil] [:base got (:want r)])))})
+
 (def kinds
   {"urls" urls
+   "docurl" docurl
    "wm" wm
    "logical" logical
    "normalize" normalize

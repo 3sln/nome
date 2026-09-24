@@ -603,6 +603,7 @@ fn rows(kind: &str) {
             "bidiclasses" => bidi_row(&mut out, &mut c, false),
             "bidichars" => bidi_row(&mut out, &mut c, true),
             "wm" => wm_row(&mut out, &mut c),
+            "docurl" => docurl_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
@@ -960,4 +961,52 @@ fn logical_row(out: &mut port::Cells, c: &mut port::Cells) {
         let b = nome::logical::lg_name_byte(at + i);
         port::cells_push(out, b);
     }
+}
+
+/// One row of `test/docurl`: what a document's BASE URL is, given its HTML and
+/// the URL the config supplied. The Go half documents the layout and why this
+/// is a ROW and not a document.
+fn docurl_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let cfg = case_field(c, 1).unwrap_or_default();
+    let mut nodes = port::Cells::new();
+    let mut attrs = port::Cells::new();
+    let mut text = port::Cells::new();
+    let root = nome::tree::build(
+        html.as_bytes(), &mut nodes, &mut attrs, &mut text,
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+    );
+    let mut o = port::Cells::new();
+    let mut recs = port::Cells::new();
+    let mut tmp = port::Cells::new();
+    let mut r#in = port::Cells::new();
+    let mut i1 = port::Cells::new();
+    let mut i2 = port::Cells::new();
+    let mut i3 = port::Cells::new();
+    let mut i4 = port::Cells::new();
+    let mut i5 = port::Cells::new();
+    let cb = cfg.as_bytes();
+    let n = nome::url::clean(&mut r#in, cb, 0, cb.len() as i32);
+    let config = nome::url::parse(&mut o, &mut recs, &mut tmp, &mut r#in, 0, n,
+                                  -1, &mut i1, &mut i2, &mut i3, &mut i4,
+                                  &mut i5);
+    if nome::url::field(&mut recs, config, nome::url::uf_valid()) != 1 {
+        port::cells_push(out, 0);
+        port::cells_push(out, 0);
+        return;
+    }
+    let r = nome::docurl::document_base(&mut o, &mut recs, &mut tmp, &mut r#in,
+                                        &mut nodes, &mut attrs, &mut text,
+                                        root, config, &mut i1, &mut i2,
+                                        &mut i3, &mut i4, &mut i5);
+    let mut sink = port::Cells::new();
+    nome::url::serialize(&mut sink, &mut o, &mut recs, r);
+    let mut b: Vec<u8> = Vec::new();
+    for i in 0..port::cells_len(&mut sink) {
+        b.push(port::cells_at(&mut sink, i) as u8);
+    }
+    port::cells_push(out, 1);
+    port::cells_push(out, 1);
+    push_text(out, &String::from_utf8_lossy(&b));
 }

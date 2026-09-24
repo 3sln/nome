@@ -36,6 +36,7 @@ import (
 	"nome/bundle"
 	"nome/cascade"
 	"nome/computed"
+	"nome/docurl"
 	"nome/dom"
 	nomeapi "nome/nome"
 	"nome/port"
@@ -47,6 +48,7 @@ import (
 	"nome/normalize"
 	"nome/sheet"
 	"nome/srcset"
+	"nome/tree"
 	"nome/url"
 	"nome/wm"
 	"nome/words"
@@ -660,6 +662,8 @@ func rows(kind string) {
 			bidiRow(out, c, true)
 		case "wm":
 			wmRow(out, c)
+		case "docurl":
+			docurlRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1132,4 +1136,47 @@ func logicalRow(out, c *port.Cells) {
 	for i := int32(0); i < n; i++ {
 		port.CellsPush(out, logical.LgNameByte(at+i))
 	}
+}
+
+// docurlRow answers one row of `test/docurl`: what a document's BASE URL is,
+// given its HTML and the URL the config supplied.
+//
+// A ROW AND NOT A DOCUMENT, which is the whole reason it gains a third arm.
+// The question needs `tree/build`, `url/parse` and `docurl/document-base` --
+// all kin, all on top of the `Port` -- and nothing from SPEC §8's `Engine`.
+// So it runs wherever the `Port` does, which is C# as well, where the
+// document stages stop at two.
+//
+// THE CASE IS `html config` and the answer is `valid n (len bytes…)×n`, with
+// `valid` 0 for a config URL that does not parse -- which the corpus records
+// as a state of its own rather than as an empty base.
+func docurlRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	cfg, _ := caseField(c, 1)
+	nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+	root := tree.Build([]byte(html), nodes, attrs, text, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells())
+	o, recs, tmp, in := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells()
+	i1, i2, i3, i4, i5 := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	cb := []byte(cfg)
+	n := url.Clean(in, cb, 0, int32(len(cb)))
+	config := url.Parse(o, recs, tmp, in, 0, n, -1, i1, i2, i3, i4, i5)
+	if url.Field(recs, config, url.UfValid()) != 1 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return
+	}
+	r := docurl.DocumentBase(o, recs, tmp, in, nodes, attrs, text, root,
+		config, i1, i2, i3, i4, i5)
+	sink := port.NewCells()
+	url.Serialize(sink, o, recs, r)
+	var sb strings.Builder
+	for i := int32(0); i < int32(port.CellsLen(sink)); i++ {
+		sb.WriteByte(byte(port.CellsAt(sink, i)))
+	}
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 1)
+	pushText(out, sb.String())
 }

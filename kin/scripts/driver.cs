@@ -353,6 +353,50 @@ static class Driver {
         }
     }
 
+    // One row of `test/docurl`: what a document's BASE URL is, given its HTML
+    // and the URL the config supplied. `driver.go` documents the layout and
+    // why this is a ROW and not a document -- it needs `tree/build`,
+    // `url/parse` and `docurl/document-base`, all kin on top of the `Port`,
+    // and nothing from SPEC 8's `Engine`. Which is why this arm can answer it
+    // and cannot answer a cascade case.
+    static void DocurlRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string cfg = CaseField(c, 1);
+        var nodes = nome.Port.NewCells();
+        var attrs = nome.Port.NewCells();
+        var text = nome.Port.NewCells();
+        int root = nome.Tree.Build(Encoding.UTF8.GetBytes(html), nodes, attrs,
+            text, nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells());
+        var o = nome.Port.NewCells();
+        var recs = nome.Port.NewCells();
+        var tmp = nome.Port.NewCells();
+        var inp = nome.Port.NewCells();
+        var i1 = nome.Port.NewCells();
+        var i2 = nome.Port.NewCells();
+        var i3 = nome.Port.NewCells();
+        var i4 = nome.Port.NewCells();
+        var i5 = nome.Port.NewCells();
+        byte[] cb = Encoding.UTF8.GetBytes(cfg);
+        int n = nome.Url.Clean(inp, cb, 0, cb.Length);
+        int config = nome.Url.Parse(o, recs, tmp, inp, 0, n, -1,
+                                    i1, i2, i3, i4, i5);
+        if (nome.Url.Field(recs, config, nome.Url.UfValid()) != 1) {
+            nome.Port.CellsPush(outv, 0);
+            nome.Port.CellsPush(outv, 0);
+            return;
+        }
+        int r = nome.Docurl.DocumentBase(o, recs, tmp, inp, nodes, attrs, text,
+                                         root, config, i1, i2, i3, i4, i5);
+        var sink = nome.Port.NewCells();
+        nome.Url.Serialize(sink, o, recs, r);
+        var b = new byte[nome.Port.CellsLen(sink)];
+        for (int i = 0; i < b.Length; i++) b[i] = (byte)nome.Port.CellsAt(sink, i);
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, 1);
+        PushText(outv, Encoding.UTF8.GetString(b));
+    }
+
     static int Main(string[] argv) {
         string stage = "", kind = "";
         foreach (var a in argv) {
@@ -394,6 +438,7 @@ static class Driver {
                 case "bidiclasses": BidiRow(outv, c2, false); break;
                 case "bidichars": BidiRow(outv, c2, true); break;
                 case "wm": WmRow(outv, c2); break;
+                case "docurl": DocurlRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }
