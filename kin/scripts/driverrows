@@ -185,12 +185,13 @@
 ;; word is -- and the driver answers -1, which this does not score.
 ;;
 ;; WHAT THIS DOES NOT MOVE is the rest of each gate, and in two of the three
-;; that is most of it: the class spot-checks and double-ZWJ cases that were in
-;; `graphemes.go`, the `wb-before`/`wb-after` edges in `words.go`, and
+;; that is most of it: the class spot-checks and double-ZWJ cases of the
+;; grapheme gate, the `wb-before`/`wb-after` edges of the word gate, and
 ;; `linebreak.go`'s verification of the generated table against four UCD
-;; files. The first two construct their inputs in code and were Stage 3's --
-;; `kin/graphemestest.kin` is the first of them (D632) -- and the third is a
-;; TABLE check rather than a corpus and stays where it is.
+;; files. The first two constructed their inputs in code and were Stage 3's --
+;; they are `kin/graphemestest.kin` and `kin/wordstest.kin` now, D632 and
+;; D633, and both harnesses are gone. The third is a TABLE check rather than
+;; a corpus and stays where it is.
 
 (defn break-line
   "One line of a ÷/× file, or nil for a comment or a malformed one. A

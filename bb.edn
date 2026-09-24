@@ -81,8 +81,6 @@
                :task (apply shell "kin/scripts/blocklayout" (concat *command-line-args* ["" ""]))}
 
 
-  words {:doc "Does nome find word boundaries where UAX 29 says?"
-         :task (apply shell "kin/scripts/words" (concat *command-line-args* ["" ""]))}
 
   bidi {:doc "Does nome resolve bidirectional text the way UAX 9 says?"
         :task (apply shell "kin/scripts/bidi" (concat *command-line-args* ["" ""]))}

@@ -1,0 +1,157 @@
+;; The word layer's laws -- everything `WordBreakTest.txt` cannot ask.
+;;
+;; `kin/graphemestest.kin`'s shape one algorithm along, and the same split:
+;; the conformance file is `bb driverrows words`, 1,944 rows on three arms,
+;; and what is here is the table underneath it plus the rules the file has no
+;; case for. Both halves were one Go harness until D633.
+;;
+;; WB4's IGNORABLES ARE WHAT MAKE THIS NOT THE GRAPHEME ALGORITHM AGAIN.
+;; Extend, Format and ZWJ are invisible to every rule after WB4, so a letter
+;; carrying a combining mark is still one word with the next letter -- and
+;; WB3a is STRONGER than WB4, because WB4's X excludes Newline, CR and LF, so
+;; a Format after a Newline still breaks. Those two sentences are the whole
+;; difference and they are asserted directly rather than through a corpus line
+;; that happens to contain one.
+;;
+;; AND `wb-before`/`wb-after` ARE ASKED OUTSIDE THE TEXT ON PURPOSE. A caller
+;; walking the boundary at the end asks `wb-before` for index n and one
+;; walking from before the start asks `wb-after` for -1; the first version read
+;; straight off the end for both.
+;;
+;; THE CODE POINTS ARE DECIMAL AND THE COMMENT IS HEX, for D632's reason: kin's
+;; reader takes no `0x`, UAX #29 is written in hex, and three of the grapheme
+;; module's constants were converted wrong by hand before the gate said so.
+(ns nome.wordstest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that-at
+                               new-cells]]
+            [nome.port :refer [cells-push]]
+            [nome.words :refer [wc-class wc-other wc-cr wc-lf wc-newline
+                                wc-aletter wc-hebrew wc-single-quote
+                                wc-double-quote wc-midletter wc-midnum
+                                wc-midnumlet wc-numeric wc-extendnumlet
+                                wc-wsegspace wc-katakana wc-ri wc-zwj
+                                wc-extend wc-format wc-extpict
+                                wb-break-between wb-before wb-after wb-next
+                                wb-count]]
+            [kin.lang :refer [let while if do set + - < >]]))
+
+;; One code point per class, named, so a table whose numbering shifted is
+;; caught by NAME rather than by some rule failing downstream.
+(deftest test-one-code-point-per-class
+  (assert-eq (wc-class 13) (wc-cr) "CR")  ; U+000D
+  (assert-eq (wc-class 10) (wc-lf) "LF")  ; U+000A
+  (assert-eq (wc-class 11) (wc-newline) "VERTICAL TAB is Newline")  ; U+000B
+  (assert-eq (wc-class 65) (wc-aletter) "LATIN A is ALetter")  ; U+0041
+  (assert-eq (wc-class 1488) (wc-hebrew) "HEBREW ALEF is Hebrew_Letter")  ; U+05D0
+  (assert-eq (wc-class 39) (wc-single-quote) "APOSTROPHE")  ; U+0027
+  (assert-eq (wc-class 34) (wc-double-quote) "QUOTATION MARK")  ; U+0022
+  (assert-eq (wc-class 58) (wc-midletter) "COLON is MidLetter")  ; U+003A
+  (assert-eq (wc-class 44) (wc-midnum) "COMMA is MidNum")  ; U+002C
+  (assert-eq (wc-class 46) (wc-midnumlet) "FULL STOP is MidNumLet")  ; U+002E
+  (assert-eq (wc-class 48) (wc-numeric) "DIGIT ZERO")  ; U+0030
+  (assert-eq (wc-class 95) (wc-extendnumlet) "LOW LINE is ExtendNumLet")  ; U+005F
+  (assert-eq (wc-class 32) (wc-wsegspace) "SPACE is WSegSpace")  ; U+0020
+  (assert-eq (wc-class 12449) (wc-katakana) "KATAKANA SMALL A")  ; U+30A1
+  (assert-eq (wc-class 127462) (wc-ri) "REGIONAL INDICATOR A")  ; U+1F1E6
+  (assert-eq (wc-class 8205) (wc-zwj) "ZWJ")  ; U+200D
+  (assert-eq (wc-class 768) (wc-extend) "COMBINING GRAVE is Extend")  ; U+0300
+  (assert-eq (wc-class 173) (wc-format) "SOFT HYPHEN is Format")  ; U+00AD
+  (assert-eq (wc-class 128512) (wc-extpict)
+             "GRINNING FACE is Extended_Pictographic")  ; U+1F600
+  (assert-eq (wc-class 33) (wc-other) "EXCLAMATION MARK is Other"))  ; U+0021
+
+(deftest test-outside-unicode-is-other
+  (assert-eq (wc-class 1114112) (wc-other) "a code point past the end")  ; U+110000
+  (assert-eq (wc-class -1) (wc-other) "and a negative one"))
+
+;; Both ENDS of the table, which the conformance file does not reach -- the
+;; same gap `bb graphemes` found in its own and which was still open here
+;; after being closed there. The word table's last range is the variation
+;; selectors and its first is U+000A alone.
+(deftest test-both-ends-of-the-table-are-reachable
+  (assert-eq (wc-class 917999) (wc-extend) "the table's LAST range")  ; U+E01EF
+  (assert-eq (wc-class 917760) (wc-extend) "including its first code point")  ; U+E0100
+  (assert-eq (wc-class 10) (wc-lf) "and the table's FIRST range")  ; U+000A
+  (assert-eq (wc-class 9) (wc-other)
+             "the code point below it is not in the table"))  ; U+0009
+
+;; WB4: a B with a combining acute between two letters -- WB5 sees A x B.
+(deftest test-wb4-makes-an-extend-invisible
+  (let [^Cells text (new-cells)]
+    (cells-push text 65)                ; A
+    (cells-push text 769)               ; combining acute
+    (cells-push text 66)                ; B
+    (assert-eq (wb-break-between text 0) 0 "no break before an Extend")
+    (assert-eq (wb-break-between text 1) 0 "and WB5 looks straight through it")
+    (assert-eq (wb-count text) 1 "so it is one word")))
+
+;; WB3a is stronger than WB4, because WB4's X excludes Newline, CR and LF.
+(deftest test-wb3a-outranks-wb4
+  (let [^Cells text (new-cells)]
+    (cells-push text 10)                ; LF
+    (cells-push text 173)               ; soft hyphen, a Format
+    (cells-push text 65)                ; A
+    (assert-eq (wb-break-between text 0) 1
+               "a Newline breaks before a Format")))
+
+;; And the ignorable-skipping is visible directly, including outside the text:
+;; an index past either end is a question with an obvious answer, and the
+;; first version read straight off the end for it.
+(deftest test-the-ignorable-skip-is-visible
+  (let [^Cells text (new-cells)]
+    (cells-push text 65)                ; A
+    (cells-push text 769)               ; combining acute
+    (cells-push text 769)               ; and another
+    (cells-push text 66)                ; B
+    (assert-eq (wb-before text 2) 0 "wb-before skips a run of ignorables")
+    (assert-eq (wb-after text 1) 3 "wb-after skips forward too")
+    (assert-eq (wb-before text -1) -1 "wb-before answers -1 before the start")
+    (assert-eq (wb-after text 9) -1 "wb-after answers -1 past the end")
+    (assert-eq (wb-before text 99) 3 "wb-before past the end starts at the end")
+    (assert-eq (wb-after text -5) 0 "wb-after before the start starts at zero")
+    (assert-eq (wb-after text 99) -1
+               "and wb-after past the end is still -1")))
+
+;; The walk agrees with the boundaries, over a string built here rather than
+;; one from the conformance file -- a property over the file's own strings
+;; would be circular. The string also carries WB11 and WB7c, the two rules
+;; that join across a separator.
+(deftest test-the-walk-lands-on-the-boundaries
+  (let [^Cells text (new-cells)]
+    (cells-push text 65)                ; A
+    (cells-push text 66)                ; B
+    (cells-push text 32)                ; SPACE
+    (cells-push text 49)                ; 1
+    (cells-push text 44)                ; ,
+    (cells-push text 50)                ; 2
+    (cells-push text 32)                ; SPACE
+    (cells-push text 1488)              ; HEBREW ALEF
+    (cells-push text 34)                ; "
+    (cells-push text 1489)              ; HEBREW BET
+    (let [^:mut ^I32 at 0
+          ^:mut ^I32 steps 0]
+      (while (< at 10)
+        (let [^I32 next (wb-next text at)]
+          ;; THE WALK ADVANCES, asserted rather than assumed: `wb-next`
+          ;; answering `at` would spin this loop for ever, and a gate that
+          ;; hangs says nothing.
+          (assert-that-at (> next at) "the walk advances" at next 0)
+          (assert-eq-at (wb-break-between text (- next 1)) 1
+                        "the walk lands on a boundary" at next 0)
+          (set steps (+ steps 1))
+          (set at next)))
+      (assert-eq at 10 "the walk consumed the whole string")
+      (assert-eq steps (wb-count text)
+                 "in as many steps as there are words"))
+    ;; WB11: `1,2` is one word, so the comma does not break.
+    (assert-eq (wb-break-between text 4) 0
+               "a number with a comma inside is one word")
+    ;; WB7c: Hebrew " Hebrew is one word.
+    (assert-eq (wb-break-between text 8) 0
+               "a Hebrew double quote does not break")))
+
+(deftest test-empty-text
+  (let [^Cells empty (new-cells)]
+    (assert-eq (wb-count empty) 0 "empty text has no words")
+    (assert-eq (wb-next empty 0) 0 "and wb-next does not move")))
