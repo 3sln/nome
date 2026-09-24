@@ -1,0 +1,159 @@
+#!/usr/bin/env bb
+;; Does HTML's user-agent sheet reach the cascade -- asked of BOTH host layers?
+;;
+;;     kin/scripts/driverua            build (or hit the cache), run both arms
+;;     kin/scripts/driverua go         the Go arm alone (the fast loop)
+;;     kin/scripts/driverua '' -v      and what did not match
+;;
+;; STAGE 4 OF `docs/testing-architecture.md` §6, and the second document
+;; corpus to move. `kin/scripts/ua.go`'s `cascaded` half builds a document per
+;; case and reads one property off every element; that is the driver's
+;; `--stage=values`, and the assertions are here.
+;;
+;; A DOCUMENT CASE NEEDS THE EMBEDDER API, so this is TWO arms and not three.
+;; `driver.cs` answers `--stage=rows` and refuses the rest, because the
+;; document stages want SPEC §8's `Engine` and C# has none (P7). That is the
+;; same line Stage 2 was drawn along, seen from the other side.
+;;
+;; WHAT THIS DOES NOT MOVE is `ua.go`'s other half: what the SHEET parses to
+;; before any document sees it, and which of its selectors nome cannot yet
+;; compile. That half asks about a sheet and not about a document, reads the
+;; rule arena directly, and prints a listing of preludes -- so it is neither a
+;; document case nor a row, and it stays in Go. Fifth gate to split this way
+;; after `graphemes`, `normalize`, `wm` and `logical`.
+(require '[babashka.fs :as fs]
+         '[cheshire.core :as json]
+         '[clojure.java.shell :as sh]
+         '[clojure.string :as str])
+
+(def repo (str (fs/parent (fs/parent (fs/parent (fs/real-path *file*))))))
+(defn now [] (System/currentTimeMillis))
+
+(def argv *command-line-args*)
+(def arms (if (= "go" (first argv)) ["go"] ["go" "rust"]))
+(def verbose (some #{"-v"} argv))
+
+;; ------------------------------------------------------------- the binaries
+
+(def build-dir
+  (let [t0 (now)
+        r (sh/sh "kin/scripts/driver" "build" :dir repo)
+        line (last (remove str/blank? (str/split-lines (:out r))))
+        d (last (str/split (str/trim (str line)) #"\s+"))]
+    (when-not (zero? (:exit r))
+      (println "  FAIL the driver would not build")
+      (print (:out r)) (print (:err r))
+      (System/exit 1))
+    (println (format "  .. driver ready in %.1fs (%s)"
+                     (/ (- (now) t0) 1000.0)
+                     (if (str/includes? (str line) "cached") "cached" "built")))
+    d))
+
+(def bins (into {} (for [a arms
+                         :let [p (str build-dir "/driver-" a)]
+                         :when (fs/exists? p)]
+                     [a p])))
+(when (empty? bins)
+  (println "  FAIL no driver binary in" build-dir)
+  (System/exit 1))
+
+;; --------------------------------------------------------------- the corpus
+
+(def corpus
+  (json/parse-string (slurp (str repo "/test/ua/ua.json")) true))
+
+(def work (str (fs/create-temp-dir {:prefix "nome-driverua"})))
+
+(defn case-file
+  "One case on disk. The author sheet goes INSIDE the document, in a `<style>`,
+   exactly as `kin/scripts/ua.go` writes it -- a case about the sheet's ORIGIN
+   needs the author rule to be an author rule, and a `--sheet=` flag would
+   make it a config sheet instead."
+  [i cs]
+  (let [p (str work "/" i ".html")]
+    (spit p (str "<html><head><style>" (or (:css cs) "")
+                 "</style></head><body>" (:html cs) "</body></html>"))
+    p))
+
+;; ------------------------------------------------------ reading the answers
+
+(defn sections [text]
+  (let [v (mapv parse-long (str/split (str/trim text) #"\s+"))]
+    (when (and (>= (count v) 3) (= 7699109 (nth v 0)) (= 1 (nth v 1)))
+      (loop [i 3 out []]
+        (if (>= i (count v))
+          out
+          (let [n (nth v (inc i))]
+            (recur (+ i 2 n) (conj out (subvec v (+ i 2) (+ i 2 n))))))))))
+
+(defn texts [cells]
+  (loop [i 0 out []]
+    (if (>= i (count cells))
+      out
+      (let [len (nth cells i)]
+        (recur (+ i 1 len)
+               (conj out (String. (byte-array (map unchecked-byte
+                                                   (subvec cells (inc i) (+ i 1 len))))
+                                  "UTF-8")))))))
+
+;; THE `=`, THE SPACES AND THE `-` ARE HERE, which is the split the driver
+;; exists for: it answers a tag and a value, and `tag=value` joined by spaces
+;; with `-` for an empty one is the corpus's own notation.
+(defn render [text]
+  (when-let [secs (sections text)]
+    (str/join " " (for [s secs
+                        :let [[tag v] (texts s)
+                              v (str/join " " (remove str/blank?
+                                                      (str/split (str v) #"\s+")))]]
+                    (str tag "=" (if (str/blank? v) "-" v))))))
+
+;; ----------------------------------------------------------------- the run
+
+(def t0 (now))
+(def results
+  (doall
+   (for [[i cs] (map-indexed vector (:cases corpus))
+         :let [prop (or (:prop cs) "display")
+               path (case-file i cs)
+               outs (into {} (for [[a bin] bins]
+                               (let [r (sh/sh bin "--stage=values"
+                                              (str "--prop=" prop) path
+                                              :dir repo)]
+                                 [a (when (zero? (:exit r)) (:out r))])))]]
+     {:name (:name cs)
+      :want (:want cs)
+      :got (render (get outs "go"))
+      :outs outs})))
+(def elapsed (/ (- (now) t0) 1000.0))
+
+(def agree (count (filter #(= (:want %) (:got %)) results)))
+(def both (filter #(and (get (:outs %) "go") (get (:outs %) "rust")) results))
+(def same (count (filter #(= (get (:outs %) "go") (get (:outs %) "rust")) both)))
+
+(println)
+(println (format "  corpus      %d cases from test/ua/ua.json" (count results)))
+(println (format "  answered    %d of %d as the corpus says (%.1f%%)"
+                 agree (count results)
+                 (* 100.0 (/ (double agree) (max 1 (count results))))))
+(println (format "  arms        %s" (str/join " " (sort (keys bins)))))
+(when (seq both)
+  (println (format "  identical   %d of %d cases byte-identical across arms"
+                   same (count both))))
+(println (format "  cost        %.1fs for %d cases over %d arm(s)"
+                 elapsed (count results) (count bins)))
+
+(let [bad (remove #(= (:want %) (:got %)) results)]
+  (when (seq bad)
+    (println)
+    (doseq [r bad]
+      (println (format "    %s" (:name r)))
+      (println (format "      want %s" (:want r)))
+      (println (format "      got  %s" (:got r)))))
+  ;; THE BYTE COMPARISON ALWAYS FAILS THE RUN -- two arms disagreeing is a
+  ;; difference in nome and needs no expectation to say so. The percentage
+  ;; fails too: `bb ua` is a gate already, so its replacement is held to the
+  ;; same bar rather than being a number that is here to not fall.
+  (when (or (seq bad) (not= same (count both)))
+    (println)
+    (println "  FAIL")
+    (System/exit 1)))

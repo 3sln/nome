@@ -423,6 +423,24 @@ fn main() {
         // A CUSTOM PROPERTY ALWAYS ANSWERS EMPTY here, for the reason the Go
         // arm states beside the same block: its key is the DOCUMENT's, from
         // `custom/cp-register`, and `propname/property-row` does not know it.
+        "values" => {
+            // EVERY ELEMENT'S TAG AND ONE PROPERTY'S VALUE — the Go half's
+            // comment is the argument. D597.
+            if o.props.len() != 1 {
+                die("--stage=values wants exactly one --prop");
+            }
+            let els = d.elements();
+            nome::bundle::bn_begin(&mut sb, els.len() as i32);
+            for el in els {
+                let mut out = port::Cells::new();
+                let tag = d.tag_name(el);
+                push_text(&mut out, &tag);
+                let v = d.value(el, &o.props[0]);
+                push_text(&mut out, &v);
+                nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(),
+                                         &mut out);
+            }
+        }
         "winner" => {
             if o.on.is_empty() {
                 die("--stage=winner wants --on=<id>");

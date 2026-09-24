@@ -431,6 +431,30 @@ func main() {
 			copySection(&sb, bn, bundle.ScDecls(), i)
 			copySection(&sb, bn, bundle.ScSels(), i)
 		}
+	case "values":
+		// EVERY ELEMENT'S TAG AND ONE PROPERTY'S VALUE, one section each, as
+		// two length-prefixed strings. `--stage=winner` answers about ONE
+		// element named by its `id`, which is what a cascade case asks; a
+		// user-agent-sheet case asks about the WHOLE document, because what
+		// it is checking is that a sheet arrived at all -- and a sheet that
+		// did not arrive looks exactly like a sheet that arrived and said
+		// nothing, at every element but the one you happened to name.
+		//
+		// THE TAG AND THE VALUE AND NOT `tag=value`, which is the same split
+		// every other stage makes: the `=`, the spaces between elements and
+		// the `-` that stands for an empty value are the SCRIPT's, and a
+		// driver that wrote them would be a formatter. D597.
+		if len(o.props) != 1 {
+			die("--stage=values wants exactly one --prop")
+		}
+		els := d.Elements()
+		bundle.BnBegin(&sb, int32(len(els)))
+		for _, el := range els {
+			out := port.NewCells()
+			pushText(out, d.TagName(el))
+			pushText(out, d.Value(el, o.props[0]))
+			bundle.BnSection(&sb, bundle.ScAnswer(), out)
+		}
 	case "winner":
 		// ONE SECTION PER PROPERTY, holding the winning declaration's
 		// bytes -- and an EMPTY one where nothing won, which is a
