@@ -1062,8 +1062,122 @@
          [:wrong-matches (str/join "," (:ids a)) (str/join "," (:want r))]
          :else [:pass nil nil])))})
 
+;; ------------------------------------------------ the scoped selector rows
+;;
+;; nome's OWN selector fixtures -- `shadow`, `nested`, `parts`,
+;; `pseudoelements`, `defined`, `definedscoped` -- transcribed rather than
+;; vendored, because WPT builds its shadow trees WITH SCRIPT and nome runs
+;; none (SPEC §4). Each carries its own document and asks the same question as
+;; the WPT half with three things that corpus cannot express: a SCOPING ROOT
+;; (`:host` and `::part()` are asked from inside a shadow tree), a REGISTRY
+;; (`:defined` is about which names have been registered, which is a fact
+;; about the engine and not the document), and a DETACHED subtree.
+;;
+;; THE REGISTRY CROSSES AS TEXT, one `name<TAB>token` per line with an empty
+;; token meaning none. A tab and a newline are in no element name, so the
+;; encoding costs nothing -- and it is the script's, which is where a fixture
+;; format belongs.
+;;
+;; SIX FILES AND ONE KIND, because they share a shape AND a report, which is
+;; D597's test. `expand.json` does not: its rows ask `children(x) from #y`
+;; over the FLAT tree rather than matching a selector, so it is a different
+;; question and stays in Go.
+
+(def sel-files ["shadow" "nested" "parts" "pseudoelements" "defined"
+                "definedscoped"])
+
+(defn reg-spec [entries]
+  (str/join (for [e entries
+                  :when (and (seq e) (first e))]
+              (str (first e) "\t" (or (second e) "") "\n"))))
+
+(def selscoped
+  {:name "selscoped"
+   :gate true
+   :corpus
+   (fn []
+     (let [rows (vec (for [f sel-files
+                           :let [d (json/parse-string
+                                    (slurp (str repo "/test/selectors/" f ".json"))
+                                    true)
+                                 html (:document d)
+                                 reg (reg-spec (:register d))]
+                           r (concat (for [bad (:invalid d)]
+                                       {:kind :invalid :file f :sel bad})
+                                     (for [t (:rows d)]
+                                       {:kind :valid :file f :sel (:selector t)
+                                        :scope (or (:scope t) "")
+                                        :want (vec (or (:expect t) []))}))]
+                       (assoc r :html html :reg reg
+                              :detach (or (first (:detach d)) ""))))]
+       (when (< (count rows) 80)
+         (println (format "  FAIL only %d rows" (count rows)))
+         (System/exit 1))
+       rows))
+   :case (fn [r] [(bytes-of (:html r)) (bytes-of (:sel r))
+                  (bytes-of (or (:scope r) "")) (bytes-of (:reg r))
+                  (bytes-of (:detach r))])
+   :read (fn [cells] {:ok (nth cells 0) :ids (texts cells 1)})
+   :label (fn [r] (format "%s %s%s" (:file r) (pr-str (:sel r))
+                          (if (seq (str (:scope r)))
+                            (str " [scoped to #" (:scope r) "]") "")))
+   :score
+   (fn [r a]
+     (if (= :invalid (:kind r))
+       (if (zero? (:ok a)) [:pass nil nil] [:own-accepted "accepted" "refused"])
+       (cond
+         (zero? (:ok a)) [:own-refused "refused" "parsed"]
+         (not= (:want r) (vec (:ids a)))
+         [:own-wrong (str/join "," (:ids a)) (str/join "," (:want r))]
+         :else [:pass nil nil])))})
+
+;; ----------------------------------------------------------- specificity
+;;
+;; CSS Selectors 4 §17's worked examples, extracted from the vendored spec by
+;; `kin/scripts/specificity.py` -- so the corpus and the implementation read
+;; the same fourteen rows through two different programs.
+;;
+;; THE PACKING IS UNDONE IN THE DRIVER. `specificity` answers ONE integer with
+;; the three fields at 2^20 and 2^10, which is kin's arithmetic; a script
+;; dividing by 1048576 would be a script that had read `spec-pack`.
+
+;; ONE ROW IS DEFERRED AND IT NAMES ITS CAUSE, which `kin/scripts/selectors.go`
+;; carries in a map beside the run: `op-nth` is `[code a b]` and has nowhere to
+;; put a selector list, so `An+B of S` does not parse yet. A deferral is
+;; checked BOTH WAYS -- a row that still refuses is held, and one that parses
+;; now is a FAILURE saying to drop the deferral -- which is the same shape
+;; `bb ua`'s unparsed list and `host/api-differences.txt` use.
+(def spec-deferred
+  {":nth-child(even of li, .item)"
+   "`An+B of S` -- `op-nth` is `[code a b]` and has nowhere to put a selector list"})
+
+(def specificity
+  {:name "specificity"
+   :gate false
+   :corpus
+   (fn []
+     (vec (:rows (json/parse-string
+                  (slurp (str repo "/test/selectors/specificity.json")) true))))
+   :case (fn [r] [(bytes-of (:selector r))])
+   :read (fn [cells] {:ok (nth cells 0) :a (nth cells 1)
+                      :b (nth cells 2) :c (nth cells 3)})
+   :label (fn [r] (pr-str (:selector r)))
+   :score
+   (fn [r a]
+     (let [held (spec-deferred (:selector r))]
+       (cond
+         (and held (zero? (:ok a))) [:pass nil nil]
+         held [:deferral-fixed "parses now" "drop the deferral"]
+         (zero? (:ok a)) [:refused "refused" "parsed"]
+         (not= [(:a r) (:b r) (:c r)] [(:a a) (:b a) (:c a)])
+         [:specificity (str/join "," [(:a a) (:b a) (:c a)])
+          (str/join "," [(:a r) (:b r) (:c r)])]
+         :else [:pass nil nil])))})
+
 (def kinds
   {"urls" urls
+   "selscoped" selscoped
+   "specificity" specificity
    "selectors" selectors
    "conformance" conformance
    "treeconf" treeconf

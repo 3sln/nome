@@ -734,6 +734,142 @@ static class Driver {
         foreach (var id in ids) PushText(outv, id);
     }
 
+    // One of CSS Selectors 4 17's worked examples. The packing is undone here
+    // and not in the script -- `driver.go` says why.
+    static void SpecRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string sel = CaseField(c, 0);
+        byte[] sb = Encoding.UTF8.GetBytes(sel);
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, sb);
+        var prog = nome.Port.NewCells();
+        if (nome.Selectors.ParseSelector(prog, sb, toks) < 0) {
+            for (int i = 0; i < 4; i++) nome.Port.CellsPush(outv, 0);
+            return;
+        }
+        int sp = nome.Selectors.Specificity(prog, 0);
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, sp / 1048576);
+        nome.Port.CellsPush(outv, (sp / 1024) % 1024);
+        nome.Port.CellsPush(outv, sp % 1024);
+    }
+
+    // One row of nome's OWN selector fixtures. `driver.go` documents the case
+    // layout and why the walk descends into shadow roots.
+    static void ScopedRow(nome.Port.Cells outv, nome.Port.Cells c) {
+        string html = CaseField(c, 0);
+        string sel = CaseField(c, 1);
+        string scopeId = CaseField(c, 2);
+        string regSpec = CaseField(c, 3);
+        string detachId = CaseField(c, 4);
+
+        var nodes = nome.Port.NewCells();
+        var attrs = nome.Port.NewCells();
+        var text = nome.Port.NewCells();
+        var slotof = nome.Port.NewCells();
+        int root = nome.Tree.Build(Encoding.UTF8.GetBytes(html), nodes, attrs,
+            text, nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells());
+        nome.Slots.Assign(slotof, nodes, attrs, text);
+
+        System.Func<int, int, string> str = (at, span) => {
+            if (span <= 0) return "";
+            var b = new StringBuilder();
+            for (int i = at; i < at + span; i++) {
+                b.Append(char.ConvertFromUtf32(nome.Port.CellsAt(text, i)));
+            }
+            return b.ToString();
+        };
+        System.Func<int, string> idOf = (n) => {
+            for (int a = nome.Dom.NodeAt(nodes, n, nome.Dom.NfAttrs()); a >= 0;
+                 a = nome.Dom.AttrAt(attrs, a, nome.Dom.AfNext())) {
+                if (str(nome.Dom.AttrAt(attrs, a, nome.Dom.AfName()),
+                        nome.Dom.AttrAt(attrs, a, nome.Dom.AfNameSpan())) == "id") {
+                    return str(nome.Dom.AttrAt(attrs, a, nome.Dom.AfValue()),
+                               nome.Dom.AttrAt(attrs, a, nome.Dom.AfValueSpan()));
+                }
+            }
+            return "";
+        };
+        var all = new List<int>();
+        var stack = new List<int> { root };
+        while (stack.Count > 0) {
+            int n = stack[stack.Count - 1];
+            stack.RemoveAt(stack.Count - 1);
+            if (nome.Dom.NodeAt(nodes, n, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                all.Add(n);
+            }
+            var kids = new List<int>();
+            for (int ch = nome.Dom.FirstChild(nodes, n); ch >= 0;
+                 ch = nome.Dom.NodeAt(nodes, ch, nome.Dom.NfNext())) {
+                kids.Add(ch);
+            }
+            for (int i = kids.Count - 1; i >= 0; i--) stack.Add(kids[i]);
+            int sh = nome.Dom.NodeAt(nodes, n, nome.Dom.NfShadow());
+            if (sh >= 0) stack.Add(sh);
+        }
+        System.Func<string, int> byId = (want) => {
+            foreach (var n in all) if (idOf(n) == want) return n;
+            return -1;
+        };
+
+        var reg = nome.Port.NewCells();
+        foreach (var line in regSpec.Split('\n')) {
+            if (line.Length == 0) continue;
+            int t = line.IndexOf('\t');
+            string name = t < 0 ? line : line.Substring(0, t);
+            string token = t < 0 ? "" : line.Substring(t + 1);
+            byte[] nb = Encoding.UTF8.GetBytes(name);
+            byte[] tb = nb;
+            int tat = 0, tlen = -1;
+            if (token.Length > 0) {
+                byte[] kb = Encoding.UTF8.GetBytes(token);
+                tb = new byte[nb.Length + kb.Length];
+                System.Array.Copy(nb, 0, tb, 0, nb.Length);
+                System.Array.Copy(kb, 0, tb, nb.Length, kb.Length);
+                tat = nb.Length; tlen = kb.Length;
+            }
+            nome.Registry.Register(reg, text, tb, 0, nb.Length, tat, tlen);
+        }
+        if (detachId.Length > 0) {
+            int n = byId(detachId);
+            if (n >= 0) nome.Dom.Detach(nodes, n);
+        }
+
+        byte[] sb = Encoding.UTF8.GetBytes(sel);
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, sb);
+        var prog = nome.Port.NewCells();
+        if (nome.Selectors.ParseSelector(prog, sb, toks) < 0) {
+            nome.Port.CellsPush(outv, 0);
+            nome.Port.CellsPush(outv, 0);
+            return;
+        }
+        int scope = -1;
+        if (scopeId.Length > 0) {
+            int host = byId(scopeId);
+            if (host >= 0) scope = nome.Dom.NodeAt(nodes, host, nome.Dom.NfShadow());
+        }
+        int docEl = -1;
+        for (int k = nome.Dom.FirstChild(nodes, root); k >= 0;
+             k = nome.Dom.NodeAt(nodes, k, nome.Dom.NfNext())) {
+            if (nome.Dom.NodeAt(nodes, k, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                docEl = k;
+            }
+        }
+        var bounds = nome.Port.NewCells();
+        var ids = new List<string>();
+        foreach (var n in all) {
+            if (nome.Selectors.Matches(nodes, attrs, text, sb, toks, prog,
+                                       bounds, n, docEl, slotof, reg, scope) == 1) {
+                string id = idOf(n);
+                if (id.Length > 0) ids.Add(id);
+            }
+        }
+        nome.Port.CellsPush(outv, 1);
+        nome.Port.CellsPush(outv, ids.Count);
+        foreach (var id in ids) PushText(outv, id);
+    }
+
     static int Main(string[] argv) {
         string stage = "", kind = "";
         foreach (var a in argv) {
@@ -779,6 +915,8 @@ static class Driver {
                 case "treeconf": TreeRow(outv, c2); break;
                 case "conformance": TokenRow(outv, c2); break;
                 case "selectors": SelectorRow(outv, c2); break;
+                case "selscoped": ScopedRow(outv, c2); break;
+                case "specificity": SpecRow(outv, c2); break;
                 case "logical": LogicalRow(outv, c2); break;
                 default: Die("unknown --kind " + kind); break;
             }

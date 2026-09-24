@@ -45,6 +45,7 @@ import (
 	nomeapi "nome/nome"
 	"nome/port"
 	"nome/propname"
+	"nome/registry"
 	"nome/resources"
 	"nome/graphemes"
 	"nome/linebreak"
@@ -749,6 +750,10 @@ func rows(kind string) {
 			tokenRow(out, c)
 		case "selectors":
 			selectorRow(out, c)
+		case "selscoped":
+			scopedRow(out, c)
+		case "specificity":
+			specRow(out, c)
 		case "logical":
 			logicalRow(out, c)
 		default:
@@ -1829,6 +1834,178 @@ func selectorRow(out, c *port.Cells) {
 		}
 	}
 	walk(root)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, int32(len(ids)))
+	for _, id := range ids {
+		pushText(out, id)
+	}
+}
+
+
+// specRow answers one of CSS Selectors 4 §17's worked examples: what a
+// selector COUNTS, as the three numbers §17 writes.
+//
+// THE PACKING IS UNDONE HERE AND NOT IN THE SCRIPT. `selectors/specificity`
+// answers one integer with the three fields at 2^20 and 2^10, which is kin's
+// arithmetic; a script dividing by 1048576 would be a script that had read
+// `spec-pack`. D605's rule, one stage along.
+func specRow(out, c *port.Cells) {
+	sel, _ := caseField(c, 0)
+	sb := []byte(sel)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, sb)
+	prog := port.NewCells()
+	if selectors.ParseSelector(prog, sb, toks) < 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return
+	}
+	sp := selectors.Specificity(prog, 0)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, sp/1048576)
+	port.CellsPush(out, (sp/1024)%1024)
+	port.CellsPush(out, sp%1024)
+}
+
+// scopedRow answers one row of nome's OWN selector fixtures: the same question
+// as `--kind=selectors` with three things WPT's corpus cannot express.
+//
+//   * a SCOPING ROOT -- `:host` and `::part()` are asked from inside a shadow
+//     tree, and the fixture names the HOST whose shadow root that is
+//   * a REGISTRY -- `:defined` is about which custom element names have been
+//     registered, which is a fact about the engine and not the document
+//   * a DETACHED subtree, because `expand.json` asks what a query answers
+//     after one
+//
+// AND THE WALK DESCENDS INTO SHADOW ROOTS where `--kind=selectors`' does not,
+// which is the whole reason these fixtures are nome's own: WPT builds its
+// shadow trees with script and nome runs none (SPEC §4).
+//
+// THE REGISTRY ARRIVES AS TEXT, one `name<TAB>token` per line with an empty
+// token meaning none. A tab and a newline are in no element name, so the
+// encoding costs nothing and the script owns it. D606.
+func scopedRow(out, c *port.Cells) {
+	html, _ := caseField(c, 0)
+	sel, _ := caseField(c, 1)
+	scopeID, _ := caseField(c, 2)
+	regSpec, _ := caseField(c, 3)
+	detachID, _ := caseField(c, 4)
+
+	nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+	slotof := port.NewCells()
+	root := tree.Build([]byte(html), nodes, attrs, text, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells())
+	slots.Assign(slotof, nodes, attrs, text)
+
+	str := func(at, span int32) string {
+		if span <= 0 {
+			return ""
+		}
+		var b strings.Builder
+		for i := at; i < at+span; i++ {
+			b.WriteRune(rune(port.CellsAt(text, i)))
+		}
+		return b.String()
+	}
+	idOf := func(n int32) string {
+		for a := dom.NodeAt(nodes, n, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+			if str(dom.AttrAt(attrs, a, dom.AfName()),
+				dom.AttrAt(attrs, a, dom.AfNameSpan())) == "id" {
+				return str(dom.AttrAt(attrs, a, dom.AfValue()),
+					dom.AttrAt(attrs, a, dom.AfValueSpan()))
+			}
+		}
+		return ""
+	}
+	var all []int32
+	var collect func(int32)
+	collect = func(n int32) {
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+			all = append(all, n)
+		}
+		if sh := dom.NodeAt(nodes, n, dom.NfShadow()); sh >= 0 {
+			collect(sh)
+		}
+		for k := dom.FirstChild(nodes, n); k >= 0; k = dom.NodeAt(nodes, k, dom.NfNext()) {
+			collect(k)
+		}
+	}
+	byID := func(want string) int32 {
+		var found int32 = -1
+		var w func(int32)
+		w = func(n int32) {
+			if found >= 0 {
+				return
+			}
+			if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() && idOf(n) == want {
+				found = n
+				return
+			}
+			if sh := dom.NodeAt(nodes, n, dom.NfShadow()); sh >= 0 {
+				w(sh)
+			}
+			for k := dom.FirstChild(nodes, n); k >= 0; k = dom.NodeAt(nodes, k, dom.NfNext()) {
+				w(k)
+			}
+		}
+		w(root)
+		return found
+	}
+
+	reg := port.NewCells()
+	for _, line := range strings.Split(regSpec, "\n") {
+		if line == "" {
+			continue
+		}
+		name, token, _ := strings.Cut(line, "\t")
+		nb := []byte(name)
+		tb, tat, tlen := nb, int32(0), int32(-1)
+		if token != "" {
+			tb = append(append([]byte{}, nb...), []byte(token)...)
+			tat, tlen = int32(len(nb)), int32(len(token))
+		}
+		registry.Register(reg, text, tb, 0, int32(len(nb)), tat, tlen)
+	}
+	if detachID != "" {
+		if n := byID(detachID); n >= 0 {
+			dom.Detach(nodes, n)
+		}
+	}
+
+	sb := []byte(sel)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, sb)
+	prog := port.NewCells()
+	if selectors.ParseSelector(prog, sb, toks) < 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return
+	}
+	scope := int32(-1)
+	if scopeID != "" {
+		if host := byID(scopeID); host >= 0 {
+			scope = dom.NodeAt(nodes, host, dom.NfShadow())
+		}
+	}
+	docEl := int32(-1)
+	for k := dom.FirstChild(nodes, root); k >= 0; k = dom.NodeAt(nodes, k, dom.NfNext()) {
+		if dom.NodeAt(nodes, k, dom.NfKind()) == dom.NkElement() {
+			docEl = k
+		}
+	}
+	bounds := port.NewCells()
+	collect(root)
+	var ids []string
+	for _, n := range all {
+		if selectors.Matches(nodes, attrs, text, sb, toks, prog, bounds, n,
+			docEl, slotof, reg, scope) == 1 {
+			if id := idOf(n); id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
 	port.CellsPush(out, 1)
 	port.CellsPush(out, int32(len(ids)))
 	for _, id := range ids {

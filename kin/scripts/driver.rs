@@ -681,6 +681,8 @@ fn rows(kind: &str) {
             "treeconf" => tree_row(&mut out, &mut c),
             "conformance" => token_row(&mut out, &mut c),
             "selectors" => selector_row(&mut out, &mut c),
+            "selscoped" => scoped_row(&mut out, &mut c),
+            "specificity" => spec_row(&mut out, &mut c),
             "logical" => logical_row(&mut out, &mut c),
             _ => die(&format!("unknown --kind {}", kind)),
         }
@@ -1570,6 +1572,179 @@ fn selector_row(out: &mut port::Cells, c: &mut port::Cells) {
         }
         for ch in kids.into_iter().rev() {
             stack.push(ch);
+        }
+    }
+    port::cells_push(out, 1);
+    port::cells_push(out, ids.len() as i32);
+    for id in ids {
+        push_text(out, &id);
+    }
+}
+
+/// One of CSS Selectors 4 §17's worked examples: what a selector COUNTS. The
+/// packing is undone here and not in the script — the Go half says why.
+fn spec_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let sel = case_field(c, 0).unwrap_or_default();
+    let sb = sel.as_bytes().to_vec();
+    let mut toks = port::Cells::new();
+    nome::csstokens::css_tokenize(&mut toks, &sb);
+    let mut prog = port::Cells::new();
+    if nome::selectors::parse_selector(&mut prog, &sb, &mut toks) < 0 {
+        for _ in 0..4 {
+            port::cells_push(out, 0);
+        }
+        return;
+    }
+    let sp = nome::selectors::specificity(&mut prog, 0);
+    port::cells_push(out, 1);
+    port::cells_push(out, sp / 1048576);
+    port::cells_push(out, (sp / 1024) % 1024);
+    port::cells_push(out, sp % 1024);
+}
+
+/// One row of nome's OWN selector fixtures: a scoping root, a registry and a
+/// detached subtree, which WPT's corpus cannot express. The Go half documents
+/// the case layout and why the walk descends into shadow roots.
+fn scoped_row(out: &mut port::Cells, c: &mut port::Cells) {
+    let html = case_field(c, 0).unwrap_or_default();
+    let sel = case_field(c, 1).unwrap_or_default();
+    let scope_id = case_field(c, 2).unwrap_or_default();
+    let reg_spec = case_field(c, 3).unwrap_or_default();
+    let detach_id = case_field(c, 4).unwrap_or_default();
+
+    let mut nodes = port::Cells::new();
+    let mut attrs = port::Cells::new();
+    let mut text = port::Cells::new();
+    let mut slotof = port::Cells::new();
+    let root = nome::tree::build(html.as_bytes(), &mut nodes, &mut attrs,
+                                 &mut text, &mut port::Cells::new(),
+                                 &mut port::Cells::new(),
+                                 &mut port::Cells::new(),
+                                 &mut port::Cells::new());
+    nome::slots::assign(&mut slotof, &mut nodes, &mut attrs, &mut text);
+
+    // EVERY ELEMENT ONCE, SHADOW ROOTS INCLUDED, gathered before anything is
+    // asked: the walk and the matching both borrow the arenas, and gathering
+    // first is what keeps them apart. The order is the Go half's recursion.
+    let mut all: Vec<i32> = Vec::new();
+    let mut stack: Vec<i32> = vec![root];
+    while let Some(n) = stack.pop() {
+        if nome::dom::node_at(&mut nodes, n, nome::dom::nf_kind())
+            == nome::dom::nk_element() {
+            all.push(n);
+        }
+        let mut kids: Vec<i32> = Vec::new();
+        let mut ch = nome::dom::first_child(&mut nodes, n);
+        while ch >= 0 {
+            kids.push(ch);
+            ch = nome::dom::node_at(&mut nodes, ch, nome::dom::nf_next());
+        }
+        for k in kids.into_iter().rev() {
+            stack.push(k);
+        }
+        let sh = nome::dom::node_at(&mut nodes, n, nome::dom::nf_shadow());
+        if sh >= 0 {
+            stack.push(sh);
+        }
+    }
+
+    let mut ids_of: Vec<(i32, String)> = Vec::new();
+    for n in all.iter() {
+        let mut id = String::new();
+        let mut a = nome::dom::node_at(&mut nodes, *n, nome::dom::nf_attrs());
+        while a >= 0 {
+            let na = nome::dom::attr_at(&mut attrs, a, nome::dom::af_name());
+            let ns = nome::dom::attr_at(&mut attrs, a, nome::dom::af_name_span());
+            let mut nm = String::new();
+            for i in na..na + ns {
+                if let Some(ch) = char::from_u32(port::cells_at(&mut text, i) as u32) {
+                    nm.push(ch);
+                }
+            }
+            if nm == "id" {
+                let va = nome::dom::attr_at(&mut attrs, a, nome::dom::af_value());
+                let vs = nome::dom::attr_at(&mut attrs, a, nome::dom::af_value_span());
+                for i in va..va + vs {
+                    if let Some(ch) = char::from_u32(port::cells_at(&mut text, i) as u32) {
+                        id.push(ch);
+                    }
+                }
+                break;
+            }
+            a = nome::dom::attr_at(&mut attrs, a, nome::dom::af_next());
+        }
+        ids_of.push((*n, id));
+    }
+    let by_id = |want: &str| -> i32 {
+        for (n, id) in ids_of.iter() {
+            if id == want {
+                return *n;
+            }
+        }
+        -1
+    };
+
+    let mut reg = port::Cells::new();
+    for line in reg_spec.split('\n') {
+        if line.is_empty() {
+            continue;
+        }
+        let (name, token) = match line.find('\t') {
+            Some(i) => (&line[..i], &line[i + 1..]),
+            None => (line, ""),
+        };
+        let nb = name.as_bytes();
+        let mut tb = nb.to_vec();
+        let (mut tat, mut tlen) = (0, -1);
+        if !token.is_empty() {
+            tat = nb.len() as i32;
+            tlen = token.len() as i32;
+            tb.extend_from_slice(token.as_bytes());
+        }
+        nome::registry::register(&mut reg, &mut text, &tb, 0,
+                                 nb.len() as i32, tat, tlen);
+    }
+    if !detach_id.is_empty() {
+        let n = by_id(&detach_id);
+        if n >= 0 {
+            nome::dom::detach(&mut nodes, n);
+        }
+    }
+
+    let sb = sel.as_bytes().to_vec();
+    let mut toks = port::Cells::new();
+    nome::csstokens::css_tokenize(&mut toks, &sb);
+    let mut prog = port::Cells::new();
+    if nome::selectors::parse_selector(&mut prog, &sb, &mut toks) < 0 {
+        port::cells_push(out, 0);
+        port::cells_push(out, 0);
+        return;
+    }
+    let mut scope = -1;
+    if !scope_id.is_empty() {
+        let host = by_id(&scope_id);
+        if host >= 0 {
+            scope = nome::dom::node_at(&mut nodes, host, nome::dom::nf_shadow());
+        }
+    }
+    let mut doc_el = -1;
+    let mut k = nome::dom::first_child(&mut nodes, root);
+    while k >= 0 {
+        if nome::dom::node_at(&mut nodes, k, nome::dom::nf_kind())
+            == nome::dom::nk_element() {
+            doc_el = k;
+        }
+        k = nome::dom::node_at(&mut nodes, k, nome::dom::nf_next());
+    }
+    let mut bounds = port::Cells::new();
+    let mut ids: Vec<String> = Vec::new();
+    for (n, id) in ids_of.iter() {
+        let m = nome::selectors::matches(&mut nodes, &mut attrs, &mut text,
+                                         &sb, &mut toks, &mut prog,
+                                         &mut bounds, *n, doc_el, &mut slotof,
+                                         &mut reg, scope);
+        if m == 1 && !id.is_empty() {
+            ids.push(id.clone());
         }
     }
     port::cells_push(out, 1);
