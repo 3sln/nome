@@ -20,6 +20,7 @@ import (
 	"nome/imageset"
 	"nome/jpeg"
 	"nome/layers"
+	"nome/logical"
 	"nome/media"
 	"nome/metrics"
 	"nome/pngread"
@@ -2198,6 +2199,39 @@ func (d *Document) declaredProperties() []int32 {
 			}
 			seen[p] = true
 			out = append(out, p)
+		}
+	}
+	// AND EVERY PHYSICAL PROPERTY A DECLARED LOGICAL ONE CAN BECOME.
+	//
+	// `cc-fold-logical` rewrites a logical candidate onto its PHYSICAL row
+	// before any winner is asked for, so `#c { margin-block-start: 5px }`
+	// produces a candidate for `margin-top` -- and this list is what the
+	// walk asks for. A sheet that declares only the logical name therefore
+	// declared `margin-top` nowhere, the walk never asked, and
+	// `Value(el, "margin-top")` answered the initial value.
+	//
+	// D577 ONE STEP ALONG, and hidden for the same reason: every case
+	// anyone had written also declared the physical name somewhere, because
+	// `margin: 1px 2px` expands to all four. `bb driverdocs computed` found
+	// it on the one case that does not. D598.
+	//
+	// ALL TEN COMBINATIONS AND NOT THE ELEMENT'S OWN, because this list is
+	// built once for the whole document and the mode and direction are per
+	// ELEMENT. Ten lookups per logical property, into a set.
+	for _, p := range append([]int32{}, out...) {
+		lg := logical.LgOfRow(p)
+		if lg < 0 {
+			continue
+		}
+		for mode := int32(0); mode < 5; mode++ {
+			for dir := int32(0); dir < 2; dir++ {
+				q := logical.LgPhysicalRow(lg, mode, dir)
+				if q < 0 || seen[q] {
+					continue
+				}
+				seen[q] = true
+				out = append(out, q)
+			}
 		}
 	}
 	return out

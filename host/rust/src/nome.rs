@@ -30,6 +30,7 @@ use crate::nome::imageset;
 use crate::nome::expand;
 use crate::nome::jpeg;
 use crate::nome::layers;
+use crate::nome::logical;
 use crate::nome::media;
 use crate::nome::metrics;
 use crate::nome::pngread;
@@ -1557,6 +1558,23 @@ fn declared_properties(d: &mut Document) -> Vec<i32> {
                 continue;
             }
             seen.push(p);
+        }
+    }
+    // AND EVERY PHYSICAL PROPERTY A DECLARED LOGICAL ONE CAN BECOME — the Go
+    // half's comment is the argument. D598.
+    for i in 0..seen.len() {
+        let lg = logical::lg_of_row(seen[i]);
+        if lg < 0 {
+            continue;
+        }
+        for mode in 0..5 {
+            for dir in 0..2 {
+                let q = logical::lg_physical_row(lg, mode, dir);
+                if q < 0 || seen.contains(&q) {
+                    continue;
+                }
+                seen.push(q);
+            }
         }
     }
     seen

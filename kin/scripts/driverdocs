@@ -1,9 +1,19 @@
 #!/usr/bin/env bb
-;; Can ONE driver binary, driven by THIS script, answer `bb cascade`'s corpus?
+;; Can ONE driver binary, driven by THIS script, answer a DOCUMENT corpus?
 ;;
-;;     kin/scripts/drivercascade                 build, then run every case
-;;     kin/scripts/drivercascade <dir>           use the binaries already in <dir>
-;;     kin/scripts/drivercascade <dir> go        the Go arm alone (the fast loop)
+;;     kin/scripts/driverdocs <kind>              build, then run every case
+;;     kin/scripts/driverdocs <kind> <dir>        use the binaries in <dir>
+;;     kin/scripts/driverdocs <kind> <dir> go     the Go arm alone (fast loop)
+;;
+;; TWO KINDS, AND THEY SHARE A CORPUS SHAPE AND A REPORT -- which is the test
+;; D597 set for factoring rather than the count D581 set. `test/cascade` and
+;; `test/computed` are the SAME rows: a document, a list of sheets each with
+;; an origin and an encapsulation context, one element by `id`, and a map of
+;; property to expected answer. They differ in one thing, which is the
+;; QUESTION: `cascade` asks for the winning DECLARATION as it was written and
+;; `computed` asks for the SPECIFIED value -- the winner put through
+;; `initial`, `inherit`, `unset`, `revert` and `var()`. That is `--stage=
+;; winner` against `--stage=resolved`, and nothing else in this file changes.
 ;;
 ;; THE ASSERTIONS ARE HERE AND THE ENGINE IS THERE, which is the whole
 ;; proposal in one file. `kin/scripts/cascade.go` is 362 lines of Go that
@@ -39,8 +49,16 @@
 ;; ------------------------------------------------------------- the binaries
 
 (def argv *command-line-args*)
-(def given-dir (first argv))
-(def arms (if (= "go" (second argv)) ["go"] ["go" "rust"]))
+(def kinds
+  {"cascade"  {:corpus "test/cascade/cascade.json" :stage "winner"}
+   "computed" {:corpus "test/computed/computed.json" :stage "resolved"}})
+(def kind
+  (or (kinds (first argv))
+      (do (println "  FAIL driverdocs wants a kind --"
+                   (str/join " " (sort (keys kinds))))
+          (System/exit 2))))
+(def given-dir (second argv))
+(def arms (if (= "go" (nth argv 2 nil)) ["go"] ["go" "rust"]))
 
 ;; THE CACHED BUILD, and `driver build` with no directory is what keys it on
 ;; a stamp over `gen/`, the host layer, the two mains and the two compilers.
@@ -73,7 +91,7 @@
 ;; --------------------------------------------------------------- the corpus
 
 (def corpus
-  (json/parse-string (slurp (str repo "/test/cascade/cascade.json")) true))
+  (json/parse-string (slurp (str repo "/" (:corpus kind))) true))
 
 ;; -------------------------------------------------------- reading the answer
 ;;
@@ -95,7 +113,7 @@
 
 ;; ----------------------------------------------------------------- the run
 
-(def work (str (fs/create-temp-dir {:prefix "nome-drivercascade-cases"})))
+(def work (str (fs/create-temp-dir {:prefix "nome-driverdocs-cases"})))
 
 (defn case-files
   "One case on disk: its document, and one file per stylesheet. A sheet is a
@@ -113,7 +131,7 @@
 (defn run-one [bin cs dir sheets props]
   (let [args (concat ["--no-ua"
                       (str "--vw=" (:vw cs)) (str "--vh=" (:vh cs))
-                      "--stage=winner" (str "--on=" (:on cs))]
+                      (str "--stage=" (:stage kind)) (str "--on=" (:on cs))]
                      (map #(str "--prop=" %) props)
                      (map (fn [[o p]] (str "--sheet=" o "=" p)) sheets)
                      [(str dir "/doc.html")])
@@ -181,9 +199,16 @@
   ;;             encapsulation context; `nome::add_sheet(d, src, origin, ctx)`
   ;;             in Rust does. SPEC 8 says the two are the same shape.
   (let [cs (vec (:cases corpus))
-        classify (fn [nm]
+        ;;   notation  the corpus records a HARNESS spelling and not an
+        ;;             engine answer. `kin/scripts/computed.go` prints
+        ;;             `?unknown property` when the name is in no table, and
+        ;;             SPEC 8's `Value` answers "" -- which is the same fact
+        ;;             and not the same string. A driver that produced the
+        ;;             sentinel would be a driver that had read the harness.
+        classify (fn [nm want]
                    (let [c (first (filter #(= nm (:name %)) cs))]
                      (cond
+                       (str/starts-with? (str want) "?") "notation"
                        (some #(not= 0 (or (:ctx %) 0)) (:sheets c)) "context"
                        (str/includes? (:html c) "style=") "inline"
                        (some #(str/includes? (:css %) "@media") (:sheets c)) "medium"
@@ -191,7 +216,8 @@
         bad (for [r results
                   p (:props r)
                   :when (not= (get (:got r) p) (get (:want r) p))]
-              [(classify (:name r)) (:name r) p (get (:want r) p) (get (:got r) p)])
+              [(classify (:name r) (get (:want r) p)) (:name r) p
+               (get (:want r) p) (get (:got r) p)])
         by-class (frequencies (map first bad))]
     (when (seq bad)
       (println)

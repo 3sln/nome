@@ -441,6 +441,31 @@ fn main() {
                                          &mut out);
             }
         }
+        "resolved" => {
+            // ONE ELEMENT AND MANY PROPERTIES, RESOLVED — the Go half's
+            // comment is the argument. D598.
+            if o.on.is_empty() {
+                die("--stage=resolved wants --on=<id>");
+            }
+            let mut nodes = load_section(&mut bn, nome::bundle::sc_nodes(), 0);
+            let mut attrs = load_section(&mut bn, nome::bundle::sc_attrs(), 0);
+            let mut txt = load_section(&mut bn, nome::bundle::sc_text(), 0);
+            let el = by_id(&mut nodes, &mut attrs, &mut txt, &o.on);
+            nome::bundle::bn_begin(&mut sb, o.props.len() as i32);
+            for p in o.props.iter() {
+                // THE BYTES AND NOT A LENGTH-PREFIXED STRING — the Go half's
+                // comment is the argument. D598.
+                let mut out = port::Cells::new();
+                if el >= 0 {
+                    let v = d.value(el, p);
+                    for by in v.as_bytes() {
+                        port::cells_push(&mut out, *by as i32);
+                    }
+                }
+                nome::bundle::bn_section(&mut sb, nome::bundle::sc_answer(),
+                                         &mut out);
+            }
+        }
         "winner" => {
             if o.on.is_empty() {
                 die("--stage=winner wants --on=<id>");

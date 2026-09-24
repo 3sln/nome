@@ -21,8 +21,8 @@
              :task (shell "kin/scripts/harnesses")}
   driver {:doc "One CLI, built twice: do the two arms answer the same bytes?"
           :task (apply shell "kin/scripts/driver" *command-line-args*)}
-  drivercascade {:doc "The cascade corpus through the driver, in two languages"
-                 :task (apply shell "kin/scripts/drivercascade" *command-line-args*)}
+  driverdocs {:doc "A document corpus through the driver, in two languages"
+              :task (apply shell "kin/scripts/driverdocs" *command-line-args*)}
   driverua {:doc "The user-agent sheet corpus through the driver, in two languages"
             :task (apply shell "kin/scripts/driverua" *command-line-args*)}
   driverrows {:doc "The row corpora through the driver, in two languages"

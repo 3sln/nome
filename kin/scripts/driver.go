@@ -431,6 +431,39 @@ func main() {
 			copySection(&sb, bn, bundle.ScDecls(), i)
 			copySection(&sb, bn, bundle.ScSels(), i)
 		}
+	case "resolved":
+		// ONE ELEMENT AND MANY PROPERTIES, RESOLVED -- which is
+		// `--stage=winner`'s question one step further on. `winner` answers
+		// the winning DECLARATION as it was written, and that is what a
+		// cascade case asks; a computed case asks for the SPECIFIED value,
+		// which is the winner put through `initial`, `inherit`, `unset`,
+		// `revert` and `var()`. `Document.Value` is that walk, and the two
+		// stages differ in nothing else -- same element, same properties,
+		// same empty answer where nothing won. D598.
+		if o.on == "" {
+			die("--stage=resolved wants --on=<id>")
+		}
+		nodes := loadSection(bn, bundle.ScNodes(), 0)
+		attrs := loadSection(bn, bundle.ScAttrs(), 0)
+		txt := loadSection(bn, bundle.ScText(), 0)
+		el := byID(nodes, attrs, txt, o.on)
+		bundle.BnBegin(&sb, int32(len(o.props)))
+		for _, p := range o.props {
+			// THE BYTES AND NOT A LENGTH-PREFIXED STRING, because this
+			// stage's answer is read by the same script that reads
+			// `--stage=winner`'s and a section is already length-prefixed
+			// by `bn-section`. A second length inside it made every one of
+			// `test/computed`'s 177 assertions disagree while printing the
+			// right answer, the leading count rendering as a control
+			// character nothing showed. D598.
+			out := port.NewCells()
+			if el >= 0 {
+				for _, by := range []byte(d.Value(el, p)) {
+					port.CellsPush(out, int32(by))
+				}
+			}
+			bundle.BnSection(&sb, bundle.ScAnswer(), out)
+		}
 	case "values":
 		// EVERY ELEMENT'S TAG AND ONE PROPERTY'S VALUE, one section each, as
 		// two length-prefixed strings. `--stage=winner` answers about ONE
