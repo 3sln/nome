@@ -1,7 +1,7 @@
 ;; The layout unit's laws, as unit tests -- Stage 3 of
 ;; `docs/testing-architecture.md`, and the first gate to move.
 ;;
-;; WHAT THIS REPLACES AND WHAT IT DOES NOT. `kin/scripts/lu.go` is 143 lines
+;; WHAT THIS REPLACES AND WHAT IT DOES NOT. The Go harness was 143 lines
 ;; of Go asserting the same 55 things in one language; every row of it is a kin
 ;; function fed literal integers and checked against literal integers, which
 ;; is what makes it a LAW rather than a corpus. There is no file to extract

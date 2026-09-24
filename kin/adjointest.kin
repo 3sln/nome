@@ -83,7 +83,7 @@
 
 ;; A tree: box 0 is the parent and the rest are its children, in order. Seven
 ;; cells a box, of which only the child COUNT at index 5 is ever not zero --
-;; the same shape `kin/scripts/adjoin.go`'s `build` pushes.
+;; the same shape the Go harness's `build` pushed.
 (defn ^I32 build-tree [^:mut ^Cells boxes ^:mut ^Cells kids ^I32 n]
   (let [^:mut ^I32 i 1]
     (while (< i n)

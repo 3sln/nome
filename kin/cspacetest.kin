@@ -11,7 +11,8 @@
 ;;     in a vertical mode uses `ltr` whatever `direction` said, so a space has
 ;;     to answer the used value and hold the computed one.
 ;;
-;; THE FIVE MODES ARE WRITTEN OUT AND NOT LOOPED. `kin/scripts/cspace.go` loops
+;; THE FIVE MODES ARE WRITTEN OUT AND NOT LOOPED. The Go harness this
+;; replaced looped
 ;; a table of them; a table is a thing kin cannot allocate and a loop would
 ;; cost a dispatch function to read one. Five named constants written five
 ;; times is shorter than both, and a failing row names its mode without an

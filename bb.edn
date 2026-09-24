@@ -52,12 +52,6 @@
            :task (apply shell "kin/scripts/boxtree" (concat *command-line-args* ["" ""]))}
   ua {:doc "Does HTML's user-agent sheet reach the cascade, and how much of it parses?"
       :task (apply shell "kin/scripts/ua" (concat *command-line-args* ["" ""]))}
-  lu {:doc "Does the layout unit's arithmetic hold, and saturate where SPEC 7 says?"
-      :task (apply shell "kin/scripts/lu" (concat *command-line-args* ["" ""]))}
-  geom {:doc "Does a logical size and offset convert to a physical one? (Writing Modes 4 6)"
-        :task (apply shell "kin/scripts/geom" (concat *command-line-args* ["" ""]))}
-  cspace {:doc "Does the constraint space hold what a layout algorithm reads?"
-          :task (apply shell "kin/scripts/cspace" (concat *command-line-args* ["" ""]))}
 
   fragment {:doc "Is a fragment the immutable output SPEC 7 says it is?"
             :task (apply shell "kin/scripts/fragment" (concat *command-line-args* ["" ""]))}
@@ -65,12 +59,8 @@
   ortho {:doc "Does an orthogonal flow use each writing mode for its own phase?"
          :task (apply shell "kin/scripts/ortho" (concat *command-line-args* ["" ""]))}
 
-  strut {:doc "Does the margin strut collapse margins the way CSS 2.1 8.3.1 says?"
-         :task (apply shell "kin/scripts/strut" (concat *command-line-args* ["" ""]))}
 
 
-  adjoin {:doc "Which margins are adjoining, per CSS 2.1 8.3.1?"
-          :task (apply shell "kin/scripts/adjoin" (concat *command-line-args* ["" ""]))}
 
   sizing {:doc "Does nome resolve an inline size the way CSS 2.1 10.3.3 says?"
           :task (apply shell "kin/scripts/sizing" (concat *command-line-args* ["" ""]))}
@@ -299,8 +289,6 @@
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
           :task (apply shell "kin/scripts/engine" (concat *command-line-args* ["" ""]))}
-  bundle {:doc "Does a Document survive being written down and read back?"
-          :task (apply shell "kin/scripts/bundle" (concat *command-line-args* ["" ""]))}
   fontmatch {:doc "Does nome choose the face CSS Fonts 4 5.2 says?"
              :task (apply shell "kin/scripts/fontmatch" (concat *command-line-args* ["" ""]))}
   tableends {:doc "Does every generated Unicode table reach both its ends?"

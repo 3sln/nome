@@ -247,7 +247,7 @@
                        {:tag nl/Sink :arity 0})
     ;; AND THE WAY BACK. A bundle is written as text and READ as an arena, so
     ;; a law that round trips one needs the seam the harness used to own --
-    ;; `kin/scripts/bundle.go` split the sink's text and parsed each field,
+    ;; a Go harness split the sink's text and parsed each field,
     ;; once, in Go. THREE HOSTS DOING IT IS THE POINT rather than the cost: a
     ;; law that round trips a bundle now asks all three whether they agree
     ;; about what an integer looks like written down, which is a question

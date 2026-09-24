@@ -8,7 +8,7 @@
 ;; READER has to get right, and they are sentences about `nome.bundle` rather
 ;; than facts about any document.
 ;;
-;; THEY RAN ON ONE ARM UNTIL NOW, in `kin/scripts/bundle.go`, and the reason
+;; THEY RAN ON ONE ARM UNTIL NOW, in a Go harness, and the reason
 ;; was one missing capability: `bn-begin` and `bn-section` write through a
 ;; `Sink`, and `nome.test` had no way to make one. `new-sink` and
 ;; `sink-cells` are that way, and `sink-cells` is the more interesting half
