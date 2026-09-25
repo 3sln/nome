@@ -26,8 +26,14 @@
 ;; to 199 and every one settles in one or two rounds. So the cap is a safety
 ;; net for a shape this spike does not contain, and whether the real engine
 ;; can oscillate -- footnotes and running headers are the suspects, since a
-;; growing header REMOVES a line rather than adding one -- is an open
-;; question, not a settled one. See ROADMAP.
+;; growing header REMOVES a line rather than adding one -- was an open
+;; question. ONE OF THE TWO SUSPECTS IS NOW RULED OUT: `nome.footnote` (P6.3)
+;; places footnotes by a forward scan and not by iterating, because both sides
+;; of the feedback are monotone in the number of units the page takes -- one
+;; more line is more body height, and the calls it carries are more footnote
+;; area or the same, never less. So the footnote area cannot take away the line
+;; that called it and then give it back; the running header, which removes a
+;; line as it grows, is still the suspect. See D674 and ROADMAP.
 (ns nome.fixpoint
   (:require [nome.lang :refer [I32]]
             [nome.port :refer [limit-of limit-breach]]

@@ -1,0 +1,379 @@
+;; P6.3: footnotes -- the area, the numbers, and how much of a page is left.
+;;
+;; css-gcpm-3 §2, vendored at `test/running/css-gcpm-3.html`. `float:
+;; footnote` moves an element to the bottom of the page and leaves a
+;; `::footnote-call` where it was; the moved element, with a
+;; `::footnote-marker` in front of it, is the footnote body, and the bodies of
+;; one page go in that page's footnote area.
+;;
+;; THE SECTION SAYS OUTRIGHT THAT THE ALGORITHM IS MISSING. §2.8 ends with the
+;; issue `We need an algorithm for laying out footnotes`, and §2.4 asks `How
+;; would one describe this in the grammar of CSS3-Page?`. So what is written
+;; here is a decision and not a reading -- but it is a decision with one
+;; property that makes it worth trusting, and that property is the whole point
+;; of this module.
+;;
+;; THE FEEDBACK CANNOT OSCILLATE, BECAUSE BOTH SIDES ARE MONOTONE. A footnote
+;; area takes height from the page, which takes lines away from the body, which
+;; may take away the very line the footnote was called from, which shrinks the
+;; area again -- the loop SPEC §2.2 warns about, and `nome.fixpoint`'s own
+;; header names footnotes as the suspect. But take the page one line at a time
+;; and both quantities only ever grow: one more line is more body height, and
+;; the calls it carries are more area, never less. So `body(k) + area(k)` is
+;; strictly increasing in `k`, there is exactly one largest `k` that fits, and
+;; A FORWARD SCAN FINDS IT. No iteration, no cap, no tie-break, and nothing to
+;; document about non-convergence, because there is no loop.
+;;
+;; THAT IS ALSO WHY THE POLICY IS A SEPARATE QUESTION. §2.8's `footnote-policy`
+;; does not change what fits -- it changes what happens when a body does NOT
+;; fit: `auto` leaves the body for a later page, `line` forces a break at the
+;; start of the line holding the call, and `block` forces one before the whole
+;; paragraph. The first is the scan's own answer; the other two are a break
+;; position, and a break position has to answer to orphans and widows, which
+;; §2.8 says in as many words: `the user agent must honor widow and orphan
+;; settings when doing this, and so may need to insert the page break on an
+;; earlier line`.
+;;
+;; A FOOTNOTE'S NUMBER IS ITS PLACE IN THE DOCUMENT AND NOT ITS PLACE ON THE
+;; PAGE, which §2.5.2 says because the two differ: `a footnote element may
+;; sometimes be placed on the page after the footnote call, but the same
+;; counter value must be used for both`. So the number is a function of the
+;; document index, and deferring a body must not renumber it.
+;;
+;; AND AN EMPTY AREA IS NOT AN AREA. §2.1: `the separator (and the entire
+;; footnote area) cannot be rendered on a page with no footnotes`. A page with
+;; no footnotes has its whole page area, not its page area less a rule.
+(ns nome.footnote
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.lu :refer [lu-add lu-sub lu-div lu-none]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; --------------------------------------------------------- the two values
+
+(defn ^:pub ^I32 fn-display-block [] (return 0))
+(defn ^:pub ^I32 fn-display-inline [] (return 1))
+(defn ^:pub ^I32 fn-display-compact [] (return 2))
+
+(defn ^:pub ^I32 fn-policy-auto [] (return 0))
+(defn ^:pub ^I32 fn-policy-line [] (return 1))
+(defn ^:pub ^I32 fn-policy-block [] (return 2))
+
+(defn ^:pub ^I32 fn-inlines [^I32 display ^I32 together]
+  (comment "Whether a footnote body is laid out as an inline: §2.3's `block`")
+  (comment "and `inline` say so, and `compact` asks the user agent -- `if two")
+  (comment "or more footnotes could fit on the same line in the footnote")
+  (comment "area, they should be placed inline`. So `compact` is a QUESTION")
+  (comment "ABOUT THE OTHER FOOTNOTES and not about this one, and `together`")
+  (comment "is its answer: 1 when a caller has measured two bodies onto one")
+  (comment "line.")
+  (if (== display (fn-display-inline))
+    (return 1))
+  (if (== display (fn-display-compact))
+    (return together))
+  (return 0))
+
+;; ------------------------------------------------------------ the number
+
+(defn ^:pub ^I32 fn-number [^I32 index ^I32 base]
+  (comment "§2.5: `the footnote counter is a predefined counter associated")
+  (comment "with the footnote element ... it should be incremented for each")
+  (comment "footnote`, and §2.5.2: the value `should depend on the position")
+  (comment "of the footnote element in the DOCUMENT TREE, not where it is")
+  (comment "eventually placed`.")
+  (comment "")
+  (comment "SO IT IS AN INDEX AND NOT A COUNT OF WHAT HAS BEEN PLACED, which")
+  (comment "is the one thing that could go wrong here: a body deferred to the")
+  (comment "next page keeps the number its call already showed. `base` is")
+  (comment "what a `counter-reset: footnote` in the page context left behind")
+  (comment "-- §2.5.2's `the footnote counter may be reset on each page` --")
+  (comment "and is the document index of the first footnote counted.")
+  (if (< index base)
+    (return 0))
+  (return (+ (- index base) 1)))
+
+;; -------------------------------------------------------------- the area
+
+(defn ^:pub ^I32 fn-default-max-height [^I32 page]
+  (comment "§2.4.2: `since it is undesirable for a page to consist only of")
+  (comment "footnotes, user agents may set a default max-height value on the")
+  (comment "footnote area`. MAY, so this is nome's number and not the")
+  (comment "specification's.")
+  (comment "")
+  (comment "HALF THE PAGE AREA, because that is where the two swap places. A")
+  (comment "page whose footnotes take more than half of it is a page whose")
+  (comment "footnotes are the content, and any other fraction is a number")
+  (comment "somebody would have to tune. The limit is a DEFAULT and not a")
+  (comment "rule: a stylesheet that wants two thirds says so.")
+  (return (lu-div page 2)))
+
+(defn ^:pub ^I32 fn-used-max-height [^I32 specified ^I32 page ^I32 body]
+  (comment "§2.4.2: `the max-height property on the footnote area limits the")
+  (comment "size of this area, UNLESS the page contains only footnotes (as")
+  (comment "may happen on the last page of a document)`. So a page with no")
+  (comment "body content has no limit -- otherwise the last page of a")
+  (comment "document could not be finished at all -- and `lu-none` is what")
+  (comment "unlimited is spelled, the same absence the rest of the engine")
+  (comment "uses.")
+  (if (== body 0)
+    (return (lu-none)))
+  (if (!= specified (lu-none))
+    (return specified))
+  (return (fn-default-max-height page)))
+
+(defn ^:pub ^I32 fn-area-height [^I32 rule ^I32 bodies ^I32 count]
+  (comment "The area's height: the separator plus the bodies in it. NOTHING")
+  (comment "AT ALL when there are none, which is §2.1 -- `the separator (and")
+  (comment "the entire footnote area) cannot be rendered on a page with no")
+  (comment "footnotes` -- and is the reason this is a function rather than an")
+  (comment "addition at a call site.")
+  (if (<= count 0)
+    (return 0))
+  (return (lu-add rule bodies)))
+
+(defn ^:pub ^I32 fn-fits-area [^I32 rule ^I32 bodies ^I32 count ^I32 limit]
+  (comment "Whether that area is within the limit. An unlimited area fits")
+  (comment "whatever it holds.")
+  (if (== limit (lu-none))
+    (return 1))
+  (if (<= (fn-area-height rule bodies count) limit)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 fn-place [^Cells notes ^I32 from ^I32 want ^I32 rule
+                           ^I32 limit]
+  (comment "How many of the `want` bodies starting at `from` go in the area,")
+  (comment "which is as many as the limit allows and the rest deferred --")
+  (comment "§2.8's `auto`: `the user agent ... may place the footnote body on")
+  (comment "a later page than the footnote reference`.")
+  (comment "")
+  (comment "A BODY TALLER THAN THE WHOLE LIMIT STILL GOES ON THIS PAGE, and")
+  (comment "that is deliberate: deferring it would defer it again on the next")
+  (comment "page and every page after, because the limit does not grow. §2.8")
+  (comment "says a body `must never be placed on a page before the footnote")
+  (comment "reference` and says nothing that requires it to fit, so the")
+  (comment "FIRST body of an area is unconditional and the ones after it")
+  (comment "answer to the limit.")
+  (let [^:mut ^I32 taken 0
+        ^:mut ^I32 high 0
+        ^:mut ^I32 i 0]
+    (while (< i want)
+      (do (let [^I32 at (+ from i)]
+            (if (< at (cells-len notes))
+              (let [^I32 next-high (lu-add high (cells-at notes at))]
+                (if (== taken 0)
+                  (do (set high next-high)
+                      (set taken 1))
+                  (if (== (fn-fits-area rule next-high (+ taken 1) limit) 1)
+                    (do (set high next-high)
+                        (set taken (+ taken 1)))
+                    (set i want))))))
+          (set i (+ i 1))))
+    (return taken)))
+
+(defn ^:pub ^I32 fn-placed-height [^Cells notes ^I32 from ^I32 count]
+  (comment "The height those bodies add up to, which a caller needs and")
+  (comment "cannot get from the count.")
+  (let [^:mut ^I32 high 0
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 at (+ from i)]
+            (if (< at (cells-len notes))
+              (set high (lu-add high (cells-at notes at)))))
+          (set i (+ i 1))))
+    (return high)))
+
+;; ------------------------------------------------------------- the scan
+;;
+;; A page is a run of UNITS -- lines, or blocks, or whatever the caller
+;; fragments at -- two cells each: how tall it is, and how many footnote calls
+;; begin in it. The notes are a second run, one cell each, in document order,
+;; starting at the first body not already placed on an earlier page.
+
+(defn ^:pub ^I32 fn-units [^Cells units]
+  (return (quot (cells-len units) 2)))
+
+(defn ^:pub ^I32 fn-unit-height [^Cells units ^I32 i]
+  (return (cells-at units (* i 2))))
+
+(defn ^:pub ^I32 fn-unit-calls [^Cells units ^I32 i]
+  (return (cells-at units (+ (* i 2) 1))))
+
+(defn ^:pub ^I32 fn-calls-through [^Cells units ^I32 k]
+  (comment "How many footnote calls the first `k` units carry between them,")
+  (comment "which is how many bodies this page is asked for.")
+  (let [^:mut ^I32 total 0
+        ^:mut ^I32 i 0]
+    (while (< i k)
+      (do (set total (+ total (fn-unit-calls units i)))
+          (set i (+ i 1))))
+    (return total)))
+
+(defn ^:pub ^I32 fn-height-through [^Cells units ^I32 k]
+  (let [^:mut ^I32 high 0
+        ^:mut ^I32 i 0]
+    (while (< i k)
+      (do (set high (lu-add high (fn-unit-height units i)))
+          (set i (+ i 1))))
+    (return high)))
+
+(defn ^:pub ^I32 fn-used [^Cells units ^Cells notes ^I32 from ^I32 k
+                          ^I32 rule ^I32 page ^I32 specified]
+  (comment "What the first `k` units cost: their own height plus the footnote")
+  (comment "area their calls demand. THE LIMIT IS COMPUTED FROM THE BODY")
+  (comment "HEIGHT AT THIS `k`, because §2.4.2's exception is about a page")
+  (comment "that `contains only footnotes` -- and whether it does is exactly")
+  (comment "the question `is the body height nought`.")
+  (let [^I32 body (fn-height-through units k)
+        ^I32 want (fn-calls-through units k)
+        ^I32 limit (fn-used-max-height specified page body)]
+    (let [^I32 count (fn-place notes from want rule limit)]
+      (return (lu-add body (fn-area-height rule
+                                           (fn-placed-height notes from count)
+                                           count))))))
+
+(defn ^:pub ^I32 fn-fits [^Cells units ^Cells notes ^I32 from ^I32 k
+                          ^I32 rule ^I32 page ^I32 specified]
+  (if (<= (fn-used units notes from k rule page specified) page)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 fn-take [^Cells units ^Cells notes ^I32 from ^I32 rule
+                          ^I32 page ^I32 specified]
+  (comment "How many units this page takes: the largest `k` whose cost fits.")
+  (comment "")
+  (comment "A FORWARD SCAN IS ENOUGH AND THAT IS THE MODULE'S ONE CLAIM.")
+  (comment "`fn-used` is strictly increasing in `k` -- one more unit is more")
+  (comment "body height, and the calls it carries are more area or the same,")
+  (comment "never less -- so the `k`s that fit are a prefix and the first one")
+  (comment "that does not is the answer. No iteration to a fixed point, no")
+  (comment "cap, and no oscillation to document.")
+  (comment "")
+  (comment "AT LEAST ONE UNIT, ALWAYS. A page that can hold nothing is a")
+  (comment "document that cannot be paginated, and a first unit taller than")
+  (comment "the page with a footnote on it is a real document rather than a")
+  (comment "malformed one.")
+  (let [^I32 total (fn-units units)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (do (if (>= k total)
+            (set more 0)
+            (if (== (fn-fits units notes from (+ k 1) rule page specified) 0)
+              (set more 0)
+              (set k (+ k 1))))))
+    (if (== k 0)
+      (if (> total 0)
+        (return 1)))
+    (return k)))
+
+;; ----------------------------------------------------------- the policy
+
+(defn ^:pub ^I32 fn-break-at [^I32 policy ^I32 fits ^I32 line ^I32 lines
+                              ^I32 orphans ^I32 widows]
+  (comment "§2.8's forced break, as the line of the paragraph it goes BEFORE,")
+  (comment "or -1 for none. `line` is the line the footnote call is on,")
+  (comment "counted from the paragraph's first; `lines` is how many lines the")
+  (comment "paragraph has.")
+  (comment "")
+  (comment "A BODY THAT FITS FORCES NOTHING, whatever the policy: §2.8's")
+  (comment "sentence is `if a given footnote body cannot be placed on the")
+  (comment "current page due to lack of space`.")
+  (comment "")
+  (comment "`auto` NEVER BREAKS, because its whole content is the permission")
+  (comment "to defer: `the user agent chooses how to render footnotes, and")
+  (comment "may place the footnote body on a later page than the footnote")
+  (comment "reference`.")
+  (comment "")
+  (comment "`line` BREAKS AT THE CALL'S LINE, MOVED EARLIER WHERE IT MUST BE.")
+  (comment "`The user agent introduces a forced page break at the start of")
+  (comment "the line containing the footnote reference, so that both the")
+  (comment "reference and the footnote body fall on the next page` -- and")
+  (comment "then: `the user agent must honor widow and orphan settings when")
+  (comment "doing this, and so may need to insert the page break on an")
+  (comment "earlier line`. A break before line `k` leaves `k` lines on this")
+  (comment "page and `lines - k` on the next, so orphans is `k >= orphans`")
+  (comment "and widows is `lines - k >= widows`. Widows can only move the")
+  (comment "break EARLIER, which is the direction §2.8 allows; orphans is a")
+  (comment "floor, and a floor above the call's line leaves no legal line at")
+  (comment "all -- so the whole paragraph moves, which is `block`'s answer,")
+  (comment "reached by `line`'s own arithmetic rather than by a special case.")
+  (if (== fits 1)
+    (return -1))
+  (if (== policy (fn-policy-auto))
+    (return -1))
+  (if (== policy (fn-policy-block))
+    (return 0))
+  (let [^:mut ^I32 at line]
+    (if (> at (- lines widows))
+      (set at (- lines widows)))
+    (if (< at orphans)
+      (return 0))
+    (if (< at 0)
+      (return 0))
+    (return at)))
+
+(defn ^:pub ^I32 fn-breaks-paragraph [^I32 policy ^I32 fits ^I32 line
+                                      ^I32 lines ^I32 orphans ^I32 widows]
+  (comment "Whether the break takes the whole paragraph with it, which a")
+  (comment "caller needs to know because a break before line nought is a")
+  (comment "break between blocks and not inside one.")
+  (if (== (fn-break-at policy fits line lines orphans widows) 0)
+    (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells units ^:mut ^Cells notes]
+  (comment "Through the identity gate: the two value sets, the numbers over a")
+  (comment "reset base, the area's rules, and the scan over a page of forty")
+  (comment "units with a call in every third one.")
+  (let [^:mut ^I32 acc 7717]
+    (let [^:mut ^I32 d 0]
+      (while (< d 3)
+        (do (set acc (+ (* acc 31) (fn-inlines d 0)))
+            (set acc (+ (* acc 31) (fn-inlines d 1)))
+            (set d (+ d 1)))))
+    (let [^:mut ^I32 i 0]
+      (while (< i 12)
+        (do (set acc (+ (* acc 31) (fn-number i 0)))
+            (set acc (+ (* acc 31) (fn-number i 5)))
+            (set i (+ i 1)))))
+    (cells-drop units 0)
+    (cells-drop notes 0)
+    (let [^:mut ^I32 u 0]
+      (while (< u 40)
+        (do (cells-push units (+ 640 (* u 64)))
+            (if (== (- u (* 3 (quot u 3))) 0)
+              (cells-push units 1)
+              (cells-push units 0))
+            (set u (+ u 1)))))
+    (let [^:mut ^I32 b 0]
+      (while (< b 14)
+        (do (cells-push notes (+ 1280 (* b 320)))
+            (set b (+ b 1)))))
+    (let [^:mut ^I32 page 30720]
+      (while (< page 51200)
+        (do (set acc (+ (* acc 31) (fn-take units notes 0 512 page (lu-none))))
+            (set acc (+ (* acc 31) (fn-take units notes 3 512 page 4096)))
+            (set acc (+ (* acc 31)
+                        (fn-used units notes 0 12 512 page (lu-none))))
+            (set acc (+ (* acc 31)
+                        (fn-fits units notes 0 30 512 page (lu-none))))
+            (set acc (+ (* acc 31) (fn-used-max-height (lu-none) page 0)))
+            (set acc (+ (* acc 31) (fn-used-max-height (lu-none) page 640)))
+            (set page (+ page 2560)))))
+    (let [^:mut ^I32 policy 0]
+      (while (< policy 3)
+        (do (let [^:mut ^I32 line 0]
+              (while (< line 8)
+                (do (set acc (+ (* acc 31)
+                                (+ (fn-break-at policy 0 line 8 2 2) 2)))
+                    (set acc (+ (* acc 31)
+                                (+ (fn-break-at policy 1 line 8 2 2) 2)))
+                    (set acc (+ (* acc 31)
+                                (+ (fn-break-at policy 0 line 5 3 3) 2)))
+                    (set line (+ line 1)))))
+            (set policy (+ policy 1)))))
+    (return acc)))
