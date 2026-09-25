@@ -46,7 +46,13 @@
 
 ;; A candidate is NINE CELLS:
 ;;
-;;   0  the offset in the fragmentainer where the break would fall
+;;   0  WHERE the break would fall -- a position in the caller's own
+;;      coordinate, compared with `limit` and never interpreted. The natural
+;;      one is the offset in the fragmentainer, which is what the name says;
+;;      a caller that collects candidates per CHILD may use the child index
+;;      instead, and `nome.blocklayout` does (D688). Nothing here reads it
+;;      except to compare it, so the only requirement is that it increases
+;;      along the flow.
 ;;   1  its class, A, B or C
 ;;   2  for class A the earlier sibling's `break-after`; for class B the
 ;;      number of lines between the break and the start of the block

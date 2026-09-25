@@ -38,12 +38,13 @@
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer]]
             [nome.display :refer [ot-inline]]
-            [nome.blocklayout :refer [bl-layout]]
+            [nome.blocklayout :refer [bl-layout bl-break-at bl-before]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
                                    ff-box ff-block-size ff-count
                                    fr-complete fr-is-complete fr-resume-at]]
             [nome.limits :refer [lk-pages]]
             [nome.lu :refer [lu-none]]
+            [nome.breaks :refer [bk-type-page bk-forces]]
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
                                         fg-block-count fg-block-height
                                         fg-start fg-blocks]]
@@ -83,10 +84,15 @@
               (do (cells-push blocks (fr-at frags f (ff-block-size)))
                   (let [^I32 box (fr-at frags f (ff-box))
                         ^:mut ^I32 forced 0]
-                    (if (>= box 0)
-                      (if (< box (cells-len brk))
-                        (if (== (cells-at brk box) 1)
-                          (set forced 1))))
+                    ;; THE SAME THREE-CELL ARENA LAYOUT READS, asked the same
+                    ;; way: `break-before` through `bk-forces`, which is what
+                    ;; makes `break-before: left` a page break here and not
+                    ;; only `break-before: page`. D688 widened it from one
+                    ;; cell to three.
+                    (if (== (bk-forces (bl-break-at brk box (bl-before))
+                                       (bk-type-page))
+                            1)
+                      (set forced 1))
                     (cells-push blocks forced))
                   (cells-push rows f))))
           (set k (+ k 1))))
@@ -252,7 +258,7 @@
                          ^:mut ^Cells struts ^:mut ^Cells blocks
                          ^:mut ^Cells rows ^:mut ^Cells fill
                          ^:mut ^Cells pages ^:mut ^Cells state
-                         ^:mut ^Cells kidbuf
+                         ^:mut ^Cells kidbuf ^:mut ^Cells cands
                          ^Cells boxes ^Cells kids
                          ^Cells facts ^Cells model ^Cells flts ^Cells brk
                          ^I32 rootbox ^I32 avail ^I32 first-room
@@ -291,8 +297,9 @@
   (comment "instead is P3.14's leaf, and the loop it needs is the one thing")
   (comment "between this and a document that breaks.")
   (let [^I32 rootfrag (bl-layout frags links results struts kidbuf boxes
-                                 kids facts model flts brk rootbox avail
-                                 (lu-none) (fr-complete) mode dir)]
+                                 kids facts cands model flts brk rootbox avail
+                                 (lu-none) (fr-complete) -1 (bk-type-page)
+                                 mode dir)]
     (rd-blocks frags links rootfrag brk blocks rows)
     (fg-fill blocks first-room next-room fill)
     (rd-pages frags links fill rows rootfrag pages)
@@ -404,7 +411,7 @@
 (defn ^:pub ^I32 rd-page-frags [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
                                 ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
-                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^:mut ^Cells cands ^Cells boxes ^Cells kids ^Cells facts
                                 ^Cells model ^Cells flts ^Cells brk
                                 ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
                                 ^I32 dir]
@@ -422,8 +429,9 @@
         ^:mut ^I32 going 1]
     (while (== going 1)
       (do (let [^I32 frag (bl-layout frags links results struts kidbuf boxes
-                                     kids facts model flts brk rootbox avail
-                                     room token mode dir)]
+                                     kids facts cands model flts brk rootbox
+                                     avail room token -1 (bk-type-page) mode
+                                     dir)]
             (cells-push pagefrags frag)
             (if (> (cells-len pagefrags) most)
               (limit-breach (lk-pages) (cells-len pagefrags)))
@@ -454,6 +462,7 @@
 (defn ^:pub ^I32 rd-break [^:mut ^Cells frags ^:mut ^Cells links
                            ^:mut ^Cells results ^:mut ^Cells struts
                            ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                           ^:mut ^Cells cands
                            ^:mut ^Cells pages ^:mut ^Cells state
                            ^Cells boxes ^Cells kids ^Cells facts
                            ^Cells model ^Cells flts ^Cells brk ^I32 rootbox
@@ -461,8 +470,8 @@
   (comment "A round paginated by the token rather than by the fill: the page")
   (comment "loop, the page of every fragment, and §2.2.1's state vector.")
   (comment "Answers the box count, as `rd-run` does.")
-  (rd-page-frags frags links results struts kidbuf pagefrags boxes kids facts
-                 model flts brk rootbox avail room mode dir)
+  (rd-page-frags frags links results struts kidbuf pagefrags cands boxes kids
+                 facts model flts brk rootbox avail room mode dir)
   (rd-token-pages frags links pagefrags pages)
   (return (fr-box-state frags pages (bx-count boxes) state)))
 

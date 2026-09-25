@@ -28,12 +28,8 @@ public static class Round {
                 nome.Port.CellsPush(blocks, Fragment.FrAt(frags, f, Fragment.FfBlockSize()));
                 int box = Fragment.FrAt(frags, f, Fragment.FfBox());
                 int forced = 0;
-                if (box >= 0) {
-                    if (box < nome.Port.CellsLen(brk)) {
-                        if (nome.Port.CellsAt(brk, box) == 1) {
-                            forced = 1;
-                        }
-                    }
+                if (Breaks.BkForces(Blocklayout.BlBreakAt(brk, box, Blocklayout.BlBefore()), Breaks.BkTypePage()) == 1) {
+                    forced = 1;
                 }
                 nome.Port.CellsPush(blocks, forced);
                 nome.Port.CellsPush(rows, f);
@@ -173,7 +169,7 @@ public static class Round {
         // the cascade's, and the cascade is the host's.
         return Boxtree.BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
     }
-    public static int RdRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells blocks, nome.Port.Cells rows, nome.Port.Cells fill, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, int rootbox, int avail, int firstRoom, int nextRoom, int mode, int dir) {
+    public static int RdRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells blocks, nome.Port.Cells rows, nome.Port.Cells fill, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, int rootbox, int avail, int firstRoom, int nextRoom, int mode, int dir) {
         // One round, and the answer is the page of every box: SPEC §2.2.1's
         // state vector, in `state`, one cell per box in box order, -1 for a
         // box that produced no fragment. The count is the answer.
@@ -208,7 +204,7 @@ public static class Round {
         // the finished blocks. A round that handed layout a page's room
         // instead is P3.14's leaf, and the loop it needs is the one thing
         // between this and a document that breaks.
-        int rootfrag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, avail, Lu.LuNone(), Fragment.FrComplete(), mode, dir);
+        int rootfrag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, rootbox, avail, Lu.LuNone(), Fragment.FrComplete(), -1, Breaks.BkTypePage(), mode, dir);
         RdBlocks(frags, links, rootfrag, brk, blocks, rows);
         Fragmentainer.FgFill(blocks, firstRoom, nextRoom, fill);
         RdPages(frags, links, fill, rows, rootfrag, pages);
@@ -288,7 +284,7 @@ public static class Round {
         }
         return -1;
     }
-    public static int RdPageFrags(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, int rootbox, int avail, int room, int mode, int dir) {
+    public static int RdPageFrags(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, int rootbox, int avail, int room, int mode, int dir) {
         // One fragment per page, in `pagefrags`. Answers how many pages.
         nome.Port.CellsDrop(frags, 0);
         nome.Port.CellsDrop(links, 0);
@@ -303,7 +299,7 @@ public static class Round {
         int token = Fragment.FrComplete();
         int going = 1;
         while (going == 1) {
-            int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, avail, room, token, mode, dir);
+            int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, rootbox, avail, room, token, -1, Breaks.BkTypePage(), mode, dir);
             nome.Port.CellsPush(pagefrags, frag);
             if (nome.Port.CellsLen(pagefrags) > most) {
                 nome.Port.LimitBreach(Limits.LkPages(), nome.Port.CellsLen(pagefrags));
@@ -336,11 +332,11 @@ public static class Round {
         }
         return n;
     }
-    public static int RdBreak(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, int rootbox, int avail, int room, int mode, int dir) {
+    public static int RdBreak(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, int rootbox, int avail, int room, int mode, int dir) {
         // A round paginated by the token rather than by the fill: the page
         // loop, the page of every fragment, and §2.2.1's state vector.
         // Answers the box count, as `rd-run` does.
-        RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, boxes, kids, facts, model, flts, brk, rootbox, avail, room, mode, dir);
+        RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, boxes, kids, facts, model, flts, brk, rootbox, avail, room, mode, dir);
         RdTokenPages(frags, links, pagefrags, pages);
         return Fragment.FrBoxState(frags, pages, Boxtree.BxCount(boxes), state);
     }

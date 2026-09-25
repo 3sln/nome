@@ -45,6 +45,10 @@
                                  sz-margin-start]]
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
                                 st-drop-to st-count st-with]]
+            [nome.breaks :refer [bk-auto bk-class-a bk-must bk-no
+                                 bk-type-page]]
+            [nome.earlybreak :refer [eb-class-a eb-forced eb-best
+                                     eb-offset]]
             [nome.fragment :refer [fr-push fr-attach fr-complete
                                    fr-no-baseline fr-count fl-count fr-at
                                    fr-child fr-child-block ff-block-size]]
@@ -322,17 +326,53 @@
     (return 0))
   (return token))
 
-(defn ^:pub ^I32 bl-forced [^Cells brk ^I32 box]
-  (comment "Whether a break is forced before this box. `brk` is one cell per")
-  (comment "box, holding 1 where `break-before` forces one -- the cascade's")
-  (comment "answer, the same arena `nome.round` carries, and a box past the")
-  (comment "end reads as no break, which is what a document with no")
-  (comment "stylesheet gets.")
+;; ------------------------------------------- the break values (D688)
+;;
+;; `brk` IS THREE CELLS PER BOX -- `break-before`, `break-after`,
+;; `break-inside` -- which is what `nome.breaks` asks for: `bk-class-a` takes the
+;; earlier sibling's AFTER value, the later one's BEFORE value, and the
+;; `break-inside` of the ancestor that says anything. The cascade fills it; a box
+;; past the end reads as `bk-auto` everywhere, which is what a document with no
+;; stylesheet gets and is why a caller may pass an empty arena.
+;;
+;; IT HELD ONE CELL UNTIL D688 and that one cell was `break-before` reduced to a
+;; flag, which was enough for a forced break and nothing else. Asking
+;; `nome.breaks` instead of asking the flag is what makes `break-inside: avoid`
+;; and the retreat possible at all -- and it means the forced case is no longer
+;; special-cased here: `bk-class-a` answers `bk-must` for it.
+
+(defn ^:pub ^I32 bl-stride [] (return 3))
+(defn ^:pub ^I32 bl-before [] (return 0))
+(defn ^:pub ^I32 bl-after [] (return 1))
+(defn ^:pub ^I32 bl-inside [] (return 2))
+
+(defn ^:pub ^I32 bl-break-at [^Cells brk ^I32 box ^I32 field]
+  (comment "One of a box's three break values, or `bk-auto` for a box the")
+  (comment "cascade said nothing about.")
   (if (< box 0)
-    (return 0))
-  (if (>= box (cells-len brk))
-    (return 0))
-  (if (== (cells-at brk box) 1)
+    (return (bk-auto)))
+  (let [^I32 at (+ (* box (bl-stride)) field)]
+    (if (>= at (cells-len brk))
+      (return (bk-auto)))
+    (return (cells-at brk at))))
+
+(defn ^:pub ^I32 bl-between [^Cells brk ^I32 box ^I32 earlier ^I32 later
+                             ^I32 kind ^I32 relaxed]
+  (comment "Whether the flow may break between two siblings: `bk-class-a`,")
+  (comment "asked with the three values it wants. `bk-no`, `bk-yes` or")
+  (comment "`bk-must`.")
+  (return (bk-class-a (bl-break-at brk earlier (bl-after))
+                      (bl-break-at brk later (bl-before))
+                      (bl-break-at brk box (bl-inside))
+                      kind relaxed)))
+
+(defn ^:pub ^I32 bl-forced [^Cells brk ^I32 box ^I32 earlier ^I32 later
+                            ^I32 kind]
+  (comment "Whether a break between these two siblings is FORCED -- which is")
+  (comment "`bk-must` and is asked at relaxation nought, since relaxing only")
+  (comment "ever allows more breaks and cannot make an optional break")
+  (comment "certain.")
+  (if (== (bl-between brk box earlier later kind 0) (bk-must))
     (return 1))
   (return 0))
 
@@ -379,7 +419,103 @@
     (return 0))
   (return 1))
 
-(defn ^I32 bl-stops [^Cells brk ^I32 kid ^I32 room ^I32 attached]
+;; ------------------------------------------------- the retreat (D688)
+;;
+;; A stop the break rules REFUSE has to move to an earlier one, and css-break-3
+;; §4 says which: the ladder of rules to give up, one rung at a time. The rungs
+;; are `nome.earlybreak`'s -- `eb-forced` for a certainty and `eb-best` for the
+;; last legal candidate at a relaxation -- and the loop over them is the four
+;; lines below. `eb-retreat` is those same four with an arena to report the
+;; LEVEL into, and this caller has nowhere to put a level, so it climbs the
+;; ladder itself and borrows the rules rather than the reporting.
+;;
+;; THE CANDIDATES ARE BUILT WHEN THEY ARE NEEDED AND NOT COLLECTED AS THE WALK
+;; GOES, which is the other way round from `nome.earlybreak`'s own description
+;; -- and is cheaper for the case that matters: a stop that is legal, which is
+;; every stop in a document without a `break-inside: avoid` in it, never builds
+;; one. Nothing is lost by building them late, because every input is a break
+;; value out of `brk` and those do not change during layout.
+;;
+;; AND THE CANDIDATE KEY IS THE CHILD INDEX, which `nome.earlybreak` allows in
+;; as many words since D688: it compares the key with the limit and never
+;; interprets it.
+
+(defn ^I32 bl-candidates [^Cells boxes ^Cells kids ^Cells brk ^I32 box
+                          ^:mut ^Cells cands ^I32 from ^I32 at]
+  (comment "One class-A candidate per boundary between `from`'s child and")
+  (comment "`at`'s: the earlier sibling's `break-after`, the later one's")
+  (comment "`break-before`, and the box's `break-inside`. The orphan and")
+  (comment "widow cells are nought because those are class B's and a block's")
+  (comment "children are not lines.")
+  (cells-drop cands 0)
+  (let [^:mut ^I32 b (+ from 1)]
+    (while (<= b at)
+      (do (cells-push cands b)
+          (cells-push cands (eb-class-a))
+          (cells-push cands (bl-break-at brk (bx-kid boxes kids box (- b 1))
+                                         (bl-after)))
+          (cells-push cands (bl-break-at brk (bx-kid boxes kids box b)
+                                         (bl-before)))
+          (cells-push cands 0)
+          (cells-push cands 0)
+          (cells-push cands (bl-break-at brk box (bl-inside)))
+          (cells-push cands 0)
+          (cells-push cands 0)
+          (set b (+ b 1))))
+    (return (quot (cells-len cands) 9))))
+
+(defn ^I32 bl-retreat-to [^Cells boxes ^Cells kids ^Cells brk ^I32 box
+                          ^:mut ^Cells cands ^I32 from ^I32 at ^I32 kind]
+  (comment "Which child to break before, now that the room has run out before")
+  (comment "`at`. Answers `at` itself where the break there is legal -- which")
+  (comment "is the usual answer and the one that needs no second pass -- an")
+  (comment "EARLIER child where it is not, and `at` again where no candidate")
+  (comment "is legal at any relaxation, because a flow that cannot break")
+  (comment "legally still has to break.")
+  (comment "")
+  (comment "THE LADDER'S UPPER RUNGS ARE UNOBSERVABLE WITH CLASS A ALONE, and")
+  (comment "a mutation that stopped climbing at level nought stayed green")
+  (comment "because of it. `bk-class-a` answers `bk-yes` for everything at")
+  (comment "relaxation 2, so `eb-best` then returns the LAST candidate, which")
+  (comment "is `at` -- the same answer the last resort gives. What the rungs")
+  (comment "are for is class B: orphans and widows go at level 1 and the")
+  (comment "avoids at 2, and dropping the first can leave an earlier break")
+  (comment "legal where dropping neither did. So the ladder is kept because")
+  (comment "it is css-break-3 §4's and because line boxes will need it, and")
+  (comment "this comment is why no law can tell it from the last resort")
+  (comment "today.")
+  (bl-candidates boxes kids brk box cands from at)
+  (let [^I32 forced (eb-forced cands at kind)]
+    (if (>= forced 0)
+      (return (eb-offset cands forced))))
+  (let [^:mut ^I32 level 0]
+    (while (<= level 2)
+      (do (let [^I32 best (eb-best cands at kind level)]
+            (if (>= best 0)
+              (return (eb-offset cands best))))
+          (set level (+ level 1)))))
+  (return at))
+
+(defn ^I32 bl-capped [^I32 upto ^I32 k ^I32 attached]
+  (comment "Whether the walk ends here because a SECOND PASS was told to end")
+  (comment "it here. `upto` is a child index the first pass chose by")
+  (comment "retreating; it overrides the room, which is the point -- the room")
+  (comment "would have taken this child and the break rules would not.")
+  (comment "")
+  (comment "AND IT STILL TAKES THE FIRST CHILD, because a cap at the very")
+  (comment "first child of a fragment would make a fragment holding nothing")
+  (comment "and a walk that never advances. A retreat that far means the")
+  (comment "whole box moves, which is its PARENT's break to take.")
+  (if (< upto 0)
+    (return 0))
+  (if (== attached 0)
+    (return 0))
+  (if (>= k upto)
+    (return 1))
+  (return 0))
+
+(defn ^I32 bl-stops [^Cells brk ^I32 box ^I32 earlier ^I32 kid ^I32 room
+                     ^I32 attached ^I32 kind]
   (comment "Whether the walk ends before this child because something forced")
   (comment "it to. A forced break is honoured only where there is a")
   (comment "fragmentation context to honour it in -- an unbounded layout has")
@@ -388,7 +524,7 @@
     (return 0))
   (if (== attached 0)
     (return 0))
-  (return (bl-forced brk kid)))
+  (return (bl-forced brk box earlier kid kind)))
 
 (defn ^I32 bl-over [^Cells struts ^I32 inner ^I32 room ^I32 content
                     ^I32 escaping ^I32 cleared ^I32 kstart ^I32 ksize
@@ -424,9 +560,10 @@
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
                             ^Cells boxes ^Cells kids ^Cells facts
+                            ^:mut ^Cells cands
                             ^Cells model ^Cells flts ^Cells brk ^I32 box
-                            ^I32 avail ^I32 room ^I32 token ^I32 mode
-                            ^I32 dir]
+                            ^I32 avail ^I32 room ^I32 token ^I32 upto
+                            ^I32 kind ^I32 mode ^I32 dir]
   (comment "Lay `box` out against an available inline size, and answer its")
   (comment "fragment row. Its escaping margins land in `results` at the")
   (comment "same row.")
@@ -462,8 +599,17 @@
         ^:mut ^I32 lastbottom -1
         ^:mut ^I32 stopped (fr-complete)
         ^I32 resumed (bl-resumed token)
-        ^I32 after-forced (bl-forced brk (bx-kid boxes kids box
-                                                (bl-resume token)))
+        ;; THE ENTRY MARKS, for the second pass. A stop the break rules refuse
+        ;; is answered by laying the box out AGAIN with a upto -- everything
+        ;; retreats to where it was when this call began and the walk runs
+        ;; once more, which needs no history of the struts or of `content`
+        ;; because the function is pure in its inputs. D688.
+        ^I32 emark-f (cells-len frags)
+        ^I32 emark-l (cells-len links)
+        ^I32 emark-r (cells-len results)
+        ^I32 emark-b (cells-len kidbuf)
+        ^:mut ^I32 prev -1
+        ^:mut ^I32 retreat -1
         ^:mut ^I32 k (bl-resume token)]
     ;; A BOX THAT COLLAPSES THROUGH HAS ONE MARGIN AND NO SIZE. 8.3.1: its
     ;; own two margins and every descendant's are adjoining, so they are one
@@ -498,7 +644,12 @@
             ;; child of a fragment is a break at the fragment's own edge and
             ;; travels outward, which is `nome.breakprop`'s answer and not
             ;; this file's.
-            (if (== (bl-stops brk kid room attached) 1)
+            (if (== (bl-capped upto k attached) 1)
+              (do (st-reset struts oend)
+                  (set lastbottom lastborder)
+                  (set stopped k)
+                  (set k n))
+            (if (== (bl-stops brk box prev kid room attached kind) 1)
               (do (set stopped k)
                   (set k n))
             (if (!= (bx-at boxes kid (bf-outer)) (ot-inline))
@@ -523,14 +674,15 @@
                         ^I32 lmark (cells-len links)
                         ^I32 bmark (cells-len kidbuf)
                         ^I32 kidfrag (bl-layout frags links results struts
-                                                kidbuf boxes kids facts model
-                                                flts brk kid inner-avail
-                                                (lu-none) (fr-complete)
-                                                mode dir)]
+                                                kidbuf boxes kids facts cands
+                                                model flts brk kid inner-avail
+                                                (lu-none) (fr-complete) -1
+                                                kind mode dir)]
                     (let [^I32 kstart (bl-after-break
                                          (br-at results kidfrag
                                                 (br-margin-start))
-                                         resumed attached after-forced)
+                                         resumed attached
+                                         (bl-forced brk box prev kid kind))
                           ^I32 kend (br-at results kidfrag (br-margin-end))
                           ^I32 kthrough (br-at results kidfrag (br-through))
                           ^I32 ksize (fr-at frags kidfrag (ff-block-size))
@@ -602,6 +754,14 @@
                             (cells-drop results rmark)
                             (cells-drop links lmark)
                             (cells-drop kidbuf bmark)
+                            ;; AND WHETHER THE BREAK HERE IS ALLOWED, which is
+                            ;; the whole of `break-inside: avoid`: where it is
+                            ;; not, `retreat` names an earlier child and the
+                            ;; walk runs again with it as a upto.
+                            (set retreat (bl-retreat-to boxes kids brk box
+                                                        cands
+                                                        (bl-resume token) k
+                                                        kind))
                             ;; §5.2: THE MARGINS BEFORE THE BREAK ARE
                             ;; TRUNCATED, whichever kind of break this is.
                             ;; `oend` carries what escapes below -- the last
@@ -675,13 +835,41 @@
                                   (st-append struts inner kend)
                                   (set lastbottom
                                        (lu-add content
-                                               (st-value struts inner)))))))))))))))))
+                                               (st-value struts inner)))))))))))))
+                  ;; `prev` IS THE PREVIOUS IN-FLOW BLOCK-LEVEL
+                  ;; SIBLING'S BOX, set where the two conditions have
+                  ;; already been tested: css-break-3's class A is a
+                  ;; break between two such siblings, and a float or
+                  ;; an inline between two blocks does not make one of
+                  ;; them the other's neighbour.
+                  ;;
+                  ;; THE BOX AND NOT THE CHILD INDEX, which is the
+                  ;; distinction a law about a forced break found: the
+                  ;; break values are indexed by BOX and the walk
+                  ;; counts CHILDREN, and `bx-kid` is the only thing
+                  ;; that knows both.
+                  (set prev kid))))))
             (set k (+ k 1)))))
     ;; THE LAST CHILD'S BOTTOM MARGIN GOES ONE OF TWO WAYS. 8.3.1's pair
     ;; three: it reaches this box's own bottom margin when the box has an
     ;; `auto` height, a zero `min-height` and no bottom edge -- and then it
     ;; ESCAPES rather than extending the height. Otherwise it stays inside
     ;; and 10.6.3's second case measures to it.
+    ;; THE SECOND PASS. The first one found a stop the break rules refused and
+    ;; `retreat` names an earlier child; everything goes back to where this call
+    ;; began and the walk runs once more with that child as a upto. The recursion
+    ;; is bounded because the upto is strictly earlier than the stop that caused
+    ;; it, and a capped walk stops at the upto rather than looking for another.
+    (if (>= retreat 0)
+      (if (!= retreat stopped)
+        (do (cells-drop frags emark-f)
+            (cells-drop links emark-l)
+            (cells-drop results emark-r)
+            (cells-drop kidbuf emark-b)
+            (st-drop-to struts mark)
+            (return (bl-layout frags links results struts kidbuf boxes kids
+                               facts cands model flts brk box avail room
+                               token retreat kind mode dir)))))
     ;; AND ONLY A BOX THAT FINISHED LETS ITS LAST CHILD'S MARGIN ESCAPE.
     ;; css-break-3 §5.2 truncates the margins adjoining a break, and the margin
     ;; that would escape below a fragment that ENDED AT ONE is one of them: the
@@ -746,7 +934,8 @@
                         ^:mut ^Cells kidbuf
                         ^:mut ^Cells boxes ^:mut ^Cells kids
                         ^:mut ^Cells facts ^:mut ^Cells model
-                        ^:mut ^Cells flts ^:mut ^Cells brk]
+                        ^:mut ^Cells flts ^:mut ^Cells brk
+                        ^:mut ^Cells cands]
   (comment "Through the identity gate: a four-box document laid out, with")
   (comment "every fragment field and every escaping margin folded.")
   (comment "")
@@ -786,8 +975,8 @@
   ;; clearing is checked.
   (cells-drop flts 0)
   (let [^I32 root (bl-layout frags links results struts kidbuf boxes kids facts
-                             model flts brk 0 12800 (lu-none) (fr-complete)
-                             0 0)
+                             cands model flts brk 0 12800 (lu-none)
+                             (fr-complete) -1 (bk-type-page) 0 0)
         ^:mut ^I32 acc 103
         ^:mut ^I32 f 0]
     (while (< f (fr-count frags))

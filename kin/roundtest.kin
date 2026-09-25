@@ -35,6 +35,7 @@
                                 rd-inlines rd-sheets rd-sheet-sides
                                 rd-page-on rd-break rd-page-frags]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
+            [nome.breaks :refer [bk-auto bk-page]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
             [kin.lang :refer [defn return let set while if do comment
@@ -59,6 +60,14 @@
           (cells-push disp (un-none))
           (set i (+ i 1))))
     (return nodes)))
+
+(defn ^I32 push-break [^:mut ^Cells brk ^I32 before]
+  (comment "One box's three break values -- before, after, inside -- which is")
+  (comment "what `nome.breaks` asks for and what D688 widened this arena to.")
+  (cells-push brk before)
+  (cells-push brk (bk-auto))
+  (cells-push brk (bk-auto))
+  (return 0))
 
 (defn ^I32 push-box-facts [^:mut ^Cells facts ^:mut ^Cells model
                            ^I32 height ^I32 root]
@@ -100,10 +109,11 @@
     (comment "by BOX and the DOM's by node, and this is the one place the two")
     (comment "orders have to line up.")
     (push-box-facts facts model (lu-none) 1)
+    (push-break brk (bk-auto))
     (let [^:mut ^I32 j 0]
       (while (< j n)
         (do (push-box-facts facts model height 0)
-            (cells-push brk 0)
+            (push-break brk (bk-auto))
             (set j (+ j 1)))))
     (return root)))
 
@@ -124,13 +134,13 @@
         ^Cells struts (new-cells) ^Cells blocks (new-cells)
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
-        ^Cells kidbuf (new-cells)]
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
         (let [^I32 n (rd-run frags links results struts blocks rows fill
-                             pages state kidbuf boxes kids facts model flts
-                             brk rootbox 12800 6400 6400 (wm-horizontal-tb)
+                             pages state kidbuf cands boxes kids facts model
+                             flts brk rootbox 12800 6400 6400 (wm-horizontal-tb)
                              (wm-ltr))]
           (assert-eq n 4 "a root and three blocks are four boxes")
           (assert-eq (bx-count boxes) 4 "and the box tree agrees")
@@ -158,11 +168,11 @@
         ^Cells struts (new-cells) ^Cells blocks (new-cells)
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
-        ^Cells kidbuf (new-cells)]
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
-        (rd-run frags links results struts blocks rows fill pages state kidbuf
+        (rd-run frags links results struts blocks rows fill pages state kidbuf cands
                 boxes kids facts model flts brk rootbox 12800 64000 64000
                 (wm-horizontal-tb) (wm-ltr)))
       (assert-eq (rd-pages-used fill) 1 "everything fits on one page")
@@ -183,17 +193,19 @@
         ^Cells struts (new-cells) ^Cells blocks (new-cells)
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
-        ^Cells kidbuf (new-cells)]
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
       (comment "`break-before` on the SECOND block, which fits on the first")
       (comment "page and goes on the second anyway. Box 2, because box 0 is")
       (comment "the root.")
       (cells-drop brk 0)
-      (cells-push brk 0) (cells-push brk 0) (cells-push brk 1)
-      (cells-push brk 0)
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
+      (push-break brk (bk-page))
+      (push-break brk (bk-auto))
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
-        (rd-run frags links results struts blocks rows fill pages state kidbuf
+        (rd-run frags links results struts blocks rows fill pages state kidbuf cands
                 boxes kids facts model flts brk rootbox 12800 6400 6400
                 (wm-horizontal-tb) (wm-ltr)))
       (assert-eq (rd-page-of state 1) 0 "the first block stays where it was")
@@ -217,7 +229,7 @@
         ^Cells struts (new-cells) ^Cells blocks (new-cells)
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
-        ^Cells kidbuf (new-cells)]
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)]
     (comment "A document node, a root element, two children, and a grandchild")
     (comment "under the SECOND child -- so the box order is root, first,")
     (comment "second, grandchild, and the grandchild is box 3.")
@@ -238,12 +250,14 @@
       (push-box-facts facts model 3200 0)
       (push-box-facts facts model (lu-none) 0)
       (push-box-facts facts model 3200 0)
-      (cells-push brk 0) (cells-push brk 0) (cells-push brk 0)
-      (cells-push brk 0)
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
        (let [^I32 n (rd-run frags links results struts blocks rows fill pages
-                            state kidbuf boxes kids facts model flts brk
+                            state kidbuf cands boxes kids facts model flts brk
                             rootbox 12800 3200 3200 (wm-horizontal-tb)
                             (wm-ltr))]
         (assert-eq n 4 "four boxes: a root, two children and a grandchild")
@@ -270,11 +284,12 @@
         ^Cells struts (new-cells) ^Cells blocks (new-cells)
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
-        ^Cells kidbuf (new-cells) ^Cells first (new-cells)]
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells first (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 5 3200)]
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
-        (rd-run frags links results struts blocks rows fill pages state kidbuf
+        (rd-run frags links results struts blocks rows fill pages state kidbuf cands
                 boxes kids facts model flts brk rootbox 12800 6400 6400
                 (wm-horizontal-tb) (wm-ltr)))
       (let [^:mut ^I32 i 0]
@@ -283,7 +298,7 @@
               (set i (+ i 1)))))
       (let [^I32 again (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
-        (rd-run frags links results struts blocks rows fill pages state kidbuf
+        (rd-run frags links results struts blocks rows fill pages state kidbuf cands
                 boxes kids facts model flts brk again 12800 6400 6400
                 (wm-horizontal-tb) (wm-ltr)))
       (assert-eq (cells-len state) (cells-len first)
@@ -311,12 +326,12 @@
         ^Cells struts (new-cells) ^Cells blocks (new-cells)
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
-        ^Cells kidbuf (new-cells)]
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)]
     (comment "Three blocks: defined, and the round says so.")
     (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
-        (rd-run frags links results struts blocks rows fill pages state kidbuf
+        (rd-run frags links results struts blocks rows fill pages state kidbuf cands
                 boxes kids facts model flts brk rootbox 12800 6400 6400
                 (wm-horizontal-tb) (wm-ltr)))
       (assert-eq (rd-inlines boxes) 0
@@ -346,7 +361,9 @@
       (push-box-facts facts model (lu-none) 1)
       (push-box-facts facts model 3200 0)
       (push-box-facts facts model 3200 0)
-      (cells-push brk 0) (cells-push brk 0) (cells-push brk 0)
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
       (comment "FOUR BOXES AND NOT THREE: `bt-build` wraps the text box in")
       (comment "an ANONYMOUS BLOCK, so the caller's box-indexed arenas need a")
       (comment "row it could not have known about before the tree was built.")
@@ -358,7 +375,8 @@
                    "a text node beside a block makes an anonymous block")
         (push-box-facts facts model (lu-none) 0)
         (rd-run frags links results struts blocks rows fill pages state
-                kidbuf boxes kids facts model flts brk withtext 12800 6400
+                kidbuf cands boxes kids facts model flts brk withtext 12800
+                6400
                 6400 (wm-horizontal-tb) (wm-ltr))
         (assert-that (> (rd-inlines boxes) 0)
                      "a text node is an inline box and the round counts it")
@@ -383,7 +401,7 @@
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
         ^Cells kidbuf (new-cells) ^Cells pagefrags (new-cells)
-        ^Cells other (new-cells)]
+        ^Cells cands (new-cells) ^Cells other (new-cells)]
     (let [^:mut ^I32 room 3200]
       (while (<= room 22400)
         (do (let [^I32 root (build-doc nodes disp facts model brk 6 3200)]
@@ -391,7 +409,8 @@
                                            nodes slotof text disp root)]
                 (comment "The fill's answer.")
                 (rd-run frags links results struts blocks rows fill pages
-                        state kidbuf boxes kids facts model flts brk rootbox
+                        state kidbuf cands boxes kids facts model flts brk
+                        rootbox
                         12800 room room (wm-horizontal-tb) (wm-ltr))
                 (cells-drop other 0)
                 (let [^:mut ^I32 b 0]
@@ -400,8 +419,8 @@
                         (set b (+ b 1)))))
                 (comment "And the token's, over the same arenas.")
                 (let [^I32 n (rd-break frags links results struts kidbuf
-                                       pagefrags pages state boxes kids facts
-                                       model flts brk rootbox 12800 room
+                                       pagefrags cands pages state boxes kids
+                                       facts model flts brk rootbox 12800 room
                                        (wm-horizontal-tb) (wm-ltr))]
                   (assert-eq n (cells-len other)
                              "both paginations answer the same boxes")
@@ -434,17 +453,20 @@
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
         ^Cells kidbuf (new-cells) ^Cells pagefrags (new-cells)
-        ^Cells other (new-cells)]
+        ^Cells cands (new-cells) ^Cells other (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 4 3200)]
       (comment "A page takes three blocks, and the THIRD child forces a")
       (comment "break -- so the pages are two and two rather than three and")
       (comment "one. Box 3, because box 0 is the root.")
       (cells-drop brk 0)
-      (cells-push brk 0) (cells-push brk 0) (cells-push brk 0)
-      (cells-push brk 1) (cells-push brk 0)
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
+      (push-break brk (bk-page))
+      (push-break brk (bk-auto))
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
-        (rd-run frags links results struts blocks rows fill pages state kidbuf
+        (rd-run frags links results struts blocks rows fill pages state kidbuf cands
                 boxes kids facts model flts brk rootbox 12800 9600 9600
                 (wm-horizontal-tb) (wm-ltr))
         (assert-eq (rd-pages-used fill) 2 "the fill makes two pages")
@@ -456,8 +478,8 @@
             (do (cells-push other (cells-at state b))
                 (set b (+ b 1)))))
         (let [^I32 n (rd-break frags links results struts kidbuf pagefrags
-                               pages state boxes kids facts model flts brk
-                               rootbox 12800 9600 (wm-horizontal-tb)
+                               cands pages state boxes kids facts model flts
+                               brk rootbox 12800 9600 (wm-horizontal-tb)
                                (wm-ltr))]
           (assert-eq (cells-len pagefrags) 2 "and the token makes two as well")
           (let [^:mut ^I32 c 0]
@@ -481,13 +503,13 @@
         ^Cells links (new-cells) ^Cells results (new-cells)
         ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
         ^Cells pagefrags (new-cells) ^Cells pages (new-cells)
-        ^Cells state (new-cells)]
+        ^Cells state (new-cells) ^Cells cands (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 6 3200)]
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
         (let [^I32 n (rd-break frags links results struts kidbuf pagefrags
-                               pages state boxes kids facts model flts brk
-                               rootbox 12800 640 (wm-horizontal-tb)
+                               cands pages state boxes kids facts model flts
+                               brk rootbox 12800 640 (wm-horizontal-tb)
                                (wm-ltr))]
           (assert-eq (cells-len pagefrags) 6
                      "a room smaller than one block is a page each")
@@ -496,8 +518,8 @@
           (assert-eq (rd-page-of state 6) 5 "and the sixth on the sixth")
           (comment "A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the")
           (comment "other end of the same loop.")
-          (rd-break frags links results struts kidbuf pagefrags pages state
-                    boxes kids facts model flts brk rootbox 12800 64000
+          (rd-break frags links results struts kidbuf pagefrags cands pages
+                    state boxes kids facts model flts brk rootbox 12800 64000
                     (wm-horizontal-tb) (wm-ltr))
           (assert-eq (cells-len pagefrags) 1 "everything fits on one page")
           (assert-eq (rd-page-of state 6) 0
@@ -518,12 +540,12 @@
         ^Cells struts (new-cells) ^Cells blocks (new-cells)
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
-        ^Cells kidbuf (new-cells)]
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)]
     (comment "Six blocks of 50px on 100px pages: three pages.")
     (let [^I32 root (build-doc nodes disp facts model brk 6 3200)]
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
-        (rd-run frags links results struts blocks rows fill pages state kidbuf
+        (rd-run frags links results struts blocks rows fill pages state kidbuf cands
                 boxes kids facts model flts brk rootbox 12800 6400 6400
                 (wm-horizontal-tb) (wm-ltr))
         (assert-eq (rd-pages-used fill) 3 "six 50px blocks are three pages")
@@ -569,7 +591,7 @@
         ^Cells struts (new-cells) ^Cells blocks (new-cells)
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
-        ^Cells kidbuf (new-cells)]
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)]
     (let [^:mut ^I32 n 1]
       (while (<= n 6)
         (do (let [^:mut ^I32 room 3200]
@@ -581,7 +603,7 @@
                                                    disp root)
                             ^I32 count (rd-run frags links results struts
                                                blocks rows fill pages state
-                                               kidbuf boxes kids facts model
+                                               kidbuf cands boxes kids facts model
                                                flts brk rootbox
                                                12800 room room
                                                (wm-horizontal-tb) (wm-ltr))]

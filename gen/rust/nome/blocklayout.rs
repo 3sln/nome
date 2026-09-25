@@ -3,7 +3,9 @@
 
 use crate::nome::adjoin::*;
 use crate::nome::boxtree::*;
+use crate::nome::breaks::*;
 use crate::nome::display::*;
+use crate::nome::earlybreak::*;
 use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::lu::*;
@@ -208,19 +210,42 @@ pub fn bl_resume(token: i32) -> i32 {
     }
     return token;
 }
-pub fn bl_forced(brk: &mut crate::port::Cells, r#box: i32) -> i32 {
-    // Whether a break is forced before this box. `brk` is one cell per
-    // box, holding 1 where `break-before` forces one -- the cascade's
-    // answer, the same arena `nome.round` carries, and a box past the
-    // end reads as no break, which is what a document with no
-    // stylesheet gets.
+pub fn bl_stride() -> i32 {
+    return 3;
+}
+pub fn bl_before() -> i32 {
+    return 0;
+}
+pub fn bl_after() -> i32 {
+    return 1;
+}
+pub fn bl_inside() -> i32 {
+    return 2;
+}
+pub fn bl_break_at(brk: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // One of a box's three break values, or `bk-auto` for a box the
+    // cascade said nothing about.
     if r#box < 0 {
-        return 0;
+        return bk_auto();
     }
-    if r#box >= crate::port::cells_len(brk) {
-        return 0;
+    let at: i32 = (r#box * bl_stride()) + field;
+    if at >= crate::port::cells_len(brk) {
+        return bk_auto();
     }
-    if crate::port::cells_at(brk, r#box) == 1 {
+    return crate::port::cells_at(brk, at);
+}
+pub fn bl_between(brk: &mut crate::port::Cells, r#box: i32, earlier: i32, later: i32, kind: i32, relaxed: i32) -> i32 {
+    // Whether the flow may break between two siblings: `bk-class-a`,
+    // asked with the three values it wants. `bk-no`, `bk-yes` or
+    // `bk-must`.
+    return bk_class_a(bl_break_at(brk, earlier, bl_after()), bl_break_at(brk, later, bl_before()), bl_break_at(brk, r#box, bl_inside()), kind, relaxed);
+}
+pub fn bl_forced(brk: &mut crate::port::Cells, r#box: i32, earlier: i32, later: i32, kind: i32) -> i32 {
+    // Whether a break between these two siblings is FORCED -- which is
+    // `bk-must` and is asked at relaxation nought, since relaxing only
+    // ever allows more breaks and cannot make an optional break
+    // certain.
+    if bl_between(brk, r#box, earlier, later, kind, 0) == bk_must() {
         return 1;
     }
     return 0;
@@ -249,7 +274,84 @@ pub fn bl_resumed(token: i32) -> i32 {
     }
     return 1;
 }
-pub(crate) fn bl_stops(brk: &mut crate::port::Cells, kid: i32, room: i32, attached: i32) -> i32 {
+pub(crate) fn bl_candidates(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, mut cands: &mut crate::port::Cells, from: i32, at: i32) -> i32 {
+    // One class-A candidate per boundary between `from`'s child and
+    // `at`'s: the earlier sibling's `break-after`, the later one's
+    // `break-before`, and the box's `break-inside`. The orphan and
+    // widow cells are nought because those are class B's and a block's
+    // children are not lines.
+    crate::port::cells_drop(cands, 0);
+    let mut b: i32 = from + 1;
+    while b <= at {
+        crate::port::cells_push(cands, b);
+        crate::port::cells_push(cands, eb_class_a());
+        crate::port::cells_push(cands, bl_break_at(brk, bx_kid(boxes, kids, r#box, b - 1), bl_after()));
+        crate::port::cells_push(cands, bl_break_at(brk, bx_kid(boxes, kids, r#box, b), bl_before()));
+        crate::port::cells_push(cands, 0);
+        crate::port::cells_push(cands, 0);
+        crate::port::cells_push(cands, bl_break_at(brk, r#box, bl_inside()));
+        crate::port::cells_push(cands, 0);
+        crate::port::cells_push(cands, 0);
+        b += 1;
+    }
+    return crate::port::cells_len(cands) / 9;
+}
+pub(crate) fn bl_retreat_to(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, mut cands: &mut crate::port::Cells, from: i32, at: i32, kind: i32) -> i32 {
+    // Which child to break before, now that the room has run out before
+    // `at`. Answers `at` itself where the break there is legal -- which
+    // is the usual answer and the one that needs no second pass -- an
+    // EARLIER child where it is not, and `at` again where no candidate
+    // is legal at any relaxation, because a flow that cannot break
+    // legally still has to break.
+    // 
+    // THE LADDER'S UPPER RUNGS ARE UNOBSERVABLE WITH CLASS A ALONE, and
+    // a mutation that stopped climbing at level nought stayed green
+    // because of it. `bk-class-a` answers `bk-yes` for everything at
+    // relaxation 2, so `eb-best` then returns the LAST candidate, which
+    // is `at` -- the same answer the last resort gives. What the rungs
+    // are for is class B: orphans and widows go at level 1 and the
+    // avoids at 2, and dropping the first can leave an earlier break
+    // legal where dropping neither did. So the ladder is kept because
+    // it is css-break-3 §4's and because line boxes will need it, and
+    // this comment is why no law can tell it from the last resort
+    // today.
+    bl_candidates(boxes, kids, brk, r#box, cands, from, at);
+    let forced: i32 = eb_forced(cands, at, kind);
+    if forced >= 0 {
+        return eb_offset(cands, forced);
+    }
+    let mut level: i32 = 0;
+    while level <= 2 {
+        let best: i32 = eb_best(cands, at, kind, level);
+        if best >= 0 {
+            return eb_offset(cands, best);
+        }
+        level += 1;
+    }
+    return at;
+}
+pub(crate) fn bl_capped(upto: i32, k: i32, attached: i32) -> i32 {
+    // Whether the walk ends here because a SECOND PASS was told to end
+    // it here. `upto` is a child index the first pass chose by
+    // retreating; it overrides the room, which is the point -- the room
+    // would have taken this child and the break rules would not.
+    // 
+    // AND IT STILL TAKES THE FIRST CHILD, because a cap at the very
+    // first child of a fragment would make a fragment holding nothing
+    // and a walk that never advances. A retreat that far means the
+    // whole box moves, which is its PARENT's break to take.
+    if upto < 0 {
+        return 0;
+    }
+    if attached == 0 {
+        return 0;
+    }
+    if k >= upto {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_stops(brk: &mut crate::port::Cells, r#box: i32, earlier: i32, kid: i32, room: i32, attached: i32, kind: i32) -> i32 {
     // Whether the walk ends before this child because something forced
     // it to. A forced break is honoured only where there is a
     // fragmentation context to honour it in -- an unbounded layout has
@@ -260,7 +362,7 @@ pub(crate) fn bl_stops(brk: &mut crate::port::Cells, kid: i32, room: i32, attach
     if attached == 0 {
         return 0;
     }
-    return bl_forced(brk, kid);
+    return bl_forced(brk, r#box, earlier, kid, kind);
 }
 pub(crate) fn bl_over(struts: &mut crate::port::Cells, inner: i32, room: i32, content: i32, escaping: i32, cleared: i32, kstart: i32, ksize: i32, attached: i32) -> i32 {
     // Whether this child belongs to the next fragment rather than this
@@ -295,7 +397,7 @@ pub(crate) fn bl_over(struts: &mut crate::port::Cells, inner: i32, room: i32, co
     }
     return 0;
 }
-pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, token: i32, mode: i32, dir: i32) -> i32 {
+pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, token: i32, upto: i32, kind: i32, mode: i32, dir: i32) -> i32 {
     // Lay `box` out against an available inline size, and answer its
     // fragment row. Its escaping margins land in `results` at the
     // same row.
@@ -322,13 +424,23 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let mut lastbottom: i32 = -1;
     let mut stopped: i32 = fr_complete();
     let resumed: i32 = bl_resumed(token);
-    let after_forced: i32 = bl_forced(brk, bx_kid(boxes, kids, r#box, bl_resume(token)));
+    let emark_f: i32 = crate::port::cells_len(frags);
+    let emark_l: i32 = crate::port::cells_len(links);
+    let emark_r: i32 = crate::port::cells_len(results);
+    let emark_b: i32 = crate::port::cells_len(kidbuf);
+    let mut prev: i32 = -1;
+    let mut retreat: i32 = -1;
     let mut k: i32 = bl_resume(token);
     st_append(struts, ostart, own_start);
     st_append(struts, oend, own_end);
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        if bl_stops(brk, kid, room, attached) == 1 {
+        if bl_capped(upto, k, attached) == 1 {
+            st_reset(struts, oend);
+            lastbottom = lastborder;
+            stopped = k;
+            k = n;
+        } else if bl_stops(brk, r#box, prev, kid, room, attached, kind) == 1 {
             stopped = k;
             k = n;
         } else if bx_at(boxes, kid, bf_outer()) != ot_inline() {
@@ -338,8 +450,8 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 let rmark: i32 = crate::port::cells_len(results);
                 let lmark: i32 = crate::port::cells_len(links);
                 let bmark: i32 = crate::port::cells_len(kidbuf);
-                let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, kid, inner_avail, lu_none(), fr_complete(), mode, dir);
-                let kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, after_forced);
+                let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, kid, inner_avail, lu_none(), fr_complete(), -1, kind, mode, dir);
+                let kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, bl_forced(brk, r#box, prev, kid, kind));
                 let kend: i32 = br_at(results, kidfrag, br_margin_end());
                 let kthrough: i32 = br_at(results, kidfrag, br_through());
                 let ksize: i32 = fr_at(frags, kidfrag, ff_block_size());
@@ -364,6 +476,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                     crate::port::cells_drop(results, rmark);
                     crate::port::cells_drop(links, lmark);
                     crate::port::cells_drop(kidbuf, bmark);
+                    retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(token), k, kind);
                     st_reset(struts, oend);
                     lastbottom = lastborder;
                     stopped = k;
@@ -407,9 +520,20 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         lastbottom = lu_add(content, st_value(struts, inner));
                     }
                 }
+                prev = kid;
             }
         }
         k += 1;
+    }
+    if retreat >= 0 {
+        if retreat != stopped {
+            crate::port::cells_drop(frags, emark_f);
+            crate::port::cells_drop(links, emark_l);
+            crate::port::cells_drop(results, emark_r);
+            crate::port::cells_drop(kidbuf, emark_b);
+            st_drop_to(struts, mark);
+            return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, r#box, avail, room, token, retreat, kind, mode, dir);
+        }
     }
     if stopped == fr_complete() {
         if aj_last_parent(boxes, kids, facts, r#box) == 1 {
@@ -440,7 +564,7 @@ pub(crate) fn probe_box(mut boxes: &mut crate::port::Cells, first: i32, count: i
     crate::port::cells_push(boxes, -1);
     return 0;
 }
-pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut cands: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a four-box document laid out, with
     // every fragment field and every escaping margin folded.
     // 
@@ -473,7 +597,7 @@ pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Ce
     bm_push(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sz_auto());
     bm_push(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400);
     crate::port::cells_drop(flts, 0);
-    let root: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, 0, 12800, lu_none(), fr_complete(), 0, 0);
+    let root: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, 0, 12800, lu_none(), fr_complete(), -1, bk_type_page(), 0, 0);
     let mut acc: i32 = 103;
     let mut f: i32 = 0;
     while f < fr_count(frags) {

@@ -266,6 +266,7 @@ public static class Paratest {
         nome.Port.Cells pages = nome.Port.NewCells();
         nome.Port.Cells state = nome.Port.NewCells();
         nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
         nome.Port.Cells run = nome.Port.NewCells();
         nome.Port.Cells owner = nome.Port.NewCells();
         nome.Port.Cells buf = nome.Port.NewCells();
@@ -312,7 +313,7 @@ public static class Paratest {
         nome.Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmBlockSize()), 4096, "the first paragraph is four line boxes tall");
         nome.Port.AssertEq(Blocklayout.BmAt(model, 3, Blocklayout.BmBlockSize()), 4096, "and so is the second");
         // A PAGE OF FIVE LINE BOXES takes one paragraph and not two.
-        int n = Round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 60, 5120, 5120, Wm.WmHorizontalTb(), Wm.WmLtr());
+        int n = Round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, boxes, kids, facts, model, flts, brk, rootbox, 60, 5120, 5120, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(n, 5, "five boxes in the state");
         nome.Port.AssertEq(Round.RdPagesUsed(fill), 2, "two four-line paragraphs on five-line pages are two");
         nome.Port.AssertEq(Round.RdPageOf(state, 1), 0, "the first paragraph is on page 0");
