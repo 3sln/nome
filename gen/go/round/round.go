@@ -10,6 +10,7 @@ import (
 	"nome/fragment"
 	"nome/fragmentainer"
 	"nome/impose"
+	"nome/limits"
 	"nome/lu"
 	"nome/port"
 )
@@ -309,6 +310,65 @@ func RdPageOn(fill *port.Cells, mode int32, up int32, page int32, flip int32) in
 		sheet += 1
 	}
 	return -1
+}
+
+func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32) int32 {
+	// One fragment per page, in `pagefrags`. Answers how many pages.
+	port.CellsDrop(frags, 0)
+	port.CellsDrop(links, 0)
+	port.CellsDrop(results, 0)
+	port.CellsDrop(struts, 0)
+	port.CellsDrop(kidbuf, 0)
+	port.CellsDrop(pagefrags, 0)
+	if rootbox < 0 {
+		return 0
+	}
+	var most int32 = port.LimitOf(limits.LkPages())
+	var token int32 = fragment.FrComplete()
+	var going int32 = 1
+	for going == 1 {
+		var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, rootbox, avail, room, token, mode, dir)
+		port.CellsPush(pagefrags, frag)
+		if port.CellsLen(pagefrags) > most {
+			port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
+		}
+		if fragment.FrIsComplete(frags, frag) == 1 {
+			going = 0
+		} else {
+			token = fragment.FrResumeAt(frags, frag)
+		}
+	}
+	return port.CellsLen(pagefrags)
+}
+
+func RdTokenPages(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells) int32 {
+	// One cell per fragment holding the page it landed on, read off the
+	// page fragments: everything under page `p`'s fragment is on page
+	// `p`. A box laid out twice has two fragments and `fr-first-of`
+	// takes the earlier, which is the page §2.2.1's state wants.
+	port.CellsDrop(pages, 0)
+	var total int32 = fragment.FrCount(frags)
+	var i int32 = 0
+	for i < total {
+		port.CellsPush(pages, -1)
+		i += 1
+	}
+	var n int32 = port.CellsLen(pagefrags)
+	var p int32 = 0
+	for p < n {
+		rdDescend(frags, links, port.CellsAt(pagefrags, p), p, pages)
+		p += 1
+	}
+	return n
+}
+
+func RdBreak(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32) int32 {
+	// A round paginated by the token rather than by the fill: the page
+	// loop, the page of every fragment, and §2.2.1's state vector.
+	// Answers the box count, as `rd-run` does.
+	RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, boxes, kids, facts, model, flts, rootbox, avail, room, mode, dir)
+	RdTokenPages(frags, links, pagefrags, pages)
+	return fragment.FrBoxState(frags, pages, boxtree.BxCount(boxes), state)
 }
 
 func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, f *port.Cells, g *port.Cells, h *port.Cells, i *port.Cells, j *port.Cells, k *port.Cells, l *port.Cells, m *port.Cells, n *port.Cells) int32 {

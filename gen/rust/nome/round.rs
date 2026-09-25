@@ -7,6 +7,7 @@ use crate::nome::display::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
 use crate::nome::impose::*;
+use crate::nome::limits::*;
 use crate::nome::lu::*;
 
 pub fn rd_blocks(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, rootfrag: i32, brk: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
@@ -291,6 +292,62 @@ pub fn rd_page_on(fill: &mut crate::port::Cells, mode: i32, up: i32, page: i32, 
         sheet += 1;
     }
     return -1;
+}
+pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    // One fragment per page, in `pagefrags`. Answers how many pages.
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_drop(links, 0);
+    crate::port::cells_drop(results, 0);
+    crate::port::cells_drop(struts, 0);
+    crate::port::cells_drop(kidbuf, 0);
+    crate::port::cells_drop(pagefrags, 0);
+    if rootbox < 0 {
+        return 0;
+    }
+    let most: i32 = crate::port::limit_of(lk_pages());
+    let mut token: i32 = fr_complete();
+    let mut going: i32 = 1;
+    while going == 1 {
+        let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, rootbox, avail, room, token, mode, dir);
+        crate::port::cells_push(pagefrags, frag);
+        if crate::port::cells_len(pagefrags) > most {
+            crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
+        }
+        if fr_is_complete(frags, frag) == 1 {
+            going = 0;
+        } else {
+            token = fr_resume_at(frags, frag);
+        }
+    }
+    return crate::port::cells_len(pagefrags);
+}
+pub fn rd_token_pages(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells) -> i32 {
+    // One cell per fragment holding the page it landed on, read off the
+    // page fragments: everything under page `p`'s fragment is on page
+    // `p`. A box laid out twice has two fragments and `fr-first-of`
+    // takes the earlier, which is the page §2.2.1's state wants.
+    crate::port::cells_drop(pages, 0);
+    let total: i32 = fr_count(frags);
+    let mut i: i32 = 0;
+    while i < total {
+        crate::port::cells_push(pages, -1);
+        i += 1;
+    }
+    let n: i32 = crate::port::cells_len(pagefrags);
+    let mut p: i32 = 0;
+    while p < n {
+        rd_descend(frags, links, crate::port::cells_at(pagefrags, p), p, pages);
+        p += 1;
+    }
+    return n;
+}
+pub fn rd_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    // A round paginated by the token rather than by the fill: the page
+    // loop, the page of every fragment, and §2.2.1's state vector.
+    // Answers the box count, as `rd-run` does.
+    rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, boxes, kids, facts, model, flts, rootbox, avail, room, mode, dir);
+    rd_token_pages(frags, links, pagefrags, pages);
+    return fr_box_state(frags, pages, bx_count(boxes), state);
 }
 pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, mut f: &mut crate::port::Cells, mut g: &mut crate::port::Cells, mut h: &mut crate::port::Cells, mut i: &mut crate::port::Cells, mut j: &mut crate::port::Cells, mut k: &mut crate::port::Cells, mut l: &mut crate::port::Cells, mut m: &mut crate::port::Cells, mut n: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a document of three blocks, paginated

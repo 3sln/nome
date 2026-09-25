@@ -33,7 +33,7 @@
             [nome.round :refer [rd-run rd-boxes rd-blocks rd-pages rd-page-of
                                 rd-pages-used rd-last-page rd-defined
                                 rd-inlines rd-sheets rd-sheet-sides
-                                rd-page-on]]
+                                rd-page-on rd-break rd-page-frags]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
@@ -364,6 +364,93 @@
                      "a text node is an inline box and the round counts it")
         (assert-eq (rd-defined boxes) 0
                    "so the round says its answer does not mean what it says")))))
+
+;; TWO PAGINATIONS, ONE ANSWER. `rd-run` fills a flow of finished blocks into
+;; fragmentainers and `rd-break` lays out against a room and stops; for a
+;; document of unbreakable blocks they are independent implementations of the
+;; same question, and this is the nearest thing the pipeline has to a second
+;; opinion. Six blocks, every room from one block to seven.
+(deftest test-the-fill-and-the-token-agree
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells other (new-cells)]
+    (let [^:mut ^I32 room 3200]
+      (while (<= room 22400)
+        (do (let [^I32 root (build-doc nodes disp facts model brk 6 3200)]
+              (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack
+                                           nodes slotof text disp root)]
+                (comment "The fill's answer.")
+                (rd-run frags links results struts blocks rows fill pages
+                        state kidbuf boxes kids facts model flts brk rootbox
+                        12800 room room (wm-horizontal-tb) (wm-ltr))
+                (cells-drop other 0)
+                (let [^:mut ^I32 b 0]
+                  (while (< b (cells-len state))
+                    (do (cells-push other (cells-at state b))
+                        (set b (+ b 1)))))
+                (comment "And the token's, over the same arenas.")
+                (let [^I32 n (rd-break frags links results struts kidbuf
+                                       pagefrags pages state boxes kids facts
+                                       model flts rootbox 12800 room
+                                       (wm-horizontal-tb) (wm-ltr))]
+                  (assert-eq n (cells-len other)
+                             "both paginations answer the same boxes")
+                  (assert-eq (cells-len pagefrags) (rd-pages-used fill)
+                             "and the same number of pages")
+                  (let [^:mut ^I32 c 0]
+                    (while (< c n)
+                      (do (assert-eq-at (cells-at state c)
+                                        (cells-at other c)
+                                        "and the same page for every box"
+                                        c room 0)
+                          (set c (+ c 1))))))))
+            (set room (+ room 3200)))))))
+
+;; AND A DOCUMENT THAT DOES NOT FIT ITS PAGES STILL FINISHES. Every page takes
+;; at least one child, so the loop advances however small the room -- six
+;; blocks in a room smaller than one of them are six pages.
+(deftest test-a-page-always-advances
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells pages (new-cells)
+        ^Cells state (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 6 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 n (rd-break frags links results struts kidbuf pagefrags
+                               pages state boxes kids facts model flts
+                               rootbox 12800 640 (wm-horizontal-tb)
+                               (wm-ltr))]
+          (assert-eq (cells-len pagefrags) 6
+                     "a room smaller than one block is a page each")
+          (assert-eq n 7 "and the state still answers every box")
+          (assert-eq (rd-page-of state 1) 0 "the first block on the first page")
+          (assert-eq (rd-page-of state 6) 5 "and the sixth on the sixth")
+          (comment "A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the")
+          (comment "other end of the same loop.")
+          (rd-break frags links results struts kidbuf pagefrags pages state
+                    boxes kids facts model flts rootbox 12800 64000
+                    (wm-horizontal-tb) (wm-ltr))
+          (assert-eq (cells-len pagefrags) 1 "everything fits on one page")
+          (assert-eq (rd-page-of state 6) 0
+                     "so the last block is on the first"))))))
 
 ;; AND THE FIFTH STAGE: HOW MANY SHEETS THE PAGES NEED. A cut sheet holds one
 ;; page per side and a folded folio four per sheet, so the same document is

@@ -34,14 +34,15 @@
 (ns nome.round
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set]]
+                               cells-set limit-of limit-breach]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer]]
             [nome.display :refer [ot-inline]]
             [nome.blocklayout :refer [bl-layout]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
                                    ff-box ff-block-size ff-count
-                                   fr-complete]]
+                                   fr-complete fr-is-complete fr-resume-at]]
+            [nome.limits :refer [lk-pages]]
             [nome.lu :refer [lu-none]]
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
                                         fg-block-count fg-block-height
@@ -379,6 +380,90 @@
                   (set side (+ side 1)))))
           (set sheet (+ sheet 1))))
     (return -1)))
+
+;; --------------------------------------------- pagination by the token
+;;
+;; THE PAGE LOOP SPEC §2.2 DESCRIBES: call layout with a page's room, take the
+;; token it gives back, call again. Each call answers the fragment of one page,
+;; and the box state is read off all of them at once -- `fr-first-of` finds a
+;; box's FIRST fragment, which is the earliest page it appears on, which is
+;; exactly §2.2.1's state.
+;;
+;; IT DOES NOT REPLACE `fg-fill` AND THE TWO AGREE, which is worth more than
+;; either alone. Filling a flow of finished blocks into fragmentainers is what
+;; multicol needs and what `rd-run` does; this lays out against a room and stops.
+;; For a document of unbreakable blocks the two are independent implementations
+;; of one answer, and a law asserts they agree box for box -- the nearest thing
+;; this pipeline has to a second opinion.
+;;
+;; AND THE PAGE LIMIT IS SPEC §5.5's, not a constant here. Every page takes at
+;; least one child, because `bl-over` always takes the first, so the loop
+;; terminates -- and a loop whose termination is an argument rather than a bound
+;; is a loop that hangs the day the argument is wrong.
+
+(defn ^:pub ^I32 rd-page-frags [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^Cells model ^Cells flts ^I32 rootbox
+                                ^I32 avail ^I32 room ^I32 mode ^I32 dir]
+  (comment "One fragment per page, in `pagefrags`. Answers how many pages.")
+  (cells-drop frags 0)
+  (cells-drop links 0)
+  (cells-drop results 0)
+  (cells-drop struts 0)
+  (cells-drop kidbuf 0)
+  (cells-drop pagefrags 0)
+  (if (< rootbox 0)
+    (return 0))
+  (let [^I32 most (limit-of (lk-pages))
+        ^:mut ^I32 token (fr-complete)
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (let [^I32 frag (bl-layout frags links results struts kidbuf boxes
+                                     kids facts model flts rootbox avail
+                                     room token mode dir)]
+            (cells-push pagefrags frag)
+            (if (> (cells-len pagefrags) most)
+              (limit-breach (lk-pages) (cells-len pagefrags)))
+            (if (== (fr-is-complete frags frag) 1)
+              (set going 0)
+              (set token (fr-resume-at frags frag))))))
+    (return (cells-len pagefrags))))
+
+(defn ^:pub ^I32 rd-token-pages [^Cells frags ^Cells links ^Cells pagefrags
+                                 ^:mut ^Cells pages]
+  (comment "One cell per fragment holding the page it landed on, read off the")
+  (comment "page fragments: everything under page `p`'s fragment is on page")
+  (comment "`p`. A box laid out twice has two fragments and `fr-first-of`")
+  (comment "takes the earlier, which is the page §2.2.1's state wants.")
+  (cells-drop pages 0)
+  (let [^I32 total (fr-count frags)
+        ^:mut ^I32 i 0]
+    (while (< i total)
+      (do (cells-push pages -1)
+          (set i (+ i 1)))))
+  (let [^I32 n (cells-len pagefrags)
+        ^:mut ^I32 p 0]
+    (while (< p n)
+      (do (rd-descend frags links (cells-at pagefrags p) p pages)
+          (set p (+ p 1))))
+    (return n)))
+
+(defn ^:pub ^I32 rd-break [^:mut ^Cells frags ^:mut ^Cells links
+                           ^:mut ^Cells results ^:mut ^Cells struts
+                           ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                           ^:mut ^Cells pages ^:mut ^Cells state
+                           ^Cells boxes ^Cells kids ^Cells facts
+                           ^Cells model ^Cells flts ^I32 rootbox ^I32 avail
+                           ^I32 room ^I32 mode ^I32 dir]
+  (comment "A round paginated by the token rather than by the fill: the page")
+  (comment "loop, the page of every fragment, and §2.2.1's state vector.")
+  (comment "Answers the box count, as `rd-run` does.")
+  (rd-page-frags frags links results struts kidbuf pagefrags boxes kids facts
+                 model flts rootbox avail room mode dir)
+  (rd-token-pages frags links pagefrags pages)
+  (return (fr-box-state frags pages (bx-count boxes) state)))
 
 ;; --------------------------------------------------------------- the probe
 

@@ -288,6 +288,62 @@ public final class Round {
         }
         return -1;
     }
+    public static int rdPageFrags(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int rootbox, int avail, int room, int mode, int dir) {
+        // One fragment per page, in `pagefrags`. Answers how many pages.
+        nome.Port.cellsDrop(frags, 0);
+        nome.Port.cellsDrop(links, 0);
+        nome.Port.cellsDrop(results, 0);
+        nome.Port.cellsDrop(struts, 0);
+        nome.Port.cellsDrop(kidbuf, 0);
+        nome.Port.cellsDrop(pagefrags, 0);
+        if (rootbox < 0) {
+            return 0;
+        }
+        int most = nome.Port.limitOf(Limits.lkPages());
+        int token = Fragment.frComplete();
+        int going = 1;
+        while (going == 1) {
+            int frag = Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, rootbox, avail, room, token, mode, dir);
+            nome.Port.cellsPush(pagefrags, frag);
+            if (nome.Port.cellsLen(pagefrags) > most) {
+                nome.Port.limitBreach(Limits.lkPages(), nome.Port.cellsLen(pagefrags));
+            }
+            if (Fragment.frIsComplete(frags, frag) == 1) {
+                going = 0;
+            } else {
+                token = Fragment.frResumeAt(frags, frag);
+            }
+        }
+        return nome.Port.cellsLen(pagefrags);
+    }
+    public static int rdTokenPages(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages) {
+        // One cell per fragment holding the page it landed on, read off the
+        // page fragments: everything under page `p`'s fragment is on page
+        // `p`. A box laid out twice has two fragments and `fr-first-of`
+        // takes the earlier, which is the page §2.2.1's state wants.
+        nome.Port.cellsDrop(pages, 0);
+        int total = Fragment.frCount(frags);
+        int i = 0;
+        while (i < total) {
+            nome.Port.cellsPush(pages, -1);
+            i += 1;
+        }
+        int n = nome.Port.cellsLen(pagefrags);
+        int p = 0;
+        while (p < n) {
+            rdDescend(frags, links, nome.Port.cellsAt(pagefrags, p), p, pages);
+            p += 1;
+        }
+        return n;
+    }
+    public static int rdBreak(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int rootbox, int avail, int room, int mode, int dir) {
+        // A round paginated by the token rather than by the fill: the page
+        // loop, the page of every fragment, and §2.2.1's state vector.
+        // Answers the box count, as `rd-run` does.
+        rdPageFrags(frags, links, results, struts, kidbuf, pagefrags, boxes, kids, facts, model, flts, rootbox, avail, room, mode, dir);
+        rdTokenPages(frags, links, pagefrags, pages);
+        return Fragment.frBoxState(frags, pages, Boxtree.bxCount(boxes), state);
+    }
     public static int probe(nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells f, nome.Port.Cells g, nome.Port.Cells h, nome.Port.Cells i, nome.Port.Cells j, nome.Port.Cells k, nome.Port.Cells l, nome.Port.Cells m, nome.Port.Cells n) {
         // Through the identity gate: a document of three blocks, paginated
         // at every room from one block to all three. The document is built

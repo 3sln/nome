@@ -351,6 +351,93 @@ fn test_the_round_says_when_it_cannot_lay_a_document_out() {
     crate::port::assert_eq(rd_defined(boxes), 0, "so the round says its answer does not mean what it says");
 }
 #[test]
+fn test_the_fill_and_the_token_agree() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let blocks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fill: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let other: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut room: i32 = 3200;
+    while room <= 22400 {
+        let root: i32 = build_doc(nodes, disp, facts, model, brk, 6, 3200);
+        let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        // The fill's answer.
+        rd_run(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, room, room, wm_horizontal_tb(), wm_ltr());
+        crate::port::cells_drop(other, 0);
+        let mut b: i32 = 0;
+        while b < crate::port::cells_len(state) {
+            crate::port::cells_push(other, crate::port::cells_at(state, b));
+            b += 1;
+        }
+        // And the token's, over the same arenas.
+        let n: i32 = rd_break(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, room, wm_horizontal_tb(), wm_ltr());
+        crate::port::assert_eq(n, crate::port::cells_len(other), "both paginations answer the same boxes");
+        crate::port::assert_eq(crate::port::cells_len(pagefrags), rd_pages_used(fill), "and the same number of pages");
+        let mut c: i32 = 0;
+        while c < n {
+            crate::port::assert_eq_at(crate::port::cells_at(state, c), crate::port::cells_at(other, c), "and the same page for every box", c, room, 0);
+            c += 1;
+        }
+        room += 3200;
+    }
+}
+#[test]
+fn test_a_page_always_advances() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 6, 3200);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    let n: i32 = rd_break(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, 640, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(crate::port::cells_len(pagefrags), 6, "a room smaller than one block is a page each");
+    crate::port::assert_eq(n, 7, "and the state still answers every box");
+    crate::port::assert_eq(rd_page_of(state, 1), 0, "the first block on the first page");
+    crate::port::assert_eq(rd_page_of(state, 6), 5, "and the sixth on the sixth");
+    // A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the
+    // other end of the same loop.
+    rd_break(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, 64000, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(crate::port::cells_len(pagefrags), 1, "everything fits on one page");
+    crate::port::assert_eq(rd_page_of(state, 6), 0, "so the last block is on the first");
+}
+#[test]
 fn test_the_pages_become_sheets() {
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
