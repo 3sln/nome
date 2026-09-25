@@ -377,18 +377,25 @@ public final class Roles {
         if (tag == Tags.tagSup()) {
             return roSpan();
         }
-        // AND SOME ELEMENTS CANNOT BE ASKED ABOUT AT ALL. This keys on
-        // `nome.tags`, which interns the names TREE CONSTRUCTION needs
-        // -- the ones the parser's own lists mention -- and `<q>`,
-        // `<dfn>`, `<cite>` and `<abbr>` are not among them, because
-        // the parser treats them like any other element. They arrive
-        // here as -1, the custom-element id, and are indistinguishable
-        // from `<my-widget>`. So §14.8.4's `Quote` has no element to
-        // map from yet, and `ro-quote` is in the enumeration and
-        // unreachable from `ro-of`. Widening the intern table is a
-        // change to `nome.tags`, whose meaning is `what the parser
-        // cares about`, and is recorded in the roadmap rather than
-        // done quietly here.
+        // `<abbr>` IS AN INLINE AND §14.8.4 HAS NO TYPE FOR IT, so it
+        // is a `Span` like the four above -- an abbreviation is a run
+        // of text with something said about it, and what is said is
+        // the `title` attribute rather than the structure.
+        if (tag == Tags.tagAbbr()) {
+            return roSpan();
+        }
+        // 
+        // AND THREE ELEMENTS CANNOT BE ASKED ABOUT THIS WAY AT ALL.
+        // This keys on `nome.tags`, which interns the names TREE
+        // CONSTRUCTION needs -- the ones the parser's own lists mention
+        // -- and `<q>`, `<dfn>` and `<cite>` are not among them,
+        // because the parser treats them like any other element. They
+        // arrive here as -1, the custom-element id, and are
+        // indistinguishable from `<my-widget>`. `ro-named` below is
+        // where they are answered, BY NAME: widening the intern table
+        // would change what `nome.tags` means, and a consumer that
+        // asks once per element can afford the comparison a parser
+        // asking a hundred times per element cannot.
         // 
         // AND A RULE IS AN ARTIFACT AND NOT A STRUCTURE ELEMENT: an
         // `<hr>` is presentational, carries no content a reader would
@@ -397,6 +404,66 @@ public final class Roles {
         // `<hr>` comes back with no structure tree at all.
         if (tag == Tags.tagHr()) {
             return roNone();
+        }
+        return roNone();
+    }
+    public static int roNameIs(nome.Port.Cells text, int at, int span, int a, int b, int c, int d, int want) {
+        // Whether the run at `at` is the `want` code points a, b, c, d --
+        // four because the longest name asked about here is `cite`, and
+        // a name longer than that is not one of them.
+        if (span != want) {
+            return 0;
+        }
+        // AND THE ARENA'S OWN LENGTH IS CHECKED, not just the span's:
+        // the caller says how long the name is and a caller that said
+        // the wrong thing would have this reading somebody else's
+        // cells -- which is a question about memory rather than about
+        // names, and is answered here rather than trusted.
+        if ((at + want) > nome.Port.cellsLen(text)) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at) != a) {
+            return 0;
+        }
+        if (want == 1) {
+            return 1;
+        }
+        if (nome.Port.cellsAt(text, at + 1) != b) {
+            return 0;
+        }
+        if (want == 2) {
+            return 1;
+        }
+        if (nome.Port.cellsAt(text, at + 2) != c) {
+            return 0;
+        }
+        if (want == 3) {
+            return 1;
+        }
+        if (nome.Port.cellsAt(text, at + 3) != d) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int roNamed(nome.Port.Cells text, int at, int span) {
+        // The structure type of an element that has no interned name, by
+        // its name. -1 for every other name, which is the same answer
+        // `<my-widget>` gets and is the right one: a name nothing has
+        // said anything about carries no structure.
+        // 
+        // `<q>` IS §14.8.4's `Quote`. `<cite>` and `<dfn>` are `Span`s:
+        // the first is the title of a work and the second the defining
+        // instance of a term, and §14.8.4 has a type for neither -- it
+        // has `Reference`, which is `a citation to content elsewhere in
+        // the document` and is a POINTER rather than a title.
+        if (roNameIs(text, at, span, 113, 0, 0, 0, 1) == 1) {
+            return roQuote();
+        }
+        if (roNameIs(text, at, span, 99, 105, 116, 101, 4) == 1) {
+            return roSpan();
+        }
+        if (roNameIs(text, at, span, 100, 102, 110, 0, 3) == 1) {
+            return roSpan();
         }
         return roNone();
     }

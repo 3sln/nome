@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nome/port"
 	"nome/roles"
 	"nome/tags"
 )
@@ -48,6 +49,7 @@ var asked = []struct {
 	{"main", tags.TagMain}, {"hr", tags.TagHr}, {"input", tags.TagInput},
 	{"select", tags.TagSelect}, {"textarea", tags.TagTextarea},
 	{"ruby", tags.TagRuby}, {"rt", tags.TagRt},
+	{"abbr", tags.TagAbbr},
 }
 
 // The names §14.8.4 gives the types nome uses, in its own order.
@@ -87,6 +89,62 @@ func main() {
 		if verbose && len(shown) < 30 {
 			shown = append(shown, "    "+what)
 		}
+	}
+
+	// --------------------------------- the three with no interned name
+	//
+	// `ro-of` keys on an interned name and `<q>`, `<cite>` and `<dfn>`
+	// have none -- `nome.tags` interns what TREE CONSTRUCTION names, and
+	// the parser does not name those. `ro-named` answers them by name out
+	// of the text arena, and this is where the one type §14.8.4 has that
+	// nothing else could reach becomes reachable: `Quote`.
+	//
+	// THE ARENA IS BUILT HERE, one code point a cell, which is what
+	// `text-span` leaves behind -- and lowercased, because an element
+	// name is decoded with `lower` of 1. So `<Q>` and `<q>` are the same
+	// run by the time anything asks.
+	{
+		arena := port.NewCells()
+		at := map[string]int32{}
+		for _, name := range []string{"q", "cite", "dfn", "abbr", "span",
+			"my-widget", "", "quote", "c"} {
+			at[name] = port.CellsLen(arena)
+			for _, r := range name {
+				port.CellsPush(arena, int32(r))
+			}
+		}
+		named := func(name string) int32 {
+			return roles.RoNamed(arena, at[name], int32(len(name)))
+		}
+		ok(named("q") == roles.RoQuote(),
+			fmt.Sprintf("<q> is %s", names[named("q")]))
+		ok(named("cite") == roles.RoSpan(),
+			fmt.Sprintf("<cite> is %s", names[named("cite")]))
+		ok(named("dfn") == roles.RoSpan(),
+			fmt.Sprintf("<dfn> is %s", names[named("dfn")]))
+		// AND NOTHING ELSE IS ANY OF THEM. A name that only STARTS with
+		// one of the three is not one of them -- `quote` is not `q` --
+		// which is what makes the length part of the comparison rather
+		// than a prefix test.
+		for _, name := range []string{"my-widget", "", "quote", "c",
+			"span", "abbr"} {
+			ok(named(name) == roles.RoNone(),
+				fmt.Sprintf("<%s> came back as %s", name,
+					names[named(name)]))
+		}
+		// AND `Quote` WAS UNREACHABLE BEFORE THIS. Every type but one is
+		// reachable from `ro-of`, so the gate says which: a type no
+		// element maps to is either a gap in the mapping or a type HTML
+		// has no element for, and the two are told apart by counting.
+		reachable := map[int32]bool{}
+		for _, a := range asked {
+			reachable[roles.RoOf(a.tag())] = true
+		}
+		ok(!reachable[roles.RoQuote()],
+			"Quote is reachable from ro-of, so ro-named is not the only"+
+				" way to it")
+		ok(named("q") == roles.RoQuote(),
+			"Quote is not reachable at all")
 	}
 
 	// ------------------------------------- what §14.8.4 states
@@ -199,6 +257,33 @@ func main() {
 		ok(roles.RoOf(tags.TagDt()) == roles.RoLbl() &&
 			roles.RoOf(tags.TagDd()) == roles.RoLbody(),
 			"a description list's pairs are not a label and a body")
+	}
+
+	// AND THE GENERIC INLINE IS WHAT §14.8.4 HAS FOR EVERYTHING IT DOES
+	// NOT NAME. `Span` is `a generic inline portion of text having no
+	// particular inherent characteristics`, and five HTML inlines get it:
+	// `<span>` itself, the two PDF 2.0 would call `Strong` and `Em`, the
+	// two positional ones, and `<abbr>` -- whose whole contribution is a
+	// `title` attribute rather than a structure.
+	//
+	// IT IS A LAW AND NOT A DIVERGENCE COUNT, because the corpus cannot
+	// tell this mapping from no mapping at all: Chrome produces nothing
+	// for an `<abbr>` and puts its text in the enclosing `P`, so both
+	// answers are one divergence and the count is the same either way. A
+	// mutation proved exactly that.
+	{
+		for _, t := range []struct {
+			name string
+			tag  func() int32
+		}{
+			{"span", tags.TagSpan}, {"strong", tags.TagStrong},
+			{"em", tags.TagEm}, {"sub", tags.TagSub}, {"sup", tags.TagSup},
+			{"abbr", tags.TagAbbr},
+		} {
+			ok(roles.RoOf(t.tag()) == roles.RoSpan(),
+				fmt.Sprintf("<%s> is %s and not Span", t.name,
+					names[roles.RoOf(t.tag())]))
+		}
 	}
 
 	// THE DOCUMENT IS THE ROOT AND THE ONLY ROOT. §14.8.4: `the structure
@@ -325,7 +410,7 @@ func main() {
 	// THE DIVERGENCES ARE EXPECTED AND COUNTED, not tolerated silently: if
 	// the number changes, either Chrome changed or nome did, and both are
 	// worth a look. See test/roles/README.md for what each one is.
-	ok(len(differ) == 23, fmt.Sprintf("%d divergences from Chrome and 23"+
+	ok(len(differ) == 24, fmt.Sprintf("%d divergences from Chrome and 24"+
 		" are recorded", len(differ)))
 
 	for _, sh := range shown {

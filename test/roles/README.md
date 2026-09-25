@@ -49,7 +49,7 @@ D375 governs: a corpus whose authority is another implementation cannot settle
 what that implementation is guessing at.
 
 So the corpus is kept as **corroboration where the two agree and a record of
-divergence where they do not**. 21 of 44 agree; the 23 that differ are counted
+divergence where they do not**. 21 of 45 agree; the 24 that differ are counted
 by the gate, so that if the number changes either Chrome changed or nome did,
 and both are worth a look.
 
@@ -75,6 +75,10 @@ and both are worth a look.
   map entry for a distinction a reader of this file cannot act on.
 * **`pre` gets nothing**; nome makes it `Code`, as it does `<code>`.
 * **`sub` and `sup` get nothing**; nome makes them `Span`.
+* **`abbr` gets nothing**, with its text in the enclosing `P`; nome makes it
+  `Span` for the same reason it does `<em>` — §14.8.4 has no abbreviation
+  type, and what an `<abbr>` adds is a `title` attribute rather than a
+  structure.
 
 ### What the corroboration can and cannot settle
 
@@ -96,18 +100,38 @@ the document element is the *only* element answering `Document`, and that an
 `<hr>` produces nothing. The corpus cannot corroborate the second at all: a
 page holding only an `<hr>` comes back with no structure tree.
 
-## Some elements cannot be asked about at all
+## Three elements cannot be asked about by id, and are asked by name
 
-This keys on `nome.tags`, which interns the names **tree construction** needs
-— the ones the parser's own lists mention. `<q>`, `<dfn>`, `<cite>` and
-`<abbr>` are not among them, because the parser treats them like any other
-element, so they arrive as `-1`, the custom-element id, indistinguishable from
-`<my-widget>`.
+`ro-of` keys on `nome.tags`, which interns the names **tree construction**
+needs — the ones the parser's own lists mention. `<q>`, `<dfn>` and `<cite>`
+are not among them, because the parser treats them like any other element, so
+they arrive as `-1`, the custom-element id, indistinguishable from
+`<my-widget>`. (`<abbr>` *is* interned, and is answered by id like everything
+else.)
 
-§14.8.4's `Quote` therefore has no element to map from yet: it is in the
-enumeration and unreachable from `ro-of`. Widening the intern table is a change
-to `nome.tags`, whose meaning is *"what the parser cares about"*, so it is
-recorded in the roadmap rather than done quietly here.
+**The answer is not to intern them.** `nome.tags` means *what tree
+construction names*, its table is generated from the algorithm's own lists,
+and a consumer that widened it would leave the module meaning *that, plus
+whatever somebody needed* — a provenance nobody can check later.
+
+So `ro-named` asks the **name**, once. The structure tree visits an element
+once; the parser tests an element's name a hundred times, which is what
+interning is for and why the trade is different here. The name is already in
+the text arena the parser decoded it into, **ASCII-lowercased** — `text-span`
+is called with `lower` of 1 for an element name — so a byte comparison is the
+whole of it.
+
+And it is what makes §14.8.4's `Quote` reachable: *"an inline portion of text
+that is attributed to someone other than the current author"* is `<q>` and
+nothing else in HTML; `<blockquote>` is the block-level one and has
+`BlockQuote` already. `<cite>` and `<dfn>` are `Span`s — the first is the
+title of a work and the second the defining instance of a term, and §14.8.4
+has a type for neither. It has `Reference`, which is *"a citation to content
+elsewhere in the document"* and is a **pointer** rather than a title.
+
+The gate asserts that `Quote` is reachable **only** this way, and that a name
+which merely starts with one of the three is not one of them: `quote` is not
+`q`, which is why the length is part of the comparison.
 
 ## What is not here
 

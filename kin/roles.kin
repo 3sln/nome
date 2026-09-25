@@ -27,8 +27,9 @@
 ;; CORROBORATION where the two agree and as a record of divergence where
 ;; they do not.
 (ns nome.roles
-  (:require [nome.lang :refer [I32]]
-            [nome.tags :refer [tag-article tag-aside tag-blockquote
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-at cells-len]]
+            [nome.tags :refer [tag-abbr tag-article tag-aside tag-blockquote
                                tag-body tag-caption tag-code tag-dd
                                            tag-div tag-dl tag-dt tag-em
                                tag-figcaption tag-figure tag-footer
@@ -273,18 +274,24 @@
     (return (ro-span)))
   (if (== tag (tag-sup))
     (return (ro-span)))
-  (comment "AND SOME ELEMENTS CANNOT BE ASKED ABOUT AT ALL. This keys on")
-  (comment "`nome.tags`, which interns the names TREE CONSTRUCTION needs")
-  (comment "-- the ones the parser's own lists mention -- and `<q>`,")
-  (comment "`<dfn>`, `<cite>` and `<abbr>` are not among them, because")
-  (comment "the parser treats them like any other element. They arrive")
-  (comment "here as -1, the custom-element id, and are indistinguishable")
-  (comment "from `<my-widget>`. So §14.8.4's `Quote` has no element to")
-  (comment "map from yet, and `ro-quote` is in the enumeration and")
-  (comment "unreachable from `ro-of`. Widening the intern table is a")
-  (comment "change to `nome.tags`, whose meaning is `what the parser")
-  (comment "cares about`, and is recorded in the roadmap rather than")
-  (comment "done quietly here.")
+  (comment "`<abbr>` IS AN INLINE AND §14.8.4 HAS NO TYPE FOR IT, so it")
+  (comment "is a `Span` like the four above -- an abbreviation is a run")
+  (comment "of text with something said about it, and what is said is")
+  (comment "the `title` attribute rather than the structure.")
+  (if (== tag (tag-abbr))
+    (return (ro-span)))
+  (comment "")
+  (comment "AND THREE ELEMENTS CANNOT BE ASKED ABOUT THIS WAY AT ALL.")
+  (comment "This keys on `nome.tags`, which interns the names TREE")
+  (comment "CONSTRUCTION needs -- the ones the parser's own lists mention")
+  (comment "-- and `<q>`, `<dfn>` and `<cite>` are not among them,")
+  (comment "because the parser treats them like any other element. They")
+  (comment "arrive here as -1, the custom-element id, and are")
+  (comment "indistinguishable from `<my-widget>`. `ro-named` below is")
+  (comment "where they are answered, BY NAME: widening the intern table")
+  (comment "would change what `nome.tags` means, and a consumer that")
+  (comment "asks once per element can afford the comparison a parser")
+  (comment "asking a hundred times per element cannot.")
   (comment "")
   (comment "AND A RULE IS AN ARTIFACT AND NOT A STRUCTURE ELEMENT: an")
   (comment "`<hr>` is presentational, carries no content a reader would")
@@ -293,6 +300,75 @@
   (comment "`<hr>` comes back with no structure tree at all.")
   (if (== tag (tag-hr))
     (return (ro-none)))
+  (return (ro-none)))
+
+;; --------------------------------------------- and the ones with no id
+;;
+;; `ro-of` keys on an interned name and three elements have none. THE ANSWER
+;; IS NOT TO INTERN THEM: `nome.tags` means `what tree construction names`,
+;; its table is generated from the algorithm's own lists, and a consumer that
+;; widened it would leave the module meaning `that, plus whatever somebody
+;; needed` -- which is a provenance nobody can check later.
+;;
+;; SO THIS ASKS THE NAME, ONCE. The structure tree visits an element once;
+;; the parser tests an element's name a hundred times, which is what interning
+;; is for and why the trade is different here. The name is in the text arena
+;; the parser decoded it into, ALREADY ASCII-LOWERCASED -- `text-span` is
+;; called with `lower` of 1 for an element name -- so a byte comparison is
+;; the whole of it and no case folding is needed.
+;;
+;; AND IT IS WHAT MAKES §14.8.4's `Quote` REACHABLE: `An inline portion of
+;; text that is attributed to someone other than the current author` is
+;; `<q>` and nothing else in HTML. `<blockquote>` is the block-level one and
+;; has `BlockQuote` already.
+
+(defn ^I32 ro-name-is [^Cells text ^I32 at ^I32 span ^I32 a ^I32 b ^I32 c
+                       ^I32 d ^I32 want]
+  (comment "Whether the run at `at` is the `want` code points a, b, c, d --")
+  (comment "four because the longest name asked about here is `cite`, and")
+  (comment "a name longer than that is not one of them.")
+  (if (!= span want)
+    (return 0))
+  (comment "AND THE ARENA'S OWN LENGTH IS CHECKED, not just the span's:")
+  (comment "the caller says how long the name is and a caller that said")
+  (comment "the wrong thing would have this reading somebody else's")
+  (comment "cells -- which is a question about memory rather than about")
+  (comment "names, and is answered here rather than trusted.")
+  (if (> (+ at want) (cells-len text))
+    (return 0))
+  (if (!= (cells-at text at) a)
+    (return 0))
+  (if (== want 1)
+    (return 1))
+  (if (!= (cells-at text (+ at 1)) b)
+    (return 0))
+  (if (== want 2)
+    (return 1))
+  (if (!= (cells-at text (+ at 2)) c)
+    (return 0))
+  (if (== want 3)
+    (return 1))
+  (if (!= (cells-at text (+ at 3)) d)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ro-named [^Cells text ^I32 at ^I32 span]
+  (comment "The structure type of an element that has no interned name, by")
+  (comment "its name. -1 for every other name, which is the same answer")
+  (comment "`<my-widget>` gets and is the right one: a name nothing has")
+  (comment "said anything about carries no structure.")
+  (comment "")
+  (comment "`<q>` IS §14.8.4's `Quote`. `<cite>` and `<dfn>` are `Span`s:")
+  (comment "the first is the title of a work and the second the defining")
+  (comment "instance of a term, and §14.8.4 has a type for neither -- it")
+  (comment "has `Reference`, which is `a citation to content elsewhere in")
+  (comment "the document` and is a POINTER rather than a title.")
+  (if (== (ro-name-is text at span 113 0 0 0 1) 1)
+    (return (ro-quote)))
+  (if (== (ro-name-is text at span 99 105 116 101 4) 1)
+    (return (ro-span)))
+  (if (== (ro-name-is text at span 100 102 110 0 3) 1)
+    (return (ro-span)))
   (return (ro-none)))
 
 (defn ^:pub ^I32 probe []
