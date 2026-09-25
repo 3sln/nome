@@ -390,7 +390,7 @@ fn test_the_fill_and_the_token_agree() {
             b += 1;
         }
         // And the token's, over the same arenas.
-        let n: i32 = rd_break(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, room, wm_horizontal_tb(), wm_ltr());
+        let n: i32 = rd_break(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, room, wm_horizontal_tb(), wm_ltr());
         crate::port::assert_eq(n, crate::port::cells_len(other), "both paginations answer the same boxes");
         crate::port::assert_eq(crate::port::cells_len(pagefrags), rd_pages_used(fill), "and the same number of pages");
         let mut c: i32 = 0;
@@ -399,6 +399,62 @@ fn test_the_fill_and_the_token_agree() {
             c += 1;
         }
         room += 3200;
+    }
+}
+#[test]
+fn test_a_forced_break_moves_a_page_in_both_paginations() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let blocks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fill: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let other: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 4, 3200);
+    // A page takes three blocks, and the THIRD child forces a
+    // break -- so the pages are two and two rather than three and
+    // one. Box 3, because box 0 is the root.
+    crate::port::cells_drop(brk, 0);
+    crate::port::cells_push(brk, 0);
+    crate::port::cells_push(brk, 0);
+    crate::port::cells_push(brk, 0);
+    crate::port::cells_push(brk, 1);
+    crate::port::cells_push(brk, 0);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    rd_run(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 9600, 9600, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(rd_pages_used(fill), 2, "the fill makes two pages");
+    crate::port::assert_eq(rd_page_of(state, 2), 0, "the second block on the first page");
+    crate::port::assert_eq(rd_page_of(state, 3), 1, "and the forced third on the next");
+    crate::port::cells_drop(other, 0);
+    let mut b: i32 = 0;
+    while b < crate::port::cells_len(state) {
+        crate::port::cells_push(other, crate::port::cells_at(state, b));
+        b += 1;
+    }
+    let n: i32 = rd_break(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, 9600, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(crate::port::cells_len(pagefrags), 2, "and the token makes two as well");
+    let mut c: i32 = 0;
+    while c < n {
+        crate::port::assert_eq_at(crate::port::cells_at(state, c), crate::port::cells_at(other, c), "and every box is on the same page in both", c, 0, 0);
+        c += 1;
     }
 }
 #[test]
@@ -426,14 +482,14 @@ fn test_a_page_always_advances() {
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let root: i32 = build_doc(nodes, disp, facts, model, brk, 6, 3200);
     let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
-    let n: i32 = rd_break(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, 640, wm_horizontal_tb(), wm_ltr());
+    let n: i32 = rd_break(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, 640, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(crate::port::cells_len(pagefrags), 6, "a room smaller than one block is a page each");
     crate::port::assert_eq(n, 7, "and the state still answers every box");
     crate::port::assert_eq(rd_page_of(state, 1), 0, "the first block on the first page");
     crate::port::assert_eq(rd_page_of(state, 6), 5, "and the sixth on the sixth");
     // A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the
     // other end of the same loop.
-    rd_break(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, 64000, wm_horizontal_tb(), wm_ltr());
+    rd_break(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, 64000, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(crate::port::cells_len(pagefrags), 1, "everything fits on one page");
     crate::port::assert_eq(rd_page_of(state, 6), 0, "so the last block is on the first");
 }

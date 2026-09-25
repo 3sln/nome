@@ -241,6 +241,38 @@ func BlResume(token int32) int32 {
 	return token
 }
 
+func BlForced(brk *port.Cells, box int32) int32 {
+	// Whether a break is forced before this box. `brk` is one cell per
+	// box, holding 1 where `break-before` forces one -- the cascade's
+	// answer, the same arena `nome.round` carries, and a box past the
+	// end reads as no break, which is what a document with no
+	// stylesheet gets.
+	if box < 0 {
+		return 0
+	}
+	if box >= port.CellsLen(brk) {
+		return 0
+	}
+	if port.CellsAt(brk, box) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func blStops(brk *port.Cells, kid int32, room int32, attached int32) int32 {
+	// Whether the walk ends before this child because something forced
+	// it to. A forced break is honoured only where there is a
+	// fragmentation context to honour it in -- an unbounded layout has
+	// no pages to break between -- and only between siblings.
+	if room == lu.LuNone() {
+		return 0
+	}
+	if attached == 0 {
+		return 0
+	}
+	return BlForced(brk, kid)
+}
+
 func blOver(struts *port.Cells, inner int32, room int32, content int32, escaping int32, cleared int32, kstart int32, ksize int32, attached int32) int32 {
 	// Whether this child belongs to the next fragment rather than this
 	// one: its bottom would pass the room, and something is already
@@ -275,7 +307,7 @@ func blOver(struts *port.Cells, inner int32, room int32, content int32, escaping
 	return 0
 }
 
-func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, box int32, avail int32, room int32, token int32, mode int32, dir int32) int32 {
+func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, box int32, avail int32, room int32, token int32, mode int32, dir int32) int32 {
 	// Lay `box` out against an available inline size, and answer its
 	// fragment row. Its escaping margins land in `results` at the
 	// same row.
@@ -306,14 +338,17 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	strut.StAppend(struts, oend, ownEnd)
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) != display.OtInline() {
+		if blStops(brk, kid, room, attached) == 1 {
+			stopped = k
+			k = n
+		} else if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) != display.OtInline() {
 			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
 				var innerAvail int32 = blContentAvail(model, box, isize)
 				var fmark int32 = port.CellsLen(frags)
 				var rmark int32 = port.CellsLen(results)
 				var lmark int32 = port.CellsLen(links)
 				var bmark int32 = port.CellsLen(kidbuf)
-				var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, lu.LuNone(), fragment.FrComplete(), mode, dir)
+				var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, kid, innerAvail, lu.LuNone(), fragment.FrComplete(), mode, dir)
 				var kstart int32 = BrAt(results, kidfrag, BrMarginStart())
 				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
@@ -413,7 +448,7 @@ func probeBox(boxes *port.Cells, first int32, count int32) int32 {
 	return 0
 }
 
-func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells) int32 {
+func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells) int32 {
 	// Through the identity gate: a four-box document laid out, with
 	// every fragment field and every escaping margin folded.
 	//
@@ -446,7 +481,7 @@ func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *po
 	BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sizing.SzAuto())
 	BmPush(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400)
 	port.CellsDrop(flts, 0)
-	var root int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, 12800, lu.LuNone(), fragment.FrComplete(), 0, 0)
+	var root int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, 0, 12800, lu.LuNone(), fragment.FrComplete(), 0, 0)
 	var acc int32 = 103
 	var f int32 = 0
 	for f < fragment.FrCount(frags) {

@@ -203,6 +203,36 @@ public final class Blocklayout {
         }
         return token;
     }
+    public static int blForced(nome.Port.Cells brk, int box) {
+        // Whether a break is forced before this box. `brk` is one cell per
+        // box, holding 1 where `break-before` forces one -- the cascade's
+        // answer, the same arena `nome.round` carries, and a box past the
+        // end reads as no break, which is what a document with no
+        // stylesheet gets.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= nome.Port.cellsLen(brk)) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(brk, box) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blStops(nome.Port.Cells brk, int kid, int room, int attached) {
+        // Whether the walk ends before this child because something forced
+        // it to. A forced break is honoured only where there is a
+        // fragmentation context to honour it in -- an unbounded layout has
+        // no pages to break between -- and only between siblings.
+        if (room == Lu.luNone()) {
+            return 0;
+        }
+        if (attached == 0) {
+            return 0;
+        }
+        return blForced(brk, kid);
+    }
     public static int blOver(nome.Port.Cells struts, int inner, int room, int content, int escaping, int cleared, int kstart, int ksize, int attached) {
         // Whether this child belongs to the next fragment rather than this
         // one: its bottom would pass the room, and something is already
@@ -236,7 +266,7 @@ public final class Blocklayout {
         }
         return 0;
     }
-    public static int blLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int box, int avail, int room, int token, int mode, int dir) {
+    public static int blLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, int box, int avail, int room, int token, int mode, int dir) {
         // Lay `box` out against an available inline size, and answer its
         // fragment row. Its escaping margins land in `results` at the
         // same row.
@@ -267,14 +297,17 @@ public final class Blocklayout {
         Strut.stAppend(struts, oend, ownEnd);
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
-            if (Boxtree.bxAt(boxes, kid, Boxtree.bfOuter()) != Display.otInline()) {
+            if (blStops(brk, kid, room, attached) == 1) {
+                stopped = k;
+                k = n;
+            } else if (Boxtree.bxAt(boxes, kid, Boxtree.bfOuter()) != Display.otInline()) {
                 if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
                     int innerAvail = blContentAvail(model, box, isize);
                     int fmark = nome.Port.cellsLen(frags);
                     int rmark = nome.Port.cellsLen(results);
                     int lmark = nome.Port.cellsLen(links);
                     int bmark = nome.Port.cellsLen(kidbuf);
-                    int kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, Lu.luNone(), Fragment.frComplete(), mode, dir);
+                    int kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, kid, innerAvail, Lu.luNone(), Fragment.frComplete(), mode, dir);
                     int kstart = brAt(results, kidfrag, brMarginStart());
                     int kend = brAt(results, kidfrag, brMarginEnd());
                     int kthrough = brAt(results, kidfrag, brThrough());
@@ -372,7 +405,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(boxes, -1);
         return 0;
     }
-    public static int probe(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts) {
+    public static int probe(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk) {
         // Through the identity gate: a four-box document laid out, with
         // every fragment field and every escaping margin folded.
         // 
@@ -405,7 +438,7 @@ public final class Blocklayout {
         bmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, Sizing.szAuto());
         bmPush(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400);
         nome.Port.cellsDrop(flts, 0);
-        int root = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, 12800, Lu.luNone(), Fragment.frComplete(), 0, 0);
+        int root = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, 0, 12800, Lu.luNone(), Fragment.frComplete(), 0, 0);
         int acc = 103;
         int f = 0;
         while (f < Fragment.frCount(frags)) {

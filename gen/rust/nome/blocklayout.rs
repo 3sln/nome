@@ -208,6 +208,36 @@ pub fn bl_resume(token: i32) -> i32 {
     }
     return token;
 }
+pub fn bl_forced(brk: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether a break is forced before this box. `brk` is one cell per
+    // box, holding 1 where `break-before` forces one -- the cascade's
+    // answer, the same arena `nome.round` carries, and a box past the
+    // end reads as no break, which is what a document with no
+    // stylesheet gets.
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= crate::port::cells_len(brk) {
+        return 0;
+    }
+    if crate::port::cells_at(brk, r#box) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_stops(brk: &mut crate::port::Cells, kid: i32, room: i32, attached: i32) -> i32 {
+    // Whether the walk ends before this child because something forced
+    // it to. A forced break is honoured only where there is a
+    // fragmentation context to honour it in -- an unbounded layout has
+    // no pages to break between -- and only between siblings.
+    if room == lu_none() {
+        return 0;
+    }
+    if attached == 0 {
+        return 0;
+    }
+    return bl_forced(brk, kid);
+}
 pub(crate) fn bl_over(struts: &mut crate::port::Cells, inner: i32, room: i32, content: i32, escaping: i32, cleared: i32, kstart: i32, ksize: i32, attached: i32) -> i32 {
     // Whether this child belongs to the next fragment rather than this
     // one: its bottom would pass the room, and something is already
@@ -241,7 +271,7 @@ pub(crate) fn bl_over(struts: &mut crate::port::Cells, inner: i32, room: i32, co
     }
     return 0;
 }
-pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, token: i32, mode: i32, dir: i32) -> i32 {
+pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, token: i32, mode: i32, dir: i32) -> i32 {
     // Lay `box` out against an available inline size, and answer its
     // fragment row. Its escaping margins land in `results` at the
     // same row.
@@ -272,14 +302,17 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     st_append(struts, oend, own_end);
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        if bx_at(boxes, kid, bf_outer()) != ot_inline() {
+        if bl_stops(brk, kid, room, attached) == 1 {
+            stopped = k;
+            k = n;
+        } else if bx_at(boxes, kid, bf_outer()) != ot_inline() {
             if af_at(facts, kid, af_flow()) == 1 {
                 let inner_avail: i32 = bl_content_avail(model, r#box, isize);
                 let fmark: i32 = crate::port::cells_len(frags);
                 let rmark: i32 = crate::port::cells_len(results);
                 let lmark: i32 = crate::port::cells_len(links);
                 let bmark: i32 = crate::port::cells_len(kidbuf);
-                let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, inner_avail, lu_none(), fr_complete(), mode, dir);
+                let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, kid, inner_avail, lu_none(), fr_complete(), mode, dir);
                 let kstart: i32 = br_at(results, kidfrag, br_margin_start());
                 let kend: i32 = br_at(results, kidfrag, br_margin_end());
                 let kthrough: i32 = br_at(results, kidfrag, br_through());
@@ -377,7 +410,7 @@ pub(crate) fn probe_box(mut boxes: &mut crate::port::Cells, first: i32, count: i
     crate::port::cells_push(boxes, -1);
     return 0;
 }
-pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a four-box document laid out, with
     // every fragment field and every escaping margin folded.
     // 
@@ -410,7 +443,7 @@ pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Ce
     bm_push(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sz_auto());
     bm_push(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400);
     crate::port::cells_drop(flts, 0);
-    let root: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, 12800, lu_none(), fr_complete(), 0, 0);
+    let root: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, 0, 12800, lu_none(), fr_complete(), 0, 0);
     let mut acc: i32 = 103;
     let mut f: i32 = 0;
     while f < fr_count(frags) {

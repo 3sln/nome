@@ -401,7 +401,7 @@
                 (comment "And the token's, over the same arenas.")
                 (let [^I32 n (rd-break frags links results struts kidbuf
                                        pagefrags pages state boxes kids facts
-                                       model flts rootbox 12800 room
+                                       model flts brk rootbox 12800 room
                                        (wm-horizontal-tb) (wm-ltr))]
                   (assert-eq n (cells-len other)
                              "both paginations answer the same boxes")
@@ -415,6 +415,57 @@
                                         c room 0)
                           (set c (+ c 1))))))))
             (set room (+ room 3200)))))))
+
+;; AND A FORCED BREAK MOVES A CHILD THAT WOULD HAVE FIT, in BOTH paginations.
+;; `rd-run` honours it through `rd-blocks`, which reads the same `brk` arena into
+;; the fragmentainer's flow; `rd-break` honours it in layout, before the child is
+;; laid out at all. Two mechanisms, one answer -- which is the agreement law
+;; again, on the input that is the cascade's rather than the geometry's.
+(deftest test-a-forced-break-moves-a-page-in-both-paginations
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells other (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 4 3200)]
+      (comment "A page takes three blocks, and the THIRD child forces a")
+      (comment "break -- so the pages are two and two rather than three and")
+      (comment "one. Box 3, because box 0 is the root.")
+      (cells-drop brk 0)
+      (cells-push brk 0) (cells-push brk 0) (cells-push brk 0)
+      (cells-push brk 1) (cells-push brk 0)
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (rd-run frags links results struts blocks rows fill pages state kidbuf
+                boxes kids facts model flts brk rootbox 12800 9600 9600
+                (wm-horizontal-tb) (wm-ltr))
+        (assert-eq (rd-pages-used fill) 2 "the fill makes two pages")
+        (assert-eq (rd-page-of state 2) 0 "the second block on the first page")
+        (assert-eq (rd-page-of state 3) 1 "and the forced third on the next")
+        (cells-drop other 0)
+        (let [^:mut ^I32 b 0]
+          (while (< b (cells-len state))
+            (do (cells-push other (cells-at state b))
+                (set b (+ b 1)))))
+        (let [^I32 n (rd-break frags links results struts kidbuf pagefrags
+                               pages state boxes kids facts model flts brk
+                               rootbox 12800 9600 (wm-horizontal-tb)
+                               (wm-ltr))]
+          (assert-eq (cells-len pagefrags) 2 "and the token makes two as well")
+          (let [^:mut ^I32 c 0]
+            (while (< c n)
+              (do (assert-eq-at (cells-at state c) (cells-at other c)
+                                "and every box is on the same page in both"
+                                c 0 0)
+                  (set c (+ c 1))))))))))
 
 ;; AND A DOCUMENT THAT DOES NOT FIT ITS PAGES STILL FINISHES. Every page takes
 ;; at least one child, so the loop advances however small the room -- six
@@ -435,7 +486,7 @@
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
         (let [^I32 n (rd-break frags links results struts kidbuf pagefrags
-                               pages state boxes kids facts model flts
+                               pages state boxes kids facts model flts brk
                                rootbox 12800 640 (wm-horizontal-tb)
                                (wm-ltr))]
           (assert-eq (cells-len pagefrags) 6
@@ -446,7 +497,7 @@
           (comment "A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the")
           (comment "other end of the same loop.")
           (rd-break frags links results struts kidbuf pagefrags pages state
-                    boxes kids facts model flts rootbox 12800 64000
+                    boxes kids facts model flts brk rootbox 12800 64000
                     (wm-horizontal-tb) (wm-ltr))
           (assert-eq (cells-len pagefrags) 1 "everything fits on one page")
           (assert-eq (rd-page-of state 6) 0

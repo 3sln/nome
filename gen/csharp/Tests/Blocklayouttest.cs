@@ -40,7 +40,7 @@ public static class Blocklayouttest {
     internal static int Lay(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int avail) {
         nome.Port.Cells struts = nome.Port.NewCells();
         nome.Port.Cells kidbuf = nome.Port.NewCells();
-        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, Lu.LuNone(), Fragment.FrComplete(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, nome.Port.NewCells(), 0, avail, Lu.LuNone(), Fragment.FrComplete(), Wm.WmHorizontalTb(), Wm.WmLtr());
     }
     internal static int Bsize(nome.Port.Cells frags, int f) {
         return Fragment.FrAt(frags, f, Fragment.FfBlockSize());
@@ -495,7 +495,7 @@ public static class Blocklayouttest {
     internal static int LayRoom(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int avail, int room, int token) {
         nome.Port.Cells struts = nome.Port.NewCells();
         nome.Port.Cells kidbuf = nome.Port.NewCells();
-        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, room, token, Wm.WmHorizontalTb(), Wm.WmLtr());
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, nome.Port.NewCells(), 0, avail, room, token, Wm.WmHorizontalTb(), Wm.WmLtr());
     }
     internal static int ThreeChildren(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model) {
         PushBox(boxes, facts, model, 0, 3, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);

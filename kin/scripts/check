@@ -668,7 +668,8 @@ fn main() {
                                 &mut port::Cells::new(), &mut port::Cells::new(),
                                 &mut port::Cells::new(), &mut port::Cells::new(),
                                 &mut port::Cells::new(), &mut port::Cells::new(),
-                                &mut port::Cells::new(), &mut port::Cells::new()),
+                                &mut port::Cells::new(), &mut port::Cells::new(),
+                                &mut port::Cells::new()),
              adjoin::probe(&mut port::Cells::new(),
                            &mut port::Cells::new(),
                            &mut port::Cells::new()),
@@ -1684,7 +1685,7 @@ func main() {
 		normalize.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
 		blocklayout.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells()),
+			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()),
 		adjoin.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
 		cspace.Probe(port.NewCells()),
 		fragment.Probe(port.NewCells(), port.NewCells()),
@@ -2248,7 +2249,7 @@ public class Main {
                                nome.Port.newCells(), nome.Port.newCells(),
                                nome.Port.newCells(), nome.Port.newCells(),
                                nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells())
+                               nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Adjoin.probe(nome.Port.newCells(),
                                                      nome.Port.newCells(),
                                                      nome.Port.newCells())
@@ -2522,7 +2523,7 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                              nome.Port.NewCells(), nome.Port.NewCells(),
                              nome.Port.NewCells(), nome.Port.NewCells(),
                              nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells())
+                             nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Adjoin.Probe(nome.Port.NewCells(),
                                                    nome.Port.NewCells(),
                                                    nome.Port.NewCells())

@@ -398,7 +398,7 @@ func TestTheFillAndTheTokenAgree(t *testing.T) {
 			b += 1
 		}
 		// And the token's, over the same arenas.
-		var n int32 = round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, room, wm.WmHorizontalTb(), wm.WmLtr())
+		var n int32 = round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, room, wm.WmHorizontalTb(), wm.WmLtr())
 		port.AssertEq(t, n, port.CellsLen(other), "both paginations answer the same boxes")
 		port.AssertEq(t, port.CellsLen(pagefrags), round.RdPagesUsed(fill), "and the same number of pages")
 		var c int32 = 0
@@ -407,6 +407,62 @@ func TestTheFillAndTheTokenAgree(t *testing.T) {
 			c += 1
 		}
 		room += 3200
+	}
+}
+
+func TestAForcedBreakMovesAPageInBothPaginations(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var blocks *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var fill *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var other *port.Cells = port.NewCells()
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 4, 3200)
+	// A page takes three blocks, and the THIRD child forces a
+	// break -- so the pages are two and two rather than three and
+	// one. Box 3, because box 0 is the root.
+	port.CellsDrop(brk, 0)
+	port.CellsPush(brk, 0)
+	port.CellsPush(brk, 0)
+	port.CellsPush(brk, 0)
+	port.CellsPush(brk, 1)
+	port.CellsPush(brk, 0)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 9600, 9600, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, round.RdPagesUsed(fill), 2, "the fill makes two pages")
+	port.AssertEq(t, round.RdPageOf(state, 2), 0, "the second block on the first page")
+	port.AssertEq(t, round.RdPageOf(state, 3), 1, "and the forced third on the next")
+	port.CellsDrop(other, 0)
+	var b int32 = 0
+	for b < port.CellsLen(state) {
+		port.CellsPush(other, port.CellsAt(state, b))
+		b += 1
+	}
+	var n int32 = round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, 9600, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, port.CellsLen(pagefrags), 2, "and the token makes two as well")
+	var c int32 = 0
+	for c < n {
+		port.AssertEqAt(t, port.CellsAt(state, c), port.CellsAt(other, c), "and every box is on the same page in both", c, 0, 0)
+		c += 1
 	}
 }
 
@@ -434,14 +490,14 @@ func TestAPageAlwaysAdvances(t *testing.T) {
 	var state *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 6, 3200)
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
-	var n int32 = round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, 640, wm.WmHorizontalTb(), wm.WmLtr())
+	var n int32 = round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, 640, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, port.CellsLen(pagefrags), 6, "a room smaller than one block is a page each")
 	port.AssertEq(t, n, 7, "and the state still answers every box")
 	port.AssertEq(t, round.RdPageOf(state, 1), 0, "the first block on the first page")
 	port.AssertEq(t, round.RdPageOf(state, 6), 5, "and the sixth on the sixth")
 	// A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the
 	// other end of the same loop.
-	round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, 64000, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, 64000, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, port.CellsLen(pagefrags), 1, "everything fits on one page")
 	port.AssertEq(t, round.RdPageOf(state, 6), 0, "so the last block is on the first")
 }

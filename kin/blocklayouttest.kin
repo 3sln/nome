@@ -77,7 +77,7 @@
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       model flts 0 avail (lu-none) (fr-complete)
+                       model flts (new-cells) 0 avail (lu-none) (fr-complete)
                        (wm-horizontal-tb) (wm-ltr)))))
 
 (defn ^I32 bsize [^Cells frags ^I32 f] (return (fr-at frags f (ff-block-size))))
@@ -578,7 +578,7 @@
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       model flts 0 avail room token
+                       model flts (new-cells) 0 avail room token
                        (wm-horizontal-tb) (wm-ltr)))))
 
 ;; A PARENT WITH THREE CHILDREN OF FIFTY PIXELS. No margins anywhere, so the

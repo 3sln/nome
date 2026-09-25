@@ -382,7 +382,7 @@ public static class Roundtest {
                 b += 1;
             }
             // And the token's, over the same arenas.
-            int n = Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, room, Wm.WmHorizontalTb(), Wm.WmLtr());
+            int n = Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, room, Wm.WmHorizontalTb(), Wm.WmLtr());
             nome.Port.AssertEq(n, nome.Port.CellsLen(other), "both paginations answer the same boxes");
             nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), Round.RdPagesUsed(fill), "and the same number of pages");
             int c = 0;
@@ -391,6 +391,62 @@ public static class Roundtest {
                 c += 1;
             }
             room += 3200;
+        }
+    }
+    [Xunit.Fact]
+    public static void TestAForcedBreakMovesAPageInBothPaginations() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells blocks = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells fill = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells other = nome.Port.NewCells();
+        int root = BuildDoc(nodes, disp, facts, model, brk, 4, 3200);
+        // A page takes three blocks, and the THIRD child forces a
+        // break -- so the pages are two and two rather than three and
+        // one. Box 3, because box 0 is the root.
+        nome.Port.CellsDrop(brk, 0);
+        nome.Port.CellsPush(brk, 0);
+        nome.Port.CellsPush(brk, 0);
+        nome.Port.CellsPush(brk, 0);
+        nome.Port.CellsPush(brk, 1);
+        nome.Port.CellsPush(brk, 0);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        Round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 9600, 9600, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Round.RdPagesUsed(fill), 2, "the fill makes two pages");
+        nome.Port.AssertEq(Round.RdPageOf(state, 2), 0, "the second block on the first page");
+        nome.Port.AssertEq(Round.RdPageOf(state, 3), 1, "and the forced third on the next");
+        nome.Port.CellsDrop(other, 0);
+        int b = 0;
+        while (b < nome.Port.CellsLen(state)) {
+            nome.Port.CellsPush(other, nome.Port.CellsAt(state, b));
+            b += 1;
+        }
+        int n = Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, 9600, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 2, "and the token makes two as well");
+        int c = 0;
+        while (c < n) {
+            nome.Port.AssertEqAt(nome.Port.CellsAt(state, c), nome.Port.CellsAt(other, c), "and every box is on the same page in both", c, 0, 0);
+            c += 1;
         }
     }
     [Xunit.Fact]
@@ -418,14 +474,14 @@ public static class Roundtest {
         nome.Port.Cells state = nome.Port.NewCells();
         int root = BuildDoc(nodes, disp, facts, model, brk, 6, 3200);
         int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
-        int n = Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, 640, Wm.WmHorizontalTb(), Wm.WmLtr());
+        int n = Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, 640, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 6, "a room smaller than one block is a page each");
         nome.Port.AssertEq(n, 7, "and the state still answers every box");
         nome.Port.AssertEq(Round.RdPageOf(state, 1), 0, "the first block on the first page");
         nome.Port.AssertEq(Round.RdPageOf(state, 6), 5, "and the sixth on the sixth");
         // A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the
         // other end of the same loop.
-        Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, rootbox, 12800, 64000, Wm.WmHorizontalTb(), Wm.WmLtr());
+        Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, pages, state, boxes, kids, facts, model, flts, brk, rootbox, 12800, 64000, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 1, "everything fits on one page");
         nome.Port.AssertEq(Round.RdPageOf(state, 6), 0, "so the last block is on the first");
     }

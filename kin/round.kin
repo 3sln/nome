@@ -291,7 +291,7 @@
   (comment "instead is P3.14's leaf, and the loop it needs is the one thing")
   (comment "between this and a document that breaks.")
   (let [^I32 rootfrag (bl-layout frags links results struts kidbuf boxes
-                                 kids facts model flts rootbox avail
+                                 kids facts model flts brk rootbox avail
                                  (lu-none) (fr-complete) mode dir)]
     (rd-blocks frags links rootfrag brk blocks rows)
     (fg-fill blocks first-room next-room fill)
@@ -405,8 +405,9 @@
                                 ^:mut ^Cells results ^:mut ^Cells struts
                                 ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
                                 ^Cells boxes ^Cells kids ^Cells facts
-                                ^Cells model ^Cells flts ^I32 rootbox
-                                ^I32 avail ^I32 room ^I32 mode ^I32 dir]
+                                ^Cells model ^Cells flts ^Cells brk
+                                ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
+                                ^I32 dir]
   (comment "One fragment per page, in `pagefrags`. Answers how many pages.")
   (cells-drop frags 0)
   (cells-drop links 0)
@@ -421,7 +422,7 @@
         ^:mut ^I32 going 1]
     (while (== going 1)
       (do (let [^I32 frag (bl-layout frags links results struts kidbuf boxes
-                                     kids facts model flts rootbox avail
+                                     kids facts model flts brk rootbox avail
                                      room token mode dir)]
             (cells-push pagefrags frag)
             (if (> (cells-len pagefrags) most)
@@ -455,13 +456,13 @@
                            ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
                            ^:mut ^Cells pages ^:mut ^Cells state
                            ^Cells boxes ^Cells kids ^Cells facts
-                           ^Cells model ^Cells flts ^I32 rootbox ^I32 avail
-                           ^I32 room ^I32 mode ^I32 dir]
+                           ^Cells model ^Cells flts ^Cells brk ^I32 rootbox
+                           ^I32 avail ^I32 room ^I32 mode ^I32 dir]
   (comment "A round paginated by the token rather than by the fill: the page")
   (comment "loop, the page of every fragment, and §2.2.1's state vector.")
   (comment "Answers the box count, as `rd-run` does.")
   (rd-page-frags frags links results struts kidbuf pagefrags boxes kids facts
-                 model flts rootbox avail room mode dir)
+                 model flts brk rootbox avail room mode dir)
   (rd-token-pages frags links pagefrags pages)
   (return (fr-box-state frags pages (bx-count boxes) state)))
 

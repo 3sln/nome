@@ -44,7 +44,7 @@ pub(crate) fn push_box(mut boxes: &mut crate::port::Cells, mut facts: &mut crate
 pub(crate) fn lay(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, avail: i32) -> i32 {
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, lu_none(), fr_complete(), wm_horizontal_tb(), wm_ltr());
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, &mut crate::port::Cells::new(), 0, avail, lu_none(), fr_complete(), wm_horizontal_tb(), wm_ltr());
 }
 pub(crate) fn bsize(frags: &mut crate::port::Cells, f: i32) -> i32 {
     return fr_at(frags, f, ff_block_size());
@@ -499,7 +499,7 @@ fn test_a_cleared_box_after_a_sibling() {
 pub(crate) fn lay_room(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, avail: i32, room: i32, token: i32) -> i32 {
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, room, token, wm_horizontal_tb(), wm_ltr());
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, &mut crate::port::Cells::new(), 0, avail, room, token, wm_horizontal_tb(), wm_ltr());
 }
 pub(crate) fn three_children(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     push_box(boxes, facts, model, 0, 3, lu_none(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);

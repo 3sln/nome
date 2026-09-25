@@ -52,7 +52,7 @@ func pushBox(boxes *port.Cells, facts *port.Cells, model *port.Cells, first int3
 func lay(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, avail int32) int32 {
 	var struts *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
-	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, lu.LuNone(), fragment.FrComplete(), wm.WmHorizontalTb(), wm.WmLtr())
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, port.NewCells(), 0, avail, lu.LuNone(), fragment.FrComplete(), wm.WmHorizontalTb(), wm.WmLtr())
 }
 
 func bsize(frags *port.Cells, f int32) int32 {
@@ -515,7 +515,7 @@ func TestAClearedBoxAfterASibling(t *testing.T) {
 func layRoom(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, avail int32, room int32, token int32) int32 {
 	var struts *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
-	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, room, token, wm.WmHorizontalTb(), wm.WmLtr())
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, port.NewCells(), 0, avail, room, token, wm.WmHorizontalTb(), wm.WmLtr())
 }
 
 func threeChildren(boxes *port.Cells, facts *port.Cells, model *port.Cells) int32 {

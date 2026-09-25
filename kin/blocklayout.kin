@@ -322,6 +322,31 @@
     (return 0))
   (return token))
 
+(defn ^:pub ^I32 bl-forced [^Cells brk ^I32 box]
+  (comment "Whether a break is forced before this box. `brk` is one cell per")
+  (comment "box, holding 1 where `break-before` forces one -- the cascade's")
+  (comment "answer, the same arena `nome.round` carries, and a box past the")
+  (comment "end reads as no break, which is what a document with no")
+  (comment "stylesheet gets.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (cells-len brk))
+    (return 0))
+  (if (== (cells-at brk box) 1)
+    (return 1))
+  (return 0))
+
+(defn ^I32 bl-stops [^Cells brk ^I32 kid ^I32 room ^I32 attached]
+  (comment "Whether the walk ends before this child because something forced")
+  (comment "it to. A forced break is honoured only where there is a")
+  (comment "fragmentation context to honour it in -- an unbounded layout has")
+  (comment "no pages to break between -- and only between siblings.")
+  (if (== room (lu-none))
+    (return 0))
+  (if (== attached 0)
+    (return 0))
+  (return (bl-forced brk kid)))
+
 (defn ^I32 bl-over [^Cells struts ^I32 inner ^I32 room ^I32 content
                     ^I32 escaping ^I32 cleared ^I32 kstart ^I32 ksize
                     ^I32 attached]
@@ -356,8 +381,9 @@
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
                             ^Cells boxes ^Cells kids ^Cells facts
-                            ^Cells model ^Cells flts ^I32 box ^I32 avail
-                            ^I32 room ^I32 token ^I32 mode ^I32 dir]
+                            ^Cells model ^Cells flts ^Cells brk ^I32 box
+                            ^I32 avail ^I32 room ^I32 token ^I32 mode
+                            ^I32 dir]
   (comment "Lay `box` out against an available inline size, and answer its")
   (comment "fragment row. Its escaping margins land in `results` at the")
   (comment "same row.")
@@ -417,6 +443,18 @@
             ;; and walking them as blocks would lay each text node out as a
             ;; full-width box of no height. It did until D682: harmless in
             ;; the total, and a fragment tree saying something false.
+            ;; A FORCED BREAK IS ASKED BEFORE THE CHILD IS LAID OUT, which
+            ;; is the one stop that needs no retreat: `break-before` is the
+            ;; cascade's answer about the CHILD and not about how tall it
+            ;; turned out, so nothing has to be measured to know the walk ends
+            ;; here. css-break-3 §3.1.1 allows it only BETWEEN siblings, which
+            ;; `attached` is the test for -- a forced break before the first
+            ;; child of a fragment is a break at the fragment's own edge and
+            ;; travels outward, which is `nome.breakprop`'s answer and not
+            ;; this file's.
+            (if (== (bl-stops brk kid room attached) 1)
+              (do (set stopped k)
+                  (set k n))
             (if (!= (bx-at boxes kid (bf-outer)) (ot-inline))
             (if (== (af-at facts kid (af-flow)) 1)
               ;; THE CONTENT WIDTH IS A LOCAL because Rust refuses to borrow
@@ -440,7 +478,7 @@
                         ^I32 bmark (cells-len kidbuf)
                         ^I32 kidfrag (bl-layout frags links results struts
                                                 kidbuf boxes kids facts model
-                                                flts kid inner-avail
+                                                flts brk kid inner-avail
                                                 (lu-none) (fr-complete)
                                                 mode dir)]
                     (let [^I32 kstart (br-at results kidfrag
@@ -579,7 +617,7 @@
                                   (st-append struts inner kend)
                                   (set lastbottom
                                        (lu-add content
-                                               (st-value struts inner))))))))))))))))
+                                               (st-value struts inner)))))))))))))))))
             (set k (+ k 1)))))
     ;; THE LAST CHILD'S BOTTOM MARGIN GOES ONE OF TWO WAYS. 8.3.1's pair
     ;; three: it reaches this box's own bottom margin when the box has an
@@ -641,7 +679,7 @@
                         ^:mut ^Cells kidbuf
                         ^:mut ^Cells boxes ^:mut ^Cells kids
                         ^:mut ^Cells facts ^:mut ^Cells model
-                        ^:mut ^Cells flts]
+                        ^:mut ^Cells flts ^:mut ^Cells brk]
   (comment "Through the identity gate: a four-box document laid out, with")
   (comment "every fragment field and every escaping margin folded.")
   (comment "")
@@ -681,7 +719,8 @@
   ;; clearing is checked.
   (cells-drop flts 0)
   (let [^I32 root (bl-layout frags links results struts kidbuf boxes kids facts
-                             model flts 0 12800 (lu-none) (fr-complete) 0 0)
+                             model flts brk 0 12800 (lu-none) (fr-complete)
+                             0 0)
         ^:mut ^I32 acc 103
         ^:mut ^I32 f 0]
     (while (< f (fr-count frags))
