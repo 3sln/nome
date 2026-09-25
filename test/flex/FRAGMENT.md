@@ -115,18 +115,104 @@ item asking for a break the first one did not** — which is exactly the rule
 unchecked. The last two containers in `fragment.txt` are that case and its
 mirror.
 
-## What is still unknown, and it is the layout
+## The layout, which is decided and not read — D693
 
-Everything above is the specified part. What remains is what both specs
-decline to define and what browsers disagree about: **how a fragmented
-container's tracks resize**, which css-grid-2 §13.1 sketches in a section
-that calls itself non-normative, "a rough draft of one possible fragmentation
-algorithm" that "still needs to be severely cross-checked with the
-[CSS-FLEXBOX-1] algorithm for consistency".
+Everything above is the specified part. What follows is a **decision**, taken
+because both specifications decline to define the layout and SPEC §13.3 carried
+that as the project's largest open question.
 
-That is a written decision against observed behaviour per SPEC §13.3, and it
-is not made here. What this module buys is that it is now the *only* thing
-left unmade in this area.
+**The decision is to take css-grid-2 §13.1 as the specification.** It is
+labelled non-normative, calls itself "a rough draft of one possible
+fragmentation algorithm", and asks the reader to "reference the rules above
+instead as implementation guidance" — and it is still the only written
+description of the undefined part, it is precise, and it is what Chromium's
+grid fragmentation does: size the tracks once against an unlimited block size,
+then let a row grow where its size came from *content* and fragmentation made
+that content taller. D288's rule applies — an algorithm with no specification
+takes its specification from the engine it must agree with — and here the draft
+and the engine agree, so the draft is what gets written down.
+
+### Size once, not per fragment
+
+> Layout the grid … by using the fragmentation container's inline size and
+> assume unlimited block size. During this step all `grid-row` `auto` and `fr`
+> values must be resolved. … Layout the grid container using the values
+> resolved in the previous step.
+
+**Because the alternative does not terminate.** A row sized against the room
+left on its page would make the row sizes a function of the pagination, and the
+pagination is already a function of the row sizes. It is also what rule 5 of
+both specifications asks for — "UAs should attempt to minimize distortion of
+the container with respect to unfragmented flow" — and a track that keeps the
+size it had unfragmented is the least distorted track there is.
+
+`lx-sized-once` answers nought and exists to be the place that says so.
+
+### A row grows where its size came from content
+
+> If a grid area's size changes due to fragmentation (**do not include items
+> that span rows in this decision**), increase the grid row size as necessary
+> for rows that either have a content min track sizing function, or are in a
+> grid that does not have an explicit height and the grid row is flexible.
+
+Two cases, and both are cases where the size came from the content — directly
+for a content min function, and through the leftover space for an `fr` row in a
+grid with no height of its own. A row an author gave a length does **not** grow:
+fragmentation is not a reason to disagree with them.
+
+**A spanning item is excluded because it names no one row.** An item across
+three rows that grew by ten has no answer to which of the three should be ten
+taller, and every answer is arbitrary — so the draft declines to choose and so
+does `lx-grows`. The item overflows its area, which is what an item taller than
+its area does anywhere else in grid.
+
+"Increase … **as necessary**" is a maximum and not a sum, which `lx-track-final`
+is, and which two of the ten mutations are about.
+
+### The container's own size, and the overflow that must not be measured twice
+
+> If the grid height is `auto`, the height of the grid should be the sum of the
+> **final** row sizes. … If a grid area overflows the grid container due to
+> margins being collapsed during fragmentation, extend the grid container to
+> contain this grid area (**this step is necessary in order to avoid circular
+> layout dependencies due to fragmentation**).
+
+The parenthesis is the whole reason extending is not the same as letting the
+area overflow: an area whose end is past the container's would be measured
+against a container that is about to move it, and the measurement would change
+the container again. Extending is the fixed point of that loop, reached in one
+step.
+
+And a specified height is **not** recomputed, which §13.1 says by warning about
+it: "if the grid's height is specified, steps three and four may cause the grid
+rows to overflow the grid". A row that grew inside a container an author sized
+overflows it, and that is the answer rather than a failure of it.
+
+### The cross-check with flex is one mapping
+
+§13.1 says it "still needs to be severely cross-checked with the
+[CSS-FLEXBOX-1] algorithm for consistency", and this is that check.
+css-flexbox-1 §10 has **no growth rule at all** — its eight rules say where
+breaks go and nothing about sizes — so a flex container fragmented under its
+own rules would have lines that never grow, and rule 3's "a forced break inside
+a flex item effectively **increases the size of its contents**" would have
+nowhere to land.
+
+Reading §13.1 for both makes that sentence mean something, and the mapping is
+exact: **a flex line is a grid row whose min track sizing function is
+content-based**, unless the line's cross size came from a definite container
+size — §9.4's "if the flex container is single-line and has a definite cross
+size, the outer hypothetical cross size of that line is the container's inner
+cross size", or §8.3's `align-content: stretch` — in which case it is a length.
+`lx-line-min-kind` is that mapping, and the gate asserts the unification as an
+equation rather than describing it: a flex line grows exactly when its size did
+not come from a definite container size.
+
+### Ten mutations
+
+All ten red, and the two that matter most are the ones a reader would most
+likely write: the growth as a sum rather than a maximum, and a definite
+container making *every* line a length rather than only a stretched one.
 
 ---
 

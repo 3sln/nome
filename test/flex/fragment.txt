@@ -14,6 +14,14 @@
 #
 #   avail  <the container's room> <what earlier fragments consumed> -> <left>
 #   move   <at the top of a page?> <does anything fit?> -> <move it whole?>
+#
+# And the DECIDED part, css-grid-2 13.1 read for flex as well:
+#
+#   grows  <min fn> <max fn> <explicit height?> <span> -> <may it grow?>
+#   final  <base> <what fragmentation needs> <may it grow?> -> <size>
+#   size   <specified|auto> <sum of final sizes> -> <the container's size>
+#   extend <the container's size> <the furthest area's end> -> <size>
+#   linemin <definite container?> <line takes that size?> -> <min fn>
 
 # an item's break-before goes to its line, and the first line's to the
 # container
@@ -125,3 +133,61 @@ box items
 item 0 auto page
 item 0 auto auto
 => auto auto
+
+# ======== the layout, which is DECIDED and not read ========================
+#
+# css-grid-2 13.1, the non-normative sketch, taken as the specification and
+# read for flex as well -- which is the cross-check that section asks for and
+# does not do. See `FRAGMENT.md` and D693.
+
+# a row whose min track sizing function is content-based grows, whatever its
+# maximum is and whatever height the grid has
+grows auto auto 0 1 -> 1
+grows auto length 1 1 -> 1
+grows min-content flex 1 1 -> 1
+grows max-content length 1 1 -> 1
+
+# a row an author gave a length does not
+grows length length 0 1 -> 0
+grows length auto 0 1 -> 0
+grows length max-content 1 1 -> 0
+
+# except when it is flexible and the grid has no height of its own, which is
+# the second of 13.1's two cases: an `fr` row in an auto-height grid took its
+# size from the content through the leftover space
+grows length flex 0 1 -> 1
+grows length flex 1 1 -> 0
+
+# and an item that spans rows names no one row, so it grows none of them --
+# whichever sizing functions the row has
+grows auto auto 0 2 -> 0
+grows length flex 0 3 -> 0
+grows min-content flex 0 2 -> 0
+
+# `increase the grid row size AS NECESSARY`, which is a maximum and not a sum
+final 100 160 1 -> 160
+final 160 100 1 -> 160
+final 100 100 1 -> 100
+final 100 160 0 -> 100
+
+# an auto height is the sum of the FINAL row sizes; a specified one is not
+# recomputed, so a row that grew inside a container an author sized overflows
+# it -- which 13.1 warns about rather than prevents
+size auto 640 -> 640
+size 1280 640 -> 1280
+size 320 640 -> 320
+
+# an area past the container's end extends the container, because the
+# alternative is a measurement that moves the thing it measures
+extend 640 1280 -> 1280
+extend 1280 640 -> 1280
+extend 640 640 -> 640
+
+# THE CROSS-CHECK WITH FLEX: a line whose cross size came from a definite
+# container size is a length and does not grow; every other line is the
+# largest hypothetical outer cross size of its items, which is a content size
+# and does
+linemin 1 1 -> length
+linemin 1 0 -> auto
+linemin 0 1 -> auto
+linemin 0 0 -> auto

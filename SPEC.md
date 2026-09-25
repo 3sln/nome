@@ -1687,9 +1687,19 @@ Carried into `ROADMAP.md` rather than guessed at here.
    cannot. Widening that would make the bound unprovable, so it needs a case
    before it is considered.
 2. **Expander output shape** (§2.0) — markup only, or a built subtree.
-3. **Fragmentation and flex/grid together.** The specs are thin on how a flex
-   container fragments across pages and browsers disagree with each other.
-   Needs a written decision per case, against Chromium's actual behaviour.
+3. ~~**Fragmentation and flex/grid together**~~ — **decided**, D693. The
+   normative rules — eight for flex, five for grid — were never the unknown;
+   they are `nome.linefrag`. What was undefined is how the tracks resize, and
+   the decision is to take **css-grid-2 §13.1 as the specification** although it
+   is labelled non-normative: it is the only written description of the
+   undefined part, it is precise, and it is what Chromium does. Size the tracks
+   once against an unlimited block size, then let a row grow where its size came
+   from content and fragmentation made that content taller — never a row an
+   author gave a length, and never on account of an item that spans rows,
+   because such an item names no one row. §13.1 asks to be cross-checked against
+   css-flexbox-1 and nome does that check: a flex line is a grid row whose min
+   track sizing function is content-based, unless its cross size came from a
+   definite container size. See `test/flex/FRAGMENT.md`.
 4. **Variable fonts in PDF.** Instancing at subset time is the likely answer;
    it needs to be confirmed against real readers.
 5. **Can projection actually oscillate?** P1.2's model **cannot**: the

@@ -16,7 +16,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-linefrag.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in linefrag breaks earlybreak cells limits; do
+for m in linefrag breaks earlybreak gridtrack lu cells limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

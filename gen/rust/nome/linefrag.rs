@@ -3,6 +3,8 @@
 
 use crate::nome::breaks::*;
 use crate::nome::earlybreak::*;
+use crate::nome::gridtrack::*;
+use crate::nome::lu::*;
 
 pub fn lx_across_lines() -> i32 {
     // A container whose LINES stack along the fragmentation context's
@@ -183,6 +185,121 @@ pub fn lx_forced_reaches_siblings() -> i32 {
     // OWN item taller, and the line grows with it.
     return 0;
 }
+pub fn lx_sized_once() -> i32 {
+    // Whether the tracks are sized again for each fragment. NOUGHT, and
+    // this exists to be the place that says so: §13.1's first step sizes
+    // the grid against `the fragmentation container's inline size and
+    // [...] unlimited block size`, and the second lays the container out
+    // `using the values resolved in the previous step`. Nothing after
+    // that re-resolves them; the third step only lets a row GROW.
+    return 0;
+}
+pub fn lx_grows(minkind: i32, maxkind: i32, explicit: i32, span: i32) -> i32 {
+    // Whether a track may grow because fragmentation made its items
+    // taller. §13.1's third step, in its own words: `If a grid area's
+    // size changes due to fragmentation (DO NOT INCLUDE ITEMS THAT SPAN
+    // ROWS IN THIS DECISION), increase the grid row size as necessary
+    // for rows that either have a content min track sizing function, or
+    // are in a grid that does not have an explicit height and the grid
+    // row is flexible.`
+    // 
+    // A SPANNING ITEM IS EXCLUDED BECAUSE IT NAMES NO ONE ROW. An item
+    // across three rows that grew by ten has no answer to which of the
+    // three should be ten taller, and every answer is arbitrary -- so
+    // the draft declines to choose and so does this. The item overflows
+    // its area, which is what an item taller than its area does
+    // anywhere else in grid.
+    // 
+    // AND A TRACK AN AUTHOR GAVE A LENGTH DOES NOT GROW, which is the
+    // other half of the same idea: a row of `100px` is a row the author
+    // sized, and fragmentation is not a reason to disagree with them.
+    // The two cases that DO grow are both cases where the size came
+    // from the content -- directly for a content min function, and
+    // through the leftover space for an `fr` row in a grid with no
+    // height of its own.
+    if span > 1 {
+        return 0;
+    }
+    if minkind != gt_length() {
+        return 1;
+    }
+    if maxkind == gt_flex() {
+        if explicit == 0 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn lx_track_final(base: i32, needed: i32, grows: i32) -> i32 {
+    // A track's size after fragmentation: `increase the grid row size
+    // AS NECESSARY`, which is a maximum and not a sum -- a row already
+    // taller than what its fragmented items need does not shrink to
+    // them, and a row that may not grow keeps its size and is
+    // overflowed.
+    if grows == 0 {
+        return base;
+    }
+    if needed > base {
+        return needed;
+    }
+    return base;
+}
+pub fn lx_container_size(specified: i32, sum: i32) -> i32 {
+    // The container's own size in the fragmentation direction: `If the
+    // grid height is auto, the height of the grid should be the sum of
+    // the FINAL row sizes` -- the sizes after the growth above, which is
+    // what makes the two steps an order and not a pair.
+    // 
+    // AND A SPECIFIED HEIGHT IS NOT RECOMPUTED, which §13.1 says by
+    // warning about it: `If the grid's height is specified, steps three
+    // and four may cause the grid rows to overflow the grid.` A row that
+    // grew inside a container an author sized overflows it, and that is
+    // the answer rather than a failure of it.
+    if specified == lu_none() {
+        return sum;
+    }
+    return specified;
+}
+pub fn lx_extend(size: i32, furthest: i32) -> i32 {
+    // §13.1's fourth step: `If a grid area overflows the grid container
+    // due to margins being collapsed during fragmentation, extend the
+    // grid container to contain this grid area (THIS STEP IS NECESSARY
+    // IN ORDER TO AVOID CIRCULAR LAYOUT DEPENDENCIES DUE TO
+    // FRAGMENTATION).`
+    // 
+    // The parenthesis is the whole reason it is not the same as letting
+    // the area overflow: an area whose end is past the container's would
+    // be measured against a container that is about to move it, and the
+    // measurement would change the container again. Extending is the
+    // fixed point of that loop, reached in one step.
+    if furthest > size {
+        return furthest;
+    }
+    return size;
+}
+pub fn lx_line_min_kind(definite: i32, stretched: i32) -> i32 {
+    // THE CROSS-CHECK WITH FLEX, which is one mapping: a flex line is a
+    // grid row, and the question §13.1 asks of a row -- is its min
+    // track sizing function content-based? -- is asked of a line by
+    // asking where its cross size came from.
+    // 
+    // A LINE IS CONTENT-BASED UNLESS ITS SIZE CAME FROM A DEFINITE
+    // CONTAINER SIZE, and there are exactly two spellings of that:
+    // css-flexbox-1 §9.4's `if the flex container is single-line and has
+    // a definite cross size, the outer hypothetical cross size of that
+    // line is the container's inner cross size`, and §8.3's
+    // `align-content: stretch`, which hands the leftover of a definite
+    // container out to the lines. Either way the line has a length and
+    // not a content size, so fragmentation does not grow it -- and in
+    // every other case the line is the largest hypothetical outer cross
+    // size of its items, which IS a content size and does grow.
+    if definite == 1 {
+        if stretched == 1 {
+            return gt_length();
+        }
+    }
+    return gt_auto();
+}
 pub fn probe(mut items: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: six items over three lines carrying
     // every break value in turn at three different places, read as
@@ -262,5 +379,46 @@ pub fn probe(mut items: &mut crate::port::Cells) -> i32 {
     acc = (acc * 31) + (lx_class_between() + 1);
     acc = (acc * 31) + (lx_class_edge() + 1);
     acc = (acc * 31) + (lx_forced_reaches_siblings() + 1);
+    acc = (acc * 31) + (lx_sized_once() + 1);
+    let mut mink: i32 = 0;
+    while mink <= 4 {
+        let mut maxk: i32 = 0;
+        while maxk <= 4 {
+            let mut explicit: i32 = 0;
+            while explicit <= 1 {
+                let mut span: i32 = 1;
+                while span <= 3 {
+                    acc = (acc * 31) + (lx_grows(mink, maxk, explicit, span) + 1);
+                    span += 1;
+                }
+                explicit += 1;
+            }
+            maxk += 1;
+        }
+        mink += 1;
+    }
+    let mut base: i32 = 0;
+    while base <= 120 {
+        let mut needed: i32 = 0;
+        while needed <= 160 {
+            acc = (acc * 31) + (lx_track_final(base, needed, 1) + 1);
+            acc = (acc * 31) + (lx_track_final(base, needed, 0) + 1);
+            acc = (acc * 31) + (lx_extend(base, needed) + 1);
+            needed += 37;
+        }
+        base += 29;
+    }
+    acc = (acc * 31) + (lx_container_size(lu_none(), 640) + 1);
+    acc = (acc * 31) + (lx_container_size(1280, 640) + 1);
+    acc = (acc * 31) + (lx_container_size(0, 640) + 1);
+    let mut definite: i32 = 0;
+    while definite <= 1 {
+        let mut stretched: i32 = 0;
+        while stretched <= 1 {
+            acc = (acc * 31) + (lx_line_min_kind(definite, stretched) + 1);
+            stretched += 1;
+        }
+        definite += 1;
+    }
     return acc;
 }
