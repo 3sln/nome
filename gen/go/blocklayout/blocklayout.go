@@ -807,6 +807,22 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						cleared = 1
 					}
 				}
+				if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
+					var want int32 = content
+					if cleared == 0 {
+						if escaping == 0 {
+							want = lu.LuAdd(content, strut.StCollapse(strut.StValue(struts, inner), kstart))
+						}
+					}
+					var wide int32 = fragment.FrAt(frags, kidfrag, fragment.FfInlineSize())
+					var under int32 = floats.FlFit(flts, want, wide, innerAvail)
+					if under > want {
+						content = under
+						escaping = 0
+						strut.StReset(struts, inner)
+						cleared = 1
+					}
+				}
 				if blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize) == 1 {
 					var left int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
 					if blInsideOk(brk, kid, kidroom, left, kind) == 1 {

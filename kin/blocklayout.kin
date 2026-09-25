@@ -37,8 +37,8 @@
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer]]
             [nome.display :refer [ot-inline]]
-            [nome.floats :refer [fl-clear]]
-            [nome.adjoin :refer [af-at af-flow af-clear af-push aj-through
+            [nome.floats :refer [fl-clear fl-fit]]
+            [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
                                  aj-parent-first
                                  aj-last-parent aj-last-in-flow]]
             [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
@@ -52,7 +52,7 @@
             [nome.fragment :refer [fr-push fr-attach fr-complete
                                    fr-no-baseline fr-count fl-count fr-at
                                    fr-child fr-child-block ff-block-size
-                                   ff-break]]
+                                   ff-inline-size ff-break]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -1071,6 +1071,58 @@
                                     (set escaping 0)
                                     (st-reset struts inner)
                                     (set cleared 1))))))
+                      ;; AND A BOX THAT ESTABLISHES A BFC MUST NOT OVERLAP A
+                      ;; FLOAT, which is §9.5's own sentence and the same
+                      ;; decision in a different cause: `its border box must
+                      ;; not overlap the margin box of any floats [...] if
+                      ;; necessary, implementations should clear the said
+                      ;; element by placing it below any preceding floats`.
+                      ;; `fl-fit` answers where, and D528 built it without
+                      ;; this caller because the box model had no width to ask
+                      ;; with -- which D694 fixed.
+                      ;;
+                      ;; THE SAME MECHANICS AS CLEARANCE AND NOT THE SAME
+                      ;; RULE: the margins still collapse -- 8.3.1 says a box
+                      ;; WITH CLEARANCE does not collapse with the run before
+                      ;; it and says nothing about a box a float moved -- so
+                      ;; the hypothetical position is the collapsed one and
+                      ;; the box's border edge lands at whichever of the two
+                      ;; is lower. Marking it as placed is what stops the
+                      ;; margin being added a second time below the float.
+                      ;;
+                      ;; AND IT MOVES DOWN RATHER THAN NARROWING. An
+                      ;; auto-width BFC box beside a float asks for the whole
+                      ;; container, finds it nowhere and goes below -- which
+                      ;; is what §9.5's sentence permits in as many words, and
+                      ;; is not what a browser does: a browser narrows the box
+                      ;; to the band. That needs a second layout pass at the
+                      ;; narrower width and is P3.13's remaining leaf; moving
+                      ;; down is the answer that is right for a definite width
+                      ;; and honest for an auto one, where overlapping the
+                      ;; float would be wrong for both.
+                      (if (== (af-at facts kid (af-bfc)) 1)
+                        (let [^:mut ^I32 want content]
+                          (if (== cleared 0)
+                            (if (== escaping 0)
+                              (set want
+                                   (lu-add content
+                                           (st-collapse
+                                             (st-value struts inner)
+                                             kstart)))))
+                          (let [^I32 wide (fr-at frags kidfrag
+                                                 (ff-inline-size))]
+                            ;; `under` and not `below`: the box's own
+                            ;; escaping bottom margin is bound as `below`
+                            ;; further down this function, and kin's `let`
+                            ;; does not open a block, so C# refuses the
+                            ;; second one (CS0136).
+                            (let [^I32 under (fl-fit flts want wide
+                                                     inner-avail)]
+                              (if (> under want)
+                                (do (set content under)
+                                    (set escaping 0)
+                                    (st-reset struts inner)
+                                    (set cleared 1)))))))
                       ;; The child's escaping top margin joins whichever
                       ;; strut is live: the OUTER one while the run of
                       ;; margins is still escaping past this box's own top

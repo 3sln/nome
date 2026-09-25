@@ -37,7 +37,7 @@ public static class Blocklayouttest {
         Blocklayout.BmPush(model, ms, me, 0, 0, ebs, ebe, eis, eie, blockSize, Sizing.SzAuto());
         return 0;
     }
-    internal static int PushBoxInline(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int first, int count, int isize, int mis, int mie, int eis, int eie, int root) {
+    internal static int PushBoxInline(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int first, int count, int isize, int mis, int mie, int eis, int eie, int root, int bfc, int bsize, int mbs) {
         nome.Port.CellsPush(boxes, 0);
         nome.Port.CellsPush(boxes, 0);
         nome.Port.CellsPush(boxes, 0);
@@ -45,8 +45,12 @@ public static class Blocklayouttest {
         nome.Port.CellsPush(boxes, first);
         nome.Port.CellsPush(boxes, count);
         nome.Port.CellsPush(boxes, -1);
-        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0);
-        Blocklayout.BmPush(model, 0, 0, mis, mie, 0, 0, eis, eie, Lu.LuNone(), isize);
+        int auto = 0;
+        if (bsize == Lu.LuNone()) {
+            auto = 1;
+        }
+        Adjoin.AfPush(facts, 1, 1, bfc, 0, 0, auto, 0, 1, 0, 0, root, 0);
+        Blocklayout.BmPush(model, mbs, 0, mis, mie, 0, 0, eis, eie, bsize, isize);
         return 0;
     }
     internal static int Lay(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int avail) {
@@ -1320,8 +1324,8 @@ public static class Blocklayouttest {
         nome.Port.Cells links = nome.Port.NewCells();
         nome.Port.Cells results = nome.Port.NewCells();
         nome.Port.Cells flts = nome.Port.NewCells();
-        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1);
-        PushBoxInline(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0);
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1, 0, Lu.LuNone(), 0);
+        PushBoxInline(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, Lu.LuNone(), 0);
         PushKid(kids, 1);
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         nome.Port.AssertEq(Isize(frags, r), 12800, "an auto width still fills");
@@ -1339,8 +1343,8 @@ public static class Blocklayouttest {
         nome.Port.Cells links = nome.Port.NewCells();
         nome.Port.Cells results = nome.Port.NewCells();
         nome.Port.Cells flts = nome.Port.NewCells();
-        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1);
-        PushBoxInline(boxes, facts, model, 0, 0, 3200, Sizing.SzAuto(), Sizing.SzAuto(), 0, 0, 0);
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1, 0, Lu.LuNone(), 0);
+        PushBoxInline(boxes, facts, model, 0, 0, 3200, Sizing.SzAuto(), Sizing.SzAuto(), 0, 0, 0, 0, Lu.LuNone(), 0);
         PushKid(kids, 1);
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         int kid = Fragment.FrChild(frags, links, r, 0);
@@ -1357,8 +1361,8 @@ public static class Blocklayouttest {
         nome.Port.Cells links = nome.Port.NewCells();
         nome.Port.Cells results = nome.Port.NewCells();
         nome.Port.Cells flts = nome.Port.NewCells();
-        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1);
-        PushBoxInline(boxes, facts, model, 0, 0, 3200, 0, 0, 640, 640, 0);
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1, 0, Lu.LuNone(), 0);
+        PushBoxInline(boxes, facts, model, 0, 0, 3200, 0, 0, 640, 640, 0, 0, Lu.LuNone(), 0);
         PushKid(kids, 1);
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         int kid = Fragment.FrChild(frags, links, r, 0);
@@ -1373,5 +1377,33 @@ public static class Blocklayouttest {
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Lu.LuNone(), 3200);
         nome.Port.AssertEq(Blocklayout.BmInlineOf(model, 0), 3200, "a cell is a cell");
         nome.Port.AssertEq(Blocklayout.BmInlineOf(model, 1), Sizing.SzAuto(), "and the box past the end is auto again");
+    }
+    internal static int BesideFloat(int bfc, int wide, int margin) {
+        // A root 200px wide with a 100px float 50px deep at the top, and
+        // one child of `wide`. Answers where the child's border edge
+        // landed.
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        Floats.FlAdd(flts, Floats.FlSideStart(), 6400, 3200, 0, 12800);
+        PushKid(kids, 1);
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1, 0, Lu.LuNone(), 0);
+        PushBoxInline(boxes, facts, model, 1, 0, wide, 0, 0, 0, 0, 0, bfc, 3200, margin);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        return Fragment.FrChildBlock(frags, links, r, 0);
+    }
+    [Xunit.Fact]
+    public static void TestABfcBoxDoesNotOverlapAFloat() {
+        nome.Port.AssertEq(BesideFloat(1, 3200, 0), 0, "a BFC box 50 wide fits in the 100 beside the float");
+        nome.Port.AssertEq(BesideFloat(1, 6400, 0), 0, "and so does one exactly as wide as the band");
+        nome.Port.AssertEq(BesideFloat(1, 9600, 0), 3200, "one 150 wide does not, so it goes below the float");
+        nome.Port.AssertEq(BesideFloat(1, 9600, 1280), 3200, "a 20px top margin sits inside the gap and is not added below");
+        nome.Port.AssertEq(BesideFloat(0, 9600, 0), 0, "an ordinary block overlaps the float and its lines move");
+        nome.Port.AssertEq(BesideFloat(1, Sizing.SzAuto(), 0), 3200, "an auto-width BFC box moves down rather than narrowing");
     }
 }

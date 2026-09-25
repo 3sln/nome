@@ -42,7 +42,7 @@ pub(crate) fn push_box(mut boxes: &mut crate::port::Cells, mut facts: &mut crate
     bm_push(model, ms, me, 0, 0, ebs, ebe, eis, eie, block_size, sz_auto());
     return 0;
 }
-pub(crate) fn push_box_inline(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, first: i32, count: i32, isize: i32, mis: i32, mie: i32, eis: i32, eie: i32, root: i32) -> i32 {
+pub(crate) fn push_box_inline(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, first: i32, count: i32, isize: i32, mis: i32, mie: i32, eis: i32, eie: i32, root: i32, bfc: i32, bsize: i32, mbs: i32) -> i32 {
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, 0);
@@ -50,8 +50,12 @@ pub(crate) fn push_box_inline(mut boxes: &mut crate::port::Cells, mut facts: &mu
     crate::port::cells_push(boxes, first);
     crate::port::cells_push(boxes, count);
     crate::port::cells_push(boxes, -1);
-    af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0);
-    bm_push(model, 0, 0, mis, mie, 0, 0, eis, eie, lu_none(), isize);
+    let mut auto: i32 = 0;
+    if bsize == lu_none() {
+        auto = 1;
+    }
+    af_push(facts, 1, 1, bfc, 0, 0, auto, 0, 1, 0, 0, root, 0);
+    bm_push(model, mbs, 0, mis, mie, 0, 0, eis, eie, bsize, isize);
     return 0;
 }
 pub(crate) fn lay(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, avail: i32) -> i32 {
@@ -1325,8 +1329,8 @@ fn test_a_box_with_a_width_is_that_wide() {
     let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1);
-    push_box_inline(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0);
+    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1, 0, lu_none(), 0);
+    push_box_inline(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, lu_none(), 0);
     push_kid(kids, 1);
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     crate::port::assert_eq(isize(frags, r), 12800, "an auto width still fills");
@@ -1344,8 +1348,8 @@ fn test_two_auto_margins_centre_a_definite_width() {
     let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1);
-    push_box_inline(boxes, facts, model, 0, 0, 3200, sz_auto(), sz_auto(), 0, 0, 0);
+    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1, 0, lu_none(), 0);
+    push_box_inline(boxes, facts, model, 0, 0, 3200, sz_auto(), sz_auto(), 0, 0, 0, 0, lu_none(), 0);
     push_kid(kids, 1);
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     let kid: i32 = fr_child(frags, links, r, 0);
@@ -1362,8 +1366,8 @@ fn test_a_definite_width_is_content_and_the_fragment_is_border_box() {
     let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1);
-    push_box_inline(boxes, facts, model, 0, 0, 3200, 0, 0, 640, 640, 0);
+    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1, 0, lu_none(), 0);
+    push_box_inline(boxes, facts, model, 0, 0, 3200, 0, 0, 640, 640, 0, 0, lu_none(), 0);
     push_kid(kids, 1);
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     let kid: i32 = fr_child(frags, links, r, 0);
@@ -1378,4 +1382,32 @@ fn test_a_box_past_the_end_has_an_auto_width() {
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, lu_none(), 3200);
     crate::port::assert_eq(bm_inline_of(model, 0), 3200, "a cell is a cell");
     crate::port::assert_eq(bm_inline_of(model, 1), sz_auto(), "and the box past the end is auto again");
+}
+pub(crate) fn beside_float(bfc: i32, wide: i32, margin: i32) -> i32 {
+    // A root 200px wide with a 100px float 50px deep at the top, and
+    // one child of `wide`. Answers where the child's border edge
+    // landed.
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fl_add(flts, fl_side_start(), 6400, 3200, 0, 12800);
+    push_kid(kids, 1);
+    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1, 0, lu_none(), 0);
+    push_box_inline(boxes, facts, model, 1, 0, wide, 0, 0, 0, 0, 0, bfc, 3200, margin);
+    let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+    return fr_child_block(frags, links, r, 0);
+}
+#[test]
+fn test_a_bfc_box_does_not_overlap_a_float() {
+    crate::port::assert_eq(beside_float(1, 3200, 0), 0, "a BFC box 50 wide fits in the 100 beside the float");
+    crate::port::assert_eq(beside_float(1, 6400, 0), 0, "and so does one exactly as wide as the band");
+    crate::port::assert_eq(beside_float(1, 9600, 0), 3200, "one 150 wide does not, so it goes below the float");
+    crate::port::assert_eq(beside_float(1, 9600, 1280), 3200, "a 20px top margin sits inside the gap and is not added below");
+    crate::port::assert_eq(beside_float(0, 9600, 0), 0, "an ordinary block overlaps the float and its lines move");
+    crate::port::assert_eq(beside_float(1, sz_auto(), 0), 3200, "an auto-width BFC box moves down rather than narrowing");
 }

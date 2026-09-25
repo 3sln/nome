@@ -84,12 +84,15 @@
 (defn ^I32 push-box-inline [^:mut ^Cells boxes ^:mut ^Cells facts
                             ^:mut ^Cells model ^I32 first ^I32 count
                             ^I32 isize ^I32 mis ^I32 mie ^I32 eis ^I32 eie
-                            ^I32 root]
+                            ^I32 root ^I32 bfc ^I32 bsize ^I32 mbs]
   (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
   (cells-push boxes 0) (cells-push boxes first) (cells-push boxes count)
   (cells-push boxes -1)
-  (af-push facts 1 1 0 0 0 1 0 1 0 0 root 0)
-  (bm-push model 0 0 mis mie 0 0 eis eie (lu-none) isize)
+  (let [^:mut ^I32 auto 0]
+    (if (== bsize (lu-none))
+      (set auto 1))
+    (af-push facts 1 1 bfc 0 0 auto 0 1 0 0 root 0))
+  (bm-push model mbs 0 mis mie 0 0 eis eie bsize isize)
   (return 0))
 
 (defn ^I32 lay [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
@@ -1549,8 +1552,9 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)]
     ;; a root of 200px holding one child of 50
-    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1)
-    (push-box-inline boxes facts model 0 0 3200 0 0 0 0 0)
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1 0
+                     (lu-none) 0)
+    (push-box-inline boxes facts model 0 0 3200 0 0 0 0 0 0 (lu-none) 0)
     (push-kid kids 1)
     (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
       (assert-eq (isize frags r) 12800 "an auto width still fills")
@@ -1568,8 +1572,10 @@
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)]
-    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1)
-    (push-box-inline boxes facts model 0 0 3200 (sz-auto) (sz-auto) 0 0 0)
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1 0
+                     (lu-none) 0)
+    (push-box-inline boxes facts model 0 0 3200 (sz-auto) (sz-auto) 0 0 0
+                     0 (lu-none) 0)
     (push-kid kids 1)
     (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
       (let [^I32 kid (fr-child frags links r 0)]
@@ -1586,8 +1592,9 @@
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)]
-    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1)
-    (push-box-inline boxes facts model 0 0 3200 0 0 640 640 0)
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1 0
+                     (lu-none) 0)
+    (push-box-inline boxes facts model 0 0 3200 0 0 640 640 0 0 (lu-none) 0)
     (push-kid kids 1)
     (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
       (let [^I32 kid (fr-child frags links r 0)]
@@ -1608,3 +1615,56 @@
     (assert-eq (bm-inline-of model 0) 3200 "a cell is a cell")
     (assert-eq (bm-inline-of model 1) (sz-auto)
                "and the box past the end is auto again")))
+
+;; ------------------------------ a BFC box beside a float (D695)
+;;
+;; CSS 2.1 §9.5's own sentence, and the caller D528 could not write: `the
+;; border box of a table, a block-level replaced element, or an element in the
+;; normal flow that establishes a new block formatting context must not overlap
+;; the margin box of any floats in the same block formatting context as the
+;; element itself [...] if necessary, implementations should clear the said
+;; element by placing it below any preceding floats`.
+;;
+;; `fl-fit` answered where since D528 and nothing asked, because the question
+;; needs the box's WIDTH and the box model had none until D694. These are the
+;; three answers that width makes possible.
+
+(defn ^I32 beside-float [^I32 bfc ^I32 wide ^I32 margin]
+  (comment "A root 200px wide with a 100px float 50px deep at the top, and")
+  (comment "one child of `wide`. Answers where the child's border edge")
+  (comment "landed.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (fl-add flts (fl-side-start) 6400 3200 0 12800)
+    (push-kid kids 1)
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1 0 (lu-none) 0)
+    (push-box-inline boxes facts model 1 0 wide 0 0 0 0 0 bfc 3200 margin)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (return (fr-child-block frags links r 0)))))
+
+(deftest test-a-bfc-box-does-not-overlap-a-float
+  (assert-eq (beside-float 1 3200 0) 0
+             "a BFC box 50 wide fits in the 100 beside the float")
+  (assert-eq (beside-float 1 6400 0) 0
+             "and so does one exactly as wide as the band")
+  (assert-eq (beside-float 1 9600 0) 3200
+             "one 150 wide does not, so it goes below the float")
+  ;; AND ITS TOP MARGIN IS INSIDE THE GAP, exactly as it is for clearance: the
+  ;; hypothetical position is the collapsed one, and a box moved past a float
+  ;; lands its BORDER EDGE at the float's bottom rather than its margin edge.
+  ;; A margin added a second time below the float would put it at 90.
+  (assert-eq (beside-float 1 9600 1280) 3200
+             "a 20px top margin sits inside the gap and is not added below")
+  ;; AND A BOX THAT IS NOT A BFC IS NOT MOVED, which is the other half of
+  ;; §9.5: an ordinary block's border box DOES overlap a float, and its LINES
+  ;; are what move aside -- which is `nome.lines`' business and not this
+  ;; file's.
+  (assert-eq (beside-float 0 9600 0) 0
+             "an ordinary block overlaps the float and its lines move")
+  ;; AND AN AUTO WIDTH ASKS FOR THE WHOLE CONTAINER, so it goes below -- which
+  ;; is what §9.5 permits and not what a browser does. The narrowing half is
+  ;; P3.13's remaining leaf and this row is where it will change.
+  (assert-eq (beside-float 1 (sz-auto) 0) 3200
+             "an auto-width BFC box moves down rather than narrowing"))

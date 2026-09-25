@@ -732,6 +732,22 @@ public static class Blocklayout {
                             cleared = 1;
                         }
                     }
+                    if (Adjoin.AfAt(facts, kid, Adjoin.AfBfc()) == 1) {
+                        int want = content;
+                        if (cleared == 0) {
+                            if (escaping == 0) {
+                                want = Lu.LuAdd(content, Strut.StCollapse(Strut.StValue(struts, inner), kstart));
+                            }
+                        }
+                        int wide = Fragment.FrAt(frags, kidfrag, Fragment.FfInlineSize());
+                        int under = Floats.FlFit(flts, want, wide, innerAvail);
+                        if (under > want) {
+                            content = under;
+                            escaping = 0;
+                            Strut.StReset(struts, inner);
+                            cleared = 1;
+                        }
+                    }
                     if (BlTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize) == 1) {
                         int left = BlRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
                         if (BlInsideOk(brk, kid, kidroom, left, kind) == 1) {

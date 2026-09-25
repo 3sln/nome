@@ -739,6 +739,22 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         cleared = 1;
                     }
                 }
+                if af_at(facts, kid, af_bfc()) == 1 {
+                    let mut want: i32 = content;
+                    if cleared == 0 {
+                        if escaping == 0 {
+                            want = lu_add(content, st_collapse(st_value(struts, inner), kstart));
+                        }
+                    }
+                    let wide: i32 = fr_at(frags, kidfrag, ff_inline_size());
+                    let under: i32 = fl_fit(flts, want, wide, inner_avail);
+                    if under > want {
+                        content = under;
+                        escaping = 0;
+                        st_reset(struts, inner);
+                        cleared = 1;
+                    }
+                }
                 if bl_taller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize) == 1 {
                     let left: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
                     if bl_inside_ok(brk, kid, kidroom, left, kind) == 1 {

@@ -732,6 +732,22 @@ public final class Blocklayout {
                             cleared = 1;
                         }
                     }
+                    if (Adjoin.afAt(facts, kid, Adjoin.afBfc()) == 1) {
+                        int want = content;
+                        if (cleared == 0) {
+                            if (escaping == 0) {
+                                want = Lu.luAdd(content, Strut.stCollapse(Strut.stValue(struts, inner), kstart));
+                            }
+                        }
+                        int wide = Fragment.frAt(frags, kidfrag, Fragment.ffInlineSize());
+                        int under = Floats.flFit(flts, want, wide, innerAvail);
+                        if (under > want) {
+                            content = under;
+                            escaping = 0;
+                            Strut.stReset(struts, inner);
+                            cleared = 1;
+                        }
+                    }
                     if (blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize) == 1) {
                         int left = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
                         if (blInsideOk(brk, kid, kidroom, left, kind) == 1) {
