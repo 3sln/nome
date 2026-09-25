@@ -428,6 +428,120 @@ public final class Lines {
         }
         return each;
     }
+    public static int lnAlignAuto() {
+        return 4;
+    }
+    public static int lnAlignMatchParent() {
+        return 5;
+    }
+    public static int lnAlignOf(int all, int last, int parent, int isLast) {
+        // Which alignment a line uses. Every line but the last uses
+        // `text-align-all`; the last one uses `text-align-last`, and §7.3's
+        // `auto` is what makes the common case right: `content on the
+        // affected line is aligned per text-align-all unless text-align-all
+        // is set to justify, in which case it is start-aligned.`
+        // 
+        // SO A JUSTIFIED PARAGRAPH'S LAST LINE IS NOT JUSTIFIED, which is
+        // the rule every reader knows by eye and would not think to write:
+        // a last line stretched to the margin is the mark of a broken
+        // engine, because the line is short by an accident of where the
+        // words ran out rather than by design.
+        // 
+        // AND `is-last` IS THE CALLER'S QUESTION, because the line before a
+        // FORCED break is a last line too -- §7.3 says `the last line of a
+        // block, or a line immediately before a forced line break` -- and
+        // which lines those are is something the fit already answered.
+        if (isLast == 0) {
+            return all;
+        }
+        if (last == lnAlignMatchParent()) {
+            return parent;
+        }
+        if (last != lnAlignAuto()) {
+            return last;
+        }
+        if (all == lnJustify()) {
+            return lnStart();
+        }
+        return all;
+    }
+    public static int lnJtAuto() {
+        return 0;
+    }
+    public static int lnJtNone() {
+        return 1;
+    }
+    public static int lnJtInterWord() {
+        return 2;
+    }
+    public static int lnJtInterCharacter() {
+        return 3;
+    }
+    public static int lnJustifyKind(int wanted, int words) {
+        // What a justified line stretches at. §7.4's `auto` is left to the
+        // implementation in as many words -- `the UA determines the
+        // justification algorithm to follow, based on a balance between
+        // performance and adequate presentation quality` -- so this is a
+        // DECISION and not a reading of the specification.
+        // 
+        // THE DECISION IS THAT THE TEXT SAYS WHICH: a line with a word
+        // separator inside it stretches at the separators, and a line with
+        // none stretches between its characters. That is inter-word for
+        // every script that puts spaces between words and inter-character
+        // for the ones that do not, WITHOUT asking which script it is --
+        // the roadmap expected this to want the script itemization and it
+        // does not, because a run of Han with no spaces in it is already
+        // telling us what it has to be stretched at.
+        // 
+        // AND KASHIDA IS NOT ONE OF THE ANSWERS. §7.4's values are `auto |
+        // none | inter-word | inter-character`, and elongation is what
+        // `inter-character` DOES in an Arabic run -- a shaper's business
+        // and not a count's.
+        if (wanted != lnJtAuto()) {
+            return wanted;
+        }
+        if (words > 0) {
+            return lnJtInterWord();
+        }
+        return lnJtInterCharacter();
+    }
+    public static int lnClusterOpportunities(nome.Port.Cells text, int start, int end) {
+        // How many places an INTER-CHARACTER justified line can be
+        // stretched at: between every pair of typographic character units
+        // inside it, which is UAX #29's grapheme cluster boundaries -- so
+        // an `e` and its combining acute are one unit and nothing is
+        // stretched between them.
+        // 
+        // INSIDE IT AND NOT IN IT, the same rule `ln-opportunities` keeps:
+        // the boundary at the start of the line is not between anything,
+        // and the trailing space hangs off the end.
+        int e = lnVisibleEnd(text, start, end);
+        int i = start + 1;
+        int n = 0;
+        while (i < e) {
+            if (Graphemes.grBreakBetween(text, i) == 1) {
+                n += 1;
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int lnStretchPoints(nome.Port.Cells text, int start, int end, int wanted) {
+        // How many opportunities a line has under the `text-justify` it was
+        // given: the separators for inter-word, the cluster boundaries for
+        // inter-character, and NOUGHT for `none` -- which is what disables
+        // justification, because `ln-expansion` of no opportunities is no
+        // stretch and the line then sits where `ln-offset` puts it.
+        int words = lnOpportunities(text, start, end);
+        int kind = lnJustifyKind(wanted, words);
+        if (kind == lnJtNone()) {
+            return 0;
+        }
+        if (kind == lnJtInterCharacter()) {
+            return lnClusterOpportunities(text, start, end);
+        }
+        return words;
+    }
     public static int lnProbeCp(int i) {
         // `The quick brown fox jumps over the lazy dog`, which is the one
         // sentence every typesetter has already read.
@@ -490,6 +604,14 @@ public final class Lines {
         }
         return 32;
     }
+    public static int lnProbeLast(int n, int i) {
+        // Whether the probe's line `i` of `n` is the paragraph's last, which
+        // is the question `text-align-last` turns on.
+        if (i == (n - 1)) {
+            return 1;
+        }
+        return 0;
+    }
     public static int probe(byte[] b, nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, nome.Port.Cells want, nome.Port.Cells out) {
         // Through the identity gate: one paragraph at three widths, and
         // the lines each gives. THE WIDTHS ARE CHOSEN TO DIFFER -- one
@@ -530,6 +652,21 @@ public final class Lines {
                 int opp = lnOpportunities(text, from, to);
                 acc = (acc * 31) + (opp + 1);
                 acc = (acc * 31) + (lnExpansion(avail, lw, opp, 0) + 1);
+                int all = 0;
+                while (all <= 3) {
+                    int last = 0;
+                    while (last <= 5) {
+                        acc = (acc * 33) + (lnAlignOf(all, last, lnCenter(), lnProbeLast(n, i)) + 1);
+                        last += 1;
+                    }
+                    all += 1;
+                }
+                int jt = 0;
+                while (jt <= 3) {
+                    acc = (acc * 33) + (lnStretchPoints(text, from, to, jt) + 1);
+                    jt += 1;
+                }
+                acc = (acc * 33) + (lnClusterOpportunities(text, from, to) + 1);
                 i += 1;
             }
             w += 1;

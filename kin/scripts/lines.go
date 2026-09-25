@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/graphemes"
 	"nome/linebreak"
 	"nome/lines"
 	"nome/port"
@@ -135,6 +136,15 @@ func readCases(path string) ([]caseRow, error) {
 			avail: int32(avail), text: body})
 	}
 	return rows, sc.Err()
+}
+
+// kin has no booleans: a flag is an integer, and the harness says so once
+// rather than at every call.
+func boolTo(b bool) int32 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func main() {
@@ -342,6 +352,105 @@ func main() {
 				if sum != row.avail {
 					note(fmt.Sprintf("%s (line %d): line %d justifies to %d "+
 						"of %d", row.name, row.line, i, sum, row.avail))
+					continue
+				}
+				pass++
+			}
+
+			// TEXT-ALIGN-LAST, css-text-3 7.3: every line but the last uses
+			// `text-align-all`, and the last uses `text-align-last` -- whose
+			// `auto` is `text-align-all` unless that is `justify`, and then
+			// `start`. A LINE BEFORE A FORCED BREAK IS A LAST LINE TOO, which
+			// is why `isLast` is computed here and not from the index alone.
+			isLast := i == n-1
+			if to > from && linebreak.LbBreakBetween(text, to-1) == 2 {
+				isLast = true
+			}
+			for _, all := range []int32{lines.LnStart(), lines.LnEnd(),
+				lines.LnCenter(), lines.LnJustify()} {
+				for _, last := range []int32{lines.LnStart(), lines.LnEnd(),
+					lines.LnCenter(), lines.LnJustify(),
+					lines.LnAlignAuto(), lines.LnAlignMatchParent()} {
+					parent := lines.LnCenter()
+					want := all
+					if isLast {
+						switch last {
+						case lines.LnAlignMatchParent():
+							want = parent
+						case lines.LnAlignAuto():
+							if all == lines.LnJustify() {
+								want = lines.LnStart()
+							} else {
+								want = all
+							}
+						default:
+							want = last
+						}
+					}
+					got := lines.LnAlignOf(all, last, parent, boolTo(isLast))
+					if got != want {
+						note(fmt.Sprintf("%s (line %d): line %d with all=%d "+
+							"last=%d aligns %d, expected %d", row.name,
+							row.line, i, all, last, got, want))
+						break
+					}
+					pass++
+				}
+			}
+
+			// TEXT-JUSTIFY, 7.4: what the line stretches at. `none` is no
+			// opportunities at all, `inter-character` is the grapheme cluster
+			// boundaries inside the line, and `auto` is a DECISION -- the text
+			// says which, by having separators or not having them.
+			clusters := int32(0)
+			for k := from + 1; k < e; k++ {
+				if graphemes.GrBreakBetween(text, k) == 1 {
+					clusters++
+				}
+			}
+			if got := lines.LnClusterOpportunities(text, from, to); got != clusters {
+				note(fmt.Sprintf("%s (line %d): line %d has %d cluster "+
+					"opportunities, counted %d", row.name, row.line, i, got,
+					clusters))
+				continue
+			}
+			pass++
+			for _, jt := range []int32{lines.LnJtAuto(), lines.LnJtNone(),
+				lines.LnJtInterWord(), lines.LnJtInterCharacter()} {
+				want := int32(0)
+				switch jt {
+				case lines.LnJtNone():
+					want = 0
+				case lines.LnJtInterWord():
+					want = opp
+				case lines.LnJtInterCharacter():
+					want = clusters
+				default:
+					if opp > 0 {
+						want = opp
+					} else {
+						want = clusters
+					}
+				}
+				if got := lines.LnStretchPoints(text, from, to, jt); got != want {
+					note(fmt.Sprintf("%s (line %d): line %d stretches at %d "+
+						"points under %d, expected %d", row.name, row.line, i,
+						got, jt, want))
+					break
+				}
+				pass++
+			}
+			// AND AN INTER-CHARACTER LINE REACHES THE MARGIN EXACTLY TOO,
+			// which is the same sum over a different count.
+			if clusters > 0 && w < row.avail {
+				sum := w
+				for k := int32(0); k < clusters; k++ {
+					sum += lines.LnExpansion(row.avail, w, clusters, k)
+				}
+				if sum != row.avail {
+					note(fmt.Sprintf("%s (line %d): line %d justifies "+
+						"between characters to %d of %d", row.name, row.line,
+						i, sum, row.avail))
 					continue
 				}
 				pass++

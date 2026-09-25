@@ -21,6 +21,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.linebreak :refer [lb-break-between]]
             [nome.hyphen :refer [hy-lower hy-breaks]]
+            [nome.graphemes :refer [gr-break-between]]
             [nome.shape :refer [sh-slice-width sh-shape sh-default-features
                                 sh-tag-latn sh-tag-dflt-lang]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -421,6 +422,115 @@
         (return (+ each 1)))
       (return each))))
 
+;; ------------------------- the last line, and what a line stretches at (D702)
+;;
+;; css-text-3 §7.3 and §7.4, which are the two halves `text-align` left behind:
+;; WHICH alignment the last line of a paragraph gets, and WHAT a justified line
+;; stretches at when the script does not put spaces between words.
+;;
+;; THE VALUES HERE ARE LOGICAL, which `ln-offset` already decided for the same
+;; reason: `left` and `right` are physical and resolve against the direction, so
+;; a caller resolves them before it asks -- and then nothing in this module
+;; takes a direction. `match-parent` is likewise resolved by the caller into the
+;; parent's used value, because the parent is not a thing this module can see.
+
+(defn ^:pub ^I32 ln-align-auto [] (return 4))
+(defn ^:pub ^I32 ln-align-match-parent [] (return 5))
+
+(defn ^:pub ^I32 ln-align-of [^I32 all ^I32 last ^I32 parent ^I32 is-last]
+  (comment "Which alignment a line uses. Every line but the last uses")
+  (comment "`text-align-all`; the last one uses `text-align-last`, and §7.3's")
+  (comment "`auto` is what makes the common case right: `content on the")
+  (comment "affected line is aligned per text-align-all unless text-align-all")
+  (comment "is set to justify, in which case it is start-aligned.`")
+  (comment "")
+  (comment "SO A JUSTIFIED PARAGRAPH'S LAST LINE IS NOT JUSTIFIED, which is")
+  (comment "the rule every reader knows by eye and would not think to write:")
+  (comment "a last line stretched to the margin is the mark of a broken")
+  (comment "engine, because the line is short by an accident of where the")
+  (comment "words ran out rather than by design.")
+  (comment "")
+  (comment "AND `is-last` IS THE CALLER'S QUESTION, because the line before a")
+  (comment "FORCED break is a last line too -- §7.3 says `the last line of a")
+  (comment "block, or a line immediately before a forced line break` -- and")
+  (comment "which lines those are is something the fit already answered.")
+  (if (== is-last 0)
+    (return all))
+  (if (== last (ln-align-match-parent))
+    (return parent))
+  (if (!= last (ln-align-auto))
+    (return last))
+  (if (== all (ln-justify))
+    (return (ln-start)))
+  (return all))
+
+;; `text-justify`, §7.4, which chooses WHAT is stretched.
+
+(defn ^:pub ^I32 ln-jt-auto [] (return 0))
+(defn ^:pub ^I32 ln-jt-none [] (return 1))
+(defn ^:pub ^I32 ln-jt-inter-word [] (return 2))
+(defn ^:pub ^I32 ln-jt-inter-character [] (return 3))
+
+(defn ^:pub ^I32 ln-justify-kind [^I32 wanted ^I32 words]
+  (comment "What a justified line stretches at. §7.4's `auto` is left to the")
+  (comment "implementation in as many words -- `the UA determines the")
+  (comment "justification algorithm to follow, based on a balance between")
+  (comment "performance and adequate presentation quality` -- so this is a")
+  (comment "DECISION and not a reading of the specification.")
+  (comment "")
+  (comment "THE DECISION IS THAT THE TEXT SAYS WHICH: a line with a word")
+  (comment "separator inside it stretches at the separators, and a line with")
+  (comment "none stretches between its characters. That is inter-word for")
+  (comment "every script that puts spaces between words and inter-character")
+  (comment "for the ones that do not, WITHOUT asking which script it is --")
+  (comment "the roadmap expected this to want the script itemization and it")
+  (comment "does not, because a run of Han with no spaces in it is already")
+  (comment "telling us what it has to be stretched at.")
+  (comment "")
+  (comment "AND KASHIDA IS NOT ONE OF THE ANSWERS. §7.4's values are `auto |")
+  (comment "none | inter-word | inter-character`, and elongation is what")
+  (comment "`inter-character` DOES in an Arabic run -- a shaper's business")
+  (comment "and not a count's.")
+  (if (!= wanted (ln-jt-auto))
+    (return wanted))
+  (if (> words 0)
+    (return (ln-jt-inter-word)))
+  (return (ln-jt-inter-character)))
+
+(defn ^:pub ^I32 ln-cluster-opportunities [^Cells text ^I32 start ^I32 end]
+  (comment "How many places an INTER-CHARACTER justified line can be")
+  (comment "stretched at: between every pair of typographic character units")
+  (comment "inside it, which is UAX #29's grapheme cluster boundaries -- so")
+  (comment "an `e` and its combining acute are one unit and nothing is")
+  (comment "stretched between them.")
+  (comment "")
+  (comment "INSIDE IT AND NOT IN IT, the same rule `ln-opportunities` keeps:")
+  (comment "the boundary at the start of the line is not between anything,")
+  (comment "and the trailing space hangs off the end.")
+  (let [^I32 e (ln-visible-end text start end)
+        ^:mut ^I32 i (+ start 1)
+        ^:mut ^I32 n 0]
+    (while (< i e)
+      (do (if (== (gr-break-between text i) 1)
+            (set n (+ n 1)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 ln-stretch-points [^Cells text ^I32 start ^I32 end
+                                    ^I32 wanted]
+  (comment "How many opportunities a line has under the `text-justify` it was")
+  (comment "given: the separators for inter-word, the cluster boundaries for")
+  (comment "inter-character, and NOUGHT for `none` -- which is what disables")
+  (comment "justification, because `ln-expansion` of no opportunities is no")
+  (comment "stretch and the line then sits where `ln-offset` puts it.")
+  (let [^I32 words (ln-opportunities text start end)
+        ^I32 kind (ln-justify-kind wanted words)]
+    (if (== kind (ln-jt-none))
+      (return 0))
+    (if (== kind (ln-jt-inter-character))
+      (return (ln-cluster-opportunities text start end)))
+    (return words)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^I32 ln-probe-cp [^I32 i]
@@ -446,6 +556,13 @@
   (if (== i 17) (return 111))  ; o
   (if (== i 18) (return 120))  ; x
   (return 32))
+
+(defn ^I32 ln-probe-last [^I32 n ^I32 i]
+  (comment "Whether the probe's line `i` of `n` is the paragraph's last, which")
+  (comment "is the question `text-align-last` turns on.")
+  (if (== i (- n 1))
+    (return 1))
+  (return 0))
 
 (defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells text ^:mut ^Cells buf
                         ^:mut ^Cells norm ^:mut ^Cells work
@@ -491,7 +608,30 @@
                         (let [^I32 opp (ln-opportunities text from to)]
                           (set acc (+ (* acc 31) (+ opp 1)))
                           (set acc (+ (* acc 31)
-                                      (+ (ln-expansion avail lw opp 0) 1)))))
+                                      (+ (ln-expansion avail lw opp 0) 1))))
+                        ;; AND WHAT §7.3 AND §7.4 MAKE OF THE LINE (D702): the
+                        ;; alignment every pair of values gives it, and the
+                        ;; points it stretches at under each `text-justify`.
+                        (let [^:mut ^I32 all 0]
+                          (while (<= all 3)
+                            (do (let [^:mut ^I32 last 0]
+                                  (while (<= last 5)
+                                    (do (set acc
+                                             (+ (* acc 33)
+                                                (+ (ln-align-of
+                                                     all last (ln-center)
+                                                     (ln-probe-last n i)) 1)))
+                                        (set last (+ last 1)))))
+                                (set all (+ all 1)))))
+                        (let [^:mut ^I32 jt 0]
+                          (while (<= jt 3)
+                            (do (set acc (+ (* acc 33)
+                                            (+ (ln-stretch-points text from to
+                                                                  jt) 1)))
+                                (set jt (+ jt 1)))))
+                        (set acc (+ (* acc 33)
+                                    (+ (ln-cluster-opportunities text from to)
+                                       1))))
                       (set i (+ i 1))))))
             (set w (+ w 1)))))
     (return acc)))

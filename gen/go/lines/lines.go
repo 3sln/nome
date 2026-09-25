@@ -4,6 +4,7 @@
 package lines
 
 import (
+	"nome/graphemes"
 	"nome/hyphen"
 	"nome/linebreak"
 	"nome/port"
@@ -459,6 +460,130 @@ func LnExpansion(avail int32, width int32, opportunities int32, which int32) int
 	return each
 }
 
+func LnAlignAuto() int32 {
+	return 4
+}
+
+func LnAlignMatchParent() int32 {
+	return 5
+}
+
+func LnAlignOf(all int32, last int32, parent int32, isLast int32) int32 {
+	// Which alignment a line uses. Every line but the last uses
+	// `text-align-all`; the last one uses `text-align-last`, and §7.3's
+	// `auto` is what makes the common case right: `content on the
+	// affected line is aligned per text-align-all unless text-align-all
+	// is set to justify, in which case it is start-aligned.`
+	//
+	// SO A JUSTIFIED PARAGRAPH'S LAST LINE IS NOT JUSTIFIED, which is
+	// the rule every reader knows by eye and would not think to write:
+	// a last line stretched to the margin is the mark of a broken
+	// engine, because the line is short by an accident of where the
+	// words ran out rather than by design.
+	//
+	// AND `is-last` IS THE CALLER'S QUESTION, because the line before a
+	// FORCED break is a last line too -- §7.3 says `the last line of a
+	// block, or a line immediately before a forced line break` -- and
+	// which lines those are is something the fit already answered.
+	if isLast == 0 {
+		return all
+	}
+	if last == LnAlignMatchParent() {
+		return parent
+	}
+	if last != LnAlignAuto() {
+		return last
+	}
+	if all == LnJustify() {
+		return LnStart()
+	}
+	return all
+}
+
+func LnJtAuto() int32 {
+	return 0
+}
+
+func LnJtNone() int32 {
+	return 1
+}
+
+func LnJtInterWord() int32 {
+	return 2
+}
+
+func LnJtInterCharacter() int32 {
+	return 3
+}
+
+func LnJustifyKind(wanted int32, words int32) int32 {
+	// What a justified line stretches at. §7.4's `auto` is left to the
+	// implementation in as many words -- `the UA determines the
+	// justification algorithm to follow, based on a balance between
+	// performance and adequate presentation quality` -- so this is a
+	// DECISION and not a reading of the specification.
+	//
+	// THE DECISION IS THAT THE TEXT SAYS WHICH: a line with a word
+	// separator inside it stretches at the separators, and a line with
+	// none stretches between its characters. That is inter-word for
+	// every script that puts spaces between words and inter-character
+	// for the ones that do not, WITHOUT asking which script it is --
+	// the roadmap expected this to want the script itemization and it
+	// does not, because a run of Han with no spaces in it is already
+	// telling us what it has to be stretched at.
+	//
+	// AND KASHIDA IS NOT ONE OF THE ANSWERS. §7.4's values are `auto |
+	// none | inter-word | inter-character`, and elongation is what
+	// `inter-character` DOES in an Arabic run -- a shaper's business
+	// and not a count's.
+	if wanted != LnJtAuto() {
+		return wanted
+	}
+	if words > 0 {
+		return LnJtInterWord()
+	}
+	return LnJtInterCharacter()
+}
+
+func LnClusterOpportunities(text *port.Cells, start int32, end int32) int32 {
+	// How many places an INTER-CHARACTER justified line can be
+	// stretched at: between every pair of typographic character units
+	// inside it, which is UAX #29's grapheme cluster boundaries -- so
+	// an `e` and its combining acute are one unit and nothing is
+	// stretched between them.
+	//
+	// INSIDE IT AND NOT IN IT, the same rule `ln-opportunities` keeps:
+	// the boundary at the start of the line is not between anything,
+	// and the trailing space hangs off the end.
+	var e int32 = LnVisibleEnd(text, start, end)
+	var i int32 = start + 1
+	var n int32 = 0
+	for i < e {
+		if graphemes.GrBreakBetween(text, i) == 1 {
+			n += 1
+		}
+		i += 1
+	}
+	return n
+}
+
+func LnStretchPoints(text *port.Cells, start int32, end int32, wanted int32) int32 {
+	// How many opportunities a line has under the `text-justify` it was
+	// given: the separators for inter-word, the cluster boundaries for
+	// inter-character, and NOUGHT for `none` -- which is what disables
+	// justification, because `ln-expansion` of no opportunities is no
+	// stretch and the line then sits where `ln-offset` puts it.
+	var words int32 = LnOpportunities(text, start, end)
+	var kind int32 = LnJustifyKind(wanted, words)
+	if kind == LnJtNone() {
+		return 0
+	}
+	if kind == LnJtInterCharacter() {
+		return LnClusterOpportunities(text, start, end)
+	}
+	return words
+}
+
 func lnProbeCp(i int32) int32 {
 	// `The quick brown fox jumps over the lazy dog`, which is the one
 	// sentence every typesetter has already read.
@@ -522,6 +647,15 @@ func lnProbeCp(i int32) int32 {
 	return 32
 }
 
+func lnProbeLast(n int32, i int32) int32 {
+	// Whether the probe's line `i` of `n` is the paragraph's last, which
+	// is the question `text-align-last` turns on.
+	if i == (n - 1) {
+		return 1
+	}
+	return 0
+}
+
 func Probe(b []byte, text *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, want *port.Cells, out *port.Cells) int32 {
 	// Through the identity gate: one paragraph at three widths, and
 	// the lines each gives. THE WIDTHS ARE CHOSEN TO DIFFER -- one
@@ -562,6 +696,21 @@ func Probe(b []byte, text *port.Cells, buf *port.Cells, norm *port.Cells, work *
 			var opp int32 = LnOpportunities(text, from, to)
 			acc = (acc * 31) + (opp + 1)
 			acc = (acc * 31) + (LnExpansion(avail, lw, opp, 0) + 1)
+			var all int32 = 0
+			for all <= 3 {
+				var last int32 = 0
+				for last <= 5 {
+					acc = (acc * 33) + (LnAlignOf(all, last, LnCenter(), lnProbeLast(n, i)) + 1)
+					last += 1
+				}
+				all += 1
+			}
+			var jt int32 = 0
+			for jt <= 3 {
+				acc = (acc * 33) + (LnStretchPoints(text, from, to, jt) + 1)
+				jt += 1
+			}
+			acc = (acc * 33) + (LnClusterOpportunities(text, from, to) + 1)
 			i += 1
 		}
 		w += 1
