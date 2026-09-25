@@ -106,6 +106,33 @@ elements* — and a proposal in a Working Draft is not a rule.
 `position: running()` is what the section normatively defines and what its
 examples use.
 
+## And what a named string copies
+
+`kin/stringset.kin`, `bb stringset` — 14 documents parsed, **67 of 67**, five
+mutations. §1.1.1.1's `content(text)` is *the string value of the element,
+determined as if `white-space: normal` had been set*, which is two
+specifications composed: a walk over the element's descendants, and then
+css-text-3 §4.1 over what it gathered (`nome.wspace`, D668).
+
+The walk is a **subtree** walk without a stack — a node knows its parent, so
+descending is a child pointer and coming back up is a parent pointer — and
+**the kind test is what makes it right**. Every node carries `nf-start` and
+`nf-span`, and for an *element* those hold its **name**: a walk that gathered
+every node's span puts an `i` in the middle of *Miranda v. Arizona*, which is
+what the mutation prints. The field names invite the mistake, because
+`nf-data` exists and is a doctype's public identifier.
+
+**`display: none` does not change the answer**, which the section says in a
+parenthesis: the assignment happens *at the point when the content box of the
+element is first created (or would have been created if the element's display
+value is none)*. A property indifferent to whether the box exists is one that
+reads the DOM — which is also what lets this run before layout.
+
+**The documents are parsed and not built**, which is worth the forty modules
+it costs: entities decoded, CRLF normalised, implied elements inserted, and
+two text nodes separated by a comment — shapes that arrive from markup and
+that a hand-built arena would only have if somebody had thought of them.
+
 ## What is not here
 
 * **The parse.** `running(<custom-ident>)` on `position` and

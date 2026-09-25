@@ -1,0 +1,180 @@
+;; P6.2: what a named string copies.
+;;
+;; css-gcpm-3 §1.1.1 and §1.1.1.1, vendored at `test/running/css-gcpm-3.html`.
+;; `string-set: heading content()` copies the text of an element into a named
+;; string, and `nome.running` (D667) decides WHICH of a page's copies a margin
+;; box shows. This is the copy itself.
+;;
+;; §1.1.1.1 GIVES FOUR SOURCES AND ONE OF THEM IS THE ELEMENT'S OWN TEXT:
+;;
+;;   text          `the string value of the element, determined as if
+;;                 white-space: normal had been set. This is the default
+;;                 value`
+;;   before        the same, of the `::before` pseudo-element
+;;   after         the same, of the `::after` pseudo-element
+;;   first-letter  `the first letter of the element, as defined for the
+;;                 ::first-letter pseudo-element`
+;;
+;; THREE OF THE FOUR ARE NOT THIS MODULE'S TEXT TO FIND. `before` and `after`
+;; are a pseudo-element's `content`, which is a computed value and arrives
+;; already built; `first-letter` is css-pseudo-4 §2.2.1's rules over the text
+;; and needs a General_Category table nome does not have yet. So what is here
+;; is the walk and the collapse, and the four are NUMBERED here so that the
+;; parser and the callers name them once between them.
+;;
+;; `AS IF white-space: normal HAD BEEN SET` IS NOT A FIGURE OF SPEECH: it is
+;; css-text-3 §4.1's Phase I and Phase II over the gathered text, which is
+;; `nome.wspace`'s `ws-string` and is why that module exists (D668). A named
+;; string of an element whose source is broken across lines is one line of
+;; text, and the two phases are what make it one.
+;;
+;; AND `display: none` DOES NOT CHANGE THE ANSWER, which §1.1.1.1 says in a
+;; parenthesis: the assignment happens `at the point when the content box of
+;; the element is first created (or would have been created if the element's
+;; display value is none)`. A property that is indifferent to whether the box
+;; exists is a property that reads the DOM and not the box tree, so this walks
+;; nodes.
+(ns nome.stringset
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.dom :refer [node-at node-count nf-kind nf-start nf-span
+                              nf-parent nf-next nk-text nk-comment
+                              first-child new-node new-element
+                              append-child]]
+            [nome.wspace :refer [ws-string]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------------------- the four sources
+
+(defn ^:pub ^I32 ss-text [] (return 0))
+(defn ^:pub ^I32 ss-before [] (return 1))
+(defn ^:pub ^I32 ss-after [] (return 2))
+(defn ^:pub ^I32 ss-first-letter [] (return 3))
+
+(defn ^:pub ^I32 ss-default []
+  (comment "§1.1.1.1: `text ... This is the default value`, which is what a")
+  (comment "`content()` with no argument asks for.")
+  (return 0))
+
+;; ----------------------------------------------------------- the walk
+;;
+;; Document order over a subtree, WITHOUT A STACK. A node knows its parent, so
+;; descending is a child pointer and coming back up is a parent pointer -- and
+;; a walk that needed an arena would need one per caller, where this needs
+;; none. The same reason `nome.cff`'s interpreter carries an explicit stack
+;; rather than recursing, read the other way: there is nothing here to
+;; remember.
+
+(defn ^I32 ss-after-subtree [^Cells nodes ^I32 node ^I32 root]
+  (comment "The next node in document order that is not inside `node`, or -1")
+  (comment "at the end of the root's subtree. Up while there is no sibling,")
+  (comment "and stop at the root rather than walking out of it -- which is")
+  (comment "what makes this a subtree walk and not a document one.")
+  (let [^:mut ^I32 at node]
+    (while (!= at root)
+      (do (if (< at 0)
+            (return -1))
+          (let [^I32 next (node-at nodes at (nf-next))]
+            (if (>= next 0)
+              (return next)))
+          (set at (node-at nodes at (nf-parent)))))
+    (return -1)))
+
+(defn ^:pub ^I32 ss-gather [^Cells nodes ^Cells text ^I32 el
+                            ^:mut ^Cells raw]
+  (comment "Every code point of every text node in the element's subtree, in")
+  (comment "document order and unchanged. The collapsing is a second step")
+  (comment "because it is a second specification: this is `the string value")
+  (comment "of the element` before §4.1 has been at it.")
+  (comment "")
+  (comment "A COMMENT IS NOT TEXT AND NEITHER IS A PROCESSING INSTRUCTION,")
+  (comment "which the kind test makes true by naming the one kind that is.")
+  (cells-drop raw 0)
+  (if (< el 0)
+    (return 0))
+  (if (>= el (node-count nodes))
+    (return 0))
+  (let [^:mut ^I32 at (first-child nodes el)]
+    (while (>= at 0)
+      (do (if (== (node-at nodes at (nf-kind)) (nk-text))
+            (do (comment "A TEXT NODE'S DATA IS ITS `nf-start` AND")
+                (comment "`nf-span`, which is where every node's text")
+                (comment "lives -- an element's is its NAME and a text")
+                (comment "node's is its data. `nf-data` is the UNION's")
+                (comment "field 4 and belongs to a doctype's public")
+                (comment "identifier, which is a different question with")
+                (comment "a similar name.")
+                (let [^I32 from (node-at nodes at (nf-start))
+                      ^I32 span (node-at nodes at (nf-span))
+                      ^:mut ^I32 k 0]
+                  (while (< k span)
+                    (do (cells-push raw (cells-at text (+ from k)))
+                        (set k (+ k 1)))))))
+          (let [^I32 down (first-child nodes at)]
+            (if (>= down 0)
+              (set at down)
+              (set at (ss-after-subtree nodes at el)))))))
+  (return (cells-len raw)))
+
+(defn ^:pub ^I32 ss-value [^Cells nodes ^Cells text ^I32 el ^:mut ^Cells raw
+                           ^:mut ^Cells out ^:mut ^Cells from]
+  (comment "§1.1.1.1's `content(text)`: the element's string value, `as if")
+  (comment "white-space: normal had been set`.")
+  (comment "")
+  (comment "THE MAP `ws-string` ANSWERS POINTS INTO `raw` AND NOT INTO THE")
+  (comment "DOCUMENT, because the gathered run is a run of its own: three")
+  (comment "text nodes in two elements are one string here and three spans")
+  (comment "there. A caller that wanted the document position would want a")
+  (comment "second map, and no caller does -- a named string is text.")
+  (ss-gather nodes text el raw)
+  (ws-string raw out from)
+  (return (cells-len out)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells nodes ^:mut ^Cells text
+                        ^:mut ^Cells raw ^:mut ^Cells out ^:mut ^Cells from]
+  (comment "Through the identity gate: a document built with `nome.dom`'s")
+  (comment "own constructors -- an element holding a text node, a child")
+  (comment "element holding another, and a comment between them -- gathered")
+  (comment "and collapsed.")
+  (comment "")
+  (comment "BUILT HERE BECAUSE THE PROBE CANNOT PARSE: the driver hands")
+  (comment "every probe the same three files and none of them is a")
+  (comment "document, so what four languages agree on is the walk over an")
+  (comment "arena this function wrote.")
+  (let [^:mut ^I32 acc 6143]
+    (cells-drop nodes 0)
+    (cells-drop text 0)
+    (comment "The text arena, written straight: `  A B `, then `C`, then a")
+    (comment "comment's one character.")
+    (cells-push text 32) (cells-push text 32) (cells-push text 65)
+    (cells-push text 32) (cells-push text 32) (cells-push text 66)
+    (cells-push text 32) (cells-push text 67) (cells-push text 88)
+    (let [^I32 root (new-element nodes 0 0 -1 0)
+          ^I32 one (new-node nodes (nk-text) 0 7)
+          ^I32 kid (new-element nodes 0 0 -1 0)
+          ^I32 two (new-node nodes (nk-text) 7 1)
+          ^I32 note (new-node nodes (nk-comment) 8 1)]
+      (append-child nodes root one)
+      (append-child nodes root note)
+      (append-child nodes root kid)
+      (append-child nodes kid two)
+      (ss-value nodes text root raw out from)
+      (set acc (+ (* acc 31) (cells-len raw)))
+      (set acc (+ (* acc 31) (cells-len out)))
+      (let [^I32 n (cells-len out)
+            ^:mut ^I32 k 0]
+        (while (< k n)
+          (do (set acc (+ (* acc 33) (+ (cells-at out k) 1)))
+              (set acc (+ (* acc 33) (+ (cells-at from k) 1)))
+              (set k (+ k 1)))))
+      (comment "And the child element on its own, which is the same walk")
+      (comment "starting lower down.")
+      (ss-value nodes text kid raw out from)
+      (set acc (+ (* acc 31) (cells-len out)))
+      (set acc (+ (* acc 31) (cells-len raw))))
+    (set acc (+ (* acc 31) (+ (ss-default) 1)))
+    (set acc (+ (* acc 31) (+ (ss-first-letter) 1)))
+    (return acc)))

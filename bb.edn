@@ -145,6 +145,9 @@
   cff {:doc "CFF and Type 2 charstrings, against fontTools"
        :task (apply shell "kin/scripts/cff" (concat *command-line-args* ["" ""]))}
 
+  stringset {:doc "What a named string copies -- css-gcpm-3 1.1.1.1"
+             :task (apply shell "kin/scripts/stringset" (concat *command-line-args* ["" ""]))}
+
   wspace {:doc "White space, collapsed -- css-text-3 4.1"
           :task (apply shell "kin/scripts/wspace" (concat *command-line-args* ["" ""]))}
 
