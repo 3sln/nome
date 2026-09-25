@@ -1,0 +1,404 @@
+;; P3.10c: white space, collapsed.
+;;
+;; css-text-3 §4.1, vendored at `test/wspace/css-text-3.html`. Between the
+;; parser and everything that measures text there is a transformation nothing
+;; in this engine was doing: a document's source has line breaks and runs of
+;; spaces in it that the author put there to read the markup by, and CSS says
+;; which of them are text.
+;;
+;; IT IS TWO PHASES AND THEY BELONG TO DIFFERENT CALLERS. §4.1.1's Phase I is
+;; per INLINE and happens `prior to line breaking and bidi reordering`, which
+;; makes it this module's; §4.1.2's Phase II happens `as each line is laid
+;; out`, which makes the trimming line layout's. Both are here because the
+;; trimming rule is two sentences and a second implementation of them would
+;; be a second chance to disagree -- but `ws-trim` takes a line's worth of
+;; text and says so.
+;;
+;; A STRING IS ONE LINE, which is what makes both phases usable by a caller
+;; that is not laying anything out: css-gcpm-3 §1.1.1.1 asks for `the string
+;; value of the element, determined as if white-space: normal had been set`,
+;; and `ws-string` is exactly Phase I followed by Phase II's two trims over
+;; the whole run.
+;;
+;; THE OUTPUT CARRIES A MAP BACK TO THE INPUT -- one cell per output cell,
+;; holding the index it came from -- because the two callers want different
+;; things of the same answer. A string wants the text; line layout wants to
+;; know WHERE each surviving character came from, since §4.1.1's collapsed
+;; space `is invisible, but retains its soft wrap opportunity` and an
+;; opportunity is at a source position. The arena is called `from` rather
+;; than `map`, which is a word Go has taken and kin will not emit.
+;;
+;; AND THE SEGMENT BREAK IS ONE CHARACTER BECAUSE THE PARSER MADE IT ONE.
+;; `nome.dom`'s `text-span` normalises the input stream -- a CR becomes an LF
+;; and an LF after a CR is dropped -- so a segment break arrives here as
+;; U+000A and the three spellings are already one.
+(ns nome.wspace
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [nome.script :refer [sc-wide sc-script sc-hangul]]
+            [kin.lang :refer [defn return let set while if comment do and
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------------------- the six values
+;;
+;; §3's `white-space` is a shorthand in this level's successor and a keyword
+;; here; what matters to this module is the three questions the keywords
+;; answer, which is why they are functions rather than a table.
+
+(defn ^:pub ^I32 ws-normal [] (return 0))
+(defn ^:pub ^I32 ws-pre [] (return 1))
+(defn ^:pub ^I32 ws-nowrap [] (return 2))
+(defn ^:pub ^I32 ws-pre-wrap [] (return 3))
+(defn ^:pub ^I32 ws-pre-line [] (return 4))
+(defn ^:pub ^I32 ws-break-spaces [] (return 5))
+
+(defn ^:pub ^I32 ws-collapses [^I32 ws]
+  (comment "§4.1.1: `if white-space is set to normal, nowrap, or pre-line,")
+  (comment "white space characters are considered collapsible`.")
+  (if (== ws (ws-normal))
+    (return 1))
+  (if (== ws (ws-nowrap))
+    (return 1))
+  (if (== ws (ws-pre-line))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ws-keeps-breaks [^I32 ws]
+  (comment "§4.1.3: `when white-space is pre, pre-wrap, break-spaces, or")
+  (comment "pre-line, segment breaks are not collapsible and are instead")
+  (comment "transformed into a preserved line feed`.")
+  (comment "")
+  (comment "PRE-LINE IS IN BOTH LISTS, which is the whole reason there are")
+  (comment "two questions and not one: its spaces collapse and its breaks")
+  (comment "do not, and a module with one flag could not hold it.")
+  (if (== ws (ws-pre))
+    (return 1))
+  (if (== ws (ws-pre-wrap))
+    (return 1))
+  (if (== ws (ws-pre-line))
+    (return 1))
+  (if (== ws (ws-break-spaces))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ws-wraps [^I32 ws]
+  (comment "Whether a soft wrap opportunity may be taken at all -- §3's")
+  (comment "`nowrap` and `pre` say no. Nothing here uses it; line layout")
+  (comment "does, and it is the third question the keyword answers.")
+  (if (== ws (ws-nowrap))
+    (return 0))
+  (if (== ws (ws-pre))
+    (return 0))
+  (return 1))
+
+;; -------------------------------------------------------- the characters
+
+(defn ^:pub ^I32 ws-tab [] (return 9))
+(defn ^:pub ^I32 ws-break [] (return 10))
+(defn ^:pub ^I32 ws-space [] (return 32))
+
+(defn ^:pub ^I32 ws-spacing [^I32 cp]
+  (comment "A space or a tab, which are the two characters §4.1.1 calls")
+  (comment "`collapsible spaces and tabs`. NOT every Unicode space: §4.1.1")
+  (comment "is about U+0020 and U+0009, and the other space separators are")
+  (comment "Phase II's business and named separately there.")
+  (if (== cp (ws-space))
+    (return 1))
+  (if (== cp (ws-tab))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ws-any [^I32 cp]
+  (comment "A space, a tab or a segment break.")
+  (if (== cp (ws-break))
+    (return 1))
+  (return (ws-spacing cp)))
+
+;; ------------------------------------------ the segment break, joined
+;;
+;; §4.1.3 leaves this to the implementation IN SO MANY WORDS: `then any
+;; remaining segment break is either transformed into a space (U+0020) or
+;; removed depending on the context before and after the break. The rules for
+;; this operation are UA-defined in this level.`
+;;
+;; SO IT IS A WRITTEN DECISION, and the section says what it is for: `in
+;; languages that use word separators, such as English and Korean,
+;; "unbreaking" a line requires joining the two lines with a space`, and `in
+;; languages that have no word separators, such as Chinese, "unbreaking" a
+;; line requires eliminating any intervening white space`.
+;;
+;; THE DECISION IS EAST ASIAN WIDTH ON BOTH SIDES, EXCEPT HANGUL. A break is
+;; removed when the character before it and the character after it are both
+;; East Asian W, F or H -- which is the property that separates the writing
+;; systems with no word separator from the ones with it -- and kept as a
+;; space otherwise. Hangul is named because it is the counterexample the
+;; property alone gets wrong: a Hangul syllable is Wide and Korean is written
+;; WITH spaces, which is why §4.1.3's own sentence lists Korean beside
+;; English.
+;;
+;; AND IT IS CONSERVATIVE, which the section asks for: `UA heuristics need to
+;; be conservative about where they discard segment breaks`. Both sides must
+;; be East Asian; a break beside a Latin letter, a digit, a space that
+;; survived, or the start or end of the text, becomes a space.
+
+(defn ^:pub ^I32 ws-asian [^I32 cp]
+  (comment "East Asian and not Hangul, which is the side condition the")
+  (comment "decision above rests on. A code point of -1 -- no character,")
+  (comment "because the text began or ended here -- is not East Asian: a")
+  (comment "break at the edge of a run has nothing to join and becomes a")
+  (comment "space, which is the conservative answer.")
+  (if (< cp 0)
+    (return 0))
+  (if (== (sc-wide cp) 0)
+    (return 0))
+  (if (== (sc-script cp) (sc-hangul))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ws-removes-break [^I32 before ^I32 after]
+  (comment "1 when the segment break between these two is removed, 0 when")
+  (comment "it becomes a space.")
+  (if (== (ws-asian before) 0)
+    (return 0))
+  (if (== (ws-asian after) 0)
+    (return 0))
+  (return 1))
+
+;; ---------------------------------------------------------- phase one
+
+(defn ^I32 ws-emit [^:mut ^Cells out ^:mut ^Cells from ^I32 cp ^I32 at]
+  (cells-push out cp)
+  (cells-push from at)
+  (return 0))
+
+(defn ^I32 ws-last [^Cells out]
+  (comment "The last character emitted, or -1 for nothing yet -- which is")
+  (comment "the `before` a break at the start of the run sees.")
+  (if (== (cells-len out) 0)
+    (return -1))
+  (return (cells-at out (- (cells-len out) 1))))
+
+(defn ^I32 ws-run-end [^Cells in ^I32 from]
+  (comment "One past the run of spaces, tabs and breaks starting at `from`.")
+  (let [^I32 n (cells-len in)
+        ^:mut ^I32 i from]
+    (while (< i n)
+      (do (if (== (ws-any (cells-at in i)) 0)
+            (return i))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 ws-run-has-break [^Cells in ^I32 from ^I32 to]
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (== (cells-at in i) (ws-break))
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 ws-next-at [^Cells in ^I32 to]
+  (comment "The character after the run, or -1 at the end of the text.")
+  (if (>= to (cells-len in))
+    (return -1))
+  (return (cells-at in to)))
+
+(defn ^:pub ^I32 ws-collapse [^Cells in ^I32 ws ^:mut ^Cells out
+                              ^:mut ^Cells from]
+  (comment "§4.1.1's Phase I, over one inline's worth of text.")
+  (comment "")
+  (comment "THE FOUR STEPS ARE ONE WALK, because they are about the same")
+  (comment "run of characters and doing them in four passes would need the")
+  (comment "intermediate text three times. A run of spaces, tabs and breaks")
+  (comment "is found whole and answered whole:")
+  (comment "")
+  (comment "  * step 1 removes the spaces and tabs around a break, so a run")
+  (comment "    CONTAINING a break answers only for the break;")
+  (comment "  * step 2 collapses consecutive breaks -- a run has at most")
+  (comment "    one break's worth of answer however many it holds -- and")
+  (comment "    then transforms it;")
+  (comment "  * step 3 makes a tab a space, so a run with no break answers")
+  (comment "    with a space whatever it was made of;")
+  (comment "  * step 4 drops it if the last character emitted was already a")
+  (comment "    space.")
+  (comment "")
+  (comment "AND A PRESERVED RUN IS COPIED CHARACTER FOR CHARACTER, which is")
+  (comment "the other branch and is the whole of `pre`: §4.1.1's `any")
+  (comment "sequence of spaces is treated as a sequence of non-breaking")
+  (comment "spaces` is about wrapping and not about the text.")
+  (cells-drop out 0)
+  (cells-drop from 0)
+  (let [^I32 n (cells-len in)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 cp (cells-at in i)]
+            (if (== (ws-any cp) 0)
+              (do (ws-emit out from cp i)
+                  (set i (+ i 1)))
+              (do (let [^I32 to (ws-run-end in i)
+                        ^I32 broke (ws-run-has-break in i to)
+                        ^I32 after (ws-next-at in to)
+                        ^I32 before (ws-last out)]
+                    (comment "A run with a break in it, where breaks are")
+                    (comment "kept: the spaces around it are gone and what")
+                    (comment "is left is one preserved line feed -- or as")
+                    (comment "many as the run held, which is `pre`'s")
+                    (comment "answer and not `pre-line`'s, so the two")
+                    (comment "branches differ by whether spaces collapse.")
+                    (if (== (ws-collapses ws) 0)
+                      (do (comment "Nothing collapses: every character of")
+                          (comment "the run is text.")
+                          (let [^:mut ^I32 k i]
+                            (while (< k to)
+                              (do (ws-emit out from (cells-at in k) k)
+                                  (set k (+ k 1))))))
+                      (do (if (== broke 1)
+                            (do (comment "PRE-LINE KEEPS EVERY BREAK AND")
+                                (comment "NOT ONE, because §4.1.3 says its")
+                                (comment "breaks `are not collapsible` --")
+                                (comment "only the spaces and tabs around")
+                                (comment "them go. Two blank lines in the")
+                                (comment "source are two line feeds, which")
+                                (comment "is the difference between")
+                                (comment "`pre-line` and `normal` that is")
+                                (comment "not about spaces.")
+                                (if (== (ws-keeps-breaks ws) 1)
+                                  (do (let [^:mut ^I32 k i]
+                                        (while (< k to)
+                                          (do (if (== (cells-at in k)
+                                                      (ws-break))
+                                                (ws-emit out from
+                                                         (ws-break) k))
+                                              (set k (+ k 1)))))))
+                                (if (== (ws-keeps-breaks ws) 0)
+                                  (do (comment "And a collapsible run")
+                                      (comment "answers ONCE however many")
+                                      (comment "breaks it held: §4.1.1's")
+                                      (comment "step 2 removes a break")
+                                      (comment "following a break before")
+                                      (comment "the transformation is")
+                                      (comment "asked about at all.")
+                                      (if (== (ws-removes-break before after)
+                                              0)
+                                        (do (if (!= before (ws-space))
+                                              (ws-emit out from (ws-space)
+                                                       i)))))))
+                            (do (comment "No break: one space, unless the")
+                                (comment "last character emitted was one.")
+                                (if (!= before (ws-space))
+                                  (ws-emit out from (ws-space) i))))))
+                    (set i to))))))))
+  (return 0))
+
+;; ---------------------------------------------------------- phase two
+
+(defn ^:pub ^I32 ws-ogham [] (return 5760))
+
+(defn ^:pub ^I32 ws-trim [^:mut ^Cells out ^:mut ^Cells from ^I32 ws]
+  (comment "§4.1.2's two trimming rules, over one line: `a sequence of")
+  (comment "collapsible spaces at the beginning of a line is removed` and")
+  (comment "`a sequence of collapsible spaces at the end of a line is")
+  (comment "removed, as well as any trailing U+1680 OGHAM SPACE MARK whose")
+  (comment "white-space property is normal, nowrap, or pre-line`.")
+  (comment "")
+  (comment "COLLAPSIBLE, so a preserved space is not trimmed: §4.1.2 hangs")
+  (comment "a `pre-wrap` line's trailing spaces rather than removing them,")
+  (comment "and a hung space is still a character. That is why this takes")
+  (comment "the `white-space` value rather than trimming whatever it is")
+  (comment "given.")
+  (comment "")
+  (comment "AND OGHAM IS THE ONE OTHER SPACE THE SECTION NAMES, because it")
+  (comment "is a space that is DRAWN -- a line in the stem of the writing")
+  (comment "-- so it is not collapsible but is still trimmed at the END of")
+  (comment "a line. Not at the beginning: the rule says trailing and says")
+  (comment "it once.")
+  (if (== (ws-collapses ws) 0)
+    (return 0))
+  (comment "The end first, because truncating is a length and shifting is")
+  (comment "a loop -- and doing the end first means the loop runs over")
+  (comment "less.")
+  (let [^:mut ^I32 n (cells-len out)
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (set going 0)
+          (if (> n 0)
+            (do (let [^I32 cp (cells-at out (- n 1))]
+                  (if (== cp (ws-space))
+                    (do (set n (- n 1))
+                        (set going 1)))
+                  (if (== cp (ws-ogham))
+                    (do (set n (- n 1))
+                        (set going 1))))))))
+    (cells-drop out n)
+    (cells-drop from n))
+  (comment "A SECOND NAME FOR THE SECOND LOOP, because kin's `let` does")
+  (comment "not open a block and two `going`s in one function are two")
+  (comment "declarations of one name (D594).")
+  (let [^:mut ^I32 lead 0
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (do (set more 0)
+          (if (< lead (cells-len out))
+            (do (if (== (cells-at out lead) (ws-space))
+                  (do (set lead (+ lead 1))
+                      (set more 1)))))))
+    (comment "AND A THIRD NAME, because Java and C# both refuse a second")
+    (comment "`n` in one method where Go and Rust allow it -- CS0136 and")
+    (comment "the same rule unnamed in Java -- and `len` is not available")
+    (comment "either, because Go has taken it. Three of the four languages")
+    (comment "have an opinion about this one binding.")
+    (if (> lead 0)
+      (do (let [^I32 total (cells-len out)
+                ^:mut ^I32 k lead]
+            (while (< k total)
+              (do (cells-set out (- k lead) (cells-at out k))
+                  (cells-set from (- k lead) (cells-at from k))
+                  (set k (+ k 1))))
+            (cells-drop out (- total lead))
+            (cells-drop from (- total lead))))))
+  (return 0))
+
+(defn ^:pub ^I32 ws-string [^Cells in ^:mut ^Cells out ^:mut ^Cells from]
+  (comment "The string value of a run `as if white-space: normal had been")
+  (comment "set`, which is css-gcpm-3 §1.1.1.1's words for what a named")
+  (comment "string copies -- Phase I and then Phase II's trims, because A")
+  (comment "STRING IS ONE LINE and its beginning and end are a line's.")
+  (ws-collapse in (ws-normal) out from)
+  (ws-trim out from (ws-normal))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells in ^:mut ^Cells out ^:mut ^Cells from]
+  (comment "Through the identity gate: one run holding every shape -- a")
+  (comment "leading space, a tab, two breaks together, spaces around a")
+  (comment "break, an ideograph on both sides of a break and a Hangul")
+  (comment "syllable on both sides of another -- through all six values.")
+  (let [^:mut ^I32 acc 4093]
+    (cells-drop in 0)
+    (cells-push in 32) (cells-push in 65) (cells-push in 9)
+    (cells-push in 32) (cells-push in 10) (cells-push in 32)
+    (cells-push in 66) (cells-push in 10) (cells-push in 10)
+    (cells-push in 26085) (cells-push in 10) (cells-push in 26412)
+    (cells-push in 10) (cells-push in 44032) (cells-push in 10)
+    (cells-push in 44033) (cells-push in 32)
+    (let [^:mut ^I32 ws 0]
+      (while (< ws 6)
+        (do (ws-collapse in ws out from)
+            (set acc (+ (* acc 31) (cells-len out)))
+            (let [^I32 n (cells-len out)
+                  ^:mut ^I32 k 0]
+              (while (< k n)
+                (do (set acc (+ (* acc 33) (+ (cells-at out k) 1)))
+                    (set acc (+ (* acc 33) (+ (cells-at from k) 1)))
+                    (set k (+ k 1)))))
+            (ws-trim out from ws)
+            (set acc (+ (* acc 31) (cells-len out)))
+            (set acc (+ (* acc 31) (+ (ws-collapses ws) 1)))
+            (set acc (+ (* acc 31) (+ (ws-keeps-breaks ws) 1)))
+            (set acc (+ (* acc 31) (+ (ws-wraps ws) 1)))
+            (set ws (+ ws 1)))))
+    (set acc (+ (* acc 31) (+ (ws-removes-break 26085 26412) 1)))
+    (set acc (+ (* acc 31) (+ (ws-removes-break 44032 44033) 1)))
+    (set acc (+ (* acc 31) (+ (ws-removes-break 65 66) 1)))
+    (return acc)))

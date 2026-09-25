@@ -16,6 +16,13 @@ pub fn sc_bopomofo() -> i32 {
 pub fn sc_han() -> i32 {
     return 17;
 }
+pub fn sc_hangul() -> i32 {
+    // Hangul, which is the exception every rule about East Asian text
+    // has to name: its syllables are East Asian WIDE like an
+    // ideograph, and Korean is written WITH word separators like
+    // English. A rule that keys on width alone gets Korean wrong.
+    return 18;
+}
 pub fn sc_hiragana() -> i32 {
     return 20;
 }

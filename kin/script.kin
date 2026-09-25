@@ -54,6 +54,12 @@
 (defn ^:pub ^I32 sc-inherited [] (return 1))
 (defn ^:pub ^I32 sc-bopomofo [] (return 5))
 (defn ^:pub ^I32 sc-han [] (return 17))
+(defn ^:pub ^I32 sc-hangul []
+  (comment "Hangul, which is the exception every rule about East Asian text")
+  (comment "has to name: its syllables are East Asian WIDE like an")
+  (comment "ideograph, and Korean is written WITH word separators like")
+  (comment "English. A rule that keys on width alone gets Korean wrong.")
+  (return 18))
 (defn ^:pub ^I32 sc-hiragana [] (return 20))
 (defn ^:pub ^I32 sc-katakana [] (return 22))
 (defn ^:pub ^I32 sc-latin [] (return 25))

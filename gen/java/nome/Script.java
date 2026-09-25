@@ -17,6 +17,13 @@ public final class Script {
     public static int scHan() {
         return 17;
     }
+    public static int scHangul() {
+        // Hangul, which is the exception every rule about East Asian text
+        // has to name: its syllables are East Asian WIDE like an
+        // ideograph, and Korean is written WITH word separators like
+        // English. A rule that keys on width alone gets Korean wrong.
+        return 18;
+    }
     public static int scHiragana() {
         return 20;
     }
