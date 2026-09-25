@@ -35,7 +35,8 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.boxtree :refer [bt-build bx-count]]
+            [nome.boxtree :refer [bt-build bx-count bx-at bf-outer]]
+            [nome.display :refer [ot-inline]]
             [nome.blocklayout :refer [bl-layout]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
                                    ff-box ff-block-size ff-count]]
@@ -143,30 +144,91 @@
           (set b (+ b 1))))
     (return (cells-len pages))))
 
+;; ------------------------------------------- what this slice cannot do yet
+;;
+;; A TEXT NODE BECOMES AN INLINE BOX (`nome.boxtree`: `in this engine a text box
+;; IS the anonymous inline`), and `bl-layout` lays every in-flow child out as a
+;; BLOCK -- so a document with text in it comes back with one full-width
+;; fragment per text node, whatever the text says. That is not a wrong answer
+;; the way a wrong number is: it is a document paginated as though its
+;; paragraphs were empty boxes, and nothing in the answer says so.
+;;
+;; SO THE ROUND SAYS SO INSTEAD OF GUESSING. D680's own complaint was a comment
+;; that made a caller believe something and a root box that then generated
+;; nothing -- `not an error, a silence`. This is the same shape, one layer up,
+;; and the fix is the same: count what this slice cannot lay out and let the
+;; caller ask. The inline formatting context is the next slice; until it lands,
+;; `rd-inline-children` is what tells a caller that its document needed one.
+
+(defn ^:pub ^I32 rd-inlines [^Cells boxes]
+  (comment "How many INLINE boxes the tree holds, anywhere in it -- which is")
+  (comment "how much of the document this slice cannot lay out. Zero is the")
+  (comment "case the round is defined for.")
+  (comment "")
+  (comment "EVERY BOX AND NOT A BOX'S CHILDREN, and a law is why. A text node")
+  (comment "under a block with a block sibling does NOT make the block's")
+  (comment "children inline: `bt-build` wraps the run in an ANONYMOUS BLOCK")
+  (comment "(CSS 2.1 §9.2.1.1), so the inline content sits one level deeper")
+  (comment "and a question about one box's children answers no. The tree is")
+  (comment "the unit.")
+  (let [^I32 total (bx-count boxes)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 b 0]
+    (while (< b total)
+      (do (if (== (bx-at boxes b (bf-outer)) (ot-inline))
+            (set seen (+ seen 1)))
+          (set b (+ b 1))))
+    (return seen)))
+
+(defn ^:pub ^I32 rd-defined [^Cells boxes]
+  (comment "Whether this slice's answer means what it says: 1 for a document")
+  (comment "of blocks, 0 for one with inline content in it.")
+  (if (> (rd-inlines boxes) 0)
+    (return 0))
+  (return 1))
+
 ;; ------------------------------------------------------------- the round
 
-(defn ^:pub ^I32 rd-run [^:mut ^Cells boxes ^:mut ^Cells kids
-                         ^:mut ^Cells scratch ^:mut ^Cells fkids
-                         ^:mut ^Cells fstack ^:mut ^Cells frags
+(defn ^:pub ^I32 rd-boxes [^:mut ^Cells boxes ^:mut ^Cells kids
+                           ^:mut ^Cells scratch ^:mut ^Cells fkids
+                           ^:mut ^Cells fstack ^Cells nodes ^Cells slotof
+                           ^Cells text ^Cells disp ^I32 root]
+  (comment "SPEC §2.2.1's first stage, and a name for it so that the round's")
+  (comment "two halves are two calls. Answers the root box, or -1.")
+  (comment "")
+  (comment "IT IS A SEPARATE CALL BECAUSE THE BOX MODEL SITS BETWEEN THE TWO,")
+  (comment "and a law found that out. `bl-layout` takes `facts` and `model`")
+  (comment "INDEXED BY BOX, and boxes do not exist until this has run -- and")
+  (comment "there are more of them than the document has nodes, because")
+  (comment "`bt-build` makes anonymous blocks. So a caller cannot fill those")
+  (comment "arenas before calling this, and a round that built the tree AND")
+  (comment "took box-indexed inputs was asking for arenas nobody could have")
+  (comment "sized. The stages are in SPEC's order; what is between them is")
+  (comment "the cascade's, and the cascade is the host's.")
+  (return (bt-build boxes kids scratch fkids fstack nodes slotof text disp
+                    root)))
+
+(defn ^:pub ^I32 rd-run [^:mut ^Cells frags
                          ^:mut ^Cells links ^:mut ^Cells results
                          ^:mut ^Cells struts ^:mut ^Cells blocks
                          ^:mut ^Cells rows ^:mut ^Cells fill
                          ^:mut ^Cells pages ^:mut ^Cells state
                          ^:mut ^Cells kidbuf
-                         ^Cells nodes ^Cells slotof ^Cells text ^Cells disp
+                         ^Cells boxes ^Cells kids
                          ^Cells facts ^Cells model ^Cells flts ^Cells brk
-                         ^I32 root ^I32 avail ^I32 first-room ^I32 next-room
-                         ^I32 mode ^I32 dir]
+                         ^I32 rootbox ^I32 avail ^I32 first-room
+                         ^I32 next-room ^I32 mode ^I32 dir]
   (comment "One round, and the answer is the page of every box: SPEC §2.2.1's")
   (comment "state vector, in `state`, one cell per box in box order, -1 for a")
   (comment "box that produced no fragment. The count is the answer.")
   (comment "")
   (comment "THE STAGES IN THE ORDER §2.2.1 WRITES THEM, and a round never")
-  (comment "revisits one: the box tree does not read a page number, layout")
-  (comment "does not read a fragmentainer, and pagination does not rebuild a")
-  (comment "box. That is what makes this a function of (document, cascade,")
-  (comment "page geometry) and nothing else -- which is what SPEC §7 needs")
-  (comment "and is why the loop above it can compare two rounds at all.")
+  (comment "revisits one: layout does not read a fragmentainer and pagination")
+  (comment "does not rebuild a box. That is what makes this a function of")
+  (comment "(box tree, cascade, page geometry) and nothing else -- which is")
+  (comment "what SPEC §7 needs and is why the loop above it can compare two")
+  (comment "rounds at all. `rd-boxes` is the stage before it and is a")
+  (comment "separate call for the reason written there.")
   (comment "THE ARENAS ARE RESET FIRST, and the two laws that run a round")
   (comment "TWICE are what found that they were not. `bt-build` clears its")
   (comment "own two and `bl-layout` APPENDS to its four, so a second round")
@@ -181,18 +243,16 @@
   (cells-drop results 0)
   (cells-drop struts 0)
   (cells-drop kidbuf 0)
-  (let [^I32 rootbox (bt-build boxes kids scratch fkids fstack nodes slotof
-                               text disp root)]
-    (if (< rootbox 0)
-      (do (cells-drop state 0)
-          (return 0)))
-    (let [^I32 rootfrag (bl-layout frags links results struts kidbuf boxes
-                                   kids facts model flts rootbox avail mode
-                                   dir)]
-      (rd-blocks frags links rootfrag brk blocks rows)
-      (fg-fill blocks first-room next-room fill)
-      (rd-pages frags links fill rows rootfrag pages)
-      (return (fr-box-state frags pages (bx-count boxes) state)))))
+  (if (< rootbox 0)
+    (do (cells-drop state 0)
+        (return 0)))
+  (let [^I32 rootfrag (bl-layout frags links results struts kidbuf boxes
+                                 kids facts model flts rootbox avail mode
+                                 dir)]
+    (rd-blocks frags links rootfrag brk blocks rows)
+    (fg-fill blocks first-room next-room fill)
+    (rd-pages frags links fill rows rootfrag pages)
+    (return (fr-box-state frags pages (bx-count boxes) state))))
 
 ;; ------------------------------------------------------------ what it found
 

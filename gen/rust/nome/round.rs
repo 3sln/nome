@@ -3,6 +3,7 @@
 
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
+use crate::nome::display::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
 
@@ -90,17 +91,63 @@ pub fn rd_pages(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, 
     }
     return crate::port::cells_len(pages);
 }
-pub fn rd_run(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut fill: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, root: i32, avail: i32, first_room: i32, next_room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_inlines(boxes: &mut crate::port::Cells) -> i32 {
+    // How many INLINE boxes the tree holds, anywhere in it -- which is
+    // how much of the document this slice cannot lay out. Zero is the
+    // case the round is defined for.
+    // 
+    // EVERY BOX AND NOT A BOX'S CHILDREN, and a law is why. A text node
+    // under a block with a block sibling does NOT make the block's
+    // children inline: `bt-build` wraps the run in an ANONYMOUS BLOCK
+    // (CSS 2.1 §9.2.1.1), so the inline content sits one level deeper
+    // and a question about one box's children answers no. The tree is
+    // the unit.
+    let total: i32 = bx_count(boxes);
+    let mut seen: i32 = 0;
+    let mut b: i32 = 0;
+    while b < total {
+        if bx_at(boxes, b, bf_outer()) == ot_inline() {
+            seen += 1;
+        }
+        b += 1;
+    }
+    return seen;
+}
+pub fn rd_defined(boxes: &mut crate::port::Cells) -> i32 {
+    // Whether this slice's answer means what it says: 1 for a document
+    // of blocks, 0 for one with inline content in it.
+    if rd_inlines(boxes) > 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn rd_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, root: i32) -> i32 {
+    // SPEC §2.2.1's first stage, and a name for it so that the round's
+    // two halves are two calls. Answers the root box, or -1.
+    // 
+    // IT IS A SEPARATE CALL BECAUSE THE BOX MODEL SITS BETWEEN THE TWO,
+    // and a law found that out. `bl-layout` takes `facts` and `model`
+    // INDEXED BY BOX, and boxes do not exist until this has run -- and
+    // there are more of them than the document has nodes, because
+    // `bt-build` makes anonymous blocks. So a caller cannot fill those
+    // arenas before calling this, and a round that built the tree AND
+    // took box-indexed inputs was asking for arenas nobody could have
+    // sized. The stages are in SPEC's order; what is between them is
+    // the cascade's, and the cascade is the host's.
+    return bt_build(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+}
+pub fn rd_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut fill: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, rootbox: i32, avail: i32, first_room: i32, next_room: i32, mode: i32, dir: i32) -> i32 {
     // One round, and the answer is the page of every box: SPEC §2.2.1's
     // state vector, in `state`, one cell per box in box order, -1 for a
     // box that produced no fragment. The count is the answer.
     // 
     // THE STAGES IN THE ORDER §2.2.1 WRITES THEM, and a round never
-    // revisits one: the box tree does not read a page number, layout
-    // does not read a fragmentainer, and pagination does not rebuild a
-    // box. That is what makes this a function of (document, cascade,
-    // page geometry) and nothing else -- which is what SPEC §7 needs
-    // and is why the loop above it can compare two rounds at all.
+    // revisits one: layout does not read a fragmentainer and pagination
+    // does not rebuild a box. That is what makes this a function of
+    // (box tree, cascade, page geometry) and nothing else -- which is
+    // what SPEC §7 needs and is why the loop above it can compare two
+    // rounds at all. `rd-boxes` is the stage before it and is a
+    // separate call for the reason written there.
     // THE ARENAS ARE RESET FIRST, and the two laws that run a round
     // TWICE are what found that they were not. `bt-build` clears its
     // own two and `bl-layout` APPENDS to its four, so a second round
@@ -115,7 +162,6 @@ pub fn rd_run(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Ce
     crate::port::cells_drop(results, 0);
     crate::port::cells_drop(struts, 0);
     crate::port::cells_drop(kidbuf, 0);
-    let rootbox: i32 = bt_build(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
     if rootbox < 0 {
         crate::port::cells_drop(state, 0);
         return 0;

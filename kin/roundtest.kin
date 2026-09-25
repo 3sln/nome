@@ -21,7 +21,8 @@
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that
                                assert-that-at new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
-            [nome.dom :refer [new-node append-child nk-document nk-element]]
+            [nome.dom :refer [new-node append-child nk-document nk-element
+                              nk-text]]
             [nome.adjoin :refer [af-push]]
             [nome.blocklayout :refer [bm-push]]
             [nome.boxtree :refer [bx-count]]
@@ -29,8 +30,9 @@
             [nome.tags :refer [un-none]]
             [nome.fragment :refer [fr-count]]
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
-            [nome.round :refer [rd-run rd-blocks rd-pages rd-page-of
-                                rd-pages-used rd-last-page]]
+            [nome.round :refer [rd-run rd-boxes rd-blocks rd-pages rd-page-of
+                                rd-pages-used rd-last-page rd-defined
+                                rd-inlines]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
             [kin.lang :refer [defn return let set while if do comment
@@ -122,22 +124,23 @@
         ^Cells pages (new-cells) ^Cells state (new-cells)
         ^Cells kidbuf (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
-      (let [^I32 n (rd-run boxes kids scratch fkids fstack frags links
-                           results struts blocks rows fill pages state
-                           kidbuf nodes slotof text disp facts model flts brk
-                           root 12800 6400 6400 (wm-horizontal-tb)
-                           (wm-ltr))]
-        (assert-eq n 4 "a root and three blocks are four boxes")
-        (assert-eq (bx-count boxes) 4 "and the box tree agrees")
-        (assert-eq (rd-pages-used fill) 2
-                   "three 50px blocks fill two 100px pages")
-        (assert-eq (fg-blocks fill 0) 2 "two blocks on the first page")
-        (assert-eq (fg-blocks fill 1) 1 "and one on the second")
-        (assert-eq (rd-page-of state 0) 0 "the root is on the first page")
-        (assert-eq (rd-page-of state 1) 0 "the first block is on it too")
-        (assert-eq (rd-page-of state 2) 0 "and the second")
-        (assert-eq (rd-page-of state 3) 1 "the third is on the next page")
-        (assert-eq (rd-last-page state) 1 "and that is the last page")))))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 n (rd-run frags links results struts blocks rows fill
+                             pages state kidbuf boxes kids facts model flts
+                             brk rootbox 12800 6400 6400 (wm-horizontal-tb)
+                             (wm-ltr))]
+          (assert-eq n 4 "a root and three blocks are four boxes")
+          (assert-eq (bx-count boxes) 4 "and the box tree agrees")
+          (assert-eq (rd-pages-used fill) 2
+                     "three 50px blocks fill two 100px pages")
+          (assert-eq (fg-blocks fill 0) 2 "two blocks on the first page")
+          (assert-eq (fg-blocks fill 1) 1 "and one on the second")
+          (assert-eq (rd-page-of state 0) 0 "the root is on the first page")
+          (assert-eq (rd-page-of state 1) 0 "the first block is on it too")
+          (assert-eq (rd-page-of state 2) 0 "and the second")
+          (assert-eq (rd-page-of state 3) 1 "the third is on the next page")
+          (assert-eq (rd-last-page state) 1 "and that is the last page"))))))
 
 ;; A PAGE THAT HOLDS EVERYTHING IS ONE PAGE, which is the case a paginator
 ;; that always started a new page would still pass the one above.
@@ -155,10 +158,11 @@
         ^Cells pages (new-cells) ^Cells state (new-cells)
         ^Cells kidbuf (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
-      (rd-run boxes kids scratch fkids fstack frags links results struts
-              blocks rows fill pages state kidbuf nodes slotof text disp
-              facts model flts brk root 12800 64000 64000 (wm-horizontal-tb)
-              (wm-ltr))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (rd-run frags links results struts blocks rows fill pages state kidbuf
+                boxes kids facts model flts brk rootbox 12800 64000 64000
+                (wm-horizontal-tb) (wm-ltr)))
       (assert-eq (rd-pages-used fill) 1 "everything fits on one page")
       (assert-eq (rd-last-page state) 0 "so nothing is on a second")
       (assert-eq (rd-page-of state 3) 0 "the last block included"))))
@@ -185,10 +189,11 @@
       (cells-drop brk 0)
       (cells-push brk 0) (cells-push brk 0) (cells-push brk 1)
       (cells-push brk 0)
-      (rd-run boxes kids scratch fkids fstack frags links results struts
-              blocks rows fill pages state kidbuf nodes slotof text disp
-              facts model flts brk root 12800 6400 6400 (wm-horizontal-tb)
-              (wm-ltr))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (rd-run frags links results struts blocks rows fill pages state kidbuf
+                boxes kids facts model flts brk rootbox 12800 6400 6400
+                (wm-horizontal-tb) (wm-ltr)))
       (assert-eq (rd-page-of state 1) 0 "the first block stays where it was")
       (assert-eq (rd-page-of state 2) 1 "the forced break moved the second")
       (assert-that (>= (rd-pages-used fill) 2)
@@ -233,18 +238,19 @@
       (push-box-facts facts model 3200 0)
       (cells-push brk 0) (cells-push brk 0) (cells-push brk 0)
       (cells-push brk 0)
-      (let [^I32 n (rd-run boxes kids scratch fkids fstack frags links
-                           results struts blocks rows fill pages state
-                           kidbuf nodes slotof text disp facts model flts brk
-                           root 12800 3200 3200 (wm-horizontal-tb)
-                           (wm-ltr))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+       (let [^I32 n (rd-run frags links results struts blocks rows fill pages
+                            state kidbuf boxes kids facts model flts brk
+                            rootbox 12800 3200 3200 (wm-horizontal-tb)
+                            (wm-ltr))]
         (assert-eq n 4 "four boxes: a root, two children and a grandchild")
         (assert-eq (rd-pages-used fill) 2
                    "two 50px children on 50px pages are two pages")
         (assert-eq (rd-page-of state 1) 0 "the first child is on page nought")
         (assert-eq (rd-page-of state 2) 1 "the second is on page one")
         (assert-eq (rd-page-of state 3) 1
-                   "and the grandchild is on its parent's page")))))
+                   "and the grandchild is on its parent's page"))))))
 
 ;; THE ROUND IS A FUNCTION, which is what SPEC §7 needs and what lets the loop
 ;; compare two of them: the same document twice gives the same state, and the
@@ -264,18 +270,20 @@
         ^Cells pages (new-cells) ^Cells state (new-cells)
         ^Cells kidbuf (new-cells) ^Cells first (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 5 3200)]
-      (rd-run boxes kids scratch fkids fstack frags links results struts
-              blocks rows fill pages state kidbuf nodes slotof text disp
-              facts model flts brk root 12800 6400 6400 (wm-horizontal-tb)
-              (wm-ltr))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (rd-run frags links results struts blocks rows fill pages state kidbuf
+                boxes kids facts model flts brk rootbox 12800 6400 6400
+                (wm-horizontal-tb) (wm-ltr)))
       (let [^:mut ^I32 i 0]
         (while (< i (cells-len state))
           (do (cells-push first (cells-at state i))
               (set i (+ i 1)))))
-      (rd-run boxes kids scratch fkids fstack frags links results struts
-              blocks rows fill pages state kidbuf nodes slotof text disp
-              facts model flts brk root 12800 6400 6400 (wm-horizontal-tb)
-              (wm-ltr))
+      (let [^I32 again (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (rd-run frags links results struts blocks rows fill pages state kidbuf
+                boxes kids facts model flts brk again 12800 6400 6400
+                (wm-horizontal-tb) (wm-ltr)))
       (assert-eq (cells-len state) (cells-len first)
                  "the second round answers as many boxes as the first")
       (let [^:mut ^I32 j 0]
@@ -283,6 +291,77 @@
           (do (assert-eq-at (cells-at state j) (cells-at first j)
                             "and the same page for every box" j 0 0)
               (set j (+ j 1))))))))
+
+;; AND THE ROUND SAYS WHEN ITS ANSWER DOES NOT MEAN WHAT IT SAYS. A text node
+;; becomes an INLINE box and this slice has no inline formatting context, so a
+;; document with text in it would be paginated as though its paragraphs were
+;; empty boxes -- and nothing in the page numbers would say so. `rd-defined` is
+;; what says so.
+(deftest test-the-round-says-when-it-cannot-lay-a-document-out
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells)]
+    (comment "Three blocks: defined, and the round says so.")
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (rd-run frags links results struts blocks rows fill pages state kidbuf
+                boxes kids facts model flts brk rootbox 12800 6400 6400
+                (wm-horizontal-tb) (wm-ltr)))
+      (assert-eq (rd-inlines boxes) 0
+                 "a document of blocks has no inline boxes")
+      (assert-eq (rd-defined boxes) 1
+                 "so the round's answer means what it says"))
+    (comment "The same document with a TEXT node in it, which becomes an")
+    (comment "inline box -- and then the answer does not. A SECOND NAME for")
+    (comment "the root, because kin's `let` does not open a block (D594) and")
+    (comment "Java and C# refuse a second `root` in one function.")
+    (cells-drop nodes 0)
+    (cells-drop disp 0)
+    (cells-drop facts 0)
+    (cells-drop model 0)
+    (cells-drop brk 0)
+    (cells-push text 104) (cells-push text 105)
+    (let [^I32 doc2 (new-node nodes (nk-document) 0 0)
+          ^I32 top (new-node nodes (nk-element) 0 0)]
+      (append-child nodes doc2 top)
+      (comment "NOT `t`, which is the name Go's test harness gives the")
+      (comment "testing handle -- a law's local is in the same scope as it.")
+      (let [^I32 txt (new-node nodes (nk-text) 0 2)]
+        (append-child nodes top txt))
+      (let [^I32 el (new-node nodes (nk-element) 0 0)]
+        (append-child nodes top el))
+      (push-disp disp 4)
+      (push-box-facts facts model (lu-none) 1)
+      (push-box-facts facts model 3200 0)
+      (push-box-facts facts model 3200 0)
+      (cells-push brk 0) (cells-push brk 0) (cells-push brk 0)
+      (comment "FOUR BOXES AND NOT THREE: `bt-build` wraps the text box in")
+      (comment "an ANONYMOUS BLOCK, so the caller's box-indexed arenas need a")
+      (comment "row it could not have known about before the tree was built.")
+      (comment "That is why `rd-boxes` is its own call, and this is the")
+      (comment "document that says so.")
+      (let [^I32 withtext (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp top)]
+        (assert-eq (bx-count boxes) 4
+                   "a text node beside a block makes an anonymous block")
+        (push-box-facts facts model (lu-none) 0)
+        (rd-run frags links results struts blocks rows fill pages state
+                kidbuf boxes kids facts model flts brk withtext 12800 6400
+                6400 (wm-horizontal-tb) (wm-ltr))
+        (assert-that (> (rd-inlines boxes) 0)
+                     "a text node is an inline box and the round counts it")
+        (assert-eq (rd-defined boxes) 0
+                   "so the round says its answer does not mean what it says")))))
 
 ;; EVERY BOX IS ON A PAGE AND EVERY PAGE IS ONE OF THE ONES THAT EXIST, over a
 ;; sweep of documents and page heights. The property a state vector has to have
@@ -306,11 +385,13 @@
               (while (<= room 25600)
                 (do (let [^I32 root (build-doc nodes disp facts model brk n
                                                3200)]
-                      (let [^I32 count (rd-run boxes kids scratch fkids
-                                               fstack frags links results
-                                               struts blocks rows fill pages
-                                               state kidbuf nodes slotof text
-                                               disp facts model flts brk root
+                      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids
+                                                   fstack nodes slotof text
+                                                   disp root)
+                            ^I32 count (rd-run frags links results struts
+                                               blocks rows fill pages state
+                                               kidbuf boxes kids facts model
+                                               flts brk rootbox
                                                12800 room room
                                                (wm-horizontal-tb) (wm-ltr))]
                         (assert-eq count (+ n 1)

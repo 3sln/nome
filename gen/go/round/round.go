@@ -6,6 +6,7 @@ package round
 import (
 	"nome/blocklayout"
 	"nome/boxtree"
+	"nome/display"
 	"nome/fragment"
 	"nome/fragmentainer"
 	"nome/port"
@@ -98,17 +99,66 @@ func RdPages(frags *port.Cells, links *port.Cells, fill *port.Cells, rows *port.
 	return port.CellsLen(pages)
 }
 
-func RdRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, blocks *port.Cells, rows *port.Cells, fill *port.Cells, pages *port.Cells, state *port.Cells, kidbuf *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, root int32, avail int32, firstRoom int32, nextRoom int32, mode int32, dir int32) int32 {
+func RdInlines(boxes *port.Cells) int32 {
+	// How many INLINE boxes the tree holds, anywhere in it -- which is
+	// how much of the document this slice cannot lay out. Zero is the
+	// case the round is defined for.
+	//
+	// EVERY BOX AND NOT A BOX'S CHILDREN, and a law is why. A text node
+	// under a block with a block sibling does NOT make the block's
+	// children inline: `bt-build` wraps the run in an ANONYMOUS BLOCK
+	// (CSS 2.1 §9.2.1.1), so the inline content sits one level deeper
+	// and a question about one box's children answers no. The tree is
+	// the unit.
+	var total int32 = boxtree.BxCount(boxes)
+	var seen int32 = 0
+	var b int32 = 0
+	for b < total {
+		if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
+			seen += 1
+		}
+		b += 1
+	}
+	return seen
+}
+
+func RdDefined(boxes *port.Cells) int32 {
+	// Whether this slice's answer means what it says: 1 for a document
+	// of blocks, 0 for one with inline content in it.
+	if RdInlines(boxes) > 0 {
+		return 0
+	}
+	return 1
+}
+
+func RdBoxes(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, root int32) int32 {
+	// SPEC §2.2.1's first stage, and a name for it so that the round's
+	// two halves are two calls. Answers the root box, or -1.
+	//
+	// IT IS A SEPARATE CALL BECAUSE THE BOX MODEL SITS BETWEEN THE TWO,
+	// and a law found that out. `bl-layout` takes `facts` and `model`
+	// INDEXED BY BOX, and boxes do not exist until this has run -- and
+	// there are more of them than the document has nodes, because
+	// `bt-build` makes anonymous blocks. So a caller cannot fill those
+	// arenas before calling this, and a round that built the tree AND
+	// took box-indexed inputs was asking for arenas nobody could have
+	// sized. The stages are in SPEC's order; what is between them is
+	// the cascade's, and the cascade is the host's.
+	return boxtree.BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+}
+
+func RdRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, blocks *port.Cells, rows *port.Cells, fill *port.Cells, pages *port.Cells, state *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, rootbox int32, avail int32, firstRoom int32, nextRoom int32, mode int32, dir int32) int32 {
 	// One round, and the answer is the page of every box: SPEC §2.2.1's
 	// state vector, in `state`, one cell per box in box order, -1 for a
 	// box that produced no fragment. The count is the answer.
 	//
 	// THE STAGES IN THE ORDER §2.2.1 WRITES THEM, and a round never
-	// revisits one: the box tree does not read a page number, layout
-	// does not read a fragmentainer, and pagination does not rebuild a
-	// box. That is what makes this a function of (document, cascade,
-	// page geometry) and nothing else -- which is what SPEC §7 needs
-	// and is why the loop above it can compare two rounds at all.
+	// revisits one: layout does not read a fragmentainer and pagination
+	// does not rebuild a box. That is what makes this a function of
+	// (box tree, cascade, page geometry) and nothing else -- which is
+	// what SPEC §7 needs and is why the loop above it can compare two
+	// rounds at all. `rd-boxes` is the stage before it and is a
+	// separate call for the reason written there.
 	// THE ARENAS ARE RESET FIRST, and the two laws that run a round
 	// TWICE are what found that they were not. `bt-build` clears its
 	// own two and `bl-layout` APPENDS to its four, so a second round
@@ -123,7 +173,6 @@ func RdRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 	port.CellsDrop(results, 0)
 	port.CellsDrop(struts, 0)
 	port.CellsDrop(kidbuf, 0)
-	var rootbox int32 = boxtree.BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
 	if rootbox < 0 {
 		port.CellsDrop(state, 0)
 		return 0

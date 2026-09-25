@@ -102,7 +102,8 @@ func TestARoundPaginatesTheRootSChildren(t *testing.T) {
 	var state *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
-	var n int32 = round.RdRun(boxes, kids, scratch, fkids, fstack, frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, nodes, slotof, text, disp, facts, model, flts, brk, root, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var n int32 = round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, n, 4, "a root and three blocks are four boxes")
 	port.AssertEq(t, boxtree.BxCount(boxes), 4, "and the box tree agrees")
 	port.AssertEq(t, round.RdPagesUsed(fill), 2, "three 50px blocks fill two 100px pages")
@@ -140,7 +141,8 @@ func TestOnePageWhenEverythingFits(t *testing.T) {
 	var state *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
-	round.RdRun(boxes, kids, scratch, fkids, fstack, frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, nodes, slotof, text, disp, facts, model, flts, brk, root, 12800, 64000, 64000, wm.WmHorizontalTb(), wm.WmLtr())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 64000, 64000, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdPagesUsed(fill), 1, "everything fits on one page")
 	port.AssertEq(t, round.RdLastPage(state), 0, "so nothing is on a second")
 	port.AssertEq(t, round.RdPageOf(state, 3), 0, "the last block included")
@@ -179,7 +181,8 @@ func TestAForcedBreakStartsAPage(t *testing.T) {
 	port.CellsPush(brk, 0)
 	port.CellsPush(brk, 1)
 	port.CellsPush(brk, 0)
-	round.RdRun(boxes, kids, scratch, fkids, fstack, frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, nodes, slotof, text, disp, facts, model, flts, brk, root, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdPageOf(state, 1), 0, "the first block stays where it was")
 	port.AssertEq(t, round.RdPageOf(state, 2), 1, "the forced break moved the second")
 	port.AssertThat(t, round.RdPagesUsed(fill) >= 2, "so the document is at least two pages")
@@ -233,7 +236,8 @@ func TestANestedBlockIsOnItsParentSPage(t *testing.T) {
 	port.CellsPush(brk, 0)
 	port.CellsPush(brk, 0)
 	port.CellsPush(brk, 0)
-	var n int32 = round.RdRun(boxes, kids, scratch, fkids, fstack, frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, nodes, slotof, text, disp, facts, model, flts, brk, root, 12800, 3200, 3200, wm.WmHorizontalTb(), wm.WmLtr())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var n int32 = round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 3200, 3200, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, n, 4, "four boxes: a root, two children and a grandchild")
 	port.AssertEq(t, round.RdPagesUsed(fill), 2, "two 50px children on 50px pages are two pages")
 	port.AssertEq(t, round.RdPageOf(state, 1), 0, "the first child is on page nought")
@@ -267,19 +271,91 @@ func TestARoundRunTwiceAnswersTheSameThing(t *testing.T) {
 	var kidbuf *port.Cells = port.NewCells()
 	var first *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 5, 3200)
-	round.RdRun(boxes, kids, scratch, fkids, fstack, frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, nodes, slotof, text, disp, facts, model, flts, brk, root, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	var i int32 = 0
 	for i < port.CellsLen(state) {
 		port.CellsPush(first, port.CellsAt(state, i))
 		i += 1
 	}
-	round.RdRun(boxes, kids, scratch, fkids, fstack, frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, nodes, slotof, text, disp, facts, model, flts, brk, root, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	var again int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, again, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, port.CellsLen(state), port.CellsLen(first), "the second round answers as many boxes as the first")
 	var j int32 = 0
 	for j < port.CellsLen(first) {
 		port.AssertEqAt(t, port.CellsAt(state, j), port.CellsAt(first, j), "and the same page for every box", j, 0, 0)
 		j += 1
 	}
+}
+
+func TestTheRoundSaysWhenItCannotLayADocumentOut(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var blocks *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var fill *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	// Three blocks: defined, and the round says so.
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, round.RdInlines(boxes), 0, "a document of blocks has no inline boxes")
+	port.AssertEq(t, round.RdDefined(boxes), 1, "so the round's answer means what it says")
+	// The same document with a TEXT node in it, which becomes an
+	// inline box -- and then the answer does not. A SECOND NAME for
+	// the root, because kin's `let` does not open a block (D594) and
+	// Java and C# refuse a second `root` in one function.
+	port.CellsDrop(nodes, 0)
+	port.CellsDrop(disp, 0)
+	port.CellsDrop(facts, 0)
+	port.CellsDrop(model, 0)
+	port.CellsDrop(brk, 0)
+	port.CellsPush(text, 104)
+	port.CellsPush(text, 105)
+	var doc2 int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var top int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, doc2, top)
+	// NOT `t`, which is the name Go's test harness gives the
+	// testing handle -- a law's local is in the same scope as it.
+	var txt int32 = dom.NewNode(nodes, dom.NkText(), 0, 2)
+	dom.AppendChild(nodes, top, txt)
+	var el int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, top, el)
+	pushDisp(disp, 4)
+	pushBoxFacts(facts, model, lu.LuNone(), 1)
+	pushBoxFacts(facts, model, 3200, 0)
+	pushBoxFacts(facts, model, 3200, 0)
+	port.CellsPush(brk, 0)
+	port.CellsPush(brk, 0)
+	port.CellsPush(brk, 0)
+	// FOUR BOXES AND NOT THREE: `bt-build` wraps the text box in
+	// an ANONYMOUS BLOCK, so the caller's box-indexed arenas need a
+	// row it could not have known about before the tree was built.
+	// That is why `rd-boxes` is its own call, and this is the
+	// document that says so.
+	var withtext int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, top)
+	port.AssertEq(t, boxtree.BxCount(boxes), 4, "a text node beside a block makes an anonymous block")
+	pushBoxFacts(facts, model, lu.LuNone(), 0)
+	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, withtext, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertThat(t, round.RdInlines(boxes) > 0, "a text node is an inline box and the round counts it")
+	port.AssertEq(t, round.RdDefined(boxes), 0, "so the round says its answer does not mean what it says")
 }
 
 func TestEveryBoxLandsOnAPageThatExists(t *testing.T) {
@@ -311,7 +387,8 @@ func TestEveryBoxLandsOnAPageThatExists(t *testing.T) {
 		var room int32 = 3200
 		for room <= 25600 {
 			var root int32 = buildDoc(nodes, disp, facts, model, brk, n, 3200)
-			var count int32 = round.RdRun(boxes, kids, scratch, fkids, fstack, frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, nodes, slotof, text, disp, facts, model, flts, brk, root, 12800, room, room, wm.WmHorizontalTb(), wm.WmLtr())
+			var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+			var count int32 = round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, room, room, wm.WmHorizontalTb(), wm.WmLtr())
 			port.AssertEq(t, count, n+1, "one cell per box, root included")
 			port.AssertEq(t, port.CellsLen(state), n+1, "and the vector is that wide")
 			var b int32 = 0

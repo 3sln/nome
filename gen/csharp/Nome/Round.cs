@@ -89,17 +89,63 @@ public static class Round {
         }
         return nome.Port.CellsLen(pages);
     }
-    public static int RdRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells blocks, nome.Port.Cells rows, nome.Port.Cells fill, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells kidbuf, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, int root, int avail, int firstRoom, int nextRoom, int mode, int dir) {
+    public static int RdInlines(nome.Port.Cells boxes) {
+        // How many INLINE boxes the tree holds, anywhere in it -- which is
+        // how much of the document this slice cannot lay out. Zero is the
+        // case the round is defined for.
+        // 
+        // EVERY BOX AND NOT A BOX'S CHILDREN, and a law is why. A text node
+        // under a block with a block sibling does NOT make the block's
+        // children inline: `bt-build` wraps the run in an ANONYMOUS BLOCK
+        // (CSS 2.1 §9.2.1.1), so the inline content sits one level deeper
+        // and a question about one box's children answers no. The tree is
+        // the unit.
+        int total = Boxtree.BxCount(boxes);
+        int seen = 0;
+        int b = 0;
+        while (b < total) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
+                seen += 1;
+            }
+            b += 1;
+        }
+        return seen;
+    }
+    public static int RdDefined(nome.Port.Cells boxes) {
+        // Whether this slice's answer means what it says: 1 for a document
+        // of blocks, 0 for one with inline content in it.
+        if (RdInlines(boxes) > 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int RdBoxes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, int root) {
+        // SPEC §2.2.1's first stage, and a name for it so that the round's
+        // two halves are two calls. Answers the root box, or -1.
+        // 
+        // IT IS A SEPARATE CALL BECAUSE THE BOX MODEL SITS BETWEEN THE TWO,
+        // and a law found that out. `bl-layout` takes `facts` and `model`
+        // INDEXED BY BOX, and boxes do not exist until this has run -- and
+        // there are more of them than the document has nodes, because
+        // `bt-build` makes anonymous blocks. So a caller cannot fill those
+        // arenas before calling this, and a round that built the tree AND
+        // took box-indexed inputs was asking for arenas nobody could have
+        // sized. The stages are in SPEC's order; what is between them is
+        // the cascade's, and the cascade is the host's.
+        return Boxtree.BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    }
+    public static int RdRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells blocks, nome.Port.Cells rows, nome.Port.Cells fill, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, int rootbox, int avail, int firstRoom, int nextRoom, int mode, int dir) {
         // One round, and the answer is the page of every box: SPEC §2.2.1's
         // state vector, in `state`, one cell per box in box order, -1 for a
         // box that produced no fragment. The count is the answer.
         // 
         // THE STAGES IN THE ORDER §2.2.1 WRITES THEM, and a round never
-        // revisits one: the box tree does not read a page number, layout
-        // does not read a fragmentainer, and pagination does not rebuild a
-        // box. That is what makes this a function of (document, cascade,
-        // page geometry) and nothing else -- which is what SPEC §7 needs
-        // and is why the loop above it can compare two rounds at all.
+        // revisits one: layout does not read a fragmentainer and pagination
+        // does not rebuild a box. That is what makes this a function of
+        // (box tree, cascade, page geometry) and nothing else -- which is
+        // what SPEC §7 needs and is why the loop above it can compare two
+        // rounds at all. `rd-boxes` is the stage before it and is a
+        // separate call for the reason written there.
         // THE ARENAS ARE RESET FIRST, and the two laws that run a round
         // TWICE are what found that they were not. `bt-build` clears its
         // own two and `bl-layout` APPENDS to its four, so a second round
@@ -114,7 +160,6 @@ public static class Round {
         nome.Port.CellsDrop(results, 0);
         nome.Port.CellsDrop(struts, 0);
         nome.Port.CellsDrop(kidbuf, 0);
-        int rootbox = Boxtree.BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
         if (rootbox < 0) {
             nome.Port.CellsDrop(state, 0);
             return 0;
