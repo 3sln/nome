@@ -1,0 +1,261 @@
+;; P6.4: where a cross-reference points.
+;;
+;; The module is `nome.xref` and not `nome.target` because `target/` is a
+;; build directory in half the languages this project emits and the
+;; repository ignores it by name -- a module called `target` has its
+;; generated Go silently untracked, which `bb drift` caught and which is
+;; a naming collision rather than a bug to fix twice.
+;;
+;; css-content-3 §2.6, vendored at `test/target/css-content-3.html`.
+;; `target-counter()`, `target-counters()` and `target-text()` all begin the
+;; same way -- with a URL -- and the section states what may be in it:
+;;
+;;   These functions only take a fragment URL which points to a location in
+;;   the current document. If there's no fragment, if the ID referenced isn't
+;;   there, or if the URL points to an outside document, the user agent must
+;;   treat that as an error.
+;;
+;; THAT IS ONE REQUIREMENT WITH THREE CAUSES, and they are three statuses here
+;; rather than one: a caller that has to tell an author why a cross-reference
+;; did not resolve can say which of the three it was, and a gate can ask for
+;; each separately. The section does not say what an error RENDERS as -- it
+;; asks the question in the margin, `what should error handling be?` -- so
+;; nothing here answers that: the status is the answer and the caller's.
+;;
+;; AND WHAT THE THREE FUNCTIONS DO WITH THE ELEMENT IS ALREADY WRITTEN.
+;; `target-text(url, [content | before | after | first-letter])` takes `the
+;; same values as the string-set property`, which is `nome.stringset`'s four
+;; sources (D669) with the first spelled `content` here and `text` there --
+;; the same four things, and the parser is where a name becomes a number.
+;; `target-counter(url, name)` is `nome.counters`' value at that element.
+;; So this module answers WHERE and the others answer WHAT.
+;;
+;; A URL WITH ANYTHING BEFORE THE `#` IS AN OUTSIDE DOCUMENT, which is this
+;; module's reading of `points to a location in the current document`. A
+;; same-document reference could also be written with the document's own URL
+;; in front of the fragment, and resolving that would need the document's URL
+;; -- which this is not handed and which `nome.docurl` answers for callers
+;; that are. The conservative reading refuses it, and refusing it is what the
+;; section asks for when it cannot be shown to be the current document.
+(ns nome.xref
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-drop cells-push]]
+            [nome.dom :refer [node-at nf-kind nf-tag nf-attrs nf-next
+                              nf-parent nk-element attr-at af-name
+                              af-name-span af-value af-value-span af-next
+                              first-child new-element append-child
+                              add-attr]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 xr-ok [] (return 0))
+(defn ^:pub ^I32 xr-no-fragment []
+  (comment "§2.6's first cause: `if there's no fragment`.")
+  (return 1))
+(defn ^:pub ^I32 xr-outside []
+  (comment "§2.6's third: `if the URL points to an outside document`.")
+  (return 2))
+(defn ^:pub ^I32 xr-no-element []
+  (comment "§2.6's second: `if the ID referenced isn't there`. It is a")
+  (comment "different answer from the other two because the URL was")
+  (comment "well-formed and the document was this one -- an author who")
+  (comment "mistyped an id wants to hear that, not that their URL is wrong.")
+  (return 3))
+
+(defn ^:pub ^I32 xr-hash [] (return 35))
+
+;; ---------------------------------------------------------- the URL
+;;
+;; A fragment URL and nothing else, which is a small enough grammar to read
+;; here: `#`, then the fragment. The section's own examples are all
+;; `attr(href url)` over an `href` of `#chapter4_sec2`.
+
+(defn ^:pub ^I32 xr-status [^Cells text ^I32 at ^I32 span]
+  (comment "Whether this URL is one §2.6 accepts, without looking for the")
+  (comment "element: `xr-ok`, `xr-no-fragment` or `xr-outside`.")
+  (comment "")
+  (comment "AN EMPTY URL HAS NO FRAGMENT rather than being an outside")
+  (comment "document, which is the useful half of a distinction the section")
+  (comment "does not draw: `href=\"\"` is a reference to the current document")
+  (comment "with nothing to point at, and `href=\"#\"` is the same. Both are")
+  (comment "the first cause.")
+  (if (<= span 0)
+    (return (xr-no-fragment)))
+  (if (!= (cells-at text at) (xr-hash))
+    (return (xr-outside)))
+  (if (== span 1)
+    (return (xr-no-fragment)))
+  (return (xr-ok)))
+
+(defn ^:pub ^I32 xr-fragment-at [^Cells text ^I32 at ^I32 span]
+  (comment "Where the fragment's text starts -- one past the `#` -- or -1")
+  (comment "for a URL this does not accept.")
+  (if (!= (xr-status text at span) (xr-ok))
+    (return -1))
+  (return (+ at 1)))
+
+(defn ^:pub ^I32 xr-fragment-span [^Cells text ^I32 at ^I32 span]
+  (if (!= (xr-status text at span) (xr-ok))
+    (return 0))
+  (return (- span 1)))
+
+;; -------------------------------------------------------- the element
+;;
+;; The element whose `id` is the fragment, in tree order. THE ID IS
+;; CASE-SENSITIVE where the attribute NAME is not: HTML folds the name at
+;; parse time and leaves the value alone, so `#Intro` and `#intro` are two
+;; references and `ID=` and `id=` are one attribute.
+
+(defn ^I32 xr-lower [^I32 cp]
+  (if (< cp 65)
+    (return cp))
+  (if (> cp 90)
+    (return cp))
+  (return (+ cp 32)))
+
+(defn ^I32 xr-name-is-id [^Cells text ^I32 at ^I32 span]
+  (comment "`id`, ASCII-folded -- the parser has already lowercased it, and")
+  (comment "this is the belt to that braces, as `nome.docurl` does for")
+  (comment "`href`.")
+  (if (!= span 2)
+    (return 0))
+  (if (!= (xr-lower (cells-at text at)) 105)
+    (return 0))
+  (if (!= (xr-lower (cells-at text (+ at 1))) 100)
+    (return 0))
+  (return 1))
+
+(defn ^I32 xr-same [^Cells text ^I32 a ^I32 an ^I32 c ^I32 cn]
+  (comment "Two runs of the text arena, compared exactly. An id is compared")
+  (comment "CASE-SENSITIVELY, which is why this is not `nome.dom`'s folded")
+  (comment "comparison.")
+  (if (!= an cn)
+    (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k an)
+      (do (if (!= (cells-at text (+ a k)) (cells-at text (+ c k)))
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 xr-id-of [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "The attribute record of this element's `id`, or -1.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (xr-name-is-id text (attr-at attrs a (af-name))
+                                 (attr-at attrs a (af-name-span))) 1)
+            (return a))
+          (set a (attr-at attrs a (af-next)))))
+    (return -1)))
+
+(defn ^I32 xr-next-in-doc [^Cells nodes ^I32 n ^I32 root]
+  (comment "Tree order, light tree only and no stack -- the same walk")
+  (comment "`nome.docurl` makes to find a `<base>`, for the same reason: a")
+  (comment "reference into a shadow tree is a reference into a different")
+  (comment "tree, and §2.6 is about the document.")
+  (let [^I32 kid (first-child nodes n)]
+    (if (>= kid 0)
+      (return kid)))
+  (let [^:mut ^I32 up n]
+    (while (>= up 0)
+      (do (if (== up root)
+            (return -1))
+          (let [^I32 nx (node-at nodes up (nf-next))]
+            (if (>= nx 0)
+              (return nx))
+            (set up (node-at nodes up (nf-parent)))))))
+  (return -1))
+
+(defn ^:pub ^I32 xr-by-id [^Cells nodes ^Cells attrs ^Cells text ^I32 root
+                           ^I32 at ^I32 span]
+  (comment "The first element in tree order whose `id` is the given run, or")
+  (comment "-1.")
+  (comment "")
+  (comment "THE FIRST, because a document may have two elements with one id")
+  (comment "and HTML's own rule for `getElementById` is the first in tree")
+  (comment "order. A duplicate id is a document error and not a reason for")
+  (comment "this to have no answer.")
+  (if (<= span 0)
+    (return -1))
+  (let [^:mut ^I32 n root]
+    (while (>= n 0)
+      (do (if (== (node-at nodes n (nf-kind)) (nk-element))
+            (do (let [^I32 a (xr-id-of nodes attrs text n)]
+                  (if (>= a 0)
+                    (if (== (xr-same text (attr-at attrs a (af-value))
+                                     (attr-at attrs a (af-value-span))
+                                     at span) 1)
+                      (return n))))))
+          (set n (xr-next-in-doc nodes n root))))
+    (return -1)))
+
+(defn ^:pub ^I32 xr-resolve [^Cells nodes ^Cells attrs ^Cells text ^I32 root
+                             ^I32 at ^I32 span]
+  (comment "The element a cross-reference's URL points at, or a NEGATIVE")
+  (comment "status: -1 for no fragment, -2 for an outside document, -3 for")
+  (comment "an id that is not there.")
+  (comment "")
+  (comment "NEGATIVE BECAUSE AN ELEMENT IS AN INDEX. A caller has one test")
+  (comment "to make -- `is it negative` -- and the three causes are there")
+  (comment "for the caller that wants to say which, rather than in a second")
+  (comment "return value nobody would read. `xr-status` answers the first")
+  (comment "two on their own for a caller that has no document yet.")
+  (let [^I32 bad (xr-status text at span)]
+    (if (!= bad (xr-ok))
+      (return (- 0 bad))))
+  (comment "THE TWO SPANS ARE BOUND BEFORE THE CALL, which is Rust's")
+  (comment "aliasing question for the sixth time this session: a call inside")
+  (comment "another call's arguments borrows the same arena twice and E0499")
+  (comment "is the answer. Go, Java and C# take it; one of the four does")
+  (comment "not, and the binding is what all four accept.")
+  (let [^I32 fat (xr-fragment-at text at span)
+        ^I32 fspan (xr-fragment-span text at span)]
+    (let [^I32 el (xr-by-id nodes attrs text root fat fspan)]
+      (if (< el 0)
+        (return (- 0 (xr-no-element))))
+      (return el))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells nodes ^:mut ^Cells attrs
+                        ^:mut ^Cells text]
+  (comment "Through the identity gate: four URLs read out of a text arena")
+  (comment "and a two-element document built with `nome.dom`'s own")
+  (comment "constructors, so the walk and the comparison are exercised as")
+  (comment "well as the refusals.")
+  (let [^:mut ^I32 acc 5477]
+    (cells-drop text 0)
+    (cells-drop nodes 0)
+    (cells-drop attrs 0)
+    (comment "The arena: `id` `a` `#a` `#` `b#a` -- names and values first")
+    (comment "so that the document can point into them.")
+    (cells-push text 105) (cells-push text 100)
+    (cells-push text 97)
+    (cells-push text 35) (cells-push text 97)
+    (cells-push text 35)
+    (cells-push text 98) (cells-push text 35) (cells-push text 97)
+    (comment "`#a` is at 3 for 2, `#` at 5 for 1, the empty URL at 5 for 0,")
+    (comment "and `b#a` at 6 for 3.")
+    (set acc (+ (* acc 31) (+ (xr-status text 3 2) 1)))
+    (set acc (+ (* acc 31) (+ (xr-status text 5 1) 1)))
+    (set acc (+ (* acc 31) (+ (xr-status text 5 0) 1)))
+    (set acc (+ (* acc 31) (+ (xr-status text 6 3) 1)))
+    (set acc (+ (* acc 31) (+ (xr-fragment-at text 3 2) 2)))
+    (set acc (+ (* acc 31) (+ (xr-fragment-span text 3 2) 1)))
+    (set acc (+ (* acc 31) (+ (xr-fragment-at text 6 3) 2)))
+    (let [^I32 root (new-element nodes 0 0 -1 0)
+          ^I32 kid (new-element nodes 0 0 -1 0)]
+      (append-child nodes root kid)
+      (comment "The child carries `id=a`; the root carries nothing.")
+      (add-attr nodes attrs kid 0 2 2 1)
+      (set acc (+ (* acc 31) (+ (xr-by-id nodes attrs text root 4 1) 2)))
+      (set acc (+ (* acc 31) (+ (xr-resolve nodes attrs text root 3 2) 2)))
+      (set acc (+ (* acc 31) (+ (xr-resolve nodes attrs text root 5 1) 2)))
+      (set acc (+ (* acc 31) (+ (xr-resolve nodes attrs text root 6 3) 2)))
+      (comment "And an id that is not there, which is the third cause: the")
+      (comment "fragment `b` of `b#a` read as a fragment of its own.")
+      (set acc (+ (* acc 31) (+ (xr-by-id nodes attrs text root 6 1) 2)))
+      (set acc (+ (* acc 31) (+ (xr-id-of nodes attrs text kid) 2)))
+      (set acc (+ (* acc 31) (+ (xr-id-of nodes attrs text root) 2))))
+    (set acc (+ (* acc 31) (+ (xr-hash) 1)))
+    (return acc)))
