@@ -1,0 +1,424 @@
+;; P6.8: nome's own vocabulary, and the two locks on it.
+;;
+;; SPEC §12.2: `implemented under a -nome- prefix, and only when the
+;; extensions flag is set on the config. BOTH, because they solve different
+;; problems: the prefix prevents a name collision with a standard that does
+;; not exist yet, and the flag lets a document be validated as standards-pure.
+;; A flag alone would leave nome squatting a name a working group may want.`
+;;
+;; SO THERE ARE TWO LOCKS AND THIS MODULE IS BOTH OF THEM. A name is nome's
+;; only if it starts with `-nome-`, and it resolves only if the flag is set --
+;; and the second is not a shortcut for the first. A build with the flag off
+;; does not merely ignore the declarations: it cannot RESOLVE the names, so
+;; `-nome-inset-inside` is an unknown property and is dropped by the ordinary
+;; rule that drops one, which is what `validated as standards-pure` means.
+;;
+;; THE TABLE IS `nome.xntable`, generated. What is here is the lookup, the
+;; flag, and the semantics of the three extensions whose answers do not need a
+;; writer that does not exist yet.
+;;
+;; A DESCRIPTOR INSIDE `@-nome-pdf` IS NOT PREFIXED, and that is the same
+;; argument in the other direction: `src` inside `@font-face` is not
+;; `-font-face-src`, because a name inside a prefixed at-rule cannot collide
+;; with anything. The gate asserts both halves -- every top-level name carries
+;; the prefix and no descriptor does -- because a table is exactly the kind of
+;; thing that drifts.
+;;
+;; AND THE PDF SPELLINGS ARE THE SPECIFICATION'S, CHECKED AGAINST IT. Every
+;; key and value `@-nome-pdf` writes comes from ISO 32000-1 Table 28 (the
+;; document catalogue) or Table 150 (the viewer preferences dictionary), both
+;; extracted into `test/pdf/iso32000-extract.txt`, and `bb extension` asserts
+;; that each one appears there. A hand-typed PDF name is the one mistake in
+;; this file that no amount of internal consistency would catch: a reader that
+;; does not recognise `/DisplayDocTtle` ignores it in silence.
+(ns nome.extension
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.csstokens :refer [name-cp name-next]]
+            [nome.xntable :refer [xt-arena-len xt-arena-at xt-names xt-name
+                                  xt-descriptors xt-descriptor xt-values
+                                  xt-value]]
+            [nome.roles :refer [ro-none ro-types]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------------------------- the two locks
+
+(defn ^:pub ^I32 xn-off [] (return 0))
+(defn ^:pub ^I32 xn-on [] (return 1))
+
+(defn ^:pub ^I32 xn-at-rule [] (return 0))
+(defn ^:pub ^I32 xn-property [] (return 1))
+(defn ^:pub ^I32 xn-value [] (return 2))
+
+(defn ^:pub ^I32 xn-fold [^I32 c]
+  (comment "ASCII case folding, and nothing wider: a CSS property name and an")
+  (comment "at-rule name are ASCII case-insensitive, so `-NOME-PDF` is")
+  (comment "`-nome-pdf` and `-nomé-pdf` is neither.")
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^:pub ^I32 xn-prefix-len [] (return 6))
+
+(defn ^:pub ^I32 xn-prefix-byte [^I32 k]
+  (comment "`-nome-`, which is the first six bytes of every name in the")
+  (comment "table -- so the prefix is READ OUT OF the table rather than")
+  (comment "spelled again here, and the two cannot disagree.")
+  (return (xt-arena-at 0 k 0)))
+
+(defn ^:pub ^I32 xn-prefixed [^Blob b ^I32 from ^I32 to]
+  (comment "Whether a name in the source is one of nome's to claim. Decoded")
+  (comment "and folded, because `\\2Dnome-pdf` is `-nome-pdf` -- a stylesheet")
+  (comment "that could escape its way past the prefix test would be a")
+  (comment "stylesheet that could set a prefixed property with the flag off.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 k 0]
+    (while (< k (xn-prefix-len))
+      (do (if (>= j to)
+            (return 0))
+          (if (!= (xn-fold (name-cp b j to)) (xn-prefix-byte k))
+            (return 0))
+          (set j (name-next b j to))
+          (set k (+ k 1))))
+    (return 1)))
+
+;; ----------------------------------------------------------- the lookups
+
+(defn ^I32 xn-matches [^Blob b ^I32 from ^I32 to ^I32 off ^I32 span]
+  (comment "Whether the source range spells the arena's name at `off`.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 k 0
+        ^:mut ^I32 same 1]
+    (while (< j to)
+      (do (if (>= k span)
+            (set same 0))
+          (if (== same 1)
+            (if (!= (xn-fold (name-cp b j to)) (xt-arena-at 0 (+ off k) 0))
+              (set same 0)))
+          (set j (name-next b j to))
+          (set k (+ k 1))))
+    (if (!= k span)
+      (set same 0))
+    (return same)))
+
+(defn ^:pub ^I32 xn-name-of [^I32 flag ^Blob b ^I32 from ^I32 to]
+  (comment "Which of nome's names this is, or -1. BOTH LOCKS ARE HERE: with")
+  (comment "the flag off nothing resolves, and with it on only a name that")
+  (comment "carries the prefix is looked up at all.")
+  (if (== flag (xn-off))
+    (return -1))
+  (if (== (xn-prefixed b from to) 0)
+    (return -1))
+  (let [^I32 total (xt-names 0)
+        ^:mut ^I32 i 0]
+    (while (< i total)
+      (do (if (== (xn-matches b from to (xt-name 0 i 0) (xt-name 0 i 1)) 1)
+            (return i))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 xn-kind [^I32 i]
+  (if (< i 0)
+    (return -1))
+  (if (>= i (xt-names 0))
+    (return -1))
+  (return (xt-name 0 i 2)))
+
+(defn ^:pub ^I32 xn-names [] (return (xt-names 0)))
+(defn ^:pub ^I32 xn-name-offset [^I32 i] (return (xt-name 0 i 0)))
+(defn ^:pub ^I32 xn-name-span [^I32 i] (return (xt-name 0 i 1)))
+(defn ^:pub ^I32 xn-byte [^I32 at] (return (xt-arena-at 0 at 0)))
+
+;; ------------------------------------------------- @-nome-pdf's descriptors
+
+(defn ^:pub ^I32 xn-descriptors [] (return (xt-descriptors 0)))
+
+(defn ^:pub ^I32 xn-descriptor-of [^I32 flag ^Blob b ^I32 from ^I32 to]
+  (comment "Which descriptor of `@-nome-pdf` this is, or -1. The flag still")
+  (comment "applies -- a descriptor is only reachable inside an at-rule that")
+  (comment "did not resolve without it -- but the PREFIX does not, because")
+  (comment "the at-rule already carried it.")
+  (if (== flag (xn-off))
+    (return -1))
+  (let [^I32 total (xt-descriptors 0)
+        ^:mut ^I32 i 0]
+    (while (< i total)
+      (do (if (== (xn-matches b from to (xt-descriptor 0 i 0)
+                              (xt-descriptor 0 i 1)) 1)
+            (return i))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 xn-type-name [] (return 0))
+(defn ^:pub ^I32 xn-type-boolean [] (return 1))
+(defn ^:pub ^I32 xn-type-integer [] (return 2))
+
+(defn ^:pub ^I32 xn-descriptor-type [^I32 d] (return (xt-descriptor 0 d 4)))
+
+(defn ^:pub ^I32 xn-in-catalog [^I32 d]
+  (comment "Which dictionary the entry goes in: 1 the document catalogue")
+  (comment "(ISO 32000-1 Table 28), 0 the viewer preferences dictionary")
+  (comment "(Table 150). `PageLayout` and `PageMode` are the catalogue's and")
+  (comment "the rest are the dictionary's, which is a fact about where the")
+  (comment "writer puts them and not about the value.")
+  (return (xt-descriptor 0 d 5)))
+
+(defn ^:pub ^I32 xn-key-offset [^I32 d] (return (xt-descriptor 0 d 2)))
+(defn ^:pub ^I32 xn-key-span [^I32 d] (return (xt-descriptor 0 d 3)))
+
+(defn ^:pub ^I32 xn-value-count [^I32 d] (return (xt-descriptor 0 d 7)))
+
+(defn ^:pub ^I32 xn-value-row [^I32 d ^I32 v]
+  (comment "The row in the value table for this descriptor's `v`th value, or")
+  (comment "-1 where there is no such value. A boolean or an integer")
+  (comment "descriptor has none: its value is not a name.")
+  (if (< v 0)
+    (return -1))
+  (if (>= v (xt-descriptor 0 d 7))
+    (return -1))
+  (return (+ (xt-descriptor 0 d 6) v)))
+
+(defn ^:pub ^I32 xn-value-of [^I32 d ^Blob b ^I32 from ^I32 to]
+  (comment "Which of this descriptor's values the source spells, or -1. A")
+  (comment "value is looked up WITHIN a descriptor and not globally, because")
+  (comment "`use-none` is `page-mode`'s and `non-full-screen-page-mode`'s and")
+  (comment "the two lists are not the same length -- Table 150 gives the")
+  (comment "second FOUR values where the catalogue gives the first six, since")
+  (comment "a page mode to return to out of full screen cannot be full")
+  (comment "screen.")
+  (let [^I32 total (xt-descriptor 0 d 7)
+        ^:mut ^I32 v 0]
+    (while (< v total)
+      (do (let [^I32 row (+ (xt-descriptor 0 d 6) v)]
+            (if (== (xn-matches b from to (xt-value 0 row 0)
+                                (xt-value 0 row 1)) 1)
+              (return v)))
+          (set v (+ v 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 xn-pdf-name [^I32 d ^I32 v ^:mut ^Cells out]
+  (comment "The PDF name this descriptor's value is written as, pushed as")
+  (comment "bytes -- `flip-short-edge` is `/DuplexFlipShortEdge`. The count")
+  (comment "is the answer; -1 where the descriptor has no name values.")
+  (cells-drop out 0)
+  (let [^I32 row (xn-value-row d v)]
+    (if (< row 0)
+      (return -1))
+    (let [^I32 off (xt-value 0 row 2)
+          ^I32 span (xt-value 0 row 3)
+          ^:mut ^I32 k 0]
+      (while (< k span)
+        (do (cells-push out (xt-arena-at 0 (+ off k) 0))
+            (set k (+ k 1))))
+      (return span))))
+
+(defn ^:pub ^I32 xn-pdf-key [^I32 d ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 off (xt-descriptor 0 d 2)
+        ^I32 span (xt-descriptor 0 d 3)
+        ^:mut ^I32 k 0]
+    (while (< k span)
+      (do (cells-push out (xt-arena-at 0 (+ off k) 0))
+          (set k (+ k 1))))
+    (return span)))
+
+;; ------------------------------------------------ the binding-relative insets
+;;
+;; SPEC §12.2: `margins relative to the BINDING edge rather than the writing
+;; direction. CSS logical properties are writing-mode relative, which is a
+;; different axis; recto/verso is not expressible today.`
+;;
+;; AND THE ANSWER IS THE SAME IN BOTH DIRECTIONS, WHICH IS THE WHOLE FINDING.
+;; A codex is bound along one edge and every leaf hangs from the spine, so with
+;; the book open the left-hand page is attached on its right and the right-hand
+;; page on its left. In a left-to-right book the recto -- the front of a leaf,
+;; the odd page -- is the RIGHT-hand page, so its binding edge is its left. In
+;; a right-to-left book the recto is the LEFT-hand page, so its binding edge is
+;; its right. Left in the first case and right in the second is INLINE-START in
+;; both.
+;;
+;; So `inset-inside` on a recto is the inline-start inset and on a verso the
+;; inline-end, in every writing direction -- and that is exactly why a logical
+;; property cannot express it: the logical axis is fixed for the document and
+;; this one FLIPS EVERY PAGE.
+
+(defn ^:pub ^I32 xn-start [] (return 0))
+(defn ^:pub ^I32 xn-end [] (return 1))
+
+(defn ^:pub ^I32 xn-recto [^I32 page]
+  (comment "Whether this page is the front of its leaf. Page one is a recto,")
+  (comment "which is the codex convention and nome's decision -- the")
+  (comment "specification that would say so does not exist. A page numbered")
+  (comment "nought or less is not a page.")
+  (if (< page 1)
+    (return 0))
+  (if (== (rem page 2) 1)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 xn-inside-edge [^I32 page]
+  (comment "Which logical edge `-nome-inset-inside` is, on this page. The")
+  (comment "binding edge: inline-start on a recto, inline-end on a verso, in")
+  (comment "every writing direction.")
+  (if (== (xn-recto page) 1)
+    (return (xn-start)))
+  (return (xn-end)))
+
+(defn ^:pub ^I32 xn-outside-edge [^I32 page]
+  (if (== (xn-inside-edge page) (xn-start))
+    (return (xn-end)))
+  (return (xn-start)))
+
+(defn ^:pub ^I32 xn-inset [^I32 page ^I32 inside ^I32 outside ^I32 edge]
+  (comment "The inset on one logical edge, given the two properties. This is")
+  (comment "the whole of what the extension does: it renames two edges per")
+  (comment "page, and a caller that has resolved the pair asks for a side.")
+  (if (== edge (xn-inside-edge page))
+    (return inside))
+  (return outside))
+
+;; ------------------------------------------------------- the role mapping
+;;
+;; SPEC §12.2: `mapping custom element names to PDF structure types ...
+;; required for accessible output from documents built on custom elements
+;; (§2.0), and nothing standard expresses it.`
+;;
+;; AND IT IS A PROPERTY AND NOT A MAP, which is the simplification the cascade
+;; makes for free: `-nome-pdf-role` is declared on the element like any other
+;; property, so by the time a writer asks, the element already HAS its answer
+;; and there is no table to search. What is left is one rule.
+
+(defn ^:pub ^I32 xn-role-ok [^I32 role]
+  (comment "Whether this is a structure type a PDF can carry. `nome.roles`")
+  (comment "has 49 of them and a name outside that set cannot be written --")
+  (comment "a `/S` a reader does not know is a tag it maps to nothing.")
+  (if (< role 0)
+    (return 0))
+  (if (>= role (ro-types))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 xn-role-of [^I32 flag ^I32 author ^I32 fallback]
+  (comment "The structure type an element is tagged as: the author's where")
+  (comment "the flag is on and the value is one a PDF can carry, and")
+  (comment "`nome.roles`' own answer otherwise.")
+  (comment "")
+  (comment "AN AUTHOR MAY RETAG ANY ELEMENT AND NOT ONLY A CUSTOM ONE. The")
+  (comment "specification-shaped instinct is to refuse a mapping on `<p>`,")
+  (comment "and it is wrong: a component built on a `<div>` that IS a")
+  (comment "blockquote needs to say so, and nome cannot tell that case from")
+  (comment "an author breaking their own document. What it can refuse is a")
+  (comment "role that does not exist.")
+  (if (== flag (xn-off))
+    (return fallback))
+  (if (== (xn-role-ok author) 0)
+    (return fallback))
+  (return author))
+
+;; --------------------------------------------- what two other modules say
+;;
+;; Two of these descriptors are not free-standing: they are the same fact as
+;; something another module already answers, and a document that says both must
+;; not be able to say them differently.
+
+(defn ^:pub ^I32 xn-duplex-simplex [] (return 0))
+(defn ^:pub ^I32 xn-duplex-short [] (return 1))
+(defn ^:pub ^I32 xn-duplex-long [] (return 2))
+
+(defn ^:pub ^I32 xn-duplex-flip [^I32 value]
+  (comment "`duplex`'s two duplex values ARE `nome.impose`'s two flips --")
+  (comment "ISO 32000-1 Table 150 spells them `DuplexFlipShortEdge` and")
+  (comment "`DuplexFlipLongEdge`, and an imposition's back side is turned")
+  (comment "about one edge or the other. So this answers `im-flip-short` and")
+  (comment "`im-flip-long`'s own numbers rather than a third encoding, and")
+  (comment "-1 for `simplex`, which is not a flip at all.")
+  (if (== value (xn-duplex-short))
+    (return 1))
+  (if (== value (xn-duplex-long))
+    (return 0))
+  (return -1))
+
+(defn ^:pub ^I32 xn-title-conflict [^I32 shown ^I32 ua-requires]
+  (comment "Whether `display-doc-title: false` contradicts the document's own")
+  (comment "conformance claim. PDF/UA-1 §7.2 requires the reader to show the")
+  (comment "TITLE and not the file name -- `nome.conform`'s")
+  (comment "`cn-req-title-displayed` -- and `@-nome-pdf` is where an author")
+  (comment "would turn it off. Two locks on the same door, opened opposite")
+  (comment "ways: the claim wins, and the writer says so, because the")
+  (comment "alternative is a file that claims PDF/UA and is not.")
+  (if (== ua-requires 1)
+    (if (== shown 0)
+      (return 1)))
+  (return 0))
+
+;; -------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out]
+  (comment "Through the identity gate: the table's own shape, every")
+  (comment "descriptor and every value, the insets over sixteen pages, and")
+  (comment "the two cross-module answers.")
+  (let [^:mut ^I32 acc 9137]
+    (set acc (+ (* acc 31) (xt-arena-len 0)))
+    (set acc (+ (* acc 31) (xn-names)))
+    (set acc (+ (* acc 31) (xn-descriptors)))
+    (let [^:mut ^I32 i 0]
+      (while (< i (xn-names))
+        (do (set acc (+ (* acc 31) (xn-name-offset i)))
+            (set acc (+ (* acc 31) (xn-name-span i)))
+            (set acc (+ (* acc 31) (xn-kind i)))
+            (let [^I32 off (xn-name-offset i)
+                  ^I32 wide (xn-name-span i)
+                  ^:mut ^I32 c 0]
+              (while (< c wide)
+                (do (set acc (+ (* acc 33) (xn-byte (+ off c))))
+                    (set c (+ c 1)))))
+            (set i (+ i 1)))))
+    (let [^:mut ^I32 d 0]
+      (while (< d (xn-descriptors))
+        (do (set acc (+ (* acc 31) (xn-descriptor-type d)))
+            (set acc (+ (* acc 31) (xn-in-catalog d)))
+            (set acc (+ (* acc 31) (xn-value-count d)))
+            (set acc (+ (* acc 31) (xn-pdf-key d out)))
+            (let [^I32 span (cells-len out)
+                  ^:mut ^I32 k 0]
+              (while (< k span)
+                (do (set acc (+ (* acc 33) (cells-at out k)))
+                    (set k (+ k 1)))))
+            (let [^:mut ^I32 w 0]
+              (while (< w (xn-value-count d))
+                (do (set acc (+ (* acc 31) (+ (xn-pdf-name d w out) 2)))
+                    (let [^I32 wide (cells-len out)
+                          ^:mut ^I32 c 0]
+                      (while (< c wide)
+                        (do (set acc (+ (* acc 33) (cells-at out c)))
+                            (set c (+ c 1)))))
+                    (set w (+ w 1)))))
+            (set d (+ d 1)))))
+    (let [^:mut ^I32 page 0]
+      (while (< page 16)
+        (do (set acc (+ (* acc 31) (xn-recto page)))
+            (set acc (+ (* acc 31) (xn-inside-edge page)))
+            (set acc (+ (* acc 31) (xn-outside-edge page)))
+            (set acc (+ (* acc 31) (xn-inset page 640 1280 (xn-start))))
+            (set acc (+ (* acc 31) (xn-inset page 640 1280 (xn-end))))
+            (set page (+ page 1)))))
+    (let [^:mut ^I32 v 0]
+      (while (< v 3)
+        (do (set acc (+ (* acc 31) (+ (xn-duplex-flip v) 2)))
+            (set v (+ v 1)))))
+    (let [^:mut ^I32 s 0]
+      (while (< s 2)
+        (do (let [^:mut ^I32 u 0]
+              (while (< u 2)
+                (do (set acc (+ (* acc 31) (xn-title-conflict s u)))
+                    (set u (+ u 1)))))
+            (set s (+ s 1)))))
+    (let [^:mut ^I32 r -2]
+      (while (< r 52)
+        (do (set acc (+ (* acc 31) (xn-role-ok r)))
+            (set acc (+ (* acc 31) (+ (xn-role-of (xn-on) r (ro-none)) 2)))
+            (set acc (+ (* acc 31) (+ (xn-role-of (xn-off) r 4) 2)))
+            (set r (+ r 1)))))
+    (return acc)))

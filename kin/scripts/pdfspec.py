@@ -23,9 +23,14 @@ import warnings
 RANGES = [(17, 33, "7.2 Lexical conventions and 7.3 Objects"),
           (33, 45, "7.4 Filters"),
           (45, 53, "7.5 File structure"),
+          (77, 87, "7.7.2 Document catalog and 7.7.3 Page tree"),
           (261, 305, "9.6 Simple fonts, 9.7 Composite fonts, 9.8 Font "
                      "descriptors, 9.9 Embedded font programs, 9.10 "
                      "Extraction of text content"),
+          # Table 150 runs over onto page 372, where 12.3 also begins, so
+          # that page belongs to both ranges and is extracted twice. The
+          # alternative is a vendored table with its last three rows missing.
+          (369, 372, "12.2 Viewer preferences"),
           (372, 378, "12.3.2 Destinations and 12.3.3 Document outline"),
           (385, 392, "12.5 Annotations"),
           (589, 606, "14.8.4 Standard structure types"),

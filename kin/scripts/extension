@@ -1,0 +1,31 @@
+#!/bin/sh
+# nome's own vocabulary, and the two locks on it -- SPEC §12.2.
+#
+#     kin/scripts/extension          everything
+#     kin/scripts/extension "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. The registry's algebra, plus the
+# one external oracle available: every PDF name `@-nome-pdf` writes has to
+# appear in ISO 32000-1's own table, extracted into
+# test/pdf/iso32000-extract.txt -- and in the right one of the two.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-extension.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in extension xntable roles tags impose conform pagesize lu pdfwrite \
+         csstokens dom limits cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/extension.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"
