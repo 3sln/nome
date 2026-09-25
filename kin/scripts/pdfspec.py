@@ -4,9 +4,10 @@
 THE SPECIFICATION IS A PDF, which is the one format this project cannot read
 as text without help, so the sections are extracted rather than downloaded.
 Only the pages the writer is built against are kept -- 7.2 lexical
-conventions, 7.3 objects, 7.5 file structure, and 9.6 to 9.10 for what a
-font looks like in a PDF -- because vendoring 756 pages to quote twenty
-would make the quotation unfindable.
+conventions, 7.3 objects, 7.5 file structure, 9.6 to 9.10 for what a font
+looks like in a PDF, and 14.11.2 for the five page boundaries a sheet has --
+because vendoring 756 pages to quote twenty would make the quotation
+unfindable.
 
     kin/scripts/pdfspec.py <path to PDF32000_2008.pdf>
 
@@ -27,7 +28,8 @@ RANGES = [(17, 33, "7.2 Lexical conventions and 7.3 Objects"),
                      "Extraction of text content"),
           (372, 378, "12.3.2 Destinations and 12.3.3 Document outline"),
           (385, 392, "12.5 Annotations"),
-          (589, 606, "14.8.4 Standard structure types")]
+          (589, 606, "14.8.4 Standard structure types"),
+          (634, 638, "14.11.2 Page Boundaries and 14.11.3 Printer's Marks")]
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "test", "pdf", "iso32000-extract.txt")
 

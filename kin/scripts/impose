@@ -1,0 +1,29 @@
+#!/bin/sh
+# Page boxes imposed onto sheets -- css-page-3 §7, ISO 32000-1 §14.11.
+#
+#     kin/scripts/impose          everything
+#     kin/scripts/impose "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. There is no corpus -- nobody
+# renders a crop mark -- so the oracle is the two specifications' properties,
+# plus Ghostscript reading the three PDF boxes back out of a page nome wrote.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-impose.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in impose pagesize lu pdfwrite csstokens dom limits cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/impose.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

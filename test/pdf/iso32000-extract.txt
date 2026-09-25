@@ -5948,3 +5948,207 @@ edges. A value of null for any of the edges means that it shall not be
 drawn.
 Table 343 –  Standard layout attributes common to all standard structure types  (continued)
 Key Type Value
+======================================================================
+14.11.2 Page Boundaries and 14.11.3 Printer's Marks  (pages 634-638 of the PDF)
+======================================================================
+
+--- page 634 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 627
+PDF 32000-1:2008
+14.10.6 Object Attributes Related to Web Capture
+A given page object or image XObject may belong to  at most one Web Capture content set, called its parent 
+content set . However, the object shall not have direct pointe r to its parent content set. Such a pointer may
+present problems for an application that traces all poi nters from an object to determine what resources the 
+object depends on. Instead, the object’s ID entry (see Table 30 and Table 89) contains the digital identifier of 
+the parent content set, which shall be used to locate the parent content set via the IDS na me tree in the 
+document’s name dictionary. (If the IDS entry for the identifier contains an array of content sets, the parent may
+be found by searching the array for the content set whose O entry includes the child object.) 
+In the course of creating PDF pages from HTML files,  W eb Capture frequently scales the contents down to fit 
+on fixed-sized pages. The PZ (preferred zoom) entry in a page object (see 7.7.3.3, “Page Objects”) specifies a 
+magnification factor by which the page may be scaled to un do the downscaling and view the page at its original 
+size. That is, when the page is viewed at the preferre d magnification factor, one unit in default user space 
+corresponds to one original source pixel. 
+14.11 Prepress Support
+14.11.1 General
+This sub-clause describes features of PDF that support prepress production workflows: 
+• The specification of p age boundaries  governing various aspects of th e prepress process, such as 
+cropping, bleed, and trimming (14.11.2, “Page Boundaries”) 
+• Facilities for including p rinter’s marks, such as registration targets, gray ramps, colour bars, and cut marks 
+to assist in the production process (14.11.3, “Printer’s Marks”) 
+• Information for generating colour sep arations for pages in a document (14.11.4, “Separation Dictionaries”) 
+• Ou tput intents  for matching the colour characteristics of a document with those of a target output device or 
+production environment in which it will be printed (14.11.5, “Output Intents”) 
+• Support for the generation of trap s to minimize the visual effects of misregistration between multiple 
+colorants (14.11.6, “Trapping Support”) 
+•T h e  Open  Prepress Interface (OPI) for creating low-resolution prox ies for high-resolution images (14.11.7, 
+“Open Prepress Interface (OPI)”) 
+14.11.2 Page Boundaries
+14.11.2.1 General
+A PDF page may be prepared either for a finished medium , such as a sheet of paper, or as part of a prepress 
+process in which the content of the page is placed on an intermediate medium, such as film or an imposed 
+reproduction plate. In the latter case, it is importan t to distinguish between the intermediate page and the 
+finished page. The intermediate page may often include ad ditional production-related content, such as bleeds 
+or printer marks, that falls outside the boundaries of the finished page. To handle such cases, a PDF page may
+define as many as five separate boundaries to control various aspects of the imaging process: 
+•T h e  m edia box  defines the boundaries of the physical medium  on which the page is to be printed. It may 
+include any extended area surrounding the finished page for bleed, printing marks, or other such purposes. 
+It may also include areas close to the edges of the medium that cannot be ma rked because of physical 
+limitations of the output device. Content falling out side this boundary may sa fely be discarded without 
+affecting the meaning of the PDF file. 
+
+--- page 635 ---
+PDF 32000-1:2008
+628 © Adobe Systems Incorporated 2008 – All rights reserved
+•T h e  crop box  defines the region to which the contents of  the page shall be clipped (cropped) when 
+displayed or printed. Unlike the other boxes, the cr op box has no defined meaning in terms of physical 
+page geometry or intended use; it merely imposes clipping on the page contents. However, in the absence 
+of additional information (such as im position instructions specified in a JDF or PJTF job ticket), the crop 
+box determines how the page’s contents shall be positioned on the output medium. The default value is the 
+page’s media box. 
+•T h e  bl eed box (PDF 1.3)  defines the region to which the contents of the page shall be clipped when output 
+in a production environment. This may include any extra bleed area needed to accommodate the physical 
+limitations of cutting, folding, and trimming equipment. The actual printed page may include printing marks 
+that fall outside the bleed box. The default value is the page’s crop box. 
+•T h e  tr im box (PDF 1.3)  defines the intended dimensions of th e finished page after trimming. It may be 
+smaller than the media box to allow for production-related content, such as printing instructions, cut marks, 
+or colour bars. The default value is the page’s crop box. 
+•T h e  ar t box (PDF 1.3)  defines the extent of the page’s meaningful content (including potential white space) 
+as intended by the page’s creator. The default value is the page’s crop box. 
+The page object dictionary specifies these boundaries in the MediaBox, Cr opBox, BleedBox, TrimBox, and 
+ArtBox entries, respectively (see Table 30). All of them are rectangles expressed in default user space units. 
+The crop, bleed, trim, and art boxes shall not ordinarily extend beyond the boundaries of the media box. If they 
+do
+, they are effectively reduced to their intersection with the media box. Figure 86 illustrates the relationships 
+among these boundaries. (The crop box is not shown in the  figure because it has no defined relationship with 
+any of the other boundaries.) 
+
+--- page 636 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 629
+PDF 32000-1:2008
+Figure 86 –  Page boundaries
+NOTE 1 How the various boundaries are used depends on the purpose to which the page is being put. The following 
+are typical purposes:  
+ 
+Placing the content of a page in an other application. The art box determines the boundary of the content that is 
+to be placed in the application. Depending on the applicable usage conventions, the placed content may be 
+clipped to either the art box or the bleed box. For ex ample, a quarter-page advertisement to be placed on a 
+magazine page might be clipped to the art box on the two sides of the ad that face into the middle of the page 
+and to the bleed box on the two sides that bleed over  the edge of the page. The media box and trim box are 
+ignored.  
+ 
+Printing a finished page. This case is typical of desktop or shared p age printers, in which the page content is 
+positioned directly on the final output medium. The art box and bleed box are ignored. The media box may be 
+used as advice for selecting media of the appropriate size. The crop box and trim box, if present, should be the 
+same as the media box.  
+ 
+Printing an intermediate page for use in a prepress process. T he art box is ignored. The bleed box defines the 
+boundary of the content to be imaged. The trim box specifies the positioning of the content on the medium; it 
+may also be used to generate cut or fold marks outside the bleed box. Content falling within the media box but 
+outside the bleed box may or may not be imaged, depending on the specific production process being used.  
+ 
+This might be a caption
+Bleed box
+Media box
+Art box
+Trim box
+Bleed: 10.75x8.25
+Trim: 10.5x8
+Printer’s marks
+Headline
+
+--- page 637 ---
+PDF 32000-1:2008
+630 © Adobe Systems Incorporated 2008 – All rights reserved
+Building an imposition of multiple pages on a press sheet. The art box is ignored. The bleed box defines the 
+clipping boundary of the content to be imaged; content outside the bleed box is ignored. The trim box specifies 
+the positioning of the page’s content within the imposition. Cut and fold marks are typically generated for the 
+imposition as a whole. 
+NOTE 2 In the preceding scenarios, an a ppl ication that interprets the bleed, trim, and art boxes for some purpose 
+typically alters the crop box so as to impose the clipping that those boxes prescribe. 
+14.11.2.2 Display of Page Boundaries
+Conforming readers may offer the abilit y  to display guidelines on the screen for the various page boundaries. 
+The optional BoxColorInfo entry in a page object (see 7.7.3.3, “Page Objects”) holds a bo x colour information 
+dictionary (PDF 1.4)  spec ifying the colours and other visual c haracteristics to be used for such display. 
+Conforming readers typically provide a user interface to allow the user to set these characteristics interactively. 
+NOTE This information is page-specific a nd may vary from one page to another. 
+As shown in Table 360, the box colour information dictionary contains an  optional entry for each of the possible 
+page boundaries other than the media box. The value of each entry is a box style dictiona ry, whose contents 
+are shown in Table 361. If a given entry is absent, the conforming reader shall use its own current default 
+settings instead. 
+14.11.3 Printer’s Marks
+Printer’s marks ar e graphic symbols or text added to a page to assist production personnel in identifying 
+components of a multiple-plate job an d maintaining consistent output du ring production. Examples commonly 
+used in the printing industry include: 
+• Registration targets for aligning plates 
+• Gray ramps and colour bars for measuring colours and ink densities 
+• Cut marks showing where the output medium is to be trimmed 
+Although conforming writers traditionally include such ma rks in the content stream of a document, they are 
+logically separate from the content of the page itself and typically appear outside the boundaries (the crop box, 
+trim box, and art box) defining the extent of that content (see 14.11.2, “Page Boundaries”). 
+Printer’s mark annotations (PDF 1.4)  pr ovide a mechanism for incorporat ing printer’s marks into the PDF 
+representation of a page, while keeping them separate from the actual page content. Each page in a PDF 
+document may contain any number of such annotations, each of which represents a single printer’s mark. 
+NOTE 1 Because printer’s marks typically fall outside the page’s content boundaries, each mark is represented as a 
+separate annotation. Otherwise—if, for example, the cut ma rks at the four corners of the page were defined in 
+a single annotation—the annotation rectangle would encompass the entire contents of the page and could 
+interfere with the user’s ability to select content or interact with other annotations on the page. Defining 
+printer’s marks in separate annotations also facilitates the implementation of a drag-and-drop user interface for 
+specifying them. 
+Table 360 –  Entries in a box colour information dictionary  
+Key Type Value
+CropBox dictionary (Optional) A box style dictionary (see Table 361) specifying the visual 
+characteristics for displayi ng g uidelines for the page’s crop box. This entry 
+shall be ignored if no crop box is defined in the page object. 
+BleedBox dictionary (Optional) A box style dictionary (see Table 361) specifying the visual 
+characteristics for displaying guidelines for the page’s bleed box. This entry 
+shal
+l be ignored if no bleed box is defined in the page object. 
+
+--- page 638 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 631
+PDF 32000-1:2008
+The visual presentation of a printer’s mark shall be defined by a form XObject specified as an appearance 
+stream in the N (normal) entry of the printer’s mark annotation’s appearance dictionary (see 12.5.5, 
+“Appearance Streams”). More than one appearance may be defined for the same printer’s mark to meet the 
+requirements of different regions or production facilities. In this case, the appearance dictionary’s N entry holds 
+a subdictionary containing the alternate appearances, each identified by an arbitrary key. The AS (appearance 
+state) entry in the annotation dictionary designates one of them to be displayed or printed. 
+NOTE 2 The printer’s mark annotation’s appearance dictionary may include R (rollover) or D (down) entries, but 
+appearances defined in either of these entries are never displayed or printed. 
+Like all annotations, a printer’s mark annotation shall be defined by an annotation dictionary (see 12.5.2, 
+“Annotation Dictionaries”); its annotation type is Pr interMark. The AP (appearances) and F (flags) entries 
+(which ordinarily are optional) shall be present, as shall the AS (appearance state) entry if the appearance 
+dictionary AP contains more than one appearance stream. The Print and ReadOnly flags in the F entry shall be 
+set and all others clear (see 12.5.3, “Annotation Flags”). Table 362 shows an additional annotation dictionary 
+entry specific to this type of annotation. 
+TrimBox dictionary (Optional) A box style dictionary (see Table 361) specifying the visual 
+characteristics for displaying guidelines for the page’s trim box. This entry 
+shal
+l be ignored if no trim box is defined in the page object. 
+ArtBox dictionary (Optional) A box style dictionary (see Table 361) specifying the visual 
+characteristics for displaying guidelines for the page’s art box. This entry 
+shal
+l be ignored if no art box is defined in the page object. 
+Table 361 –  Entries in a box style dictionary  
+Key Type Value
+C array (Optional) An array of three numbers in the range 0.0 to 1.0, representing the 
+components in the DeviceRGB colour space of the colour to be used for 
+displaying the guidelines. Default value: [ 0.0 0.0 0.0 ]. 
+W number (Optional) T he guideline width in default user space units. Default value: 1. 
+S name (Optional) The guideline style: 
+S (Solid) A solid rectangle. 
+D (Dashed) A dashed rectangle. The dash pattern shall be specified by the 
+D entry
+. 
+Other guideline styles may be defined in t he future. Default value: S. 
+D array (Optional) A dash array defining a pattern of dashes and gaps to be used in 
+drawing dashed guidelines (guideline style D). The dash array shall be 
+specified in default user space units, in the same format as in the line dash 
+pattern parameter of the graphics state (see 8.4.3.6, “Line Dash Pattern”). 
+The dash phase shall not be specified and shall be assumed to be 0. 
+EXAMPLE A D entry of [ 3 2 ] specifies guidelines drawn with 3-point 
+da
+shes alternating with 2-point gaps. 
+Default value: [ 3 ]. 
+Table 360 –  Entries in a box colour information dictionary  (continued)
+Key Type Value

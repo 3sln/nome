@@ -775,6 +775,24 @@ This stage owns:
   registration marks, bleed and trim. A page and a sheet are different nouns.
   Chromium has no equivalent.
 
+  **Its inputs come from two places, and the split is not arbitrary.** `marks`
+  and `bleed` are `@page` descriptors because they describe *the page* — a
+  bleed is the page's own rendering extending past its own edge, and a crop
+  mark indicates that edge. **Imposition, N-up and duplex are job settings on
+  the config**, because the same document imposed two-up or one-up is the same
+  document: nothing about it changed, the press did. No CSS specification
+  expresses them and none should, which is the same reason conformance
+  profiles are selected on the medium rather than patched on afterwards.
+
+  **And the sheet is computed from the page, never chosen.** css-page-3 §7.4
+  lists five things a user agent should do when a page box does not fit the
+  target sheet, in order of preference; none of them arises here, because
+  nothing in this engine picks a target sheet. The sheet is exactly as large as
+  the pages, their bleed and their marks require. §7.2's own note says what that
+  costs — `crop marks and registration marks are only visible if the page box
+  is smaller than the printable area` — so an operator who feeds A4 to an
+  A4-plus-marks sheet loses the marks. That is the note's statement, not a bug.
+
 Output is the **box model IR**: a fragment tree of absolutely positioned,
 absolutely sized boxes, with resolved colours, resolved fonts, resolved glyph
 runs and no unresolved references. It is *static* — every question a painter

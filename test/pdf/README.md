@@ -310,3 +310,90 @@ a ToUnicode CMap in one line.
   it holds.
 
 (D388.)
+
+---
+
+# The five page boundaries, and the three nome writes
+
+ISO 32000-1 §14.11.2 and §14.11.3, now in the extract too (pages 634–638).
+`bb impose`. The module is `nome.impose`; the sheet it computes is P6.6's, and
+this section is the part of it with a PDF in it.
+
+> A PDF page may be prepared either for a **finished medium**, such as a sheet
+> of paper, or as part of a prepress process in which the content of the page
+> is placed on an **intermediate medium** … the intermediate page may often
+> include additional production-related content, such as bleeds or printer
+> marks, that falls outside the boundaries of the finished page.
+
+A page and a sheet are different nouns, and the five boxes are where the
+difference is written down. nome writes three of them.
+
+* **MediaBox is the sheet** — `the boundaries of the physical medium on which
+  the page is to be printed`. Always written; it is the only box with no
+  default.
+* **BleedBox is the sheet less the mark band** — `the region to which the
+  contents of the page shall be clipped when output in a production
+  environment`. Written only where there is a band, which is where there are
+  marks.
+* **TrimBox is the finished page** — `the intended dimensions of the finished
+  page after trimming`. Written only where the sheet has exactly one trim
+  block.
+
+## And two of them are not written, for the section's own reasons
+
+**No CropBox.** `Unlike the other boxes, the crop box has no defined meaning in
+terms of physical page geometry or intended use; it merely imposes clipping on
+the page contents.` Its default is the media box, so one written equal to the
+media box says nothing — and one written tighter would clip the marks off the
+sheet, which is the opposite of why they are there.
+
+**No ArtBox.** `The extent of the page's meaningful content (including
+potential white space) as intended by the page's creator.` The creator here is
+a stylesheet, and no CSS property says where the art stops.
+
+## A key whose value is its default is a key that says nothing
+
+The section states the defaults as a chain rather than leaving them to taste:
+the crop box defaults to the **media box**, and the bleed, trim and art boxes
+each default to the **crop box**. So a page with no marks and no bleed has one
+rectangle, and nome writes one key. This is the same discipline the image
+writer follows for `/BitsPerComponent` on a JPX stream and for `CropBox` on a
+page (D658, D665) — and here the specification writes the defaults down, so it
+is not even a judgement call.
+
+## A multi-up cut sheet has no trim box
+
+`The intended dimensions of the finished page` is singular. A sheet holding six
+pages that will be cut apart has six finished pages, and no rectangle is
+theirs: the bounding box of the six contains the waste between them, which is
+the one thing a trim box promises is gone. A **folded** imposition is the other
+case — `the trim box specifies the positioning of the page's content within the
+imposition`, and the block is trimmed as one piece before it is folded — so it
+has one.
+
+Its bleed box, though, is still a rectangle and still means something. The
+imaged area of a cut sheet is the union of its cells' bleed areas, which is not
+a rectangle; the smallest one holding them holds the interior waste too, and
+therefore the marks drawn in it. That is not a contradiction: §14.11.3 puts
+printer's marks in annotations, `logically separate from the content of the
+page itself`, and a bleed box clips content.
+
+## Every layout unit is an exact PDF number
+
+A layout unit is 1/64 of a CSS pixel, a pixel is 3/4 of a point, so a unit is
+**3/256 of a point** — and 256 is a power of two, so the decimal expansion
+stops: 1/256 is 0.00390625, and 10⁸/256 is 390625, which is where the eight
+digits come from. `im-number` writes them and trims the trailing zeros. So a
+trim box is the size it was computed to be, with no rounding anywhere on the
+way to the medium, and the gate asserts it by parsing every number it writes
+back as a rational.
+
+## What Ghostscript is for here
+
+There is no corpus. No browser imposes, no test suite covers `marks`, and a
+rendering of a crop mark is a rendering of a line somebody chose the length of
+— so the gate's oracle is the two specifications' properties. Except for one
+thing, which is measured: Ghostscript reads the boxes. `-dUseTrimBox` and
+`-dUseBleedBox` make the raster the size of that box, so a PNG measured in
+pixels at 72dpi is an independent reading of the numbers nome wrote, through
+nome's own decimal writer. Eighteen renders over six configurations.

@@ -1,0 +1,710 @@
+;; P6.6: sheeting -- page boxes imposed onto sheets, the marks around them,
+;; and the PDF boxes that express both.
+;;
+;; css-page-3 §7.2, §7.3, §7.4 and §7.5, vendored at
+;; `test/pagebox/css-page-3.html`; ISO 32000-1 §14.11.2 `Page Boundaries` and
+;; §14.11.3 `Printer's Marks`, extracted to `test/pdf/iso32000-extract.txt`.
+;; SPEC §2.2 names this stage: `page boxes imposed onto sheets: duplex, N-up,
+;; crop and registration marks, bleed and trim. A page and a sheet are
+;; different nouns.`
+;;
+;; A PAGE AND A SHEET ARE DIFFERENT NOUNS AND THIS MODULE IS THE DIFFERENCE.
+;; `nome.pagesize` owns the page box, the `marks` bits and `bleed`'s
+;; cross-property computed value; everything here is what happens to a page
+;; box on its way onto paper, and it is arithmetic over lengths a caller
+;; already has -- which is why it is a module and not a pass.
+;;
+;; THE SHEET IS COMPUTED FROM THE PAGE AND NOT CHOSEN. §7.4 lists five things
+;; a user agent should do when `a page box does not match the target page
+;; sheet dimensions`, in order of preference, and none of them arises here:
+;; nothing in this engine picks a target sheet, so the sheet is exactly as
+;; large as the pages, their bleed and their marks require. §7.2's own note
+;; says what that costs -- `crop marks and registration marks are only visible
+;; if the page box is smaller than the printable area` -- so an operator who
+;; feeds A4 to an A4-plus-marks sheet loses the marks, which is the note's
+;; statement and not this module's bug.
+;;
+;; AND §7.5 DOES NOT ARISE EITHER. `When the page box is smaller than the page
+;; sheet, the user agent should either center the page box on the sheet ... or
+;; position the page box in the upper left corner`: the page block here is
+;; centred by construction, because the bleed and the mark band are the same
+;; width on all four sides. There is no choice left to make.
+;;
+;; TWO SHEET MODES, BECAUSE THERE ARE TWO PRODUCTS. ISO 32000-1 §14.11.2.1's
+;; note distinguishes them: `printing an intermediate page` where `the trim box
+;; specifies the positioning of the content on the medium`, and `building an
+;; imposition of multiple pages on a press sheet` where `cut and fold marks are
+;; typically generated for the imposition as a whole`.
+;;
+;;   `im-cut`  -- the pages are cut apart. Each page box gets its own bleed
+;;                and its own band of marks, so no two pages share an edge and
+;;                the waste between them is where the knife goes.
+;;   `im-fold` -- the pages are folded. They abut, the bleed and the band go
+;;                round the block as a whole, and two pages that share an edge
+;;                share its marks.
+;;
+;; THE MARKS ARE ONE RULE IN BOTH MODES, which is the part worth getting
+;; right rather than special-casing. §7.2: crop marks are `short lines outside
+;; the page box that are effectively extensions of the page box's four edges`.
+;; So: FOR EVERY EDGE LINE OF EVERY PAGE BOX, two segments, one beyond each end
+;; of it, in the band -- and where two page boxes share an edge line their
+;; segments coincide and are one. In `im-cut` nothing is shared and that is
+;; eight marks per page; in `im-fold` the interior lines are shared and the
+;; same rule produces the fold marks, which are therefore not a second concept.
+;; A single page box is 2*(1+1) + 2*(1+1) = eight either way.
+;;
+;; A MARK STARTS AT THE BLEED EDGE AND IS SIX POINTS LONG, and both halves of
+;; that are §7's. §7.2 says a crop mark indicates an edge `without placing any
+;; ink near or within the page box itself`, and the bleed area IS page
+;; rendering, so a mark that began inside it would be drawn on the picture; it
+;; begins where the rendering stops. §7.3 gives the length: `auto` computes to
+;; `6pt if marks has crop`, which is the only length §7 names, and a band as
+;; wide as the bleed that exists to make room for it needs no second number.
+;; Six points is 512 layout units exactly -- a point is 1/72 inch and a CSS
+;; pixel 1/96, so six points are eight pixels and eight pixels are 512.
+;;
+;; REGISTRATION IS FOR THE SHEET AND CUTTING IS FOR THE PAGE. §7.2: cross
+;; marks are `used to align sheets of paper during the printing process`, so
+;; there are four of them per trim block -- one outside the midpoint of each
+;; side -- and not four per page box in a folded imposition, where the block is
+;; what the press registers.
+;;
+;; THE THREE BOXES ARE THE SPEC'S OWN THREE SENTENCES. §14.11.2.1: the media
+;; box `defines the boundaries of the physical medium`, the bleed box `the
+;; region to which the contents of the page shall be clipped when output in a
+;; production environment`, the trim box `the intended dimensions of the
+;; finished page after trimming`. So MediaBox is the sheet, BleedBox is the
+;; sheet less the mark band, and TrimBox is the trim block -- where there is
+;; one of it.
+;;
+;; A BOX EQUAL TO ITS DEFAULT IS A KEY THAT SAYS NOTHING, which the section
+;; states as a default chain rather than leaving to taste: the crop box
+;; defaults to the media box, and the bleed, trim and art boxes default to the
+;; crop box. A page with no marks and no bleed has one rectangle and writes one
+;; key. Nothing here writes a crop box -- `the crop box has no defined meaning
+;; in terms of physical page geometry`, and one drawn tighter than the media
+;; box would clip the marks -- and nothing writes an art box, because the
+;; `extent of the page's meaningful content ... as intended by the page's
+;; creator` is a thing a stylesheet does not say.
+;;
+;; AND A MULTI-UP CUT SHEET HAS NO TRIM BOX. `The intended dimensions of the
+;; finished page` is singular: a sheet holding six pages that will be cut apart
+;; has six finished pages and no rectangle is theirs. The bounding box of the
+;; six would include the waste between them, which is the one thing the trim
+;; box promises is not there. A folded imposition is the other case -- the block
+;; is trimmed as one piece and then folded -- so it has one.
+(ns nome.impose
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.lu :refer [lu-add lu-sub lu-mul lu-div lu-from-px]]
+            [nome.pagesize :refer [pz-used-bleed pz-has-crop pz-has-cross
+                                  pz-marks-none]]
+            [nome.pdfwrite :refer [pw-int pw-digits]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------------------------- the modes
+
+(defn ^:pub ^I32 im-cut [] (return 0))
+(defn ^:pub ^I32 im-fold [] (return 1))
+
+(defn ^:pub ^I32 im-flip-long [] (return 0))
+(defn ^:pub ^I32 im-flip-short [] (return 1))
+
+;; --------------------------------------------------------------- the grid
+;;
+;; N-up is not a CSS property and never will be -- no page-media module has a
+;; word for it -- so the grid a count of pages becomes is this module's
+;; decision, and it is the one a person would draw: THE MOST NEARLY SQUARE
+;; FACTORISATION, WIDE RATHER THAN TALL. Six pages go three across and two
+;; down, eight go four across and two down, nine go three and three. A prime
+;; count has no square factorisation and becomes a single row, which is what a
+;; strip of five is.
+
+(defn ^:pub ^I32 im-rows [^I32 up]
+  (comment "The largest divisor of `up` that is no larger than its square")
+  (comment "root, found without a square root: `d*d <= up` is the same test")
+  (comment "and is exact in integers.")
+  (if (<= up 1)
+    (return 1))
+  (let [^:mut ^I32 best 1
+        ^:mut ^I32 d 1]
+    (while (<= (* d d) up)
+      (do (if (== (rem up d) 0)
+            (set best d))
+          (set d (+ d 1))))
+    (return best)))
+
+(defn ^:pub ^I32 im-cols [^I32 up]
+  (if (<= up 1)
+    (return 1))
+  (return (quot up (im-rows up))))
+
+(defn ^:pub ^I32 im-slots [^I32 up]
+  (comment "The slots a sheet side has, which is `up` with a floor of one --")
+  (comment "a sheet holds at least one page or it is not a sheet.")
+  (return (* (im-cols up) (im-rows up))))
+
+(defn ^:pub ^I32 im-slot-col [^I32 slot ^I32 up]
+  (comment "Slots are numbered in reading order: left to right, then top to")
+  (comment "bottom. That is a decision and it is the one that makes")
+  (comment "`im-cut`'s page order the order a reader would hold.")
+  (return (rem slot (im-cols up))))
+
+(defn ^:pub ^I32 im-slot-row [^I32 slot ^I32 up]
+  (return (quot slot (im-cols up))))
+
+;; ---------------------------------------------------------- the geometry
+
+(defn ^:pub ^I32 im-band [^I32 marks]
+  (comment "The band outside the bleed area that the marks are drawn in: six")
+  (comment "points, or nothing at all when there are no marks. §7.2's `none`")
+  (comment "says `the area outside the bleed area will be completely blank`,")
+  (comment "and a blank band is a band that is not there -- the sheet IS the")
+  (comment "bleed area.")
+  (if (== marks (pz-marks-none))
+    (return 0))
+  (return (lu-from-px 8)))
+
+(defn ^:pub ^I32 im-blocks [^I32 mode ^I32 up]
+  (comment "How many trim blocks a sheet has: one per page box when the")
+  (comment "pages are cut apart, and one for the whole imposition when they")
+  (comment "are folded.")
+  (if (== mode (im-fold))
+    (return 1))
+  (return (im-slots up)))
+
+(defn ^:pub ^I32 im-cell-width [^I32 pw ^I32 bleed ^I32 marks]
+  (comment "One cell of an `im-cut` sheet: the page box, its bleed on both")
+  (comment "sides, and its own band of marks on both sides. Cells tile the")
+  (comment "sheet, so the waste between two pages is two bleeds and two")
+  (comment "bands -- and that is where the knife goes.")
+  (let [^I32 b (pz-used-bleed bleed marks)
+        ^I32 band (im-band marks)]
+    (return (lu-add pw (lu-mul (lu-add b band) 2)))))
+
+(defn ^:pub ^I32 im-cell-height [^I32 ph ^I32 bleed ^I32 marks]
+  (let [^I32 b (pz-used-bleed bleed marks)
+        ^I32 band (im-band marks)]
+    (return (lu-add ph (lu-mul (lu-add b band) 2)))))
+
+(defn ^:pub ^I32 im-sheet-width [^I32 mode ^I32 up ^I32 pw ^I32 bleed
+                                 ^I32 marks]
+  (comment "The sheet across. Cut: a row of cells. Folded: the page boxes")
+  (comment "abut, and one bleed and one band go round the block.")
+  (if (== mode (im-fold))
+    (return (lu-add (lu-mul pw (im-cols up))
+                    (lu-mul (lu-add (pz-used-bleed bleed marks)
+                                    (im-band marks))
+                            2))))
+  (return (lu-mul (im-cell-width pw bleed marks) (im-cols up))))
+
+(defn ^:pub ^I32 im-sheet-height [^I32 mode ^I32 up ^I32 ph ^I32 bleed
+                                  ^I32 marks]
+  (if (== mode (im-fold))
+    (return (lu-add (lu-mul ph (im-rows up))
+                    (lu-mul (lu-add (pz-used-bleed bleed marks)
+                                    (im-band marks))
+                            2))))
+  (return (lu-mul (im-cell-height ph bleed marks) (im-rows up))))
+
+(defn ^:pub ^I32 im-page-x [^I32 mode ^I32 up ^I32 slot ^I32 pw ^I32 bleed
+                            ^I32 marks]
+  (comment "The page box's start edge on the sheet, measured from the")
+  (comment "sheet's left. Cut: into this slot's cell past its bleed and")
+  (comment "band. Folded: past the block's single bleed and band, then whole")
+  (comment "page boxes.")
+  (let [^I32 inset (lu-add (pz-used-bleed bleed marks) (im-band marks))
+        ^I32 col (im-slot-col slot up)]
+    (if (== mode (im-fold))
+      (return (lu-add inset (lu-mul pw col))))
+    (return (lu-add (lu-mul (im-cell-width pw bleed marks) col) inset))))
+
+(defn ^:pub ^I32 im-page-top [^I32 mode ^I32 up ^I32 slot ^I32 ph ^I32 bleed
+                              ^I32 marks]
+  (comment "The page box's top edge, measured DOWN FROM THE SHEET'S TOP,")
+  (comment "which is the direction the rest of the engine measures in.")
+  (let [^I32 inset (lu-add (pz-used-bleed bleed marks) (im-band marks))
+        ^I32 row (im-slot-row slot up)]
+    (if (== mode (im-fold))
+      (return (lu-add inset (lu-mul ph row))))
+    (return (lu-add (lu-mul (im-cell-height ph bleed marks) row) inset))))
+
+(defn ^:pub ^I32 im-page-y [^I32 mode ^I32 up ^I32 slot ^I32 ph ^I32 bleed
+                            ^I32 marks]
+  (comment "The same edge in PDF space, where the origin is the sheet's")
+  (comment "BOTTOM left and y grows upward: the distance from the bottom of")
+  (comment "the sheet to the BOTTOM of the page box.")
+  (let [^I32 sheet (im-sheet-height mode up ph bleed marks)
+        ^I32 top (im-page-top mode up slot ph bleed marks)]
+    (return (lu-sub sheet (lu-add top ph)))))
+
+;; ------------------------------------------------------- the trim blocks
+
+(defn ^:pub ^I32 im-block-width [^I32 mode ^I32 up ^I32 pw]
+  (if (== mode (im-fold))
+    (return (lu-mul pw (im-cols up))))
+  (return pw))
+
+(defn ^:pub ^I32 im-block-height [^I32 mode ^I32 up ^I32 ph]
+  (if (== mode (im-fold))
+    (return (lu-mul ph (im-rows up))))
+  (return ph))
+
+(defn ^:pub ^I32 im-block-x [^I32 mode ^I32 up ^I32 block ^I32 pw ^I32 bleed
+                             ^I32 marks]
+  (comment "A trim block's left edge. In `im-fold` there is one block and it")
+  (comment "starts where the first page box does; in `im-cut` block `i` is")
+  (comment "slot `i`'s page box.")
+  (if (== mode (im-fold))
+    (return (im-page-x mode up 0 pw bleed marks)))
+  (return (im-page-x mode up block pw bleed marks)))
+
+(defn ^:pub ^I32 im-block-y [^I32 mode ^I32 up ^I32 block ^I32 ph ^I32 bleed
+                             ^I32 marks]
+  (comment "A trim block's bottom edge in PDF space. The folded block's")
+  (comment "bottom is the bottom of its LAST row, which is the page box in")
+  (comment "the last slot.")
+  (if (== mode (im-fold))
+    (return (im-page-y mode up (- (im-slots up) 1) ph bleed marks)))
+  (return (im-page-y mode up block ph bleed marks)))
+
+;; ------------------------------------------------------------- the marks
+;;
+;; Every segment is four cells -- x0, y0, x1, y1 -- in PDF space, because the
+;; marks exist for the output medium and nothing upstream of it asks where
+;; they are. §14.11.3 is why they are separate segments and not one shape: a
+;; printer's mark is `represented as a separate annotation` precisely so that
+;; `the cut marks at the four corners of the page` are not one rectangle
+;; `encompassing the entire contents of the page`.
+
+(defn ^I32 im-segment [^:mut ^Cells tape ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (cells-push tape x0)
+  (cells-push tape y0)
+  (cells-push tape x1)
+  (cells-push tape y1)
+  (return 1))
+
+(defn ^:pub ^I32 im-crop-count [^I32 mode ^I32 up]
+  (comment "Two segments beyond each end of every edge line of every page")
+  (comment "box, shared edges counted once. Cut: nothing is shared, eight")
+  (comment "per page. Folded: `cols+1` vertical lines and `rows+1`")
+  (comment "horizontal ones, two segments each.")
+  (if (== mode (im-fold))
+    (return (+ (* 2 (+ (im-cols up) 1)) (* 2 (+ (im-rows up) 1)))))
+  (return (* 8 (im-slots up))))
+
+(defn ^:pub ^I32 im-cross-count [^I32 mode ^I32 up]
+  (comment "Four crosses per trim block, two segments each -- a cross is two")
+  (comment "lines that meet at their midpoints.")
+  (return (* 8 (im-blocks mode up))))
+
+(defn ^:pub ^I32 im-mark-count [^I32 mode ^I32 up ^I32 marks]
+  (let [^:mut ^I32 total 0]
+    (if (== (pz-has-crop marks) 1)
+      (set total (+ total (im-crop-count mode up))))
+    (if (== (pz-has-cross marks) 1)
+      (set total (+ total (im-cross-count mode up))))
+    (return total)))
+
+(defn ^I32 im-crop-at [^:mut ^Cells tape ^I32 x0 ^I32 y0 ^I32 pw ^I32 ph
+                       ^I32 b ^I32 band]
+  (comment "The eight segments of one isolated page box, whose lower left")
+  (comment "corner is at (x0, y0). Each begins at the bleed edge -- `without")
+  (comment "placing any ink near or within the page box itself` -- and runs")
+  (comment "one band outward.")
+  (let [^I32 lo (lu-sub y0 (lu-add b band))
+        ^I32 hi (lu-add (lu-add y0 ph) b)
+        ^I32 lx (lu-sub x0 (lu-add b band))
+        ^I32 hx (lu-add (lu-add x0 pw) b)
+        ^I32 right (lu-add x0 pw)
+        ^I32 top (lu-add y0 ph)]
+    (im-segment tape x0 lo x0 (lu-add lo band))
+    (im-segment tape x0 hi x0 (lu-add hi band))
+    (im-segment tape right lo right (lu-add lo band))
+    (im-segment tape right hi right (lu-add hi band))
+    (im-segment tape lx y0 (lu-add lx band) y0)
+    (im-segment tape hx y0 (lu-add hx band) y0)
+    (im-segment tape lx top (lu-add lx band) top)
+    (im-segment tape hx top (lu-add hx band) top))
+  (return 8))
+
+(defn ^I32 im-cross-at [^:mut ^Cells tape ^I32 x0 ^I32 y0 ^I32 bw ^I32 bh
+                        ^I32 b ^I32 band]
+  (comment "The four crosses of one trim block: one outside the midpoint of")
+  (comment "each side, centred in the band, with arms one band long that")
+  (comment "cross at their midpoints.")
+  (let [^I32 half (lu-div band 2)
+        ^I32 cx (lu-add x0 (lu-div bw 2))
+        ^I32 cy (lu-add y0 (lu-div bh 2))
+        ^I32 below (lu-sub (lu-sub y0 b) half)
+        ^I32 above (lu-add (lu-add (lu-add y0 bh) b) half)
+        ^I32 lx (lu-sub (lu-sub x0 b) half)
+        ^I32 rx (lu-add (lu-add (lu-add x0 bw) b) half)]
+    (im-segment tape (lu-sub cx half) below (lu-add cx half) below)
+    (im-segment tape cx (lu-sub below half) cx (lu-add below half))
+    (im-segment tape (lu-sub cx half) above (lu-add cx half) above)
+    (im-segment tape cx (lu-sub above half) cx (lu-add above half))
+    (im-segment tape lx (lu-sub cy half) lx (lu-add cy half))
+    (im-segment tape (lu-sub lx half) cy (lu-add lx half) cy)
+    (im-segment tape rx (lu-sub cy half) rx (lu-add cy half))
+    (im-segment tape (lu-sub rx half) cy (lu-add rx half) cy))
+  (return 8))
+
+(defn ^:pub ^I32 im-marks [^:mut ^Cells tape ^I32 mode ^I32 up ^I32 pw
+                           ^I32 ph ^I32 bleed ^I32 marks]
+  (comment "Every mark on the sheet, four cells each, crop before cross.")
+  (cells-drop tape 0)
+  (let [^I32 b (pz-used-bleed bleed marks)
+        ^I32 band (im-band marks)
+        ^I32 cols (im-cols up)
+        ^I32 rows (im-rows up)]
+    (if (== (pz-has-crop marks) 1)
+      (if (== mode (im-fold))
+        (do (let [^I32 bx (im-page-x mode up 0 pw bleed marks)
+                  ^I32 by (im-block-y mode up 0 ph bleed marks)
+                  ^I32 bw (im-block-width mode up pw)
+                  ^I32 bh (im-block-height mode up ph)
+                  ^:mut ^I32 j 0]
+              (while (<= j cols)
+                (do (let [^I32 x (lu-add bx (lu-mul pw j))
+                          ^I32 lo (lu-sub by (lu-add b band))
+                          ^I32 hi (lu-add (lu-add by bh) b)]
+                      (im-segment tape x lo x (lu-add lo band))
+                      (im-segment tape x hi x (lu-add hi band)))
+                    (set j (+ j 1))))
+              (set j 0)
+              (while (<= j rows)
+                (do (let [^I32 y (lu-add by (lu-mul ph j))
+                          ^I32 lx (lu-sub bx (lu-add b band))
+                          ^I32 hx (lu-add (lu-add bx bw) b)]
+                      (im-segment tape lx y (lu-add lx band) y)
+                      (im-segment tape hx y (lu-add hx band) y))
+                    (set j (+ j 1))))))
+        (do (let [^I32 total (im-slots up)
+                  ^:mut ^I32 s 0]
+              (while (< s total)
+                (do (let [^I32 x (im-page-x mode up s pw bleed marks)
+                          ^I32 y (im-page-y mode up s ph bleed marks)]
+                      (im-crop-at tape x y pw ph b band))
+                    (set s (+ s 1))))))))
+    (if (== (pz-has-cross marks) 1)
+      (let [^I32 blocks (im-blocks mode up)
+            ^:mut ^I32 k 0]
+        (while (< k blocks)
+          (do (let [^I32 x (im-block-x mode up k pw bleed marks)
+                    ^I32 y (im-block-y mode up k ph bleed marks)
+                    ^I32 bw (im-block-width mode up pw)
+                    ^I32 bh (im-block-height mode up ph)]
+                (im-cross-at tape x y bw bh b band))
+              (set k (+ k 1)))))))
+  (return (quot (cells-len tape) 4)))
+
+;; --------------------------------------------------------- the PDF boxes
+;;
+;; Each of these pushes four cells -- x0, y0, x1, y1, the order a PDF
+;; rectangle is written in -- and answers 1, or pushes nothing and answers 0
+;; where the box would equal the media box and so say nothing.
+
+(defn ^I32 im-rect [^:mut ^Cells tape ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (cells-push tape x0)
+  (cells-push tape y0)
+  (cells-push tape x1)
+  (cells-push tape y1)
+  (return 1))
+
+(defn ^:pub ^I32 im-media-box [^:mut ^Cells tape ^I32 mode ^I32 up ^I32 pw
+                               ^I32 ph ^I32 bleed ^I32 marks]
+  (comment "`The boundaries of the physical medium on which the page is to")
+  (comment "be printed` -- the whole sheet, and the one box that is always")
+  (comment "written.")
+  (return (im-rect tape 0 0 (im-sheet-width mode up pw bleed marks)
+                   (im-sheet-height mode up ph bleed marks))))
+
+(defn ^:pub ^I32 im-bleed-box [^:mut ^Cells tape ^I32 mode ^I32 up ^I32 pw
+                               ^I32 ph ^I32 bleed ^I32 marks]
+  (comment "`The region to which the contents of the page shall be clipped")
+  (comment "when output in a production environment` -- the sheet less the")
+  (comment "mark band, because the band holds marks and nothing else, and")
+  (comment "`the actual printed page may include printing marks that fall")
+  (comment "outside the bleed box`.")
+  (comment "")
+  (comment "A MULTI-UP CUT SHEET'S BLEED BOX CONTAINS ITS INTERIOR MARKS,")
+  (comment "and that is the honest answer rather than a failure of one. The")
+  (comment "area imaged on such a sheet is the union of the cells' bleed")
+  (comment "areas, which is not a rectangle, and the smallest rectangle")
+  (comment "holding them holds the waste between them too. A bleed box clips")
+  (comment "CONTENT -- §14.11.3 puts printer's marks in annotations, `logically")
+  (comment "separate from the content of the page itself` -- so a mark inside")
+  (comment "it is not a mark that survives a clip it should not have.")
+  (comment "")
+  (comment "WITH NO MARKS THERE IS NO BAND and the bleed box is the media")
+  (comment "box, so nothing is written: `the default value is the page's")
+  (comment "crop box`, whose default is the media box.")
+  (let [^I32 band (im-band marks)]
+    (if (== band 0)
+      (return 0))
+    (return (im-rect tape band band
+                     (lu-sub (im-sheet-width mode up pw bleed marks) band)
+                     (lu-sub (im-sheet-height mode up ph bleed marks)
+                             band)))))
+
+(defn ^:pub ^I32 im-trim-box [^:mut ^Cells tape ^I32 mode ^I32 up ^I32 pw
+                              ^I32 ph ^I32 bleed ^I32 marks]
+  (comment "`The intended dimensions of the finished page after trimming`.")
+  (comment "Written only where the sheet has ONE trim block: a cut sheet of")
+  (comment "six pages has six finished pages, and the rectangle around them")
+  (comment "would contain the waste the trim box promises is gone.")
+  (comment "")
+  (comment "AND NOT WHEN IT IS THE WHOLE SHEET, which is the no-marks")
+  (comment "no-bleed case -- the media box already says it.")
+  (if (> (im-blocks mode up) 1)
+    (return 0))
+  (let [^I32 x (im-block-x mode up 0 pw bleed marks)
+        ^I32 y (im-block-y mode up 0 ph bleed marks)]
+    (if (== x 0)
+      (if (== y 0)
+        (return 0)))
+    (return (im-rect tape x y (lu-add x (im-block-width mode up pw))
+                     (lu-add y (im-block-height mode up ph))))))
+
+;; THE ONE PLACE THE ENGINE LEAVES LAYOUT UNITS. Everything above is in
+;; sixty-fourths of a CSS pixel and a PDF rectangle is in points, so the
+;; conversion happens here or it happens in four host languages.
+
+(defn ^:pub ^I32 im-pt256 [^I32 v]
+  (comment "A length in 256ths of a point, which is exact and is the reason")
+  (comment "this engine can write a PDF box without rounding it: a layout")
+  (comment "unit is 1/64 of a CSS pixel, a pixel is 3/4 of a point, so a")
+  (comment "unit is 3/256 of a point -- and 256 is a power of two, so every")
+  (comment "layout unit is a terminating decimal number of points.")
+  (return (lu-mul v 3)))
+
+(defn ^:pub ^I32 im-number [^:mut ^Cells out ^I32 v]
+  (comment "A number in 256ths of a point, written as the exact decimal PDF")
+  (comment "wants. EXACT, not rounded, and that is a fact about 256 rather")
+  (comment "than a choice: a fraction whose denominator is a power of two has")
+  (comment "a terminating decimal expansion, and 1/256 is 0.00390625. So")
+  (comment "every layout unit in the engine is a PDF number that says exactly")
+  (comment "what the length was -- there is no rounding anywhere on the way")
+  (comment "to the medium, and a trim box is the size it was computed to be.")
+  (comment "")
+  (comment "10^8/256 IS 390625, which is where the eight digits come from:")
+  (comment "the fraction times 390625 is the eight digits after the point,")
+  (comment "and the largest of them -- 255 * 390625 -- is 99,609,375, which")
+  (comment "is an i32 with room to spare.")
+  (let [^:mut ^I32 n v]
+    (if (< n 0)
+      (do (cells-push out 45)
+          (set n (- 0 n))))
+    (pw-int out (quot n 256))
+    (let [^I32 frac (rem n 256)]
+      (if (== frac 0)
+        (return (cells-len out)))
+      (cells-push out 46)
+      (let [^:mut ^I32 d (* frac 390625)
+            ^:mut ^I32 width 8]
+        (while (== (rem d 10) 0)
+          (do (set d (quot d 10))
+              (set width (- width 1))))
+        (let [^I32 zeros (- width (pw-digits d))
+              ^:mut ^I32 k 0]
+          (while (< k zeros)
+            (do (cells-push out 48)
+                (set k (+ k 1)))))
+        (pw-int out d))))
+  (return (cells-len out)))
+
+;; ------------------------------------------------------ the imposition
+;;
+;; WHICH PAGE GOES IN WHICH SLOT, which for a cut sheet is reading order and
+;; for a folded one is the fold. A saddle-stitched folio is four pages per
+;; sheet, two on each side, and the outermost sheet carries the first and last
+;; pages: fold the stack in half and the pages come out in order. That is the
+;; one imposition every print engine must do and it is the one defined here;
+;; a quarto or an octavo signature folds twice or three times and its order is
+;; not this formula, so `im-ordered` says so rather than answering wrongly.
+
+(defn ^:pub ^I32 im-sides [^I32 mode]
+  (comment "A cut sheet is printed on one side -- the pages are cut apart,")
+  (comment "so a back side would be a second set of pages with the same")
+  (comment "knife marks. A folded sheet has two.")
+  (if (== mode (im-fold))
+    (return 2))
+  (return 1))
+
+(defn ^:pub ^I32 im-ordered [^I32 mode ^I32 up]
+  (comment "Whether the page order for this mode and count is defined here.")
+  (comment "Folding is defined for the folio and nothing else.")
+  (if (== mode (im-fold))
+    (if (!= (im-slots up) 2)
+      (return 0)))
+  (return 1))
+
+(defn ^:pub ^I32 im-leaves [^I32 n]
+  (comment "The pages a folded stack has once it is padded: a multiple of")
+  (comment "four, because one sheet folded once is four pages and a stack of")
+  (comment "sheets cannot be a fraction of one. The padding is blank pages")
+  (comment "at the END, which is where a book puts them.")
+  (if (<= n 0)
+    (return 0))
+  (return (* (quot (+ n 3) 4) 4)))
+
+(defn ^:pub ^I32 im-sheets [^I32 mode ^I32 up ^I32 n]
+  (if (<= n 0)
+    (return 0))
+  (if (== mode (im-fold))
+    (return (quot (im-leaves n) 4)))
+  (return (quot (+ n (- (im-slots up) 1)) (im-slots up))))
+
+(defn ^:pub ^I32 im-reverse [^I32 slot ^I32 up]
+  (comment "The slot a slot lands in when the sheet is turned half a turn:")
+  (comment "the grid read backwards. An involution, which is what makes it")
+  (comment "a turn and not a shuffle.")
+  (return (- (- (im-slots up) 1) slot)))
+
+(defn ^:pub ^I32 im-flipped [^I32 side ^I32 flip]
+  (comment "Whether the content on this side is half a turn round. A duplex")
+  (comment "printer turns the sheet about one of its two axes: about the")
+  (comment "long edge the front's left stays the back's left, and about the")
+  (comment "short edge the sheet comes back upside down.")
+  (if (== side 0)
+    (return 0))
+  (if (== flip (im-flip-short))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 im-order [^I32 mode ^I32 up ^I32 n ^I32 sheet ^I32 side
+                           ^I32 slot ^I32 flip]
+  (comment "The page at a PHYSICAL slot of a physical side, counting pages")
+  (comment "from zero, or -1 for a slot no page reaches -- which is the")
+  (comment "padding a folded stack needs and the short last sheet a cut one")
+  (comment "has.")
+  (comment "")
+  (comment "THE FOLIO'S FORMULA IS THE FOLD WRITTEN DOWN. Sheet `i` of a")
+  (comment "stack of `L` pages carries `L-1-2i` and `2i` on its front and")
+  (comment "`2i+1` and `L-2-2i` on its back, so the two pages on either side")
+  (comment "of a sheet always sum to `L-1` and the reader who folds the")
+  (comment "stack finds `2i+1` overleaf from `2i`.")
+  (if (== (im-ordered mode up) 0)
+    (return -1))
+  (if (< slot 0)
+    (return -1))
+  (if (>= slot (im-slots up))
+    (return -1))
+  (if (>= sheet (im-sheets mode up n))
+    (return -1))
+  (if (< sheet 0)
+    (return -1))
+  (if (>= side (im-sides mode))
+    (return -1))
+  (if (< side 0)
+    (return -1))
+  (let [^:mut ^I32 at slot]
+    (if (== (im-flipped side flip) 1)
+      (set at (im-reverse slot up)))
+    (if (== mode (im-fold))
+      (do (let [^I32 leaves (im-leaves n)
+                ^:mut ^I32 page -1]
+            (if (== side 0)
+              (do (if (== at 0)
+                    (set page (- (- leaves 1) (* 2 sheet))))
+                  (if (== at 1)
+                    (set page (* 2 sheet))))
+              (do (if (== at 0)
+                    (set page (+ (* 2 sheet) 1)))
+                  (if (== at 1)
+                    (set page (- (- leaves 2) (* 2 sheet))))))
+            (if (>= page n)
+              (return -1))
+            (return page))))
+    (let [^I32 place (+ (* sheet (im-slots up)) at)]
+      (if (>= place n)
+        (return -1))
+      (return place))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells tape ^:mut ^Cells bytes]
+  (comment "Through the identity gate: the grid for every count to twenty,")
+  (comment "the sheet and the boxes for both modes with each of the four")
+  (comment "mark values, the marks themselves, and the folio's order over a")
+  (comment "stack of thirteen.")
+  (let [^:mut ^I32 acc 6229]
+    (let [^:mut ^I32 up 1]
+      (while (<= up 20)
+        (do (set acc (+ (* acc 31) (im-cols up)))
+            (set acc (+ (* acc 31) (im-rows up)))
+            (set acc (+ (* acc 31) (im-slots up)))
+            (set up (+ up 1)))))
+    (let [^:mut ^I32 mode 0]
+      (while (<= mode 1)
+        (do (let [^:mut ^I32 marks 0]
+              (while (<= marks 3)
+                (do (let [^I32 many 6
+                          ^I32 pw 38400
+                          ^I32 ph 54272]
+                      (set acc (+ (* acc 31)
+                                  (im-sheet-width mode many pw -1 marks)))
+                      (set acc (+ (* acc 31)
+                                  (im-sheet-height mode many ph -1 marks)))
+                      (set acc (+ (* acc 31) (im-band marks)))
+                      (set acc (+ (* acc 31) (im-blocks mode many)))
+                      (set acc (+ (* acc 31)
+                                  (+ (im-mark-count mode many marks) 1)))
+                      (set acc (+ (* acc 31)
+                                  (im-marks tape mode many pw ph -1 marks)))
+                      (let [^I32 total (cells-len tape)
+                            ^:mut ^I32 i 0]
+                        (while (< i total)
+                          (do (set acc (+ (* acc 33) (cells-at tape i)))
+                              (set i (+ i 1)))))
+                      (cells-drop tape 0)
+                      (set acc (+ (* acc 31)
+                                  (im-media-box tape mode many pw ph -1
+                                                marks)))
+                      (set acc (+ (* acc 31)
+                                  (im-bleed-box tape mode many pw ph -1
+                                                marks)))
+                      (set acc (+ (* acc 31)
+                                  (im-trim-box tape mode 1 pw ph -1 marks)))
+                      (let [^I32 four (cells-len tape)
+                            ^:mut ^I32 q 0]
+                        (while (< q four)
+                          (do (set acc (+ (* acc 33)
+                                          (im-pt256 (cells-at tape q))))
+                              (set q (+ q 1)))))
+                      (let [^I32 edges (cells-len tape)
+                            ^:mut ^I32 e 0]
+                        (while (< e edges)
+                          (do (let [^I32 at (im-pt256 (cells-at tape e))]
+                                (cells-drop bytes 0)
+                                (set acc (+ (* acc 31)
+                                            (im-number bytes (+ at 1)))))
+                              (let [^I32 span (cells-len bytes)
+                                    ^:mut ^I32 j 0]
+                                (while (< j span)
+                                  (do (set acc (+ (* acc 33)
+                                                  (cells-at bytes j)))
+                                      (set j (+ j 1)))))
+                              (set e (+ e 1))))))
+                    (set marks (+ marks 1)))))
+            (set mode (+ mode 1)))))
+    (let [^:mut ^I32 flip 0]
+      (while (<= flip 1)
+        (do (let [^:mut ^I32 sheet 0]
+              (while (< sheet 4)
+                (do (let [^:mut ^I32 side 0]
+                      (while (< side 2)
+                        (do (let [^:mut ^I32 slot 0]
+                              (while (< slot 2)
+                                (do (set acc
+                                         (+ (* acc 31)
+                                            (+ (im-order (im-fold) 2 13 sheet
+                                                         side slot flip)
+                                               2)))
+                                    (set slot (+ slot 1)))))
+                            (set side (+ side 1)))))
+                    (set sheet (+ sheet 1)))))
+            (set flip (+ flip 1)))))
+    (return acc)))

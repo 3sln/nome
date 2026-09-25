@@ -148,6 +148,9 @@
   leader {:doc "How many copies of a leader are visible -- css-content-3 2.5"
           :task (apply shell "kin/scripts/leader" (concat *command-line-args* ["" ""]))}
 
+  impose {:doc "Page boxes imposed onto sheets -- css-page-3 7, ISO 32000-1 14.11"
+          :task (apply shell "kin/scripts/impose" (concat *command-line-args* ["" ""]))}
+
   xref {:doc "Where a cross-reference points -- css-content-3 2.6"
         :task (apply shell "kin/scripts/xref" (concat *command-line-args* ["" ""]))}
 
