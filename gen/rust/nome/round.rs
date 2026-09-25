@@ -6,6 +6,7 @@ use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
+use crate::nome::impose::*;
 
 pub fn rd_blocks(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, rootfrag: i32, brk: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     // The flow, and the fragment row each block came from. TWO ARENAS
@@ -241,6 +242,49 @@ pub fn rd_last_page(state: &mut crate::port::Cells) -> i32 {
         i += 1;
     }
     return best;
+}
+pub fn rd_sheets(fill: &mut crate::port::Cells, mode: i32, up: i32) -> i32 {
+    // How many sheets this round's pages need, under an imposition.
+    // Nought pages is nought sheets, which `im-sheets` already says.
+    return im_sheets(mode, up, rd_pages_used(fill));
+}
+pub fn rd_sheet_sides(fill: &mut crate::port::Cells, mode: i32, up: i32) -> i32 {
+    // And how many SIDES those sheets have between them, which is what
+    // a writer emits: a cut sheet is printed on one side and a folded
+    // one on two, so the two answers differ by a factor the caller
+    // cannot guess from the sheet count alone.
+    return rd_sheets(fill, mode, up) * im_sides(mode);
+}
+pub fn rd_page_on(fill: &mut crate::port::Cells, mode: i32, up: i32, page: i32, flip: i32) -> i32 {
+    // Which sheet a page lands on, or -1 for a page this round did not
+    // produce. The imposition answers which PAGE is in a slot;
+    // this asks the question the other way round, which is what a
+    // caller with a page in hand has.
+    if page < 0 {
+        return -1;
+    }
+    if page >= rd_pages_used(fill) {
+        return -1;
+    }
+    let total: i32 = rd_sheets(fill, mode, up);
+    let slots: i32 = im_slots(up);
+    let sides: i32 = im_sides(mode);
+    let mut sheet: i32 = 0;
+    while sheet < total {
+        let mut side: i32 = 0;
+        while side < sides {
+            let mut slot: i32 = 0;
+            while slot < slots {
+                if im_order(mode, up, rd_pages_used(fill), sheet, side, slot, flip) == page {
+                    return sheet;
+                }
+                slot += 1;
+            }
+            side += 1;
+        }
+        sheet += 1;
+    }
+    return -1;
 }
 pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, mut f: &mut crate::port::Cells, mut g: &mut crate::port::Cells, mut h: &mut crate::port::Cells, mut i: &mut crate::port::Cells, mut j: &mut crate::port::Cells, mut k: &mut crate::port::Cells, mut l: &mut crate::port::Cells, mut m: &mut crate::port::Cells, mut n: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a document of three blocks, paginated

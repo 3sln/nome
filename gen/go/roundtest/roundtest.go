@@ -10,6 +10,7 @@ import (
 	"nome/display"
 	"nome/dom"
 	"nome/fragmentainer"
+	"nome/impose"
 	"nome/lu"
 	"nome/port"
 	"nome/round"
@@ -356,6 +357,56 @@ func TestTheRoundSaysWhenItCannotLayADocumentOut(t *testing.T) {
 	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, withtext, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertThat(t, round.RdInlines(boxes) > 0, "a text node is an inline box and the round counts it")
 	port.AssertEq(t, round.RdDefined(boxes), 0, "so the round says its answer does not mean what it says")
+}
+
+func TestThePagesBecomeSheets(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var blocks *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var fill *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	// Six blocks of 50px on 100px pages: three pages.
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 6, 3200)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, round.RdPagesUsed(fill), 3, "six 50px blocks are three pages")
+	// ONE PAGE A SHEET when nothing is imposed, and one side
+	// each.
+	port.AssertEq(t, round.RdSheets(fill, impose.ImCut(), 1), 3, "three sheets, cut")
+	port.AssertEq(t, round.RdSheetSides(fill, impose.ImCut(), 1), 3, "and three sides")
+	// A FOLIO IS FOUR PAGES A SHEET, so three pages are one sheet
+	// with two sides -- and the fourth slot is blank, which is
+	// `im-order`'s answer and not this module's.
+	port.AssertEq(t, round.RdSheets(fill, impose.ImFold(), 2), 1, "three pages fold onto one")
+	port.AssertEq(t, round.RdSheetSides(fill, impose.ImFold(), 2), 2, "printed on two sides")
+	// AND EVERY PAGE IS ON EXACTLY ONE SHEET.
+	var p int32 = 0
+	for p < 3 {
+		port.AssertThatAt(t, round.RdPageOn(fill, impose.ImFold(), 2, p, impose.ImFlipLong()) >= 0, "every page is on a sheet", p, 0, 0)
+		port.AssertThatAt(t, round.RdPageOn(fill, impose.ImFold(), 2, p, impose.ImFlipLong()) < round.RdSheets(fill, impose.ImFold(), 2), "and on a sheet that exists", p, 0, 0)
+		p += 1
+	}
+	port.AssertEq(t, round.RdPageOn(fill, impose.ImFold(), 2, 9, impose.ImFlipLong()), -1, "a page the round did not produce is on no sheet")
+	port.AssertEq(t, round.RdPageOn(fill, impose.ImCut(), 1, 0, impose.ImFlipLong()), 0, "the first page of a cut run is the first sheet")
+	port.AssertEq(t, round.RdPageOn(fill, impose.ImCut(), 1, 2, impose.ImFlipLong()), 2, "and the third the third")
 }
 
 func TestEveryBoxLandsOnAPageThatExists(t *testing.T) {

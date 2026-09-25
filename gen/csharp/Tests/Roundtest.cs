@@ -343,6 +343,56 @@ public static class Roundtest {
         nome.Port.AssertEq(Round.RdDefined(boxes), 0, "so the round says its answer does not mean what it says");
     }
     [Xunit.Fact]
+    public static void TestThePagesBecomeSheets() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells blocks = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells fill = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        // Six blocks of 50px on 100px pages: three pages.
+        int root = BuildDoc(nodes, disp, facts, model, brk, 6, 3200);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        Round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 6400, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Round.RdPagesUsed(fill), 3, "six 50px blocks are three pages");
+        // ONE PAGE A SHEET when nothing is imposed, and one side
+        // each.
+        nome.Port.AssertEq(Round.RdSheets(fill, Impose.ImCut(), 1), 3, "three sheets, cut");
+        nome.Port.AssertEq(Round.RdSheetSides(fill, Impose.ImCut(), 1), 3, "and three sides");
+        // A FOLIO IS FOUR PAGES A SHEET, so three pages are one sheet
+        // with two sides -- and the fourth slot is blank, which is
+        // `im-order`'s answer and not this module's.
+        nome.Port.AssertEq(Round.RdSheets(fill, Impose.ImFold(), 2), 1, "three pages fold onto one");
+        nome.Port.AssertEq(Round.RdSheetSides(fill, Impose.ImFold(), 2), 2, "printed on two sides");
+        // AND EVERY PAGE IS ON EXACTLY ONE SHEET.
+        int p = 0;
+        while (p < 3) {
+            nome.Port.AssertThatAt(Round.RdPageOn(fill, Impose.ImFold(), 2, p, Impose.ImFlipLong()) >= 0, "every page is on a sheet", p, 0, 0);
+            nome.Port.AssertThatAt(Round.RdPageOn(fill, Impose.ImFold(), 2, p, Impose.ImFlipLong()) < Round.RdSheets(fill, Impose.ImFold(), 2), "and on a sheet that exists", p, 0, 0);
+            p += 1;
+        }
+        nome.Port.AssertEq(Round.RdPageOn(fill, Impose.ImFold(), 2, 9, Impose.ImFlipLong()), -1, "a page the round did not produce is on no sheet");
+        nome.Port.AssertEq(Round.RdPageOn(fill, Impose.ImCut(), 1, 0, Impose.ImFlipLong()), 0, "the first page of a cut run is the first sheet");
+        nome.Port.AssertEq(Round.RdPageOn(fill, Impose.ImCut(), 1, 2, Impose.ImFlipLong()), 2, "and the third the third");
+    }
+    [Xunit.Fact]
     public static void TestEveryBoxLandsOnAPageThatExists() {
         nome.Port.Cells nodes = nome.Port.NewCells();
         nome.Port.Cells disp = nome.Port.NewCells();

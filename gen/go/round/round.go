@@ -9,6 +9,7 @@ import (
 	"nome/display"
 	"nome/fragment"
 	"nome/fragmentainer"
+	"nome/impose"
 	"nome/port"
 )
 
@@ -256,6 +257,52 @@ func RdLastPage(state *port.Cells) int32 {
 		i += 1
 	}
 	return best
+}
+
+func RdSheets(fill *port.Cells, mode int32, up int32) int32 {
+	// How many sheets this round's pages need, under an imposition.
+	// Nought pages is nought sheets, which `im-sheets` already says.
+	return impose.ImSheets(mode, up, RdPagesUsed(fill))
+}
+
+func RdSheetSides(fill *port.Cells, mode int32, up int32) int32 {
+	// And how many SIDES those sheets have between them, which is what
+	// a writer emits: a cut sheet is printed on one side and a folded
+	// one on two, so the two answers differ by a factor the caller
+	// cannot guess from the sheet count alone.
+	return RdSheets(fill, mode, up) * impose.ImSides(mode)
+}
+
+func RdPageOn(fill *port.Cells, mode int32, up int32, page int32, flip int32) int32 {
+	// Which sheet a page lands on, or -1 for a page this round did not
+	// produce. The imposition answers which PAGE is in a slot;
+	// this asks the question the other way round, which is what a
+	// caller with a page in hand has.
+	if page < 0 {
+		return -1
+	}
+	if page >= RdPagesUsed(fill) {
+		return -1
+	}
+	var total int32 = RdSheets(fill, mode, up)
+	var slots int32 = impose.ImSlots(up)
+	var sides int32 = impose.ImSides(mode)
+	var sheet int32 = 0
+	for sheet < total {
+		var side int32 = 0
+		for side < sides {
+			var slot int32 = 0
+			for slot < slots {
+				if impose.ImOrder(mode, up, RdPagesUsed(fill), sheet, side, slot, flip) == page {
+					return sheet
+				}
+				slot += 1
+			}
+			side += 1
+		}
+		sheet += 1
+	}
+	return -1
 }
 
 func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, f *port.Cells, g *port.Cells, h *port.Cells, i *port.Cells, j *port.Cells, k *port.Cells, l *port.Cells, m *port.Cells, n *port.Cells) int32 {

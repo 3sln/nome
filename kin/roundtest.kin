@@ -32,7 +32,9 @@
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
             [nome.round :refer [rd-run rd-boxes rd-blocks rd-pages rd-page-of
                                 rd-pages-used rd-last-page rd-defined
-                                rd-inlines]]
+                                rd-inlines rd-sheets rd-sheet-sides
+                                rd-page-on]]
+            [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
             [kin.lang :refer [defn return let set while if do comment
@@ -362,6 +364,57 @@
                      "a text node is an inline box and the round counts it")
         (assert-eq (rd-defined boxes) 0
                    "so the round says its answer does not mean what it says")))))
+
+;; AND THE FIFTH STAGE: HOW MANY SHEETS THE PAGES NEED. A cut sheet holds one
+;; page per side and a folded folio four per sheet, so the same document is
+;; three sheets or one -- and every page lands on exactly one of them.
+(deftest test-the-pages-become-sheets
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells)]
+    (comment "Six blocks of 50px on 100px pages: three pages.")
+    (let [^I32 root (build-doc nodes disp facts model brk 6 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (rd-run frags links results struts blocks rows fill pages state kidbuf
+                boxes kids facts model flts brk rootbox 12800 6400 6400
+                (wm-horizontal-tb) (wm-ltr))
+        (assert-eq (rd-pages-used fill) 3 "six 50px blocks are three pages")
+        (comment "ONE PAGE A SHEET when nothing is imposed, and one side")
+        (comment "each.")
+        (assert-eq (rd-sheets fill (im-cut) 1) 3 "three sheets, cut")
+        (assert-eq (rd-sheet-sides fill (im-cut) 1) 3 "and three sides")
+        (comment "A FOLIO IS FOUR PAGES A SHEET, so three pages are one sheet")
+        (comment "with two sides -- and the fourth slot is blank, which is")
+        (comment "`im-order`'s answer and not this module's.")
+        (assert-eq (rd-sheets fill (im-fold) 2) 1 "three pages fold onto one")
+        (assert-eq (rd-sheet-sides fill (im-fold) 2) 2 "printed on two sides")
+        (comment "AND EVERY PAGE IS ON EXACTLY ONE SHEET.")
+        (let [^:mut ^I32 p 0]
+          (while (< p 3)
+            (do (assert-that-at (>= (rd-page-on fill (im-fold) 2 p
+                                                (im-flip-long)) 0)
+                                "every page is on a sheet" p 0 0)
+                (assert-that-at (< (rd-page-on fill (im-fold) 2 p
+                                               (im-flip-long))
+                                   (rd-sheets fill (im-fold) 2))
+                                "and on a sheet that exists" p 0 0)
+                (set p (+ p 1)))))
+        (assert-eq (rd-page-on fill (im-fold) 2 9 (im-flip-long)) -1
+                   "a page the round did not produce is on no sheet")
+        (assert-eq (rd-page-on fill (im-cut) 1 0 (im-flip-long)) 0
+                   "the first page of a cut run is the first sheet")
+        (assert-eq (rd-page-on fill (im-cut) 1 2 (im-flip-long)) 2
+                   "and the third the third")))))
 
 ;; EVERY BOX IS ON A PAGE AND EVERY PAGE IS ONE OF THE ONES THAT EXIST, over a
 ;; sweep of documents and page heights. The property a state vector has to have

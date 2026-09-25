@@ -240,6 +240,49 @@ public static class Round {
         }
         return best;
     }
+    public static int RdSheets(nome.Port.Cells fill, int mode, int up) {
+        // How many sheets this round's pages need, under an imposition.
+        // Nought pages is nought sheets, which `im-sheets` already says.
+        return Impose.ImSheets(mode, up, RdPagesUsed(fill));
+    }
+    public static int RdSheetSides(nome.Port.Cells fill, int mode, int up) {
+        // And how many SIDES those sheets have between them, which is what
+        // a writer emits: a cut sheet is printed on one side and a folded
+        // one on two, so the two answers differ by a factor the caller
+        // cannot guess from the sheet count alone.
+        return RdSheets(fill, mode, up) * Impose.ImSides(mode);
+    }
+    public static int RdPageOn(nome.Port.Cells fill, int mode, int up, int page, int flip) {
+        // Which sheet a page lands on, or -1 for a page this round did not
+        // produce. The imposition answers which PAGE is in a slot;
+        // this asks the question the other way round, which is what a
+        // caller with a page in hand has.
+        if (page < 0) {
+            return -1;
+        }
+        if (page >= RdPagesUsed(fill)) {
+            return -1;
+        }
+        int total = RdSheets(fill, mode, up);
+        int slots = Impose.ImSlots(up);
+        int sides = Impose.ImSides(mode);
+        int sheet = 0;
+        while (sheet < total) {
+            int side = 0;
+            while (side < sides) {
+                int slot = 0;
+                while (slot < slots) {
+                    if (Impose.ImOrder(mode, up, RdPagesUsed(fill), sheet, side, slot, flip) == page) {
+                        return sheet;
+                    }
+                    slot += 1;
+                }
+                side += 1;
+            }
+            sheet += 1;
+        }
+        return -1;
+    }
     public static int Probe(nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells f, nome.Port.Cells g, nome.Port.Cells h, nome.Port.Cells i, nome.Port.Cells j, nome.Port.Cells k, nome.Port.Cells l, nome.Port.Cells m, nome.Port.Cells n) {
         // Through the identity gate: a document of three blocks, paginated
         // at every room from one block to all three. The document is built

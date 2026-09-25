@@ -7,6 +7,7 @@ use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::fragmentainer::*;
+use crate::nome::impose::*;
 use crate::nome::lu::*;
 use crate::nome::round::*;
 use crate::nome::tags::*;
@@ -348,6 +349,56 @@ fn test_the_round_says_when_it_cannot_lay_a_document_out() {
     rd_run(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, withtext, 12800, 6400, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_that(rd_inlines(boxes) > 0, "a text node is an inline box and the round counts it");
     crate::port::assert_eq(rd_defined(boxes), 0, "so the round says its answer does not mean what it says");
+}
+#[test]
+fn test_the_pages_become_sheets() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let blocks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fill: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // Six blocks of 50px on 100px pages: three pages.
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 6, 3200);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    rd_run(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, boxes, kids, facts, model, flts, brk, rootbox, 12800, 6400, 6400, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(rd_pages_used(fill), 3, "six 50px blocks are three pages");
+    // ONE PAGE A SHEET when nothing is imposed, and one side
+    // each.
+    crate::port::assert_eq(rd_sheets(fill, im_cut(), 1), 3, "three sheets, cut");
+    crate::port::assert_eq(rd_sheet_sides(fill, im_cut(), 1), 3, "and three sides");
+    // A FOLIO IS FOUR PAGES A SHEET, so three pages are one sheet
+    // with two sides -- and the fourth slot is blank, which is
+    // `im-order`'s answer and not this module's.
+    crate::port::assert_eq(rd_sheets(fill, im_fold(), 2), 1, "three pages fold onto one");
+    crate::port::assert_eq(rd_sheet_sides(fill, im_fold(), 2), 2, "printed on two sides");
+    // AND EVERY PAGE IS ON EXACTLY ONE SHEET.
+    let mut p: i32 = 0;
+    while p < 3 {
+        crate::port::assert_that_at(rd_page_on(fill, im_fold(), 2, p, im_flip_long()) >= 0, "every page is on a sheet", p, 0, 0);
+        crate::port::assert_that_at(rd_page_on(fill, im_fold(), 2, p, im_flip_long()) < rd_sheets(fill, im_fold(), 2), "and on a sheet that exists", p, 0, 0);
+        p += 1;
+    }
+    crate::port::assert_eq(rd_page_on(fill, im_fold(), 2, 9, im_flip_long()), -1, "a page the round did not produce is on no sheet");
+    crate::port::assert_eq(rd_page_on(fill, im_cut(), 1, 0, im_flip_long()), 0, "the first page of a cut run is the first sheet");
+    crate::port::assert_eq(rd_page_on(fill, im_cut(), 1, 2, im_flip_long()), 2, "and the third the third");
 }
 #[test]
 fn test_every_box_lands_on_a_page_that_exists() {

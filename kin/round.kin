@@ -44,6 +44,7 @@
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
                                         fg-block-count fg-block-height
                                         fg-start fg-blocks]]
+            [nome.impose :refer [im-sheets im-sides im-slots im-order]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -317,6 +318,60 @@
             (set best (cells-at state i)))
           (set i (+ i 1))))
     (return best)))
+
+;; --------------------------------------------------------- and the sheets
+;;
+;; SPEC §2.2.1's FIFTH STAGE, and the last of the five this module was missing.
+;; It is three calls into `nome.impose` and no arithmetic of its own, which is
+;; the point: a round ends with pages, and how many SHEETS those pages need is
+;; the imposition's answer -- one page per sheet side when nothing is imposed,
+;; and a quarter of them when a folio is.
+;;
+;; IT IS HERE RATHER THAN AT THE CALLER because the round is what knows how many
+;; pages there were, and a caller that had to ask `rd-pages-used` and then call
+;; `im-sheets` itself would be a caller that could pass the wrong number. The
+;; geometry -- the sheet's size, the marks, the boxes -- stays `nome.impose`'s,
+;; because none of it depends on the document.
+
+(defn ^:pub ^I32 rd-sheets [^Cells fill ^I32 mode ^I32 up]
+  (comment "How many sheets this round's pages need, under an imposition.")
+  (comment "Nought pages is nought sheets, which `im-sheets` already says.")
+  (return (im-sheets mode up (rd-pages-used fill))))
+
+(defn ^:pub ^I32 rd-sheet-sides [^Cells fill ^I32 mode ^I32 up]
+  (comment "And how many SIDES those sheets have between them, which is what")
+  (comment "a writer emits: a cut sheet is printed on one side and a folded")
+  (comment "one on two, so the two answers differ by a factor the caller")
+  (comment "cannot guess from the sheet count alone.")
+  (return (* (rd-sheets fill mode up) (im-sides mode))))
+
+(defn ^:pub ^I32 rd-page-on [^Cells fill ^I32 mode ^I32 up ^I32 page
+                             ^I32 flip]
+  (comment "Which sheet a page lands on, or -1 for a page this round did not")
+  (comment "produce. The imposition answers which PAGE is in a slot;")
+  (comment "this asks the question the other way round, which is what a")
+  (comment "caller with a page in hand has.")
+  (if (< page 0)
+    (return -1))
+  (if (>= page (rd-pages-used fill))
+    (return -1))
+  (let [^I32 total (rd-sheets fill mode up)
+        ^I32 slots (im-slots up)
+        ^I32 sides (im-sides mode)
+        ^:mut ^I32 sheet 0]
+    (while (< sheet total)
+      (do (let [^:mut ^I32 side 0]
+            (while (< side sides)
+              (do (let [^:mut ^I32 slot 0]
+                    (while (< slot slots)
+                      (do (if (== (im-order mode up (rd-pages-used fill)
+                                            sheet side slot flip)
+                                  page)
+                            (return sheet))
+                          (set slot (+ slot 1)))))
+                  (set side (+ side 1)))))
+          (set sheet (+ sheet 1))))
+    (return -1)))
 
 ;; --------------------------------------------------------------- the probe
 
