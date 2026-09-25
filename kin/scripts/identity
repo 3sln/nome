@@ -76,15 +76,49 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	nomeapi "nome/nome"
 	"nome/resources"
 )
 
+// flat makes a run of text printable on one line, the same way in three
+// languages: a gate that compared `%q` against `{:?}` against whatever Java
+// spells would be comparing three quoting rules.
+func flat(s string) string {
+	s = strings.ReplaceAll(s, "\n", "|")
+	return strings.ReplaceAll(s, "\r", "~")
+}
+
 func main() {
 	src, err := os.ReadFile(os.Args[1])
 	if err != nil {
 		panic(err)
+	}
+	// THE TREE ALONE, WHICH IS WHAT GO AND JAVA BOTH ANSWER TODAY.
+	// P7.1's first slice gave Java the tree accessors and nothing else, so
+	// the bundle comparison below is Go against Rust and this is Go against
+	// JAVA -- and it grows as the slices land: `value` joins it with the
+	// cascade, the faces with the resolve phase.
+	//
+	// NOT RUST, and `host/api-differences.txt` is why: `child_text` is
+	// private there and `shadow_text` is absent altogether, both listed with
+	// a cause. A mode that compared three arms would have to drop the two
+	// accessors this slice exists to check.
+	if len(os.Args) > 2 && os.Args[2] == "tree" {
+		cfg := nomeapi.NewConfig()
+		eng := nomeapi.New(cfg)
+		d := eng.Expand(string(src))
+		fmt.Printf("root %d\n", d.Root)
+		fmt.Printf("documentElement %d\n", d.DocumentElement())
+		fmt.Printf("quirks %v\n", d.Quirks())
+		fmt.Printf("registryComment %s\n", flat(d.RegistryComment()))
+		for _, el := range d.Elements() {
+			fmt.Printf("el %d %s id=%s class=%s text=%s shadow=%s\n", el,
+				d.TagName(el), d.Attr(el, "id"), d.Attr(el, "class"),
+				flat(d.ChildText(el)), flat(d.ShadowText(el)))
+		}
+		return
 	}
 	// AND THE RESOLVE PHASE, because it is written twice -- once in each
 	// host layer -- and the bundle alone would not compare it. The resolver
@@ -230,6 +264,90 @@ RS
 # because the gate itself must stay a pass/fail.
 if [ -n "$NOME_KEEP_BUNDLES" ]; then
   cp "$work/go.bundle" "$work/rust.bundle" "$NOME_KEEP_BUNDLES/" 2>/dev/null || true
+fi
+
+# --- and the tree, Go against Java
+#
+# P7.1's first slice: the Java host layer answers SPEC §8.1's first group and
+# nothing else yet, so this is a SECOND comparison unit rather than a third arm
+# on the first. `host/java-deferred.txt` lists what is still missing and
+# `bb embedders` keeps that list honest; when the cascade lands, `value` joins
+# the line below.
+JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+if [ -x "$JDK/bin/javac" ]; then
+  mkdir -p "$work/java/nome"
+  cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
+  cat > "$work/java/Main.java" <<'JV'
+public class Main {
+    // The same flattening the Go arm does, for the same reason: a gate that
+    // compared two quoting rules would be comparing two quoting rules.
+    static String flat(String s) {
+        return s.replace("\n", "|").replace("\r", "~");
+    }
+
+    public static void main(String[] args) throws Exception {
+        String src = new String(
+            java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[0])),
+            java.nio.charset.StandardCharsets.UTF_8);
+        nome.Engine eng = new nome.Engine(nome.Engine.newConfig());
+        nome.Document d = eng.expand(src);
+        StringBuilder out = new StringBuilder();
+        out.append("root ").append(d.root).append("\n");
+        out.append("documentElement ").append(d.documentElement()).append("\n");
+        out.append("quirks ").append(d.quirks()).append("\n");
+        out.append("registryComment ").append(flat(d.registryComment()))
+           .append("\n");
+        for (int el : d.elements()) {
+            out.append("el ").append(el).append(" ").append(d.tagName(el))
+               .append(" id=").append(d.attr(el, "id"))
+               .append(" class=").append(d.attr(el, "class"))
+               .append(" text=").append(flat(d.childText(el)))
+               .append(" shadow=").append(flat(d.shadowText(el)))
+               .append("\n");
+        }
+        System.out.print(out);
+    }
+}
+JV
+  (cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java Main.java \
+     2> "$work/javac.log" \
+     || { echo "  FAIL java refused the host layer:"
+          sed 's/^/    /' "$work/javac.log" | head -25; exit 1; })
+  # A SECOND DOCUMENT FOR THE TREE, because the one above has a doctype and
+  # the interesting half of `quirks` is the document that has none -- the
+  # parser writes that into its state arena while parsing, and a host that
+  # dropped the arena would answer `false` for both. It also has the entities,
+  # the nesting and the attribute spellings that `child_text` and `attr` are
+  # for.
+  cat > "$work/doc2.html" <<'HTML'
+<html><body>
+<div ID=A class='x  y' data-n="1 &amp; 2">one <b>two <i>three</i></b> four&nbsp;five</div>
+<p>a<!-- comment -->b<br>c</p>
+<ul><li>x<li>y</ul>
+<div id=b title>bare attribute</div>
+<div idx=9 id=c>an attribute whose name is another one with more on the end,
+declared first -- which is what tells a lookup from a prefix match</div>
+<div id=d><template shadowrootmode=open>in the shadow<slot></slot></template>in
+the light</div>
+</body></html>
+HTML
+  for doc in doc.html doc2.html; do
+    (cd "$work/go" && go run . "$work/$doc" tree > "$work/go.$doc.tree")
+    (cd "$work/java" && "$JDK/bin/java" Main "$work/$doc" \
+       > "$work/java.$doc.tree")
+    cat "$work/go.$doc.tree" >> "$work/go.tree"
+    cat "$work/java.$doc.tree" >> "$work/java.tree"
+  done
+  if cmp -s "$work/go.tree" "$work/java.tree"; then
+    echo "  ok   go and java agree on the tree -- $(wc -l < "$work/go.tree" | tr -d ' ') lines"
+  else
+    echo "  FAIL go and java answer different trees"
+    diff "$work/go.tree" "$work/java.tree" | head -12 | sed 's/^/    /'
+    exit 1
+  fi
+else
+  echo "  SKIP java -- no JDK"
 fi
 
 # --- compare

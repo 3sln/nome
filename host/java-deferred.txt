@@ -1,0 +1,66 @@
+# WHAT THE JAVA EMBEDDER API DOES NOT HAVE YET, AND WHICH SLICE BRINGS IT.
+#
+# P7.1 is a whole host layer -- `host/go/nome` is 3,887 lines -- so it arrives
+# in slices, and this file is the list that keeps that honest. `bb embedders`
+# compares Java's public surface against Go's and fails on any name in Go that
+# is neither in Java nor listed here, on any listed name that HAS arrived, and
+# on any name Java has that Go does not.
+#
+# ON P2.6e's TERMS, and `host/api-differences.txt`'s: a list becomes shorter
+# and never longer without a sentence. An entry here is a deferral with a
+# stated cause and a slice, not a licence.
+#
+# AND NOTHING HERE IS STUBBED. SPEC §8.1 says `a name nothing declared answers
+# the empty string`, so a `value` that always answered `""` would be
+# indistinguishable from a working one on a document with no stylesheets -- it
+# would claim the cascade had run. Absent is the honest state, and this file is
+# where the absence is written down.
+
+# --- slice 2: the stylesheet walk and the cascade ---------------------------
+#
+# The host's, not kin's: a document's sheets are found by walking it for
+# `<style>`, which is a loop over per-sheet arenas kin cannot hold a collection
+# of (D208). Everything in this group waits on that walk.
+value             the cascade's answer for (element, property), as text
+has_var           whether a value holds a `var()` -- substitute.go's
+add_sheet         an edit rather than a stage: one sheet into a finished document
+sheet             the per-sheet handle the walk produces
+user_agent_sheet  the UA sheet, which the walk prepends
+quirks_sheet      HTML's quirks-mode sheet
+hints_sheet       HTML's presentational hints as a sheet
+encoding_sheet    the encoding-dependent sheet
+resolver_for      the `var()` resolver closure a harness hands to the cascade
+
+# --- slice 3: the resolve phase --------------------------------------------
+#
+# SPEC §2.1's stage between expansion and layout. It needs the `Resources`
+# port's Java half to be reachable from an API -- `Resources.java` exists and
+# `bb resources` compiles it -- and the sheet walk above, since a `<link
+# rel=stylesheet>` becomes a sheet.
+resolve      the phase itself, answering how many sheets it loaded
+resolver     registering a scheme resolver on the config
+image_of     what the resolve phase reached for an `<img>`
+image_in     the same for an image a VALUE names
+image_bytes  an image's encoded bytes
+same_image   SPEC §5.3 rule 7, asked directly
+face_count   how many `@font-face` faces resolved
+face_at      a face's family, units per em and kind
+face_bytes   a face's bytes
+
+# --- slice 4: the bundle ----------------------------------------------------
+#
+# SPEC §9.1's serialized `Document`, which is what `bb identity` compares --
+# so Java joins that gate when these two arrive and not before.
+marshal    the document as a bundle
+unmarshal  a bundle back into a document
+
+# --- slice 5: stage 0, the expansion loop -----------------------------------
+#
+# D190: an expander's answer is HTML and `nome.lang` has no way to build a
+# `Blob` from an arena, so the host steps the driver and kin owns the order.
+# The registry is the host's for the same reason. `Engine.expand` parses today
+# and an engine with no registry has nothing to expand, which is why the name
+# is honest rather than a promise.
+expander        the type an embedder registers against a tag name
+provider        an expansion provider on the config
+registry_count  how many tags the registry holds

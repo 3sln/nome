@@ -113,31 +113,53 @@ else
   echo "  SKIP rustc not on PATH"
 fi
 
-# ---- Java and C# ------------------------------------------------------------
+# ---- Java --------------------------------------------------------------------
 #
-# THEIR HOST TREES HOLD PORTS AND NOT AN EMBEDDER API, and the ports are
-# already compiled elsewhere -- `Port.java` and `Port.cs` by `bb check`,
-# `Resources.java` and `Resources.cs` by `bb resources` and `bb limits`. So
-# there is nothing here to build and nothing to skip quietly.
+# P7.1's FIRST SLICE ARRIVED, so this gate builds it. The absence check below
+# is what made that a handshake rather than a surprise: it failed the moment a
+# file that was not a port appeared in `host/java`, which is exactly when a
+# gate has to grow.
+JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+if [ -x "$JDK/bin/javac" ]; then
+  mkdir -p "$work/java/nome"
+  cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
+  if (cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java \
+        2> "$work/java.err"); then
+    echo "  ok   the Java embedder API compiles"
+  else
+    echo "  FAIL the Java embedder API does not compile:"
+    sed 's/^/    /' < "$work/java.err" | head -12
+    bad=1
+  fi
+else
+  echo "  SKIP java -- no JDK"
+fi
+
+# ---- C# ----------------------------------------------------------------------
+#
+# ITS HOST TREE HOLDS PORTS AND NOT AN EMBEDDER API, and the ports are already
+# compiled elsewhere -- `Port.cs` by `bb check`, `Resources.cs` by
+# `bb resources` and `bb limits`. So there is nothing here to build and nothing
+# to skip quietly.
 #
 # WHAT IS CHECKED IS THE ABSENCE. When an `Engine` or a `Document` arrives in
-# either tree this gate must grow to build it, and the way to make sure that
+# that tree this gate must grow to build it, and the way to make sure that
 # happens is to fail the moment one appears rather than to keep answering ok
-# about two trees out of four.
+# about three trees out of four.
 api=""
-for f in $(find host/java host/csharp -type f \( -name '*.java' -o -name '*.cs' \) \
-             2> /dev/null | sort); do
+for f in $(find host/csharp -type f -name '*.cs' 2> /dev/null | sort); do
   case "$(basename "$f")" in
-    Port.java|Port.cs|Resources.java|Resources.cs) ;;
+    Port.cs|Resources.cs) ;;
     *) api="$api $f" ;;
   esac
 done
 if [ -n "$api" ]; then
-  echo "  FAIL an embedder API has arrived and this gate does not build it:"
+  echo "  FAIL a C# embedder API has arrived and this gate does not build it:"
   for f in $api; do echo "    $f"; done
   bad=1
 else
-  echo "  ok   java and csharp carry ports only, which other gates compile"
+  echo "  ok   csharp carries ports only, which other gates compile"
 fi
 
 # ---- and the two APIs are the SAME SHAPE ------------------------------------
@@ -190,6 +212,24 @@ for line in open('host/rust/src/nome.rs'):
     if m and (cur is None or cur in TYPES):
         rs.add(m.group(1))
 
+# AND JAVA'S SURFACE, which is P7.1 arriving in slices. Its public methods on
+# the same types, plus the two idioms: a public constructor IS Go's
+# package-level `New`, and a static factory is `NewConfig`.
+jv, cur = set(), None
+for line in open('host/java/nome/Document.java').read().split('\n') + \
+            open('host/java/nome/Engine.java').read().split('\n'):
+    mi = re.match(r'^\s*public (?:static )?final class (\w+)', line)
+    if mi:
+        cur = mi.group(1)
+    m = re.match(r'^\s*public (?:static )?(?:final )?[\w.<>\[\]]+ (\w+)\(',
+                 line)
+    if m and (cur is None or cur in TYPES):
+        jv.add(snake(m.group(1)))
+    mc = re.match(r'^\s*public (\w+)\(', line)
+    if mc and mc.group(1) in TYPES:
+        jv.add('new')
+jv.discard('new_engine')
+
 known = {}
 for line in open('host/api-differences.txt'):
     line = line.rstrip()
@@ -198,7 +238,25 @@ for line in open('host/api-differences.txt'):
     name, _, why = line.partition(' ')
     known[name] = why.strip()
 
+later = {}
+for line in open('host/java-deferred.txt'):
+    line = line.rstrip()
+    if not line or line.lstrip().startswith('#') or line[0].isspace():
+        continue
+    name, _, why = line.partition(' ')
+    later[name] = why.strip()
+
 bad = []
+for n in sorted(go - jv):
+    if n not in later:
+        bad.append('  in Go and not in Java, and not listed: ' + n)
+for n in sorted(jv - go):
+    bad.append('  in Java and not in Go: ' + n)
+for n in sorted(later):
+    if n in jv:
+        bad.append('  listed as not in Java yet and is there now: ' + n)
+    if n not in go:
+        bad.append('  listed as not in Java yet and is not in Go either: ' + n)
 for n in sorted(go - rs):
     if n not in known:
         bad.append('  in Go and not in Rust, and not listed: ' + n)
@@ -213,13 +271,14 @@ for n in sorted(known):
 if bad:
     print('\n'.join(bad))
     sys.exit(1)
-print('%d names shared, %d differences, every one listed' %
-      (len(go & rs), len(known)))
+print('%d names shared by Go and Rust, %d differences, every one listed;'
+      ' Java has %d of the %d in Go, and the %d it does not are listed' %
+      (len(go & rs), len(known), len(jv), len(go), len(later)))
 PY
 ); then
-  echo "  ok   the two embedder APIs agree -- $out"
+  echo "  ok   the embedder APIs agree -- $out"
 else
-  echo "  FAIL the two embedder APIs have drifted:"
+  echo "  FAIL the embedder APIs have drifted:"
   printf '%s\n' "$out" | sed 's/^/  /'
   bad=1
 fi
