@@ -30,7 +30,7 @@
                                    fw-width fw-height fw-color-space
                                    fw-bits-per-component fw-device-gray
                                    fw-device-rgb fw-device-cmyk
-                                   fw-dct-decode fw-decode fw-flate-decode
+                                   fw-dct-decode fw-jpx-decode fw-smask-in-data fw-decode fw-flate-decode
                                    fw-decode-parms fw-predictor fw-colors
                                    fw-columns fw-indexed fw-smask
                                    fw-icc-based fw-n]]
@@ -156,6 +156,70 @@
       (pw-stream out body)
       (pw-close out)
       (return n))))
+
+(defn ^:pub ^I32 pi-jpx [^Cells body ^I32 w ^I32 h ^I32 opacity
+                        ^:mut ^Cells out ^:mut ^Cells xref]
+  (comment "§7.4.9's image XObject, whose dictionary is SHORTER THAN EVERY")
+  (comment "OTHER ONE HERE -- and shorter on purpose rather than by")
+  (comment "omission.")
+  (comment "")
+  (comment "NO `ColorSpace`: `ColorSpace shall be optional since JPEG2000")
+  (comment "data contain colour space specifications`, and `if ColorSpace")
+  (comment "is not present in the image dictionary, the colour space")
+  (comment "information in the JPEG2000 data shall be used`. Writing one")
+  (comment "would OVERRIDE the file -- the same sentence says `the colour")
+  (comment "space specifications in the JPEG2000 data shall be ignored` --")
+  (comment "so a writer that named a space would be deciding something the")
+  (comment "picture had already decided, and would have to be right about")
+  (comment "the channel count to do it.")
+  (comment "")
+  (comment "AND NO `BitsPerComponent`, for the same reason one sentence")
+  (comment "earlier: the packagings `contain all the information needed to")
+  (comment "properly interpret the image data, including the colour space,")
+  (comment "bits per component, and image dimensions`.")
+  (comment "")
+  (comment "WHAT IS LEFT IS THE SIZE, WHICH §7.4.9 REQUIRES TO AGREE:")
+  (comment "`Width and Height shall match the corresponding width and")
+  (comment "height values in the JPEG2000 data` -- so they are read out of")
+  (comment "the picture by `nome.jp2` rather than passed in by whoever")
+  (comment "opened the file.")
+  (comment "")
+  (comment "AND `SMaskInData` WHEN THE PICTURE CARRIES AN OPACITY CHANNEL,")
+  (comment "which is the one thing about a JPX image a reader cannot work")
+  (comment "out for itself: §7.4.9 says `if SMaskInData is nonzero, there")
+  (comment "shall be only one opacity channel in the JPEG2000 data and it")
+  (comment "shall apply to all colour channels`, and Annex I's `cdef` box")
+  (comment "is where that is written down.")
+  (let [^I32 n (pw-open out xref)]
+    (pw-dict-open out)
+    (pw-space out)
+    (fw-key out (fw-type))
+    (fw-name out (fw-xobject))
+    (pw-space out)
+    (fw-key out (fw-subtype))
+    (fw-name out (fw-image))
+    (pw-space out)
+    (fw-key out (fw-width))
+    (pw-int out w)
+    (pw-space out)
+    (fw-key out (fw-height))
+    (pw-int out h)
+    (pw-space out)
+    (if (== opacity 1)
+      (do (fw-key out (fw-smask-in-data))
+          (pw-int out 1)
+          (pw-space out)))
+    (fw-key out (fw-filter))
+    (fw-name out (fw-jpx-decode))
+    (pw-space out)
+    (fw-key out (fw-length))
+    (pw-int out (cells-len body))
+    (pw-space out)
+    (pw-dict-close out)
+    (pw-line out)
+    (pw-stream out body)
+    (pw-close out)
+    (return n)))
 
 ;; ---------------------------------------------------- a picture of samples
 ;;
@@ -371,6 +435,12 @@
     (set acc (+ (* acc 31) (+ (pi-jpeg body 17 5 3 0 -1 out xref) 2)))
     (set acc (+ (* acc 31) (+ (pi-jpeg body 1 1 4 1 -1 out xref) 2)))
     (set acc (+ (* acc 31) (+ (pi-jpeg body 8 8 2 0 -1 out xref) 2)))
+    (comment "A JPX image, whose dictionary is the one here with no colour")
+    (comment "space in it at all -- once opaque and once with §7.4.9's")
+    (comment "`SMaskInData`, which is the only key that depends on the")
+    (comment "picture.")
+    (set acc (+ (* acc 31) (+ (pi-jpx body 12 9 0 out xref) 2)))
+    (set acc (+ (* acc 31) (+ (pi-jpx body 12 9 1 out xref) 2)))
     (comment "And a profiled one of each kind, which is the only place")
     (comment "four languages are asked to agree on an ICCBased colour")
     (comment "space -- the branch every other gate reaches on one arm.")

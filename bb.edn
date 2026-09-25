@@ -145,6 +145,9 @@
   cff {:doc "CFF and Type 2 charstrings, against fontTools"
        :task (apply shell "kin/scripts/cff" (concat *command-line-args* ["" ""]))}
 
+  jp2 {:doc "JPEG 2000's packaging, and the JPXDecode dictionary"
+       :task (apply shell "kin/scripts/jp2" (concat *command-line-args* ["" ""]))}
+
   gif {:doc "GIF, against Go's image/gif and ImageMagick"
        :task (apply shell "kin/scripts/gif" (concat *command-line-args* ["" ""]))}
 

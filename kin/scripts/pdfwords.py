@@ -70,6 +70,10 @@ WORDS = [
     ("length1", "Length1"),
     ("filter", "Filter"),
     ("flate-decode", "FlateDecode"),
+    # §7.4.9's filter, and the one key a JPX image needs that no other
+    # image dictionary has.
+    ("jpx-decode", "JPXDecode"),
+    ("smask-in-data", "SMaskInData"),
     # The two strings a CIDSystemInfo holds, written as strings and not as
     # names: `(Adobe)`, not `/Adobe`.
     ("adobe", "Adobe"),

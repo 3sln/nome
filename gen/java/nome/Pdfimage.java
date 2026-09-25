@@ -132,6 +132,70 @@ public final class Pdfimage {
         Pdfwrite.pwClose(out);
         return n;
     }
+    public static int piJpx(nome.Port.Cells body, int w, int h, int opacity, nome.Port.Cells out, nome.Port.Cells xref) {
+        // §7.4.9's image XObject, whose dictionary is SHORTER THAN EVERY
+        // OTHER ONE HERE -- and shorter on purpose rather than by
+        // omission.
+        // 
+        // NO `ColorSpace`: `ColorSpace shall be optional since JPEG2000
+        // data contain colour space specifications`, and `if ColorSpace
+        // is not present in the image dictionary, the colour space
+        // information in the JPEG2000 data shall be used`. Writing one
+        // would OVERRIDE the file -- the same sentence says `the colour
+        // space specifications in the JPEG2000 data shall be ignored` --
+        // so a writer that named a space would be deciding something the
+        // picture had already decided, and would have to be right about
+        // the channel count to do it.
+        // 
+        // AND NO `BitsPerComponent`, for the same reason one sentence
+        // earlier: the packagings `contain all the information needed to
+        // properly interpret the image data, including the colour space,
+        // bits per component, and image dimensions`.
+        // 
+        // WHAT IS LEFT IS THE SIZE, WHICH §7.4.9 REQUIRES TO AGREE:
+        // `Width and Height shall match the corresponding width and
+        // height values in the JPEG2000 data` -- so they are read out of
+        // the picture by `nome.jp2` rather than passed in by whoever
+        // opened the file.
+        // 
+        // AND `SMaskInData` WHEN THE PICTURE CARRIES AN OPACITY CHANNEL,
+        // which is the one thing about a JPX image a reader cannot work
+        // out for itself: §7.4.9 says `if SMaskInData is nonzero, there
+        // shall be only one opacity channel in the JPEG2000 data and it
+        // shall apply to all colour channels`, and Annex I's `cdef` box
+        // is where that is written down.
+        int n = Pdfwrite.pwOpen(out, xref);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwType());
+        Pdfwords.fwName(out, Pdfwords.fwXobject());
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwSubtype());
+        Pdfwords.fwName(out, Pdfwords.fwImage());
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwWidth());
+        Pdfwrite.pwInt(out, w);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwHeight());
+        Pdfwrite.pwInt(out, h);
+        Pdfwrite.pwSpace(out);
+        if (opacity == 1) {
+            Pdfwords.fwKey(out, Pdfwords.fwSmaskInData());
+            Pdfwrite.pwInt(out, 1);
+            Pdfwrite.pwSpace(out);
+        }
+        Pdfwords.fwKey(out, Pdfwords.fwFilter());
+        Pdfwords.fwName(out, Pdfwords.fwJpxDecode());
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwLength());
+        Pdfwrite.pwInt(out, nome.Port.cellsLen(body));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwLine(out);
+        Pdfwrite.pwStream(out, body);
+        Pdfwrite.pwClose(out);
+        return n;
+    }
     public static int piNone() {
         return 1;
     }
@@ -333,6 +397,12 @@ public final class Pdfimage {
         acc = (acc * 31) + (piJpeg(body, 17, 5, 3, 0, -1, out, xref) + 2);
         acc = (acc * 31) + (piJpeg(body, 1, 1, 4, 1, -1, out, xref) + 2);
         acc = (acc * 31) + (piJpeg(body, 8, 8, 2, 0, -1, out, xref) + 2);
+        // A JPX image, whose dictionary is the one here with no colour
+        // space in it at all -- once opaque and once with §7.4.9's
+        // `SMaskInData`, which is the only key that depends on the
+        // picture.
+        acc = (acc * 31) + (piJpx(body, 12, 9, 0, out, xref) + 2);
+        acc = (acc * 31) + (piJpx(body, 12, 9, 1, out, xref) + 2);
         // And a profiled one of each kind, which is the only place
         // four languages are asked to agree on an ICCBased colour
         // space -- the branch every other gate reaches on one arm.

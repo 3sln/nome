@@ -1,0 +1,331 @@
+;; P5.6: JPEG 2000, which passes through like a JPEG and is read like a
+;; container.
+;;
+;; ISO 32000-1 §7.4.9, extracted at `test/pdf/iso32000-extract.txt`, and the
+;; JP2 file format itself (ISO/IEC 15444-1 Annex I), whose box structure is
+;; what this reads. NOTHING HERE DECODES A WAVELET: passing a picture
+;; through means never decoding it, so what nome needs is the same four
+;; numbers and a yes-or-no `nome.jpeg` needs -- and every one of them is in
+;; the packaging rather than in the compressed data.
+;;
+;; §7.4.9 SAYS WHY THE PACKAGING IS WHAT MATTERS: `these packagings contain
+;; all the information needed to properly interpret the image data,
+;; including the colour space, bits per component, and image dimensions. In
+;; other words, they are complete descriptions of images (as opposed to
+;; image data that require outside parameters for correct interpretation).
+;; The JPXDecode filter shall expect to read a full JPX file structure`.
+;;
+;; SO A RAW CODESTREAM IS REFUSED BY NAME. A `.j2k` file is the compressed
+;; data with no boxes around it -- it begins with the SOC marker `FF 4F` and
+;; carries its size in the SIZ segment -- and it is exactly the `image data
+;; that require outside parameters` the sentence above rules out. It is not
+;; a corrupt file and the status says so, because a caller handed one has
+;; something useful to say to whoever supplied it.
+;;
+;; AND THE DICTIONARY THIS FEEDS IS SHORTER THAN EVERY OTHER IMAGE'S, which
+;; is the same sentence read the other way: `ColorSpace shall be optional
+;; since JPEG2000 data contain colour space specifications`, and the bits
+;; per component are in the packaging too. What nome writes is the width,
+;; the height, the filter, and -- when the picture has an opacity channel --
+;; §7.4.9's `SMaskInData`.
+(ns nome.jp2
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem bit-and]]))
+
+(defn ^:pub ^I32 jx-ok [] (return 0))
+(defn ^:pub ^I32 jx-not-jp2 []
+  (comment "No JP2 signature box, or a file too short to hold one.")
+  (return 1))
+(defn ^:pub ^I32 jx-codestream []
+  (comment "A raw JPEG 2000 codestream: the compressed data with no boxes")
+  (comment "around it, which §7.4.9 does not accept.")
+  (return 2))
+(defn ^:pub ^I32 jx-unsupported []
+  (comment "A JP2 whose header this cannot read: no `jp2h`, no `ihdr`, or")
+  (comment "an `ihdr` saying the components have different depths.")
+  (return 3))
+(defn ^:pub ^I32 jx-truncated []
+  (comment "A box whose length runs off the end of the file.")
+  (return 4))
+
+;; ------------------------------------------------------------- the boxes
+;;
+;; Annex I: a box is a four-byte length, a four-byte type, and the content.
+;; THE LENGTH COUNTS THE HEADER, which is the opposite of a PNG chunk and
+;; of a GIF sub-block, and it has two special values: 1 means the real
+;; length is the eight bytes that follow the type, and 0 means the box runs
+;; to the end of the file.
+
+(defn ^I32 jx-u8 [^Blob b ^I32 at]
+  (if (< at 0)
+    (return 0))
+  (if (>= at (blob-len b))
+    (return 0))
+  (return (blob-u8 b at)))
+
+(defn ^:pub ^I32 jx-u32 [^Blob b ^I32 at]
+  (comment "Big-endian, unlike a GIF and like everything else. Read into an")
+  (comment "i32, so a length with its top bit set comes out negative --")
+  (comment "which is a length no file this project will open has, and the")
+  (comment "callers below treat it as an error rather than as a size.")
+  (return (+ (* (jx-u8 b at) 16777216)
+             (+ (* (jx-u8 b (+ at 1)) 65536)
+                (+ (* (jx-u8 b (+ at 2)) 256) (jx-u8 b (+ at 3)))))))
+
+(defn ^:pub ^I32 jx-u16 [^Blob b ^I32 at]
+  (return (+ (* (jx-u8 b at) 256) (jx-u8 b (+ at 1)))))
+
+(defn ^:pub ^I32 jx-box-type [^Blob b ^I32 at]
+  (comment "The type, as the four bytes packed into an i32 -- the same")
+  (comment "spelling `nome.cmap` gives a table tag and `nome.png` a chunk.")
+  (return (jx-u32 b (+ at 4))))
+
+(defn ^:pub ^I32 jx-box-body [^Blob b ^I32 at]
+  (comment "Where the content starts: eight bytes in, or sixteen when the")
+  (comment "length was 1 and the real one followed the type.")
+  (if (== (jx-u32 b at) 1)
+    (return (+ at 16)))
+  (return (+ at 8)))
+
+(defn ^:pub ^I32 jx-box-end [^Blob b ^I32 at]
+  (comment "One past the box's last byte, or -1 for a box that leaves the")
+  (comment "file. A LENGTH OF ZERO MEANS THE REST OF THE FILE, which is")
+  (comment "how the last box avoids being counted, and a length of 1 puts")
+  (comment "the real one in the eight bytes after the type -- of which")
+  (comment "this reads the low four, because a box over two gigabytes is")
+  (comment "not a thing this engine will be handed.")
+  (let [^I32 n (jx-u32 b at)]
+    (if (== n 0)
+      (return (blob-len b)))
+    (if (== n 1)
+      (do (if (!= (jx-u32 b (+ at 8)) 0)
+            (return -1))
+          (let [^I32 wide (jx-u32 b (+ at 12))]
+            (if (< wide 16)
+              (return -1))
+            (if (> (+ at wide) (blob-len b))
+              (return -1))
+            (return (+ at wide)))))
+    (if (< n 8)
+      (return -1))
+    (if (> (+ at n) (blob-len b))
+      (return -1))
+    (return (+ at n))))
+
+(defn ^:pub ^I32 jx-find [^Blob b ^I32 from ^I32 to ^I32 tag]
+  (comment "The first box of that type in [from, to), or -1. A superbox's")
+  (comment "content is boxes, so this is the same walk at both levels and")
+  (comment "the only difference is where it starts.")
+  (let [^:mut ^I32 p from]
+    (while (< (+ p 8) to)
+      (do (if (== (jx-box-type b p) tag)
+            (return p))
+          (let [^I32 end (jx-box-end b p)]
+            (if (< end 0)
+              (return -1))
+            (if (<= end p)
+              (return -1))
+            (set p end))))
+    (return -1)))
+
+(defn ^:pub ^I32 jx-tag-signature [] (return 1783636000))
+(defn ^:pub ^I32 jx-tag-header [] (return 1785737832))
+(defn ^:pub ^I32 jx-tag-ihdr [] (return 1768449138))
+(defn ^:pub ^I32 jx-tag-colr [] (return 1668246642))
+(defn ^:pub ^I32 jx-tag-cdef [] (return 1667523942))
+(defn ^:pub ^I32 jx-tag-codestream [] (return 1785737827))
+
+;; ------------------------------------------------------- what it answers
+
+(defn ^:pub ^I32 jx-signed-header [^Blob b]
+  (comment "Whether the file opens with Annex I's signature box -- twelve")
+  (comment "bytes, `jP  ` and then `0D 0A 87 0A`, which is the same")
+  (comment "newline trick a PNG's signature plays for the same reason.")
+  (if (< (blob-len b) 12)
+    (return 0))
+  (if (!= (jx-u32 b 0) 12)
+    (return 0))
+  (if (!= (jx-box-type b 0) (jx-tag-signature))
+    (return 0))
+  (if (!= (jx-u32 b 8) 218793738)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 jx-raw-codestream [^Blob b]
+  (comment "Whether the file is a bare codestream: ISO/IEC 15444-1 §A.4.1's")
+  (comment "SOC marker `FF 4F` followed by §A.5.1's SIZ marker `FF 51`.")
+  (comment "Both, because `FF 4F` alone is two bytes that could begin")
+  (comment "anything.")
+  (if (< (blob-len b) 4)
+    (return 0))
+  (if (!= (jx-u8 b 0) 255)
+    (return 0))
+  (if (!= (jx-u8 b 1) 79)
+    (return 0))
+  (if (!= (jx-u8 b 2) 255)
+    (return 0))
+  (if (!= (jx-u8 b 3) 81)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 jx-ihdr [^Blob b]
+  (comment "Where the Image Header box's content starts, or -1. It is")
+  (comment "inside the `jp2h` superbox and Annex I requires it to be the")
+  (comment "FIRST box in it -- which this does not rely on, because")
+  (comment "finding it by type costs the same walk.")
+  (if (== (jx-signed-header b) 0)
+    (return -1))
+  (let [^I32 h (jx-find b 0 (blob-len b) (jx-tag-header))]
+    (if (< h 0)
+      (return -1))
+    (let [^I32 end (jx-box-end b h)]
+      (if (< end 0)
+        (return -1))
+      (let [^I32 i (jx-find b (jx-box-body b h) end (jx-tag-ihdr))]
+        (if (< i 0)
+          (return -1))
+        (return (jx-box-body b i))))))
+
+(defn ^:pub ^I32 jx-height [^Blob b]
+  (comment "Annex I's `HEIGHT` comes FIRST, before the width -- which is")
+  (comment "the other way round from every other format here, and is the")
+  (comment "one field order a reader cannot guess.")
+  (let [^I32 i (jx-ihdr b)]
+    (if (< i 0)
+      (return 0))
+    (return (jx-u32 b i))))
+
+(defn ^:pub ^I32 jx-width [^Blob b]
+  (let [^I32 i (jx-ihdr b)]
+    (if (< i 0)
+      (return 0))
+    (return (jx-u32 b (+ i 4)))))
+
+(defn ^:pub ^I32 jx-channels [^Blob b]
+  (comment "`NC`, the number of components -- which is not the number of")
+  (comment "COLOUR components: an opacity channel is one of these and is")
+  (comment "told apart by the `cdef` box.")
+  (let [^I32 i (jx-ihdr b)]
+    (if (< i 0)
+      (return 0))
+    (return (jx-u16 b (+ i 8)))))
+
+(defn ^:pub ^I32 jx-depth [^Blob b]
+  (comment "`BPC` holds the depth MINUS ONE in its low seven bits, and a")
+  (comment "value of 255 means the components differ from each other and")
+  (comment "the codestream says how. That answers -1: PDF does not need")
+  (comment "the number for a JPX image, and a reader that returned 256")
+  (comment "would be answering a question it had not been told.")
+  (let [^I32 i (jx-ihdr b)]
+    (if (< i 0)
+      (return 0))
+    (let [^I32 bpc (jx-u8 b (+ i 10))]
+      (if (== bpc 255)
+        (return -1))
+      (return (+ (bit-and bpc 127) 1)))))
+
+(defn ^:pub ^I32 jx-signed [^Blob b]
+  (comment "The high bit of `BPC`: signed samples, which a wavelet may")
+  (comment "carry and a PDF image may not care about.")
+  (let [^I32 i (jx-ihdr b)]
+    (if (< i 0)
+      (return 0))
+    (if (== (jx-u8 b (+ i 10)) 255)
+      (return 0))
+    (if (== (bit-and (jx-u8 b (+ i 10)) 128) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 jx-opacity [^Blob b]
+  (comment "Whether a `cdef` box declares an opacity channel -- Annex I's")
+  (comment "channel definition box, whose entries are a channel index, a")
+  (comment "TYPE and an association. Type 1 is opacity and type 2 is")
+  (comment "premultiplied opacity; 0 is a colour and 65535 is unspecified.")
+  (comment "")
+  (comment "THIS IS THE ONE THING THE DICTIONARY NEEDS BEYOND THE SIZE.")
+  (comment "§7.4.9: `SMaskInData specifies whether soft-mask information")
+  (comment "packaged with the image samples shall be used`, and there is")
+  (comment "no other way to know that the fourth channel of a")
+  (comment "four-channel picture is an alpha rather than a fourth ink.")
+  (if (== (jx-signed-header b) 0)
+    (return 0))
+  (let [^I32 h (jx-find b 0 (blob-len b) (jx-tag-header))]
+    (if (< h 0)
+      (return 0))
+    (let [^I32 end (jx-box-end b h)]
+      (if (< end 0)
+        (return 0))
+      (let [^I32 c (jx-find b (jx-box-body b h) end (jx-tag-cdef))]
+        (if (< c 0)
+          (return 0))
+        (let [^I32 body (jx-box-body b c)
+              ^I32 n (jx-u16 b body)
+              ^:mut ^I32 k 0]
+          (while (< k n)
+            (do (let [^I32 typ (jx-u16 b (+ (+ body 2) (+ (* k 6) 2)))]
+                  (if (== typ 1)
+                    (return 1))
+                  (if (== typ 2)
+                    (return 1)))
+                (set k (+ k 1))))
+          (return 0))))))
+
+(defn ^:pub ^I32 jx-codestream-at [^Blob b]
+  (comment "Where the `jp2c` box's content starts, which is where the")
+  (comment "codestream begins -- not that a pass-through needs it, since")
+  (comment "the bytes that go into the PDF are the WHOLE FILE. It is here")
+  (comment "because a file with no codestream at all is a file with no")
+  (comment "picture in it, and that is worth being able to say.")
+  (if (== (jx-signed-header b) 0)
+    (return -1))
+  (let [^I32 c (jx-find b 0 (blob-len b) (jx-tag-codestream))]
+    (if (< c 0)
+      (return -1))
+    (return (jx-box-body b c))))
+
+(defn ^:pub ^I32 jx-status [^Blob b]
+  (comment "Whether this file can go into a PDF as a `JPXDecode` stream,")
+  (comment "and if not, which kind of not.")
+  (if (== (jx-raw-codestream b) 1)
+    (return (jx-codestream)))
+  (if (== (jx-signed-header b) 0)
+    (return (jx-not-jp2)))
+  (if (< (jx-ihdr b) 0)
+    (return (jx-unsupported)))
+  (if (< (jx-codestream-at b) 0)
+    (return (jx-unsupported)))
+  (if (<= (jx-width b) 0)
+    (return (jx-unsupported)))
+  (if (<= (jx-height b) 0)
+    (return (jx-unsupported)))
+  (if (<= (jx-channels b) 0)
+    (return (jx-unsupported)))
+  (return (jx-ok)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b]
+  (comment "Through the identity gate: every number a JP2's header")
+  (comment "answers, for a file that is not one -- so what four languages")
+  (comment "agree on is the refusal and the arithmetic that reaches it.")
+  (let [^:mut ^I32 acc 5381]
+    (set acc (+ (* acc 31) (+ (jx-status b) 1)))
+    (set acc (+ (* acc 31) (+ (jx-signed-header b) 1)))
+    (set acc (+ (* acc 31) (+ (jx-raw-codestream b) 1)))
+    (set acc (+ (* acc 31) (+ (jx-ihdr b) 2)))
+    (set acc (+ (* acc 31) (jx-width b)))
+    (set acc (+ (* acc 31) (jx-height b)))
+    (set acc (+ (* acc 31) (jx-channels b)))
+    (set acc (+ (* acc 31) (+ (jx-depth b) 2)))
+    (set acc (+ (* acc 31) (+ (jx-opacity b) 1)))
+    (set acc (+ (* acc 31) (+ (jx-codestream-at b) 2)))
+    (comment "And the four tags, which are constants rather than a")
+    (comment "reading -- the one thing here that cannot depend on the")
+    (comment "file the driver happens to carry.")
+    (set acc (+ (* acc 31) (rem (jx-tag-signature) 65536)))
+    (set acc (+ (* acc 31) (rem (jx-tag-header) 65536)))
+    (set acc (+ (* acc 31) (rem (jx-tag-ihdr) 65536)))
+    (set acc (+ (* acc 31) (rem (jx-tag-codestream) 65536)))
+    (return acc)))
