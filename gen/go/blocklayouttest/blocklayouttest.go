@@ -70,7 +70,7 @@ func pushBoxInline(boxes *port.Cells, facts *port.Cells, model *port.Cells, firs
 func lay(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, avail int32) int32 {
 	var struts *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
-	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, avail, lu.LuNone(), -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, avail, lu.LuNone(), -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
 }
 
 func bsize(frags *port.Cells, f int32) int32 {
@@ -535,7 +535,7 @@ func layRoom(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *p
 	var kidbuf *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	port.CellsPush(tokens, token)
-	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), port.NewCells(), tokens, port.NewCells(), 0, avail, room, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), port.NewCells(), tokens, port.NewCells(), port.NewCells(), 0, avail, room, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
 }
 
 func threeChildren(boxes *port.Cells, facts *port.Cells, model *port.Cells) int32 {
@@ -655,13 +655,13 @@ func TestAMarginCountsTowardsTheRoom(t *testing.T) {
 	port.AssertEq(t, fragment.FrAt(frags, tight, fragment.FfCount()), 1, "and one less than that takes only the first")
 }
 
-func layLines(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, room int32, token int32) int32 {
+func layLines(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, heights *port.Cells, room int32, token int32) int32 {
 	var struts *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
 	var cands *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	port.CellsPush(tokens, token)
-	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, port.NewCells(), 0, 12800, room, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, port.NewCells(), heights, 0, 12800, room, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
 }
 
 func pushBreaks(brk *port.Cells, before int32) int32 {
@@ -739,14 +739,14 @@ func TestTheMarginAfterAForcedBreakIsPreserved(t *testing.T) {
 	pushBreaks(brk, breaks.BkPage())
 	var struts *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
-	var first int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, brk, port.NewCells(), port.NewCells(), port.NewCells(), 0, 12800, 12800, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+	var first int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, brk, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, 12800, 12800, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, fragment.FrAt(frags, first, fragment.FfCount()), 1, "the forced break takes only the first child")
 	port.AssertEq(t, fragment.FrResumeAt(frags, first), 1, "and resumes at the second")
 	var again *port.Cells = port.NewCells()
 	var buffer *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	port.CellsPush(tokens, 1)
-	var second int32 = blocklayout.BlLayout(frags, links, results, again, buffer, boxes, kids, facts, port.NewCells(), model, flts, brk, port.NewCells(), tokens, port.NewCells(), 0, 12800, 12800, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+	var second int32 = blocklayout.BlLayout(frags, links, results, again, buffer, boxes, kids, facts, port.NewCells(), model, flts, brk, port.NewCells(), tokens, port.NewCells(), port.NewCells(), 0, 12800, 12800, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, fragment.FrAt(frags, second, fragment.FfCount()), 1, "the second fragment holds the second child")
 	port.AssertEq(t, bsize(frags, second), 5760, "the margin after a forced break is preserved")
 }
@@ -822,7 +822,7 @@ func layBrk(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *po
 	var cands *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	port.CellsPush(tokens, token)
-	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, port.NewCells(), tokens, port.NewCells(), 0, 12800, room, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, port.NewCells(), tokens, port.NewCells(), port.NewCells(), 0, 12800, room, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
 }
 
 func TestTheRoomAloneTakesTwoOfThree(t *testing.T) {
@@ -907,7 +907,7 @@ func TestAFlowThatCannotBreakLegallyStillBreaks(t *testing.T) {
 	port.AssertEq(t, fragment.FrResumeAt(frags, r), 2, "and resumes at the third")
 }
 
-func oneParagraph(boxes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, n int32, orphans int32, widows int32) int32 {
+func oneParagraph(boxes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, heights *port.Cells, n int32, orphans int32, widows int32) int32 {
 	pushBox(boxes, facts, model, 0, 0, lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0)
 	port.CellsPush(brk, breaks.BkAuto())
 	port.CellsPush(brk, breaks.BkAuto())
@@ -915,8 +915,16 @@ func oneParagraph(boxes *port.Cells, facts *port.Cells, model *port.Cells, brk *
 	port.CellsPush(brk, orphans)
 	port.CellsPush(brk, widows)
 	port.CellsPush(brk, breaks.BkSlice())
+	// The count and where the heights begin -- nought, because this
+	// fixture has one paragraph -- and then one height per line, all the
+	// same, which is the case `bl-lines-fit` used to divide for.
 	port.CellsPush(lines, n)
-	port.CellsPush(lines, 1024)
+	port.CellsPush(lines, 0)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(heights, 1024)
+		i += 1
+	}
 	return 0
 }
 
@@ -931,15 +939,16 @@ func TestAParagraphBreaksBetweenItsLines(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
-	oneParagraph(boxes, facts, model, brk, lines, 4, 1, 1)
-	var r int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, 2048, fragment.FrComplete())
+	var heights *port.Cells = port.NewCells()
+	oneParagraph(boxes, facts, model, brk, lines, heights, 4, 1, 1)
+	var r int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, 2048, fragment.FrComplete())
 	port.AssertEq(t, bsize(frags, r), 2048, "two lines fit and the fragment is two")
 	port.AssertEq(t, fragment.FrIsComplete(frags, r), 0, "the paragraph is not finished")
 	port.AssertEq(t, fragment.FrResumeAt(frags, r), 2, "and resumes at its third line")
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(results, 0)
-	var rest int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, 2048, 2)
+	var rest int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, 2048, 2)
 	port.AssertEq(t, bsize(frags, rest), 2048, "the other two are two lines tall")
 	port.AssertEq(t, fragment.FrIsComplete(frags, rest), 1, "and finish the paragraph")
 }
@@ -955,14 +964,15 @@ func TestAParagraphThatFitsAndOneThatCannot(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
-	oneParagraph(boxes, facts, model, brk, lines, 3, 1, 1)
-	var whole int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, 64000, fragment.FrComplete())
+	var heights *port.Cells = port.NewCells()
+	oneParagraph(boxes, facts, model, brk, lines, heights, 3, 1, 1)
+	var whole int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, 64000, fragment.FrComplete())
 	port.AssertEq(t, bsize(frags, whole), 3072, "all three lines fit")
 	port.AssertEq(t, fragment.FrIsComplete(frags, whole), 1, "and the paragraph finishes")
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(results, 0)
-	var tiny int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, 100, fragment.FrComplete())
+	var tiny int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, 100, fragment.FrComplete())
 	port.AssertEq(t, bsize(frags, tiny), 1024, "a room narrower than a line still takes one")
 	port.AssertEq(t, fragment.FrResumeAt(frags, tiny), 1, "and resumes at the second")
 }
@@ -987,14 +997,15 @@ func TestTheWidowCountIsOfTheLinesThatAreLeft(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
-	oneParagraph(boxes, facts, model, brk, lines, 6, 1, 3)
-	var first int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, 2048, fragment.FrComplete())
+	var heights *port.Cells = port.NewCells()
+	oneParagraph(boxes, facts, model, brk, lines, heights, 6, 1, 3)
+	var first int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, 2048, fragment.FrComplete())
 	port.AssertEq(t, bsize(frags, first), 2048, "the first fragment takes two lines")
 	port.AssertEq(t, fragment.FrResumeAt(frags, first), 2, "and resumes at the third")
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(results, 0)
-	var second int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, 2048, 2)
+	var second int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, 2048, 2)
 	port.AssertEq(t, bsize(frags, second), 1024, "and the second takes ONE, because two would leave two")
 	port.AssertEq(t, fragment.FrResumeAt(frags, second), 3, "so the third fragment starts at the fourth line")
 }
@@ -1010,8 +1021,9 @@ func TestWidowsTakeFewerLinesThanFit(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
-	oneParagraph(boxes, facts, model, brk, lines, 3, 1, 2)
-	var r int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, 2048, fragment.FrComplete())
+	var heights *port.Cells = port.NewCells()
+	oneParagraph(boxes, facts, model, brk, lines, heights, 3, 1, 2)
+	var r int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, 2048, fragment.FrComplete())
 	port.AssertEq(t, bsize(frags, r), 1024, "the fragment takes one line, not the two that fit")
 	port.AssertEq(t, fragment.FrResumeAt(frags, r), 1, "and leaves two for the next page")
 }
@@ -1027,8 +1039,9 @@ func TestAParagraphWithNoLegalBreakBreaksWhereTheRoomRanOut(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
-	oneParagraph(boxes, facts, model, brk, lines, 3, 2, 2)
-	var r int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, 2048, fragment.FrComplete())
+	var heights *port.Cells = port.NewCells()
+	oneParagraph(boxes, facts, model, brk, lines, heights, 3, 2, 2)
+	var r int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, 2048, fragment.FrComplete())
 	port.AssertEq(t, bsize(frags, r), 2048, "it takes the two lines that fit")
 	port.AssertEq(t, fragment.FrResumeAt(frags, r), 2, "and resumes at the third")
 }
@@ -1044,18 +1057,19 @@ func TestBreakInsideAvoidOnAParagraphStillBreaks(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
-	oneParagraph(boxes, facts, model, brk, lines, 4, 1, 1)
+	var heights *port.Cells = port.NewCells()
+	oneParagraph(boxes, facts, model, brk, lines, heights, 4, 1, 1)
 	port.CellsSet(brk, blocklayout.BlInside(), breaks.BkAvoid())
-	var r int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, 2048, fragment.FrComplete())
+	var r int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, 2048, fragment.FrComplete())
 	port.AssertEq(t, bsize(frags, r), 2048, "it breaks after the two that fit")
 	port.AssertEq(t, fragment.FrResumeAt(frags, r), 2, "and resumes at the third")
 }
 
-func layDeep(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, room int32) int32 {
+func layDeep(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, heights *port.Cells, room int32) int32 {
 	var struts *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
 	var cands *port.Cells = port.NewCells()
-	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, port.NewCells(), 0, 12800, room, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, port.NewCells(), heights, 0, 12800, room, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
 }
 
 func leafThenThree(boxes *port.Cells, facts *port.Cells, model *port.Cells, kids *port.Cells) int32 {
@@ -1109,9 +1123,10 @@ func TestABreakInsideAChild(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	leafThenThree(boxes, facts, model, kids)
-	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 6400)
+	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 6400)
 	port.AssertEq(t, bsize(frags, first), 6400, "the room is filled, which is what breaking inside is for")
 	port.AssertEq(t, fragment.FrAt(frags, first, fragment.FfCount()), 2, "and both children are in the fragment")
 	port.AssertEq(t, fragment.FrResumeAt(frags, first), 1, "the root resumes AT the child it stopped inside")
@@ -1124,7 +1139,7 @@ func TestABreakInsideAChild(t *testing.T) {
 	port.CellsPush(tokens, 1)
 	port.CellsPush(tokens, fragment.FrComplete())
 	port.CellsPush(tokens, 1)
-	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 6400)
+	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 6400)
 	port.AssertEq(t, bsize(frags, second), 6400, "the other two children are 64")
 	port.AssertEq(t, fragment.FrAt(frags, second, fragment.FfCount()), 1, "and the leaf is not in this fragment")
 	port.AssertEq(t, fragment.FrIsComplete(frags, second), 1, "and the document is done")
@@ -1141,12 +1156,13 @@ func TestBreakInsideAvoidDefersTheChildWhole(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	leafThenThree(boxes, facts, model, kids)
 	pushBreaksIn(brk, breaks.BkAuto())
 	pushBreaksIn(brk, breaks.BkAuto())
 	pushBreaksIn(brk, breaks.BkAvoid())
-	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 6400)
+	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 6400)
 	port.AssertEq(t, bsize(frags, first), 3200, "the block cannot break, so the fragment is the leaf alone")
 	port.AssertEq(t, fragment.FrAt(frags, first, fragment.FfCount()), 1, "one child in it")
 	port.AssertEq(t, fragment.FrResumeAt(frags, first), 1, "and the block moves whole to the next page")
@@ -1163,12 +1179,13 @@ func TestAvoidColumnDoesNotRefuseAPageBreak(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	leafThenThree(boxes, facts, model, kids)
 	pushBreaksIn(brk, breaks.BkAuto())
 	pushBreaksIn(brk, breaks.BkAuto())
 	pushBreaksIn(brk, breaks.BkAvoidColumn())
-	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 6400)
+	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 6400)
 	port.AssertEq(t, bsize(frags, first), 6400, "a column's avoid says nothing about a page")
 	port.AssertEq(t, fragment.FrResumeAt(frags, first), 1, "and the break is inside")
 }
@@ -1184,6 +1201,7 @@ func TestAParagraphContinuesOnTheNextPage(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	pushBox(boxes, facts, model, 0, 1, lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0)
 	pushBox(boxes, facts, model, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
@@ -1191,8 +1209,12 @@ func TestAParagraphContinuesOnTheNextPage(t *testing.T) {
 	port.CellsPush(lines, 0)
 	port.CellsPush(lines, 0)
 	port.CellsPush(lines, 4)
-	port.CellsPush(lines, 1024)
-	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 2048)
+	port.CellsPush(lines, 0)
+	port.CellsPush(heights, 1024)
+	port.CellsPush(heights, 1024)
+	port.CellsPush(heights, 1024)
+	port.CellsPush(heights, 1024)
+	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 2048)
 	port.AssertEq(t, bsize(frags, first), 2048, "two of the four lines")
 	port.AssertEq(t, fragment.FrResumeAt(frags, first), 0, "the root resumes at the paragraph itself")
 	var para int32 = fragment.FrChild(frags, links, first, 0)
@@ -1202,7 +1224,7 @@ func TestAParagraphContinuesOnTheNextPage(t *testing.T) {
 	port.CellsDrop(results, 0)
 	port.CellsPush(tokens, 0)
 	port.CellsPush(tokens, 2)
-	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 2048)
+	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 2048)
 	port.AssertEq(t, bsize(frags, second), 2048, "and the other two")
 	port.AssertEq(t, fragment.FrIsComplete(frags, second), 1, "which finishes it")
 }
@@ -1235,9 +1257,10 @@ func TestTheWalkEndsAtTheChildThatBroke(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	leafThreeLeaf(boxes, facts, model, kids)
-	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 6400)
+	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 6400)
 	port.AssertEq(t, bsize(frags, first), 6400, "the room is filled and no more")
 	port.AssertEq(t, fragment.FrAt(frags, first, fragment.FfCount()), 2, "the leaf and the part of the block, and nothing after it")
 	port.AssertEq(t, fragment.FrResumeAt(frags, first), 1, "and the next fragment carries on INSIDE the second child")
@@ -1265,21 +1288,22 @@ func TestASlicedBoxHasEachBorderOnce(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	borderedThree(boxes, facts, model, kids)
-	var whole int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, lu.LuNone())
+	var whole int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, lu.LuNone())
 	port.AssertEq(t, bsize(frags, whole), 10880, "unbroken, the box is both borders and three children")
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(results, 0)
-	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040)
+	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 7040)
 	port.AssertEq(t, bsize(frags, first), 7040, "the first fragment is the top border and two children")
 	port.AssertEq(t, fragment.FrResumeAt(frags, first), 2, "and resumes at the third")
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(results, 0)
 	port.CellsPush(tokens, 2)
-	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040)
+	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 7040)
 	port.AssertEq(t, bsize(frags, second), 3840, "and the second is one child and the BOTTOM border")
 	port.AssertEq(t, fragment.FrIsComplete(frags, second), 1, "and it finishes the box")
 }
@@ -1295,6 +1319,7 @@ func TestAClonedBoxRepeatsBothBorders(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	borderedThree(boxes, facts, model, kids)
 	port.CellsPush(brk, breaks.BkAuto())
@@ -1303,21 +1328,21 @@ func TestAClonedBoxRepeatsBothBorders(t *testing.T) {
 	port.CellsPush(brk, 1)
 	port.CellsPush(brk, 1)
 	port.CellsPush(brk, breaks.BkClone())
-	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040)
+	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 7040)
 	port.AssertEq(t, bsize(frags, first), 4480, "both borders and ONE child, because the end is kept back")
 	port.AssertEq(t, fragment.FrResumeAt(frags, first), 1, "so it resumes at the second")
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(results, 0)
 	port.CellsPush(tokens, 1)
-	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040)
+	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 7040)
 	port.AssertEq(t, bsize(frags, second), 4480, "the middle fragment has both too")
 	port.AssertEq(t, fragment.FrResumeAt(frags, second), 2, "and still stops at the third")
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(results, 0)
 	port.CellsSet(tokens, 0, 2)
-	var third int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040)
+	var third int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 7040)
 	port.AssertEq(t, bsize(frags, third), 4480, "and so does the last")
 	port.AssertEq(t, fragment.FrIsComplete(frags, third), 1, "which finishes the box")
 }
@@ -1333,18 +1358,23 @@ func TestAParagraphsLinesHaveTheRoomLessItsBorder(t *testing.T) {
 	var flts *port.Cells = port.NewCells()
 	var brk *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	pushBox(boxes, facts, model, 0, 0, 4096, 0, 0, 640, 640, 0, 0, 1, 1, 0, 0)
 	port.CellsPush(lines, 4)
-	port.CellsPush(lines, 1024)
-	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 3328)
+	port.CellsPush(lines, 0)
+	port.CellsPush(heights, 1024)
+	port.CellsPush(heights, 1024)
+	port.CellsPush(heights, 1024)
+	port.CellsPush(heights, 1024)
+	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 3328)
 	port.AssertEq(t, bsize(frags, first), 2688, "the border and two lines, which fits the room")
 	port.AssertEq(t, fragment.FrResumeAt(frags, first), 2, "and resumes at the third")
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(results, 0)
 	port.CellsPush(tokens, 2)
-	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 3328)
+	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 3328)
 	port.AssertEq(t, bsize(frags, second), 2688, "and the last two lines with the bottom border")
 	port.AssertEq(t, fragment.FrIsComplete(frags, second), 1, "which finishes it")
 }
@@ -1439,7 +1469,7 @@ func besideFloatAs(bfc int32, wide int32, margin int32, minc int32, which int32)
 	port.CellsPush(intr, 0)
 	port.CellsPush(intr, minc)
 	port.CellsPush(intr, minc)
-	var r int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), port.NewCells(), port.NewCells(), intr, 0, 12800, lu.LuNone(), -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+	var r int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), port.NewCells(), port.NewCells(), intr, port.NewCells(), 0, 12800, lu.LuNone(), -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
 	if which == 0 {
 		return fragment.FrChildBlock(frags, links, r, 0)
 	}
@@ -1475,4 +1505,61 @@ func TestABfcBoxNarrowsToTheBand(t *testing.T) {
 	port.AssertEq(t, besideFloatAs(1, sizing.SzAuto(), 0, 6400, 0), 0, "a minimum exactly as wide as the band still narrows")
 	port.AssertEq(t, besideFloatAs(1, 9600, 0, 0, 0), 3200, "a box an author sized moves down instead")
 	port.AssertEq(t, besideFloatAs(1, 9600, 0, 0, 2), 9600, "and keeps the width it was given")
+}
+
+func TestAParagraphWhoseLinesDifferInHeight(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	pushBox(boxes, facts, model, 0, 0, 5120, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0)
+	port.CellsPush(lines, 4)
+	port.CellsPush(lines, 2)
+	port.CellsPush(heights, 4096)
+	port.CellsPush(heights, 4096)
+	port.CellsPush(heights, 1024)
+	port.CellsPush(heights, 2048)
+	port.CellsPush(heights, 1024)
+	port.CellsPush(heights, 1024)
+	port.AssertEq(t, blocklayout.BlLineCount(lines, 0), 4, "four lines")
+	port.AssertEq(t, blocklayout.BlLineFirst(lines, 0), 2, "whose heights start at the third cell")
+	port.AssertEq(t, blocklayout.BlLineHeightAt(heights, 2, 1), 2048, "the second is the big one")
+	port.AssertEq(t, blocklayout.BlLinesSpan(heights, 2, 0, 4), 5120, "and the four are 80px")
+	port.AssertEq(t, blocklayout.BlLinesSpan(heights, 2, 2, 2), 2048, "while the last two are 32px between them")
+	// A ROOM OF 48px TAKES TWO LINES AND NOT THREE, which is the whole
+	// difference: 16 and 32 is 48 exactly, and a division by the first
+	// line's height would have said three and overflowed by 16.
+	port.AssertEq(t, blocklayout.BlLinesFit(heights, 2, 3072, 0, 4), 2, "two lines fit a room of 48")
+	port.AssertEq(t, blocklayout.BlLinesFit(heights, 2, 3072, 2, 4), 2, "and the other two fit the next one")
+	port.AssertEq(t, blocklayout.BlLinesFit(heights, 2, 1024, 0, 4), 1, "a room of 16 takes the first line alone")
+	port.AssertEq(t, blocklayout.BlLinesFit(heights, 2, 512, 0, 4), 1, "and a room narrower than a line still takes one")
+	// AND THE FRAGMENT IS THE SUM OF THE LINES IT TOOK, which a
+	// multiplication cannot say once they differ.
+	var first int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 3072)
+	port.AssertEq(t, bsize(frags, first), 3072, "the first fragment is 16 and 32")
+	port.AssertEq(t, fragment.FrResumeAt(frags, first), 2, "and resumes at the third line")
+	port.CellsDrop(frags, 0)
+	port.CellsDrop(links, 0)
+	port.CellsDrop(results, 0)
+	port.CellsPush(tokens, 2)
+	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, heights, 3072)
+	port.AssertEq(t, bsize(frags, second), 2048, "and the second is the two 16s -- the lines FROM the resume")
+	port.AssertEq(t, fragment.FrIsComplete(frags, second), 1, "which finishes it")
+}
+
+func TestAParagraphWithNoHeightsTakesEveryLine(t *testing.T) {
+	var heights *port.Cells = port.NewCells()
+	port.AssertEq(t, blocklayout.BlLinesFit(heights, 0, 3072, 0, 4), 4, "no heights is no reason to break")
+	port.CellsPush(heights, 0)
+	port.CellsPush(heights, 0)
+	port.AssertEq(t, blocklayout.BlLinesFit(heights, 0, 3072, 0, 2), 2, "and lines of no height are the same answer")
+	port.AssertEq(t, blocklayout.BlLinesSpan(heights, 0, 0, 2), 0, "which is a span of nothing")
 }

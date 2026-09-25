@@ -460,7 +460,10 @@ public final class Blocklayout {
         }
         return nome.Port.cellsAt(lines, at);
     }
-    public static int blLineHeight(nome.Port.Cells lines, int box) {
+    public static int blLineFirst(nome.Port.Cells lines, int box) {
+        // Where this box's line heights begin in `heights`. Nought for a box
+        // the arena does not hold, which is harmless because its count is
+        // nought too and nothing reads a span of no lines.
         if (box < 0) {
             return 0;
         }
@@ -470,7 +473,32 @@ public final class Blocklayout {
         }
         return nome.Port.cellsAt(lines, at);
     }
-    public static int blParaSize(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, int box, int content, int lastborder, int lastbottom, int topEdge, int bottomEdge, int escaping, int paralines) {
+    public static int blLineHeightAt(nome.Port.Cells heights, int first, int line) {
+        // One line's height. A line past the end of the arena is NOUGHT,
+        // which is what a caller that did not measure gets and is why a
+        // paragraph with no heights behaves as a paragraph of no height
+        // rather than as one of a wrong height.
+        int at = first + line;
+        if (at < 0) {
+            return 0;
+        }
+        if (at >= nome.Port.cellsLen(heights)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(heights, at);
+    }
+    public static int blLinesSpan(nome.Port.Cells heights, int first, int from, int n) {
+        // How tall `n` lines are, starting at line `from` -- the sum, which
+        // is what a multiplication was until the lines could differ.
+        int tall = 0;
+        int i = 0;
+        while (i < n) {
+            tall = Lu.luAdd(tall, blLineHeightAt(heights, first, from + i));
+            i += 1;
+        }
+        return tall;
+    }
+    public static int blParaSize(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, int box, int content, int lastborder, int lastbottom, int topEdge, int bottomEdge, int escaping, int parafrom, int paralines) {
         // A fragment's block size, which for a paragraph in a bounded room
         // is the LINES IT TOOK and for everything else is 10.6.3's rule.
         // 
@@ -486,25 +514,47 @@ public final class Blocklayout {
         // not read back out of the box model: §4.3 slices them, so a
         // paragraph's continuation has no top border and a paragraph that
         // broke has no bottom one.
-        return Lu.luAdd(Lu.luAdd(Lu.luMul(blLineHeight(lines, box), paralines), topEdge), bottomEdge);
+        // 
+        // AND THE LINES IT TOOK ARE SUMMED AND NOT MULTIPLIED (D699), which
+        // is why the resume point is a parameter: the fragment's size is the
+        // height of the lines FROM `parafrom` and not of any lines that will
+        // do.
+        return Lu.luAdd(Lu.luAdd(blLinesSpan(heights, blLineFirst(lines, box), parafrom, paralines), topEdge), bottomEdge);
     }
-    public static int blLinesFit(int room, int height, int from, int total) {
+    public static int blLinesFit(nome.Port.Cells heights, int first, int room, int from, int total) {
         // How many of the lines from `from` fit in the room. AT LEAST ONE,
         // for the reason every other stop here takes its first child: a
         // fragment that held no line would make no progress and the
         // document would never end.
-        if (height <= 0) {
-            return total - from;
-        }
+        // 
+        // A RUNNING SUM AND NOT A DIVISION (D699). One height per line and a
+        // division answered this while a paragraph was in one font, and the
+        // moment two fonts meet the lines differ: 16px, 32px, 16px, 32px in
+        // a room of 48 is TWO lines and a division by any of those heights
+        // is not two. A paragraph whose heights are all the same is the same
+        // answer, so nothing that was right became wrong.
+        // 
+        // AND A PARAGRAPH WITH NO HEIGHTS TAKES EVERYTHING, which is what
+        // the old zero-height guard said and is kept: a caller that measured
+        // no heights has told us nothing about where to break, and breaking
+        // on no information would be a page of nothing.
         int left = total - from;
-        int fits = room / height;
-        if (fits < 1) {
-            fits = 1;
+        int fits = 0;
+        int tall = 0;
+        if (blLinesSpan(heights, first, from, left) <= 0) {
+            return left;
         }
-        if (fits > left) {
-            fits = left;
+        while (fits < left) {
+            tall = Lu.luAdd(tall, blLineHeightAt(heights, first, from + fits));
+            if (tall > room) {
+                if (fits < 1) {
+                    fits = 1;
+                }
+                return fits;
+            }
+            fits += 1;
         }
-        return fits;
+        return left;
     }
     public static int blLinesLegal(nome.Port.Cells brk, int box, int taken, int from, int total, int kind, int relaxed) {
         // Whether a paragraph may break after `taken` of the lines it has
@@ -512,7 +562,7 @@ public final class Blocklayout {
         // lines before the break and the lines after it.
         return Breaks.bkClassB(taken, (total - from) - taken, blBreakAt(brk, box, blOrphans()), blBreakAt(brk, box, blWidows()), blBreakAt(brk, box, blInside()), kind, relaxed);
     }
-    public static int blLinesTake(nome.Port.Cells brk, nome.Port.Cells lines, int box, int room, int from, int kind) {
+    public static int blLinesTake(nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells heights, int box, int room, int from, int kind) {
         // How many lines this fragment of the paragraph takes: as many as
         // fit, or fewer where the orphans and the widows say so -- and as
         // many as fit again where nothing says so legally, because a page
@@ -533,8 +583,7 @@ public final class Blocklayout {
         // is the leaf about line boxes as candidates; a single paragraph's
         // own lines are one class and one box.
         int total = blLineCount(lines, box);
-        int height = blLineHeight(lines, box);
-        int fits = blLinesFit(room, height, from, blLineCount(lines, box));
+        int fits = blLinesFit(heights, blLineFirst(lines, box), room, from, blLineCount(lines, box));
         if ((from + fits) >= total) {
             return fits;
         }
@@ -706,7 +755,7 @@ public final class Blocklayout {
         }
         return blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached);
     }
-    public static int blLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, int box, int avail, int room, int upto, int kind, int mode, int dir) {
+    public static int blLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int kind, int mode, int dir) {
         // Lay `box` out against an available inline size, and answer its
         // fragment row. Its escaping margins land in `results` at the
         // same row.
@@ -740,6 +789,7 @@ public final class Blocklayout {
         int prev = -1;
         int retreat = -1;
         int paralines = -1;
+        int parafrom = 0;
         int broke = 0;
         int k = blResume(tokens, box);
         Strut.stAppend(struts, ostart, ownStart);
@@ -761,7 +811,7 @@ public final class Blocklayout {
                     int rmark = nome.Port.cellsLen(results);
                     int lmark = nome.Port.cellsLen(links);
                     int bmark = nome.Port.cellsLen(kidbuf);
-                    int kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, kid, innerAvail, Lu.luNone(), -1, kind, mode, dir);
+                    int kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, Lu.luNone(), -1, kind, mode, dir);
                     int kstart = blAfterBreak(brAt(results, kidfrag, brMarginStart()), resumed, attached, blForced(brk, box, prev, kid, kind));
                     int kend = brAt(results, kidfrag, brMarginEnd());
                     int kthrough = brAt(results, kidfrag, brThrough());
@@ -795,7 +845,7 @@ public final class Blocklayout {
                             nome.Port.cellsDrop(results, rmark);
                             nome.Port.cellsDrop(links, lmark);
                             nome.Port.cellsDrop(kidbuf, bmark);
-                            kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, kid, band, Lu.luNone(), -1, kind, mode, dir);
+                            kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, Lu.luNone(), -1, kind, mode, dir);
                             kstart = blAfterBreak(brAt(results, kidfrag, brMarginStart()), resumed, attached, blForced(brk, box, prev, kid, kind));
                             kend = brAt(results, kidfrag, brMarginEnd());
                             kthrough = brAt(results, kidfrag, brThrough());
@@ -819,7 +869,7 @@ public final class Blocklayout {
                             nome.Port.cellsDrop(results, rmark);
                             nome.Port.cellsDrop(links, lmark);
                             nome.Port.cellsDrop(kidbuf, bmark);
-                            kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, kid, innerAvail, left, -1, kind, mode, dir);
+                            kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, left, -1, kind, mode, dir);
                             kstart = blAfterBreak(brAt(results, kidfrag, brMarginStart()), resumed, attached, blForced(brk, box, prev, kid, kind));
                             kend = brAt(results, kidfrag, brMarginEnd());
                             kthrough = brAt(results, kidfrag, brThrough());
@@ -893,10 +943,11 @@ public final class Blocklayout {
             if (room != Lu.luNone()) {
                 int total = blLineCount(lines, box);
                 int start = blResume(tokens, box);
-                int taken = blLinesTake(brk, lines, box, kidroom - topEdge, start, kind);
+                int taken = blLinesTake(brk, lines, heights, box, kidroom - topEdge, start, kind);
                 if ((start + taken) < total) {
                     stopped = start + taken;
                 }
+                parafrom = start;
                 paralines = taken;
             }
         }
@@ -907,7 +958,7 @@ public final class Blocklayout {
                 nome.Port.cellsDrop(results, emarkR);
                 nome.Port.cellsDrop(kidbuf, emarkB);
                 Strut.stDropTo(struts, mark);
-                return blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, box, avail, room, retreat, kind, mode, dir);
+                return blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, retreat, kind, mode, dir);
             }
         }
         if (stopped == Fragment.frComplete()) {
@@ -918,7 +969,7 @@ public final class Blocklayout {
         }
         int span = blFlush(links, kidbuf, kmark);
         int endEdge = blEdgeEnd(model, brk, box, stopped);
-        int bsize = blParaSize(boxes, kids, facts, model, lines, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, paralines);
+        int bsize = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
         int through = Adjoin.ajThrough(boxes, kids, facts, box);
         int frag = Fragment.frPush(frags, box, isize, bsize, mode, span, attached, Fragment.frNoBaseline(), Fragment.frNoBaseline(), stopped);
         int above = Strut.stValue(struts, ostart);
@@ -940,7 +991,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(boxes, -1);
         return 0;
     }
-    public static int probe(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells cands, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr) {
+    public static int probe(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells cands, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights) {
         // Through the identity gate: a four-box document laid out, with
         // every fragment field and every escaping margin folded.
         // 
@@ -973,7 +1024,7 @@ public final class Blocklayout {
         bmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
         bmPush(model, 320, 640, Sizing.szAuto(), Sizing.szAuto(), 0, 0, 0, 0, 6400, 3200);
         nome.Port.cellsDrop(flts, 0);
-        int root = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, 0, 12800, Lu.luNone(), -1, Breaks.bkTypePage(), 0, 0);
+        int root = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, 0, 12800, Lu.luNone(), -1, Breaks.bkTypePage(), 0, 0);
         int acc = 103;
         int f = 0;
         while (f < Fragment.frCount(frags)) {

@@ -663,11 +663,19 @@
 ;; between the break and the start of the block is `orphans` or more, and the
 ;; number between the break and the end is `widows` or more.`
 ;;
-;; `lines` IS TWO CELLS PER BOX: how many line boxes the paragraph has, and how
-;; tall one is. Both are `nome.para`'s answers and the host's to fill, for the
-;; same reason `disp` and `model` are: the lines depend on a shaped paragraph and
-;; a shaper needs a font. A box with no lines -- every box that is not a
-;; paragraph -- reads nought and nothing here applies to it.
+;; `lines` IS TWO CELLS PER BOX: how many line boxes the paragraph has, and
+;; WHERE ITS HEIGHTS START in `heights`, which holds one cell per line. Both are
+;; `nome.para`'s answers and the host's to fill, for the same reason `disp` and
+;; `model` are: the lines depend on a shaped paragraph and a shaper needs a font.
+;; A box with no lines -- every box that is not a paragraph -- reads nought and
+;; nothing here applies to it.
+;;
+;; A SPAN AND NOT A VARIABLE-LENGTH ROW, which is what D698's leaf asked for and
+;; is the shape `boxes` already uses for `kids`: the second cell is an INDEX and
+;; the count says how far. It held the height of ONE line until D699, which was
+;; right while a paragraph was in one font and wrong the moment it was not --
+;; a four-line paragraph of 16px, 32px, 16px, 32px fragmented as though every
+;; line were the first one's size.
 ;;
 ;; AND THE TOKEN IS A LINE INDEX FOR A PARAGRAPH where it is a child index for a
 ;; block, which needs no second field because both are `resume at index N` and
@@ -687,7 +695,10 @@
       (return 0))
     (return (cells-at lines at))))
 
-(defn ^:pub ^I32 bl-line-height [^Cells lines ^I32 box]
+(defn ^:pub ^I32 bl-line-first [^Cells lines ^I32 box]
+  (comment "Where this box's line heights begin in `heights`. Nought for a box")
+  (comment "the arena does not hold, which is harmless because its count is")
+  (comment "nought too and nothing reads a span of no lines.")
   (if (< box 0)
     (return 0))
   (let [^I32 at (+ (* box (bl-lines-stride)) 1)]
@@ -695,10 +706,33 @@
       (return 0))
     (return (cells-at lines at))))
 
+(defn ^:pub ^I32 bl-line-height-at [^Cells heights ^I32 first ^I32 line]
+  (comment "One line's height. A line past the end of the arena is NOUGHT,")
+  (comment "which is what a caller that did not measure gets and is why a")
+  (comment "paragraph with no heights behaves as a paragraph of no height")
+  (comment "rather than as one of a wrong height.")
+  (let [^I32 at (+ first line)]
+    (if (< at 0)
+      (return 0))
+    (if (>= at (cells-len heights))
+      (return 0))
+    (return (cells-at heights at))))
+
+(defn ^:pub ^I32 bl-lines-span [^Cells heights ^I32 first ^I32 from ^I32 n]
+  (comment "How tall `n` lines are, starting at line `from` -- the sum, which")
+  (comment "is what a multiplication was until the lines could differ.")
+  (let [^:mut ^I32 tall 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set tall (lu-add tall (bl-line-height-at heights first (+ from i))))
+          (set i (+ i 1))))
+    (return tall)))
+
 (defn ^I32 bl-para-size [^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                         ^Cells lines ^I32 box ^I32 content ^I32 lastborder
-                         ^I32 lastbottom ^I32 top-edge ^I32 bottom-edge
-                         ^I32 escaping ^I32 paralines]
+                         ^Cells lines ^Cells heights ^I32 box ^I32 content
+                         ^I32 lastborder ^I32 lastbottom ^I32 top-edge
+                         ^I32 bottom-edge ^I32 escaping ^I32 parafrom
+                         ^I32 paralines]
   (comment "A fragment's block size, which for a paragraph in a bounded room")
   (comment "is the LINES IT TOOK and for everything else is 10.6.3's rule.")
   (comment "")
@@ -714,24 +748,48 @@
   (comment "not read back out of the box model: §4.3 slices them, so a")
   (comment "paragraph's continuation has no top border and a paragraph that")
   (comment "broke has no bottom one.")
-  (return (lu-add (lu-add (lu-mul (bl-line-height lines box) paralines)
+  (comment "")
+  (comment "AND THE LINES IT TOOK ARE SUMMED AND NOT MULTIPLIED (D699), which")
+  (comment "is why the resume point is a parameter: the fragment's size is the")
+  (comment "height of the lines FROM `parafrom` and not of any lines that will")
+  (comment "do.")
+  (return (lu-add (lu-add (bl-lines-span heights (bl-line-first lines box)
+                                         parafrom paralines)
                           top-edge)
                   bottom-edge)))
 
-(defn ^:pub ^I32 bl-lines-fit [^I32 room ^I32 height ^I32 from ^I32 total]
+(defn ^:pub ^I32 bl-lines-fit [^Cells heights ^I32 first ^I32 room ^I32 from
+                               ^I32 total]
   (comment "How many of the lines from `from` fit in the room. AT LEAST ONE,")
   (comment "for the reason every other stop here takes its first child: a")
   (comment "fragment that held no line would make no progress and the")
   (comment "document would never end.")
-  (if (<= height 0)
-    (return (- total from)))
+  (comment "")
+  (comment "A RUNNING SUM AND NOT A DIVISION (D699). One height per line and a")
+  (comment "division answered this while a paragraph was in one font, and the")
+  (comment "moment two fonts meet the lines differ: 16px, 32px, 16px, 32px in")
+  (comment "a room of 48 is TWO lines and a division by any of those heights")
+  (comment "is not two. A paragraph whose heights are all the same is the same")
+  (comment "answer, so nothing that was right became wrong.")
+  (comment "")
+  (comment "AND A PARAGRAPH WITH NO HEIGHTS TAKES EVERYTHING, which is what")
+  (comment "the old zero-height guard said and is kept: a caller that measured")
+  (comment "no heights has told us nothing about where to break, and breaking")
+  (comment "on no information would be a page of nothing.")
   (let [^I32 left (- total from)
-        ^:mut ^I32 fits (quot room height)]
-    (if (< fits 1)
-      (set fits 1))
-    (if (> fits left)
-      (set fits left))
-    (return fits)))
+        ^:mut ^I32 fits 0
+        ^:mut ^I32 tall 0]
+    (if (<= (bl-lines-span heights first from left) 0)
+      (return left))
+    (while (< fits left)
+      (do (set tall (lu-add tall (bl-line-height-at heights first
+                                                    (+ from fits))))
+          (if (> tall room)
+            (do (if (< fits 1)
+                  (set fits 1))
+                (return fits)))
+          (set fits (+ fits 1))))
+    (return left)))
 
 (defn ^:pub ^I32 bl-lines-legal [^Cells brk ^I32 box ^I32 taken ^I32 from
                                  ^I32 total ^I32 kind ^I32 relaxed]
@@ -744,8 +802,8 @@
                       (bl-break-at brk box (bl-inside))
                       kind relaxed)))
 
-(defn ^:pub ^I32 bl-lines-take [^Cells brk ^Cells lines ^I32 box ^I32 room
-                                ^I32 from ^I32 kind]
+(defn ^:pub ^I32 bl-lines-take [^Cells brk ^Cells lines ^Cells heights
+                                ^I32 box ^I32 room ^I32 from ^I32 kind]
   (comment "How many lines this fragment of the paragraph takes: as many as")
   (comment "fit, or fewer where the orphans and the widows say so -- and as")
   (comment "many as fit again where nothing says so legally, because a page")
@@ -766,8 +824,8 @@
   (comment "is the leaf about line boxes as candidates; a single paragraph's")
   (comment "own lines are one class and one box.")
   (let [^I32 total (bl-line-count lines box)
-        ^I32 height (bl-line-height lines box)
-        ^I32 fits (bl-lines-fit room height from (bl-line-count lines box))]
+        ^I32 fits (bl-lines-fit heights (bl-line-first lines box) room from
+                                (bl-line-count lines box))]
     (if (>= (+ from fits) total)
       (return fits))
     (let [^:mut ^I32 take fits]
@@ -936,7 +994,7 @@
                             ^Cells boxes ^Cells kids ^Cells facts
                             ^:mut ^Cells cands
                             ^Cells model ^Cells flts ^Cells brk ^Cells lines
-                            ^Cells tokens ^Cells intr
+                            ^Cells tokens ^Cells intr ^Cells heights
                             ^I32 box ^I32 avail ^I32 room
                             ^I32 upto ^I32 kind ^I32 mode ^I32 dir]
   (comment "Lay `box` out against an available inline size, and answer its")
@@ -993,6 +1051,10 @@
         ^:mut ^I32 prev -1
         ^:mut ^I32 retreat -1
         ^:mut ^I32 paralines -1
+        ;; WHERE THE LINES THIS FRAGMENT TOOK BEGIN, which the size needs
+        ;; because the heights are per line: `paralines` says how many and this
+        ;; says from where. D699.
+        ^:mut ^I32 parafrom 0
         ;; `broke` IS SET ONE LEVEL DOWN AND READ ONE LEVEL UP, which is why it
         ;; is declared here and not in the child's own scope: the child block
         ;; decides that the child broke inside, and the walk it ends is this
@@ -1068,8 +1130,9 @@
                         ^:mut ^I32 kidfrag (bl-layout frags links results
                                                 struts kidbuf boxes kids facts
                                                 cands model flts brk lines
-                                                tokens intr kid inner-avail
-                                                (lu-none) -1 kind mode dir)]
+                                                tokens intr heights kid
+                                                inner-avail (lu-none) -1 kind
+                                                mode dir)]
                     (let [^:mut ^I32 kstart (bl-after-break
                                          (br-at results kidfrag
                                                 (br-margin-start))
@@ -1190,7 +1253,7 @@
                                        (bl-layout frags links results struts
                                                   kidbuf boxes kids facts
                                                   cands model flts brk lines
-                                                  tokens intr kid band
+                                                  tokens intr heights kid band
                                                   (lu-none) -1 kind mode dir))
                                   (set kstart (bl-after-break
                                                 (br-at results kidfrag
@@ -1272,8 +1335,8 @@
                                      (bl-layout frags links results struts
                                                 kidbuf boxes kids facts cands
                                                 model flts brk lines tokens
-                                                intr kid inner-avail left -1
-                                                kind mode dir))
+                                                intr heights kid inner-avail
+                                                left -1 kind mode dir))
                                 (set kstart (bl-after-break
                                               (br-at results kidfrag
                                                      (br-margin-start))
@@ -1431,10 +1494,11 @@
       (if (!= room (lu-none))
         (let [^I32 total (bl-line-count lines box)
               ^I32 start (bl-resume tokens box)
-              ^I32 taken (bl-lines-take brk lines box (- kidroom top-edge)
-                                        start kind)]
+              ^I32 taken (bl-lines-take brk lines heights box
+                                        (- kidroom top-edge) start kind)]
           (if (< (+ start taken) total)
             (set stopped (+ start taken)))
+          (set parafrom start)
           (set paralines taken))))
     ;; THE SECOND PASS. The first one found a stop the break rules refused and
     ;; `retreat` names an earlier child; everything goes back to where this call
@@ -1449,8 +1513,9 @@
             (cells-drop kidbuf emark-b)
             (st-drop-to struts mark)
             (return (bl-layout frags links results struts kidbuf boxes kids
-                               facts cands model flts brk lines tokens intr box
-                               avail room retreat kind mode dir)))))
+                               facts cands model flts brk lines tokens intr
+                               heights box avail room retreat kind mode
+                               dir)))))
     ;; AND ONLY A BOX THAT FINISHED LETS ITS LAST CHILD'S MARGIN ESCAPE.
     ;; css-break-3 §5.2 truncates the margins adjoining a break, and the margin
     ;; that would escape below a fragment that ENDED AT ONE is one of them: the
@@ -1469,9 +1534,9 @@
     ;; the size in one call, which is the same E0499 the strut has to dodge.
     (let [^I32 span (bl-flush links kidbuf kmark)
           ^I32 end-edge (bl-edge-end model brk box stopped)
-          ^I32 bsize (bl-para-size boxes kids facts model lines box content
-                                   lastborder lastbottom top-edge end-edge
-                                   escaping paralines)
+          ^I32 bsize (bl-para-size boxes kids facts model lines heights box
+                                   content lastborder lastbottom top-edge
+                                   end-edge escaping parafrom paralines)
           ^I32 through (aj-through boxes kids facts box)
           ^I32 frag (fr-push frags box isize bsize mode span attached
                              (fr-no-baseline) (fr-no-baseline)
@@ -1520,7 +1585,8 @@
                         ^:mut ^Cells facts ^:mut ^Cells model
                         ^:mut ^Cells flts ^:mut ^Cells brk
                         ^:mut ^Cells cands ^:mut ^Cells lines
-                        ^:mut ^Cells tokens ^:mut ^Cells intr]
+                        ^:mut ^Cells tokens ^:mut ^Cells intr
+                        ^:mut ^Cells heights]
   (comment "Through the identity gate: a four-box document laid out, with")
   (comment "every fragment field and every escaping margin folded.")
   (comment "")
@@ -1563,8 +1629,8 @@
   ;; clearing is checked.
   (cells-drop flts 0)
   (let [^I32 root (bl-layout frags links results struts kidbuf boxes kids facts
-                             cands model flts brk lines tokens intr 0 12800
-                             (lu-none) -1 (bk-type-page) 0 0)
+                             cands model flts brk lines tokens intr heights 0
+                             12800 (lu-none) -1 (bk-type-page) 0 0)
         ^:mut ^I32 acc 103
         ^:mut ^I32 f 0]
     (while (< f (fr-count frags))

@@ -30,7 +30,9 @@
                                       br-through bl-inside bl-before
                                       bl-orphans bl-widows bl-break-at
                                       bl-token-at bl-resume bl-resumed
-                                      bm-inline-of]]
+                                      bm-inline-of bl-line-count bl-line-first
+                                      bl-line-height-at bl-lines-span
+                                      bl-lines-fit]]
             [nome.boxtree :refer [bf-count]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
                                  bk-slice bk-clone bk-type-page]]
@@ -102,7 +104,7 @@
         ^Cells kidbuf (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
                        (new-cells) model flts (new-cells) (new-cells)
-                       (new-cells) (new-cells) 0 avail (lu-none) -1
+                       (new-cells) (new-cells) (new-cells) 0 avail (lu-none) -1
                        (bk-type-page)
                        (wm-horizontal-tb) (wm-ltr)))))
 
@@ -607,7 +609,7 @@
     (cells-push tokens token)
     (return (bl-layout frags links results struts kidbuf boxes kids facts
                        (new-cells) model flts (new-cells) (new-cells) tokens
-                       (new-cells) 0 avail room -1 (bk-type-page)
+                       (new-cells) (new-cells) 0 avail room -1 (bk-type-page)
                        (wm-horizontal-tb)
                        (wm-ltr)))))
 
@@ -744,15 +746,16 @@
 (defn ^I32 lay-lines [^:mut ^Cells frags ^:mut ^Cells links
                      ^:mut ^Cells results ^Cells boxes ^Cells kids
                      ^Cells facts ^Cells model ^Cells flts ^Cells brk
-                     ^Cells lines ^I32 room ^I32 token]
+                     ^Cells lines ^Cells heights ^I32 room ^I32 token]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
         ^Cells cands (new-cells)
         ^Cells tokens (new-cells)]
     (cells-push tokens token)
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       cands model flts brk lines tokens (new-cells) 0 12800
-                       room -1 (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
+                       cands model flts brk lines tokens (new-cells) heights 0
+                       12800 room -1 (bk-type-page) (wm-horizontal-tb)
+                       (wm-ltr)))))
 
 (defn ^I32 push-breaks [^:mut ^Cells brk ^I32 before]
   (comment "One box's SIX break cells: the three values, the `orphans` and")
@@ -830,8 +833,8 @@
     (let [^Cells struts (new-cells) ^Cells kidbuf (new-cells)]
       (let [^I32 first (bl-layout frags links results struts kidbuf boxes kids
                                   facts (new-cells) model flts brk
-                                  (new-cells) (new-cells) (new-cells) 0 12800
-                                  12800 -1
+                                  (new-cells) (new-cells) (new-cells)
+                                  (new-cells) 0 12800 12800 -1
                                   (bk-type-page) (wm-horizontal-tb)
                                   (wm-ltr))]
         (assert-eq (fr-at frags first (ff-count)) 1
@@ -842,8 +845,8 @@
       (cells-push tokens 1)
       (let [^I32 second (bl-layout frags links results again buffer boxes
                                    kids facts (new-cells) model flts brk
-                                   (new-cells) tokens (new-cells) 0 12800
-                                   12800 -1
+                                   (new-cells) tokens (new-cells) (new-cells) 0
+                                   12800 12800 -1
                                    (bk-type-page) (wm-horizontal-tb)
                                    (wm-ltr))]
         (assert-eq (fr-at frags second (ff-count)) 1
@@ -960,9 +963,9 @@
         ^Cells tokens (new-cells)]
     (cells-push tokens token)
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       cands model flts brk (new-cells) tokens (new-cells) 0
-                       12800 room -1 (bk-type-page) (wm-horizontal-tb)
-                       (wm-ltr)))))
+                       cands model flts brk (new-cells) tokens (new-cells)
+                       (new-cells) 0 12800 room -1 (bk-type-page)
+                       (wm-horizontal-tb) (wm-ltr)))))
 
 ;; WITHOUT THE AVOID the room takes two children and stops before the third.
 (deftest test-the-room-alone-takes-two-of-three
@@ -1058,8 +1061,8 @@
 ;; names. Box 0, no children.
 (defn ^I32 one-paragraph [^:mut ^Cells boxes ^:mut ^Cells facts
                           ^:mut ^Cells model ^:mut ^Cells brk
-                          ^:mut ^Cells lines ^I32 n ^I32 orphans
-                          ^I32 widows]
+                          ^:mut ^Cells lines ^:mut ^Cells heights ^I32 n
+                          ^I32 orphans ^I32 widows]
   (push-box boxes facts model 0 0 (lu-none) 0 0 0 0 0 0 1 1 0 0)
   (cells-push brk (bk-auto))
   (cells-push brk (bk-auto))
@@ -1067,8 +1070,15 @@
   (cells-push brk orphans)
   (cells-push brk widows)
   (cells-push brk (bk-slice))
+  (comment "The count and where the heights begin -- nought, because this")
+  (comment "fixture has one paragraph -- and then one height per line, all the")
+  (comment "same, which is the case `bl-lines-fit` used to divide for.")
   (cells-push lines n)
-  (cells-push lines 1024)
+  (cells-push lines 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push heights 1024)
+          (set i (+ i 1)))))
   (return 0))
 
 (deftest test-a-paragraph-breaks-between-its-lines
@@ -1076,11 +1086,12 @@
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
-        ^Cells brk (new-cells) ^Cells lines (new-cells)]
-    (one-paragraph boxes facts model brk lines 4 1 1)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)]
+    (one-paragraph boxes facts model brk lines heights 4 1 1)
     ;; A room of two line boxes takes two lines and resumes at the third.
     (let [^I32 r (lay-lines frags links results boxes kids facts model flts
-                            brk lines 2048 (fr-complete))]
+                            brk lines heights 2048 (fr-complete))]
       (assert-eq (bsize frags r) 2048 "two lines fit and the fragment is two")
       (assert-eq (fr-is-complete frags r) 0 "the paragraph is not finished")
       (assert-eq (fr-resume-at frags r) 2 "and resumes at its third line"))
@@ -1089,7 +1100,7 @@
     (cells-drop results 0)
     ;; AND THE REST IS THE OTHER TWO, which finishes it.
     (let [^I32 rest (lay-lines frags links results boxes kids facts model flts
-                               brk lines 2048 2)]
+                               brk lines heights 2048 2)]
       (assert-eq (bsize frags rest) 2048 "the other two are two lines tall")
       (assert-eq (fr-is-complete frags rest) 1 "and finish the paragraph"))))
 
@@ -1100,17 +1111,18 @@
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
-        ^Cells brk (new-cells) ^Cells lines (new-cells)]
-    (one-paragraph boxes facts model brk lines 3 1 1)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)]
+    (one-paragraph boxes facts model brk lines heights 3 1 1)
     (let [^I32 whole (lay-lines frags links results boxes kids facts model
-                                flts brk lines 64000 (fr-complete))]
+                                flts brk lines heights 64000 (fr-complete))]
       (assert-eq (bsize frags whole) 3072 "all three lines fit")
       (assert-eq (fr-is-complete frags whole) 1 "and the paragraph finishes"))
     (cells-drop frags 0)
     (cells-drop links 0)
     (cells-drop results 0)
     (let [^I32 tiny (lay-lines frags links results boxes kids facts model flts
-                               brk lines 100 (fr-complete))]
+                               brk lines heights 100 (fr-complete))]
       (assert-eq (bsize frags tiny) 1024
                  "a room narrower than a line still takes one")
       (assert-eq (fr-resume-at frags tiny) 1 "and resumes at the second"))))
@@ -1143,17 +1155,18 @@
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
-        ^Cells brk (new-cells) ^Cells lines (new-cells)]
-    (one-paragraph boxes facts model brk lines 6 1 3)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)]
+    (one-paragraph boxes facts model brk lines heights 6 1 3)
     (let [^I32 first (lay-lines frags links results boxes kids facts model
-                                flts brk lines 2048 (fr-complete))]
+                                flts brk lines heights 2048 (fr-complete))]
       (assert-eq (bsize frags first) 2048 "the first fragment takes two lines")
       (assert-eq (fr-resume-at frags first) 2 "and resumes at the third"))
     (cells-drop frags 0)
     (cells-drop links 0)
     (cells-drop results 0)
     (let [^I32 second (lay-lines frags links results boxes kids facts model
-                                 flts brk lines 2048 2)]
+                                 flts brk lines heights 2048 2)]
       (assert-eq (bsize frags second) 1024
                  "and the second takes ONE, because two would leave two")
       (assert-eq (fr-resume-at frags second) 3
@@ -1167,10 +1180,11 @@
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
-        ^Cells brk (new-cells) ^Cells lines (new-cells)]
-    (one-paragraph boxes facts model brk lines 3 1 2)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)]
+    (one-paragraph boxes facts model brk lines heights 3 1 2)
     (let [^I32 r (lay-lines frags links results boxes kids facts model flts
-                            brk lines 2048 (fr-complete))]
+                            brk lines heights 2048 (fr-complete))]
       (assert-eq (bsize frags r) 1024
                  "the fragment takes one line, not the two that fit")
       (assert-eq (fr-resume-at frags r) 1
@@ -1186,10 +1200,11 @@
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
-        ^Cells brk (new-cells) ^Cells lines (new-cells)]
-    (one-paragraph boxes facts model brk lines 3 2 2)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)]
+    (one-paragraph boxes facts model brk lines heights 3 2 2)
     (let [^I32 r (lay-lines frags links results boxes kids facts model flts
-                            brk lines 2048 (fr-complete))]
+                            brk lines heights 2048 (fr-complete))]
       (assert-eq (bsize frags r) 2048
                  "it takes the two lines that fit")
       (assert-eq (fr-resume-at frags r) 2 "and resumes at the third"))))
@@ -1201,11 +1216,12 @@
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
-        ^Cells brk (new-cells) ^Cells lines (new-cells)]
-    (one-paragraph boxes facts model brk lines 4 1 1)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)]
+    (one-paragraph boxes facts model brk lines heights 4 1 1)
     (cells-set brk (bl-inside) (bk-avoid))
     (let [^I32 r (lay-lines frags links results boxes kids facts model flts
-                            brk lines 2048 (fr-complete))]
+                            brk lines heights 2048 (fr-complete))]
       (assert-eq (bsize frags r) 2048 "it breaks after the two that fit")
       (assert-eq (fr-resume-at frags r) 2 "and resumes at the third"))))
 
@@ -1221,13 +1237,14 @@
 (defn ^I32 lay-deep [^:mut ^Cells frags ^:mut ^Cells links
                      ^:mut ^Cells results ^Cells boxes ^Cells kids
                      ^Cells facts ^Cells model ^Cells flts ^Cells brk
-                     ^Cells lines ^Cells tokens ^I32 room]
+                     ^Cells lines ^Cells tokens ^Cells heights ^I32 room]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
         ^Cells cands (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       cands model flts brk lines tokens (new-cells) 0 12800
-                       room -1 (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
+                       cands model flts brk lines tokens (new-cells) heights 0
+                       12800 room -1 (bk-type-page) (wm-horizontal-tb)
+                       (wm-ltr)))))
 
 ;; A LEAF AND THEN A BLOCK OF THREE, which is the smallest shape where the room
 ;; runs out INSIDE a child rather than between two: 32px of leaf and then a
@@ -1283,10 +1300,11 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
         ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)
         ^Cells tokens (new-cells)]
     (leaf-then-three boxes facts model kids)
     (let [^I32 first (lay-deep frags links results boxes kids facts model flts
-                               brk lines tokens 6400)]
+                               brk lines tokens heights 6400)]
       (assert-eq (bsize frags first) 6400
                  "the room is filled, which is what breaking inside is for")
       (assert-eq (fr-at frags first (ff-count)) 2
@@ -1307,7 +1325,7 @@
     (cells-push tokens (fr-complete))
     (cells-push tokens 1)
     (let [^I32 second (lay-deep frags links results boxes kids facts model flts
-                                brk lines tokens 6400)]
+                                brk lines tokens heights 6400)]
       (assert-eq (bsize frags second) 6400 "the other two children are 64")
       (assert-eq (fr-at frags second (ff-count)) 1
                  "and the leaf is not in this fragment")
@@ -1323,13 +1341,14 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
         ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)
         ^Cells tokens (new-cells)]
     (leaf-then-three boxes facts model kids)
     (push-breaks-in brk (bk-auto))
     (push-breaks-in brk (bk-auto))
     (push-breaks-in brk (bk-avoid))
     (let [^I32 first (lay-deep frags links results boxes kids facts model flts
-                               brk lines tokens 6400)]
+                               brk lines tokens heights 6400)]
       (assert-eq (bsize frags first) 3200
                  "the block cannot break, so the fragment is the leaf alone")
       (assert-eq (fr-at frags first (ff-count)) 1 "one child in it")
@@ -1345,13 +1364,14 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
         ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)
         ^Cells tokens (new-cells)]
     (leaf-then-three boxes facts model kids)
     (push-breaks-in brk (bk-auto))
     (push-breaks-in brk (bk-auto))
     (push-breaks-in brk (bk-avoid-column))
     (let [^I32 first (lay-deep frags links results boxes kids facts model flts
-                               brk lines tokens 6400)]
+                               brk lines tokens heights 6400)]
       (assert-eq (bsize frags first) 6400
                  "a column's avoid says nothing about a page")
       (assert-eq (fr-resume-at frags first) 1 "and the break is inside"))))
@@ -1366,6 +1386,7 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
         ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)
         ^Cells tokens (new-cells)]
     (push-box boxes facts model 0 1 (lu-none) 0 0 0 0 0 0 1 1 0 0)
     (push-box boxes facts model 0 0 4096 0 0 0 0 0 0 0 1 0 0)
@@ -1373,9 +1394,11 @@
     (cells-push lines 0)
     (cells-push lines 0)
     (cells-push lines 4)
-    (cells-push lines 1024)
+    (cells-push lines 0)
+    (cells-push heights 1024) (cells-push heights 1024)
+    (cells-push heights 1024) (cells-push heights 1024)
     (let [^I32 first (lay-deep frags links results boxes kids facts model flts
-                               brk lines tokens 2048)]
+                               brk lines tokens heights 2048)]
       (assert-eq (bsize frags first) 2048 "two of the four lines")
       (assert-eq (fr-resume-at frags first) 0
                  "the root resumes at the paragraph itself")
@@ -1388,7 +1411,7 @@
     (cells-push tokens 0)
     (cells-push tokens 2)
     (let [^I32 second (lay-deep frags links results boxes kids facts model flts
-                                brk lines tokens 2048)]
+                                brk lines tokens heights 2048)]
       (assert-eq (bsize frags second) 2048 "and the other two")
       (assert-eq (fr-is-complete frags second) 1 "which finishes it"))))
 
@@ -1415,10 +1438,11 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
         ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)
         ^Cells tokens (new-cells)]
     (leaf-three-leaf boxes facts model kids)
     (let [^I32 first (lay-deep frags links results boxes kids facts model flts
-                               brk lines tokens 6400)]
+                               brk lines tokens heights 6400)]
       (assert-eq (bsize frags first) 6400 "the room is filled and no more")
       (assert-eq (fr-at frags first (ff-count)) 2
                  "the leaf and the part of the block, and nothing after it")
@@ -1448,17 +1472,18 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
         ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)
         ^Cells tokens (new-cells)]
     (bordered-three boxes facts model kids)
     (let [^I32 whole (lay-deep frags links results boxes kids facts model flts
-                               brk lines tokens (lu-none))]
+                               brk lines tokens heights (lu-none))]
       (assert-eq (bsize frags whole) 10880
                  "unbroken, the box is both borders and three children"))
     (cells-drop frags 0)
     (cells-drop links 0)
     (cells-drop results 0)
     (let [^I32 first (lay-deep frags links results boxes kids facts model flts
-                               brk lines tokens 7040)]
+                               brk lines tokens heights 7040)]
       (assert-eq (bsize frags first) 7040
                  "the first fragment is the top border and two children")
       (assert-eq (fr-resume-at frags first) 2 "and resumes at the third"))
@@ -1467,7 +1492,7 @@
     (cells-drop results 0)
     (cells-push tokens 2)
     (let [^I32 second (lay-deep frags links results boxes kids facts model flts
-                                brk lines tokens 7040)]
+                                brk lines tokens heights 7040)]
       (assert-eq (bsize frags second) 3840
                  "and the second is one child and the BOTTOM border")
       (assert-eq (fr-is-complete frags second) 1 "and it finishes the box"))))
@@ -1482,6 +1507,7 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
         ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)
         ^Cells tokens (new-cells)]
     (bordered-three boxes facts model kids)
     (cells-push brk (bk-auto))
@@ -1491,7 +1517,7 @@
     (cells-push brk 1)
     (cells-push brk (bk-clone))
     (let [^I32 first (lay-deep frags links results boxes kids facts model flts
-                               brk lines tokens 7040)]
+                               brk lines tokens heights 7040)]
       (assert-eq (bsize frags first) 4480
                  "both borders and ONE child, because the end is kept back")
       (assert-eq (fr-resume-at frags first) 1 "so it resumes at the second"))
@@ -1500,7 +1526,7 @@
     (cells-drop results 0)
     (cells-push tokens 1)
     (let [^I32 second (lay-deep frags links results boxes kids facts model flts
-                                brk lines tokens 7040)]
+                                brk lines tokens heights 7040)]
       (assert-eq (bsize frags second) 4480 "the middle fragment has both too")
       (assert-eq (fr-resume-at frags second) 2 "and still stops at the third"))
     (cells-drop frags 0)
@@ -1508,7 +1534,7 @@
     (cells-drop results 0)
     (cells-set tokens 0 2)
     (let [^I32 third (lay-deep frags links results boxes kids facts model flts
-                               brk lines tokens 7040)]
+                               brk lines tokens heights 7040)]
       (assert-eq (bsize frags third) 4480 "and so does the last")
       (assert-eq (fr-is-complete frags third) 1 "which finishes the box"))))
 
@@ -1523,12 +1549,15 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells results (new-cells) ^Cells flts (new-cells)
         ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)
         ^Cells tokens (new-cells)]
     (push-box boxes facts model 0 0 4096 0 0 640 640 0 0 1 1 0 0)
     (cells-push lines 4)
-    (cells-push lines 1024)
+    (cells-push lines 0)
+    (cells-push heights 1024) (cells-push heights 1024)
+    (cells-push heights 1024) (cells-push heights 1024)
     (let [^I32 first (lay-deep frags links results boxes kids facts model flts
-                               brk lines tokens 3328)]
+                               brk lines tokens heights 3328)]
       (assert-eq (bsize frags first) 2688
                  "the border and two lines, which fits the room")
       (assert-eq (fr-resume-at frags first) 2 "and resumes at the third"))
@@ -1537,7 +1566,7 @@
     (cells-drop results 0)
     (cells-push tokens 2)
     (let [^I32 second (lay-deep frags links results boxes kids facts model flts
-                                brk lines tokens 3328)]
+                                brk lines tokens heights 3328)]
       (assert-eq (bsize frags second) 2688
                  "and the last two lines with the bottom border")
       (assert-eq (fr-is-complete frags second) 1 "which finishes it"))))
@@ -1656,7 +1685,7 @@
     (cells-push intr minc) (cells-push intr minc)
     (let [^I32 r (bl-layout frags links results struts kidbuf boxes kids facts
                             (new-cells) model flts (new-cells) (new-cells)
-                            (new-cells) intr 0 12800 (lu-none) -1
+                            (new-cells) intr (new-cells) 0 12800 (lu-none) -1
                             (bk-type-page) (wm-horizontal-tb) (wm-ltr))]
       (if (== which 0)
         (return (fr-child-block frags links r 0)))
@@ -1728,3 +1757,77 @@
              "a box an author sized moves down instead")
   (assert-eq (beside-float-as 1 9600 0 0 2) 9600
              "and keeps the width it was given"))
+
+;; ------------------------------ lines that are not all one height (D699)
+;;
+;; `lines` held a count and ONE height per box, and `bl-lines-fit` divided a
+;; room by it -- which is right while a paragraph is in one font and wrong the
+;; moment it is not. D698 made a paragraph's lines differ; this makes the
+;; fragmentation notice. The heights are a SPAN into a second arena now, which
+;; is the shape `boxes` already uses for `kids`.
+(deftest test-a-paragraph-whose-lines-differ-in-height
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells) ^Cells tokens (new-cells)]
+    ;; 16px, 32px, 16px, 16px -- 80px of paragraph in four lines. NOT
+    ;; periodic: heights that repeat every two lines make a fragment starting
+    ;; at line two the same size as one starting at line nought, and then
+    ;; nothing can see whether the sum counted from the resume point.
+    (push-box boxes facts model 0 0 5120 0 0 0 0 0 0 1 1 0 0)
+    (cells-push lines 4)
+    (cells-push lines 2)
+    ;; TWO CELLS OF ANOTHER PARAGRAPH'S HEIGHTS IN FRONT, so that this box's
+    ;; span does not begin at the arena's start: a fixture whose every `first`
+    ;; is nought cannot tell a span read from the box from one read from the
+    ;; arena, and 64px lines here are what a wrong read would take.
+    (cells-push heights 4096) (cells-push heights 4096)
+    (cells-push heights 1024) (cells-push heights 2048)
+    (cells-push heights 1024) (cells-push heights 1024)
+    (assert-eq (bl-line-count lines 0) 4 "four lines")
+    (assert-eq (bl-line-first lines 0) 2 "whose heights start at the third cell")
+    (assert-eq (bl-line-height-at heights 2 1) 2048 "the second is the big one")
+    (assert-eq (bl-lines-span heights 2 0 4) 5120 "and the four are 80px")
+    (assert-eq (bl-lines-span heights 2 2 2) 2048
+               "while the last two are 32px between them")
+    (comment "A ROOM OF 48px TAKES TWO LINES AND NOT THREE, which is the whole")
+    (comment "difference: 16 and 32 is 48 exactly, and a division by the first")
+    (comment "line's height would have said three and overflowed by 16.")
+    (assert-eq (bl-lines-fit heights 2 3072 0 4) 2
+               "two lines fit a room of 48")
+    (assert-eq (bl-lines-fit heights 2 3072 2 4) 2
+               "and the other two fit the next one")
+    (assert-eq (bl-lines-fit heights 2 1024 0 4) 1
+               "a room of 16 takes the first line alone")
+    (assert-eq (bl-lines-fit heights 2 512 0 4) 1
+               "and a room narrower than a line still takes one")
+    (comment "AND THE FRAGMENT IS THE SUM OF THE LINES IT TOOK, which a")
+    (comment "multiplication cannot say once they differ.")
+    (let [^I32 first (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens heights 3072)]
+      (assert-eq (bsize frags first) 3072 "the first fragment is 16 and 32")
+      (assert-eq (fr-resume-at frags first) 2 "and resumes at the third line"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (cells-push tokens 2)
+    (let [^I32 second (lay-deep frags links results boxes kids facts model flts
+                                brk lines tokens heights 3072)]
+      (assert-eq (bsize frags second) 2048
+                 "and the second is the two 16s -- the lines FROM the resume")
+      (assert-eq (fr-is-complete frags second) 1 "which finishes it"))))
+
+;; AND A PARAGRAPH WITH NO HEIGHTS TAKES EVERY LINE, which is what the old
+;; zero-height guard said and is worth keeping: a caller that measured no
+;; heights has said nothing about where to break, and breaking on no
+;; information would make a page of nothing.
+(deftest test-a-paragraph-with-no-heights-takes-every-line
+  (let [^Cells heights (new-cells)]
+    (assert-eq (bl-lines-fit heights 0 3072 0 4) 4
+               "no heights is no reason to break")
+    (cells-push heights 0) (cells-push heights 0)
+    (assert-eq (bl-lines-fit heights 0 3072 0 2) 2
+               "and lines of no height are the same answer")
+    (assert-eq (bl-lines-span heights 0 0 2) 0 "which is a span of nothing")))

@@ -302,6 +302,7 @@
         ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
         ^Cells tokens (new-cells)
         ^Cells intr (new-cells)
+        ^Cells heights (new-cells)
         ^Cells lines (new-cells) ^Cells run (new-cells)
         ^Cells owner (new-cells) ^Cells buf (new-cells)
         ^Cells out (new-cells)]
@@ -351,7 +352,7 @@
                    "and so is the second")
         (comment "A PAGE OF FIVE LINE BOXES takes one paragraph and not two.")
         (let [^I32 n (rd-run frags links results struts blocks rows fill
-                             pages state kidbuf cands tokens intr boxes kids facts
+                             pages state kidbuf cands tokens intr heights boxes kids facts
                              model
                              flts brk lines rootbox 60 5120 5120 (wm-horizontal-tb)
                              (wm-ltr))]
