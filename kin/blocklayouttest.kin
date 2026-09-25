@@ -28,9 +28,11 @@
                                       bm-at bm-block-size br-stride br-at
                                       br-margin-start br-margin-end
                                       br-through bl-inside bl-before
-                                      bl-orphans bl-widows bl-break-at]]
+                                      bl-orphans bl-widows bl-break-at
+                                      bl-token-at bl-resume bl-resumed]]
             [nome.boxtree :refer [bf-count]]
-            [nome.breaks :refer [bk-auto bk-page bk-avoid bk-type-page]]
+            [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
+                                 bk-type-page]]
             [nome.floats :refer [fl-add fl-side-start fl-side-end]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-child-block
                                    fr-stride ff-block-size ff-inline-size
@@ -79,8 +81,8 @@
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       (new-cells) model flts (new-cells) (new-cells) 0 avail
-                       (lu-none) (fr-complete) -1 (bk-type-page)
+                       (new-cells) model flts (new-cells) (new-cells)
+                       (new-cells) 0 avail (lu-none) -1 (bk-type-page)
                        (wm-horizontal-tb) (wm-ltr)))))
 
 (defn ^I32 bsize [^Cells frags ^I32 f] (return (fr-at frags f (ff-block-size))))
@@ -579,10 +581,12 @@
                      ^Cells facts ^Cells model ^Cells flts ^I32 avail
                      ^I32 room ^I32 token]
   (let [^Cells struts (new-cells)
-        ^Cells kidbuf (new-cells)]
+        ^Cells kidbuf (new-cells)
+        ^Cells tokens (new-cells)]
+    (cells-push tokens token)
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       (new-cells) model flts (new-cells) (new-cells) 0 avail
-                       room token -1 (bk-type-page) (wm-horizontal-tb)
+                       (new-cells) model flts (new-cells) (new-cells) tokens 0
+                       avail room -1 (bk-type-page) (wm-horizontal-tb)
                        (wm-ltr)))))
 
 ;; A PARENT WITH THREE CHILDREN OF FIFTY PIXELS. No margins anywhere, so the
@@ -721,9 +725,11 @@
                      ^Cells lines ^I32 room ^I32 token]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
-        ^Cells cands (new-cells)]
+        ^Cells cands (new-cells)
+        ^Cells tokens (new-cells)]
+    (cells-push tokens token)
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       cands model flts brk lines 0 12800 room token -1
+                       cands model flts brk lines tokens 0 12800 room -1
                        (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
 
 (defn ^I32 push-breaks [^:mut ^Cells brk ^I32 before]
@@ -800,16 +806,18 @@
     (let [^Cells struts (new-cells) ^Cells kidbuf (new-cells)]
       (let [^I32 first (bl-layout frags links results struts kidbuf boxes kids
                                   facts (new-cells) model flts brk
-                                  (new-cells) 0 12800 12800 (fr-complete) -1
+                                  (new-cells) (new-cells) 0 12800 12800 -1
                                   (bk-type-page) (wm-horizontal-tb)
                                   (wm-ltr))]
         (assert-eq (fr-at frags first (ff-count)) 1
                    "the forced break takes only the first child")
         (assert-eq (fr-resume-at frags first) 1 "and resumes at the second")))
-    (let [^Cells again (new-cells) ^Cells buffer (new-cells)]
+    (let [^Cells again (new-cells) ^Cells buffer (new-cells)
+          ^Cells tokens (new-cells)]
+      (cells-push tokens 1)
       (let [^I32 second (bl-layout frags links results again buffer boxes
                                    kids facts (new-cells) model flts brk
-                                   (new-cells) 0 12800 12800 1 -1
+                                   (new-cells) tokens 0 12800 12800 -1
                                    (bk-type-page) (wm-horizontal-tb)
                                    (wm-ltr))]
         (assert-eq (fr-at frags second (ff-count)) 1
@@ -922,9 +930,11 @@
                     ^I32 room ^I32 token]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
-        ^Cells cands (new-cells)]
+        ^Cells cands (new-cells)
+        ^Cells tokens (new-cells)]
+    (cells-push tokens token)
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       cands model flts brk (new-cells) 0 12800 room token -1
+                       cands model flts brk (new-cells) tokens 0 12800 room -1
                        (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
 
 ;; WITHOUT THE AVOID the room takes two children and stops before the third.
@@ -1170,3 +1180,218 @@
                             brk lines 2048 (fr-complete))]
       (assert-eq (bsize frags r) 2048 "it breaks after the two that fit")
       (assert-eq (fr-resume-at frags r) 2 "and resumes at the third"))))
+
+;; ---------------------------------------------- a break inside a child (D690)
+;;
+;; css-break-3 §3.1.1's `breaks are only allowed between siblings` is a rule
+;; about class A breaks and NOT a bound on the tree: a break between two of a
+;; child's children is between siblings too, one level down. What kept this
+;; file from taking one was the token's shape, and the token is an arena now --
+;; one cell per box, so the chain from the root to the deepest stop each say
+;; where to carry on.
+
+(defn ^I32 lay-deep [^:mut ^Cells frags ^:mut ^Cells links
+                     ^:mut ^Cells results ^Cells boxes ^Cells kids
+                     ^Cells facts ^Cells model ^Cells flts ^Cells brk
+                     ^Cells lines ^Cells tokens ^I32 room]
+  (let [^Cells struts (new-cells)
+        ^Cells kidbuf (new-cells)
+        ^Cells cands (new-cells)]
+    (return (bl-layout frags links results struts kidbuf boxes kids facts
+                       cands model flts brk lines tokens 0 12800 room -1
+                       (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
+
+;; A LEAF AND THEN A BLOCK OF THREE, which is the smallest shape where the room
+;; runs out INSIDE a child rather than between two: 32px of leaf and then a
+;; 96px block, in a room of 64.
+(defn ^I32 leaf-then-three [^:mut ^Cells boxes ^:mut ^Cells facts
+                            ^:mut ^Cells model ^:mut ^Cells kids]
+  (push-box boxes facts model 0 2 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 2 3 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-kid kids 1) (push-kid kids 2)
+  (push-kid kids 3) (push-kid kids 4) (push-kid kids 5)
+  (return 0))
+
+(defn ^I32 push-breaks-in [^:mut ^Cells brk ^I32 inside]
+  (comment "One box's five break cells with a `break-inside` value and nothing")
+  (comment "else.")
+  (cells-push brk (bk-auto))
+  (cells-push brk (bk-auto))
+  (cells-push brk inside)
+  (cells-push brk 1)
+  (cells-push brk 1)
+  (return 0))
+
+;; THE TOKEN IS A PATH, and the cells off the end of it are what make an empty
+;; arena mean `from the beginning, everywhere`. A box resuming at child nought
+;; is still resuming, which is why the empty cell is `fr-complete` and not
+;; nought -- §5.2 truncates the first margin of a continuation and a first
+;; fragment keeps it.
+(deftest test-the-token-arena-reads-off-its-end
+  (let [^Cells tokens (new-cells)]
+    (assert-eq (bl-token-at tokens 0) (fr-complete)
+               "an empty arena resumes nothing")
+    (assert-eq (bl-resume tokens 0) 0 "so the walk starts at the first child")
+    (assert-eq (bl-resumed tokens 0) 0 "and the fragment is a box's first")
+    (cells-push tokens 0)
+    (assert-eq (bl-token-at tokens 0) 0 "a cell of nought is a cell")
+    (assert-eq (bl-resume tokens 0) 0 "which still starts at the first child")
+    (assert-eq (bl-resumed tokens 0) 1 "and IS a continuation")
+    (assert-eq (bl-resumed tokens 1) 0 "while the box past the end is not")
+    (assert-eq (bl-resumed tokens -1) 0 "nor is a box that is not a box")))
+
+;; A BREAK INSIDE A CHILD. The room takes the leaf and one of the block's three
+;; children, so the walk stops at child ONE of the root and at child ONE of
+;; that child -- and the root's fragment is the full 64, not the 32 it would be
+;; if the whole block had to move.
+(deftest test-a-break-inside-a-child
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells)]
+    (leaf-then-three boxes facts model kids)
+    (let [^I32 first (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens 6400)]
+      (assert-eq (bsize frags first) 6400
+                 "the room is filled, which is what breaking inside is for")
+      (assert-eq (fr-at frags first (ff-count)) 2
+                 "and both children are in the fragment")
+      (assert-eq (fr-resume-at frags first) 1
+                 "the root resumes AT the child it stopped inside")
+      (let [^I32 inner (fr-child frags links first 1)]
+        (assert-eq (bsize frags inner) 3200
+                   "the child took one of its three")
+        (assert-eq (fr-resume-at frags inner) 1
+                   "and says where inside itself to carry on")))
+    ;; AND THE SECOND PAGE IS THE SAME CALL WITH THE PATH IN IT: the root
+    ;; resumes at its second child and that child at its second.
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (cells-push tokens 1)
+    (cells-push tokens (fr-complete))
+    (cells-push tokens 1)
+    (let [^I32 second (lay-deep frags links results boxes kids facts model flts
+                                brk lines tokens 6400)]
+      (assert-eq (bsize frags second) 6400 "the other two children are 64")
+      (assert-eq (fr-at frags second (ff-count)) 1
+                 "and the leaf is not in this fragment")
+      (assert-eq (fr-is-complete frags second) 1 "and the document is done"))))
+
+;; AND `break-inside: avoid` IS WHAT TURNS IT BACK INTO A DEFERRAL, which is
+;; the same fixture and the same room answering 32 instead of 64: the block
+;; will not break, so it moves whole and the first fragment holds the leaf
+;; alone.
+(deftest test-break-inside-avoid-defers-the-child-whole
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells)]
+    (leaf-then-three boxes facts model kids)
+    (push-breaks-in brk (bk-auto))
+    (push-breaks-in brk (bk-auto))
+    (push-breaks-in brk (bk-avoid))
+    (let [^I32 first (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens 6400)]
+      (assert-eq (bsize frags first) 3200
+                 "the block cannot break, so the fragment is the leaf alone")
+      (assert-eq (fr-at frags first (ff-count)) 1 "one child in it")
+      (assert-eq (fr-resume-at frags first) 1
+                 "and the block moves whole to the next page"))))
+
+;; AND `avoid-column` DOES NOT REFUSE A PAGE BREAK, which is `bk-avoids`' whole
+;; job and is not this file's to re-decide: the same fixture breaks inside the
+;; block again.
+(deftest test-avoid-column-does-not-refuse-a-page-break
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells)]
+    (leaf-then-three boxes facts model kids)
+    (push-breaks-in brk (bk-auto))
+    (push-breaks-in brk (bk-auto))
+    (push-breaks-in brk (bk-avoid-column))
+    (let [^I32 first (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens 6400)]
+      (assert-eq (bsize frags first) 6400
+                 "a column's avoid says nothing about a page")
+      (assert-eq (fr-resume-at frags first) 1 "and the break is inside"))))
+
+;; A PARAGRAPH CONTINUES ON THE NEXT PAGE RATHER THAN STARTING ON IT, which is
+;; what every printed document looks like and is D689's line breaking reached
+;; from one level up: the root's only child is a four-line paragraph and the
+;; room holds two lines.
+(deftest test-a-paragraph-continues-on-the-next-page
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells)]
+    (push-box boxes facts model 0 1 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+    (push-box boxes facts model 0 0 4096 0 0 0 0 0 0 0 1 0 0)
+    (push-kid kids 1)
+    (cells-push lines 0)
+    (cells-push lines 0)
+    (cells-push lines 4)
+    (cells-push lines 1024)
+    (let [^I32 first (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens 2048)]
+      (assert-eq (bsize frags first) 2048 "two of the four lines")
+      (assert-eq (fr-resume-at frags first) 0
+                 "the root resumes at the paragraph itself")
+      (let [^I32 para (fr-child frags links first 0)]
+        (assert-eq (fr-resume-at frags para) 2
+                   "and the paragraph at its third line")))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (cells-push tokens 0)
+    (cells-push tokens 2)
+    (let [^I32 second (lay-deep frags links results boxes kids facts model flts
+                                brk lines tokens 2048)]
+      (assert-eq (bsize frags second) 2048 "and the other two")
+      (assert-eq (fr-is-complete frags second) 1 "which finishes it"))))
+
+;; A LEAF, A BLOCK OF THREE, AND A LEAF AFTER IT, which is the fixture that can
+;; see the walk END at the child that broke: without that, the third child is
+;; measured against a room already full and the stop moves PAST the child that
+;; is only half done -- and the half of it that was never laid out is lost.
+(defn ^I32 leaf-three-leaf [^:mut ^Cells boxes ^:mut ^Cells facts
+                            ^:mut ^Cells model ^:mut ^Cells kids]
+  (push-box boxes facts model 0 3 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 3 3 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-kid kids 1) (push-kid kids 2) (push-kid kids 6)
+  (push-kid kids 3) (push-kid kids 4) (push-kid kids 5)
+  (return 0))
+
+(deftest test-the-walk-ends-at-the-child-that-broke
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells)]
+    (leaf-three-leaf boxes facts model kids)
+    (let [^I32 first (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens 6400)]
+      (assert-eq (bsize frags first) 6400 "the room is filled and no more")
+      (assert-eq (fr-at frags first (ff-count)) 2
+                 "the leaf and the part of the block, and nothing after it")
+      (assert-eq (fr-resume-at frags first) 1
+                 "and the next fragment carries on INSIDE the second child"))))

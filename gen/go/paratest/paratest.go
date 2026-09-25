@@ -285,6 +285,7 @@ func TestADocumentOfTextPaginates(t *testing.T) {
 	var state *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
 	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
 	var run *port.Cells = port.NewCells()
 	var owner *port.Cells = port.NewCells()
@@ -332,7 +333,7 @@ func TestADocumentOfTextPaginates(t *testing.T) {
 	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmBlockSize()), 4096, "the first paragraph is four line boxes tall")
 	port.AssertEq(t, blocklayout.BmAt(model, 3, blocklayout.BmBlockSize()), 4096, "and so is the second")
 	// A PAGE OF FIVE LINE BOXES takes one paragraph and not two.
-	var n int32 = round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, rootbox, 60, 5120, 5120, wm.WmHorizontalTb(), wm.WmLtr())
+	var n int32 = round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, rootbox, 60, 5120, 5120, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, n, 5, "five boxes in the state")
 	port.AssertEq(t, round.RdPagesUsed(fill), 2, "two four-line paragraphs on five-line pages are two")
 	port.AssertEq(t, round.RdPageOf(state, 1), 0, "the first paragraph is on page 0")

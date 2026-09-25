@@ -759,6 +759,16 @@ This stage owns:
   calling `layout` again with it. Nothing resumes; the second call is as pure
   as the first.
 
+  **And the token is a path and not one index.** A fragment that stopped inside
+  its third child has two things to say — that it stopped at the third, and
+  where inside the third to carry on — so *every* fragment carries its own
+  outgoing token and a caller resuming a subtree passes all of them at once,
+  one per box. One index would confine breaks to the children of the box layout
+  was asked about, and css-break-3 §3.1.1's `breaks are only allowed between
+  siblings` does not say that: it says which *boundaries* are class A breaks,
+  not how deep in the tree one may be taken. A box that may not be cut says so
+  with `break-inside`, which is a property and not a depth.
+
   **Immutability is affordable because layout is bottom-up.** A parent's size
   depends on its children's, so every child is complete before its parent
   exists — which means a fragment's fields can all be final at the moment it
