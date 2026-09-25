@@ -6,6 +6,7 @@
 #     # a name
 #     strut <ascent> <descent> <line-height> <x-height>
 #     box   <ascent> <descent> <line-height> <align> <shift>
+#     atomic <height> <baseline> <has a baseline?> <visible?> <align> <shift>
 #     -> height <h> baseline <b>
 #
 # `align` is one of baseline sub super text-top middle text-bottom length top
@@ -108,4 +109,50 @@ box 400 100 700 text-top 0
 # and text-bottom the same way, from the other end
 strut 800 200 1000 500
 box 400 100 700 text-bottom 0
+-> height 1000 baseline 800
+
+# ---- AN ATOMIC INLINE, which is a replaced element or an inline-block: it
+# sits on the line as a box, so 10.8's arithmetic needs an ascent and a descent
+# and what it HAS is a margin box and a baseline. 10.8.1's sentence is the whole
+# rule, and the three cases below are its three clauses.
+
+# AN INLINE-BLOCK'S BASELINE IS ITS LAST LINE BOX'S. A box 40px tall whose last
+# line sits 30px down contributes 30 above the baseline and 10 below, so a line
+# holding it and a 16px strut is exactly the box: 30 above beats the strut's
+# 12.5, and 10 below beats its 3.
+strut 800 200 1000 500
+atomic 2560 1920 1 1 baseline 0
+-> height 2560 baseline 1920
+
+# AND A SCROLLING ONE'S BASELINE IS ITS BOTTOM MARGIN EDGE, which puts the
+# whole 40px above the line's baseline and leaves the strut's descender below
+# it: 2560 above, 200 below, a taller line than the box.
+strut 800 200 1000 500
+atomic 2560 1920 1 0 baseline 0
+-> height 2760 baseline 2560
+
+# AND SO IS AN IMAGE'S, because an image has no line boxes at all -- the same
+# clause, and the reason nothing here asks whether the box is replaced.
+strut 800 200 1000 500
+atomic 2560 0 0 1 baseline 0
+-> height 2760 baseline 2560
+
+# A `vertical-align` APPLIES TO AN ATOMIC INLINE AS IT DOES TO ANYTHING: the
+# same box raised 10px reaches 40 above the baseline and nothing below it, so
+# the line is 40 and its baseline is at the bottom.
+strut 800 200 1000 500
+atomic 2560 1920 1 0 super 640
+-> height 3400 baseline 3200
+
+# AND A `top`-ALIGNED ONE TAKES ITS ROOM FROM BELOW, which is the rule the
+# strut's own baseline survives: the line grows to the box's 40px and the
+# baseline stays where the strut put it.
+strut 800 200 1000 500
+atomic 2560 1920 1 1 top 0
+-> height 2560 baseline 800
+
+# AND ONE SMALLER THAN THE STRUT CHANGES NOTHING, which is what the strut is
+# for: a 8px image on a 16px line is a 16px line.
+strut 800 200 1000 500
+atomic 512 0 0 1 baseline 0
 -> height 1000 baseline 800

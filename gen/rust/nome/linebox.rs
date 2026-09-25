@@ -207,6 +207,37 @@ pub fn lb_baseline_from_top(boxes: &mut crate::port::Cells, p_ascent: i32, p_des
     let h: i32 = lb_height(boxes, p_ascent, p_descent, p_x_height);
     return above + (h - mid);
 }
+pub fn lb_atomic_ascent(height: i32, baseline: i32, has: i32, visible: i32) -> i32 {
+    // How far an atomic inline reaches above its baseline: the baseline
+    // itself, measured down from the margin-box top -- or the whole
+    // margin box, when the baseline is its bottom edge.
+    if has == 0 {
+        return height;
+    }
+    if visible == 0 {
+        return height;
+    }
+    return baseline;
+}
+pub fn lb_atomic_descent(height: i32, baseline: i32, has: i32, visible: i32) -> i32 {
+    // And how far below, which is the rest of the margin box -- nought
+    // for a box whose baseline is its bottom edge, and that is what puts
+    // a scrolling inline-block's whole height above the line's baseline.
+    return height - lb_atomic_ascent(height, baseline, has, visible);
+}
+pub fn lb_atomic_push(mut boxes: &mut crate::port::Cells, height: i32, baseline: i32, has: i32, visible: i32, align: i32, shift: i32) -> i32 {
+    // One row for an atomic inline, in the same five cells a text box
+    // uses: the pair this section computes, the MARGIN BOX as the
+    // line-height, and whatever `vertical-align` says -- which applies
+    // to an atomic inline exactly as it does to anything else on the
+    // line.
+    crate::port::cells_push(boxes, lb_atomic_ascent(height, baseline, has, visible));
+    crate::port::cells_push(boxes, lb_atomic_descent(height, baseline, has, visible));
+    crate::port::cells_push(boxes, height);
+    crate::port::cells_push(boxes, align);
+    crate::port::cells_push(boxes, shift);
+    return 0;
+}
 pub fn probe(mut boxes: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a strut and three boxes that between
     // them use every value `vertical-align` has -- including the two
@@ -235,6 +266,25 @@ pub fn probe(mut boxes: &mut crate::port::Cells) -> i32 {
         acc = (acc * 31) + (lb_height(boxes, 800, 200, 500) + 1);
         acc = (acc * 31) + (lb_baseline_from_top(boxes, 800, 200, 500) + 1);
         acc = (acc * 31) + (lb_offset_at(boxes, 1, 800, 200, 500) + 1);
+        let mut has: i32 = 0;
+        while has <= 1 {
+            let mut vis: i32 = 0;
+            while vis <= 1 {
+                crate::port::cells_drop(boxes, 0);
+                crate::port::cells_push(boxes, 800);
+                crate::port::cells_push(boxes, 200);
+                crate::port::cells_push(boxes, 1000);
+                crate::port::cells_push(boxes, 0);
+                crate::port::cells_push(boxes, 0);
+                lb_atomic_push(boxes, 2560, 1920, has, vis, a, 640);
+                acc = (acc * 33) + (lb_atomic_ascent(2560, 1920, has, vis) + 1);
+                acc = (acc * 33) + (lb_atomic_descent(2560, 1920, has, vis) + 1);
+                acc = (acc * 33) + (lb_height(boxes, 800, 200, 500) + 1);
+                acc = (acc * 33) + (lb_baseline_from_top(boxes, 800, 200, 500) + 1);
+                vis += 1;
+            }
+            has += 1;
+        }
         a += 1;
     }
     return acc;

@@ -232,6 +232,65 @@
         ^I32 h (lb-height boxes p-ascent p-descent p-x-height)]
     (return (+ above (- h mid)))))
 
+;; -------------------------------------------- an atomic inline (D700)
+;;
+;; A replaced element or an inline-block sits on a line as a BOX and not as
+;; text: §10.8's arithmetic wants an ascent and a descent, and what an atomic
+;; inline has is a margin box and a baseline. This is the conversion, and the
+;; module has taken the pair as given since P3.11c -- `what is missing is the
+;; part that computes the pair`, which is this.
+;;
+;; THE BASELINE IS THE LAST LINE BOX'S, UNLESS THERE IS NONE OR THE BOX
+;; SCROLLS. CSS 2.1 §10.8.1: `the baseline of an 'inline-block' is the baseline
+;; of its last line box in the normal flow, unless it has either no in-flow
+;; line boxes or if its 'overflow' property has a computed value other than
+;; 'visible', in which case the baseline is the bottom margin edge.` An IMAGE
+;; has no line boxes at all, so the same clause covers it and nothing here has
+;; to know whether the box is replaced.
+;;
+;; AND THE `line-height` OF THE ROW IS THE MARGIN BOX, which is what makes the
+;; leading nought: §10.8 gives leading to INLINE BOXES, and an atomic inline is
+;; not one -- its own `line-height` applies to its contents and not to it. So
+;; A' plus D' has to come out as the box's own height, which `lb-above` does
+;; exactly when the row's line-height IS the height.
+;;
+;; A BASELINE OUTSIDE THE MARGIN BOX IS NOT CLAMPED. Negative margins can put
+;; one there, and §10.8.1 says nothing about it: the ascent is then more than
+;; the height and the descent is negative, which is the same arithmetic a
+;; negative leading already produces for text.
+
+(defn ^:pub ^I32 lb-atomic-ascent [^I32 height ^I32 baseline ^I32 has
+                                   ^I32 visible]
+  (comment "How far an atomic inline reaches above its baseline: the baseline")
+  (comment "itself, measured down from the margin-box top -- or the whole")
+  (comment "margin box, when the baseline is its bottom edge.")
+  (if (== has 0)
+    (return height))
+  (if (== visible 0)
+    (return height))
+  (return baseline))
+
+(defn ^:pub ^I32 lb-atomic-descent [^I32 height ^I32 baseline ^I32 has
+                                    ^I32 visible]
+  (comment "And how far below, which is the rest of the margin box -- nought")
+  (comment "for a box whose baseline is its bottom edge, and that is what puts")
+  (comment "a scrolling inline-block's whole height above the line's baseline.")
+  (return (- height (lb-atomic-ascent height baseline has visible))))
+
+(defn ^:pub ^I32 lb-atomic-push [^:mut ^Cells boxes ^I32 height ^I32 baseline
+                                 ^I32 has ^I32 visible ^I32 align ^I32 shift]
+  (comment "One row for an atomic inline, in the same five cells a text box")
+  (comment "uses: the pair this section computes, the MARGIN BOX as the")
+  (comment "line-height, and whatever `vertical-align` says -- which applies")
+  (comment "to an atomic inline exactly as it does to anything else on the")
+  (comment "line.")
+  (cells-push boxes (lb-atomic-ascent height baseline has visible))
+  (cells-push boxes (lb-atomic-descent height baseline has visible))
+  (cells-push boxes height)
+  (cells-push boxes align)
+  (cells-push boxes shift)
+  (return 0))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells boxes]
@@ -256,5 +315,31 @@
           (set acc (+ (* acc 31)
                       (+ (lb-baseline-from-top boxes 800 200 500) 1)))
           (set acc (+ (* acc 31) (+ (lb-offset-at boxes 1 800 200 500) 1)))
+          ;; AND AN ATOMIC INLINE IN THE SAME ALIGNMENT, pushed the way a
+          ;; caller pushes one -- four numbers rather than a pair -- with all
+          ;; four combinations of `has a baseline` and `visible`, so the three
+          ;; clauses of §10.8.1's sentence are each in the fold.
+          (let [^:mut ^I32 has 0]
+            (while (<= has 1)
+              (do (let [^:mut ^I32 vis 0]
+                    (while (<= vis 1)
+                      (do (cells-drop boxes 0)
+                          (cells-push boxes 800) (cells-push boxes 200)
+                          (cells-push boxes 1000) (cells-push boxes 0)
+                          (cells-push boxes 0)
+                          (lb-atomic-push boxes 2560 1920 has vis a 640)
+                          (set acc (+ (* acc 33)
+                                      (+ (lb-atomic-ascent 2560 1920 has vis)
+                                         1)))
+                          (set acc (+ (* acc 33)
+                                      (+ (lb-atomic-descent 2560 1920 has vis)
+                                         1)))
+                          (set acc (+ (* acc 33)
+                                      (+ (lb-height boxes 800 200 500) 1)))
+                          (set acc (+ (* acc 33)
+                                      (+ (lb-baseline-from-top boxes 800 200
+                                                               500) 1)))
+                          (set vis (+ vis 1)))))
+                  (set has (+ has 1)))))
           (set a (+ a 1))))
     (return acc)))

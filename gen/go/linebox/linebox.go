@@ -239,6 +239,40 @@ func LbBaselineFromTop(boxes *port.Cells, pAscent int32, pDescent int32, pXHeigh
 	return above + (h - mid)
 }
 
+func LbAtomicAscent(height int32, baseline int32, has int32, visible int32) int32 {
+	// How far an atomic inline reaches above its baseline: the baseline
+	// itself, measured down from the margin-box top -- or the whole
+	// margin box, when the baseline is its bottom edge.
+	if has == 0 {
+		return height
+	}
+	if visible == 0 {
+		return height
+	}
+	return baseline
+}
+
+func LbAtomicDescent(height int32, baseline int32, has int32, visible int32) int32 {
+	// And how far below, which is the rest of the margin box -- nought
+	// for a box whose baseline is its bottom edge, and that is what puts
+	// a scrolling inline-block's whole height above the line's baseline.
+	return height - LbAtomicAscent(height, baseline, has, visible)
+}
+
+func LbAtomicPush(boxes *port.Cells, height int32, baseline int32, has int32, visible int32, align int32, shift int32) int32 {
+	// One row for an atomic inline, in the same five cells a text box
+	// uses: the pair this section computes, the MARGIN BOX as the
+	// line-height, and whatever `vertical-align` says -- which applies
+	// to an atomic inline exactly as it does to anything else on the
+	// line.
+	port.CellsPush(boxes, LbAtomicAscent(height, baseline, has, visible))
+	port.CellsPush(boxes, LbAtomicDescent(height, baseline, has, visible))
+	port.CellsPush(boxes, height)
+	port.CellsPush(boxes, align)
+	port.CellsPush(boxes, shift)
+	return 0
+}
+
 func Probe(boxes *port.Cells) int32 {
 	// Through the identity gate: a strut and three boxes that between
 	// them use every value `vertical-align` has -- including the two
@@ -267,6 +301,25 @@ func Probe(boxes *port.Cells) int32 {
 		acc = (acc * 31) + (LbHeight(boxes, 800, 200, 500) + 1)
 		acc = (acc * 31) + (LbBaselineFromTop(boxes, 800, 200, 500) + 1)
 		acc = (acc * 31) + (LbOffsetAt(boxes, 1, 800, 200, 500) + 1)
+		var has int32 = 0
+		for has <= 1 {
+			var vis int32 = 0
+			for vis <= 1 {
+				port.CellsDrop(boxes, 0)
+				port.CellsPush(boxes, 800)
+				port.CellsPush(boxes, 200)
+				port.CellsPush(boxes, 1000)
+				port.CellsPush(boxes, 0)
+				port.CellsPush(boxes, 0)
+				LbAtomicPush(boxes, 2560, 1920, has, vis, a, 640)
+				acc = (acc * 33) + (LbAtomicAscent(2560, 1920, has, vis) + 1)
+				acc = (acc * 33) + (LbAtomicDescent(2560, 1920, has, vis) + 1)
+				acc = (acc * 33) + (LbHeight(boxes, 800, 200, 500) + 1)
+				acc = (acc * 33) + (LbBaselineFromTop(boxes, 800, 200, 500) + 1)
+				vis += 1
+			}
+			has += 1
+		}
 		a += 1
 	}
 	return acc

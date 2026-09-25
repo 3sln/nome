@@ -26,10 +26,20 @@ import (
 
 type boxRow struct{ ascent, descent, lineHeight, align, shift int32 }
 
+// An ATOMIC row is written as what an inline-block has -- a margin box, a
+// baseline, whether it has one, and whether it scrolls -- and the pair is
+// computed rather than given, which is the thing under test.
+type atomicRow struct {
+	height, baseline, has, visible int32
+}
+
 type caseRow struct {
 	name    string
 	line    int
 	boxes   []boxRow
+	// the atomic rows by their index in `boxes`, so the second implementation
+	// can derive the same pair from the same four numbers
+	atomics map[int]atomicRow
 	xHeight int32
 	height  int32
 	base    int32
@@ -78,7 +88,8 @@ func readCases(path string) ([]caseRow, error) {
 				v[i] = int32(x)
 			}
 			rows = append(rows, caseRow{name: name, line: n, xHeight: v[3],
-				boxes: []boxRow{{v[0], v[1], v[2], 0, 0}}})
+				boxes:   []boxRow{{v[0], v[1], v[2], 0, 0}},
+				atomics: map[int]atomicRow{}})
 		case "box":
 			if len(rows) == 0 {
 				return nil, fmt.Errorf("%s:%d: a box with no strut", path, n)
@@ -101,6 +112,35 @@ func readCases(path string) ([]caseRow, error) {
 			}
 			r := &rows[len(rows)-1]
 			r.boxes = append(r.boxes, boxRow{v[0], v[1], v[2], align, v[3]})
+		case "atomic":
+			if len(rows) == 0 {
+				return nil, fmt.Errorf("%s:%d: an atomic with no strut", path, n)
+			}
+			if len(f) != 7 {
+				return nil, fmt.Errorf("%s:%d: atomic wants a height, a "+
+					"baseline, whether it has one, whether it is visible, an "+
+					"alignment and a shift", path, n)
+			}
+			align, ok := alignNames[f[5]]
+			if !ok {
+				return nil, fmt.Errorf("%s:%d: no alignment %q", path, n, f[5])
+			}
+			var a [5]int32
+			for i, at := range []int{1, 2, 3, 4, 6} {
+				x, err := strconv.Atoi(f[at])
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+				}
+				a[i] = int32(x)
+			}
+			r := &rows[len(rows)-1]
+			// the module computes the pair; the row is filled in below so the
+			// corpus can carry the four numbers an inline-block actually has
+			r.atomics[len(r.boxes)] = atomicRow{a[0], a[1], a[2], a[3]}
+			r.boxes = append(r.boxes, boxRow{
+				linebox.LbAtomicAscent(a[0], a[1], a[2], a[3]),
+				linebox.LbAtomicDescent(a[0], a[1], a[2], a[3]),
+				a[0], align, a[4]})
 		case "->":
 			if len(rows) == 0 {
 				return nil, fmt.Errorf("%s:%d: an answer with no case", path, n)
@@ -120,8 +160,8 @@ func readCases(path string) ([]caseRow, error) {
 			r := &rows[len(rows)-1]
 			r.height, r.base, r.told = int32(h), int32(b), true
 		default:
-			return nil, fmt.Errorf("%s:%d: %q is not strut, box or ->", path,
-				n, f[0])
+			return nil, fmt.Errorf("%s:%d: %q is not strut, box, atomic or ->",
+				path, n, f[0])
 		}
 	}
 	return rows, sc.Err()
@@ -182,6 +222,16 @@ func measure(boxes []boxRow, xh int32) (h, baseline int32) {
 	return h, up + (h - mid)
 }
 
+// The second implementation of §10.8.1's sentence, written from the spec: the
+// baseline is the last line box's unless there is none or the box does not have
+// `overflow: visible`, and then it is the bottom margin edge.
+func atomicPair(a atomicRow) (ascent, descent int32) {
+	if a.has == 0 || a.visible == 0 {
+		return a.height, 0
+	}
+	return a.baseline, a.height - a.baseline
+}
+
 func main() {
 	repo := os.Args[1]
 	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
@@ -210,6 +260,34 @@ func main() {
 			port.CellsPush(boxes, b.align)
 			port.CellsPush(boxes, b.shift)
 		}
+		// AND THE ATOMIC ROWS AGREE WITH THE SENTENCE, checked before the line
+		// is measured: `lb-atomic-push` fills a row the same way the parser
+		// did, so the arena and the corpus cannot drift apart either.
+		for at, a := range row.atomics {
+			wantA, wantD := atomicPair(a)
+			got := row.boxes[at]
+			if got.ascent != wantA || got.descent != wantD {
+				note(fmt.Sprintf("%s (line %d): the atomic at %d is %d/%d and "+
+					"the sentence says %d/%d", row.name, row.line, at,
+					got.ascent, got.descent, wantA, wantD))
+				continue
+			}
+			one := port.NewCells()
+			linebox.LbAtomicPush(one, a.height, a.baseline, a.has, a.visible,
+				got.align, got.shift)
+			if port.CellsLen(one) != linebox.LbStride() ||
+				linebox.LbAscentAt(one, 0) != wantA ||
+				linebox.LbDescentAt(one, 0) != wantD ||
+				linebox.LbLineHeightAt(one, 0) != a.height ||
+				linebox.LbAlignAt(one, 0) != got.align ||
+				linebox.LbShiftAt(one, 0) != got.shift {
+				note(fmt.Sprintf("%s (line %d): the pushed row for the atomic "+
+					"at %d is not the row", row.name, row.line, at))
+				continue
+			}
+			pass++
+		}
+
 		strut := row.boxes[0]
 		h := linebox.LbHeight(boxes, strut.ascent, strut.descent, row.xHeight)
 		b := linebox.LbBaselineFromTop(boxes, strut.ascent, strut.descent,

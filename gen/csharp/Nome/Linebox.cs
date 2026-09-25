@@ -210,6 +210,37 @@ public static class Linebox {
         int h = LbHeight(boxes, pAscent, pDescent, pXHeight);
         return above + (h - mid);
     }
+    public static int LbAtomicAscent(int height, int baseline, int has, int visible) {
+        // How far an atomic inline reaches above its baseline: the baseline
+        // itself, measured down from the margin-box top -- or the whole
+        // margin box, when the baseline is its bottom edge.
+        if (has == 0) {
+            return height;
+        }
+        if (visible == 0) {
+            return height;
+        }
+        return baseline;
+    }
+    public static int LbAtomicDescent(int height, int baseline, int has, int visible) {
+        // And how far below, which is the rest of the margin box -- nought
+        // for a box whose baseline is its bottom edge, and that is what puts
+        // a scrolling inline-block's whole height above the line's baseline.
+        return height - LbAtomicAscent(height, baseline, has, visible);
+    }
+    public static int LbAtomicPush(nome.Port.Cells boxes, int height, int baseline, int has, int visible, int align, int shift) {
+        // One row for an atomic inline, in the same five cells a text box
+        // uses: the pair this section computes, the MARGIN BOX as the
+        // line-height, and whatever `vertical-align` says -- which applies
+        // to an atomic inline exactly as it does to anything else on the
+        // line.
+        nome.Port.CellsPush(boxes, LbAtomicAscent(height, baseline, has, visible));
+        nome.Port.CellsPush(boxes, LbAtomicDescent(height, baseline, has, visible));
+        nome.Port.CellsPush(boxes, height);
+        nome.Port.CellsPush(boxes, align);
+        nome.Port.CellsPush(boxes, shift);
+        return 0;
+    }
     public static int Probe(nome.Port.Cells boxes) {
         // Through the identity gate: a strut and three boxes that between
         // them use every value `vertical-align` has -- including the two
@@ -238,6 +269,25 @@ public static class Linebox {
             acc = (acc * 31) + (LbHeight(boxes, 800, 200, 500) + 1);
             acc = (acc * 31) + (LbBaselineFromTop(boxes, 800, 200, 500) + 1);
             acc = (acc * 31) + (LbOffsetAt(boxes, 1, 800, 200, 500) + 1);
+            int has = 0;
+            while (has <= 1) {
+                int vis = 0;
+                while (vis <= 1) {
+                    nome.Port.CellsDrop(boxes, 0);
+                    nome.Port.CellsPush(boxes, 800);
+                    nome.Port.CellsPush(boxes, 200);
+                    nome.Port.CellsPush(boxes, 1000);
+                    nome.Port.CellsPush(boxes, 0);
+                    nome.Port.CellsPush(boxes, 0);
+                    LbAtomicPush(boxes, 2560, 1920, has, vis, a, 640);
+                    acc = (acc * 33) + (LbAtomicAscent(2560, 1920, has, vis) + 1);
+                    acc = (acc * 33) + (LbAtomicDescent(2560, 1920, has, vis) + 1);
+                    acc = (acc * 33) + (LbHeight(boxes, 800, 200, 500) + 1);
+                    acc = (acc * 33) + (LbBaselineFromTop(boxes, 800, 200, 500) + 1);
+                    vis += 1;
+                }
+                has += 1;
+            }
             a += 1;
         }
         return acc;
