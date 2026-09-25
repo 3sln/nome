@@ -1,0 +1,419 @@
+;; P6.7: the conformance profiles -- what a claim of PDF/A or PDF/UA costs.
+;;
+;; ISO 19005-1:2005 (PDF/A-1), ISO 19005-2:2011 (PDF/A-2), ISO 19005-3:2012
+;; (PDF/A-3) and ISO 14289-1:2014 (PDF/UA-1). THE TEXT IS NOT QUOTED HERE
+;; BECAUSE IT CANNOT BE VENDORED: all four are sold, and there is no free
+;; normative source for them the way there is for a W3C module or for
+;; ISO 32000-1's extracted pages. So this file cites clauses by number and
+;; states the requirement in its own words, which is what `nome.icc` does for
+;; ICC.1:2010 and is the most this project can honestly do with a paywalled
+;; standard. A reader with the standard can check every row; a reader without
+;; one can at least see which row to go and check.
+;;
+;; SPEC §2.3 SAYS WHERE THIS LIVES: `conformance profiles: PDF/A-{1,2,3},
+;; PDF/UA. These constrain what the writer may emit and are selected on the
+;; medium, not patched on afterwards.` So a profile is not a post-process --
+;; it is a set of answers the writer consults BEFORE it emits, and this module
+;; is those answers.
+;;
+;; A CLAIM IS THREE THINGS AND THEY ARE NOT THE SAME KIND OF THING.
+;;
+;;   * THE PART -- 1, 2 or 3 -- is a CAPABILITY. Part 1 is bounded by PDF 1.4,
+;;     Part 2 by ISO 32000-1, and Part 3 is Part 2 plus embedded files of any
+;;     type. So transparency, JPXDecode and optional content are forbidden by
+;;     Part 1 and allowed by Part 2, and the parts form a CHAIN: anything an
+;;     earlier part permits a later one permits.
+;;   * THE LEVEL -- `b`, `u` or `a` -- is an OBLIGATION and never a capability.
+;;     `b` is `basic`: the page must look right. `u` adds that text must map to
+;;     Unicode. `a` adds that the document must be tagged, in a stated
+;;     language. No level forbids anything `b` allows, which is why
+;;     `cn-allows` does not take one.
+;;   * PDF/UA IS ORTHOGONAL to both, and it too only adds obligations. A file
+;;     is commonly PDF/UA-1 and PDF/A-2a at once, which is why this is a
+;;     separate bit and not a fourth part.
+;;
+;; AND A VIOLATION IS AN ERROR AND NOT A SILENT REPAIR, which is the decision
+;; this module is written to support rather than one it can enforce. A writer
+;; that quietly dropped a transparency group to satisfy PDF/A-1 would change
+;; how the document LOOKS in the one workflow whose whole point is that the
+;; document will look the same in fifty years. So the two questions here are
+;; `which feature of this document breaks the claim` and `which obligation is
+;; unmet`, both answering an index a named error can report -- the same
+;; discipline SPEC §5.5 applies to limits.
+(ns nome.conform
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ---------------------------------------------------------------- a claim
+
+(defn ^:pub ^I32 cn-no-part [] (return 0))
+(defn ^:pub ^I32 cn-pdfa-1 [] (return 1))
+(defn ^:pub ^I32 cn-pdfa-2 [] (return 2))
+(defn ^:pub ^I32 cn-pdfa-3 [] (return 3))
+
+(defn ^:pub ^I32 cn-level-b [] (return 0))
+(defn ^:pub ^I32 cn-level-u [] (return 1))
+(defn ^:pub ^I32 cn-level-a [] (return 2))
+
+(defn ^:pub ^I32 cn-claim [^I32 part ^I32 level ^I32 ua]
+  (comment "The three packed into one integer, because a writer carries it")
+  (comment "everywhere and three arguments in every signature is three")
+  (comment "chances to pass them in the wrong order. Part in the low two")
+  (comment "bits, level in the next two, PDF/UA in the bit above.")
+  (comment "")
+  (comment "A LEVEL WITHOUT A PART IS NOT A LEVEL, so it is dropped here")
+  (comment "rather than carried and ignored. `b`, `u` and `a` are conformance")
+  (comment "levels OF a PDF/A part -- there is no such document as `level a`")
+  (comment "-- and a claim that kept one would answer questions about tagging")
+  (comment "that nothing had asked, which showed up as a combination")
+  (comment "requiring more than either of its halves.")
+  (if (== part (cn-no-part))
+    (return (* ua 16)))
+  (return (+ part (+ (* level 4) (* ua 16)))))
+
+(defn ^:pub ^I32 cn-part [^I32 claim]
+  (return (rem claim 4)))
+
+(defn ^:pub ^I32 cn-level [^I32 claim]
+  (return (rem (quot claim 4) 4)))
+
+(defn ^:pub ^I32 cn-ua [^I32 claim]
+  (if (>= (quot claim 16) 1)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cn-nothing []
+  (comment "No profile claimed at all: every feature allowed, no obligation")
+  (comment "beyond what ISO 32000-1 itself requires.")
+  (return (cn-claim (cn-no-part) (cn-level-b) 0)))
+
+;; ------------------------------------------------------------- the features
+;;
+;; Things a writer might put in a file that a part may forbid. The order is
+;; the order a named error reports them in and nothing else.
+
+(defn ^:pub ^I32 cn-features [] (return 10))
+
+(defn ^:pub ^I32 cn-encryption [] (return 0))
+(defn ^:pub ^I32 cn-lzw [] (return 1))
+(defn ^:pub ^I32 cn-external-stream [] (return 2))
+(defn ^:pub ^I32 cn-javascript [] (return 3))
+(defn ^:pub ^I32 cn-interpolate [] (return 4))
+(defn ^:pub ^I32 cn-transparency [] (return 5))
+(defn ^:pub ^I32 cn-jpx [] (return 6))
+(defn ^:pub ^I32 cn-optional-content [] (return 7))
+(defn ^:pub ^I32 cn-pdfa-embedded-file [] (return 8))
+(defn ^:pub ^I32 cn-embedded-file [] (return 9))
+
+(defn ^:pub ^I32 cn-least-part [^I32 feature]
+  (comment "The earliest PART that permits this feature, or -1 where no part")
+  (comment "does. That is the whole capability table, and it is a single")
+  (comment "number per feature BECAUSE THE PARTS ARE A CHAIN -- Part 2 is")
+  (comment "bounded by ISO 32000-1 where Part 1 is bounded by PDF 1.4, and")
+  (comment "Part 3 is Part 2 with the embedded-file restriction lifted.")
+  (comment "")
+  (comment "FOUR OF THEM ARE FORBIDDEN BY EVERY PART, and each for its own")
+  (comment "reason rather than by a general principle:")
+  (comment "")
+  (comment "  * ENCRYPTION -- 19005-1 §6.1.3, -2/-3 §6.1.3. An archived file")
+  (comment "    whose bytes cannot be read without a key is an archived key.")
+  (comment "  * LZWDecode -- §6.1.10 in Part 1. A patent history, and")
+  (comment "    FlateDecode says the same thing.")
+  (comment "  * AN EXTERNAL STREAM, whose data is in another file: a")
+  (comment "    conforming file is self-contained, so a `/F` on a stream")
+  (comment "    dictionary refers to bytes the archive does not hold.")
+  (comment "  * JAVASCRIPT, which nome refuses on its own account anyway")
+  (comment "    (SPEC §12.3), so this row costs the writer nothing.")
+  (comment "")
+  (comment "AND `/Interpolate true` IS FORBIDDEN because it asks the reader")
+  (comment "to invent pixels: what the image looks like then depends on the")
+  (comment "reader's resampling, which is the one thing an archival format")
+  (comment "is for pinning down.")
+  (if (== feature (cn-encryption)) (return -1))
+  (if (== feature (cn-lzw)) (return -1))
+  (if (== feature (cn-external-stream)) (return -1))
+  (if (== feature (cn-javascript)) (return -1))
+  (if (== feature (cn-interpolate)) (return -1))
+  (comment "Part 2 is where ISO 32000-1's own features arrive: transparency")
+  (comment "groups and soft masks (PDF 1.4 had them, Part 1 forbade them),")
+  (comment "JPXDecode (PDF 1.5), optional content (PDF 1.5), and embedded")
+  (comment "files -- which Part 2 allows only where the embedded file is")
+  (comment "ITSELF a conforming PDF/A file.")
+  (if (== feature (cn-transparency)) (return 2))
+  (if (== feature (cn-jpx)) (return 2))
+  (if (== feature (cn-optional-content)) (return 2))
+  (if (== feature (cn-pdfa-embedded-file)) (return 2))
+  (comment "Part 3's whole addition, and the reason it exists: an embedded")
+  (comment "file of ANY type, which is how an invoice carries its own XML.")
+  (if (== feature (cn-embedded-file)) (return 3))
+  (return -1))
+
+(defn ^:pub ^I32 cn-allows [^I32 claim ^I32 feature]
+  (comment "Whether this claim permits that feature. NEITHER THE LEVEL NOR")
+  (comment "PDF/UA APPEARS HERE, and that is the structural claim of the")
+  (comment "module rather than an omission: a level is an obligation about")
+  (comment "text and tagging, and PDF/UA is a set of obligations about the")
+  (comment "same, so neither can forbid a feature `b` allows.")
+  (let [^I32 part (cn-part claim)]
+    (if (== part (cn-no-part))
+      (return 1))
+    (let [^I32 least (cn-least-part feature)]
+      (if (< least 0)
+        (return 0))
+      (if (>= part least)
+        (return 1))
+      (return 0))))
+
+;; --------------------------------------------------------- the obligations
+
+(defn ^:pub ^I32 cn-requirements [] (return 10))
+
+(defn ^:pub ^I32 cn-req-xmp [] (return 0))
+(defn ^:pub ^I32 cn-req-embedded-fonts [] (return 1))
+(defn ^:pub ^I32 cn-req-output-intent [] (return 2))
+(defn ^:pub ^I32 cn-req-pdfa-embedded-files [] (return 3))
+(defn ^:pub ^I32 cn-req-unicode [] (return 4))
+(defn ^:pub ^I32 cn-req-structure [] (return 5))
+(defn ^:pub ^I32 cn-req-language [] (return 6))
+(defn ^:pub ^I32 cn-req-marked-content [] (return 7))
+(defn ^:pub ^I32 cn-req-alt-text [] (return 8))
+(defn ^:pub ^I32 cn-req-title-displayed [] (return 9))
+
+(defn ^:pub ^I32 cn-vacuous [^I32 claim ^I32 need]
+  (comment "Whether this obligation has nothing to be about, which is a real")
+  (comment "state and not a corner: PART 2 REQUIRES AN EMBEDDED FILE TO BE")
+  (comment "PDF/A AND PART 1 FORBIDS EMBEDDED FILES, so a file claiming both")
+  (comment "-- which is what combining an A-1 claim with an A-2 one comes to")
+  (comment "-- owes nothing on that row. There is nothing to constrain.")
+  (comment "")
+  (comment "REPORTING IT AS UNMET WOULD BE A FALSE ERROR, which is why this")
+  (comment "exists at all: `cn-first-missing` treats an obligation nobody")
+  (comment "answered for as unmet, and an A-1 writer has no embedded files to")
+  (comment "answer about.")
+  (comment "")
+  (comment "The two embedded-file features are a chain like the parts they")
+  (comment "come from -- any part that permits a file of any type permits a")
+  (comment "PDF/A one -- so the narrower of the two is the whole test.")
+  (if (== need (cn-req-pdfa-embedded-files))
+    (do (if (== (cn-allows claim (cn-pdfa-embedded-file)) 0)
+          (return 1))
+        (return 0)))
+  (return 0))
+
+(defn ^:pub ^I32 cn-requires [^I32 claim ^I32 need]
+  (comment "Whether this claim imposes that obligation.")
+  (comment "")
+  (comment "THE PART'S OBLIGATIONS, which every part makes alike:")
+  (comment "")
+  (comment "  * XMP METADATA -- 19005-1 §6.7.3 and the `pdfaid` schema. It")
+  (comment "    is how the file SAYS which part and level it claims, so a")
+  (comment "    conforming file without it is not identifiable as one.")
+  (comment "  * EVERY FONT EMBEDDED -- §6.3.4. A font that is not in the")
+  (comment "    file is a font the archive is trusting the future to have.")
+  (comment "  * AN OUTPUT INTENT WHERE DEVICE COLOUR IS USED -- §6.2.2. A")
+  (comment "    `DeviceRGB` triple means nothing on its own; the output")
+  (comment "    intent's destination profile is what fixes it, and this is")
+  (comment "    the one obligation that is CONDITIONAL on the document, so")
+  (comment "    a writer that uses only ICCBased colour need not meet it.")
+  (comment "")
+  (comment "AND PART 2's ONE OBLIGATION OF ITS OWN: an embedded file must")
+  (comment "itself be PDF/A. Part 3 lifts exactly this, which is the whole")
+  (comment "difference between them, and Part 1 cannot impose it because it")
+  (comment "has no embedded files to impose it on.")
+  (let [^I32 part (cn-part claim)
+        ^I32 level (cn-level claim)
+        ^I32 ua (cn-ua claim)]
+    (if (== need (cn-req-xmp))
+      (do (if (> part (cn-no-part)) (return 1))
+          (if (== ua 1) (return 1))
+          (return 0)))
+    (if (== need (cn-req-embedded-fonts))
+      (do (if (> part (cn-no-part)) (return 1))
+          (return 0)))
+    (if (== need (cn-req-output-intent))
+      (do (if (> part (cn-no-part)) (return 1))
+          (return 0)))
+    (if (== need (cn-req-pdfa-embedded-files))
+      (do (if (== (cn-vacuous claim need) 1) (return 0))
+          (if (== part (cn-pdfa-2)) (return 1))
+          (return 0)))
+    (comment "THE LEVEL'S OBLIGATIONS. `u` is Unicode, `a` is Unicode and a")
+    (comment "tagged document in a stated language -- 19005-1 §6.3.8 for")
+    (comment "the character mapping, §6.8 for the structure and the natural")
+    (comment "language. So the levels are a chain in the other direction")
+    (comment "from the parts: everything `u` requires, `a` requires.")
+    (if (== need (cn-req-unicode))
+      (do (if (>= level (cn-level-u))
+            (if (> part (cn-no-part)) (return 1)))
+          (if (== ua 1) (return 1))
+          (return 0)))
+    (if (== need (cn-req-structure))
+      (do (if (>= level (cn-level-a))
+            (if (> part (cn-no-part)) (return 1)))
+          (if (== ua 1) (return 1))
+          (return 0)))
+    (if (== need (cn-req-language))
+      (do (if (>= level (cn-level-a))
+            (if (> part (cn-no-part)) (return 1)))
+          (if (== ua 1) (return 1))
+          (return 0)))
+    (comment "AND PDF/UA-1's OWN THREE, which no PDF/A level makes: every")
+    (comment "piece of content is either marked content or an artifact")
+    (comment "(14289-1 §7.1), a figure carries alternative text (§7.3), and")
+    (comment "the file asks the reader to show its title rather than its")
+    (comment "file name -- `ViewerPreferences/DisplayDocTitle` true (§7.2).")
+    (comment "That last one is the reason PDF/UA is a separate bit and not")
+    (comment "a fourth PDF/A level: it is an obligation on the CATALOGUE,")
+    (comment "and no part of PDF/A has an opinion about it.")
+    (if (== need (cn-req-marked-content))
+      (do (if (== ua 1) (return 1))
+          (return 0)))
+    (if (== need (cn-req-alt-text))
+      (do (if (== ua 1) (return 1))
+          (return 0)))
+    (if (== need (cn-req-title-displayed))
+      (do (if (== ua 1) (return 1))
+          (return 0)))
+    (return 0)))
+
+;; ------------------------------------------------------ combining claims
+
+(defn ^:pub ^I32 cn-combine [^I32 one ^I32 two]
+  (comment "Two claims at once, which is an ordinary thing to ask for: a")
+  (comment "file is commonly PDF/UA-1 and PDF/A-2a together. The result")
+  (comment "allows what both allow and requires what either requires.")
+  (comment "")
+  (comment "THE LEVEL IS THE STRONGER AND THE PART IS THE WEAKER, and the")
+  (comment "asymmetry is the two kinds of thing being combined: a level is")
+  (comment "an obligation, so two claims mean the harder one; a part is a")
+  (comment "capability, so two claims mean the narrower one. `A-1b and A-3a`")
+  (comment "is a file that may use only what Part 1 permits and must be")
+  (comment "tagged -- which is a real thing to ask for and not a")
+  (comment "contradiction.")
+  (comment "")
+  (comment "A CLAIM OF NOTHING IS THE IDENTITY, which needs the `no-part`")
+  (comment "case written out: nought is not the narrowest part, it is the")
+  (comment "absence of one, and taking the minimum blindly would let a")
+  (comment "combination FORBID less than one of its halves.")
+  (let [^I32 pa (cn-part one)
+        ^I32 pb (cn-part two)
+        ^:mut ^I32 part 0]
+    (if (== pa (cn-no-part))
+      (set part pb)
+      (if (== pb (cn-no-part))
+        (set part pa)
+        (if (< pa pb)
+          (set part pa)
+          (set part pb))))
+    (let [^:mut ^I32 level (cn-level one)]
+      (if (> (cn-level two) level)
+        (set level (cn-level two)))
+      (let [^:mut ^I32 ua (cn-ua one)]
+        (if (== (cn-ua two) 1)
+          (set ua 1))
+        (return (cn-claim part level ua))))))
+
+;; -------------------------------------------------- what a writer asks
+
+(defn ^:pub ^I32 cn-first-violation [^I32 claim ^Cells features]
+  (comment "The first feature in this document that the claim forbids, or -1")
+  (comment "where none does. AN INDEX AND NOT A COUNT, because the error")
+  (comment "SPEC §5.5's discipline wants has to name the thing: `PDF/A-1")
+  (comment "forbids transparency` is actionable and `3 violations` is not.")
+  (let [^I32 total (cells-len features)
+        ^:mut ^I32 i 0]
+    (while (< i total)
+      (do (let [^I32 f (cells-at features i)]
+            (if (== (cn-allows claim f) 0)
+              (return f)))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 cn-first-missing [^I32 claim ^Cells met]
+  (comment "The first obligation the claim imposes that the document does")
+  (comment "not meet, or -1 where all are met. `met` is one cell per")
+  (comment "requirement, in the requirement's own order, 1 where the")
+  (comment "document meets it.")
+  (comment "")
+  (comment "AN OBLIGATION NOBODY REPORTED ON IS UNMET, which is the safe")
+  (comment "direction: a writer that forgot to answer for the structure")
+  (comment "tree should hear that the tree is missing, not that the file is")
+  (comment "conforming.")
+  (let [^I32 total (cn-requirements)
+        ^:mut ^I32 i 0]
+    (while (< i total)
+      (do (if (== (cn-requires claim i) 1)
+            (do (let [^:mut ^I32 has 0]
+                  (if (< i (cells-len met))
+                    (set has (cells-at met i)))
+                  (if (!= has 1)
+                    (return i)))))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 cn-conforms [^I32 claim ^Cells features ^Cells met]
+  (if (>= (cn-first-violation claim features) 0)
+    (return 0))
+  (if (>= (cn-first-missing claim met) 0)
+    (return 0))
+  (return 1))
+
+;; -------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells features ^:mut ^Cells met]
+  (comment "Through the identity gate: every claim against every feature and")
+  (comment "every obligation, the combinations of all of them, and the two")
+  (comment "questions over a document that has one of everything.")
+  (cells-drop features 0)
+  (cells-drop met 0)
+  (let [^:mut ^I32 acc 8831]
+    (let [^:mut ^I32 part 0]
+      (while (<= part 3)
+        (do (let [^:mut ^I32 level 0]
+              (while (<= level 2)
+                (do (let [^:mut ^I32 ua 0]
+                      (while (<= ua 1)
+                        (do (let [^I32 claim (cn-claim part level ua)
+                                  ^:mut ^I32 f 0]
+                              (set acc (+ (* acc 31) claim))
+                              (set acc (+ (* acc 31) (cn-part claim)))
+                              (set acc (+ (* acc 31) (cn-level claim)))
+                              (set acc (+ (* acc 31) (cn-ua claim)))
+                              (while (< f (cn-features))
+                                (do (set acc (+ (* acc 31)
+                                                (cn-allows claim f)))
+                                    (set acc (+ (* acc 31)
+                                                (+ (cn-least-part f) 2)))
+                                    (set f (+ f 1))))
+                              (let [^:mut ^I32 r 0]
+                                (while (< r (cn-requirements))
+                                  (do (set acc (+ (* acc 31)
+                                                  (cn-requires claim r)))
+                                      (set r (+ r 1))))))
+                            (set ua (+ ua 1)))))
+                    (set level (+ level 1)))))
+            (set part (+ part 1)))))
+    (let [^:mut ^I32 a 0]
+      (while (< a 32)
+        (do (let [^:mut ^I32 b 0]
+              (while (< b 32)
+                (do (set acc (+ (* acc 33) (cn-combine a b)))
+                    (set b (+ b 1)))))
+            (set a (+ a 1)))))
+    (let [^:mut ^I32 g 0]
+      (while (< g (cn-features))
+        (do (cells-push features g)
+            (set g (+ g 1)))))
+    (let [^:mut ^I32 q 0]
+      (while (< q (cn-requirements))
+        (do (cells-push met (- 1 (rem q 3)))
+            (set q (+ q 1)))))
+    (let [^:mut ^I32 c 0]
+      (while (< c 32)
+        (do (set acc (+ (* acc 31) (+ (cn-first-violation c features) 2)))
+            (set acc (+ (* acc 31) (+ (cn-first-missing c met) 2)))
+            (set acc (+ (* acc 31) (cn-conforms c features met)))
+            (set c (+ c 1)))))
+    (return acc)))

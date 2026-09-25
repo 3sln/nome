@@ -154,6 +154,9 @@
   footnote {:doc "The footnote area, and how much of a page is left -- css-gcpm-3 2"
             :task (apply shell "kin/scripts/footnote" (concat *command-line-args* ["" ""]))}
 
+  conform {:doc "What a claim of PDF/A or PDF/UA costs -- ISO 19005, ISO 14289"
+           :task (apply shell "kin/scripts/conform" (concat *command-line-args* ["" ""]))}
+
   xref {:doc "Where a cross-reference points -- css-content-3 2.6"
         :task (apply shell "kin/scripts/xref" (concat *command-line-args* ["" ""]))}
 

@@ -915,6 +915,22 @@ are additions rather than rewrites.
 * **Conformance profiles**: PDF/A-{1,2,3}, PDF/UA. These constrain what the
   writer may emit and are selected on the medium, not patched on afterwards.
 
+  **A violation is a named error and never a silent repair.** A writer that
+  quietly dropped a transparency group to satisfy PDF/A-1 would change how the
+  document *looks* in the one workflow whose whole point is that it will look
+  the same in fifty years. So the writer asks before it emits — which feature
+  of this document the claim forbids, and which obligation is unmet — and
+  reports the offending feature by name, the same discipline §5.5 applies to
+  limits. The embedder that would rather have the file than the guarantee can
+  drop the claim; nome will not drop it on their behalf.
+
+  **The part is a capability and the level is an obligation.** PDF/A's parts
+  form a chain — Part 1 is bounded by PDF 1.4, Part 2 by ISO 32000-1, Part 3
+  is Part 2 with the embedded-file restriction lifted — while `b`, `u` and `a`
+  say what the file owes and forbid nothing. PDF/UA is orthogonal to both and
+  also only adds obligations, which is why a file is commonly PDF/UA-1 and
+  PDF/A-2a at once.
+
 ##### The display list is the backend contract
 
 Paint-order resolution produces a **display list** — an ordered sequence of
