@@ -1,0 +1,271 @@
+;; P3.18: a ROUND -- the pipeline SPEC §2.2.1 says a projection is made of.
+;;
+;; SPEC §2.2.1: `a round is the five bullets above, in the order they are
+;; written, each run to completion before the next begins: box tree, text,
+;; layout, fragmentation, sheeting. A round never revisits an earlier stage --
+;; the feedback that makes this a loop is between ROUNDS, not within one.`
+;;
+;; SO THE LOOP IS NOT WHAT WAS MISSING. `nome.settle` has the tie-break, the
+;; cap and the comparison; `fr-box-state` has the vector §2.2.1 compares;
+;; `fg-state` has one flow's half of it. What none of them had was A ROUND TO
+;; PUSH STATES FROM -- the thing that turns a document into a fragment arena
+;; and a page per box -- and every stage it needs has existed, separately
+;; gated, for months. `bl-layout`'s only caller was its own law file.
+;;
+;; THIS IS THE FIRST SLICE AND IT SAYS WHICH TWO STAGES ARE MISSING. Of the
+;; five, this runs THREE: the box tree, layout, and fragmentation. Text is not
+;; here because inline layout is `nome.lines`' and a block box's children are
+;; laid out by `bl-layout` as blocks; sheeting is not here because
+;; `nome.impose` takes a page count and this answers page ASSIGNMENTS, so the
+;; two compose at the caller and nothing is gained by doing it inside. Both
+;; are named in the roadmap under this item rather than implied by an absence.
+;;
+;; WHAT A CALLER SUPPLIES IS THE DOCUMENT AND WHAT THE CASCADE DECIDED, which
+;; is the same split every stage here already makes: `bt-build` takes `disp`
+;; because the host has the stylesheets, `bl-layout` takes `facts` and
+;; `model`, and pagination takes a forced-break flag per box. None of that is
+;; this module's to compute and all of it is the cascade's.
+;;
+;; AND THE ARENAS ARE PARAMETERS BECAUSE KIN DOES NOT ALLOCATE. A round is
+;; fourteen arenas wide: five the box tree needs, four layout's, and five this
+;; module's own. That is the pipeline's memory written down rather than hidden,
+;; and it is what lets the projection loop hand the SAME arenas to every round
+;; -- which is the whole reason the loop can be a loop and not a leak.
+(ns nome.round
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [nome.boxtree :refer [bt-build bx-count]]
+            [nome.blocklayout :refer [bl-layout]]
+            [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
+                                   ff-box ff-block-size ff-count]]
+            [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
+                                        fg-block-count fg-block-height
+                                        fg-start fg-blocks]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; ---------------------------------------------------- the blocks to paginate
+;;
+;; Pagination takes a FLOW: a run of blocks, each a height and whether a break
+;; is forced before it. The root fragment's children are that flow -- which is
+;; the one place this module makes a decision rather than a call, and the
+;; decision is that a round paginates THE ROOT'S IN-FLOW CHILDREN and not the
+;; root itself. A root box that is taller than a page is not a document that
+;; overflows one page; it is a document whose children go on several.
+
+(defn ^:pub ^I32 rd-blocks [^Cells frags ^Cells links ^I32 rootfrag
+                            ^Cells brk ^:mut ^Cells blocks ^:mut ^Cells rows]
+  (comment "The flow, and the fragment row each block came from. TWO ARENAS")
+  (comment "because the fragmentainer indexes blocks from nought and the")
+  (comment "fragment arena does not -- and the answer has to get back to the")
+  (comment "fragments afterwards.")
+  (comment "")
+  (comment "`brk` IS ONE CELL PER BOX, holding 1 where `break-before` forces")
+  (comment "one. A box past the end reads as no break, which is what a")
+  (comment "document with no stylesheet gets -- the same rule `bt-build`")
+  (comment "applies to `disp`.")
+  (cells-drop blocks 0)
+  (cells-drop rows 0)
+  (if (< rootfrag 0)
+    (return 0))
+  (let [^I32 total (fr-at frags rootfrag (ff-count))
+        ^:mut ^I32 k 0]
+    (while (< k total)
+      (do (let [^I32 f (fr-child frags links rootfrag k)]
+            (if (>= f 0)
+              (do (cells-push blocks (fr-at frags f (ff-block-size)))
+                  (let [^I32 box (fr-at frags f (ff-box))
+                        ^:mut ^I32 forced 0]
+                    (if (>= box 0)
+                      (if (< box (cells-len brk))
+                        (if (== (cells-at brk box) 1)
+                          (set forced 1))))
+                    (cells-push blocks forced))
+                  (cells-push rows f))))
+          (set k (+ k 1))))
+    (return (cells-len rows))))
+
+;; ------------------------------------------------------- a page per fragment
+;;
+;; `fr-box-state` wants one cell per FRAGMENT and pagination answers one per
+;; BLOCK, so something has to carry the answer down the fragment tree. That
+;; something is here, and the rule it applies is the one thing about this
+;; slice that a later one will have to revisit:
+;;
+;; A FRAGMENT IS ON ITS TOP-LEVEL ANCESTOR'S PAGE. It is exactly true while
+;; nothing breaks INSIDE a block -- a block that fits on one page puts all of
+;; itself there -- and it is what makes the state vector computable at all
+;; before `bl-layout` can produce two fragments for one box. When it can, this
+;; function stops being a descent and becomes a read of what layout recorded,
+;; and the law that says every fragment's page is its ancestor's is where that
+;; change will show.
+
+(defn ^I32 rd-descend [^Cells frags ^Cells links ^I32 f ^I32 page
+                       ^:mut ^Cells pages]
+  (comment "Write `page` at `f` and at everything under it.")
+  (if (< f 0)
+    (return 0))
+  (if (< f (cells-len pages))
+    (cells-set pages f page))
+  (let [^I32 total (fr-at frags f (ff-count))
+        ^:mut ^I32 k 0]
+    (while (< k total)
+      (do (let [^I32 kid (fr-child frags links f k)]
+            (rd-descend frags links kid page pages))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 rd-pages [^Cells frags ^Cells links ^Cells fill ^Cells rows
+                           ^I32 rootfrag ^:mut ^Cells pages]
+  (comment "One cell per fragment, holding the page it landed on, or -1 for")
+  (comment "a fragment pagination never reached.")
+  (comment "")
+  (comment "THE ROOT IS ON THE FIRST PAGE AND NOT ON NONE, which is not a")
+  (comment "special case but the definition: SPEC §2.2.1's state is the page")
+  (comment "of a box's FIRST fragment, and the root's first fragment starts")
+  (comment "where the document starts. A document with no blocks at all is")
+  (comment "still a document on page nought.")
+  (cells-drop pages 0)
+  (let [^I32 total (fr-count frags)
+        ^:mut ^I32 i 0]
+    (while (< i total)
+      (do (cells-push pages -1)
+          (set i (+ i 1)))))
+  (if (< rootfrag 0)
+    (return 0))
+  (if (< rootfrag (cells-len pages))
+    (cells-set pages rootfrag 0))
+  (let [^I32 blocks (cells-len rows)
+        ^:mut ^I32 b 0]
+    (while (< b blocks)
+      (do (rd-descend frags links (cells-at rows b) (fg-page-of fill b) pages)
+          (set b (+ b 1))))
+    (return (cells-len pages))))
+
+;; ------------------------------------------------------------- the round
+
+(defn ^:pub ^I32 rd-run [^:mut ^Cells boxes ^:mut ^Cells kids
+                         ^:mut ^Cells scratch ^:mut ^Cells fkids
+                         ^:mut ^Cells fstack ^:mut ^Cells frags
+                         ^:mut ^Cells links ^:mut ^Cells results
+                         ^:mut ^Cells struts ^:mut ^Cells blocks
+                         ^:mut ^Cells rows ^:mut ^Cells fill
+                         ^:mut ^Cells pages ^:mut ^Cells state
+                         ^:mut ^Cells kidbuf
+                         ^Cells nodes ^Cells slotof ^Cells text ^Cells disp
+                         ^Cells facts ^Cells model ^Cells flts ^Cells brk
+                         ^I32 root ^I32 avail ^I32 first-room ^I32 next-room
+                         ^I32 mode ^I32 dir]
+  (comment "One round, and the answer is the page of every box: SPEC §2.2.1's")
+  (comment "state vector, in `state`, one cell per box in box order, -1 for a")
+  (comment "box that produced no fragment. The count is the answer.")
+  (comment "")
+  (comment "THE STAGES IN THE ORDER §2.2.1 WRITES THEM, and a round never")
+  (comment "revisits one: the box tree does not read a page number, layout")
+  (comment "does not read a fragmentainer, and pagination does not rebuild a")
+  (comment "box. That is what makes this a function of (document, cascade,")
+  (comment "page geometry) and nothing else -- which is what SPEC §7 needs")
+  (comment "and is why the loop above it can compare two rounds at all.")
+  (comment "THE ARENAS ARE RESET FIRST, and the two laws that run a round")
+  (comment "TWICE are what found that they were not. `bt-build` clears its")
+  (comment "own two and `bl-layout` APPENDS to its four, so a second round")
+  (comment "over the same arenas left the first round's fragments in front of")
+  (comment "its own -- and `fr-first-of` then answered a stale row for every")
+  (comment "box, which `fr-box-state` read as -1: a document on no pages at")
+  (comment "all. The loop above this reuses one set of arenas for every round")
+  (comment "by design, so the reset belongs to the round and not to its")
+  (comment "caller.")
+  (cells-drop frags 0)
+  (cells-drop links 0)
+  (cells-drop results 0)
+  (cells-drop struts 0)
+  (cells-drop kidbuf 0)
+  (let [^I32 rootbox (bt-build boxes kids scratch fkids fstack nodes slotof
+                               text disp root)]
+    (if (< rootbox 0)
+      (do (cells-drop state 0)
+          (return 0)))
+    (let [^I32 rootfrag (bl-layout frags links results struts kidbuf boxes
+                                   kids facts model flts rootbox avail mode
+                                   dir)]
+      (rd-blocks frags links rootfrag brk blocks rows)
+      (fg-fill blocks first-room next-room fill)
+      (rd-pages frags links fill rows rootfrag pages)
+      (return (fr-box-state frags pages (bx-count boxes) state)))))
+
+;; ------------------------------------------------------------ what it found
+
+(defn ^:pub ^I32 rd-page-of [^Cells state ^I32 box]
+  (comment "The page a box's first fragment landed on, or -1. A box past the")
+  (comment "end of the state is a box the round did not see.")
+  (if (< box 0)
+    (return -1))
+  (if (>= box (cells-len state))
+    (return -1))
+  (return (cells-at state box)))
+
+(defn ^:pub ^I32 rd-pages-used [^Cells fill]
+  (comment "How many fragmentainers the flow filled. Zero is an answer: a")
+  (comment "document whose root generates no in-flow children fills none,")
+  (comment "and is still a document -- which is why the page of the root box")
+  (comment "is not read off this.")
+  (return (fg-count fill)))
+
+(defn ^:pub ^I32 rd-last-page [^Cells state]
+  (comment "The highest page any box reached, or -1 where none did.")
+  (let [^I32 total (cells-len state)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 i 0]
+    (while (< i total)
+      (do (if (> (cells-at state i) best)
+            (set best (cells-at state i)))
+          (set i (+ i 1))))
+    (return best)))
+
+;; --------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
+                        ^:mut ^Cells d ^:mut ^Cells e ^:mut ^Cells f
+                        ^:mut ^Cells g ^:mut ^Cells h ^:mut ^Cells i
+                        ^:mut ^Cells j ^:mut ^Cells k ^:mut ^Cells l
+                        ^:mut ^Cells m ^:mut ^Cells n]
+  (comment "Through the identity gate: a document of three blocks, paginated")
+  (comment "at every room from one block to all three. The document is built")
+  (comment "here because a probe takes no input -- and it is the same shape")
+  (comment "the laws use, so a disagreement between four languages and a")
+  (comment "disagreement with the hand-computed answers are separate")
+  (comment "reports.")
+  (let [^:mut ^I32 acc 10723]
+    (comment "Three sibling blocks under a root, as the DOM sees them: a")
+    (comment "node is `nome.dom`'s stride and building one by hand here")
+    (comment "would restate that file. So the probe drives the pieces this")
+    (comment "module composes rather than a document -- the flow, the")
+    (comment "pagination and the two vectors -- and the LAWS drive the whole")
+    (comment "round over a real tree.")
+    (cells-drop a 0)
+    (let [^:mut ^I32 x 0]
+      (while (< x 3)
+        (do (cells-push a (+ 3200 (* x 1600)))
+            (cells-push a 0)
+            (set x (+ x 1)))))
+    (let [^:mut ^I32 room 3200]
+      (while (<= room 12800)
+        (do (fg-fill a room room b)
+            (set acc (+ (* acc 31) (fg-count b)))
+            (let [^:mut ^I32 p 0]
+              (while (< p (fg-count b))
+                (do (set acc (+ (* acc 31) (fg-start b p)))
+                    (set acc (+ (* acc 31) (fg-blocks b p)))
+                    (set p (+ p 1)))))
+            (fg-state b (fg-block-count a) c)
+            (let [^:mut ^I32 q 0]
+              (while (< q (cells-len c))
+                (do (set acc (+ (* acc 33) (cells-at c q)))
+                    (set q (+ q 1)))))
+            (set acc (+ (* acc 31) (rd-last-page c)))
+            (set acc (+ (* acc 31) (+ (rd-page-of c 0) 2)))
+            (set acc (+ (* acc 31) (+ (rd-page-of c 9) 2)))
+            (set acc (+ (* acc 31) (rd-pages-used b)))
+            (set room (+ room 1600)))))
+    (return acc)))

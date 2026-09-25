@@ -69,13 +69,21 @@ pub fn bt_build(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::
     // The box tree for a document. Answers the root box, or -1 when
     // the root generates none.
     // 
-    // `disp` IS THREE CELLS PER NODE, indexed by node, holding what
-    // `nome.display` answered for it. The host fills it because the
-    // host has the stylesheets; this reads it because the tree is
-    // what it is about. A node past the end of `disp` reads as
-    // `block flow`, which is what a document with no stylesheet gets
-    // -- and is why a caller may pass an empty arena and still get a
-    // tree.
+    // `disp` IS `dp-size` CELLS PER NODE -- FOUR -- indexed by node,
+    // holding what `nome.display` answered for it: the outer type, the
+    // inner type, the list-item flag, and whether the element is an
+    // unusual one. The host fills it because the host has the
+    // stylesheets; this reads it because the tree is what it is about.
+    // A node past the end of `disp` reads as `block flow`, which is
+    // what a document with no stylesheet gets -- and is why a caller
+    // may pass an empty arena and still get a tree.
+    // 
+    // THIS COMMENT SAID THREE UNTIL D680 and the stride said four, so
+    // a caller that believed it built a `disp` in which every node but
+    // the first read the NEXT node's inner type as its own outer one --
+    // and got a root that generated no box at all, which is a silence
+    // and not an error. The number is `dp-size` and is named here
+    // rather than spelled.
     crate::port::cells_drop(boxes, 0);
     crate::port::cells_drop(kids, 0);
     let outer: i32 = outer_of(disp, root);

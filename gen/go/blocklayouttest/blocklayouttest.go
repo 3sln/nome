@@ -51,7 +51,8 @@ func pushBox(boxes *port.Cells, facts *port.Cells, model *port.Cells, first int3
 
 func lay(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, avail int32) int32 {
 	var struts *port.Cells = port.NewCells()
-	return blocklayout.BlLayout(frags, links, results, struts, boxes, kids, facts, model, flts, 0, avail, wm.WmHorizontalTb(), wm.WmLtr())
+	var kidbuf *port.Cells = port.NewCells()
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, wm.WmHorizontalTb(), wm.WmLtr())
 }
 
 func bsize(frags *port.Cells, f int32) int32 {

@@ -244,8 +244,53 @@
     (return (lu-add lastborder bottom-edge))))
 
 
+;; A CHILD'S LINK ROW IS WRITTEN AFTER ITS SUBTREE AND NOT DURING IT, which is
+;; the one thing `fr-push`'s (first, count) span requires and this file got
+;; wrong until D680. A box's children have to occupy CONSECUTIVE link rows, and
+;; attaching each child as it was laid out could not do that: laying out a child
+;; attaches ITS children first, so a grandchild's row landed between two of its
+;; grandparent's. `fr-attach`'s own comment says a caller records the first
+;; attach's row as the span's start, and that is not enough either -- the
+;; interleaving is in the middle, not at the front.
+;;
+;; SO THE CHILDREN ARE BUFFERED AND FLUSHED, in `kidbuf`, which is a stack
+;; scoped by DEPTH exactly as `struts` is: three cells per child, a mark taken
+;; on the way in and dropped on the way out. A parent flushes after every
+;; descendant has flushed, so its rows are contiguous at the end of the arena.
+;;
+;; IT WAS FOUND BY COMPOSING, not by a law here: the shape that breaks is a box
+;; with two in-flow children where a NON-LAST one has children of its own, and
+;; none of this file's fixtures had it. `nome.round` -- the first caller that
+;; was not this file's own laws -- read the root's second child and got its
+;; first child's grandchild.
+
+(defn ^I32 bl-buffer [^:mut ^Cells kidbuf ^I32 frag ^I32 inline-offset
+                      ^I32 block-offset]
+  (comment "One child, remembered until its parent's whole subtree is done.")
+  (cells-push kidbuf frag)
+  (cells-push kidbuf inline-offset)
+  (cells-push kidbuf block-offset)
+  (return 0))
+
+(defn ^I32 bl-flush [^:mut ^Cells links ^:mut ^Cells kidbuf ^I32 mark]
+  (comment "Every child buffered since `mark`, attached in order. Answers the")
+  (comment "link row the first one landed on -- the span's start -- or the")
+  (comment "arena's end for a box with no children, which is what a span of")
+  (comment "zero length wants.")
+  (let [^I32 span (fl-count links)
+        ^:mut ^I32 at mark]
+    (while (< at (cells-len kidbuf))
+      (do (let [^I32 frag (cells-at kidbuf at)
+                ^I32 ioff (cells-at kidbuf (+ at 1))
+                ^I32 boff (cells-at kidbuf (+ at 2))]
+            (fr-attach links frag ioff boff))
+          (set at (+ at 3))))
+    (cells-drop kidbuf mark)
+    (return span)))
+
 (defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
+                            ^:mut ^Cells kidbuf
                             ^Cells boxes ^Cells kids ^Cells facts
                             ^Cells model ^Cells flts ^I32 box ^I32 avail
                             ^I32 mode ^I32 dir]
@@ -275,7 +320,7 @@
         ^I32 ostart (st-push struts)
         ^I32 oend (st-push struts)
         ^I32 inner (st-push struts)
-        ^I32 span (fl-count links)
+        ^I32 kmark (cells-len kidbuf)
         ^I32 n (bx-at boxes box (bf-count))
         ^:mut ^I32 content top-edge
         ^:mut ^I32 attached 0
@@ -302,8 +347,9 @@
               ;; `model` and so does `bl-layout`.
               (do (let [^I32 inner-avail (bl-content-avail model box isize)]
                   (let [^I32 kidfrag (bl-layout frags links results struts
-                                                boxes kids facts model flts
-                                                kid inner-avail mode dir)]
+                                                kidbuf boxes kids facts model
+                                                flts kid inner-avail mode
+                                                dir)]
                     (let [^I32 kstart (br-at results kidfrag
                                              (br-margin-start))
                           ^I32 kend (br-at results kidfrag (br-margin-end))
@@ -364,7 +410,7 @@
                       ;; collapse with the run before it, and there is no
                       ;; strut left to collapse into anyway.
                       (if (== cleared 1)
-                        (do (fr-attach links kidfrag koff content)
+                        (do (bl-buffer kidbuf kidfrag koff content)
                             (set attached (+ attached 1))
                             (set content (lu-add content ksize))
                             (set lastborder content)
@@ -379,7 +425,7 @@
                               ;; top border edge of the box is defined to be
                               ;; the same as the parent's." Its BOTTOM margin
                               ;; joins the same escaping run.
-                              (do (fr-attach links kidfrag koff content)
+                              (do (bl-buffer kidbuf kidfrag koff content)
                                   (set attached (+ attached 1))
                                   (st-append struts ostart kend))
                               ;; NO RESET HERE, and its absence is the
@@ -391,7 +437,7 @@
                               ;; removing it as a survivor, which is how it
                               ;; was found.
                               (do (set escaping 0)
-                                  (fr-attach links kidfrag koff content)
+                                  (bl-buffer kidbuf kidfrag koff content)
                                   (set attached (+ attached 1))
                                   (set content (lu-add content ksize))
                                   (set lastborder content)
@@ -408,14 +454,15 @@
                               ;; above it resolves WITHOUT its own bottom
                               ;; margin, the box sits there, and its bottom
                               ;; margin then joins the run.
-                              (do (fr-attach links kidfrag koff
-                                             (lu-add content
-                                                     (st-value struts inner)))
+                              (do (bl-buffer kidbuf kidfrag koff
+                                                (lu-add content
+                                                        (st-value struts
+                                                                  inner)))
                                   (set attached (+ attached 1))
                                   (st-append struts inner kend))
                               (do (set content
                                        (lu-add content (st-value struts inner)))
-                                  (fr-attach links kidfrag koff content)
+                                  (bl-buffer kidbuf kidfrag koff content)
                                   (set attached (+ attached 1))
                                   (set content (lu-add content ksize))
                                   (set lastborder content)
@@ -435,7 +482,8 @@
       ;; `st-value` borrows it again, which Rust refuses in one call.
       (let [^I32 left (st-value struts inner)]
         (st-append struts oend left)))
-    (let [^I32 bsize (bl-block-size boxes kids facts model box content
+    (let [^I32 span (bl-flush links kidbuf kmark)
+          ^I32 bsize (bl-block-size boxes kids facts model box content
                                     lastborder lastbottom bottom-edge
                                     escaping)
           ^I32 through (aj-through boxes kids facts box)
@@ -481,6 +529,7 @@
 
 (defn ^:pub ^I32 probe [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
+                        ^:mut ^Cells kidbuf
                         ^:mut ^Cells boxes ^:mut ^Cells kids
                         ^:mut ^Cells facts ^:mut ^Cells model
                         ^:mut ^Cells flts]
@@ -522,7 +571,7 @@
   ;; would be a second thing to agree about. `bb blocklayout` is where the
   ;; clearing is checked.
   (cells-drop flts 0)
-  (let [^I32 root (bl-layout frags links results struts boxes kids facts
+  (let [^I32 root (bl-layout frags links results struts kidbuf boxes kids facts
                              model flts 0 12800 0 0)
         ^:mut ^I32 acc 103
         ^:mut ^I32 f 0]

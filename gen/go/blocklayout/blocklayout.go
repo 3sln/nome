@@ -201,7 +201,33 @@ func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	return lu.LuAdd(lastborder, bottomEdge)
 }
 
-func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, box int32, avail int32, mode int32, dir int32) int32 {
+func blBuffer(kidbuf *port.Cells, frag int32, inlineOffset int32, blockOffset int32) int32 {
+	// One child, remembered until its parent's whole subtree is done.
+	port.CellsPush(kidbuf, frag)
+	port.CellsPush(kidbuf, inlineOffset)
+	port.CellsPush(kidbuf, blockOffset)
+	return 0
+}
+
+func blFlush(links *port.Cells, kidbuf *port.Cells, mark int32) int32 {
+	// Every child buffered since `mark`, attached in order. Answers the
+	// link row the first one landed on -- the span's start -- or the
+	// arena's end for a box with no children, which is what a span of
+	// zero length wants.
+	var span int32 = fragment.FlCount(links)
+	var at int32 = mark
+	for at < port.CellsLen(kidbuf) {
+		var frag int32 = port.CellsAt(kidbuf, at)
+		var ioff int32 = port.CellsAt(kidbuf, at+1)
+		var boff int32 = port.CellsAt(kidbuf, at+2)
+		fragment.FrAttach(links, frag, ioff, boff)
+		at += 3
+	}
+	port.CellsDrop(kidbuf, mark)
+	return span
+}
+
+func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, box int32, avail int32, mode int32, dir int32) int32 {
 	// Lay `box` out against an available inline size, and answer its
 	// fragment row. Its escaping margins land in `results` at the
 	// same row.
@@ -219,7 +245,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var ostart int32 = strut.StPush(struts)
 	var oend int32 = strut.StPush(struts)
 	var inner int32 = strut.StPush(struts)
-	var span int32 = fragment.FlCount(links)
+	var kmark int32 = port.CellsLen(kidbuf)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var content int32 = topEdge
 	var attached int32 = 0
@@ -233,7 +259,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
 			var innerAvail int32 = blContentAvail(model, box, isize)
-			var kidfrag int32 = BlLayout(frags, links, results, struts, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir)
+			var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir)
 			var kstart int32 = BrAt(results, kidfrag, BrMarginStart())
 			var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 			var kthrough int32 = BrAt(results, kidfrag, BrThrough())
@@ -255,7 +281,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				}
 			}
 			if cleared == 1 {
-				fragment.FrAttach(links, kidfrag, koff, content)
+				blBuffer(kidbuf, kidfrag, koff, content)
 				attached += 1
 				content = lu.LuAdd(content, ksize)
 				lastborder = content
@@ -264,12 +290,12 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			} else if escaping == 1 {
 				strut.StAppend(struts, ostart, kstart)
 				if kthrough == 1 {
-					fragment.FrAttach(links, kidfrag, koff, content)
+					blBuffer(kidbuf, kidfrag, koff, content)
 					attached += 1
 					strut.StAppend(struts, ostart, kend)
 				} else {
 					escaping = 0
-					fragment.FrAttach(links, kidfrag, koff, content)
+					blBuffer(kidbuf, kidfrag, koff, content)
 					attached += 1
 					content = lu.LuAdd(content, ksize)
 					lastborder = content
@@ -279,12 +305,12 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			} else {
 				strut.StAppend(struts, inner, kstart)
 				if kthrough == 1 {
-					fragment.FrAttach(links, kidfrag, koff, lu.LuAdd(content, strut.StValue(struts, inner)))
+					blBuffer(kidbuf, kidfrag, koff, lu.LuAdd(content, strut.StValue(struts, inner)))
 					attached += 1
 					strut.StAppend(struts, inner, kend)
 				} else {
 					content = lu.LuAdd(content, strut.StValue(struts, inner))
-					fragment.FrAttach(links, kidfrag, koff, content)
+					blBuffer(kidbuf, kidfrag, koff, content)
 					attached += 1
 					content = lu.LuAdd(content, ksize)
 					lastborder = content
@@ -300,6 +326,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		var left int32 = strut.StValue(struts, inner)
 		strut.StAppend(struts, oend, left)
 	}
+	var span int32 = blFlush(links, kidbuf, kmark)
 	var bsize int32 = blBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping)
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box)
 	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
@@ -324,7 +351,7 @@ func probeBox(boxes *port.Cells, first int32, count int32) int32 {
 	return 0
 }
 
-func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells) int32 {
+func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells) int32 {
 	// Through the identity gate: a four-box document laid out, with
 	// every fragment field and every escaping margin folded.
 	//
@@ -357,7 +384,7 @@ func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *po
 	BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sizing.SzAuto())
 	BmPush(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400)
 	port.CellsDrop(flts, 0)
-	var root int32 = BlLayout(frags, links, results, struts, boxes, kids, facts, model, flts, 0, 12800, 0, 0)
+	var root int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, 12800, 0, 0)
 	var acc int32 = 103
 	var f int32 = 0
 	for f < fragment.FrCount(frags) {

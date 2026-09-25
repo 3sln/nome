@@ -1,0 +1,345 @@
+;; Does a ROUND turn a document into a page per box, the way SPEC §2.2.1 says?
+;;
+;; THE FIRST GATE OVER MORE THAN ONE STAGE. `bb boxtree` checks the box tree,
+;; `bb unit`'s `blocklayouttest` checks layout, `bb fragmentainer` checks
+;; pagination -- and until `nome.round` nothing ran the three in one call, so
+;; nothing could be wrong about the JOIN. Every law here is about the join: the
+;; box tree's indices reaching layout, layout's fragments reaching pagination,
+;; and pagination's pages coming back indexed by BOX.
+;;
+;; THE DOCUMENT IS BUILT WITH `nome.dom` AND NOT PARSED, because kin has no
+;; string literal and `nome.lang` cannot build a `Blob` from an arena (D190).
+;; That is a smaller loss than it looks: what these laws are about is the
+;; pipeline, and a parsed document would put the parser between the assertion
+;; and the thing asserted.
+;;
+;; AND THE HEIGHTS ARE ROUND NUMBERS ON PURPOSE. 3200 layout units is 50px and
+;; a page of 6400 is 100px, so `two blocks per page` is countable by hand and a
+;; failure names a page rather than a quotient.
+(ns nome.roundtest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that
+                               assert-that-at new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.dom :refer [new-node append-child nk-document nk-element]]
+            [nome.adjoin :refer [af-push]]
+            [nome.blocklayout :refer [bm-push]]
+            [nome.boxtree :refer [bx-count]]
+            [nome.display :refer [ot-block it-flow]]
+            [nome.tags :refer [un-none]]
+            [nome.fragment :refer [fr-count]]
+            [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
+            [nome.round :refer [rd-run rd-blocks rd-pages rd-page-of
+                                rd-pages-used rd-last-page]]
+            [nome.lu :refer [lu-none]]
+            [nome.wm :refer [wm-horizontal-tb wm-ltr]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == !=]]))
+
+;; --------------------------------------------------------------- building
+;;
+;; A DOCUMENT NODE WITH `n` ELEMENT CHILDREN, and the three arenas the cascade
+;; would otherwise fill: `disp` says every node is `block flow`, `facts` and
+;; `model` say every box is an ordinary block of the given height, and `brk`
+;; says nothing forces a break.
+
+(defn ^I32 push-disp [^:mut ^Cells disp ^I32 nodes]
+  (comment "`dp-size` CELLS PER NODE and not three: the outer type, the inner")
+  (comment "type, the list-item flag and whether the element is unusual. The")
+  (comment "stride is what D680 is about.")
+  (let [^:mut ^I32 i 0]
+    (while (< i nodes)
+      (do (cells-push disp (ot-block))
+          (cells-push disp (it-flow))
+          (cells-push disp 0)
+          (cells-push disp (un-none))
+          (set i (+ i 1))))
+    (return nodes)))
+
+(defn ^I32 push-box-facts [^:mut ^Cells facts ^:mut ^Cells model
+                           ^I32 height ^I32 root]
+  (comment "The box model and the adjoining facts for one block of a fixed")
+  (comment "height, derived from the same number -- which is the invariant a")
+  (comment "host has to keep and `blocklayouttest`'s `push-box` keeps the")
+  (comment "same way.")
+  (let [^:mut ^I32 height-zero 0]
+    (if (== height 0)
+      (set height-zero 1))
+    (af-push facts 1 1 0 0 0 0 height-zero 1 0 0 root 0)
+    (bm-push model 0 0 0 0 0 0 0 0 height)
+    (return 0)))
+
+;; A document of `n` blocks, each `height` tall. Answers THE ROOT ELEMENT and
+;; not the document node, which is what a box tree starts from: `bt-build`
+;; given a document node treats its element children as candidates for the
+;; root element and takes one of them, so a document node with three children
+;; is a box tree with one box under it.
+(defn ^I32 build-doc [^:mut ^Cells nodes ^:mut ^Cells disp ^:mut ^Cells facts
+                      ^:mut ^Cells model ^:mut ^Cells brk ^I32 n
+                      ^I32 height]
+  (cells-drop nodes 0)
+  (cells-drop disp 0)
+  (cells-drop facts 0)
+  (cells-drop model 0)
+  (cells-drop brk 0)
+  (let [^I32 doc (new-node nodes (nk-document) 0 0)
+        ^I32 root (new-node nodes (nk-element) 0 0)]
+    (append-child nodes doc root)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 el (new-node nodes (nk-element) 0 0)]
+              (append-child nodes root el))
+            (set i (+ i 1)))))
+    (push-disp disp (+ n 2))
+    (comment "THE ROOT BOX FIRST, because `bt-build` numbers boxes in tree")
+    (comment "order and the root is box nought -- the box arenas are indexed")
+    (comment "by BOX and the DOM's by node, and this is the one place the two")
+    (comment "orders have to line up.")
+    (push-box-facts facts model (lu-none) 1)
+    (let [^:mut ^I32 j 0]
+      (while (< j n)
+        (do (push-box-facts facts model height 0)
+            (cells-push brk 0)
+            (set j (+ j 1)))))
+    (return root)))
+
+;; --------------------------------------------------------------- the laws
+
+;; THREE BLOCKS OF 50px ON PAGES OF 100px: two on the first page and one on the
+;; second, and the state says so per BOX -- box 0 is the root and boxes 1, 2, 3
+;; the blocks.
+(deftest test-a-round-paginates-the-root-s-children
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (let [^I32 n (rd-run boxes kids scratch fkids fstack frags links
+                           results struts blocks rows fill pages state
+                           kidbuf nodes slotof text disp facts model flts brk
+                           root 12800 6400 6400 (wm-horizontal-tb)
+                           (wm-ltr))]
+        (assert-eq n 4 "a root and three blocks are four boxes")
+        (assert-eq (bx-count boxes) 4 "and the box tree agrees")
+        (assert-eq (rd-pages-used fill) 2
+                   "three 50px blocks fill two 100px pages")
+        (assert-eq (fg-blocks fill 0) 2 "two blocks on the first page")
+        (assert-eq (fg-blocks fill 1) 1 "and one on the second")
+        (assert-eq (rd-page-of state 0) 0 "the root is on the first page")
+        (assert-eq (rd-page-of state 1) 0 "the first block is on it too")
+        (assert-eq (rd-page-of state 2) 0 "and the second")
+        (assert-eq (rd-page-of state 3) 1 "the third is on the next page")
+        (assert-eq (rd-last-page state) 1 "and that is the last page")))))
+
+;; A PAGE THAT HOLDS EVERYTHING IS ONE PAGE, which is the case a paginator
+;; that always started a new page would still pass the one above.
+(deftest test-one-page-when-everything-fits
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (rd-run boxes kids scratch fkids fstack frags links results struts
+              blocks rows fill pages state kidbuf nodes slotof text disp
+              facts model flts brk root 12800 64000 64000 (wm-horizontal-tb)
+              (wm-ltr))
+      (assert-eq (rd-pages-used fill) 1 "everything fits on one page")
+      (assert-eq (rd-last-page state) 0 "so nothing is on a second")
+      (assert-eq (rd-page-of state 3) 0 "the last block included"))))
+
+;; AND A FORCED BREAK MOVES A BLOCK THAT WOULD HAVE FIT, which is the one
+;; input to pagination that is the CASCADE's rather than layout's.
+(deftest test-a-forced-break-starts-a-page
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (comment "`break-before` on the SECOND block, which fits on the first")
+      (comment "page and goes on the second anyway. Box 2, because box 0 is")
+      (comment "the root.")
+      (cells-drop brk 0)
+      (cells-push brk 0) (cells-push brk 0) (cells-push brk 1)
+      (cells-push brk 0)
+      (rd-run boxes kids scratch fkids fstack frags links results struts
+              blocks rows fill pages state kidbuf nodes slotof text disp
+              facts model flts brk root 12800 6400 6400 (wm-horizontal-tb)
+              (wm-ltr))
+      (assert-eq (rd-page-of state 1) 0 "the first block stays where it was")
+      (assert-eq (rd-page-of state 2) 1 "the forced break moved the second")
+      (assert-that (>= (rd-pages-used fill) 2)
+                   "so the document is at least two pages"))))
+
+;; A BLOCK INSIDE A BLOCK IS ON ITS PARENT'S PAGE, which is the one rule
+;; `rd-pages` applies that is not a call into another module -- and with only
+;; flat documents above it, nothing would have asked. The nested block is box 2
+;; under box 1, and both are on the page pagination gave box 1.
+(deftest test-a-nested-block-is-on-its-parent-s-page
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells)]
+    (comment "A document node, a root element, two children, and a grandchild")
+    (comment "under the SECOND child -- so the box order is root, first,")
+    (comment "second, grandchild, and the grandchild is box 3.")
+    (cells-drop nodes 0)
+    (let [^I32 doc (new-node nodes (nk-document) 0 0)
+          ^I32 root (new-node nodes (nk-element) 0 0)]
+      (append-child nodes doc root)
+      (let [^I32 one (new-node nodes (nk-element) 0 0)]
+        (append-child nodes root one))
+      (let [^I32 two (new-node nodes (nk-element) 0 0)]
+        (append-child nodes root two)
+        (let [^I32 kid (new-node nodes (nk-element) 0 0)]
+          (append-child nodes two kid)))
+      (push-disp disp 5)
+      (comment "The root is auto-height; the first child is 50px; the second")
+      (comment "is auto and holds a 50px grandchild, so it is 50px too.")
+      (push-box-facts facts model (lu-none) 1)
+      (push-box-facts facts model 3200 0)
+      (push-box-facts facts model (lu-none) 0)
+      (push-box-facts facts model 3200 0)
+      (cells-push brk 0) (cells-push brk 0) (cells-push brk 0)
+      (cells-push brk 0)
+      (let [^I32 n (rd-run boxes kids scratch fkids fstack frags links
+                           results struts blocks rows fill pages state
+                           kidbuf nodes slotof text disp facts model flts brk
+                           root 12800 3200 3200 (wm-horizontal-tb)
+                           (wm-ltr))]
+        (assert-eq n 4 "four boxes: a root, two children and a grandchild")
+        (assert-eq (rd-pages-used fill) 2
+                   "two 50px children on 50px pages are two pages")
+        (assert-eq (rd-page-of state 1) 0 "the first child is on page nought")
+        (assert-eq (rd-page-of state 2) 1 "the second is on page one")
+        (assert-eq (rd-page-of state 3) 1
+                   "and the grandchild is on its parent's page")))))
+
+;; THE ROUND IS A FUNCTION, which is what SPEC §7 needs and what lets the loop
+;; compare two of them: the same document twice gives the same state, and the
+;; arenas are reused between the two calls exactly as the loop would reuse
+;; them.
+(deftest test-a-round-run-twice-answers-the-same-thing
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells first (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 5 3200)]
+      (rd-run boxes kids scratch fkids fstack frags links results struts
+              blocks rows fill pages state kidbuf nodes slotof text disp
+              facts model flts brk root 12800 6400 6400 (wm-horizontal-tb)
+              (wm-ltr))
+      (let [^:mut ^I32 i 0]
+        (while (< i (cells-len state))
+          (do (cells-push first (cells-at state i))
+              (set i (+ i 1)))))
+      (rd-run boxes kids scratch fkids fstack frags links results struts
+              blocks rows fill pages state kidbuf nodes slotof text disp
+              facts model flts brk root 12800 6400 6400 (wm-horizontal-tb)
+              (wm-ltr))
+      (assert-eq (cells-len state) (cells-len first)
+                 "the second round answers as many boxes as the first")
+      (let [^:mut ^I32 j 0]
+        (while (< j (cells-len first))
+          (do (assert-eq-at (cells-at state j) (cells-at first j)
+                            "and the same page for every box" j 0 0)
+              (set j (+ j 1))))))))
+
+;; EVERY BOX IS ON A PAGE AND EVERY PAGE IS ONE OF THE ONES THAT EXIST, over a
+;; sweep of documents and page heights. The property a state vector has to have
+;; before a loop can compare two of them: no holes, and nothing off the end.
+(deftest test-every-box-lands-on-a-page-that-exists
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells)]
+    (let [^:mut ^I32 n 1]
+      (while (<= n 6)
+        (do (let [^:mut ^I32 room 3200]
+              (while (<= room 25600)
+                (do (let [^I32 root (build-doc nodes disp facts model brk n
+                                               3200)]
+                      (let [^I32 count (rd-run boxes kids scratch fkids
+                                               fstack frags links results
+                                               struts blocks rows fill pages
+                                               state kidbuf nodes slotof text
+                                               disp facts model flts brk root
+                                               12800 room room
+                                               (wm-horizontal-tb) (wm-ltr))]
+                        (assert-eq count (+ n 1)
+                                   "one cell per box, root included")
+                        (assert-eq (cells-len state) (+ n 1)
+                                   "and the vector is that wide")
+                        (let [^:mut ^I32 b 0]
+                          (while (< b count)
+                            (do (assert-that-at
+                                  (>= (rd-page-of state b) 0)
+                                  "every box the round saw is on a page"
+                                  b n room)
+                                (assert-that-at
+                                  (< (rd-page-of state b)
+                                     (rd-pages-used fill))
+                                  "and on a page that exists" b n room)
+                                (set b (+ b 1)))))
+                        (comment "AND THE PAGES TILE THE FLOW: every block")
+                        (comment "is on exactly one page, so the counts add")
+                        (comment "up and the starts are consecutive.")
+                        (let [^:mut ^I32 seen 0
+                              ^:mut ^I32 p 0]
+                          (while (< p (fg-count fill))
+                            (do (assert-eq-at (fg-start fill p) seen
+                                              "a page starts where the one before it ended"
+                                              p n room)
+                                (set seen (+ seen (fg-blocks fill p)))
+                                (set p (+ p 1))))
+                          (assert-eq seen n
+                                     "and every block is on some page"))))
+                    (set room (+ room 3200)))))
+            (set n (+ n 1)))))))

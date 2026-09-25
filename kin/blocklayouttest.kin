@@ -73,9 +73,10 @@
 (defn ^I32 lay [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
                 ^Cells boxes ^Cells kids ^Cells facts ^Cells model
                 ^Cells flts ^I32 avail]
-  (let [^Cells struts (new-cells)]
-    (return (bl-layout frags links results struts boxes kids facts model
-                       flts 0 avail (wm-horizontal-tb) (wm-ltr)))))
+  (let [^Cells struts (new-cells)
+        ^Cells kidbuf (new-cells)]
+    (return (bl-layout frags links results struts kidbuf boxes kids facts
+                       model flts 0 avail (wm-horizontal-tb) (wm-ltr)))))
 
 (defn ^I32 bsize [^Cells frags ^I32 f] (return (fr-at frags f (ff-block-size))))
 (defn ^I32 isize [^Cells frags ^I32 f]

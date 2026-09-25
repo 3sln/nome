@@ -43,7 +43,8 @@ pub(crate) fn push_box(mut boxes: &mut crate::port::Cells, mut facts: &mut crate
 }
 pub(crate) fn lay(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, avail: i32) -> i32 {
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    return bl_layout(frags, links, results, struts, boxes, kids, facts, model, flts, 0, avail, wm_horizontal_tb(), wm_ltr());
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, wm_horizontal_tb(), wm_ltr());
 }
 pub(crate) fn bsize(frags: &mut crate::port::Cells, f: i32) -> i32 {
     return fr_at(frags, f, ff_block_size());
