@@ -1,0 +1,294 @@
+;; P3.10d: which characters the first letter is.
+;;
+;; css-pseudo-4 §2.2.1, vendored at `test/firstletter/css-pseudo-4.html`. The
+;; selector parser has recognised `::first-letter` since P2 and nothing decided
+;; what it covers; css-gcpm-3 §1.1.1.1's `content(first-letter)` asks the same
+;; question of a named string, so the answer is one module and two callers.
+;;
+;; THE SECTION GIVES IT AS A REGULAR EXPRESSION, which is unusual enough to
+;; quote whole:
+;;
+;;   (P (Zs|P)*)? (L|N|S) ((Zs|P−(Ps|Pd))* (P−(Ps|Pd))?
+;;
+;; -- three parts, and the prose says what each is for. `All punctuation ...
+;; that precedes the first letter, as well as any intervening typographic
+;; space`; then the letter, which `may in fact be a digit, e.g., the "6" in
+;; "67 million dollars is a lot of money"`; then `any punctuation other than
+;; opening punctuation and dashes ... that follows the first letter, as well as
+;; any intervening typographic space`.
+;;
+;; SO IT IS THREE FUNCTIONS AND NOT ONE REGULAR EXPRESSION. A prefix, a letter
+;; and a suffix, each answering a LENGTH -- because the three are separately
+;; useful: §2.2's `::first-letter::prefix` and `::suffix` are pseudo-elements
+;; of their own, `to allow independent styling of the first letter itself and
+;; its adjacent punctuation`, so a caller that wanted one of the three would
+;; otherwise have to find the other two to subtract them.
+;;
+;; THE LETTER IS A TYPOGRAPHIC CHARACTER UNIT AND NOT A CODE POINT, which is
+;; §2.2.1's first sentence: `a typographic character unit can include more than
+;; one Unicode codepoint ... combining characters must be kept with their base
+;; character`. That is `nome.graphemes`' cluster, and it is why an `e` with a
+;; combining acute is one letter rather than a letter and a mark.
+;;
+;; AND THE ZS EXCLUSIONS ARE THE SECTION'S, both of them: the intervening space
+;; is `characters belonging to the Zs Unicode general category other than
+;; U+3000 IDEOGRAPHIC SPACE`, and on the suffix side also `or a word
+;; separator`. U+3000 is excluded because it is a space with a WIDTH that
+;; matters -- a full em of it -- and putting it inside a drop cap would drop
+;; the cap a full em further from the text.
+;;
+;; WHAT IS NOT HERE IS THE LANGUAGE TAILORING. §2.2.1: `when selecting the
+;; first letter, the UA SHOULD tailor its definition of typographic character
+;; unit to reflect the first-letter traditions of the ::first-letter
+;; pseudo-element's containing block's content language`, and gives Dutch `ij`
+;; as the example. It is a `should` about a property this module is not handed
+;; -- the content language -- so it is the caller's to supply and the roadmap's
+;; to carry.
+(ns nome.firstletter
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.uctable :refer [uc-class-of]]
+            [nome.graphemes :refer [gr-next]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------------- the categories it asks
+;;
+;; `nome.uctable` holds UAX #44's thirty classes and these are the eight this
+;; section names. The numbers are the table's; the SETS are the section's, and
+;; they are functions here so that the grouping is written once.
+
+(defn ^:pub ^I32 fl-lu [] (return 1))
+(defn ^:pub ^I32 fl-ll [] (return 2))
+(defn ^:pub ^I32 fl-lt [] (return 3))
+(defn ^:pub ^I32 fl-lm [] (return 4))
+(defn ^:pub ^I32 fl-lo [] (return 5))
+(defn ^:pub ^I32 fl-nd [] (return 9))
+(defn ^:pub ^I32 fl-nl [] (return 10))
+(defn ^:pub ^I32 fl-no [] (return 11))
+(defn ^:pub ^I32 fl-pc [] (return 12))
+(defn ^:pub ^I32 fl-pd [] (return 13))
+(defn ^:pub ^I32 fl-ps [] (return 14))
+(defn ^:pub ^I32 fl-pe [] (return 15))
+(defn ^:pub ^I32 fl-pi [] (return 16))
+(defn ^:pub ^I32 fl-pf [] (return 17))
+(defn ^:pub ^I32 fl-po [] (return 18))
+(defn ^:pub ^I32 fl-sm [] (return 19))
+(defn ^:pub ^I32 fl-sc [] (return 20))
+(defn ^:pub ^I32 fl-sk [] (return 21))
+(defn ^:pub ^I32 fl-so [] (return 22))
+(defn ^:pub ^I32 fl-zs [] (return 23))
+
+(defn ^:pub ^I32 fl-ideographic-space [] (return 12288))
+
+(defn ^:pub ^I32 fl-letter [^I32 cp]
+  (comment "§2.2.1's `L|N|S`: a letter, a number or a symbol -- which is what")
+  (comment "makes `the \"6\" in \"67 million dollars\"` a first letter and the")
+  (comment "section says so in a note.")
+  (let [^I32 c (uc-class-of cp)]
+    (if (== c (fl-lu)) (return 1))
+    (if (== c (fl-ll)) (return 1))
+    (if (== c (fl-lt)) (return 1))
+    (if (== c (fl-lm)) (return 1))
+    (if (== c (fl-lo)) (return 1))
+    (if (== c (fl-nd)) (return 1))
+    (if (== c (fl-nl)) (return 1))
+    (if (== c (fl-no)) (return 1))
+    (if (== c (fl-sm)) (return 1))
+    (if (== c (fl-sc)) (return 1))
+    (if (== c (fl-sk)) (return 1))
+    (if (== c (fl-so)) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 fl-punctuation [^I32 cp]
+  (comment "§2.2.1's `P`: `characters that belong to the Punctuation (P*)")
+  (comment "Unicode general category`, which is all seven of them.")
+  (let [^I32 c (uc-class-of cp)]
+    (if (== c (fl-pc)) (return 1))
+    (if (== c (fl-pd)) (return 1))
+    (if (== c (fl-ps)) (return 1))
+    (if (== c (fl-pe)) (return 1))
+    (if (== c (fl-pi)) (return 1))
+    (if (== c (fl-pf)) (return 1))
+    (if (== c (fl-po)) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 fl-following [^I32 cp]
+  (comment "§2.2.1's `P−(Ps|Pd)`: punctuation that may FOLLOW the letter,")
+  (comment "which is `any punctuation other than opening punctuation and")
+  (comment "dashes`.")
+  (comment "")
+  (comment "THE EXCLUSION IS ABOUT WHAT THE MARK BELONGS TO. An opening")
+  (comment "bracket after the letter belongs to what comes NEXT -- `A (see")
+  (comment "below)` -- and a dash joins two things rather than closing one,")
+  (comment "so neither is part of the letter it happens to follow.")
+  (if (== (fl-punctuation cp) 0)
+    (return 0))
+  (let [^I32 c (uc-class-of cp)]
+    (if (== c (fl-ps)) (return 0))
+    (if (== c (fl-pd)) (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 fl-space [^I32 cp]
+  (comment "§2.2.1's intervening space: `characters belonging to the Zs")
+  (comment "Unicode general category other than U+3000 IDEOGRAPHIC SPACE`.")
+  (if (== cp (fl-ideographic-space))
+    (return 0))
+  (if (== (uc-class-of cp) (fl-zs))
+    (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------ the three
+
+(defn ^I32 fl-at [^Cells text ^I32 at ^I32 to]
+  (comment "The code point at `at`, or -1 past the end -- which every test")
+  (comment "below treats as neither a letter nor punctuation, so a run that")
+  (comment "ends stops the walk rather than continuing it.")
+  (if (< at 0)
+    (return -1))
+  (if (>= at to)
+    (return -1))
+  (if (>= at (cells-len text))
+    (return -1))
+  (return (cells-at text at)))
+
+(defn ^:pub ^I32 fl-prefix [^Cells text ^I32 from ^I32 to]
+  (comment "§2.2.1's `(P (Zs|P)*)?`: how many code points of punctuation and")
+  (comment "intervening space precede the letter, or 0.")
+  (comment "")
+  (comment "IT MUST START WITH PUNCTUATION AND NOT WITH A SPACE, which the")
+  (comment "expression says by putting `P` outside the repetition: a space")
+  (comment "before any punctuation is not `intervening` because there is")
+  (comment "nothing before it to intervene between. Phase II's trimming has")
+  (comment "usually removed it anyway.")
+  (comment "")
+  (comment "AND A PREFIX THAT REACHES THE END IS NOT A PREFIX. `(P (Zs|P)*)?`")
+  (comment "is optional and the `(L|N|S)` after it is not, so a run of")
+  (comment "punctuation with no letter after it has no first letter at all --")
+  (comment "which is why this answers the length of what precedes A LETTER")
+  (comment "rather than the length of the run.")
+  (if (== (fl-punctuation (fl-at text from to)) 0)
+    (return 0))
+  (let [^:mut ^I32 i (+ from 1)
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (let [^I32 cp (fl-at text i to)]
+            (if (< cp 0)
+              (set going 0)
+              (if (== (fl-punctuation cp) 1)
+                (set i (+ i 1))
+                (if (== (fl-space cp) 1)
+                  (set i (+ i 1))
+                  (set going 0)))))))
+    (if (== (fl-letter (fl-at text i to)) 0)
+      (return 0))
+    (return (- i from))))
+
+(defn ^:pub ^I32 fl-unit [^Cells text ^I32 at ^I32 to]
+  (comment "The letter's own length: a TYPOGRAPHIC CHARACTER UNIT, which is")
+  (comment "`nome.graphemes`' cluster, clamped to the run.")
+  (comment "")
+  (comment "CLAMPED BECAUSE THE CLUSTER WALKER READS THE WHOLE ARENA. A")
+  (comment "caller asking about the first line of a paragraph hands over the")
+  (comment "paragraph, and a cluster that ran past `to` would take a")
+  (comment "character the caller said was not there.")
+  (if (== (fl-letter (fl-at text at to)) 0)
+    (return 0))
+  (let [^I32 next (gr-next text at)]
+    (if (> next to)
+      (return (- to at)))
+    (return (- next at))))
+
+(defn ^:pub ^I32 fl-suffix [^Cells text ^I32 at ^I32 to]
+  (comment "§2.2.1's `((Zs|P−(Ps|Pd))* (P−(Ps|Pd))?`: how many code points of")
+  (comment "following punctuation and intervening space belong to the")
+  (comment "letter.")
+  (comment "")
+  (comment "THE SPACE IS INTERVENING AND THE RUN ENDS ON PUNCTUATION, which")
+  (comment "is the prose rather than the expression: `any punctuation other")
+  (comment "than opening punctuation and dashes ... as well as any")
+  (comment "INTERVENING typographic space`. A space with no punctuation")
+  (comment "after it intervenes between nothing, so the suffix is measured")
+  (comment "to the LAST punctuation it reached -- the expression as written")
+  (comment "would take a trailing space, and the sentence it is a rough")
+  (comment "version of would not.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 last at
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (let [^I32 cp (fl-at text i to)]
+            (if (< cp 0)
+              (set going 0)
+              (if (== (fl-following cp) 1)
+                (do (set i (+ i 1))
+                    (set last i))
+                (if (== (fl-space cp) 1)
+                  (set i (+ i 1))
+                  (set going 0)))))))
+    (return (- last at))))
+
+(defn ^:pub ^I32 fl-extent [^Cells text ^I32 from ^I32 to]
+  (comment "The whole of §2.2.1's first-letter text, as a length from")
+  (comment "`from` -- or 0 when there is none, which is what `::first-letter`")
+  (comment "matching nothing means: `if no qualifying text exists, then there")
+  (comment "is no first-letter text and no ::first-letter pseudo-element`.")
+  (comment "THE PREFIX IS ASKED ONCE AND BOUND, which is not only tidier:")
+  (comment "Rust will not borrow the text to read it while it is borrowed to")
+  (comment "read it again inside the same call, and E0499 is the answer it")
+  (comment "gives -- the fifth time this session that the aliasing question")
+  (comment "only one of the four languages asks has found a second call")
+  (comment "nested in a first's arguments.")
+  (let [^I32 p (fl-prefix text from to)]
+    (let [^I32 l (fl-unit text (+ from p) to)]
+      (if (== l 0)
+        (return 0))
+      (let [^I32 s (fl-suffix text (+ (+ from p) l) to)]
+        (return (+ (+ p l) s))))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells text]
+  (comment "Through the identity gate: every shape §2.2.1 names, in one run")
+  (comment "each -- a bare letter, a digit, a quoted letter, a letter with a")
+  (comment "full stop, a letter with a combining acute, an opening bracket")
+  (comment "after the letter, a dash after the letter, and a run with no")
+  (comment "letter in it at all.")
+  (let [^:mut ^I32 acc 7211]
+    (let [^:mut ^I32 shape 0]
+      (while (< shape 8)
+        (do (cells-drop text 0)
+            (if (== shape 0)
+              (do (cells-push text 65) (cells-push text 66)))
+            (if (== shape 1)
+              (do (cells-push text 54) (cells-push text 55)))
+            (if (== shape 2)
+              (do (cells-push text 8220) (cells-push text 65)
+                  (cells-push text 8221)))
+            (if (== shape 3)
+              (do (cells-push text 65) (cells-push text 46)))
+            (if (== shape 4)
+              (do (cells-push text 101) (cells-push text 769)
+                  (cells-push text 66)))
+            (if (== shape 5)
+              (do (cells-push text 65) (cells-push text 40)))
+            (if (== shape 6)
+              (do (cells-push text 65) (cells-push text 8212)))
+            (if (== shape 7)
+              (do (cells-push text 46) (cells-push text 46)))
+            (let [^I32 n (cells-len text)]
+              (set acc (+ (* acc 31) (+ (fl-prefix text 0 n) 1)))
+              (set acc (+ (* acc 31) (+ (fl-unit text 0 n) 1)))
+              (set acc (+ (* acc 31) (+ (fl-suffix text 0 n) 1)))
+              (set acc (+ (* acc 31) (+ (fl-extent text 0 n) 1))))
+            (set shape (+ shape 1)))))
+    (comment "And the four sets over a handful of code points, which is the")
+    (comment "part that is a table lookup rather than a walk.")
+    (let [^:mut ^I32 k 0]
+      (while (< k 24)
+        (do (let [^I32 cp (+ 32 (* k 37))]
+              (set acc (+ (* acc 31) (+ (fl-letter cp) 1)))
+              (set acc (+ (* acc 31) (+ (fl-punctuation cp) 1)))
+              (set acc (+ (* acc 31) (+ (fl-following cp) 1)))
+              (set acc (+ (* acc 31) (+ (fl-space cp) 1))))
+            (set k (+ k 1)))))
+    (return acc)))
