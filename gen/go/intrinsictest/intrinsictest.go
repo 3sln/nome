@@ -239,3 +239,35 @@ func TestShrinkToFit(t *testing.T) {
 	port.AssertEq(t, intrinsic.InShrinkToFit(320, 640, 12800), 640, "and a room narrower than the minimum gives the minimum")
 	port.AssertEq(t, intrinsic.InShrinkToFit(6400, 3200, 3200), 3200, "a box with one size has it whatever the room")
 }
+
+func TestTheWrittenFoldAndTheComputedOneAgree(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var said *port.Cells = port.NewCells()
+	fourBoxes(boxes, kids, facts, model, 320, 64, 3200, 1)
+	intrinsic.InPush(intr, 0, 0)
+	intrinsic.InPush(intr, 640, 12800)
+	intrinsic.InPush(intr, 0, 0)
+	intrinsic.InPush(intr, 0, 0)
+	intrinsic.InPush(intr, 0, 0)
+	var b int32 = 0
+	for b < 5 {
+		var mn int32 = intrinsic.InMinContent(boxes, kids, facts, model, intr, b)
+		port.CellsPush(said, mn)
+		var mx int32 = intrinsic.InMaxContent(boxes, kids, facts, model, intr, b)
+		port.CellsPush(said, mx)
+		b += 1
+	}
+	intrinsic.InFill(boxes, kids, facts, model, intr, 0)
+	var q int32 = 0
+	for q < 5 {
+		port.AssertEqAt(t, intrinsic.InAt(intr, q, intrinsic.InMin()), port.CellsAt(said, q*2), "the written minimum is the computed one", q, 0, 0)
+		port.AssertEqAt(t, intrinsic.InAt(intr, q, intrinsic.InMax()), port.CellsAt(said, (q*2)+1), "and so is the written preference", q, 0, 0)
+		q += 1
+	}
+	port.AssertEq(t, intrinsic.InAt(intr, 0, intrinsic.InMax()), 13568, "and the root still carries the paragraph's margins")
+	port.AssertEq(t, intrinsic.InAt(intr, 1, intrinsic.InMin()), 640, "while the paragraph's own row is the one the host measured")
+}

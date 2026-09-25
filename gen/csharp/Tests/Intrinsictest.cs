@@ -228,4 +228,36 @@ public static class Intrinsictest {
         nome.Port.AssertEq(Intrinsic.InShrinkToFit(320, 640, 12800), 640, "and a room narrower than the minimum gives the minimum");
         nome.Port.AssertEq(Intrinsic.InShrinkToFit(6400, 3200, 3200), 3200, "a box with one size has it whatever the room");
     }
+    [Xunit.Fact]
+    public static void TestTheWrittenFoldAndTheComputedOneAgree() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells said = nome.Port.NewCells();
+        FourBoxes(boxes, kids, facts, model, 320, 64, 3200, 1);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 640, 12800);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 0, 0);
+        int b = 0;
+        while (b < 5) {
+            int mn = Intrinsic.InMinContent(boxes, kids, facts, model, intr, b);
+            nome.Port.CellsPush(said, mn);
+            int mx = Intrinsic.InMaxContent(boxes, kids, facts, model, intr, b);
+            nome.Port.CellsPush(said, mx);
+            b += 1;
+        }
+        Intrinsic.InFill(boxes, kids, facts, model, intr, 0);
+        int q = 0;
+        while (q < 5) {
+            nome.Port.AssertEqAt(Intrinsic.InAt(intr, q, Intrinsic.InMin()), nome.Port.CellsAt(said, q * 2), "the written minimum is the computed one", q, 0, 0);
+            nome.Port.AssertEqAt(Intrinsic.InAt(intr, q, Intrinsic.InMax()), nome.Port.CellsAt(said, (q * 2) + 1), "and so is the written preference", q, 0, 0);
+            q += 1;
+        }
+        nome.Port.AssertEq(Intrinsic.InAt(intr, 0, Intrinsic.InMax()), 13568, "and the root still carries the paragraph's margins");
+        nome.Port.AssertEq(Intrinsic.InAt(intr, 1, Intrinsic.InMin()), 640, "while the paragraph's own row is the one the host measured");
+    }
 }

@@ -102,7 +102,8 @@
         ^Cells kidbuf (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
                        (new-cells) model flts (new-cells) (new-cells)
-                       (new-cells) 0 avail (lu-none) -1 (bk-type-page)
+                       (new-cells) (new-cells) 0 avail (lu-none) -1
+                       (bk-type-page)
                        (wm-horizontal-tb) (wm-ltr)))))
 
 (defn ^I32 bsize [^Cells frags ^I32 f] (return (fr-at frags f (ff-block-size))))
@@ -605,8 +606,9 @@
         ^Cells tokens (new-cells)]
     (cells-push tokens token)
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       (new-cells) model flts (new-cells) (new-cells) tokens 0
-                       avail room -1 (bk-type-page) (wm-horizontal-tb)
+                       (new-cells) model flts (new-cells) (new-cells) tokens
+                       (new-cells) 0 avail room -1 (bk-type-page)
+                       (wm-horizontal-tb)
                        (wm-ltr)))))
 
 ;; A PARENT WITH THREE CHILDREN OF FIFTY PIXELS. No margins anywhere, so the
@@ -749,8 +751,8 @@
         ^Cells tokens (new-cells)]
     (cells-push tokens token)
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       cands model flts brk lines tokens 0 12800 room -1
-                       (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
+                       cands model flts brk lines tokens (new-cells) 0 12800
+                       room -1 (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
 
 (defn ^I32 push-breaks [^:mut ^Cells brk ^I32 before]
   (comment "One box's SIX break cells: the three values, the `orphans` and")
@@ -828,7 +830,8 @@
     (let [^Cells struts (new-cells) ^Cells kidbuf (new-cells)]
       (let [^I32 first (bl-layout frags links results struts kidbuf boxes kids
                                   facts (new-cells) model flts brk
-                                  (new-cells) (new-cells) 0 12800 12800 -1
+                                  (new-cells) (new-cells) (new-cells) 0 12800
+                                  12800 -1
                                   (bk-type-page) (wm-horizontal-tb)
                                   (wm-ltr))]
         (assert-eq (fr-at frags first (ff-count)) 1
@@ -839,7 +842,8 @@
       (cells-push tokens 1)
       (let [^I32 second (bl-layout frags links results again buffer boxes
                                    kids facts (new-cells) model flts brk
-                                   (new-cells) tokens 0 12800 12800 -1
+                                   (new-cells) tokens (new-cells) 0 12800
+                                   12800 -1
                                    (bk-type-page) (wm-horizontal-tb)
                                    (wm-ltr))]
         (assert-eq (fr-at frags second (ff-count)) 1
@@ -956,8 +960,9 @@
         ^Cells tokens (new-cells)]
     (cells-push tokens token)
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       cands model flts brk (new-cells) tokens 0 12800 room -1
-                       (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
+                       cands model flts brk (new-cells) tokens (new-cells) 0
+                       12800 room -1 (bk-type-page) (wm-horizontal-tb)
+                       (wm-ltr)))))
 
 ;; WITHOUT THE AVOID the room takes two children and stops before the third.
 (deftest test-the-room-alone-takes-two-of-three
@@ -1221,8 +1226,8 @@
         ^Cells kidbuf (new-cells)
         ^Cells cands (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       cands model flts brk lines tokens 0 12800 room -1
-                       (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
+                       cands model flts brk lines tokens (new-cells) 0 12800
+                       room -1 (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
 
 ;; A LEAF AND THEN A BLOCK OF THREE, which is the smallest shape where the room
 ;; runs out INSIDE a child rather than between two: 32px of leaf and then a
@@ -1629,20 +1634,44 @@
 ;; needs the box's WIDTH and the box model had none until D694. These are the
 ;; three answers that width makes possible.
 
-(defn ^I32 beside-float [^I32 bfc ^I32 wide ^I32 margin]
-  (comment "A root 200px wide with a 100px float 50px deep at the top, and")
-  (comment "one child of `wide`. Answers where the child's border edge")
-  (comment "landed.")
+(defn ^I32 beside-float-as [^I32 bfc ^I32 wide ^I32 margin ^I32 minc
+                            ^I32 which]
+  (comment "A root 200px wide with a 100px float 50px deep at the top, and one")
+  (comment "child of `wide` whose min-content width is `minc`. Answers the")
+  (comment "child's block offset, its inline offset or its inline size --")
+  (comment "`which` being nought, one or two -- because the three are three")
+  (comment "different questions about one placement and a law wants them")
+  (comment "separately.")
   (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells links (new-cells)
-        ^Cells results (new-cells) ^Cells flts (new-cells)]
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells intr (new-cells)]
     (fl-add flts (fl-side-start) 6400 3200 0 12800)
     (push-kid kids 1)
     (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1 0 (lu-none) 0)
     (push-box-inline boxes facts model 1 0 wide 0 0 0 0 0 bfc 3200 margin)
-    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
-      (return (fr-child-block frags links r 0)))))
+    (cells-push intr 0) (cells-push intr 0)
+    (cells-push intr minc) (cells-push intr minc)
+    (let [^I32 r (bl-layout frags links results struts kidbuf boxes kids facts
+                            (new-cells) model flts (new-cells) (new-cells)
+                            (new-cells) intr 0 12800 (lu-none) -1
+                            (bk-type-page) (wm-horizontal-tb) (wm-ltr))]
+      (if (== which 0)
+        (return (fr-child-block frags links r 0)))
+      (if (== which 1)
+        (return (fr-child-inline frags links r 0)))
+      ;; Bound to a local: `isize` and `fr-child` both read `frags`, which
+      ;; Rust refuses in one call.
+      (let [^I32 kid (fr-child frags links r 0)]
+        (return (isize frags kid))))))
+
+(defn ^I32 beside-float [^I32 bfc ^I32 wide ^I32 margin]
+  (comment "Where the child's border edge landed, with no minimum recorded --")
+  (comment "which is a box nothing measured and so a box that may narrow to")
+  (comment "any band at all.")
+  (return (beside-float-as bfc wide margin 0 0)))
 
 (deftest test-a-bfc-box-does-not-overlap-a-float
   (assert-eq (beside-float 1 3200 0) 0
@@ -1663,8 +1692,39 @@
   ;; file's.
   (assert-eq (beside-float 0 9600 0) 0
              "an ordinary block overlaps the float and its lines move")
-  ;; AND AN AUTO WIDTH ASKS FOR THE WHOLE CONTAINER, so it goes below -- which
-  ;; is what §9.5 permits and not what a browser does. The narrowing half is
-  ;; P3.13's remaining leaf and this row is where it will change.
-  (assert-eq (beside-float 1 (sz-auto) 0) 3200
-             "an auto-width BFC box moves down rather than narrowing"))
+  ;; AND AN AUTO WIDTH NARROWS TO THE BAND SINCE D697, which is this row
+  ;; changing exactly where it said it would: the box stays level with the
+  ;; float and takes the 100 beside it.
+  (assert-eq (beside-float 1 (sz-auto) 0) 0
+             "an auto-width BFC box narrows rather than moving down"))
+
+;; ------------------------------ and it narrows before it moves (D697)
+;;
+;; The other half of §9.5, and the half a browser does: a box with an AUTO
+;; width beside a float takes the BAND rather than the container. What decides
+;; between narrowing and moving down is the box's MIN-CONTENT width, which is
+;; why this could not be written until `nome.intrinsic` existed (D696).
+(deftest test-a-bfc-box-narrows-to-the-band
+  ;; A minimum that fits the band: the box stays level with the float, takes
+  ;; the 100 beside it, and sits at the band's start.
+  (assert-eq (beside-float-as 1 (sz-auto) 0 3200 0) 0
+             "a box whose minimum fits the band does not move down")
+  (assert-eq (beside-float-as 1 (sz-auto) 0 3200 2) 6400
+             "and it is the width of the band and not of the container")
+  (assert-eq (beside-float-as 1 (sz-auto) 0 3200 1) 6400
+             "at the band's inline start, which is past the float")
+  ;; A MINIMUM WIDER THAN THE BAND MOVES DOWN, which is the clamp that makes
+  ;; this terminate: narrowing into a band the content cannot use would
+  ;; overflow, so §9.5's other answer is the right one.
+  (assert-eq (beside-float-as 1 (sz-auto) 0 9600 0) 3200
+             "a box whose minimum is wider than the band goes below the float")
+  (assert-eq (beside-float-as 1 (sz-auto) 0 9600 2) 12800
+             "and it is the whole container wide again")
+  (assert-eq (beside-float-as 1 (sz-auto) 0 6400 0) 0
+             "a minimum exactly as wide as the band still narrows")
+  ;; AND A DEFINITE WIDTH NEVER NARROWS, whatever its minimum: an author sized
+  ;; it, and §9.5's answer for a box that does not fit is to move it.
+  (assert-eq (beside-float-as 1 9600 0 0 0) 3200
+             "a box an author sized moves down instead")
+  (assert-eq (beside-float-as 1 9600 0 0 2) 9600
+             "and keeps the width it was given"))

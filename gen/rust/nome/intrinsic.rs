@@ -10,13 +10,13 @@ use crate::nome::para::*;
 use crate::nome::sizing::*;
 
 pub fn in_stride() -> i32 {
-    return 2;
+    return bl_in_stride();
 }
 pub fn in_min() -> i32 {
-    return 0;
+    return bl_in_min();
 }
 pub fn in_max() -> i32 {
-    return 1;
+    return bl_in_max();
 }
 pub fn in_count(intr: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(intr) / in_stride();
@@ -24,13 +24,7 @@ pub fn in_count(intr: &mut crate::port::Cells) -> i32 {
 pub fn in_at(intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // One box's measured inline content, or nought for a box the host
     // did not measure -- which is every box that holds no text.
-    if r#box < 0 {
-        return 0;
-    }
-    if r#box >= in_count(intr) {
-        return 0;
-    }
-    return crate::port::cells_at(intr, (r#box * in_stride()) + field);
+    return bl_in_at(intr, r#box, field);
 }
 pub fn in_push(mut intr: &mut crate::port::Cells, minc: i32, maxc: i32) -> i32 {
     let row: i32 = in_count(intr);
@@ -136,6 +130,61 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
         k += 1;
     }
     return wide;
+}
+pub(crate) fn in_set(mut intr: &mut crate::port::Cells, r#box: i32, minc: i32, maxc: i32) -> i32 {
+    // Write one box's row, growing the arena to reach it. A caller that
+    // measured only the paragraphs leaves gaps, and the fold has to
+    // fill them rather than refuse.
+    let want: i32 = (r#box + 1) * in_stride();
+    while crate::port::cells_len(intr) < want {
+        crate::port::cells_push(intr, 0);
+    }
+    crate::port::cells_set(intr, (r#box * in_stride()) + in_min(), minc);
+    crate::port::cells_set(intr, (r#box * in_stride()) + in_max(), maxc);
+    return 0;
+}
+pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Every box's two sizes, written into the arena bottom-up, so that a
+    // later pass can read one box's minimum without walking the tree
+    // again -- which is what `bl-layout` does when it asks whether a box
+    // beside a float may narrow.
+    // 
+    // THE PARAGRAPHS ARE INPUTS AND ARE LEFT ALONE. The host measured
+    // them with `in-para-min` and `in-para-max`, because that needs a
+    // shaped buffer; everything else is a fold over what is already
+    // there, which is why this is one pass and not a second recursion:
+    // the children are written before their parent is asked.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        in_fill(boxes, kids, facts, model, intr, kid);
+        k += 1;
+    }
+    if pa_context(boxes, kids, facts, r#box) == 1 {
+        return 0;
+    }
+    let said: i32 = bm_inline_of(model, r#box);
+    if sz_is_auto(said) == 0 {
+        in_set(intr, r#box, lu_clamp(said), lu_clamp(said));
+        return 0;
+    }
+    let many: i32 = bx_at(boxes, r#box, bf_count());
+    let mut wmin: i32 = 0;
+    let mut wmax: i32 = 0;
+    let mut c: i32 = 0;
+    while c < many {
+        let kid: i32 = bx_kid(boxes, kids, r#box, c);
+        if af_at(facts, kid, af_flow()) == 1 {
+            let kmin: i32 = in_at(intr, kid, in_min());
+            wmin = lu_max(wmin, in_outer(model, kid, kmin));
+            let kmax: i32 = in_at(intr, kid, in_max());
+            wmax = lu_max(wmax, in_outer(model, kid, kmax));
+        }
+        c += 1;
+    }
+    in_set(intr, r#box, wmin, wmax);
+    return 0;
 }
 pub fn in_min_content(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The min-content inline size of a box's CONTENT box.

@@ -424,6 +424,27 @@ public final class Blocklayout {
         }
         return at;
     }
+    public static int blInStride() {
+        return 2;
+    }
+    public static int blInMin() {
+        return 0;
+    }
+    public static int blInMax() {
+        return 1;
+    }
+    public static int blInAt(nome.Port.Cells intr, int box, int field) {
+        // One box's measured intrinsic inline size, or nought for a box
+        // nothing measured.
+        if (box < 0) {
+            return 0;
+        }
+        int at = (box * blInStride()) + field;
+        if (at >= nome.Port.cellsLen(intr)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(intr, at);
+    }
     public static int blLinesStride() {
         return 2;
     }
@@ -646,6 +667,35 @@ public final class Blocklayout {
         }
         return 1;
     }
+    public static int blNarrows(nome.Port.Cells model, nome.Port.Cells intr, int kid, int avail, int band) {
+        // Whether this BFC child NARROWS to the band beside a float rather
+        // than moving below it, which is what a browser does and what D695
+        // could not: the question needs the child's MIN-CONTENT width, and
+        // nothing computed one until `nome.intrinsic` (D696).
+        // 
+        // TWO CONDITIONS THAT RULE OUT A WRONG ANSWER AND ONE THAT RULES
+        // OUT WASTED WORK. A band as wide as the container means no float is
+        // in the way, and then narrowing to it would lay the child out again
+        // at the width it already had and place it where it already was --
+        // so a mutation removing that test stays GREEN and the test is kept
+        // as an early exit rather than as a rule. A child with a DEFINITE
+        // width cannot narrow at all -- an author sized it, and §9.5's
+        // answer for a box that does not fit beside a float is to move it
+        // down. And a band narrower than the child's min-content width is a
+        // band the child cannot use: narrowing into it would overflow, so
+        // moving down is right there too, which is the clamp that makes
+        // this terminate rather than squeezing a box to nothing.
+        if (band >= avail) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(bmInlineOf(model, kid)) == 0) {
+            return 0;
+        }
+        if (band < blInAt(intr, kid, blInMin())) {
+            return 0;
+        }
+        return 1;
+    }
     public static int blDefer(nome.Port.Cells struts, int inner, int room, int content, int escaping, int cleared, int kstart, int ksize, int attached, int broke) {
         // Whether this child goes to the next fragment WHOLE: `bl-over`'s
         // question, asked only of a child that did not break inside. One
@@ -656,7 +706,7 @@ public final class Blocklayout {
         }
         return blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached);
     }
-    public static int blLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, int box, int avail, int room, int upto, int kind, int mode, int dir) {
+    public static int blLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, int box, int avail, int room, int upto, int kind, int mode, int dir) {
         // Lay `box` out against an available inline size, and answer its
         // fragment row. Its escaping margins land in `results` at the
         // same row.
@@ -711,7 +761,7 @@ public final class Blocklayout {
                     int rmark = nome.Port.cellsLen(results);
                     int lmark = nome.Port.cellsLen(links);
                     int bmark = nome.Port.cellsLen(kidbuf);
-                    int kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, kid, innerAvail, Lu.luNone(), -1, kind, mode, dir);
+                    int kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, kid, innerAvail, Lu.luNone(), -1, kind, mode, dir);
                     int kstart = blAfterBreak(brAt(results, kidfrag, brMarginStart()), resumed, attached, blForced(brk, box, prev, kid, kind));
                     int kend = brAt(results, kidfrag, brMarginEnd());
                     int kthrough = brAt(results, kidfrag, brThrough());
@@ -739,13 +789,27 @@ public final class Blocklayout {
                                 want = Lu.luAdd(content, Strut.stCollapse(Strut.stValue(struts, inner), kstart));
                             }
                         }
-                        int wide = Fragment.frAt(frags, kidfrag, Fragment.ffInlineSize());
-                        int under = Floats.flFit(flts, want, wide, innerAvail);
-                        if (under > want) {
-                            content = under;
-                            escaping = 0;
-                            Strut.stReset(struts, inner);
-                            cleared = 1;
+                        int band = Floats.flBandWidth(flts, want, want + 1, innerAvail);
+                        if (blNarrows(model, intr, kid, innerAvail, band) == 1) {
+                            nome.Port.cellsDrop(frags, fmark);
+                            nome.Port.cellsDrop(results, rmark);
+                            nome.Port.cellsDrop(links, lmark);
+                            nome.Port.cellsDrop(kidbuf, bmark);
+                            kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, kid, band, Lu.luNone(), -1, kind, mode, dir);
+                            kstart = blAfterBreak(brAt(results, kidfrag, brMarginStart()), resumed, attached, blForced(brk, box, prev, kid, kind));
+                            kend = brAt(results, kidfrag, brMarginEnd());
+                            kthrough = brAt(results, kidfrag, brThrough());
+                            ksize = Fragment.frAt(frags, kidfrag, Fragment.ffBlockSize());
+                            koff = Floats.flBandStart(flts, want, want + 1) + blInlineOffset(model, kid, band, dir);
+                        } else {
+                            int wide = Fragment.frAt(frags, kidfrag, Fragment.ffInlineSize());
+                            int under = Floats.flFit(flts, want, wide, innerAvail);
+                            if (under > want) {
+                                content = under;
+                                escaping = 0;
+                                Strut.stReset(struts, inner);
+                                cleared = 1;
+                            }
                         }
                     }
                     if (blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize) == 1) {
@@ -755,7 +819,7 @@ public final class Blocklayout {
                             nome.Port.cellsDrop(results, rmark);
                             nome.Port.cellsDrop(links, lmark);
                             nome.Port.cellsDrop(kidbuf, bmark);
-                            kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, kid, innerAvail, left, -1, kind, mode, dir);
+                            kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, kid, innerAvail, left, -1, kind, mode, dir);
                             kstart = blAfterBreak(brAt(results, kidfrag, brMarginStart()), resumed, attached, blForced(brk, box, prev, kid, kind));
                             kend = brAt(results, kidfrag, brMarginEnd());
                             kthrough = brAt(results, kidfrag, brThrough());
@@ -843,7 +907,7 @@ public final class Blocklayout {
                 nome.Port.cellsDrop(results, emarkR);
                 nome.Port.cellsDrop(kidbuf, emarkB);
                 Strut.stDropTo(struts, mark);
-                return blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, box, avail, room, retreat, kind, mode, dir);
+                return blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, box, avail, room, retreat, kind, mode, dir);
             }
         }
         if (stopped == Fragment.frComplete()) {
@@ -876,7 +940,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(boxes, -1);
         return 0;
     }
-    public static int probe(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells cands, nome.Port.Cells lines, nome.Port.Cells tokens) {
+    public static int probe(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells cands, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr) {
         // Through the identity gate: a four-box document laid out, with
         // every fragment field and every escaping margin folded.
         // 
@@ -909,7 +973,7 @@ public final class Blocklayout {
         bmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
         bmPush(model, 320, 640, Sizing.szAuto(), Sizing.szAuto(), 0, 0, 0, 0, 6400, 3200);
         nome.Port.cellsDrop(flts, 0);
-        int root = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, 0, 12800, Lu.luNone(), -1, Breaks.bkTypePage(), 0, 0);
+        int root = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, 0, 12800, Lu.luNone(), -1, Breaks.bkTypePage(), 0, 0);
         int acc = 103;
         int f = 0;
         while (f < Fragment.frCount(frags)) {

@@ -6,13 +6,13 @@ package nome;
 
 public final class Intrinsic {
     public static int inStride() {
-        return 2;
+        return Blocklayout.blInStride();
     }
     public static int inMin() {
-        return 0;
+        return Blocklayout.blInMin();
     }
     public static int inMax() {
-        return 1;
+        return Blocklayout.blInMax();
     }
     public static int inCount(nome.Port.Cells intr) {
         return nome.Port.cellsLen(intr) / inStride();
@@ -20,13 +20,7 @@ public final class Intrinsic {
     public static int inAt(nome.Port.Cells intr, int box, int field) {
         // One box's measured inline content, or nought for a box the host
         // did not measure -- which is every box that holds no text.
-        if (box < 0) {
-            return 0;
-        }
-        if (box >= inCount(intr)) {
-            return 0;
-        }
-        return nome.Port.cellsAt(intr, (box * inStride()) + field);
+        return Blocklayout.blInAt(intr, box, field);
     }
     public static int inPush(nome.Port.Cells intr, int minc, int maxc) {
         int row = inCount(intr);
@@ -132,6 +126,61 @@ public final class Intrinsic {
             k += 1;
         }
         return wide;
+    }
+    public static int inSet(nome.Port.Cells intr, int box, int minc, int maxc) {
+        // Write one box's row, growing the arena to reach it. A caller that
+        // measured only the paragraphs leaves gaps, and the fold has to
+        // fill them rather than refuse.
+        int want = (box + 1) * inStride();
+        while (nome.Port.cellsLen(intr) < want) {
+            nome.Port.cellsPush(intr, 0);
+        }
+        nome.Port.cellsSet(intr, (box * inStride()) + inMin(), minc);
+        nome.Port.cellsSet(intr, (box * inStride()) + inMax(), maxc);
+        return 0;
+    }
+    public static int inFill(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box) {
+        // Every box's two sizes, written into the arena bottom-up, so that a
+        // later pass can read one box's minimum without walking the tree
+        // again -- which is what `bl-layout` does when it asks whether a box
+        // beside a float may narrow.
+        // 
+        // THE PARAGRAPHS ARE INPUTS AND ARE LEFT ALONE. The host measured
+        // them with `in-para-min` and `in-para-max`, because that needs a
+        // shaped buffer; everything else is a fold over what is already
+        // there, which is why this is one pass and not a second recursion:
+        // the children are written before their parent is asked.
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            inFill(boxes, kids, facts, model, intr, kid);
+            k += 1;
+        }
+        if (Para.paContext(boxes, kids, facts, box) == 1) {
+            return 0;
+        }
+        int said = Blocklayout.bmInlineOf(model, box);
+        if (Sizing.szIsAuto(said) == 0) {
+            inSet(intr, box, Lu.luClamp(said), Lu.luClamp(said));
+            return 0;
+        }
+        int many = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int wmin = 0;
+        int wmax = 0;
+        int c = 0;
+        while (c < many) {
+            int kid = Boxtree.bxKid(boxes, kids, box, c);
+            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                int kmin = inAt(intr, kid, inMin());
+                wmin = Lu.luMax(wmin, inOuter(model, kid, kmin));
+                int kmax = inAt(intr, kid, inMax());
+                wmax = Lu.luMax(wmax, inOuter(model, kid, kmax));
+            }
+            c += 1;
+        }
+        inSet(intr, box, wmin, wmax);
+        return 0;
     }
     public static int inMinContent(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box) {
         // The min-content inline size of a box's CONTENT box.

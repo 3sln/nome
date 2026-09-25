@@ -231,3 +231,35 @@ fn test_shrink_to_fit() {
     crate::port::assert_eq(in_shrink_to_fit(320, 640, 12800), 640, "and a room narrower than the minimum gives the minimum");
     crate::port::assert_eq(in_shrink_to_fit(6400, 3200, 3200), 3200, "a box with one size has it whatever the room");
 }
+#[test]
+fn test_the_written_fold_and_the_computed_one_agree() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let said: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    four_boxes(boxes, kids, facts, model, 320, 64, 3200, 1);
+    in_push(intr, 0, 0);
+    in_push(intr, 640, 12800);
+    in_push(intr, 0, 0);
+    in_push(intr, 0, 0);
+    in_push(intr, 0, 0);
+    let mut b: i32 = 0;
+    while b < 5 {
+        let mn: i32 = in_min_content(boxes, kids, facts, model, intr, b);
+        crate::port::cells_push(said, mn);
+        let mx: i32 = in_max_content(boxes, kids, facts, model, intr, b);
+        crate::port::cells_push(said, mx);
+        b += 1;
+    }
+    in_fill(boxes, kids, facts, model, intr, 0);
+    let mut q: i32 = 0;
+    while q < 5 {
+        crate::port::assert_eq_at(in_at(intr, q, in_min()), crate::port::cells_at(said, q * 2), "the written minimum is the computed one", q, 0, 0);
+        crate::port::assert_eq_at(in_at(intr, q, in_max()), crate::port::cells_at(said, (q * 2) + 1), "and so is the written preference", q, 0, 0);
+        q += 1;
+    }
+    crate::port::assert_eq(in_at(intr, 0, in_max()), 13568, "and the root still carries the paragraph's margins");
+    crate::port::assert_eq(in_at(intr, 1, in_min()), 640, "while the paragraph's own row is the one the host measured");
+}

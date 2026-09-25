@@ -52,7 +52,8 @@
 ;; not in the box model row either, so a definite width is taken as it comes.
 (ns nome.intrinsic
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
             [nome.lu :refer [lu-add lu-clamp lu-limit lu-max lu-min]]
             [nome.boxtree :refer [bx-at bx-kid bf-count]]
             [nome.adjoin :refer [af-at af-flow af-push]]
@@ -60,7 +61,9 @@
                                       bm-margin-inline-start
                                       bm-margin-inline-end
                                       bm-edges-inline-start
-                                      bm-edges-inline-end]]
+                                      bm-edges-inline-end
+                                      bl-in-stride bl-in-min bl-in-max
+                                      bl-in-at]]
             [nome.sizing :refer [sz-is-auto sz-auto]]
             [nome.lines :refer [ln-line-count ln-line-width]]
             [nome.para :refer [pa-context pa-lines]]
@@ -70,13 +73,20 @@
 ;; ------------------------------------------------------------- the arena
 ;;
 ;; TWO CELLS PER BOX, filled by the host for every box that holds inline
-;; content. A box past the end reads NOUGHT for both, which is the honest
-;; default here and not the hazard `bm-inline-of` had to dodge: a box with no
-;; text has no intrinsic contribution of its own, and nought is exactly that.
+;; content and then folded over the tree by `in-fill`. A box past the end reads
+;; NOUGHT for both, which is the honest default here and not the hazard
+;; `bm-inline-of` had to dodge: a box with no text has no intrinsic
+;; contribution of its own, and nought is exactly that.
+;;
+;; THE ROW IS `nome.blocklayout`'S AND NOT THIS MODULE'S, which is the same
+;; arrangement the line counts have and is there for the same reason: block
+;; layout is the CONSUMER, and a stride written down twice is two numbers that
+;; can drift apart (D245). So the vocabulary is `bl-in-*` and what this module
+;; adds is the arithmetic that fills it.
 
-(defn ^:pub ^I32 in-stride [] (return 2))
-(defn ^:pub ^I32 in-min [] (return 0))
-(defn ^:pub ^I32 in-max [] (return 1))
+(defn ^:pub ^I32 in-stride [] (return (bl-in-stride)))
+(defn ^:pub ^I32 in-min [] (return (bl-in-min)))
+(defn ^:pub ^I32 in-max [] (return (bl-in-max)))
 
 (defn ^:pub ^I32 in-count [^Cells intr]
   (return (quot (cells-len intr) (in-stride))))
@@ -84,11 +94,7 @@
 (defn ^:pub ^I32 in-at [^Cells intr ^I32 box ^I32 field]
   (comment "One box's measured inline content, or nought for a box the host")
   (comment "did not measure -- which is every box that holds no text.")
-  (if (< box 0)
-    (return 0))
-  (if (>= box (in-count intr))
-    (return 0))
-  (return (cells-at intr (+ (* box (in-stride)) field))))
+  (return (bl-in-at intr box field)))
 
 (defn ^:pub ^I32 in-push [^:mut ^Cells intr ^I32 minc ^I32 maxc]
   (let [^I32 row (in-count intr)]
@@ -211,6 +217,61 @@
                 (set wide (lu-max wide (in-outer model kid inner))))))
           (set k (+ k 1))))
     (return wide)))
+
+(defn ^I32 in-set [^:mut ^Cells intr ^I32 box ^I32 minc ^I32 maxc]
+  (comment "Write one box's row, growing the arena to reach it. A caller that")
+  (comment "measured only the paragraphs leaves gaps, and the fold has to")
+  (comment "fill them rather than refuse.")
+  (let [^I32 want (* (+ box 1) (in-stride))]
+    (while (< (cells-len intr) want)
+      (cells-push intr 0)))
+  (cells-set intr (+ (* box (in-stride)) (in-min)) minc)
+  (cells-set intr (+ (* box (in-stride)) (in-max)) maxc)
+  (return 0))
+
+(defn ^:pub ^I32 in-fill [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^:mut ^Cells intr ^I32 box]
+  (comment "Every box's two sizes, written into the arena bottom-up, so that a")
+  (comment "later pass can read one box's minimum without walking the tree")
+  (comment "again -- which is what `bl-layout` does when it asks whether a box")
+  (comment "beside a float may narrow.")
+  (comment "")
+  (comment "THE PARAGRAPHS ARE INPUTS AND ARE LEFT ALONE. The host measured")
+  (comment "them with `in-para-min` and `in-para-max`, because that needs a")
+  (comment "shaped buffer; everything else is a fold over what is already")
+  (comment "there, which is why this is one pass and not a second recursion:")
+  (comment "the children are written before their parent is asked.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      ;; Bound to a local: `bx-kid` reads `boxes` and `kids` and the recursive
+      ;; call takes them too, which Rust refuses in one call (E0499).
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (in-fill boxes kids facts model intr kid))
+          (set k (+ k 1)))))
+  (if (== (pa-context boxes kids facts box) 1)
+    (return 0))
+  (let [^I32 said (bm-inline-of model box)]
+    (if (== (sz-is-auto said) 0)
+      (do (in-set intr box (lu-clamp said) (lu-clamp said))
+          (return 0))))
+  ;; `many` and `c` rather than `n` and `k`: kin's `let` does not open a block,
+  ;; so C# and Java refuse a second local with a name a sibling scope already
+  ;; used (CS0128) -- and the walk above this one has both.
+  (let [^I32 many (bx-at boxes box (bf-count))
+        ^:mut ^I32 wmin 0
+        ^:mut ^I32 wmax 0
+        ^:mut ^I32 c 0]
+    (while (< c many)
+      (do (let [^I32 kid (bx-kid boxes kids box c)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (do (let [^I32 kmin (in-at intr kid (in-min))]
+                    (set wmin (lu-max wmin (in-outer model kid kmin))))
+                  (let [^I32 kmax (in-at intr kid (in-max))]
+                    (set wmax (lu-max wmax (in-outer model kid kmax)))))))
+          (set c (+ c 1))))
+    (in-set intr box wmin wmax))
+  (return 0))
 
 (defn ^:pub ^I32 in-min-content [^Cells boxes ^Cells kids ^Cells facts
                                  ^Cells model ^Cells intr ^I32 box]

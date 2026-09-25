@@ -56,7 +56,7 @@ public static class Blocklayouttest {
     internal static int Lay(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int avail) {
         nome.Port.Cells struts = nome.Port.NewCells();
         nome.Port.Cells kidbuf = nome.Port.NewCells();
-        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 0, avail, Lu.LuNone(), -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 0, avail, Lu.LuNone(), -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
     }
     internal static int Bsize(nome.Port.Cells frags, int f) {
         return Fragment.FrAt(frags, f, Fragment.FfBlockSize());
@@ -513,7 +513,7 @@ public static class Blocklayouttest {
         nome.Port.Cells kidbuf = nome.Port.NewCells();
         nome.Port.Cells tokens = nome.Port.NewCells();
         nome.Port.CellsPush(tokens, token);
-        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, nome.Port.NewCells(), nome.Port.NewCells(), tokens, 0, avail, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, nome.Port.NewCells(), nome.Port.NewCells(), tokens, nome.Port.NewCells(), 0, avail, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
     }
     internal static int ThreeChildren(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model) {
         PushBox(boxes, facts, model, 0, 3, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
@@ -637,7 +637,7 @@ public static class Blocklayouttest {
         nome.Port.Cells cands = nome.Port.NewCells();
         nome.Port.Cells tokens = nome.Port.NewCells();
         nome.Port.CellsPush(tokens, token);
-        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, 0, 12800, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, nome.Port.NewCells(), 0, 12800, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
     }
     internal static int PushBreaks(nome.Port.Cells brk, int before) {
         // One box's SIX break cells: the three values, the `orphans` and
@@ -713,14 +713,14 @@ public static class Blocklayouttest {
         PushBreaks(brk, Breaks.BkPage());
         nome.Port.Cells struts = nome.Port.NewCells();
         nome.Port.Cells kidbuf = nome.Port.NewCells();
-        int first = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, brk, nome.Port.NewCells(), nome.Port.NewCells(), 0, 12800, 12800, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        int first = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, brk, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 0, 12800, 12800, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(Fragment.FrAt(frags, first, Fragment.FfCount()), 1, "the forced break takes only the first child");
         nome.Port.AssertEq(Fragment.FrResumeAt(frags, first), 1, "and resumes at the second");
         nome.Port.Cells again = nome.Port.NewCells();
         nome.Port.Cells buffer = nome.Port.NewCells();
         nome.Port.Cells tokens = nome.Port.NewCells();
         nome.Port.CellsPush(tokens, 1);
-        int second = Blocklayout.BlLayout(frags, links, results, again, buffer, boxes, kids, facts, nome.Port.NewCells(), model, flts, brk, nome.Port.NewCells(), tokens, 0, 12800, 12800, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        int second = Blocklayout.BlLayout(frags, links, results, again, buffer, boxes, kids, facts, nome.Port.NewCells(), model, flts, brk, nome.Port.NewCells(), tokens, nome.Port.NewCells(), 0, 12800, 12800, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(Fragment.FrAt(frags, second, Fragment.FfCount()), 1, "the second fragment holds the second child");
         nome.Port.AssertEq(Bsize(frags, second), 5760, "the margin after a forced break is preserved");
     }
@@ -794,7 +794,7 @@ public static class Blocklayouttest {
         nome.Port.Cells cands = nome.Port.NewCells();
         nome.Port.Cells tokens = nome.Port.NewCells();
         nome.Port.CellsPush(tokens, token);
-        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, nome.Port.NewCells(), tokens, 0, 12800, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, nome.Port.NewCells(), tokens, nome.Port.NewCells(), 0, 12800, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
     }
     [Xunit.Fact]
     public static void TestTheRoomAloneTakesTwoOfThree() {
@@ -1025,7 +1025,7 @@ public static class Blocklayouttest {
         nome.Port.Cells struts = nome.Port.NewCells();
         nome.Port.Cells kidbuf = nome.Port.NewCells();
         nome.Port.Cells cands = nome.Port.NewCells();
-        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, 0, 12800, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, nome.Port.NewCells(), 0, 12800, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
     }
     internal static int LeafThenThree(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells kids) {
         PushBox(boxes, facts, model, 0, 2, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
@@ -1378,10 +1378,13 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(Blocklayout.BmInlineOf(model, 0), 3200, "a cell is a cell");
         nome.Port.AssertEq(Blocklayout.BmInlineOf(model, 1), Sizing.SzAuto(), "and the box past the end is auto again");
     }
-    internal static int BesideFloat(int bfc, int wide, int margin) {
-        // A root 200px wide with a 100px float 50px deep at the top, and
-        // one child of `wide`. Answers where the child's border edge
-        // landed.
+    internal static int BesideFloatAs(int bfc, int wide, int margin, int minc, int which) {
+        // A root 200px wide with a 100px float 50px deep at the top, and one
+        // child of `wide` whose min-content width is `minc`. Answers the
+        // child's block offset, its inline offset or its inline size --
+        // `which` being nought, one or two -- because the three are three
+        // different questions about one placement and a law wants them
+        // separately.
         nome.Port.Cells boxes = nome.Port.NewCells();
         nome.Port.Cells kids = nome.Port.NewCells();
         nome.Port.Cells facts = nome.Port.NewCells();
@@ -1390,12 +1393,32 @@ public static class Blocklayouttest {
         nome.Port.Cells links = nome.Port.NewCells();
         nome.Port.Cells results = nome.Port.NewCells();
         nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
         Floats.FlAdd(flts, Floats.FlSideStart(), 6400, 3200, 0, 12800);
         PushKid(kids, 1);
         PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1, 0, Lu.LuNone(), 0);
         PushBoxInline(boxes, facts, model, 1, 0, wide, 0, 0, 0, 0, 0, bfc, 3200, margin);
-        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
-        return Fragment.FrChildBlock(frags, links, r, 0);
+        nome.Port.CellsPush(intr, 0);
+        nome.Port.CellsPush(intr, 0);
+        nome.Port.CellsPush(intr, minc);
+        nome.Port.CellsPush(intr, minc);
+        int r = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), intr, 0, 12800, Lu.LuNone(), -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        if (which == 0) {
+            return Fragment.FrChildBlock(frags, links, r, 0);
+        }
+        if (which == 1) {
+            return Fragment.FrChildInline(frags, links, r, 0);
+        }
+        int kid = Fragment.FrChild(frags, links, r, 0);
+        return Isize(frags, kid);
+    }
+    internal static int BesideFloat(int bfc, int wide, int margin) {
+        // Where the child's border edge landed, with no minimum recorded --
+        // which is a box nothing measured and so a box that may narrow to
+        // any band at all.
+        return BesideFloatAs(bfc, wide, margin, 0, 0);
     }
     [Xunit.Fact]
     public static void TestABfcBoxDoesNotOverlapAFloat() {
@@ -1404,6 +1427,17 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(BesideFloat(1, 9600, 0), 3200, "one 150 wide does not, so it goes below the float");
         nome.Port.AssertEq(BesideFloat(1, 9600, 1280), 3200, "a 20px top margin sits inside the gap and is not added below");
         nome.Port.AssertEq(BesideFloat(0, 9600, 0), 0, "an ordinary block overlaps the float and its lines move");
-        nome.Port.AssertEq(BesideFloat(1, Sizing.SzAuto(), 0), 3200, "an auto-width BFC box moves down rather than narrowing");
+        nome.Port.AssertEq(BesideFloat(1, Sizing.SzAuto(), 0), 0, "an auto-width BFC box narrows rather than moving down");
+    }
+    [Xunit.Fact]
+    public static void TestABfcBoxNarrowsToTheBand() {
+        nome.Port.AssertEq(BesideFloatAs(1, Sizing.SzAuto(), 0, 3200, 0), 0, "a box whose minimum fits the band does not move down");
+        nome.Port.AssertEq(BesideFloatAs(1, Sizing.SzAuto(), 0, 3200, 2), 6400, "and it is the width of the band and not of the container");
+        nome.Port.AssertEq(BesideFloatAs(1, Sizing.SzAuto(), 0, 3200, 1), 6400, "at the band's inline start, which is past the float");
+        nome.Port.AssertEq(BesideFloatAs(1, Sizing.SzAuto(), 0, 9600, 0), 3200, "a box whose minimum is wider than the band goes below the float");
+        nome.Port.AssertEq(BesideFloatAs(1, Sizing.SzAuto(), 0, 9600, 2), 12800, "and it is the whole container wide again");
+        nome.Port.AssertEq(BesideFloatAs(1, Sizing.SzAuto(), 0, 6400, 0), 0, "a minimum exactly as wide as the band still narrows");
+        nome.Port.AssertEq(BesideFloatAs(1, 9600, 0, 0, 0), 3200, "a box an author sized moves down instead");
+        nome.Port.AssertEq(BesideFloatAs(1, 9600, 0, 0, 2), 9600, "and keeps the width it was given");
     }
 }

@@ -175,7 +175,7 @@ pub fn rd_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::
     // the cascade's, and the cascade is the host's.
     return bt_build(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
 }
-pub fn rd_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut fill: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, rootbox: i32, avail: i32, first_room: i32, next_room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut fill: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, rootbox: i32, avail: i32, first_room: i32, next_room: i32, mode: i32, dir: i32) -> i32 {
     // One round, and the answer is the page of every box: SPEC §2.2.1's
     // state vector, in `state`, one cell per box in box order, -1 for a
     // box that produced no fragment. The count is the answer.
@@ -216,7 +216,7 @@ pub fn rd_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     // the finished blocks. A round that handed layout a page's room
     // instead is P3.14's leaf, and the loop it needs is the one thing
     // between this and a document that breaks.
-    let rootfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, rootbox, avail, lu_none(), -1, bk_type_page(), mode, dir);
+    let rootfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, rootbox, avail, lu_none(), -1, bk_type_page(), mode, dir);
     rd_blocks(frags, links, rootfrag, brk, blocks, rows);
     fg_fill(blocks, first_room, next_room, fill);
     rd_pages(frags, links, fill, rows, rootfrag, pages);
@@ -331,7 +331,7 @@ pub(crate) fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::
     }
     return 0;
 }
-pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // One fragment per page, in `pagefrags`. Answers how many pages.
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
@@ -354,7 +354,7 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
     let mut going: i32 = 1;
     while going == 1 {
         let mark: i32 = fr_count(frags);
-        let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, rootbox, avail, room, -1, bk_type_page(), mode, dir);
+        let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, rootbox, avail, room, -1, bk_type_page(), mode, dir);
         crate::port::cells_push(pagefrags, frag);
         if crate::port::cells_len(pagefrags) > most {
             crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
@@ -387,11 +387,11 @@ pub fn rd_token_pages(frags: &mut crate::port::Cells, links: &mut crate::port::C
     }
     return n;
 }
-pub fn rd_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // A round paginated by the token rather than by the fill: the page
     // loop, the page of every fragment, and §2.2.1's state vector.
     // Answers the box count, as `rd-run` does.
-    rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, boxes, kids, facts, model, flts, brk, lines, rootbox, avail, room, mode, dir);
+    rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, boxes, kids, facts, model, flts, brk, lines, rootbox, avail, room, mode, dir);
     rd_token_pages(frags, links, pagefrags, pages);
     return fr_box_state(frags, pages, bx_count(boxes), state);
 }

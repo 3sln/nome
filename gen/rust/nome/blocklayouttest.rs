@@ -61,7 +61,7 @@ pub(crate) fn push_box_inline(mut boxes: &mut crate::port::Cells, mut facts: &mu
 pub(crate) fn lay(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, avail: i32) -> i32 {
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, avail, lu_none(), -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, avail, lu_none(), -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
 }
 pub(crate) fn bsize(frags: &mut crate::port::Cells, f: i32) -> i32 {
     return fr_at(frags, f, ff_block_size());
@@ -518,7 +518,7 @@ pub(crate) fn lay_room(mut frags: &mut crate::port::Cells, mut links: &mut crate
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(tokens, token);
-    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tokens, 0, avail, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tokens, &mut crate::port::Cells::new(), 0, avail, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
 }
 pub(crate) fn three_children(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     push_box(boxes, facts, model, 0, 3, lu_none(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
@@ -642,7 +642,7 @@ pub(crate) fn lay_lines(mut frags: &mut crate::port::Cells, mut links: &mut crat
     let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(tokens, token);
-    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, 0, 12800, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, &mut crate::port::Cells::new(), 0, 12800, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
 }
 pub(crate) fn push_breaks(mut brk: &mut crate::port::Cells, before: i32) -> i32 {
     // One box's SIX break cells: the three values, the `orphans` and
@@ -718,14 +718,14 @@ fn test_the_margin_after_a_forced_break_is_preserved() {
     push_breaks(brk, bk_page());
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let first: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, brk, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 12800, 12800, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+    let first: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, brk, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 12800, 12800, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(fr_at(frags, first, ff_count()), 1, "the forced break takes only the first child");
     crate::port::assert_eq(fr_resume_at(frags, first), 1, "and resumes at the second");
     let again: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let buffer: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(tokens, 1);
-    let second: i32 = bl_layout(frags, links, results, again, buffer, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, brk, &mut crate::port::Cells::new(), tokens, 0, 12800, 12800, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+    let second: i32 = bl_layout(frags, links, results, again, buffer, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, brk, &mut crate::port::Cells::new(), tokens, &mut crate::port::Cells::new(), 0, 12800, 12800, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(fr_at(frags, second, ff_count()), 1, "the second fragment holds the second child");
     crate::port::assert_eq(bsize(frags, second), 5760, "the margin after a forced break is preserved");
 }
@@ -799,7 +799,7 @@ pub(crate) fn lay_brk(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(tokens, token);
-    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, &mut crate::port::Cells::new(), tokens, 0, 12800, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, &mut crate::port::Cells::new(), tokens, &mut crate::port::Cells::new(), 0, 12800, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
 }
 #[test]
 fn test_the_room_alone_takes_two_of_three() {
@@ -1030,7 +1030,7 @@ pub(crate) fn lay_deep(mut frags: &mut crate::port::Cells, mut links: &mut crate
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, 0, 12800, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, &mut crate::port::Cells::new(), 0, 12800, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
 }
 pub(crate) fn leaf_then_three(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut kids: &mut crate::port::Cells) -> i32 {
     push_box(boxes, facts, model, 0, 2, lu_none(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
@@ -1383,10 +1383,13 @@ fn test_a_box_past_the_end_has_an_auto_width() {
     crate::port::assert_eq(bm_inline_of(model, 0), 3200, "a cell is a cell");
     crate::port::assert_eq(bm_inline_of(model, 1), sz_auto(), "and the box past the end is auto again");
 }
-pub(crate) fn beside_float(bfc: i32, wide: i32, margin: i32) -> i32 {
-    // A root 200px wide with a 100px float 50px deep at the top, and
-    // one child of `wide`. Answers where the child's border edge
-    // landed.
+pub(crate) fn beside_float_as(bfc: i32, wide: i32, margin: i32, minc: i32, which: i32) -> i32 {
+    // A root 200px wide with a 100px float 50px deep at the top, and one
+    // child of `wide` whose min-content width is `minc`. Answers the
+    // child's block offset, its inline offset or its inline size --
+    // `which` being nought, one or two -- because the three are three
+    // different questions about one placement and a law wants them
+    // separately.
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1395,12 +1398,32 @@ pub(crate) fn beside_float(bfc: i32, wide: i32, margin: i32) -> i32 {
     let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fl_add(flts, fl_side_start(), 6400, 3200, 0, 12800);
     push_kid(kids, 1);
     push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1, 0, lu_none(), 0);
     push_box_inline(boxes, facts, model, 1, 0, wide, 0, 0, 0, 0, 0, bfc, 3200, margin);
-    let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
-    return fr_child_block(frags, links, r, 0);
+    crate::port::cells_push(intr, 0);
+    crate::port::cells_push(intr, 0);
+    crate::port::cells_push(intr, minc);
+    crate::port::cells_push(intr, minc);
+    let r: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), intr, 0, 12800, lu_none(), -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+    if which == 0 {
+        return fr_child_block(frags, links, r, 0);
+    }
+    if which == 1 {
+        return fr_child_inline(frags, links, r, 0);
+    }
+    let kid: i32 = fr_child(frags, links, r, 0);
+    return isize(frags, kid);
+}
+pub(crate) fn beside_float(bfc: i32, wide: i32, margin: i32) -> i32 {
+    // Where the child's border edge landed, with no minimum recorded --
+    // which is a box nothing measured and so a box that may narrow to
+    // any band at all.
+    return beside_float_as(bfc, wide, margin, 0, 0);
 }
 #[test]
 fn test_a_bfc_box_does_not_overlap_a_float() {
@@ -1409,5 +1432,16 @@ fn test_a_bfc_box_does_not_overlap_a_float() {
     crate::port::assert_eq(beside_float(1, 9600, 0), 3200, "one 150 wide does not, so it goes below the float");
     crate::port::assert_eq(beside_float(1, 9600, 1280), 3200, "a 20px top margin sits inside the gap and is not added below");
     crate::port::assert_eq(beside_float(0, 9600, 0), 0, "an ordinary block overlaps the float and its lines move");
-    crate::port::assert_eq(beside_float(1, sz_auto(), 0), 3200, "an auto-width BFC box moves down rather than narrowing");
+    crate::port::assert_eq(beside_float(1, sz_auto(), 0), 0, "an auto-width BFC box narrows rather than moving down");
+}
+#[test]
+fn test_a_bfc_box_narrows_to_the_band() {
+    crate::port::assert_eq(beside_float_as(1, sz_auto(), 0, 3200, 0), 0, "a box whose minimum fits the band does not move down");
+    crate::port::assert_eq(beside_float_as(1, sz_auto(), 0, 3200, 2), 6400, "and it is the width of the band and not of the container");
+    crate::port::assert_eq(beside_float_as(1, sz_auto(), 0, 3200, 1), 6400, "at the band's inline start, which is past the float");
+    crate::port::assert_eq(beside_float_as(1, sz_auto(), 0, 9600, 0), 3200, "a box whose minimum is wider than the band goes below the float");
+    crate::port::assert_eq(beside_float_as(1, sz_auto(), 0, 9600, 2), 12800, "and it is the whole container wide again");
+    crate::port::assert_eq(beside_float_as(1, sz_auto(), 0, 6400, 0), 0, "a minimum exactly as wide as the band still narrows");
+    crate::port::assert_eq(beside_float_as(1, 9600, 0, 0, 0), 3200, "a box an author sized moves down instead");
+    crate::port::assert_eq(beside_float_as(1, 9600, 0, 0, 2), 9600, "and keeps the width it was given");
 }

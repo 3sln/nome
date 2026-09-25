@@ -15,15 +15,15 @@ import (
 )
 
 func InStride() int32 {
-	return 2
+	return blocklayout.BlInStride()
 }
 
 func InMin() int32 {
-	return 0
+	return blocklayout.BlInMin()
 }
 
 func InMax() int32 {
-	return 1
+	return blocklayout.BlInMax()
 }
 
 func InCount(intr *port.Cells) int32 {
@@ -33,13 +33,7 @@ func InCount(intr *port.Cells) int32 {
 func InAt(intr *port.Cells, box int32, field int32) int32 {
 	// One box's measured inline content, or nought for a box the host
 	// did not measure -- which is every box that holds no text.
-	if box < 0 {
-		return 0
-	}
-	if box >= InCount(intr) {
-		return 0
-	}
-	return port.CellsAt(intr, (box*InStride())+field)
+	return blocklayout.BlInAt(intr, box, field)
 }
 
 func InPush(intr *port.Cells, minc int32, maxc int32) int32 {
@@ -152,6 +146,63 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 		k += 1
 	}
 	return wide
+}
+
+func inSet(intr *port.Cells, box int32, minc int32, maxc int32) int32 {
+	// Write one box's row, growing the arena to reach it. A caller that
+	// measured only the paragraphs leaves gaps, and the fold has to
+	// fill them rather than refuse.
+	var want int32 = (box + 1) * InStride()
+	for port.CellsLen(intr) < want {
+		port.CellsPush(intr, 0)
+	}
+	port.CellsSet(intr, (box*InStride())+InMin(), minc)
+	port.CellsSet(intr, (box*InStride())+InMax(), maxc)
+	return 0
+}
+
+func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32) int32 {
+	// Every box's two sizes, written into the arena bottom-up, so that a
+	// later pass can read one box's minimum without walking the tree
+	// again -- which is what `bl-layout` does when it asks whether a box
+	// beside a float may narrow.
+	//
+	// THE PARAGRAPHS ARE INPUTS AND ARE LEFT ALONE. The host measured
+	// them with `in-para-min` and `in-para-max`, because that needs a
+	// shaped buffer; everything else is a fold over what is already
+	// there, which is why this is one pass and not a second recursion:
+	// the children are written before their parent is asked.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		InFill(boxes, kids, facts, model, intr, kid)
+		k += 1
+	}
+	if para.PaContext(boxes, kids, facts, box) == 1 {
+		return 0
+	}
+	var said int32 = blocklayout.BmInlineOf(model, box)
+	if sizing.SzIsAuto(said) == 0 {
+		inSet(intr, box, lu.LuClamp(said), lu.LuClamp(said))
+		return 0
+	}
+	var many int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var wmin int32 = 0
+	var wmax int32 = 0
+	var c int32 = 0
+	for c < many {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, c)
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			var kmin int32 = InAt(intr, kid, InMin())
+			wmin = lu.LuMax(wmin, InOuter(model, kid, kmin))
+			var kmax int32 = InAt(intr, kid, InMax())
+			wmax = lu.LuMax(wmax, InOuter(model, kid, kmax))
+		}
+		c += 1
+	}
+	inSet(intr, box, wmin, wmax)
+	return 0
 }
 
 func InMinContent(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32) int32 {

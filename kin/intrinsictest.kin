@@ -19,6 +19,7 @@
             [nome.blocklayout :refer [bm-push]]
             [nome.lines :refer [ln-line-count ln-line-width]]
             [nome.intrinsic :refer [in-stride in-min in-max in-at in-push
+                                    in-fill
                                     in-count in-widest in-para-min in-para-max
                                     in-outer in-inner in-min-content
                                     in-max-content in-shrink-to-fit]]
@@ -266,3 +267,44 @@
              "and a room narrower than the minimum gives the minimum")
   (assert-eq (in-shrink-to-fit 6400 3200 3200) 3200
              "a box with one size has it whatever the room"))
+
+;; THE FOLD WRITTEN INTO THE ARENA AGREES WITH THE FOLD COMPUTED ON DEMAND,
+;; box for box and both ways round, which is the only check either of them can
+;; have: `in-inner` recurses from one box and `in-fill` writes every box
+;; bottom-up, so they are two implementations of one definition -- and the
+;; second exists because `bl-layout` cannot walk the tree again to ask.
+(deftest test-the-written-fold-and-the-computed-one-agree
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells) ^Cells said (new-cells)]
+    (four-boxes boxes kids facts model 320 64 3200 1)
+    ;; the paragraph's row is the host's, and the fold leaves it alone
+    (in-push intr 0 0)
+    (in-push intr 640 12800)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    ;; the answers computed on demand, before the arena is written over
+    (let [^:mut ^I32 b 0]
+      (while (< b 5)
+        (do (let [^I32 mn (in-min-content boxes kids facts model intr b)]
+              (cells-push said mn))
+            (let [^I32 mx (in-max-content boxes kids facts model intr b)]
+              (cells-push said mx))
+            (set b (+ b 1)))))
+    (in-fill boxes kids facts model intr 0)
+    ;; `q` and not `b`: kin's `let` does not open a block, so C# refuses a
+    ;; second local named as the sweep above named its own.
+    (let [^:mut ^I32 q 0]
+      (while (< q 5)
+        (do (assert-eq-at (in-at intr q (in-min))
+                          (cells-at said (* q 2))
+                          "the written minimum is the computed one" q 0 0)
+            (assert-eq-at (in-at intr q (in-max))
+                          (cells-at said (+ (* q 2) 1))
+                          "and so is the written preference" q 0 0)
+            (set q (+ q 1)))))
+    (assert-eq (in-at intr 0 (in-max)) 13568
+               "and the root still carries the paragraph's margins")
+    (assert-eq (in-at intr 1 (in-min)) 640
+               "while the paragraph's own row is the one the host measured")))
