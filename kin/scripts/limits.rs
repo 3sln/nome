@@ -30,6 +30,31 @@ fn caught<F: FnOnce() + std::panic::UnwindSafe>(f: F) -> String {
     }
 }
 
+/// A ROOT AND THREE BLOCKS OF 50px, by hand and with no DOM: `rd-break` takes
+/// box-indexed arenas, and building a tree to reach them would drag
+/// `bt-build` into a bound that is about pages.
+fn page_doc(boxes: &mut port::Cells, kids: &mut port::Cells,
+            facts: &mut port::Cells, model: &mut port::Cells) {
+    for i in 0..4 {
+        let count = if i == 0 { 3 } else { 0 };
+        let auto = if i == 0 { 1 } else { 0 };
+        let root = if i == 0 { 1 } else { 0 };
+        let size = if i == 0 { nome::lu::lu_none() } else { 3200 };
+        port::cells_push(boxes, 0);
+        port::cells_push(boxes, 0);
+        port::cells_push(boxes, 0);
+        port::cells_push(boxes, 0);
+        port::cells_push(boxes, 0);
+        port::cells_push(boxes, count);
+        port::cells_push(boxes, -1);
+        nome::adjoin::af_push(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0);
+        nome::blocklayout::bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, size);
+    }
+    port::cells_push(kids, 1);
+    port::cells_push(kids, 2);
+    port::cells_push(kids, 3);
+}
+
 fn big(_url: &str) -> Outcome {
     Outcome::Found(vec![b'x'; 100])
 }
@@ -79,9 +104,31 @@ fn main() {
                 nome::dom::new_node(&mut c, 1, 0, 0);
             }
         }),
-        // A page ends in exactly one place.
+        // A page ends in exactly one place, and the page LOOP is what counts
+        // them: `rd-break` asks for another page while the token says the
+        // document is not finished. It drove `pagespike` until D691 -- the
+        // P1.1 spike, which is not the engine and never was.
         "pages" => caught(|| {
-            nome::pagespike::paginate(1);
+            let mut boxes = port::Cells::new();
+            let mut kids = port::Cells::new();
+            let mut facts = port::Cells::new();
+            let mut model = port::Cells::new();
+            page_doc(&mut boxes, &mut kids, &mut facts, &mut model);
+            nome::round::rd_break(&mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut boxes, &mut kids, &mut facts,
+                                  &mut model, &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  0, 12800, 3200, 0, 0);
         }),
         // The registry, which is where every byte enters.
         "bytes" | "resource" => caught(|| {

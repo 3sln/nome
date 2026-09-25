@@ -10,6 +10,31 @@ static string Caught(System.Action f) {
     }
 }
 
+// A ROOT AND THREE BLOCKS OF 50px, by hand and with no DOM: `rd-break` takes
+// box-indexed arenas, and building a tree to reach them would drag `bt-build`
+// into a bound that is about pages.
+void PageDoc(nome.Port.Cells boxes, nome.Port.Cells kids,
+             nome.Port.Cells facts, nome.Port.Cells model) {
+    for (int i = 0; i < 4; i++) {
+        int count = i == 0 ? 3 : 0;
+        int auto = i == 0 ? 1 : 0;
+        int root = i == 0 ? 1 : 0;
+        int size = i == 0 ? nome.Lu.LuNone() : 3200;
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, count);
+        nome.Port.CellsPush(boxes, -1);
+        nome.Adjoin.AfPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0);
+        nome.Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size);
+    }
+    nome.Port.CellsPush(kids, 1);
+    nome.Port.CellsPush(kids, 2);
+    nome.Port.CellsPush(kids, 3);
+}
+
 nome.Port.Cells xNodes = null, xText = null, xState = null, xReg = null;
 int xEl = 0;
 
@@ -53,8 +78,26 @@ switch (which) {
             for (int i = 0; i < 50; i++) nome.Dom.NewNode(c, 1, 0, 0);
         });
         break;
+    // AND THE PAGE LOOP IS WHAT COUNTS PAGES: `rd-break` asks for another
+    // page while the token says the document is not finished. It drove
+    // `pagespike` until D691 -- the P1.1 spike, which is not the engine and
+    // never was.
     case "pages":
-        msg = Caught(() => nome.Pagespike.Paginate(1));
+        msg = Caught(() => {
+            nome.Port.Cells boxes = nome.Port.NewCells();
+            nome.Port.Cells kids = nome.Port.NewCells();
+            nome.Port.Cells facts = nome.Port.NewCells();
+            nome.Port.Cells model = nome.Port.NewCells();
+            PageDoc(boxes, kids, facts, model);
+            nome.Round.RdBreak(nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                boxes, kids, facts, model, nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                0, 12800, 3200, 0, 0);
+        });
         break;
     case "bytes":
     case "resource":

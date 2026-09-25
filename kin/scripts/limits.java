@@ -14,6 +14,31 @@ public class Main {
         }
     }
 
+    /// A ROOT AND THREE BLOCKS OF 50px, by hand and with no DOM: `rd-break`
+    /// takes box-indexed arenas, and building a tree to reach them would drag
+    /// `bt-build` into a bound that is about pages.
+    static void pageDoc(nome.Port.Cells boxes, nome.Port.Cells kids,
+                        nome.Port.Cells facts, nome.Port.Cells model) {
+        for (int i = 0; i < 4; i++) {
+            int count = i == 0 ? 3 : 0;
+            int auto = i == 0 ? 1 : 0;
+            int root = i == 0 ? 1 : 0;
+            int size = i == 0 ? nome.Lu.luNone() : 3200;
+            nome.Port.cellsPush(boxes, 0);
+            nome.Port.cellsPush(boxes, 0);
+            nome.Port.cellsPush(boxes, 0);
+            nome.Port.cellsPush(boxes, 0);
+            nome.Port.cellsPush(boxes, 0);
+            nome.Port.cellsPush(boxes, count);
+            nome.Port.cellsPush(boxes, -1);
+            nome.Adjoin.afPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0);
+            nome.Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size);
+        }
+        nome.Port.cellsPush(kids, 1);
+        nome.Port.cellsPush(kids, 2);
+        nome.Port.cellsPush(kids, 3);
+    }
+
     static nome.Port.Cells xNodes, xText, xState, xReg;
     static int xEl;
 
@@ -57,8 +82,26 @@ public class Main {
                     for (int i = 0; i < 50; i++) nome.Dom.newNode(c, 1, 0, 0);
                 });
                 break;
+            // AND THE PAGE LOOP IS WHAT COUNTS PAGES: `rd-break` asks for
+            // another page while the token says the document is not finished.
+            // It drove `pagespike` until D691 -- the P1.1 spike, which is not
+            // the engine and never was.
             case "pages":
-                msg = caught(() -> nome.Pagespike.paginate(1));
+                msg = caught(() -> {
+                    nome.Port.Cells boxes = nome.Port.newCells();
+                    nome.Port.Cells kids = nome.Port.newCells();
+                    nome.Port.Cells facts = nome.Port.newCells();
+                    nome.Port.Cells model = nome.Port.newCells();
+                    pageDoc(boxes, kids, facts, model);
+                    nome.Round.rdBreak(nome.Port.newCells(),
+                        nome.Port.newCells(), nome.Port.newCells(),
+                        nome.Port.newCells(), nome.Port.newCells(),
+                        nome.Port.newCells(), nome.Port.newCells(),
+                        nome.Port.newCells(), nome.Port.newCells(),
+                        nome.Port.newCells(), boxes, kids, facts, model,
+                        nome.Port.newCells(), nome.Port.newCells(),
+                        nome.Port.newCells(), 0, 12800, 3200, 0, 0);
+                });
                 break;
             case "bytes":
             case "resource":

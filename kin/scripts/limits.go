@@ -6,7 +6,10 @@ import (
 	"nome/dom"
 	"nome/expand"
 	"nome/fixpoint"
-	"nome/pagespike"
+	"nome/adjoin"
+	"nome/blocklayout"
+	"nome/lu"
+	"nome/round"
 	"nome/port"
 	"nome/registry"
 	"nome/resources"
@@ -43,6 +46,33 @@ func expandSetup() (*port.Cells, *port.Cells, *port.Cells, *port.Cells, int32) {
 	return nodes, text, state, reg, el
 }
 
+// A ROOT AND THREE BLOCKS OF 50px, by hand and with no DOM: `rd-break` takes
+// box-indexed arenas, and building a tree to reach them would drag `bt-build`
+// into a bound that is about pages.
+func pageDoc() (*port.Cells, *port.Cells, *port.Cells, *port.Cells) {
+	boxes, kids := port.NewCells(), port.NewCells()
+	facts, model := port.NewCells(), port.NewCells()
+	for i := int32(0); i < 4; i++ {
+		count, auto, root, size := int32(0), int32(0), int32(0), int32(3200)
+		if i == 0 {
+			count, auto, root, size = 3, 1, 1, lu.LuNone()
+		}
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, count)
+		port.CellsPush(boxes, -1)
+		adjoin.AfPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0)
+		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size)
+	}
+	port.CellsPush(kids, 1)
+	port.CellsPush(kids, 2)
+	port.CellsPush(kids, 3)
+	return boxes, kids, facts, model
+}
+
 func main() {
 	var msg string
 	switch os.Args[1] {
@@ -55,8 +85,21 @@ func main() {
 				dom.NewNode(c, 1, 0, 0)
 			}
 		})
+	// AND THE PAGE LOOP IS WHAT COUNTS PAGES. `rd-break` lays a document out
+	// against a room and asks for another page while the token says the
+	// document is not finished, which is the loop SPEC 5.5's bound is about.
+	// It drove `pagespike` until D691 -- the P1.1 spike, which is not the
+	// engine and never was.
 	case "pages":
-		msg = caught(func() { pagespike.Paginate(1) })
+		msg = caught(func() {
+			boxes, kids, facts, model := pageDoc()
+			round.RdBreak(port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), boxes, kids, facts, model,
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				0, 12800, 3200, 0, 0)
+		})
 	case "bytes", "resource":
 		msg = caught(func() {
 			r := resources.New("")
