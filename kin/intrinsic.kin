@@ -1,0 +1,308 @@
+;; P3.5 / P3.13 / P3.16: THE INTRINSIC INLINE SIZES -- min-content and
+;; max-content -- which were a step no roadmap item owned.
+;;
+;; FOUR PARKED LEAVES NAMED THEM AND NOTHING COMPUTED THEM. P3.5's own note
+;; lists `min-content and max-content for shrink-to-fit (P3.13, P3.16)` among
+;; the things a later phase supplies; P3.4's orthogonal auto-sizing wants
+;; `min(max-content, max(min-content, constraint))` and says `needs min-content
+;; and max-content (P3.5)`; P3.13's narrowing half cannot know when to stop
+;; narrowing a box beside a float without a minimum; and `nome.gridtrack` and
+;; `nome.automin` CONSUME min-content contributions as inputs that nobody
+;; produced. The same shape as D668 and D683: a step in the middle that every
+;; item around it was parked on.
+;;
+;; css-sizing-3 §5.1 defines the two sizes and the definition is short:
+;;
+;;   The MIN-CONTENT INLINE SIZE is `the narrowest inline size a box could take
+;;   that doesn't lead to inline-dimension overflow` -- for text, the widest
+;;   unbreakable run.
+;;   The MAX-CONTENT INLINE SIZE is `the box's preferred inline size` -- for
+;;   text, the width it takes with no line breaks except forced ones.
+;;
+;; THE MIN-CONTENT WIDTH IS WHAT THE LINE BREAKER DOES WITH NO ROOM AT ALL,
+;; which is the whole of the text half and is not an approximation of it:
+;; `ln-fit` takes the first break opportunity anyway when none fits -- `a line
+;; always advances`, because the alternative is a loop that makes no progress --
+;; so an available width of NOUGHT puts exactly one unbreakable run on each
+;; line, and the widest of them is the answer. The max-content width is the
+;; same call with no limit: every opportunity fits, so a line ends only at a
+;; MANDATORY break. Both are the rule that will break the real lines rather
+;; than a second reading of it, which is the difference between this and a
+;; measurement of one's own.
+;;
+;; AND THE PARAGRAPHS ARRIVE IN AN ARENA, the way `bl-layout`'s line counts do
+;; (D689): measuring one needs a SHAPED buffer, shaping needs a font, a font is
+;; a resource, and kin cannot hold a collection of arenas (D208). So the host
+;; measures each paragraph with `in-para-min` and `in-para-max` and fills one
+;; row per box; the fold over the tree is here, because that is state kin can
+;; hold and a walk it can do.
+;;
+;; WHY THIS READS THE BOX MODEL AND `bl-layout` WILL NOT READ THIS. The
+;; dependency runs one way on purpose: intrinsic sizing needs the margins and
+;; edges `nome.blocklayout` owns, and block layout will need a shrink-to-fit
+;; width -- so if it asked for it here the two would be a cycle. It takes an
+;; arena instead, which is the same seam the line counts came through and the
+;; same reason: what sits between two stages is the caller's.
+;;
+;; WHAT IS NOT HERE, named rather than discovered: FLOATS, whose contribution
+;; css-sizing-3 folds into their container's intrinsic sizes and this fold
+;; skips with every other out-of-flow child; PERCENTAGES, which resolve against
+;; a size that does not exist yet and which §5.2.1 says to treat as `auto`;
+;; and the INLINE-SIZE CLAMPS -- `min-inline-size` and `max-inline-size` are
+;; not in the box model row either, so a definite width is taken as it comes.
+(ns nome.intrinsic
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.lu :refer [lu-add lu-clamp lu-limit lu-max lu-min]]
+            [nome.boxtree :refer [bx-at bx-kid bf-count]]
+            [nome.adjoin :refer [af-at af-flow af-push]]
+            [nome.blocklayout :refer [bm-at bm-inline-of bm-push
+                                      bm-margin-inline-start
+                                      bm-margin-inline-end
+                                      bm-edges-inline-start
+                                      bm-edges-inline-end]]
+            [nome.sizing :refer [sz-is-auto sz-auto]]
+            [nome.lines :refer [ln-line-count ln-line-width]]
+            [nome.para :refer [pa-context pa-lines]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; ------------------------------------------------------------- the arena
+;;
+;; TWO CELLS PER BOX, filled by the host for every box that holds inline
+;; content. A box past the end reads NOUGHT for both, which is the honest
+;; default here and not the hazard `bm-inline-of` had to dodge: a box with no
+;; text has no intrinsic contribution of its own, and nought is exactly that.
+
+(defn ^:pub ^I32 in-stride [] (return 2))
+(defn ^:pub ^I32 in-min [] (return 0))
+(defn ^:pub ^I32 in-max [] (return 1))
+
+(defn ^:pub ^I32 in-count [^Cells intr]
+  (return (quot (cells-len intr) (in-stride))))
+
+(defn ^:pub ^I32 in-at [^Cells intr ^I32 box ^I32 field]
+  (comment "One box's measured inline content, or nought for a box the host")
+  (comment "did not measure -- which is every box that holds no text.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (in-count intr))
+    (return 0))
+  (return (cells-at intr (+ (* box (in-stride)) field))))
+
+(defn ^:pub ^I32 in-push [^:mut ^Cells intr ^I32 minc ^I32 maxc]
+  (let [^I32 row (in-count intr)]
+    (cells-push intr minc)
+    (cells-push intr maxc)
+    (return row)))
+
+;; -------------------------------------------------- the text of one paragraph
+
+(defn ^:pub ^I32 in-widest [^Cells out]
+  (comment "The widest line in a fit's answer, which is what both intrinsic")
+  (comment "sizes are once the breaker has been asked the right question.")
+  (let [^I32 n (ln-line-count out)
+        ^:mut ^I32 wide 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set wide (lu-max wide (ln-line-width out i)))
+          (set i (+ i 1))))
+    (return wide)))
+
+(defn ^:pub ^I32 in-para-min [^Cells run ^Cells buf ^:mut ^Cells out]
+  (comment "css-sizing-3 §5.1's min-content inline size of one inline")
+  (comment "formatting context: THE LINE BREAKER WITH NO ROOM AT ALL. `ln-fit`")
+  (comment "takes the first opportunity anyway when none fits, so a room of")
+  (comment "nought puts one unbreakable run on each line and the widest of")
+  (comment "them is the narrowest width that does not overflow.")
+  (comment "")
+  (comment "AND THE TRAILING SPACES HANG, which `ln-width` already does: `a `")
+  (comment "measures one letter and not a letter and a space, so a word's")
+  (comment "minimum is the word.")
+  (comment "")
+  (comment "AND THE PARAGRAPH IS `run` AND NOT `para`, because a local named")
+  (comment "after a module it requires shadows that module's package in Go --")
+  (comment "the trap `nome.para` itself records.")
+  (pa-lines run buf 0 out)
+  (return (in-widest out)))
+
+(defn ^:pub ^I32 in-para-max [^Cells run ^Cells buf ^:mut ^Cells out]
+  (comment "And the max-content inline size: the same call with NO LIMIT, so")
+  (comment "every opportunity fits and a line ends only at a mandatory break.")
+  (comment "`lu-limit` is the largest length there is, which is what `no")
+  (comment "limit` has to be for a function that takes one.")
+  (pa-lines run buf (lu-limit) out)
+  (return (in-widest out)))
+
+;; ------------------------------------------------------------- the fold
+;;
+;; css-sizing-3 §5.2.1: a box's intrinsic size contribution is its OUTER size
+;; -- margins, border and padding included -- and a block container's own
+;; intrinsic size is the largest of its in-flow children's contributions. The
+;; two sizes are one fold with the field as its parameter, because min-content
+;; takes the children's min-content and max-content takes their max-content:
+;; the arithmetic never mixes the two.
+
+(defn ^I32 in-margin [^I32 v]
+  (comment "An inline margin's contribution: NOUGHT for `auto`, which is")
+  (comment "§5.2.1's `treating auto margins as zero`, and itself otherwise.")
+  (comment "")
+  (comment "`lu-clamp` IS NOT ENOUGH ON ITS OWN and a law found it: `sz-auto`")
+  (comment "is `lu-none`, which is one past the largest negative length, so")
+  (comment "clamping it gives the largest negative length and a contribution")
+  (comment "that goes with it. The same shape as `bl-margin` one axis over --")
+  (comment "an auto BLOCK margin is nought by 10.6.3's first sentence -- and")
+  (comment "the reason here is different enough to be written here: an auto")
+  (comment "margin is solved for out of the space that is left, and intrinsic")
+  (comment "sizing is the question of how much space there has to be.")
+  (if (== (sz-is-auto v) 1)
+    (return 0))
+  (return (lu-clamp v)))
+
+(defn ^:pub ^I32 in-outer [^Cells model ^I32 box ^I32 inner]
+  (comment "A contribution: the box's own inline margins and edges around")
+  (comment "`inner`.")
+  (comment "")
+  (comment "AN AUTO MARGIN CONTRIBUTES NOUGHT, which §5.2.1 says in as many")
+  (comment "words -- `treating auto margins as zero` -- and is the only")
+  (comment "sensible reading anyway: an auto margin is solved for out of the")
+  (comment "space that is left, and intrinsic sizing is the question of how")
+  (comment "much space there has to be.")
+  (return (lu-add (lu-add (lu-add (lu-add inner
+                                          (in-margin (bm-at model box
+                                                      (bm-margin-inline-start))))
+                                  (in-margin (bm-at model box
+                                              (bm-margin-inline-end))))
+                          (lu-clamp (bm-at model box
+                                     (bm-edges-inline-start))))
+                  (lu-clamp (bm-at model box (bm-edges-inline-end))))))
+
+(defn ^:pub ^I32 in-inner [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                           ^Cells intr ^I32 box ^I32 field]
+  (comment "A box's own intrinsic inline size -- its CONTENT size, which")
+  (comment "`in-outer` then wraps.")
+  (comment "")
+  (comment "A DEFINITE WIDTH IS BOTH ANSWERS, which is §5.2.1's first rule and")
+  (comment "the one that stops the walk: a box an author sized contributes")
+  (comment "that size whatever its content would have wanted, so neither the")
+  (comment "text under it nor its children are asked. `auto` is the only")
+  (comment "value that makes the question interesting.")
+  (comment "")
+  (comment "A PARAGRAPH IS READ FROM THE ARENA and a block container is a")
+  (comment "fold over its children, which is the one place this walk asks")
+  (comment "`nome.para` a question: `pa-context` is what tells the two apart,")
+  (comment "and after `bt-build` every box is one or the other.")
+  (let [^I32 said (bm-inline-of model box)]
+    (if (== (sz-is-auto said) 0)
+      (return (lu-clamp said))))
+  (if (== (pa-context boxes kids facts box) 1)
+    (return (in-at intr box field)))
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 wide 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              ;; Bound to a local: the recursive call reads `model` and so
+              ;; does `in-outer`, and Rust will not lend one arena twice in
+              ;; one call -- the same E0499 every walk in this engine dodges.
+              (let [^I32 inner (in-inner boxes kids facts model intr kid
+                                         field)]
+                (set wide (lu-max wide (in-outer model kid inner))))))
+          (set k (+ k 1))))
+    (return wide)))
+
+(defn ^:pub ^I32 in-min-content [^Cells boxes ^Cells kids ^Cells facts
+                                 ^Cells model ^Cells intr ^I32 box]
+  (comment "The min-content inline size of a box's CONTENT box.")
+  (return (in-inner boxes kids facts model intr box (in-min))))
+
+(defn ^:pub ^I32 in-max-content [^Cells boxes ^Cells kids ^Cells facts
+                                 ^Cells model ^Cells intr ^I32 box]
+  (comment "And its max-content inline size.")
+  (return (in-inner boxes kids facts model intr box (in-max))))
+
+;; ------------------------------------------------------------ shrink-to-fit
+
+(defn ^:pub ^I32 in-shrink-to-fit [^I32 avail ^I32 minc ^I32 maxc]
+  (comment "CSS 2.1 §10.3.5's formula, which css-sizing-3 §5.2 repeats:")
+  (comment "`min(max(preferred minimum width, available width), preferred")
+  (comment "width)` -- the max-content size unless the room is narrower, and")
+  (comment "then the room unless even the min-content size is wider.")
+  (comment "")
+  (comment "THE ORDER OF THE TWO CLAMPS IS THE SPECIFICATION'S AND IT IS NOT")
+  (comment "OBSERVABLE, which is worth saying rather than leaving for a")
+  (comment "mutation to find: min-content is never wider than max-content --")
+  (comment "that is what the two definitions mean -- and wherever that holds")
+  (comment "the two orders agree. Writing it the other way round would be a")
+  (comment "line that happens to be right, which is a different thing from")
+  (comment "the rule, and the day a caller hands in a raised minimum the two")
+  (comment "would part company: this order keeps the PREFERRED width as the")
+  (comment "last word and the other keeps the minimum.")
+  (return (lu-min (lu-max minc avail) maxc)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells kids
+                        ^:mut ^Cells facts ^:mut ^Cells model
+                        ^:mut ^Cells intr]
+  (comment "Through the identity gate: a root with three children -- a")
+  (comment "paragraph the host measured, a box with a definite width, and an")
+  (comment "empty one -- folded both ways, with every margin and edge in the")
+  (comment "arithmetic and the shrink-to-fit formula over a grid of rooms.")
+  (comment "")
+  (comment "NO TEXT IN THE PROBE, which is the same choice `nome.blocklayout`")
+  (comment "makes about floats: the text half is two calls into `nome.lines`")
+  (comment "and `bb check` already compares four languages on those with a")
+  (comment "real font. What this folds is the part that is this module's.")
+  (cells-drop boxes 0)
+  (cells-drop kids 0)
+  (cells-drop facts 0)
+  (cells-drop model 0)
+  (cells-drop intr 0)
+  (cells-push kids 1)
+  (cells-push kids 2)
+  (cells-push kids 3)
+  ;; el outer inner marker first count split -- only the span matters here
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 3)
+  (cells-push boxes -1)
+  (let [^:mut ^I32 b 0]
+    (while (< b 3)
+      (do (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+          (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+          (cells-push boxes -1)
+          (set b (+ b 1)))))
+  ;; flow block bfc top bottom h-auto h-zero min-zero clearance line root clear
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 1 0)
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+  ;; mbs mbe mis mie ebs ebe eis eie bsize isize -- the inline halves and the
+  ;; one definite width are what this fold reads
+  (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+  (bm-push model 0 0 320 640 0 0 64 128 (sz-auto) (sz-auto))
+  (bm-push model 0 0 640 320 0 0 0 0 (sz-auto) 3200)
+  (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+  (let [^:mut ^I32 acc 4801
+        ^:mut ^I32 room 0]
+    (in-push intr 0 0)
+    (in-push intr 1280 6400)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (let [^:mut ^I32 box 0]
+      (while (< box 4)
+        (do (set acc (+ (* acc 31)
+                        (+ (in-min-content boxes kids facts model intr box) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (in-max-content boxes kids facts model intr box) 1)))
+            (set acc (+ (* acc 31) (+ (in-at intr box (in-min)) 1)))
+            (set acc (+ (* acc 31) (+ (in-at intr box (in-max)) 1)))
+            (set box (+ box 1)))))
+    (set acc (+ (* acc 31) (+ (in-at intr 9 (in-min)) 1)))
+    (while (<= room 12800)
+      (do (set acc (+ (* acc 31) (+ (in-shrink-to-fit room 1280 6400) 1)))
+          (set acc (+ (* acc 31) (+ (in-shrink-to-fit room 6400 1280) 1)))
+          (set room (+ room 1600))))
+    (set acc (+ (* acc 31) (+ (in-stride) 1)))
+    (return acc)))

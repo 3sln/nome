@@ -1,0 +1,268 @@
+;; Are the intrinsic inline sizes what css-sizing-3 §5 says they are?
+;;
+;; TWO HALVES AND THEY ARE TESTED THE SAME WAY. The text half asks the line
+;; breaker a question with a known answer -- ten units a character, a break
+;; opportunity every other one -- and the block half folds a tree of four boxes
+;; whose contributions are chosen so that no two of them are equal and every
+;; margin and edge is visible in the total.
+;;
+;; THE SHAPED BUFFER IS BUILT BY HAND, twelve cells a glyph and every advance
+;; the same, which is `nome.paratest`'s device and for its reason: what is under
+;; test is the geometry over a shaped buffer and not the shaper.
+(ns nome.intrinsictest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-eq-at new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.adjoin :refer [af-push]]
+            [nome.sizing :refer [sz-auto]]
+            [nome.display :refer [ot-block ot-inline]]
+            [nome.blocklayout :refer [bm-push]]
+            [nome.lines :refer [ln-line-count ln-line-width]]
+            [nome.intrinsic :refer [in-stride in-min in-max in-at in-push
+                                    in-count in-widest in-para-min in-para-max
+                                    in-outer in-inner in-min-content
+                                    in-max-content in-shrink-to-fit]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+;; --------------------------------------------------------------- building
+
+;; `a b c d e ...` -- a letter, a space, a letter, so a break opportunity every
+;; other character and every word one letter wide.
+(defn ^I32 letters [^:mut ^Cells text ^I32 n]
+  (cells-drop text 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (quot (* i 1) 2) (quot i 2))
+            (cells-push text 0)
+            (cells-push text 0))
+          (set i (+ i 1))))
+    (cells-drop text 0)
+    ;; written out rather than computed, because a code point has to be a
+    ;; letter and not an index: `a` is 97 and a space is 32.
+    (let [^:mut ^I32 k 0]
+      (while (< k n)
+        (do (if (== (- k (* 2 (quot k 2))) 0)
+              (cells-push text (+ 97 (quot k 2)))
+              (cells-push text 32))
+            (set k (+ k 1)))))
+    (return (cells-len text))))
+
+;; TEN UNITS A CHARACTER, one glyph each, in the twelve-cell rows `nome.shape`
+;; reads: the glyph, the cluster, the hidden flag, the advance, and eight more
+;; this arithmetic does not touch.
+(defn ^I32 shape-evenly [^:mut ^Cells buf ^Cells run ^I32 advance]
+  (cells-drop buf 0)
+  (let [^I32 n (cells-len run)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push buf (cells-at run i))
+          (cells-push buf i)
+          (cells-push buf 0)
+          (cells-push buf advance)
+          (let [^:mut ^I32 f 0]
+            (while (< f 8)
+              (do (cells-push buf 0)
+                  (set f (+ f 1)))))
+          (set i (+ i 1))))
+    (return n)))
+
+;; A ROOT OVER THREE CHILDREN, the first of them a paragraph:
+;;
+;;   0  the root, three children
+;;   1  a paragraph -- one inline child, so `pa-context` says yes
+;;   2  a block with a definite width
+;;   3  an empty block
+;;   4  the inline text box under box 1
+(defn ^I32 four-boxes [^:mut ^Cells boxes ^:mut ^Cells kids
+                       ^:mut ^Cells facts ^:mut ^Cells model
+                       ^I32 mis ^I32 eis ^I32 wide ^I32 flow]
+  (cells-drop boxes 0)
+  (cells-drop kids 0)
+  (cells-drop facts 0)
+  (cells-drop model 0)
+  (cells-push kids 1) (cells-push kids 2) (cells-push kids 3)
+  (cells-push kids 4)
+  ;; el outer inner marker first count split
+  (cells-push boxes 0) (cells-push boxes (ot-block)) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 3)
+  (cells-push boxes -1)
+  (cells-push boxes 0) (cells-push boxes (ot-block)) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes 3) (cells-push boxes 1)
+  (cells-push boxes -1)
+  (cells-push boxes 0) (cells-push boxes (ot-block)) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes -1)
+  (cells-push boxes 0) (cells-push boxes (ot-block)) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes -1)
+  (cells-push boxes 0) (cells-push boxes (ot-inline)) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes -1)
+  ;; flow block bfc top bottom h-auto h-zero min-zero clearance line root clear
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 1 0)
+  (af-push facts flow 1 0 0 0 1 0 1 0 0 0 0)
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+  (af-push facts 1 0 0 0 0 1 0 1 0 1 0 0)
+  ;; mbs mbe mis mie ebs ebe eis eie bsize isize
+  (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+  (bm-push model 0 0 mis mis 0 0 eis eis (sz-auto) (sz-auto))
+  (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) wide)
+  (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+  (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+  (return 0))
+
+;; --------------------------------------------------------------- the laws
+
+;; THE ARENA, and the nought off its end: a box the host did not measure has no
+;; inline content, and nought is that rather than a hazard -- which is the
+;; opposite of `bm-inline-of`, where nought would have meant a box with no
+;; content at all.
+(deftest test-the-measured-arena
+  (let [^Cells intr (new-cells)]
+    (assert-eq (in-stride) 2 "two cells a box")
+    (assert-eq (in-count intr) 0 "and an empty arena holds none")
+    (assert-eq (in-at intr 0 (in-min)) 0 "a box past the end measures nought")
+    (assert-eq (in-at intr -1 (in-max)) 0 "and so does not-a-box")
+    (assert-eq (in-push intr 640 12800) 0 "the first row is row nought")
+    (assert-eq (in-at intr 0 (in-min)) 640 "the minimum comes back")
+    (assert-eq (in-at intr 0 (in-max)) 12800 "and so does the preferred")
+    (assert-eq (in-at intr 1 (in-min)) 0 "the box after it is still nought")))
+
+;; THE MIN-CONTENT WIDTH IS THE WIDEST WORD, and the max-content width is the
+;; whole run: `a b c d e` is nine characters at ten units, every other one a
+;; space, so the narrowest width that does not overflow is ONE LETTER and the
+;; preferred width is the lot. The trailing space of each word hangs, which is
+;; `ln-width`'s rule and is why a word measures ten and not twenty.
+(deftest test-the-two-sizes-of-a-run-of-text
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (letters run 9)
+    (shape-evenly buf run 10)
+    (assert-eq (in-para-min run buf out) 10
+               "the widest unbreakable run is one letter")
+    (assert-eq (in-para-max run buf out) 90
+               "and the preferred width is the whole run")
+    ;; AND THE TWO ARE THE SAME NUMBER FOR A RUN WITH NO OPPORTUNITY IN IT,
+    ;; which is the degenerate case worth pinning: one word cannot be broken,
+    ;; so its minimum and its preference are its width.
+    (cells-drop run 0)
+    (cells-push run 97) (cells-push run 98) (cells-push run 99)
+    (shape-evenly buf run 10)
+    (assert-eq (in-para-min run buf out) 30 "one word of three letters is 30")
+    (assert-eq (in-para-max run buf out) 30 "and its preference is the same")
+    ;; AND AN EMPTY PARAGRAPH IS NOUGHT BOTH WAYS.
+    (cells-drop run 0)
+    (shape-evenly buf run 10)
+    (assert-eq (in-para-min run buf out) 0 "no text is no width")
+    (assert-eq (in-para-max run buf out) 0 "either way")))
+
+;; THE WIDEST LINE IS THE ANSWER, asserted of `in-widest` directly so the fold
+;; is pinned apart from the two questions that use it.
+(deftest test-the-widest-line
+  (let [^Cells out (new-cells)]
+    (assert-eq (in-widest out) 0 "no lines is no width")
+    (cells-push out 0) (cells-push out 2) (cells-push out 40)
+    (cells-push out 2) (cells-push out 4) (cells-push out 90)
+    (cells-push out 4) (cells-push out 6) (cells-push out 30)
+    (assert-eq (ln-line-count out) 3 "three lines")
+    (assert-eq (in-widest out) 90 "and the widest of them is the answer")))
+
+;; THE FOLD: the root's intrinsic sizes are the largest of its children's
+;; CONTRIBUTIONS, and a contribution is an outer size. The paragraph measures 10
+;; and 200, the middle child is 50 wide whatever its content, and the last is
+;; empty -- so the minimum is the middle child and the preference is the
+;; paragraph.
+(deftest test-a-block-container-folds-its-children
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells)]
+    (four-boxes boxes kids facts model 0 0 3200 1)
+    (in-push intr 0 0)
+    (in-push intr 640 12800)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (assert-eq (in-min-content boxes kids facts model intr 1) 640
+               "the paragraph's minimum is the one the host measured")
+    (assert-eq (in-max-content boxes kids facts model intr 1) 12800
+               "and so is its preference")
+    (assert-eq (in-min-content boxes kids facts model intr 2) 3200
+               "a definite width is both answers")
+    (assert-eq (in-max-content boxes kids facts model intr 2) 3200
+               "and it is the same answer")
+    (assert-eq (in-min-content boxes kids facts model intr 3) 0
+               "an empty block wants nothing")
+    (assert-eq (in-min-content boxes kids facts model intr 0) 3200
+               "the root's minimum is the widest child's minimum")
+    (assert-eq (in-max-content boxes kids facts model intr 0) 12800
+               "and its preference is the widest child's preference")))
+
+;; AND A CONTRIBUTION IS AN OUTER SIZE: the same tree with 5px inline margins
+;; and 1px edges on the paragraph adds 12px to both of its contributions, which
+;; moves the minimum -- 10 + 12 is still under the middle child's 50 -- and the
+;; preference with it.
+(deftest test-a-contribution-is-an-outer-size
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells)]
+    (four-boxes boxes kids facts model 320 64 3200 1)
+    (in-push intr 0 0)
+    (in-push intr 640 12800)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (assert-eq (in-outer model 1 640) 1408
+               "10 of content, 5 of margin each side and 1 of border is 22")
+    (assert-eq (in-min-content boxes kids facts model intr 1) 640
+               "the box's OWN minimum is still its content")
+    (assert-eq (in-max-content boxes kids facts model intr 0) 13568
+               "and the root's preference carries the margins")
+    (assert-eq (in-min-content boxes kids facts model intr 0) 3200
+               "while the minimum is still the middle child")))
+
+;; AN AUTO MARGIN CONTRIBUTES NOUGHT, css-sizing-3 §5.2.1 in as many words.
+(deftest test-an-auto-margin-contributes-nothing
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells)]
+    (four-boxes boxes kids facts model (sz-auto) 0 3200 1)
+    (in-push intr 0 0)
+    (in-push intr 640 12800)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (assert-eq (in-outer model 1 640) 640
+               "an auto margin adds nothing to a contribution")
+    (assert-eq (in-max-content boxes kids facts model intr 0) 12800
+               "so the root's preference is the paragraph's own")))
+
+;; AND AN OUT-OF-FLOW CHILD CONTRIBUTES NOTHING, which is what `af-flow` is
+;; asked for: the paragraph is taken out of the flow and the root's preference
+;; falls back to the middle child's 50.
+(deftest test-an-out-of-flow-child-contributes-nothing
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells)]
+    (four-boxes boxes kids facts model 0 0 3200 0)
+    (in-push intr 0 0)
+    (in-push intr 640 12800)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (assert-eq (in-max-content boxes kids facts model intr 0) 3200
+               "a floated or positioned child is not in the fold")))
+
+;; SHRINK-TO-FIT, CSS 2.1 §10.3.5: the preferred width unless the room is
+;; narrower, and then the room unless even the minimum is wider. Three cases
+;; and the order of the clamps is what the third one pins.
+(deftest test-shrink-to-fit
+  (assert-eq (in-shrink-to-fit 25600 640 12800) 12800
+             "a wide room gives the preferred width")
+  (assert-eq (in-shrink-to-fit 6400 640 12800) 6400
+             "a narrow room gives the room")
+  (assert-eq (in-shrink-to-fit 320 640 12800) 640
+             "and a room narrower than the minimum gives the minimum")
+  (assert-eq (in-shrink-to-fit 6400 3200 3200) 3200
+             "a box with one size has it whatever the room"))
