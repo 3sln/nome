@@ -275,6 +275,7 @@ fn test_a_document_of_text_paginates() {
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -321,7 +322,7 @@ fn test_a_document_of_text_paginates() {
     crate::port::assert_eq(bm_at(model, 1, bm_block_size()), 4096, "the first paragraph is four line boxes tall");
     crate::port::assert_eq(bm_at(model, 3, bm_block_size()), 4096, "and so is the second");
     // A PAGE OF FIVE LINE BOXES takes one paragraph and not two.
-    let n: i32 = rd_run(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, boxes, kids, facts, model, flts, brk, rootbox, 60, 5120, 5120, wm_horizontal_tb(), wm_ltr());
+    let n: i32 = rd_run(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, boxes, kids, facts, model, flts, brk, lines, rootbox, 60, 5120, 5120, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(n, 5, "five boxes in the state");
     crate::port::assert_eq(rd_pages_used(fill), 2, "two four-line paragraphs on five-line pages are two");
     crate::port::assert_eq(rd_page_of(state, 1), 0, "the first paragraph is on page 0");

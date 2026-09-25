@@ -27,7 +27,8 @@
             [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride
                                       bm-at bm-block-size br-stride br-at
                                       br-margin-start br-margin-end
-                                      br-through]]
+                                      br-through bl-inside bl-before
+                                      bl-orphans bl-widows bl-break-at]]
             [nome.boxtree :refer [bf-count]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-type-page]]
             [nome.floats :refer [fl-add fl-side-start fl-side-end]]
@@ -78,9 +79,9 @@
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       (new-cells) model flts (new-cells) 0 avail (lu-none)
-                       (fr-complete) -1 (bk-type-page) (wm-horizontal-tb)
-                       (wm-ltr)))))
+                       (new-cells) model flts (new-cells) (new-cells) 0 avail
+                       (lu-none) (fr-complete) -1 (bk-type-page)
+                       (wm-horizontal-tb) (wm-ltr)))))
 
 (defn ^I32 bsize [^Cells frags ^I32 f] (return (fr-at frags f (ff-block-size))))
 (defn ^I32 isize [^Cells frags ^I32 f]
@@ -580,8 +581,9 @@
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       (new-cells) model flts (new-cells) 0 avail room token
-                       -1 (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
+                       (new-cells) model flts (new-cells) (new-cells) 0 avail
+                       room token -1 (bk-type-page) (wm-horizontal-tb)
+                       (wm-ltr)))))
 
 ;; A PARENT WITH THREE CHILDREN OF FIFTY PIXELS. No margins anywhere, so the
 ;; arithmetic is three 3200s and nothing else.
@@ -713,6 +715,27 @@
 ;; same place, once because it ran out of room and once because it was told to,
 ;; and the second fragment is 20px taller in the second case.
 
+(defn ^I32 lay-lines [^:mut ^Cells frags ^:mut ^Cells links
+                     ^:mut ^Cells results ^Cells boxes ^Cells kids
+                     ^Cells facts ^Cells model ^Cells flts ^Cells brk
+                     ^Cells lines ^I32 room ^I32 token]
+  (let [^Cells struts (new-cells)
+        ^Cells kidbuf (new-cells)
+        ^Cells cands (new-cells)]
+    (return (bl-layout frags links results struts kidbuf boxes kids facts
+                       cands model flts brk lines 0 12800 room token -1
+                       (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
+
+(defn ^I32 push-breaks [^:mut ^Cells brk ^I32 before]
+  (comment "One box's five break cells: the three values, and the `orphans`")
+  (comment "and `widows` counts at their initial value of one.")
+  (cells-push brk before)
+  (cells-push brk (bk-auto))
+  (cells-push brk (bk-auto))
+  (cells-push brk 1)
+  (cells-push brk 1)
+  (return 0))
+
 ;; Two children of 50px, each with a 20px top and bottom margin.
 (defn ^I32 two-with-margins [^:mut ^Cells boxes ^:mut ^Cells facts
                              ^:mut ^Cells model]
@@ -771,25 +794,24 @@
     (push-kid kids 1) (push-kid kids 2)
     ;; `break-before: page` on the SECOND child -- box 2 -- and a room that
     ;; would have taken both. THREE CELLS PER BOX: before, after, inside.
-    (cells-push brk (bk-auto)) (cells-push brk (bk-auto))
-    (cells-push brk (bk-auto))
-    (cells-push brk (bk-auto)) (cells-push brk (bk-auto))
-    (cells-push brk (bk-auto))
-    (cells-push brk (bk-page)) (cells-push brk (bk-auto))
-    (cells-push brk (bk-auto))
+    (push-breaks brk (bk-auto))
+    (push-breaks brk (bk-auto))
+    (push-breaks brk (bk-page))
     (let [^Cells struts (new-cells) ^Cells kidbuf (new-cells)]
       (let [^I32 first (bl-layout frags links results struts kidbuf boxes kids
-                                  facts (new-cells) model flts brk 0 12800
-                                  12800 (fr-complete) -1 (bk-type-page)
-                                  (wm-horizontal-tb) (wm-ltr))]
+                                  facts (new-cells) model flts brk
+                                  (new-cells) 0 12800 12800 (fr-complete) -1
+                                  (bk-type-page) (wm-horizontal-tb)
+                                  (wm-ltr))]
         (assert-eq (fr-at frags first (ff-count)) 1
                    "the forced break takes only the first child")
         (assert-eq (fr-resume-at frags first) 1 "and resumes at the second")))
     (let [^Cells again (new-cells) ^Cells buffer (new-cells)]
       (let [^I32 second (bl-layout frags links results again buffer boxes
-                                   kids facts (new-cells) model flts brk 0
-                                   12800 12800 1 -1 (bk-type-page)
-                                   (wm-horizontal-tb) (wm-ltr))]
+                                   kids facts (new-cells) model flts brk
+                                   (new-cells) 0 12800 12800 1 -1
+                                   (bk-type-page) (wm-horizontal-tb)
+                                   (wm-ltr))]
         (assert-eq (fr-at frags second (ff-count)) 1
                    "the second fragment holds the second child")
         ;; AND ITS TOP MARGIN SURVIVES, which is §5.2's second sentence and
@@ -889,10 +911,8 @@
   (let [^:mut ^I32 b 0]
     (while (< b 4)
       (do (if (== b avoid-at)
-            (cells-push brk (bk-avoid))
-            (cells-push brk (bk-auto)))
-          (cells-push brk (bk-auto))
-          (cells-push brk (bk-auto))
+            (push-breaks brk (bk-avoid))
+            (push-breaks brk (bk-auto)))
           (set b (+ b 1))))
     (return 0)))
 
@@ -904,7 +924,7 @@
         ^Cells kidbuf (new-cells)
         ^Cells cands (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       cands model flts brk 0 12800 room token -1
+                       cands model flts brk (new-cells) 0 12800 room token -1
                        (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
 
 ;; WITHOUT THE AVOID the room takes two children and stops before the third.
@@ -987,4 +1007,166 @@
                           6400 (fr-complete))]
       (assert-eq (fr-at frags r (ff-count)) 2
                  "it breaks where the room ran out anyway")
+      (assert-eq (fr-resume-at frags r) 2 "and resumes at the third"))))
+
+;; ------------------------------- a paragraph that breaks (css-break-3 §4, D689)
+;;
+;; A paragraph's children are inline and the block walk skips them, so what it
+;; breaks between is its LINES. `lines` is two cells per box -- how many and how
+;; tall -- and class B is the rule: `allowed only if the number of lines between
+;; the break and the start of the block is `orphans` or more, and the number
+;; between the break and the end is `widows` or more.`
+
+;; A paragraph of `n` lines of 16px, alone, with the orphans and widows a law
+;; names. Box 0, no children.
+(defn ^I32 one-paragraph [^:mut ^Cells boxes ^:mut ^Cells facts
+                          ^:mut ^Cells model ^:mut ^Cells brk
+                          ^:mut ^Cells lines ^I32 n ^I32 orphans
+                          ^I32 widows]
+  (push-box boxes facts model 0 0 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+  (cells-push brk (bk-auto))
+  (cells-push brk (bk-auto))
+  (cells-push brk (bk-auto))
+  (cells-push brk orphans)
+  (cells-push brk widows)
+  (cells-push lines n)
+  (cells-push lines 1024)
+  (return 0))
+
+(deftest test-a-paragraph-breaks-between-its-lines
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)]
+    (one-paragraph boxes facts model brk lines 4 1 1)
+    ;; A room of two line boxes takes two lines and resumes at the third.
+    (let [^I32 r (lay-lines frags links results boxes kids facts model flts
+                            brk lines 2048 (fr-complete))]
+      (assert-eq (bsize frags r) 2048 "two lines fit and the fragment is two")
+      (assert-eq (fr-is-complete frags r) 0 "the paragraph is not finished")
+      (assert-eq (fr-resume-at frags r) 2 "and resumes at its third line"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    ;; AND THE REST IS THE OTHER TWO, which finishes it.
+    (let [^I32 rest (lay-lines frags links results boxes kids facts model flts
+                               brk lines 2048 2)]
+      (assert-eq (bsize frags rest) 2048 "the other two are two lines tall")
+      (assert-eq (fr-is-complete frags rest) 1 "and finish the paragraph"))))
+
+;; A ROOM THAT TAKES EVERYTHING BREAKS NOTHING, and a room narrower than one
+;; line still takes one -- a fragment that held no line would make no progress.
+(deftest test-a-paragraph-that-fits-and-one-that-cannot
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)]
+    (one-paragraph boxes facts model brk lines 3 1 1)
+    (let [^I32 whole (lay-lines frags links results boxes kids facts model
+                                flts brk lines 64000 (fr-complete))]
+      (assert-eq (bsize frags whole) 3072 "all three lines fit")
+      (assert-eq (fr-is-complete frags whole) 1 "and the paragraph finishes"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (let [^I32 tiny (lay-lines frags links results boxes kids facts model flts
+                               brk lines 100 (fr-complete))]
+      (assert-eq (bsize frags tiny) 1024
+                 "a room narrower than a line still takes one")
+      (assert-eq (fr-resume-at frags tiny) 1 "and resumes at the second"))))
+
+;; THE INITIAL VALUES, asserted of the accessor rather than of a layout: CSS
+;; gives `orphans` and `widows` an initial value of ONE, so a box the cascade
+;; said nothing about must read one and not nought off the end of the arena.
+;; Layout cannot see the difference -- a take is at least one line and a break
+;; is only asked for while lines remain, so a floor of nought and a floor of one
+;; refuse the same nothing -- and a caller asking for the value can.
+(deftest test-the-break-cells-read-their-initial-values
+  (let [^Cells brk (new-cells)]
+    (assert-eq (bl-break-at brk 0 (bl-before)) (bk-auto)
+               "an empty arena reads `auto` for a break value")
+    (assert-eq (bl-break-at brk 0 (bl-inside)) (bk-auto)
+               "and for `break-inside`")
+    (assert-eq (bl-break-at brk 0 (bl-orphans)) 1
+               "and ONE for orphans, which is CSS's initial value")
+    (assert-eq (bl-break-at brk 0 (bl-widows)) 1 "and for widows")
+    (assert-eq (bl-break-at brk -1 (bl-widows)) 1
+               "a box that is not a box reads the initial value too")))
+
+;; AND THE LINES AFTER THE BREAK ARE THE ONES LEFT, not all of them: a six-line
+;; paragraph with `widows: 3` and room for two breaks after two the first time
+;; -- four remain -- and after ONE the second time, because two would leave two.
+;; Counting from the start of the paragraph rather than from the resume point
+;; would take two both times.
+(deftest test-the-widow-count-is-of-the-lines-that-are-left
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)]
+    (one-paragraph boxes facts model brk lines 6 1 3)
+    (let [^I32 first (lay-lines frags links results boxes kids facts model
+                                flts brk lines 2048 (fr-complete))]
+      (assert-eq (bsize frags first) 2048 "the first fragment takes two lines")
+      (assert-eq (fr-resume-at frags first) 2 "and resumes at the third"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (let [^I32 second (lay-lines frags links results boxes kids facts model
+                                 flts brk lines 2048 2)]
+      (assert-eq (bsize frags second) 1024
+                 "and the second takes ONE, because two would leave two")
+      (assert-eq (fr-resume-at frags second) 3
+                 "so the third fragment starts at the fourth line"))))
+
+;; WIDOWS TAKE FEWER LINES THAN FIT, which is the retreat inside a paragraph:
+;; three lines, room for two, and `widows: 2` -- breaking after two would leave
+;; one line alone on the next page, so the fragment takes ONE.
+(deftest test-widows-take-fewer-lines-than-fit
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)]
+    (one-paragraph boxes facts model brk lines 3 1 2)
+    (let [^I32 r (lay-lines frags links results boxes kids facts model flts
+                            brk lines 2048 (fr-complete))]
+      (assert-eq (bsize frags r) 1024
+                 "the fragment takes one line, not the two that fit")
+      (assert-eq (fr-resume-at frags r) 1
+                 "and leaves two for the next page"))))
+
+;; AND A PARAGRAPH WITH NO LEGAL BREAK AT ALL BREAKS ANYWAY, which is where
+;; css-break-3 §4's MIDDLE RUNG becomes observable at last: three lines with
+;; `orphans: 2` and `widows: 2` have no legal break -- after one is an orphan,
+;; after two is a widow -- and dropping rule 3 at level 1 lets it break where
+;; the room ran out. D688 could not reach this case with class A alone.
+(deftest test-a-paragraph-with-no-legal-break-breaks-where-the-room-ran-out
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)]
+    (one-paragraph boxes facts model brk lines 3 2 2)
+    (let [^I32 r (lay-lines frags links results boxes kids facts model flts
+                            brk lines 2048 (fr-complete))]
+      (assert-eq (bsize frags r) 2048
+                 "it takes the two lines that fit")
+      (assert-eq (fr-resume-at frags r) 2 "and resumes at the third"))))
+
+;; AND `break-inside: avoid` ON THE PARAGRAPH IS RULE 4, which level 2 drops:
+;; the paragraph still breaks, because a page has to end.
+(deftest test-break-inside-avoid-on-a-paragraph-still-breaks
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)]
+    (one-paragraph boxes facts model brk lines 4 1 1)
+    (cells-set brk (bl-inside) (bk-avoid))
+    (let [^I32 r (lay-lines frags links results boxes kids facts model flts
+                            brk lines 2048 (fr-complete))]
+      (assert-eq (bsize frags r) 2048 "it breaks after the two that fit")
       (assert-eq (fr-resume-at frags r) 2 "and resumes at the third"))))

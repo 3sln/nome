@@ -211,7 +211,7 @@ pub fn bl_resume(token: i32) -> i32 {
     return token;
 }
 pub fn bl_stride() -> i32 {
-    return 3;
+    return 5;
 }
 pub fn bl_before() -> i32 {
     return 0;
@@ -222,15 +222,29 @@ pub fn bl_after() -> i32 {
 pub fn bl_inside() -> i32 {
     return 2;
 }
+pub fn bl_orphans() -> i32 {
+    return 3;
+}
+pub fn bl_widows() -> i32 {
+    return 4;
+}
 pub fn bl_break_at(brk: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
-    // One of a box's three break values, or `bk-auto` for a box the
-    // cascade said nothing about.
+    // One of a box's five break cells, or the initial value for a box the
+    // cascade said nothing about: `bk-auto` for the three values, and
+    // ONE for `orphans` and `widows`, which is what CSS says their
+    // initial value is -- a zero read off the end of the arena would
+    // make every line break legal, which is the opposite of the
+    // default.
+    let mut missing: i32 = bk_auto();
+    if field >= bl_orphans() {
+        missing = 1;
+    }
     if r#box < 0 {
-        return bk_auto();
+        return missing;
     }
     let at: i32 = (r#box * bl_stride()) + field;
     if at >= crate::port::cells_len(brk) {
-        return bk_auto();
+        return missing;
     }
     return crate::port::cells_at(brk, at);
 }
@@ -330,6 +344,104 @@ pub(crate) fn bl_retreat_to(boxes: &mut crate::port::Cells, kids: &mut crate::po
     }
     return at;
 }
+pub fn bl_lines_stride() -> i32 {
+    return 2;
+}
+pub fn bl_line_count(lines: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // How many line boxes this box holds, or nought for a box that is
+    // not a paragraph.
+    if r#box < 0 {
+        return 0;
+    }
+    let at: i32 = r#box * bl_lines_stride();
+    if at >= crate::port::cells_len(lines) {
+        return 0;
+    }
+    return crate::port::cells_at(lines, at);
+}
+pub fn bl_line_height(lines: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    let at: i32 = (r#box * bl_lines_stride()) + 1;
+    if at >= crate::port::cells_len(lines) {
+        return 0;
+    }
+    return crate::port::cells_at(lines, at);
+}
+pub(crate) fn bl_para_size(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, content: i32, lastborder: i32, lastbottom: i32, bottom_edge: i32, escaping: i32, paralines: i32) -> i32 {
+    // A fragment's block size, which for a paragraph in a bounded room
+    // is the LINES IT TOOK and for everything else is 10.6.3's rule.
+    // 
+    // THE MODEL'S HEIGHT IS NOT THE ANSWER FOR A PARAGRAPH THAT BROKE,
+    // and that is the whole reason this exists: the caller resolved the
+    // paragraph's height from ALL its lines and wrote it into the box
+    // model, which is right for a paragraph that fits and is exactly
+    // the overflow when it does not.
+    if paralines < 0 {
+        return bl_block_size(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, bottom_edge, escaping);
+    }
+    return lu_add(lu_add(lu_mul(bl_line_height(lines, r#box), paralines), lu_clamp(bm_at(model, r#box, bm_edges_block_start()))), bottom_edge);
+}
+pub fn bl_lines_fit(room: i32, height: i32, from: i32, total: i32) -> i32 {
+    // How many of the lines from `from` fit in the room. AT LEAST ONE,
+    // for the reason every other stop here takes its first child: a
+    // fragment that held no line would make no progress and the
+    // document would never end.
+    if height <= 0 {
+        return total - from;
+    }
+    let left: i32 = total - from;
+    let mut fits: i32 = room / height;
+    if fits < 1 {
+        fits = 1;
+    }
+    if fits > left {
+        fits = left;
+    }
+    return fits;
+}
+pub fn bl_lines_legal(brk: &mut crate::port::Cells, r#box: i32, taken: i32, from: i32, total: i32, kind: i32, relaxed: i32) -> i32 {
+    // Whether a paragraph may break after `taken` of the lines it has
+    // left: `bk-class-b`, asked with the two counts it wants -- the
+    // lines before the break and the lines after it.
+    return bk_class_b(taken, (total - from) - taken, bl_break_at(brk, r#box, bl_orphans()), bl_break_at(brk, r#box, bl_widows()), bl_break_at(brk, r#box, bl_inside()), kind, relaxed);
+}
+pub fn bl_lines_take(brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, room: i32, from: i32, kind: i32) -> i32 {
+    // How many lines this fragment of the paragraph takes: as many as
+    // fit, or fewer where the orphans and the widows say so -- and as
+    // many as fit again where nothing says so legally, because a page
+    // still has to end.
+    // 
+    // ONE RUNG AND A LAST RESORT, AND THE OTHER TWO RUNGS WOULD SAY
+    // NOTHING -- which a green mutation showed and this argument
+    // explains. The takes are tried LARGEST FIRST, so where a take is
+    // legal at all the largest legal one wins; and relaxing a rule only
+    // ever allows more, so if no take is legal at rule 3 then the
+    // largest -- the one the room allows -- becomes legal the moment
+    // rule 3 goes. That is the same answer the last resort gives, so
+    // climbing past level nought cannot change the number. `bk-class-b`
+    // still takes the level, and `bl-retreat-to` still climbes the whole
+    // ladder, because a list holding BOTH classes can answer
+    // differently at level 1 -- a class B candidate refused for a widow
+    // may sit LATER in the flow than the last legal class A one. That
+    // is the leaf about line boxes as candidates; a single paragraph's
+    // own lines are one class and one box.
+    let total: i32 = bl_line_count(lines, r#box);
+    let height: i32 = bl_line_height(lines, r#box);
+    let fits: i32 = bl_lines_fit(room, height, from, bl_line_count(lines, r#box));
+    if (from + fits) >= total {
+        return fits;
+    }
+    let mut take: i32 = fits;
+    while take >= 1 {
+        if bl_lines_legal(brk, r#box, take, from, total, kind, 0) != bk_no() {
+            return take;
+        }
+        take -= 1;
+    }
+    return fits;
+}
 pub(crate) fn bl_capped(upto: i32, k: i32, attached: i32) -> i32 {
     // Whether the walk ends here because a SECOND PASS was told to end
     // it here. `upto` is a child index the first pass chose by
@@ -397,7 +509,7 @@ pub(crate) fn bl_over(struts: &mut crate::port::Cells, inner: i32, room: i32, co
     }
     return 0;
 }
-pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, token: i32, upto: i32, kind: i32, mode: i32, dir: i32) -> i32 {
+pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, token: i32, upto: i32, kind: i32, mode: i32, dir: i32) -> i32 {
     // Lay `box` out against an available inline size, and answer its
     // fragment row. Its escaping margins land in `results` at the
     // same row.
@@ -430,6 +542,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let emark_b: i32 = crate::port::cells_len(kidbuf);
     let mut prev: i32 = -1;
     let mut retreat: i32 = -1;
+    let mut paralines: i32 = -1;
     let mut k: i32 = bl_resume(token);
     st_append(struts, ostart, own_start);
     st_append(struts, oend, own_end);
@@ -450,7 +563,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 let rmark: i32 = crate::port::cells_len(results);
                 let lmark: i32 = crate::port::cells_len(links);
                 let bmark: i32 = crate::port::cells_len(kidbuf);
-                let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, kid, inner_avail, lu_none(), fr_complete(), -1, kind, mode, dir);
+                let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, kid, inner_avail, lu_none(), fr_complete(), -1, kind, mode, dir);
                 let kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, bl_forced(brk, r#box, prev, kid, kind));
                 let kend: i32 = br_at(results, kidfrag, br_margin_end());
                 let kthrough: i32 = br_at(results, kidfrag, br_through());
@@ -525,6 +638,17 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
         }
         k += 1;
     }
+    if bl_line_count(lines, r#box) > 0 {
+        if room != lu_none() {
+            let total: i32 = bl_line_count(lines, r#box);
+            let start: i32 = bl_resume(token);
+            let taken: i32 = bl_lines_take(brk, lines, r#box, room, bl_resume(token), kind);
+            if (start + taken) < total {
+                stopped = start + taken;
+            }
+            paralines = taken;
+        }
+    }
     if retreat >= 0 {
         if retreat != stopped {
             crate::port::cells_drop(frags, emark_f);
@@ -532,7 +656,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
             crate::port::cells_drop(results, emark_r);
             crate::port::cells_drop(kidbuf, emark_b);
             st_drop_to(struts, mark);
-            return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, r#box, avail, room, token, retreat, kind, mode, dir);
+            return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, r#box, avail, room, token, retreat, kind, mode, dir);
         }
     }
     if stopped == fr_complete() {
@@ -542,7 +666,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
         }
     }
     let span: i32 = bl_flush(links, kidbuf, kmark);
-    let bsize: i32 = bl_block_size(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, bottom_edge, escaping);
+    let bsize: i32 = bl_para_size(boxes, kids, facts, model, lines, r#box, content, lastborder, lastbottom, bottom_edge, escaping, paralines);
     let through: i32 = aj_through(boxes, kids, facts, r#box);
     let frag: i32 = fr_push(frags, r#box, isize, bsize, mode, span, attached, fr_no_baseline(), fr_no_baseline(), stopped);
     let above: i32 = st_value(struts, ostart);
@@ -564,7 +688,7 @@ pub(crate) fn probe_box(mut boxes: &mut crate::port::Cells, first: i32, count: i
     crate::port::cells_push(boxes, -1);
     return 0;
 }
-pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut cands: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut lines: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a four-box document laid out, with
     // every fragment field and every escaping margin folded.
     // 
@@ -597,7 +721,7 @@ pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Ce
     bm_push(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sz_auto());
     bm_push(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400);
     crate::port::cells_drop(flts, 0);
-    let root: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, 0, 12800, lu_none(), fr_complete(), -1, bk_type_page(), 0, 0);
+    let root: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, 0, 12800, lu_none(), fr_complete(), -1, bk_type_page(), 0, 0);
     let mut acc: i32 = 103;
     let mut f: i32 = 0;
     while f < fr_count(frags) {

@@ -34,7 +34,7 @@
 (ns nome.blocklayout
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [nome.lu :refer [lu-add lu-sub lu-clamp lu-none]]
+            [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer]]
             [nome.display :refer [ot-inline]]
             [nome.floats :refer [fl-clear]]
@@ -45,7 +45,7 @@
                                  sz-margin-start]]
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
                                 st-drop-to st-count st-with]]
-            [nome.breaks :refer [bk-auto bk-class-a bk-must bk-no
+            [nome.breaks :refer [bk-auto bk-class-a bk-class-b bk-must bk-no
                                  bk-type-page]]
             [nome.earlybreak :refer [eb-class-a eb-forced eb-best
                                      eb-offset]]
@@ -341,20 +341,34 @@
 ;; and the retreat possible at all -- and it means the forced case is no longer
 ;; special-cased here: `bk-class-a` answers `bk-must` for it.
 
-(defn ^:pub ^I32 bl-stride [] (return 3))
+(defn ^:pub ^I32 bl-stride [] (return 5))
 (defn ^:pub ^I32 bl-before [] (return 0))
 (defn ^:pub ^I32 bl-after [] (return 1))
 (defn ^:pub ^I32 bl-inside [] (return 2))
+;; AND THE TWO NUMBERS A LINE BREAK NEEDS, which are not break VALUES but are
+;; the cascade's answers all the same: `orphans` and `widows`, each at least 1
+;; by their initial value. They live here rather than in a fourth arena because
+;; `bk-class-b` asks for them in the same breath as the three above -- a break
+;; between two lines is refused by an `avoid` and by a widow alike.
+(defn ^:pub ^I32 bl-orphans [] (return 3))
+(defn ^:pub ^I32 bl-widows [] (return 4))
 
 (defn ^:pub ^I32 bl-break-at [^Cells brk ^I32 box ^I32 field]
-  (comment "One of a box's three break values, or `bk-auto` for a box the")
-  (comment "cascade said nothing about.")
-  (if (< box 0)
-    (return (bk-auto)))
-  (let [^I32 at (+ (* box (bl-stride)) field)]
-    (if (>= at (cells-len brk))
-      (return (bk-auto)))
-    (return (cells-at brk at))))
+  (comment "One of a box's five break cells, or the initial value for a box the")
+  (comment "cascade said nothing about: `bk-auto` for the three values, and")
+  (comment "ONE for `orphans` and `widows`, which is what CSS says their")
+  (comment "initial value is -- a zero read off the end of the arena would")
+  (comment "make every line break legal, which is the opposite of the")
+  (comment "default.")
+  (let [^:mut ^I32 missing (bk-auto)]
+    (if (>= field (bl-orphans))
+      (set missing 1))
+    (if (< box 0)
+      (return missing))
+    (let [^I32 at (+ (* box (bl-stride)) field)]
+      (if (>= at (cells-len brk))
+        (return missing))
+      (return (cells-at brk at)))))
 
 (defn ^:pub ^I32 bl-between [^Cells brk ^I32 box ^I32 earlier ^I32 later
                              ^I32 kind ^I32 relaxed]
@@ -496,6 +510,126 @@
           (set level (+ level 1)))))
   (return at))
 
+;; --------------------------------------- a paragraph that breaks (D689)
+;;
+;; A PARAGRAPH IS FRAGMENTED BY ITS LINES AND NOT BY ITS CHILDREN. Its children
+;; are inline boxes, which the block walk skips (D682), so the walk places
+;; nothing and the box would be atomic -- a four-line paragraph on a two-line
+;; page would overflow it. The lines are what it breaks between, and
+;; css-break-3's class B is the rule: `allowed only if the number of lines
+;; between the break and the start of the block is `orphans` or more, and the
+;; number between the break and the end is `widows` or more.`
+;;
+;; `lines` IS TWO CELLS PER BOX: how many line boxes the paragraph has, and how
+;; tall one is. Both are `nome.para`'s answers and the host's to fill, for the
+;; same reason `disp` and `model` are: the lines depend on a shaped paragraph and
+;; a shaper needs a font. A box with no lines -- every box that is not a
+;; paragraph -- reads nought and nothing here applies to it.
+;;
+;; AND THE TOKEN IS A LINE INDEX FOR A PARAGRAPH where it is a child index for a
+;; block, which needs no second field because both are `resume at index N` and
+;; nothing asks which kind of N it is. A box is one or the other: a block
+;; container either holds block-level boxes or establishes an inline formatting
+;; context (CSS 2.1 §9.2.1), and `bt-build`'s anonymous blocks make that total.
+
+(defn ^:pub ^I32 bl-lines-stride [] (return 2))
+
+(defn ^:pub ^I32 bl-line-count [^Cells lines ^I32 box]
+  (comment "How many line boxes this box holds, or nought for a box that is")
+  (comment "not a paragraph.")
+  (if (< box 0)
+    (return 0))
+  (let [^I32 at (* box (bl-lines-stride))]
+    (if (>= at (cells-len lines))
+      (return 0))
+    (return (cells-at lines at))))
+
+(defn ^:pub ^I32 bl-line-height [^Cells lines ^I32 box]
+  (if (< box 0)
+    (return 0))
+  (let [^I32 at (+ (* box (bl-lines-stride)) 1)]
+    (if (>= at (cells-len lines))
+      (return 0))
+    (return (cells-at lines at))))
+
+(defn ^I32 bl-para-size [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                         ^Cells lines ^I32 box ^I32 content ^I32 lastborder
+                         ^I32 lastbottom ^I32 bottom-edge ^I32 escaping
+                         ^I32 paralines]
+  (comment "A fragment's block size, which for a paragraph in a bounded room")
+  (comment "is the LINES IT TOOK and for everything else is 10.6.3's rule.")
+  (comment "")
+  (comment "THE MODEL'S HEIGHT IS NOT THE ANSWER FOR A PARAGRAPH THAT BROKE,")
+  (comment "and that is the whole reason this exists: the caller resolved the")
+  (comment "paragraph's height from ALL its lines and wrote it into the box")
+  (comment "model, which is right for a paragraph that fits and is exactly")
+  (comment "the overflow when it does not.")
+  (if (< paralines 0)
+    (return (bl-block-size boxes kids facts model box content lastborder
+                           lastbottom bottom-edge escaping)))
+  (return (lu-add (lu-add (lu-mul (bl-line-height lines box) paralines)
+                          (lu-clamp (bm-at model box (bm-edges-block-start))))
+                  bottom-edge)))
+
+(defn ^:pub ^I32 bl-lines-fit [^I32 room ^I32 height ^I32 from ^I32 total]
+  (comment "How many of the lines from `from` fit in the room. AT LEAST ONE,")
+  (comment "for the reason every other stop here takes its first child: a")
+  (comment "fragment that held no line would make no progress and the")
+  (comment "document would never end.")
+  (if (<= height 0)
+    (return (- total from)))
+  (let [^I32 left (- total from)
+        ^:mut ^I32 fits (quot room height)]
+    (if (< fits 1)
+      (set fits 1))
+    (if (> fits left)
+      (set fits left))
+    (return fits)))
+
+(defn ^:pub ^I32 bl-lines-legal [^Cells brk ^I32 box ^I32 taken ^I32 from
+                                 ^I32 total ^I32 kind ^I32 relaxed]
+  (comment "Whether a paragraph may break after `taken` of the lines it has")
+  (comment "left: `bk-class-b`, asked with the two counts it wants -- the")
+  (comment "lines before the break and the lines after it.")
+  (return (bk-class-b taken (- (- total from) taken)
+                      (bl-break-at brk box (bl-orphans))
+                      (bl-break-at brk box (bl-widows))
+                      (bl-break-at brk box (bl-inside))
+                      kind relaxed)))
+
+(defn ^:pub ^I32 bl-lines-take [^Cells brk ^Cells lines ^I32 box ^I32 room
+                                ^I32 from ^I32 kind]
+  (comment "How many lines this fragment of the paragraph takes: as many as")
+  (comment "fit, or fewer where the orphans and the widows say so -- and as")
+  (comment "many as fit again where nothing says so legally, because a page")
+  (comment "still has to end.")
+  (comment "")
+  (comment "ONE RUNG AND A LAST RESORT, AND THE OTHER TWO RUNGS WOULD SAY")
+  (comment "NOTHING -- which a green mutation showed and this argument")
+  (comment "explains. The takes are tried LARGEST FIRST, so where a take is")
+  (comment "legal at all the largest legal one wins; and relaxing a rule only")
+  (comment "ever allows more, so if no take is legal at rule 3 then the")
+  (comment "largest -- the one the room allows -- becomes legal the moment")
+  (comment "rule 3 goes. That is the same answer the last resort gives, so")
+  (comment "climbing past level nought cannot change the number. `bk-class-b`")
+  (comment "still takes the level, and `bl-retreat-to` still climbes the whole")
+  (comment "ladder, because a list holding BOTH classes can answer")
+  (comment "differently at level 1 -- a class B candidate refused for a widow")
+  (comment "may sit LATER in the flow than the last legal class A one. That")
+  (comment "is the leaf about line boxes as candidates; a single paragraph's")
+  (comment "own lines are one class and one box.")
+  (let [^I32 total (bl-line-count lines box)
+        ^I32 height (bl-line-height lines box)
+        ^I32 fits (bl-lines-fit room height from (bl-line-count lines box))]
+    (if (>= (+ from fits) total)
+      (return fits))
+    (let [^:mut ^I32 take fits]
+      (while (>= take 1)
+        (do (if (!= (bl-lines-legal brk box take from total kind 0) (bk-no))
+              (return take))
+            (set take (- take 1)))))
+    (return fits)))
+
 (defn ^I32 bl-capped [^I32 upto ^I32 k ^I32 attached]
   (comment "Whether the walk ends here because a SECOND PASS was told to end")
   (comment "it here. `upto` is a child index the first pass chose by")
@@ -561,9 +695,9 @@
                             ^:mut ^Cells kidbuf
                             ^Cells boxes ^Cells kids ^Cells facts
                             ^:mut ^Cells cands
-                            ^Cells model ^Cells flts ^Cells brk ^I32 box
-                            ^I32 avail ^I32 room ^I32 token ^I32 upto
-                            ^I32 kind ^I32 mode ^I32 dir]
+                            ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                            ^I32 box ^I32 avail ^I32 room ^I32 token
+                            ^I32 upto ^I32 kind ^I32 mode ^I32 dir]
   (comment "Lay `box` out against an available inline size, and answer its")
   (comment "fragment row. Its escaping margins land in `results` at the")
   (comment "same row.")
@@ -610,6 +744,7 @@
         ^I32 emark-b (cells-len kidbuf)
         ^:mut ^I32 prev -1
         ^:mut ^I32 retreat -1
+        ^:mut ^I32 paralines -1
         ^:mut ^I32 k (bl-resume token)]
     ;; A BOX THAT COLLAPSES THROUGH HAS ONE MARGIN AND NO SIZE. 8.3.1: its
     ;; own two margins and every descendant's are adjoining, so they are one
@@ -675,9 +810,10 @@
                         ^I32 bmark (cells-len kidbuf)
                         ^I32 kidfrag (bl-layout frags links results struts
                                                 kidbuf boxes kids facts cands
-                                                model flts brk kid inner-avail
-                                                (lu-none) (fr-complete) -1
-                                                kind mode dir)]
+                                                model flts brk lines kid
+                                                inner-avail (lu-none)
+                                                (fr-complete) -1 kind mode
+                                                dir)]
                     (let [^I32 kstart (bl-after-break
                                          (br-at results kidfrag
                                                 (br-margin-start))
@@ -855,6 +991,18 @@
     ;; `auto` height, a zero `min-height` and no bottom edge -- and then it
     ;; ESCAPES rather than extending the height. Otherwise it stays inside
     ;; and 10.6.3's second case measures to it.
+    ;; THE PARAGRAPH'S OWN STOP. Its children are inline and the walk placed
+    ;; none of them, so what it breaks between is its LINES -- and how many it
+    ;; takes decides both where it resumes and how tall this fragment is.
+    (if (> (bl-line-count lines box) 0)
+      (if (!= room (lu-none))
+        (let [^I32 total (bl-line-count lines box)
+              ^I32 start (bl-resume token)
+              ^I32 taken (bl-lines-take brk lines box room (bl-resume token)
+                                        kind)]
+          (if (< (+ start taken) total)
+            (set stopped (+ start taken)))
+          (set paralines taken))))
     ;; THE SECOND PASS. The first one found a stop the break rules refused and
     ;; `retreat` names an earlier child; everything goes back to where this call
     ;; began and the walk runs once more with that child as a upto. The recursion
@@ -868,7 +1016,7 @@
             (cells-drop kidbuf emark-b)
             (st-drop-to struts mark)
             (return (bl-layout frags links results struts kidbuf boxes kids
-                               facts cands model flts brk box avail room
+                               facts cands model flts brk lines box avail room
                                token retreat kind mode dir)))))
     ;; AND ONLY A BOX THAT FINISHED LETS ITS LAST CHILD'S MARGIN ESCAPE.
     ;; css-break-3 §5.2 truncates the margins adjoining a break, and the margin
@@ -885,9 +1033,9 @@
         (let [^I32 left (st-value struts inner)]
           (st-append struts oend left))))
     (let [^I32 span (bl-flush links kidbuf kmark)
-          ^I32 bsize (bl-block-size boxes kids facts model box content
-                                    lastborder lastbottom bottom-edge
-                                    escaping)
+          ^I32 bsize (bl-para-size boxes kids facts model lines box content
+                                   lastborder lastbottom bottom-edge
+                                   escaping paralines)
           ^I32 through (aj-through boxes kids facts box)
           ^I32 frag (fr-push frags box isize bsize mode span attached
                              (fr-no-baseline) (fr-no-baseline)
@@ -935,7 +1083,7 @@
                         ^:mut ^Cells boxes ^:mut ^Cells kids
                         ^:mut ^Cells facts ^:mut ^Cells model
                         ^:mut ^Cells flts ^:mut ^Cells brk
-                        ^:mut ^Cells cands]
+                        ^:mut ^Cells cands ^:mut ^Cells lines]
   (comment "Through the identity gate: a four-box document laid out, with")
   (comment "every fragment field and every escaping margin folded.")
   (comment "")
@@ -975,7 +1123,7 @@
   ;; clearing is checked.
   (cells-drop flts 0)
   (let [^I32 root (bl-layout frags links results struts kidbuf boxes kids facts
-                             cands model flts brk 0 12800 (lu-none)
+                             cands model flts brk lines 0 12800 (lu-none)
                              (fr-complete) -1 (bk-type-page) 0 0)
         ^:mut ^I32 acc 103
         ^:mut ^I32 f 0]

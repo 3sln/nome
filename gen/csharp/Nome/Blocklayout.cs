@@ -204,7 +204,7 @@ public static class Blocklayout {
         return token;
     }
     public static int BlStride() {
-        return 3;
+        return 5;
     }
     public static int BlBefore() {
         return 0;
@@ -215,15 +215,29 @@ public static class Blocklayout {
     public static int BlInside() {
         return 2;
     }
+    public static int BlOrphans() {
+        return 3;
+    }
+    public static int BlWidows() {
+        return 4;
+    }
     public static int BlBreakAt(nome.Port.Cells brk, int box, int field) {
-        // One of a box's three break values, or `bk-auto` for a box the
-        // cascade said nothing about.
+        // One of a box's five break cells, or the initial value for a box the
+        // cascade said nothing about: `bk-auto` for the three values, and
+        // ONE for `orphans` and `widows`, which is what CSS says their
+        // initial value is -- a zero read off the end of the arena would
+        // make every line break legal, which is the opposite of the
+        // default.
+        int missing = Breaks.BkAuto();
+        if (field >= BlOrphans()) {
+            missing = 1;
+        }
         if (box < 0) {
-            return Breaks.BkAuto();
+            return missing;
         }
         int at = (box * BlStride()) + field;
         if (at >= nome.Port.CellsLen(brk)) {
-            return Breaks.BkAuto();
+            return missing;
         }
         return nome.Port.CellsAt(brk, at);
     }
@@ -323,6 +337,104 @@ public static class Blocklayout {
         }
         return at;
     }
+    public static int BlLinesStride() {
+        return 2;
+    }
+    public static int BlLineCount(nome.Port.Cells lines, int box) {
+        // How many line boxes this box holds, or nought for a box that is
+        // not a paragraph.
+        if (box < 0) {
+            return 0;
+        }
+        int at = box * BlLinesStride();
+        if (at >= nome.Port.CellsLen(lines)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(lines, at);
+    }
+    public static int BlLineHeight(nome.Port.Cells lines, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        int at = (box * BlLinesStride()) + 1;
+        if (at >= nome.Port.CellsLen(lines)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(lines, at);
+    }
+    internal static int BlParaSize(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, int box, int content, int lastborder, int lastbottom, int bottomEdge, int escaping, int paralines) {
+        // A fragment's block size, which for a paragraph in a bounded room
+        // is the LINES IT TOOK and for everything else is 10.6.3's rule.
+        // 
+        // THE MODEL'S HEIGHT IS NOT THE ANSWER FOR A PARAGRAPH THAT BROKE,
+        // and that is the whole reason this exists: the caller resolved the
+        // paragraph's height from ALL its lines and wrote it into the box
+        // model, which is right for a paragraph that fits and is exactly
+        // the overflow when it does not.
+        if (paralines < 0) {
+            return BlBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping);
+        }
+        return Lu.LuAdd(Lu.LuAdd(Lu.LuMul(BlLineHeight(lines, box), paralines), Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))), bottomEdge);
+    }
+    public static int BlLinesFit(int room, int height, int from, int total) {
+        // How many of the lines from `from` fit in the room. AT LEAST ONE,
+        // for the reason every other stop here takes its first child: a
+        // fragment that held no line would make no progress and the
+        // document would never end.
+        if (height <= 0) {
+            return total - from;
+        }
+        int left = total - from;
+        int fits = room / height;
+        if (fits < 1) {
+            fits = 1;
+        }
+        if (fits > left) {
+            fits = left;
+        }
+        return fits;
+    }
+    public static int BlLinesLegal(nome.Port.Cells brk, int box, int taken, int from, int total, int kind, int relaxed) {
+        // Whether a paragraph may break after `taken` of the lines it has
+        // left: `bk-class-b`, asked with the two counts it wants -- the
+        // lines before the break and the lines after it.
+        return Breaks.BkClassB(taken, (total - from) - taken, BlBreakAt(brk, box, BlOrphans()), BlBreakAt(brk, box, BlWidows()), BlBreakAt(brk, box, BlInside()), kind, relaxed);
+    }
+    public static int BlLinesTake(nome.Port.Cells brk, nome.Port.Cells lines, int box, int room, int from, int kind) {
+        // How many lines this fragment of the paragraph takes: as many as
+        // fit, or fewer where the orphans and the widows say so -- and as
+        // many as fit again where nothing says so legally, because a page
+        // still has to end.
+        // 
+        // ONE RUNG AND A LAST RESORT, AND THE OTHER TWO RUNGS WOULD SAY
+        // NOTHING -- which a green mutation showed and this argument
+        // explains. The takes are tried LARGEST FIRST, so where a take is
+        // legal at all the largest legal one wins; and relaxing a rule only
+        // ever allows more, so if no take is legal at rule 3 then the
+        // largest -- the one the room allows -- becomes legal the moment
+        // rule 3 goes. That is the same answer the last resort gives, so
+        // climbing past level nought cannot change the number. `bk-class-b`
+        // still takes the level, and `bl-retreat-to` still climbes the whole
+        // ladder, because a list holding BOTH classes can answer
+        // differently at level 1 -- a class B candidate refused for a widow
+        // may sit LATER in the flow than the last legal class A one. That
+        // is the leaf about line boxes as candidates; a single paragraph's
+        // own lines are one class and one box.
+        int total = BlLineCount(lines, box);
+        int height = BlLineHeight(lines, box);
+        int fits = BlLinesFit(room, height, from, BlLineCount(lines, box));
+        if ((from + fits) >= total) {
+            return fits;
+        }
+        int take = fits;
+        while (take >= 1) {
+            if (BlLinesLegal(brk, box, take, from, total, kind, 0) != Breaks.BkNo()) {
+                return take;
+            }
+            take -= 1;
+        }
+        return fits;
+    }
     internal static int BlCapped(int upto, int k, int attached) {
         // Whether the walk ends here because a SECOND PASS was told to end
         // it here. `upto` is a child index the first pass chose by
@@ -390,7 +502,7 @@ public static class Blocklayout {
         }
         return 0;
     }
-    public static int BlLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, int box, int avail, int room, int token, int upto, int kind, int mode, int dir) {
+    public static int BlLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, int box, int avail, int room, int token, int upto, int kind, int mode, int dir) {
         // Lay `box` out against an available inline size, and answer its
         // fragment row. Its escaping margins land in `results` at the
         // same row.
@@ -423,6 +535,7 @@ public static class Blocklayout {
         int emarkB = nome.Port.CellsLen(kidbuf);
         int prev = -1;
         int retreat = -1;
+        int paralines = -1;
         int k = BlResume(token);
         Strut.StAppend(struts, ostart, ownStart);
         Strut.StAppend(struts, oend, ownEnd);
@@ -443,7 +556,7 @@ public static class Blocklayout {
                     int rmark = nome.Port.CellsLen(results);
                     int lmark = nome.Port.CellsLen(links);
                     int bmark = nome.Port.CellsLen(kidbuf);
-                    int kidfrag = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, kid, innerAvail, Lu.LuNone(), Fragment.FrComplete(), -1, kind, mode, dir);
+                    int kidfrag = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, kid, innerAvail, Lu.LuNone(), Fragment.FrComplete(), -1, kind, mode, dir);
                     int kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind));
                     int kend = BrAt(results, kidfrag, BrMarginEnd());
                     int kthrough = BrAt(results, kidfrag, BrThrough());
@@ -518,6 +631,17 @@ public static class Blocklayout {
             }
             k += 1;
         }
+        if (BlLineCount(lines, box) > 0) {
+            if (room != Lu.LuNone()) {
+                int total = BlLineCount(lines, box);
+                int start = BlResume(token);
+                int taken = BlLinesTake(brk, lines, box, room, BlResume(token), kind);
+                if ((start + taken) < total) {
+                    stopped = start + taken;
+                }
+                paralines = taken;
+            }
+        }
         if (retreat >= 0) {
             if (retreat != stopped) {
                 nome.Port.CellsDrop(frags, emarkF);
@@ -525,7 +649,7 @@ public static class Blocklayout {
                 nome.Port.CellsDrop(results, emarkR);
                 nome.Port.CellsDrop(kidbuf, emarkB);
                 Strut.StDropTo(struts, mark);
-                return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, box, avail, room, token, retreat, kind, mode, dir);
+                return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, box, avail, room, token, retreat, kind, mode, dir);
             }
         }
         if (stopped == Fragment.FrComplete()) {
@@ -535,7 +659,7 @@ public static class Blocklayout {
             }
         }
         int span = BlFlush(links, kidbuf, kmark);
-        int bsize = BlBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping);
+        int bsize = BlParaSize(boxes, kids, facts, model, lines, box, content, lastborder, lastbottom, bottomEdge, escaping, paralines);
         int through = Adjoin.AjThrough(boxes, kids, facts, box);
         int frag = Fragment.FrPush(frags, box, isize, bsize, mode, span, attached, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), stopped);
         int above = Strut.StValue(struts, ostart);
@@ -557,7 +681,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(boxes, -1);
         return 0;
     }
-    public static int Probe(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells cands) {
+    public static int Probe(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells cands, nome.Port.Cells lines) {
         // Through the identity gate: a four-box document laid out, with
         // every fragment field and every escaping margin folded.
         // 
@@ -590,7 +714,7 @@ public static class Blocklayout {
         BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, Sizing.SzAuto());
         BmPush(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400);
         nome.Port.CellsDrop(flts, 0);
-        int root = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, 0, 12800, Lu.LuNone(), Fragment.FrComplete(), -1, Breaks.BkTypePage(), 0, 0);
+        int root = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, 0, 12800, Lu.LuNone(), Fragment.FrComplete(), -1, Breaks.BkTypePage(), 0, 0);
         int acc = 103;
         int f = 0;
         while (f < Fragment.FrCount(frags)) {

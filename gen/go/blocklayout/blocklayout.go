@@ -244,7 +244,7 @@ func BlResume(token int32) int32 {
 }
 
 func BlStride() int32 {
-	return 3
+	return 5
 }
 
 func BlBefore() int32 {
@@ -259,15 +259,31 @@ func BlInside() int32 {
 	return 2
 }
 
+func BlOrphans() int32 {
+	return 3
+}
+
+func BlWidows() int32 {
+	return 4
+}
+
 func BlBreakAt(brk *port.Cells, box int32, field int32) int32 {
-	// One of a box's three break values, or `bk-auto` for a box the
-	// cascade said nothing about.
+	// One of a box's five break cells, or the initial value for a box the
+	// cascade said nothing about: `bk-auto` for the three values, and
+	// ONE for `orphans` and `widows`, which is what CSS says their
+	// initial value is -- a zero read off the end of the arena would
+	// make every line break legal, which is the opposite of the
+	// default.
+	var missing int32 = breaks.BkAuto()
+	if field >= BlOrphans() {
+		missing = 1
+	}
 	if box < 0 {
-		return breaks.BkAuto()
+		return missing
 	}
 	var at int32 = (box * BlStride()) + field
 	if at >= port.CellsLen(brk) {
-		return breaks.BkAuto()
+		return missing
 	}
 	return port.CellsAt(brk, at)
 }
@@ -374,6 +390,111 @@ func blRetreatTo(boxes *port.Cells, kids *port.Cells, brk *port.Cells, box int32
 	return at
 }
 
+func BlLinesStride() int32 {
+	return 2
+}
+
+func BlLineCount(lines *port.Cells, box int32) int32 {
+	// How many line boxes this box holds, or nought for a box that is
+	// not a paragraph.
+	if box < 0 {
+		return 0
+	}
+	var at int32 = box * BlLinesStride()
+	if at >= port.CellsLen(lines) {
+		return 0
+	}
+	return port.CellsAt(lines, at)
+}
+
+func BlLineHeight(lines *port.Cells, box int32) int32 {
+	if box < 0 {
+		return 0
+	}
+	var at int32 = (box * BlLinesStride()) + 1
+	if at >= port.CellsLen(lines) {
+		return 0
+	}
+	return port.CellsAt(lines, at)
+}
+
+func blParaSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, box int32, content int32, lastborder int32, lastbottom int32, bottomEdge int32, escaping int32, paralines int32) int32 {
+	// A fragment's block size, which for a paragraph in a bounded room
+	// is the LINES IT TOOK and for everything else is 10.6.3's rule.
+	//
+	// THE MODEL'S HEIGHT IS NOT THE ANSWER FOR A PARAGRAPH THAT BROKE,
+	// and that is the whole reason this exists: the caller resolved the
+	// paragraph's height from ALL its lines and wrote it into the box
+	// model, which is right for a paragraph that fits and is exactly
+	// the overflow when it does not.
+	if paralines < 0 {
+		return blBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping)
+	}
+	return lu.LuAdd(lu.LuAdd(lu.LuMul(BlLineHeight(lines, box), paralines), lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))), bottomEdge)
+}
+
+func BlLinesFit(room int32, height int32, from int32, total int32) int32 {
+	// How many of the lines from `from` fit in the room. AT LEAST ONE,
+	// for the reason every other stop here takes its first child: a
+	// fragment that held no line would make no progress and the
+	// document would never end.
+	if height <= 0 {
+		return total - from
+	}
+	var left int32 = total - from
+	var fits int32 = room / height
+	if fits < 1 {
+		fits = 1
+	}
+	if fits > left {
+		fits = left
+	}
+	return fits
+}
+
+func BlLinesLegal(brk *port.Cells, box int32, taken int32, from int32, total int32, kind int32, relaxed int32) int32 {
+	// Whether a paragraph may break after `taken` of the lines it has
+	// left: `bk-class-b`, asked with the two counts it wants -- the
+	// lines before the break and the lines after it.
+	return breaks.BkClassB(taken, (total-from)-taken, BlBreakAt(brk, box, BlOrphans()), BlBreakAt(brk, box, BlWidows()), BlBreakAt(brk, box, BlInside()), kind, relaxed)
+}
+
+func BlLinesTake(brk *port.Cells, lines *port.Cells, box int32, room int32, from int32, kind int32) int32 {
+	// How many lines this fragment of the paragraph takes: as many as
+	// fit, or fewer where the orphans and the widows say so -- and as
+	// many as fit again where nothing says so legally, because a page
+	// still has to end.
+	//
+	// ONE RUNG AND A LAST RESORT, AND THE OTHER TWO RUNGS WOULD SAY
+	// NOTHING -- which a green mutation showed and this argument
+	// explains. The takes are tried LARGEST FIRST, so where a take is
+	// legal at all the largest legal one wins; and relaxing a rule only
+	// ever allows more, so if no take is legal at rule 3 then the
+	// largest -- the one the room allows -- becomes legal the moment
+	// rule 3 goes. That is the same answer the last resort gives, so
+	// climbing past level nought cannot change the number. `bk-class-b`
+	// still takes the level, and `bl-retreat-to` still climbes the whole
+	// ladder, because a list holding BOTH classes can answer
+	// differently at level 1 -- a class B candidate refused for a widow
+	// may sit LATER in the flow than the last legal class A one. That
+	// is the leaf about line boxes as candidates; a single paragraph's
+	// own lines are one class and one box.
+	var total int32 = BlLineCount(lines, box)
+	var height int32 = BlLineHeight(lines, box)
+	var fits int32 = BlLinesFit(room, height, from, BlLineCount(lines, box))
+	if (from + fits) >= total {
+		return fits
+	}
+	var take int32 = fits
+	for take >= 1 {
+		if BlLinesLegal(brk, box, take, from, total, kind, 0) != breaks.BkNo() {
+			return take
+		}
+		take -= 1
+	}
+	return fits
+}
+
 func blCapped(upto int32, k int32, attached int32) int32 {
 	// Whether the walk ends here because a SECOND PASS was told to end
 	// it here. `upto` is a child index the first pass chose by
@@ -444,7 +565,7 @@ func blOver(struts *port.Cells, inner int32, room int32, content int32, escaping
 	return 0
 }
 
-func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, box int32, avail int32, room int32, token int32, upto int32, kind int32, mode int32, dir int32) int32 {
+func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, box int32, avail int32, room int32, token int32, upto int32, kind int32, mode int32, dir int32) int32 {
 	// Lay `box` out against an available inline size, and answer its
 	// fragment row. Its escaping margins land in `results` at the
 	// same row.
@@ -477,6 +598,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var emarkB int32 = port.CellsLen(kidbuf)
 	var prev int32 = -1
 	var retreat int32 = -1
+	var paralines int32 = -1
 	var k int32 = BlResume(token)
 	strut.StAppend(struts, ostart, ownStart)
 	strut.StAppend(struts, oend, ownEnd)
@@ -497,7 +619,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				var rmark int32 = port.CellsLen(results)
 				var lmark int32 = port.CellsLen(links)
 				var bmark int32 = port.CellsLen(kidbuf)
-				var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, kid, innerAvail, lu.LuNone(), fragment.FrComplete(), -1, kind, mode, dir)
+				var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, kid, innerAvail, lu.LuNone(), fragment.FrComplete(), -1, kind, mode, dir)
 				var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
 				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
@@ -572,6 +694,17 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		}
 		k += 1
 	}
+	if BlLineCount(lines, box) > 0 {
+		if room != lu.LuNone() {
+			var total int32 = BlLineCount(lines, box)
+			var start int32 = BlResume(token)
+			var taken int32 = BlLinesTake(brk, lines, box, room, BlResume(token), kind)
+			if (start + taken) < total {
+				stopped = start + taken
+			}
+			paralines = taken
+		}
+	}
 	if retreat >= 0 {
 		if retreat != stopped {
 			port.CellsDrop(frags, emarkF)
@@ -579,7 +712,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			port.CellsDrop(results, emarkR)
 			port.CellsDrop(kidbuf, emarkB)
 			strut.StDropTo(struts, mark)
-			return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, box, avail, room, token, retreat, kind, mode, dir)
+			return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, box, avail, room, token, retreat, kind, mode, dir)
 		}
 	}
 	if stopped == fragment.FrComplete() {
@@ -589,7 +722,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark)
-	var bsize int32 = blBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping)
+	var bsize int32 = blParaSize(boxes, kids, facts, model, lines, box, content, lastborder, lastbottom, bottomEdge, escaping, paralines)
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box)
 	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), stopped)
 	var above int32 = strut.StValue(struts, ostart)
@@ -613,7 +746,7 @@ func probeBox(boxes *port.Cells, first int32, count int32) int32 {
 	return 0
 }
 
-func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, cands *port.Cells) int32 {
+func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, cands *port.Cells, lines *port.Cells) int32 {
 	// Through the identity gate: a four-box document laid out, with
 	// every fragment field and every escaping margin folded.
 	//
@@ -646,7 +779,7 @@ func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *po
 	BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sizing.SzAuto())
 	BmPush(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400)
 	port.CellsDrop(flts, 0)
-	var root int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, 0, 12800, lu.LuNone(), fragment.FrComplete(), -1, breaks.BkTypePage(), 0, 0)
+	var root int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, 0, 12800, lu.LuNone(), fragment.FrComplete(), -1, breaks.BkTypePage(), 0, 0)
 	var acc int32 = 103
 	var f int32 = 0
 	for f < fragment.FrCount(frags) {

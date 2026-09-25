@@ -295,8 +295,9 @@
         ^Cells rows (new-cells) ^Cells fill (new-cells)
         ^Cells pages (new-cells) ^Cells state (new-cells)
         ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
-        ^Cells run (new-cells) ^Cells owner (new-cells)
-        ^Cells buf (new-cells) ^Cells out (new-cells)]
+        ^Cells lines (new-cells) ^Cells run (new-cells)
+        ^Cells owner (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
     (push-letters text 40)
     (let [^I32 doc (new-node nodes (nk-document) 0 0)
           ^I32 root (new-node nodes (nk-element) 0 0)]
@@ -344,7 +345,7 @@
         (comment "A PAGE OF FIVE LINE BOXES takes one paragraph and not two.")
         (let [^I32 n (rd-run frags links results struts blocks rows fill
                              pages state kidbuf cands boxes kids facts model
-                             flts brk rootbox 60 5120 5120 (wm-horizontal-tb)
+                             flts brk lines rootbox 60 5120 5120 (wm-horizontal-tb)
                              (wm-ltr))]
           (assert-eq n 5 "five boxes in the state")
           (assert-eq (rd-pages-used fill) 2
