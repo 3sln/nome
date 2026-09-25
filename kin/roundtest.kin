@@ -24,6 +24,7 @@
             [nome.dom :refer [new-node append-child nk-document nk-element
                               nk-text]]
             [nome.adjoin :refer [af-push]]
+            [nome.sizing :refer [sz-auto]]
             [nome.blocklayout :refer [bm-push]]
             [nome.boxtree :refer [bx-count]]
             [nome.display :refer [ot-block it-flow]]
@@ -85,7 +86,7 @@
     (if (== height 0)
       (set height-zero 1))
     (af-push facts 1 1 0 0 0 0 height-zero 1 0 0 root 0)
-    (bm-push model 0 0 0 0 0 0 0 0 height)
+    (bm-push model 0 0 0 0 0 0 0 0 height (sz-auto))
     (return 0)))
 
 ;; A document of `n` blocks, each `height` tall. Answers THE ROOT ELEMENT and

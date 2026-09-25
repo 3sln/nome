@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 9
+	return 10
 }
 
 func BmMarginBlockStart() int32 {
@@ -57,6 +57,10 @@ func BmBlockSize() int32 {
 	return 8
 }
 
+func BmInlineSize() int32 {
+	return 9
+}
+
 func BmCount(model *port.Cells) int32 {
 	return port.CellsLen(model) / BmStride()
 }
@@ -76,7 +80,24 @@ func BmAt(model *port.Cells, box int32, field int32) int32 {
 	return port.CellsAt(model, (box*BmStride())+field)
 }
 
-func BmPush(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32) int32 {
+func BmInlineOf(model *port.Cells, box int32) int32 {
+	// The computed inline size, or `auto` for a box the arena does not
+	// hold -- which is NOT what `bm-at` answers off its end, and the
+	// difference is the reason this exists. `bm-at`'s zero is the honest
+	// default for a margin, an edge and even a block size, where nought
+	// adds nothing; a WIDTH of nought is a box with no content at all,
+	// and `auto` -- a box that fills its container -- is the safe half
+	// here. The same hazard as `bl-break-at`'s orphans reading one.
+	if box < 0 {
+		return sizing.SzAuto()
+	}
+	if box >= BmCount(model) {
+		return sizing.SzAuto()
+	}
+	return port.CellsAt(model, (box*BmStride())+BmInlineSize())
+}
+
+func BmPush(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32) int32 {
 	var row int32 = BmCount(model)
 	port.CellsPush(model, mbs)
 	port.CellsPush(model, mbe)
@@ -87,6 +108,7 @@ func BmPush(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs i
 	port.CellsPush(model, eis)
 	port.CellsPush(model, eie)
 	port.CellsPush(model, bsize)
+	port.CellsPush(model, isize)
 	return row
 }
 
@@ -140,13 +162,20 @@ func BlInlineSize(model *port.Cells, box int32, avail int32, dir int32) int32 {
 	// edges back. The first version returned 10.3.3's answer unchanged
 	// and so had a fragment whose two axes meant different things,
 	// which the first fixture with inline padding caught.
-	return lu.LuAdd(lu.LuAdd(sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), sizing.SzAuto(), dir, sizing.SzSize()), lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
+	//
+	// AND THE WIDTH IS THE BOX MODEL'S SINCE D694, where it was
+	// `sz-auto` unconditionally before -- so a box with `width: 50px`
+	// filled its container and only the margins could be seen to work.
+	return lu.LuAdd(lu.LuAdd(sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), dir, sizing.SzSize()), lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
 }
 
 func BlInlineOffset(model *port.Cells, box int32, avail int32, dir int32) int32 {
 	// Where the box's border box starts on the inline axis: the used
-	// margin-start, which 10.3.3 may have solved for or centred.
-	return sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), sizing.SzAuto(), dir, sizing.SzMarginStart())
+	// margin-start, which 10.3.3 may have solved for or centred -- and
+	// centring is a thing that can only happen once the WIDTH is
+	// definite, which is why this and the size above had to learn about
+	// the box model's inline size together.
+	return sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), dir, sizing.SzMarginStart())
 }
 
 func BlMargin(v int32) int32 {
@@ -936,10 +965,10 @@ func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *po
 	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0)
 	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
 	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0)
-	BmPush(model, 0, 0, 0, 0, 64, 0, 0, 0, sizing.SzAuto())
-	BmPush(model, 640, 1280, 0, 0, 0, 0, 0, 0, 6400)
-	BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sizing.SzAuto())
-	BmPush(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400)
+	BmPush(model, 0, 0, 0, 0, 64, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	BmPush(model, 640, 1280, 0, 0, 0, 0, 0, 0, 6400, sizing.SzAuto())
+	BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	BmPush(model, 320, 640, sizing.SzAuto(), sizing.SzAuto(), 0, 0, 0, 0, 6400, 3200)
 	port.CellsDrop(flts, 0)
 	var root int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, 0, 12800, lu.LuNone(), -1, breaks.BkTypePage(), 0, 0)
 	var acc int32 = 103

@@ -42,7 +42,7 @@ public static class Roundtest {
             heightZero = 1;
         }
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, heightZero, 1, 0, 0, root, 0);
-        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, height);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, height, Sizing.SzAuto());
         return 0;
     }
     internal static int BuildDoc(nome.Port.Cells nodes, nome.Port.Cells disp, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, int n, int height) {

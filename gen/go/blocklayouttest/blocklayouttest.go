@@ -46,7 +46,20 @@ func pushBox(boxes *port.Cells, facts *port.Cells, model *port.Cells, first int3
 	port.CellsPush(boxes, count)
 	port.CellsPush(boxes, -1)
 	adjoin.AfPush(facts, flow, 1, bfc, topEdge, bottomEdge, heightAuto, heightZero, 1, 0, 0, root, clear)
-	blocklayout.BmPush(model, ms, me, 0, 0, ebs, ebe, eis, eie, blockSize)
+	blocklayout.BmPush(model, ms, me, 0, 0, ebs, ebe, eis, eie, blockSize, sizing.SzAuto())
+	return 0
+}
+
+func pushBoxInline(boxes *port.Cells, facts *port.Cells, model *port.Cells, first int32, count int32, isize int32, mis int32, mie int32, eis int32, eie int32, root int32) int32 {
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, first)
+	port.CellsPush(boxes, count)
+	port.CellsPush(boxes, -1)
+	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0)
+	blocklayout.BmPush(model, 0, 0, mis, mie, 0, 0, eis, eie, lu.LuNone(), isize)
 	return 0
 }
 
@@ -439,7 +452,7 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride(), 9, "the box model stride is nine")
+	port.AssertEq(t, blocklayout.BmStride(), 10, "the box model stride is ten")
 	port.AssertEq(t, blocklayout.BrStride(), 3, "a result row is three")
 	port.AssertEq(t, blocklayout.BlMargin(sizing.SzAuto()), 0, "an auto block margin is zero")
 	port.AssertEq(t, blocklayout.BlMargin(1280), 1280, "and a real one is itself")
@@ -1330,4 +1343,68 @@ func TestAParagraphsLinesHaveTheRoomLessItsBorder(t *testing.T) {
 	var second int32 = layDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 3328)
 	port.AssertEq(t, bsize(frags, second), 2688, "and the last two lines with the bottom border")
 	port.AssertEq(t, fragment.FrIsComplete(frags, second), 1, "which finishes it")
+}
+
+func TestABoxWithAWidthIsThatWide(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	pushBoxInline(boxes, facts, model, 0, 1, sizing.SzAuto(), 0, 0, 0, 0, 1)
+	pushBoxInline(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0)
+	pushKid(kids, 1)
+	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
+	port.AssertEq(t, isize(frags, r), 12800, "an auto width still fills")
+	var kid int32 = fragment.FrChild(frags, links, r, 0)
+	port.AssertEq(t, isize(frags, kid), 3200, "and a width of 50 is 50 and not the container")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 0), 0, "at the inline start, because both margins are nought")
+}
+
+func TestTwoAutoMarginsCentreADefiniteWidth(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	pushBoxInline(boxes, facts, model, 0, 1, sizing.SzAuto(), 0, 0, 0, 0, 1)
+	pushBoxInline(boxes, facts, model, 0, 0, 3200, sizing.SzAuto(), sizing.SzAuto(), 0, 0, 0)
+	pushKid(kids, 1)
+	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
+	var kid int32 = fragment.FrChild(frags, links, r, 0)
+	port.AssertEq(t, isize(frags, kid), 3200, "the width is still 50")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 0), 4800, "and 150 of free space split two ways is 75 either side")
+}
+
+func TestADefiniteWidthIsContentAndTheFragmentIsBorderBox(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	pushBoxInline(boxes, facts, model, 0, 1, sizing.SzAuto(), 0, 0, 0, 0, 1)
+	pushBoxInline(boxes, facts, model, 0, 0, 3200, 0, 0, 640, 640, 0)
+	pushKid(kids, 1)
+	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
+	var kid int32 = fragment.FrChild(frags, links, r, 0)
+	port.AssertEq(t, isize(frags, kid), 4480, "50 of content and 10 of border each side is 70")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 0), 0, "and the border box starts at the inline start")
+}
+
+func TestABoxPastTheEndHasAnAutoWidth(t *testing.T) {
+	var model *port.Cells = port.NewCells()
+	port.AssertEq(t, blocklayout.BmInlineOf(model, 0), sizing.SzAuto(), "an empty arena is a box that fills its container")
+	port.AssertEq(t, blocklayout.BmInlineOf(model, -1), sizing.SzAuto(), "and so is not-a-box")
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, lu.LuNone(), 3200)
+	port.AssertEq(t, blocklayout.BmInlineOf(model, 0), 3200, "a cell is a cell")
+	port.AssertEq(t, blocklayout.BmInlineOf(model, 1), sizing.SzAuto(), "and the box past the end is auto again")
 }

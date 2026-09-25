@@ -29,12 +29,14 @@
                                       br-margin-start br-margin-end
                                       br-through bl-inside bl-before
                                       bl-orphans bl-widows bl-break-at
-                                      bl-token-at bl-resume bl-resumed]]
+                                      bl-token-at bl-resume bl-resumed
+                                      bm-inline-of]]
             [nome.boxtree :refer [bf-count]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
                                  bk-slice bk-clone bk-type-page]]
             [nome.floats :refer [fl-add fl-side-start fl-side-end]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-child-block
+                                   fr-child-inline
                                    fr-stride ff-block-size ff-inline-size
                                    ff-count ff-break fr-complete
                                    fr-is-complete fr-resume-at]]
@@ -72,8 +74,23 @@
     (cells-push boxes -1)
     (af-push facts flow 1 bfc top-edge bottom-edge height-auto height-zero
              1 0 0 root clear)
-    (bm-push model ms me 0 0 ebs ebe eis eie block-size)
+    (bm-push model ms me 0 0 ebs ebe eis eie block-size (sz-auto))
     (return 0)))
+
+;; ONE BOX WITH AN INLINE SIZE AND INLINE MARGINS, which `push-box` does not
+;; take: it passes nought for both margins and `auto` for the width, which is
+;; what every law before D694 wanted and is still what most of them want. The
+;; boxes that are about 10.3.3 say so by using this instead.
+(defn ^I32 push-box-inline [^:mut ^Cells boxes ^:mut ^Cells facts
+                            ^:mut ^Cells model ^I32 first ^I32 count
+                            ^I32 isize ^I32 mis ^I32 mie ^I32 eis ^I32 eie
+                            ^I32 root]
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes first) (cells-push boxes count)
+  (cells-push boxes -1)
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 root 0)
+  (bm-push model 0 0 mis mie 0 0 eis eie (lu-none) isize)
+  (return 0))
 
 (defn ^I32 lay [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
                 ^Cells boxes ^Cells kids ^Cells facts ^Cells model
@@ -456,7 +473,7 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 9 "the box model stride is nine")
+  (assert-eq (bm-stride) 10 "the box model stride is ten")
   (assert-eq (br-stride) 3 "a result row is three")
   (assert-eq (bl-margin (sz-auto)) 0 "an auto block margin is zero")
   (assert-eq (bl-margin 1280) 1280 "and a real one is itself")
@@ -1516,3 +1533,78 @@
       (assert-eq (bsize frags second) 2688
                  "and the last two lines with the bottom border")
       (assert-eq (fr-is-complete frags second) 1 "which finishes it"))))
+
+;; ------------------------------------------- the box model's inline size (D694)
+;;
+;; CSS 2.1 §10.3.3's `width` reached `bl-inline-size` as `sz-auto` and nothing
+;; else until D694, because the box model row had no cell for it: nine fields,
+;; four margins, four edges and a block size. So every box filled its container
+;; whatever the cascade said, the auto-margin arithmetic could never be seen to
+;; centre anything, and two items elsewhere were parked on `the box model does
+;; not carry a definite inline size`.
+
+(deftest test-a-box-with-a-width-is-that-wide
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    ;; a root of 200px holding one child of 50
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1)
+    (push-box-inline boxes facts model 0 0 3200 0 0 0 0 0)
+    (push-kid kids 1)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (isize frags r) 12800 "an auto width still fills")
+      (let [^I32 kid (fr-child frags links r 0)]
+        (assert-eq (isize frags kid) 3200
+                   "and a width of 50 is 50 and not the container")
+        (assert-eq (fr-child-inline frags links r 0) 0
+                   "at the inline start, because both margins are nought")))))
+
+;; AND TWO AUTO MARGINS CENTRE IT, which is the half of 10.3.3 that could not
+;; be reached at all before: solving for two auto margins needs the width to be
+;; definite, and the width was always auto.
+(deftest test-two-auto-margins-centre-a-definite-width
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1)
+    (push-box-inline boxes facts model 0 0 3200 (sz-auto) (sz-auto) 0 0 0)
+    (push-kid kids 1)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (let [^I32 kid (fr-child frags links r 0)]
+        (assert-eq (isize frags kid) 3200 "the width is still 50")
+        (assert-eq (fr-child-inline frags links r 0) 4800
+                   "and 150 of free space split two ways is 75 either side")))))
+
+;; AND THE WIDTH IS THE CONTENT BOX WHERE THE FRAGMENT IS THE BORDER BOX, which
+;; is the asymmetry `bl-inline-size` exists to fix and which a definite width
+;; makes visible for the first time: 50 of content behind 10 of border each side
+;; is a 70px fragment.
+(deftest test-a-definite-width-is-content-and-the-fragment-is-border-box
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1)
+    (push-box-inline boxes facts model 0 0 3200 0 0 640 640 0)
+    (push-kid kids 1)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (let [^I32 kid (fr-child frags links r 0)]
+        (assert-eq (isize frags kid) 4480
+                   "50 of content and 10 of border each side is 70")
+        (assert-eq (fr-child-inline frags links r 0) 0
+                   "and the border box starts at the inline start")))))
+
+;; AND A BOX THE ARENA DOES NOT HOLD IS `auto` AND NOT NOUGHT, which is the one
+;; place `bm-at`'s honest zero would have been dishonest: a missing margin is
+;; nought and a missing width of nought is a box with no content.
+(deftest test-a-box-past-the-end-has-an-auto-width
+  (let [^Cells model (new-cells)]
+    (assert-eq (bm-inline-of model 0) (sz-auto)
+               "an empty arena is a box that fills its container")
+    (assert-eq (bm-inline-of model -1) (sz-auto) "and so is not-a-box")
+    (bm-push model 0 0 0 0 0 0 0 0 (lu-none) 3200)
+    (assert-eq (bm-inline-of model 0) 3200 "a cell is a cell")
+    (assert-eq (bm-inline-of model 1) (sz-auto)
+               "and the box past the end is auto again")))

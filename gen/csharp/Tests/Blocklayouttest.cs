@@ -34,7 +34,19 @@ public static class Blocklayouttest {
         nome.Port.CellsPush(boxes, count);
         nome.Port.CellsPush(boxes, -1);
         Adjoin.AfPush(facts, flow, 1, bfc, topEdge, bottomEdge, heightAuto, heightZero, 1, 0, 0, root, clear);
-        Blocklayout.BmPush(model, ms, me, 0, 0, ebs, ebe, eis, eie, blockSize);
+        Blocklayout.BmPush(model, ms, me, 0, 0, ebs, ebe, eis, eie, blockSize, Sizing.SzAuto());
+        return 0;
+    }
+    internal static int PushBoxInline(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int first, int count, int isize, int mis, int mie, int eis, int eie, int root) {
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, first);
+        nome.Port.CellsPush(boxes, count);
+        nome.Port.CellsPush(boxes, -1);
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0);
+        Blocklayout.BmPush(model, 0, 0, mis, mie, 0, 0, eis, eie, Lu.LuNone(), isize);
         return 0;
     }
     internal static int Lay(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int avail) {
@@ -421,7 +433,7 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        nome.Port.AssertEq(Blocklayout.BmStride(), 9, "the box model stride is nine");
+        nome.Port.AssertEq(Blocklayout.BmStride(), 10, "the box model stride is ten");
         nome.Port.AssertEq(Blocklayout.BrStride(), 3, "a result row is three");
         nome.Port.AssertEq(Blocklayout.BlMargin(Sizing.SzAuto()), 0, "an auto block margin is zero");
         nome.Port.AssertEq(Blocklayout.BlMargin(1280), 1280, "and a real one is itself");
@@ -1297,5 +1309,69 @@ public static class Blocklayouttest {
         int second = LayDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 3328);
         nome.Port.AssertEq(Bsize(frags, second), 2688, "and the last two lines with the bottom border");
         nome.Port.AssertEq(Fragment.FrIsComplete(frags, second), 1, "which finishes it");
+    }
+    [Xunit.Fact]
+    public static void TestABoxWithAWidthIsThatWide() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1);
+        PushBoxInline(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0);
+        PushKid(kids, 1);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        nome.Port.AssertEq(Isize(frags, r), 12800, "an auto width still fills");
+        int kid = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Isize(frags, kid), 3200, "and a width of 50 is 50 and not the container");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 0, "at the inline start, because both margins are nought");
+    }
+    [Xunit.Fact]
+    public static void TestTwoAutoMarginsCentreADefiniteWidth() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1);
+        PushBoxInline(boxes, facts, model, 0, 0, 3200, Sizing.SzAuto(), Sizing.SzAuto(), 0, 0, 0);
+        PushKid(kids, 1);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        int kid = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Isize(frags, kid), 3200, "the width is still 50");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 4800, "and 150 of free space split two ways is 75 either side");
+    }
+    [Xunit.Fact]
+    public static void TestADefiniteWidthIsContentAndTheFragmentIsBorderBox() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1);
+        PushBoxInline(boxes, facts, model, 0, 0, 3200, 0, 0, 640, 640, 0);
+        PushKid(kids, 1);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        int kid = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Isize(frags, kid), 4480, "50 of content and 10 of border each side is 70");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 0, "and the border box starts at the inline start");
+    }
+    [Xunit.Fact]
+    public static void TestABoxPastTheEndHasAnAutoWidth() {
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.AssertEq(Blocklayout.BmInlineOf(model, 0), Sizing.SzAuto(), "an empty arena is a box that fills its container");
+        nome.Port.AssertEq(Blocklayout.BmInlineOf(model, -1), Sizing.SzAuto(), "and so is not-a-box");
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Lu.LuNone(), 3200);
+        nome.Port.AssertEq(Blocklayout.BmInlineOf(model, 0), 3200, "a cell is a cell");
+        nome.Port.AssertEq(Blocklayout.BmInlineOf(model, 1), Sizing.SzAuto(), "and the box past the end is auto again");
     }
 }

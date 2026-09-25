@@ -28,7 +28,8 @@ void PageDoc(nome.Port.Cells boxes, nome.Port.Cells kids,
         nome.Port.CellsPush(boxes, count);
         nome.Port.CellsPush(boxes, -1);
         nome.Adjoin.AfPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0);
-        nome.Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size);
+        nome.Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size,
+            nome.Lu.LuNone());
     }
     nome.Port.CellsPush(kids, 1);
     nome.Port.CellsPush(kids, 2);

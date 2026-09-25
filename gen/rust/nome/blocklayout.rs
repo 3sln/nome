@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 9;
+    return 10;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -42,6 +42,9 @@ pub fn bm_edges_inline_end() -> i32 {
 pub fn bm_block_size() -> i32 {
     return 8;
 }
+pub fn bm_inline_size() -> i32 {
+    return 9;
+}
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
 }
@@ -59,7 +62,23 @@ pub fn bm_at(model: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     }
     return crate::port::cells_at(model, (r#box * bm_stride()) + field);
 }
-pub fn bm_push(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32) -> i32 {
+pub fn bm_inline_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The computed inline size, or `auto` for a box the arena does not
+    // hold -- which is NOT what `bm-at` answers off its end, and the
+    // difference is the reason this exists. `bm-at`'s zero is the honest
+    // default for a margin, an edge and even a block size, where nought
+    // adds nothing; a WIDTH of nought is a box with no content at all,
+    // and `auto` -- a box that fills its container -- is the safe half
+    // here. The same hazard as `bl-break-at`'s orphans reading one.
+    if r#box < 0 {
+        return sz_auto();
+    }
+    if r#box >= bm_count(model) {
+        return sz_auto();
+    }
+    return crate::port::cells_at(model, (r#box * bm_stride()) + bm_inline_size());
+}
+pub fn bm_push(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32) -> i32 {
     let row: i32 = bm_count(model);
     crate::port::cells_push(model, mbs);
     crate::port::cells_push(model, mbe);
@@ -70,6 +89,7 @@ pub fn bm_push(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32,
     crate::port::cells_push(model, eis);
     crate::port::cells_push(model, eie);
     crate::port::cells_push(model, bsize);
+    crate::port::cells_push(model, isize);
     return row;
 }
 pub fn br_stride() -> i32 {
@@ -115,12 +135,19 @@ pub fn bl_inline_size(model: &mut crate::port::Cells, r#box: i32, avail: i32, di
     // edges back. The first version returned 10.3.3's answer unchanged
     // and so had a fragment whose two axes meant different things,
     // which the first fixture with inline padding caught.
-    return lu_add(lu_add(sz_inline(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), sz_auto(), dir, sz_size()), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
+    // 
+    // AND THE WIDTH IS THE BOX MODEL'S SINCE D694, where it was
+    // `sz-auto` unconditionally before -- so a box with `width: 50px`
+    // filled its container and only the margins could be seen to work.
+    return lu_add(lu_add(sz_inline(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), dir, sz_size()), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
 }
 pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32) -> i32 {
     // Where the box's border box starts on the inline axis: the used
-    // margin-start, which 10.3.3 may have solved for or centred.
-    return sz_inline(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), sz_auto(), dir, sz_margin_start());
+    // margin-start, which 10.3.3 may have solved for or centred -- and
+    // centring is a thing that can only happen once the WIDTH is
+    // definite, which is why this and the size above had to learn about
+    // the box model's inline size together.
+    return sz_inline(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), dir, sz_margin_start());
 }
 pub fn bl_margin(v: i32) -> i32 {
     // A block-axis margin's used value. 10.6.3's first sentence: an
@@ -868,10 +895,10 @@ pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Ce
     af_push(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
     af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
     af_push(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
-    bm_push(model, 0, 0, 0, 0, 64, 0, 0, 0, sz_auto());
-    bm_push(model, 640, 1280, 0, 0, 0, 0, 0, 0, 6400);
-    bm_push(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sz_auto());
-    bm_push(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400);
+    bm_push(model, 0, 0, 0, 0, 64, 0, 0, 0, sz_auto(), sz_auto());
+    bm_push(model, 640, 1280, 0, 0, 0, 0, 0, 0, 6400, sz_auto());
+    bm_push(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    bm_push(model, 320, 640, sz_auto(), sz_auto(), 0, 0, 0, 0, 6400, 3200);
     crate::port::cells_drop(flts, 0);
     let root: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, 0, 12800, lu_none(), -1, bk_type_page(), 0, 0);
     let mut acc: i32 = 103;

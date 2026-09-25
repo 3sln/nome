@@ -65,7 +65,7 @@ func pageDoc() (*port.Cells, *port.Cells, *port.Cells, *port.Cells) {
 		port.CellsPush(boxes, count)
 		port.CellsPush(boxes, -1)
 		adjoin.AfPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0)
-		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size)
+		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size, lu.LuNone())
 	}
 	port.CellsPush(kids, 1)
 	port.CellsPush(kids, 2)

@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 9;
+        return 10;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -35,6 +35,9 @@ public static class Blocklayout {
     public static int BmBlockSize() {
         return 8;
     }
+    public static int BmInlineSize() {
+        return 9;
+    }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
     }
@@ -52,7 +55,23 @@ public static class Blocklayout {
         }
         return nome.Port.CellsAt(model, (box * BmStride()) + field);
     }
-    public static int BmPush(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize) {
+    public static int BmInlineOf(nome.Port.Cells model, int box) {
+        // The computed inline size, or `auto` for a box the arena does not
+        // hold -- which is NOT what `bm-at` answers off its end, and the
+        // difference is the reason this exists. `bm-at`'s zero is the honest
+        // default for a margin, an edge and even a block size, where nought
+        // adds nothing; a WIDTH of nought is a box with no content at all,
+        // and `auto` -- a box that fills its container -- is the safe half
+        // here. The same hazard as `bl-break-at`'s orphans reading one.
+        if (box < 0) {
+            return Sizing.SzAuto();
+        }
+        if (box >= BmCount(model)) {
+            return Sizing.SzAuto();
+        }
+        return nome.Port.CellsAt(model, (box * BmStride()) + BmInlineSize());
+    }
+    public static int BmPush(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize) {
         int row = BmCount(model);
         nome.Port.CellsPush(model, mbs);
         nome.Port.CellsPush(model, mbe);
@@ -63,6 +82,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, eis);
         nome.Port.CellsPush(model, eie);
         nome.Port.CellsPush(model, bsize);
+        nome.Port.CellsPush(model, isize);
         return row;
     }
     public static int BrStride() {
@@ -108,12 +128,19 @@ public static class Blocklayout {
         // edges back. The first version returned 10.3.3's answer unchanged
         // and so had a fragment whose two axes meant different things,
         // which the first fixture with inline padding caught.
-        return Lu.LuAdd(Lu.LuAdd(Sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), Sizing.SzAuto(), dir, Sizing.SzSize()), Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
+        // 
+        // AND THE WIDTH IS THE BOX MODEL'S SINCE D694, where it was
+        // `sz-auto` unconditionally before -- so a box with `width: 50px`
+        // filled its container and only the margins could be seen to work.
+        return Lu.LuAdd(Lu.LuAdd(Sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), dir, Sizing.SzSize()), Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
     }
     public static int BlInlineOffset(nome.Port.Cells model, int box, int avail, int dir) {
         // Where the box's border box starts on the inline axis: the used
-        // margin-start, which 10.3.3 may have solved for or centred.
-        return Sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), Sizing.SzAuto(), dir, Sizing.SzMarginStart());
+        // margin-start, which 10.3.3 may have solved for or centred -- and
+        // centring is a thing that can only happen once the WIDTH is
+        // definite, which is why this and the size above had to learn about
+        // the box model's inline size together.
+        return Sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), dir, Sizing.SzMarginStart());
     }
     public static int BlMargin(int v) {
         // A block-axis margin's used value. 10.6.3's first sentence: an
@@ -861,10 +888,10 @@ public static class Blocklayout {
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
-        BmPush(model, 0, 0, 0, 0, 64, 0, 0, 0, Sizing.SzAuto());
-        BmPush(model, 640, 1280, 0, 0, 0, 0, 0, 0, 6400);
-        BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, Sizing.SzAuto());
-        BmPush(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400);
+        BmPush(model, 0, 0, 0, 0, 64, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        BmPush(model, 640, 1280, 0, 0, 0, 0, 0, 0, 6400, Sizing.SzAuto());
+        BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        BmPush(model, 320, 640, Sizing.SzAuto(), Sizing.SzAuto(), 0, 0, 0, 0, 6400, 3200);
         nome.Port.CellsDrop(flts, 0);
         int root = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, 0, 12800, Lu.LuNone(), -1, Breaks.BkTypePage(), 0, 0);
         int acc = 103;

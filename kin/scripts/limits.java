@@ -32,7 +32,8 @@ public class Main {
             nome.Port.cellsPush(boxes, count);
             nome.Port.cellsPush(boxes, -1);
             nome.Adjoin.afPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0);
-            nome.Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size);
+            nome.Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size,
+                nome.Lu.luNone());
         }
         nome.Port.cellsPush(kids, 1);
         nome.Port.cellsPush(kids, 2);

@@ -22,7 +22,7 @@ public static class Paratest {
             heightZero = 1;
         }
         Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, heightZero, 1, 0, 0, root, 0);
-        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, height);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, height, Sizing.SzAuto());
         return 0;
     }
     internal static int ShapeEvenly(nome.Port.Cells buf, nome.Port.Cells run, int advance) {

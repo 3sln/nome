@@ -12,6 +12,7 @@ use crate::nome::fragmentainer::*;
 use crate::nome::impose::*;
 use crate::nome::lu::*;
 use crate::nome::round::*;
+use crate::nome::sizing::*;
 use crate::nome::tags::*;
 use crate::nome::wm::*;
 
@@ -52,7 +53,7 @@ pub(crate) fn push_box_facts(mut facts: &mut crate::port::Cells, mut model: &mut
         height_zero = 1;
     }
     af_push(facts, 1, 1, 0, 0, 0, 0, height_zero, 1, 0, 0, root, 0);
-    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, height);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, height, sz_auto());
     return 0;
 }
 pub(crate) fn build_doc(mut nodes: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, n: i32, height: i32) -> i32 {

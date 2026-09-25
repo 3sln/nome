@@ -14,6 +14,7 @@ import (
 	"nome/para"
 	"nome/port"
 	"nome/round"
+	"nome/sizing"
 	"nome/tags"
 	"nome/wm"
 	"testing"
@@ -37,7 +38,7 @@ func pushBoxFacts(facts *port.Cells, model *port.Cells, height int32, root int32
 		heightZero = 1
 	}
 	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, heightZero, 1, 0, 0, root, 0)
-	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, height)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, height, sizing.SzAuto())
 	return 0
 }
 

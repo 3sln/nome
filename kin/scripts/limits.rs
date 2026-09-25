@@ -48,7 +48,8 @@ fn page_doc(boxes: &mut port::Cells, kids: &mut port::Cells,
         port::cells_push(boxes, count);
         port::cells_push(boxes, -1);
         nome::adjoin::af_push(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0);
-        nome::blocklayout::bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, size);
+        nome::blocklayout::bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, size,
+                                  nome::lu::lu_none());
     }
     port::cells_push(kids, 1);
     port::cells_push(kids, 2);
