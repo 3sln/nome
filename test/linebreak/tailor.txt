@@ -1,0 +1,114 @@
+# css-text-3's tailorings of UAX #14, in LineBreakTest.txt's format with one
+# directive in front:
+#
+#     @tailor <line-break> <word-break>
+#
+# `line-break` is auto, loose, normal, strict or anywhere; `word-break` is
+# normal, keep-all or break-all. A directive holds until the next one, and the
+# rows under it are read exactly as Unicode's own file is: `÷` is a break
+# opportunity and `×` is none, at every position including before the first
+# character and after the last -- so every row opens with `×`, because LB2 says
+# there is no break at the start of the text and not even `anywhere` adds one.
+#
+# The specification is vendored at `test/wspace/css-text-3.html` -- §5.1 for
+# `word-break` and §5.2 for `line-break` -- and every case below quotes the
+# sentence it is about. What is NOT here is named in the roadmap: the rest of
+# §5.2's required distinctions need a language tag (`if the writing system is
+# Chinese or Japanese`) or the East Asian Width property, and `overflow-wrap`
+# is a rule about the fit loop rather than about the opportunities.
+
+# ---- line-break and CJ ----------------------------------------------------
+#
+# §5.2 requires: "The following breaks are FORBIDDEN for normal and strict line
+# breaking and allowed in loose: breaks before Japanese small kana or the
+# Katakana-Hiragana prolonged sound mark, i.e. characters from the Unicode line
+# breaking class CJ."
+#
+# U+3042 HIRAGANA LETTER A is ID and U+3041 HIRAGANA LETTER SMALL A is CJ.
+
+@tailor auto normal
+× 3042 × 3041 ÷	# CJ folds to NS, and LB19 forbids a break before NS
+@tailor normal normal
+× 3042 × 3041 ÷	# normal is the same answer, which the section requires
+@tailor strict normal
+× 3042 × 3041 ÷	# and so is strict
+@tailor loose normal
+× 3042 ÷ 3041 ÷	# loose folds CJ to ID, and two IDs break
+
+# ---- word-break: break-all -------------------------------------------------
+#
+# §5.1: "any typographic letter units (and any typographic character units
+# resolving to the NU, AL, or SA line breaking classes) are instead treated as
+# ID for the purpose of line-breaking."
+
+@tailor auto normal
+× 0061 × 0062 ÷	# `ab` does not break inside a word
+@tailor auto break-all
+× 0061 ÷ 0062 ÷	# and break-all breaks between any two letters
+@tailor auto normal
+× 0031 × 0032 ÷	# nor does `12`
+@tailor auto break-all
+× 0031 ÷ 0032 ÷	# and NU is in the list too
+#
+# AND IT DOES NOT TOUCH THE PUNCTUATION RULES, which the section's own note
+# says: "this value does not affect whether there are soft wrap opportunities
+# around punctuation characters." A class rewrite is why -- LB13's `× CP` sees
+# an ID where it saw an AL and still refuses.
+@tailor auto break-all
+× 0061 × 0029 ÷	# `a)` keeps LB13's prohibition before the closing bracket
+× 0061 × 0021 ÷	# and before an exclamation mark, which is EX
+
+# ---- word-break: keep-all --------------------------------------------------
+#
+# §5.1: "implicit soft wrap opportunities between typographic letter units (or
+# other typographic character units belonging to the NU, AL, AI, or ID Unicode
+# line breaking classes) are suppressed, i.e. breaks are prohibited between
+# pairs of such characters."
+
+@tailor auto normal
+× 3042 ÷ 3044 ÷	# two ideographs break by default
+@tailor auto keep-all
+× 3042 × 3044 ÷	# and keep-all prohibits it: "sequences of CJK characters do not break"
+#
+# AND IT SUPPRESSES NOTHING AT A SPACE, because a space is not one of the
+# classes the sentence lists: §5.1 says the property "does not affect rules
+# governing the soft wrap opportunities created by white space".
+@tailor auto keep-all
+× 0061 × 0020 ÷ 0062 ÷	# `a b` still breaks after the space
+#
+# AND IT SUPPRESSES NOTHING BEFORE PUNCTUATION EITHER, for the same reason: the
+# pair has to be two letterish units for the suppression to apply.
+@tailor auto keep-all
+× 3042 × 003F ÷	# EX is not letterish, and LB13 already refused this one
+#
+# AND BOTH SIDES HAVE TO BE LETTERISH, which is what "between PAIRS of such
+# characters" means and is not visible in a pair the rules already refused:
+# these two DO have an opportunity, and one side of each is not a letter.
+@tailor auto keep-all
+× 3042 ÷ 0028 ÷	# an ideograph then an opening bracket, which LB30 allows here
+× 0029 ÷ 3042 ÷	# and a closing bracket then an ideograph
+
+# ---- line-break: anywhere --------------------------------------------------
+#
+# §5.2: "there is a soft wrap opportunity around every typographic character
+# unit, including around any punctuation character or preserved white spaces,
+# or in the middle of words, disregarding any prohibition against line breaks,
+# even those introduced by characters with the GL, WJ, or ZWJ line breaking
+# classes or mandated by the word-break property."
+
+@tailor anywhere normal
+× 0061 ÷ 0062 ÷	# in the middle of a word
+× 0061 ÷ 0029 ÷	# and before a closing bracket, which LB13 forbids
+× 0061 ÷ 2060 ÷ 0062 ÷	# and either side of a WORD JOINER, which LB11 forbids twice
+× 0061 ÷ 00A0 ÷ 0062 ÷	# and either side of a NO-BREAK SPACE, which is GL
+#
+# EXCEPT INSIDE A TYPOGRAPHIC CHARACTER UNIT, which is a grapheme cluster: an
+# `e` and its combining acute are one unit and nothing breaks between them.
+@tailor anywhere normal
+× 0065 × 0301 ÷	# LATIN SMALL LETTER E then COMBINING ACUTE ACCENT
+#
+# AND `anywhere` WINS OVER `keep-all`, which §5.1 says in as many words:
+# breaks are prohibited between letterish pairs "regardless of line-break
+# settings OTHER THAN anywhere".
+@tailor anywhere keep-all
+× 3042 ÷ 3044 ÷	# the suppression does not apply

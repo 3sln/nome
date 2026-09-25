@@ -210,6 +210,62 @@ public static class Linebreak {
         }
         return 0;
     }
+    public static int LbAuto() {
+        return 0;
+    }
+    public static int LbLoose() {
+        return 1;
+    }
+    public static int LbNormal() {
+        return 2;
+    }
+    public static int LbStrict() {
+        return 3;
+    }
+    public static int LbAnywhere() {
+        return 4;
+    }
+    public static int LbWbNormal() {
+        return 0;
+    }
+    public static int LbWbKeepAll() {
+        return 1;
+    }
+    public static int LbWbBreakAll() {
+        return 2;
+    }
+    public static int LbTailor(int strictness, int words) {
+        // The two properties as ONE number, because they travel together
+        // through every rule in this file and two parameters on thirteen
+        // functions is twenty-six places for them to get out of order.
+        // 
+        // NOUGHT IS THE UNTAILORED ANSWER -- `auto` and `normal` -- so the
+        // functions that take no tailoring pass nought and every existing
+        // caller keeps the answer it had.
+        return strictness + (8 * words);
+    }
+    internal static int LbTailorStrict(int tailor) {
+        return tailor - (8 * (tailor / 8));
+    }
+    internal static int LbTailorWords(int tailor) {
+        return tailor / 8;
+    }
+    public static int LbLetterish(int c) {
+        // Whether a resolved class is one of the ones §5.1 calls a
+        // typographic letter unit for its purpose: NU, AL or ID. AI is in
+        // the specification's list and not in this test, because LB1 has
+        // already folded AI into AL by the time anything asks.
+        if (c == LbNu()) {
+            return 1;
+        }
+        if (c == LbAl()) {
+            return 1;
+        }
+        if (c == LbId()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int LbClass(int cp) {
         // LB1: the class a code point actually breaks as. AI, SG and XX
         // are AL, CJ is NS, and SA is CM when it is a combining mark and AL
@@ -240,6 +296,42 @@ public static class Linebreak {
             return LbAl();
         }
         return c;
+    }
+    public static int LbClassT(int cp, int tailor) {
+        // LB1 with css-text-3's two tailorings folded in, which is what this
+        // function exists for and what the untailored one delegates to.
+        // 
+        // CJ IS ID FOR `loose` AND NS OTHERWISE, which is §5.2's third
+        // required distinction read the way it is written: breaks before
+        // small kana are `forbidden for normal and strict line breaking and
+        // allowed in loose`. A reader who expected `normal` to be the
+        // permissive one -- the UCD's own note calls NS the `strict` style --
+        // would put the break in the wrong place, so the two documents have
+        // to be read together and this comment is where they meet.
+        // 
+        // AND `break-all` REWRITES BEFORE THE FOLD DOES, because §5.1's list
+        // is of the classes a unit RESOLVES to: SA resolves to CM or AL
+        // first, and only the AL is treated as ID -- a Thai vowel sign stays
+        // attached to its consonant, which is LB9's business and not a
+        // place a line may break.
+        int c = LbClass(cp);
+        int strictness = LbTailorStrict(tailor);
+        int words = LbTailorWords(tailor);
+        int answer = c;
+        if (LbRawClass(cp) == LbCj()) {
+            if (strictness == LbLoose()) {
+                answer = LbId();
+            }
+        }
+        if (words == LbWbBreakAll()) {
+            if (answer == LbNu()) {
+                answer = LbId();
+            }
+            if (answer == LbAl()) {
+                answer = LbId();
+            }
+        }
+        return answer;
     }
     internal static int LbMarkish(int c) {
         // LB9's `(CM | ZWJ)`.
@@ -274,7 +366,7 @@ public static class Linebreak {
         }
         return 0;
     }
-    internal static int LbAtRaw(nome.Port.Cells text, int i) {
+    internal static int LbAtRawT(int tailor, nome.Port.Cells text, int i) {
         // The resolved class at an index, or XX outside the text.
         if (i < 0) {
             return LbXx();
@@ -282,14 +374,14 @@ public static class Linebreak {
         if (i >= nome.Port.CellsLen(text)) {
             return LbXx();
         }
-        return LbClass(nome.Port.CellsAt(text, i));
+        return LbClassT(nome.Port.CellsAt(text, i), tailor);
     }
-    public static int LbBaseIndex(nome.Port.Cells text, int i) {
+    public static int LbBaseIndexT(int tailor, nome.Port.Cells text, int i) {
         // The index of the character index `i` attaches to under LB9, or -1
         // when it attaches to nothing -- because it is not a mark, because
         // it starts the text, or because what precedes it is in LB9's
         // exclusion list.
-        if (LbMarkish(LbAtRaw(text, i)) == 0) {
+        if (LbMarkish(LbAtRawT(tailor, text, i)) == 0) {
             return -1;
         }
         int j = i - 1;
@@ -299,7 +391,7 @@ public static class Linebreak {
             if (j < 0) {
                 going = 0;
             } else {
-                int c = LbAtRaw(text, j);
+                int c = LbAtRawT(tailor, text, j);
                 if (LbMarkish(c) == 1) {
                     j -= 1;
                 } else {
@@ -312,28 +404,37 @@ public static class Linebreak {
         }
         return answer;
     }
-    public static int LbAttached(nome.Port.Cells text, int i) {
+    public static int LbAttachedT(int tailor, nome.Port.Cells text, int i) {
         // 1 when LB9 makes index `i` invisible to the later rules.
-        if (LbBaseIndex(text, i) >= 0) {
+        if (LbBaseIndexT(tailor, text, i) >= 0) {
             return 1;
         }
         return 0;
     }
-    public static int LbAt(nome.Port.Cells text, int i) {
+    public static int LbAtT(int tailor, nome.Port.Cells text, int i) {
         // The class index `i` presents to LB11 and after: its base's class
         // if LB9 attached it, AL if it is an unattached mark (LB10), and
         // its own otherwise.
-        int c = LbAtRaw(text, i);
+        int c = LbAtRawT(tailor, text, i);
         if (LbMarkish(c) == 0) {
             return c;
         }
-        int b = LbBaseIndex(text, i);
+        int b = LbBaseIndexT(tailor, text, i);
         if (b < 0) {
             return LbAl();
         }
-        return LbAtRaw(text, b);
+        return LbAtRawT(tailor, text, b);
     }
-    internal static int LbCpAt(nome.Port.Cells text, int i) {
+    public static int LbAt(nome.Port.Cells text, int i) {
+        return LbAtT(0, text, i);
+    }
+    public static int LbAttached(nome.Port.Cells text, int i) {
+        return LbAttachedT(0, text, i);
+    }
+    public static int LbBaseIndex(nome.Port.Cells text, int i) {
+        return LbBaseIndexT(0, text, i);
+    }
+    internal static int LbCpAtT(int tailor, nome.Port.Cells text, int i) {
         // The code point a position presents, following LB9 to the base --
         // LB28a's `[◌]` is a code point rather than a class.
         if (i < 0) {
@@ -342,24 +443,24 @@ public static class Linebreak {
         if (i >= nome.Port.CellsLen(text)) {
             return -1;
         }
-        int b = LbBaseIndex(text, i);
+        int b = LbBaseIndexT(tailor, text, i);
         if (b < 0) {
             return nome.Port.CellsAt(text, i);
         }
         return nome.Port.CellsAt(text, b);
     }
-    internal static int LbUnit(nome.Port.Cells text, int i) {
+    internal static int LbUnitT(int tailor, nome.Port.Cells text, int i) {
         // The index that OWNS position `i` after LB9 -- itself, or the base
         // it attached to. Every backward scan starts here rather than at
         // `i`, because the marks and their base are one unit and a scan
         // that started inside it would find the base as its own predecessor.
-        int b = LbBaseIndex(text, i);
+        int b = LbBaseIndexT(tailor, text, i);
         if (b < 0) {
             return i;
         }
         return b;
     }
-    internal static int LbBack(nome.Port.Cells text, int i) {
+    internal static int LbBackT(int tailor, nome.Port.Cells text, int i) {
         // The previous index the later rules can see, skipping what LB9
         // attached, or -1.
         int j = i - 1;
@@ -368,7 +469,7 @@ public static class Linebreak {
         while (going == 1) {
             if (j < 0) {
                 going = 0;
-            } else if (LbAttached(text, j) == 1) {
+            } else if (LbAttachedT(tailor, text, j) == 1) {
                 j -= 1;
             } else {
                 answer = j;
@@ -377,7 +478,7 @@ public static class Linebreak {
         }
         return answer;
     }
-    internal static int LbFwd(nome.Port.Cells text, int i) {
+    internal static int LbFwdT(int tailor, nome.Port.Cells text, int i) {
         // And the next one, or -1 at the end of the text.
         int n = nome.Port.CellsLen(text);
         int j = i + 1;
@@ -386,7 +487,7 @@ public static class Linebreak {
         while (going == 1) {
             if (j >= n) {
                 going = 0;
-            } else if (LbAttached(text, j) == 1) {
+            } else if (LbAttachedT(tailor, text, j) == 1) {
                 j += 1;
             } else {
                 answer = j;
@@ -395,7 +496,7 @@ public static class Linebreak {
         }
         return answer;
     }
-    internal static int LbSkipSp(nome.Port.Cells text, int i) {
+    internal static int LbSkipSpT(int tailor, nome.Port.Cells text, int i) {
         // Back over a run of spaces, answering the first index that is not
         // one, or -1.
         int j = i;
@@ -403,15 +504,15 @@ public static class Linebreak {
         while (going == 1) {
             if (j < 0) {
                 going = 0;
-            } else if (LbAt(text, j) == LbSp()) {
-                j = LbBack(text, j);
+            } else if (LbAtT(tailor, text, j) == LbSp()) {
+                j = LbBackT(tailor, text, j);
             } else {
                 going = 0;
             }
         }
         return j;
     }
-    internal static int LbSkipSyis(nome.Port.Cells text, int i) {
+    internal static int LbSkipSyisT(int tailor, nome.Port.Cells text, int i) {
         // Back over LB25's `(SY | IS)*`.
         int j = i;
         int going = 1;
@@ -419,11 +520,11 @@ public static class Linebreak {
             if (j < 0) {
                 going = 0;
             } else {
-                int c = LbAt(text, j);
+                int c = LbAtT(tailor, text, j);
                 if (c == LbSy()) {
-                    j = LbBack(text, j);
+                    j = LbBackT(tailor, text, j);
                 } else if (c == LbIs()) {
-                    j = LbBack(text, j);
+                    j = LbBackT(tailor, text, j);
                 } else {
                     going = 0;
                 }
@@ -431,7 +532,7 @@ public static class Linebreak {
         }
         return j;
     }
-    internal static int LbRiRun(nome.Port.Cells text, int at) {
+    internal static int LbRiRunT(int tailor, nome.Port.Cells text, int at) {
         // How many regional indicators run backwards from `at`. LB30a
         // pairs them, so an odd run joins and an even one breaks.
         int j = at;
@@ -440,9 +541,9 @@ public static class Linebreak {
         while (going == 1) {
             if (j < 0) {
                 going = 0;
-            } else if (LbAt(text, j) == LbRi()) {
+            } else if (LbAtT(tailor, text, j) == LbRi()) {
                 n += 1;
-                j = LbBack(text, j);
+                j = LbBackT(tailor, text, j);
             } else {
                 going = 0;
             }
@@ -530,7 +631,7 @@ public static class Linebreak {
         }
         return 0;
     }
-    internal static int LbEastAsian(nome.Port.Cells text, int i) {
+    internal static int LbEastAsianT(int tailor, nome.Port.Cells text, int i) {
         // LB19a and LB30's `$EastAsian`: East_Asian_Width W, F or H. An
         // index outside the text is not East Asian.
         if (i < 0) {
@@ -539,23 +640,23 @@ public static class Linebreak {
         if (i >= nome.Port.CellsLen(text)) {
             return 0;
         }
-        return LbHasFlag(LbFlags(LbCpAt(text, i)), 16);
+        return LbHasFlag(LbFlags(LbCpAtT(tailor, text, i)), 16);
     }
-    internal static int LbQuotePi(nome.Port.Cells text, int i) {
+    internal static int LbQuotePiT(int tailor, nome.Port.Cells text, int i) {
         // LB15a's `[\p{Pi} & QU]` -- an unresolved INITIAL quotation mark.
-        if (LbAt(text, i) != LbQu()) {
+        if (LbAtT(tailor, text, i) != LbQu()) {
             return 0;
         }
-        return LbHasFlag(LbFlags(LbCpAt(text, i)), 2);
+        return LbHasFlag(LbFlags(LbCpAtT(tailor, text, i)), 2);
     }
-    internal static int LbQuotePf(nome.Port.Cells text, int i) {
+    internal static int LbQuotePfT(int tailor, nome.Port.Cells text, int i) {
         // LB15b's `[\p{Pf} & QU]`, the final one.
-        if (LbAt(text, i) != LbQu()) {
+        if (LbAtT(tailor, text, i) != LbQu()) {
             return 0;
         }
-        return LbHasFlag(LbFlags(LbCpAt(text, i)), 4);
+        return LbHasFlag(LbFlags(LbCpAtT(tailor, text, i)), 4);
     }
-    internal static int LbAkish(nome.Port.Cells text, int i) {
+    internal static int LbAkishT(int tailor, nome.Port.Cells text, int i) {
         // LB28a's `(AK | [◌] | AS)` -- the orthographic syllable of a
         // Brahmic script, where the dotted circle stands in for a missing
         // consonant and is therefore named as a CODE POINT rather than a
@@ -563,27 +664,27 @@ public static class Linebreak {
         if (i < 0) {
             return 0;
         }
-        int c = LbAt(text, i);
+        int c = LbAtT(tailor, text, i);
         if (c == LbAk()) {
             return 1;
         }
         if (c == LbAs()) {
             return 1;
         }
-        if (LbCpAt(text, i) == LbDottedCircle()) {
+        if (LbCpAtT(tailor, text, i) == LbDottedCircle()) {
             return 1;
         }
         return 0;
     }
-    internal static int LbAkOrCircle(nome.Port.Cells text, int i) {
+    internal static int LbAkOrCircleT(int tailor, nome.Port.Cells text, int i) {
         // And `(AK | [◌])` without AS, which two of LB28a's four want.
         if (i < 0) {
             return 0;
         }
-        if (LbAt(text, i) == LbAk()) {
+        if (LbAtT(tailor, text, i) == LbAk()) {
             return 1;
         }
-        if (LbCpAt(text, i) == LbDottedCircle()) {
+        if (LbCpAtT(tailor, text, i) == LbDottedCircle()) {
             return 1;
         }
         return 0;
@@ -696,7 +797,7 @@ public static class Linebreak {
         }
         return 0;
     }
-    public static int LbBreakBetween(nome.Port.Cells text, int at) {
+    internal static int LbRulesT(int tailor, nome.Port.Cells text, int at) {
         // Is there a break opportunity between `at` and `at + 1`, and is it
         // mandatory? UAX #14's rules IN ORDER, first match winning --
         // 0 for no break, 1 for an opportunity, 2 for a hard break.
@@ -710,8 +811,8 @@ public static class Linebreak {
         if ((at + 1) >= n) {
             return LbMandatory();
         }
-        int ra = LbAtRaw(text, at);
-        int rb = LbAtRaw(text, at + 1);
+        int ra = LbAtRawT(tailor, text, at);
+        int rb = LbAtRawT(tailor, text, at + 1);
         if (ra == LbBk()) {
             return LbMandatory();
         }
@@ -736,9 +837,9 @@ public static class Linebreak {
         if (rb == LbZw()) {
             return LbNoBreak();
         }
-        int zj = LbSkipSp(text, at);
+        int zj = LbSkipSpT(tailor, text, at);
         if (zj >= 0) {
-            if (LbAt(text, zj) == LbZw()) {
+            if (LbAtT(tailor, text, zj) == LbZw()) {
                 return LbOpportunity();
             }
         }
@@ -750,11 +851,11 @@ public static class Linebreak {
                 return LbNoBreak();
             }
         }
-        int ua = LbUnit(text, at);
-        int a = LbAt(text, at);
-        int b = LbAt(text, at + 1);
-        int pa = LbBack(text, ua);
-        int fb = LbFwd(text, at + 1);
+        int ua = LbUnitT(tailor, text, at);
+        int a = LbAtT(tailor, text, at);
+        int b = LbAtT(tailor, text, at + 1);
+        int pa = LbBackT(tailor, text, ua);
+        int fb = LbFwdT(tailor, text, at + 1);
         if (b == LbWj()) {
             return LbNoBreak();
         }
@@ -783,36 +884,36 @@ public static class Linebreak {
         if (b == LbSy()) {
             return LbNoBreak();
         }
-        int oj = LbSkipSp(text, ua);
+        int oj = LbSkipSpT(tailor, text, ua);
         if (oj >= 0) {
-            if (LbAt(text, oj) == LbOp()) {
+            if (LbAtT(tailor, text, oj) == LbOp()) {
                 return LbNoBreak();
             }
         }
-        int qj = LbSkipSp(text, ua);
+        int qj = LbSkipSpT(tailor, text, ua);
         if (qj >= 0) {
-            if (LbQuotePi(text, qj) == 1) {
-                int qk = LbBack(text, qj);
+            if (LbQuotePiT(tailor, text, qj) == 1) {
+                int qk = LbBackT(tailor, text, qj);
                 if (qk < 0) {
                     return LbNoBreak();
                 }
-                if (Lb15aLeader(LbAt(text, qk)) == 1) {
+                if (Lb15aLeader(LbAtT(tailor, text, qk)) == 1) {
                     return LbNoBreak();
                 }
             }
         }
-        if (LbQuotePf(text, at + 1) == 1) {
+        if (LbQuotePfT(tailor, text, at + 1) == 1) {
             if (fb < 0) {
                 return LbNoBreak();
             }
-            if (Lb15bFollower(LbAt(text, fb)) == 1) {
+            if (Lb15bFollower(LbAtT(tailor, text, fb)) == 1) {
                 return LbNoBreak();
             }
         }
         if (a == LbSp()) {
             if (b == LbIs()) {
                 if (fb >= 0) {
-                    if (LbAt(text, fb) == LbNu()) {
+                    if (LbAtT(tailor, text, fb) == LbNu()) {
                         return LbOpportunity();
                     }
                 }
@@ -822,9 +923,9 @@ public static class Linebreak {
             return LbNoBreak();
         }
         if (b == LbNs()) {
-            int nj = LbSkipSp(text, ua);
+            int nj = LbSkipSpT(tailor, text, ua);
             if (nj >= 0) {
-                int nc = LbAt(text, nj);
+                int nc = LbAtT(tailor, text, nj);
                 if (nc == LbCl()) {
                     return LbNoBreak();
                 }
@@ -834,9 +935,9 @@ public static class Linebreak {
             }
         }
         if (b == LbB2()) {
-            int bj = LbSkipSp(text, ua);
+            int bj = LbSkipSpT(tailor, text, ua);
             if (bj >= 0) {
-                if (LbAt(text, bj) == LbB2()) {
+                if (LbAtT(tailor, text, bj) == LbB2()) {
                     return LbNoBreak();
                 }
             }
@@ -845,34 +946,34 @@ public static class Linebreak {
             return LbOpportunity();
         }
         if (b == LbQu()) {
-            if (LbQuotePi(text, at + 1) == 0) {
+            if (LbQuotePiT(tailor, text, at + 1) == 0) {
                 return LbNoBreak();
             }
         }
         if (a == LbQu()) {
-            if (LbQuotePf(text, at) == 0) {
+            if (LbQuotePfT(tailor, text, at) == 0) {
                 return LbNoBreak();
             }
         }
         if (b == LbQu()) {
-            if (LbEastAsian(text, at) == 0) {
+            if (LbEastAsianT(tailor, text, at) == 0) {
                 return LbNoBreak();
             }
             if (fb < 0) {
                 return LbNoBreak();
             }
-            if (LbEastAsian(text, fb) == 0) {
+            if (LbEastAsianT(tailor, text, fb) == 0) {
                 return LbNoBreak();
             }
         }
         if (a == LbQu()) {
-            if (LbEastAsian(text, at + 1) == 0) {
+            if (LbEastAsianT(tailor, text, at + 1) == 0) {
                 return LbNoBreak();
             }
             if (pa < 0) {
                 return LbNoBreak();
             }
-            if (LbEastAsian(text, pa) == 0) {
+            if (LbEastAsianT(tailor, text, pa) == 0) {
                 return LbNoBreak();
             }
         }
@@ -887,7 +988,7 @@ public static class Linebreak {
                 if (pa < 0) {
                     return LbNoBreak();
                 }
-                if (Lb20aLeader(LbAt(text, pa)) == 1) {
+                if (Lb20aLeader(LbAtT(tailor, text, pa)) == 1) {
                     return LbNoBreak();
                 }
             }
@@ -910,7 +1011,7 @@ public static class Linebreak {
         if (LbHyphen(a) == 1) {
             if (b != LbHl()) {
                 if (pa >= 0) {
-                    if (LbAt(text, pa) == LbHl()) {
+                    if (LbAtT(tailor, text, pa) == LbHl()) {
                         return LbNoBreak();
                     }
                 }
@@ -956,16 +1057,16 @@ public static class Linebreak {
         }
         if (LbPrpo(b) == 1) {
             int mj = ua;
-            int mc = LbAt(text, mj);
+            int mc = LbAtT(tailor, text, mj);
             if (mc == LbCl()) {
-                mj = LbBack(text, mj);
+                mj = LbBackT(tailor, text, mj);
             }
             if (mc == LbCp()) {
-                mj = LbBack(text, mj);
+                mj = LbBackT(tailor, text, mj);
             }
-            mj = LbSkipSyis(text, mj);
+            mj = LbSkipSyisT(tailor, text, mj);
             if (mj >= 0) {
-                if (LbAt(text, mj) == LbNu()) {
+                if (LbAtT(tailor, text, mj) == LbNu()) {
                     return LbNoBreak();
                 }
             }
@@ -973,13 +1074,13 @@ public static class Linebreak {
         if (LbPrpo(a) == 1) {
             if (b == LbOp()) {
                 if (fb >= 0) {
-                    if (LbAt(text, fb) == LbNu()) {
+                    if (LbAtT(tailor, text, fb) == LbNu()) {
                         return LbNoBreak();
                     }
-                    if (LbAt(text, fb) == LbIs()) {
-                        int f2 = LbFwd(text, fb);
+                    if (LbAtT(tailor, text, fb) == LbIs()) {
+                        int f2 = LbFwdT(tailor, text, fb);
                         if (f2 >= 0) {
-                            if (LbAt(text, f2) == LbNu()) {
+                            if (LbAtT(tailor, text, f2) == LbNu()) {
                                 return LbNoBreak();
                             }
                         }
@@ -1001,9 +1102,9 @@ public static class Linebreak {
             }
         }
         if (b == LbNu()) {
-            int uj = LbSkipSyis(text, ua);
+            int uj = LbSkipSyisT(tailor, text, ua);
             if (uj >= 0) {
-                if (LbAt(text, uj) == LbNu()) {
+                if (LbAtT(tailor, text, uj) == LbNu()) {
                     return LbNoBreak();
                 }
             }
@@ -1064,11 +1165,11 @@ public static class Linebreak {
             }
         }
         if (a == LbAp()) {
-            if (LbAkish(text, at + 1) == 1) {
+            if (LbAkishT(tailor, text, at + 1) == 1) {
                 return LbNoBreak();
             }
         }
-        if (LbAkish(text, at) == 1) {
+        if (LbAkishT(tailor, text, at) == 1) {
             if (b == LbVf()) {
                 return LbNoBreak();
             }
@@ -1077,18 +1178,18 @@ public static class Linebreak {
             }
         }
         if (a == LbVi()) {
-            if (LbAkOrCircle(text, at + 1) == 1) {
+            if (LbAkOrCircleT(tailor, text, at + 1) == 1) {
                 if (pa >= 0) {
-                    if (LbAkish(text, pa) == 1) {
+                    if (LbAkishT(tailor, text, pa) == 1) {
                         return LbNoBreak();
                     }
                 }
             }
         }
-        if (LbAkish(text, at) == 1) {
-            if (LbAkish(text, at + 1) == 1) {
+        if (LbAkishT(tailor, text, at) == 1) {
+            if (LbAkishT(tailor, text, at + 1) == 1) {
                 if (fb >= 0) {
-                    if (LbAt(text, fb) == LbVf()) {
+                    if (LbAtT(tailor, text, fb) == LbVf()) {
                         return LbNoBreak();
                     }
                 }
@@ -1100,7 +1201,7 @@ public static class Linebreak {
             }
         }
         if (b == LbOp()) {
-            if (LbEastAsian(text, at + 1) == 0) {
+            if (LbEastAsianT(tailor, text, at + 1) == 0) {
                 if (LbAlhl(a) == 1) {
                     return LbNoBreak();
                 }
@@ -1110,7 +1211,7 @@ public static class Linebreak {
             }
         }
         if (a == LbCp()) {
-            if (LbEastAsian(text, at) == 0) {
+            if (LbEastAsianT(tailor, text, at) == 0) {
                 if (LbAlhl(b) == 1) {
                     return LbNoBreak();
                 }
@@ -1121,7 +1222,7 @@ public static class Linebreak {
         }
         if (a == LbRi()) {
             if (b == LbRi()) {
-                if (LbOdd(LbRiRun(text, ua)) == 1) {
+                if (LbOdd(LbRiRunT(tailor, text, ua)) == 1) {
                     return LbNoBreak();
                 }
             }
@@ -1130,11 +1231,65 @@ public static class Linebreak {
             if (a == LbEb()) {
                 return LbNoBreak();
             }
-            if (LbHasFlag(LbFlags(LbCpAt(text, at)), 8) == 1) {
+            if (LbHasFlag(LbFlags(LbCpAtT(tailor, text, at)), 8) == 1) {
                 return LbNoBreak();
             }
         }
         return LbOpportunity();
+    }
+    public static int LbBreakBetweenT(int tailor, nome.Port.Cells text, int at) {
+        // UAX #14's rules with the two tailorings css-text-3 applies AROUND
+        // them rather than inside them, which is the shape both sections
+        // describe: `break-all` and CJ are class rewrites and happen at LB1
+        // (`lb-class-t`), while `keep-all` SUPPRESSES an opportunity the
+        // rules found and `anywhere` ADDS ones they refused.
+        // 
+        // A MANDATORY BREAK IS NEVER TAILORED AWAY, which neither section
+        // says because neither has to: a hard break is the document saying
+        // where a line ends, and a strictness is about where one MAY end.
+        // 
+        // AND `anywhere` COMES FIRST, because §5.1 says `keep-all` holds
+        // `regardless of line-break settings OTHER THAN anywhere` -- so the
+        // one place the two properties meet is decided in the
+        // specification's own words rather than by the order of two tests.
+        int answer = LbRulesT(tailor, text, at);
+        if (answer == LbMandatory()) {
+            return answer;
+        }
+        if (at < 0) {
+            return answer;
+        }
+        if (LbTailorStrict(tailor) == LbAnywhere()) {
+            // §5.2: a soft wrap opportunity around every typographic
+            // character unit -- which is a GRAPHEME CLUSTER and not a
+            // code point, so an `e` and its combining acute are still
+            // one unit and nothing breaks between them.
+            if (Graphemes.GrBreakBetween(text, at) == 1) {
+                return LbOpportunity();
+            }
+            return answer;
+        }
+        if (LbTailorWords(tailor) == LbWbKeepAll()) {
+            if (answer == LbOpportunity()) {
+                if (LbLetterish(LbAtT(tailor, text, at)) == 1) {
+                    if (LbLetterish(LbAtT(tailor, text, at + 1)) == 1) {
+                        // §5.1: `breaks are prohibited between pairs of such
+                        // characters [...] except where opportunities exist
+                        // due to dictionary-based breaking` -- and there is
+                        // no dictionary here: SA is resolved by class, so
+                        // there is no such exception to make.
+                        return LbNoBreak();
+                    }
+                }
+            }
+        }
+        return answer;
+    }
+    public static int LbBreakBetween(nome.Port.Cells text, int at) {
+        // The untailored answer, which is `auto` and `normal`: every caller
+        // that has no `line-break` or `word-break` to honour asks this one,
+        // and the UCD's own test file is checked against it.
+        return LbBreakBetweenT(0, text, at);
     }
     internal static int LbProbeCp(int i) {
         // A sweep that makes every family of rules do something: a space
@@ -1229,6 +1384,20 @@ public static class Linebreak {
         while (c < 21) {
             acc = (acc * 31) + (LbBreakBetween(text, c) + 1);
             c += 1;
+        }
+        int st = 0;
+        while (st <= 4) {
+            int wb = 0;
+            while (wb <= 2) {
+                int t = LbTailor(st, wb);
+                int d = -1;
+                while (d < 21) {
+                    acc = (acc * 33) + (LbBreakBetweenT(t, text, d) + 1);
+                    d += 1;
+                }
+                wb += 1;
+            }
+            st += 1;
         }
         return (acc * 31) + (3159 + 1);
     }

@@ -51,7 +51,7 @@ public final class Lines {
         // of the clusters it covers, less what hangs off the end of it.
         return Shape.shSliceWidth(buf, start, lnVisibleEnd(text, start, end));
     }
-    public static int lnFit(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells out) {
+    public static int lnFitT(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells out, int tailor) {
         // The paragraph into lines: one row of (START, END, WIDTH) each,
         // where the two indices are into the TEXT and the width is what
         // the line measures with its trailing spaces hanging.
@@ -74,7 +74,7 @@ public final class Lines {
                 if (i >= n) {
                     going = 0;
                 } else {
-                    int b = Linebreak.lbBreakBetween(text, i);
+                    int b = Linebreak.lbBreakBetweenT(tailor, text, i);
                     if (b > 0) {
                         int end = i + 1;
                         int w = lnWidth(text, buf, start, end);
@@ -102,6 +102,12 @@ public final class Lines {
             start = best;
         }
         return 0;
+    }
+    public static int lnFit(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells out) {
+        // The untailored fit, which is `line-break: auto` and `word-break:
+        // normal` -- what every caller asked for before D703 and what a
+        // caller with no computed values to honour asks for still.
+        return lnFitT(text, buf, avail, out, 0);
     }
     public static int lnLetter(int cp) {
         // Is this code point part of a word the dictionary knows?
@@ -515,10 +521,18 @@ public final class Lines {
         // INSIDE IT AND NOT IN IT, the same rule `ln-opportunities` keeps:
         // the boundary at the start of the line is not between anything,
         // and the trailing space hangs off the end.
+        // 
+        // AND THE BOUNDARIES ARE BETWEEN `i` AND `i + 1`, which is
+        // `gr-break-between`'s own convention and is where the first version
+        // of this went wrong: it started one past the beginning and ran one
+        // past the end, which is the same COUNT for text where every
+        // position is a boundary and one too many for a cluster with a
+        // combining mark in it. `é` written as two code points is ONE
+        // typographic character unit and has nothing to stretch inside it.
         int e = lnVisibleEnd(text, start, end);
-        int i = start + 1;
+        int i = start;
         int n = 0;
-        while (i < e) {
+        while (i < (e - 1)) {
             if (Graphemes.grBreakBetween(text, i) == 1) {
                 n += 1;
             }

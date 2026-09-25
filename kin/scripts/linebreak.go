@@ -323,7 +323,18 @@ func main() {
 	// character and after the last.
 	text := port.NewCells()
 	cases := 0
-	for _, name := range []string{"LineBreakTest.txt", "extra.txt"} {
+	// The tailoring in force for the rows being read: nought until a
+	// `@tailor` directive says otherwise, which is what the two untailored
+	// files are read with.
+	tailor := int32(0)
+	strictNames := map[string]int32{"auto": linebreak.LbAuto(),
+		"loose": linebreak.LbLoose(), "normal": linebreak.LbNormal(),
+		"strict": linebreak.LbStrict(), "anywhere": linebreak.LbAnywhere()}
+	wordNames := map[string]int32{"normal": linebreak.LbWbNormal(),
+		"keep-all": linebreak.LbWbKeepAll(),
+		"break-all": linebreak.LbWbBreakAll()}
+	for _, name := range []string{"LineBreakTest.txt", "extra.txt",
+		"tailor.txt"} {
 		path := filepath.Join(repo, "test", "linebreak", name)
 		f, err := os.Open(path)
 		if err != nil {
@@ -344,6 +355,22 @@ func main() {
 				continue
 			}
 			fields := strings.Fields(s)
+			if fields[0] == "@tailor" {
+				if len(fields) != 3 {
+					note(fmt.Sprintf("%s line %d: @tailor wants a line-break "+
+						"and a word-break", name, line))
+					continue
+				}
+				st, ok1 := strictNames[fields[1]]
+				wb, ok2 := wordNames[fields[2]]
+				if !ok1 || !ok2 {
+					note(fmt.Sprintf("%s line %d: %q %q is not a tailoring",
+						name, line, fields[1], fields[2]))
+					continue
+				}
+				tailor = linebreak.LbTailor(st, wb)
+				continue
+			}
 			var cps []int32
 			var wantBreak []bool // one per position: before cp[i], then after the last
 			ok := true
@@ -376,8 +403,17 @@ func main() {
 			for i := range wantBreak {
 				// Position i is the boundary before code point i, which the
 				// algorithm calls the break between i-1 and i.
-				got := linebreak.LbBreakBetween(text, int32(i)-1) != 0
+				got := linebreak.LbBreakBetweenT(tailor, text, int32(i)-1) != 0
 				if got != wantBreak[i] {
+					bad = i
+					break
+				}
+				// AND THE UNTAILORED ENTRY POINT IS THE UNTAILORED TAILORING,
+				// which is the delegation this file's first two corpora prove
+				// and the third would hide.
+				if tailor == 0 &&
+					linebreak.LbBreakBetween(text, int32(i)-1) !=
+						linebreak.LbBreakBetweenT(0, text, int32(i)-1) {
 					bad = i
 					break
 				}
@@ -388,10 +424,40 @@ func main() {
 				continue
 			}
 			pass++
+			// AND A MANDATORY BREAK IS NEVER TAILORED AWAY, over every
+			// position of every case against every tailoring: css-text-3
+			// changes where a line MAY end, and a hard break is the document
+			// saying where one DOES. Fifteen tailorings over nineteen thousand
+			// cases, which is the cheapest place this invariant can live.
+			hard := ""
+			for st := int32(0); st <= 4 && hard == ""; st++ {
+				for wb := int32(0); wb <= 2; wb++ {
+					t := linebreak.LbTailor(st, wb)
+					for i := int32(-1); i < int32(len(cps)); i++ {
+						if linebreak.LbBreakBetween(text, i) == 2 &&
+							linebreak.LbBreakBetweenT(t, text, i) != 2 {
+							hard = fmt.Sprintf("%s line %d: position %d is a "+
+								"hard break and tailoring %d makes it %d",
+								name, line, i, t,
+								linebreak.LbBreakBetweenT(t, text, i))
+							break
+						}
+					}
+					if hard != "" {
+						break
+					}
+				}
+			}
+			if hard != "" {
+				note(hard)
+				continue
+			}
+			pass++
 		}
 		f.Close()
 	}
-	fmt.Printf("  %d cases from LineBreakTest.txt and extra.txt\n", cases)
+	fmt.Printf("  %d cases from LineBreakTest.txt, extra.txt and tailor.txt\n",
+		cases)
 	if cases < 9000 {
 		fmt.Printf("  FAIL only %d cases; the file has over nine thousand\n",
 			cases)

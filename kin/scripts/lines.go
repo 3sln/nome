@@ -402,8 +402,14 @@ func main() {
 			// opportunities at all, `inter-character` is the grapheme cluster
 			// boundaries inside the line, and `auto` is a DECISION -- the text
 			// says which, by having separators or not having them.
+			// From the DEFINITION and not from the module: the boundaries
+			// strictly inside the visible run, which are between k and k+1 for
+			// k in [from, e-1). The first version of this loop shared the
+			// module's off-by-one at both ends, which is what a second
+			// implementation is supposed to catch and does not when the same
+			// hand writes both from the same picture.
 			clusters := int32(0)
-			for k := from + 1; k < e; k++ {
+			for k := from; k < e-1; k++ {
 				if graphemes.GrBreakBetween(text, k) == 1 {
 					clusters++
 				}

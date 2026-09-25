@@ -78,3 +78,11 @@
 # the Ugaritic divider and the Phoenician separator
 200000 | w0፡w1𐄀w2𐄁w3𐎟w4𐤟w5
 -> w0፡w1𐄀w2𐄁w3𐎟w4𐤟w5
+
+# A PARAGRAPH WITH COMBINING MARKS, which is here for the INTER-CHARACTER
+# justification count: `e` and a combining acute are two code points and ONE
+# typographic character unit, so a line of them has fewer stretch points than
+# it has characters. A count that walked one past the end would say a single
+# cluster had one.
+20480 | café naïve
+-> café naïve

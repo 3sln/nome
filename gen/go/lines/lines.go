@@ -60,7 +60,7 @@ func LnWidth(text *port.Cells, buf *port.Cells, start int32, end int32) int32 {
 	return shape.ShSliceWidth(buf, start, LnVisibleEnd(text, start, end))
 }
 
-func LnFit(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells) int32 {
+func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32) int32 {
 	// The paragraph into lines: one row of (START, END, WIDTH) each,
 	// where the two indices are into the TEXT and the width is what
 	// the line measures with its trailing spaces hanging.
@@ -83,7 +83,7 @@ func LnFit(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells) int3
 			if i >= n {
 				going = 0
 			} else {
-				var b int32 = linebreak.LbBreakBetween(text, i)
+				var b int32 = linebreak.LbBreakBetweenT(tailor, text, i)
 				if b > 0 {
 					var end int32 = i + 1
 					var w int32 = LnWidth(text, buf, start, end)
@@ -111,6 +111,13 @@ func LnFit(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells) int3
 		start = best
 	}
 	return 0
+}
+
+func LnFit(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells) int32 {
+	// The untailored fit, which is `line-break: auto` and `word-break:
+	// normal` -- what every caller asked for before D703 and what a
+	// caller with no computed values to honour asks for still.
+	return LnFitT(text, buf, avail, out, 0)
 }
 
 func lnLetter(cp int32) int32 {
@@ -555,10 +562,18 @@ func LnClusterOpportunities(text *port.Cells, start int32, end int32) int32 {
 	// INSIDE IT AND NOT IN IT, the same rule `ln-opportunities` keeps:
 	// the boundary at the start of the line is not between anything,
 	// and the trailing space hangs off the end.
+	//
+	// AND THE BOUNDARIES ARE BETWEEN `i` AND `i + 1`, which is
+	// `gr-break-between`'s own convention and is where the first version
+	// of this went wrong: it started one past the beginning and ran one
+	// past the end, which is the same COUNT for text where every
+	// position is a boundary and one too many for a cluster with a
+	// combining mark in it. `é` written as two code points is ONE
+	// typographic character unit and has nothing to stretch inside it.
 	var e int32 = LnVisibleEnd(text, start, end)
-	var i int32 = start + 1
+	var i int32 = start
 	var n int32 = 0
-	for i < e {
+	for i < (e - 1) {
 		if graphemes.GrBreakBetween(text, i) == 1 {
 			n += 1
 		}

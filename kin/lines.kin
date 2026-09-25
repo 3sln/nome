@@ -19,7 +19,7 @@
 (ns nome.lines
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [nome.linebreak :refer [lb-break-between]]
+            [nome.linebreak :refer [lb-break-between lb-break-between-t]]
             [nome.hyphen :refer [hy-lower hy-breaks]]
             [nome.graphemes :refer [gr-break-between]]
             [nome.shape :refer [sh-slice-width sh-shape sh-default-features
@@ -72,7 +72,8 @@
   (comment "of the clusters it covers, less what hangs off the end of it.")
   (return (sh-slice-width buf start (ln-visible-end text start end))))
 
-(defn ^:pub ^I32 ln-fit [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out]
+(defn ^:pub ^I32 ln-fit-t [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out
+                           ^I32 tailor]
   (comment "The paragraph into lines: one row of (START, END, WIDTH) each,")
   (comment "where the two indices are into the TEXT and the width is what")
   (comment "the line measures with its trailing spaces hanging.")
@@ -93,7 +94,7 @@
             (while (== going 1)
               (do (if (>= i n)
                     (set going 0)
-                    (let [^I32 b (lb-break-between text i)]
+                    (let [^I32 b (lb-break-between-t tailor text i)]
                       (if (> b 0)
                         (let [^I32 end (+ i 1)
                               ^I32 w (ln-width text buf start end)]
@@ -112,6 +113,12 @@
             (cells-push out (ln-width text buf start best))
             (set start best)))))
   (return 0))
+
+(defn ^:pub ^I32 ln-fit [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out]
+  (comment "The untailored fit, which is `line-break: auto` and `word-break:")
+  (comment "normal` -- what every caller asked for before D703 and what a")
+  (comment "caller with no computed values to honour asks for still.")
+  (return (ln-fit-t text buf avail out 0)))
 
 ;; ------------------------------------------------------- hyphenation
 ;;
@@ -507,10 +514,18 @@
   (comment "INSIDE IT AND NOT IN IT, the same rule `ln-opportunities` keeps:")
   (comment "the boundary at the start of the line is not between anything,")
   (comment "and the trailing space hangs off the end.")
+  (comment "")
+  (comment "AND THE BOUNDARIES ARE BETWEEN `i` AND `i + 1`, which is")
+  (comment "`gr-break-between`'s own convention and is where the first version")
+  (comment "of this went wrong: it started one past the beginning and ran one")
+  (comment "past the end, which is the same COUNT for text where every")
+  (comment "position is a boundary and one too many for a cluster with a")
+  (comment "combining mark in it. `é` written as two code points is ONE")
+  (comment "typographic character unit and has nothing to stretch inside it.")
   (let [^I32 e (ln-visible-end text start end)
-        ^:mut ^I32 i (+ start 1)
+        ^:mut ^I32 i start
         ^:mut ^I32 n 0]
-    (while (< i e)
+    (while (< i (- e 1))
       (do (if (== (gr-break-between text i) 1)
             (set n (+ n 1)))
           (set i (+ i 1))))

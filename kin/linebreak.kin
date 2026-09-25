@@ -18,6 +18,7 @@
 (ns nome.linebreak
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.graphemes :refer [gr-break-between]]
             [nome.lbtable :refer [lb-range-count lb-range-at]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -128,6 +129,78 @@
     (return 1))
   (return 0))
 
+;; ------------------------------------------ the tailoring (D703)
+;;
+;; css-text-3 §5.1 and §5.2 tailor these rules with two properties, and UAX #14
+;; is written to be tailored: LB1's fold of AI, SG, XX, SA and CJ is the seam,
+;; and the table here has always held the UNRESOLVED class so that a caller
+;; could fold it differently.
+;;
+;; `word-break` REWRITES A CLASS AND `keep-all` SUPPRESSES A PAIR, which is the
+;; shape of §5.1 read carefully: `break-all` says any unit `resolving to the NU,
+;; AL, or SA line breaking classes [...] are instead TREATED AS ID for the
+;; purpose of line-breaking`, which is a class rewrite at LB1 and composes with
+;; every punctuation rule for free -- the section's own note says `this value
+;; does not affect whether there are soft wrap opportunities around punctuation
+;; characters`, and a rewrite is why. `keep-all` instead says `implicit soft wrap
+;; opportunities between typographic letter units (or [...] the NU, AL, AI, or ID
+;; classes) are SUPPRESSED`, which is a pair and not a class: the opportunity is
+;; found and then refused.
+;;
+;; `line-break` IS FOUR STRICTNESSES AND THE SPECIFICATION LEAVES MOST OF THEM
+;; TO THE UA: `the precise set of rules in effect for each of loose, normal, and
+;; strict is up to the UA and should follow language conventions`. It then
+;; REQUIRES four distinctions, and one of them needs neither a language tag nor
+;; a width table: breaks before CJ -- Japanese small kana and the prolonged
+;; sound mark -- are `forbidden for normal and strict line breaking and allowed
+;; in loose`. So CJ folds to ID for `loose` and to NS otherwise, and `auto`
+;; keeps UAX #14's own default, which is NS and is what the 19,346 rows of the
+;; UCD's test file prove.
+;;
+;; AND `anywhere` IS NOT A STRICTNESS AT ALL: `there is a soft wrap opportunity
+;; around every typographic character unit [...] disregarding any prohibition
+;; against line breaks, even those introduced by characters with the GL, WJ, or
+;; ZWJ line breaking classes or mandated by the word-break property`. So it is
+;; applied after the rules rather than inside them, and it wins over `keep-all`
+;; -- which §5.1 says in as many words: `regardless of line-break settings other
+;; than anywhere`.
+
+(defn ^:pub ^I32 lb-auto [] (return 0))
+(defn ^:pub ^I32 lb-loose [] (return 1))
+(defn ^:pub ^I32 lb-normal [] (return 2))
+(defn ^:pub ^I32 lb-strict [] (return 3))
+(defn ^:pub ^I32 lb-anywhere [] (return 4))
+
+(defn ^:pub ^I32 lb-wb-normal [] (return 0))
+(defn ^:pub ^I32 lb-wb-keep-all [] (return 1))
+(defn ^:pub ^I32 lb-wb-break-all [] (return 2))
+
+(defn ^:pub ^I32 lb-tailor [^I32 strictness ^I32 words]
+  (comment "The two properties as ONE number, because they travel together")
+  (comment "through every rule in this file and two parameters on thirteen")
+  (comment "functions is twenty-six places for them to get out of order.")
+  (comment "")
+  (comment "NOUGHT IS THE UNTAILORED ANSWER -- `auto` and `normal` -- so the")
+  (comment "functions that take no tailoring pass nought and every existing")
+  (comment "caller keeps the answer it had.")
+  (return (+ strictness (* 8 words))))
+
+(defn ^I32 lb-tailor-strict [^I32 tailor]
+  (return (- tailor (* 8 (quot tailor 8)))))
+
+(defn ^I32 lb-tailor-words [^I32 tailor]
+  (return (quot tailor 8)))
+
+(defn ^:pub ^I32 lb-letterish [^I32 c]
+  (comment "Whether a resolved class is one of the ones §5.1 calls a")
+  (comment "typographic letter unit for its purpose: NU, AL or ID. AI is in")
+  (comment "the specification's list and not in this test, because LB1 has")
+  (comment "already folded AI into AL by the time anything asks.")
+  (if (== c (lb-nu)) (return 1))
+  (if (== c (lb-al)) (return 1))
+  (if (== c (lb-id)) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 lb-class [^I32 cp]
   (comment "LB1: the class a code point actually breaks as. AI, SG and XX")
   (comment "are AL, CJ is NS, and SA is CM when it is a combining mark and AL")
@@ -149,6 +222,37 @@
           (return (lb-al))))
     (return c)))
 
+(defn ^:pub ^I32 lb-class-t [^I32 cp ^I32 tailor]
+  (comment "LB1 with css-text-3's two tailorings folded in, which is what this")
+  (comment "function exists for and what the untailored one delegates to.")
+  (comment "")
+  (comment "CJ IS ID FOR `loose` AND NS OTHERWISE, which is §5.2's third")
+  (comment "required distinction read the way it is written: breaks before")
+  (comment "small kana are `forbidden for normal and strict line breaking and")
+  (comment "allowed in loose`. A reader who expected `normal` to be the")
+  (comment "permissive one -- the UCD's own note calls NS the `strict` style --")
+  (comment "would put the break in the wrong place, so the two documents have")
+  (comment "to be read together and this comment is where they meet.")
+  (comment "")
+  (comment "AND `break-all` REWRITES BEFORE THE FOLD DOES, because §5.1's list")
+  (comment "is of the classes a unit RESOLVES to: SA resolves to CM or AL")
+  (comment "first, and only the AL is treated as ID -- a Thai vowel sign stays")
+  (comment "attached to its consonant, which is LB9's business and not a")
+  (comment "place a line may break.")
+  (let [^I32 c (lb-class cp)
+        ^I32 strictness (lb-tailor-strict tailor)
+        ^I32 words (lb-tailor-words tailor)]
+    (let [^:mut ^I32 answer c]
+      (if (== (lb-raw-class cp) (lb-cj))
+        (if (== strictness (lb-loose))
+          (set answer (lb-id))))
+      (if (== words (lb-wb-break-all))
+        (do (if (== answer (lb-nu))
+              (set answer (lb-id)))
+            (if (== answer (lb-al))
+              (set answer (lb-id)))))
+      (return answer))))
+
 ;; ------------------------------------------------------------- LB9 and LB10
 
 (defn ^I32 lb-markish [^I32 c]
@@ -168,20 +272,20 @@
   (if (== c (lb-zw)) (return 1))
   (return 0))
 
-(defn ^I32 lb-at-raw [^Cells text ^I32 i]
+(defn ^I32 lb-at-raw-t [^I32 tailor ^Cells text ^I32 i]
   (comment "The resolved class at an index, or XX outside the text.")
   (if (< i 0)
     (return (lb-xx)))
   (if (>= i (cells-len text))
     (return (lb-xx)))
-  (return (lb-class (cells-at text i))))
+  (return (lb-class-t (cells-at text i) tailor)))
 
-(defn ^:pub ^I32 lb-base-index [^Cells text ^I32 i]
+(defn ^:pub ^I32 lb-base-index-t [^I32 tailor ^Cells text ^I32 i]
   (comment "The index of the character index `i` attaches to under LB9, or -1")
   (comment "when it attaches to nothing -- because it is not a mark, because")
   (comment "it starts the text, or because what precedes it is in LB9's")
   (comment "exclusion list.")
-  (if (== (lb-markish (lb-at-raw text i)) 0)
+  (if (== (lb-markish (lb-at-raw-t tailor text i)) 0)
     (return -1))
   (let [^:mut ^I32 j (- i 1)
         ^:mut ^I32 going 1
@@ -189,7 +293,7 @@
     (while (== going 1)
       (do (if (< j 0)
             (set going 0)
-            (let [^I32 c (lb-at-raw text j)]
+            (let [^I32 c (lb-at-raw-t tailor text j)]
               (if (== (lb-markish c) 1)
                 (set j (- j 1))
                 (do (if (== (lb-no-base c) 0)
@@ -197,47 +301,60 @@
                     (set going 0)))))))
     (return answer)))
 
-(defn ^:pub ^I32 lb-attached [^Cells text ^I32 i]
+(defn ^:pub ^I32 lb-attached-t [^I32 tailor ^Cells text ^I32 i]
   (comment "1 when LB9 makes index `i` invisible to the later rules.")
-  (if (>= (lb-base-index text i) 0)
+  (if (>= (lb-base-index-t tailor text i) 0)
     (return 1))
   (return 0))
 
-(defn ^:pub ^I32 lb-at [^Cells text ^I32 i]
+(defn ^:pub ^I32 lb-at-t [^I32 tailor ^Cells text ^I32 i]
   (comment "The class index `i` presents to LB11 and after: its base's class")
   (comment "if LB9 attached it, AL if it is an unattached mark (LB10), and")
   (comment "its own otherwise.")
-  (let [^I32 c (lb-at-raw text i)]
+  (let [^I32 c (lb-at-raw-t tailor text i)]
     (if (== (lb-markish c) 0)
       (return c))
-    (let [^I32 b (lb-base-index text i)]
+    (let [^I32 b (lb-base-index-t tailor text i)]
       (if (< b 0)
         (return (lb-al)))
-      (return (lb-at-raw text b)))))
+      (return (lb-at-raw-t tailor text b)))))
 
-(defn ^I32 lb-cp-at [^Cells text ^I32 i]
+;; The untailored readers, which are what a caller with no `line-break` or
+;; `word-break` to honour asks -- and what the UCD's own test file is checked
+;; against. Nought is `auto` and `normal` together.
+
+(defn ^:pub ^I32 lb-at [^Cells text ^I32 i]
+  (return (lb-at-t 0 text i)))
+
+(defn ^:pub ^I32 lb-attached [^Cells text ^I32 i]
+  (return (lb-attached-t 0 text i)))
+
+(defn ^:pub ^I32 lb-base-index [^Cells text ^I32 i]
+  (return (lb-base-index-t 0 text i)))
+
+(defn ^I32 lb-cp-at-t [^I32 tailor ^Cells text ^I32 i]
   (comment "The code point a position presents, following LB9 to the base --")
   (comment "LB28a's `[◌]` is a code point rather than a class.")
   (if (< i 0)
     (return -1))
   (if (>= i (cells-len text))
     (return -1))
-  (let [^I32 b (lb-base-index text i)]
+  (let [^I32 b (lb-base-index-t tailor text i)]
     (if (< b 0)
       (return (cells-at text i)))
     (return (cells-at text b))))
 
-(defn ^I32 lb-unit [^Cells text ^I32 i]
+(defn ^I32 lb-unit-t [^I32 tailor ^Cells text ^I32 i]
   (comment "The index that OWNS position `i` after LB9 -- itself, or the base")
   (comment "it attached to. Every backward scan starts here rather than at")
   (comment "`i`, because the marks and their base are one unit and a scan")
   (comment "that started inside it would find the base as its own predecessor.")
-  (let [^I32 b (lb-base-index text i)]
+  (let [^I32 b (lb-base-index-t tailor text i)]
     (if (< b 0)
       (return i))
     (return b)))
 
-(defn ^I32 lb-back [^Cells text ^I32 i]
+(defn ^I32 lb-back-t [^I32 tailor ^Cells text ^I32 i]
   (comment "The previous index the later rules can see, skipping what LB9")
   (comment "attached, or -1.")
   (let [^:mut ^I32 j (- i 1)
@@ -246,13 +363,13 @@
     (while (== going 1)
       (do (if (< j 0)
             (set going 0)
-            (if (== (lb-attached text j) 1)
+            (if (== (lb-attached-t tailor text j) 1)
               (set j (- j 1))
               (do (set answer j)
                   (set going 0))))))
     (return answer)))
 
-(defn ^I32 lb-fwd [^Cells text ^I32 i]
+(defn ^I32 lb-fwd-t [^I32 tailor ^Cells text ^I32 i]
   (comment "And the next one, or -1 at the end of the text.")
   (let [^I32 n (cells-len text)
         ^:mut ^I32 j (+ i 1)
@@ -261,7 +378,7 @@
     (while (== going 1)
       (do (if (>= j n)
             (set going 0)
-            (if (== (lb-attached text j) 1)
+            (if (== (lb-attached-t tailor text j) 1)
               (set j (+ j 1))
               (do (set answer j)
                   (set going 0))))))
@@ -273,7 +390,7 @@
 ;; `OP SP* ×`, `NU (SY | IS)* × PO`, `ZW SP* ÷`. Each is a walk backwards over
 ;; the star, and each walks the LB9-collapsed stream rather than the text.
 
-(defn ^I32 lb-skip-sp [^Cells text ^I32 i]
+(defn ^I32 lb-skip-sp-t [^I32 tailor ^Cells text ^I32 i]
   (comment "Back over a run of spaces, answering the first index that is not")
   (comment "one, or -1.")
   (let [^:mut ^I32 j i
@@ -281,27 +398,27 @@
     (while (== going 1)
       (do (if (< j 0)
             (set going 0)
-            (if (== (lb-at text j) (lb-sp))
-              (set j (lb-back text j))
+            (if (== (lb-at-t tailor text j) (lb-sp))
+              (set j (lb-back-t tailor text j))
               (set going 0)))))
     (return j)))
 
-(defn ^I32 lb-skip-syis [^Cells text ^I32 i]
+(defn ^I32 lb-skip-syis-t [^I32 tailor ^Cells text ^I32 i]
   (comment "Back over LB25's `(SY | IS)*`.")
   (let [^:mut ^I32 j i
         ^:mut ^I32 going 1]
     (while (== going 1)
       (do (if (< j 0)
             (set going 0)
-            (let [^I32 c (lb-at text j)]
+            (let [^I32 c (lb-at-t tailor text j)]
               (if (== c (lb-sy))
-                (set j (lb-back text j))
+                (set j (lb-back-t tailor text j))
                 (if (== c (lb-is))
-                  (set j (lb-back text j))
+                  (set j (lb-back-t tailor text j))
                   (set going 0)))))))
     (return j)))
 
-(defn ^I32 lb-ri-run [^Cells text ^I32 at]
+(defn ^I32 lb-ri-run-t [^I32 tailor ^Cells text ^I32 at]
   (comment "How many regional indicators run backwards from `at`. LB30a")
   (comment "pairs them, so an odd run joins and an even one breaks.")
   (let [^:mut ^I32 j at
@@ -310,9 +427,9 @@
     (while (== going 1)
       (do (if (< j 0)
             (set going 0)
-            (if (== (lb-at text j) (lb-ri))
+            (if (== (lb-at-t tailor text j) (lb-ri))
               (do (set n (+ n 1))
-                  (set j (lb-back text j)))
+                  (set j (lb-back-t tailor text j)))
               (set going 0)))))
     (return n)))
 
@@ -363,48 +480,48 @@
   (if (== c (lb-po)) (return 1))
   (return 0))
 
-(defn ^I32 lb-east-asian [^Cells text ^I32 i]
+(defn ^I32 lb-east-asian-t [^I32 tailor ^Cells text ^I32 i]
   (comment "LB19a and LB30's `$EastAsian`: East_Asian_Width W, F or H. An")
   (comment "index outside the text is not East Asian.")
   (if (< i 0)
     (return 0))
   (if (>= i (cells-len text))
     (return 0))
-  (return (lb-has-flag (lb-flags (lb-cp-at text i)) 16)))
+  (return (lb-has-flag (lb-flags (lb-cp-at-t tailor text i)) 16)))
 
-(defn ^I32 lb-quote-pi [^Cells text ^I32 i]
+(defn ^I32 lb-quote-pi-t [^I32 tailor ^Cells text ^I32 i]
   (comment "LB15a's `[\\p{Pi} & QU]` -- an unresolved INITIAL quotation mark.")
-  (if (!= (lb-at text i) (lb-qu))
+  (if (!= (lb-at-t tailor text i) (lb-qu))
     (return 0))
-  (return (lb-has-flag (lb-flags (lb-cp-at text i)) 2)))
+  (return (lb-has-flag (lb-flags (lb-cp-at-t tailor text i)) 2)))
 
-(defn ^I32 lb-quote-pf [^Cells text ^I32 i]
+(defn ^I32 lb-quote-pf-t [^I32 tailor ^Cells text ^I32 i]
   (comment "LB15b's `[\\p{Pf} & QU]`, the final one.")
-  (if (!= (lb-at text i) (lb-qu))
+  (if (!= (lb-at-t tailor text i) (lb-qu))
     (return 0))
-  (return (lb-has-flag (lb-flags (lb-cp-at text i)) 4)))
+  (return (lb-has-flag (lb-flags (lb-cp-at-t tailor text i)) 4)))
 
-(defn ^I32 lb-akish [^Cells text ^I32 i]
+(defn ^I32 lb-akish-t [^I32 tailor ^Cells text ^I32 i]
   (comment "LB28a's `(AK | [◌] | AS)` -- the orthographic syllable of a")
   (comment "Brahmic script, where the dotted circle stands in for a missing")
   (comment "consonant and is therefore named as a CODE POINT rather than a")
   (comment "class.")
   (if (< i 0)
     (return 0))
-  (let [^I32 c (lb-at text i)]
+  (let [^I32 c (lb-at-t tailor text i)]
     (if (== c (lb-ak)) (return 1))
     (if (== c (lb-as)) (return 1))
-    (if (== (lb-cp-at text i) (lb-dotted-circle))
+    (if (== (lb-cp-at-t tailor text i) (lb-dotted-circle))
       (return 1)))
   (return 0))
 
-(defn ^I32 lb-ak-or-circle [^Cells text ^I32 i]
+(defn ^I32 lb-ak-or-circle-t [^I32 tailor ^Cells text ^I32 i]
   (comment "And `(AK | [◌])` without AS, which two of LB28a's four want.")
   (if (< i 0)
     (return 0))
-  (if (== (lb-at text i) (lb-ak))
+  (if (== (lb-at-t tailor text i) (lb-ak))
     (return 1))
-  (if (== (lb-cp-at text i) (lb-dotted-circle))
+  (if (== (lb-cp-at-t tailor text i) (lb-dotted-circle))
     (return 1))
   (return 0))
 
@@ -456,7 +573,7 @@
 
 ;; ------------------------------------------------------------- the rules
 
-(defn ^:pub ^I32 lb-break-between [^Cells text ^I32 at]
+(defn ^I32 lb-rules-t [^I32 tailor ^Cells text ^I32 at]
   (comment "Is there a break opportunity between `at` and `at + 1`, and is it")
   (comment "mandatory? UAX #14's rules IN ORDER, first match winning --")
   (comment "0 for no break, 1 for an opportunity, 2 for a hard break.")
@@ -471,8 +588,8 @@
     (if (>= (+ at 1) n)
       (return (lb-mandatory)))
     ;; LB4 to LB9 read the RAW classes: LB9 has not collapsed anything yet.
-    (let [^I32 ra (lb-at-raw text at)
-          ^I32 rb (lb-at-raw text (+ at 1))]
+    (let [^I32 ra (lb-at-raw-t tailor text at)
+          ^I32 rb (lb-at-raw-t tailor text (+ at 1))]
       ;; LB4: BK !
       (if (== ra (lb-bk))
         (return (lb-mandatory)))
@@ -494,9 +611,9 @@
       (if (== rb (lb-zw))
         (return (lb-no-break)))
       ;; LB8: ZW SP* /
-      (let [^I32 zj (lb-skip-sp text at)]
+      (let [^I32 zj (lb-skip-sp-t tailor text at)]
         (if (>= zj 0)
-          (if (== (lb-at text zj) (lb-zw))
+          (if (== (lb-at-t tailor text zj) (lb-zw))
             (return (lb-opportunity)))))
       ;; LB8a: ZWJ x
       (if (== ra (lb-zwj))
@@ -507,11 +624,11 @@
           (return (lb-no-break)))))
     ;; From here the stream is collapsed: `lb-at` answers a mark's base, or
     ;; AL for a mark with no base, which is LB10.
-    (let [^I32 ua (lb-unit text at)
-          ^I32 a (lb-at text at)
-          ^I32 b (lb-at text (+ at 1))
-          ^I32 pa (lb-back text ua)
-          ^I32 fb (lb-fwd text (+ at 1))]
+    (let [^I32 ua (lb-unit-t tailor text at)
+          ^I32 a (lb-at-t tailor text at)
+          ^I32 b (lb-at-t tailor text (+ at 1))
+          ^I32 pa (lb-back-t tailor text ua)
+          ^I32 fb (lb-fwd-t tailor text (+ at 1))]
       ;; LB11: x WJ, WJ x
       (if (== b (lb-wj)) (return (lb-no-break)))
       (if (== a (lb-wj)) (return (lb-no-break)))
@@ -528,71 +645,71 @@
       (if (== b (lb-ex)) (return (lb-no-break)))
       (if (== b (lb-sy)) (return (lb-no-break)))
       ;; LB14: OP SP* x
-      (let [^I32 oj (lb-skip-sp text ua)]
+      (let [^I32 oj (lb-skip-sp-t tailor text ua)]
         (if (>= oj 0)
-          (if (== (lb-at text oj) (lb-op))
+          (if (== (lb-at-t tailor text oj) (lb-op))
             (return (lb-no-break)))))
       ;; LB15a: (sot | BK | CR | LF | NL | OP | QU | GL | SP | ZW)
       ;;        [\p{Pi} & QU] SP* x
-      (let [^I32 qj (lb-skip-sp text ua)]
+      (let [^I32 qj (lb-skip-sp-t tailor text ua)]
         (if (>= qj 0)
-          (if (== (lb-quote-pi text qj) 1)
-            (let [^I32 qk (lb-back text qj)]
+          (if (== (lb-quote-pi-t tailor text qj) 1)
+            (let [^I32 qk (lb-back-t tailor text qj)]
               (if (< qk 0)
                 (return (lb-no-break)))
-              (if (== (lb-15a-leader (lb-at text qk)) 1)
+              (if (== (lb-15a-leader (lb-at-t tailor text qk)) 1)
                 (return (lb-no-break)))))))
       ;; LB15b: x [\p{Pf} & QU] ( SP | GL | WJ | CL | QU | CP | EX | IS | SY
       ;;                          | BK | CR | LF | NL | ZW | eot )
-      (if (== (lb-quote-pf text (+ at 1)) 1)
+      (if (== (lb-quote-pf-t tailor text (+ at 1)) 1)
         (do (if (< fb 0)
               (return (lb-no-break)))
-            (if (== (lb-15b-follower (lb-at text fb)) 1)
+            (if (== (lb-15b-follower (lb-at-t tailor text fb)) 1)
               (return (lb-no-break)))))
       ;; LB15c: SP / IS NU
       (if (== a (lb-sp))
         (if (== b (lb-is))
           (if (>= fb 0)
-            (if (== (lb-at text fb) (lb-nu))
+            (if (== (lb-at-t tailor text fb) (lb-nu))
               (return (lb-opportunity))))))
       ;; LB15d: x IS
       (if (== b (lb-is)) (return (lb-no-break)))
       ;; LB16: (CL | CP) SP* x NS
       (if (== b (lb-ns))
-        (let [^I32 nj (lb-skip-sp text ua)]
+        (let [^I32 nj (lb-skip-sp-t tailor text ua)]
           (if (>= nj 0)
-            (do (let [^I32 nc (lb-at text nj)]
+            (do (let [^I32 nc (lb-at-t tailor text nj)]
                   (if (== nc (lb-cl)) (return (lb-no-break)))
                   (if (== nc (lb-cp)) (return (lb-no-break))))))))
       ;; LB17: B2 SP* x B2
       (if (== b (lb-b2))
-        (let [^I32 bj (lb-skip-sp text ua)]
+        (let [^I32 bj (lb-skip-sp-t tailor text ua)]
           (if (>= bj 0)
-            (if (== (lb-at text bj) (lb-b2))
+            (if (== (lb-at-t tailor text bj) (lb-b2))
               (return (lb-no-break))))))
       ;; LB18: SP /
       (if (== a (lb-sp)) (return (lb-opportunity)))
       ;; LB19: x [ QU - \p{Pi} ], [ QU - \p{Pf} ] x
       (if (== b (lb-qu))
-        (if (== (lb-quote-pi text (+ at 1)) 0)
+        (if (== (lb-quote-pi-t tailor text (+ at 1)) 0)
           (return (lb-no-break))))
       (if (== a (lb-qu))
-        (if (== (lb-quote-pf text at) 0)
+        (if (== (lb-quote-pf-t tailor text at) 0)
           (return (lb-no-break))))
       ;; LB19a: a quote joins unless East Asian text is on both sides.
       (if (== b (lb-qu))
-        (do (if (== (lb-east-asian text at) 0)
+        (do (if (== (lb-east-asian-t tailor text at) 0)
               (return (lb-no-break)))
             (if (< fb 0)
               (return (lb-no-break)))
-            (if (== (lb-east-asian text fb) 0)
+            (if (== (lb-east-asian-t tailor text fb) 0)
               (return (lb-no-break)))))
       (if (== a (lb-qu))
-        (do (if (== (lb-east-asian text (+ at 1)) 0)
+        (do (if (== (lb-east-asian-t tailor text (+ at 1)) 0)
               (return (lb-no-break)))
             (if (< pa 0)
               (return (lb-no-break)))
-            (if (== (lb-east-asian text pa) 0)
+            (if (== (lb-east-asian-t tailor text pa) 0)
               (return (lb-no-break)))))
       ;; LB20: / CB, CB /
       (if (== b (lb-cb)) (return (lb-opportunity)))
@@ -602,7 +719,7 @@
         (if (== (lb-alhl b) 1)
           (do (if (< pa 0)
                 (return (lb-no-break)))
-              (if (== (lb-20a-leader (lb-at text pa)) 1)
+              (if (== (lb-20a-leader (lb-at-t tailor text pa)) 1)
                 (return (lb-no-break))))))
       ;; LB21: x BA, x HH, x HY, x NS, BB x
       (if (== b (lb-ba)) (return (lb-no-break)))
@@ -614,7 +731,7 @@
       (if (== (lb-hyphen a) 1)
         (if (!= b (lb-hl))
           (if (>= pa 0)
-            (if (== (lb-at text pa) (lb-hl))
+            (if (== (lb-at-t tailor text pa) (lb-hl))
               (return (lb-no-break))))))
       ;; LB21b: SY x HL
       (if (== a (lb-sy))
@@ -647,24 +764,24 @@
       ;; `(SY | IS)*` and an optional closer to find the NU that started it.
       (if (== (lb-prpo b) 1)
         (let [^:mut ^I32 mj ua]
-          (let [^I32 mc (lb-at text mj)]
+          (let [^I32 mc (lb-at-t tailor text mj)]
             (if (== mc (lb-cl))
-              (set mj (lb-back text mj)))
+              (set mj (lb-back-t tailor text mj)))
             (if (== mc (lb-cp))
-              (set mj (lb-back text mj))))
-          (set mj (lb-skip-syis text mj))
+              (set mj (lb-back-t tailor text mj))))
+          (set mj (lb-skip-syis-t tailor text mj))
           (if (>= mj 0)
-            (if (== (lb-at text mj) (lb-nu))
+            (if (== (lb-at-t tailor text mj) (lb-nu))
               (return (lb-no-break))))))
       (if (== (lb-prpo a) 1)
         (do (if (== b (lb-op))
               (if (>= fb 0)
-                (do (if (== (lb-at text fb) (lb-nu))
+                (do (if (== (lb-at-t tailor text fb) (lb-nu))
                       (return (lb-no-break)))
-                    (if (== (lb-at text fb) (lb-is))
-                      (let [^I32 f2 (lb-fwd text fb)]
+                    (if (== (lb-at-t tailor text fb) (lb-is))
+                      (let [^I32 f2 (lb-fwd-t tailor text fb)]
                         (if (>= f2 0)
-                          (if (== (lb-at text f2) (lb-nu))
+                          (if (== (lb-at-t tailor text f2) (lb-nu))
                             (return (lb-no-break)))))))))
             (if (== b (lb-nu))
               (return (lb-no-break)))))
@@ -675,9 +792,9 @@
         (if (== b (lb-nu))
           (return (lb-no-break))))
       (if (== b (lb-nu))
-        (let [^I32 uj (lb-skip-syis text ua)]
+        (let [^I32 uj (lb-skip-syis-t tailor text ua)]
           (if (>= uj 0)
-            (if (== (lb-at text uj) (lb-nu))
+            (if (== (lb-at-t tailor text uj) (lb-nu))
               (return (lb-no-break))))))
       ;; LB26: a Korean syllable block is one unit.
       (if (== a (lb-jl))
@@ -708,20 +825,20 @@
           (return (lb-no-break))))
       ;; LB28a: the orthographic syllables of the Brahmic scripts.
       (if (== a (lb-ap))
-        (if (== (lb-akish text (+ at 1)) 1)
+        (if (== (lb-akish-t tailor text (+ at 1)) 1)
           (return (lb-no-break))))
-      (if (== (lb-akish text at) 1)
+      (if (== (lb-akish-t tailor text at) 1)
         (do (if (== b (lb-vf)) (return (lb-no-break)))
             (if (== b (lb-vi)) (return (lb-no-break)))))
       (if (== a (lb-vi))
-        (if (== (lb-ak-or-circle text (+ at 1)) 1)
+        (if (== (lb-ak-or-circle-t tailor text (+ at 1)) 1)
           (if (>= pa 0)
-            (if (== (lb-akish text pa) 1)
+            (if (== (lb-akish-t tailor text pa) 1)
               (return (lb-no-break))))))
-      (if (== (lb-akish text at) 1)
-        (if (== (lb-akish text (+ at 1)) 1)
+      (if (== (lb-akish-t tailor text at) 1)
+        (if (== (lb-akish-t tailor text (+ at 1)) 1)
           (if (>= fb 0)
-            (if (== (lb-at text fb) (lb-vf))
+            (if (== (lb-at-t tailor text fb) (lb-vf))
               (return (lb-no-break))))))
       ;; LB29: IS x (AL | HL)
       (if (== a (lb-is))
@@ -729,26 +846,72 @@
           (return (lb-no-break))))
       ;; LB30: a word between parentheses, unless they are East Asian.
       (if (== b (lb-op))
-        (if (== (lb-east-asian text (+ at 1)) 0)
+        (if (== (lb-east-asian-t tailor text (+ at 1)) 0)
           (do (if (== (lb-alhl a) 1) (return (lb-no-break)))
               (if (== a (lb-nu)) (return (lb-no-break))))))
       (if (== a (lb-cp))
-        (if (== (lb-east-asian text at) 0)
+        (if (== (lb-east-asian-t tailor text at) 0)
           (do (if (== (lb-alhl b) 1) (return (lb-no-break)))
               (if (== b (lb-nu)) (return (lb-no-break))))))
       ;; LB30a: regional indicators pair up.
       (if (== a (lb-ri))
         (if (== b (lb-ri))
-          (if (== (lb-odd (lb-ri-run text ua)) 1)
+          (if (== (lb-odd (lb-ri-run-t tailor text ua)) 1)
             (return (lb-no-break)))))
       ;; LB30b: an emoji base keeps its modifier.
       (if (== b (lb-em))
         (do (if (== a (lb-eb))
               (return (lb-no-break)))
-            (if (== (lb-has-flag (lb-flags (lb-cp-at text at)) 8) 1)
+            (if (== (lb-has-flag (lb-flags (lb-cp-at-t tailor text at)) 8) 1)
               (return (lb-no-break)))))
       ;; LB31: break everywhere else.
       (return (lb-opportunity)))))
+
+(defn ^:pub ^I32 lb-break-between-t [^I32 tailor ^Cells text ^I32 at]
+  (comment "UAX #14's rules with the two tailorings css-text-3 applies AROUND")
+  (comment "them rather than inside them, which is the shape both sections")
+  (comment "describe: `break-all` and CJ are class rewrites and happen at LB1")
+  (comment "(`lb-class-t`), while `keep-all` SUPPRESSES an opportunity the")
+  (comment "rules found and `anywhere` ADDS ones they refused.")
+  (comment "")
+  (comment "A MANDATORY BREAK IS NEVER TAILORED AWAY, which neither section")
+  (comment "says because neither has to: a hard break is the document saying")
+  (comment "where a line ends, and a strictness is about where one MAY end.")
+  (comment "")
+  (comment "AND `anywhere` COMES FIRST, because §5.1 says `keep-all` holds")
+  (comment "`regardless of line-break settings OTHER THAN anywhere` -- so the")
+  (comment "one place the two properties meet is decided in the")
+  (comment "specification's own words rather than by the order of two tests.")
+  (let [^I32 answer (lb-rules-t tailor text at)]
+    (if (== answer (lb-mandatory))
+      (return answer))
+    (if (< at 0)
+      (return answer))
+    (if (== (lb-tailor-strict tailor) (lb-anywhere))
+      (do (comment "§5.2: a soft wrap opportunity around every typographic")
+          (comment "character unit -- which is a GRAPHEME CLUSTER and not a")
+          (comment "code point, so an `e` and its combining acute are still")
+          (comment "one unit and nothing breaks between them.")
+          (if (== (gr-break-between text at) 1)
+            (return (lb-opportunity)))
+          (return answer)))
+    (if (== (lb-tailor-words tailor) (lb-wb-keep-all))
+      (if (== answer (lb-opportunity))
+        (if (== (lb-letterish (lb-at-t tailor text at)) 1)
+          (if (== (lb-letterish (lb-at-t tailor text (+ at 1))) 1)
+            (do (comment "§5.1: `breaks are prohibited between pairs of such")
+                (comment "characters [...] except where opportunities exist")
+                (comment "due to dictionary-based breaking` -- and there is")
+                (comment "no dictionary here: SA is resolved by class, so")
+                (comment "there is no such exception to make.")
+                (return (lb-no-break)))))))
+    (return answer)))
+
+(defn ^:pub ^I32 lb-break-between [^Cells text ^I32 at]
+  (comment "The untailored answer, which is `auto` and `normal`: every caller")
+  (comment "that has no `line-break` or `word-break` to honour asks this one,")
+  (comment "and the UCD's own test file is checked against it.")
+  (return (lb-break-between-t 0 text at)))
 
 ;; ------------------------------------------------------------- the probe
 
@@ -803,4 +966,19 @@
     (while (< c 21)
       (do (set acc (+ (* acc 31) (+ (lb-break-between text c) 1)))
           (set c (+ c 1))))
+    ;; AND EVERY TAILORING OVER THE SAME TEXT (D703), which is what makes the
+    ;; four languages agree about the tailored answers too: four strictnesses
+    ;; against three `word-break` values at every boundary.
+    (let [^:mut ^I32 st 0]
+      (while (<= st 4)
+        (do (let [^:mut ^I32 wb 0]
+              (while (<= wb 2)
+                (do (let [^I32 t (lb-tailor st wb)
+                          ^:mut ^I32 d -1]
+                      (while (< d 21)
+                        (do (set acc (+ (* acc 33)
+                                        (+ (lb-break-between-t t text d) 1)))
+                            (set d (+ d 1)))))
+                    (set wb (+ wb 1)))))
+            (set st (+ st 1)))))
     (return (+ (* acc 31) (+ (lb-range-count 0) 1)))))

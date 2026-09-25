@@ -52,7 +52,7 @@ pub fn ln_width(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, sta
     // of the clusters it covers, less what hangs off the end of it.
     return sh_slice_width(buf, start, ln_visible_end(text, start, end));
 }
-pub fn ln_fit(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn ln_fit_t(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32) -> i32 {
     // The paragraph into lines: one row of (START, END, WIDTH) each,
     // where the two indices are into the TEXT and the width is what
     // the line measures with its trailing spaces hanging.
@@ -75,7 +75,7 @@ pub fn ln_fit(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail
             if i >= n {
                 going = 0;
             } else {
-                let b: i32 = lb_break_between(text, i);
+                let b: i32 = lb_break_between_t(tailor, text, i);
                 if b > 0 {
                     let end: i32 = i + 1;
                     let w: i32 = ln_width(text, buf, start, end);
@@ -103,6 +103,12 @@ pub fn ln_fit(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail
         start = best;
     }
     return 0;
+}
+pub fn ln_fit(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The untailored fit, which is `line-break: auto` and `word-break:
+    // normal` -- what every caller asked for before D703 and what a
+    // caller with no computed values to honour asks for still.
+    return ln_fit_t(text, buf, avail, out, 0);
 }
 pub(crate) fn ln_letter(cp: i32) -> i32 {
     // Is this code point part of a word the dictionary knows?
@@ -516,10 +522,18 @@ pub fn ln_cluster_opportunities(text: &mut crate::port::Cells, start: i32, end: 
     // INSIDE IT AND NOT IN IT, the same rule `ln-opportunities` keeps:
     // the boundary at the start of the line is not between anything,
     // and the trailing space hangs off the end.
+    // 
+    // AND THE BOUNDARIES ARE BETWEEN `i` AND `i + 1`, which is
+    // `gr-break-between`'s own convention and is where the first version
+    // of this went wrong: it started one past the beginning and ran one
+    // past the end, which is the same COUNT for text where every
+    // position is a boundary and one too many for a cluster with a
+    // combining mark in it. `é` written as two code points is ONE
+    // typographic character unit and has nothing to stretch inside it.
     let e: i32 = ln_visible_end(text, start, end);
-    let mut i: i32 = start + 1;
+    let mut i: i32 = start;
     let mut n: i32 = 0;
-    while i < e {
+    while i < (e - 1) {
         if gr_break_between(text, i) == 1 {
             n += 1;
         }
