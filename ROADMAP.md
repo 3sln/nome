@@ -6811,12 +6811,33 @@ is worth looking at.
         agree on it**: `rd-run` reads the same `brk` arena into the
         fragmentainer's flow and `rd-break` reads it in layout, and the law
         asserts the same page for every box either way.
-      - [ ] **`break-inside: avoid` and the retreat it needs.** A stop that
-        `nome.breaks` refuses has to move to an EARLIER candidate, which means
-        remembering the candidates the walk passed — their child index and their
-        content position — and dropping the children after the one chosen.
-        `nome.earlybreak` answers which candidate; the arena of candidates and
-        the second retreat are the work.
+      - [ ] **`break-inside: avoid` and the retreat it needs**, which is the
+        last big piece in this area. A stop `nome.breaks` refuses has to move to
+        an EARLIER candidate, and the design question is what the walk has to
+        remember to get there.
+
+        **A SECOND PASS, NOT A HISTORY.** The instinct is to keep a strut copy
+        per candidate — `st-copy` exists for exactly that — and it is the
+        expensive answer: retreating to candidate *j* means restoring `content`,
+        `escaping`, three struts and four arenas to what they were *j* children
+        ago. The cheap one is to notice that `bl-layout` is a pure function of
+        its inputs, so the walk can simply be RUN AGAIN with a cap: `stop before
+        child j, whatever the room`. Everything retreats to the entry mark,
+        which the retreat code already does for one child, and the second pass
+        needs no history at all. That is ALGORITHMS.md §2.1's speculative
+        re-layout, and it is what LayoutNG does with an early break.
+        - [ ] **The break values are three cells and `brk` has one.** Layout
+          reads `break-before` today; `nome.breaks` takes the *after* value of
+          the previous sibling, the *before* value of the next, and the
+          *inside* value of the box — so the cascade's arena widens to three
+          cells per box, and `bl-forced` becomes one question of several.
+        - [ ] **And the ladder is `nome.earlybreak`'s**, which already answers
+          which candidates are legal at a relaxation level and which to retreat
+          to. What layout adds is the cap, the second pass, and the case where
+          NO candidate is legal: css-break-3 §4's ladder says which rule to
+          drop, and dropping one and trying again is a third pass. The module
+          is exhaustively gated over the ladder, so what needs laws here is the
+          composition and not the ordering.
       - [ ] **Orphans and widows**, which are the same retreat with a different
         rule about which candidate is legal, and which need line boxes to be
         fragments before they mean anything: a paragraph's orphans are lines,
