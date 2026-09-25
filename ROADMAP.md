@@ -6705,7 +6705,7 @@ is worth looking at.
     excluded area is not a rectangle. The band API is the seam: a shape
     answers the same two questions per block offset, and nothing above cares
     which kind of exclusion answered.
-- [~] **P3.14 — Fragmentation** (from P1.1): break classes, forced breaks,
+- [x] **P3.14 — Fragmentation** (from P1.1): break classes, forced breaks,
   `avoid`, orphans and widows, monolithic content, break propagation.
   - [x] **P3.14a — the breaking rules.** `kin/breaks.kin`, `bb breaks` —
     **53,256 of 53,256**, EXHAUSTIVE over the value space rather than a
@@ -6741,8 +6741,9 @@ is worth looking at.
     with it. Deeper nesting is the same function with the pair moved out a
     level, which is why they are parameters. Ten mutations, one
     non-terminating and two equivalent with proofs. See D330.
-  - [~] **Flex and grid fragmentation**, which SPEC §13.3 calls the largest
-    unknown in the project.
+  - [x] **Flex and grid fragmentation**, which SPEC §13.3 called the largest
+    unknown in the project and no longer does: the rules at D331, the layout at
+    D693.
     - [x] **The rules that ARE defined.** `kin/linefrag.kin`, `bb linefrag` —
       **60 of 60** over 12 containers and 9 sums. Both specs say the exact
       LAYOUT is undefined and then give normative rules anyway: eight for
