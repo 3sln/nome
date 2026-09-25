@@ -1,0 +1,232 @@
+;; P6.1 and P6.2: which value of a named string or a running element a page
+;; gets.
+;;
+;; css-gcpm-3 §1.1.2 and §1.2.2, vendored at `test/running/css-gcpm-3.html`.
+;; A margin box asks for a value with `string(name, which)` or
+;; `element(name, which)`, and `which` is one of four keywords -- because the
+;; value may change SEVERAL TIMES ON ONE PAGE and the box can only show one.
+;;
+;; THE FOUR KEYWORDS ARE ONE ALGORITHM AND THIS IS IT. §1.2.2 does not
+;; define them again: `element() takes an optional keyword to describe which
+;; value should be used in the case of multiple assignments on a page`, and
+;; the list is §1.1.2's. So a named string and a running element share the
+;; selection and differ only in what the value IS -- text for one, an element
+;; for the other -- which is why nothing here looks at the value at all. It
+;; is an opaque handle, and `rn-none` is the answer that means `nothing`: the
+;; empty string for a named string, no element for a running one.
+;;
+;; WHAT A CALLER HANDS OVER IS THE ASSIGNMENTS, IN DOCUMENT ORDER, which is
+;; the shape `nome.counters` takes for the same reason: the parse is the
+;; value machinery's, the pagination is the projection's, and what is left
+;; over -- the rule -- is this. Three cells a row:
+;;
+;;   0 the page the assignment happened on
+;;   1 whether the element making it is THE FIRST ELEMENT ON THAT PAGE
+;;   2 the value, as a handle this module never reads
+;;
+;; TWO VALUES HAVE NAMES IN THE SPECIFICATION AND THEY ARE THE WHOLE OF IT.
+;; The ENTRY value is what the named string held as the page began, which is
+;; the previous page's EXIT value; the exit value is what it held as the page
+;; ended. Every one of the four keywords is one of those two or the first
+;; assignment on the page.
+;;
+;; AND `running: <ident>` IS NOT IMPLEMENTED, deliberately. §1.2.1 carries a
+;; second mechanism with a full property definition -- `Bert Bos has proposed
+;; an alternative syntax, which allows both moving and copying elements` --
+;; and a proposal in a Working Draft is not a rule. `position: running()` is
+;; what the section normatively defines and what the examples use.
+(ns nome.running
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; --------------------------------------------------------- the keywords
+;;
+;; §1.1.2's four, numbered here so that the parser and this module name them
+;; once between them: the parser spells `first-except` and this owns what it
+;; MEANS, which is D518's division applied to a CSS keyword.
+
+(defn ^:pub ^I32 rn-first [] (return 0))
+(defn ^:pub ^I32 rn-start [] (return 1))
+(defn ^:pub ^I32 rn-last [] (return 2))
+(defn ^:pub ^I32 rn-first-except [] (return 3))
+
+(defn ^:pub ^I32 rn-default []
+  (comment "§1.1.2: `first is the default value`, which is what a")
+  (comment "`string(name)` with no second argument asks for.")
+  (return 0))
+
+(defn ^:pub ^I32 rn-none []
+  (comment "No value. §1.1.2: `the entry value may be empty if the element")
+  (comment "hasn't yet appeared` -- so a named string reads this as the")
+  (comment "empty string and a running element as no element, and neither")
+  (comment "reading is this module's business.")
+  (return -1))
+
+;; ------------------------------------------------------- the assignments
+
+(defn ^:pub ^I32 rn-stride [] (return 3))
+
+(defn ^:pub ^I32 rn-count [^Cells table]
+  (return (quot (cells-len table) (rn-stride))))
+
+(defn ^:pub ^I32 rn-page [^Cells table ^I32 i]
+  (return (cells-at table (* i (rn-stride)))))
+
+(defn ^:pub ^I32 rn-leads [^Cells table ^I32 i]
+  (comment "Whether the element making assignment i is the first element on")
+  (comment "its page, which is the one thing `start` asks and nothing else")
+  (comment "does.")
+  (return (cells-at table (+ (* i (rn-stride)) 1))))
+
+(defn ^:pub ^I32 rn-value [^Cells table ^I32 i]
+  (return (cells-at table (+ (* i (rn-stride)) 2))))
+
+;; ------------------------------------------------------- the two values
+
+(defn ^:pub ^I32 rn-exit [^Cells table ^I32 page]
+  (comment "What the string holds as `page` ENDS: the last assignment on it")
+  (comment "or on any page before it, and `rn-none` if there has been")
+  (comment "none.")
+  (comment "")
+  (comment "THE LAST ASSIGNMENT AND NOT THE LAST ROW, which matters")
+  (comment "because a caller may hand over assignments for pages after")
+  (comment "this one -- §1.2.2 says `element() can return past, current,")
+  (comment "or future values of the assignment`, so a table that stopped")
+  (comment "at the page being asked about would be a table that could not")
+  (comment "answer a later one.")
+  (let [^I32 n (rn-count table)
+        ^:mut ^I32 found (rn-none)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (<= (rn-page table i) page)
+            (set found (rn-value table i)))
+          (set i (+ i 1))))
+    (return found)))
+
+(defn ^:pub ^I32 rn-entry [^Cells table ^I32 page]
+  (comment "What the string holds as `page` BEGINS, which is the previous")
+  (comment "page's exit value. Page numbering is the caller's -- what this")
+  (comment "needs is only that pages are ordered -- so `page - 1` is the")
+  (comment "page before and a first page has no previous one to ask.")
+  (return (rn-exit table (- page 1))))
+
+(defn ^:pub ^I32 rn-first-on [^Cells table ^I32 page]
+  (comment "The first assignment ON the page, or `rn-none` for a page with")
+  (comment "no assignment at all. The rows are in document order, so the")
+  (comment "first match is the first assignment.")
+  (let [^I32 n (rn-count table)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (rn-page table i) page)
+            (return (rn-value table i)))
+          (set i (+ i 1))))
+    (return (rn-none))))
+
+(defn ^:pub ^I32 rn-assigned-on [^Cells table ^I32 page]
+  (comment "Whether the page has an assignment at all -- which is what")
+  (comment "`first-except` turns on, and is NOT the same question as")
+  (comment "whether `rn-first-on` answered something: an assignment whose")
+  (comment "value is `rn-none` is still an assignment, and a page that")
+  (comment "sets a named string to the empty text has had the string set.")
+  (let [^I32 n (rn-count table)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (rn-page table i) page)
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 rn-leads-on [^Cells table ^I32 page]
+  (comment "Whether the page's first assignment is made by the page's first")
+  (comment "element. §1.1.2's `start`: `if the element is the first element")
+  (comment "on the page, the value of the first assignment is used`.")
+  (let [^I32 n (rn-count table)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (rn-page table i) page)
+            (return (rn-leads table i)))
+          (set i (+ i 1))))
+    (return 0)))
+
+;; --------------------------------------------------------- the selection
+
+(defn ^:pub ^I32 rn-of [^Cells table ^I32 page ^I32 which]
+  (comment "§1.1.2's four keywords, in its own words:")
+  (comment "")
+  (comment "  first          `the value of the first assignment on the")
+  (comment "                 page is used. If there is no assignment on")
+  (comment "                 the page, the entry value is used.`")
+  (comment "  start          `if the element is the first element on the")
+  (comment "                 page, the value of the first assignment is")
+  (comment "                 used. Otherwise the entry value is used.`")
+  (comment "  last           `the exit value of the named string is used.`")
+  (comment "  first-except   `identical to first, except that the empty")
+  (comment "                 string is used on the page where the value")
+  (comment "                 is assigned.`")
+  (comment "")
+  (comment "`last` IS THE EXIT VALUE AND NOT THE LAST ASSIGNMENT ON THE")
+  (comment "PAGE, which is the same answer whenever the page has one and a")
+  (comment "different answer when it has not: a page with no assignment")
+  (comment "still has an exit value, inherited from the page before.")
+  (comment "")
+  (comment "AND `first-except` IS NOT `first` WITH A CONDITION ON THE")
+  (comment "VALUE. It is a condition on the PAGE: on a page where the")
+  (comment "value is assigned there is nothing, and on a page where it is")
+  (comment "not the entry value comes through -- which is what makes a")
+  (comment "running head blank on the page a chapter opens and present on")
+  (comment "every page after it.")
+  (if (== which (rn-last))
+    (return (rn-exit table page)))
+  (if (== which (rn-first-except))
+    (do (if (== (rn-assigned-on table page) 1)
+          (return (rn-none)))
+        (return (rn-entry table page))))
+  (if (== which (rn-start))
+    (do (if (== (rn-leads-on table page) 1)
+          (return (rn-first-on table page)))
+        (return (rn-entry table page))))
+  (comment "")
+  (comment "AND `first`'s FALLBACK IS THE ENTRY VALUE AND THE EXIT VALUE AT")
+  (comment "ONCE, which is why a mutation that writes the other one cannot")
+  (comment "be told apart: the fallback is reached only on a page with NO")
+  (comment "assignment, and on such a page the last assignment on or before")
+  (comment "it IS the last on or before the page before. The two differ only")
+  (comment "on a page that assigns, which is the page the fallback is not")
+  (comment "taken on. The specification's word is `entry` and so is this.")
+  (comment "")
+  (comment "And `first` is the default, so an unknown keyword is `first`")
+  (comment "rather than an error: the parser is where a keyword that is")
+  (comment "not one of the four stops being one.")
+  (if (== (rn-assigned-on table page) 1)
+    (return (rn-first-on table page)))
+  (return (rn-entry table page)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells table]
+  (comment "Through the identity gate: three pages of assignments and all")
+  (comment "four keywords on each, including a page with none and a page")
+  (comment "whose assignment leads it.")
+  (let [^:mut ^I32 acc 8191]
+    (cells-drop table 0)
+    (comment "Page 1: two assignments, the first of them leading.")
+    (cells-push table 1) (cells-push table 1) (cells-push table 10)
+    (cells-push table 1) (cells-push table 0) (cells-push table 11)
+    (comment "Page 2: none. Page 3: one, not leading.")
+    (cells-push table 3) (cells-push table 0) (cells-push table 12)
+    (let [^:mut ^I32 p 0]
+      (while (< p 5)
+        (do (let [^:mut ^I32 w 0]
+              (while (< w 4)
+                (do (set acc (+ (* acc 31) (+ (rn-of table p w) 2)))
+                    (set w (+ w 1)))))
+            (set acc (+ (* acc 31) (+ (rn-exit table p) 2)))
+            (set acc (+ (* acc 31) (+ (rn-entry table p) 2)))
+            (set acc (+ (* acc 31) (rn-assigned-on table p)))
+            (set acc (+ (* acc 31) (rn-leads-on table p)))
+            (set p (+ p 1)))))
+    (set acc (+ (* acc 31) (rn-count table)))
+    (set acc (+ (* acc 31) (+ (rn-default) 1)))
+    (return acc)))

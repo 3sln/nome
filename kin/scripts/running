@@ -1,0 +1,30 @@
+#!/bin/sh
+# Which value of a named string does a page get?
+#
+#     kin/scripts/running          everything
+#     kin/scripts/running "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. css-gcpm-3 §1.1.2, vendored at
+# test/running/css-gcpm-3.html. There is no corpus and no renderer: the
+# specification's four keywords are four sentences, and what this gate does
+# is read them back out of the module.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-running.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in running cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/running.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"
