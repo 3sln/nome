@@ -6,6 +6,7 @@ use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::linebox::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
 use crate::nome::para::*;
@@ -338,4 +339,89 @@ fn test_a_document_of_text_paginates() {
     crate::port::assert_eq(rd_inline_state(boxes, kids, state), 2, "two inline boxes get their page from their paragraph");
     crate::port::assert_eq(rd_page_of(state, 2), 0, "the first paragraph's text is on page 0");
     crate::port::assert_eq(rd_page_of(state, 4), 1, "and the second's on page 1");
+}
+pub(crate) fn push_metrics(mut metrics: &mut crate::port::Cells, r#box: i32, ascent: i32, descent: i32, height: i32, align: i32) -> i32 {
+    let want: i32 = (r#box + 1) * lb_stride();
+    while crate::port::cells_len(metrics) < want {
+        crate::port::cells_push(metrics, 0);
+    }
+    crate::port::cells_set(metrics, r#box * lb_stride(), ascent);
+    crate::port::cells_set(metrics, (r#box * lb_stride()) + 1, descent);
+    crate::port::cells_set(metrics, (r#box * lb_stride()) + 2, height);
+    crate::port::cells_set(metrics, (r#box * lb_stride()) + 3, align);
+    crate::port::cells_set(metrics, (r#box * lb_stride()) + 4, 0);
+    return 0;
+}
+pub(crate) fn two_owners(mut owner: &mut crate::port::Cells, n: i32) -> i32 {
+    crate::port::cells_drop(owner, 0);
+    let mut i: i32 = 0;
+    while i < n {
+        if i < (n / 2) {
+            crate::port::cells_push(owner, 7);
+        } else {
+            crate::port::cells_push(owner, 9);
+        }
+        i += 1;
+    }
+    return n;
+}
+#[test]
+fn test_a_paragraph_in_two_fonts() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let metrics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_letters(run, 20);
+    shape_evenly(buf, run, 10);
+    two_owners(owner, 20);
+    push_metrics(metrics, 3, 800, 200, 1024, lb_baseline());
+    push_metrics(metrics, 7, 800, 200, 1024, lb_baseline());
+    push_metrics(metrics, 9, 1600, 400, 2048, lb_baseline());
+    crate::port::assert_eq(pa_lines(run, buf, 60, out), 4, "four lines of six characters");
+    // THE FIRST LINE HOLDS ONE FONT and is the strut's own height; the
+    // second holds both and is the bigger one's.
+    crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 3, 0, lbs), 2, "the strut and the one box on the first line");
+    crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 3, 1, lbs), 3, "and three rows where the fonts meet");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 0, lbs, 400), 1024, "a line in the small font is the small line height");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 1, lbs, 400), 2048, "and a line with the big font in it is the big one");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 3, lbs, 400), 2048, "as is the last, which is all big");
+    // AND THE PARAGRAPH IS THE SUM AND NOT A MULTIPLE, which is the
+    // whole difference between this and `pa-height`.
+    crate::port::assert_eq(pa_height_of(out, owner, metrics, 3, lbs, 400), 7168, "one small line and three big ones");
+    crate::port::assert_eq(pa_height(out, 1024), 4096, "where the one-font answer would have said four small ones");
+    crate::port::assert_eq(pa_line_top_of(out, owner, metrics, 3, lbs, 400, 0), 0, "the first line starts at nought");
+    crate::port::assert_eq(pa_line_top_of(out, owner, metrics, 3, lbs, 400, 1), 1024, "the second below the small one");
+    crate::port::assert_eq(pa_line_top_of(out, owner, metrics, 3, lbs, 400, 2), 3072, "and the third below both");
+    // AND THE TWO AGREE WHEN THE FONTS DO: give box 9 the strut's own
+    // metrics and every line is the same, which is when `pa-height`'s
+    // multiplication is right.
+    push_metrics(metrics, 9, 800, 200, 1024, lb_baseline());
+    crate::port::assert_eq(pa_height_of(out, owner, metrics, 3, lbs, 400), pa_height(out, 1024), "one font in two boxes is four equal line boxes");
+}
+#[test]
+fn test_an_unmeasured_box_contributes_nothing() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let metrics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_letters(run, 20);
+    shape_evenly(buf, run, 10);
+    two_owners(owner, 20);
+    push_metrics(metrics, 3, 800, 200, 1024, lb_baseline());
+    crate::port::assert_eq(pa_metric_at(metrics, 7, 0), 0, "box 7 has no ascent recorded");
+    crate::port::assert_eq(pa_metric_at(metrics, 99, 2), 0, "nor has a box past the end");
+    crate::port::assert_eq(pa_metric_at(metrics, -1, 2), 0, "nor has not-a-box");
+    crate::port::assert_eq(crate::port::cells_len(metrics), 20, "four rows of five");
+    crate::port::assert_eq(pa_metric_at(metrics, 4, 0), 0, "and the box that begins where the arena ends reads nought");
+    pa_lines(run, buf, 60, out);
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 0, lbs, 400), 1024, "so every line is the strut's own height");
+    crate::port::assert_eq(pa_height_of(out, owner, metrics, 3, lbs, 400), 4096, "and the paragraph is four of them");
+    // AND A LINE THAT IS NOT A LINE IS THE STRUT ALONE, which is what
+    // a caller asking about line nought of an empty paragraph gets.
+    crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 3, -1, lbs), 1, "one row, the strut");
+    crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 3, 9, lbs), 1, "and the same past the last line");
 }

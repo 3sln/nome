@@ -99,28 +99,32 @@ func LbOffset(align int32, shift int32, lineHeight int32, ascent int32, descent 
 	return 0
 }
 
+func LbStride() int32 {
+	return 5
+}
+
 func LbCount(boxes *port.Cells) int32 {
-	return port.CellsLen(boxes) / 5
+	return port.CellsLen(boxes) / LbStride()
 }
 
 func LbAscentAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, i*5)
+	return port.CellsAt(boxes, i*LbStride())
 }
 
 func LbDescentAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*5)+1)
+	return port.CellsAt(boxes, (i*LbStride())+1)
 }
 
 func LbLineHeightAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*5)+2)
+	return port.CellsAt(boxes, (i*LbStride())+2)
 }
 
 func LbAlignAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*5)+3)
+	return port.CellsAt(boxes, (i*LbStride())+3)
 }
 
 func LbShiftAt(boxes *port.Cells, i int32) int32 {
-	return port.CellsAt(boxes, (i*5)+4)
+	return port.CellsAt(boxes, (i*LbStride())+4)
 }
 
 func LbOffsetAt(boxes *port.Cells, i int32, pAscent int32, pDescent int32, pXHeight int32) int32 {

@@ -80,23 +80,26 @@ pub fn lb_offset(align: i32, shift: i32, line_height: i32, ascent: i32, descent:
     }
     return 0;
 }
+pub fn lb_stride() -> i32 {
+    return 5;
+}
 pub fn lb_count(boxes: &mut crate::port::Cells) -> i32 {
-    return crate::port::cells_len(boxes) / 5;
+    return crate::port::cells_len(boxes) / lb_stride();
 }
 pub fn lb_ascent_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(boxes, i * 5);
+    return crate::port::cells_at(boxes, i * lb_stride());
 }
 pub fn lb_descent_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(boxes, (i * 5) + 1);
+    return crate::port::cells_at(boxes, (i * lb_stride()) + 1);
 }
 pub fn lb_line_height_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(boxes, (i * 5) + 2);
+    return crate::port::cells_at(boxes, (i * lb_stride()) + 2);
 }
 pub fn lb_align_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(boxes, (i * 5) + 3);
+    return crate::port::cells_at(boxes, (i * lb_stride()) + 3);
 }
 pub fn lb_shift_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(boxes, (i * 5) + 4);
+    return crate::port::cells_at(boxes, (i * lb_stride()) + 4);
 }
 pub fn lb_offset_at(boxes: &mut crate::port::Cells, i: i32, p_ascent: i32, p_descent: i32, p_x_height: i32) -> i32 {
     // One row's offset, read out of the arena. The parent is the

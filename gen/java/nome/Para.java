@@ -129,11 +129,12 @@ public final class Para {
         // `line-height` itself, and this function exists to say so rather
         // than to compute it.
         // 
-        // A PARAGRAPH IN TWO FONTS IS NOT THIS. The line box is then the
-        // MAX over the inline boxes on that line, and the strut's; that
-        // needs per-box metrics and a line's box list, which is the inline
-        // box tree P3.11 parks its `vertical-align` work on. This module
-        // answers the one-font case and says which case it is.
+        // A PARAGRAPH IN TWO FONTS IS NOT THIS, and `pa-line-boxes` below
+        // is what it is (D698): the line box is then the distance from the
+        // uppermost box top to the lowermost box bottom over the boxes ON
+        // THAT LINE and the strut, which is `nome.linebox`'s `lb-height`.
+        // This stays because the one-font case is worth having a name for
+        // and because it is the answer whenever every line is the same.
         return lineHeight;
     }
     public static int paHeight(nome.Port.Cells out, int lineHeight) {
@@ -215,7 +216,96 @@ public final class Para {
         }
         return nome.Port.cellsAt(owner, at);
     }
-    public static int probe(nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out) {
+    public static int paMetricAt(nome.Port.Cells metrics, int box, int field) {
+        // One box's line-box metric, or NOUGHT for a box nobody measured --
+        // which is an ascent, a descent and a line height of nothing and a
+        // `vertical-align` of `baseline`, so an unmeasured box contributes
+        // nothing to a maximum rather than breaking one.
+        if (box < 0) {
+            return 0;
+        }
+        int at = (box * Linebox.lbStride()) + field;
+        if (at >= nome.Port.cellsLen(metrics)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(metrics, at);
+    }
+    public static int paCopyMetrics(nome.Port.Cells metrics, int box, nome.Port.Cells lbs) {
+        // One box's five cells, appended to a line's arena.
+        int f = 0;
+        while (f < Linebox.lbStride()) {
+            nome.Port.cellsPush(lbs, paMetricAt(metrics, box, f));
+            f += 1;
+        }
+        return 0;
+    }
+    public static int paLineBoxes(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, int line, nome.Port.Cells lbs) {
+        // The inline boxes on one line, in `nome.linebox`'s row shape: the
+        // STRUT first -- the paragraph box's own metrics, which is what
+        // §10.8 means by `the strut of the parent block container element`
+        // -- and then a row per run of text with the same owner. Answers
+        // how many rows, the strut included.
+        nome.Port.cellsDrop(lbs, 0);
+        paCopyMetrics(metrics, box, lbs);
+        if (line < 0) {
+            return Linebox.lbCount(lbs);
+        }
+        if (line >= Lines.lnLineCount(out)) {
+            return Linebox.lbCount(lbs);
+        }
+        int end = Lines.lnLineEnd(out, line);
+        int at = Lines.lnLineStart(out, line);
+        int was = -1;
+        while (at < end) {
+            int who = paOwnerOf(owner, at);
+            if (who != was) {
+                paCopyMetrics(metrics, who, lbs);
+                was = who;
+            }
+            at += 1;
+        }
+        return Linebox.lbCount(lbs);
+    }
+    public static int paLineBoxHeight(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, int line, nome.Port.Cells lbs, int pXHeight) {
+        // How tall one line is when the boxes on it are not all in the same
+        // font: `lb-height` over the arena this fills. The strut's ascent,
+        // descent and line height are read back out of row NOUGHT rather
+        // than passed twice, because the row is where they already are.
+        paLineBoxes(out, owner, metrics, box, line, lbs);
+        int a = Linebox.lbAscentAt(lbs, 0);
+        int d = Linebox.lbDescentAt(lbs, 0);
+        return Linebox.lbHeight(lbs, a, d, pXHeight);
+    }
+    public static int paHeightOf(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, nome.Port.Cells lbs, int pXHeight) {
+        // The paragraph's block size when its lines are NOT all the same
+        // height: the sum of them. `pa-height` multiplies instead, which is
+        // the same answer whenever one font makes every line alike and is
+        // why that function is still here.
+        int n = Lines.lnLineCount(out);
+        int tall = 0;
+        int i = 0;
+        while (i < n) {
+            tall = Lu.luAdd(tall, paLineBoxHeight(out, owner, metrics, box, i, lbs, pXHeight));
+            i += 1;
+        }
+        return tall;
+    }
+    public static int paLineTopOf(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, nome.Port.Cells lbs, int pXHeight, int line) {
+        // Where a line's box starts, measured down from the paragraph's
+        // content edge, when the lines differ in height: the sum of the
+        // ones above it.
+        if (line < 0) {
+            return 0;
+        }
+        int top = 0;
+        int i = 0;
+        while (i < line) {
+            top = Lu.luAdd(top, paLineBoxHeight(out, owner, metrics, box, i, lbs, pXHeight));
+            i += 1;
+        }
+        return top;
+    }
+    public static int probe(nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells metrics, nome.Port.Cells lbs) {
         // Through the identity gate: a paragraph of twenty characters with
         // a hand-built shaped buffer -- one glyph per code point, every
         // advance the same -- broken at five widths, and the geometry each
@@ -247,6 +337,16 @@ public final class Para {
             }
             i += 1;
         }
+        nome.Port.cellsDrop(metrics, 0);
+        int m = 0;
+        while (m < 5) {
+            nome.Port.cellsPush(metrics, 800 + (800 * (m - (2 * (m / 2)))));
+            nome.Port.cellsPush(metrics, 200 + (200 * (m - (2 * (m / 2)))));
+            nome.Port.cellsPush(metrics, 1024 + (1024 * (m - (2 * (m / 2)))));
+            nome.Port.cellsPush(metrics, 0);
+            nome.Port.cellsPush(metrics, 0);
+            m += 1;
+        }
         int avail = 1280;
         while (avail <= 20480) {
             acc = (acc * 31) + paLines(para, buf, avail, out);
@@ -271,6 +371,15 @@ public final class Para {
             }
             acc = (acc * 31) + (paOwnerOf(owner, 0) + 2);
             acc = (acc * 31) + (paOwnerOf(owner, 99) + 2);
+            acc = (acc * 31) + paHeightOf(out, owner, metrics, 0, lbs, 400);
+            int many = Lines.lnLineCount(out);
+            int e = 0;
+            while (e < many) {
+                acc = (acc * 33) + paLineBoxes(out, owner, metrics, 0, e, lbs);
+                acc = (acc * 33) + paLineBoxHeight(out, owner, metrics, 0, e, lbs, 400);
+                acc = (acc * 33) + paLineTopOf(out, owner, metrics, 0, lbs, 400, e);
+                e += 1;
+            }
             avail *= 2;
         }
         return acc;

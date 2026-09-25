@@ -94,29 +94,33 @@
 
 ;; ------------------------------------------------------------- the line box
 ;;
-;; A row is FIVE CELLS: the ascent, the descent, the used `line-height`, the
+;; A row is FIVE CELLS -- `lb-stride`, which a caller filling the arena needs
+;; and which was a literal in six places until `nome.para` became that caller:
+;; the ascent, the descent, the used `line-height`, the
 ;; `vertical-align` keyword and the length that two of the keywords need. Row
 ;; 0 is the STRUT -- the block container's own font and line height, an
 ;; invisible glyph of zero width that every line has whether or not anything
 ;; is on it, which is what stops an empty line from having no height.
 
+(defn ^:pub ^I32 lb-stride [] (return 5))
+
 (defn ^:pub ^I32 lb-count [^Cells boxes]
-  (return (quot (cells-len boxes) 5)))
+  (return (quot (cells-len boxes) (lb-stride))))
 
 (defn ^:pub ^I32 lb-ascent-at [^Cells boxes ^I32 i]
-  (return (cells-at boxes (* i 5))))
+  (return (cells-at boxes (* i (lb-stride)))))
 
 (defn ^:pub ^I32 lb-descent-at [^Cells boxes ^I32 i]
-  (return (cells-at boxes (+ (* i 5) 1))))
+  (return (cells-at boxes (+ (* i (lb-stride)) 1))))
 
 (defn ^:pub ^I32 lb-line-height-at [^Cells boxes ^I32 i]
-  (return (cells-at boxes (+ (* i 5) 2))))
+  (return (cells-at boxes (+ (* i (lb-stride)) 2))))
 
 (defn ^:pub ^I32 lb-align-at [^Cells boxes ^I32 i]
-  (return (cells-at boxes (+ (* i 5) 3))))
+  (return (cells-at boxes (+ (* i (lb-stride)) 3))))
 
 (defn ^:pub ^I32 lb-shift-at [^Cells boxes ^I32 i]
-  (return (cells-at boxes (+ (* i 5) 4))))
+  (return (cells-at boxes (+ (* i (lb-stride)) 4))))
 
 (defn ^:pub ^I32 lb-offset-at [^Cells boxes ^I32 i
                                ^I32 p-ascent ^I32 p-descent ^I32 p-x-height]

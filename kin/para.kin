@@ -38,7 +38,9 @@
             [nome.adjoin :refer [af-at af-flow]]
             [nome.lines :refer [ln-fit ln-line-count ln-line-start
                                 ln-line-end ln-line-width]]
-            [nome.lu :refer [lu-mul]]
+            [nome.linebox :refer [lb-stride lb-count lb-height lb-ascent-at
+                                  lb-descent-at]]
+            [nome.lu :refer [lu-mul lu-add]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -164,11 +166,12 @@
   (comment "`line-height` itself, and this function exists to say so rather")
   (comment "than to compute it.")
   (comment "")
-  (comment "A PARAGRAPH IN TWO FONTS IS NOT THIS. The line box is then the")
-  (comment "MAX over the inline boxes on that line, and the strut's; that")
-  (comment "needs per-box metrics and a line's box list, which is the inline")
-  (comment "box tree P3.11 parks its `vertical-align` work on. This module")
-  (comment "answers the one-font case and says which case it is.")
+  (comment "A PARAGRAPH IN TWO FONTS IS NOT THIS, and `pa-line-boxes` below")
+  (comment "is what it is (D698): the line box is then the distance from the")
+  (comment "uppermost box top to the lowermost box bottom over the boxes ON")
+  (comment "THAT LINE and the strut, which is `nome.linebox`'s `lb-height`.")
+  (comment "This stays because the one-font case is worth having a name for")
+  (comment "and because it is the answer whenever every line is the same.")
   (return line-height))
 
 (defn ^:pub ^I32 pa-height [^Cells out ^I32 line-height]
@@ -241,10 +244,131 @@
     (return -1))
   (return (cells-at owner at)))
 
+;; -------------------------------------------------- the boxes on a line (D698)
+;;
+;; `nome.linebox` has answered the two-font question since P3.11c -- it takes an
+;; ARENA of the inline boxes on one line, five cells each, the strut first, and
+;; answers the distance from the uppermost top to the lowermost bottom. What was
+;; missing was the JOIN: nothing filled that arena, because filling it needs to
+;; know which boxes are on a line, and the answer to that was in `owner` all
+;; along.
+;;
+;; `pa-gather` RECORDS THE BOX EVERY CODE POINT CAME FROM, which is the inline
+;; box tree flattened to what a line box needs: the boxes on line `i` are the
+;; owners between its start and its end. So this is a walk over a run of cells
+;; and not a tree walk, and the tree P3.11c says it does not have is one it does
+;; not need for the top level of a line.
+;;
+;; A ROW PER RUN AND NOT PER DISTINCT BOX, which is the honest description of
+;; the loop and costs nothing: a box whose text is interrupted by another box's
+;; and then resumes gets two rows, and every question `nome.linebox` answers
+;; about the arena is a MAXIMUM, so a row twice over is the same answer. Inside
+;; one paragraph the text of a box IS contiguous -- `pa-walk` visits the tree in
+;; order -- so the case is reachable only through a caller that gathers
+;; differently.
+;;
+;; THE METRICS ARE AN INPUT, one row per BOX in `nome.linebox`'s own shape,
+;; because an ascent and a descent are a FONT's and a font is a resource. That
+;; is the same seam the shaped buffer comes through and the same reason.
+;;
+;; AND WHAT IS STILL PARKED IS THE ALIGNED SUBTREE: `vertical-align: top` and
+;; `bottom` align a box AND its non-top/bottom descendants, which is a walk over
+;; the nesting rather than over a line. `owner` flattens that away, so the
+;; nesting is exactly what this join does not carry -- and P3.11c's leaf is
+;; still its leaf.
+
+(defn ^:pub ^I32 pa-metric-at [^Cells metrics ^I32 box ^I32 field]
+  (comment "One box's line-box metric, or NOUGHT for a box nobody measured --")
+  (comment "which is an ascent, a descent and a line height of nothing and a")
+  (comment "`vertical-align` of `baseline`, so an unmeasured box contributes")
+  (comment "nothing to a maximum rather than breaking one.")
+  (if (< box 0)
+    (return 0))
+  (let [^I32 at (+ (* box (lb-stride)) field)]
+    (if (>= at (cells-len metrics))
+      (return 0))
+    (return (cells-at metrics at))))
+
+(defn ^I32 pa-copy-metrics [^Cells metrics ^I32 box ^:mut ^Cells lbs]
+  (comment "One box's five cells, appended to a line's arena.")
+  (let [^:mut ^I32 f 0]
+    (while (< f (lb-stride))
+      (do (cells-push lbs (pa-metric-at metrics box f))
+          (set f (+ f 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pa-line-boxes [^Cells out ^Cells owner ^Cells metrics
+                                ^I32 box ^I32 line ^:mut ^Cells lbs]
+  (comment "The inline boxes on one line, in `nome.linebox`'s row shape: the")
+  (comment "STRUT first -- the paragraph box's own metrics, which is what")
+  (comment "§10.8 means by `the strut of the parent block container element`")
+  (comment "-- and then a row per run of text with the same owner. Answers")
+  (comment "how many rows, the strut included.")
+  (cells-drop lbs 0)
+  (pa-copy-metrics metrics box lbs)
+  (if (< line 0)
+    (return (lb-count lbs)))
+  (if (>= line (ln-line-count out))
+    (return (lb-count lbs)))
+  (let [^I32 end (ln-line-end out line)
+        ^:mut ^I32 at (ln-line-start out line)
+        ^:mut ^I32 was -1]
+    (while (< at end)
+      (do (let [^I32 who (pa-owner-of owner at)]
+            (if (!= who was)
+              (do (pa-copy-metrics metrics who lbs)
+                  (set was who))))
+          (set at (+ at 1)))))
+  (return (lb-count lbs)))
+
+(defn ^:pub ^I32 pa-line-box-height [^Cells out ^Cells owner ^Cells metrics
+                                     ^I32 box ^I32 line ^:mut ^Cells lbs
+                                     ^I32 p-x-height]
+  (comment "How tall one line is when the boxes on it are not all in the same")
+  (comment "font: `lb-height` over the arena this fills. The strut's ascent,")
+  (comment "descent and line height are read back out of row NOUGHT rather")
+  (comment "than passed twice, because the row is where they already are.")
+  (pa-line-boxes out owner metrics box line lbs)
+  (let [^I32 a (lb-ascent-at lbs 0)
+        ^I32 d (lb-descent-at lbs 0)]
+    (return (lb-height lbs a d p-x-height))))
+
+(defn ^:pub ^I32 pa-height-of [^Cells out ^Cells owner ^Cells metrics
+                               ^I32 box ^:mut ^Cells lbs ^I32 p-x-height]
+  (comment "The paragraph's block size when its lines are NOT all the same")
+  (comment "height: the sum of them. `pa-height` multiplies instead, which is")
+  (comment "the same answer whenever one font makes every line alike and is")
+  (comment "why that function is still here.")
+  (let [^I32 n (ln-line-count out)
+        ^:mut ^I32 tall 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set tall (lu-add tall (pa-line-box-height out owner metrics box i
+                                                     lbs p-x-height)))
+          (set i (+ i 1))))
+    (return tall)))
+
+(defn ^:pub ^I32 pa-line-top-of [^Cells out ^Cells owner ^Cells metrics
+                                 ^I32 box ^:mut ^Cells lbs ^I32 p-x-height
+                                 ^I32 line]
+  (comment "Where a line's box starts, measured down from the paragraph's")
+  (comment "content edge, when the lines differ in height: the sum of the")
+  (comment "ones above it.")
+  (if (< line 0)
+    (return 0))
+  (let [^:mut ^I32 top 0
+        ^:mut ^I32 i 0]
+    (while (< i line)
+      (do (set top (lu-add top (pa-line-box-height out owner metrics box i
+                                                   lbs p-x-height)))
+          (set i (+ i 1))))
+    (return top)))
+
 ;; --------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells para ^:mut ^Cells owner
-                        ^:mut ^Cells buf ^:mut ^Cells out]
+                        ^:mut ^Cells buf ^:mut ^Cells out
+                        ^:mut ^Cells metrics ^:mut ^Cells lbs]
   (comment "Through the identity gate: a paragraph of twenty characters with")
   (comment "a hand-built shaped buffer -- one glyph per code point, every")
   (comment "advance the same -- broken at five widths, and the geometry each")
@@ -272,6 +396,19 @@
                 (do (cells-push buf 0)
                     (set f (+ f 1)))))
             (set i (+ i 1)))))
+    ;; AND THE METRICS, one row per box in `nome.linebox`'s shape: the strut
+    ;; and the four owners the loop above made, every other one in a font twice
+    ;; the size -- so the two-font fold is in the stream and not only the
+    ;; one-font multiplication.
+    (cells-drop metrics 0)
+    (let [^:mut ^I32 m 0]
+      (while (< m 5)
+        (do (cells-push metrics (+ 800 (* 800 (- m (* 2 (quot m 2))))))
+            (cells-push metrics (+ 200 (* 200 (- m (* 2 (quot m 2))))))
+            (cells-push metrics (+ 1024 (* 1024 (- m (* 2 (quot m 2))))))
+            (cells-push metrics 0)
+            (cells-push metrics 0)
+            (set m (+ m 1)))))
     (let [^:mut ^I32 avail 1280]
       (while (<= avail 20480)
         (do (set acc (+ (* acc 31) (pa-lines para buf avail out)))
@@ -294,5 +431,19 @@
                     (set b (+ b 1)))))
             (set acc (+ (* acc 31) (+ (pa-owner-of owner 0) 2)))
             (set acc (+ (* acc 31) (+ (pa-owner-of owner 99) 2)))
+            (set acc (+ (* acc 31) (pa-height-of out owner metrics 0 lbs
+                                                 400)))
+            (let [^I32 many (ln-line-count out)
+                  ^:mut ^I32 e 0]
+              (while (< e many)
+                (do (set acc (+ (* acc 33)
+                                (pa-line-boxes out owner metrics 0 e lbs)))
+                    (set acc (+ (* acc 33)
+                                (pa-line-box-height out owner metrics 0 e lbs
+                                                    400)))
+                    (set acc (+ (* acc 33)
+                                (pa-line-top-of out owner metrics 0 lbs 400
+                                                e)))
+                    (set e (+ e 1)))))
             (set avail (* avail 2)))))
     (return acc)))

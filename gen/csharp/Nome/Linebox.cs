@@ -83,23 +83,26 @@ public static class Linebox {
         }
         return 0;
     }
+    public static int LbStride() {
+        return 5;
+    }
     public static int LbCount(nome.Port.Cells boxes) {
-        return nome.Port.CellsLen(boxes) / 5;
+        return nome.Port.CellsLen(boxes) / LbStride();
     }
     public static int LbAscentAt(nome.Port.Cells boxes, int i) {
-        return nome.Port.CellsAt(boxes, i * 5);
+        return nome.Port.CellsAt(boxes, i * LbStride());
     }
     public static int LbDescentAt(nome.Port.Cells boxes, int i) {
-        return nome.Port.CellsAt(boxes, (i * 5) + 1);
+        return nome.Port.CellsAt(boxes, (i * LbStride()) + 1);
     }
     public static int LbLineHeightAt(nome.Port.Cells boxes, int i) {
-        return nome.Port.CellsAt(boxes, (i * 5) + 2);
+        return nome.Port.CellsAt(boxes, (i * LbStride()) + 2);
     }
     public static int LbAlignAt(nome.Port.Cells boxes, int i) {
-        return nome.Port.CellsAt(boxes, (i * 5) + 3);
+        return nome.Port.CellsAt(boxes, (i * LbStride()) + 3);
     }
     public static int LbShiftAt(nome.Port.Cells boxes, int i) {
-        return nome.Port.CellsAt(boxes, (i * 5) + 4);
+        return nome.Port.CellsAt(boxes, (i * LbStride()) + 4);
     }
     public static int LbOffsetAt(nome.Port.Cells boxes, int i, int pAscent, int pDescent, int pXHeight) {
         // One row's offset, read out of the arena. The parent is the

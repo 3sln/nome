@@ -330,4 +330,89 @@ public static class Paratest {
         nome.Port.AssertEq(Round.RdPageOf(state, 2), 0, "the first paragraph's text is on page 0");
         nome.Port.AssertEq(Round.RdPageOf(state, 4), 1, "and the second's on page 1");
     }
+    internal static int PushMetrics(nome.Port.Cells metrics, int box, int ascent, int descent, int height, int align) {
+        int want = (box + 1) * Linebox.LbStride();
+        while (nome.Port.CellsLen(metrics) < want) {
+            nome.Port.CellsPush(metrics, 0);
+        }
+        nome.Port.CellsSet(metrics, box * Linebox.LbStride(), ascent);
+        nome.Port.CellsSet(metrics, (box * Linebox.LbStride()) + 1, descent);
+        nome.Port.CellsSet(metrics, (box * Linebox.LbStride()) + 2, height);
+        nome.Port.CellsSet(metrics, (box * Linebox.LbStride()) + 3, align);
+        nome.Port.CellsSet(metrics, (box * Linebox.LbStride()) + 4, 0);
+        return 0;
+    }
+    internal static int TwoOwners(nome.Port.Cells owner, int n) {
+        nome.Port.CellsDrop(owner, 0);
+        int i = 0;
+        while (i < n) {
+            if (i < (n / 2)) {
+                nome.Port.CellsPush(owner, 7);
+            } else {
+                nome.Port.CellsPush(owner, 9);
+            }
+            i += 1;
+        }
+        return n;
+    }
+    [Xunit.Fact]
+    public static void TestAParagraphInTwoFonts() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells metrics = nome.Port.NewCells();
+        nome.Port.Cells lbs = nome.Port.NewCells();
+        PushLetters(run, 20);
+        ShapeEvenly(buf, run, 10);
+        TwoOwners(owner, 20);
+        PushMetrics(metrics, 3, 800, 200, 1024, Linebox.LbBaseline());
+        PushMetrics(metrics, 7, 800, 200, 1024, Linebox.LbBaseline());
+        PushMetrics(metrics, 9, 1600, 400, 2048, Linebox.LbBaseline());
+        nome.Port.AssertEq(Para.PaLines(run, buf, 60, @out), 4, "four lines of six characters");
+        // THE FIRST LINE HOLDS ONE FONT and is the strut's own height; the
+        // second holds both and is the bigger one's.
+        nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, metrics, 3, 0, lbs), 2, "the strut and the one box on the first line");
+        nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, metrics, 3, 1, lbs), 3, "and three rows where the fonts meet");
+        nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, metrics, 3, 0, lbs, 400), 1024, "a line in the small font is the small line height");
+        nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, metrics, 3, 1, lbs, 400), 2048, "and a line with the big font in it is the big one");
+        nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, metrics, 3, 3, lbs, 400), 2048, "as is the last, which is all big");
+        // AND THE PARAGRAPH IS THE SUM AND NOT A MULTIPLE, which is the
+        // whole difference between this and `pa-height`.
+        nome.Port.AssertEq(Para.PaHeightOf(@out, owner, metrics, 3, lbs, 400), 7168, "one small line and three big ones");
+        nome.Port.AssertEq(Para.PaHeight(@out, 1024), 4096, "where the one-font answer would have said four small ones");
+        nome.Port.AssertEq(Para.PaLineTopOf(@out, owner, metrics, 3, lbs, 400, 0), 0, "the first line starts at nought");
+        nome.Port.AssertEq(Para.PaLineTopOf(@out, owner, metrics, 3, lbs, 400, 1), 1024, "the second below the small one");
+        nome.Port.AssertEq(Para.PaLineTopOf(@out, owner, metrics, 3, lbs, 400, 2), 3072, "and the third below both");
+        // AND THE TWO AGREE WHEN THE FONTS DO: give box 9 the strut's own
+        // metrics and every line is the same, which is when `pa-height`'s
+        // multiplication is right.
+        PushMetrics(metrics, 9, 800, 200, 1024, Linebox.LbBaseline());
+        nome.Port.AssertEq(Para.PaHeightOf(@out, owner, metrics, 3, lbs, 400), Para.PaHeight(@out, 1024), "one font in two boxes is four equal line boxes");
+    }
+    [Xunit.Fact]
+    public static void TestAnUnmeasuredBoxContributesNothing() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells metrics = nome.Port.NewCells();
+        nome.Port.Cells lbs = nome.Port.NewCells();
+        PushLetters(run, 20);
+        ShapeEvenly(buf, run, 10);
+        TwoOwners(owner, 20);
+        PushMetrics(metrics, 3, 800, 200, 1024, Linebox.LbBaseline());
+        nome.Port.AssertEq(Para.PaMetricAt(metrics, 7, 0), 0, "box 7 has no ascent recorded");
+        nome.Port.AssertEq(Para.PaMetricAt(metrics, 99, 2), 0, "nor has a box past the end");
+        nome.Port.AssertEq(Para.PaMetricAt(metrics, -1, 2), 0, "nor has not-a-box");
+        nome.Port.AssertEq(nome.Port.CellsLen(metrics), 20, "four rows of five");
+        nome.Port.AssertEq(Para.PaMetricAt(metrics, 4, 0), 0, "and the box that begins where the arena ends reads nought");
+        Para.PaLines(run, buf, 60, @out);
+        nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, metrics, 3, 0, lbs, 400), 1024, "so every line is the strut's own height");
+        nome.Port.AssertEq(Para.PaHeightOf(@out, owner, metrics, 3, lbs, 400), 4096, "and the paragraph is four of them");
+        // AND A LINE THAT IS NOT A LINE IS THE STRUT ALONE, which is what
+        // a caller asking about line nought of an empty paragraph gets.
+        nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, metrics, 3, -1, lbs), 1, "one row, the strut");
+        nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, metrics, 3, 9, lbs), 1, "and the same past the last line");
+    }
 }

@@ -5,6 +5,7 @@ use crate::nome::adjoin::*;
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::linebox::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
 
@@ -132,11 +133,12 @@ pub fn pa_line_height(line_height: i32) -> i32 {
     // `line-height` itself, and this function exists to say so rather
     // than to compute it.
     // 
-    // A PARAGRAPH IN TWO FONTS IS NOT THIS. The line box is then the
-    // MAX over the inline boxes on that line, and the strut's; that
-    // needs per-box metrics and a line's box list, which is the inline
-    // box tree P3.11 parks its `vertical-align` work on. This module
-    // answers the one-font case and says which case it is.
+    // A PARAGRAPH IN TWO FONTS IS NOT THIS, and `pa-line-boxes` below
+    // is what it is (D698): the line box is then the distance from the
+    // uppermost box top to the lowermost box bottom over the boxes ON
+    // THAT LINE and the strut, which is `nome.linebox`'s `lb-height`.
+    // This stays because the one-font case is worth having a name for
+    // and because it is the answer whenever every line is the same.
     return line_height;
 }
 pub fn pa_height(out: &mut crate::port::Cells, line_height: i32) -> i32 {
@@ -218,7 +220,96 @@ pub fn pa_owner_of(owner: &mut crate::port::Cells, at: i32) -> i32 {
     }
     return crate::port::cells_at(owner, at);
 }
-pub fn probe(mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pa_metric_at(metrics: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // One box's line-box metric, or NOUGHT for a box nobody measured --
+    // which is an ascent, a descent and a line height of nothing and a
+    // `vertical-align` of `baseline`, so an unmeasured box contributes
+    // nothing to a maximum rather than breaking one.
+    if r#box < 0 {
+        return 0;
+    }
+    let at: i32 = (r#box * lb_stride()) + field;
+    if at >= crate::port::cells_len(metrics) {
+        return 0;
+    }
+    return crate::port::cells_at(metrics, at);
+}
+pub(crate) fn pa_copy_metrics(metrics: &mut crate::port::Cells, r#box: i32, mut lbs: &mut crate::port::Cells) -> i32 {
+    // One box's five cells, appended to a line's arena.
+    let mut f: i32 = 0;
+    while f < lb_stride() {
+        crate::port::cells_push(lbs, pa_metric_at(metrics, r#box, f));
+        f += 1;
+    }
+    return 0;
+}
+pub fn pa_line_boxes(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, r#box: i32, line: i32, mut lbs: &mut crate::port::Cells) -> i32 {
+    // The inline boxes on one line, in `nome.linebox`'s row shape: the
+    // STRUT first -- the paragraph box's own metrics, which is what
+    // §10.8 means by `the strut of the parent block container element`
+    // -- and then a row per run of text with the same owner. Answers
+    // how many rows, the strut included.
+    crate::port::cells_drop(lbs, 0);
+    pa_copy_metrics(metrics, r#box, lbs);
+    if line < 0 {
+        return lb_count(lbs);
+    }
+    if line >= ln_line_count(out) {
+        return lb_count(lbs);
+    }
+    let end: i32 = ln_line_end(out, line);
+    let mut at: i32 = ln_line_start(out, line);
+    let mut was: i32 = -1;
+    while at < end {
+        let who: i32 = pa_owner_of(owner, at);
+        if who != was {
+            pa_copy_metrics(metrics, who, lbs);
+            was = who;
+        }
+        at += 1;
+    }
+    return lb_count(lbs);
+}
+pub fn pa_line_box_height(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, r#box: i32, line: i32, mut lbs: &mut crate::port::Cells, p_x_height: i32) -> i32 {
+    // How tall one line is when the boxes on it are not all in the same
+    // font: `lb-height` over the arena this fills. The strut's ascent,
+    // descent and line height are read back out of row NOUGHT rather
+    // than passed twice, because the row is where they already are.
+    pa_line_boxes(out, owner, metrics, r#box, line, lbs);
+    let a: i32 = lb_ascent_at(lbs, 0);
+    let d: i32 = lb_descent_at(lbs, 0);
+    return lb_height(lbs, a, d, p_x_height);
+}
+pub fn pa_height_of(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, r#box: i32, mut lbs: &mut crate::port::Cells, p_x_height: i32) -> i32 {
+    // The paragraph's block size when its lines are NOT all the same
+    // height: the sum of them. `pa-height` multiplies instead, which is
+    // the same answer whenever one font makes every line alike and is
+    // why that function is still here.
+    let n: i32 = ln_line_count(out);
+    let mut tall: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        tall = lu_add(tall, pa_line_box_height(out, owner, metrics, r#box, i, lbs, p_x_height));
+        i += 1;
+    }
+    return tall;
+}
+pub fn pa_line_top_of(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, r#box: i32, mut lbs: &mut crate::port::Cells, p_x_height: i32, line: i32) -> i32 {
+    // Where a line's box starts, measured down from the paragraph's
+    // content edge, when the lines differ in height: the sum of the
+    // ones above it.
+    if line < 0 {
+        return 0;
+    }
+    let mut top: i32 = 0;
+    let mut i: i32 = 0;
+    while i < line {
+        top = lu_add(top, pa_line_box_height(out, owner, metrics, r#box, i, lbs, p_x_height));
+        i += 1;
+    }
+    return top;
+}
+pub fn probe(mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut metrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a paragraph of twenty characters with
     // a hand-built shaped buffer -- one glyph per code point, every
     // advance the same -- broken at five widths, and the geometry each
@@ -250,6 +341,16 @@ pub fn probe(mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cel
         }
         i += 1;
     }
+    crate::port::cells_drop(metrics, 0);
+    let mut m: i32 = 0;
+    while m < 5 {
+        crate::port::cells_push(metrics, 800 + (800 * (m - (2 * (m / 2)))));
+        crate::port::cells_push(metrics, 200 + (200 * (m - (2 * (m / 2)))));
+        crate::port::cells_push(metrics, 1024 + (1024 * (m - (2 * (m / 2)))));
+        crate::port::cells_push(metrics, 0);
+        crate::port::cells_push(metrics, 0);
+        m += 1;
+    }
     let mut avail: i32 = 1280;
     while avail <= 20480 {
         acc = (acc * 31) + pa_lines(para, buf, avail, out);
@@ -274,6 +375,15 @@ pub fn probe(mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cel
         }
         acc = (acc * 31) + (pa_owner_of(owner, 0) + 2);
         acc = (acc * 31) + (pa_owner_of(owner, 99) + 2);
+        acc = (acc * 31) + pa_height_of(out, owner, metrics, 0, lbs, 400);
+        let many: i32 = ln_line_count(out);
+        let mut e: i32 = 0;
+        while e < many {
+            acc = (acc * 33) + pa_line_boxes(out, owner, metrics, 0, e, lbs);
+            acc = (acc * 33) + pa_line_box_height(out, owner, metrics, 0, e, lbs, 400);
+            acc = (acc * 33) + pa_line_top_of(out, owner, metrics, 0, lbs, 400, e);
+            e += 1;
+        }
         avail *= 2;
     }
     return acc;

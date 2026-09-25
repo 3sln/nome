@@ -8,6 +8,7 @@ import (
 	"nome/boxtree"
 	"nome/display"
 	"nome/dom"
+	"nome/linebox"
 	"nome/lines"
 	"nome/lu"
 	"nome/port"
@@ -143,11 +144,12 @@ func PaLineHeight(lineHeight int32) int32 {
 	// `line-height` itself, and this function exists to say so rather
 	// than to compute it.
 	//
-	// A PARAGRAPH IN TWO FONTS IS NOT THIS. The line box is then the
-	// MAX over the inline boxes on that line, and the strut's; that
-	// needs per-box metrics and a line's box list, which is the inline
-	// box tree P3.11 parks its `vertical-align` work on. This module
-	// answers the one-font case and says which case it is.
+	// A PARAGRAPH IN TWO FONTS IS NOT THIS, and `pa-line-boxes` below
+	// is what it is (D698): the line box is then the distance from the
+	// uppermost box top to the lowermost box bottom over the boxes ON
+	// THAT LINE and the strut, which is `nome.linebox`'s `lb-height`.
+	// This stays because the one-font case is worth having a name for
+	// and because it is the answer whenever every line is the same.
 	return lineHeight
 }
 
@@ -235,7 +237,102 @@ func PaOwnerOf(owner *port.Cells, at int32) int32 {
 	return port.CellsAt(owner, at)
 }
 
-func Probe(para *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells) int32 {
+func PaMetricAt(metrics *port.Cells, box int32, field int32) int32 {
+	// One box's line-box metric, or NOUGHT for a box nobody measured --
+	// which is an ascent, a descent and a line height of nothing and a
+	// `vertical-align` of `baseline`, so an unmeasured box contributes
+	// nothing to a maximum rather than breaking one.
+	if box < 0 {
+		return 0
+	}
+	var at int32 = (box * linebox.LbStride()) + field
+	if at >= port.CellsLen(metrics) {
+		return 0
+	}
+	return port.CellsAt(metrics, at)
+}
+
+func paCopyMetrics(metrics *port.Cells, box int32, lbs *port.Cells) int32 {
+	// One box's five cells, appended to a line's arena.
+	var f int32 = 0
+	for f < linebox.LbStride() {
+		port.CellsPush(lbs, PaMetricAt(metrics, box, f))
+		f += 1
+	}
+	return 0
+}
+
+func PaLineBoxes(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, line int32, lbs *port.Cells) int32 {
+	// The inline boxes on one line, in `nome.linebox`'s row shape: the
+	// STRUT first -- the paragraph box's own metrics, which is what
+	// §10.8 means by `the strut of the parent block container element`
+	// -- and then a row per run of text with the same owner. Answers
+	// how many rows, the strut included.
+	port.CellsDrop(lbs, 0)
+	paCopyMetrics(metrics, box, lbs)
+	if line < 0 {
+		return linebox.LbCount(lbs)
+	}
+	if line >= lines.LnLineCount(out) {
+		return linebox.LbCount(lbs)
+	}
+	var end int32 = lines.LnLineEnd(out, line)
+	var at int32 = lines.LnLineStart(out, line)
+	var was int32 = -1
+	for at < end {
+		var who int32 = PaOwnerOf(owner, at)
+		if who != was {
+			paCopyMetrics(metrics, who, lbs)
+			was = who
+		}
+		at += 1
+	}
+	return linebox.LbCount(lbs)
+}
+
+func PaLineBoxHeight(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, line int32, lbs *port.Cells, pXHeight int32) int32 {
+	// How tall one line is when the boxes on it are not all in the same
+	// font: `lb-height` over the arena this fills. The strut's ascent,
+	// descent and line height are read back out of row NOUGHT rather
+	// than passed twice, because the row is where they already are.
+	PaLineBoxes(out, owner, metrics, box, line, lbs)
+	var a int32 = linebox.LbAscentAt(lbs, 0)
+	var d int32 = linebox.LbDescentAt(lbs, 0)
+	return linebox.LbHeight(lbs, a, d, pXHeight)
+}
+
+func PaHeightOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, lbs *port.Cells, pXHeight int32) int32 {
+	// The paragraph's block size when its lines are NOT all the same
+	// height: the sum of them. `pa-height` multiplies instead, which is
+	// the same answer whenever one font makes every line alike and is
+	// why that function is still here.
+	var n int32 = lines.LnLineCount(out)
+	var tall int32 = 0
+	var i int32 = 0
+	for i < n {
+		tall = lu.LuAdd(tall, PaLineBoxHeight(out, owner, metrics, box, i, lbs, pXHeight))
+		i += 1
+	}
+	return tall
+}
+
+func PaLineTopOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, lbs *port.Cells, pXHeight int32, line int32) int32 {
+	// Where a line's box starts, measured down from the paragraph's
+	// content edge, when the lines differ in height: the sum of the
+	// ones above it.
+	if line < 0 {
+		return 0
+	}
+	var top int32 = 0
+	var i int32 = 0
+	for i < line {
+		top = lu.LuAdd(top, PaLineBoxHeight(out, owner, metrics, box, i, lbs, pXHeight))
+		i += 1
+	}
+	return top
+}
+
+func Probe(para *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, metrics *port.Cells, lbs *port.Cells) int32 {
 	// Through the identity gate: a paragraph of twenty characters with
 	// a hand-built shaped buffer -- one glyph per code point, every
 	// advance the same -- broken at five widths, and the geometry each
@@ -267,6 +364,16 @@ func Probe(para *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells
 		}
 		i += 1
 	}
+	port.CellsDrop(metrics, 0)
+	var m int32 = 0
+	for m < 5 {
+		port.CellsPush(metrics, 800+(800*(m-(2*(m/2)))))
+		port.CellsPush(metrics, 200+(200*(m-(2*(m/2)))))
+		port.CellsPush(metrics, 1024+(1024*(m-(2*(m/2)))))
+		port.CellsPush(metrics, 0)
+		port.CellsPush(metrics, 0)
+		m += 1
+	}
 	var avail int32 = 1280
 	for avail <= 20480 {
 		acc = (acc * 31) + PaLines(para, buf, avail, out)
@@ -291,6 +398,15 @@ func Probe(para *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells
 		}
 		acc = (acc * 31) + (PaOwnerOf(owner, 0) + 2)
 		acc = (acc * 31) + (PaOwnerOf(owner, 99) + 2)
+		acc = (acc * 31) + PaHeightOf(out, owner, metrics, 0, lbs, 400)
+		var many int32 = lines.LnLineCount(out)
+		var e int32 = 0
+		for e < many {
+			acc = (acc * 33) + PaLineBoxes(out, owner, metrics, 0, e, lbs)
+			acc = (acc * 33) + PaLineBoxHeight(out, owner, metrics, 0, e, lbs, 400)
+			acc = (acc * 33) + PaLineTopOf(out, owner, metrics, 0, lbs, 400, e)
+			e += 1
+		}
 		avail *= 2
 	}
 	return acc
