@@ -221,66 +221,68 @@ public final class Blocklayout {
         Strut.stAppend(struts, oend, ownEnd);
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
-            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
-                int innerAvail = blContentAvail(model, box, isize);
-                int kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir);
-                int kstart = brAt(results, kidfrag, brMarginStart());
-                int kend = brAt(results, kidfrag, brMarginEnd());
-                int kthrough = brAt(results, kidfrag, brThrough());
-                int ksize = Fragment.frAt(frags, kidfrag, Fragment.ffBlockSize());
-                int koff = blInlineOffset(model, kid, innerAvail, dir);
-                int cw = Adjoin.afAt(facts, kid, Adjoin.afClear());
-                int cleared = 0;
-                if (cw > 0) {
-                    int hyp = content;
-                    if (escaping == 0) {
-                        hyp = Lu.luAdd(content, Strut.stCollapse(Strut.stValue(struts, inner), kstart));
+            if (Boxtree.bxAt(boxes, kid, Boxtree.bfOuter()) != Display.otInline()) {
+                if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                    int innerAvail = blContentAvail(model, box, isize);
+                    int kidfrag = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir);
+                    int kstart = brAt(results, kidfrag, brMarginStart());
+                    int kend = brAt(results, kidfrag, brMarginEnd());
+                    int kthrough = brAt(results, kidfrag, brThrough());
+                    int ksize = Fragment.frAt(frags, kidfrag, Fragment.ffBlockSize());
+                    int koff = blInlineOffset(model, kid, innerAvail, dir);
+                    int cw = Adjoin.afAt(facts, kid, Adjoin.afClear());
+                    int cleared = 0;
+                    if (cw > 0) {
+                        int hyp = content;
+                        if (escaping == 0) {
+                            hyp = Lu.luAdd(content, Strut.stCollapse(Strut.stValue(struts, inner), kstart));
+                        }
+                        int low = Floats.flClear(flts, cw - 1, hyp);
+                        if (low > hyp) {
+                            content = low;
+                            escaping = 0;
+                            Strut.stReset(struts, inner);
+                            cleared = 1;
+                        }
                     }
-                    int low = Floats.flClear(flts, cw - 1, hyp);
-                    if (low > hyp) {
-                        content = low;
-                        escaping = 0;
-                        Strut.stReset(struts, inner);
-                        cleared = 1;
-                    }
-                }
-                if (cleared == 1) {
-                    blBuffer(kidbuf, kidfrag, koff, content);
-                    attached += 1;
-                    content = Lu.luAdd(content, ksize);
-                    lastborder = content;
-                    Strut.stAppend(struts, inner, kend);
-                    lastbottom = Lu.luAdd(content, Strut.stValue(struts, inner));
-                } else if (escaping == 1) {
-                    Strut.stAppend(struts, ostart, kstart);
-                    if (kthrough == 1) {
-                        blBuffer(kidbuf, kidfrag, koff, content);
-                        attached += 1;
-                        Strut.stAppend(struts, ostart, kend);
-                    } else {
-                        escaping = 0;
+                    if (cleared == 1) {
                         blBuffer(kidbuf, kidfrag, koff, content);
                         attached += 1;
                         content = Lu.luAdd(content, ksize);
                         lastborder = content;
                         Strut.stAppend(struts, inner, kend);
                         lastbottom = Lu.luAdd(content, Strut.stValue(struts, inner));
-                    }
-                } else {
-                    Strut.stAppend(struts, inner, kstart);
-                    if (kthrough == 1) {
-                        blBuffer(kidbuf, kidfrag, koff, Lu.luAdd(content, Strut.stValue(struts, inner)));
-                        attached += 1;
-                        Strut.stAppend(struts, inner, kend);
+                    } else if (escaping == 1) {
+                        Strut.stAppend(struts, ostart, kstart);
+                        if (kthrough == 1) {
+                            blBuffer(kidbuf, kidfrag, koff, content);
+                            attached += 1;
+                            Strut.stAppend(struts, ostart, kend);
+                        } else {
+                            escaping = 0;
+                            blBuffer(kidbuf, kidfrag, koff, content);
+                            attached += 1;
+                            content = Lu.luAdd(content, ksize);
+                            lastborder = content;
+                            Strut.stAppend(struts, inner, kend);
+                            lastbottom = Lu.luAdd(content, Strut.stValue(struts, inner));
+                        }
                     } else {
-                        content = Lu.luAdd(content, Strut.stValue(struts, inner));
-                        blBuffer(kidbuf, kidfrag, koff, content);
-                        attached += 1;
-                        content = Lu.luAdd(content, ksize);
-                        lastborder = content;
-                        Strut.stReset(struts, inner);
-                        Strut.stAppend(struts, inner, kend);
-                        lastbottom = Lu.luAdd(content, Strut.stValue(struts, inner));
+                        Strut.stAppend(struts, inner, kstart);
+                        if (kthrough == 1) {
+                            blBuffer(kidbuf, kidfrag, koff, Lu.luAdd(content, Strut.stValue(struts, inner)));
+                            attached += 1;
+                            Strut.stAppend(struts, inner, kend);
+                        } else {
+                            content = Lu.luAdd(content, Strut.stValue(struts, inner));
+                            blBuffer(kidbuf, kidfrag, koff, content);
+                            attached += 1;
+                            content = Lu.luAdd(content, ksize);
+                            lastborder = content;
+                            Strut.stReset(struts, inner);
+                            Strut.stAppend(struts, inner, kend);
+                            lastbottom = Lu.luAdd(content, Strut.stValue(struts, inner));
+                        }
                     }
                 }
             }

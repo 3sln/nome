@@ -121,6 +121,45 @@ pub fn rd_defined(boxes: &mut crate::port::Cells) -> i32 {
     }
     return 1;
 }
+pub fn rd_inline_state(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut state: &mut crate::port::Cells) -> i32 {
+    // Fill in the page of every INLINE box from the box it is in.
+    // 
+    // AN INLINE BOX HAS NO FRAGMENT OF ITS OWN in this slice -- a line
+    // box is not a fragment yet -- so `fr-box-state` leaves it at -1,
+    // which reads as `this box produced nothing` and is not what
+    // happened: the box is on the page its paragraph is on. This is the
+    // same descent `rd-pages` makes for a nested block, and it becomes
+    // a read of what layout recorded on the day a line box IS a
+    // fragment.
+    // 
+    // ONE FORWARD PASS IS ENOUGH because `bt-build` numbers boxes in
+    // TREE ORDER: a parent is always a lower index than its children, so
+    // a `<span>` inside a `<span>` is filled from an answer this pass
+    // has already written.
+    let total: i32 = bx_count(boxes);
+    let mut filled: i32 = 0;
+    let mut b: i32 = 0;
+    while b < total {
+        let n: i32 = bx_at(boxes, b, bf_count());
+        let mut k: i32 = 0;
+        while k < n {
+            let kid: i32 = bx_kid(boxes, kids, b, k);
+            if kid >= 0 {
+                if kid < crate::port::cells_len(state) {
+                    if crate::port::cells_at(state, kid) == -1 {
+                        if bx_at(boxes, kid, bf_outer()) == ot_inline() {
+                            crate::port::cells_set(state, kid, crate::port::cells_at(state, b));
+                            filled += 1;
+                        }
+                    }
+                }
+            }
+            k += 1;
+        }
+        b += 1;
+    }
+    return filled;
+}
 pub fn rd_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, root: i32) -> i32 {
     // SPEC §2.2.1's first stage, and a name for it so that the round's
     // two halves are two calls. Answers the root box, or -1.

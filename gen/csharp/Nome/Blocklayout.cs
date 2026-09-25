@@ -221,66 +221,68 @@ public static class Blocklayout {
         Strut.StAppend(struts, oend, ownEnd);
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
-            if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
-                int innerAvail = BlContentAvail(model, box, isize);
-                int kidfrag = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir);
-                int kstart = BrAt(results, kidfrag, BrMarginStart());
-                int kend = BrAt(results, kidfrag, BrMarginEnd());
-                int kthrough = BrAt(results, kidfrag, BrThrough());
-                int ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
-                int koff = BlInlineOffset(model, kid, innerAvail, dir);
-                int cw = Adjoin.AfAt(facts, kid, Adjoin.AfClear());
-                int cleared = 0;
-                if (cw > 0) {
-                    int hyp = content;
-                    if (escaping == 0) {
-                        hyp = Lu.LuAdd(content, Strut.StCollapse(Strut.StValue(struts, inner), kstart));
+            if (Boxtree.BxAt(boxes, kid, Boxtree.BfOuter()) != Display.OtInline()) {
+                if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
+                    int innerAvail = BlContentAvail(model, box, isize);
+                    int kidfrag = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir);
+                    int kstart = BrAt(results, kidfrag, BrMarginStart());
+                    int kend = BrAt(results, kidfrag, BrMarginEnd());
+                    int kthrough = BrAt(results, kidfrag, BrThrough());
+                    int ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
+                    int koff = BlInlineOffset(model, kid, innerAvail, dir);
+                    int cw = Adjoin.AfAt(facts, kid, Adjoin.AfClear());
+                    int cleared = 0;
+                    if (cw > 0) {
+                        int hyp = content;
+                        if (escaping == 0) {
+                            hyp = Lu.LuAdd(content, Strut.StCollapse(Strut.StValue(struts, inner), kstart));
+                        }
+                        int low = Floats.FlClear(flts, cw - 1, hyp);
+                        if (low > hyp) {
+                            content = low;
+                            escaping = 0;
+                            Strut.StReset(struts, inner);
+                            cleared = 1;
+                        }
                     }
-                    int low = Floats.FlClear(flts, cw - 1, hyp);
-                    if (low > hyp) {
-                        content = low;
-                        escaping = 0;
-                        Strut.StReset(struts, inner);
-                        cleared = 1;
-                    }
-                }
-                if (cleared == 1) {
-                    BlBuffer(kidbuf, kidfrag, koff, content);
-                    attached += 1;
-                    content = Lu.LuAdd(content, ksize);
-                    lastborder = content;
-                    Strut.StAppend(struts, inner, kend);
-                    lastbottom = Lu.LuAdd(content, Strut.StValue(struts, inner));
-                } else if (escaping == 1) {
-                    Strut.StAppend(struts, ostart, kstart);
-                    if (kthrough == 1) {
-                        BlBuffer(kidbuf, kidfrag, koff, content);
-                        attached += 1;
-                        Strut.StAppend(struts, ostart, kend);
-                    } else {
-                        escaping = 0;
+                    if (cleared == 1) {
                         BlBuffer(kidbuf, kidfrag, koff, content);
                         attached += 1;
                         content = Lu.LuAdd(content, ksize);
                         lastborder = content;
                         Strut.StAppend(struts, inner, kend);
                         lastbottom = Lu.LuAdd(content, Strut.StValue(struts, inner));
-                    }
-                } else {
-                    Strut.StAppend(struts, inner, kstart);
-                    if (kthrough == 1) {
-                        BlBuffer(kidbuf, kidfrag, koff, Lu.LuAdd(content, Strut.StValue(struts, inner)));
-                        attached += 1;
-                        Strut.StAppend(struts, inner, kend);
+                    } else if (escaping == 1) {
+                        Strut.StAppend(struts, ostart, kstart);
+                        if (kthrough == 1) {
+                            BlBuffer(kidbuf, kidfrag, koff, content);
+                            attached += 1;
+                            Strut.StAppend(struts, ostart, kend);
+                        } else {
+                            escaping = 0;
+                            BlBuffer(kidbuf, kidfrag, koff, content);
+                            attached += 1;
+                            content = Lu.LuAdd(content, ksize);
+                            lastborder = content;
+                            Strut.StAppend(struts, inner, kend);
+                            lastbottom = Lu.LuAdd(content, Strut.StValue(struts, inner));
+                        }
                     } else {
-                        content = Lu.LuAdd(content, Strut.StValue(struts, inner));
-                        BlBuffer(kidbuf, kidfrag, koff, content);
-                        attached += 1;
-                        content = Lu.LuAdd(content, ksize);
-                        lastborder = content;
-                        Strut.StReset(struts, inner);
-                        Strut.StAppend(struts, inner, kend);
-                        lastbottom = Lu.LuAdd(content, Strut.StValue(struts, inner));
+                        Strut.StAppend(struts, inner, kstart);
+                        if (kthrough == 1) {
+                            BlBuffer(kidbuf, kidfrag, koff, Lu.LuAdd(content, Strut.StValue(struts, inner)));
+                            attached += 1;
+                            Strut.StAppend(struts, inner, kend);
+                        } else {
+                            content = Lu.LuAdd(content, Strut.StValue(struts, inner));
+                            BlBuffer(kidbuf, kidfrag, koff, content);
+                            attached += 1;
+                            content = Lu.LuAdd(content, ksize);
+                            lastborder = content;
+                            Strut.StReset(struts, inner);
+                            Strut.StAppend(struts, inner, kend);
+                            lastbottom = Lu.LuAdd(content, Strut.StValue(struts, inner));
+                        }
                     }
                 }
             }

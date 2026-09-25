@@ -1,0 +1,298 @@
+;; P3.11 / P3.18: a PARAGRAPH -- the inline formatting context, as the pass
+;; that was missing between the three modules that had it in pieces.
+;;
+;; `nome.linebreak` says where a line MAY break, `nome.lines` chooses among
+;; those opportunities by width, `nome.linebox` says how tall a line box is,
+;; and `nome.strut` says what the font contributes to it. Four gated modules,
+;; and NOTHING RAN THEM OVER A BOX TREE: `bl-layout` lays every in-flow child
+;; out as a block, so a document with text in it paginated as though its
+;; paragraphs were empty boxes. This is the pass that turns a box's inline
+;; children into lines.
+;;
+;; THE PARAGRAPH IS GATHERED AND THEN SHAPED, WHICH IS WHY THE PASS IS TWO
+;; CALLS. `ln-fit` measures with a SHAPED buffer, and shaping needs a font, and
+;; a font is a resource -- so the sequence is: gather the text of one inline
+;; formatting context, hand it to the shaper, then break it into lines. The
+;; same shape D681 found one layer up, and for the same reason: what sits
+;; between two stages is the host's.
+;;
+;; AND THE LOOP OVER PARAGRAPHS IS THE HOST'S TOO, which is D208's rule rather
+;; than a choice. A document has one shaped buffer per paragraph and kin cannot
+;; hold a collection of arenas, so nothing here takes `every paragraph`: this
+;; module answers about ONE, and the host walks the tree. That is the same
+;; reason the stylesheet walk and the expansion loop are the host's.
+;;
+;; WHAT AN INLINE FORMATTING CONTEXT IS, HERE: a box whose in-flow children are
+;; all inline, and there is at least one. `bt-build` makes that test total --
+;; CSS 2.1 §9.2.1.1 wraps a run of inline children in an ANONYMOUS BLOCK when
+;; any sibling is block-level, so after the box tree every box's children are
+;; either all inline or all block, and a box with both is not a case this has
+;; to answer for.
+(ns nome.para
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text]]
+            [nome.boxtree :refer [bx-at bx-kid bx-count bf-el bf-count
+                                  bf-outer]]
+            [nome.display :refer [ot-inline]]
+            [nome.adjoin :refer [af-at af-flow]]
+            [nome.lines :refer [ln-fit ln-line-count ln-line-start
+                                ln-line-end ln-line-width]]
+            [nome.lu :refer [lu-mul]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; ------------------------------------------------- is this box a paragraph
+
+(defn ^:pub ^I32 pa-inline-box [^Cells boxes ^I32 box]
+  (comment "Whether this box is an inline box. A TEXT BOX IS ONE: `bt-build`")
+  (comment "gives a text node `ot-inline`, and in this engine a text box IS")
+  (comment "the anonymous inline CSS 2.2 §9.2.2.1 describes.")
+  (if (< box 0)
+    (return 0))
+  (if (== (bx-at boxes box (bf-outer)) (ot-inline))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pa-context [^Cells boxes ^Cells kids ^Cells facts ^I32 box]
+  (comment "Whether this box establishes an inline formatting context: every")
+  (comment "in-flow child inline, and at least one of them.")
+  (comment "")
+  (comment "A BOX WITH NO CHILDREN IS NOT ONE, which matters because the")
+  (comment "answer decides whether a caller resolves a height from lines or")
+  (comment "leaves it to `bl-layout` -- an empty block has no lines and its")
+  (comment "height is the block model's.")
+  (comment "AND THE TEST IS `IS THERE AN INLINE CHILD` AND NOTHING MORE,")
+  (comment "which D682 arrived at by way of a mutation that stayed green. A")
+  (comment "second clause refused a box that had a BLOCK child as well, and")
+  (comment "no document can reach it: `bt-build`'s anonymous blocks mean a")
+  (comment "box's in-flow children are all inline or all block, so counting")
+  (comment "the blocks was a branch nothing could take. Removed rather than")
+  (comment "left as untested code -- and a caller that hands this a tree the")
+  (comment "box tree did not build is the one who broke the invariant.")
+  (if (< box 0)
+    (return 0))
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 inline 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (if (== (pa-inline-box boxes kid) 1)
+                (set inline (+ inline 1)))))
+          (set k (+ k 1))))
+    (if (== inline 0)
+      (return 0))
+    (return 1)))
+
+;; ------------------------------------------------------------- the gather
+
+(defn ^I32 pa-copy [^Cells nodes ^Cells text ^I32 node ^I32 box
+                    ^:mut ^Cells para ^:mut ^Cells owner]
+  (comment "One text node's characters, and who they belong to. `owner` is")
+  (comment "one cell per code point holding the BOX -- not the node -- because")
+  (comment "every question asked of the answer afterwards is asked about a")
+  (comment "box: which page it is on, which line it starts in.")
+  (let [^I32 from (node-at nodes node (nf-start))
+        ^I32 span (node-at nodes node (nf-span))
+        ^:mut ^I32 i 0]
+    (while (< i span)
+      (do (let [^I32 at (+ from i)]
+            (if (< at (cells-len text))
+              (do (cells-push para (cells-at text at))
+                  (cells-push owner box))))
+          (set i (+ i 1))))
+    (return span)))
+
+(defn ^I32 pa-walk [^Cells boxes ^Cells kids ^Cells facts ^Cells nodes
+                    ^Cells text ^I32 box ^:mut ^Cells para
+                    ^:mut ^Cells owner]
+  (comment "Every in-flow inline descendant's text, in box order. An inline")
+  (comment "ELEMENT box -- a `<span>` -- contributes nothing of its own and")
+  (comment "its children everything, which is what makes the answer a run of")
+  (comment "characters rather than a tree.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (do (let [^I32 el (bx-at boxes kid (bf-el))]
+                    (if (>= el 0)
+                      (if (== (node-at nodes el (nf-kind)) (nk-text))
+                        (pa-copy nodes text el kid para owner))))
+                  (pa-walk boxes kids facts nodes text kid para owner))))
+          (set k (+ k 1))))
+    (return (cells-len para))))
+
+(defn ^:pub ^I32 pa-gather [^Cells boxes ^Cells kids ^Cells facts
+                            ^Cells nodes ^Cells text ^I32 box
+                            ^:mut ^Cells para ^:mut ^Cells owner]
+  (comment "The paragraph one inline formatting context holds: its code")
+  (comment "points in `para`, and the box each came from in `owner`. Answers")
+  (comment "how many code points -- which is what the caller hands the")
+  (comment "shaper.")
+  (cells-drop para 0)
+  (cells-drop owner 0)
+  (if (< box 0)
+    (return 0))
+  (return (pa-walk boxes kids facts nodes text box para owner)))
+
+;; -------------------------------------------------------------- the lines
+
+(defn ^:pub ^I32 pa-lines [^Cells para ^Cells buf ^I32 avail
+                           ^:mut ^Cells out]
+  (comment "The paragraph into lines, which is `nome.lines`' answer under a")
+  (comment "name that says which stage it is. `buf` is the SHAPED paragraph,")
+  (comment "so the caller has been to the shaper between this call and")
+  (comment "`pa-gather`.")
+  (comment "")
+  (comment "AND IT ANSWERS THE LINE COUNT, which `ln-fit` does not: that")
+  (comment "returns nought and leaves the count to `ln-line-count`. A wrapper")
+  (comment "whose answer is its callee's would be a wrapper that answers")
+  (comment "nothing, so this counts.")
+  (ln-fit para buf avail out)
+  (return (ln-line-count out)))
+
+(defn ^:pub ^I32 pa-line-height [^I32 line-height]
+  (comment "How tall one line box is, for a paragraph in ONE font.")
+  (comment "")
+  (comment "CSS 2.1 §10.8 measures a line box `from the uppermost box top to")
+  (comment "the lowermost box bottom`, and for a single inline box that is")
+  (comment "`lb-above` plus `lb-below` -- which `nome.linebox` defines to sum")
+  (comment "to `line-height` EXACTLY, the remainder of the halved leading")
+  (comment "going to the lower half. So the answer is the used")
+  (comment "`line-height` itself, and this function exists to say so rather")
+  (comment "than to compute it.")
+  (comment "")
+  (comment "A PARAGRAPH IN TWO FONTS IS NOT THIS. The line box is then the")
+  (comment "MAX over the inline boxes on that line, and the strut's; that")
+  (comment "needs per-box metrics and a line's box list, which is the inline")
+  (comment "box tree P3.11 parks its `vertical-align` work on. This module")
+  (comment "answers the one-font case and says which case it is.")
+  (return line-height))
+
+(defn ^:pub ^I32 pa-height [^Cells out ^I32 line-height]
+  (comment "The paragraph's block size: one line box per line. A paragraph")
+  (comment "with no text at all is no lines and no height -- not one empty")
+  (comment "line, because `ln-fit` answers nothing for an empty paragraph and")
+  (comment "a box with no inline content is not an inline formatting context")
+  (comment "at all.")
+  (return (lu-mul (pa-line-height line-height) (ln-line-count out))))
+
+(defn ^:pub ^I32 pa-line-top [^Cells out ^I32 line-height ^I32 line]
+  (comment "Where a line's box starts, measured down from the paragraph's")
+  (comment "content edge.")
+  (if (< line 0)
+    (return 0))
+  (return (lu-mul (pa-line-height line-height) line)))
+
+;; ------------------------------------------------ which lines a box covers
+
+(defn ^:pub ^I32 pa-first-line [^Cells out ^Cells owner ^I32 box]
+  (comment "The first line any of this box's text appears on, or -1 for a box")
+  (comment "that contributed no characters -- an empty `<span>`, or a box")
+  (comment "outside this paragraph altogether.")
+  (comment "")
+  (comment "THIS IS WHAT A PAGE NUMBER FOR AN INLINE BOX COMES FROM. SPEC")
+  (comment "§2.2.1's state is the page of a box's FIRST fragment, and an")
+  (comment "inline box has no fragment of its own until line boxes are")
+  (comment "fragments -- so until then the line it starts on is what")
+  (comment "identifies where it is.")
+  (let [^I32 n (ln-line-count out)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 from (ln-line-start out i)
+                ^I32 to (ln-line-end out i)
+                ^:mut ^I32 at from]
+            (while (< at to)
+              (do (if (< at (cells-len owner))
+                    (if (== (cells-at owner at) box)
+                      (return i)))
+                  (set at (+ at 1)))))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 pa-lines-of [^Cells out ^Cells owner ^I32 box]
+  (comment "How many lines this box's text is spread over. Zero for a box")
+  (comment "that contributed nothing.")
+  (let [^I32 n (ln-line-count out)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 from (ln-line-start out i)
+                ^I32 to (ln-line-end out i)
+                ^:mut ^I32 at from
+                ^:mut ^I32 here 0]
+            (while (< at to)
+              (do (if (< at (cells-len owner))
+                    (if (== (cells-at owner at) box)
+                      (set here 1)))
+                  (set at (+ at 1))))
+            (set seen (+ seen here)))
+          (set i (+ i 1))))
+    (return seen)))
+
+(defn ^:pub ^I32 pa-owner-of [^Cells owner ^I32 at]
+  (comment "Which box a code point of the paragraph came from, or -1 past the")
+  (comment "end.")
+  (if (< at 0)
+    (return -1))
+  (if (>= at (cells-len owner))
+    (return -1))
+  (return (cells-at owner at)))
+
+;; --------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells para ^:mut ^Cells owner
+                        ^:mut ^Cells buf ^:mut ^Cells out]
+  (comment "Through the identity gate: a paragraph of twenty characters with")
+  (comment "a hand-built shaped buffer -- one glyph per code point, every")
+  (comment "advance the same -- broken at five widths, and the geometry each")
+  (comment "gives. HAND-BUILT because a probe takes no font: what is under")
+  (comment "test here is the arithmetic over a shaped buffer and not the")
+  (comment "shaper, which `bb check`'s `lines` probe covers with a real one.")
+  (let [^:mut ^I32 acc 11117]
+    (cells-drop para 0)
+    (cells-drop owner 0)
+    (cells-drop buf 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i 20)
+        (do (comment "`a b c d ...`: a letter, a space, a letter -- so there")
+            (comment "is a break opportunity every other character.")
+            (if (== (- i (* 2 (quot i 2))) 0)
+              (cells-push para (+ 97 (quot i 2)))
+              (cells-push para 32))
+            (cells-push owner (+ 1 (quot i 8)))
+            (cells-push buf (+ 97 (quot i 2)))
+            (cells-push buf i)
+            (cells-push buf 0)
+            (cells-push buf 640)
+            (let [^:mut ^I32 f 0]
+              (while (< f 8)
+                (do (cells-push buf 0)
+                    (set f (+ f 1)))))
+            (set i (+ i 1)))))
+    (let [^:mut ^I32 avail 1280]
+      (while (<= avail 20480)
+        (do (set acc (+ (* acc 31) (pa-lines para buf avail out)))
+            (set acc (+ (* acc 31) (pa-height out 1024)))
+            (comment "NOT `lines`: a local named after a module this file")
+            (comment "requires shadows the package in Go, and the error then")
+            (comment "reads `type int32 has no field LnLineStart`.")
+            (let [^I32 rows (ln-line-count out)
+                  ^:mut ^I32 j 0]
+              (while (< j rows)
+                (do (set acc (+ (* acc 33) (ln-line-start out j)))
+                    (set acc (+ (* acc 33) (ln-line-end out j)))
+                    (set acc (+ (* acc 33) (ln-line-width out j)))
+                    (set acc (+ (* acc 33) (pa-line-top out 1024 j)))
+                    (set j (+ j 1)))))
+            (let [^:mut ^I32 b 0]
+              (while (< b 4)
+                (do (set acc (+ (* acc 31) (+ (pa-first-line out owner b) 2)))
+                    (set acc (+ (* acc 31) (pa-lines-of out owner b)))
+                    (set b (+ b 1)))))
+            (set acc (+ (* acc 31) (+ (pa-owner-of owner 0) 2)))
+            (set acc (+ (* acc 31) (+ (pa-owner-of owner 99) 2)))
+            (set avail (* avail 2)))))
+    (return acc)))

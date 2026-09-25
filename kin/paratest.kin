@@ -1,0 +1,365 @@
+;; Does a paragraph become lines, and does a document of text paginate?
+;;
+;; THE PASS IS THREE CALLS AND THE LAWS DRIVE ALL THREE, which is the point:
+;; `pa-gather` answers the text of one inline formatting context, the caller
+;; shapes it, and `pa-lines` breaks it. The shaping in between is the host's
+;; because it needs a font, and the LOOP over paragraphs is the host's because
+;; kin cannot hold a collection of arenas (D208) -- so what a law does here is
+;; exactly what a host will do, one paragraph at a time.
+;;
+;; THE SHAPED BUFFER IS BUILT BY HAND, twelve cells a glyph, one glyph per code
+;; point, every advance the same. What is under test is the geometry over a
+;; shaped buffer and not the shaper -- `bb lines` and `bb check` cover that with
+;; a real font -- and an even advance makes every answer countable: ten units a
+;; character and a column of sixty fits six.
+(ns nome.paratest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that
+                               assert-that-at new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop
+                               cells-set]]
+            [nome.dom :refer [new-node append-child nk-document nk-element
+                              nk-text]]
+            [nome.adjoin :refer [af-push]]
+            [nome.blocklayout :refer [bm-push bm-at bm-block-size bm-stride]]
+            [nome.boxtree :refer [bx-count bx-at bf-outer]]
+            [nome.display :refer [ot-block ot-inline it-flow]]
+            [nome.tags :refer [un-none]]
+            [nome.lines :refer [ln-line-count ln-line-start ln-line-end
+                                ln-line-width]]
+            [nome.para :refer [pa-context pa-inline-box pa-gather pa-lines
+                               pa-height pa-line-height pa-line-top
+                               pa-first-line pa-lines-of pa-owner-of]]
+            [nome.round :refer [rd-boxes rd-run rd-page-of rd-pages-used
+                                rd-inline-state rd-inlines]]
+            [nome.lu :refer [lu-none]]
+            [nome.wm :refer [wm-horizontal-tb wm-ltr]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+;; --------------------------------------------------------------- building
+
+(defn ^I32 push-disp [^:mut ^Cells disp ^I32 nodes]
+  (let [^:mut ^I32 i 0]
+    (while (< i nodes)
+      (do (cells-push disp (ot-block))
+          (cells-push disp (it-flow))
+          (cells-push disp 0)
+          (cells-push disp (un-none))
+          (set i (+ i 1))))
+    (return nodes)))
+
+(defn ^I32 push-box-facts [^:mut ^Cells facts ^:mut ^Cells model
+                           ^I32 height ^I32 root]
+  (let [^:mut ^I32 height-zero 0]
+    (if (== height 0)
+      (set height-zero 1))
+    (af-push facts 1 1 0 0 0 0 height-zero 1 0 0 root 0)
+    (bm-push model 0 0 0 0 0 0 0 0 height)
+    (return 0)))
+
+;; TEN UNITS A CHARACTER, one glyph each, in the twelve-cell rows
+;; `nome.shape` reads: the glyph, the cluster, the hidden flag, the advance,
+;; and eight more this arithmetic does not touch.
+(defn ^I32 shape-evenly [^:mut ^Cells buf ^Cells run ^I32 advance]
+  (cells-drop buf 0)
+  (let [^I32 n (cells-len run)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push buf (cells-at run i))
+          (cells-push buf i)
+          (cells-push buf 0)
+          (cells-push buf advance)
+          (let [^:mut ^I32 f 0]
+            (while (< f 8)
+              (do (cells-push buf 0)
+                  (set f (+ f 1)))))
+          (set i (+ i 1))))
+    (return n)))
+
+;; `a b c d e f g h i j` -- ten letters with a space between each pair, which
+;; is twenty characters and a break opportunity every other one.
+(defn ^I32 push-letters [^:mut ^Cells text ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (- i (* 2 (quot i 2))) 0)
+            (cells-push text (+ 97 (quot i 2)))
+            (cells-push text 32))
+          (set i (+ i 1))))
+    (return n)))
+
+;; --------------------------------------------------------------- the laws
+
+;; WHICH BOXES ARE PARAGRAPHS. A block with a text child is one; a block with
+;; block children is not; a block with nothing in it is not either, because a
+;; box with no lines has no height to resolve from them.
+(deftest test-what-establishes-an-inline-formatting-context
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells text (new-cells) ^Cells slotof (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells)]
+    (push-letters text 4)
+    (let [^I32 doc (new-node nodes (nk-document) 0 0)
+          ^I32 root (new-node nodes (nk-element) 0 0)]
+      (append-child nodes doc root)
+      (comment "The first child holds text; the second holds a block; the")
+      (comment "third holds nothing.")
+      (let [^I32 one (new-node nodes (nk-element) 0 0)]
+        (append-child nodes root one)
+        (let [^I32 txt (new-node nodes (nk-text) 0 4)]
+          (append-child nodes one txt)))
+      (let [^I32 two (new-node nodes (nk-element) 0 0)]
+        (append-child nodes root two)
+        (let [^I32 inner (new-node nodes (nk-element) 0 0)]
+          (append-child nodes two inner)))
+      (let [^I32 three (new-node nodes (nk-element) 0 0)]
+        (append-child nodes root three))
+      (push-disp disp 7)
+      (comment "Six boxes: the root, the three children, the text and the")
+      (comment "inner block.")
+      (let [^:mut ^I32 b 0]
+        (while (< b 6)
+          (do (push-box-facts facts model (lu-none) 0)
+              (set b (+ b 1)))))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (bx-count boxes) 6 "six boxes")
+        (assert-eq (pa-context boxes kids facts rootbox) 0
+                   "the root's children are blocks, so it is no paragraph")
+        (assert-eq (pa-context boxes kids facts 1) 1
+                   "the first child holds text, so it is one")
+        (assert-eq (pa-context boxes kids facts 3) 0
+                   "the second holds a block, so it is not")
+        (assert-eq (pa-context boxes kids facts 5) 0
+                   "and a box with nothing in it is not one either")
+        (assert-eq (pa-inline-box boxes 2) 1 "a text box is an inline box")
+        (assert-eq (pa-inline-box boxes 1) 0 "and a block box is not")))))
+
+;; THE GATHER IS THE TEXT OF THE CONTEXT AND WHO IT BELONGS TO, in box order --
+;; two text nodes with an inline element between them come out as one run.
+(deftest test-a-paragraph-is-gathered-in-box-order
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells text (new-cells) ^Cells slotof (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells run (new-cells)
+        ^Cells owner (new-cells)]
+    (comment "`ab` then `cd` in the arena, so the two text nodes are")
+    (comment "distinguishable in the gathered run.")
+    (cells-push text 97) (cells-push text 98)
+    (cells-push text 99) (cells-push text 100)
+    (let [^I32 doc (new-node nodes (nk-document) 0 0)
+          ^I32 root (new-node nodes (nk-element) 0 0)]
+      (append-child nodes doc root)
+      (let [^I32 first (new-node nodes (nk-text) 0 2)]
+        (append-child nodes root first))
+      (comment "An inline SPAN with its own text, which contributes nothing")
+      (comment "of its own and its child everything.")
+      (let [^I32 span (new-node nodes (nk-element) 0 0)]
+        (append-child nodes root span)
+        (let [^I32 second (new-node nodes (nk-text) 2 2)]
+          (append-child nodes span second)))
+      (push-disp disp 5)
+      (comment "The SPAN is inline, which the cascade says and this says by")
+      (comment "hand: `disp` is four cells a node and the span is node 3.")
+      (cells-set disp (* 3 4) (ot-inline))
+      (let [^:mut ^I32 b 0]
+        (while (< b 4)
+          (do (push-box-facts facts model (lu-none) 0)
+              (set b (+ b 1)))))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (pa-context boxes kids facts rootbox) 1
+                   "a root with text and an inline in it is a paragraph")
+        (assert-eq (pa-gather boxes kids facts nodes text rootbox run owner)
+                   4 "four characters gathered")
+        (assert-eq (cells-at run 0) 97 "the first text node's first")
+        (assert-eq (cells-at run 3) 100 "the second text node's last")
+        (assert-that (!= (pa-owner-of owner 0) (pa-owner-of owner 3))
+                     "and the two runs belong to different boxes")
+        (assert-eq (pa-owner-of owner 99) -1
+                   "a code point past the end belongs to nothing")))))
+
+;; THE LINES, AND THE HEIGHT THEY MAKE. Twenty characters at ten units, a
+;; column of sixty: six characters a line, and a break only at a space -- so
+;; the lines are `a b c` and the rest.
+(deftest test-a-paragraph-breaks-into-lines-and-has-a-height
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (push-letters run 20)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-lines run buf 60 out) (ln-line-count out)
+               "the count is the answer")
+    (assert-that (> (ln-line-count out) 1)
+                 "twenty characters do not fit in six")
+    (comment "EVERY LINE FITS, except one that had no opportunity in it --")
+    (comment "which cannot happen here, because every other character is a")
+    (comment "space.")
+    (let [^I32 fits (ln-line-count out)
+          ^:mut ^I32 f 0]
+      (while (< f fits)
+        (do (assert-that-at (<= (ln-line-width out f) 60)
+                            "every line fits the column" f 0 0)
+            (assert-that-at (< (ln-line-start out f) (ln-line-end out f))
+                            "and every line advances" f 0 0)
+            (set f (+ f 1)))))
+    (comment "THE LINES COVER THE PARAGRAPH AND DO NOT OVERLAP: each starts")
+    (comment "where the one before it ended.")
+    (let [^I32 cover (ln-line-count out)
+          ^:mut ^I32 upto 0
+          ^:mut ^I32 c 0]
+      (while (< c cover)
+        (do (assert-eq-at (ln-line-start out c) upto
+                          "a line starts where the one before it ended"
+                          c 0 0)
+            (set upto (ln-line-end out c))
+            (set c (+ c 1))))
+      (assert-eq upto 20 "and the last one ends at the end"))
+    (comment "AND THE HEIGHT IS ONE LINE BOX PER LINE.")
+    (assert-eq (pa-line-height 1024) 1024
+               "a line box in one font is the line height")
+    (assert-eq (pa-height out 1024) (* 1024 (ln-line-count out))
+               "and the paragraph is that many of them")
+    (assert-eq (pa-line-top out 1024 0) 0 "the first line starts at nought")
+    (assert-eq (pa-line-top out 1024 2) 2048 "and the third two boxes down")
+    (comment "A COLUMN THAT TAKES EVERYTHING IS ONE LINE.")
+    (assert-eq (pa-lines run buf 2000 out) 1 "a wide column is one line")
+    (assert-eq (pa-height out 1024) 1024 "and one line box tall")))
+
+;; A helper for the law below: how many lines hold characters from both boxes.
+(defn ^I32 pa-shared [^Cells out ^Cells owner]
+  (let [^I32 n (ln-line-count out)
+        ^:mut ^I32 both 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^:mut ^I32 seven 0
+                ^:mut ^I32 nine 0
+                ^:mut ^I32 at (ln-line-start out i)]
+            (while (< at (ln-line-end out i))
+              (do (if (== (cells-at owner at) 7) (set seven 1))
+                  (if (== (cells-at owner at) 9) (set nine 1))
+                  (set at (+ at 1))))
+            (if (== seven 1)
+              (if (== nine 1)
+                (set both (+ both 1)))))
+          (set i (+ i 1))))
+    (return both)))
+
+;; WHICH LINES A BOX'S TEXT IS ON, which is what a page number for an inline
+;; box comes from until a line box is a fragment.
+(deftest test-which-lines-a-box-covers
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells owner (new-cells)]
+    (push-letters run 20)
+    (shape-evenly buf run 10)
+    (comment "Two boxes, ten characters each: box 7 then box 9.")
+    (let [^:mut ^I32 i 0]
+      (while (< i 20)
+        (do (if (< i 10)
+              (cells-push owner 7)
+              (cells-push owner 9))
+            (set i (+ i 1)))))
+    (pa-lines run buf 60 out)
+    (assert-eq (pa-first-line out owner 7) 0
+               "the first box starts on the first line")
+    (assert-that (> (pa-first-line out owner 9) 0)
+                 "and the second starts later")
+    (assert-eq (pa-first-line out owner 3) -1
+               "a box with nothing in the paragraph is on no line")
+    (assert-eq (pa-lines-of out owner 3) 0 "and covers none")
+    (assert-that (>= (pa-lines-of out owner 7) 1)
+                 "the first box covers at least one line")
+    (assert-eq (+ (pa-lines-of out owner 7) (pa-lines-of out owner 9))
+               (+ (ln-line-count out) (pa-shared out owner))
+               "and the two cover every line, sharing the one they meet on")))
+
+;; --------------------------------------------------- and the whole pass
+;;
+;; A DOCUMENT OF TWO PARAGRAPHS, PAGINATED. This is what the slice is for: the
+;; host's loop, one paragraph at a time -- gather, shape, break, resolve the
+;; height into the box model -- and then the round, which now paginates text
+;; because the heights are real.
+(deftest test-a-document-of-text-paginates
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells run (new-cells)
+        ^Cells owner (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (push-letters text 40)
+    (let [^I32 doc (new-node nodes (nk-document) 0 0)
+          ^I32 root (new-node nodes (nk-element) 0 0)]
+      (append-child nodes doc root)
+      (comment "Two blocks, each with twenty characters of text: nodes 2 and")
+      (comment "4 are the blocks, 3 and 5 the text.")
+      (let [^I32 one (new-node nodes (nk-element) 0 0)]
+        (append-child nodes root one)
+        (let [^I32 t1 (new-node nodes (nk-text) 0 20)]
+          (append-child nodes one t1)))
+      (let [^I32 two (new-node nodes (nk-element) 0 0)]
+        (append-child nodes root two)
+        (let [^I32 t2 (new-node nodes (nk-text) 20 20)]
+          (append-child nodes two t2)))
+      (push-disp disp 6)
+      (comment "The root is auto-height; the two paragraphs are auto until")
+      (comment "their lines say otherwise; the text boxes have no height of")
+      (comment "their own.")
+      (let [^:mut ^I32 r 0]
+        (while (< r 5)
+          (do (push-box-facts facts model (lu-none) 0)
+              (set r (+ r 1)))))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (bx-count boxes) 5
+                   "a root, two paragraphs and two text boxes")
+        (assert-that (> (rd-inlines boxes) 0)
+                     "the document has inline content in it")
+        (comment "THE HOST'S LOOP, one paragraph at a time. Twenty characters")
+        (comment "at ten units in a column of sixty is four lines of six, so")
+        (comment "each paragraph is four line boxes tall.")
+        (let [^:mut ^I32 b 0]
+          (while (< b (bx-count boxes))
+            (do (if (== (pa-context boxes kids facts b) 1)
+                  (do (pa-gather boxes kids facts nodes text b run owner)
+                      (shape-evenly buf run 10)
+                      (pa-lines run buf 60 out)
+                      (cells-set model (+ (* b (bm-stride)) (bm-block-size))
+                                 (pa-height out 1024))))
+                (set b (+ b 1)))))
+        (assert-eq (bm-at model 1 (bm-block-size)) 4096
+                   "the first paragraph is four line boxes tall")
+        (assert-eq (bm-at model 3 (bm-block-size)) 4096
+                   "and so is the second")
+        (comment "A PAGE OF FIVE LINE BOXES takes one paragraph and not two.")
+        (let [^I32 n (rd-run frags links results struts blocks rows fill
+                             pages state kidbuf boxes kids facts model flts
+                             brk rootbox 60 5120 5120 (wm-horizontal-tb)
+                             (wm-ltr))]
+          (assert-eq n 5 "five boxes in the state")
+          (assert-eq (rd-pages-used fill) 2
+                     "two four-line paragraphs on five-line pages are two")
+          (assert-eq (rd-page-of state 1) 0 "the first paragraph is on page 0")
+          (assert-eq (rd-page-of state 3) 1 "the second on page 1")
+          (comment "AND THE TEXT BOXES ARE ON PAGES TOO, which they are not")
+          (comment "until something fills them in: a line box is not a")
+          (comment "fragment in this slice, so `fr-box-state` leaves them at")
+          (comment "-1.")
+          (assert-eq (rd-page-of state 2) -1
+                     "a text box has no fragment of its own")
+          (assert-eq (rd-inline-state boxes kids state) 2
+                     "two inline boxes get their page from their paragraph")
+          (assert-eq (rd-page-of state 2) 0
+                     "the first paragraph's text is on page 0")
+          (assert-eq (rd-page-of state 4) 1
+                     "and the second's on page 1"))))))

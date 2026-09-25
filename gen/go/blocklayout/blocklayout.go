@@ -6,6 +6,7 @@ package blocklayout
 import (
 	"nome/adjoin"
 	"nome/boxtree"
+	"nome/display"
 	"nome/floats"
 	"nome/fragment"
 	"nome/lu"
@@ -257,66 +258,68 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	strut.StAppend(struts, oend, ownEnd)
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-			var innerAvail int32 = blContentAvail(model, box, isize)
-			var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir)
-			var kstart int32 = BrAt(results, kidfrag, BrMarginStart())
-			var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
-			var kthrough int32 = BrAt(results, kidfrag, BrThrough())
-			var ksize int32 = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
-			var koff int32 = BlInlineOffset(model, kid, innerAvail, dir)
-			var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
-			var cleared int32 = 0
-			if cw > 0 {
-				var hyp int32 = content
-				if escaping == 0 {
-					hyp = lu.LuAdd(content, strut.StCollapse(strut.StValue(struts, inner), kstart))
+		if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) != display.OtInline() {
+			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+				var innerAvail int32 = blContentAvail(model, box, isize)
+				var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir)
+				var kstart int32 = BrAt(results, kidfrag, BrMarginStart())
+				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
+				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
+				var ksize int32 = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
+				var koff int32 = BlInlineOffset(model, kid, innerAvail, dir)
+				var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
+				var cleared int32 = 0
+				if cw > 0 {
+					var hyp int32 = content
+					if escaping == 0 {
+						hyp = lu.LuAdd(content, strut.StCollapse(strut.StValue(struts, inner), kstart))
+					}
+					var low int32 = floats.FlClear(flts, cw-1, hyp)
+					if low > hyp {
+						content = low
+						escaping = 0
+						strut.StReset(struts, inner)
+						cleared = 1
+					}
 				}
-				var low int32 = floats.FlClear(flts, cw-1, hyp)
-				if low > hyp {
-					content = low
-					escaping = 0
-					strut.StReset(struts, inner)
-					cleared = 1
-				}
-			}
-			if cleared == 1 {
-				blBuffer(kidbuf, kidfrag, koff, content)
-				attached += 1
-				content = lu.LuAdd(content, ksize)
-				lastborder = content
-				strut.StAppend(struts, inner, kend)
-				lastbottom = lu.LuAdd(content, strut.StValue(struts, inner))
-			} else if escaping == 1 {
-				strut.StAppend(struts, ostart, kstart)
-				if kthrough == 1 {
-					blBuffer(kidbuf, kidfrag, koff, content)
-					attached += 1
-					strut.StAppend(struts, ostart, kend)
-				} else {
-					escaping = 0
+				if cleared == 1 {
 					blBuffer(kidbuf, kidfrag, koff, content)
 					attached += 1
 					content = lu.LuAdd(content, ksize)
 					lastborder = content
 					strut.StAppend(struts, inner, kend)
 					lastbottom = lu.LuAdd(content, strut.StValue(struts, inner))
-				}
-			} else {
-				strut.StAppend(struts, inner, kstart)
-				if kthrough == 1 {
-					blBuffer(kidbuf, kidfrag, koff, lu.LuAdd(content, strut.StValue(struts, inner)))
-					attached += 1
-					strut.StAppend(struts, inner, kend)
+				} else if escaping == 1 {
+					strut.StAppend(struts, ostart, kstart)
+					if kthrough == 1 {
+						blBuffer(kidbuf, kidfrag, koff, content)
+						attached += 1
+						strut.StAppend(struts, ostart, kend)
+					} else {
+						escaping = 0
+						blBuffer(kidbuf, kidfrag, koff, content)
+						attached += 1
+						content = lu.LuAdd(content, ksize)
+						lastborder = content
+						strut.StAppend(struts, inner, kend)
+						lastbottom = lu.LuAdd(content, strut.StValue(struts, inner))
+					}
 				} else {
-					content = lu.LuAdd(content, strut.StValue(struts, inner))
-					blBuffer(kidbuf, kidfrag, koff, content)
-					attached += 1
-					content = lu.LuAdd(content, ksize)
-					lastborder = content
-					strut.StReset(struts, inner)
-					strut.StAppend(struts, inner, kend)
-					lastbottom = lu.LuAdd(content, strut.StValue(struts, inner))
+					strut.StAppend(struts, inner, kstart)
+					if kthrough == 1 {
+						blBuffer(kidbuf, kidfrag, koff, lu.LuAdd(content, strut.StValue(struts, inner)))
+						attached += 1
+						strut.StAppend(struts, inner, kend)
+					} else {
+						content = lu.LuAdd(content, strut.StValue(struts, inner))
+						blBuffer(kidbuf, kidfrag, koff, content)
+						attached += 1
+						content = lu.LuAdd(content, ksize)
+						lastborder = content
+						strut.StReset(struts, inner)
+						strut.StAppend(struts, inner, kend)
+						lastbottom = lu.LuAdd(content, strut.StValue(struts, inner))
+					}
 				}
 			}
 		}

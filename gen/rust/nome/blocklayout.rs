@@ -3,6 +3,7 @@
 
 use crate::nome::adjoin::*;
 use crate::nome::boxtree::*;
+use crate::nome::display::*;
 use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::lu::*;
@@ -225,66 +226,68 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     st_append(struts, oend, own_end);
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        if af_at(facts, kid, af_flow()) == 1 {
-            let inner_avail: i32 = bl_content_avail(model, r#box, isize);
-            let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, inner_avail, mode, dir);
-            let kstart: i32 = br_at(results, kidfrag, br_margin_start());
-            let kend: i32 = br_at(results, kidfrag, br_margin_end());
-            let kthrough: i32 = br_at(results, kidfrag, br_through());
-            let ksize: i32 = fr_at(frags, kidfrag, ff_block_size());
-            let koff: i32 = bl_inline_offset(model, kid, inner_avail, dir);
-            let cw: i32 = af_at(facts, kid, af_clear());
-            let mut cleared: i32 = 0;
-            if cw > 0 {
-                let mut hyp: i32 = content;
-                if escaping == 0 {
-                    hyp = lu_add(content, st_collapse(st_value(struts, inner), kstart));
+        if bx_at(boxes, kid, bf_outer()) != ot_inline() {
+            if af_at(facts, kid, af_flow()) == 1 {
+                let inner_avail: i32 = bl_content_avail(model, r#box, isize);
+                let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, inner_avail, mode, dir);
+                let kstart: i32 = br_at(results, kidfrag, br_margin_start());
+                let kend: i32 = br_at(results, kidfrag, br_margin_end());
+                let kthrough: i32 = br_at(results, kidfrag, br_through());
+                let ksize: i32 = fr_at(frags, kidfrag, ff_block_size());
+                let koff: i32 = bl_inline_offset(model, kid, inner_avail, dir);
+                let cw: i32 = af_at(facts, kid, af_clear());
+                let mut cleared: i32 = 0;
+                if cw > 0 {
+                    let mut hyp: i32 = content;
+                    if escaping == 0 {
+                        hyp = lu_add(content, st_collapse(st_value(struts, inner), kstart));
+                    }
+                    let low: i32 = fl_clear(flts, cw - 1, hyp);
+                    if low > hyp {
+                        content = low;
+                        escaping = 0;
+                        st_reset(struts, inner);
+                        cleared = 1;
+                    }
                 }
-                let low: i32 = fl_clear(flts, cw - 1, hyp);
-                if low > hyp {
-                    content = low;
-                    escaping = 0;
-                    st_reset(struts, inner);
-                    cleared = 1;
-                }
-            }
-            if cleared == 1 {
-                bl_buffer(kidbuf, kidfrag, koff, content);
-                attached += 1;
-                content = lu_add(content, ksize);
-                lastborder = content;
-                st_append(struts, inner, kend);
-                lastbottom = lu_add(content, st_value(struts, inner));
-            } else if escaping == 1 {
-                st_append(struts, ostart, kstart);
-                if kthrough == 1 {
-                    bl_buffer(kidbuf, kidfrag, koff, content);
-                    attached += 1;
-                    st_append(struts, ostart, kend);
-                } else {
-                    escaping = 0;
+                if cleared == 1 {
                     bl_buffer(kidbuf, kidfrag, koff, content);
                     attached += 1;
                     content = lu_add(content, ksize);
                     lastborder = content;
                     st_append(struts, inner, kend);
                     lastbottom = lu_add(content, st_value(struts, inner));
-                }
-            } else {
-                st_append(struts, inner, kstart);
-                if kthrough == 1 {
-                    bl_buffer(kidbuf, kidfrag, koff, lu_add(content, st_value(struts, inner)));
-                    attached += 1;
-                    st_append(struts, inner, kend);
+                } else if escaping == 1 {
+                    st_append(struts, ostart, kstart);
+                    if kthrough == 1 {
+                        bl_buffer(kidbuf, kidfrag, koff, content);
+                        attached += 1;
+                        st_append(struts, ostart, kend);
+                    } else {
+                        escaping = 0;
+                        bl_buffer(kidbuf, kidfrag, koff, content);
+                        attached += 1;
+                        content = lu_add(content, ksize);
+                        lastborder = content;
+                        st_append(struts, inner, kend);
+                        lastbottom = lu_add(content, st_value(struts, inner));
+                    }
                 } else {
-                    content = lu_add(content, st_value(struts, inner));
-                    bl_buffer(kidbuf, kidfrag, koff, content);
-                    attached += 1;
-                    content = lu_add(content, ksize);
-                    lastborder = content;
-                    st_reset(struts, inner);
-                    st_append(struts, inner, kend);
-                    lastbottom = lu_add(content, st_value(struts, inner));
+                    st_append(struts, inner, kstart);
+                    if kthrough == 1 {
+                        bl_buffer(kidbuf, kidfrag, koff, lu_add(content, st_value(struts, inner)));
+                        attached += 1;
+                        st_append(struts, inner, kend);
+                    } else {
+                        content = lu_add(content, st_value(struts, inner));
+                        bl_buffer(kidbuf, kidfrag, koff, content);
+                        attached += 1;
+                        content = lu_add(content, ksize);
+                        lastborder = content;
+                        st_reset(struts, inner);
+                        st_append(struts, inner, kend);
+                        lastbottom = lu_add(content, st_value(struts, inner));
+                    }
                 }
             }
         }

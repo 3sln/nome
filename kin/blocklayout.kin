@@ -35,7 +35,8 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.lu :refer [lu-add lu-sub lu-clamp]]
-            [nome.boxtree :refer [bx-at bx-kid bf-count]]
+            [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer]]
+            [nome.display :refer [ot-inline]]
             [nome.floats :refer [fl-clear]]
             [nome.adjoin :refer [af-at af-flow af-clear af-push aj-through
                                  aj-parent-first
@@ -341,6 +342,18 @@
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             ;; ONLY CHILDREN IN THE NORMAL FLOW -- 10.6.3's own words:
             ;; floating and absolutely positioned boxes are ignored.
+            ;;
+            ;; AND ONLY BLOCK-LEVEL ONES, because an inline child's layout is
+            ;; the INLINE FORMATTING CONTEXT's and this file is the block
+            ;; one. CSS 2.1 §9.2.1: a block container either contains only
+            ;; block-level boxes or establishes an IFC and contains only
+            ;; inline-level boxes -- `bt-build`'s anonymous blocks make that
+            ;; true of every box -- so a box reaching here with inline
+            ;; children is a box whose height came from `nome.para`'s lines,
+            ;; and walking them as blocks would lay each text node out as a
+            ;; full-width box of no height. It did until D682: harmless in
+            ;; the total, and a fragment tree saying something false.
+            (if (!= (bx-at boxes kid (bf-outer)) (ot-inline))
             (if (== (af-at facts kid (af-flow)) 1)
               ;; THE CONTENT WIDTH IS A LOCAL because Rust refuses to borrow
               ;; the arena twice in one call -- `bl-content-avail` reads
@@ -470,7 +483,7 @@
                                   (st-append struts inner kend)
                                   (set lastbottom
                                        (lu-add content
-                                               (st-value struts inner))))))))))))))
+                                               (st-value struts inner)))))))))))))))
             (set k (+ k 1)))))
     ;; THE LAST CHILD'S BOTTOM MARGIN GOES ONE OF TWO WAYS. 8.3.1's pair
     ;; three: it reaches this box's own bottom margin when the box has an

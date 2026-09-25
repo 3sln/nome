@@ -131,6 +131,46 @@ func RdDefined(boxes *port.Cells) int32 {
 	return 1
 }
 
+func RdInlineState(boxes *port.Cells, kids *port.Cells, state *port.Cells) int32 {
+	// Fill in the page of every INLINE box from the box it is in.
+	//
+	// AN INLINE BOX HAS NO FRAGMENT OF ITS OWN in this slice -- a line
+	// box is not a fragment yet -- so `fr-box-state` leaves it at -1,
+	// which reads as `this box produced nothing` and is not what
+	// happened: the box is on the page its paragraph is on. This is the
+	// same descent `rd-pages` makes for a nested block, and it becomes
+	// a read of what layout recorded on the day a line box IS a
+	// fragment.
+	//
+	// ONE FORWARD PASS IS ENOUGH because `bt-build` numbers boxes in
+	// TREE ORDER: a parent is always a lower index than its children, so
+	// a `<span>` inside a `<span>` is filled from an answer this pass
+	// has already written.
+	var total int32 = boxtree.BxCount(boxes)
+	var filled int32 = 0
+	var b int32 = 0
+	for b < total {
+		var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		var k int32 = 0
+		for k < n {
+			var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+			if kid >= 0 {
+				if kid < port.CellsLen(state) {
+					if port.CellsAt(state, kid) == -1 {
+						if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) == display.OtInline() {
+							port.CellsSet(state, kid, port.CellsAt(state, b))
+							filled += 1
+						}
+					}
+				}
+			}
+			k += 1
+		}
+		b += 1
+	}
+	return filled
+}
+
 func RdBoxes(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, root int32) int32 {
 	// SPEC §2.2.1's first stage, and a name for it so that the round's
 	// two halves are two calls. Answers the root box, or -1.

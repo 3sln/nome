@@ -119,6 +119,45 @@ public final class Round {
         }
         return 1;
     }
+    public static int rdInlineState(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells state) {
+        // Fill in the page of every INLINE box from the box it is in.
+        // 
+        // AN INLINE BOX HAS NO FRAGMENT OF ITS OWN in this slice -- a line
+        // box is not a fragment yet -- so `fr-box-state` leaves it at -1,
+        // which reads as `this box produced nothing` and is not what
+        // happened: the box is on the page its paragraph is on. This is the
+        // same descent `rd-pages` makes for a nested block, and it becomes
+        // a read of what layout recorded on the day a line box IS a
+        // fragment.
+        // 
+        // ONE FORWARD PASS IS ENOUGH because `bt-build` numbers boxes in
+        // TREE ORDER: a parent is always a lower index than its children, so
+        // a `<span>` inside a `<span>` is filled from an answer this pass
+        // has already written.
+        int total = Boxtree.bxCount(boxes);
+        int filled = 0;
+        int b = 0;
+        while (b < total) {
+            int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+            int k = 0;
+            while (k < n) {
+                int kid = Boxtree.bxKid(boxes, kids, b, k);
+                if (kid >= 0) {
+                    if (kid < nome.Port.cellsLen(state)) {
+                        if (nome.Port.cellsAt(state, kid) == -1) {
+                            if (Boxtree.bxAt(boxes, kid, Boxtree.bfOuter()) == Display.otInline()) {
+                                nome.Port.cellsSet(state, kid, nome.Port.cellsAt(state, b));
+                                filled += 1;
+                            }
+                        }
+                    }
+                }
+                k += 1;
+            }
+            b += 1;
+        }
+        return filled;
+    }
     public static int rdBoxes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, int root) {
         // SPEC §2.2.1's first stage, and a name for it so that the round's
         // two halves are two calls. Answers the root box, or -1.
