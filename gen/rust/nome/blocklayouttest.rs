@@ -629,13 +629,15 @@ pub(crate) fn lay_lines(mut frags: &mut crate::port::Cells, mut links: &mut crat
     return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, 0, 12800, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
 }
 pub(crate) fn push_breaks(mut brk: &mut crate::port::Cells, before: i32) -> i32 {
-    // One box's five break cells: the three values, and the `orphans`
-    // and `widows` counts at their initial value of one.
+    // One box's SIX break cells: the three values, the `orphans` and
+    // `widows` counts at their initial value of one, and `slice` for the
+    // decoration -- which is its initial value too.
     crate::port::cells_push(brk, before);
     crate::port::cells_push(brk, bk_auto());
     crate::port::cells_push(brk, bk_auto());
     crate::port::cells_push(brk, 1);
     crate::port::cells_push(brk, 1);
+    crate::port::cells_push(brk, bk_slice());
     return 0;
 }
 pub(crate) fn two_with_margins(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
@@ -872,6 +874,7 @@ pub(crate) fn one_paragraph(mut boxes: &mut crate::port::Cells, mut facts: &mut 
     crate::port::cells_push(brk, bk_auto());
     crate::port::cells_push(brk, orphans);
     crate::port::cells_push(brk, widows);
+    crate::port::cells_push(brk, bk_slice());
     crate::port::cells_push(lines, n);
     crate::port::cells_push(lines, 1024);
     return 0;
@@ -1028,13 +1031,14 @@ pub(crate) fn leaf_then_three(mut boxes: &mut crate::port::Cells, mut facts: &mu
     return 0;
 }
 pub(crate) fn push_breaks_in(mut brk: &mut crate::port::Cells, inside: i32) -> i32 {
-    // One box's five break cells with a `break-inside` value and nothing
+    // One box's six break cells with a `break-inside` value and nothing
     // else.
     crate::port::cells_push(brk, bk_auto());
     crate::port::cells_push(brk, bk_auto());
     crate::port::cells_push(brk, inside);
     crate::port::cells_push(brk, 1);
     crate::port::cells_push(brk, 1);
+    crate::port::cells_push(brk, bk_slice());
     return 0;
 }
 #[test]
@@ -1193,4 +1197,109 @@ fn test_the_walk_ends_at_the_child_that_broke() {
     crate::port::assert_eq(bsize(frags, first), 6400, "the room is filled and no more");
     crate::port::assert_eq(fr_at(frags, first, ff_count()), 2, "the leaf and the part of the block, and nothing after it");
     crate::port::assert_eq(fr_resume_at(frags, first), 1, "and the next fragment carries on INSIDE the second child");
+}
+pub(crate) fn bordered_three(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut kids: &mut crate::port::Cells) -> i32 {
+    push_box(boxes, facts, model, 0, 3, lu_none(), 0, 0, 640, 640, 0, 0, 1, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    push_kid(kids, 3);
+    return 0;
+}
+#[test]
+fn test_a_sliced_box_has_each_border_once() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    bordered_three(boxes, facts, model, kids);
+    let whole: i32 = lay_deep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, lu_none());
+    crate::port::assert_eq(bsize(frags, whole), 10880, "unbroken, the box is both borders and three children");
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_drop(links, 0);
+    crate::port::cells_drop(results, 0);
+    let first: i32 = lay_deep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040);
+    crate::port::assert_eq(bsize(frags, first), 7040, "the first fragment is the top border and two children");
+    crate::port::assert_eq(fr_resume_at(frags, first), 2, "and resumes at the third");
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_drop(links, 0);
+    crate::port::cells_drop(results, 0);
+    crate::port::cells_push(tokens, 2);
+    let second: i32 = lay_deep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040);
+    crate::port::assert_eq(bsize(frags, second), 3840, "and the second is one child and the BOTTOM border");
+    crate::port::assert_eq(fr_is_complete(frags, second), 1, "and it finishes the box");
+}
+#[test]
+fn test_a_cloned_box_repeats_both_borders() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    bordered_three(boxes, facts, model, kids);
+    crate::port::cells_push(brk, bk_auto());
+    crate::port::cells_push(brk, bk_auto());
+    crate::port::cells_push(brk, bk_auto());
+    crate::port::cells_push(brk, 1);
+    crate::port::cells_push(brk, 1);
+    crate::port::cells_push(brk, bk_clone());
+    let first: i32 = lay_deep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040);
+    crate::port::assert_eq(bsize(frags, first), 4480, "both borders and ONE child, because the end is kept back");
+    crate::port::assert_eq(fr_resume_at(frags, first), 1, "so it resumes at the second");
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_drop(links, 0);
+    crate::port::cells_drop(results, 0);
+    crate::port::cells_push(tokens, 1);
+    let second: i32 = lay_deep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040);
+    crate::port::assert_eq(bsize(frags, second), 4480, "the middle fragment has both too");
+    crate::port::assert_eq(fr_resume_at(frags, second), 2, "and still stops at the third");
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_drop(links, 0);
+    crate::port::cells_drop(results, 0);
+    crate::port::cells_set(tokens, 0, 2);
+    let third: i32 = lay_deep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040);
+    crate::port::assert_eq(bsize(frags, third), 4480, "and so does the last");
+    crate::port::assert_eq(fr_is_complete(frags, third), 1, "which finishes the box");
+}
+#[test]
+fn test_a_paragraphs_lines_have_the_room_less_its_border() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_box(boxes, facts, model, 0, 0, 4096, 0, 0, 640, 640, 0, 0, 1, 1, 0, 0);
+    crate::port::cells_push(lines, 4);
+    crate::port::cells_push(lines, 1024);
+    let first: i32 = lay_deep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 3328);
+    crate::port::assert_eq(bsize(frags, first), 2688, "the border and two lines, which fits the room");
+    crate::port::assert_eq(fr_resume_at(frags, first), 2, "and resumes at the third");
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_drop(links, 0);
+    crate::port::cells_drop(results, 0);
+    crate::port::cells_push(tokens, 2);
+    let second: i32 = lay_deep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 3328);
+    crate::port::assert_eq(bsize(frags, second), 2688, "and the last two lines with the bottom border");
+    crate::port::assert_eq(fr_is_complete(frags, second), 1, "which finishes it");
 }

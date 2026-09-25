@@ -36,7 +36,7 @@
                                 rd-inlines rd-sheets rd-sheet-sides
                                 rd-page-on rd-break rd-page-frags]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
-            [nome.breaks :refer [bk-auto bk-page]]
+            [nome.breaks :refer [bk-slice bk-auto bk-page]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
             [kin.lang :refer [defn return let set while if do comment
@@ -72,6 +72,7 @@
   (cells-push brk (bk-auto))
   (cells-push brk 1)
   (cells-push brk 1)
+  (cells-push brk (bk-slice))
   (return 0))
 
 (defn ^I32 push-box-facts [^:mut ^Cells facts ^:mut ^Cells model

@@ -51,6 +51,14 @@ func BkRegion() int32 {
 	return 11
 }
 
+func BkSlice() int32 {
+	return 0
+}
+
+func BkClone() int32 {
+	return 1
+}
+
 func BkTypePage() int32 {
 	return 0
 }

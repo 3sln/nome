@@ -39,6 +39,7 @@ pub(crate) fn push_break(mut brk: &mut crate::port::Cells, before: i32) -> i32 {
     crate::port::cells_push(brk, bk_auto());
     crate::port::cells_push(brk, 1);
     crate::port::cells_push(brk, 1);
+    crate::port::cells_push(brk, bk_slice());
     return 0;
 }
 pub(crate) fn push_box_facts(mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, height: i32, root: i32) -> i32 {

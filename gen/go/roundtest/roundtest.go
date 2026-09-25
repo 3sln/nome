@@ -46,6 +46,7 @@ func pushBreak(brk *port.Cells, before int32) int32 {
 	port.CellsPush(brk, breaks.BkAuto())
 	port.CellsPush(brk, 1)
 	port.CellsPush(brk, 1)
+	port.CellsPush(brk, breaks.BkSlice())
 	return 0
 }
 

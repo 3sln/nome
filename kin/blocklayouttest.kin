@@ -32,7 +32,7 @@
                                       bl-token-at bl-resume bl-resumed]]
             [nome.boxtree :refer [bf-count]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
-                                 bk-type-page]]
+                                 bk-slice bk-clone bk-type-page]]
             [nome.floats :refer [fl-add fl-side-start fl-side-end]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-child-block
                                    fr-stride ff-block-size ff-inline-size
@@ -733,13 +733,15 @@
                        (bk-type-page) (wm-horizontal-tb) (wm-ltr)))))
 
 (defn ^I32 push-breaks [^:mut ^Cells brk ^I32 before]
-  (comment "One box's five break cells: the three values, and the `orphans`")
-  (comment "and `widows` counts at their initial value of one.")
+  (comment "One box's SIX break cells: the three values, the `orphans` and")
+  (comment "`widows` counts at their initial value of one, and `slice` for the")
+  (comment "decoration -- which is its initial value too.")
   (cells-push brk before)
   (cells-push brk (bk-auto))
   (cells-push brk (bk-auto))
   (cells-push brk 1)
   (cells-push brk 1)
+  (cells-push brk (bk-slice))
   (return 0))
 
 ;; Two children of 50px, each with a 20px top and bottom margin.
@@ -1039,6 +1041,7 @@
   (cells-push brk (bk-auto))
   (cells-push brk orphans)
   (cells-push brk widows)
+  (cells-push brk (bk-slice))
   (cells-push lines n)
   (cells-push lines 1024)
   (return 0))
@@ -1217,13 +1220,14 @@
   (return 0))
 
 (defn ^I32 push-breaks-in [^:mut ^Cells brk ^I32 inside]
-  (comment "One box's five break cells with a `break-inside` value and nothing")
+  (comment "One box's six break cells with a `break-inside` value and nothing")
   (comment "else.")
   (cells-push brk (bk-auto))
   (cells-push brk (bk-auto))
   (cells-push brk inside)
   (cells-push brk 1)
   (cells-push brk 1)
+  (cells-push brk (bk-slice))
   (return 0))
 
 ;; THE TOKEN IS A PATH, and the cells off the end of it are what make an empty
@@ -1395,3 +1399,120 @@
                  "the leaf and the part of the block, and nothing after it")
       (assert-eq (fr-resume-at frags first) 1
                  "and the next fragment carries on INSIDE the second child"))))
+
+;; ------------------------------------------ the decorations (D692)
+;;
+;; css-break-3 §4.3. A box with a 10px block-start border and a 10px block-end
+;; one, three children of 50px, in a room of 110: with `slice` -- the initial
+;; value -- the first fragment has the border it starts with and not the one it
+;; never reached, and the second has the end and not the start. The two
+;; fragments then add up to exactly the height the box has when nothing breaks,
+;; which is the invariant `slice` is for.
+(defn ^I32 bordered-three [^:mut ^Cells boxes ^:mut ^Cells facts
+                           ^:mut ^Cells model ^:mut ^Cells kids]
+  (push-box boxes facts model 0 3 (lu-none) 0 0 640 640 0 0 1 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+  (return 0))
+
+(deftest test-a-sliced-box-has-each-border-once
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells)]
+    (bordered-three boxes facts model kids)
+    (let [^I32 whole (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens (lu-none))]
+      (assert-eq (bsize frags whole) 10880
+                 "unbroken, the box is both borders and three children"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (let [^I32 first (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens 7040)]
+      (assert-eq (bsize frags first) 7040
+                 "the first fragment is the top border and two children")
+      (assert-eq (fr-resume-at frags first) 2 "and resumes at the third"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (cells-push tokens 2)
+    (let [^I32 second (lay-deep frags links results boxes kids facts model flts
+                                brk lines tokens 7040)]
+      (assert-eq (bsize frags second) 3840
+                 "and the second is one child and the BOTTOM border")
+      (assert-eq (fr-is-complete frags second) 1 "and it finishes the box"))))
+
+;; AND `clone` PUTS BOTH ON EVERY FRAGMENT, which costs a child a page: the
+;; room has to keep 10px back for the end border each time, so three children
+;; of 50 in a room of 110 are three fragments of 70 and not two -- and the box
+;; is 210 tall in total where slicing made it 170.
+(deftest test-a-cloned-box-repeats-both-borders
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells)]
+    (bordered-three boxes facts model kids)
+    (cells-push brk (bk-auto))
+    (cells-push brk (bk-auto))
+    (cells-push brk (bk-auto))
+    (cells-push brk 1)
+    (cells-push brk 1)
+    (cells-push brk (bk-clone))
+    (let [^I32 first (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens 7040)]
+      (assert-eq (bsize frags first) 4480
+                 "both borders and ONE child, because the end is kept back")
+      (assert-eq (fr-resume-at frags first) 1 "so it resumes at the second"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (cells-push tokens 1)
+    (let [^I32 second (lay-deep frags links results boxes kids facts model flts
+                                brk lines tokens 7040)]
+      (assert-eq (bsize frags second) 4480 "the middle fragment has both too")
+      (assert-eq (fr-resume-at frags second) 2 "and still stops at the third"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (cells-set tokens 0 2)
+    (let [^I32 third (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens 7040)]
+      (assert-eq (bsize frags third) 4480 "and so does the last")
+      (assert-eq (fr-is-complete frags third) 1 "which finishes the box"))))
+
+;; AND A PARAGRAPH'S LINES HAVE THE ROOM LESS THE EDGES, which is the other
+;; half of the same arithmetic and was wrong until §4.3 was written: dividing a
+;; room by a line height counts the box's own block-start border as room for
+;; text. Four lines of 16px behind a 10px border in a room of 52 is TWO lines
+;; and not three -- three would be 58 and overflow the page it was given.
+(deftest test-a-paragraphs-lines-have-the-room-less-its-border
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells tokens (new-cells)]
+    (push-box boxes facts model 0 0 4096 0 0 640 640 0 0 1 1 0 0)
+    (cells-push lines 4)
+    (cells-push lines 1024)
+    (let [^I32 first (lay-deep frags links results boxes kids facts model flts
+                               brk lines tokens 3328)]
+      (assert-eq (bsize frags first) 2688
+                 "the border and two lines, which fits the room")
+      (assert-eq (fr-resume-at frags first) 2 "and resumes at the third"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (cells-push tokens 2)
+    (let [^I32 second (lay-deep frags links results boxes kids facts model flts
+                                brk lines tokens 3328)]
+      (assert-eq (bsize frags second) 2688
+                 "and the last two lines with the bottom border")
+      (assert-eq (fr-is-complete frags second) 1 "which finishes it"))))

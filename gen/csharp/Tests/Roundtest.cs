@@ -29,6 +29,7 @@ public static class Roundtest {
         nome.Port.CellsPush(brk, Breaks.BkAuto());
         nome.Port.CellsPush(brk, 1);
         nome.Port.CellsPush(brk, 1);
+        nome.Port.CellsPush(brk, Breaks.BkSlice());
         return 0;
     }
     internal static int PushBoxFacts(nome.Port.Cells facts, nome.Port.Cells model, int height, int root) {

@@ -46,7 +46,7 @@
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
                                 st-drop-to st-count st-with]]
             [nome.breaks :refer [bk-auto bk-class-a bk-class-b bk-must bk-no
-                                 bk-avoids bk-type-page]]
+                                 bk-avoids bk-clone bk-type-page]]
             [nome.earlybreak :refer [eb-class-a eb-forced eb-best
                                      eb-offset]]
             [nome.fragment :refer [fr-push fr-attach fr-complete
@@ -363,7 +363,7 @@
 ;; and the retreat possible at all -- and it means the forced case is no longer
 ;; special-cased here: `bk-class-a` answers `bk-must` for it.
 
-(defn ^:pub ^I32 bl-stride [] (return 5))
+(defn ^:pub ^I32 bl-stride [] (return 6))
 (defn ^:pub ^I32 bl-before [] (return 0))
 (defn ^:pub ^I32 bl-after [] (return 1))
 (defn ^:pub ^I32 bl-inside [] (return 2))
@@ -375,15 +375,24 @@
 (defn ^:pub ^I32 bl-orphans [] (return 3))
 (defn ^:pub ^I32 bl-widows [] (return 4))
 
+;; AND THE SIXTH IS NOT A BREAK VALUE. `box-decoration-break` decides whether a
+;; box's own borders and padding are on every fragment or only on its first and
+;; last, which is css-break-3 §4.3 -- the same specification, read by the same
+;; walk, out of the same arena. Nought is `slice`, the initial value, so a box
+;; the cascade said nothing about reads it off the end.
+(defn ^:pub ^I32 bl-decoration [] (return 5))
+
 (defn ^:pub ^I32 bl-break-at [^Cells brk ^I32 box ^I32 field]
-  (comment "One of a box's five break cells, or the initial value for a box the")
-  (comment "cascade said nothing about: `bk-auto` for the three values, and")
+  (comment "One of a box's six break cells, or the initial value for a box the")
+  (comment "cascade said nothing about: `bk-auto` for the three break values,")
   (comment "ONE for `orphans` and `widows`, which is what CSS says their")
   (comment "initial value is -- a zero read off the end of the arena would")
-  (comment "make every line break legal, which is the opposite of the")
-  (comment "default.")
+  (comment "make every line break legal, which is the opposite of the default")
+  (comment "-- and `bk-slice`, which IS nought, for the decoration.")
   (let [^:mut ^I32 missing (bk-auto)]
-    (if (>= field (bl-orphans))
+    (if (== field (bl-orphans))
+      (set missing 1))
+    (if (== field (bl-widows))
       (set missing 1))
     (if (< box 0)
       (return missing))
@@ -433,6 +442,57 @@
 ;; to resume at, and a forced stop happens exactly before a child with
 ;; `break-before` -- so asking `brk` about the child the token names answers
 ;; which sentence applies, and the resumed call needs no second argument.
+
+;; ------------------------------------------ the decorations (D692)
+;;
+;; css-break-3 §4.3 in one sentence: with `box-decoration-break: slice` a box's
+;; borders and padding are on its FIRST fragment and its LAST and nowhere in
+;; between, and with `clone` they are on every fragment. So a continuation does
+;; not start at a border it does not have, and a fragment that stopped does not
+;; end at one.
+;;
+;; AND `clone` HAS TO KEEP ROOM BACK FOR THE END, which is the part that is
+;; arithmetic and not a lookup: every fragment of a cloned box ends with its
+;; block-end border and padding, so the room its children have is the
+;; fragment's room LESS that. `slice` keeps nothing back, because a fragment
+;; that stopped has no end decoration at all. Without the reservation a cloned
+;; fragment overflows its own room by exactly the decoration it repeats, which
+;; is an engine lying about the room it was given.
+;;
+;; MARGIN COLLAPSING IS NOT SLICED, and that is deliberate: `nome.adjoin`'s
+;; facts say whether a box HAS a block-start border, which is a property of the
+;; element and not of the fragment, so a resumed box still refuses to let its
+;; first child's margin escape. css-break-3 says nothing that contradicts that
+;; and a box whose collapsing changed halfway down would be a box whose
+;; children moved because of where the page ended.
+
+(defn ^I32 bl-edge-start [^Cells model ^Cells brk ^I32 box ^I32 resumed]
+  (comment "The block-start border and padding THIS fragment carries.")
+  (let [^I32 edge (lu-clamp (bm-at model box (bm-edges-block-start)))]
+    (if (== resumed 0)
+      (return edge))
+    (if (== (bl-break-at brk box (bl-decoration)) (bk-clone))
+      (return edge))
+    (return 0)))
+
+(defn ^I32 bl-edge-end [^Cells model ^Cells brk ^I32 box ^I32 stopped]
+  (comment "And the block-end border and padding, which a fragment that did")
+  (comment "not finish the box does not have unless the box is cloned.")
+  (let [^I32 edge (lu-clamp (bm-at model box (bm-edges-block-end)))]
+    (if (== stopped (fr-complete))
+      (return edge))
+    (if (== (bl-break-at brk box (bl-decoration)) (bk-clone))
+      (return edge))
+    (return 0)))
+
+(defn ^I32 bl-clone-room [^Cells model ^Cells brk ^I32 box ^I32 room]
+  (comment "The room the CONTENT has: the fragment's room, less the block-end")
+  (comment "decoration a cloned box repeats on every fragment.")
+  (if (== room (lu-none))
+    (return (lu-none)))
+  (if (!= (bl-break-at brk box (bl-decoration)) (bk-clone))
+    (return room))
+  (return (- room (lu-clamp (bm-at model box (bm-edges-block-end))))))
 
 (defn ^:pub ^I32 bl-after-break [^I32 margin ^I32 resumed ^I32 attached
                                  ^I32 forced]
@@ -580,8 +640,8 @@
 
 (defn ^I32 bl-para-size [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                          ^Cells lines ^I32 box ^I32 content ^I32 lastborder
-                         ^I32 lastbottom ^I32 bottom-edge ^I32 escaping
-                         ^I32 paralines]
+                         ^I32 lastbottom ^I32 top-edge ^I32 bottom-edge
+                         ^I32 escaping ^I32 paralines]
   (comment "A fragment's block size, which for a paragraph in a bounded room")
   (comment "is the LINES IT TOOK and for everything else is 10.6.3's rule.")
   (comment "")
@@ -593,8 +653,12 @@
   (if (< paralines 0)
     (return (bl-block-size boxes kids facts model box content lastborder
                            lastbottom bottom-edge escaping)))
+  (comment "AND THE EDGES ARE THE ONES THIS FRAGMENT CARRIES, passed in and")
+  (comment "not read back out of the box model: §4.3 slices them, so a")
+  (comment "paragraph's continuation has no top border and a paragraph that")
+  (comment "broke has no bottom one.")
   (return (lu-add (lu-add (lu-mul (bl-line-height lines box) paralines)
-                          (lu-clamp (bm-at model box (bm-edges-block-start))))
+                          top-edge)
                   bottom-edge)))
 
 (defn ^:pub ^I32 bl-lines-fit [^I32 room ^I32 height ^I32 from ^I32 total]
@@ -800,8 +864,16 @@
   (comment "discipline, for the same reason -- while `frags`, `links` and")
   (comment "`results` grow with its SIZE, because they are the output.")
   (let [^I32 isize (bl-inline-size model box avail dir)
-        ^I32 top-edge (lu-clamp (bm-at model box (bm-edges-block-start)))
-        ^I32 bottom-edge (lu-clamp (bm-at model box (bm-edges-block-end)))
+        ^I32 resumed (bl-resumed tokens box)
+        ;; THE EDGES THIS FRAGMENT CARRIES AND NOT THE BOX'S, which is
+        ;; css-break-3 §4.3 (D692): a continuation has no block-start border
+        ;; and a fragment that stopped has no block-end one, unless the box is
+        ;; `clone`. The end one is asked for again after the walk, because
+        ;; whether this fragment finished the box is not known until then.
+        ^I32 top-edge (bl-edge-start model brk box resumed)
+        ;; AND THE ROOM THE CONTENT HAS, which is the fragment's less what a
+        ;; cloned box keeps back for the end decoration it repeats.
+        ^I32 kidroom (bl-clone-room model brk box room)
         ^I32 own-start (bl-margin (bm-at model box (bm-margin-block-start)))
         ^I32 own-end (bl-margin (bm-at model box (bm-margin-block-end)))
         ^I32 mark (st-count struts)
@@ -825,7 +897,6 @@
         ^:mut ^I32 lastborder -1
         ^:mut ^I32 lastbottom -1
         ^:mut ^I32 stopped (fr-complete)
-        ^I32 resumed (bl-resumed tokens box)
         ;; THE ENTRY MARKS, for the second pass. A stop the break rules refuse
         ;; is answered by laying the box out AGAIN with a upto -- everything
         ;; retreats to where it was when this call began and the walk runs
@@ -882,7 +953,7 @@
                   (set lastbottom lastborder)
                   (set stopped k)
                   (set k n))
-            (if (== (bl-stops brk box prev kid room attached kind) 1)
+            (if (== (bl-stops brk box prev kid kidroom attached kind) 1)
               (do (set stopped k)
                   (set k n))
             (if (!= (bx-at boxes kid (bf-outer)) (ot-inline))
@@ -1006,11 +1077,12 @@
                       ;; the fragment is not complete -- or changes nothing.
                       ;; So the second pass replaces the first and the measure
                       ;; pass is never laid out a third time.
-                      (if (== (bl-taller struts inner room content escaping
+                      (if (== (bl-taller struts inner kidroom content escaping
                                          cleared kstart ksize) 1)
-                        (let [^I32 left (bl-room-left struts inner room content
-                                                      escaping cleared kstart)]
-                          (if (== (bl-inside-ok brk kid room left kind) 1)
+                        (let [^I32 left (bl-room-left struts inner kidroom
+                                                      content escaping cleared
+                                                      kstart)]
+                          (if (== (bl-inside-ok brk kid kidroom left kind) 1)
                             (do (cells-drop frags fmark)
                                 (cells-drop results rmark)
                                 (cells-drop links lmark)
@@ -1036,7 +1108,7 @@
                                 (if (!= (fr-at frags kidfrag (ff-break))
                                         (fr-complete))
                                   (set broke 1))))))
-                      (if (== (bl-defer struts inner room content escaping
+                      (if (== (bl-defer struts inner kidroom content escaping
                                         cleared kstart ksize attached broke) 1)
                         (do (cells-drop frags fmark)
                             (cells-drop results rmark)
@@ -1169,11 +1241,17 @@
     ;; cannot make a fragment too tall, because a resumed box is the first
     ;; child of its parent's fragment and a first child that cannot break is
     ;; one with `break-inside: avoid`, which is a box that never got resumed.
+    ;; AND THE LINES HAVE THE ROOM LESS THE EDGES, which the same slice of work
+    ;; found: `bl-lines-fit` divides a room by a line height, and a room still
+    ;; holding this box's own block-start border is a room with one line too
+    ;; many in it. A child does not need the subtraction because `content`
+    ;; starts at the edge and the comparison is against a position.
     (if (> (bl-line-count lines box) 0)
       (if (!= room (lu-none))
         (let [^I32 total (bl-line-count lines box)
               ^I32 start (bl-resume tokens box)
-              ^I32 taken (bl-lines-take brk lines box room start kind)]
+              ^I32 taken (bl-lines-take brk lines box (- kidroom top-edge)
+                                        start kind)]
           (if (< (+ start taken) total)
             (set stopped (+ start taken)))
           (set paralines taken))))
@@ -1206,9 +1284,12 @@
         ;; `st-value` borrows it again, which Rust refuses in one call.
         (let [^I32 left (st-value struts inner)]
           (st-append struts oend left))))
+    ;; Bound to a local: Rust refuses to borrow `model` for the edge and for
+    ;; the size in one call, which is the same E0499 the strut has to dodge.
     (let [^I32 span (bl-flush links kidbuf kmark)
+          ^I32 end-edge (bl-edge-end model brk box stopped)
           ^I32 bsize (bl-para-size boxes kids facts model lines box content
-                                   lastborder lastbottom bottom-edge
+                                   lastborder lastbottom top-edge end-edge
                                    escaping paralines)
           ^I32 through (aj-through boxes kids facts box)
           ^I32 frag (fr-push frags box isize bsize mode span attached

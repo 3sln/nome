@@ -37,6 +37,12 @@ pub fn bk_avoid_region() -> i32 {
 pub fn bk_region() -> i32 {
     return 11;
 }
+pub fn bk_slice() -> i32 {
+    return 0;
+}
+pub fn bk_clone() -> i32 {
+    return 1;
+}
 pub fn bk_type_page() -> i32 {
     return 0;
 }

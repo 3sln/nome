@@ -624,13 +624,15 @@ public static class Blocklayouttest {
         return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, 0, 12800, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
     }
     internal static int PushBreaks(nome.Port.Cells brk, int before) {
-        // One box's five break cells: the three values, and the `orphans`
-        // and `widows` counts at their initial value of one.
+        // One box's SIX break cells: the three values, the `orphans` and
+        // `widows` counts at their initial value of one, and `slice` for the
+        // decoration -- which is its initial value too.
         nome.Port.CellsPush(brk, before);
         nome.Port.CellsPush(brk, Breaks.BkAuto());
         nome.Port.CellsPush(brk, Breaks.BkAuto());
         nome.Port.CellsPush(brk, 1);
         nome.Port.CellsPush(brk, 1);
+        nome.Port.CellsPush(brk, Breaks.BkSlice());
         return 0;
     }
     internal static int TwoWithMargins(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model) {
@@ -867,6 +869,7 @@ public static class Blocklayouttest {
         nome.Port.CellsPush(brk, Breaks.BkAuto());
         nome.Port.CellsPush(brk, orphans);
         nome.Port.CellsPush(brk, widows);
+        nome.Port.CellsPush(brk, Breaks.BkSlice());
         nome.Port.CellsPush(lines, n);
         nome.Port.CellsPush(lines, 1024);
         return 0;
@@ -1023,13 +1026,14 @@ public static class Blocklayouttest {
         return 0;
     }
     internal static int PushBreaksIn(nome.Port.Cells brk, int inside) {
-        // One box's five break cells with a `break-inside` value and nothing
+        // One box's six break cells with a `break-inside` value and nothing
         // else.
         nome.Port.CellsPush(brk, Breaks.BkAuto());
         nome.Port.CellsPush(brk, Breaks.BkAuto());
         nome.Port.CellsPush(brk, inside);
         nome.Port.CellsPush(brk, 1);
         nome.Port.CellsPush(brk, 1);
+        nome.Port.CellsPush(brk, Breaks.BkSlice());
         return 0;
     }
     [Xunit.Fact]
@@ -1188,5 +1192,110 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(Bsize(frags, first), 6400, "the room is filled and no more");
         nome.Port.AssertEq(Fragment.FrAt(frags, first, Fragment.FfCount()), 2, "the leaf and the part of the block, and nothing after it");
         nome.Port.AssertEq(Fragment.FrResumeAt(frags, first), 1, "and the next fragment carries on INSIDE the second child");
+    }
+    internal static int BorderedThree(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells kids) {
+        PushBox(boxes, facts, model, 0, 3, Lu.LuNone(), 0, 0, 640, 640, 0, 0, 1, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestASlicedBoxHasEachBorderOnce() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        BorderedThree(boxes, facts, model, kids);
+        int whole = LayDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, Lu.LuNone());
+        nome.Port.AssertEq(Bsize(frags, whole), 10880, "unbroken, the box is both borders and three children");
+        nome.Port.CellsDrop(frags, 0);
+        nome.Port.CellsDrop(links, 0);
+        nome.Port.CellsDrop(results, 0);
+        int first = LayDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040);
+        nome.Port.AssertEq(Bsize(frags, first), 7040, "the first fragment is the top border and two children");
+        nome.Port.AssertEq(Fragment.FrResumeAt(frags, first), 2, "and resumes at the third");
+        nome.Port.CellsDrop(frags, 0);
+        nome.Port.CellsDrop(links, 0);
+        nome.Port.CellsDrop(results, 0);
+        nome.Port.CellsPush(tokens, 2);
+        int second = LayDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040);
+        nome.Port.AssertEq(Bsize(frags, second), 3840, "and the second is one child and the BOTTOM border");
+        nome.Port.AssertEq(Fragment.FrIsComplete(frags, second), 1, "and it finishes the box");
+    }
+    [Xunit.Fact]
+    public static void TestAClonedBoxRepeatsBothBorders() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        BorderedThree(boxes, facts, model, kids);
+        nome.Port.CellsPush(brk, Breaks.BkAuto());
+        nome.Port.CellsPush(brk, Breaks.BkAuto());
+        nome.Port.CellsPush(brk, Breaks.BkAuto());
+        nome.Port.CellsPush(brk, 1);
+        nome.Port.CellsPush(brk, 1);
+        nome.Port.CellsPush(brk, Breaks.BkClone());
+        int first = LayDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040);
+        nome.Port.AssertEq(Bsize(frags, first), 4480, "both borders and ONE child, because the end is kept back");
+        nome.Port.AssertEq(Fragment.FrResumeAt(frags, first), 1, "so it resumes at the second");
+        nome.Port.CellsDrop(frags, 0);
+        nome.Port.CellsDrop(links, 0);
+        nome.Port.CellsDrop(results, 0);
+        nome.Port.CellsPush(tokens, 1);
+        int second = LayDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040);
+        nome.Port.AssertEq(Bsize(frags, second), 4480, "the middle fragment has both too");
+        nome.Port.AssertEq(Fragment.FrResumeAt(frags, second), 2, "and still stops at the third");
+        nome.Port.CellsDrop(frags, 0);
+        nome.Port.CellsDrop(links, 0);
+        nome.Port.CellsDrop(results, 0);
+        nome.Port.CellsSet(tokens, 0, 2);
+        int third = LayDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 7040);
+        nome.Port.AssertEq(Bsize(frags, third), 4480, "and so does the last");
+        nome.Port.AssertEq(Fragment.FrIsComplete(frags, third), 1, "which finishes the box");
+    }
+    [Xunit.Fact]
+    public static void TestAParagraphsLinesHaveTheRoomLessItsBorder() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 0, 4096, 0, 0, 640, 640, 0, 0, 1, 1, 0, 0);
+        nome.Port.CellsPush(lines, 4);
+        nome.Port.CellsPush(lines, 1024);
+        int first = LayDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 3328);
+        nome.Port.AssertEq(Bsize(frags, first), 2688, "the border and two lines, which fits the room");
+        nome.Port.AssertEq(Fragment.FrResumeAt(frags, first), 2, "and resumes at the third");
+        nome.Port.CellsDrop(frags, 0);
+        nome.Port.CellsDrop(links, 0);
+        nome.Port.CellsDrop(results, 0);
+        nome.Port.CellsPush(tokens, 2);
+        int second = LayDeep(frags, links, results, boxes, kids, facts, model, flts, brk, lines, tokens, 3328);
+        nome.Port.AssertEq(Bsize(frags, second), 2688, "and the last two lines with the bottom border");
+        nome.Port.AssertEq(Fragment.FrIsComplete(frags, second), 1, "which finishes it");
     }
 }

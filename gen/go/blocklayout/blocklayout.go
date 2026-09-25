@@ -261,7 +261,7 @@ func BlResume(tokens *port.Cells, box int32) int32 {
 }
 
 func BlStride() int32 {
-	return 5
+	return 6
 }
 
 func BlBefore() int32 {
@@ -284,15 +284,22 @@ func BlWidows() int32 {
 	return 4
 }
 
+func BlDecoration() int32 {
+	return 5
+}
+
 func BlBreakAt(brk *port.Cells, box int32, field int32) int32 {
-	// One of a box's five break cells, or the initial value for a box the
-	// cascade said nothing about: `bk-auto` for the three values, and
+	// One of a box's six break cells, or the initial value for a box the
+	// cascade said nothing about: `bk-auto` for the three break values,
 	// ONE for `orphans` and `widows`, which is what CSS says their
 	// initial value is -- a zero read off the end of the arena would
-	// make every line break legal, which is the opposite of the
-	// default.
+	// make every line break legal, which is the opposite of the default
+	// -- and `bk-slice`, which IS nought, for the decoration.
 	var missing int32 = breaks.BkAuto()
-	if field >= BlOrphans() {
+	if field == BlOrphans() {
+		missing = 1
+	}
+	if field == BlWidows() {
 		missing = 1
 	}
 	if box < 0 {
@@ -321,6 +328,43 @@ func BlForced(brk *port.Cells, box int32, earlier int32, later int32, kind int32
 		return 1
 	}
 	return 0
+}
+
+func blEdgeStart(model *port.Cells, brk *port.Cells, box int32, resumed int32) int32 {
+	// The block-start border and padding THIS fragment carries.
+	var edge int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
+	if resumed == 0 {
+		return edge
+	}
+	if BlBreakAt(brk, box, BlDecoration()) == breaks.BkClone() {
+		return edge
+	}
+	return 0
+}
+
+func blEdgeEnd(model *port.Cells, brk *port.Cells, box int32, stopped int32) int32 {
+	// And the block-end border and padding, which a fragment that did
+	// not finish the box does not have unless the box is cloned.
+	var edge int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
+	if stopped == fragment.FrComplete() {
+		return edge
+	}
+	if BlBreakAt(brk, box, BlDecoration()) == breaks.BkClone() {
+		return edge
+	}
+	return 0
+}
+
+func blCloneRoom(model *port.Cells, brk *port.Cells, box int32, room int32) int32 {
+	// The room the CONTENT has: the fragment's room, less the block-end
+	// decoration a cloned box repeats on every fragment.
+	if room == lu.LuNone() {
+		return lu.LuNone()
+	}
+	if BlBreakAt(brk, box, BlDecoration()) != breaks.BkClone() {
+		return room
+	}
+	return room - lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
 }
 
 func BlAfterBreak(margin int32, resumed int32, attached int32, forced int32) int32 {
@@ -439,7 +483,7 @@ func BlLineHeight(lines *port.Cells, box int32) int32 {
 	return port.CellsAt(lines, at)
 }
 
-func blParaSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, box int32, content int32, lastborder int32, lastbottom int32, bottomEdge int32, escaping int32, paralines int32) int32 {
+func blParaSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, box int32, content int32, lastborder int32, lastbottom int32, topEdge int32, bottomEdge int32, escaping int32, paralines int32) int32 {
 	// A fragment's block size, which for a paragraph in a bounded room
 	// is the LINES IT TOOK and for everything else is 10.6.3's rule.
 	//
@@ -451,7 +495,11 @@ func blParaSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 	if paralines < 0 {
 		return blBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping)
 	}
-	return lu.LuAdd(lu.LuAdd(lu.LuMul(BlLineHeight(lines, box), paralines), lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))), bottomEdge)
+	// AND THE EDGES ARE THE ONES THIS FRAGMENT CARRIES, passed in and
+	// not read back out of the box model: §4.3 slices them, so a
+	// paragraph's continuation has no top border and a paragraph that
+	// broke has no bottom one.
+	return lu.LuAdd(lu.LuAdd(lu.LuMul(BlLineHeight(lines, box), paralines), topEdge), bottomEdge)
 }
 
 func BlLinesFit(room int32, height int32, from int32, total int32) int32 {
@@ -664,8 +712,9 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	// discipline, for the same reason -- while `frags`, `links` and
 	// `results` grow with its SIZE, because they are the output.
 	var isize int32 = BlInlineSize(model, box, avail, dir)
-	var topEdge int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
-	var bottomEdge int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
+	var resumed int32 = BlResumed(tokens, box)
+	var topEdge int32 = blEdgeStart(model, brk, box, resumed)
+	var kidroom int32 = blCloneRoom(model, brk, box, room)
 	var ownStart int32 = BlMargin(BmAt(model, box, BmMarginBlockStart()))
 	var ownEnd int32 = BlMargin(BmAt(model, box, BmMarginBlockEnd()))
 	var mark int32 = strut.StCount(struts)
@@ -680,7 +729,6 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var lastborder int32 = -1
 	var lastbottom int32 = -1
 	var stopped int32 = fragment.FrComplete()
-	var resumed int32 = BlResumed(tokens, box)
 	var emarkF int32 = port.CellsLen(frags)
 	var emarkL int32 = port.CellsLen(links)
 	var emarkR int32 = port.CellsLen(results)
@@ -699,7 +747,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			lastbottom = lastborder
 			stopped = k
 			k = n
-		} else if blStops(brk, box, prev, kid, room, attached, kind) == 1 {
+		} else if blStops(brk, box, prev, kid, kidroom, attached, kind) == 1 {
 			stopped = k
 			k = n
 		} else if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) != display.OtInline() {
@@ -730,9 +778,9 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						cleared = 1
 					}
 				}
-				if blTaller(struts, inner, room, content, escaping, cleared, kstart, ksize) == 1 {
-					var left int32 = blRoomLeft(struts, inner, room, content, escaping, cleared, kstart)
-					if blInsideOk(brk, kid, room, left, kind) == 1 {
+				if blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize) == 1 {
+					var left int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
+					if blInsideOk(brk, kid, kidroom, left, kind) == 1 {
 						port.CellsDrop(frags, fmark)
 						port.CellsDrop(results, rmark)
 						port.CellsDrop(links, lmark)
@@ -747,7 +795,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						}
 					}
 				}
-				if blDefer(struts, inner, room, content, escaping, cleared, kstart, ksize, attached, broke) == 1 {
+				if blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke) == 1 {
 					port.CellsDrop(frags, fmark)
 					port.CellsDrop(results, rmark)
 					port.CellsDrop(links, lmark)
@@ -811,7 +859,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		if room != lu.LuNone() {
 			var total int32 = BlLineCount(lines, box)
 			var start int32 = BlResume(tokens, box)
-			var taken int32 = BlLinesTake(brk, lines, box, room, start, kind)
+			var taken int32 = BlLinesTake(brk, lines, box, kidroom-topEdge, start, kind)
 			if (start + taken) < total {
 				stopped = start + taken
 			}
@@ -835,7 +883,8 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark)
-	var bsize int32 = blParaSize(boxes, kids, facts, model, lines, box, content, lastborder, lastbottom, bottomEdge, escaping, paralines)
+	var endEdge int32 = blEdgeEnd(model, brk, box, stopped)
+	var bsize int32 = blParaSize(boxes, kids, facts, model, lines, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, paralines)
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box)
 	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), stopped)
 	var above int32 = strut.StValue(struts, ostart)

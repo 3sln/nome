@@ -227,7 +227,7 @@ pub fn bl_resume(tokens: &mut crate::port::Cells, r#box: i32) -> i32 {
     return token;
 }
 pub fn bl_stride() -> i32 {
-    return 5;
+    return 6;
 }
 pub fn bl_before() -> i32 {
     return 0;
@@ -244,15 +244,21 @@ pub fn bl_orphans() -> i32 {
 pub fn bl_widows() -> i32 {
     return 4;
 }
+pub fn bl_decoration() -> i32 {
+    return 5;
+}
 pub fn bl_break_at(brk: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
-    // One of a box's five break cells, or the initial value for a box the
-    // cascade said nothing about: `bk-auto` for the three values, and
+    // One of a box's six break cells, or the initial value for a box the
+    // cascade said nothing about: `bk-auto` for the three break values,
     // ONE for `orphans` and `widows`, which is what CSS says their
     // initial value is -- a zero read off the end of the arena would
-    // make every line break legal, which is the opposite of the
-    // default.
+    // make every line break legal, which is the opposite of the default
+    // -- and `bk-slice`, which IS nought, for the decoration.
     let mut missing: i32 = bk_auto();
-    if field >= bl_orphans() {
+    if field == bl_orphans() {
+        missing = 1;
+    }
+    if field == bl_widows() {
         missing = 1;
     }
     if r#box < 0 {
@@ -279,6 +285,40 @@ pub fn bl_forced(brk: &mut crate::port::Cells, r#box: i32, earlier: i32, later: 
         return 1;
     }
     return 0;
+}
+pub(crate) fn bl_edge_start(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, resumed: i32) -> i32 {
+    // The block-start border and padding THIS fragment carries.
+    let edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
+    if resumed == 0 {
+        return edge;
+    }
+    if bl_break_at(brk, r#box, bl_decoration()) == bk_clone() {
+        return edge;
+    }
+    return 0;
+}
+pub(crate) fn bl_edge_end(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, stopped: i32) -> i32 {
+    // And the block-end border and padding, which a fragment that did
+    // not finish the box does not have unless the box is cloned.
+    let edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_end()));
+    if stopped == fr_complete() {
+        return edge;
+    }
+    if bl_break_at(brk, r#box, bl_decoration()) == bk_clone() {
+        return edge;
+    }
+    return 0;
+}
+pub(crate) fn bl_clone_room(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, room: i32) -> i32 {
+    // The room the CONTENT has: the fragment's room, less the block-end
+    // decoration a cloned box repeats on every fragment.
+    if room == lu_none() {
+        return lu_none();
+    }
+    if bl_break_at(brk, r#box, bl_decoration()) != bk_clone() {
+        return room;
+    }
+    return room - lu_clamp(bm_at(model, r#box, bm_edges_block_end()));
 }
 pub fn bl_after_break(margin: i32, resumed: i32, attached: i32, forced: i32) -> i32 {
     // A child's start margin, as §5.2 leaves it: truncated where it
@@ -389,7 +429,7 @@ pub fn bl_line_height(lines: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return crate::port::cells_at(lines, at);
 }
-pub(crate) fn bl_para_size(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, content: i32, lastborder: i32, lastbottom: i32, bottom_edge: i32, escaping: i32, paralines: i32) -> i32 {
+pub(crate) fn bl_para_size(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, content: i32, lastborder: i32, lastbottom: i32, top_edge: i32, bottom_edge: i32, escaping: i32, paralines: i32) -> i32 {
     // A fragment's block size, which for a paragraph in a bounded room
     // is the LINES IT TOOK and for everything else is 10.6.3's rule.
     // 
@@ -401,7 +441,11 @@ pub(crate) fn bl_para_size(boxes: &mut crate::port::Cells, kids: &mut crate::por
     if paralines < 0 {
         return bl_block_size(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, bottom_edge, escaping);
     }
-    return lu_add(lu_add(lu_mul(bl_line_height(lines, r#box), paralines), lu_clamp(bm_at(model, r#box, bm_edges_block_start()))), bottom_edge);
+    // AND THE EDGES ARE THE ONES THIS FRAGMENT CARRIES, passed in and
+    // not read back out of the box model: §4.3 slices them, so a
+    // paragraph's continuation has no top border and a paragraph that
+    // broke has no bottom one.
+    return lu_add(lu_add(lu_mul(bl_line_height(lines, r#box), paralines), top_edge), bottom_edge);
 }
 pub fn bl_lines_fit(room: i32, height: i32, from: i32, total: i32) -> i32 {
     // How many of the lines from `from` fit in the room. AT LEAST ONE,
@@ -602,8 +646,9 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     // discipline, for the same reason -- while `frags`, `links` and
     // `results` grow with its SIZE, because they are the output.
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
-    let top_edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
-    let bottom_edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_end()));
+    let resumed: i32 = bl_resumed(tokens, r#box);
+    let top_edge: i32 = bl_edge_start(model, brk, r#box, resumed);
+    let kidroom: i32 = bl_clone_room(model, brk, r#box, room);
     let own_start: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_start()));
     let own_end: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_end()));
     let mark: i32 = st_count(struts);
@@ -618,7 +663,6 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let mut lastborder: i32 = -1;
     let mut lastbottom: i32 = -1;
     let mut stopped: i32 = fr_complete();
-    let resumed: i32 = bl_resumed(tokens, r#box);
     let emark_f: i32 = crate::port::cells_len(frags);
     let emark_l: i32 = crate::port::cells_len(links);
     let emark_r: i32 = crate::port::cells_len(results);
@@ -637,7 +681,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
             lastbottom = lastborder;
             stopped = k;
             k = n;
-        } else if bl_stops(brk, r#box, prev, kid, room, attached, kind) == 1 {
+        } else if bl_stops(brk, r#box, prev, kid, kidroom, attached, kind) == 1 {
             stopped = k;
             k = n;
         } else if bx_at(boxes, kid, bf_outer()) != ot_inline() {
@@ -668,9 +712,9 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         cleared = 1;
                     }
                 }
-                if bl_taller(struts, inner, room, content, escaping, cleared, kstart, ksize) == 1 {
-                    let left: i32 = bl_room_left(struts, inner, room, content, escaping, cleared, kstart);
-                    if bl_inside_ok(brk, kid, room, left, kind) == 1 {
+                if bl_taller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize) == 1 {
+                    let left: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
+                    if bl_inside_ok(brk, kid, kidroom, left, kind) == 1 {
                         crate::port::cells_drop(frags, fmark);
                         crate::port::cells_drop(results, rmark);
                         crate::port::cells_drop(links, lmark);
@@ -685,7 +729,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         }
                     }
                 }
-                if bl_defer(struts, inner, room, content, escaping, cleared, kstart, ksize, attached, broke) == 1 {
+                if bl_defer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke) == 1 {
                     crate::port::cells_drop(frags, fmark);
                     crate::port::cells_drop(results, rmark);
                     crate::port::cells_drop(links, lmark);
@@ -749,7 +793,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
         if room != lu_none() {
             let total: i32 = bl_line_count(lines, r#box);
             let start: i32 = bl_resume(tokens, r#box);
-            let taken: i32 = bl_lines_take(brk, lines, r#box, room, start, kind);
+            let taken: i32 = bl_lines_take(brk, lines, r#box, kidroom - top_edge, start, kind);
             if (start + taken) < total {
                 stopped = start + taken;
             }
@@ -773,7 +817,8 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
         }
     }
     let span: i32 = bl_flush(links, kidbuf, kmark);
-    let bsize: i32 = bl_para_size(boxes, kids, facts, model, lines, r#box, content, lastborder, lastbottom, bottom_edge, escaping, paralines);
+    let end_edge: i32 = bl_edge_end(model, brk, r#box, stopped);
+    let bsize: i32 = bl_para_size(boxes, kids, facts, model, lines, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, paralines);
     let through: i32 = aj_through(boxes, kids, facts, r#box);
     let frag: i32 = fr_push(frags, r#box, isize, bsize, mode, span, attached, fr_no_baseline(), fr_no_baseline(), stopped);
     let above: i32 = st_value(struts, ostart);

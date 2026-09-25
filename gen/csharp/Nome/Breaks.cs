@@ -40,6 +40,12 @@ public static class Breaks {
     public static int BkRegion() {
         return 11;
     }
+    public static int BkSlice() {
+        return 0;
+    }
+    public static int BkClone() {
+        return 1;
+    }
     public static int BkTypePage() {
         return 0;
     }

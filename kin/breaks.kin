@@ -38,6 +38,16 @@
 (defn ^:pub ^I32 bk-avoid-region [] (return 10))
 (defn ^:pub ^I32 bk-region [] (return 11))
 
+;; `box-decoration-break`, css-break-3 §4.3, which is not a break value at all
+;; but is the other property in the same specification that layout has to read:
+;; `slice` -- the initial value -- puts a box's borders, padding and background
+;; on its FIRST fragment and its LAST and nowhere in between, and `clone` puts
+;; them on every fragment. Nought is `slice` so that a box the cascade said
+;; nothing about reads the initial value off the end of an arena.
+
+(defn ^:pub ^I32 bk-slice [] (return 0))
+(defn ^:pub ^I32 bk-clone [] (return 1))
+
 ;; The kind of fragmentainer being filled. A page contains columns, which is
 ;; why the two are not independent below.
 
