@@ -17,6 +17,33 @@ public final class Para {
         }
         return 0;
     }
+    public static int paAtomicBox(nome.Port.Cells boxes, int box) {
+        // Whether this box sits on a line as a BOX rather than as text: an
+        // inline box whose inner display is not `flow`.
+        if (box < 0) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) != Display.otInline()) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlow()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int paObject() {
+        // U+FFFC OBJECT REPLACEMENT CHARACTER, which is what an atomic
+        // inline is in the paragraph's text: one code point, so the line
+        // breaker can see that something is there and the shaper can give it
+        // the box's own width.
+        // 
+        // AND UAX #14 ALREADY KNOWS IT. U+FFFC is class CB -- CONTINGENT
+        // BREAK -- and LB20 breaks both before and after one, which is
+        // exactly what a line does around an image: `nome.linebreak` needed
+        // not a line, and the opportunities either side of an object come
+        // out of the same table as every other opportunity.
+        return 65532;
+    }
     public static int paContext(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int box) {
         // Whether this box establishes an inline formatting context: every
         // in-flow child inline, and at least one of them.
@@ -81,13 +108,18 @@ public final class Para {
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
-                int el = Boxtree.bxAt(boxes, kid, Boxtree.bfEl());
-                if (el >= 0) {
-                    if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
-                        paCopy(nodes, text, el, kid, para, owner);
+                if (paAtomicBox(boxes, kid) == 1) {
+                    nome.Port.cellsPush(para, paObject());
+                    nome.Port.cellsPush(owner, kid);
+                } else {
+                    int el = Boxtree.bxAt(boxes, kid, Boxtree.bfEl());
+                    if (el >= 0) {
+                        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
+                            paCopy(nodes, text, el, kid, para, owner);
+                        }
                     }
+                    paWalk(boxes, kids, facts, nodes, text, kid, para, owner);
                 }
-                paWalk(boxes, kids, facts, nodes, text, kid, para, owner);
             }
             k += 1;
         }
@@ -371,6 +403,7 @@ public final class Para {
             }
             acc = (acc * 31) + (paOwnerOf(owner, 0) + 2);
             acc = (acc * 31) + (paOwnerOf(owner, 99) + 2);
+            acc = (acc * 31) + paObject();
             acc = (acc * 31) + paHeightOf(out, owner, metrics, 0, lbs, 400);
             int many = Lines.lnLineCount(out);
             int e = 0;

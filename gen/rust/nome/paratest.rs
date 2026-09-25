@@ -426,3 +426,148 @@ fn test_an_unmeasured_box_contributes_nothing() {
     crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 3, -1, lbs), 1, "one row, the strut");
     crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 3, 9, lbs), 1, "and the same past the last line");
 }
+pub(crate) fn widen(mut buf: &mut crate::port::Cells, glyph: i32, advance: i32) -> i32 {
+    crate::port::cells_set(buf, (glyph * 12) + 3, advance);
+    return 0;
+}
+pub(crate) fn push_atomic(mut metrics: &mut crate::port::Cells, r#box: i32, height: i32, baseline: i32, has: i32, visible: i32, align: i32) -> i32 {
+    push_metrics(metrics, r#box, lb_atomic_ascent(height, baseline, has, visible), lb_atomic_descent(height, baseline, has, visible), height, align);
+    return 0;
+}
+#[test]
+fn test_an_atomic_inline_is_one_code_point() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_letters(text, 12);
+    let doc: i32 = new_node(nodes, nk_document(), 0, 0);
+    let root: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, doc, root);
+    let t1: i32 = new_node(nodes, nk_text(), 0, 4);
+    append_child(nodes, root, t1);
+    let ib: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, root, ib);
+    let t2: i32 = new_node(nodes, nk_text(), 4, 4);
+    append_child(nodes, ib, t2);
+    let t3: i32 = new_node(nodes, nk_text(), 8, 4);
+    append_child(nodes, root, t3);
+    push_disp(disp, 6);
+    // Node 3 is the inline-block: `display: inline flow-root`, which
+    // is what `inline-block` computes to.
+    crate::port::cells_set(disp, 3 * 4, ot_inline());
+    crate::port::cells_set(disp, (3 * 4) + 1, it_flow_root());
+    let mut b: i32 = 0;
+    while b < 5 {
+        push_box_facts(facts, model, lu_none(), 0);
+        b += 1;
+    }
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    crate::port::assert_eq(bx_count(boxes), 5, "a root, two text boxes, the inline-block and its text");
+    // WHICH BOXES ARE ATOMIC: the inline-block is, and a text box
+    // is not -- both are `ot-inline`, and the inner display is what
+    // tells them apart.
+    crate::port::assert_eq(pa_atomic_box(boxes, 2), 1, "the inline-block is atomic");
+    crate::port::assert_eq(pa_atomic_box(boxes, 1), 0, "a text box is not");
+    crate::port::assert_eq(pa_atomic_box(boxes, 0), 0, "nor is the block root");
+    crate::port::assert_eq(pa_atomic_box(boxes, -1), 0, "nor is not-a-box");
+    crate::port::assert_eq(pa_context(boxes, kids, facts, rootbox), 1, "the root is a paragraph");
+    crate::port::assert_eq(pa_gather(boxes, kids, facts, nodes, text, rootbox, run, owner), 9, "four characters, one object, four characters");
+    crate::port::assert_eq(crate::port::cells_at(run, 4), pa_object(), "and the object is U+FFFC in the middle");
+    crate::port::assert_eq(pa_owner_of(owner, 4), 2, "owned by the inline-block's own box");
+    crate::port::assert_eq(pa_owner_of(owner, 3), 1, "where the text before it is not");
+    crate::port::assert_eq(pa_owner_of(owner, 5), 4, "and neither is the text after");
+    // AND THE INLINE-BLOCK'S OWN TEXT IS NOT IN THE PARAGRAPH,
+    // which is what walking into it would have done: `c` is node
+    // 4's first character and box 3 is its box.
+    let n: i32 = crate::port::cells_len(run);
+    let mut mine: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        if pa_owner_of(owner, i) == 3 {
+            mine += 1;
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(mine, 0, "no code point in the paragraph belongs to the inline-block's text");
+}
+#[test]
+fn test_a_line_breaks_either_side_of_an_object() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // `a b ` + OBJECT + `e f `, by hand: the gather is the law above.
+    push_letters(run, 4);
+    crate::port::cells_push(run, pa_object());
+    let mut i: i32 = 0;
+    while i < 4 {
+        crate::port::cells_push(run, 101 + (i / 2));
+        if (i - (2 * (i / 2))) == 1 {
+            crate::port::cells_set(run, 5 + i, 32);
+        }
+        i += 1;
+    }
+    shape_evenly(buf, run, 10);
+    widen(buf, 4, 40);
+    crate::port::assert_eq(crate::port::cells_len(run), 9, "nine code points");
+    // A WIDE COLUMN IS ONE LINE, object and all.
+    crate::port::assert_eq(pa_lines(run, buf, 2000, out), 1, "everything on one line");
+    // AND A COLUMN OF FORTY PUTS THE OBJECT ON ITS OWN, which is the
+    // break before it and the break after it both being taken.
+    crate::port::assert_eq(pa_lines(run, buf, 40, out), 3, "three lines");
+    crate::port::assert_eq(ln_line_start(out, 1), 4, "the second line starts at the object");
+    crate::port::assert_eq(ln_line_end(out, 1), 5, "and ends after it");
+    crate::port::assert_eq(ln_line_width(out, 1), 40, "and is as wide as the object");
+}
+#[test]
+fn test_the_line_holding_an_object_is_as_tall_as_the_object() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let metrics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_letters(run, 4);
+    crate::port::cells_push(run, pa_object());
+    let mut i: i32 = 0;
+    while i < 4 {
+        crate::port::cells_push(run, 101 + (i / 2));
+        if (i - (2 * (i / 2))) == 1 {
+            crate::port::cells_set(run, 5 + i, 32);
+        }
+        i += 1;
+    }
+    shape_evenly(buf, run, 10);
+    widen(buf, 4, 40);
+    // Box 0 is the paragraph and the strut, box 1 the text, box 2 the
+    // object: a 40px box with no baseline of its own, which is an image
+    // or a scrolling inline-block.
+    let mut q: i32 = 0;
+    while q < 9 {
+        if q == 4 {
+            crate::port::cells_push(owner, 2);
+        } else {
+            crate::port::cells_push(owner, 1);
+        }
+        q += 1;
+    }
+    push_metrics(metrics, 0, 800, 200, 1024, lb_baseline());
+    push_metrics(metrics, 1, 800, 200, 1024, lb_baseline());
+    push_atomic(metrics, 2, 2560, 0, 0, 1, lb_baseline());
+    crate::port::assert_eq(pa_metric_at(metrics, 2, 0), 2560, "the whole margin box is above the baseline");
+    crate::port::assert_eq(pa_metric_at(metrics, 2, 1), 0, "and nothing below it");
+    crate::port::assert_eq(pa_lines(run, buf, 40, out), 3, "three lines again");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 0, 0, lbs, 400), 1024, "a line of text is the strut's own height");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 0, 1, lbs, 400), 2772, "and the line with the object is the object and the strut's descender");
+    crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 0, 1, lbs), 2, "which is two rows: the strut and the object");
+    crate::port::assert_eq(pa_height_of(out, owner, metrics, 0, lbs, 400), 4820, "and the paragraph is one short line, one tall one and one short");
+}

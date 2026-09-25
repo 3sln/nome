@@ -33,8 +33,8 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text]]
             [nome.boxtree :refer [bx-at bx-kid bx-count bf-el bf-count
-                                  bf-outer]]
-            [nome.display :refer [ot-inline]]
+                                  bf-outer bf-inner]]
+            [nome.display :refer [ot-inline it-flow]]
             [nome.adjoin :refer [af-at af-flow]]
             [nome.lines :refer [ln-fit ln-line-count ln-line-start
                                 ln-line-end ln-line-width]]
@@ -55,6 +55,42 @@
   (if (== (bx-at boxes box (bf-outer)) (ot-inline))
     (return 1))
   (return 0))
+
+;; AND WHICH INLINE BOXES ARE ATOMIC (D701), which the box tree already
+;; decided and nothing had asked: an ATOMIC inline is one whose contents are not
+;; part of this inline formatting context -- an inline-block, an inline-flex, an
+;; inline-table, or a REPLACED element. `bt-build` gives every one of them an
+;; inner display type that is not `flow`: the first three by the cascade's own
+;; value, and a replaced element because CSS Display 3 says its inner display is
+;; outside the scope of CSS, so `bt-build` writes `flow-root` and says so in a
+;; comment. A text box and a `<span>` are `inline flow`, which is the test.
+;;
+;; SO NOTHING HERE ASKS THE DOM, and the distinction needed no new field: the
+;; box tree made it total when it built the boxes.
+
+(defn ^:pub ^I32 pa-atomic-box [^Cells boxes ^I32 box]
+  (comment "Whether this box sits on a line as a BOX rather than as text: an")
+  (comment "inline box whose inner display is not `flow`.")
+  (if (< box 0)
+    (return 0))
+  (if (!= (bx-at boxes box (bf-outer)) (ot-inline))
+    (return 0))
+  (if (== (bx-at boxes box (bf-inner)) (it-flow))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pa-object []
+  (comment "U+FFFC OBJECT REPLACEMENT CHARACTER, which is what an atomic")
+  (comment "inline is in the paragraph's text: one code point, so the line")
+  (comment "breaker can see that something is there and the shaper can give it")
+  (comment "the box's own width.")
+  (comment "")
+  (comment "AND UAX #14 ALREADY KNOWS IT. U+FFFC is class CB -- CONTINGENT")
+  (comment "BREAK -- and LB20 breaks both before and after one, which is")
+  (comment "exactly what a line does around an image: `nome.linebreak` needed")
+  (comment "not a line, and the opportunities either side of an object come")
+  (comment "out of the same table as every other opportunity.")
+  (return 65532))
 
 (defn ^:pub ^I32 pa-context [^Cells boxes ^Cells kids ^Cells facts ^I32 box]
   (comment "Whether this box establishes an inline formatting context: every")
@@ -118,11 +154,19 @@
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             (if (== (af-at facts kid (af-flow)) 1)
-              (do (let [^I32 el (bx-at boxes kid (bf-el))]
-                    (if (>= el 0)
-                      (if (== (node-at nodes el (nf-kind)) (nk-text))
-                        (pa-copy nodes text el kid para owner))))
-                  (pa-walk boxes kids facts nodes text kid para owner))))
+              ;; AN ATOMIC INLINE IS ONE CODE POINT AND NO DESCENT (D701).
+              ;; Its own contents are its own inline formatting context, so
+              ;; walking into it would gather an inline-block's text into its
+              ;; parent's paragraph -- which this did until the atomic case
+              ;; existed, and which a law now refuses.
+              (if (== (pa-atomic-box boxes kid) 1)
+                (do (cells-push para (pa-object))
+                    (cells-push owner kid))
+                (do (let [^I32 el (bx-at boxes kid (bf-el))]
+                      (if (>= el 0)
+                        (if (== (node-at nodes el (nf-kind)) (nk-text))
+                          (pa-copy nodes text el kid para owner))))
+                    (pa-walk boxes kids facts nodes text kid para owner)))))
           (set k (+ k 1))))
     (return (cells-len para))))
 
@@ -431,6 +475,7 @@
                     (set b (+ b 1)))))
             (set acc (+ (* acc 31) (+ (pa-owner-of owner 0) 2)))
             (set acc (+ (* acc 31) (+ (pa-owner-of owner 99) 2)))
+            (set acc (+ (* acc 31) (pa-object)))
             (set acc (+ (* acc 31) (pa-height-of out owner metrics 0 lbs
                                                  400)))
             (let [^I32 many (ln-line-count out)

@@ -24,7 +24,7 @@
             [nome.sizing :refer [sz-auto]]
             [nome.blocklayout :refer [bm-push bm-at bm-block-size bm-stride]]
             [nome.boxtree :refer [bx-count bx-at bf-outer]]
-            [nome.display :refer [ot-block ot-inline it-flow]]
+            [nome.display :refer [ot-block ot-inline it-flow it-flow-root]]
             [nome.tags :refer [un-none]]
             [nome.lines :refer [ln-line-count ln-line-start ln-line-end
                                 ln-line-width]]
@@ -32,9 +32,11 @@
                                pa-height pa-line-height pa-line-top
                                pa-first-line pa-lines-of pa-owner-of
                                pa-metric-at pa-line-boxes pa-line-box-height
-                               pa-height-of pa-line-top-of]]
+                               pa-height-of pa-line-top-of pa-atomic-box
+                               pa-object]]
             [nome.linebox :refer [lb-stride lb-count lb-baseline lb-top
-                                  lb-ascent-at lb-line-height-at]]
+                                  lb-ascent-at lb-line-height-at
+                                  lb-atomic-ascent lb-atomic-descent]]
             [nome.round :refer [rd-boxes rd-run rd-page-of rd-pages-used
                                 rd-inline-state rd-inlines]]
             [nome.lu :refer [lu-none]]
@@ -488,3 +490,174 @@
                "one row, the strut")
     (assert-eq (pa-line-boxes out owner metrics 3 9 lbs) 1
                "and the same past the last line")))
+
+;; ------------------------------ an atomic inline on a line (D701)
+;;
+;; An inline-block or a replaced element sits on a line as a BOX. D700 computes
+;; the pair it contributes and this is what puts it on the line at all: it is
+;; ONE CODE POINT in the paragraph -- U+FFFC OBJECT REPLACEMENT CHARACTER --
+;; owned by its own box, so the line breaker can see that something is there,
+;; the shaper can give it the box's width, and D698's join finds its metrics the
+;; same way it finds a text box's.
+;;
+;; AND ITS OWN TEXT IS NOT THE PARAGRAPH'S, which is the defect this found: the
+;; gather walked into every in-flow child, so an inline-block's text was
+;; gathered into its parent's paragraph and broken into its parent's lines.
+
+;; One glyph's advance, set after the fact: an atomic inline is as wide as its
+;; box and not as wide as a character.
+(defn ^I32 widen [^:mut ^Cells buf ^I32 glyph ^I32 advance]
+  (cells-set buf (+ (* glyph 12) 3) advance)
+  (return 0))
+
+;; An atomic inline's metrics row, computed the way a caller computes it: from
+;; the four numbers a fragment has, through `nome.linebox`.
+(defn ^I32 push-atomic [^:mut ^Cells metrics ^I32 box ^I32 height
+                        ^I32 baseline ^I32 has ^I32 visible ^I32 align]
+  (push-metrics metrics box
+                (lb-atomic-ascent height baseline has visible)
+                (lb-atomic-descent height baseline has visible)
+                height align)
+  (return 0))
+
+;; `a b ` then an INLINE-BLOCK with text of its own, then `e f `: the root is a
+;; paragraph of nine code points -- eight characters and one object -- and the
+;; inline-block's own two characters are not among them.
+(deftest test-an-atomic-inline-is-one-code-point
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells text (new-cells) ^Cells slotof (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells)
+        ^Cells run (new-cells) ^Cells owner (new-cells)]
+    (push-letters text 12)
+    (let [^I32 doc (new-node nodes (nk-document) 0 0)
+          ^I32 root (new-node nodes (nk-element) 0 0)]
+      (append-child nodes doc root)
+      (let [^I32 t1 (new-node nodes (nk-text) 0 4)]
+        (append-child nodes root t1))
+      (let [^I32 ib (new-node nodes (nk-element) 0 0)]
+        (append-child nodes root ib)
+        (let [^I32 t2 (new-node nodes (nk-text) 4 4)]
+          (append-child nodes ib t2)))
+      (let [^I32 t3 (new-node nodes (nk-text) 8 4)]
+        (append-child nodes root t3))
+      (push-disp disp 6)
+      (comment "Node 3 is the inline-block: `display: inline flow-root`, which")
+      (comment "is what `inline-block` computes to.")
+      (cells-set disp (* 3 4) (ot-inline))
+      (cells-set disp (+ (* 3 4) 1) (it-flow-root))
+      (let [^:mut ^I32 b 0]
+        (while (< b 5)
+          (do (push-box-facts facts model (lu-none) 0)
+              (set b (+ b 1)))))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (bx-count boxes) 5
+                   "a root, two text boxes, the inline-block and its text")
+        (comment "WHICH BOXES ARE ATOMIC: the inline-block is, and a text box")
+        (comment "is not -- both are `ot-inline`, and the inner display is what")
+        (comment "tells them apart.")
+        (assert-eq (pa-atomic-box boxes 2) 1 "the inline-block is atomic")
+        (assert-eq (pa-atomic-box boxes 1) 0 "a text box is not")
+        (assert-eq (pa-atomic-box boxes 0) 0 "nor is the block root")
+        (assert-eq (pa-atomic-box boxes -1) 0 "nor is not-a-box")
+        (assert-eq (pa-context boxes kids facts rootbox) 1
+                   "the root is a paragraph")
+        (assert-eq (pa-gather boxes kids facts nodes text rootbox run owner)
+                   9 "four characters, one object, four characters")
+        (assert-eq (cells-at run 4) (pa-object)
+                   "and the object is U+FFFC in the middle")
+        (assert-eq (pa-owner-of owner 4) 2
+                   "owned by the inline-block's own box")
+        (assert-eq (pa-owner-of owner 3) 1 "where the text before it is not")
+        (assert-eq (pa-owner-of owner 5) 4 "and neither is the text after")
+        (comment "AND THE INLINE-BLOCK'S OWN TEXT IS NOT IN THE PARAGRAPH,")
+        (comment "which is what walking into it would have done: `c` is node")
+        (comment "4's first character and box 3 is its box.")
+        (let [^I32 n (cells-len run)
+              ^:mut ^I32 mine 0
+              ^:mut ^I32 i 0]
+          (while (< i n)
+            (do (if (== (pa-owner-of owner i) 3)
+                  (set mine (+ mine 1)))
+                (set i (+ i 1))))
+          (assert-eq mine 0
+                     "no code point in the paragraph belongs to the inline-block's text"))))))
+
+;; AND THE LINE BREAKER BREAKS EITHER SIDE OF IT, which is UAX #14's LB20 and
+;; needed nothing: U+FFFC is class CB, so the opportunities come out of the same
+;; table as every other one. Forty units of object between two eight-character
+;; runs of ten: a column of forty puts the object on a line of its own.
+(deftest test-a-line-breaks-either-side-of-an-object
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (comment "`a b ` + OBJECT + `e f `, by hand: the gather is the law above.")
+    (push-letters run 4)
+    (cells-push run (pa-object))
+    (let [^:mut ^I32 i 0]
+      (while (< i 4)
+        (do (cells-push run (+ 101 (quot i 2)))
+            (if (== (- i (* 2 (quot i 2))) 1)
+              (cells-set run (+ 5 i) 32))
+            (set i (+ i 1)))))
+    (shape-evenly buf run 10)
+    (widen buf 4 40)
+    (assert-eq (cells-len run) 9 "nine code points")
+    (comment "A WIDE COLUMN IS ONE LINE, object and all.")
+    (assert-eq (pa-lines run buf 2000 out) 1 "everything on one line")
+    (comment "AND A COLUMN OF FORTY PUTS THE OBJECT ON ITS OWN, which is the")
+    (comment "break before it and the break after it both being taken.")
+    (assert-eq (pa-lines run buf 40 out) 3 "three lines")
+    (assert-eq (ln-line-start out 1) 4 "the second line starts at the object")
+    (assert-eq (ln-line-end out 1) 5 "and ends after it")
+    (assert-eq (ln-line-width out 1) 40 "and is as wide as the object")))
+
+;; AND THE LINE HOLDING IT IS AS TALL AS IT IS, which is D698's join and D700's
+;; conversion composed: the object's metrics row is the pair `nome.linebox`
+;; computes from its margin box, and the line's height is `lb-height` over the
+;; strut and whatever is on the line.
+(deftest test-the-line-holding-an-object-is-as-tall-as-the-object
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells owner (new-cells)
+        ^Cells metrics (new-cells) ^Cells lbs (new-cells)]
+    (push-letters run 4)
+    (cells-push run (pa-object))
+    (let [^:mut ^I32 i 0]
+      (while (< i 4)
+        (do (cells-push run (+ 101 (quot i 2)))
+            (if (== (- i (* 2 (quot i 2))) 1)
+              (cells-set run (+ 5 i) 32))
+            (set i (+ i 1)))))
+    (shape-evenly buf run 10)
+    (widen buf 4 40)
+    (comment "Box 0 is the paragraph and the strut, box 1 the text, box 2 the")
+    (comment "object: a 40px box with no baseline of its own, which is an image")
+    (comment "or a scrolling inline-block.")
+    ;; `q` and not `i`: kin's `let` does not open a block, so Go refuses a
+    ;; second local the loop above already named.
+    (let [^:mut ^I32 q 0]
+      (while (< q 9)
+        (do (if (== q 4)
+              (cells-push owner 2)
+              (cells-push owner 1))
+            (set q (+ q 1)))))
+    (push-metrics metrics 0 800 200 1024 (lb-baseline))
+    (push-metrics metrics 1 800 200 1024 (lb-baseline))
+    (push-atomic metrics 2 2560 0 0 1 (lb-baseline))
+    (assert-eq (pa-metric-at metrics 2 0) 2560
+               "the whole margin box is above the baseline")
+    (assert-eq (pa-metric-at metrics 2 1) 0 "and nothing below it")
+    (assert-eq (pa-lines run buf 40 out) 3 "three lines again")
+    (assert-eq (pa-line-box-height out owner metrics 0 0 lbs 400) 1024
+               "a line of text is the strut's own height")
+    ;; 2560 of object above the baseline and 212 of strut below it -- the
+    ;; strut's own descent is 200 and the 24 units of leading are split, which
+    ;; is why the line is 2772 and not 2760.
+    (assert-eq (pa-line-box-height out owner metrics 0 1 lbs 400) 2772
+               "and the line with the object is the object and the strut's descender")
+    (assert-eq (pa-line-boxes out owner metrics 0 1 lbs) 2
+               "which is two rows: the strut and the object")
+    (assert-eq (pa-height-of out owner metrics 0 lbs 400) 4820
+               "and the paragraph is one short line, one tall one and one short")))

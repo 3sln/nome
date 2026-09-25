@@ -21,6 +21,33 @@ pub fn pa_inline_box(boxes: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return 0;
 }
+pub fn pa_atomic_box(boxes: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether this box sits on a line as a BOX rather than as text: an
+    // inline box whose inner display is not `flow`.
+    if r#box < 0 {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_inner()) == it_flow() {
+        return 0;
+    }
+    return 1;
+}
+pub fn pa_object() -> i32 {
+    // U+FFFC OBJECT REPLACEMENT CHARACTER, which is what an atomic
+    // inline is in the paragraph's text: one code point, so the line
+    // breaker can see that something is there and the shaper can give it
+    // the box's own width.
+    // 
+    // AND UAX #14 ALREADY KNOWS IT. U+FFFC is class CB -- CONTINGENT
+    // BREAK -- and LB20 breaks both before and after one, which is
+    // exactly what a line does around an image: `nome.linebreak` needed
+    // not a line, and the opportunities either side of an object come
+    // out of the same table as every other opportunity.
+    return 65532;
+}
 pub fn pa_context(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Whether this box establishes an inline formatting context: every
     // in-flow child inline, and at least one of them.
@@ -85,13 +112,18 @@ pub(crate) fn pa_walk(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         if af_at(facts, kid, af_flow()) == 1 {
-            let el: i32 = bx_at(boxes, kid, bf_el());
-            if el >= 0 {
-                if node_at(nodes, el, nf_kind()) == nk_text() {
-                    pa_copy(nodes, text, el, kid, para, owner);
+            if pa_atomic_box(boxes, kid) == 1 {
+                crate::port::cells_push(para, pa_object());
+                crate::port::cells_push(owner, kid);
+            } else {
+                let el: i32 = bx_at(boxes, kid, bf_el());
+                if el >= 0 {
+                    if node_at(nodes, el, nf_kind()) == nk_text() {
+                        pa_copy(nodes, text, el, kid, para, owner);
+                    }
                 }
+                pa_walk(boxes, kids, facts, nodes, text, kid, para, owner);
             }
-            pa_walk(boxes, kids, facts, nodes, text, kid, para, owner);
         }
         k += 1;
     }
@@ -375,6 +407,7 @@ pub fn probe(mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cel
         }
         acc = (acc * 31) + (pa_owner_of(owner, 0) + 2);
         acc = (acc * 31) + (pa_owner_of(owner, 99) + 2);
+        acc = (acc * 31) + pa_object();
         acc = (acc * 31) + pa_height_of(out, owner, metrics, 0, lbs, 400);
         let many: i32 = ln_line_count(out);
         let mut e: i32 = 0;

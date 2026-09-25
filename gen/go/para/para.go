@@ -27,6 +27,35 @@ func PaInlineBox(boxes *port.Cells, box int32) int32 {
 	return 0
 }
 
+func PaAtomicBox(boxes *port.Cells, box int32) int32 {
+	// Whether this box sits on a line as a BOX rather than as text: an
+	// inline box whose inner display is not `flow`.
+	if box < 0 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlow() {
+		return 0
+	}
+	return 1
+}
+
+func PaObject() int32 {
+	// U+FFFC OBJECT REPLACEMENT CHARACTER, which is what an atomic
+	// inline is in the paragraph's text: one code point, so the line
+	// breaker can see that something is there and the shaper can give it
+	// the box's own width.
+	//
+	// AND UAX #14 ALREADY KNOWS IT. U+FFFC is class CB -- CONTINGENT
+	// BREAK -- and LB20 breaks both before and after one, which is
+	// exactly what a line does around an image: `nome.linebreak` needed
+	// not a line, and the opportunities either side of an object come
+	// out of the same table as every other opportunity.
+	return 65532
+}
+
 func PaContext(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32) int32 {
 	// Whether this box establishes an inline formatting context: every
 	// in-flow child inline, and at least one of them.
@@ -93,13 +122,18 @@ func paWalk(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-			var el int32 = boxtree.BxAt(boxes, kid, boxtree.BfEl())
-			if el >= 0 {
-				if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
-					paCopy(nodes, text, el, kid, para, owner)
+			if PaAtomicBox(boxes, kid) == 1 {
+				port.CellsPush(para, PaObject())
+				port.CellsPush(owner, kid)
+			} else {
+				var el int32 = boxtree.BxAt(boxes, kid, boxtree.BfEl())
+				if el >= 0 {
+					if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
+						paCopy(nodes, text, el, kid, para, owner)
+					}
 				}
+				paWalk(boxes, kids, facts, nodes, text, kid, para, owner)
 			}
-			paWalk(boxes, kids, facts, nodes, text, kid, para, owner)
 		}
 		k += 1
 	}
@@ -398,6 +432,7 @@ func Probe(para *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells
 		}
 		acc = (acc * 31) + (PaOwnerOf(owner, 0) + 2)
 		acc = (acc * 31) + (PaOwnerOf(owner, 99) + 2)
+		acc = (acc * 31) + PaObject()
 		acc = (acc * 31) + PaHeightOf(out, owner, metrics, 0, lbs, 400)
 		var many int32 = lines.LnLineCount(out)
 		var e int32 = 0

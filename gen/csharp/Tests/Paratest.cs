@@ -416,4 +416,149 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, metrics, 3, -1, lbs), 1, "one row, the strut");
         nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, metrics, 3, 9, lbs), 1, "and the same past the last line");
     }
+    internal static int Widen(nome.Port.Cells buf, int glyph, int advance) {
+        nome.Port.CellsSet(buf, (glyph * 12) + 3, advance);
+        return 0;
+    }
+    internal static int PushAtomic(nome.Port.Cells metrics, int box, int height, int baseline, int has, int visible, int align) {
+        PushMetrics(metrics, box, Linebox.LbAtomicAscent(height, baseline, has, visible), Linebox.LbAtomicDescent(height, baseline, has, visible), height, align);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestAnAtomicInlineIsOneCodePoint() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        PushLetters(text, 12);
+        int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int root = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, doc, root);
+        int t1 = Dom.NewNode(nodes, Dom.NkText(), 0, 4);
+        Dom.AppendChild(nodes, root, t1);
+        int ib = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, root, ib);
+        int t2 = Dom.NewNode(nodes, Dom.NkText(), 4, 4);
+        Dom.AppendChild(nodes, ib, t2);
+        int t3 = Dom.NewNode(nodes, Dom.NkText(), 8, 4);
+        Dom.AppendChild(nodes, root, t3);
+        PushDisp(disp, 6);
+        // Node 3 is the inline-block: `display: inline flow-root`, which
+        // is what `inline-block` computes to.
+        nome.Port.CellsSet(disp, 3 * 4, Display.OtInline());
+        nome.Port.CellsSet(disp, (3 * 4) + 1, Display.ItFlowRoot());
+        int b = 0;
+        while (b < 5) {
+            PushBoxFacts(facts, model, Lu.LuNone(), 0);
+            b += 1;
+        }
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        nome.Port.AssertEq(Boxtree.BxCount(boxes), 5, "a root, two text boxes, the inline-block and its text");
+        // WHICH BOXES ARE ATOMIC: the inline-block is, and a text box
+        // is not -- both are `ot-inline`, and the inner display is what
+        // tells them apart.
+        nome.Port.AssertEq(Para.PaAtomicBox(boxes, 2), 1, "the inline-block is atomic");
+        nome.Port.AssertEq(Para.PaAtomicBox(boxes, 1), 0, "a text box is not");
+        nome.Port.AssertEq(Para.PaAtomicBox(boxes, 0), 0, "nor is the block root");
+        nome.Port.AssertEq(Para.PaAtomicBox(boxes, -1), 0, "nor is not-a-box");
+        nome.Port.AssertEq(Para.PaContext(boxes, kids, facts, rootbox), 1, "the root is a paragraph");
+        nome.Port.AssertEq(Para.PaGather(boxes, kids, facts, nodes, text, rootbox, run, owner), 9, "four characters, one object, four characters");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 4), Para.PaObject(), "and the object is U+FFFC in the middle");
+        nome.Port.AssertEq(Para.PaOwnerOf(owner, 4), 2, "owned by the inline-block's own box");
+        nome.Port.AssertEq(Para.PaOwnerOf(owner, 3), 1, "where the text before it is not");
+        nome.Port.AssertEq(Para.PaOwnerOf(owner, 5), 4, "and neither is the text after");
+        // AND THE INLINE-BLOCK'S OWN TEXT IS NOT IN THE PARAGRAPH,
+        // which is what walking into it would have done: `c` is node
+        // 4's first character and box 3 is its box.
+        int n = nome.Port.CellsLen(run);
+        int mine = 0;
+        int i = 0;
+        while (i < n) {
+            if (Para.PaOwnerOf(owner, i) == 3) {
+                mine += 1;
+            }
+            i += 1;
+        }
+        nome.Port.AssertEq(mine, 0, "no code point in the paragraph belongs to the inline-block's text");
+    }
+    [Xunit.Fact]
+    public static void TestALineBreaksEitherSideOfAnObject() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        // `a b ` + OBJECT + `e f `, by hand: the gather is the law above.
+        PushLetters(run, 4);
+        nome.Port.CellsPush(run, Para.PaObject());
+        int i = 0;
+        while (i < 4) {
+            nome.Port.CellsPush(run, 101 + (i / 2));
+            if ((i - (2 * (i / 2))) == 1) {
+                nome.Port.CellsSet(run, 5 + i, 32);
+            }
+            i += 1;
+        }
+        ShapeEvenly(buf, run, 10);
+        Widen(buf, 4, 40);
+        nome.Port.AssertEq(nome.Port.CellsLen(run), 9, "nine code points");
+        // A WIDE COLUMN IS ONE LINE, object and all.
+        nome.Port.AssertEq(Para.PaLines(run, buf, 2000, @out), 1, "everything on one line");
+        // AND A COLUMN OF FORTY PUTS THE OBJECT ON ITS OWN, which is the
+        // break before it and the break after it both being taken.
+        nome.Port.AssertEq(Para.PaLines(run, buf, 40, @out), 3, "three lines");
+        nome.Port.AssertEq(Lines.LnLineStart(@out, 1), 4, "the second line starts at the object");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 1), 5, "and ends after it");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 1), 40, "and is as wide as the object");
+    }
+    [Xunit.Fact]
+    public static void TestTheLineHoldingAnObjectIsAsTallAsTheObject() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells metrics = nome.Port.NewCells();
+        nome.Port.Cells lbs = nome.Port.NewCells();
+        PushLetters(run, 4);
+        nome.Port.CellsPush(run, Para.PaObject());
+        int i = 0;
+        while (i < 4) {
+            nome.Port.CellsPush(run, 101 + (i / 2));
+            if ((i - (2 * (i / 2))) == 1) {
+                nome.Port.CellsSet(run, 5 + i, 32);
+            }
+            i += 1;
+        }
+        ShapeEvenly(buf, run, 10);
+        Widen(buf, 4, 40);
+        // Box 0 is the paragraph and the strut, box 1 the text, box 2 the
+        // object: a 40px box with no baseline of its own, which is an image
+        // or a scrolling inline-block.
+        int q = 0;
+        while (q < 9) {
+            if (q == 4) {
+                nome.Port.CellsPush(owner, 2);
+            } else {
+                nome.Port.CellsPush(owner, 1);
+            }
+            q += 1;
+        }
+        PushMetrics(metrics, 0, 800, 200, 1024, Linebox.LbBaseline());
+        PushMetrics(metrics, 1, 800, 200, 1024, Linebox.LbBaseline());
+        PushAtomic(metrics, 2, 2560, 0, 0, 1, Linebox.LbBaseline());
+        nome.Port.AssertEq(Para.PaMetricAt(metrics, 2, 0), 2560, "the whole margin box is above the baseline");
+        nome.Port.AssertEq(Para.PaMetricAt(metrics, 2, 1), 0, "and nothing below it");
+        nome.Port.AssertEq(Para.PaLines(run, buf, 40, @out), 3, "three lines again");
+        nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, metrics, 0, 0, lbs, 400), 1024, "a line of text is the strut's own height");
+        nome.Port.AssertEq(Para.PaLineBoxHeight(@out, owner, metrics, 0, 1, lbs, 400), 2772, "and the line with the object is the object and the strut's descender");
+        nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, metrics, 0, 1, lbs), 2, "which is two rows: the strut and the object");
+        nome.Port.AssertEq(Para.PaHeightOf(@out, owner, metrics, 0, lbs, 400), 4820, "and the paragraph is one short line, one tall one and one short");
+    }
 }

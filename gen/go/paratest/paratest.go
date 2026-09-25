@@ -438,3 +438,150 @@ func TestAnUnmeasuredBoxContributesNothing(t *testing.T) {
 	port.AssertEq(t, para.PaLineBoxes(out, owner, metrics, 3, -1, lbs), 1, "one row, the strut")
 	port.AssertEq(t, para.PaLineBoxes(out, owner, metrics, 3, 9, lbs), 1, "and the same past the last line")
 }
+
+func widen(buf *port.Cells, glyph int32, advance int32) int32 {
+	port.CellsSet(buf, (glyph*12)+3, advance)
+	return 0
+}
+
+func pushAtomic(metrics *port.Cells, box int32, height int32, baseline int32, has int32, visible int32, align int32) int32 {
+	pushMetrics(metrics, box, linebox.LbAtomicAscent(height, baseline, has, visible), linebox.LbAtomicDescent(height, baseline, has, visible), height, align)
+	return 0
+}
+
+func TestAnAtomicInlineIsOneCodePoint(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var run *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	pushLetters(text, 12)
+	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var root int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, doc, root)
+	var t1 int32 = dom.NewNode(nodes, dom.NkText(), 0, 4)
+	dom.AppendChild(nodes, root, t1)
+	var ib int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, root, ib)
+	var t2 int32 = dom.NewNode(nodes, dom.NkText(), 4, 4)
+	dom.AppendChild(nodes, ib, t2)
+	var t3 int32 = dom.NewNode(nodes, dom.NkText(), 8, 4)
+	dom.AppendChild(nodes, root, t3)
+	pushDisp(disp, 6)
+	// Node 3 is the inline-block: `display: inline flow-root`, which
+	// is what `inline-block` computes to.
+	port.CellsSet(disp, 3*4, display.OtInline())
+	port.CellsSet(disp, (3*4)+1, display.ItFlowRoot())
+	var b int32 = 0
+	for b < 5 {
+		pushBoxFacts(facts, model, lu.LuNone(), 0)
+		b += 1
+	}
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	port.AssertEq(t, boxtree.BxCount(boxes), 5, "a root, two text boxes, the inline-block and its text")
+	// WHICH BOXES ARE ATOMIC: the inline-block is, and a text box
+	// is not -- both are `ot-inline`, and the inner display is what
+	// tells them apart.
+	port.AssertEq(t, para.PaAtomicBox(boxes, 2), 1, "the inline-block is atomic")
+	port.AssertEq(t, para.PaAtomicBox(boxes, 1), 0, "a text box is not")
+	port.AssertEq(t, para.PaAtomicBox(boxes, 0), 0, "nor is the block root")
+	port.AssertEq(t, para.PaAtomicBox(boxes, -1), 0, "nor is not-a-box")
+	port.AssertEq(t, para.PaContext(boxes, kids, facts, rootbox), 1, "the root is a paragraph")
+	port.AssertEq(t, para.PaGather(boxes, kids, facts, nodes, text, rootbox, run, owner), 9, "four characters, one object, four characters")
+	port.AssertEq(t, port.CellsAt(run, 4), para.PaObject(), "and the object is U+FFFC in the middle")
+	port.AssertEq(t, para.PaOwnerOf(owner, 4), 2, "owned by the inline-block's own box")
+	port.AssertEq(t, para.PaOwnerOf(owner, 3), 1, "where the text before it is not")
+	port.AssertEq(t, para.PaOwnerOf(owner, 5), 4, "and neither is the text after")
+	// AND THE INLINE-BLOCK'S OWN TEXT IS NOT IN THE PARAGRAPH,
+	// which is what walking into it would have done: `c` is node
+	// 4's first character and box 3 is its box.
+	var n int32 = port.CellsLen(run)
+	var mine int32 = 0
+	var i int32 = 0
+	for i < n {
+		if para.PaOwnerOf(owner, i) == 3 {
+			mine += 1
+		}
+		i += 1
+	}
+	port.AssertEq(t, mine, 0, "no code point in the paragraph belongs to the inline-block's text")
+}
+
+func TestALineBreaksEitherSideOfAnObject(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	// `a b ` + OBJECT + `e f `, by hand: the gather is the law above.
+	pushLetters(run, 4)
+	port.CellsPush(run, para.PaObject())
+	var i int32 = 0
+	for i < 4 {
+		port.CellsPush(run, 101+(i/2))
+		if (i - (2 * (i / 2))) == 1 {
+			port.CellsSet(run, 5+i, 32)
+		}
+		i += 1
+	}
+	shapeEvenly(buf, run, 10)
+	widen(buf, 4, 40)
+	port.AssertEq(t, port.CellsLen(run), 9, "nine code points")
+	// A WIDE COLUMN IS ONE LINE, object and all.
+	port.AssertEq(t, para.PaLines(run, buf, 2000, out), 1, "everything on one line")
+	// AND A COLUMN OF FORTY PUTS THE OBJECT ON ITS OWN, which is the
+	// break before it and the break after it both being taken.
+	port.AssertEq(t, para.PaLines(run, buf, 40, out), 3, "three lines")
+	port.AssertEq(t, lines.LnLineStart(out, 1), 4, "the second line starts at the object")
+	port.AssertEq(t, lines.LnLineEnd(out, 1), 5, "and ends after it")
+	port.AssertEq(t, lines.LnLineWidth(out, 1), 40, "and is as wide as the object")
+}
+
+func TestTheLineHoldingAnObjectIsAsTallAsTheObject(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var metrics *port.Cells = port.NewCells()
+	var lbs *port.Cells = port.NewCells()
+	pushLetters(run, 4)
+	port.CellsPush(run, para.PaObject())
+	var i int32 = 0
+	for i < 4 {
+		port.CellsPush(run, 101+(i/2))
+		if (i - (2 * (i / 2))) == 1 {
+			port.CellsSet(run, 5+i, 32)
+		}
+		i += 1
+	}
+	shapeEvenly(buf, run, 10)
+	widen(buf, 4, 40)
+	// Box 0 is the paragraph and the strut, box 1 the text, box 2 the
+	// object: a 40px box with no baseline of its own, which is an image
+	// or a scrolling inline-block.
+	var q int32 = 0
+	for q < 9 {
+		if q == 4 {
+			port.CellsPush(owner, 2)
+		} else {
+			port.CellsPush(owner, 1)
+		}
+		q += 1
+	}
+	pushMetrics(metrics, 0, 800, 200, 1024, linebox.LbBaseline())
+	pushMetrics(metrics, 1, 800, 200, 1024, linebox.LbBaseline())
+	pushAtomic(metrics, 2, 2560, 0, 0, 1, linebox.LbBaseline())
+	port.AssertEq(t, para.PaMetricAt(metrics, 2, 0), 2560, "the whole margin box is above the baseline")
+	port.AssertEq(t, para.PaMetricAt(metrics, 2, 1), 0, "and nothing below it")
+	port.AssertEq(t, para.PaLines(run, buf, 40, out), 3, "three lines again")
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 0, 0, lbs, 400), 1024, "a line of text is the strut's own height")
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 0, 1, lbs, 400), 2772, "and the line with the object is the object and the strut's descender")
+	port.AssertEq(t, para.PaLineBoxes(out, owner, metrics, 0, 1, lbs), 2, "which is two rows: the strut and the object")
+	port.AssertEq(t, para.PaHeightOf(out, owner, metrics, 0, lbs, 400), 4820, "and the paragraph is one short line, one tall one and one short")
+}
