@@ -225,6 +225,30 @@ pub fn bl_forced(brk: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return 0;
 }
+pub fn bl_after_break(margin: i32, resumed: i32, attached: i32, forced: i32) -> i32 {
+    // A child's start margin, as §5.2 leaves it: truncated where it
+    // adjoins an UNFORCED break, preserved where the break was forced,
+    // and untouched anywhere else. Only the FIRST child of a resumed
+    // fragment adjoins the break -- the others have a sibling above
+    // them.
+    if resumed == 0 {
+        return margin;
+    }
+    if attached > 0 {
+        return margin;
+    }
+    if forced == 1 {
+        return margin;
+    }
+    return 0;
+}
+pub fn bl_resumed(token: i32) -> i32 {
+    // Whether this fragment continues a box rather than starting it.
+    if token < 0 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn bl_stops(brk: &mut crate::port::Cells, kid: i32, room: i32, attached: i32) -> i32 {
     // Whether the walk ends before this child because something forced
     // it to. A forced break is honoured only where there is a
@@ -297,6 +321,8 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let mut lastborder: i32 = -1;
     let mut lastbottom: i32 = -1;
     let mut stopped: i32 = fr_complete();
+    let resumed: i32 = bl_resumed(token);
+    let after_forced: i32 = bl_forced(brk, bx_kid(boxes, kids, r#box, bl_resume(token)));
     let mut k: i32 = bl_resume(token);
     st_append(struts, ostart, own_start);
     st_append(struts, oend, own_end);
@@ -313,7 +339,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 let lmark: i32 = crate::port::cells_len(links);
                 let bmark: i32 = crate::port::cells_len(kidbuf);
                 let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, kid, inner_avail, lu_none(), fr_complete(), mode, dir);
-                let kstart: i32 = br_at(results, kidfrag, br_margin_start());
+                let kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, after_forced);
                 let kend: i32 = br_at(results, kidfrag, br_margin_end());
                 let kthrough: i32 = br_at(results, kidfrag, br_through());
                 let ksize: i32 = fr_at(frags, kidfrag, ff_block_size());
@@ -338,6 +364,8 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                     crate::port::cells_drop(results, rmark);
                     crate::port::cells_drop(links, lmark);
                     crate::port::cells_drop(kidbuf, bmark);
+                    st_reset(struts, oend);
+                    lastbottom = lastborder;
                     stopped = k;
                     k = n;
                 } else if cleared == 1 {
@@ -383,9 +411,11 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
         }
         k += 1;
     }
-    if aj_last_parent(boxes, kids, facts, r#box) == 1 {
-        let left: i32 = st_value(struts, inner);
-        st_append(struts, oend, left);
+    if stopped == fr_complete() {
+        if aj_last_parent(boxes, kids, facts, r#box) == 1 {
+            let left: i32 = st_value(struts, inner);
+            st_append(struts, oend, left);
+        }
     }
     let span: i32 = bl_flush(links, kidbuf, kmark);
     let bsize: i32 = bl_block_size(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, bottom_edge, escaping);

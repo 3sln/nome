@@ -336,6 +336,49 @@
     (return 1))
   (return 0))
 
+;; ------------------------------------------- margins at a break (D687)
+;;
+;; css-break-3 §5.2, vendored at `test/breaks/css-break-3.html`, in three
+;; sentences:
+;;
+;;   When an UNFORCED break occurs before or after a block-level box, any
+;;   margins adjoining the break are truncated to zero. When a FORCED break
+;;   occurs there, adjoining margins BEFORE the break are truncated, but
+;;   margins AFTER the break are PRESERVED. Cloned margins are always truncated
+;;   to zero on block-level boxes.
+;;
+;; SO THE SIDES ARE NOT SYMMETRIC AND THE ASYMMETRY IS THE WHOLE RULE. Before
+;; the break, always truncated: a fragment never ends with a margin hanging off
+;; it, whichever kind of break ended it. After the break, it depends: an author
+;; who wrote `break-before: page` asked for that page to start with that box's
+;; margin, and an engine that broke by itself did not.
+;;
+;; AND WHICH KIND IT WAS IS DERIVED AND NOT PASSED. The token says which child
+;; to resume at, and a forced stop happens exactly before a child with
+;; `break-before` -- so asking `brk` about the child the token names answers
+;; which sentence applies, and the resumed call needs no second argument.
+
+(defn ^:pub ^I32 bl-after-break [^I32 margin ^I32 resumed ^I32 attached
+                                 ^I32 forced]
+  (comment "A child's start margin, as §5.2 leaves it: truncated where it")
+  (comment "adjoins an UNFORCED break, preserved where the break was forced,")
+  (comment "and untouched anywhere else. Only the FIRST child of a resumed")
+  (comment "fragment adjoins the break -- the others have a sibling above")
+  (comment "them.")
+  (if (== resumed 0)
+    (return margin))
+  (if (> attached 0)
+    (return margin))
+  (if (== forced 1)
+    (return margin))
+  (return 0))
+
+(defn ^:pub ^I32 bl-resumed [^I32 token]
+  (comment "Whether this fragment continues a box rather than starting it.")
+  (if (< token 0)
+    (return 0))
+  (return 1))
+
 (defn ^I32 bl-stops [^Cells brk ^I32 kid ^I32 room ^I32 attached]
   (comment "Whether the walk ends before this child because something forced")
   (comment "it to. A forced break is honoured only where there is a")
@@ -418,6 +461,9 @@
         ^:mut ^I32 lastborder -1
         ^:mut ^I32 lastbottom -1
         ^:mut ^I32 stopped (fr-complete)
+        ^I32 resumed (bl-resumed token)
+        ^I32 after-forced (bl-forced brk (bx-kid boxes kids box
+                                                (bl-resume token)))
         ^:mut ^I32 k (bl-resume token)]
     ;; A BOX THAT COLLAPSES THROUGH HAS ONE MARGIN AND NO SIZE. 8.3.1: its
     ;; own two margins and every descendant's are adjoining, so they are one
@@ -481,8 +527,10 @@
                                                 flts brk kid inner-avail
                                                 (lu-none) (fr-complete)
                                                 mode dir)]
-                    (let [^I32 kstart (br-at results kidfrag
-                                             (br-margin-start))
+                    (let [^I32 kstart (bl-after-break
+                                         (br-at results kidfrag
+                                                (br-margin-start))
+                                         resumed attached after-forced)
                           ^I32 kend (br-at results kidfrag (br-margin-end))
                           ^I32 kthrough (br-at results kidfrag (br-through))
                           ^I32 ksize (fr-at frags kidfrag (ff-block-size))
@@ -554,6 +602,16 @@
                             (cells-drop results rmark)
                             (cells-drop links lmark)
                             (cells-drop kidbuf bmark)
+                            ;; §5.2: THE MARGINS BEFORE THE BREAK ARE
+                            ;; TRUNCATED, whichever kind of break this is.
+                            ;; `oend` carries what escapes below -- the last
+                            ;; child's bottom margin and this box's own --
+                            ;; and a fragment that ended at a break has
+                            ;; neither: the box has not ended. Measuring to
+                            ;; `lastborder` is the same statement about the
+                            ;; height, which is why `lastbottom` follows it.
+                            (st-reset struts oend)
+                            (set lastbottom lastborder)
                             (set stopped k)
                             (set k n))
                       (if (== cleared 1)
@@ -624,11 +682,20 @@
     ;; `auto` height, a zero `min-height` and no bottom edge -- and then it
     ;; ESCAPES rather than extending the height. Otherwise it stays inside
     ;; and 10.6.3's second case measures to it.
-    (if (== (aj-last-parent boxes kids facts box) 1)
-      ;; Bound to a local: `st-append` borrows the arena mutably and
-      ;; `st-value` borrows it again, which Rust refuses in one call.
-      (let [^I32 left (st-value struts inner)]
-        (st-append struts oend left)))
+    ;; AND ONLY A BOX THAT FINISHED LETS ITS LAST CHILD'S MARGIN ESCAPE.
+    ;; css-break-3 §5.2 truncates the margins adjoining a break, and the margin
+    ;; that would escape below a fragment that ENDED AT ONE is one of them: the
+    ;; box has not reached its own bottom edge, so there is nothing for the
+    ;; child's margin to collapse with and nothing for it to escape into.
+    ;; Resetting `oend` at the stop is not enough on its own -- this append
+    ;; comes after the walk and would put it back, which is what a law about a
+    ;; box that is not the root found.
+    (if (== stopped (fr-complete))
+      (if (== (aj-last-parent boxes kids facts box) 1)
+        ;; Bound to a local: `st-append` borrows the arena mutably and
+        ;; `st-value` borrows it again, which Rust refuses in one call.
+        (let [^I32 left (st-value struts inner)]
+          (st-append struts oend left))))
     (let [^I32 span (bl-flush links kidbuf kmark)
           ^I32 bsize (bl-block-size boxes kids facts model box content
                                     lastborder lastbottom bottom-edge

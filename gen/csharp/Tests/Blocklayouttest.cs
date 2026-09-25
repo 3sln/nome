@@ -613,4 +613,123 @@ public static class Blocklayouttest {
         int tight = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 7040, Fragment.FrComplete());
         nome.Port.AssertEq(Fragment.FrAt(frags, tight, Fragment.FfCount()), 1, "and one less than that takes only the first");
     }
+    internal static int TwoWithMargins(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model) {
+        PushBox(boxes, facts, model, 0, 2, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestTheMarginBeforeABreakIsTruncated() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        TwoWithMargins(boxes, facts, model);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        int r = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 4480, Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 1, "one child fits");
+        nome.Port.AssertEq(Bsize(frags, r), 4480, "the margin before the break is truncated out of the height");
+        nome.Port.AssertEq(Blocklayout.BrAt(results, r, Blocklayout.BrMarginEnd()), 0, "and nothing escapes below a fragment that broke");
+    }
+    [Xunit.Fact]
+    public static void TestTheMarginAfterAnUnforcedBreakIsTruncated() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        TwoWithMargins(boxes, facts, model);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        int first = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 4480, Fragment.FrComplete());
+        int token = Fragment.FrResumeAt(frags, first);
+        int second = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 4480, token);
+        nome.Port.AssertEq(Fragment.FrAt(frags, second, Fragment.FfCount()), 1, "the second fragment holds the second child");
+        nome.Port.AssertEq(Bsize(frags, second), 4480, "and the margin after an unforced break is truncated");
+    }
+    [Xunit.Fact]
+    public static void TestTheMarginAfterAForcedBreakIsPreserved() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        TwoWithMargins(boxes, facts, model);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        nome.Port.CellsPush(brk, 0);
+        nome.Port.CellsPush(brk, 0);
+        nome.Port.CellsPush(brk, 1);
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        int first = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, 0, 12800, 12800, Fragment.FrComplete(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Fragment.FrAt(frags, first, Fragment.FfCount()), 1, "the forced break takes only the first child");
+        nome.Port.AssertEq(Fragment.FrResumeAt(frags, first), 1, "and resumes at the second");
+        nome.Port.Cells again = nome.Port.NewCells();
+        nome.Port.Cells buffer = nome.Port.NewCells();
+        int second = Blocklayout.BlLayout(frags, links, results, again, buffer, boxes, kids, facts, model, flts, brk, 0, 12800, 12800, 1, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Fragment.FrAt(frags, second, Fragment.FfCount()), 1, "the second fragment holds the second child");
+        nome.Port.AssertEq(Bsize(frags, second), 5760, "the margin after a forced break is preserved");
+    }
+    [Xunit.Fact]
+    public static void TestAFragmentThatBrokeLetsNoMarginEscape() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 2, Lu.LuNone(), 0, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        int whole = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, Lu.LuNone(), Fragment.FrComplete());
+        nome.Port.AssertEq(Blocklayout.BrAt(results, whole, Blocklayout.BrMarginEnd()), 1280, "a box that finished reports what escapes below it");
+        nome.Port.CellsDrop(frags, 0);
+        nome.Port.CellsDrop(links, 0);
+        nome.Port.CellsDrop(results, 0);
+        int broke = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 3200, Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(frags, broke, Fragment.FfCount()), 1, "one child fits");
+        nome.Port.AssertEq(Blocklayout.BrAt(results, broke, Blocklayout.BrMarginEnd()), 0, "and a box that broke reports nothing");
+    }
+    [Xunit.Fact]
+    public static void TestOnlyTheFirstChildOfAResumedFragmentLosesItsMargin() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 3, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 1280, 640, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        int first = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 4480, Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(frags, first, Fragment.FfCount()), 1, "the first fragment is one");
+        int token = Fragment.FrResumeAt(frags, first);
+        int rest = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 12800, token);
+        nome.Port.AssertEq(Fragment.FrAt(frags, rest, Fragment.FfCount()), 2, "and the second holds the other two");
+        nome.Port.AssertEq(Bsize(frags, rest), 8960, "only the first child of a resumed fragment keeps nothing");
+    }
 }

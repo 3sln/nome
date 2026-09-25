@@ -259,6 +259,32 @@ func BlForced(brk *port.Cells, box int32) int32 {
 	return 0
 }
 
+func BlAfterBreak(margin int32, resumed int32, attached int32, forced int32) int32 {
+	// A child's start margin, as §5.2 leaves it: truncated where it
+	// adjoins an UNFORCED break, preserved where the break was forced,
+	// and untouched anywhere else. Only the FIRST child of a resumed
+	// fragment adjoins the break -- the others have a sibling above
+	// them.
+	if resumed == 0 {
+		return margin
+	}
+	if attached > 0 {
+		return margin
+	}
+	if forced == 1 {
+		return margin
+	}
+	return 0
+}
+
+func BlResumed(token int32) int32 {
+	// Whether this fragment continues a box rather than starting it.
+	if token < 0 {
+		return 0
+	}
+	return 1
+}
+
 func blStops(brk *port.Cells, kid int32, room int32, attached int32) int32 {
 	// Whether the walk ends before this child because something forced
 	// it to. A forced break is honoured only where there is a
@@ -333,6 +359,8 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var lastborder int32 = -1
 	var lastbottom int32 = -1
 	var stopped int32 = fragment.FrComplete()
+	var resumed int32 = BlResumed(token)
+	var afterForced int32 = BlForced(brk, boxtree.BxKid(boxes, kids, box, BlResume(token)))
 	var k int32 = BlResume(token)
 	strut.StAppend(struts, ostart, ownStart)
 	strut.StAppend(struts, oend, ownEnd)
@@ -349,7 +377,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				var lmark int32 = port.CellsLen(links)
 				var bmark int32 = port.CellsLen(kidbuf)
 				var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, kid, innerAvail, lu.LuNone(), fragment.FrComplete(), mode, dir)
-				var kstart int32 = BrAt(results, kidfrag, BrMarginStart())
+				var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, afterForced)
 				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
 				var ksize int32 = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
@@ -374,6 +402,8 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 					port.CellsDrop(results, rmark)
 					port.CellsDrop(links, lmark)
 					port.CellsDrop(kidbuf, bmark)
+					strut.StReset(struts, oend)
+					lastbottom = lastborder
 					stopped = k
 					k = n
 				} else if cleared == 1 {
@@ -419,9 +449,11 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		}
 		k += 1
 	}
-	if adjoin.AjLastParent(boxes, kids, facts, box) == 1 {
-		var left int32 = strut.StValue(struts, inner)
-		strut.StAppend(struts, oend, left)
+	if stopped == fragment.FrComplete() {
+		if adjoin.AjLastParent(boxes, kids, facts, box) == 1 {
+			var left int32 = strut.StValue(struts, inner)
+			strut.StAppend(struts, oend, left)
+		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark)
 	var bsize int32 = blBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping)

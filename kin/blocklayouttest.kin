@@ -699,3 +699,163 @@
                            12800 7040 (fr-complete))]
       (assert-eq (fr-at frags tight (ff-count)) 1
                  "and one less than that takes only the first"))))
+
+;; ---------------------------------------- margins at a break (css-break-3 5.2)
+;;
+;; `When an unforced break occurs before or after a block-level box, any margins
+;; adjoining the break are truncated to zero. When a forced break occurs there,
+;; adjoining margins before the break are truncated, but margins after the break
+;; are preserved.`
+;;
+;; THREE FIXTURES AND THE THIRD IS THE POINT: the same document breaks in the
+;; same place, once because it ran out of room and once because it was told to,
+;; and the second fragment is 20px taller in the second case.
+
+;; Two children of 50px, each with a 20px top and bottom margin.
+(defn ^I32 two-with-margins [^:mut ^Cells boxes ^:mut ^Cells facts
+                             ^:mut ^Cells model]
+  (push-box boxes facts model 0 2 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+  (push-box boxes facts model 0 0 3200 1280 1280 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 1280 1280 0 0 0 0 0 1 0 0)
+  (return 0))
+
+(deftest test-the-margin-before-a-break-is-truncated
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (two-with-margins boxes facts model)
+    (push-kid kids 1) (push-kid kids 2)
+    ;; THE PARENT IS THE ROOT, so its child's top margin does not escape --
+    ;; there is nothing above the root for it to escape to. So the child sits
+    ;; at 20 and ends at 70, and the fragment is 70 tall. WITHOUT §5.2 it would
+    ;; be 90: the first child's bottom margin would still be hanging off the
+    ;; end of a fragment that ended at a break.
+    (let [^I32 r (lay-room frags links results boxes kids facts model flts
+                           12800 4480 (fr-complete))]
+      (assert-eq (fr-at frags r (ff-count)) 1 "one child fits")
+      (assert-eq (bsize frags r) 4480
+                 "the margin before the break is truncated out of the height")
+      (assert-eq (br-at results r (br-margin-end)) 0
+                 "and nothing escapes below a fragment that broke"))))
+
+(deftest test-the-margin-after-an-unforced-break-is-truncated
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (two-with-margins boxes facts model)
+    (push-kid kids 1) (push-kid kids 2)
+    (let [^I32 first (lay-room frags links results boxes kids facts model flts
+                               12800 4480 (fr-complete))]
+      (let [^I32 token (fr-resume-at frags first)]
+       (let [^I32 second (lay-room frags links results boxes kids facts model
+                                   flts 12800 4480 token)]
+        (assert-eq (fr-at frags second (ff-count)) 1
+                   "the second fragment holds the second child")
+        ;; ITS TOP MARGIN IS GONE and its bottom one is not: the box ENDED
+        ;; here, so the last child's bottom margin is at the box's own bottom
+        ;; edge and stays inside the root. 50 of child and 20 below it.
+        (assert-eq (bsize frags second) 4480
+                   "and the margin after an unforced break is truncated"))))))
+
+(deftest test-the-margin-after-a-forced-break-is-preserved
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells)]
+    (two-with-margins boxes facts model)
+    (push-kid kids 1) (push-kid kids 2)
+    ;; `break-before` on the SECOND child -- box 2 -- and a room that would
+    ;; have taken both.
+    (cells-push brk 0) (cells-push brk 0) (cells-push brk 1)
+    (let [^Cells struts (new-cells) ^Cells kidbuf (new-cells)]
+      (let [^I32 first (bl-layout frags links results struts kidbuf boxes kids
+                                  facts model flts brk 0 12800 12800
+                                  (fr-complete) (wm-horizontal-tb) (wm-ltr))]
+        (assert-eq (fr-at frags first (ff-count)) 1
+                   "the forced break takes only the first child")
+        (assert-eq (fr-resume-at frags first) 1 "and resumes at the second")))
+    (let [^Cells again (new-cells) ^Cells buffer (new-cells)]
+      (let [^I32 second (bl-layout frags links results again buffer boxes
+                                   kids facts model flts brk 0 12800 12800 1
+                                   (wm-horizontal-tb) (wm-ltr))]
+        (assert-eq (fr-at frags second (ff-count)) 1
+                   "the second fragment holds the second child")
+        ;; AND ITS TOP MARGIN SURVIVES, which is §5.2's second sentence and
+        ;; the one thing that tells the two kinds of break apart: 20 above, 50
+        ;; of child and 20 below is 90, where the unforced break gave 70.
+        (assert-eq (bsize frags second) 5760
+                   "the margin after a forced break is preserved")))))
+
+;; AND TWO MORE, EACH BECAUSE A MUTATION SURVIVED. The fixtures above are the
+;; specification's cases; these are the cases that tell the implementation apart
+;; from a simpler wrong one.
+
+;; A BOX THAT IS NOT THE ROOT REPORTS WHAT ESCAPES BELOW IT, and a fragment that
+;; ended at a break reports nothing: §5.2's first sentence is about the margin
+;; leaving the fragment, not only about the height inside it. With the root flag
+;; set, the fixture above could not see the difference -- nothing escapes the
+;; root.
+(deftest test-a-fragment-that-broke-lets-no-margin-escape
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    ;; The same two children, under a parent that is NOT the root -- and one
+    ;; with a bottom margin of its own, so that `oend` holds something a
+    ;; fragment which broke must not report.
+    (push-box boxes facts model 0 2 (lu-none) 0 1280 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 0 0 3200 1280 1280 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 0 0 3200 1280 1280 0 0 0 0 0 1 0 0)
+    (push-kid kids 1) (push-kid kids 2)
+    ;; UNBOUNDED FIRST, so the number the break changes is on the record: the
+    ;; last child's bottom margin escapes, and the parent reports 20 below it.
+    (let [^I32 whole (lay-room frags links results boxes kids facts model flts
+                               12800 (lu-none) (fr-complete))]
+      (assert-eq (br-at results whole (br-margin-end)) 1280
+                 "a box that finished reports what escapes below it"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (let [^I32 broke (lay-room frags links results boxes kids facts model flts
+                               12800 3200 (fr-complete))]
+      (assert-eq (fr-at frags broke (ff-count)) 1 "one child fits")
+      (assert-eq (br-at results broke (br-margin-end)) 0
+                 "and a box that broke reports nothing"))))
+
+;; AND ONLY THE FIRST CHILD OF A RESUMED FRAGMENT ADJOINS THE BREAK. The second
+;; child of one has a sibling above it, so its margin is an ordinary collapsed
+;; margin and §5.2 says nothing about it -- which a fragment holding one child
+;; cannot show.
+(deftest test-only-the-first-child-of-a-resumed-fragment-loses-its-margin
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    ;; THE MARGINS DIFFER ON PURPOSE. The second child's BOTTOM margin is 10px
+    ;; and the third's TOP margin 20px, so the collapsed margin between them is
+    ;; 20 -- and truncating the third's would leave 10. With both at 20 the
+    ;; collapse is 20 either way and the law could not see the difference,
+    ;; which is how a mutation survived.
+    (push-box boxes facts model 0 3 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+    (push-box boxes facts model 0 0 3200 1280 1280 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 0 0 3200 1280 640 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 0 0 3200 1280 1280 0 0 0 0 0 1 0 0)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (let [^I32 first (lay-room frags links results boxes kids facts model flts
+                               12800 4480 (fr-complete))]
+      (assert-eq (fr-at frags first (ff-count)) 1 "the first fragment is one")
+      (let [^I32 token (fr-resume-at frags first)]
+       (let [^I32 rest (lay-room frags links results boxes kids facts model
+                                 flts 12800 12800 token)]
+        (assert-eq (fr-at frags rest (ff-count)) 2
+                   "and the second holds the other two")
+        ;; The second child starts at nought -- its margin adjoined the break --
+        ;; and the THIRD starts 20 below it, because its margin did not: 10 of
+        ;; the second's bottom margin and 20 of the third's top collapse to 20.
+        ;; 50, 20, 50 and 20 below is 140; truncating the third's margin too
+        ;; would leave 10 between them and give 130.
+        (assert-eq (bsize frags rest) 8960
+                   "only the first child of a resumed fragment keeps nothing"))))))

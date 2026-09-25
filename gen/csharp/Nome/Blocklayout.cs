@@ -220,6 +220,30 @@ public static class Blocklayout {
         }
         return 0;
     }
+    public static int BlAfterBreak(int margin, int resumed, int attached, int forced) {
+        // A child's start margin, as §5.2 leaves it: truncated where it
+        // adjoins an UNFORCED break, preserved where the break was forced,
+        // and untouched anywhere else. Only the FIRST child of a resumed
+        // fragment adjoins the break -- the others have a sibling above
+        // them.
+        if (resumed == 0) {
+            return margin;
+        }
+        if (attached > 0) {
+            return margin;
+        }
+        if (forced == 1) {
+            return margin;
+        }
+        return 0;
+    }
+    public static int BlResumed(int token) {
+        // Whether this fragment continues a box rather than starting it.
+        if (token < 0) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int BlStops(nome.Port.Cells brk, int kid, int room, int attached) {
         // Whether the walk ends before this child because something forced
         // it to. A forced break is honoured only where there is a
@@ -292,6 +316,8 @@ public static class Blocklayout {
         int lastborder = -1;
         int lastbottom = -1;
         int stopped = Fragment.FrComplete();
+        int resumed = BlResumed(token);
+        int afterForced = BlForced(brk, Boxtree.BxKid(boxes, kids, box, BlResume(token)));
         int k = BlResume(token);
         Strut.StAppend(struts, ostart, ownStart);
         Strut.StAppend(struts, oend, ownEnd);
@@ -308,7 +334,7 @@ public static class Blocklayout {
                     int lmark = nome.Port.CellsLen(links);
                     int bmark = nome.Port.CellsLen(kidbuf);
                     int kidfrag = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, kid, innerAvail, Lu.LuNone(), Fragment.FrComplete(), mode, dir);
-                    int kstart = BrAt(results, kidfrag, BrMarginStart());
+                    int kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, afterForced);
                     int kend = BrAt(results, kidfrag, BrMarginEnd());
                     int kthrough = BrAt(results, kidfrag, BrThrough());
                     int ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
@@ -333,6 +359,8 @@ public static class Blocklayout {
                         nome.Port.CellsDrop(results, rmark);
                         nome.Port.CellsDrop(links, lmark);
                         nome.Port.CellsDrop(kidbuf, bmark);
+                        Strut.StReset(struts, oend);
+                        lastbottom = lastborder;
                         stopped = k;
                         k = n;
                     } else if (cleared == 1) {
@@ -378,9 +406,11 @@ public static class Blocklayout {
             }
             k += 1;
         }
-        if (Adjoin.AjLastParent(boxes, kids, facts, box) == 1) {
-            int left = Strut.StValue(struts, inner);
-            Strut.StAppend(struts, oend, left);
+        if (stopped == Fragment.FrComplete()) {
+            if (Adjoin.AjLastParent(boxes, kids, facts, box) == 1) {
+                int left = Strut.StValue(struts, inner);
+                Strut.StAppend(struts, oend, left);
+            }
         }
         int span = BlFlush(links, kidbuf, kmark);
         int bsize = BlBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping);

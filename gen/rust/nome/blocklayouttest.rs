@@ -617,3 +617,122 @@ fn test_a_margin_counts_towards_the_room() {
     let tight: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 7040, fr_complete());
     crate::port::assert_eq(fr_at(frags, tight, ff_count()), 1, "and one less than that takes only the first");
 }
+pub(crate) fn two_with_margins(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    push_box(boxes, facts, model, 0, 2, lu_none(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+    return 0;
+}
+#[test]
+fn test_the_margin_before_a_break_is_truncated() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    two_with_margins(boxes, facts, model);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    let r: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 4480, fr_complete());
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 1, "one child fits");
+    crate::port::assert_eq(bsize(frags, r), 4480, "the margin before the break is truncated out of the height");
+    crate::port::assert_eq(br_at(results, r, br_margin_end()), 0, "and nothing escapes below a fragment that broke");
+}
+#[test]
+fn test_the_margin_after_an_unforced_break_is_truncated() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    two_with_margins(boxes, facts, model);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    let first: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 4480, fr_complete());
+    let token: i32 = fr_resume_at(frags, first);
+    let second: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 4480, token);
+    crate::port::assert_eq(fr_at(frags, second, ff_count()), 1, "the second fragment holds the second child");
+    crate::port::assert_eq(bsize(frags, second), 4480, "and the margin after an unforced break is truncated");
+}
+#[test]
+fn test_the_margin_after_a_forced_break_is_preserved() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    two_with_margins(boxes, facts, model);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    crate::port::cells_push(brk, 0);
+    crate::port::cells_push(brk, 0);
+    crate::port::cells_push(brk, 1);
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let first: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, brk, 0, 12800, 12800, fr_complete(), wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(fr_at(frags, first, ff_count()), 1, "the forced break takes only the first child");
+    crate::port::assert_eq(fr_resume_at(frags, first), 1, "and resumes at the second");
+    let again: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buffer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let second: i32 = bl_layout(frags, links, results, again, buffer, boxes, kids, facts, model, flts, brk, 0, 12800, 12800, 1, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(fr_at(frags, second, ff_count()), 1, "the second fragment holds the second child");
+    crate::port::assert_eq(bsize(frags, second), 5760, "the margin after a forced break is preserved");
+}
+#[test]
+fn test_a_fragment_that_broke_lets_no_margin_escape() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_box(boxes, facts, model, 0, 2, lu_none(), 0, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    let whole: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, lu_none(), fr_complete());
+    crate::port::assert_eq(br_at(results, whole, br_margin_end()), 1280, "a box that finished reports what escapes below it");
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_drop(links, 0);
+    crate::port::cells_drop(results, 0);
+    let broke: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 3200, fr_complete());
+    crate::port::assert_eq(fr_at(frags, broke, ff_count()), 1, "one child fits");
+    crate::port::assert_eq(br_at(results, broke, br_margin_end()), 0, "and a box that broke reports nothing");
+}
+#[test]
+fn test_only_the_first_child_of_a_resumed_fragment_loses_its_margin() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_box(boxes, facts, model, 0, 3, lu_none(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 1280, 640, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 1280, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    push_kid(kids, 3);
+    let first: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 4480, fr_complete());
+    crate::port::assert_eq(fr_at(frags, first, ff_count()), 1, "the first fragment is one");
+    let token: i32 = fr_resume_at(frags, first);
+    let rest: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 12800, token);
+    crate::port::assert_eq(fr_at(frags, rest, ff_count()), 2, "and the second holds the other two");
+    crate::port::assert_eq(bsize(frags, rest), 8960, "only the first child of a resumed fragment keeps nothing");
+}
