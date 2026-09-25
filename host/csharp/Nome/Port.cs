@@ -146,6 +146,52 @@ public static class Port {
             + " a bound on nome, not a statement about the document.");
     }
 
+    // A SETTING IS A CHOICE AND NOT A BOUND, which is why it is a second
+    // pair of forms and not a seventh limit. `nome.settings` says which
+    // settings exist and what values each one may have; this says what each
+    // is called and what it is when nobody said.
+    //
+    // @kin:link:form:setting-of: {:template "nome.Port.SettingOf({0})" :arity 1}
+    public static int SettingOf(int kind) {
+        string name = SettingName(kind);
+        string v = System.Environment.GetEnvironmentVariable("NOME_SETTING_" + name);
+        if (v != null && int.TryParse(v, out int n)) return n;
+        return SettingDefault(kind);
+    }
+
+    // AND THE ONE WAY A SETTING CAN FAIL IS A VALUE THAT IS NOT ONE OF ITS
+    // VALUES. Like a breach, this never returns.
+    //
+    // @kin:link:form:setting-refused: {:template "nome.Port.SettingRefused({0}, {1})" :arity 2}
+    public static int SettingRefused(int kind, int actual) {
+        string name = SettingName(kind);
+        throw new System.Exception(
+            actual + " is not a value of the " + name.ToLower().Replace('_', ' ')
+            + " setting. Set NOME_SETTING_" + name + " to one of its own values -- a"
+            + " setting nome does not recognise is an error rather than a default,"
+            + " because the alternative is a document that looks finished.");
+    }
+
+    private static string SettingName(int kind) {
+        switch (kind) {
+            case 0: return "EXTENSIONS";
+            case 1: return "PROFILE_PART";
+            case 2: return "PROFILE_LEVEL";
+            case 3: return "PROFILE_UA";
+            case 4: return "IMPOSE_MODE";
+            case 5: return "IMPOSE_UP";
+            case 6: return "DUPLEX";
+            default: return "UNKNOWN";
+        }
+    }
+
+    private static int SettingDefault(int kind) {
+        switch (kind) {
+            case 5: return 1;
+            default: return 0;
+        }
+    }
+
     private static string LimitName(int kind) {
         switch (kind) {
             case 0: return "ROUNDS";

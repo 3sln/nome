@@ -1,0 +1,154 @@
+;; P7.7: the setting KINDS, in one place -- SPEC §5.5's shape, for values that
+;; are not bounds.
+;;
+;; THREE PHASE 6 ITEMS ARRIVED AT THE SAME MISSING THING. P6.6's imposition,
+;; duplex and N-up are job settings (SPEC §2.2), P6.7's conformance profile is
+;; `selected on the medium` (SPEC §2.3), and P6.8's `extensions` flag is `set on
+;; the config` (SPEC §12.2). None of the three is a stylesheet's business -- the
+;; same document imposed two-up, archived as PDF/A-2a, or built with extensions
+;; on is THE SAME DOCUMENT -- so none of them can arrive through the cascade,
+;; and the three modules that answer them took their answer as an argument with
+;; nothing to supply it.
+;;
+;; SO THIS IS `nome.limits` FOR CHOICES, and the shape is copied deliberately:
+;; kin says WHICH setting exists and the host says what it is called and what it
+;; defaults to, because a number written twice is a number that drifts. The gate
+;; checks the agreement from the outside, exactly as `bb limits` does -- it sets
+;; the environment variable and requires the answer to change.
+;;
+;; WHAT IS NOT THE SAME IS THE FAILURE MODE. A limit is a number with a breach:
+;; exceed it and nome stops with a named error. A setting is a choice with no
+;; failure mode at all -- `duplex: flip-long-edge` cannot be exceeded. The one
+;; place a setting CAN fail is a value that is not one of its values, and that
+;; is a named error the same way a breach is, for the same reason: a host that
+;; passed 7 for a three-valued setting has a bug, and silently treating it as
+;; the default would hide it behind a document that looks finished.
+;;
+;; AND THE VALUES ARE THE OWNING MODULE'S CONSTANTS, WHICH IS THE WHOLE POINT
+;; OF THE RANGES BEING HERE. `sk-duplex`'s range is `xn-duplex-simplex` to
+;; `xn-duplex-long`, not `0 to 2`; the profile part's is `cn-no-part` to
+;; `cn-pdfa-3`; the imposition mode's is `im-cut` to `im-fold`. So there is no
+;; second encoding of any of them, which is D676's lesson applied before it
+;; could go wrong: two modules that answer the same question must share the
+;; number rather than agree about it.
+;;
+;; THE ENVIRONMENT IS THE LOW-LEVEL POKE AND NOT THE SURFACE. `NOME_SETTING_
+;; PROFILE_PART=2` is how a gate reaches in, the way `NOME_LIMIT_DEPTH` is; an
+;; embedder says `PDF/A-2a` through its own API and a stylesheet says
+;; `flip-long-edge` in `@-nome-pdf`, both of which resolve through
+;; `nome.extension`'s table. What crosses the port is the number they resolve
+;; to, because a port that carried strings would be four parsers of one
+;; grammar.
+(ns nome.settings
+  (:require [nome.lang :refer [I32]]
+            [nome.port :refer [setting-of setting-refused]]
+            [nome.conform :refer [cn-no-part cn-pdfa-3 cn-level-b cn-level-a
+                                  cn-claim]]
+            [nome.impose :refer [im-cut im-fold]]
+            [nome.extension :refer [xn-off xn-on xn-duplex-simplex
+                                    xn-duplex-long]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == !=]]))
+
+;; Whether `-nome-` names resolve at all (SPEC §12.2).
+(defn ^:pub ^I32 sk-extensions [] (return 0))
+;; Which PDF/A part the output claims, and at which level, and whether it also
+;; claims PDF/UA-1. Three settings and not one, because the three are
+;; independent and a packed one would need a parser on the far side of the port.
+(defn ^:pub ^I32 sk-profile-part [] (return 1))
+(defn ^:pub ^I32 sk-profile-level [] (return 2))
+(defn ^:pub ^I32 sk-profile-ua [] (return 3))
+;; How the pages are imposed onto sheets: cut apart, or folded.
+(defn ^:pub ^I32 sk-mode [] (return 4))
+;; How many page boxes go on one side of a sheet.
+(defn ^:pub ^I32 sk-up [] (return 5))
+;; Which edge a duplex printer turns the sheet about.
+(defn ^:pub ^I32 sk-duplex [] (return 6))
+
+(defn ^:pub ^I32 sk-kinds [] (return 7))
+
+(defn ^:pub ^I32 sk-most-up []
+  (comment "The most page boxes nome will put on one side of a sheet, which")
+  (comment "is nome's number and not a standard's: an eight by eight grid.")
+  (comment "Beyond that a page box is a thumbnail, and a caller that wants")
+  (comment "thumbnails wants an image and not an imposition.")
+  (return 64))
+
+(defn ^:pub ^I32 sk-least [^I32 kind]
+  (comment "The smallest value this setting may have -- READ OUT OF THE")
+  (comment "MODULE THAT OWNS IT, so the range and the constants cannot")
+  (comment "disagree.")
+  (if (== kind (sk-extensions)) (return (xn-off)))
+  (if (== kind (sk-profile-part)) (return (cn-no-part)))
+  (if (== kind (sk-profile-level)) (return (cn-level-b)))
+  (if (== kind (sk-profile-ua)) (return 0))
+  (if (== kind (sk-mode)) (return (im-cut)))
+  (if (== kind (sk-up)) (return 1))
+  (if (== kind (sk-duplex)) (return (xn-duplex-simplex)))
+  (return 0))
+
+(defn ^:pub ^I32 sk-most [^I32 kind]
+  (if (== kind (sk-extensions)) (return (xn-on)))
+  (if (== kind (sk-profile-part)) (return (cn-pdfa-3)))
+  (if (== kind (sk-profile-level)) (return (cn-level-a)))
+  (if (== kind (sk-profile-ua)) (return 1))
+  (if (== kind (sk-mode)) (return (im-fold)))
+  (if (== kind (sk-up)) (return (sk-most-up)))
+  (if (== kind (sk-duplex)) (return (xn-duplex-long)))
+  (return -1))
+
+(defn ^:pub ^I32 sk-holds [^I32 kind ^I32 value]
+  (comment "Whether that is one of this setting's values. A kind nobody")
+  (comment "defined holds nothing, which is why `sk-most` answers -1 for one")
+  (comment "-- an empty range is not the same as a range of one.")
+  (if (< value (sk-least kind))
+    (return 0))
+  (if (> value (sk-most kind))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 sk-of [^I32 kind]
+  (comment "What this setting is set to. The host reads the environment or its")
+  (comment "own default; this is where the answer is CHECKED, because a")
+  (comment "setting outside its own range is a host bug and the alternative to")
+  (comment "saying so is a document that looks finished.")
+  (let [^I32 raw (setting-of kind)]
+    (if (== (sk-holds kind raw) 0)
+      (setting-refused kind raw))
+    (return raw)))
+
+(defn ^:pub ^I32 sk-claim []
+  (comment "The conformance claim the configuration makes, as")
+  (comment "`nome.conform`'s own encoding -- which is the whole of what P6.7's")
+  (comment "`selected on the medium` needed: three numbers off the port and")
+  (comment "the claim they mean.")
+  (return (cn-claim (sk-of (sk-profile-part))
+                    (sk-of (sk-profile-level))
+                    (sk-of (sk-profile-ua)))))
+
+(defn ^:pub ^I32 sk-extensions-on []
+  (comment "SPEC §12.2's flag, as `nome.extension` wants it.")
+  (return (sk-of (sk-extensions))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every kind's range and what it holds,")
+  (comment "and the configured claim -- which reads the port, as")
+  (comment "`nome.fixpoint`'s probe reads a limit.")
+  (let [^:mut ^I32 acc 9973]
+    (let [^:mut ^I32 k -1]
+      (while (<= k (sk-kinds))
+        (do (set acc (+ (* acc 31) (+ (sk-least k) 2)))
+            (set acc (+ (* acc 31) (+ (sk-most k) 2)))
+            (let [^:mut ^I32 v -2]
+              (while (< v 66)
+                (do (set acc (+ (* acc 31) (sk-holds k v)))
+                    (set v (+ v 1)))))
+            (set k (+ k 1)))))
+    (set acc (+ (* acc 31) (sk-claim)))
+    (set acc (+ (* acc 31) (sk-extensions-on)))
+    (set acc (+ (* acc 31) (sk-of (sk-mode))))
+    (set acc (+ (* acc 31) (sk-of (sk-up))))
+    (set acc (+ (* acc 31) (sk-of (sk-duplex))))
+    (return acc)))

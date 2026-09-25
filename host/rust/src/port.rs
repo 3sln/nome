@@ -245,6 +245,50 @@ pub fn limit_breach(kind: i32, actual: i32) -> i32 {
     )
 }
 
+// A SETTING IS A CHOICE AND NOT A BOUND, which is why it is a second pair of
+// forms and not a seventh limit. `nome.settings` says which settings exist and
+// what values each one may have; this says what each is called and what it is
+// when nobody said.
+
+// @kin:link:form:setting-of: {:template "crate::port::setting_of({0})" :arity 1}
+pub fn setting_of(kind: i32) -> i32 {
+    let (name, default) = setting_spec(kind);
+    match std::env::var(format!("NOME_SETTING_{}", name)) {
+        Ok(v) => v.parse().unwrap_or(default),
+        Err(_) => default,
+    }
+}
+
+// AND THE ONE WAY A SETTING CAN FAIL IS A VALUE THAT IS NOT ONE OF ITS VALUES.
+// Like a breach, this never returns.
+//
+// @kin:link:form:setting-refused: {:template "crate::port::setting_refused({0}, {1})" :arity 2}
+pub fn setting_refused(kind: i32, actual: i32) -> i32 {
+    let (name, _) = setting_spec(kind);
+    panic!(
+        "{} is not a value of the {} setting. Set NOME_SETTING_{} to one of \
+         its own values -- a setting nome does not recognise is an error \
+         rather than a default, because the alternative is a document that \
+         looks finished.",
+        actual,
+        name.to_lowercase().replace('_', " "),
+        name
+    )
+}
+
+fn setting_spec(kind: i32) -> (&'static str, i32) {
+    match kind {
+        0 => ("EXTENSIONS", 0),
+        1 => ("PROFILE_PART", 0),
+        2 => ("PROFILE_LEVEL", 0),
+        3 => ("PROFILE_UA", 0),
+        4 => ("IMPOSE_MODE", 0),
+        5 => ("IMPOSE_UP", 1),
+        6 => ("DUPLEX", 0),
+        _ => ("UNKNOWN", 0),
+    }
+}
+
 fn limit_spec(kind: i32) -> (&'static str, i32) {
     match kind {
         0 => ("ROUNDS", 8),

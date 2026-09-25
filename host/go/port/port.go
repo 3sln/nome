@@ -152,6 +152,60 @@ func LimitBreach(kind int32, actual int32) int32 {
 		strings.ToLower(strings.ReplaceAll(name, "_", " ")), LimitOf(kind), actual, name))
 }
 
+// A SETTING IS A CHOICE AND NOT A BOUND, which is why it is a second pair of
+// forms and not a seventh limit. `nome.settings` says which settings exist and
+// what values each one may have; this says what each is called and what it is
+// when nobody said. The environment is the low-level poke, the way
+// NOME_LIMIT_DEPTH is: an embedder says `PDF/A-2a` through its own API.
+//
+// @kin:link:form:setting-of: {:template "port.SettingOf({0})" :import "nome/port" :arity 1}
+func SettingOf(kind int32) int32 {
+	name, def := settingSpec(kind)
+	if v, ok := os.LookupEnv("NOME_SETTING_" + name); ok {
+		n, err := strconv.Atoi(v)
+		if err == nil {
+			return int32(n)
+		}
+	}
+	return def
+}
+
+// AND THE ONE WAY A SETTING CAN FAIL IS A VALUE THAT IS NOT ONE OF ITS VALUES.
+// Like a breach, this never returns: a host that passed 7 for a three-valued
+// setting has a bug, and treating it as the default would hide the bug behind
+// a document that looks finished.
+//
+// @kin:link:form:setting-refused: {:template "port.SettingRefused({0}, {1})" :import "nome/port" :arity 2}
+func SettingRefused(kind int32, actual int32) int32 {
+	name, _ := settingSpec(kind)
+	panic(fmt.Sprintf(
+		"%d is not a value of the %s setting. Set NOME_SETTING_%s to one of "+
+			"its own values -- a setting nome does not recognise is an error "+
+			"rather than a default, because the alternative is a document "+
+			"that looks finished.",
+		actual, strings.ToLower(strings.ReplaceAll(name, "_", " ")), name))
+}
+
+func settingSpec(kind int32) (string, int32) {
+	switch kind {
+	case 0:
+		return "EXTENSIONS", 0
+	case 1:
+		return "PROFILE_PART", 0
+	case 2:
+		return "PROFILE_LEVEL", 0
+	case 3:
+		return "PROFILE_UA", 0
+	case 4:
+		return "IMPOSE_MODE", 0
+	case 5:
+		return "IMPOSE_UP", 1
+	case 6:
+		return "DUPLEX", 0
+	}
+	return "UNKNOWN", 0
+}
+
 func limitSpec(kind int32) (string, int32) {
 	switch kind {
 	case 0:
