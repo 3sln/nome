@@ -40,7 +40,7 @@ public static class Blocklayouttest {
     internal static int Lay(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int avail) {
         nome.Port.Cells struts = nome.Port.NewCells();
         nome.Port.Cells kidbuf = nome.Port.NewCells();
-        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, Wm.WmHorizontalTb(), Wm.WmLtr());
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, Lu.LuNone(), Fragment.FrComplete(), Wm.WmHorizontalTb(), Wm.WmLtr());
     }
     internal static int Bsize(nome.Port.Cells frags, int f) {
         return Fragment.FrAt(frags, f, Fragment.FfBlockSize());
@@ -491,5 +491,126 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(ClearSibling(900, 0), 900, "and a float past it absorbs the collapsed run entirely");
         nome.Port.AssertEq(ClearSibling(550, 0), 550, "the run and the box's margin collapse, they do not add");
         nome.Port.AssertEq(ClearSibling(900, 1), 1400, "and the parent measures to the cleared child's bottom");
+    }
+    internal static int LayRoom(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int avail, int room, int token) {
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, room, token, Wm.WmHorizontalTb(), Wm.WmLtr());
+    }
+    internal static int ThreeChildren(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model) {
+        PushBox(boxes, facts, model, 0, 3, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestNoRoomMeansNoLimit() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        ThreeChildren(boxes, facts, model);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        int r = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, Lu.LuNone(), Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 3, "all three children are placed");
+        nome.Port.AssertEq(Bsize(frags, r), 9600, "and the parent is all three tall");
+        nome.Port.AssertEq(Fragment.FrIsComplete(frags, r), 1, "and the box is finished");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), Fragment.FrComplete(), "so its token says so");
+    }
+    [Xunit.Fact]
+    public static void TestARoomThatStopsBetweenChildren() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        ThreeChildren(boxes, facts, model);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        int r = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 6400, Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 2, "two children fit");
+        nome.Port.AssertEq(Bsize(frags, r), 6400, "and the fragment is two of them tall");
+        nome.Port.AssertEq(Fragment.FrIsComplete(frags, r), 0, "the box is not finished");
+        nome.Port.AssertEq(Fragment.FrResumeAt(frags, r), 2, "and resumes at the third child");
+        nome.Port.AssertEq(Fragment.FrCount(frags), 3, "the discarded child's fragment is gone");
+    }
+    [Xunit.Fact]
+    public static void TestTheTokenProducesTheNextFragment() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        ThreeChildren(boxes, facts, model);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        int first = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 6400, Fragment.FrComplete());
+        int token = Fragment.FrResumeAt(frags, first);
+        int second = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 6400, token);
+        nome.Port.AssertEq(Fragment.FrAt(frags, second, Fragment.FfCount()), 1, "the second fragment holds the third child");
+        nome.Port.AssertEq(Bsize(frags, second), 3200, "and is one child tall");
+        nome.Port.AssertEq(Fragment.FrIsComplete(frags, second), 1, "and finishes the box");
+        nome.Port.AssertEq(Fragment.FrAt(frags, first, Fragment.FfCount()) + Fragment.FrAt(frags, second, Fragment.FfCount()), 3, "three children over two fragments");
+        nome.Port.AssertEq(Fragment.FrChild(frags, links, first, 0), 0, "the first fragment's first child is the first box's");
+        nome.Port.AssertThat(Fragment.FrChild(frags, links, second, 0) != Fragment.FrChild(frags, links, first, 0), "and the second fragment holds a different one");
+    }
+    [Xunit.Fact]
+    public static void TestTheFirstChildIsAlwaysTaken() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        ThreeChildren(boxes, facts, model);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        int r = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 640, Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 1, "the first child is placed however small the room");
+        nome.Port.AssertEq(Bsize(frags, r), 3200, "and overflows it");
+        nome.Port.AssertEq(Fragment.FrResumeAt(frags, r), 1, "the next fragment starts at the second");
+    }
+    [Xunit.Fact]
+    public static void TestAMarginCountsTowardsTheRoom() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 3, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 1280, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        int r = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 7680, Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 2, "two children and the margin between them fit exactly");
+        nome.Port.CellsDrop(frags, 0);
+        nome.Port.CellsDrop(links, 0);
+        nome.Port.CellsDrop(results, 0);
+        int tight = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 7040, Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(frags, tight, Fragment.FfCount()), 1, "and one less than that takes only the first");
     }
 }

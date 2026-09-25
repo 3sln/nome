@@ -10,6 +10,7 @@ import (
 	"nome/fragment"
 	"nome/fragmentainer"
 	"nome/impose"
+	"nome/lu"
 	"nome/port"
 )
 
@@ -218,7 +219,12 @@ func RdRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *po
 		port.CellsDrop(state, 0)
 		return 0
 	}
-	var rootfrag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, rootbox, avail, mode, dir)
+	// NO ROOM AND NO TOKEN, which is what this slice paginates with:
+	// the whole document is laid out at once and `fg-fill` distributes
+	// the finished blocks. A round that handed layout a page's room
+	// instead is P3.14's leaf, and the loop it needs is the one thing
+	// between this and a document that breaks.
+	var rootfrag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, rootbox, avail, lu.LuNone(), fragment.FrComplete(), mode, dir)
 	RdBlocks(frags, links, rootfrag, brk, blocks, rows)
 	fragmentainer.FgFill(blocks, firstRoom, nextRoom, fill)
 	RdPages(frags, links, fill, rows, rootfrag, pages)

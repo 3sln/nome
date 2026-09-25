@@ -121,6 +121,23 @@ pub fn st_value(struts: &mut crate::port::Cells, row: i32) -> i32 {
     // distinction anywhere -- 8.3.1's three cases are this addition.
     return lu_add(st_at(struts, row, sr_positive()), st_at(struts, row, sr_negative()));
 }
+pub fn st_with(struts: &mut crate::port::Cells, row: i32, margin: i32) -> i32 {
+    // The value this strut WOULD have if `margin` were appended to it,
+    // without appending it. For the speculative half of a layout that
+    // stops: deciding whether a child fits means knowing where its top
+    // margin would put it, and finding out by appending would mean
+    // undoing the append when it does not.
+    // 
+    // IT IS NOT `st-collapse` OF THE VALUE, and that is the whole
+    // reason it is here. A strut keeps its positive and negative
+    // maxima apart; its VALUE is their sum, and folding a new margin
+    // into the sum loses the distinction. A strut of +10 and -5 is
+    // worth 5, and appending -20 makes it worth -10 -- while
+    // `st-collapse` of 5 and -20 is -15. The header says not to fold a
+    // binary rule over a run and this is the same argument for one
+    // step.
+    return lu_add(lu_max(st_at(struts, row, sr_positive()), lu_max(margin, 0)), lu_min(st_at(struts, row, sr_negative()), lu_min(margin, 0)));
+}
 pub fn st_empty(struts: &mut crate::port::Cells, row: i32) -> i32 {
     // Has nothing been contributed? NOT the same as a value of zero:
     // a strut holding +10 and -10 is worth nothing and is not empty,

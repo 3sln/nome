@@ -191,7 +191,52 @@ public static class Blocklayout {
         nome.Port.CellsDrop(kidbuf, mark);
         return span;
     }
-    public static int BlLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int box, int avail, int mode, int dir) {
+    public static int BlResume(int token) {
+        // Which child to start at: the token, or the first child for a
+        // fragment that is the box's first. `fr-complete` -- -1 -- is what a
+        // caller passes for `from the beginning`, which is the same value
+        // the answer carries for `and it finished`, and that symmetry is
+        // SPEC §2.2's: the token a fragment gives back is the token the next
+        // call takes.
+        if (token < 0) {
+            return 0;
+        }
+        return token;
+    }
+    internal static int BlOver(nome.Port.Cells struts, int inner, int room, int content, int escaping, int cleared, int kstart, int ksize, int attached) {
+        // Whether this child belongs to the next fragment rather than this
+        // one: its bottom would pass the room, and something is already
+        // here to keep it company.
+        // 
+        // THE FIRST CHILD IS ALWAYS TAKEN, which is `fg-fill-range`'s rule
+        // in the same words -- `the first block on its own may be taller
+        // than the fragmentainer` -- and is what stops a walk that makes no
+        // progress.
+        // 
+        // AND THE MARGIN IS ASKED FOR AND NOT APPLIED. `st-with` answers
+        // what the live strut would be worth with this child's top margin
+        // in it; appending it and undoing the append would be the same
+        // arithmetic with a retreat in the middle. A cleared or escaping
+        // child contributes no margin here -- the first is placed where
+        // clearance put it and the second's margin left the box.
+        if (room == Lu.LuNone()) {
+            return 0;
+        }
+        if (attached == 0) {
+            return 0;
+        }
+        int bottom = Lu.LuAdd(content, ksize);
+        if (cleared == 0) {
+            if (escaping == 0) {
+                bottom = Lu.LuAdd(bottom, Strut.StWith(struts, inner, kstart));
+            }
+        }
+        if (bottom > room) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int BlLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int box, int avail, int room, int token, int mode, int dir) {
         // Lay `box` out against an available inline size, and answer its
         // fragment row. Its escaping margins land in `results` at the
         // same row.
@@ -216,7 +261,8 @@ public static class Blocklayout {
         int escaping = Adjoin.AjParentFirst(boxes, kids, facts, box);
         int lastborder = -1;
         int lastbottom = -1;
-        int k = 0;
+        int stopped = Fragment.FrComplete();
+        int k = BlResume(token);
         Strut.StAppend(struts, ostart, ownStart);
         Strut.StAppend(struts, oend, ownEnd);
         while (k < n) {
@@ -224,7 +270,11 @@ public static class Blocklayout {
             if (Boxtree.BxAt(boxes, kid, Boxtree.BfOuter()) != Display.OtInline()) {
                 if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
                     int innerAvail = BlContentAvail(model, box, isize);
-                    int kidfrag = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir);
+                    int fmark = nome.Port.CellsLen(frags);
+                    int rmark = nome.Port.CellsLen(results);
+                    int lmark = nome.Port.CellsLen(links);
+                    int bmark = nome.Port.CellsLen(kidbuf);
+                    int kidfrag = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, Lu.LuNone(), Fragment.FrComplete(), mode, dir);
                     int kstart = BrAt(results, kidfrag, BrMarginStart());
                     int kend = BrAt(results, kidfrag, BrMarginEnd());
                     int kthrough = BrAt(results, kidfrag, BrThrough());
@@ -245,7 +295,14 @@ public static class Blocklayout {
                             cleared = 1;
                         }
                     }
-                    if (cleared == 1) {
+                    if (BlOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached) == 1) {
+                        nome.Port.CellsDrop(frags, fmark);
+                        nome.Port.CellsDrop(results, rmark);
+                        nome.Port.CellsDrop(links, lmark);
+                        nome.Port.CellsDrop(kidbuf, bmark);
+                        stopped = k;
+                        k = n;
+                    } else if (cleared == 1) {
                         BlBuffer(kidbuf, kidfrag, koff, content);
                         attached += 1;
                         content = Lu.LuAdd(content, ksize);
@@ -295,7 +352,7 @@ public static class Blocklayout {
         int span = BlFlush(links, kidbuf, kmark);
         int bsize = BlBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping);
         int through = Adjoin.AjThrough(boxes, kids, facts, box);
-        int frag = Fragment.FrPush(frags, box, isize, bsize, mode, span, attached, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        int frag = Fragment.FrPush(frags, box, isize, bsize, mode, span, attached, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), stopped);
         int above = Strut.StValue(struts, ostart);
         int below = Strut.StValue(struts, oend);
         BrSet(results, frag, above, below, through);
@@ -348,7 +405,7 @@ public static class Blocklayout {
         BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, Sizing.SzAuto());
         BmPush(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400);
         nome.Port.CellsDrop(flts, 0);
-        int root = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, 12800, 0, 0);
+        int root = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, 12800, Lu.LuNone(), Fragment.FrComplete(), 0, 0);
         int acc = 103;
         int f = 0;
         while (f < Fragment.FrCount(frags)) {

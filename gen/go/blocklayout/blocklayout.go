@@ -228,7 +228,54 @@ func blFlush(links *port.Cells, kidbuf *port.Cells, mark int32) int32 {
 	return span
 }
 
-func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, box int32, avail int32, mode int32, dir int32) int32 {
+func BlResume(token int32) int32 {
+	// Which child to start at: the token, or the first child for a
+	// fragment that is the box's first. `fr-complete` -- -1 -- is what a
+	// caller passes for `from the beginning`, which is the same value
+	// the answer carries for `and it finished`, and that symmetry is
+	// SPEC §2.2's: the token a fragment gives back is the token the next
+	// call takes.
+	if token < 0 {
+		return 0
+	}
+	return token
+}
+
+func blOver(struts *port.Cells, inner int32, room int32, content int32, escaping int32, cleared int32, kstart int32, ksize int32, attached int32) int32 {
+	// Whether this child belongs to the next fragment rather than this
+	// one: its bottom would pass the room, and something is already
+	// here to keep it company.
+	//
+	// THE FIRST CHILD IS ALWAYS TAKEN, which is `fg-fill-range`'s rule
+	// in the same words -- `the first block on its own may be taller
+	// than the fragmentainer` -- and is what stops a walk that makes no
+	// progress.
+	//
+	// AND THE MARGIN IS ASKED FOR AND NOT APPLIED. `st-with` answers
+	// what the live strut would be worth with this child's top margin
+	// in it; appending it and undoing the append would be the same
+	// arithmetic with a retreat in the middle. A cleared or escaping
+	// child contributes no margin here -- the first is placed where
+	// clearance put it and the second's margin left the box.
+	if room == lu.LuNone() {
+		return 0
+	}
+	if attached == 0 {
+		return 0
+	}
+	var bottom int32 = lu.LuAdd(content, ksize)
+	if cleared == 0 {
+		if escaping == 0 {
+			bottom = lu.LuAdd(bottom, strut.StWith(struts, inner, kstart))
+		}
+	}
+	if bottom > room {
+		return 1
+	}
+	return 0
+}
+
+func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, box int32, avail int32, room int32, token int32, mode int32, dir int32) int32 {
 	// Lay `box` out against an available inline size, and answer its
 	// fragment row. Its escaping margins land in `results` at the
 	// same row.
@@ -253,7 +300,8 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var escaping int32 = adjoin.AjParentFirst(boxes, kids, facts, box)
 	var lastborder int32 = -1
 	var lastbottom int32 = -1
-	var k int32 = 0
+	var stopped int32 = fragment.FrComplete()
+	var k int32 = BlResume(token)
 	strut.StAppend(struts, ostart, ownStart)
 	strut.StAppend(struts, oend, ownEnd)
 	for k < n {
@@ -261,7 +309,11 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) != display.OtInline() {
 			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
 				var innerAvail int32 = blContentAvail(model, box, isize)
-				var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, mode, dir)
+				var fmark int32 = port.CellsLen(frags)
+				var rmark int32 = port.CellsLen(results)
+				var lmark int32 = port.CellsLen(links)
+				var bmark int32 = port.CellsLen(kidbuf)
+				var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, innerAvail, lu.LuNone(), fragment.FrComplete(), mode, dir)
 				var kstart int32 = BrAt(results, kidfrag, BrMarginStart())
 				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
@@ -282,7 +334,14 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						cleared = 1
 					}
 				}
-				if cleared == 1 {
+				if blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached) == 1 {
+					port.CellsDrop(frags, fmark)
+					port.CellsDrop(results, rmark)
+					port.CellsDrop(links, lmark)
+					port.CellsDrop(kidbuf, bmark)
+					stopped = k
+					k = n
+				} else if cleared == 1 {
 					blBuffer(kidbuf, kidfrag, koff, content)
 					attached += 1
 					content = lu.LuAdd(content, ksize)
@@ -332,7 +391,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var span int32 = blFlush(links, kidbuf, kmark)
 	var bsize int32 = blBlockSize(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping)
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box)
-	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), stopped)
 	var above int32 = strut.StValue(struts, ostart)
 	var below int32 = strut.StValue(struts, oend)
 	brSet(results, frag, above, below, through)
@@ -387,7 +446,7 @@ func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *po
 	BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sizing.SzAuto())
 	BmPush(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400)
 	port.CellsDrop(flts, 0)
-	var root int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, 12800, 0, 0)
+	var root int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, 12800, lu.LuNone(), fragment.FrComplete(), 0, 0)
 	var acc int32 = 103
 	var f int32 = 0
 	for f < fragment.FrCount(frags) {

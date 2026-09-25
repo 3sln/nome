@@ -239,3 +239,35 @@ fn test_margins_out_of_range() {
     crate::port::assert_eq(st_value(st, r8), 0, "so the value is exactly zero, not a wrapped number");
     crate::port::assert_eq(st_collapse(lim + 1000, 0), lim, "st-collapse clamps too");
 }
+#[test]
+fn test_st_with_answers_what_an_append_would() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut a: i32 = -1920;
+    while a <= 1920 {
+        let mut b: i32 = -1920;
+        while b <= 1920 {
+            let mut m: i32 = -1920;
+            while m <= 1920 {
+                let asked: i32 = st_push(st);
+                st_append(st, asked, a);
+                st_append(st, asked, b);
+                let want: i32 = st_with(st, asked, m);
+                st_append(st, asked, m);
+                crate::port::assert_eq_at(st_value(st, asked), want, "st-with is what the append did", a, b, m);
+                m += 640;
+            }
+            b += 640;
+        }
+        a += 640;
+    }
+}
+#[test]
+fn test_st_with_is_not_a_fold_of_the_value() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let row: i32 = st_push(st);
+    st_append(st, row, 640);
+    st_append(st, row, -320);
+    crate::port::assert_eq(st_value(st, row), 320, "a strut of +640 and -320 is worth 320");
+    crate::port::assert_eq(st_with(st, row, -1280), -640, "appending -1280 would make it -640");
+    crate::port::assert_eq(st_collapse(st_value(st, row), -1280), -960, "and folding its value would say -960");
+}

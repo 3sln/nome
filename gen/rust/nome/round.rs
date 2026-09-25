@@ -7,6 +7,7 @@ use crate::nome::display::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
 use crate::nome::impose::*;
+use crate::nome::lu::*;
 
 pub fn rd_blocks(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, rootfrag: i32, brk: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     // The flow, and the fragment row each block came from. TWO ARENAS
@@ -206,7 +207,12 @@ pub fn rd_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         crate::port::cells_drop(state, 0);
         return 0;
     }
-    let rootfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, rootbox, avail, mode, dir);
+    // NO ROOM AND NO TOKEN, which is what this slice paginates with:
+    // the whole document is laid out at once and `fg-fill` distributes
+    // the finished blocks. A round that handed layout a page's room
+    // instead is P3.14's leaf, and the loop it needs is the one thing
+    // between this and a document that breaks.
+    let rootfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, rootbox, avail, lu_none(), fr_complete(), mode, dir);
     rd_blocks(frags, links, rootfrag, brk, blocks, rows);
     fg_fill(blocks, first_room, next_room, fill);
     rd_pages(frags, links, fill, rows, rootfrag, pages);

@@ -40,9 +40,10 @@
             [nome.strut :refer [st-stride sr-positive sr-negative sr-seen
                                 st-collapse st-push st-append st-join st-reset
                                 st-copy st-count st-at st-value st-empty
-                                st-drop-to]]
+                                st-drop-to st-with]]
             [nome.lu :refer [lu-limit lu-min lu-max]]
-            [kin.lang :refer [defn return let - + == >= <= for if]]))
+            [kin.lang :refer [defn return let set while - + == >= <= < for
+                              if do]]))
 
 (defn ^I32 margin-count [] (return 9))
 
@@ -315,3 +316,48 @@
     (assert-eq (st-value st r8) 0
                "so the value is exactly zero, not a wrapped number")
     (assert-eq (st-collapse (+ lim 1000) 0) lim "st-collapse clamps too")))
+
+;; ------------------------------------------- what an append WOULD be (D684)
+;;
+;; `st-with` is the speculative half of a layout that stops: deciding whether a
+;; child fits means knowing where its top margin would put it, and finding out
+;; by appending would mean undoing the append when it does not.
+;;
+;; SO THE LAW IS THAT IT AGREES WITH AN APPEND, over every shape a strut can be
+;; in -- and the case that matters is the one where the obvious implementation
+;; does not. `st-collapse` of the strut's VALUE and the margin is not the same
+;; computation: a strut keeps its maxima apart and its value has already added
+;; them. The sweep below holds a strut of +640 and -320 and appends -1280,
+;; where the two answers are -640 and -960.
+(deftest test-st-with-answers-what-an-append-would
+  (let [^Cells st (new-cells)]
+    (let [^:mut ^I32 a -1920]
+      (while (<= a 1920)
+        (do (let [^:mut ^I32 b -1920]
+              (while (<= b 1920)
+                (do (let [^:mut ^I32 m -1920]
+                      (while (<= m 1920)
+                        (do (let [^I32 asked (st-push st)]
+                              (st-append st asked a)
+                              (st-append st asked b)
+                              (let [^I32 want (st-with st asked m)]
+                                (st-append st asked m)
+                                (assert-eq-at (st-value st asked) want
+                                              "st-with is what the append did"
+                                              a b m)))
+                            (set m (+ m 640)))))
+                    (set b (+ b 640)))))
+            (set a (+ a 640)))))))
+
+;; AND IT IS NOT `st-collapse` OF THE VALUE, which is the whole reason it
+;; exists: one case where the two differ, written out.
+(deftest test-st-with-is-not-a-fold-of-the-value
+  (let [^Cells st (new-cells)]
+    (let [^I32 row (st-push st)]
+      (st-append st row 640)
+      (st-append st row -320)
+      (assert-eq (st-value st row) 320 "a strut of +640 and -320 is worth 320")
+      (assert-eq (st-with st row -1280) -640
+                 "appending -1280 would make it -640")
+      (assert-eq (st-collapse (st-value st row) -1280) -960
+                 "and folding its value would say -960"))))

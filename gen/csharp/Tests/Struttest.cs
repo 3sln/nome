@@ -240,4 +240,36 @@ public static class Struttest {
         nome.Port.AssertEq(Strut.StValue(st, r8), 0, "so the value is exactly zero, not a wrapped number");
         nome.Port.AssertEq(Strut.StCollapse(lim + 1000, 0), lim, "st-collapse clamps too");
     }
+    [Xunit.Fact]
+    public static void TestStWithAnswersWhatAnAppendWould() {
+        nome.Port.Cells st = nome.Port.NewCells();
+        int a = -1920;
+        while (a <= 1920) {
+            int b = -1920;
+            while (b <= 1920) {
+                int m = -1920;
+                while (m <= 1920) {
+                    int asked = Strut.StPush(st);
+                    Strut.StAppend(st, asked, a);
+                    Strut.StAppend(st, asked, b);
+                    int want = Strut.StWith(st, asked, m);
+                    Strut.StAppend(st, asked, m);
+                    nome.Port.AssertEqAt(Strut.StValue(st, asked), want, "st-with is what the append did", a, b, m);
+                    m += 640;
+                }
+                b += 640;
+            }
+            a += 640;
+        }
+    }
+    [Xunit.Fact]
+    public static void TestStWithIsNotAFoldOfTheValue() {
+        nome.Port.Cells st = nome.Port.NewCells();
+        int row = Strut.StPush(st);
+        Strut.StAppend(st, row, 640);
+        Strut.StAppend(st, row, -320);
+        nome.Port.AssertEq(Strut.StValue(st, row), 320, "a strut of +640 and -320 is worth 320");
+        nome.Port.AssertEq(Strut.StWith(st, row, -1280), -640, "appending -1280 would make it -640");
+        nome.Port.AssertEq(Strut.StCollapse(Strut.StValue(st, row), -1280), -960, "and folding its value would say -960");
+    }
 }

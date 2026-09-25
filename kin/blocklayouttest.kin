@@ -22,7 +22,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that
                                assert-that-at new-cells]]
-            [nome.port :refer [cells-push cells-len]]
+            [nome.port :refer [cells-push cells-len cells-drop]]
             [nome.adjoin :refer [af-push]]
             [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride
                                       bm-at bm-block-size br-stride br-at
@@ -32,7 +32,8 @@
             [nome.floats :refer [fl-add fl-side-start fl-side-end]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-child-block
                                    fr-stride ff-block-size ff-inline-size
-                                   ff-count]]
+                                   ff-count ff-break fr-complete
+                                   fr-is-complete fr-resume-at]]
             [nome.sizing :refer [sz-auto]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
@@ -76,7 +77,8 @@
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
-                       model flts 0 avail (wm-horizontal-tb) (wm-ltr)))))
+                       model flts 0 avail (lu-none) (fr-complete)
+                       (wm-horizontal-tb) (wm-ltr)))))
 
 (defn ^I32 bsize [^Cells frags ^I32 f] (return (fr-at frags f (ff-block-size))))
 (defn ^I32 isize [^Cells frags ^I32 f]
@@ -561,3 +563,139 @@
   ;; the strut the clearance consumed.
   (assert-eq (clear-sibling 900 1) 1400
              "and the parent measures to the cleared child's bottom"))
+
+;; ------------------------------------------------- layout that stops (D684)
+;;
+;; SPEC §2.2's break token: a bounded `room` makes the walk stop BETWEEN two
+;; children and answer the index of the one it did not reach, and calling again
+;; with that index produces the next fragment. `lu-none` is no limit, which is
+;; what every law above passes and why none of them changed.
+
+(defn ^I32 lay-room [^:mut ^Cells frags ^:mut ^Cells links
+                     ^:mut ^Cells results ^Cells boxes ^Cells kids
+                     ^Cells facts ^Cells model ^Cells flts ^I32 avail
+                     ^I32 room ^I32 token]
+  (let [^Cells struts (new-cells)
+        ^Cells kidbuf (new-cells)]
+    (return (bl-layout frags links results struts kidbuf boxes kids facts
+                       model flts 0 avail room token
+                       (wm-horizontal-tb) (wm-ltr)))))
+
+;; A PARENT WITH THREE CHILDREN OF FIFTY PIXELS. No margins anywhere, so the
+;; arithmetic is three 3200s and nothing else.
+(defn ^I32 three-children [^:mut ^Cells boxes ^:mut ^Cells facts
+                           ^:mut ^Cells model]
+  (push-box boxes facts model 0 3 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+  (return 0))
+
+(deftest test-no-room-means-no-limit
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (three-children boxes facts model)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (let [^I32 r (lay-room frags links results boxes kids facts model flts
+                           12800 (lu-none) (fr-complete))]
+      (assert-eq (fr-at frags r (ff-count)) 3 "all three children are placed")
+      (assert-eq (bsize frags r) 9600 "and the parent is all three tall")
+      (assert-eq (fr-is-complete frags r) 1 "and the box is finished")
+      (assert-eq (fr-at frags r (ff-break)) (fr-complete)
+                 "so its token says so"))))
+
+;; A ROOM THAT TAKES TWO OF THE THREE. The third does not fit, so it is
+;; deferred whole and the fragment says to resume at it.
+(deftest test-a-room-that-stops-between-children
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (three-children boxes facts model)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (let [^I32 r (lay-room frags links results boxes kids facts model flts
+                           12800 6400 (fr-complete))]
+      (assert-eq (fr-at frags r (ff-count)) 2 "two children fit")
+      (assert-eq (bsize frags r) 6400 "and the fragment is two of them tall")
+      (assert-eq (fr-is-complete frags r) 0 "the box is not finished")
+      (assert-eq (fr-resume-at frags r) 2 "and resumes at the third child")
+      ;; AND THE RETREAT LEFT NOTHING BEHIND: the third child was laid out to
+      ;; find its height and its rows were dropped, so the arena holds the
+      ;; parent and the two children it kept.
+      (assert-eq (fr-count frags) 3
+                 "the discarded child's fragment is gone"))))
+
+;; AND CALLING AGAIN WITH THE TOKEN PRODUCES THE REST. Two calls, three
+;; children, each placed exactly once -- which is the property the whole
+;; mechanism exists for.
+(deftest test-the-token-produces-the-next-fragment
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (three-children boxes facts model)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (let [^I32 first (lay-room frags links results boxes kids facts model
+                               flts 12800 6400 (fr-complete))]
+      (let [^I32 token (fr-resume-at frags first)]
+       (let [^I32 second (lay-room frags links results boxes kids facts model
+                                   flts 12800 6400 token)]
+        (assert-eq (fr-at frags second (ff-count)) 1
+                   "the second fragment holds the third child")
+        (assert-eq (bsize frags second) 3200 "and is one child tall")
+        (assert-eq (fr-is-complete frags second) 1 "and finishes the box")
+        ;; EVERY CHILD EXACTLY ONCE over the two fragments, which is what a
+        ;; paginated document needs and what an off-by-one in the token would
+        ;; break in either direction.
+        (assert-eq (+ (fr-at frags first (ff-count))
+                      (fr-at frags second (ff-count))) 3
+                   "three children over two fragments")
+        (assert-eq (fr-child frags links first 0) 0
+                   "the first fragment's first child is the first box's")
+        (assert-that (!= (fr-child frags links second 0)
+                         (fr-child frags links first 0))
+                     "and the second fragment holds a different one"))))))
+
+;; A CHILD TALLER THAN THE WHOLE ROOM IS TAKEN ANYWAY, which is
+;; `fg-fill-range`'s rule in the same words: the alternative is a walk that
+;; makes no progress.
+(deftest test-the-first-child-is-always-taken
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (three-children boxes facts model)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (let [^I32 r (lay-room frags links results boxes kids facts model flts
+                           12800 640 (fr-complete))]
+      (assert-eq (fr-at frags r (ff-count)) 1
+                 "the first child is placed however small the room")
+      (assert-eq (bsize frags r) 3200 "and overflows it")
+      (assert-eq (fr-resume-at frags r) 1 "the next fragment starts at the second"))))
+
+;; AND A MARGIN COUNTS TOWARDS THE ROOM. The second child has a 20px top
+;; margin, so two children and that margin are 7680 -- which fits 7680 and not
+;; 7040.
+(deftest test-a-margin-counts-towards-the-room
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 3 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+    (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 0 0 3200 1280 0 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (let [^I32 r (lay-room frags links results boxes kids facts model flts
+                           12800 7680 (fr-complete))]
+      (assert-eq (fr-at frags r (ff-count)) 2
+                 "two children and the margin between them fit exactly"))
+    (cells-drop frags 0)
+    (cells-drop links 0)
+    (cells-drop results 0)
+    (let [^I32 tight (lay-room frags links results boxes kids facts model flts
+                           12800 7040 (fr-complete))]
+      (assert-eq (fr-at frags tight (ff-count)) 1
+                 "and one less than that takes only the first"))))

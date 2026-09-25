@@ -123,6 +123,23 @@ public static class Strut {
         // distinction anywhere -- 8.3.1's three cases are this addition.
         return Lu.LuAdd(StAt(struts, row, SrPositive()), StAt(struts, row, SrNegative()));
     }
+    public static int StWith(nome.Port.Cells struts, int row, int margin) {
+        // The value this strut WOULD have if `margin` were appended to it,
+        // without appending it. For the speculative half of a layout that
+        // stops: deciding whether a child fits means knowing where its top
+        // margin would put it, and finding out by appending would mean
+        // undoing the append when it does not.
+        // 
+        // IT IS NOT `st-collapse` OF THE VALUE, and that is the whole
+        // reason it is here. A strut keeps its positive and negative
+        // maxima apart; its VALUE is their sum, and folding a new margin
+        // into the sum loses the distinction. A strut of +10 and -5 is
+        // worth 5, and appending -20 makes it worth -10 -- while
+        // `st-collapse` of 5 and -20 is -15. The header says not to fold a
+        // binary rule over a run and this is the same argument for one
+        // step.
+        return Lu.LuAdd(Lu.LuMax(StAt(struts, row, SrPositive()), Lu.LuMax(margin, 0)), Lu.LuMin(StAt(struts, row, SrNegative()), Lu.LuMin(margin, 0)));
+    }
     public static int StEmpty(nome.Port.Cells struts, int row) {
         // Has nothing been contributed? NOT the same as a value of zero:
         // a strut holding +10 and -10 is worth nothing and is not empty,

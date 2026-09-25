@@ -52,7 +52,7 @@ func pushBox(boxes *port.Cells, facts *port.Cells, model *port.Cells, first int3
 func lay(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, avail int32) int32 {
 	var struts *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
-	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, wm.WmHorizontalTb(), wm.WmLtr())
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, lu.LuNone(), fragment.FrComplete(), wm.WmHorizontalTb(), wm.WmLtr())
 }
 
 func bsize(frags *port.Cells, f int32) int32 {
@@ -510,4 +510,127 @@ func TestAClearedBoxAfterASibling(t *testing.T) {
 	port.AssertEq(t, clearSibling(900, 0), 900, "and a float past it absorbs the collapsed run entirely")
 	port.AssertEq(t, clearSibling(550, 0), 550, "the run and the box's margin collapse, they do not add")
 	port.AssertEq(t, clearSibling(900, 1), 1400, "and the parent measures to the cleared child's bottom")
+}
+
+func layRoom(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, avail int32, room int32, token int32) int32 {
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, room, token, wm.WmHorizontalTb(), wm.WmLtr())
+}
+
+func threeChildren(boxes *port.Cells, facts *port.Cells, model *port.Cells) int32 {
+	pushBox(boxes, facts, model, 0, 3, lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0)
+	pushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+	pushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+	pushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+	return 0
+}
+
+func TestNoRoomMeansNoLimit(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	threeChildren(boxes, facts, model)
+	pushKid(kids, 1)
+	pushKid(kids, 2)
+	pushKid(kids, 3)
+	var r int32 = layRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, lu.LuNone(), fragment.FrComplete())
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 3, "all three children are placed")
+	port.AssertEq(t, bsize(frags, r), 9600, "and the parent is all three tall")
+	port.AssertEq(t, fragment.FrIsComplete(frags, r), 1, "and the box is finished")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), fragment.FrComplete(), "so its token says so")
+}
+
+func TestARoomThatStopsBetweenChildren(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	threeChildren(boxes, facts, model)
+	pushKid(kids, 1)
+	pushKid(kids, 2)
+	pushKid(kids, 3)
+	var r int32 = layRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 6400, fragment.FrComplete())
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 2, "two children fit")
+	port.AssertEq(t, bsize(frags, r), 6400, "and the fragment is two of them tall")
+	port.AssertEq(t, fragment.FrIsComplete(frags, r), 0, "the box is not finished")
+	port.AssertEq(t, fragment.FrResumeAt(frags, r), 2, "and resumes at the third child")
+	port.AssertEq(t, fragment.FrCount(frags), 3, "the discarded child's fragment is gone")
+}
+
+func TestTheTokenProducesTheNextFragment(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	threeChildren(boxes, facts, model)
+	pushKid(kids, 1)
+	pushKid(kids, 2)
+	pushKid(kids, 3)
+	var first int32 = layRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 6400, fragment.FrComplete())
+	var token int32 = fragment.FrResumeAt(frags, first)
+	var second int32 = layRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 6400, token)
+	port.AssertEq(t, fragment.FrAt(frags, second, fragment.FfCount()), 1, "the second fragment holds the third child")
+	port.AssertEq(t, bsize(frags, second), 3200, "and is one child tall")
+	port.AssertEq(t, fragment.FrIsComplete(frags, second), 1, "and finishes the box")
+	port.AssertEq(t, fragment.FrAt(frags, first, fragment.FfCount())+fragment.FrAt(frags, second, fragment.FfCount()), 3, "three children over two fragments")
+	port.AssertEq(t, fragment.FrChild(frags, links, first, 0), 0, "the first fragment's first child is the first box's")
+	port.AssertThat(t, fragment.FrChild(frags, links, second, 0) != fragment.FrChild(frags, links, first, 0), "and the second fragment holds a different one")
+}
+
+func TestTheFirstChildIsAlwaysTaken(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	threeChildren(boxes, facts, model)
+	pushKid(kids, 1)
+	pushKid(kids, 2)
+	pushKid(kids, 3)
+	var r int32 = layRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 640, fragment.FrComplete())
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 1, "the first child is placed however small the room")
+	port.AssertEq(t, bsize(frags, r), 3200, "and overflows it")
+	port.AssertEq(t, fragment.FrResumeAt(frags, r), 1, "the next fragment starts at the second")
+}
+
+func TestAMarginCountsTowardsTheRoom(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	pushBox(boxes, facts, model, 0, 3, lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0)
+	pushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+	pushBox(boxes, facts, model, 0, 0, 3200, 1280, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+	pushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+	pushKid(kids, 1)
+	pushKid(kids, 2)
+	pushKid(kids, 3)
+	var r int32 = layRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 7680, fragment.FrComplete())
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 2, "two children and the margin between them fit exactly")
+	port.CellsDrop(frags, 0)
+	port.CellsDrop(links, 0)
+	port.CellsDrop(results, 0)
+	var tight int32 = layRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 7040, fragment.FrComplete())
+	port.AssertEq(t, fragment.FrAt(frags, tight, fragment.FfCount()), 1, "and one less than that takes only the first")
 }

@@ -34,7 +34,7 @@
 (ns nome.blocklayout
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [nome.lu :refer [lu-add lu-sub lu-clamp]]
+            [nome.lu :refer [lu-add lu-sub lu-clamp lu-none]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer]]
             [nome.display :refer [ot-inline]]
             [nome.floats :refer [fl-clear]]
@@ -44,7 +44,7 @@
             [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
                                  sz-margin-start]]
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
-                                st-drop-to st-count]]
+                                st-drop-to st-count st-with]]
             [nome.fragment :refer [fr-push fr-attach fr-complete
                                    fr-no-baseline fr-count fl-count fr-at
                                    fr-child fr-child-block ff-block-size]]
@@ -289,12 +289,75 @@
     (cells-drop kidbuf mark)
     (return span)))
 
+;; ------------------------------------------------ layout that stops
+;;
+;; SPEC §2.2: `the break token is both an argument and a field of the answer,
+;; which is how this stays a function rather than a coroutine: a fragment
+;; carries the outgoing token, and producing the next fragment of the same node
+;; means calling layout again with it. Nothing resumes; the second call is as
+;; pure as the first.`
+;;
+;; `room` IS THE BLOCK SIZE THIS FRAGMENT MAY TAKE and `lu-none` is no limit,
+;; which is what every caller passed before D684 and what keeps an unpaginated
+;; layout exactly what it was. A bounded room makes the walk stop between two
+;; children and answer the index of the one it did not reach; calling again with
+;; that index produces the next fragment.
+;;
+;; BETWEEN SIBLINGS AND NOT INSIDE ONE, which is css-break-3 §3.1.1's own rule
+;; (`breaks are only allowed between siblings`) and is what lets the token be a
+;; single integer. A child that does not fit is deferred WHOLE; a child that
+;; does not fit even on its own is taken anyway and overflows, which is
+;; monolithic content behaving as css-break-3 says it must. Breaking INSIDE a
+;; child needs a token per level -- the parent cannot know where its child
+;; stopped -- and is a leaf of its own.
+
+(defn ^:pub ^I32 bl-resume [^I32 token]
+  (comment "Which child to start at: the token, or the first child for a")
+  (comment "fragment that is the box's first. `fr-complete` -- -1 -- is what a")
+  (comment "caller passes for `from the beginning`, which is the same value")
+  (comment "the answer carries for `and it finished`, and that symmetry is")
+  (comment "SPEC §2.2's: the token a fragment gives back is the token the next")
+  (comment "call takes.")
+  (if (< token 0)
+    (return 0))
+  (return token))
+
+(defn ^I32 bl-over [^Cells struts ^I32 inner ^I32 room ^I32 content
+                    ^I32 escaping ^I32 cleared ^I32 kstart ^I32 ksize
+                    ^I32 attached]
+  (comment "Whether this child belongs to the next fragment rather than this")
+  (comment "one: its bottom would pass the room, and something is already")
+  (comment "here to keep it company.")
+  (comment "")
+  (comment "THE FIRST CHILD IS ALWAYS TAKEN, which is `fg-fill-range`'s rule")
+  (comment "in the same words -- `the first block on its own may be taller")
+  (comment "than the fragmentainer` -- and is what stops a walk that makes no")
+  (comment "progress.")
+  (comment "")
+  (comment "AND THE MARGIN IS ASKED FOR AND NOT APPLIED. `st-with` answers")
+  (comment "what the live strut would be worth with this child's top margin")
+  (comment "in it; appending it and undoing the append would be the same")
+  (comment "arithmetic with a retreat in the middle. A cleared or escaping")
+  (comment "child contributes no margin here -- the first is placed where")
+  (comment "clearance put it and the second's margin left the box.")
+  (if (== room (lu-none))
+    (return 0))
+  (if (== attached 0)
+    (return 0))
+  (let [^:mut ^I32 bottom (lu-add content ksize)]
+    (if (== cleared 0)
+      (if (== escaping 0)
+        (set bottom (lu-add bottom (st-with struts inner kstart)))))
+    (if (> bottom room)
+      (return 1))
+    (return 0)))
+
 (defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
                             ^Cells boxes ^Cells kids ^Cells facts
                             ^Cells model ^Cells flts ^I32 box ^I32 avail
-                            ^I32 mode ^I32 dir]
+                            ^I32 room ^I32 token ^I32 mode ^I32 dir]
   (comment "Lay `box` out against an available inline size, and answer its")
   (comment "fragment row. Its escaping margins land in `results` at the")
   (comment "same row.")
@@ -328,7 +391,8 @@
         ^:mut ^I32 escaping (aj-parent-first boxes kids facts box)
         ^:mut ^I32 lastborder -1
         ^:mut ^I32 lastbottom -1
-        ^:mut ^I32 k 0]
+        ^:mut ^I32 stopped (fr-complete)
+        ^:mut ^I32 k (bl-resume token)]
     ;; A BOX THAT COLLAPSES THROUGH HAS ONE MARGIN AND NO SIZE. 8.3.1: its
     ;; own two margins and every descendant's are adjoining, so they are one
     ;; collapsed margin, and the box contributes nothing to its parent's
@@ -359,10 +423,26 @@
               ;; the arena twice in one call -- `bl-content-avail` reads
               ;; `model` and so does `bl-layout`.
               (do (let [^I32 inner-avail (bl-content-avail model box isize)]
-                  (let [^I32 kidfrag (bl-layout frags links results struts
+                  ;; A CHILD IS LAID OUT WITH NO ROOM AND NOT WITH WHAT IS
+                  ;; LEFT OF ITS PARENT'S, which is this slice's boundary
+                  ;; written where it is taken. Only the box the caller asked
+                  ;; about breaks: a child that does not fit is deferred
+                  ;; WHOLE, so it never needs to know how much room there was.
+                  ;; Passing the remainder down would let a child stop
+                  ;; half-way and answer a token of its own -- and its parent
+                  ;; has nowhere to put that token, because the one it gives
+                  ;; back is a single child index. A token per level is the
+                  ;; leaf under P3.14, and until it exists the honest thing is
+                  ;; not to let the inner walk stop at all.
+                  (let [^I32 fmark (cells-len frags)
+                        ^I32 rmark (cells-len results)
+                        ^I32 lmark (cells-len links)
+                        ^I32 bmark (cells-len kidbuf)
+                        ^I32 kidfrag (bl-layout frags links results struts
                                                 kidbuf boxes kids facts model
-                                                flts kid inner-avail mode
-                                                dir)]
+                                                flts kid inner-avail
+                                                (lu-none) (fr-complete)
+                                                mode dir)]
                     (let [^I32 kstart (br-at results kidfrag
                                              (br-margin-start))
                           ^I32 kend (br-at results kidfrag (br-margin-end))
@@ -422,6 +502,22 @@
                       ;; says margins of a box WITH CLEARANCE do not
                       ;; collapse with the run before it, and there is no
                       ;; strut left to collapse into anyway.
+                      ;; AND THE ONE QUESTION D684 ADDED, asked before
+                      ;; anything is appended to a strut or added to
+                      ;; `content`: does this child belong to the next
+                      ;; fragment? If it does, the four arenas go back to
+                      ;; where they were before it was laid out -- a child's
+                      ;; height is not known until it has been, so the stop
+                      ;; is a RETREAT and not a look-ahead -- and the walk
+                      ;; ends with the index it did not reach.
+                      (if (== (bl-over struts inner room content escaping
+                                       cleared kstart ksize attached) 1)
+                        (do (cells-drop frags fmark)
+                            (cells-drop results rmark)
+                            (cells-drop links lmark)
+                            (cells-drop kidbuf bmark)
+                            (set stopped k)
+                            (set k n))
                       (if (== cleared 1)
                         (do (bl-buffer kidbuf kidfrag koff content)
                             (set attached (+ attached 1))
@@ -483,7 +579,7 @@
                                   (st-append struts inner kend)
                                   (set lastbottom
                                        (lu-add content
-                                               (st-value struts inner)))))))))))))))
+                                               (st-value struts inner))))))))))))))))
             (set k (+ k 1)))))
     ;; THE LAST CHILD'S BOTTOM MARGIN GOES ONE OF TWO WAYS. 8.3.1's pair
     ;; three: it reaches this box's own bottom margin when the box has an
@@ -502,7 +598,7 @@
           ^I32 through (aj-through boxes kids facts box)
           ^I32 frag (fr-push frags box isize bsize mode span attached
                              (fr-no-baseline) (fr-no-baseline)
-                             (fr-complete))]
+                             stopped)]
       ;; A COLLAPSED-THROUGH BOX REPORTS ONE MARGIN, not two. Its own top and
       ;; bottom margins and every descendant's are adjoining, so `outer`
       ;; already holds their single collapsed value -- reporting it twice
@@ -585,7 +681,7 @@
   ;; clearing is checked.
   (cells-drop flts 0)
   (let [^I32 root (bl-layout frags links results struts kidbuf boxes kids facts
-                             model flts 0 12800 0 0)
+                             model flts 0 12800 (lu-none) (fr-complete) 0 0)
         ^:mut ^I32 acc 103
         ^:mut ^I32 f 0]
     (while (< f (fr-count frags))

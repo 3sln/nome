@@ -44,7 +44,7 @@ pub(crate) fn push_box(mut boxes: &mut crate::port::Cells, mut facts: &mut crate
 pub(crate) fn lay(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, avail: i32) -> i32 {
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, wm_horizontal_tb(), wm_ltr());
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, lu_none(), fr_complete(), wm_horizontal_tb(), wm_ltr());
 }
 pub(crate) fn bsize(frags: &mut crate::port::Cells, f: i32) -> i32 {
     return fr_at(frags, f, ff_block_size());
@@ -495,4 +495,125 @@ fn test_a_cleared_box_after_a_sibling() {
     crate::port::assert_eq(clear_sibling(900, 0), 900, "and a float past it absorbs the collapsed run entirely");
     crate::port::assert_eq(clear_sibling(550, 0), 550, "the run and the box's margin collapse, they do not add");
     crate::port::assert_eq(clear_sibling(900, 1), 1400, "and the parent measures to the cleared child's bottom");
+}
+pub(crate) fn lay_room(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, avail: i32, room: i32, token: i32) -> i32 {
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, avail, room, token, wm_horizontal_tb(), wm_ltr());
+}
+pub(crate) fn three_children(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    push_box(boxes, facts, model, 0, 3, lu_none(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    return 0;
+}
+#[test]
+fn test_no_room_means_no_limit() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    three_children(boxes, facts, model);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    push_kid(kids, 3);
+    let r: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, lu_none(), fr_complete());
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 3, "all three children are placed");
+    crate::port::assert_eq(bsize(frags, r), 9600, "and the parent is all three tall");
+    crate::port::assert_eq(fr_is_complete(frags, r), 1, "and the box is finished");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), fr_complete(), "so its token says so");
+}
+#[test]
+fn test_a_room_that_stops_between_children() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    three_children(boxes, facts, model);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    push_kid(kids, 3);
+    let r: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 6400, fr_complete());
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 2, "two children fit");
+    crate::port::assert_eq(bsize(frags, r), 6400, "and the fragment is two of them tall");
+    crate::port::assert_eq(fr_is_complete(frags, r), 0, "the box is not finished");
+    crate::port::assert_eq(fr_resume_at(frags, r), 2, "and resumes at the third child");
+    crate::port::assert_eq(fr_count(frags), 3, "the discarded child's fragment is gone");
+}
+#[test]
+fn test_the_token_produces_the_next_fragment() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    three_children(boxes, facts, model);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    push_kid(kids, 3);
+    let first: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 6400, fr_complete());
+    let token: i32 = fr_resume_at(frags, first);
+    let second: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 6400, token);
+    crate::port::assert_eq(fr_at(frags, second, ff_count()), 1, "the second fragment holds the third child");
+    crate::port::assert_eq(bsize(frags, second), 3200, "and is one child tall");
+    crate::port::assert_eq(fr_is_complete(frags, second), 1, "and finishes the box");
+    crate::port::assert_eq(fr_at(frags, first, ff_count()) + fr_at(frags, second, ff_count()), 3, "three children over two fragments");
+    crate::port::assert_eq(fr_child(frags, links, first, 0), 0, "the first fragment's first child is the first box's");
+    crate::port::assert_that(fr_child(frags, links, second, 0) != fr_child(frags, links, first, 0), "and the second fragment holds a different one");
+}
+#[test]
+fn test_the_first_child_is_always_taken() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    three_children(boxes, facts, model);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    push_kid(kids, 3);
+    let r: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 640, fr_complete());
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 1, "the first child is placed however small the room");
+    crate::port::assert_eq(bsize(frags, r), 3200, "and overflows it");
+    crate::port::assert_eq(fr_resume_at(frags, r), 1, "the next fragment starts at the second");
+}
+#[test]
+fn test_a_margin_counts_towards_the_room() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_box(boxes, facts, model, 0, 3, lu_none(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 1280, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    push_kid(kids, 3);
+    let r: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 7680, fr_complete());
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 2, "two children and the margin between them fit exactly");
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_drop(links, 0);
+    crate::port::cells_drop(results, 0);
+    let tight: i32 = lay_room(frags, links, results, boxes, kids, facts, model, flts, 12800, 7040, fr_complete());
+    crate::port::assert_eq(fr_at(frags, tight, ff_count()), 1, "and one less than that takes only the first");
 }

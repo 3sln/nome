@@ -196,7 +196,52 @@ pub(crate) fn bl_flush(mut links: &mut crate::port::Cells, mut kidbuf: &mut crat
     crate::port::cells_drop(kidbuf, mark);
     return span;
 }
-pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, r#box: i32, avail: i32, mode: i32, dir: i32) -> i32 {
+pub fn bl_resume(token: i32) -> i32 {
+    // Which child to start at: the token, or the first child for a
+    // fragment that is the box's first. `fr-complete` -- -1 -- is what a
+    // caller passes for `from the beginning`, which is the same value
+    // the answer carries for `and it finished`, and that symmetry is
+    // SPEC §2.2's: the token a fragment gives back is the token the next
+    // call takes.
+    if token < 0 {
+        return 0;
+    }
+    return token;
+}
+pub(crate) fn bl_over(struts: &mut crate::port::Cells, inner: i32, room: i32, content: i32, escaping: i32, cleared: i32, kstart: i32, ksize: i32, attached: i32) -> i32 {
+    // Whether this child belongs to the next fragment rather than this
+    // one: its bottom would pass the room, and something is already
+    // here to keep it company.
+    // 
+    // THE FIRST CHILD IS ALWAYS TAKEN, which is `fg-fill-range`'s rule
+    // in the same words -- `the first block on its own may be taller
+    // than the fragmentainer` -- and is what stops a walk that makes no
+    // progress.
+    // 
+    // AND THE MARGIN IS ASKED FOR AND NOT APPLIED. `st-with` answers
+    // what the live strut would be worth with this child's top margin
+    // in it; appending it and undoing the append would be the same
+    // arithmetic with a retreat in the middle. A cleared or escaping
+    // child contributes no margin here -- the first is placed where
+    // clearance put it and the second's margin left the box.
+    if room == lu_none() {
+        return 0;
+    }
+    if attached == 0 {
+        return 0;
+    }
+    let mut bottom: i32 = lu_add(content, ksize);
+    if cleared == 0 {
+        if escaping == 0 {
+            bottom = lu_add(bottom, st_with(struts, inner, kstart));
+        }
+    }
+    if bottom > room {
+        return 1;
+    }
+    return 0;
+}
+pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, token: i32, mode: i32, dir: i32) -> i32 {
     // Lay `box` out against an available inline size, and answer its
     // fragment row. Its escaping margins land in `results` at the
     // same row.
@@ -221,7 +266,8 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let mut escaping: i32 = aj_parent_first(boxes, kids, facts, r#box);
     let mut lastborder: i32 = -1;
     let mut lastbottom: i32 = -1;
-    let mut k: i32 = 0;
+    let mut stopped: i32 = fr_complete();
+    let mut k: i32 = bl_resume(token);
     st_append(struts, ostart, own_start);
     st_append(struts, oend, own_end);
     while k < n {
@@ -229,7 +275,11 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
         if bx_at(boxes, kid, bf_outer()) != ot_inline() {
             if af_at(facts, kid, af_flow()) == 1 {
                 let inner_avail: i32 = bl_content_avail(model, r#box, isize);
-                let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, inner_avail, mode, dir);
+                let fmark: i32 = crate::port::cells_len(frags);
+                let rmark: i32 = crate::port::cells_len(results);
+                let lmark: i32 = crate::port::cells_len(links);
+                let bmark: i32 = crate::port::cells_len(kidbuf);
+                let kidfrag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, kid, inner_avail, lu_none(), fr_complete(), mode, dir);
                 let kstart: i32 = br_at(results, kidfrag, br_margin_start());
                 let kend: i32 = br_at(results, kidfrag, br_margin_end());
                 let kthrough: i32 = br_at(results, kidfrag, br_through());
@@ -250,7 +300,14 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         cleared = 1;
                     }
                 }
-                if cleared == 1 {
+                if bl_over(struts, inner, room, content, escaping, cleared, kstart, ksize, attached) == 1 {
+                    crate::port::cells_drop(frags, fmark);
+                    crate::port::cells_drop(results, rmark);
+                    crate::port::cells_drop(links, lmark);
+                    crate::port::cells_drop(kidbuf, bmark);
+                    stopped = k;
+                    k = n;
+                } else if cleared == 1 {
                     bl_buffer(kidbuf, kidfrag, koff, content);
                     attached += 1;
                     content = lu_add(content, ksize);
@@ -300,7 +357,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let span: i32 = bl_flush(links, kidbuf, kmark);
     let bsize: i32 = bl_block_size(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, bottom_edge, escaping);
     let through: i32 = aj_through(boxes, kids, facts, r#box);
-    let frag: i32 = fr_push(frags, r#box, isize, bsize, mode, span, attached, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    let frag: i32 = fr_push(frags, r#box, isize, bsize, mode, span, attached, fr_no_baseline(), fr_no_baseline(), stopped);
     let above: i32 = st_value(struts, ostart);
     let below: i32 = st_value(struts, oend);
     br_set(results, frag, above, below, through);
@@ -353,7 +410,7 @@ pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Ce
     bm_push(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sz_auto());
     bm_push(model, 320, 640, 0, 0, 0, 0, 0, 0, 6400);
     crate::port::cells_drop(flts, 0);
-    let root: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, 12800, 0, 0);
+    let root: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, model, flts, 0, 12800, lu_none(), fr_complete(), 0, 0);
     let mut acc: i32 = 103;
     let mut f: i32 = 0;
     while f < fr_count(frags) {

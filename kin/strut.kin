@@ -194,6 +194,25 @@
   (return (lu-add (st-at struts row (sr-positive))
                   (st-at struts row (sr-negative)))))
 
+(defn ^:pub ^I32 st-with [^Cells struts ^I32 row ^I32 margin]
+  (comment "The value this strut WOULD have if `margin` were appended to it,")
+  (comment "without appending it. For the speculative half of a layout that")
+  (comment "stops: deciding whether a child fits means knowing where its top")
+  (comment "margin would put it, and finding out by appending would mean")
+  (comment "undoing the append when it does not.")
+  (comment "")
+  (comment "IT IS NOT `st-collapse` OF THE VALUE, and that is the whole")
+  (comment "reason it is here. A strut keeps its positive and negative")
+  (comment "maxima apart; its VALUE is their sum, and folding a new margin")
+  (comment "into the sum loses the distinction. A strut of +10 and -5 is")
+  (comment "worth 5, and appending -20 makes it worth -10 -- while")
+  (comment "`st-collapse` of 5 and -20 is -15. The header says not to fold a")
+  (comment "binary rule over a run and this is the same argument for one")
+  (comment "step.")
+  (return (lu-add (lu-max (st-at struts row (sr-positive)) (lu-max margin 0))
+                  (lu-min (st-at struts row (sr-negative))
+                          (lu-min margin 0)))))
+
 (defn ^:pub ^I32 st-empty [^Cells struts ^I32 row]
   (comment "Has nothing been contributed? NOT the same as a value of zero:")
   (comment "a strut holding +10 and -10 is worth nothing and is not empty,")

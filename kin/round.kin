@@ -40,7 +40,9 @@
             [nome.display :refer [ot-inline]]
             [nome.blocklayout :refer [bl-layout]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
-                                   ff-box ff-block-size ff-count]]
+                                   ff-box ff-block-size ff-count
+                                   fr-complete]]
+            [nome.lu :refer [lu-none]]
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
                                         fg-block-count fg-block-height
                                         fg-start fg-blocks]]
@@ -282,9 +284,14 @@
   (if (< rootbox 0)
     (do (cells-drop state 0)
         (return 0)))
+  (comment "NO ROOM AND NO TOKEN, which is what this slice paginates with:")
+  (comment "the whole document is laid out at once and `fg-fill` distributes")
+  (comment "the finished blocks. A round that handed layout a page's room")
+  (comment "instead is P3.14's leaf, and the loop it needs is the one thing")
+  (comment "between this and a document that breaks.")
   (let [^I32 rootfrag (bl-layout frags links results struts kidbuf boxes
-                                 kids facts model flts rootbox avail mode
-                                 dir)]
+                                 kids facts model flts rootbox avail
+                                 (lu-none) (fr-complete) mode dir)]
     (rd-blocks frags links rootfrag brk blocks rows)
     (fg-fill blocks first-room next-room fill)
     (rd-pages frags links fill rows rootfrag pages)

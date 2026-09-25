@@ -247,3 +247,35 @@ func TestMarginsOutOfRange(t *testing.T) {
 	port.AssertEq(t, strut.StValue(st, r8), 0, "so the value is exactly zero, not a wrapped number")
 	port.AssertEq(t, strut.StCollapse(lim+1000, 0), lim, "st-collapse clamps too")
 }
+
+func TestStWithAnswersWhatAnAppendWould(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	var a int32 = -1920
+	for a <= 1920 {
+		var b int32 = -1920
+		for b <= 1920 {
+			var m int32 = -1920
+			for m <= 1920 {
+				var asked int32 = strut.StPush(st)
+				strut.StAppend(st, asked, a)
+				strut.StAppend(st, asked, b)
+				var want int32 = strut.StWith(st, asked, m)
+				strut.StAppend(st, asked, m)
+				port.AssertEqAt(t, strut.StValue(st, asked), want, "st-with is what the append did", a, b, m)
+				m += 640
+			}
+			b += 640
+		}
+		a += 640
+	}
+}
+
+func TestStWithIsNotAFoldOfTheValue(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	var row int32 = strut.StPush(st)
+	strut.StAppend(st, row, 640)
+	strut.StAppend(st, row, -320)
+	port.AssertEq(t, strut.StValue(st, row), 320, "a strut of +640 and -320 is worth 320")
+	port.AssertEq(t, strut.StWith(st, row, -1280), -640, "appending -1280 would make it -640")
+	port.AssertEq(t, strut.StCollapse(strut.StValue(st, row), -1280), -960, "and folding its value would say -960")
+}
