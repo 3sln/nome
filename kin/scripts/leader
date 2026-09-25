@@ -1,0 +1,30 @@
+#!/bin/sh
+# How many copies of a leader are visible?
+#
+#     kin/scripts/leader          everything
+#     kin/scripts/leader "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. css-content-3 §2.5, vendored at
+# test/xref/css-content-3.html. There is no corpus: the section's eight rules
+# and its procedure are the oracle, read again in the harness, and its own
+# figures are cases.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-leader.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in leader cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/leader.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

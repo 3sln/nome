@@ -1,0 +1,223 @@
+;; P6.5: a leader, and how many copies of it are visible.
+;;
+;; css-content-3 §2.5, vendored at `test/xref/css-content-3.html`. A leader is
+;; the row of dots between a title and a page number in a table of contents:
+;; `content: leader('.') target-counter(attr(href), page)`.
+;;
+;; THE ROW IS ANCHORED TO THE END EDGE AND THAT IS THE WHOLE GEOMETRY. §2.5.3:
+;; `a leader is a row of these boxes, drawn from the end edge to the start
+;; edge` -- so the copies are laid out backwards from where the page number
+;; will be, and whatever space is left over sits next to the TITLE. That is
+;; not a detail: §2.5.2's third rule is `visible characters in leaders should
+;; vertically align with each other when possible`, and two lines whose
+;; titles are different lengths align only if both rows are phase-locked to
+;; the same edge. Anchoring to the start edge would satisfy every other rule
+;; and fail that one.
+;;
+;; SO THE ANSWER IS TWO NUMBERS: how many full copies fit, and where the
+;; leftmost one begins. A caller drawing the row needs both and can compute
+;; neither from the other without knowing which edge the slack is on.
+;;
+;; WHAT THIS DOES NOT DO IS MEASURE. The gap is `the line's inline size minus
+;; the before content minus the after content` and every one of those is
+;; layout's; a leader is arithmetic over widths a caller already has, which is
+;; why it is a module and not a pass.
+;;
+;; §2.5.2's FIRST RULE IS AN IF AND §2.5.3 SAYS WHAT ELSE: `the leader string
+;; must appear in full at least once`, and `if one full width of the leader
+;; string is not visible: insert a line break after the before content, draw
+;; the leader on the next line`. So a gap too small is not an error and not an
+;; empty leader -- it is a line break, and the gap on the next line is the
+;; line without the before content in it.
+;;
+;; AND RULE FOUR BEATS `white-space: pre`. `Line break characters in the
+;; leader string must be ignored` is unconditional, where rule five --
+;; `white space in the leader string follows normal CSS rules` -- hands the
+;; spaces to css-text-3 §4.1. A `pre` leader would otherwise preserve a
+;; newline and draw a row one glyph high with a line break in it, so the
+;; removal happens first and `nome.wspace` sees a string with no breaks in
+;; it.
+(ns nome.leader
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------------------- the three keywords
+;;
+;; §2.5.1: `three keywords are shorthand values for common strings` -- and
+;; they are STRINGS rather than behaviours, so what the module owns is the
+;; character each one stands for. The parser spells `dotted`; this says it is
+;; a full stop.
+
+(defn ^:pub ^I32 ld-dotted [] (return 0))
+(defn ^:pub ^I32 ld-solid [] (return 1))
+(defn ^:pub ^I32 ld-space [] (return 2))
+(defn ^:pub ^I32 ld-string [] (return 3))
+
+(defn ^:pub ^I32 ld-keyword-cp [^I32 kind]
+  (comment "§2.5.1's table: `dotted` is `leader(\".\")`, `solid` is")
+  (comment "`leader(\"_\")` and `space` is `leader(\" \")`. -1 for")
+  (comment "`ld-string`, which is the case where the author wrote the")
+  (comment "string and there is no keyword to expand.")
+  (if (== kind (ld-dotted))
+    (return 46))
+  (if (== kind (ld-solid))
+    (return 95))
+  (if (== kind (ld-space))
+    (return 32))
+  (return -1))
+
+(defn ^:pub ^I32 ld-expand [^I32 kind ^:mut ^Cells out]
+  (comment "The leader string a keyword stands for, as one code point. A")
+  (comment "caller with a string of its own does not call this.")
+  (cells-drop out 0)
+  (let [^I32 cp (ld-keyword-cp kind)]
+    (if (< cp 0)
+      (return 0))
+    (cells-push out cp))
+  (return 1))
+
+;; ------------------------------------------------------------- the string
+
+(defn ^:pub ^I32 ld-break [] (return 10))
+(defn ^:pub ^I32 ld-return [] (return 13))
+
+(defn ^:pub ^I32 ld-clean [^Cells in ^:mut ^Cells out]
+  (comment "§2.5.2's fourth rule: `line break characters in the leader")
+  (comment "string must be ignored`. Removed and not turned into spaces --")
+  (comment "`ignored` is the word, and a space would take width.")
+  (comment "")
+  (comment "BOTH SPELLINGS, because a string in a stylesheet is not a")
+  (comment "document's text and has not been through the parser's newline")
+  (comment "normalisation: `content: leader(\"\\D\")` is a carriage return")
+  (comment "that reached here as one.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len in)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 cp (cells-at in i)]
+            (if (!= cp (ld-break))
+              (if (!= cp (ld-return))
+                (cells-push out cp))))
+          (set i (+ i 1)))))
+  (return (cells-len out)))
+
+;; ------------------------------------------------------------ the geometry
+
+(defn ^:pub ^I32 ld-gap [^I32 line ^I32 before ^I32 after]
+  (comment "The space a leader has: the line's inline size less the content")
+  (comment "on either side of it. Never negative -- a gap of nothing is a")
+  (comment "gap, and a caller whose content already overflows does not want")
+  (comment "a negative width to divide.")
+  (let [^I32 g (- (- line before) after)]
+    (if (< g 0)
+      (return 0))
+    (return g)))
+
+(defn ^:pub ^I32 ld-copies [^I32 gap ^I32 width]
+  (comment "How many full copies of the leader string fit in the gap.")
+  (comment "§2.5.2's second rule is `the leader should be as long as")
+  (comment "possible`, which is a floor and nothing more -- and a partial")
+  (comment "width is not drawn, which is §2.5.3's `hide any leader strings")
+  (comment "that are not fully displayed`.")
+  (comment "")
+  (comment "A COPY OF NO WIDTH FITS NO TIMES rather than infinitely. A")
+  (comment "leader string that measures nothing -- an empty string, or one")
+  (comment "made only of characters rule four removed -- has no row to")
+  (comment "draw, and answering a count would ask a caller to draw it")
+  (comment "forever.")
+  (if (<= width 0)
+    (return 0))
+  (if (<= gap 0)
+    (return 0))
+  (return (quot gap width)))
+
+(defn ^:pub ^I32 ld-start [^I32 gap ^I32 width]
+  (comment "How far into the gap the leftmost visible width begins, which is")
+  (comment "the slack: the row is drawn `from the end edge to the start")
+  (comment "edge`, so what does not divide evenly is left NEXT TO THE")
+  (comment "BEFORE CONTENT and not next to the after content.")
+  (comment "")
+  (comment "THAT IS §2.5.2's THIRD RULE AND NOT A PREFERENCE. `Visible")
+  (comment "characters in leaders should vertically align with each other")
+  (comment "when possible`: two entries whose titles are different lengths")
+  (comment "have their dots in the same columns only if both rows are")
+  (comment "measured from the same edge, and the only edge they share is")
+  (comment "the end one.")
+  (return (- gap (* (ld-copies gap width) width))))
+
+(defn ^:pub ^I32 ld-fits [^I32 gap ^I32 width]
+  (comment "§2.5.2's first rule: `the leader string must appear in full at")
+  (comment "least once`. 1 when the gap has room for one width.")
+  (if (>= (ld-copies gap width) 1)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ld-breaks [^I32 line ^I32 before ^I32 after ^I32 width]
+  (comment "Whether §2.5.3's fallback applies: `if one full width of the")
+  (comment "leader string is not visible: insert a line break after the")
+  (comment "before content`.")
+  (comment "")
+  (comment "A LEADER THAT CANNOT BE DRAWN ON THE NEXT LINE EITHER DOES NOT")
+  (comment "BREAK. The fallback exists to make room, so a line whose after")
+  (comment "content leaves no space for a width on its own is not improved")
+  (comment "by moving the before content out of the way -- and §2.5.2's")
+  (comment "eighth rule says why the break is not free: `a leader can't be")
+  (comment "the only thing on a line`.")
+  (if (== (ld-fits (ld-gap line before after) width) 1)
+    (return 0))
+  (if (== (ld-fits (ld-gap line 0 after) width) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ld-line-gap [^I32 line ^I32 before ^I32 after ^I32 width]
+  (comment "The gap the leader actually gets: the one beside the before")
+  (comment "content, or -- when the fallback applies -- the whole line less")
+  (comment "the after content, because the before content has been left on")
+  (comment "the line above.")
+  (if (== (ld-breaks line before after width) 1)
+    (return (ld-gap line 0 after)))
+  (return (ld-gap line before after)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells in ^:mut ^Cells out]
+  (comment "Through the identity gate: the three keywords, a string with")
+  (comment "both line-break spellings in it, and the geometry over a line")
+  (comment "of 1000 with every before-width from 0 to 900 in hundreds.")
+  (let [^:mut ^I32 acc 4231]
+    (let [^:mut ^I32 k 0]
+      (while (< k 4)
+        (do (set acc (+ (* acc 31) (+ (ld-keyword-cp k) 2)))
+            (set acc (+ (* acc 31) (+ (ld-expand k out) 1)))
+            (set acc (+ (* acc 31) (cells-len out)))
+            (set k (+ k 1)))))
+    (cells-drop in 0)
+    (cells-push in 46) (cells-push in 10) (cells-push in 32)
+    (cells-push in 13) (cells-push in 46)
+    (set acc (+ (* acc 31) (ld-clean in out)))
+    (let [^I32 n (cells-len out)
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (set acc (+ (* acc 33) (cells-at out i)))
+            (set i (+ i 1)))))
+    (let [^:mut ^I32 before 0]
+      (while (< before 1000)
+        (do (let [^:mut ^I32 width 1]
+              (while (< width 130)
+                (do (set acc (+ (* acc 31)
+                                (+ (ld-gap 1000 before 120) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (ld-copies (ld-gap 1000 before 120)
+                                              width) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (ld-start (ld-gap 1000 before 120)
+                                             width) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (ld-breaks 1000 before 120 width) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (ld-line-gap 1000 before 120 width) 1)))
+                    (set width (* width 7)))))
+            (set before (+ before 100)))))
+    (return acc)))

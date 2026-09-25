@@ -145,6 +145,9 @@
   cff {:doc "CFF and Type 2 charstrings, against fontTools"
        :task (apply shell "kin/scripts/cff" (concat *command-line-args* ["" ""]))}
 
+  leader {:doc "How many copies of a leader are visible -- css-content-3 2.5"
+          :task (apply shell "kin/scripts/leader" (concat *command-line-args* ["" ""]))}
+
   xref {:doc "Where a cross-reference points -- css-content-3 2.6"
         :task (apply shell "kin/scripts/xref" (concat *command-line-args* ["" ""]))}
 
