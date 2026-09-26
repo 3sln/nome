@@ -42,9 +42,11 @@
                                 rd-margin-element rd-page-avail rd-page-room
                                 rd-pr-stride rd-pr-count rd-progression
                                 rd-page-first rd-page-left rd-page-right
-                                rd-page-start]]
+                                rd-page-start rd-page-blank rd-wants-side
+                                rd-break-value rd-blank-before]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
-            [nome.breaks :refer [bk-slice bk-auto bk-page]]
+            [nome.breaks :refer [bk-slice bk-auto bk-page bk-left bk-right
+                                 bk-recto bk-verso]]
             [nome.lu :refer [lu-none]]
             [nome.positioned :refer [po-auto]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-vertical-lr
@@ -1614,3 +1616,266 @@
           (comment "a blank page will be.")
           (assert-eq (rd-page-start frags links -1) -1
                      "no fragment is no box"))))))
+
+;; ------------------------------- a blank page a spread break makes (D721)
+;;
+;; css-page-3 §4.2.3: `:blank matches content-empty pages that appear as a result
+;; of forced page breaks. Only the left, right, recto and verso values [...] can
+;; generate pages that match :blank`, and css-break-3 says why: `left` forces
+;; `one or two page breaks` where `page` forces exactly one.
+;;
+;; A document of `n` blocks with one of them carrying a spread break.
+(defn ^I32 build-doc-spread [^:mut ^Cells nodes ^:mut ^Cells disp
+                             ^:mut ^Cells facts ^:mut ^Cells model
+                             ^:mut ^Cells brk ^I32 n ^I32 height
+                             ^I32 at ^I32 value]
+  (cells-drop nodes 0)
+  (cells-drop disp 0)
+  (cells-drop facts 0)
+  (cells-drop model 0)
+  (cells-drop brk 0)
+  (let [^I32 doc (new-node nodes (nk-document) 0 0)
+        ^I32 root (new-node nodes (nk-element) 0 0)]
+    (append-child nodes doc root)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 el (new-node nodes (nk-element) 0 0)]
+              (append-child nodes root el))
+            (set i (+ i 1)))))
+    (push-disp disp (+ n 2))
+    (push-box-facts facts model (lu-none) 1)
+    (push-break brk (bk-auto))
+    (let [^:mut ^I32 j 0]
+      (while (< j n)
+        (do (push-box-facts facts model height 0)
+            (comment "THE BREAK IS ON ONE BLOCK, counting blocks from one --")
+            (comment "so `at` is a box index and box nought is the root.")
+            (if (== (+ j 1) at)
+              (push-break brk value)
+              (push-break brk (bk-auto)))
+            (set j (+ j 1)))))
+    (return root)))
+
+;; The same document with the spread value on a block's `break-after` instead,
+;; which is the other half of §4.3's combination: `when multiple forced break
+;; values apply to a single break point, they combine`, and for these four the
+;; value on the latest element in the flow wins.
+(defn ^I32 build-doc-spread-after [^:mut ^Cells nodes ^:mut ^Cells disp
+                                   ^:mut ^Cells facts ^:mut ^Cells model
+                                   ^:mut ^Cells brk ^I32 n ^I32 height
+                                   ^I32 at ^I32 value]
+  (cells-drop nodes 0)
+  (cells-drop disp 0)
+  (cells-drop facts 0)
+  (cells-drop model 0)
+  (cells-drop brk 0)
+  (let [^I32 doc (new-node nodes (nk-document) 0 0)
+        ^I32 root (new-node nodes (nk-element) 0 0)]
+    (append-child nodes doc root)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 el (new-node nodes (nk-element) 0 0)]
+              (append-child nodes root el))
+            (set i (+ i 1)))))
+    (push-disp disp (+ n 2))
+    (push-box-facts facts model (lu-none) 1)
+    (push-break brk (bk-auto))
+    (let [^:mut ^I32 j 0]
+      (while (< j n)
+        (do (push-box-facts facts model height 0)
+            (if (== (+ j 1) at)
+              (do (cells-push brk (bk-auto))
+                  (cells-push brk value)
+                  (cells-push brk (bk-auto))
+                  (cells-push brk 1)
+                  (cells-push brk 1)
+                  (cells-push brk (bk-slice)))
+              (push-break brk (bk-auto)))
+            (set j (+ j 1)))))
+    (return root)))
+
+;; `break-before: right` ON THE SECOND BLOCK, in a left-to-right document: page 0
+;; is a right page, so the break wants page 1 to be a right page and page 1 is a
+;; LEFT one -- which is the case §4.2.3 is about. A blank page goes in between
+;; and the content lands on page 2.
+(deftest test-a-spread-break-on-the-wrong-side-makes-a-blank-page
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc-spread nodes disp facts model brk 3 3200 2
+                                      (bk-right))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 12800
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 3 "one page, a blank one, and the rest")
+          (assert-eq (rd-page-blank pagefrags 0) 0 "the first page has content")
+          (assert-eq (rd-page-blank pagefrags 1) 1 "the second is blank")
+          (assert-eq (rd-page-blank pagefrags 2) 0 "and the third has the rest")
+          (comment "AND THE BLANK PAGE IS A LEFT PAGE, which §4.2.3's note is")
+          (comment "about: `a page matched by :blank can also be matched by")
+          (comment "other page pseudo-classes`.")
+          (assert-eq (rd-page-left 1 (wm-ltr)) 1 "the blank page is a left page")
+          (assert-eq (rd-page-right 2 (wm-ltr)) 1
+                     "and the content lands on a right one, which is what the break asked for"))))))
+
+;; AND THE SAME BREAK ON THE SIDE IT ASKED FOR MAKES NO BLANK PAGE: `left` where
+;; page 1 is already a left page is one break and not two, which is the half that
+;; says the parity is being read rather than a blank page always inserted.
+(deftest test-a-spread-break-on-the-right-side-makes-no-blank-page
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc-spread nodes disp facts model brk 3 3200 2
+                                      (bk-left))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 12800
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 2 "two pages and nothing between them")
+          (assert-eq (rd-page-blank pagefrags 1) 0 "neither of them blank")
+          (comment "AND A PLAIN PAGE BREAK NEVER MAKES ONE, which is the other")
+          (comment "half of §4.2.3's `only the left, right, recto and verso")
+          (comment "values`.")
+          (assert-eq (rd-wants-side (bk-page) (wm-ltr)) -1
+                     "a page break asks for no side")
+          (assert-eq (rd-wants-side (bk-auto) (wm-ltr)) -1 "nor does no break")
+          (assert-eq (rd-wants-side (bk-left) (wm-ltr)) 0 "left asks for a left page")
+          (assert-eq (rd-wants-side (bk-right) (wm-ltr)) 1 "and right for a right one")
+          (comment "AND `recto` AND `verso` FOLLOW THE PROGRESSION, which is")
+          (comment "the whole difference between them and the other two.")
+          (assert-eq (rd-wants-side (bk-recto) (wm-ltr)) 1
+                     "the recto is the right page in a left-to-right progression")
+          (assert-eq (rd-wants-side (bk-verso) (wm-ltr)) 0 "and the verso the left")
+          (assert-eq (rd-wants-side (bk-recto) (wm-rtl)) 0
+                     "and they swap over in a right-to-left one")
+          (assert-eq (rd-wants-side (bk-verso) (wm-rtl)) 1
+                     "which is what a Japanese book needs"))))))
+
+;; AND THE PROGRESSION DECIDES WHICH SIDE IS WRONG: the same `break-before: left`
+;; that needed no blank page above needs one in a right-to-left document, because
+;; page 1 is a RIGHT page there.
+(deftest test-the-progression-decides-which-break-needs-a-blank-page
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc-spread nodes disp facts model brk 3 3200 2
+                                      (bk-left))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 12800
+                                        (wm-horizontal-tb) (wm-rtl))]
+          (assert-eq pages 3 "right to left, the same break needs a blank page")
+          (assert-eq (rd-page-blank pagefrags 1) 1 "which is page one")
+          (assert-eq (rd-page-left 2 (wm-rtl)) 1
+                     "and the content lands on the left page it asked for"))))))
+
+;; AND THE VALUE AT THE BREAK IS TWO BOXES' AND NOT ONE: `break-after: right` on
+;; the FIRST block is the same break point as `break-before: right` on the
+;; second, and §4.3 combines them. A reader that looked only at the box after the
+;; break would find `auto` here and make no blank page.
+(deftest test-a-spread-break-after-a-block-counts-too
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc-spread-after nodes disp facts model brk 3 3200 1
+                                            (bk-right))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 12800
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 3 "the break after the first block makes a blank page")
+          (assert-eq (rd-page-blank pagefrags 1) 1 "which is page one")
+          (assert-eq (rd-page-right 2 (wm-ltr)) 1
+                     "and the content lands on the right page it asked for"))))))
+
+;; AND THE PROGRESSION IS THE WRITING MODE'S AND NOT THE TEXT'S, which only a
+;; VERTICAL document can say: `vertical-rl` progresses right to left whatever the
+;; inline direction is, so page 0 is a left page and the same `break-before: left`
+;; that needed no blank page in a horizontal left-to-right document needs one
+;; here.
+(deftest test-a-vertical-document-decides-the-side-by-its-block-flow
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc-spread nodes disp facts model brk 3 3200 2
+                                      (bk-left))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 12800
+                                        (wm-vertical-rl) (wm-ltr))]
+          (assert-eq pages 3
+                     "vertically set, the pages progress right to left and the break needs a blank one")
+          (assert-eq (rd-page-blank pagefrags 1) 1 "which is page one")
+          (comment "AND THE SAME DOCUMENT HORIZONTALLY NEEDS NO BLANK PAGE,")
+          (comment "which is the law above and is why this one is here: the")
+          (comment "only difference between the two is the writing mode.")
+          (assert-eq (rd-progression (wm-vertical-rl) (wm-ltr)) (wm-rtl)
+                     "because the progression is the block flow's")
+          (assert-eq (rd-progression (wm-horizontal-tb) (wm-ltr)) (wm-ltr)
+                     "and horizontally it is the text's"))))))

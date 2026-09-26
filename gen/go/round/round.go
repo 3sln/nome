@@ -317,6 +317,67 @@ func RdPageOn(fill *port.Cells, mode int32, up int32, page int32, flip int32) in
 	return -1
 }
 
+func RdSpans(tokens *port.Cells, box int32) int32 {
+	// Does this box span the break into the page the token arena
+	// describes? `fr-complete` is `no`, and so is a box the arena is too
+	// short to hold.
+	if blocklayout.BlTokenAt(tokens, box) >= 0 {
+		return 1
+	}
+	return 0
+}
+
+func RdDeepest(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int32) int32 {
+	// The deepest box in the normal flow that spans the break, which is
+	// the end of the token arena's path -- or `root` when nothing spans
+	// it.
+	//
+	// ONE CHILD AT MOST RESUMES, so the descent needs no search: a box
+	// resumes at ONE index and the child it resumes at is the only one
+	// that can have carried on. The loop takes the first it finds
+	// because there is only one to find, and a second would mean the
+	// arena describes two pages at once.
+	if root < 0 {
+		return -1
+	}
+	var at int32 = root
+	var going int32 = 1
+	for going == 1 {
+		var many int32 = boxtree.BxAt(boxes, at, boxtree.BfCount())
+		var k int32 = 0
+		var next int32 = -1
+		for k < many {
+			if next < 0 {
+				var kid int32 = boxtree.BxKid(boxes, kids, at, k)
+				if kid >= 0 {
+					if RdSpans(tokens, kid) == 1 {
+						next = kid
+					}
+				}
+			}
+			k += 1
+		}
+		if next < 0 {
+			going = 0
+		} else {
+			at = next
+		}
+	}
+	return at
+}
+
+func RdMarginElement(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int32) int32 {
+	// And the ELEMENT a page's margin boxes inherit their counters from,
+	// which is the one step past `rd-deepest` that §6.1's sentence
+	// takes: the box's element, or -1 for an anonymous box, which has
+	// none by definition and whose counters are its parent's.
+	var box int32 = RdDeepest(boxes, kids, tokens, root)
+	if box < 0 {
+		return -1
+	}
+	return boxtree.BxAt(boxes, box, boxtree.BfEl())
+}
+
 func RdProgression(mode int32, dir int32) int32 {
 	// The page progression: `wm-ltr` or `wm-rtl`.
 	if wm.WmVertical(mode) == 0 {
@@ -443,6 +504,85 @@ func RdPageRoom(sizes *port.Cells, p int32, fallback int32) int32 {
 	return port.CellsAt(sizes, at)
 }
 
+func RdBreakValue(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens *port.Cells, root int32) int32 {
+	// The forced-break value at the break the token arena describes, or
+	// `bk-auto` when nothing there asks for one -- which is what an
+	// overflow break is: the content ran out of room and no property
+	// said anything about it.
+	var deep int32 = RdDeepest(boxes, kids, tokens, root)
+	if deep < 0 {
+		return breaks.BkAuto()
+	}
+	var k int32 = blocklayout.BlTokenAt(tokens, deep)
+	if k < 0 {
+		return breaks.BkAuto()
+	}
+	var later int32 = boxtree.BxKid(boxes, kids, deep, k)
+	if later < 0 {
+		return breaks.BkAuto()
+	}
+	var earlier int32 = boxtree.BxKid(boxes, kids, deep, k-1)
+	if earlier < 0 {
+		return blocklayout.BlBreakAt(brk, later, blocklayout.BlBefore())
+	}
+	return breaks.BkCombine(blocklayout.BlBreakAt(brk, earlier, blocklayout.BlAfter()), blocklayout.BlBreakAt(brk, later, blocklayout.BlBefore()))
+}
+
+func RdWantsSide(value int32, progression int32) int32 {
+	// Which side a spread break asks for: 1 for a right page, 0 for a
+	// left page, and -1 for a value that does not ask -- which is every
+	// value but these four, `page` included.
+	if value == breaks.BkLeft() {
+		return 0
+	}
+	if value == breaks.BkRight() {
+		return 1
+	}
+	if value == breaks.BkRecto() {
+		if progression == wm.WmLtr() {
+			return 1
+		}
+		return 0
+	}
+	if value == breaks.BkVerso() {
+		if progression == wm.WmLtr() {
+			return 0
+		}
+		return 1
+	}
+	return -1
+}
+
+func RdBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens *port.Cells, root int32, page int32, progression int32) int32 {
+	// Does a blank page go before `page`? Only when the break that ended
+	// the page before it asked for a side and `page` is the other one --
+	// and then ONE blank page is enough, because the sides alternate.
+	var want int32 = RdWantsSide(RdBreakValue(boxes, kids, brk, tokens, root), progression)
+	if want < 0 {
+		return 0
+	}
+	if want == RdPageRight(page, progression) {
+		return 0
+	}
+	return 1
+}
+
+func RdPageBlank(pagefrags *port.Cells, page int32) int32 {
+	// Is this page blank? §4.2.3's own definition -- a page with no
+	// content on it -- read off the page's fragment, which a blank page
+	// does not have.
+	if page < 0 {
+		return 0
+	}
+	if page >= port.CellsLen(pagefrags) {
+		return 0
+	}
+	if port.CellsAt(pagefrags, page) < 0 {
+		return 1
+	}
+	return 0
+}
+
 func rdTokens(frags *port.Cells, tokens *port.Cells, mark int32, boxes int32) int32 {
 	// The token for the NEXT page, read off the page just laid out:
 	// every fragment row this call added that STOPPED names where its
@@ -518,6 +658,18 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			going = 0
 		} else {
 			rdTokens(frags, tokens, mark, boxtree.BxCount(boxes))
+			// AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
+			// (D721): `break-before: left` forces `one or two
+			// page breaks`, and the second one is a page with
+			// no fragment -- pushed here, where the token
+			// arena still describes the break that asked for
+			// it.
+			if RdBlankBefore(boxes, kids, brk, tokens, rootbox, p+1, RdProgression(mode, dir)) == 1 {
+				port.CellsPush(pagefrags, -1)
+				if port.CellsLen(pagefrags) > most {
+					port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
+				}
+			}
 		}
 	}
 	return port.CellsLen(pagefrags)
@@ -683,67 +835,6 @@ func RdFixed(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		p += 1
 	}
 	return RdFpCount(placed)
-}
-
-func RdSpans(tokens *port.Cells, box int32) int32 {
-	// Does this box span the break into the page the token arena
-	// describes? `fr-complete` is `no`, and so is a box the arena is too
-	// short to hold.
-	if blocklayout.BlTokenAt(tokens, box) >= 0 {
-		return 1
-	}
-	return 0
-}
-
-func RdDeepest(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int32) int32 {
-	// The deepest box in the normal flow that spans the break, which is
-	// the end of the token arena's path -- or `root` when nothing spans
-	// it.
-	//
-	// ONE CHILD AT MOST RESUMES, so the descent needs no search: a box
-	// resumes at ONE index and the child it resumes at is the only one
-	// that can have carried on. The loop takes the first it finds
-	// because there is only one to find, and a second would mean the
-	// arena describes two pages at once.
-	if root < 0 {
-		return -1
-	}
-	var at int32 = root
-	var going int32 = 1
-	for going == 1 {
-		var many int32 = boxtree.BxAt(boxes, at, boxtree.BfCount())
-		var k int32 = 0
-		var next int32 = -1
-		for k < many {
-			if next < 0 {
-				var kid int32 = boxtree.BxKid(boxes, kids, at, k)
-				if kid >= 0 {
-					if RdSpans(tokens, kid) == 1 {
-						next = kid
-					}
-				}
-			}
-			k += 1
-		}
-		if next < 0 {
-			going = 0
-		} else {
-			at = next
-		}
-	}
-	return at
-}
-
-func RdMarginElement(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int32) int32 {
-	// And the ELEMENT a page's margin boxes inherit their counters from,
-	// which is the one step past `rd-deepest` that §6.1's sentence
-	// takes: the box's element, or -1 for an anonymous box, which has
-	// none by definition and whose counters are its parent's.
-	var box int32 = RdDeepest(boxes, kids, tokens, root)
-	if box < 0 {
-		return -1
-	}
-	return boxtree.BxAt(boxes, box, boxtree.BfEl())
 }
 
 func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, f *port.Cells, g *port.Cells, h *port.Cells, i *port.Cells, j *port.Cells, k *port.Cells, l *port.Cells, m *port.Cells, n *port.Cells) int32 {

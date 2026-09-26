@@ -290,6 +290,64 @@ public final class Round {
         }
         return -1;
     }
+    public static int rdSpans(nome.Port.Cells tokens, int box) {
+        // Does this box span the break into the page the token arena
+        // describes? `fr-complete` is `no`, and so is a box the arena is too
+        // short to hold.
+        if (Blocklayout.blTokenAt(tokens, box) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rdDeepest(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells tokens, int root) {
+        // The deepest box in the normal flow that spans the break, which is
+        // the end of the token arena's path -- or `root` when nothing spans
+        // it.
+        // 
+        // ONE CHILD AT MOST RESUMES, so the descent needs no search: a box
+        // resumes at ONE index and the child it resumes at is the only one
+        // that can have carried on. The loop takes the first it finds
+        // because there is only one to find, and a second would mean the
+        // arena describes two pages at once.
+        if (root < 0) {
+            return -1;
+        }
+        int at = root;
+        int going = 1;
+        while (going == 1) {
+            int many = Boxtree.bxAt(boxes, at, Boxtree.bfCount());
+            int k = 0;
+            int next = -1;
+            while (k < many) {
+                if (next < 0) {
+                    int kid = Boxtree.bxKid(boxes, kids, at, k);
+                    if (kid >= 0) {
+                        if (rdSpans(tokens, kid) == 1) {
+                            next = kid;
+                        }
+                    }
+                }
+                k += 1;
+            }
+            if (next < 0) {
+                going = 0;
+            } else {
+                at = next;
+            }
+        }
+        return at;
+    }
+    public static int rdMarginElement(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells tokens, int root) {
+        // And the ELEMENT a page's margin boxes inherit their counters from,
+        // which is the one step past `rd-deepest` that §6.1's sentence
+        // takes: the box's element, or -1 for an anonymous box, which has
+        // none by definition and whose counters are its parent's.
+        int box = rdDeepest(boxes, kids, tokens, root);
+        if (box < 0) {
+            return -1;
+        }
+        return Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+    }
     public static int rdProgression(int mode, int dir) {
         // The page progression: `wm-ltr` or `wm-rtl`.
         if (Wm.wmVertical(mode) == 0) {
@@ -407,6 +465,81 @@ public final class Round {
         }
         return nome.Port.cellsAt(sizes, at);
     }
+    public static int rdBreakValue(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells brk, nome.Port.Cells tokens, int root) {
+        // The forced-break value at the break the token arena describes, or
+        // `bk-auto` when nothing there asks for one -- which is what an
+        // overflow break is: the content ran out of room and no property
+        // said anything about it.
+        int deep = rdDeepest(boxes, kids, tokens, root);
+        if (deep < 0) {
+            return Breaks.bkAuto();
+        }
+        int k = Blocklayout.blTokenAt(tokens, deep);
+        if (k < 0) {
+            return Breaks.bkAuto();
+        }
+        int later = Boxtree.bxKid(boxes, kids, deep, k);
+        if (later < 0) {
+            return Breaks.bkAuto();
+        }
+        int earlier = Boxtree.bxKid(boxes, kids, deep, k - 1);
+        if (earlier < 0) {
+            return Blocklayout.blBreakAt(brk, later, Blocklayout.blBefore());
+        }
+        return Breaks.bkCombine(Blocklayout.blBreakAt(brk, earlier, Blocklayout.blAfter()), Blocklayout.blBreakAt(brk, later, Blocklayout.blBefore()));
+    }
+    public static int rdWantsSide(int value, int progression) {
+        // Which side a spread break asks for: 1 for a right page, 0 for a
+        // left page, and -1 for a value that does not ask -- which is every
+        // value but these four, `page` included.
+        if (value == Breaks.bkLeft()) {
+            return 0;
+        }
+        if (value == Breaks.bkRight()) {
+            return 1;
+        }
+        if (value == Breaks.bkRecto()) {
+            if (progression == Wm.wmLtr()) {
+                return 1;
+            }
+            return 0;
+        }
+        if (value == Breaks.bkVerso()) {
+            if (progression == Wm.wmLtr()) {
+                return 0;
+            }
+            return 1;
+        }
+        return -1;
+    }
+    public static int rdBlankBefore(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells brk, nome.Port.Cells tokens, int root, int page, int progression) {
+        // Does a blank page go before `page`? Only when the break that ended
+        // the page before it asked for a side and `page` is the other one --
+        // and then ONE blank page is enough, because the sides alternate.
+        int want = rdWantsSide(rdBreakValue(boxes, kids, brk, tokens, root), progression);
+        if (want < 0) {
+            return 0;
+        }
+        if (want == rdPageRight(page, progression)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int rdPageBlank(nome.Port.Cells pagefrags, int page) {
+        // Is this page blank? §4.2.3's own definition -- a page with no
+        // content on it -- read off the page's fragment, which a blank page
+        // does not have.
+        if (page < 0) {
+            return 0;
+        }
+        if (page >= nome.Port.cellsLen(pagefrags)) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(pagefrags, page) < 0) {
+            return 1;
+        }
+        return 0;
+    }
     public static int rdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int mark, int boxes) {
         // The token for the NEXT page, read off the page just laid out:
         // every fragment row this call added that STOPPED names where its
@@ -481,6 +614,18 @@ public final class Round {
                 going = 0;
             } else {
                 rdTokens(frags, tokens, mark, Boxtree.bxCount(boxes));
+                // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
+                // (D721): `break-before: left` forces `one or two
+                // page breaks`, and the second one is a page with
+                // no fragment -- pushed here, where the token
+                // arena still describes the break that asked for
+                // it.
+                if (rdBlankBefore(boxes, kids, brk, tokens, rootbox, p + 1, rdProgression(mode, dir)) == 1) {
+                    nome.Port.cellsPush(pagefrags, -1);
+                    if (nome.Port.cellsLen(pagefrags) > most) {
+                        nome.Port.limitBreach(Limits.lkPages(), nome.Port.cellsLen(pagefrags));
+                    }
+                }
             }
         }
         return nome.Port.cellsLen(pagefrags);
@@ -624,64 +769,6 @@ public final class Round {
             p += 1;
         }
         return rdFpCount(placed);
-    }
-    public static int rdSpans(nome.Port.Cells tokens, int box) {
-        // Does this box span the break into the page the token arena
-        // describes? `fr-complete` is `no`, and so is a box the arena is too
-        // short to hold.
-        if (Blocklayout.blTokenAt(tokens, box) >= 0) {
-            return 1;
-        }
-        return 0;
-    }
-    public static int rdDeepest(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells tokens, int root) {
-        // The deepest box in the normal flow that spans the break, which is
-        // the end of the token arena's path -- or `root` when nothing spans
-        // it.
-        // 
-        // ONE CHILD AT MOST RESUMES, so the descent needs no search: a box
-        // resumes at ONE index and the child it resumes at is the only one
-        // that can have carried on. The loop takes the first it finds
-        // because there is only one to find, and a second would mean the
-        // arena describes two pages at once.
-        if (root < 0) {
-            return -1;
-        }
-        int at = root;
-        int going = 1;
-        while (going == 1) {
-            int many = Boxtree.bxAt(boxes, at, Boxtree.bfCount());
-            int k = 0;
-            int next = -1;
-            while (k < many) {
-                if (next < 0) {
-                    int kid = Boxtree.bxKid(boxes, kids, at, k);
-                    if (kid >= 0) {
-                        if (rdSpans(tokens, kid) == 1) {
-                            next = kid;
-                        }
-                    }
-                }
-                k += 1;
-            }
-            if (next < 0) {
-                going = 0;
-            } else {
-                at = next;
-            }
-        }
-        return at;
-    }
-    public static int rdMarginElement(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells tokens, int root) {
-        // And the ELEMENT a page's margin boxes inherit their counters from,
-        // which is the one step past `rd-deepest` that §6.1's sentence
-        // takes: the box's element, or -1 for an anonymous box, which has
-        // none by definition and whose counters are its parent's.
-        int box = rdDeepest(boxes, kids, tokens, root);
-        if (box < 0) {
-            return -1;
-        }
-        return Boxtree.bxAt(boxes, box, Boxtree.bfEl());
     }
     public static int probe(nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells f, nome.Port.Cells g, nome.Port.Cells h, nome.Port.Cells i, nome.Port.Cells j, nome.Port.Cells k, nome.Port.Cells l, nome.Port.Cells m, nome.Port.Cells n) {
         // Through the identity gate: a document of three blocks, paginated

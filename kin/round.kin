@@ -48,7 +48,8 @@
                                       bm-margin-inline-end
                                       bm-margin-block-start
                                       bm-margin-block-end
-                                      bl-in-at bl-in-min bl-in-max]]
+                                      bl-in-at bl-in-min bl-in-max
+                                      bl-after]]
             [nome.positioned :refer [po-inline po-block po-start po-size]]
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
                              wm-sideways-lr]]
@@ -57,7 +58,8 @@
                                    fr-complete fr-is-complete fr-resume-at]]
             [nome.limits :refer [lk-pages]]
             [nome.lu :refer [lu-none lu-add]]
-            [nome.breaks :refer [bk-type-page bk-forces]]
+            [nome.breaks :refer [bk-type-page bk-forces bk-auto bk-combine
+                                 bk-left bk-right bk-recto bk-verso]]
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
                                         fg-block-count fg-block-height
                                         fg-start fg-blocks]]
@@ -410,6 +412,87 @@
           (set sheet (+ sheet 1))))
     (return -1)))
 
+;; ------------------------- the box a page's margin boxes inherit from (D718)
+;;
+;; css-page-3 §6.1, last clause: `If a counter that has not been reset or
+;; incremented within the margin context or the page context is used by counter()
+;; or counters() in the margin context, then the resultant value is exactly as if
+;; the page-margin box were an element within the document AT THE START OF THE
+;; PAGE, INSIDE THE DEEPEST ELEMENT IN THE NORMAL FLOW THAT SPANS THE PAGE BREAK.
+;; Use of the counter in this way does not affect the calculation of the
+;; counter's value.`
+;;
+;; SO THE ANSWER IS A BOX, and everything else is a lookup the caller already
+;; has: the box's element is `bf-el`, and what a counter is worth at an element
+;; is `ct-value` (P3.17b). What was missing is which box, and this file is where
+;; the answer lives because it is the only one that knows what spans a break.
+;;
+;; AND THE TOKEN ARENA IS THAT ANSWER ALREADY. `rd-tokens` builds one cell per
+;; box holding where it resumes, and the cells that are not `fr-complete` are a
+;; PATH FROM THE ROOT DOWN -- a box resumes only if its parent does, because a
+;; parent that finished has no children left to lay out. The deepest element
+;; spanning the break is therefore the end of that path, found by descending from
+;; the root through whichever child resumes.
+;;
+;; A PAGE WITH NOTHING SPANNING INTO IT ANSWERS THE ROOT, which is the first
+;; page's case and is right rather than a fallback: at the start of the first
+;; page nothing has been laid out, so the element the margin box sits inside is
+;; the root -- and an empty token arena says exactly that, everywhere.
+;;
+;; AND IT IS ASKED BETWEEN PAGES, not after them. The arena holds the resume
+;; points that produced the page being laid out, so a caller asks this while the
+;; loop is where it wants the answer -- which is the same discipline `rd-tokens`
+;; itself is under.
+
+(defn ^:pub ^I32 rd-spans [^Cells tokens ^I32 box]
+  (comment "Does this box span the break into the page the token arena")
+  (comment "describes? `fr-complete` is `no`, and so is a box the arena is too")
+  (comment "short to hold.")
+  (if (>= (bl-token-at tokens box) 0)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 rd-deepest [^Cells boxes ^Cells kids ^Cells tokens ^I32 root]
+  (comment "The deepest box in the normal flow that spans the break, which is")
+  (comment "the end of the token arena's path -- or `root` when nothing spans")
+  (comment "it.")
+  (comment "")
+  (comment "ONE CHILD AT MOST RESUMES, so the descent needs no search: a box")
+  (comment "resumes at ONE index and the child it resumes at is the only one")
+  (comment "that can have carried on. The loop takes the first it finds")
+  (comment "because there is only one to find, and a second would mean the")
+  (comment "arena describes two pages at once.")
+  (if (< root 0)
+    (return -1))
+  (let [^:mut ^I32 at root
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (let [^I32 many (bx-at boxes at (bf-count))
+                ^:mut ^I32 k 0
+                ^:mut ^I32 next -1]
+            (while (< k many)
+              (do (if (< next 0)
+                    (let [^I32 kid (bx-kid boxes kids at k)]
+                      (if (>= kid 0)
+                        (if (== (rd-spans tokens kid) 1)
+                          (set next kid)))))
+                  (set k (+ k 1))))
+            (if (< next 0)
+              (set going 0)
+              (set at next)))))
+    (return at)))
+
+(defn ^:pub ^I32 rd-margin-element [^Cells boxes ^Cells kids ^Cells tokens
+                                    ^I32 root]
+  (comment "And the ELEMENT a page's margin boxes inherit their counters from,")
+  (comment "which is the one step past `rd-deepest` that §6.1's sentence")
+  (comment "takes: the box's element, or -1 for an anonymous box, which has")
+  (comment "none by definition and whose counters are its parent's.")
+  (let [^I32 box (rd-deepest boxes kids tokens root)]
+    (if (< box 0)
+      (return -1))
+    (return (bx-at boxes box (bf-el)))))
+
 ;; ------------------------------------ which page is this, and whose (D720)
 ;;
 ;; A PAGE'S SIZE COMES FROM THE `@page` RULES THAT MATCH IT, and `pm-matches`
@@ -558,6 +641,98 @@
       (return fallback))
     (return (cells-at sizes at))))
 
+;; --------------------------------- a blank page a spread break makes (D721)
+;;
+;; css-page-3 §4.2.3: `:blank matches CONTENT-EMPTY PAGES that appear as a result
+;; of forced page breaks. Only the left, right, recto and verso values of the
+;; break-before and break-after properties can generate pages that match
+;; :blank.` And css-break-3 says why those four and no others: `left` forces `one
+;; or two page breaks` -- as many as it takes for the next page to be a left page
+;; -- where `page` forces exactly one and can therefore never leave an empty one.
+;;
+;; SO A BLANK PAGE IS A PAGE WITH NO FRAGMENT, and that is the whole
+;; representation: `pagefrags` holds -1 where a page has no content, which every
+;; reader of it already handles -- `rd-descend` refuses a fragment below nought
+;; and `rd-page-start` answers `no box`. A page that carries nothing needs no
+;; fragment to carry it.
+;;
+;; WHICH SIDE THE BREAK ASKS FOR IS THE VALUE AND THE PROGRESSION TOGETHER:
+;; `left` and `right` name a side outright, and `recto` and `verso` name the
+;; reading-start side and the other one -- which is the right side in a
+;; left-to-right progression and the left side in a right-to-left one (D720).
+;;
+;; AND THE VALUE AT THE BREAK IS TWO BOXES' AND NOT ONE. §4.3 combines the
+;; `break-after` of the box before the break with the `break-before` of the box
+;; after it, and for these four values `the value on the LATEST element in the
+;; flow wins` -- which `bk-combine` already knows. The box after the break is the
+;; child the deepest resuming box resumes at, which is the token arena's own
+;; answer (D718).
+
+(defn ^:pub ^I32 rd-break-value [^Cells boxes ^Cells kids ^Cells brk
+                                 ^Cells tokens ^I32 root]
+  (comment "The forced-break value at the break the token arena describes, or")
+  (comment "`bk-auto` when nothing there asks for one -- which is what an")
+  (comment "overflow break is: the content ran out of room and no property")
+  (comment "said anything about it.")
+  (let [^I32 deep (rd-deepest boxes kids tokens root)]
+    (if (< deep 0)
+      (return (bk-auto)))
+    (let [^I32 k (bl-token-at tokens deep)]
+      (if (< k 0)
+        (return (bk-auto)))
+      (let [^I32 later (bx-kid boxes kids deep k)]
+        (if (< later 0)
+          (return (bk-auto)))
+        (let [^I32 earlier (bx-kid boxes kids deep (- k 1))]
+          (if (< earlier 0)
+            (return (bl-break-at brk later (bl-before))))
+          (return (bk-combine (bl-break-at brk earlier (bl-after))
+                              (bl-break-at brk later (bl-before)))))))))
+
+(defn ^:pub ^I32 rd-wants-side [^I32 value ^I32 progression]
+  (comment "Which side a spread break asks for: 1 for a right page, 0 for a")
+  (comment "left page, and -1 for a value that does not ask -- which is every")
+  (comment "value but these four, `page` included.")
+  (if (== value (bk-left))
+    (return 0))
+  (if (== value (bk-right))
+    (return 1))
+  (if (== value (bk-recto))
+    (do (if (== progression (wm-ltr))
+          (return 1))
+        (return 0)))
+  (if (== value (bk-verso))
+    (do (if (== progression (wm-ltr))
+          (return 0))
+        (return 1)))
+  (return -1))
+
+(defn ^:pub ^I32 rd-blank-before [^Cells boxes ^Cells kids ^Cells brk
+                                  ^Cells tokens ^I32 root ^I32 page
+                                  ^I32 progression]
+  (comment "Does a blank page go before `page`? Only when the break that ended")
+  (comment "the page before it asked for a side and `page` is the other one --")
+  (comment "and then ONE blank page is enough, because the sides alternate.")
+  (let [^I32 want (rd-wants-side (rd-break-value boxes kids brk tokens root)
+                                 progression)]
+    (if (< want 0)
+      (return 0))
+    (if (== want (rd-page-right page progression))
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 rd-page-blank [^Cells pagefrags ^I32 page]
+  (comment "Is this page blank? §4.2.3's own definition -- a page with no")
+  (comment "content on it -- read off the page's fragment, which a blank page")
+  (comment "does not have.")
+  (if (< page 0)
+    (return 0))
+  (if (>= page (cells-len pagefrags))
+    (return 0))
+  (if (< (cells-at pagefrags page) 0)
+    (return 1))
+  (return 0))
+
 ;; --------------------------------------------- pagination by the token
 ;;
 ;; THE PAGE LOOP SPEC §2.2 DESCRIBES: call layout with a page's room, take the
@@ -658,7 +833,20 @@
                 (limit-breach (lk-pages) (cells-len pagefrags)))
               (if (== (fr-is-complete frags frag) 1)
                 (set going 0)
-                (rd-tokens frags tokens mark (bx-count boxes)))))))
+                (do (rd-tokens frags tokens mark (bx-count boxes))
+                    (comment "AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST")
+                    (comment "(D721): `break-before: left` forces `one or two")
+                    (comment "page breaks`, and the second one is a page with")
+                    (comment "no fragment -- pushed here, where the token")
+                    (comment "arena still describes the break that asked for")
+                    (comment "it.")
+                    (if (== (rd-blank-before boxes kids brk tokens rootbox
+                                             (+ p 1)
+                                             (rd-progression mode dir)) 1)
+                      (do (cells-push pagefrags -1)
+                          (if (> (cells-len pagefrags) most)
+                            (limit-breach (lk-pages)
+                                          (cells-len pagefrags)))))))))))
     (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 rd-token-pages [^Cells frags ^Cells links ^Cells pagefrags
@@ -873,87 +1061,6 @@
                   (set i (+ i 1)))))
           (set p (+ p 1))))
     (return (rd-fp-count placed))))
-
-;; ------------------------- the box a page's margin boxes inherit from (D718)
-;;
-;; css-page-3 §6.1, last clause: `If a counter that has not been reset or
-;; incremented within the margin context or the page context is used by counter()
-;; or counters() in the margin context, then the resultant value is exactly as if
-;; the page-margin box were an element within the document AT THE START OF THE
-;; PAGE, INSIDE THE DEEPEST ELEMENT IN THE NORMAL FLOW THAT SPANS THE PAGE BREAK.
-;; Use of the counter in this way does not affect the calculation of the
-;; counter's value.`
-;;
-;; SO THE ANSWER IS A BOX, and everything else is a lookup the caller already
-;; has: the box's element is `bf-el`, and what a counter is worth at an element
-;; is `ct-value` (P3.17b). What was missing is which box, and this file is where
-;; the answer lives because it is the only one that knows what spans a break.
-;;
-;; AND THE TOKEN ARENA IS THAT ANSWER ALREADY. `rd-tokens` builds one cell per
-;; box holding where it resumes, and the cells that are not `fr-complete` are a
-;; PATH FROM THE ROOT DOWN -- a box resumes only if its parent does, because a
-;; parent that finished has no children left to lay out. The deepest element
-;; spanning the break is therefore the end of that path, found by descending from
-;; the root through whichever child resumes.
-;;
-;; A PAGE WITH NOTHING SPANNING INTO IT ANSWERS THE ROOT, which is the first
-;; page's case and is right rather than a fallback: at the start of the first
-;; page nothing has been laid out, so the element the margin box sits inside is
-;; the root -- and an empty token arena says exactly that, everywhere.
-;;
-;; AND IT IS ASKED BETWEEN PAGES, not after them. The arena holds the resume
-;; points that produced the page being laid out, so a caller asks this while the
-;; loop is where it wants the answer -- which is the same discipline `rd-tokens`
-;; itself is under.
-
-(defn ^:pub ^I32 rd-spans [^Cells tokens ^I32 box]
-  (comment "Does this box span the break into the page the token arena")
-  (comment "describes? `fr-complete` is `no`, and so is a box the arena is too")
-  (comment "short to hold.")
-  (if (>= (bl-token-at tokens box) 0)
-    (return 1))
-  (return 0))
-
-(defn ^:pub ^I32 rd-deepest [^Cells boxes ^Cells kids ^Cells tokens ^I32 root]
-  (comment "The deepest box in the normal flow that spans the break, which is")
-  (comment "the end of the token arena's path -- or `root` when nothing spans")
-  (comment "it.")
-  (comment "")
-  (comment "ONE CHILD AT MOST RESUMES, so the descent needs no search: a box")
-  (comment "resumes at ONE index and the child it resumes at is the only one")
-  (comment "that can have carried on. The loop takes the first it finds")
-  (comment "because there is only one to find, and a second would mean the")
-  (comment "arena describes two pages at once.")
-  (if (< root 0)
-    (return -1))
-  (let [^:mut ^I32 at root
-        ^:mut ^I32 going 1]
-    (while (== going 1)
-      (do (let [^I32 many (bx-at boxes at (bf-count))
-                ^:mut ^I32 k 0
-                ^:mut ^I32 next -1]
-            (while (< k many)
-              (do (if (< next 0)
-                    (let [^I32 kid (bx-kid boxes kids at k)]
-                      (if (>= kid 0)
-                        (if (== (rd-spans tokens kid) 1)
-                          (set next kid)))))
-                  (set k (+ k 1))))
-            (if (< next 0)
-              (set going 0)
-              (set at next)))))
-    (return at)))
-
-(defn ^:pub ^I32 rd-margin-element [^Cells boxes ^Cells kids ^Cells tokens
-                                    ^I32 root]
-  (comment "And the ELEMENT a page's margin boxes inherit their counters from,")
-  (comment "which is the one step past `rd-deepest` that §6.1's sentence")
-  (comment "takes: the box's element, or -1 for an anonymous box, which has")
-  (comment "none by definition and whose counters are its parent's.")
-  (let [^I32 box (rd-deepest boxes kids tokens root)]
-    (if (< box 0)
-      (return -1))
-    (return (bx-at boxes box (bf-el)))))
 
 ;; --------------------------------------------------------------- the probe
 

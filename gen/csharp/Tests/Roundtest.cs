@@ -1528,4 +1528,263 @@ public static class Roundtest {
         // a blank page will be.
         nome.Port.AssertEq(Round.RdPageStart(frags, links, -1), -1, "no fragment is no box");
     }
+    internal static int BuildDocSpread(nome.Port.Cells nodes, nome.Port.Cells disp, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, int n, int height, int at, int value) {
+        nome.Port.CellsDrop(nodes, 0);
+        nome.Port.CellsDrop(disp, 0);
+        nome.Port.CellsDrop(facts, 0);
+        nome.Port.CellsDrop(model, 0);
+        nome.Port.CellsDrop(brk, 0);
+        int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int root = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, doc, root);
+        int i = 0;
+        while (i < n) {
+            int el = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            Dom.AppendChild(nodes, root, el);
+            i += 1;
+        }
+        PushDisp(disp, n + 2);
+        PushBoxFacts(facts, model, Lu.LuNone(), 1);
+        PushBreak(brk, Breaks.BkAuto());
+        int j = 0;
+        while (j < n) {
+            PushBoxFacts(facts, model, height, 0);
+            // THE BREAK IS ON ONE BLOCK, counting blocks from one --
+            // so `at` is a box index and box nought is the root.
+            if ((j + 1) == at) {
+                PushBreak(brk, value);
+            } else {
+                PushBreak(brk, Breaks.BkAuto());
+            }
+            j += 1;
+        }
+        return root;
+    }
+    internal static int BuildDocSpreadAfter(nome.Port.Cells nodes, nome.Port.Cells disp, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, int n, int height, int at, int value) {
+        nome.Port.CellsDrop(nodes, 0);
+        nome.Port.CellsDrop(disp, 0);
+        nome.Port.CellsDrop(facts, 0);
+        nome.Port.CellsDrop(model, 0);
+        nome.Port.CellsDrop(brk, 0);
+        int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int root = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, doc, root);
+        int i = 0;
+        while (i < n) {
+            int el = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            Dom.AppendChild(nodes, root, el);
+            i += 1;
+        }
+        PushDisp(disp, n + 2);
+        PushBoxFacts(facts, model, Lu.LuNone(), 1);
+        PushBreak(brk, Breaks.BkAuto());
+        int j = 0;
+        while (j < n) {
+            PushBoxFacts(facts, model, height, 0);
+            if ((j + 1) == at) {
+                nome.Port.CellsPush(brk, Breaks.BkAuto());
+                nome.Port.CellsPush(brk, value);
+                nome.Port.CellsPush(brk, Breaks.BkAuto());
+                nome.Port.CellsPush(brk, 1);
+                nome.Port.CellsPush(brk, 1);
+                nome.Port.CellsPush(brk, Breaks.BkSlice());
+            } else {
+                PushBreak(brk, Breaks.BkAuto());
+            }
+            j += 1;
+        }
+        return root;
+    }
+    [Xunit.Fact]
+    public static void TestASpreadBreakOnTheWrongSideMakesABlankPage() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        int root = BuildDocSpread(nodes, disp, facts, model, brk, 3, 3200, 2, Breaks.BkRight());
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(pages, 3, "one page, a blank one, and the rest");
+        nome.Port.AssertEq(Round.RdPageBlank(pagefrags, 0), 0, "the first page has content");
+        nome.Port.AssertEq(Round.RdPageBlank(pagefrags, 1), 1, "the second is blank");
+        nome.Port.AssertEq(Round.RdPageBlank(pagefrags, 2), 0, "and the third has the rest");
+        // AND THE BLANK PAGE IS A LEFT PAGE, which §4.2.3's note is
+        // about: `a page matched by :blank can also be matched by
+        // other page pseudo-classes`.
+        nome.Port.AssertEq(Round.RdPageLeft(1, Wm.WmLtr()), 1, "the blank page is a left page");
+        nome.Port.AssertEq(Round.RdPageRight(2, Wm.WmLtr()), 1, "and the content lands on a right one, which is what the break asked for");
+    }
+    [Xunit.Fact]
+    public static void TestASpreadBreakOnTheRightSideMakesNoBlankPage() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        int root = BuildDocSpread(nodes, disp, facts, model, brk, 3, 3200, 2, Breaks.BkLeft());
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(pages, 2, "two pages and nothing between them");
+        nome.Port.AssertEq(Round.RdPageBlank(pagefrags, 1), 0, "neither of them blank");
+        // AND A PLAIN PAGE BREAK NEVER MAKES ONE, which is the other
+        // half of §4.2.3's `only the left, right, recto and verso
+        // values`.
+        nome.Port.AssertEq(Round.RdWantsSide(Breaks.BkPage(), Wm.WmLtr()), -1, "a page break asks for no side");
+        nome.Port.AssertEq(Round.RdWantsSide(Breaks.BkAuto(), Wm.WmLtr()), -1, "nor does no break");
+        nome.Port.AssertEq(Round.RdWantsSide(Breaks.BkLeft(), Wm.WmLtr()), 0, "left asks for a left page");
+        nome.Port.AssertEq(Round.RdWantsSide(Breaks.BkRight(), Wm.WmLtr()), 1, "and right for a right one");
+        // AND `recto` AND `verso` FOLLOW THE PROGRESSION, which is
+        // the whole difference between them and the other two.
+        nome.Port.AssertEq(Round.RdWantsSide(Breaks.BkRecto(), Wm.WmLtr()), 1, "the recto is the right page in a left-to-right progression");
+        nome.Port.AssertEq(Round.RdWantsSide(Breaks.BkVerso(), Wm.WmLtr()), 0, "and the verso the left");
+        nome.Port.AssertEq(Round.RdWantsSide(Breaks.BkRecto(), Wm.WmRtl()), 0, "and they swap over in a right-to-left one");
+        nome.Port.AssertEq(Round.RdWantsSide(Breaks.BkVerso(), Wm.WmRtl()), 1, "which is what a Japanese book needs");
+    }
+    [Xunit.Fact]
+    public static void TestTheProgressionDecidesWhichBreakNeedsABlankPage() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        int root = BuildDocSpread(nodes, disp, facts, model, brk, 3, 3200, 2, Breaks.BkLeft());
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, Wm.WmHorizontalTb(), Wm.WmRtl());
+        nome.Port.AssertEq(pages, 3, "right to left, the same break needs a blank page");
+        nome.Port.AssertEq(Round.RdPageBlank(pagefrags, 1), 1, "which is page one");
+        nome.Port.AssertEq(Round.RdPageLeft(2, Wm.WmRtl()), 1, "and the content lands on the left page it asked for");
+    }
+    [Xunit.Fact]
+    public static void TestASpreadBreakAfterABlockCountsToo() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        int root = BuildDocSpreadAfter(nodes, disp, facts, model, brk, 3, 3200, 1, Breaks.BkRight());
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(pages, 3, "the break after the first block makes a blank page");
+        nome.Port.AssertEq(Round.RdPageBlank(pagefrags, 1), 1, "which is page one");
+        nome.Port.AssertEq(Round.RdPageRight(2, Wm.WmLtr()), 1, "and the content lands on the right page it asked for");
+    }
+    [Xunit.Fact]
+    public static void TestAVerticalDocumentDecidesTheSideByItsBlockFlow() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        int root = BuildDocSpread(nodes, disp, facts, model, brk, 3, 3200, 2, Breaks.BkLeft());
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, Wm.WmVerticalRl(), Wm.WmLtr());
+        nome.Port.AssertEq(pages, 3, "vertically set, the pages progress right to left and the break needs a blank one");
+        nome.Port.AssertEq(Round.RdPageBlank(pagefrags, 1), 1, "which is page one");
+        // AND THE SAME DOCUMENT HORIZONTALLY NEEDS NO BLANK PAGE,
+        // which is the law above and is why this one is here: the
+        // only difference between the two is the writing mode.
+        nome.Port.AssertEq(Round.RdProgression(Wm.WmVerticalRl(), Wm.WmLtr()), Wm.WmRtl(), "because the progression is the block flow's");
+        nome.Port.AssertEq(Round.RdProgression(Wm.WmHorizontalTb(), Wm.WmLtr()), Wm.WmLtr(), "and horizontally it is the text's");
+    }
 }
