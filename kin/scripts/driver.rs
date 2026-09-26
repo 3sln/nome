@@ -520,7 +520,11 @@ fn main() {
                 for ch in nbb {
                     port::cells_push(&mut nt, *ch as i32);
                 }
-                let u = nome::tags::unusual_of(&mut nt, 0, nbb.len() as i32);
+                // AND WHAT IT REPRESENTS IS THE OTHER HALF (D745), as the
+                // Go arm says at more length.
+                let un = nome::tags::unusual_of(&mut nt, 0, nbb.len() as i32);
+                let cn = nome::tags::unusual_cond(&mut nt, 0, nbb.len() as i32);
+                let u = nome::tags::un_effective(un, cn, nome::tags::rp_unsaid());
                 port::cells_set(&mut disp,
                                 el * nome::display::dp_size()
                                     + nome::display::dp_replaced(), u);

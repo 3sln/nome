@@ -882,23 +882,23 @@ var UnusualBytes [86]int32 = [86]int32{
 	100, 101, 111, 119, 98, 114,
 }
 
-var UnusualRows [48]int32 = [48]int32{
-	0, 5, 2,
-	5, 2, 1,
-	7, 6, 2,
-	13, 5, 2,
-	18, 5, 1,
-	23, 8, 1,
-	31, 6, 2,
-	37, 3, 2,
-	40, 5, 2,
-	45, 5, 1,
-	50, 6, 2,
-	56, 8, 1,
-	64, 6, 1,
-	70, 8, 1,
-	78, 5, 2,
-	83, 3, 1,
+var UnusualRows [64]int32 = [64]int32{
+	0, 5, 2, 3,
+	5, 2, 1, 0,
+	7, 6, 2, 1,
+	13, 5, 2, 0,
+	18, 5, 1, 0,
+	23, 8, 1, 0,
+	31, 6, 2, 0,
+	37, 3, 2, 4,
+	40, 5, 2, 0,
+	45, 5, 1, 0,
+	50, 6, 2, 2,
+	56, 8, 1, 0,
+	64, 6, 1, 0,
+	70, 8, 1, 0,
+	78, 5, 2, 0,
+	83, 3, 1, 0,
 }
 
 func UnNone() int32 {
@@ -913,8 +913,44 @@ func UnReplaced() int32 {
 	return 2
 }
 
-func UnusualOf(text *port.Cells, at int32, span int32) int32 {
-	// Which kind of unusual element this ARENA name is, or `un-none`.
+func CnSettled() int32 {
+	return 0
+}
+
+func CnBitmap() int32 {
+	return 1
+}
+
+func CnResource() int32 {
+	return 2
+}
+
+func CnInterface() int32 {
+	return 3
+}
+
+func CnText() int32 {
+	return 4
+}
+
+func RpUnsaid() int32 {
+	return 0
+}
+
+func RpResource() int32 {
+	return 1
+}
+
+func RpText() int32 {
+	return 2
+}
+
+func RpNothing() int32 {
+	return 3
+}
+
+func UnusualRow(text *port.Cells, at int32, span int32) int32 {
+	// The row this ARENA name is, or -1.
 	//
 	// BY NAME AND NOT BY TAG ID, because two of the names -- `meter`
 	// and `progress` -- are not names tree construction tests for and
@@ -924,8 +960,8 @@ func UnusualOf(text *port.Cells, at int32, span int32) int32 {
 	var r int32 = 0
 	var n int32 = 16
 	for r < n {
-		if UnusualRows[r*3+1] == span {
-			var off int32 = UnusualRows[r*3+0]
+		if UnusualRows[r*4+1] == span {
+			var off int32 = UnusualRows[r*4+0]
 			var k int32 = 0
 			var same int32 = 1
 			for k < span {
@@ -935,12 +971,82 @@ func UnusualOf(text *port.Cells, at int32, span int32) int32 {
 				k += 1
 			}
 			if same == 1 {
-				return UnusualRows[r*3+2]
+				return r
 			}
 		}
 		r += 1
 	}
-	return UnNone()
+	return -1
+}
+
+func UnusualOf(text *port.Cells, at int32, span int32) int32 {
+	// Which kind of unusual element this ARENA name is, or `un-none`.
+	var r int32 = UnusualRow(text, at, span)
+	if r < 0 {
+		return UnNone()
+	}
+	return UnusualRows[r*4+2]
+}
+
+func UnusualCond(text *port.Cells, at int32, span int32) int32 {
+	// Which of 15.4's conditions this ARENA name carries. A name that
+	// is not an unusual element at all is `cn-settled` too: it is not
+	// replaced whatever it represents, which is the same sentence.
+	var r int32 = UnusualRow(text, at, span)
+	if r < 0 {
+		return CnSettled()
+	}
+	return UnusualRows[r*4+3]
+}
+
+func UnEffective(un int32, cn int32, rep int32) int32 {
+	// The element's answer rather than the name's: which kind of
+	// unusual element this one IS, given what it represents.
+	//
+	// THE BITMAP CASE NEEDS NO ARGUMENT, because nome runs no script
+	// and a canvas's contents have no other source. It is the one
+	// condition an engine rather than a host settles.
+	if cn == CnBitmap() {
+		return UnUnusual()
+	}
+	if cn == CnSettled() {
+		return un
+	}
+	// AND A CALLER THAT RESOLVED NOTHING CHANGES NOTHING: `rp-unsaid`
+	// is the name's answer, so a host with no resource table builds
+	// the box tree it built before there was a question.
+	if rep == RpUnsaid() {
+		return un
+	}
+	if rep == RpResource() {
+		return un
+	}
+	// `represents nothing` IS STILL A REPLACED BOX for an `img` --
+	// 15.4.2's fourth branch, `a replaced element whose natural
+	// dimensions are 0` -- and is the fallback branch for the other
+	// two, where the element is an ordinary one.
+	if rep == RpNothing() {
+		if cn == CnText() {
+			return un
+		}
+	}
+	return UnUnusual()
+}
+
+func UnForcesNone(cn int32, rep int32) int32 {
+	// Whether 15.4.1's one prose override applies: an `audio` element
+	// not exposing a user interface has `display: none` forced
+	// `irrespective of CSS rules`, which no stylesheet can say.
+	if cn != CnInterface() {
+		return 0
+	}
+	if rep == RpUnsaid() {
+		return 0
+	}
+	if rep == RpResource() {
+		return 0
+	}
+	return 1
 }
 
 func HaOffset() int32 {

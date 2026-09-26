@@ -840,22 +840,22 @@ public static class Tags {
         100, 101, 111, 119, 98, 114
     };
     public static readonly int[] UnusualRows = new int[] {
-        0, 5, 2,
-        5, 2, 1,
-        7, 6, 2,
-        13, 5, 2,
-        18, 5, 1,
-        23, 8, 1,
-        31, 6, 2,
-        37, 3, 2,
-        40, 5, 2,
-        45, 5, 1,
-        50, 6, 2,
-        56, 8, 1,
-        64, 6, 1,
-        70, 8, 1,
-        78, 5, 2,
-        83, 3, 1
+        0, 5, 2, 3,
+        5, 2, 1, 0,
+        7, 6, 2, 1,
+        13, 5, 2, 0,
+        18, 5, 1, 0,
+        23, 8, 1, 0,
+        31, 6, 2, 0,
+        37, 3, 2, 4,
+        40, 5, 2, 0,
+        45, 5, 1, 0,
+        50, 6, 2, 2,
+        56, 8, 1, 0,
+        64, 6, 1, 0,
+        70, 8, 1, 0,
+        78, 5, 2, 0,
+        83, 3, 1, 0
     };
     public static int UnNone() {
         return 0;
@@ -866,8 +866,35 @@ public static class Tags {
     public static int UnReplaced() {
         return 2;
     }
-    public static int UnusualOf(nome.Port.Cells text, int at, int span) {
-        // Which kind of unusual element this ARENA name is, or `un-none`.
+    public static int CnSettled() {
+        return 0;
+    }
+    public static int CnBitmap() {
+        return 1;
+    }
+    public static int CnResource() {
+        return 2;
+    }
+    public static int CnInterface() {
+        return 3;
+    }
+    public static int CnText() {
+        return 4;
+    }
+    public static int RpUnsaid() {
+        return 0;
+    }
+    public static int RpResource() {
+        return 1;
+    }
+    public static int RpText() {
+        return 2;
+    }
+    public static int RpNothing() {
+        return 3;
+    }
+    public static int UnusualRow(nome.Port.Cells text, int at, int span) {
+        // The row this ARENA name is, or -1.
         // 
         // BY NAME AND NOT BY TAG ID, because two of the names -- `meter`
         // and `progress` -- are not names tree construction tests for and
@@ -877,8 +904,8 @@ public static class Tags {
         int r = 0;
         int n = 16;
         while (r < n) {
-            if (UnusualRows[r * 3 + 1] == span) {
-                int off = UnusualRows[r * 3 + 0];
+            if (UnusualRows[r * 4 + 1] == span) {
+                int off = UnusualRows[r * 4 + 0];
                 int k = 0;
                 int same = 1;
                 while (k < span) {
@@ -888,12 +915,78 @@ public static class Tags {
                     k += 1;
                 }
                 if (same == 1) {
-                    return UnusualRows[r * 3 + 2];
+                    return r;
                 }
             }
             r += 1;
         }
-        return UnNone();
+        return -1;
+    }
+    public static int UnusualOf(nome.Port.Cells text, int at, int span) {
+        // Which kind of unusual element this ARENA name is, or `un-none`.
+        int r = UnusualRow(text, at, span);
+        if (r < 0) {
+            return UnNone();
+        }
+        return UnusualRows[r * 4 + 2];
+    }
+    public static int UnusualCond(nome.Port.Cells text, int at, int span) {
+        // Which of 15.4's conditions this ARENA name carries. A name that
+        // is not an unusual element at all is `cn-settled` too: it is not
+        // replaced whatever it represents, which is the same sentence.
+        int r = UnusualRow(text, at, span);
+        if (r < 0) {
+            return CnSettled();
+        }
+        return UnusualRows[r * 4 + 3];
+    }
+    public static int UnEffective(int un, int cn, int rep) {
+        // The element's answer rather than the name's: which kind of
+        // unusual element this one IS, given what it represents.
+        // 
+        // THE BITMAP CASE NEEDS NO ARGUMENT, because nome runs no script
+        // and a canvas's contents have no other source. It is the one
+        // condition an engine rather than a host settles.
+        if (cn == CnBitmap()) {
+            return UnUnusual();
+        }
+        if (cn == CnSettled()) {
+            return un;
+        }
+        // AND A CALLER THAT RESOLVED NOTHING CHANGES NOTHING: `rp-unsaid`
+        // is the name's answer, so a host with no resource table builds
+        // the box tree it built before there was a question.
+        if (rep == RpUnsaid()) {
+            return un;
+        }
+        if (rep == RpResource()) {
+            return un;
+        }
+        // `represents nothing` IS STILL A REPLACED BOX for an `img` --
+        // 15.4.2's fourth branch, `a replaced element whose natural
+        // dimensions are 0` -- and is the fallback branch for the other
+        // two, where the element is an ordinary one.
+        if (rep == RpNothing()) {
+            if (cn == CnText()) {
+                return un;
+            }
+        }
+        return UnUnusual();
+    }
+    public static int UnForcesNone(int cn, int rep) {
+        // Whether 15.4.1's one prose override applies: an `audio` element
+        // not exposing a user interface has `display: none` forced
+        // `irrespective of CSS rules`, which no stylesheet can say.
+        if (cn != CnInterface()) {
+            return 0;
+        }
+        if (rep == RpUnsaid()) {
+            return 0;
+        }
+        if (rep == RpResource()) {
+            return 0;
+        }
+        return 1;
     }
     public static int HaOffset() {
         return 0;

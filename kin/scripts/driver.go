@@ -550,8 +550,14 @@ func main() {
 			for _, ch := range nb {
 				port.CellsPush(nt, int32(ch))
 			}
+			// AND WHAT IT REPRESENTS IS THE OTHER HALF (D745). The driver
+			// resolves images, but not `<object data>` and not a canvas
+			// bitmap -- so it says `rp-unsaid` and `un-effective` settles
+			// the one condition that needs no resource.
 			port.CellsSet(disp, el*display.DpSize()+display.DpReplaced(),
-				tags.UnusualOf(nt, 0, int32(len(nb))))
+				tags.UnEffective(tags.UnusualOf(nt, 0, int32(len(nb))),
+					tags.UnusualCond(nt, 0, int32(len(nb))),
+					tags.RpUnsaid()))
 		}
 		boxes, kids := port.NewCells(), port.NewCells()
 		// NO GENERATED CONTENT YET, which is an empty arena: the driver

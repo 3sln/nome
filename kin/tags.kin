@@ -488,11 +488,11 @@
 
 (defdata ^:pub unusual-rows
   :emitter kin.lang/flat-array
-  :stride 3
-  :data [0 5 2 5 2 1 7 6 2 13 5 2 18 5 1
-         23 8 1 31 6 2 37 3 2 40 5 2 45 5 1
-         50 6 2 56 8 1 64 6 1 70 8 1 78 5 2
-         83 3 1]
+  :stride 4
+  :data [0 5 2 3 5 2 1 0 7 6 2 1 13 5 2 0
+         18 5 1 0 23 8 1 0 31 6 2 0 37 3 2 4
+         40 5 2 0 45 5 1 0 50 6 2 2 56 8 1 0
+         64 6 1 0 70 8 1 0 78 5 2 0 83 3 1 0]
   :accessors {^I32 unusual-count [^I32 ignored]
               ^I32 unusual-at [^I32 ignored ^I32 i ^I32 f]})
 
@@ -511,8 +511,52 @@
 (defn ^:pub ^I32 un-unusual [] (return 1))
 (defn ^:pub ^I32 un-replaced [] (return 2))
 
-(defn ^:pub ^I32 unusual-of [^Cells text ^I32 at ^I32 span]
-  (comment "Which kind of unusual element this ARENA name is, or `un-none`.")
+;; ------------------------------------------- and whether it IS replaced
+;;
+;; HTML 15.4 says these eight `can be replaced elements`, and for four of
+;; them whether one IS depends on WHAT THE ELEMENT REPRESENTS -- a question
+;; about a resource, which a name cannot answer. `unusual-of` gives the name's
+;; answer and `un-effective` gives the element's.
+;;
+;; FIVE CONDITIONS, one per sentence shape in the specification, and the
+;; generator refuses if the sentences stop partitioning the eight.
+(defn ^:pub ^I32 cn-settled [] (return 0))
+;; `A canvas element that represents embedded content is expected to be
+;; treated as a replaced element; the contents of such elements are the
+;; element's BITMAP` -- and a bitmap has one source, which is script. nome
+;; runs none, so this condition is settled here rather than by a host: every
+;; canvas in a nome document is an ordinary element, and its fallback
+;; content is its children.
+(defn ^:pub ^I32 cn-bitmap [] (return 1))
+;; `An object element that represents an image, plugin, or its content
+;; navigable ... Other object elements are expected to be treated as ordinary
+;; elements` -- a fetched resource, so whoever resolved it says.
+(defn ^:pub ^I32 cn-resource [] (return 2))
+;; `The audio element, WHEN IT IS EXPOSING A USER INTERFACE, is expected to be
+;; treated as a replaced element ... When an audio element is not exposing a
+;; user interface, the user agent is expected to force its display property to
+;; compute to none, IRRESPECTIVE OF CSS RULES` -- which is why this one cannot
+;; be a sheet rule and `un-forces-none` exists.
+(defn ^:pub ^I32 cn-interface [] (return 3))
+;; 15.4.2's five branches for `img` and `input type=image`, of which FOUR SAY
+;; REPLACED: an image, an image still arriving, an `img` representing nothing
+;; (a replaced box of zero natural size), and an `input` that is a button.
+;; The fifth is the exception -- `an img element that represents SOME TEXT and
+;; the user agent does not expect this to change` is `a NON-REPLACED phrasing
+;; element whose content is the text`.
+(defn ^:pub ^I32 cn-text [] (return 4))
+
+;; WHAT THE ELEMENT REPRESENTS, in the specification's own vocabulary. The
+;; caller is whoever resolved the resources, and `rp-unsaid` is what a caller
+;; that resolved none says -- so an empty answer is the answer the name gave,
+;; which is what every box tree built before this question was asked got.
+(defn ^:pub ^I32 rp-unsaid [] (return 0))
+(defn ^:pub ^I32 rp-resource [] (return 1))
+(defn ^:pub ^I32 rp-text [] (return 2))
+(defn ^:pub ^I32 rp-nothing [] (return 3))
+
+(defn ^:pub ^I32 unusual-row [^Cells text ^I32 at ^I32 span]
+  (comment "The row this ARENA name is, or -1.")
   (comment "")
   (comment "BY NAME AND NOT BY TAG ID, because two of the names -- `meter`")
   (comment "and `progress` -- are not names tree construction tests for and")
@@ -532,9 +576,64 @@
                       (set same 0))
                     (set k (+ k 1))))
               (if (== same 1)
-                (return (unusual-at 0 r 2)))))
+                (return r))))
           (set r (+ r 1))))
-    (return (un-none))))
+    (return -1)))
+
+(defn ^:pub ^I32 unusual-of [^Cells text ^I32 at ^I32 span]
+  (comment "Which kind of unusual element this ARENA name is, or `un-none`.")
+  (let [^I32 r (unusual-row text at span)]
+    (if (< r 0)
+      (return (un-none)))
+    (return (unusual-at 0 r 2))))
+
+(defn ^:pub ^I32 unusual-cond [^Cells text ^I32 at ^I32 span]
+  (comment "Which of 15.4's conditions this ARENA name carries. A name that")
+  (comment "is not an unusual element at all is `cn-settled` too: it is not")
+  (comment "replaced whatever it represents, which is the same sentence.")
+  (let [^I32 r (unusual-row text at span)]
+    (if (< r 0)
+      (return (cn-settled)))
+    (return (unusual-at 0 r 3))))
+
+(defn ^:pub ^I32 un-effective [^I32 un ^I32 cn ^I32 rep]
+  (comment "The element's answer rather than the name's: which kind of")
+  (comment "unusual element this one IS, given what it represents.")
+  (comment "")
+  (comment "THE BITMAP CASE NEEDS NO ARGUMENT, because nome runs no script")
+  (comment "and a canvas's contents have no other source. It is the one")
+  (comment "condition an engine rather than a host settles.")
+  (if (== cn (cn-bitmap))
+    (return (un-unusual)))
+  (if (== cn (cn-settled))
+    (return un))
+  (comment "AND A CALLER THAT RESOLVED NOTHING CHANGES NOTHING: `rp-unsaid`")
+  (comment "is the name's answer, so a host with no resource table builds")
+  (comment "the box tree it built before there was a question.")
+  (if (== rep (rp-unsaid))
+    (return un))
+  (if (== rep (rp-resource))
+    (return un))
+  (comment "`represents nothing` IS STILL A REPLACED BOX for an `img` --")
+  (comment "15.4.2's fourth branch, `a replaced element whose natural")
+  (comment "dimensions are 0` -- and is the fallback branch for the other")
+  (comment "two, where the element is an ordinary one.")
+  (if (== rep (rp-nothing))
+    (if (== cn (cn-text))
+      (return un)))
+  (return (un-unusual)))
+
+(defn ^:pub ^I32 un-forces-none [^I32 cn ^I32 rep]
+  (comment "Whether 15.4.1's one prose override applies: an `audio` element")
+  (comment "not exposing a user interface has `display: none` forced")
+  (comment "`irrespective of CSS rules`, which no stylesheet can say.")
+  (if (!= cn (cn-interface))
+    (return 0))
+  (if (== rep (rp-unsaid))
+    (return 0))
+  (if (== rep (rp-resource))
+    (return 0))
+  (return 1))
 
 (defn ^:pub ^I32 ha-offset [] (return 0))
 (defn ^:pub ^I32 ha-reset [] (return 1))

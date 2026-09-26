@@ -247,6 +247,24 @@
    "want": "html[body[div[object[]]]]"
   },
   {
+   "name": "but a canvas's children are its box's, because a bitmap comes only from script",
+   "html": "<div><canvas>fallback</canvas></div>",
+   "css": "",
+   "want": "html[body[div[canvas['fallback']]]]"
+  },
+  {
+   "name": "and a canvas is still one of the unusual elements: contents computes to none",
+   "html": "<div><canvas>x</canvas></div>",
+   "css": "canvas{display:contents}",
+   "want": "html[body[div[]]]"
+  },
+  {
+   "name": "a video has no condition at all, so its fallback stays out",
+   "html": "<div><video><p>fallback</p></video></div>",
+   "css": "",
+   "want": "html[body[div[video[]]]]"
+  },
+  {
    "name": "and it is an inline box among inline siblings",
    "html": "<div><img src=x alt=y><p>after</p></div>",
    "css": "",

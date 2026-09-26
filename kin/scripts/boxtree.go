@@ -70,6 +70,121 @@ func outerInner(v string) (int32, int32) {
 	return port.CellsAt(out, 0), port.CellsAt(out, 1)
 }
 
+// AND HTML 15.4'S CONDITIONS, which the corpus can reach only one of
+// (D745). A gate that resolves no resources says `rp-unsaid` for every
+// element, so `canvas` is the only conditional element whose other answer
+// shows up in a box tree -- a bitmap comes from script and nome runs none.
+// The rest of 15.4 is a question `nome.tags` answers from two numbers, so
+// the cases ask it in the numbers. Each row is one sentence of the spec.
+type repCase struct {
+	name string
+	tag  string
+	rep  int32
+	un   int32
+	none int32
+}
+
+func replacedCases() []repCase {
+	return []repCase{
+		// 15.4.2's first branch, and the one every box tree built before
+		// this question was asked already got.
+		{"an img representing an image is replaced", "img",
+			tags.RpResource(), tags.UnReplaced(), 0},
+		{"and so is one whose host did not say", "img",
+			tags.RpUnsaid(), tags.UnReplaced(), 0},
+		// `an img element that represents SOME TEXT ... a NON-REPLACED
+		// phrasing element whose content is the text` -- 15.4.2's third
+		// branch and the only one of its five that is not a replaced box.
+		{"an img representing some text is not replaced", "img",
+			tags.RpText(), tags.UnUnusual(), 0},
+		// `an img element that represents nothing ... a replaced element
+		// whose natural dimensions are 0` -- the fourth branch, which a
+		// reader expects to be the non-replaced one and is not.
+		{"an img representing nothing is a replaced box of no size", "img",
+			tags.RpNothing(), tags.UnReplaced(), 0},
+		// `If the element is an input element that does not represent an
+		// image ... a replaced element consisting of a button`. Every
+		// branch 15.4.2 gives an `input` is a replaced one.
+		{"an input is replaced whatever it represents", "input",
+			tags.RpText(), tags.UnReplaced(), 0},
+		{"and representing nothing does not change that", "input",
+			tags.RpNothing(), tags.UnReplaced(), 0},
+		// `An object element that represents an image, plugin, or its
+		// content navigable ... Other object elements are expected to be
+		// treated as ORDINARY ELEMENTS in the rendering model.`
+		{"an object representing its resource is replaced", "object",
+			tags.RpResource(), tags.UnReplaced(), 0},
+		{"an object showing its fallback is an ordinary element", "object",
+			tags.RpNothing(), tags.UnUnusual(), 0},
+		{"and text is not an object's resource either", "object",
+			tags.RpText(), tags.UnUnusual(), 0},
+		{"an object nobody resolved keeps the name's answer", "object",
+			tags.RpUnsaid(), tags.UnReplaced(), 0},
+		// `the contents of such elements are the element's BITMAP`, which
+		// has one source. A caller claiming one is overruled, because the
+		// claim cannot be true in an engine with no script.
+		{"a canvas is an ordinary element, said or unsaid", "canvas",
+			tags.RpUnsaid(), tags.UnUnusual(), 0},
+		{"and a caller cannot claim a bitmap there is no script to make",
+			"canvas", tags.RpResource(), tags.UnUnusual(), 0},
+		// `The audio element, WHEN IT IS EXPOSING A USER INTERFACE, is
+		// expected to be treated as a replaced element ... When an audio
+		// element is not exposing a user interface, the user agent is
+		// expected to force its display property to compute to none,
+		// IRRESPECTIVE OF CSS RULES.`
+		{"an audio exposing a user interface is replaced", "audio",
+			tags.RpResource(), tags.UnReplaced(), 0},
+		{"and one that is not has display forced to none", "audio",
+			tags.RpNothing(), tags.UnUnusual(), 1},
+		{"which a host that said nothing does not get", "audio",
+			tags.RpUnsaid(), tags.UnReplaced(), 0},
+		// `The embed, iframe, and video elements are expected to be treated
+		// as replaced elements` -- no condition, so nothing a caller says
+		// about them is heard.
+		{"a video with no frame to show is still replaced", "video",
+			tags.RpNothing(), tags.UnReplaced(), 0},
+		{"an embed is too", "embed",
+			tags.RpNothing(), tags.UnReplaced(), 0},
+		{"and an iframe", "iframe",
+			tags.RpText(), tags.UnReplaced(), 0},
+		// AND THE OTHER TWO ANSWERS ARE NOT CONDITIONAL AT ALL: Appendix
+		// B's row that 15.4 does not name, and an element in neither list.
+		{"a br is unusual and never replaced", "br",
+			tags.RpResource(), tags.UnUnusual(), 0},
+		{"a select is not replaced by claiming a resource", "select",
+			tags.RpResource(), tags.UnUnusual(), 0},
+		{"and a div is neither", "div",
+			tags.RpResource(), tags.UnNone(), 0},
+	}
+}
+
+func replacedPass(filter, verbose string) (int, int) {
+	pass, fail := 0, 0
+	for _, c := range replacedCases() {
+		if filter != "" && !strings.Contains(c.name, filter) {
+			continue
+		}
+		nt := port.NewCells()
+		for _, ch := range []byte(c.tag) {
+			port.CellsPush(nt, int32(ch))
+		}
+		n := int32(len(c.tag))
+		un := tags.UnEffective(tags.UnusualOf(nt, 0, n),
+			tags.UnusualCond(nt, 0, n), c.rep)
+		none := tags.UnForcesNone(tags.UnusualCond(nt, 0, n), c.rep)
+		if un == c.un && none == c.none {
+			pass++
+			continue
+		}
+		fail++
+		if verbose == "-v" {
+			fmt.Printf("    %s\n      want un %d none %d\n      got  un %d none %d\n",
+				c.name, c.un, c.none, un, none)
+		}
+	}
+	return pass, fail
+}
+
 func main() {
 	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
 	raw, err := os.ReadFile(filepath.Join(dir, "boxtree.json"))
@@ -94,7 +209,7 @@ func main() {
 	// says both of those among four hundred other things. A row that moved
 	// would have meant the stand-in was wrong, not that the sheet is.
 	eng := nomeapi.New(nomeapi.NewConfig())
-	pass, fail := 0, 0
+	pass, fail := replacedPass(filter, verbose)
 	for _, cs := range c.Cases {
 		if filter != "" && !strings.Contains(cs.Name, filter) {
 			continue
@@ -140,13 +255,22 @@ func main() {
 			// because it is about the element and `dp-parse` is handed a
 			// token range. `nome.tags` holds the table; the name comes out
 			// of the document's own arena.
+			//
+			// AND THE NAME IS NOT THE WHOLE ANSWER (D745): HTML 15.4 says
+			// eight elements CAN BE replaced, and four of them are only
+			// when they represent their resource. This gate resolves no
+			// resources, so it says `rp-unsaid` and gets the name's answer
+			// for three of the four -- `canvas` is the one that needs no
+			// argument, because a bitmap comes only from script.
 			nb := []byte(d.TagName(el))
 			nt := port.NewCells()
 			for _, ch := range nb {
 				port.CellsPush(nt, int32(ch))
 			}
 			port.CellsSet(disp, el*display.DpSize()+display.DpReplaced(),
-				tags.UnusualOf(nt, 0, int32(len(nb))))
+				tags.UnEffective(tags.UnusualOf(nt, 0, int32(len(nb))),
+					tags.UnusualCond(nt, 0, int32(len(nb))),
+					tags.RpUnsaid()))
 		}
 
 		// AND THE GENERATED BOXES, `pg-stride` cells per node and every

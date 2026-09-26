@@ -389,6 +389,14 @@ for n in RESERVED:
 # which is the cost `tag-id` already pays while parsing.
 UN_NONE, UN_UNUSUAL, UN_REPLACED = 0, 1, 2
 
+# AND WHETHER THE NAME SETTLES IT, which is the question D745 found: HTML
+# 15.4 says these elements *can be* replaced elements, and for four of them
+# whether one IS depends on what the element represents -- a fact about a
+# RESOURCE and not about a name. The conditions are five, read off the spec's
+# own sentences below, because a list typed alongside the implementation is a
+# list that agrees with the implementation.
+CN_SETTLED, CN_BITMAP, CN_RESOURCE, CN_INTERFACE, CN_TEXT = 0, 1, 2, 3, 4
+
 
 def unusual_lists(render_path, display_path):
     render = open(render_path, encoding="utf-8").read()
@@ -416,17 +424,109 @@ def unusual_lists(render_path, display_path):
     if not set(replaced) <= set(unusual):
         sys.exit("tagnames: a replaced element is not in Appendix B's row: "
                  + " ".join(sorted(set(replaced) - set(unusual))))
-    return replaced, unusual
+
+    # AND WHICH OF THEM ACTUALLY IS ONE. Five sentence shapes, each read
+    # rather than assumed, and the partition is checked against `replaced`
+    # at the end -- so a name that changes category, or arrives without a
+    # sentence saying which category it is in, stops the generator.
+    cond = {}
+
+    # 15.4.1: "The embed, iframe, and video elements are expected to be
+    # treated as replaced elements." No condition at all.
+    m = re.search(r"The ([a-z, ]+) elements are expected to be treated "
+                  r"as replaced elements", t)
+    if m is None:
+        sys.exit("tagnames: HTML 15.4.1 names no unconditional replaced "
+                 "elements")
+    for n in re.split(r"[,\s]+", m.group(1)):
+        if n and n != "and":
+            cond[n] = CN_SETTLED
+
+    # 15.4.1: "Other canvas elements" and "Other object elements" "are
+    # expected to be treated as ordinary elements in the rendering model" --
+    # the two whose else-branch is an ordinary element, children and all.
+    other = re.findall(r"Other ([a-z]+) elements are expected to be treated "
+                       r"as ordinary elements", t)
+    if not other:
+        sys.exit("tagnames: HTML 15.4.1 names no conditionally replaced "
+                 "elements")
+    for n in other:
+        cond[n] = CN_RESOURCE
+
+    # AND ONE OF THOSE TWO IS DIFFERENT, because its resource has only one
+    # source: "the contents of such elements are the element's bitmap". A
+    # bitmap arrives from script and nome runs none, so this one's answer is
+    # settled in the engine and not by a host.
+    bitmap = re.findall(r"An? ([a-z]+) element that represents embedded "
+                        r"content is expected to be treated as a replaced "
+                        r"element ; the contents of such elements are the "
+                        r"element's bitmap", t)
+    if len(bitmap) != 1:
+        sys.exit("tagnames: HTML 15.4.1 no longer names exactly one element "
+                 "whose contents are a bitmap: " + " ".join(bitmap))
+    if cond.get(bitmap[0]) != CN_RESOURCE:
+        sys.exit("tagnames: the bitmap element is not one with an ordinary "
+                 "else-branch: " + bitmap[0])
+    cond[bitmap[0]] = CN_BITMAP
+
+    # 15.4.1: "When an audio element is not exposing a user interface, the
+    # user agent is expected to force its 'display' property to compute to
+    # 'none', irrespective of CSS rules." The one whose else-branch is no box.
+    hidden = re.findall(r"When an? ([a-z]+) element is not exposing a user "
+                        r"interface , the user agent is expected to force "
+                        r"its 'display' property to compute to 'none'", t)
+    if len(hidden) != 1:
+        sys.exit("tagnames: HTML 15.4.1 no longer forces exactly one "
+                 "element's display to none: " + " ".join(hidden))
+    cond[hidden[0]] = CN_INTERFACE
+
+    # 15.4.2: the image family -- "User agents are expected to render img
+    # elements and input elements whose type attributes are in the Image
+    # Button state, according to the first applicable rules from the
+    # following list". FOUR OF ITS FIVE BRANCHES SAY REPLACED, so the only
+    # one that matters here is the one that does not.
+    m = re.search(r"render ([a-z]+) elements and ([a-z]+) elements whose "
+                  r"type attributes are in the Image Button state", t)
+    if m is None:
+        sys.exit("tagnames: HTML 15.4.2 does not name the image family")
+    for n in m.groups():
+        cond[n] = CN_SETTLED
+    text = re.findall(r"If the element is an ([a-z]+) element that "
+                      r"represents some text and the user agent does not "
+                      r"expect this to change The user agent is expected to "
+                      r"treat the element as a non-replaced", t)
+    if len(text) != 1:
+        sys.exit("tagnames: HTML 15.4.2 no longer has exactly one "
+                 "non-replaced branch: " + " ".join(text))
+    if text[0] not in m.groups():
+        sys.exit("tagnames: 15.4.2's non-replaced branch is not about the "
+                 "image family: " + text[0])
+    cond[text[0]] = CN_TEXT
+
+    # AND THE LAST TWO CHECKS CANNOT BE MADE RED BY TODAY'S SPEC, which is
+    # what they are for. Deleting either one leaves the table identical,
+    # because the sentences above do partition the eight and 15.4.2's
+    # non-replaced branch is about `img`. They are refusals about a revision
+    # that has not happened: without the first, an element that stopped
+    # being named by any sentence would silently become `cn-settled` and be
+    # replaced whatever it represents; without the second, a non-replaced
+    # branch that moved to another element would be applied to the wrong one.
+    if set(cond) != set(replaced):
+        sys.exit("tagnames: HTML 15.4's sentences and its list of replaced "
+                 "elements disagree: "
+                 + " ".join(sorted(set(cond) ^ set(replaced))))
+    return replaced, unusual, cond
 
 
-REPLACED, UNUSUAL = unusual_lists(sys.argv[1], sys.argv[2])
+REPLACED, UNUSUAL, COND = unusual_lists(sys.argv[1], sys.argv[2])
 UN_KIND = {n: UN_UNUSUAL for n in UNUSUAL}
 for n in REPLACED:
     UN_KIND[n] = UN_REPLACED
 
 unblob, unrows = [], []
 for n in sorted(UN_KIND):
-    unrows.append((len(unblob), len(n), UN_KIND[n]))
+    unrows.append((len(unblob), len(n), UN_KIND[n],
+                   COND.get(n, CN_SETTLED)))
     unblob.extend(n.encode("ascii"))
 
 
@@ -732,8 +832,8 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
 
 (defdata ^:pub unusual-rows
   :emitter kin.lang/flat-array
-  :stride 3
-  :data [{flat([x for r in unrows for x in r], per=15)}]
+  :stride 4
+  :data [{flat([x for r in unrows for x in r], per=16)}]
   :accessors {{^I32 unusual-count [^I32 ignored]
               ^I32 unusual-at [^I32 ignored ^I32 i ^I32 f]}})
 
@@ -752,8 +852,52 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
 (defn ^:pub ^I32 un-unusual [] (return 1))
 (defn ^:pub ^I32 un-replaced [] (return 2))
 
-(defn ^:pub ^I32 unusual-of [^Cells text ^I32 at ^I32 span]
-  (comment "Which kind of unusual element this ARENA name is, or `un-none`.")
+;; ------------------------------------------- and whether it IS replaced
+;;
+;; HTML 15.4 says these eight `can be replaced elements`, and for four of
+;; them whether one IS depends on WHAT THE ELEMENT REPRESENTS -- a question
+;; about a resource, which a name cannot answer. `unusual-of` gives the name's
+;; answer and `un-effective` gives the element's.
+;;
+;; FIVE CONDITIONS, one per sentence shape in the specification, and the
+;; generator refuses if the sentences stop partitioning the eight.
+(defn ^:pub ^I32 cn-settled [] (return 0))
+;; `A canvas element that represents embedded content is expected to be
+;; treated as a replaced element; the contents of such elements are the
+;; element's BITMAP` -- and a bitmap has one source, which is script. nome
+;; runs none, so this condition is settled here rather than by a host: every
+;; canvas in a nome document is an ordinary element, and its fallback
+;; content is its children.
+(defn ^:pub ^I32 cn-bitmap [] (return 1))
+;; `An object element that represents an image, plugin, or its content
+;; navigable ... Other object elements are expected to be treated as ordinary
+;; elements` -- a fetched resource, so whoever resolved it says.
+(defn ^:pub ^I32 cn-resource [] (return 2))
+;; `The audio element, WHEN IT IS EXPOSING A USER INTERFACE, is expected to be
+;; treated as a replaced element ... When an audio element is not exposing a
+;; user interface, the user agent is expected to force its display property to
+;; compute to none, IRRESPECTIVE OF CSS RULES` -- which is why this one cannot
+;; be a sheet rule and `un-forces-none` exists.
+(defn ^:pub ^I32 cn-interface [] (return 3))
+;; 15.4.2's five branches for `img` and `input type=image`, of which FOUR SAY
+;; REPLACED: an image, an image still arriving, an `img` representing nothing
+;; (a replaced box of zero natural size), and an `input` that is a button.
+;; The fifth is the exception -- `an img element that represents SOME TEXT and
+;; the user agent does not expect this to change` is `a NON-REPLACED phrasing
+;; element whose content is the text`.
+(defn ^:pub ^I32 cn-text [] (return 4))
+
+;; WHAT THE ELEMENT REPRESENTS, in the specification's own vocabulary. The
+;; caller is whoever resolved the resources, and `rp-unsaid` is what a caller
+;; that resolved none says -- so an empty answer is the answer the name gave,
+;; which is what every box tree built before this question was asked got.
+(defn ^:pub ^I32 rp-unsaid [] (return 0))
+(defn ^:pub ^I32 rp-resource [] (return 1))
+(defn ^:pub ^I32 rp-text [] (return 2))
+(defn ^:pub ^I32 rp-nothing [] (return 3))
+
+(defn ^:pub ^I32 unusual-row [^Cells text ^I32 at ^I32 span]
+  (comment "The row this ARENA name is, or -1.")
   (comment "")
   (comment "BY NAME AND NOT BY TAG ID, because two of the names -- `meter`")
   (comment "and `progress` -- are not names tree construction tests for and")
@@ -773,9 +917,64 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
                       (set same 0))
                     (set k (+ k 1))))
               (if (== same 1)
-                (return (unusual-at 0 r 2)))))
+                (return r))))
           (set r (+ r 1))))
-    (return (un-none))))
+    (return -1)))
+
+(defn ^:pub ^I32 unusual-of [^Cells text ^I32 at ^I32 span]
+  (comment "Which kind of unusual element this ARENA name is, or `un-none`.")
+  (let [^I32 r (unusual-row text at span)]
+    (if (< r 0)
+      (return (un-none)))
+    (return (unusual-at 0 r 2))))
+
+(defn ^:pub ^I32 unusual-cond [^Cells text ^I32 at ^I32 span]
+  (comment "Which of 15.4's conditions this ARENA name carries. A name that")
+  (comment "is not an unusual element at all is `cn-settled` too: it is not")
+  (comment "replaced whatever it represents, which is the same sentence.")
+  (let [^I32 r (unusual-row text at span)]
+    (if (< r 0)
+      (return (cn-settled)))
+    (return (unusual-at 0 r 3))))
+
+(defn ^:pub ^I32 un-effective [^I32 un ^I32 cn ^I32 rep]
+  (comment "The element's answer rather than the name's: which kind of")
+  (comment "unusual element this one IS, given what it represents.")
+  (comment "")
+  (comment "THE BITMAP CASE NEEDS NO ARGUMENT, because nome runs no script")
+  (comment "and a canvas's contents have no other source. It is the one")
+  (comment "condition an engine rather than a host settles.")
+  (if (== cn (cn-bitmap))
+    (return (un-unusual)))
+  (if (== cn (cn-settled))
+    (return un))
+  (comment "AND A CALLER THAT RESOLVED NOTHING CHANGES NOTHING: `rp-unsaid`")
+  (comment "is the name's answer, so a host with no resource table builds")
+  (comment "the box tree it built before there was a question.")
+  (if (== rep (rp-unsaid))
+    (return un))
+  (if (== rep (rp-resource))
+    (return un))
+  (comment "`represents nothing` IS STILL A REPLACED BOX for an `img` --")
+  (comment "15.4.2's fourth branch, `a replaced element whose natural")
+  (comment "dimensions are 0` -- and is the fallback branch for the other")
+  (comment "two, where the element is an ordinary one.")
+  (if (== rep (rp-nothing))
+    (if (== cn (cn-text))
+      (return un)))
+  (return (un-unusual)))
+
+(defn ^:pub ^I32 un-forces-none [^I32 cn ^I32 rep]
+  (comment "Whether 15.4.1's one prose override applies: an `audio` element")
+  (comment "not exposing a user interface has `display: none` forced")
+  (comment "`irrespective of CSS rules`, which no stylesheet can say.")
+  (if (!= cn (cn-interface))
+    (return 0))
+  (if (== rep (rp-unsaid))
+    (return 0))
+  (if (== rep (rp-resource))
+    (return 0))
+  (return 1))
 
 (defn ^:pub ^I32 ha-offset [] (return 0))
 (defn ^:pub ^I32 ha-reset [] (return 1))

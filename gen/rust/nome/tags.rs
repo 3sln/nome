@@ -836,23 +836,23 @@ pub static UNUSUAL_BYTES: [i32; 86] = [
     115, 101, 108, 101, 99, 116, 116, 101, 120, 116, 97, 114, 101, 97, 118, 105,
     100, 101, 111, 119, 98, 114
 ];
-pub static UNUSUAL_ROWS: [i32; 48] = [
-    0, 5, 2,
-    5, 2, 1,
-    7, 6, 2,
-    13, 5, 2,
-    18, 5, 1,
-    23, 8, 1,
-    31, 6, 2,
-    37, 3, 2,
-    40, 5, 2,
-    45, 5, 1,
-    50, 6, 2,
-    56, 8, 1,
-    64, 6, 1,
-    70, 8, 1,
-    78, 5, 2,
-    83, 3, 1
+pub static UNUSUAL_ROWS: [i32; 64] = [
+    0, 5, 2, 3,
+    5, 2, 1, 0,
+    7, 6, 2, 1,
+    13, 5, 2, 0,
+    18, 5, 1, 0,
+    23, 8, 1, 0,
+    31, 6, 2, 0,
+    37, 3, 2, 4,
+    40, 5, 2, 0,
+    45, 5, 1, 0,
+    50, 6, 2, 2,
+    56, 8, 1, 0,
+    64, 6, 1, 0,
+    70, 8, 1, 0,
+    78, 5, 2, 0,
+    83, 3, 1, 0
 ];
 pub fn un_none() -> i32 {
     return 0;
@@ -863,8 +863,35 @@ pub fn un_unusual() -> i32 {
 pub fn un_replaced() -> i32 {
     return 2;
 }
-pub fn unusual_of(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
-    // Which kind of unusual element this ARENA name is, or `un-none`.
+pub fn cn_settled() -> i32 {
+    return 0;
+}
+pub fn cn_bitmap() -> i32 {
+    return 1;
+}
+pub fn cn_resource() -> i32 {
+    return 2;
+}
+pub fn cn_interface() -> i32 {
+    return 3;
+}
+pub fn cn_text() -> i32 {
+    return 4;
+}
+pub fn rp_unsaid() -> i32 {
+    return 0;
+}
+pub fn rp_resource() -> i32 {
+    return 1;
+}
+pub fn rp_text() -> i32 {
+    return 2;
+}
+pub fn rp_nothing() -> i32 {
+    return 3;
+}
+pub fn unusual_row(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // The row this ARENA name is, or -1.
     // 
     // BY NAME AND NOT BY TAG ID, because two of the names -- `meter`
     // and `progress` -- are not names tree construction tests for and
@@ -874,8 +901,8 @@ pub fn unusual_of(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
     let mut r: i32 = 0;
     let n: i32 = 16;
     while r < n {
-        if UNUSUAL_ROWS[(r * 3 + 1) as usize] == span {
-            let off: i32 = UNUSUAL_ROWS[(r * 3 + 0) as usize];
+        if UNUSUAL_ROWS[(r * 4 + 1) as usize] == span {
+            let off: i32 = UNUSUAL_ROWS[(r * 4 + 0) as usize];
             let mut k: i32 = 0;
             let mut same: i32 = 1;
             while k < span {
@@ -885,12 +912,78 @@ pub fn unusual_of(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
                 k += 1;
             }
             if same == 1 {
-                return UNUSUAL_ROWS[(r * 3 + 2) as usize];
+                return r;
             }
         }
         r += 1;
     }
-    return un_none();
+    return -1;
+}
+pub fn unusual_of(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // Which kind of unusual element this ARENA name is, or `un-none`.
+    let r: i32 = unusual_row(text, at, span);
+    if r < 0 {
+        return un_none();
+    }
+    return UNUSUAL_ROWS[(r * 4 + 2) as usize];
+}
+pub fn unusual_cond(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // Which of 15.4's conditions this ARENA name carries. A name that
+    // is not an unusual element at all is `cn-settled` too: it is not
+    // replaced whatever it represents, which is the same sentence.
+    let r: i32 = unusual_row(text, at, span);
+    if r < 0 {
+        return cn_settled();
+    }
+    return UNUSUAL_ROWS[(r * 4 + 3) as usize];
+}
+pub fn un_effective(un: i32, cn: i32, rep: i32) -> i32 {
+    // The element's answer rather than the name's: which kind of
+    // unusual element this one IS, given what it represents.
+    // 
+    // THE BITMAP CASE NEEDS NO ARGUMENT, because nome runs no script
+    // and a canvas's contents have no other source. It is the one
+    // condition an engine rather than a host settles.
+    if cn == cn_bitmap() {
+        return un_unusual();
+    }
+    if cn == cn_settled() {
+        return un;
+    }
+    // AND A CALLER THAT RESOLVED NOTHING CHANGES NOTHING: `rp-unsaid`
+    // is the name's answer, so a host with no resource table builds
+    // the box tree it built before there was a question.
+    if rep == rp_unsaid() {
+        return un;
+    }
+    if rep == rp_resource() {
+        return un;
+    }
+    // `represents nothing` IS STILL A REPLACED BOX for an `img` --
+    // 15.4.2's fourth branch, `a replaced element whose natural
+    // dimensions are 0` -- and is the fallback branch for the other
+    // two, where the element is an ordinary one.
+    if rep == rp_nothing() {
+        if cn == cn_text() {
+            return un;
+        }
+    }
+    return un_unusual();
+}
+pub fn un_forces_none(cn: i32, rep: i32) -> i32 {
+    // Whether 15.4.1's one prose override applies: an `audio` element
+    // not exposing a user interface has `display: none` forced
+    // `irrespective of CSS rules`, which no stylesheet can say.
+    if cn != cn_interface() {
+        return 0;
+    }
+    if rep == rp_unsaid() {
+        return 0;
+    }
+    if rep == rp_resource() {
+        return 0;
+    }
+    return 1;
 }
 pub fn ha_offset() -> i32 {
     return 0;
