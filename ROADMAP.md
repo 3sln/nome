@@ -7353,8 +7353,20 @@ is worth looking at.
     because `bt-build` numbers boxes in tree order and an ancestor is placed
     first. AND §5.1's PLACEMENT CONSTRAINT IS IN (D742): no fragment is
     positioned above its fragmentainer's block-start edge, which a negative
-    margin preserved at a forced break was doing. What is left of §5.1 is its
-    percentage-based progress for a flow whose fragmentainers differ in size.
+    margin preserved at a forced break was doing.
+    - [ ] **§5.1's percentage-based progress**, and it has a sharp blocker of its
+      own: `progress is measured in percentages (not absolute lengths) of
+      used/remaining fragmentainer extent`, which only bites for a box whose own
+      block size is a PERCENTAGE of a fragmentainer and which fragments across
+      pages of different sizes. nome resolves that percentage in the cascade and
+      hands layout a length in `model`, **one row per BOX and not per (box,
+      page)** — so a box that is `height: 50%` of two differently-sized pages has
+      nowhere to keep its two answers. `rd-page-frags` already lays each page out
+      in its own size (D719) and would need a model row per page to go further,
+      which is either a wider arena or a caller that rebuilds one per page. The
+      rest of §5.1 is in: per-fragmentainer layout, the ICB rule (D741), the
+      placement clamp (D742), and float order across fragments, which
+      `nome.floats` keeps because the flow is walked in document order.
 - [x] **P3.17 — Counters**, `@counter-style`, page counters. Done: the counter
   styles and all forty-nine predefined ones (P3.17a), the counters and their
   scope (P3.17b), and the page counters with the box a margin box inherits from
