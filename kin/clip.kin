@@ -355,6 +355,153 @@
             (set i (+ i 2))))))
   (return 0))
 
+;; ============ §3.1's shape() COMMANDS (D763) ================================
+;;
+;; css-shapes-1's `shape()` is a list of path data commands written in CSS words
+;; rather than SVG letters, and the grammar is vendored whole:
+;;
+;;   <shape-command> = <move-command> | <line-command> | close
+;;                   | <horizontal-line-command> | <vertical-line-command>
+;;                   | <curve-command> | <smooth-command> | <arc-command>
+;;   <command-end-point> = [ to <position> | by <coordinate-pair> ]
+;;
+;; `to` IS ABSOLUTE AND `by` IS RELATIVE, and the specification says which
+;; absolute: `to indicates that any <coordinate-pair>s in the command are
+;; relative to the TOP-LEFT CORNER OF THE REFERENCE BOX, while by indicates that
+;; the <coordinate-pair>s are relative to THE COMMAND'S STARTING POINT.` So
+;; every command carries its own frame and a list may mix them freely.
+;;
+;; AND EACH COMMAND'S STARTING POINT IS THE PREVIOUS COMMAND'S ENDING POINT,
+;; which is what makes this a fold rather than a map -- so the one thing a
+;; caller cannot get wrong by accident is WHERE EACH COMMAND ENDS, and that is
+;; what `sc-end-x` and `sc-end-y` answer.
+;;
+;; `hline` AND `vline` MOVE ONE AXIS AND KEEP THE OTHER, which is the whole of
+;; their difference from `line`: their grammars take a single
+;; `<length-percentage>` and their other coordinate is the starting point's.
+;; `close` RETURNS TO THE SUBPATH'S OWN START and not to the origin.
+;;
+;; A CONTROL POINT HAS THREE POSSIBLE FRAMES and its default is not the
+;; command's: `<relative-control-point> = <coordinate-pair> [ from [ start | end
+;; | origin ] ]?` -- `When a from keyword is specified followed by start, end,
+;; or origin, the given <coordinate-pair> is relative to the command's starting
+;; point, the command's end point, or the reference box, respectively. IF SUCH
+;; COMPONENT IS NOT PROVIDED, THE <coordinate-pair> IS RELATIVE TO THE SEGMENT'S
+;; START.` So a control point written `by (10px 10px)` with no `from` hangs off
+;; the START even in a command whose end point was given absolutely, and `from
+;; end` is the one a reader forgets exists.
+;;
+;; A `smooth` WITH NO CONTROL POINT IS A REFLECTION, and the specification gives
+;; both halves: `A smooth command is equivalent to a curve command with the
+;; first control point automatically specified as THE REFLECTION OF THE PREVIOUS
+;; CURVE'S SECOND CONTROL POINT AROUND THE STARTING POINT, or AS THE STARTING
+;; POINT ITSELF if the previous path data command wasn't a curve.` Two cases,
+;; and the second is the one that keeps a `smooth` after a `line` from flying
+;; off: reflecting nothing would need a previous control point to reflect.
+;;
+;; WHAT IS NOT HERE. The curve itself -- `nome.glyphpath` flattens quadratics
+;; and cubics already, and what a shape's commands need is the same flattener
+;; over these points. The ARC's geometry is SVG's endpoint-to-centre conversion,
+;; which lives in that specification's implementation notes and is not vendored
+;; here; its END POINT is given directly by `<command-end-point>`, so the fold
+;; below is complete for an arc even where its curve is not. And `path()`'s
+;; SVG path data STRING is a grammar in SVG 1.1, also not vendored.
+
+(defn ^:pub ^I32 sc-move [] (return 0))
+(defn ^:pub ^I32 sc-line [] (return 1))
+(defn ^:pub ^I32 sc-close [] (return 2))
+(defn ^:pub ^I32 sc-hline [] (return 3))
+(defn ^:pub ^I32 sc-vline [] (return 4))
+(defn ^:pub ^I32 sc-curve [] (return 5))
+(defn ^:pub ^I32 sc-smooth [] (return 6))
+(defn ^:pub ^I32 sc-arc [] (return 7))
+(defn ^:pub ^I32 sc-commands [] (return 8))
+
+;; `to` and `by`, which every command but `close` carries.
+(defn ^:pub ^I32 sc-to [] (return 0))
+(defn ^:pub ^I32 sc-by [] (return 1))
+
+;; And a control point's three frames, with `start` the one an omitted `from`
+;; means.
+(defn ^:pub ^I32 sc-from-start [] (return 0))
+(defn ^:pub ^I32 sc-from-end [] (return 1))
+(defn ^:pub ^I32 sc-from-origin [] (return 2))
+
+(defn ^:pub ^I32 sc-moves-x [^I32 kind]
+  (comment "Does this command move the x coordinate? Everything but `vline`,")
+  (comment "whose grammar has no x to give.")
+  (if (== kind (sc-vline))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 sc-moves-y [^I32 kind]
+  (comment "And the y: everything but `hline`.")
+  (if (== kind (sc-hline))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 sc-end-at [^I32 kind ^I32 mode ^I32 start ^I32 given
+                            ^I32 origin ^I32 subpath ^I32 moves]
+  (comment "Where a command ENDS on one axis -- the next command's starting")
+  (comment "point, which is what the fold needs and the one thing a caller")
+  (comment "cannot get right by guessing.")
+  (comment "")
+  (comment "`start` is this command's starting point, `given` the resolved")
+  (comment "coordinate from the grammar, `origin` the reference box's")
+  (comment "top-left on this axis, `subpath` the start of the current")
+  (comment "subpath, and `moves` whether this command moves this axis at all")
+  (comment "(`sc-moves-x` and `sc-moves-y`).")
+  (comment "")
+  (comment "`close` IGNORES EVERYTHING BUT THE SUBPATH, which is the one")
+  (comment "command with no end point of its own.")
+  (if (== kind (sc-close))
+    (return subpath))
+  (if (== moves 0)
+    (return start))
+  (if (== mode (sc-by))
+    (return (lu-add start given)))
+  (return (lu-add origin given)))
+
+(defn ^:pub ^I32 sc-control-at [^I32 mode ^I32 from ^I32 given ^I32 start
+                                ^I32 end ^I32 origin]
+  (comment "A control point on one axis. `mode` is the COMMAND's `to` or")
+  (comment "`by` and `from` is the control point's own frame -- which are")
+  (comment "two different questions, and that is the point of this function.")
+  (comment "")
+  (comment "AN ABSOLUTE COMMAND TAKES ABSOLUTE CONTROL POINTS: the grammar")
+  (comment "pairs `to <position> with <control-point>` and `by")
+  (comment "<coordinate-pair> with <relative-control-point>`, so a `to`")
+  (comment "command's control point is a `<position>` in the reference box")
+  (comment "and only a `by` command's is relative at all.")
+  (comment "")
+  (comment "AND A RELATIVE ONE DEFAULTS TO THE SEGMENT'S START, not to the")
+  (comment "command's frame and not to the origin: `if such component is not")
+  (comment "provided, the <coordinate-pair> is relative to the segment's")
+  (comment "start`. `from end` is the one a reader forgets exists.")
+  (if (== mode (sc-to))
+    (return (lu-add origin given)))
+  (if (== from (sc-from-origin))
+    (return (lu-add origin given)))
+  (if (== from (sc-from-end))
+    (return (lu-add end given)))
+  (return (lu-add start given)))
+
+(defn ^:pub ^I32 sc-smooth-control [^I32 previous-was-curve ^I32 start
+                                    ^I32 previous-control]
+  (comment "A `smooth` command's first control point, when it wrote none:")
+  (comment "`the reflection of the previous curve's second control point")
+  (comment "AROUND THE STARTING POINT, or as the starting point if the")
+  (comment "previous path data command wasn't a curve`.")
+  (comment "")
+  (comment "REFLECTION IS `2 * start - previous`, one axis at a time -- and")
+  (comment "the second case is not a degenerate first: reflecting a point")
+  (comment "that does not exist would need a previous control point to")
+  (comment "reflect, so a `smooth` after a `line` takes the start itself and")
+  (comment "draws a curve whose first control point is where it begins.")
+  (if (== previous-was-curve 0)
+    (return start))
+  (return (lu-sub (lu-add start start) previous-control)))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells work
                         ^:mut ^Cells edges]
   (comment "Through the identity gate: every geometry box on a frame")
@@ -437,4 +584,34 @@
                                                  (cp-nonzero)) 1)))
                     (set sv (+ sv 1)))))
             (set fn (+ fn 1)))))
+    (comment "AND THE COMMAND SPINE (D763): every command in both modes,")
+    (comment "every control-point frame, and a `smooth` after a curve and")
+    (comment "after something else -- so the four languages agree about")
+    (comment "which axis a command moves, where `close` ends, and what a")
+    (comment "reflection is.")
+    (let [^:mut ^I32 cmd 0]
+      (while (< cmd (sc-commands))
+        (do (set acc (+ (* acc 31) (+ (sc-moves-x cmd) 1)))
+            (set acc (+ (* acc 31) (+ (sc-moves-y cmd) 1)))
+            (let [^:mut ^I32 md 0]
+              (while (< md 2)
+                (do (set acc (+ (* acc 31)
+                                (+ (sc-end-at cmd md 3200 -900 4096 1700
+                                              (sc-moves-x cmd)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (sc-end-at cmd md 2048 1450 2048 -370
+                                              (sc-moves-y cmd)) 1)))
+                    (let [^:mut ^I32 fr 0]
+                      (while (< fr 3)
+                        (do (set acc (+ (* acc 31)
+                                        (+ (sc-control-at md fr 610 3200
+                                                          -1400 4096) 1)))
+                            (set fr (+ fr 1)))))
+                    (set md (+ md 1)))))
+            (set cmd (+ cmd 1)))))
+    (let [^:mut ^I32 pw 0]
+      (while (< pw 2)
+        (do (set acc (+ (* acc 31) (+ (sc-smooth-control pw 3200 -1400) 1)))
+            (set acc (+ (* acc 31) (+ (sc-smooth-control pw -700 5120) 1)))
+            (set pw (+ pw 1)))))
     (return acc)))

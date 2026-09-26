@@ -336,6 +336,148 @@ func CpPolygon(out *port.Cells, pairs *port.Cells, x int32, y int32) int32 {
 	return 0
 }
 
+func ScMove() int32 {
+	return 0
+}
+
+func ScLine() int32 {
+	return 1
+}
+
+func ScClose() int32 {
+	return 2
+}
+
+func ScHline() int32 {
+	return 3
+}
+
+func ScVline() int32 {
+	return 4
+}
+
+func ScCurve() int32 {
+	return 5
+}
+
+func ScSmooth() int32 {
+	return 6
+}
+
+func ScArc() int32 {
+	return 7
+}
+
+func ScCommands() int32 {
+	return 8
+}
+
+func ScTo() int32 {
+	return 0
+}
+
+func ScBy() int32 {
+	return 1
+}
+
+func ScFromStart() int32 {
+	return 0
+}
+
+func ScFromEnd() int32 {
+	return 1
+}
+
+func ScFromOrigin() int32 {
+	return 2
+}
+
+func ScMovesX(kind int32) int32 {
+	// Does this command move the x coordinate? Everything but `vline`,
+	// whose grammar has no x to give.
+	if kind == ScVline() {
+		return 0
+	}
+	return 1
+}
+
+func ScMovesY(kind int32) int32 {
+	// And the y: everything but `hline`.
+	if kind == ScHline() {
+		return 0
+	}
+	return 1
+}
+
+func ScEndAt(kind int32, mode int32, start int32, given int32, origin int32, subpath int32, moves int32) int32 {
+	// Where a command ENDS on one axis -- the next command's starting
+	// point, which is what the fold needs and the one thing a caller
+	// cannot get right by guessing.
+	//
+	// `start` is this command's starting point, `given` the resolved
+	// coordinate from the grammar, `origin` the reference box's
+	// top-left on this axis, `subpath` the start of the current
+	// subpath, and `moves` whether this command moves this axis at all
+	// (`sc-moves-x` and `sc-moves-y`).
+	//
+	// `close` IGNORES EVERYTHING BUT THE SUBPATH, which is the one
+	// command with no end point of its own.
+	if kind == ScClose() {
+		return subpath
+	}
+	if moves == 0 {
+		return start
+	}
+	if mode == ScBy() {
+		return lu.LuAdd(start, given)
+	}
+	return lu.LuAdd(origin, given)
+}
+
+func ScControlAt(mode int32, from int32, given int32, start int32, end int32, origin int32) int32 {
+	// A control point on one axis. `mode` is the COMMAND's `to` or
+	// `by` and `from` is the control point's own frame -- which are
+	// two different questions, and that is the point of this function.
+	//
+	// AN ABSOLUTE COMMAND TAKES ABSOLUTE CONTROL POINTS: the grammar
+	// pairs `to <position> with <control-point>` and `by
+	// <coordinate-pair> with <relative-control-point>`, so a `to`
+	// command's control point is a `<position>` in the reference box
+	// and only a `by` command's is relative at all.
+	//
+	// AND A RELATIVE ONE DEFAULTS TO THE SEGMENT'S START, not to the
+	// command's frame and not to the origin: `if such component is not
+	// provided, the <coordinate-pair> is relative to the segment's
+	// start`. `from end` is the one a reader forgets exists.
+	if mode == ScTo() {
+		return lu.LuAdd(origin, given)
+	}
+	if from == ScFromOrigin() {
+		return lu.LuAdd(origin, given)
+	}
+	if from == ScFromEnd() {
+		return lu.LuAdd(end, given)
+	}
+	return lu.LuAdd(start, given)
+}
+
+func ScSmoothControl(previousWasCurve int32, start int32, previousControl int32) int32 {
+	// A `smooth` command's first control point, when it wrote none:
+	// `the reflection of the previous curve's second control point
+	// AROUND THE STARTING POINT, or as the starting point if the
+	// previous path data command wasn't a curve`.
+	//
+	// REFLECTION IS `2 * start - previous`, one axis at a time -- and
+	// the second case is not a degenerate first: reflecting a point
+	// that does not exist would need a previous control point to
+	// reflect, so a `smooth` after a `line` takes the start itself and
+	// draws a curve whose first control point is where it begins.
+	if previousWasCurve == 0 {
+		return start
+	}
+	return lu.LuSub(lu.LuAdd(start, start), previousControl)
+}
+
 func Probe(out *port.Cells, work *port.Cells, edges *port.Cells) int32 {
 	// Through the identity gate: every geometry box on a frame
 	// whose twelve edges are all different, insets that fit and
@@ -421,6 +563,34 @@ func Probe(out *port.Cells, work *port.Cells, edges *port.Cells) int32 {
 			sv += 1
 		}
 		fn += 1
+	}
+	// AND THE COMMAND SPINE (D763): every command in both modes,
+	// every control-point frame, and a `smooth` after a curve and
+	// after something else -- so the four languages agree about
+	// which axis a command moves, where `close` ends, and what a
+	// reflection is.
+	var cmd int32 = 0
+	for cmd < ScCommands() {
+		acc = (acc * 31) + (ScMovesX(cmd) + 1)
+		acc = (acc * 31) + (ScMovesY(cmd) + 1)
+		var md int32 = 0
+		for md < 2 {
+			acc = (acc * 31) + (ScEndAt(cmd, md, 3200, -900, 4096, 1700, ScMovesX(cmd)) + 1)
+			acc = (acc * 31) + (ScEndAt(cmd, md, 2048, 1450, 2048, -370, ScMovesY(cmd)) + 1)
+			var fr int32 = 0
+			for fr < 3 {
+				acc = (acc * 31) + (ScControlAt(md, fr, 610, 3200, -1400, 4096) + 1)
+				fr += 1
+			}
+			md += 1
+		}
+		cmd += 1
+	}
+	var pw int32 = 0
+	for pw < 2 {
+		acc = (acc * 31) + (ScSmoothControl(pw, 3200, -1400) + 1)
+		acc = (acc * 31) + (ScSmoothControl(pw, -700, 5120) + 1)
+		pw += 1
 	}
 	return acc
 }

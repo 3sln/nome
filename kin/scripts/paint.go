@@ -825,8 +825,14 @@ func stripTags(in string) string {
 // back into the characters they stand for. `&amp;` is done LAST, because doing
 // it first would turn `&amp;lt;` into `<`.
 func unescape(in string) string {
+	// AND A CURLY APOSTROPHE IS AN APOSTROPHE. A specification writes
+	// `the command’s starting point` with U+2019, so a needle typed with a
+	// plain `'` would never match a possessive -- which is most of the
+	// sentences worth quoting.
 	for _, p := range [][2]string{{"&lt;", "<"}, {"&gt;", ">"},
-		{"&quot;", "\""}, {"&#39;", "'"}, {"&#x27;", "'"}, {"&amp;", "&"}} {
+		{"&quot;", "\""}, {"&#39;", "'"}, {"&#x27;", "'"},
+		{"\u2019", "'"}, {"\u2018", "'"}, {"&#8217;", "'"},
+		{"&amp;", "&"}} {
 		in = strings.ReplaceAll(in, p[0], p[1])
 	}
 	return in

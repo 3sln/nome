@@ -305,6 +305,129 @@ pub fn cp_polygon(mut out: &mut crate::port::Cells, pairs: &mut crate::port::Cel
     }
     return 0;
 }
+pub fn sc_move() -> i32 {
+    return 0;
+}
+pub fn sc_line() -> i32 {
+    return 1;
+}
+pub fn sc_close() -> i32 {
+    return 2;
+}
+pub fn sc_hline() -> i32 {
+    return 3;
+}
+pub fn sc_vline() -> i32 {
+    return 4;
+}
+pub fn sc_curve() -> i32 {
+    return 5;
+}
+pub fn sc_smooth() -> i32 {
+    return 6;
+}
+pub fn sc_arc() -> i32 {
+    return 7;
+}
+pub fn sc_commands() -> i32 {
+    return 8;
+}
+pub fn sc_to() -> i32 {
+    return 0;
+}
+pub fn sc_by() -> i32 {
+    return 1;
+}
+pub fn sc_from_start() -> i32 {
+    return 0;
+}
+pub fn sc_from_end() -> i32 {
+    return 1;
+}
+pub fn sc_from_origin() -> i32 {
+    return 2;
+}
+pub fn sc_moves_x(kind: i32) -> i32 {
+    // Does this command move the x coordinate? Everything but `vline`,
+    // whose grammar has no x to give.
+    if kind == sc_vline() {
+        return 0;
+    }
+    return 1;
+}
+pub fn sc_moves_y(kind: i32) -> i32 {
+    // And the y: everything but `hline`.
+    if kind == sc_hline() {
+        return 0;
+    }
+    return 1;
+}
+pub fn sc_end_at(kind: i32, mode: i32, start: i32, given: i32, origin: i32, subpath: i32, moves: i32) -> i32 {
+    // Where a command ENDS on one axis -- the next command's starting
+    // point, which is what the fold needs and the one thing a caller
+    // cannot get right by guessing.
+    // 
+    // `start` is this command's starting point, `given` the resolved
+    // coordinate from the grammar, `origin` the reference box's
+    // top-left on this axis, `subpath` the start of the current
+    // subpath, and `moves` whether this command moves this axis at all
+    // (`sc-moves-x` and `sc-moves-y`).
+    // 
+    // `close` IGNORES EVERYTHING BUT THE SUBPATH, which is the one
+    // command with no end point of its own.
+    if kind == sc_close() {
+        return subpath;
+    }
+    if moves == 0 {
+        return start;
+    }
+    if mode == sc_by() {
+        return lu_add(start, given);
+    }
+    return lu_add(origin, given);
+}
+pub fn sc_control_at(mode: i32, from: i32, given: i32, start: i32, end: i32, origin: i32) -> i32 {
+    // A control point on one axis. `mode` is the COMMAND's `to` or
+    // `by` and `from` is the control point's own frame -- which are
+    // two different questions, and that is the point of this function.
+    // 
+    // AN ABSOLUTE COMMAND TAKES ABSOLUTE CONTROL POINTS: the grammar
+    // pairs `to <position> with <control-point>` and `by
+    // <coordinate-pair> with <relative-control-point>`, so a `to`
+    // command's control point is a `<position>` in the reference box
+    // and only a `by` command's is relative at all.
+    // 
+    // AND A RELATIVE ONE DEFAULTS TO THE SEGMENT'S START, not to the
+    // command's frame and not to the origin: `if such component is not
+    // provided, the <coordinate-pair> is relative to the segment's
+    // start`. `from end` is the one a reader forgets exists.
+    if mode == sc_to() {
+        return lu_add(origin, given);
+    }
+    if from == sc_from_origin() {
+        return lu_add(origin, given);
+    }
+    if from == sc_from_end() {
+        return lu_add(end, given);
+    }
+    return lu_add(start, given);
+}
+pub fn sc_smooth_control(previous_was_curve: i32, start: i32, previous_control: i32) -> i32 {
+    // A `smooth` command's first control point, when it wrote none:
+    // `the reflection of the previous curve's second control point
+    // AROUND THE STARTING POINT, or as the starting point if the
+    // previous path data command wasn't a curve`.
+    // 
+    // REFLECTION IS `2 * start - previous`, one axis at a time -- and
+    // the second case is not a degenerate first: reflecting a point
+    // that does not exist would need a previous control point to
+    // reflect, so a `smooth` after a `line` takes the start itself and
+    // draws a curve whose first control point is where it begins.
+    if previous_was_curve == 0 {
+        return start;
+    }
+    return lu_sub(lu_add(start, start), previous_control);
+}
 pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut edges: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: every geometry box on a frame
     // whose twelve edges are all different, insets that fit and
@@ -390,6 +513,34 @@ pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells
             sv += 1;
         }
         r#fn += 1;
+    }
+    // AND THE COMMAND SPINE (D763): every command in both modes,
+    // every control-point frame, and a `smooth` after a curve and
+    // after something else -- so the four languages agree about
+    // which axis a command moves, where `close` ends, and what a
+    // reflection is.
+    let mut cmd: i32 = 0;
+    while cmd < sc_commands() {
+        acc = (acc * 31) + (sc_moves_x(cmd) + 1);
+        acc = (acc * 31) + (sc_moves_y(cmd) + 1);
+        let mut md: i32 = 0;
+        while md < 2 {
+            acc = (acc * 31) + (sc_end_at(cmd, md, 3200, -900, 4096, 1700, sc_moves_x(cmd)) + 1);
+            acc = (acc * 31) + (sc_end_at(cmd, md, 2048, 1450, 2048, -370, sc_moves_y(cmd)) + 1);
+            let mut fr: i32 = 0;
+            while fr < 3 {
+                acc = (acc * 31) + (sc_control_at(md, fr, 610, 3200, -1400, 4096) + 1);
+                fr += 1;
+            }
+            md += 1;
+        }
+        cmd += 1;
+    }
+    let mut pw: i32 = 0;
+    while pw < 2 {
+        acc = (acc * 31) + (sc_smooth_control(pw, 3200, -1400) + 1);
+        acc = (acc * 31) + (sc_smooth_control(pw, -700, 5120) + 1);
+        pw += 1;
     }
     return acc;
 }

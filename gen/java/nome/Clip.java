@@ -306,6 +306,129 @@ public final class Clip {
         }
         return 0;
     }
+    public static int scMove() {
+        return 0;
+    }
+    public static int scLine() {
+        return 1;
+    }
+    public static int scClose() {
+        return 2;
+    }
+    public static int scHline() {
+        return 3;
+    }
+    public static int scVline() {
+        return 4;
+    }
+    public static int scCurve() {
+        return 5;
+    }
+    public static int scSmooth() {
+        return 6;
+    }
+    public static int scArc() {
+        return 7;
+    }
+    public static int scCommands() {
+        return 8;
+    }
+    public static int scTo() {
+        return 0;
+    }
+    public static int scBy() {
+        return 1;
+    }
+    public static int scFromStart() {
+        return 0;
+    }
+    public static int scFromEnd() {
+        return 1;
+    }
+    public static int scFromOrigin() {
+        return 2;
+    }
+    public static int scMovesX(int kind) {
+        // Does this command move the x coordinate? Everything but `vline`,
+        // whose grammar has no x to give.
+        if (kind == scVline()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int scMovesY(int kind) {
+        // And the y: everything but `hline`.
+        if (kind == scHline()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int scEndAt(int kind, int mode, int start, int given, int origin, int subpath, int moves) {
+        // Where a command ENDS on one axis -- the next command's starting
+        // point, which is what the fold needs and the one thing a caller
+        // cannot get right by guessing.
+        // 
+        // `start` is this command's starting point, `given` the resolved
+        // coordinate from the grammar, `origin` the reference box's
+        // top-left on this axis, `subpath` the start of the current
+        // subpath, and `moves` whether this command moves this axis at all
+        // (`sc-moves-x` and `sc-moves-y`).
+        // 
+        // `close` IGNORES EVERYTHING BUT THE SUBPATH, which is the one
+        // command with no end point of its own.
+        if (kind == scClose()) {
+            return subpath;
+        }
+        if (moves == 0) {
+            return start;
+        }
+        if (mode == scBy()) {
+            return Lu.luAdd(start, given);
+        }
+        return Lu.luAdd(origin, given);
+    }
+    public static int scControlAt(int mode, int from, int given, int start, int end, int origin) {
+        // A control point on one axis. `mode` is the COMMAND's `to` or
+        // `by` and `from` is the control point's own frame -- which are
+        // two different questions, and that is the point of this function.
+        // 
+        // AN ABSOLUTE COMMAND TAKES ABSOLUTE CONTROL POINTS: the grammar
+        // pairs `to <position> with <control-point>` and `by
+        // <coordinate-pair> with <relative-control-point>`, so a `to`
+        // command's control point is a `<position>` in the reference box
+        // and only a `by` command's is relative at all.
+        // 
+        // AND A RELATIVE ONE DEFAULTS TO THE SEGMENT'S START, not to the
+        // command's frame and not to the origin: `if such component is not
+        // provided, the <coordinate-pair> is relative to the segment's
+        // start`. `from end` is the one a reader forgets exists.
+        if (mode == scTo()) {
+            return Lu.luAdd(origin, given);
+        }
+        if (from == scFromOrigin()) {
+            return Lu.luAdd(origin, given);
+        }
+        if (from == scFromEnd()) {
+            return Lu.luAdd(end, given);
+        }
+        return Lu.luAdd(start, given);
+    }
+    public static int scSmoothControl(int previousWasCurve, int start, int previousControl) {
+        // A `smooth` command's first control point, when it wrote none:
+        // `the reflection of the previous curve's second control point
+        // AROUND THE STARTING POINT, or as the starting point if the
+        // previous path data command wasn't a curve`.
+        // 
+        // REFLECTION IS `2 * start - previous`, one axis at a time -- and
+        // the second case is not a degenerate first: reflecting a point
+        // that does not exist would need a previous control point to
+        // reflect, so a `smooth` after a `line` takes the start itself and
+        // draws a curve whose first control point is where it begins.
+        if (previousWasCurve == 0) {
+            return start;
+        }
+        return Lu.luSub(Lu.luAdd(start, start), previousControl);
+    }
     public static int probe(nome.Port.Cells out, nome.Port.Cells work, nome.Port.Cells edges) {
         // Through the identity gate: every geometry box on a frame
         // whose twelve edges are all different, insets that fit and
@@ -391,6 +514,34 @@ public final class Clip {
                 sv += 1;
             }
             fn += 1;
+        }
+        // AND THE COMMAND SPINE (D763): every command in both modes,
+        // every control-point frame, and a `smooth` after a curve and
+        // after something else -- so the four languages agree about
+        // which axis a command moves, where `close` ends, and what a
+        // reflection is.
+        int cmd = 0;
+        while (cmd < scCommands()) {
+            acc = (acc * 31) + (scMovesX(cmd) + 1);
+            acc = (acc * 31) + (scMovesY(cmd) + 1);
+            int md = 0;
+            while (md < 2) {
+                acc = (acc * 31) + (scEndAt(cmd, md, 3200, -900, 4096, 1700, scMovesX(cmd)) + 1);
+                acc = (acc * 31) + (scEndAt(cmd, md, 2048, 1450, 2048, -370, scMovesY(cmd)) + 1);
+                int fr = 0;
+                while (fr < 3) {
+                    acc = (acc * 31) + (scControlAt(md, fr, 610, 3200, -1400, 4096) + 1);
+                    fr += 1;
+                }
+                md += 1;
+            }
+            cmd += 1;
+        }
+        int pw = 0;
+        while (pw < 2) {
+            acc = (acc * 31) + (scSmoothControl(pw, 3200, -1400) + 1);
+            acc = (acc * 31) + (scSmoothControl(pw, -700, 5120) + 1);
+            pw += 1;
         }
         return acc;
     }

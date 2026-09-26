@@ -572,6 +572,97 @@ func main() {
 			"path() and shape() do not defer to the property")
 	}
 
+	// ---------------------------- §3.1's shape() commands (D763)
+	//
+	// A list of path data commands in CSS words. What these cases are about is
+	// WHERE EACH COMMAND ENDS, because the next command starts there -- and the
+	// three frames a coordinate can be in: the reference box's top-left, the
+	// command's starting point, and (for a control point) the command's end.
+	// `box` is the harness's own name for the reference box's edges, so the
+	// origin these cases use takes another: `corner`.
+	corner := int32(1000)
+	sx, sy := int32(1500), int32(2500)
+	sub := int32(1200) // the current subpath's start
+	endX := func(kind, mode, given int32) int32 {
+		return clip.ScEndAt(kind, mode, sx, given, corner, sub,
+			clip.ScMovesX(kind))
+	}
+	endY := func(kind, mode, given int32) int32 {
+		return clip.ScEndAt(kind, mode, sy, given, corner, sub,
+			clip.ScMovesY(kind))
+	}
+	// `to` is from the BOX's top-left and `by` is from the START.
+	for _, kind := range []int32{clip.ScMove(), clip.ScLine(), clip.ScCurve(),
+		clip.ScSmooth(), clip.ScArc()} {
+		says(endX(kind, clip.ScTo(), 300) == corner+300,
+			"a `to` command does not end at the box's corner plus the pair")
+		says(endX(kind, clip.ScBy(), 300) == sx+300,
+			"a `by` command does not end at its start plus the pair")
+		says(endY(kind, clip.ScTo(), 300) == corner+300, "and on the y axis too")
+		says(endY(kind, clip.ScBy(), 300) == sy+300, "and relatively too")
+	}
+	// `hline` KEEPS THE Y AND `vline` KEEPS THE X, which is their whole
+	// difference from `line`.
+	says(endX(clip.ScHline(), clip.ScBy(), 300) == sx+300,
+		"an hline does not move x")
+	says(endY(clip.ScHline(), clip.ScBy(), 300) == sy,
+		"an hline moved y")
+	says(endY(clip.ScVline(), clip.ScTo(), 300) == corner+300,
+		"a vline does not move y")
+	says(endX(clip.ScVline(), clip.ScTo(), 300) == sx,
+		"a vline moved x")
+	says(clip.ScMovesX(clip.ScVline()) == 0 && clip.ScMovesY(clip.ScHline()) == 0,
+		"the axis table disagrees with itself")
+	// EIGHT COMMANDS ARE EIGHT NUMBERS, all under the count -- the fold
+	// switches on them, so a collision would silently give one command
+	// another's geometry.
+	seen := map[int32]bool{}
+	for _, kind := range []int32{clip.ScMove(), clip.ScLine(), clip.ScClose(),
+		clip.ScHline(), clip.ScVline(), clip.ScCurve(), clip.ScSmooth(),
+		clip.ScArc()} {
+		says(!seen[kind], "two commands share a number")
+		says(kind >= 0 && kind < clip.ScCommands(),
+			"a command is outside the count")
+		seen[kind] = true
+	}
+	says(clip.ScTo() != clip.ScBy(), "`to` and `by` are one mode")
+	says(clip.ScFromStart() != clip.ScFromEnd() &&
+		clip.ScFromEnd() != clip.ScFromOrigin() &&
+		clip.ScFromStart() != clip.ScFromOrigin(),
+		"two control-point frames share a number")
+	// `close` RETURNS TO THE SUBPATH'S START, whatever it is handed.
+	says(endX(clip.ScClose(), clip.ScTo(), 999) == sub,
+		"close does not return to the subpath's start")
+	says(endY(clip.ScClose(), clip.ScBy(), 999) == sub, "on either axis")
+
+	// A CONTROL POINT'S FRAME IS ITS OWN. An absolute command's control point
+	// is a `<position>` in the box; a relative command's defaults to the
+	// SEGMENT'S START and may say `from end` or `from origin` instead.
+	end := int32(4000)
+	says(clip.ScControlAt(clip.ScTo(), clip.ScFromStart(), 300, sx, end, corner) ==
+		corner+300, "an absolute command's control point is not in the box")
+	says(clip.ScControlAt(clip.ScBy(), clip.ScFromStart(), 300, sx, end, corner) ==
+		sx+300, "a relative control point is not from the start")
+	says(clip.ScControlAt(clip.ScBy(), clip.ScFromEnd(), 300, sx, end, corner) ==
+		end+300, "`from end` is not from the end")
+	says(clip.ScControlAt(clip.ScBy(), clip.ScFromOrigin(), 300, sx, end, corner) ==
+		corner+300, "`from origin` is not from the box")
+	// AND THE THREE FRAMES ARE THREE DIFFERENT ANSWERS for one pair, which is
+	// what makes the default worth stating.
+	says(clip.ScControlAt(clip.ScBy(), clip.ScFromStart(), 300, sx, end, corner) !=
+		clip.ScControlAt(clip.ScBy(), clip.ScFromEnd(), 300, sx, end, corner),
+		"start and end give the same control point")
+
+	// A `smooth` WITH NO CONTROL POINT REFLECTS, and takes the start itself
+	// where there is nothing to reflect.
+	says(clip.ScSmoothControl(1, sx, sx-400) == sx+400,
+		"a smooth control point is not the reflection")
+	says(clip.ScSmoothControl(1, sx, sx+400) == sx-400, "in either direction")
+	says(clip.ScSmoothControl(1, sx, sx) == sx,
+		"a control point on the start reflects to itself")
+	says(clip.ScSmoothControl(0, sx, sx-400) == sx,
+		"a smooth after a line does not start where it begins")
+
 	// ------------------------------- and what the vendored specs say
 	for _, c := range []struct {
 		file string
@@ -599,6 +690,24 @@ func main() {
 		{"test/clip/css-masking-1.html",
 			"becausetheclip-ruleisspecifiedonthereferencingelement,noton" +
 				"theobjectdefiningtheclippingshape"},
+		// §3.1's shape() grammar and its two frames (D763).
+		{"test/clip/css-shapes-1.html",
+			"<shape-command>=<move-command>|<line-command>|close"},
+		{"test/clip/css-shapes-1.html",
+			"<command-end-point>=[to<position>|by<coordinate-pair>]"},
+		{"test/clip/css-shapes-1.html",
+			"toindicatesthatany<coordinate-pair>sinthecommandarerelativeto" +
+				"thetop-leftcornerofthereferencebox"},
+		{"test/clip/css-shapes-1.html",
+			"byindicatesthatthe<coordinate-pair>sarerelativetothe" +
+				"command'sstartingpoint"},
+		{"test/clip/css-shapes-1.html",
+			"Ifsuchcomponentisnotprovided,the<coordinate-pair>is" +
+				"relativetothesegment'sstart"},
+		{"test/clip/css-shapes-1.html",
+			"thereflectionofthepreviouscurve'ssecondcontrolpoint"},
+		{"test/clip/css-shapes-1.html",
+			"Eachcommand'sstartingpointisthepreviouscommand'sendingpoint"},
 	} {
 		raw, err := os.ReadFile(filepath.Join(repo, c.file))
 		if err != nil {
@@ -665,8 +774,14 @@ func stripTags(in string) string {
 // back into the characters they stand for. `&amp;` is done LAST, because doing
 // it first would turn `&amp;lt;` into `<`.
 func unescape(in string) string {
+	// AND A CURLY APOSTROPHE IS AN APOSTROPHE. A specification writes
+	// `the command’s starting point` with U+2019, so a needle typed with a
+	// plain `'` would never match a possessive -- which is most of the
+	// sentences worth quoting.
 	for _, p := range [][2]string{{"&lt;", "<"}, {"&gt;", ">"},
-		{"&quot;", "\""}, {"&#39;", "'"}, {"&#x27;", "'"}, {"&amp;", "&"}} {
+		{"&quot;", "\""}, {"&#39;", "'"}, {"&#x27;", "'"},
+		{"\u2019", "'"}, {"\u2018", "'"}, {"&#8217;", "'"},
+		{"&amp;", "&"}} {
 		in = strings.ReplaceAll(in, p[0], p[1])
 	}
 	return in
