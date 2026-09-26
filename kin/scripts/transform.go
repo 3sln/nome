@@ -958,6 +958,216 @@ func main() {
 			"a tape too short to be a 4x4 was treated as one")
 	}
 
+	// ------------------- §6's reference box and §5's origin (D764)
+	//
+	// FIVE KEYWORDS ARE TWO ANSWERS. §6's second used-value mapping says that
+	// an element WITH a CSS layout box -- which is everything nome has --
+	// reads `fill-box` as `content-box` and `stroke-box` and `view-box` as
+	// `border-box`. So the initial value, `view-box`, is the BORDER box.
+	{
+		laid := int32(1)
+		ok(transform.TfBoxUsed(transform.TfBoxInitial(), laid) ==
+			transform.TfBorderBox(),
+			"the initial reference box is not the border box")
+		ok(transform.TfBoxUsed(transform.TfFillBox(), laid) ==
+			transform.TfContentBox() &&
+			transform.TfBoxUsed(transform.TfStrokeBox(), laid) ==
+				transform.TfBorderBox(),
+			"an SVG keyword does not used-value away")
+		ok(transform.TfBoxUsed(transform.TfContentBox(), laid) ==
+			transform.TfContentBox() &&
+			transform.TfBoxUsed(transform.TfBorderBox(), laid) ==
+				transform.TfBorderBox(),
+			"a CSS keyword did not survive the mapping")
+		// Two answers and no others, over all five keywords.
+		for b := int32(0); b < transform.TfBoxes(); b++ {
+			u := transform.TfBoxUsed(b, laid)
+			ok(u == transform.TfContentBox() || u == transform.TfBorderBox(),
+				"an element with a layout box got a bounding box")
+		}
+		// AND THE OTHER MAPPING RUNS THE OTHER WAY, for an element with no
+		// layout box at all: `content-box` becomes `fill-box`, `border-box`
+		// becomes `stroke-box`, and `view-box` -- inside an SVG viewport --
+		// stays what it is.
+		ok(transform.TfBoxUsed(transform.TfContentBox(), 0) ==
+			transform.TfFillBox() &&
+			transform.TfBoxUsed(transform.TfBorderBox(), 0) ==
+				transform.TfStrokeBox(),
+			"a CSS keyword does not become a bounding box")
+		ok(transform.TfBoxUsed(transform.TfViewBox(), 0) ==
+			transform.TfViewBox(),
+			"view-box moved for an element with no layout box")
+		// The two mappings are inverses on the four keywords they touch.
+		for _, b := range []int32{transform.TfContentBox(),
+			transform.TfBorderBox()} {
+			ok(transform.TfBoxUsed(transform.TfBoxUsed(b, 0), 1) == b,
+				"the two mappings are not inverses")
+		}
+		// FIVE DISTINCT KEYWORDS, all under the count.
+		seenBox := map[int32]bool{}
+		for _, b := range []int32{transform.TfContentBox(),
+			transform.TfBorderBox(), transform.TfFillBox(),
+			transform.TfStrokeBox(), transform.TfViewBox()} {
+			ok(!seenBox[b], "two reference-box keywords share a number")
+			ok(b >= 0 && b < transform.TfBoxes(),
+				"a reference-box keyword is outside the count")
+			seenBox[b] = true
+		}
+		// A TABLE IS THE BORDER EDGE OF A BOX THE AUTHOR NEVER WROTE, for
+		// both keywords -- which is why `content-box` on a table is not a
+		// content box.
+		for _, b := range []int32{transform.TfContentBox(),
+			transform.TfBorderBox(), transform.TfViewBox()} {
+			ok(transform.TfBoxEdge(b, 1, 1) == transform.TfBorderBox(),
+				"a table's reference box is not a border box")
+			ok(transform.TfBoxWrapper(b, 1, 1) == 1,
+				"a table's reference box is its own")
+			ok(transform.TfBoxWrapper(b, 1, 0) == 0,
+				"a box that is not a table's went to a wrapper")
+		}
+		ok(transform.TfBoxEdge(transform.TfContentBox(), 1, 0) ==
+			transform.TfContentBox(),
+			"content-box on something that is not a table moved")
+		// And an element with no layout box has neither edge: the edge
+		// question answers the bounding box the used value named.
+		ok(transform.TfBoxEdge(transform.TfContentBox(), 0, 0) ==
+			transform.TfFillBox() &&
+			transform.TfBoxWrapper(transform.TfContentBox(), 0, 1) == 0,
+			"an element with no layout box was given an edge")
+	}
+
+	// §5's KEYWORDS ARE PERCENTAGES, and the offset is from the TOP LEFT
+	// corner of the reference box rather than from the page.
+	{
+		whole := transform.TfOrgWhole()
+		// A PERCENTAGE IS IN HUNDREDTHS, as `nome.background`'s are: the
+		// number matters and not only its ratio to itself, because a caller
+		// writes `50%` as 5000 and a module that meant whole per cent would
+		// put the origin fifty boxes away.
+		ok(whole == 10000, "a percentage is not in hundredths")
+		ok(transform.TfOrgOffset(boxW, 3333, 0) !=
+			transform.TfOrgOffset(boxW, 3300, 0),
+			"a third of a box is a whole number of per cent")
+		ok(transform.TfOrgPercent(transform.TfOrgLeft()) == 0 &&
+			transform.TfOrgPercent(transform.TfOrgTop()) == 0,
+			"left and top are not 0%")
+		ok(transform.TfOrgPercent(transform.TfOrgRight()) == whole &&
+			transform.TfOrgPercent(transform.TfOrgBottom()) == whole,
+			"right and bottom are not 100%")
+		ok(transform.TfOrgPercent(transform.TfOrgCenter()) == whole/2,
+			"center is not 50%")
+		ok(transform.TfOrgHorizontal(transform.TfOrgTop()) == 0 &&
+			transform.TfOrgHorizontal(transform.TfOrgBottom()) == 0,
+			"a vertical keyword is horizontal")
+		ok(transform.TfOrgHorizontal(transform.TfOrgLeft()) == 1 &&
+			transform.TfOrgHorizontal(transform.TfOrgCenter()) == 1,
+			"a horizontal keyword is vertical")
+		// A PERCENTAGE IS OF THE BOX'S OWN SIZE ON ITS OWN AXIS, and a
+		// length is added to it -- which is how `calc(50% + 10px)` arrives.
+		ok(transform.TfOrgOffset(boxW, whole/2, 0) == boxW/2,
+			"50% of the width is not half the width")
+		ok(transform.TfOrgOffset(boxH, whole, 0) == boxH,
+			"100% of the height is not the height")
+		ok(transform.TfOrgOffset(boxW, whole/2, 640) == boxW/2+640,
+			"a length is not added to a percentage")
+		ok(transform.TfOrgOffset(boxW, 0, -640) == -640,
+			"a negative origin was clamped")
+		// AND THE REFERENCE BOX ADDS ITS OWN OFFSET, which is §6's last
+		// sentence: the origin `tf-around` wants is the box's near edge plus
+		// the offset inside it, and the two are not one number.
+		ok(transform.TfOrgAt(boxX, boxW, whole/2, 0) == boxX+boxW/2,
+			"the origin is not the box's edge plus the offset")
+		ok(transform.TfOrgAt(boxY, boxH, 0, 0) == boxY,
+			"an origin of 0% is not the box's near edge")
+		ok(transform.TfOrgAt(boxX, boxW, whole/2, 0) !=
+			transform.TfOrgOffset(boxW, whole/2, 0),
+			"a box at the page's corner would hide the offset")
+		// THE MIDDLE OF THE BOX IS WHAT THE CORPUS TRANSFORMS ABOUT, so the
+		// two answers agree with the numbers its cases are written with.
+		ok(transform.TfOrgAt(boxX, boxW, whole/2, 0) == boxX+boxW/2 &&
+			transform.TfOrgAt(boxY, boxH, whole/2, 0) == boxY+boxH/2,
+			"the default origin is not the middle of the box")
+		// AN OMITTED SECOND VALUE IS THE MIDDLE AND AN OMITTED THIRD IS
+		// NOTHING, which are two different absences.
+		ok(transform.TfOrgFill(transform.TfOrgUnsaid(), 1) == whole/2,
+			"a missing second value is not center")
+		ok(transform.TfOrgFill(transform.TfOrgUnsaid(), 2) == whole/2,
+			"a missing value with two written is not center")
+		ok(transform.TfOrgFill(transform.TfOrgUnsaid(), 3) == 0,
+			"a missing third value is not 0px")
+		ok(transform.TfOrgFill(transform.TfOrgSaid(), 1) == 0,
+			"a value that was written was filled in")
+		// And the initial used value: the middle of the box here, the top
+		// left corner for an SVG element with no layout box.
+		ok(transform.TfOrgInitial(1) == whole/2,
+			"the initial origin is not 50%")
+		ok(transform.TfOrgInitial(0) == 0,
+			"the initial origin for an element with no layout box is not 0")
+	}
+
+	// ------------------------------- and what the vendored specification says
+	for _, c := range []struct {
+		file  string
+		says  string
+		times int
+	}{
+		// TWICE: the property definition and the index of properties that
+		// closes the document, which is a copy of it.
+		{"test/transform/css-transforms-1.html",
+			"content-box|border-box|fill-box|stroke-box|view-box", 2},
+		// The two used-value mappings, which run in opposite directions.
+		{"test/transform/css-transforms-1.html",
+			"ForSVGelementswithoutassociatedCSSlayoutbox,theusedvaluefor" +
+				"content-boxisfill-boxandforborder-boxisstroke-box", 1},
+		{"test/transform/css-transforms-1.html",
+			"ForelementswithassociatedCSSlayoutbox,theusedvaluefor" +
+				"fill-boxiscontent-boxandforstroke-boxandview-boxis" +
+				"border-box", 1},
+		// SAID TWICE, once under each keyword -- which is the whole reason
+		// `content-box` on a table is a border box.
+		{"test/transform/css-transforms-1.html",
+			"Thereferenceboxofatableistheborderboxofitstablewrapperbox," +
+				"notitstablebox", 2},
+		{"test/transform/css-transforms-1.html",
+			"Areferenceboxaddsanadditionaloffsettotheoriginspecifiedby" +
+				"thetransform-originproperty", 1},
+		// §5's percentages, its corner, and its two defaults.
+		{"test/transform/css-transforms-1.html",
+			"Apercentageforthehorizontaloffsetisrelativetothewidthofthe" +
+				"referencebox", 1},
+		// ALSO TWICE, and this pair is the specification's own doing: the
+		// sentence is said once under `<length-percentage>` and once under
+		// `<length>`, which is why `tf-org-offset` takes both and adds them.
+		{"test/transform/css-transforms-1.html",
+			"Thevalueforthehorizontalandverticaloffsetrepresentanoffset" +
+				"fromthetopleftcornerofthereferencebox", 2},
+		{"test/transform/css-transforms-1.html",
+			"Ifonlyonevalueisspecified,thesecondvalueisassumedtobecenter",
+			1},
+		{"test/transform/css-transforms-1.html",
+			"Ifoneortwovaluesarespecified,thethirdvalueisassumedtobe0px",
+			1},
+		{"test/transform/css-transforms-1.html",
+			"Computesto100%forthehorizontalposition", 1},
+		{"test/transform/css-transforms-1.html",
+			"ForSVGelementswithoutassociatedCSSlayoutboxtheinitialused" +
+				"valueis00", 1},
+	} {
+		raw, err := os.ReadFile(filepath.Join(repo, c.file))
+		if err != nil {
+			ok(false, "the vendored "+c.file+" is missing")
+			continue
+		}
+		flat := strings.Join(strings.Fields(stripTags(string(raw))), "")
+		short := c.says
+		if len(short) > 44 {
+			short = short[:44] + "..."
+		}
+		ok(strings.Count(flat, c.says) == c.times,
+			c.file+" no longer says `"+short+"` "+
+				strconv.Itoa(c.times)+" times")
+	}
+
 	for _, sh := range shown {
 		fmt.Println(sh)
 	}
@@ -967,4 +1177,47 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+
+// stripTags is the crudest possible HTML reader and is enough: the sentences
+// this gate looks for are prose, and the tags around them become spaces which
+// the squeeze then removes. A `>` with no tag open is a CHARACTER, since a
+// specification writes `&lt;length-percentage>` with the `<` escaped and the
+// `>` not.
+func stripTags(in string) string {
+	out := make([]byte, 0, len(in))
+	depth := 0
+	for i := 0; i < len(in); i++ {
+		switch in[i] {
+		case '<':
+			depth++
+			out = append(out, ' ')
+		case '>':
+			if depth > 0 {
+				depth--
+				out = append(out, ' ')
+			} else {
+				out = append(out, '>')
+			}
+		default:
+			if depth == 0 {
+				out = append(out, in[i])
+			}
+		}
+	}
+	return unescape(string(out))
+}
+
+// unescape turns the entities and the typographic apostrophes back into the
+// characters they stand for. `&amp;` is done LAST, because doing it first
+// would turn `&amp;lt;` into `<`.
+func unescape(in string) string {
+	for _, p := range [][2]string{{"&lt;", "<"}, {"&gt;", ">"},
+		{"&quot;", "\""}, {"&#39;", "'"}, {"&#x27;", "'"},
+		{"’", "'"}, {"‘", "'"}, {"&#8217;", "'"},
+		{"&amp;", "&"}} {
+		in = strings.ReplaceAll(in, p[0], p[1])
+	}
+	return in
 }

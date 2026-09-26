@@ -509,6 +509,206 @@ pub fn tf_around3(mut out: &mut crate::port::Cells, mut work: &mut crate::port::
     tf_then3(out, spare, work);
     return 0;
 }
+pub fn tf_content_box() -> i32 {
+    return 0;
+}
+pub fn tf_border_box() -> i32 {
+    return 1;
+}
+pub fn tf_fill_box() -> i32 {
+    return 2;
+}
+pub fn tf_stroke_box() -> i32 {
+    return 3;
+}
+pub fn tf_view_box() -> i32 {
+    return 4;
+}
+pub fn tf_boxes() -> i32 {
+    return 5;
+}
+pub fn tf_box_initial() -> i32 {
+    // `Initial: view-box`, which is not the box a reader of the
+    // other four would guess and is why `tf-box-used` exists.
+    return tf_view_box();
+}
+pub fn tf_box_used(r#box: i32, laid_out: i32) -> i32 {
+    // §6's two used-value mappings. `laid-out` is whether the
+    // element has an associated CSS layout box -- everything in
+    // nome does, and the other branch is the specification's
+    // rule rather than dead weight: a host that grows SVG finds
+    // it written and gated.
+    // 
+    // THE TWO MAPPINGS ARE INVERSES AND NEITHER IS TOTAL: with a
+    // layout box three keywords move and two stay; without one,
+    // two move and three stay -- `view-box` among them, because
+    // an SVG element without a layout box is inside an SVG
+    // viewport and that is the box it means.
+    if laid_out == 0 {
+        if r#box == tf_content_box() {
+            return tf_fill_box();
+        }
+        if r#box == tf_border_box() {
+            return tf_stroke_box();
+        }
+        return r#box;
+    }
+    if r#box == tf_fill_box() {
+        return tf_content_box();
+    }
+    if r#box == tf_stroke_box() {
+        return tf_border_box();
+    }
+    if r#box == tf_view_box() {
+        return tf_border_box();
+    }
+    return r#box;
+}
+pub fn tf_box_edge(r#box: i32, laid_out: i32, table: i32) -> i32 {
+    // WHICH EDGE of the rectangle, once the used value is in hand:
+    // `tf-content-box` or `tf-border-box`. A TABLE IS ALWAYS THE
+    // BORDER edge, of its wrapper box, whichever of the two
+    // keywords was written -- §6 says so under both.
+    // 
+    // An element with no layout box has neither edge, so it
+    // answers its used value unchanged and the caller reads it as
+    // an object or stroke bounding box.
+    let used: i32 = tf_box_used(r#box, laid_out);
+    if laid_out == 0 {
+        return used;
+    }
+    if table != 0 {
+        return tf_border_box();
+    }
+    return used;
+}
+pub fn tf_box_wrapper(r#box: i32, laid_out: i32, table: i32) -> i32 {
+    // AND WHOSE BOX: 1 when the rectangle belongs to the table
+    // WRAPPER box rather than to the element itself. The wrapper is
+    // the anonymous box a table's captions live in, so the
+    // reference box can be larger than the table on every side --
+    // and a caller that read `border-box` as `my border box` would
+    // transform a captioned table about the wrong point.
+    if laid_out == 0 {
+        return 0;
+    }
+    if table == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn tf_org_left() -> i32 {
+    return 0;
+}
+pub fn tf_org_center() -> i32 {
+    return 1;
+}
+pub fn tf_org_right() -> i32 {
+    return 2;
+}
+pub fn tf_org_top() -> i32 {
+    return 3;
+}
+pub fn tf_org_bottom() -> i32 {
+    return 4;
+}
+pub fn tf_org_keywords() -> i32 {
+    return 5;
+}
+pub fn tf_org_whole() -> i32 {
+    // A percentage in hundredths, as `nome.background`'s are: 100%
+    // is 10000, so a third of a box is 3333 and not a rounded 33.
+    return 10000;
+}
+pub fn tf_org_percent(keyword: i32) -> i32 {
+    // §5's table, which gives the same percentage to two names on
+    // each axis: `left` and `top` compute to 0%, `right` and
+    // `bottom` to 100%, `center` to 50% on whichever axis it
+    // lands. AN UNKNOWN KEYWORD IS THE MIDDLE, because `center` is
+    // what an unsaid value is and a caller asking about a keyword
+    // it has not got is asking about an unsaid one.
+    if keyword == tf_org_left() {
+        return 0;
+    }
+    if keyword == tf_org_top() {
+        return 0;
+    }
+    if keyword == tf_org_right() {
+        return tf_org_whole();
+    }
+    if keyword == tf_org_bottom() {
+        return tf_org_whole();
+    }
+    return tf_org_whole() / 2;
+}
+pub fn tf_org_horizontal(keyword: i32) -> i32 {
+    // Which axis a keyword is about -- 1 horizontal, 0 vertical,
+    // and `center` is BOTH, which is what makes it the default for
+    // a missing second value. A caller asking about `center` asks
+    // about the axis it is on, so this answers 1 for it and the
+    // percentage is the same either way.
+    if keyword == tf_org_top() {
+        return 0;
+    }
+    if keyword == tf_org_bottom() {
+        return 0;
+    }
+    return 1;
+}
+pub fn tf_org_said() -> i32 {
+    return 0;
+}
+pub fn tf_org_unsaid() -> i32 {
+    return -1;
+}
+pub fn tf_org_fill(said: i32, axis_values: i32) -> i32 {
+    // §5's defaults for what a declaration did not write, as a
+    // percentage: `if only one value is specified, the second value
+    // is assumed to be CENTER`, and `if one or two values are
+    // specified, the third value is assumed to be 0px`.
+    // 
+    // `said` is `tf-org-said` or `tf-org-unsaid` and `axis-values`
+    // is how many the grammar gave -- so the answer for a missing
+    // SECOND value is half the box and for a missing THIRD is
+    // nothing, and the two are different absences. The z offset is
+    // a `<length>` and never a percentage, which is why zero is an
+    // answer here and not elsewhere.
+    if said == tf_org_said() {
+        return 0;
+    }
+    if axis_values >= 3 {
+        return 0;
+    }
+    return tf_org_whole() / 2;
+}
+pub fn tf_org_offset(size: i32, percent: i32, length: i32) -> i32 {
+    // The offset from the reference box's TOP LEFT CORNER on one
+    // axis: a percentage of that axis' size plus a length, which
+    // is how a `<length-percentage>` and a `calc()` of the two both
+    // arrive.
+    return lu_add(lu_scale(size, percent, tf_org_whole()), length);
+}
+pub fn tf_org_at(edge: i32, size: i32, percent: i32, length: i32) -> i32 {
+    // AND WHERE THAT LANDS ON THE PAGE, which is §6's last
+    // sentence: `a reference box adds an additional offset to the
+    // origin specified by the transform-origin property`. `edge` is
+    // the reference box's near edge on this axis, so this is the
+    // number `tf-around` wants -- and the reason `tf-around` takes
+    // an absolute origin rather than a percentage is that the box
+    // it is a percentage of is not the module's to find.
+    return lu_add(edge, tf_org_offset(size, percent, length));
+}
+pub fn tf_org_initial(laid_out: i32) -> i32 {
+    // `Initial: 50% 50%` -- except that §5 adds `for SVG elements
+    // without associated CSS layout box the INITIAL USED VALUE is
+    // 0 0`, written as a user-agent rule. So the initial origin is
+    // the middle of the box for everything nome has and the top
+    // left corner for a thing it has not.
+    if laid_out == 0 {
+        return 0;
+    }
+    return tf_org_whole() / 2;
+}
 pub fn probe(mut out: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c2: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: every function, composed both
     // ways round, about origins on and off the box, and applied
@@ -609,5 +809,50 @@ pub fn probe(mut out: &mut crate::port::Cells, mut a: &mut crate::port::Cells, m
     }
     acc = (acc * 31) + (tf_cells3() + 1);
     acc = (acc * 31) + ((tf_far() / (65536 as i64)) as i32);
+    // AND §6's REFERENCE BOX AND §5's ORIGIN (D764): every keyword
+    // laid out and not, in a table and not, and the origin over
+    // sizes and offsets that are not multiples of anything -- so
+    // the four languages compare the two used-value mappings and
+    // the rounding of a percentage.
+    let mut bx: i32 = 0;
+    while bx < tf_boxes() {
+        let mut lo: i32 = 0;
+        while lo < 2 {
+            acc = (acc * 31) + (tf_box_used(bx, lo) + 1);
+            let mut tb: i32 = 0;
+            while tb < 2 {
+                acc = (acc * 31) + (tf_box_edge(bx, lo, tb) + 1);
+                acc = (acc * 31) + (tf_box_wrapper(bx, lo, tb) + 1);
+                tb += 1;
+            }
+            lo += 1;
+        }
+        bx += 1;
+    }
+    acc = (acc * 31) + (tf_box_initial() + 1);
+    acc = (acc * 31) + (tf_org_initial(0) + 1);
+    acc = (acc * 31) + (tf_org_initial(1) + 1);
+    let mut kw: i32 = 0;
+    while kw < tf_org_keywords() {
+        acc = (acc * 31) + (tf_org_percent(kw) + 1);
+        acc = (acc * 31) + (tf_org_horizontal(kw) + 1);
+        kw += 1;
+    }
+    let mut sz: i32 = -30000;
+    while sz <= 30000 {
+        let mut pc: i32 = -2500;
+        while pc <= 12500 {
+            acc = (acc * 31) + (tf_org_offset(sz, pc, sz / 7) + 1);
+            acc = (acc * 31) + (tf_org_at(4096 - sz, sz, pc, 0) + 1);
+            pc += 1373;
+        }
+        sz += 4099;
+    }
+    let mut av: i32 = 1;
+    while av < 4 {
+        acc = (acc * 31) + (tf_org_fill(tf_org_said(), av) + 1);
+        acc = (acc * 31) + (tf_org_fill(tf_org_unsaid(), av) + 1);
+        av += 1;
+    }
     return acc;
 }

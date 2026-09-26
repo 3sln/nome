@@ -510,6 +510,206 @@ public final class Transform {
         tfThen3(out, spare, work);
         return 0;
     }
+    public static int tfContentBox() {
+        return 0;
+    }
+    public static int tfBorderBox() {
+        return 1;
+    }
+    public static int tfFillBox() {
+        return 2;
+    }
+    public static int tfStrokeBox() {
+        return 3;
+    }
+    public static int tfViewBox() {
+        return 4;
+    }
+    public static int tfBoxes() {
+        return 5;
+    }
+    public static int tfBoxInitial() {
+        // `Initial: view-box`, which is not the box a reader of the
+        // other four would guess and is why `tf-box-used` exists.
+        return tfViewBox();
+    }
+    public static int tfBoxUsed(int box, int laidOut) {
+        // §6's two used-value mappings. `laid-out` is whether the
+        // element has an associated CSS layout box -- everything in
+        // nome does, and the other branch is the specification's
+        // rule rather than dead weight: a host that grows SVG finds
+        // it written and gated.
+        // 
+        // THE TWO MAPPINGS ARE INVERSES AND NEITHER IS TOTAL: with a
+        // layout box three keywords move and two stay; without one,
+        // two move and three stay -- `view-box` among them, because
+        // an SVG element without a layout box is inside an SVG
+        // viewport and that is the box it means.
+        if (laidOut == 0) {
+            if (box == tfContentBox()) {
+                return tfFillBox();
+            }
+            if (box == tfBorderBox()) {
+                return tfStrokeBox();
+            }
+            return box;
+        }
+        if (box == tfFillBox()) {
+            return tfContentBox();
+        }
+        if (box == tfStrokeBox()) {
+            return tfBorderBox();
+        }
+        if (box == tfViewBox()) {
+            return tfBorderBox();
+        }
+        return box;
+    }
+    public static int tfBoxEdge(int box, int laidOut, int table) {
+        // WHICH EDGE of the rectangle, once the used value is in hand:
+        // `tf-content-box` or `tf-border-box`. A TABLE IS ALWAYS THE
+        // BORDER edge, of its wrapper box, whichever of the two
+        // keywords was written -- §6 says so under both.
+        // 
+        // An element with no layout box has neither edge, so it
+        // answers its used value unchanged and the caller reads it as
+        // an object or stroke bounding box.
+        int used = tfBoxUsed(box, laidOut);
+        if (laidOut == 0) {
+            return used;
+        }
+        if (table != 0) {
+            return tfBorderBox();
+        }
+        return used;
+    }
+    public static int tfBoxWrapper(int box, int laidOut, int table) {
+        // AND WHOSE BOX: 1 when the rectangle belongs to the table
+        // WRAPPER box rather than to the element itself. The wrapper is
+        // the anonymous box a table's captions live in, so the
+        // reference box can be larger than the table on every side --
+        // and a caller that read `border-box` as `my border box` would
+        // transform a captioned table about the wrong point.
+        if (laidOut == 0) {
+            return 0;
+        }
+        if (table == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int tfOrgLeft() {
+        return 0;
+    }
+    public static int tfOrgCenter() {
+        return 1;
+    }
+    public static int tfOrgRight() {
+        return 2;
+    }
+    public static int tfOrgTop() {
+        return 3;
+    }
+    public static int tfOrgBottom() {
+        return 4;
+    }
+    public static int tfOrgKeywords() {
+        return 5;
+    }
+    public static int tfOrgWhole() {
+        // A percentage in hundredths, as `nome.background`'s are: 100%
+        // is 10000, so a third of a box is 3333 and not a rounded 33.
+        return 10000;
+    }
+    public static int tfOrgPercent(int keyword) {
+        // §5's table, which gives the same percentage to two names on
+        // each axis: `left` and `top` compute to 0%, `right` and
+        // `bottom` to 100%, `center` to 50% on whichever axis it
+        // lands. AN UNKNOWN KEYWORD IS THE MIDDLE, because `center` is
+        // what an unsaid value is and a caller asking about a keyword
+        // it has not got is asking about an unsaid one.
+        if (keyword == tfOrgLeft()) {
+            return 0;
+        }
+        if (keyword == tfOrgTop()) {
+            return 0;
+        }
+        if (keyword == tfOrgRight()) {
+            return tfOrgWhole();
+        }
+        if (keyword == tfOrgBottom()) {
+            return tfOrgWhole();
+        }
+        return tfOrgWhole() / 2;
+    }
+    public static int tfOrgHorizontal(int keyword) {
+        // Which axis a keyword is about -- 1 horizontal, 0 vertical,
+        // and `center` is BOTH, which is what makes it the default for
+        // a missing second value. A caller asking about `center` asks
+        // about the axis it is on, so this answers 1 for it and the
+        // percentage is the same either way.
+        if (keyword == tfOrgTop()) {
+            return 0;
+        }
+        if (keyword == tfOrgBottom()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int tfOrgSaid() {
+        return 0;
+    }
+    public static int tfOrgUnsaid() {
+        return -1;
+    }
+    public static int tfOrgFill(int said, int axisValues) {
+        // §5's defaults for what a declaration did not write, as a
+        // percentage: `if only one value is specified, the second value
+        // is assumed to be CENTER`, and `if one or two values are
+        // specified, the third value is assumed to be 0px`.
+        // 
+        // `said` is `tf-org-said` or `tf-org-unsaid` and `axis-values`
+        // is how many the grammar gave -- so the answer for a missing
+        // SECOND value is half the box and for a missing THIRD is
+        // nothing, and the two are different absences. The z offset is
+        // a `<length>` and never a percentage, which is why zero is an
+        // answer here and not elsewhere.
+        if (said == tfOrgSaid()) {
+            return 0;
+        }
+        if (axisValues >= 3) {
+            return 0;
+        }
+        return tfOrgWhole() / 2;
+    }
+    public static int tfOrgOffset(int size, int percent, int length) {
+        // The offset from the reference box's TOP LEFT CORNER on one
+        // axis: a percentage of that axis' size plus a length, which
+        // is how a `<length-percentage>` and a `calc()` of the two both
+        // arrive.
+        return Lu.luAdd(Lu.luScale(size, percent, tfOrgWhole()), length);
+    }
+    public static int tfOrgAt(int edge, int size, int percent, int length) {
+        // AND WHERE THAT LANDS ON THE PAGE, which is §6's last
+        // sentence: `a reference box adds an additional offset to the
+        // origin specified by the transform-origin property`. `edge` is
+        // the reference box's near edge on this axis, so this is the
+        // number `tf-around` wants -- and the reason `tf-around` takes
+        // an absolute origin rather than a percentage is that the box
+        // it is a percentage of is not the module's to find.
+        return Lu.luAdd(edge, tfOrgOffset(size, percent, length));
+    }
+    public static int tfOrgInitial(int laidOut) {
+        // `Initial: 50% 50%` -- except that §5 adds `for SVG elements
+        // without associated CSS layout box the INITIAL USED VALUE is
+        // 0 0`, written as a user-agent rule. So the initial origin is
+        // the middle of the box for everything nome has and the top
+        // left corner for a thing it has not.
+        if (laidOut == 0) {
+            return 0;
+        }
+        return tfOrgWhole() / 2;
+    }
     public static int probe(nome.Port.Cells out, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c2) {
         // Through the identity gate: every function, composed both
         // ways round, about origins on and off the box, and applied
@@ -610,6 +810,51 @@ public final class Transform {
         }
         acc = (acc * 31) + (tfCells3() + 1);
         acc = (acc * 31) + ((int) (tfFar() / ((long) 65536)));
+        // AND §6's REFERENCE BOX AND §5's ORIGIN (D764): every keyword
+        // laid out and not, in a table and not, and the origin over
+        // sizes and offsets that are not multiples of anything -- so
+        // the four languages compare the two used-value mappings and
+        // the rounding of a percentage.
+        int bx = 0;
+        while (bx < tfBoxes()) {
+            int lo = 0;
+            while (lo < 2) {
+                acc = (acc * 31) + (tfBoxUsed(bx, lo) + 1);
+                int tb = 0;
+                while (tb < 2) {
+                    acc = (acc * 31) + (tfBoxEdge(bx, lo, tb) + 1);
+                    acc = (acc * 31) + (tfBoxWrapper(bx, lo, tb) + 1);
+                    tb += 1;
+                }
+                lo += 1;
+            }
+            bx += 1;
+        }
+        acc = (acc * 31) + (tfBoxInitial() + 1);
+        acc = (acc * 31) + (tfOrgInitial(0) + 1);
+        acc = (acc * 31) + (tfOrgInitial(1) + 1);
+        int kw = 0;
+        while (kw < tfOrgKeywords()) {
+            acc = (acc * 31) + (tfOrgPercent(kw) + 1);
+            acc = (acc * 31) + (tfOrgHorizontal(kw) + 1);
+            kw += 1;
+        }
+        int sz = -30000;
+        while (sz <= 30000) {
+            int pc = -2500;
+            while (pc <= 12500) {
+                acc = (acc * 31) + (tfOrgOffset(sz, pc, sz / 7) + 1);
+                acc = (acc * 31) + (tfOrgAt(4096 - sz, sz, pc, 0) + 1);
+                pc += 1373;
+            }
+            sz += 4099;
+        }
+        int av = 1;
+        while (av < 4) {
+            acc = (acc * 31) + (tfOrgFill(tfOrgSaid(), av) + 1);
+            acc = (acc * 31) + (tfOrgFill(tfOrgUnsaid(), av) + 1);
+            av += 1;
+        }
         return acc;
     }
 }

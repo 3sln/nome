@@ -34,7 +34,7 @@
 (ns nome.transform
   (:require [nome.lang :refer [I32 I64 i32 i64 Cells]]
             [nome.port :refer [cells-push cells-drop cells-at cells-len]]
-            [nome.lu :refer [lu-add lu-sub lu-root]]
+            [nome.lu :refer [lu-add lu-sub lu-root lu-scale]]
             [nome.trig :refer [tg-sin tg-cos tg-tan tg-one]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
@@ -623,6 +623,214 @@
   (tf-then3 out spare work)
   (return 0))
 
+;; ------------------------------------- §6's reference box and §5's origin
+
+;; WHAT A TRANSFORM IS MEASURED AGAINST. §6: `All transformations defined by
+;; the transform and transform-origin property are relative to the position
+;; and dimensions of the REFERENCE BOX of the element`, and `transform-box`
+;; picks it out of five keywords:
+;;
+;;   content-box | border-box | fill-box | stroke-box | view-box
+;;
+;; with `view-box` the INITIAL value -- which names an SVG thing, and is the
+;; first surprise here. §6's last two sentences are a pair of used-value
+;; mappings that run in opposite directions:
+;;
+;;   For SVG elements without associated CSS layout box, the used value for
+;;   content-box is fill-box and for border-box is stroke-box.
+;;
+;;   For elements with associated CSS layout box, the used value for fill-box
+;;   is content-box and for stroke-box and view-box is border-box.
+;;
+;; SO FOR NOME THE ANSWER IS ALWAYS CONTENT OR BORDER. There is no SVG here,
+;; so every element has a CSS layout box, so three of the five keywords used-
+;; value away and `view-box` -- the initial value, the one nobody writes --
+;; means the BORDER box. An engine that read the initial value as `the
+;; content box, like everything else` would transform every untouched element
+;; about a point the padding and border widths away from where a browser puts
+;; it. The five keywords are two answers, and the two are reached by three
+;; names each way.
+;;
+;; AND A TABLE'S REFERENCE BOX IS NOT THE TABLE'S. §6 says it twice, once
+;; under each keyword: `The reference box of a table is the border box of its
+;; TABLE WRAPPER BOX, not its table box`. Twice, because it is true of
+;; `content-box` as well -- so `transform-box: content-box` on a table is a
+;; BORDER box, of a box the author never wrote, and the keyword that names an
+;; edge does not name that edge. Two questions, so two functions: which edge,
+;; and whose box.
+;;
+;; §5's ORIGIN IS THEN AN OFFSET INSIDE THAT BOX. `A percentage for the
+;; horizontal offset is relative to the width of the reference box`, `the
+;; value for the horizontal and vertical offset represent an offset from the
+;; TOP LEFT CORNER of the reference box`, and §6 closes with `A reference box
+;; adds an additional offset to the origin specified by the transform-origin
+;; property` -- which is the sentence that makes `tf-around`'s `ox oy` the
+;; sum of two things and not one. The five keywords are percentages:
+;; `top` and `left` are 0%, `right` and `bottom` are 100%, `center` is 50%.
+;;
+;; AND THE MISSING VALUES ARE NOT ZEROES. `If only one value is specified,
+;; the second value is assumed to be CENTER. If one or two values are
+;; specified, the third value is assumed to be 0px` -- so an omitted second
+;; value is the middle of the box and an omitted third is nothing, and a
+;; caller that defaulted both to zero would put the origin on the top edge.
+
+(defn ^:pub ^I32 tf-content-box [] (return 0))
+(defn ^:pub ^I32 tf-border-box [] (return 1))
+(defn ^:pub ^I32 tf-fill-box [] (return 2))
+(defn ^:pub ^I32 tf-stroke-box [] (return 3))
+(defn ^:pub ^I32 tf-view-box [] (return 4))
+(defn ^:pub ^I32 tf-boxes [] (return 5))
+
+(defn ^:pub ^I32 tf-box-initial []
+  (comment "`Initial: view-box`, which is not the box a reader of the")
+  (comment "other four would guess and is why `tf-box-used` exists.")
+  (return (tf-view-box)))
+
+(defn ^:pub ^I32 tf-box-used [^I32 box ^I32 laid-out]
+  (comment "§6's two used-value mappings. `laid-out` is whether the")
+  (comment "element has an associated CSS layout box -- everything in")
+  (comment "nome does, and the other branch is the specification's")
+  (comment "rule rather than dead weight: a host that grows SVG finds")
+  (comment "it written and gated.")
+  (comment "")
+  (comment "THE TWO MAPPINGS ARE INVERSES AND NEITHER IS TOTAL: with a")
+  (comment "layout box three keywords move and two stay; without one,")
+  (comment "two move and three stay -- `view-box` among them, because")
+  (comment "an SVG element without a layout box is inside an SVG")
+  (comment "viewport and that is the box it means.")
+  (if (== laid-out 0)
+    (do (if (== box (tf-content-box))
+          (return (tf-fill-box)))
+        (if (== box (tf-border-box))
+          (return (tf-stroke-box)))
+        (return box)))
+  (if (== box (tf-fill-box))
+    (return (tf-content-box)))
+  (if (== box (tf-stroke-box))
+    (return (tf-border-box)))
+  (if (== box (tf-view-box))
+    (return (tf-border-box)))
+  (return box))
+
+(defn ^:pub ^I32 tf-box-edge [^I32 box ^I32 laid-out ^I32 table]
+  (comment "WHICH EDGE of the rectangle, once the used value is in hand:")
+  (comment "`tf-content-box` or `tf-border-box`. A TABLE IS ALWAYS THE")
+  (comment "BORDER edge, of its wrapper box, whichever of the two")
+  (comment "keywords was written -- §6 says so under both.")
+  (comment "")
+  (comment "An element with no layout box has neither edge, so it")
+  (comment "answers its used value unchanged and the caller reads it as")
+  (comment "an object or stroke bounding box.")
+  (let [^I32 used (tf-box-used box laid-out)]
+    (if (== laid-out 0)
+      (return used))
+    (if (!= table 0)
+      (return (tf-border-box)))
+    (return used)))
+
+(defn ^:pub ^I32 tf-box-wrapper [^I32 box ^I32 laid-out ^I32 table]
+  (comment "AND WHOSE BOX: 1 when the rectangle belongs to the table")
+  (comment "WRAPPER box rather than to the element itself. The wrapper is")
+  (comment "the anonymous box a table's captions live in, so the")
+  (comment "reference box can be larger than the table on every side --")
+  (comment "and a caller that read `border-box` as `my border box` would")
+  (comment "transform a captioned table about the wrong point.")
+  (if (== laid-out 0)
+    (return 0))
+  (if (== table 0)
+    (return 0))
+  (return 1))
+
+;; §5's five keywords, which are percentages.
+(defn ^:pub ^I32 tf-org-left [] (return 0))
+(defn ^:pub ^I32 tf-org-center [] (return 1))
+(defn ^:pub ^I32 tf-org-right [] (return 2))
+(defn ^:pub ^I32 tf-org-top [] (return 3))
+(defn ^:pub ^I32 tf-org-bottom [] (return 4))
+(defn ^:pub ^I32 tf-org-keywords [] (return 5))
+
+(defn ^:pub ^I32 tf-org-whole []
+  (comment "A percentage in hundredths, as `nome.background`'s are: 100%")
+  (comment "is 10000, so a third of a box is 3333 and not a rounded 33.")
+  (return 10000))
+
+(defn ^:pub ^I32 tf-org-percent [^I32 keyword]
+  (comment "§5's table, which gives the same percentage to two names on")
+  (comment "each axis: `left` and `top` compute to 0%, `right` and")
+  (comment "`bottom` to 100%, `center` to 50% on whichever axis it")
+  (comment "lands. AN UNKNOWN KEYWORD IS THE MIDDLE, because `center` is")
+  (comment "what an unsaid value is and a caller asking about a keyword")
+  (comment "it has not got is asking about an unsaid one.")
+  (if (== keyword (tf-org-left))
+    (return 0))
+  (if (== keyword (tf-org-top))
+    (return 0))
+  (if (== keyword (tf-org-right))
+    (return (tf-org-whole)))
+  (if (== keyword (tf-org-bottom))
+    (return (tf-org-whole)))
+  (return (quot (tf-org-whole) 2)))
+
+(defn ^:pub ^I32 tf-org-horizontal [^I32 keyword]
+  (comment "Which axis a keyword is about -- 1 horizontal, 0 vertical,")
+  (comment "and `center` is BOTH, which is what makes it the default for")
+  (comment "a missing second value. A caller asking about `center` asks")
+  (comment "about the axis it is on, so this answers 1 for it and the")
+  (comment "percentage is the same either way.")
+  (if (== keyword (tf-org-top))
+    (return 0))
+  (if (== keyword (tf-org-bottom))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 tf-org-said [] (return 0))
+(defn ^:pub ^I32 tf-org-unsaid [] (return -1))
+
+(defn ^:pub ^I32 tf-org-fill [^I32 said ^I32 axis-values]
+  (comment "§5's defaults for what a declaration did not write, as a")
+  (comment "percentage: `if only one value is specified, the second value")
+  (comment "is assumed to be CENTER`, and `if one or two values are")
+  (comment "specified, the third value is assumed to be 0px`.")
+  (comment "")
+  (comment "`said` is `tf-org-said` or `tf-org-unsaid` and `axis-values`")
+  (comment "is how many the grammar gave -- so the answer for a missing")
+  (comment "SECOND value is half the box and for a missing THIRD is")
+  (comment "nothing, and the two are different absences. The z offset is")
+  (comment "a `<length>` and never a percentage, which is why zero is an")
+  (comment "answer here and not elsewhere.")
+  (if (== said (tf-org-said))
+    (return 0))
+  (if (>= axis-values 3)
+    (return 0))
+  (return (quot (tf-org-whole) 2)))
+
+(defn ^:pub ^I32 tf-org-offset [^I32 size ^I32 percent ^I32 length]
+  (comment "The offset from the reference box's TOP LEFT CORNER on one")
+  (comment "axis: a percentage of that axis' size plus a length, which")
+  (comment "is how a `<length-percentage>` and a `calc()` of the two both")
+  (comment "arrive.")
+  (return (lu-add (lu-scale size percent (tf-org-whole)) length)))
+
+(defn ^:pub ^I32 tf-org-at [^I32 edge ^I32 size ^I32 percent ^I32 length]
+  (comment "AND WHERE THAT LANDS ON THE PAGE, which is §6's last")
+  (comment "sentence: `a reference box adds an additional offset to the")
+  (comment "origin specified by the transform-origin property`. `edge` is")
+  (comment "the reference box's near edge on this axis, so this is the")
+  (comment "number `tf-around` wants -- and the reason `tf-around` takes")
+  (comment "an absolute origin rather than a percentage is that the box")
+  (comment "it is a percentage of is not the module's to find.")
+  (return (lu-add edge (tf-org-offset size percent length))))
+
+(defn ^:pub ^I32 tf-org-initial [^I32 laid-out]
+  (comment "`Initial: 50% 50%` -- except that §5 adds `for SVG elements")
+  (comment "without associated CSS layout box the INITIAL USED VALUE is")
+  (comment "0 0`, written as a user-agent rule. So the initial origin is")
+  (comment "the middle of the box for everything nome has and the top")
+  (comment "left corner for a thing it has not.")
+  (if (== laid-out 0)
+    (return 0))
+  (return (quot (tf-org-whole) 2)))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells a ^:mut ^Cells b
                         ^:mut ^Cells c2]
   (comment "Through the identity gate: every function, composed both")
@@ -711,4 +919,46 @@
             (set vz (+ vz 3137)))))
     (set acc (+ (* acc 31) (+ (tf-cells3) 1)))
     (set acc (+ (* acc 31) (i32 (quot (tf-far) (i64 65536)))))
+    (comment "AND §6's REFERENCE BOX AND §5's ORIGIN (D764): every keyword")
+    (comment "laid out and not, in a table and not, and the origin over")
+    (comment "sizes and offsets that are not multiples of anything -- so")
+    (comment "the four languages compare the two used-value mappings and")
+    (comment "the rounding of a percentage.")
+    (let [^:mut ^I32 bx 0]
+      (while (< bx (tf-boxes))
+        (do (let [^:mut ^I32 lo 0]
+              (while (< lo 2)
+                (do (set acc (+ (* acc 31) (+ (tf-box-used bx lo) 1)))
+                    (let [^:mut ^I32 tb 0]
+                      (while (< tb 2)
+                        (do (set acc (+ (* acc 31)
+                                        (+ (tf-box-edge bx lo tb) 1)))
+                            (set acc (+ (* acc 31)
+                                        (+ (tf-box-wrapper bx lo tb) 1)))
+                            (set tb (+ tb 1)))))
+                    (set lo (+ lo 1)))))
+            (set bx (+ bx 1)))))
+    (set acc (+ (* acc 31) (+ (tf-box-initial) 1)))
+    (set acc (+ (* acc 31) (+ (tf-org-initial 0) 1)))
+    (set acc (+ (* acc 31) (+ (tf-org-initial 1) 1)))
+    (let [^:mut ^I32 kw 0]
+      (while (< kw (tf-org-keywords))
+        (do (set acc (+ (* acc 31) (+ (tf-org-percent kw) 1)))
+            (set acc (+ (* acc 31) (+ (tf-org-horizontal kw) 1)))
+            (set kw (+ kw 1)))))
+    (let [^:mut ^I32 sz -30000]
+      (while (<= sz 30000)
+        (do (let [^:mut ^I32 pc -2500]
+              (while (<= pc 12500)
+                (do (set acc (+ (* acc 31)
+                                (+ (tf-org-offset sz pc (quot sz 7)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (tf-org-at (- 4096 sz) sz pc 0) 1)))
+                    (set pc (+ pc 1373)))))
+            (set sz (+ sz 4099)))))
+    (let [^:mut ^I32 av 1]
+      (while (< av 4)
+        (do (set acc (+ (* acc 31) (+ (tf-org-fill (tf-org-said) av) 1)))
+            (set acc (+ (* acc 31) (+ (tf-org-fill (tf-org-unsaid) av) 1)))
+            (set av (+ av 1)))))
     (return acc)))
