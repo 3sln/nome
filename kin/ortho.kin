@@ -28,10 +28,11 @@
 (ns nome.ortho
   (:require [nome.lang :refer [I32]]
             [nome.lu :refer [lu-none lu-clamp lu-min]]
+            [nome.multicol :refer [mu-auto]]
             [nome.wm :refer [wm-vertical]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 (declarefn or-perpendicular)
 
@@ -122,6 +123,148 @@
       (set best (lu-min best scrollport)))
     (return best)))
 
+;; ============ 7.3.2 AND 7.3.3: WHAT AN AUTO INLINE SIZE COMES OUT AS ========
+;;
+;; §7.3.1 above answers `what available inline size does an orthogonal box get
+;; when nobody has decided one`. These two sections answer the next question:
+;; what does the box's OWN `auto` inline size then come out as, and the answer
+;; is one formula.
+;;
+;;   §7.3.2, for a block container or multi-column container: `If column-count
+;;   and column-width are both auto, use the shrink-to-fit formula
+;;   min(max-content, max(min-content, constraint))`.
+;;
+;;   §7.3.3, for everything else: `if the box is block-level or the formatting
+;;   context otherwise calculates an automatic inline size using its max-content
+;;   size, use THE SAME FORMULA used for the block containers' column-width IN
+;;   PLACE OF THAT max-content SIZE`.
+;;
+;; ONE FORMULA, TWO SECTIONS, AND THE DIFFERENCE IS WHAT IT REPLACES: a column
+;; width in the first and an automatic inline size in the second. So `or-fit` is
+;; written once and both callers are the caller's business.
+;;
+;; AND `constraint` IS §7.3.1's FALLBACK, ALREADY HERE. §7.3.2 spells it out as
+;; a bulleted list -- `the containing block's size if that is fixed, else ...
+;; the nearest ancestor scrollport's inner size ... the initial containing
+;; block's size` -- and that is `or-fallback` word for word, the smallest of the
+;; three. The two sections were written to share it and nothing in the text says
+;; so; noticing it is what kept this from being a second implementation.
+;;
+;; IT IS NOT css-sizing's SHRINK-TO-FIT, though the specification calls it `the
+;; shrink-to-fit formula`. CSS 2.1 §10.3.5 is `min(max(preferred minimum,
+;; available), preferred)` and this is `min(max-content, max(min-content,
+;; constraint))` -- the same three quantities in the same shape, so they agree
+;; wherever min-content <= max-content, and they are different functions
+;; wherever they do not. `nome.sizing`'s `sz-shrink-to-fit` answers the first
+;; and this answers the second, and a caller that used one for the other would
+;; be right until a `min-width` crossed a `max-width`.
+
+(defn ^:pub ^I32 or-fit [^I32 min-content ^I32 max-content ^I32 constraint]
+  (comment "§7.3.2's `min(max-content, max(min-content, constraint))`, which")
+  (comment "§7.3.3 then uses in place of an automatic inline size.")
+  (comment "")
+  (comment "`constraint` IS `or-fallback`'s ANSWER, which §7.3.2 restates as")
+  (comment "a list of candidates §7.3.1 already gave. A caller passes the")
+  (comment "one it computed for the available space.")
+  (let [^:mut ^I32 lower min-content]
+    (if (> constraint lower)
+      (set lower constraint))
+    (if (> lower max-content)
+      (return max-content))
+    (return lower)))
+
+(defn ^:pub ^I32 or-column-width [^I32 column-count ^I32 column-width
+                                  ^I32 gap ^I32 min-content ^I32 max-content
+                                  ^I32 constraint]
+  (comment "§7.3.2's first step, all three of its cases:")
+  (comment "")
+  (comment "  `If column-count and column-width are both auto, use the")
+  (comment "  shrink-to-fit formula ...`")
+  (comment "  `If column-count is NOT auto and column-width IS auto,")
+  (comment "  calculate the used column-width with the same formula, EXCEPT")
+  (comment "  REPLACE constraint WITH constraint - (column-count - 1) x")
+  (comment "  column-gap.`")
+  (comment "  `If column-count and column-width are both non-auto, the used")
+  (comment "  column-width is the computed column-width.`")
+  (comment "")
+  (comment "THE GAPS COME OUT OF THE CONSTRAINT AND NOT OUT OF THE ANSWER,")
+  (comment "which is the case a reader collapses: the formula still floors")
+  (comment "at the min-content size, so a narrow container with many columns")
+  (comment "gets columns that overflow rather than columns of nothing. A")
+  (comment "caller that subtracted the gaps afterwards would get the floor")
+  (comment "wrong in exactly that case.")
+  (comment "")
+  (comment "AND `column-width` NON-AUTO WINS WHATEVER `column-count` SAYS,")
+  (comment "with the specification's own warning attached: `(This is not")
+  (comment "recommended as it can cause overflow; instead it is better to set")
+  (comment "the column-width and a max-block-size.)`")
+  (if (!= column-width (mu-auto))
+    (return column-width))
+  (if (== column-count (mu-auto))
+    (return (or-fit min-content max-content constraint)))
+  (return (or-fit min-content max-content
+                  (- constraint (* (- column-count 1) gap)))))
+
+(defn ^:pub ^I32 or-column-length [^I32 block-size ^I32 stretch-fit
+                                   ^I32 max-content-block]
+  (comment "§7.3.2's second step: `If the computed block size is auto and the")
+  (comment "specified value of at least one of column-count and column-width")
+  (comment "was auto, use the box's block size (IF THAT IS DEFINITE), else")
+  (comment "the stretch-fit block size of the box (IF THAT IS DEFINITE), else")
+  (comment "the box's max-content block size.`")
+  (comment "")
+  (comment "THREE CANDIDATES IN ORDER AND NOT A SMALLEST, which is where this")
+  (comment "differs from `or-fallback` one section up: there the answer is")
+  (comment "the smallest of three, here it is the FIRST of three that is")
+  (comment "definite. Two lists of three candidates in one specification,")
+  (comment "read two different ways.")
+  (comment "")
+  (comment "THE CONDITION IS THE CALLER'S. Whether the computed block size is")
+  (comment "`auto` and whether either column property was `auto` are facts")
+  (comment "about the cascade; this is the branch the specification takes")
+  (comment "when they hold, and `Otherwise follow the normal rules for sizing")
+  (comment "a multi-column container` is `nome.multicol`.")
+  (if (!= block-size (lu-none))
+    (return block-size))
+  (if (!= stretch-fit (lu-none))
+    (return stretch-fit))
+  (return max-content-block))
+
+(defn ^:pub ^I32 or-used-inline [^I32 wraps ^I32 max-content ^I32 from-columns]
+  (comment "§7.3.2's used inline size for the resulting multi-column")
+  (comment "container: `If the content NEITHER LINE-WRAPS NOR FRAGMENTS")
+  (comment "within the multi-column container, then the used inline size is")
+  (comment "the max-content inline size of the box's contents. This criteria")
+  (comment "gives the shrink-to-fit behavior for short orthogonal flow")
+  (comment "contents WITHOUT MAKING A LARGE BLANK SPACE. Otherwise it is")
+  (comment "calculated from the used column-width, column-count, and")
+  (comment "column-gap.`")
+  (comment "")
+  (comment "`wraps` IS ONE FACT AND THE SECTION NAMES TWO, which is the")
+  (comment "caller's to combine: line-wrapping and fragmenting are both")
+  (comment "answers a layout has after it has run, and either one makes the")
+  (comment "second branch. A parameter per fact would invite a caller to")
+  (comment "pass one and forget the other.")
+  (if (== wraps 0)
+    (return max-content))
+  (return from-columns))
+
+(defn ^:pub ^I32 or-used-block [^I32 columns ^I32 column-length
+                                ^I32 max-content-block]
+  (comment "§7.3.2's last line: `The used block size of the box is either the")
+  (comment "used column length (IF MULTIPLE COLUMNS WERE USED) or the")
+  (comment "max-content block size of the content (IF ONLY ONE COLUMN WAS")
+  (comment "USED).`")
+  (comment "")
+  (comment "MULTIPLE MEANS MORE THAN ONE and one column is the other branch,")
+  (comment "so nought columns -- a box with no content to flow -- takes the")
+  (comment "same answer as one. The section does not say, and the only other")
+  (comment "reading would give an empty box its column length, which is a")
+  (comment "number no column produced.")
+  (if (> columns 1)
+    (return column-length))
+  (return max-content-block))
+
 ;; ------------------------------------------------------- placing the box
 ;;
 ;; The two-mode conversions. A box's SIZE is in its own mode and its OFFSET
@@ -191,4 +334,35 @@
     (set acc (+ (* acc 31) (+ (or-fallback 6400 (lu-none) 51200) 1)))
     (set acc (+ (* acc 31) (+ (or-fallback (lu-none) 3200 51200) 1)))
     (set acc (+ (* acc 31) (+ (or-fallback 6400 3200 51200) 1)))
+    (comment "AND §7.3.2's FORMULAS (D756) over the same three quantities in")
+    (comment "every order, plus the three cases of the column width and the")
+    (comment "two answers each of the column length, the used inline size and")
+    (comment "the used block size -- so the four languages compare the ORDER")
+    (comment "of the candidates and not only the arithmetic.")
+    (let [^:mut ^I32 i 0]
+      (while (< i 5)
+        (do (let [^:mut ^I32 j 0]
+              (while (< j 5)
+                (do (let [^I32 pa (* i 3200)
+                          ^I32 pb (* j 3200)]
+                      (set acc (+ (* acc 31) (+ (or-fit pa pb 6400) 1)))
+                      (set acc (+ (* acc 31) (+ (or-fit 1280 pa pb) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (or-column-width (mu-auto) (mu-auto) 640
+                                                      pa pb 6400) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (or-column-width (+ i 1) (mu-auto) 640
+                                                      1280 pb 6400) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (or-column-width 3 pa 640 1280 pb 6400) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (or-column-length pa pb 1600) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (or-used-inline (rem i 2) pa pb) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (or-used-block i pa pb) 1))))
+                    (set j (+ j 1)))))
+            (set i (+ i 1)))))
+    (set acc (+ (* acc 31) (+ (or-column-length (lu-none) (lu-none) 1600) 1)))
+    (set acc (+ (* acc 31) (+ (or-column-length (lu-none) 3200 1600) 1)))
     (return acc)))

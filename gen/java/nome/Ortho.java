@@ -71,6 +71,115 @@ public final class Ortho {
         }
         return best;
     }
+    public static int orFit(int minContent, int maxContent, int constraint) {
+        // §7.3.2's `min(max-content, max(min-content, constraint))`, which
+        // §7.3.3 then uses in place of an automatic inline size.
+        // 
+        // `constraint` IS `or-fallback`'s ANSWER, which §7.3.2 restates as
+        // a list of candidates §7.3.1 already gave. A caller passes the
+        // one it computed for the available space.
+        int lower = minContent;
+        if (constraint > lower) {
+            lower = constraint;
+        }
+        if (lower > maxContent) {
+            return maxContent;
+        }
+        return lower;
+    }
+    public static int orColumnWidth(int columnCount, int columnWidth, int gap, int minContent, int maxContent, int constraint) {
+        // §7.3.2's first step, all three of its cases:
+        // 
+        //   `If column-count and column-width are both auto, use the
+        //   shrink-to-fit formula ...`
+        //   `If column-count is NOT auto and column-width IS auto,
+        //   calculate the used column-width with the same formula, EXCEPT
+        //   REPLACE constraint WITH constraint - (column-count - 1) x
+        //   column-gap.`
+        //   `If column-count and column-width are both non-auto, the used
+        //   column-width is the computed column-width.`
+        // 
+        // THE GAPS COME OUT OF THE CONSTRAINT AND NOT OUT OF THE ANSWER,
+        // which is the case a reader collapses: the formula still floors
+        // at the min-content size, so a narrow container with many columns
+        // gets columns that overflow rather than columns of nothing. A
+        // caller that subtracted the gaps afterwards would get the floor
+        // wrong in exactly that case.
+        // 
+        // AND `column-width` NON-AUTO WINS WHATEVER `column-count` SAYS,
+        // with the specification's own warning attached: `(This is not
+        // recommended as it can cause overflow; instead it is better to set
+        // the column-width and a max-block-size.)`
+        if (columnWidth != Multicol.muAuto()) {
+            return columnWidth;
+        }
+        if (columnCount == Multicol.muAuto()) {
+            return orFit(minContent, maxContent, constraint);
+        }
+        return orFit(minContent, maxContent, constraint - ((columnCount - 1) * gap));
+    }
+    public static int orColumnLength(int blockSize, int stretchFit, int maxContentBlock) {
+        // §7.3.2's second step: `If the computed block size is auto and the
+        // specified value of at least one of column-count and column-width
+        // was auto, use the box's block size (IF THAT IS DEFINITE), else
+        // the stretch-fit block size of the box (IF THAT IS DEFINITE), else
+        // the box's max-content block size.`
+        // 
+        // THREE CANDIDATES IN ORDER AND NOT A SMALLEST, which is where this
+        // differs from `or-fallback` one section up: there the answer is
+        // the smallest of three, here it is the FIRST of three that is
+        // definite. Two lists of three candidates in one specification,
+        // read two different ways.
+        // 
+        // THE CONDITION IS THE CALLER'S. Whether the computed block size is
+        // `auto` and whether either column property was `auto` are facts
+        // about the cascade; this is the branch the specification takes
+        // when they hold, and `Otherwise follow the normal rules for sizing
+        // a multi-column container` is `nome.multicol`.
+        if (blockSize != Lu.luNone()) {
+            return blockSize;
+        }
+        if (stretchFit != Lu.luNone()) {
+            return stretchFit;
+        }
+        return maxContentBlock;
+    }
+    public static int orUsedInline(int wraps, int maxContent, int fromColumns) {
+        // §7.3.2's used inline size for the resulting multi-column
+        // container: `If the content NEITHER LINE-WRAPS NOR FRAGMENTS
+        // within the multi-column container, then the used inline size is
+        // the max-content inline size of the box's contents. This criteria
+        // gives the shrink-to-fit behavior for short orthogonal flow
+        // contents WITHOUT MAKING A LARGE BLANK SPACE. Otherwise it is
+        // calculated from the used column-width, column-count, and
+        // column-gap.`
+        // 
+        // `wraps` IS ONE FACT AND THE SECTION NAMES TWO, which is the
+        // caller's to combine: line-wrapping and fragmenting are both
+        // answers a layout has after it has run, and either one makes the
+        // second branch. A parameter per fact would invite a caller to
+        // pass one and forget the other.
+        if (wraps == 0) {
+            return maxContent;
+        }
+        return fromColumns;
+    }
+    public static int orUsedBlock(int columns, int columnLength, int maxContentBlock) {
+        // §7.3.2's last line: `The used block size of the box is either the
+        // used column length (IF MULTIPLE COLUMNS WERE USED) or the
+        // max-content block size of the content (IF ONLY ONE COLUMN WAS
+        // USED).`
+        // 
+        // MULTIPLE MEANS MORE THAN ONE and one column is the other branch,
+        // so nought columns -- a box with no content to flow -- takes the
+        // same answer as one. The section does not say, and the only other
+        // reading would give an empty box its column length, which is a
+        // number no column produced.
+        if (columns > 1) {
+            return columnLength;
+        }
+        return maxContentBlock;
+    }
     public static int orPlaceX(int inlineSize, int blockSize, int boxMode, int inlineOffset, int blockOffset, int cbMode, int cbUsedDir, int outerW, int outerH) {
         // The physical x of a box placed at a logical offset inside its
         // containing block, where the two may disagree about the axes.
@@ -115,6 +224,31 @@ public final class Ortho {
         acc = (acc * 31) + (orFallback(6400, Lu.luNone(), 51200) + 1);
         acc = (acc * 31) + (orFallback(Lu.luNone(), 3200, 51200) + 1);
         acc = (acc * 31) + (orFallback(6400, 3200, 51200) + 1);
+        // AND §7.3.2's FORMULAS (D756) over the same three quantities in
+        // every order, plus the three cases of the column width and the
+        // two answers each of the column length, the used inline size and
+        // the used block size -- so the four languages compare the ORDER
+        // of the candidates and not only the arithmetic.
+        int i = 0;
+        while (i < 5) {
+            int j = 0;
+            while (j < 5) {
+                int pa = i * 3200;
+                int pb = j * 3200;
+                acc = (acc * 31) + (orFit(pa, pb, 6400) + 1);
+                acc = (acc * 31) + (orFit(1280, pa, pb) + 1);
+                acc = (acc * 31) + (orColumnWidth(Multicol.muAuto(), Multicol.muAuto(), 640, pa, pb, 6400) + 1);
+                acc = (acc * 31) + (orColumnWidth(i + 1, Multicol.muAuto(), 640, 1280, pb, 6400) + 1);
+                acc = (acc * 31) + (orColumnWidth(3, pa, 640, 1280, pb, 6400) + 1);
+                acc = (acc * 31) + (orColumnLength(pa, pb, 1600) + 1);
+                acc = (acc * 31) + (orUsedInline(i % 2, pa, pb) + 1);
+                acc = (acc * 31) + (orUsedBlock(i, pa, pb) + 1);
+                j += 1;
+            }
+            i += 1;
+        }
+        acc = (acc * 31) + (orColumnLength(Lu.luNone(), Lu.luNone(), 1600) + 1);
+        acc = (acc * 31) + (orColumnLength(Lu.luNone(), 3200, 1600) + 1);
         return acc;
     }
 }

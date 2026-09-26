@@ -6,6 +6,7 @@ package orthotest
 import (
 	"nome/geom"
 	"nome/lu"
+	"nome/multicol"
 	"nome/ortho"
 	"nome/port"
 	"nome/wm"
@@ -211,4 +212,70 @@ func TestOnlyThePhysicalSizeReachesThePlacement(t *testing.T) {
 		}
 		b += 1
 	}
+}
+
+func TestTheFitFormulaIsAMinOfAMax(t *testing.T) {
+	port.AssertEq(t, ortho.OrFit(1280, 12800, 6400), 6400, "a constraint between the two content sizes is the answer")
+	port.AssertEq(t, ortho.OrFit(1280, 12800, 640), 1280, "below the min-content size, the min-content size")
+	port.AssertEq(t, ortho.OrFit(1280, 12800, 25600), 12800, "above the max-content size, the max-content size")
+	port.AssertEq(t, ortho.OrFit(12800, 1280, 6400), 1280, "with the content sizes crossed, the max-content size wins")
+}
+
+func fitValueAt(i int32) int32 {
+	if i == 0 {
+		return 0
+	}
+	if i == 1 {
+		return 640
+	}
+	if i == 2 {
+		return 6400
+	}
+	if i == 3 {
+		return 12800
+	}
+	return 25600
+}
+
+func TestTheFitFormulaAnswersOneOfItsInputs(t *testing.T) {
+	var a int32 = 0
+	for a < 5 {
+		var b int32 = 0
+		for b < 5 {
+			var c int32 = 0
+			for c < 5 {
+				var got int32 = ortho.OrFit(fitValueAt(a), fitValueAt(b), fitValueAt(c))
+				port.AssertThatAt(t, (got == fitValueAt(a)) || ((got == fitValueAt(b)) || (got == fitValueAt(c))), "the answer is one of the three", a, b, c)
+				c += 1
+			}
+			b += 1
+		}
+		a += 1
+	}
+}
+
+func TestTheUsedColumnWidthHasThreeCases(t *testing.T) {
+	port.AssertEq(t, ortho.OrColumnWidth(multicol.MuAuto(), multicol.MuAuto(), 640, 1280, 12800, 6400), 6400, "both auto: the formula")
+	port.AssertEq(t, ortho.OrColumnWidth(3, multicol.MuAuto(), 640, 1280, 12800, 6400), 5120, "a count of three takes two gaps out of the constraint first")
+	port.AssertEq(t, ortho.OrColumnWidth(3, 3200, 640, 1280, 12800, 6400), 3200, "a definite column-width is used whatever the count says")
+	port.AssertEq(t, ortho.OrColumnWidth(multicol.MuAuto(), 3200, 640, 1280, 12800, 6400), 3200, "and whatever the constraint says")
+	port.AssertEq(t, ortho.OrColumnWidth(20, multicol.MuAuto(), 640, 1280, 12800, 6400), 1280, "gaps that eat the constraint leave the min-content size")
+}
+
+func TestTheUsedColumnLengthTakesTheFirstDefiniteOne(t *testing.T) {
+	port.AssertEq(t, ortho.OrColumnLength(6400, 3200, 1600), 6400, "a definite block size is the column length")
+	port.AssertEq(t, ortho.OrColumnLength(lu.LuNone(), 3200, 1600), 3200, "else the stretch-fit block size")
+	port.AssertEq(t, ortho.OrColumnLength(lu.LuNone(), lu.LuNone(), 1600), 1600, "else the max-content block size")
+	port.AssertEq(t, ortho.OrColumnLength(25600, 3200, 1600), 25600, "the first definite candidate wins, not the smallest")
+}
+
+func TestShortContentDoesNotLeaveABlankColumn(t *testing.T) {
+	port.AssertEq(t, ortho.OrUsedInline(0, 3200, 12800), 3200, "content that neither wraps nor fragments takes its max-content")
+	port.AssertEq(t, ortho.OrUsedInline(1, 3200, 12800), 12800, "and content that does takes the columns' width")
+}
+
+func TestTheUsedBlockSizeDependsOnHowManyColumnsThereWere(t *testing.T) {
+	port.AssertEq(t, ortho.OrUsedBlock(3, 6400, 1600), 6400, "multiple columns: the used column length")
+	port.AssertEq(t, ortho.OrUsedBlock(1, 6400, 1600), 1600, "one column: the max-content block size")
+	port.AssertEq(t, ortho.OrUsedBlock(0, 6400, 1600), 1600, "no columns takes the same answer as one")
 }

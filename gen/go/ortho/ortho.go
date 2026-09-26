@@ -6,6 +6,7 @@ package ortho
 import (
 	"nome/geom"
 	"nome/lu"
+	"nome/multicol"
 	"nome/wm"
 )
 
@@ -80,6 +81,120 @@ func OrFallback(cb int32, scrollport int32, icb int32) int32 {
 	return best
 }
 
+func OrFit(minContent int32, maxContent int32, constraint int32) int32 {
+	// §7.3.2's `min(max-content, max(min-content, constraint))`, which
+	// §7.3.3 then uses in place of an automatic inline size.
+	//
+	// `constraint` IS `or-fallback`'s ANSWER, which §7.3.2 restates as
+	// a list of candidates §7.3.1 already gave. A caller passes the
+	// one it computed for the available space.
+	var lower int32 = minContent
+	if constraint > lower {
+		lower = constraint
+	}
+	if lower > maxContent {
+		return maxContent
+	}
+	return lower
+}
+
+func OrColumnWidth(columnCount int32, columnWidth int32, gap int32, minContent int32, maxContent int32, constraint int32) int32 {
+	// §7.3.2's first step, all three of its cases:
+	//
+	//   `If column-count and column-width are both auto, use the
+	//   shrink-to-fit formula ...`
+	//   `If column-count is NOT auto and column-width IS auto,
+	//   calculate the used column-width with the same formula, EXCEPT
+	//   REPLACE constraint WITH constraint - (column-count - 1) x
+	//   column-gap.`
+	//   `If column-count and column-width are both non-auto, the used
+	//   column-width is the computed column-width.`
+	//
+	// THE GAPS COME OUT OF THE CONSTRAINT AND NOT OUT OF THE ANSWER,
+	// which is the case a reader collapses: the formula still floors
+	// at the min-content size, so a narrow container with many columns
+	// gets columns that overflow rather than columns of nothing. A
+	// caller that subtracted the gaps afterwards would get the floor
+	// wrong in exactly that case.
+	//
+	// AND `column-width` NON-AUTO WINS WHATEVER `column-count` SAYS,
+	// with the specification's own warning attached: `(This is not
+	// recommended as it can cause overflow; instead it is better to set
+	// the column-width and a max-block-size.)`
+	if columnWidth != multicol.MuAuto() {
+		return columnWidth
+	}
+	if columnCount == multicol.MuAuto() {
+		return OrFit(minContent, maxContent, constraint)
+	}
+	return OrFit(minContent, maxContent, constraint-((columnCount-1)*gap))
+}
+
+func OrColumnLength(blockSize int32, stretchFit int32, maxContentBlock int32) int32 {
+	// §7.3.2's second step: `If the computed block size is auto and the
+	// specified value of at least one of column-count and column-width
+	// was auto, use the box's block size (IF THAT IS DEFINITE), else
+	// the stretch-fit block size of the box (IF THAT IS DEFINITE), else
+	// the box's max-content block size.`
+	//
+	// THREE CANDIDATES IN ORDER AND NOT A SMALLEST, which is where this
+	// differs from `or-fallback` one section up: there the answer is
+	// the smallest of three, here it is the FIRST of three that is
+	// definite. Two lists of three candidates in one specification,
+	// read two different ways.
+	//
+	// THE CONDITION IS THE CALLER'S. Whether the computed block size is
+	// `auto` and whether either column property was `auto` are facts
+	// about the cascade; this is the branch the specification takes
+	// when they hold, and `Otherwise follow the normal rules for sizing
+	// a multi-column container` is `nome.multicol`.
+	if blockSize != lu.LuNone() {
+		return blockSize
+	}
+	if stretchFit != lu.LuNone() {
+		return stretchFit
+	}
+	return maxContentBlock
+}
+
+func OrUsedInline(wraps int32, maxContent int32, fromColumns int32) int32 {
+	// §7.3.2's used inline size for the resulting multi-column
+	// container: `If the content NEITHER LINE-WRAPS NOR FRAGMENTS
+	// within the multi-column container, then the used inline size is
+	// the max-content inline size of the box's contents. This criteria
+	// gives the shrink-to-fit behavior for short orthogonal flow
+	// contents WITHOUT MAKING A LARGE BLANK SPACE. Otherwise it is
+	// calculated from the used column-width, column-count, and
+	// column-gap.`
+	//
+	// `wraps` IS ONE FACT AND THE SECTION NAMES TWO, which is the
+	// caller's to combine: line-wrapping and fragmenting are both
+	// answers a layout has after it has run, and either one makes the
+	// second branch. A parameter per fact would invite a caller to
+	// pass one and forget the other.
+	if wraps == 0 {
+		return maxContent
+	}
+	return fromColumns
+}
+
+func OrUsedBlock(columns int32, columnLength int32, maxContentBlock int32) int32 {
+	// §7.3.2's last line: `The used block size of the box is either the
+	// used column length (IF MULTIPLE COLUMNS WERE USED) or the
+	// max-content block size of the content (IF ONLY ONE COLUMN WAS
+	// USED).`
+	//
+	// MULTIPLE MEANS MORE THAN ONE and one column is the other branch,
+	// so nought columns -- a box with no content to flow -- takes the
+	// same answer as one. The section does not say, and the only other
+	// reading would give an empty box its column length, which is a
+	// number no column produced.
+	if columns > 1 {
+		return columnLength
+	}
+	return maxContentBlock
+}
+
 func OrPlaceX(inlineSize int32, blockSize int32, boxMode int32, inlineOffset int32, blockOffset int32, cbMode int32, cbUsedDir int32, outerW int32, outerH int32) int32 {
 	// The physical x of a box placed at a logical offset inside its
 	// containing block, where the two may disagree about the axes.
@@ -126,5 +241,30 @@ func Probe() int32 {
 	acc = (acc * 31) + (OrFallback(6400, lu.LuNone(), 51200) + 1)
 	acc = (acc * 31) + (OrFallback(lu.LuNone(), 3200, 51200) + 1)
 	acc = (acc * 31) + (OrFallback(6400, 3200, 51200) + 1)
+	// AND §7.3.2's FORMULAS (D756) over the same three quantities in
+	// every order, plus the three cases of the column width and the
+	// two answers each of the column length, the used inline size and
+	// the used block size -- so the four languages compare the ORDER
+	// of the candidates and not only the arithmetic.
+	var i int32 = 0
+	for i < 5 {
+		var j int32 = 0
+		for j < 5 {
+			var pa int32 = i * 3200
+			var pb int32 = j * 3200
+			acc = (acc * 31) + (OrFit(pa, pb, 6400) + 1)
+			acc = (acc * 31) + (OrFit(1280, pa, pb) + 1)
+			acc = (acc * 31) + (OrColumnWidth(multicol.MuAuto(), multicol.MuAuto(), 640, pa, pb, 6400) + 1)
+			acc = (acc * 31) + (OrColumnWidth(i+1, multicol.MuAuto(), 640, 1280, pb, 6400) + 1)
+			acc = (acc * 31) + (OrColumnWidth(3, pa, 640, 1280, pb, 6400) + 1)
+			acc = (acc * 31) + (OrColumnLength(pa, pb, 1600) + 1)
+			acc = (acc * 31) + (OrUsedInline(i%2, pa, pb) + 1)
+			acc = (acc * 31) + (OrUsedBlock(i, pa, pb) + 1)
+			j += 1
+		}
+		i += 1
+	}
+	acc = (acc * 31) + (OrColumnLength(lu.LuNone(), lu.LuNone(), 1600) + 1)
+	acc = (acc * 31) + (OrColumnLength(lu.LuNone(), 3200, 1600) + 1)
 	return acc
 }

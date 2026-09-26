@@ -25,16 +25,17 @@
 (ns nome.orthotest
   (:require [nome.lang :refer [I32]]
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that-at]]
+            [nome.multicol :refer [mu-auto]]
             [nome.ortho :refer [or-perpendicular or-parallel or-avail
                                 or-indefinite or-fallback or-place-x
-                                or-place-y]]
+                                or-place-y or-fit or-column-width or-column-length or-used-inline or-used-block]]
             [nome.geom :refer [gm-width gm-height gm-inline-size gm-block-size
                                gm-x gm-y]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl
                              wm-vertical-lr wm-sideways-lr wm-ltr wm-rtl]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > <= >= == !=]]))
+                              + - * < > <= >= == != or]]))
 
 (defn ^I32 mode-count [] (return 5))
 
@@ -311,3 +312,107 @@
               (set d (+ d 1))))
           (set c (+ c 1))))
       (set b (+ b 1)))))
+
+;; ============ 7.3.2 AND 7.3.3: THE AUTO INLINE SIZE (D756) ==================
+;;
+;; One formula and two sections. §7.3.1's fallback above answers what available
+;; space an orthogonal box gets; these answer what its own `auto` inline size
+;; comes out as, and §7.3.3 uses §7.3.2's column-width formula `in place of` a
+;; max-content size.
+
+(deftest test-the-fit-formula-is-a-min-of-a-max
+  (assert-eq (or-fit 1280 12800 6400) 6400
+             "a constraint between the two content sizes is the answer")
+  (assert-eq (or-fit 1280 12800 640) 1280
+             "below the min-content size, the min-content size")
+  (assert-eq (or-fit 1280 12800 25600) 12800
+             "above the max-content size, the max-content size")
+  ;; AND IT IS NOT A CLAMP, which is where it differs from a reading that
+  ;; floors before it caps: with the content sizes crossed, the answer is the
+  ;; MAX-content size and not the min-content one.
+  (assert-eq (or-fit 12800 1280 6400) 1280
+             "with the content sizes crossed, the max-content size wins"))
+
+;; AND THE ANSWER IS ALWAYS ONE OF ITS THREE INPUTS, over a sweep -- which says
+;; the formula introduces no fourth number.
+(defn ^I32 fit-value-at [^I32 i]
+  (if (== i 0) (return 0))
+  (if (== i 1) (return 640))
+  (if (== i 2) (return 6400))
+  (if (== i 3) (return 12800))
+  (return 25600))
+
+(deftest test-the-fit-formula-answers-one-of-its-inputs
+  (let [^:mut ^I32 a 0]
+    (while (< a 5)
+      (do (let [^:mut ^I32 b 0]
+            (while (< b 5)
+              (do (let [^:mut ^I32 c 0]
+                    (while (< c 5)
+                      (do (let [^I32 got (or-fit (fit-value-at a)
+                                                 (fit-value-at b)
+                                                 (fit-value-at c))]
+                            (assert-that-at
+                             (or (== got (fit-value-at a))
+                                 (or (== got (fit-value-at b))
+                                     (== got (fit-value-at c))))
+                             "the answer is one of the three" a b c))
+                          (set c (+ c 1)))))
+                  (set b (+ b 1)))))
+          (set a (+ a 1))))))
+
+;; §7.3.2's first step, all three cases -- and the middle one is the reason this
+;; is a function: the gaps come out of the CONSTRAINT and not out of the answer,
+;; so the formula still floors at the min-content size.
+(deftest test-the-used-column-width-has-three-cases
+  (assert-eq (or-column-width (mu-auto) (mu-auto) 640 1280 12800 6400) 6400
+             "both auto: the formula")
+  (assert-eq (or-column-width 3 (mu-auto) 640 1280 12800 6400) 5120
+             "a count of three takes two gaps out of the constraint first")
+  (assert-eq (or-column-width 3 3200 640 1280 12800 6400) 3200
+             "a definite column-width is used whatever the count says")
+  (assert-eq (or-column-width (mu-auto) 3200 640 1280 12800 6400) 3200
+             "and whatever the constraint says")
+  ;; AND THE FLOOR STILL BITES after the gaps are taken out, which is what a
+  ;; caller subtracting them afterwards would lose: twenty columns of gap in a
+  ;; hundred-unit constraint leaves less than nothing, and the answer is the
+  ;; min-content size rather than a negative column.
+  (assert-eq (or-column-width 20 (mu-auto) 640 1280 12800 6400) 1280
+             "gaps that eat the constraint leave the min-content size"))
+
+;; §7.3.2's second step: THREE CANDIDATES IN ORDER and not the smallest of
+;; three, which is where it differs from §7.3.1's fallback one section up.
+(deftest test-the-used-column-length-takes-the-first-definite-one
+  (assert-eq (or-column-length 6400 3200 1600) 6400
+             "a definite block size is the column length")
+  (assert-eq (or-column-length (lu-none) 3200 1600) 3200
+             "else the stretch-fit block size")
+  (assert-eq (or-column-length (lu-none) (lu-none) 1600) 1600
+             "else the max-content block size")
+  ;; AND THE FIRST ONE WINS EVEN WHEN IT IS THE LARGEST, which is the contrast
+  ;; with the fallback: `or-fallback` would answer the smallest of the three.
+  (assert-eq (or-column-length 25600 3200 1600) 25600
+             "the first definite candidate wins, not the smallest"))
+
+;; The used inline size: `If the content neither line-wraps nor fragments ...
+;; the max-content inline size ... This criteria gives the shrink-to-fit
+;; behavior for short orthogonal flow contents WITHOUT MAKING A LARGE BLANK
+;; SPACE.`
+(deftest test-short-content-does-not-leave-a-blank-column
+  (assert-eq (or-used-inline 0 3200 12800) 3200
+             "content that neither wraps nor fragments takes its max-content")
+  (assert-eq (or-used-inline 1 3200 12800) 12800
+             "and content that does takes the columns' width"))
+
+;; And the used block size: `either the used column length (if multiple columns
+;; were used) or the max-content block size of the content (if only one column
+;; was used)`.
+(deftest test-the-used-block-size-depends-on-how-many-columns-there-were
+  (assert-eq (or-used-block 3 6400 1600) 6400
+             "multiple columns: the used column length")
+  (assert-eq (or-used-block 1 6400 1600) 1600
+             "one column: the max-content block size")
+  ;; AND NOUGHT COLUMNS TAKES THE SAME ANSWER AS ONE, because the only other
+  ;; reading would give an empty box a column length no column produced.
+  (assert-eq (or-used-block 0 6400 1600) 1600
+             "no columns takes the same answer as one"))

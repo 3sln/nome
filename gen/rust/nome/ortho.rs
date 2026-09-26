@@ -3,6 +3,7 @@
 
 use crate::nome::geom::*;
 use crate::nome::lu::*;
+use crate::nome::multicol::*;
 use crate::nome::wm::*;
 
 pub fn or_perpendicular(box_mode: i32, cb_mode: i32) -> i32 {
@@ -71,6 +72,115 @@ pub fn or_fallback(cb: i32, scrollport: i32, icb: i32) -> i32 {
     }
     return best;
 }
+pub fn or_fit(min_content: i32, max_content: i32, constraint: i32) -> i32 {
+    // §7.3.2's `min(max-content, max(min-content, constraint))`, which
+    // §7.3.3 then uses in place of an automatic inline size.
+    // 
+    // `constraint` IS `or-fallback`'s ANSWER, which §7.3.2 restates as
+    // a list of candidates §7.3.1 already gave. A caller passes the
+    // one it computed for the available space.
+    let mut lower: i32 = min_content;
+    if constraint > lower {
+        lower = constraint;
+    }
+    if lower > max_content {
+        return max_content;
+    }
+    return lower;
+}
+pub fn or_column_width(column_count: i32, column_width: i32, gap: i32, min_content: i32, max_content: i32, constraint: i32) -> i32 {
+    // §7.3.2's first step, all three of its cases:
+    // 
+    //   `If column-count and column-width are both auto, use the
+    //   shrink-to-fit formula ...`
+    //   `If column-count is NOT auto and column-width IS auto,
+    //   calculate the used column-width with the same formula, EXCEPT
+    //   REPLACE constraint WITH constraint - (column-count - 1) x
+    //   column-gap.`
+    //   `If column-count and column-width are both non-auto, the used
+    //   column-width is the computed column-width.`
+    // 
+    // THE GAPS COME OUT OF THE CONSTRAINT AND NOT OUT OF THE ANSWER,
+    // which is the case a reader collapses: the formula still floors
+    // at the min-content size, so a narrow container with many columns
+    // gets columns that overflow rather than columns of nothing. A
+    // caller that subtracted the gaps afterwards would get the floor
+    // wrong in exactly that case.
+    // 
+    // AND `column-width` NON-AUTO WINS WHATEVER `column-count` SAYS,
+    // with the specification's own warning attached: `(This is not
+    // recommended as it can cause overflow; instead it is better to set
+    // the column-width and a max-block-size.)`
+    if column_width != mu_auto() {
+        return column_width;
+    }
+    if column_count == mu_auto() {
+        return or_fit(min_content, max_content, constraint);
+    }
+    return or_fit(min_content, max_content, constraint - ((column_count - 1) * gap));
+}
+pub fn or_column_length(block_size: i32, stretch_fit: i32, max_content_block: i32) -> i32 {
+    // §7.3.2's second step: `If the computed block size is auto and the
+    // specified value of at least one of column-count and column-width
+    // was auto, use the box's block size (IF THAT IS DEFINITE), else
+    // the stretch-fit block size of the box (IF THAT IS DEFINITE), else
+    // the box's max-content block size.`
+    // 
+    // THREE CANDIDATES IN ORDER AND NOT A SMALLEST, which is where this
+    // differs from `or-fallback` one section up: there the answer is
+    // the smallest of three, here it is the FIRST of three that is
+    // definite. Two lists of three candidates in one specification,
+    // read two different ways.
+    // 
+    // THE CONDITION IS THE CALLER'S. Whether the computed block size is
+    // `auto` and whether either column property was `auto` are facts
+    // about the cascade; this is the branch the specification takes
+    // when they hold, and `Otherwise follow the normal rules for sizing
+    // a multi-column container` is `nome.multicol`.
+    if block_size != lu_none() {
+        return block_size;
+    }
+    if stretch_fit != lu_none() {
+        return stretch_fit;
+    }
+    return max_content_block;
+}
+pub fn or_used_inline(wraps: i32, max_content: i32, from_columns: i32) -> i32 {
+    // §7.3.2's used inline size for the resulting multi-column
+    // container: `If the content NEITHER LINE-WRAPS NOR FRAGMENTS
+    // within the multi-column container, then the used inline size is
+    // the max-content inline size of the box's contents. This criteria
+    // gives the shrink-to-fit behavior for short orthogonal flow
+    // contents WITHOUT MAKING A LARGE BLANK SPACE. Otherwise it is
+    // calculated from the used column-width, column-count, and
+    // column-gap.`
+    // 
+    // `wraps` IS ONE FACT AND THE SECTION NAMES TWO, which is the
+    // caller's to combine: line-wrapping and fragmenting are both
+    // answers a layout has after it has run, and either one makes the
+    // second branch. A parameter per fact would invite a caller to
+    // pass one and forget the other.
+    if wraps == 0 {
+        return max_content;
+    }
+    return from_columns;
+}
+pub fn or_used_block(columns: i32, column_length: i32, max_content_block: i32) -> i32 {
+    // §7.3.2's last line: `The used block size of the box is either the
+    // used column length (IF MULTIPLE COLUMNS WERE USED) or the
+    // max-content block size of the content (IF ONLY ONE COLUMN WAS
+    // USED).`
+    // 
+    // MULTIPLE MEANS MORE THAN ONE and one column is the other branch,
+    // so nought columns -- a box with no content to flow -- takes the
+    // same answer as one. The section does not say, and the only other
+    // reading would give an empty box its column length, which is a
+    // number no column produced.
+    if columns > 1 {
+        return column_length;
+    }
+    return max_content_block;
+}
 pub fn or_place_x(inline_size: i32, block_size: i32, box_mode: i32, inline_offset: i32, block_offset: i32, cb_mode: i32, cb_used_dir: i32, outer_w: i32, outer_h: i32) -> i32 {
     // The physical x of a box placed at a logical offset inside its
     // containing block, where the two may disagree about the axes.
@@ -115,5 +225,30 @@ pub fn probe() -> i32 {
     acc = (acc * 31) + (or_fallback(6400, lu_none(), 51200) + 1);
     acc = (acc * 31) + (or_fallback(lu_none(), 3200, 51200) + 1);
     acc = (acc * 31) + (or_fallback(6400, 3200, 51200) + 1);
+    // AND §7.3.2's FORMULAS (D756) over the same three quantities in
+    // every order, plus the three cases of the column width and the
+    // two answers each of the column length, the used inline size and
+    // the used block size -- so the four languages compare the ORDER
+    // of the candidates and not only the arithmetic.
+    let mut i: i32 = 0;
+    while i < 5 {
+        let mut j: i32 = 0;
+        while j < 5 {
+            let pa: i32 = i * 3200;
+            let pb: i32 = j * 3200;
+            acc = (acc * 31) + (or_fit(pa, pb, 6400) + 1);
+            acc = (acc * 31) + (or_fit(1280, pa, pb) + 1);
+            acc = (acc * 31) + (or_column_width(mu_auto(), mu_auto(), 640, pa, pb, 6400) + 1);
+            acc = (acc * 31) + (or_column_width(i + 1, mu_auto(), 640, 1280, pb, 6400) + 1);
+            acc = (acc * 31) + (or_column_width(3, pa, 640, 1280, pb, 6400) + 1);
+            acc = (acc * 31) + (or_column_length(pa, pb, 1600) + 1);
+            acc = (acc * 31) + (or_used_inline(i % 2, pa, pb) + 1);
+            acc = (acc * 31) + (or_used_block(i, pa, pb) + 1);
+            j += 1;
+        }
+        i += 1;
+    }
+    acc = (acc * 31) + (or_column_length(lu_none(), lu_none(), 1600) + 1);
+    acc = (acc * 31) + (or_column_length(lu_none(), 3200, 1600) + 1);
     return acc;
 }

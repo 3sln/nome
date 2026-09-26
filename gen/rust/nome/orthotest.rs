@@ -3,6 +3,7 @@
 
 use crate::nome::geom::*;
 use crate::nome::lu::*;
+use crate::nome::multicol::*;
 use crate::nome::ortho::*;
 use crate::nome::wm::*;
 
@@ -202,4 +203,69 @@ fn test_only_the_physical_size_reaches_the_placement() {
         }
         b += 1;
     }
+}
+#[test]
+fn test_the_fit_formula_is_a_min_of_a_max() {
+    crate::port::assert_eq(or_fit(1280, 12800, 6400), 6400, "a constraint between the two content sizes is the answer");
+    crate::port::assert_eq(or_fit(1280, 12800, 640), 1280, "below the min-content size, the min-content size");
+    crate::port::assert_eq(or_fit(1280, 12800, 25600), 12800, "above the max-content size, the max-content size");
+    crate::port::assert_eq(or_fit(12800, 1280, 6400), 1280, "with the content sizes crossed, the max-content size wins");
+}
+pub(crate) fn fit_value_at(i: i32) -> i32 {
+    if i == 0 {
+        return 0;
+    }
+    if i == 1 {
+        return 640;
+    }
+    if i == 2 {
+        return 6400;
+    }
+    if i == 3 {
+        return 12800;
+    }
+    return 25600;
+}
+#[test]
+fn test_the_fit_formula_answers_one_of_its_inputs() {
+    let mut a: i32 = 0;
+    while a < 5 {
+        let mut b: i32 = 0;
+        while b < 5 {
+            let mut c: i32 = 0;
+            while c < 5 {
+                let got: i32 = or_fit(fit_value_at(a), fit_value_at(b), fit_value_at(c));
+                crate::port::assert_that_at((got == fit_value_at(a)) || ((got == fit_value_at(b)) || (got == fit_value_at(c))), "the answer is one of the three", a, b, c);
+                c += 1;
+            }
+            b += 1;
+        }
+        a += 1;
+    }
+}
+#[test]
+fn test_the_used_column_width_has_three_cases() {
+    crate::port::assert_eq(or_column_width(mu_auto(), mu_auto(), 640, 1280, 12800, 6400), 6400, "both auto: the formula");
+    crate::port::assert_eq(or_column_width(3, mu_auto(), 640, 1280, 12800, 6400), 5120, "a count of three takes two gaps out of the constraint first");
+    crate::port::assert_eq(or_column_width(3, 3200, 640, 1280, 12800, 6400), 3200, "a definite column-width is used whatever the count says");
+    crate::port::assert_eq(or_column_width(mu_auto(), 3200, 640, 1280, 12800, 6400), 3200, "and whatever the constraint says");
+    crate::port::assert_eq(or_column_width(20, mu_auto(), 640, 1280, 12800, 6400), 1280, "gaps that eat the constraint leave the min-content size");
+}
+#[test]
+fn test_the_used_column_length_takes_the_first_definite_one() {
+    crate::port::assert_eq(or_column_length(6400, 3200, 1600), 6400, "a definite block size is the column length");
+    crate::port::assert_eq(or_column_length(lu_none(), 3200, 1600), 3200, "else the stretch-fit block size");
+    crate::port::assert_eq(or_column_length(lu_none(), lu_none(), 1600), 1600, "else the max-content block size");
+    crate::port::assert_eq(or_column_length(25600, 3200, 1600), 25600, "the first definite candidate wins, not the smallest");
+}
+#[test]
+fn test_short_content_does_not_leave_a_blank_column() {
+    crate::port::assert_eq(or_used_inline(0, 3200, 12800), 3200, "content that neither wraps nor fragments takes its max-content");
+    crate::port::assert_eq(or_used_inline(1, 3200, 12800), 12800, "and content that does takes the columns' width");
+}
+#[test]
+fn test_the_used_block_size_depends_on_how_many_columns_there_were() {
+    crate::port::assert_eq(or_used_block(3, 6400, 1600), 6400, "multiple columns: the used column length");
+    crate::port::assert_eq(or_used_block(1, 6400, 1600), 1600, "one column: the max-content block size");
+    crate::port::assert_eq(or_used_block(0, 6400, 1600), 1600, "no columns takes the same answer as one");
 }

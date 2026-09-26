@@ -202,4 +202,69 @@ public static class Orthotest {
             b += 1;
         }
     }
+    [Xunit.Fact]
+    public static void TestTheFitFormulaIsAMinOfAMax() {
+        nome.Port.AssertEq(Ortho.OrFit(1280, 12800, 6400), 6400, "a constraint between the two content sizes is the answer");
+        nome.Port.AssertEq(Ortho.OrFit(1280, 12800, 640), 1280, "below the min-content size, the min-content size");
+        nome.Port.AssertEq(Ortho.OrFit(1280, 12800, 25600), 12800, "above the max-content size, the max-content size");
+        nome.Port.AssertEq(Ortho.OrFit(12800, 1280, 6400), 1280, "with the content sizes crossed, the max-content size wins");
+    }
+    internal static int FitValueAt(int i) {
+        if (i == 0) {
+            return 0;
+        }
+        if (i == 1) {
+            return 640;
+        }
+        if (i == 2) {
+            return 6400;
+        }
+        if (i == 3) {
+            return 12800;
+        }
+        return 25600;
+    }
+    [Xunit.Fact]
+    public static void TestTheFitFormulaAnswersOneOfItsInputs() {
+        int a = 0;
+        while (a < 5) {
+            int b = 0;
+            while (b < 5) {
+                int c = 0;
+                while (c < 5) {
+                    int got = Ortho.OrFit(FitValueAt(a), FitValueAt(b), FitValueAt(c));
+                    nome.Port.AssertThatAt((got == FitValueAt(a)) || ((got == FitValueAt(b)) || (got == FitValueAt(c))), "the answer is one of the three", a, b, c);
+                    c += 1;
+                }
+                b += 1;
+            }
+            a += 1;
+        }
+    }
+    [Xunit.Fact]
+    public static void TestTheUsedColumnWidthHasThreeCases() {
+        nome.Port.AssertEq(Ortho.OrColumnWidth(Multicol.MuAuto(), Multicol.MuAuto(), 640, 1280, 12800, 6400), 6400, "both auto: the formula");
+        nome.Port.AssertEq(Ortho.OrColumnWidth(3, Multicol.MuAuto(), 640, 1280, 12800, 6400), 5120, "a count of three takes two gaps out of the constraint first");
+        nome.Port.AssertEq(Ortho.OrColumnWidth(3, 3200, 640, 1280, 12800, 6400), 3200, "a definite column-width is used whatever the count says");
+        nome.Port.AssertEq(Ortho.OrColumnWidth(Multicol.MuAuto(), 3200, 640, 1280, 12800, 6400), 3200, "and whatever the constraint says");
+        nome.Port.AssertEq(Ortho.OrColumnWidth(20, Multicol.MuAuto(), 640, 1280, 12800, 6400), 1280, "gaps that eat the constraint leave the min-content size");
+    }
+    [Xunit.Fact]
+    public static void TestTheUsedColumnLengthTakesTheFirstDefiniteOne() {
+        nome.Port.AssertEq(Ortho.OrColumnLength(6400, 3200, 1600), 6400, "a definite block size is the column length");
+        nome.Port.AssertEq(Ortho.OrColumnLength(Lu.LuNone(), 3200, 1600), 3200, "else the stretch-fit block size");
+        nome.Port.AssertEq(Ortho.OrColumnLength(Lu.LuNone(), Lu.LuNone(), 1600), 1600, "else the max-content block size");
+        nome.Port.AssertEq(Ortho.OrColumnLength(25600, 3200, 1600), 25600, "the first definite candidate wins, not the smallest");
+    }
+    [Xunit.Fact]
+    public static void TestShortContentDoesNotLeaveABlankColumn() {
+        nome.Port.AssertEq(Ortho.OrUsedInline(0, 3200, 12800), 3200, "content that neither wraps nor fragments takes its max-content");
+        nome.Port.AssertEq(Ortho.OrUsedInline(1, 3200, 12800), 12800, "and content that does takes the columns' width");
+    }
+    [Xunit.Fact]
+    public static void TestTheUsedBlockSizeDependsOnHowManyColumnsThereWere() {
+        nome.Port.AssertEq(Ortho.OrUsedBlock(3, 6400, 1600), 6400, "multiple columns: the used column length");
+        nome.Port.AssertEq(Ortho.OrUsedBlock(1, 6400, 1600), 1600, "one column: the max-content block size");
+        nome.Port.AssertEq(Ortho.OrUsedBlock(0, 6400, 1600), 1600, "no columns takes the same answer as one");
+    }
 }
