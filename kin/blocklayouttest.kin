@@ -25,6 +25,12 @@
             [nome.port :refer [cells-push cells-len cells-drop cells-set]]
             [nome.adjoin :refer [af-push]]
             [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride
+                                      bm-push-bordered bm-padding-block-start
+                                      bm-padding-block-end
+                                      bm-padding-inline-start
+                                      bm-padding-inline-end
+                                      bm-border-block-start
+                                      bm-edges-block-start
                                       bm-at bm-block-size br-stride br-at
                                       br-margin-start br-margin-end
                                       br-through bl-inside bl-before
@@ -479,13 +485,57 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 10 "the box model stride is ten")
+  (assert-eq (bm-stride) 14 "the box model stride is fourteen")
   (assert-eq (br-stride) 3 "a result row is three")
   (assert-eq (bl-margin (sz-auto)) 0 "an auto block margin is zero")
   (assert-eq (bl-margin 1280) 1280 "and a real one is itself")
   (let [^Cells empty (new-cells)]
     (assert-eq (bm-at empty 99 (bm-block-size)) 0
                "a box past the end of the model reads zero")))
+
+;; --------------------------------------- the padding box, which is derived
+;;
+;; §10.1: an absolutely positioned box's containing block is `the PADDING BOX of
+;; its nearest positioned ancestor`, and it is the only rule in the engine that
+;; asks which of border and padding an edge was. So the row carries the BORDER
+;; on its own (D739) and the padding is the subtraction -- never stored, so the
+;; two cannot go out of step, and never negative, because a negative padding is
+;; not a thing CSS has.
+(deftest test-the-padding-box-is-the-edge-less-the-border
+  (let [^Cells model (new-cells)]
+    (comment "A row with no border at all, which is every row written before")
+    (comment "D739: the padding box IS the border box.")
+    (bm-push model 0 0 0 0 100 200 300 400 (sz-auto) (sz-auto))
+    (assert-eq (bm-padding-block-start model 0) 100
+               "with no border the padding is the whole edge")
+    (assert-eq (bm-padding-inline-end model 0) 400 "on every edge")
+    (assert-eq (bm-at model 0 (bm-border-block-start)) 0
+               "and the border cells are zero")
+    (comment "And a row that says which part of each edge was border.")
+    (bm-push-bordered model 0 0 0 0 100 200 300 400 (sz-auto) (sz-auto)
+                      10 20 30 40)
+    (assert-eq (bm-padding-block-start model 1) 90 "the edge less the border")
+    (assert-eq (bm-padding-block-end model 1) 180 "on the block end")
+    (assert-eq (bm-padding-inline-start model 1) 270 "on the inline start")
+    (assert-eq (bm-padding-inline-end model 1) 360 "and on the inline end")
+    (assert-eq (bm-at model 1 (bm-edges-block-start)) 100
+               "and the edge itself is untouched, which every other rule reads")
+    (comment "A BORDER AS WIDE AS THE EDGE LEAVES NO PADDING, and a wider one")
+    (comment "is the host contradicting itself -- which clamps rather than")
+    (comment "going negative.")
+    (bm-push-bordered model 0 0 0 0 50 50 50 50 (sz-auto) (sz-auto)
+                      50 60 0 25)
+    (assert-eq (bm-padding-block-start model 2) 0
+               "a border the width of the edge leaves no padding")
+    (assert-eq (bm-padding-block-end model 2) 0
+               "and a border wider than the edge does not go negative")
+    (assert-eq (bm-padding-inline-start model 2) 50 "a zero border takes none")
+    (assert-eq (bm-padding-inline-end model 2) 25 "and half takes half")
+    (comment "A BOX PAST THE END HAS NO PADDING EITHER, which falls out of")
+    (comment "`bm-at`'s own zero and is worth a row because the answer is a")
+    (comment "subtraction of two defaults.")
+    (assert-eq (bm-padding-inline-start model 99) 0
+               "a box the arena does not hold has no padding")))
 
 ;; --------------------------------------------------------------- `clear`
 ;;

@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 10
+	return 14
 }
 
 func BmMarginBlockStart() int32 {
@@ -61,6 +61,22 @@ func BmInlineSize() int32 {
 	return 9
 }
 
+func BmBorderBlockStart() int32 {
+	return 10
+}
+
+func BmBorderBlockEnd() int32 {
+	return 11
+}
+
+func BmBorderInlineStart() int32 {
+	return 12
+}
+
+func BmBorderInlineEnd() int32 {
+	return 13
+}
+
 func BmCount(model *port.Cells) int32 {
 	return port.CellsLen(model) / BmStride()
 }
@@ -97,7 +113,11 @@ func BmInlineOf(model *port.Cells, box int32) int32 {
 	return port.CellsAt(model, (box*BmStride())+BmInlineSize())
 }
 
-func BmPush(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32) int32 {
+func BmPushBordered(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32, bbs int32, bbe int32, bis int32, bie int32) int32 {
+	// One box's model row, with the BORDER per edge said separately
+	// (D739). The four edge values are still border AND padding
+	// together, because that is what every rule but one wants; these
+	// four are how much of each was border.
 	var row int32 = BmCount(model)
 	port.CellsPush(model, mbs)
 	port.CellsPush(model, mbe)
@@ -109,7 +129,61 @@ func BmPush(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs i
 	port.CellsPush(model, eie)
 	port.CellsPush(model, bsize)
 	port.CellsPush(model, isize)
+	port.CellsPush(model, bbs)
+	port.CellsPush(model, bbe)
+	port.CellsPush(model, bis)
+	port.CellsPush(model, bie)
 	return row
+}
+
+func BmPush(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32) int32 {
+	// And a row whose edges are all padding, which is every caller that
+	// had one before D739: a border of nought makes the padding box the
+	// border box, and no rule in this file can tell the difference.
+	return BmPushBordered(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, 0, 0, 0, 0)
+}
+
+func BmPaddingAt(model *port.Cells, box int32, edge int32, border int32) int32 {
+	// The PADDING on one edge: the edge less the border on it, and never
+	// negative. §10.1's containing block for an absolutely positioned
+	// box is `the padding box of its nearest positioned ancestor`, and
+	// this is the only place in the engine that needs the two apart.
+	//
+	// AND THE BOUNDARY IS NOT OBSERVABLE, which a mutation turning `>=`
+	// into `>` shows by surviving: a border exactly as wide as its edge
+	// leaves nought either way, because the subtraction gives what the
+	// clamp does. The `>=` is written for the reader -- a border that
+	// fills its edge leaves no padding, said once -- rather than for an
+	// answer it changes.
+	//
+	// A BORDER WIDER THAN THE EDGE IS THE HOST'S MISTAKE AND CLAMPS TO
+	// NOTHING, which is the same choice `bm-at` makes for a box past the
+	// end: an arena the caller filled inconsistently gives an answer that
+	// cannot be a negative length, because a negative padding is not a
+	// thing CSS has and a layout built on one would be wrong somewhere
+	// else entirely.
+	var e int32 = BmAt(model, box, edge)
+	var b int32 = BmAt(model, box, border)
+	if b >= e {
+		return 0
+	}
+	return e - b
+}
+
+func BmPaddingBlockStart(model *port.Cells, box int32) int32 {
+	return BmPaddingAt(model, box, BmEdgesBlockStart(), BmBorderBlockStart())
+}
+
+func BmPaddingBlockEnd(model *port.Cells, box int32) int32 {
+	return BmPaddingAt(model, box, BmEdgesBlockEnd(), BmBorderBlockEnd())
+}
+
+func BmPaddingInlineStart(model *port.Cells, box int32) int32 {
+	return BmPaddingAt(model, box, BmEdgesInlineStart(), BmBorderInlineStart())
+}
+
+func BmPaddingInlineEnd(model *port.Cells, box int32) int32 {
+	return BmPaddingAt(model, box, BmEdgesInlineEnd(), BmBorderInlineEnd())
 }
 
 func BrStride() int32 {

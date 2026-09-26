@@ -442,12 +442,41 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride(), 10, "the box model stride is ten");
+    crate::port::assert_eq(bm_stride(), 14, "the box model stride is fourteen");
     crate::port::assert_eq(br_stride(), 3, "a result row is three");
     crate::port::assert_eq(bl_margin(sz_auto()), 0, "an auto block margin is zero");
     crate::port::assert_eq(bl_margin(1280), 1280, "and a real one is itself");
     let empty: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::assert_eq(bm_at(empty, 99, bm_block_size()), 0, "a box past the end of the model reads zero");
+}
+#[test]
+fn test_the_padding_box_is_the_edge_less_the_border() {
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // A row with no border at all, which is every row written before
+    // D739: the padding box IS the border box.
+    bm_push(model, 0, 0, 0, 0, 100, 200, 300, 400, sz_auto(), sz_auto());
+    crate::port::assert_eq(bm_padding_block_start(model, 0), 100, "with no border the padding is the whole edge");
+    crate::port::assert_eq(bm_padding_inline_end(model, 0), 400, "on every edge");
+    crate::port::assert_eq(bm_at(model, 0, bm_border_block_start()), 0, "and the border cells are zero");
+    // And a row that says which part of each edge was border.
+    bm_push_bordered(model, 0, 0, 0, 0, 100, 200, 300, 400, sz_auto(), sz_auto(), 10, 20, 30, 40);
+    crate::port::assert_eq(bm_padding_block_start(model, 1), 90, "the edge less the border");
+    crate::port::assert_eq(bm_padding_block_end(model, 1), 180, "on the block end");
+    crate::port::assert_eq(bm_padding_inline_start(model, 1), 270, "on the inline start");
+    crate::port::assert_eq(bm_padding_inline_end(model, 1), 360, "and on the inline end");
+    crate::port::assert_eq(bm_at(model, 1, bm_edges_block_start()), 100, "and the edge itself is untouched, which every other rule reads");
+    // A BORDER AS WIDE AS THE EDGE LEAVES NO PADDING, and a wider one
+    // is the host contradicting itself -- which clamps rather than
+    // going negative.
+    bm_push_bordered(model, 0, 0, 0, 0, 50, 50, 50, 50, sz_auto(), sz_auto(), 50, 60, 0, 25);
+    crate::port::assert_eq(bm_padding_block_start(model, 2), 0, "a border the width of the edge leaves no padding");
+    crate::port::assert_eq(bm_padding_block_end(model, 2), 0, "and a border wider than the edge does not go negative");
+    crate::port::assert_eq(bm_padding_inline_start(model, 2), 50, "a zero border takes none");
+    crate::port::assert_eq(bm_padding_inline_end(model, 2), 25, "and half takes half");
+    // A BOX PAST THE END HAS NO PADDING EITHER, which falls out of
+    // `bm-at`'s own zero and is worth a row because the answer is a
+    // subtraction of two defaults.
+    crate::port::assert_eq(bm_padding_inline_start(model, 99), 0, "a box the arena does not hold has no padding");
 }
 pub(crate) fn clear_case(clear: i32, side: i32, fh: i32, margin: i32) -> i32 {
     // A parent with one cleared child, against one float. Answers

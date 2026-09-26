@@ -437,12 +437,41 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        nome.Port.AssertEq(Blocklayout.BmStride(), 10, "the box model stride is ten");
+        nome.Port.AssertEq(Blocklayout.BmStride(), 14, "the box model stride is fourteen");
         nome.Port.AssertEq(Blocklayout.BrStride(), 3, "a result row is three");
         nome.Port.AssertEq(Blocklayout.BlMargin(Sizing.SzAuto()), 0, "an auto block margin is zero");
         nome.Port.AssertEq(Blocklayout.BlMargin(1280), 1280, "and a real one is itself");
         nome.Port.Cells empty = nome.Port.NewCells();
         nome.Port.AssertEq(Blocklayout.BmAt(empty, 99, Blocklayout.BmBlockSize()), 0, "a box past the end of the model reads zero");
+    }
+    [Xunit.Fact]
+    public static void TestThePaddingBoxIsTheEdgeLessTheBorder() {
+        nome.Port.Cells model = nome.Port.NewCells();
+        // A row with no border at all, which is every row written before
+        // D739: the padding box IS the border box.
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 100, 200, 300, 400, Sizing.SzAuto(), Sizing.SzAuto());
+        nome.Port.AssertEq(Blocklayout.BmPaddingBlockStart(model, 0), 100, "with no border the padding is the whole edge");
+        nome.Port.AssertEq(Blocklayout.BmPaddingInlineEnd(model, 0), 400, "on every edge");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 0, Blocklayout.BmBorderBlockStart()), 0, "and the border cells are zero");
+        // And a row that says which part of each edge was border.
+        Blocklayout.BmPushBordered(model, 0, 0, 0, 0, 100, 200, 300, 400, Sizing.SzAuto(), Sizing.SzAuto(), 10, 20, 30, 40);
+        nome.Port.AssertEq(Blocklayout.BmPaddingBlockStart(model, 1), 90, "the edge less the border");
+        nome.Port.AssertEq(Blocklayout.BmPaddingBlockEnd(model, 1), 180, "on the block end");
+        nome.Port.AssertEq(Blocklayout.BmPaddingInlineStart(model, 1), 270, "on the inline start");
+        nome.Port.AssertEq(Blocklayout.BmPaddingInlineEnd(model, 1), 360, "and on the inline end");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmEdgesBlockStart()), 100, "and the edge itself is untouched, which every other rule reads");
+        // A BORDER AS WIDE AS THE EDGE LEAVES NO PADDING, and a wider one
+        // is the host contradicting itself -- which clamps rather than
+        // going negative.
+        Blocklayout.BmPushBordered(model, 0, 0, 0, 0, 50, 50, 50, 50, Sizing.SzAuto(), Sizing.SzAuto(), 50, 60, 0, 25);
+        nome.Port.AssertEq(Blocklayout.BmPaddingBlockStart(model, 2), 0, "a border the width of the edge leaves no padding");
+        nome.Port.AssertEq(Blocklayout.BmPaddingBlockEnd(model, 2), 0, "and a border wider than the edge does not go negative");
+        nome.Port.AssertEq(Blocklayout.BmPaddingInlineStart(model, 2), 50, "a zero border takes none");
+        nome.Port.AssertEq(Blocklayout.BmPaddingInlineEnd(model, 2), 25, "and half takes half");
+        // A BOX PAST THE END HAS NO PADDING EITHER, which falls out of
+        // `bm-at`'s own zero and is worth a row because the answer is a
+        // subtraction of two defaults.
+        nome.Port.AssertEq(Blocklayout.BmPaddingInlineStart(model, 99), 0, "a box the arena does not hold has no padding");
     }
     internal static int ClearCase(int clear, int side, int fh, int margin) {
         // A parent with one cleared child, against one float. Answers

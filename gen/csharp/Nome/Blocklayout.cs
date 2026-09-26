@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 10;
+        return 14;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -37,6 +37,18 @@ public static class Blocklayout {
     }
     public static int BmInlineSize() {
         return 9;
+    }
+    public static int BmBorderBlockStart() {
+        return 10;
+    }
+    public static int BmBorderBlockEnd() {
+        return 11;
+    }
+    public static int BmBorderInlineStart() {
+        return 12;
+    }
+    public static int BmBorderInlineEnd() {
+        return 13;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -71,7 +83,11 @@ public static class Blocklayout {
         }
         return nome.Port.CellsAt(model, (box * BmStride()) + BmInlineSize());
     }
-    public static int BmPush(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize) {
+    public static int BmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
+        // One box's model row, with the BORDER per edge said separately
+        // (D739). The four edge values are still border AND padding
+        // together, because that is what every rule but one wants; these
+        // four are how much of each was border.
         int row = BmCount(model);
         nome.Port.CellsPush(model, mbs);
         nome.Port.CellsPush(model, mbe);
@@ -83,7 +99,55 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, eie);
         nome.Port.CellsPush(model, bsize);
         nome.Port.CellsPush(model, isize);
+        nome.Port.CellsPush(model, bbs);
+        nome.Port.CellsPush(model, bbe);
+        nome.Port.CellsPush(model, bis);
+        nome.Port.CellsPush(model, bie);
         return row;
+    }
+    public static int BmPush(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize) {
+        // And a row whose edges are all padding, which is every caller that
+        // had one before D739: a border of nought makes the padding box the
+        // border box, and no rule in this file can tell the difference.
+        return BmPushBordered(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, 0, 0, 0, 0);
+    }
+    public static int BmPaddingAt(nome.Port.Cells model, int box, int edge, int border) {
+        // The PADDING on one edge: the edge less the border on it, and never
+        // negative. §10.1's containing block for an absolutely positioned
+        // box is `the padding box of its nearest positioned ancestor`, and
+        // this is the only place in the engine that needs the two apart.
+        // 
+        // AND THE BOUNDARY IS NOT OBSERVABLE, which a mutation turning `>=`
+        // into `>` shows by surviving: a border exactly as wide as its edge
+        // leaves nought either way, because the subtraction gives what the
+        // clamp does. The `>=` is written for the reader -- a border that
+        // fills its edge leaves no padding, said once -- rather than for an
+        // answer it changes.
+        // 
+        // A BORDER WIDER THAN THE EDGE IS THE HOST'S MISTAKE AND CLAMPS TO
+        // NOTHING, which is the same choice `bm-at` makes for a box past the
+        // end: an arena the caller filled inconsistently gives an answer that
+        // cannot be a negative length, because a negative padding is not a
+        // thing CSS has and a layout built on one would be wrong somewhere
+        // else entirely.
+        int e = BmAt(model, box, edge);
+        int b = BmAt(model, box, border);
+        if (b >= e) {
+            return 0;
+        }
+        return e - b;
+    }
+    public static int BmPaddingBlockStart(nome.Port.Cells model, int box) {
+        return BmPaddingAt(model, box, BmEdgesBlockStart(), BmBorderBlockStart());
+    }
+    public static int BmPaddingBlockEnd(nome.Port.Cells model, int box) {
+        return BmPaddingAt(model, box, BmEdgesBlockEnd(), BmBorderBlockEnd());
+    }
+    public static int BmPaddingInlineStart(nome.Port.Cells model, int box) {
+        return BmPaddingAt(model, box, BmEdgesInlineStart(), BmBorderInlineStart());
+    }
+    public static int BmPaddingInlineEnd(nome.Port.Cells model, int box) {
+        return BmPaddingAt(model, box, BmEdgesInlineEnd(), BmBorderInlineEnd());
     }
     public static int BrStride() {
         return 3;

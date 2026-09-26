@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 10;
+    return 14;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -44,6 +44,18 @@ pub fn bm_block_size() -> i32 {
 }
 pub fn bm_inline_size() -> i32 {
     return 9;
+}
+pub fn bm_border_block_start() -> i32 {
+    return 10;
+}
+pub fn bm_border_block_end() -> i32 {
+    return 11;
+}
+pub fn bm_border_inline_start() -> i32 {
+    return 12;
+}
+pub fn bm_border_inline_end() -> i32 {
+    return 13;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -78,7 +90,11 @@ pub fn bm_inline_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return crate::port::cells_at(model, (r#box * bm_stride()) + bm_inline_size());
 }
-pub fn bm_push(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32) -> i32 {
+pub fn bm_push_bordered(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32) -> i32 {
+    // One box's model row, with the BORDER per edge said separately
+    // (D739). The four edge values are still border AND padding
+    // together, because that is what every rule but one wants; these
+    // four are how much of each was border.
     let row: i32 = bm_count(model);
     crate::port::cells_push(model, mbs);
     crate::port::cells_push(model, mbe);
@@ -90,7 +106,55 @@ pub fn bm_push(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32,
     crate::port::cells_push(model, eie);
     crate::port::cells_push(model, bsize);
     crate::port::cells_push(model, isize);
+    crate::port::cells_push(model, bbs);
+    crate::port::cells_push(model, bbe);
+    crate::port::cells_push(model, bis);
+    crate::port::cells_push(model, bie);
     return row;
+}
+pub fn bm_push(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32) -> i32 {
+    // And a row whose edges are all padding, which is every caller that
+    // had one before D739: a border of nought makes the padding box the
+    // border box, and no rule in this file can tell the difference.
+    return bm_push_bordered(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, 0, 0, 0, 0);
+}
+pub fn bm_padding_at(model: &mut crate::port::Cells, r#box: i32, edge: i32, border: i32) -> i32 {
+    // The PADDING on one edge: the edge less the border on it, and never
+    // negative. §10.1's containing block for an absolutely positioned
+    // box is `the padding box of its nearest positioned ancestor`, and
+    // this is the only place in the engine that needs the two apart.
+    // 
+    // AND THE BOUNDARY IS NOT OBSERVABLE, which a mutation turning `>=`
+    // into `>` shows by surviving: a border exactly as wide as its edge
+    // leaves nought either way, because the subtraction gives what the
+    // clamp does. The `>=` is written for the reader -- a border that
+    // fills its edge leaves no padding, said once -- rather than for an
+    // answer it changes.
+    // 
+    // A BORDER WIDER THAN THE EDGE IS THE HOST'S MISTAKE AND CLAMPS TO
+    // NOTHING, which is the same choice `bm-at` makes for a box past the
+    // end: an arena the caller filled inconsistently gives an answer that
+    // cannot be a negative length, because a negative padding is not a
+    // thing CSS has and a layout built on one would be wrong somewhere
+    // else entirely.
+    let e: i32 = bm_at(model, r#box, edge);
+    let b: i32 = bm_at(model, r#box, border);
+    if b >= e {
+        return 0;
+    }
+    return e - b;
+}
+pub fn bm_padding_block_start(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return bm_padding_at(model, r#box, bm_edges_block_start(), bm_border_block_start());
+}
+pub fn bm_padding_block_end(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return bm_padding_at(model, r#box, bm_edges_block_end(), bm_border_block_end());
+}
+pub fn bm_padding_inline_start(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return bm_padding_at(model, r#box, bm_edges_inline_start(), bm_border_inline_start());
+}
+pub fn bm_padding_inline_end(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return bm_padding_at(model, r#box, bm_edges_inline_end(), bm_border_inline_end());
 }
 pub fn br_stride() -> i32 {
     return 3;

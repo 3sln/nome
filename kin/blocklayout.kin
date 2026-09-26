@@ -69,7 +69,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 10))
+(defn ^:pub ^I32 bm-stride [] (return 14))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -92,6 +92,23 @@
 ;; out-of-flow box's shrink-to-fit, were both parked on `the box model does not
 ;; carry one`.
 (defn ^:pub ^I32 bm-inline-size [] (return 9))
+;; AND THE BORDER ON ITS OWN, FOUR CELLS MORE (D739) -- because one consumer
+;; does ask which of the two it was, and it is the only one: an absolutely
+;; positioned box's containing block is `the PADDING BOX of its nearest
+;; positioned ancestor` (CSS 2.1 §10.1), where every other rule in this file
+;; wants the two together. So `bm-edges-*` keeps its meaning and its callers,
+;; and the padding is DERIVED -- edges minus border -- rather than stored, which
+;; is the half that cannot go out of step.
+;;
+;; ZERO IS THE HONEST DEFAULT here as it is for `bm-at` generally: a box whose
+;; border is nought has a padding box that IS its border box, which is what
+;; every caller that filled ten cells was already saying. `bm-push` writes the
+;; four zeroes and `bm-push-bordered` takes them, so no caller of the first one
+;; has to change.
+(defn ^:pub ^I32 bm-border-block-start [] (return 10))
+(defn ^:pub ^I32 bm-border-block-end [] (return 11))
+(defn ^:pub ^I32 bm-border-inline-start [] (return 12))
+(defn ^:pub ^I32 bm-border-inline-end [] (return 13))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -122,9 +139,14 @@
     (return (sz-auto)))
   (return (cells-at model (+ (* box (bm-stride)) (bm-inline-size)))))
 
-(defn ^:pub ^I32 bm-push [^:mut ^Cells model ^I32 mbs ^I32 mbe ^I32 mis
-                          ^I32 mie ^I32 ebs ^I32 ebe ^I32 eis ^I32 eie
-                          ^I32 bsize ^I32 isize]
+(defn ^:pub ^I32 bm-push-bordered [^:mut ^Cells model ^I32 mbs ^I32 mbe
+                                   ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
+                                   ^I32 eis ^I32 eie ^I32 bsize ^I32 isize
+                                   ^I32 bbs ^I32 bbe ^I32 bis ^I32 bie]
+  (comment "One box's model row, with the BORDER per edge said separately")
+  (comment "(D739). The four edge values are still border AND padding")
+  (comment "together, because that is what every rule but one wants; these")
+  (comment "four are how much of each was border.")
   (let [^I32 row (bm-count model)]
     (cells-push model mbs)
     (cells-push model mbe)
@@ -136,7 +158,61 @@
     (cells-push model eie)
     (cells-push model bsize)
     (cells-push model isize)
+    (cells-push model bbs)
+    (cells-push model bbe)
+    (cells-push model bis)
+    (cells-push model bie)
     (return row)))
+
+(defn ^:pub ^I32 bm-push [^:mut ^Cells model ^I32 mbs ^I32 mbe ^I32 mis
+                          ^I32 mie ^I32 ebs ^I32 ebe ^I32 eis ^I32 eie
+                          ^I32 bsize ^I32 isize]
+  (comment "And a row whose edges are all padding, which is every caller that")
+  (comment "had one before D739: a border of nought makes the padding box the")
+  (comment "border box, and no rule in this file can tell the difference.")
+  (return (bm-push-bordered model mbs mbe mis mie ebs ebe eis eie bsize isize
+                            0 0 0 0)))
+
+(defn ^:pub ^I32 bm-padding-at [^Cells model ^I32 box ^I32 edge ^I32 border]
+  (comment "The PADDING on one edge: the edge less the border on it, and never")
+  (comment "negative. §10.1's containing block for an absolutely positioned")
+  (comment "box is `the padding box of its nearest positioned ancestor`, and")
+  (comment "this is the only place in the engine that needs the two apart.")
+  (comment "")
+  (comment "AND THE BOUNDARY IS NOT OBSERVABLE, which a mutation turning `>=`")
+  (comment "into `>` shows by surviving: a border exactly as wide as its edge")
+  (comment "leaves nought either way, because the subtraction gives what the")
+  (comment "clamp does. The `>=` is written for the reader -- a border that")
+  (comment "fills its edge leaves no padding, said once -- rather than for an")
+  (comment "answer it changes.")
+  (comment "")
+  (comment "A BORDER WIDER THAN THE EDGE IS THE HOST'S MISTAKE AND CLAMPS TO")
+  (comment "NOTHING, which is the same choice `bm-at` makes for a box past the")
+  (comment "end: an arena the caller filled inconsistently gives an answer that")
+  (comment "cannot be a negative length, because a negative padding is not a")
+  (comment "thing CSS has and a layout built on one would be wrong somewhere")
+  (comment "else entirely.")
+  (let [^I32 e (bm-at model box edge)
+        ^I32 b (bm-at model box border)]
+    (if (>= b e)
+      (return 0))
+    (return (- e b))))
+
+(defn ^:pub ^I32 bm-padding-block-start [^Cells model ^I32 box]
+  (return (bm-padding-at model box (bm-edges-block-start)
+                         (bm-border-block-start))))
+
+(defn ^:pub ^I32 bm-padding-block-end [^Cells model ^I32 box]
+  (return (bm-padding-at model box (bm-edges-block-end)
+                         (bm-border-block-end))))
+
+(defn ^:pub ^I32 bm-padding-inline-start [^Cells model ^I32 box]
+  (return (bm-padding-at model box (bm-edges-inline-start)
+                         (bm-border-inline-start))))
+
+(defn ^:pub ^I32 bm-padding-inline-end [^Cells model ^I32 box]
+  (return (bm-padding-at model box (bm-edges-inline-end)
+                         (bm-border-inline-end))))
 
 ;; ------------------------------------------------------- the result row
 ;;

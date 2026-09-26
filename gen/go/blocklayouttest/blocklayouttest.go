@@ -456,12 +456,41 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride(), 10, "the box model stride is ten")
+	port.AssertEq(t, blocklayout.BmStride(), 14, "the box model stride is fourteen")
 	port.AssertEq(t, blocklayout.BrStride(), 3, "a result row is three")
 	port.AssertEq(t, blocklayout.BlMargin(sizing.SzAuto()), 0, "an auto block margin is zero")
 	port.AssertEq(t, blocklayout.BlMargin(1280), 1280, "and a real one is itself")
 	var empty *port.Cells = port.NewCells()
 	port.AssertEq(t, blocklayout.BmAt(empty, 99, blocklayout.BmBlockSize()), 0, "a box past the end of the model reads zero")
+}
+
+func TestThePaddingBoxIsTheEdgeLessTheBorder(t *testing.T) {
+	var model *port.Cells = port.NewCells()
+	// A row with no border at all, which is every row written before
+	// D739: the padding box IS the border box.
+	blocklayout.BmPush(model, 0, 0, 0, 0, 100, 200, 300, 400, sizing.SzAuto(), sizing.SzAuto())
+	port.AssertEq(t, blocklayout.BmPaddingBlockStart(model, 0), 100, "with no border the padding is the whole edge")
+	port.AssertEq(t, blocklayout.BmPaddingInlineEnd(model, 0), 400, "on every edge")
+	port.AssertEq(t, blocklayout.BmAt(model, 0, blocklayout.BmBorderBlockStart()), 0, "and the border cells are zero")
+	// And a row that says which part of each edge was border.
+	blocklayout.BmPushBordered(model, 0, 0, 0, 0, 100, 200, 300, 400, sizing.SzAuto(), sizing.SzAuto(), 10, 20, 30, 40)
+	port.AssertEq(t, blocklayout.BmPaddingBlockStart(model, 1), 90, "the edge less the border")
+	port.AssertEq(t, blocklayout.BmPaddingBlockEnd(model, 1), 180, "on the block end")
+	port.AssertEq(t, blocklayout.BmPaddingInlineStart(model, 1), 270, "on the inline start")
+	port.AssertEq(t, blocklayout.BmPaddingInlineEnd(model, 1), 360, "and on the inline end")
+	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmEdgesBlockStart()), 100, "and the edge itself is untouched, which every other rule reads")
+	// A BORDER AS WIDE AS THE EDGE LEAVES NO PADDING, and a wider one
+	// is the host contradicting itself -- which clamps rather than
+	// going negative.
+	blocklayout.BmPushBordered(model, 0, 0, 0, 0, 50, 50, 50, 50, sizing.SzAuto(), sizing.SzAuto(), 50, 60, 0, 25)
+	port.AssertEq(t, blocklayout.BmPaddingBlockStart(model, 2), 0, "a border the width of the edge leaves no padding")
+	port.AssertEq(t, blocklayout.BmPaddingBlockEnd(model, 2), 0, "and a border wider than the edge does not go negative")
+	port.AssertEq(t, blocklayout.BmPaddingInlineStart(model, 2), 50, "a zero border takes none")
+	port.AssertEq(t, blocklayout.BmPaddingInlineEnd(model, 2), 25, "and half takes half")
+	// A BOX PAST THE END HAS NO PADDING EITHER, which falls out of
+	// `bm-at`'s own zero and is worth a row because the answer is a
+	// subtraction of two defaults.
+	port.AssertEq(t, blocklayout.BmPaddingInlineStart(model, 99), 0, "a box the arena does not hold has no padding")
 }
 
 func clearCase(clear int32, side int32, fh int32, margin int32) int32 {
