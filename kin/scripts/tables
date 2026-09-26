@@ -51,6 +51,7 @@ one cxtable    kin/cxtable.kin       kin/scripts/cxtable.py
 one idnatable  kin/idnatable.kin     kin/scripts/idnatable.py test/idna/IdnaMappingTable.txt test/shape/DerivedGeneralCategory.txt
 one punycorpus test/punycode/punycode.json test/punycode/extract.py test/punycode/rfc3492.txt
 one idnacorpus test/idna/idna.json    test/idna/extract.py test/idna/IdnaTestV2.txt
+one logical    kin/logicaltable.kin  kin/scripts/logical.py test/props/properties.json
 
 # THE TWO PROPERTY TABLES MUST AGREE ROW FOR ROW. `props.kin` and
 # `grammar.kin` are written by different scripts that derive the same property
@@ -83,6 +84,54 @@ if props // wide != gram:
     sys.exit(1)
 print(f"  ok   both property tables hold {gram} properties, in the same order")
 PY
+
+# AND A TABLE THAT HOLDS ROWS OF ANOTHER TABLE HAS TO AGREE WITH IT.
+# `logicaltable.kin` carries five PROPERTY ROWS per logical property, derived
+# by its own script from the same property set -- so a set that grew by nine
+# names in one script and not the other put every row after `float-defer` one
+# place out and NOTHING here said so. `bb computed` found it, three rows out of
+# 177, which is the wrong gate finding it late.
+python3 - <<'ROWS' || fails=$((fails+1))
+import re, sys
+
+def data(path, name):
+    s = open(path).read()
+    m = re.search(r"defdata \^:pub " + name + r".*?:data \[(.*?)\]\n", s, re.S)
+    return [int(x) for x in re.findall(r"-?\d+", m.group(1))]
+
+def stride(path, name):
+    s = open(path).read()
+    m = re.search(r"defdata \^:pub " + name + r".*?:stride (\d+)", s, re.S)
+    return int(m.group(1))
+
+def names(path, rows, wide, blob):
+    """Every row's name, read out of the table's own name blob."""
+    out = []
+    for i in range(len(rows) // wide):
+        o, n = rows[i * wide], rows[i * wide + 1]
+        out.append(bytes(blob[o:o + n]).decode("utf-8"))
+    return out
+
+prows = data("kin/props.kin", "prop-rows")
+pwide = stride("kin/props.kin", "prop-rows")
+pnames = names("kin/props.kin", prows, pwide, data("kin/props.kin", "prop-name-bytes"))
+lrows = data("kin/logicaltable.kin", "logical-rows")
+lwide = stride("kin/logicaltable.kin", "logical-rows")
+lnames = names("kin/logicaltable.kin", lrows, lwide,
+               data("kin/logicaltable.kin", "logical-names"))
+bad = 0
+for i, nm in enumerate(lnames):
+    row = lrows[i * lwide + lwide - 5]
+    got = pnames[row] if 0 <= row < len(pnames) else "out of range"
+    if got != nm:
+        print(f"  FAIL logicaltable says {nm} is property row {row}, "
+              f"which props.kin calls {got}")
+        bad += 1
+if bad:
+    sys.exit(1)
+print(f"  ok   every one of {len(lnames)} logical properties names its own "
+      f"row of the property table")
+ROWS
 
 if [ "$fails" -gt 0 ]; then
   echo "  $fails table(s) out of date -- re-run the generator and commit"

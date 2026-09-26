@@ -577,17 +577,63 @@ class Emitter:
 
 # ---------------------------------------------------------------- the file
 
-def property_order(props):
+def draft_names(dirname):
+    """The draft properties `kin/scripts/draftprops.txt` names, with the
+    specification each one's grammar comes from.
+
+    THE SET IS mdn's AND THESE ARE NOT IN IT, which is `kin/props.kin`'s own
+    reason read backwards: mdn says which properties there are because it says
+    which longhands a shorthand expands into, and a Working Draft's property
+    is in neither list. The file says which module reads each one.
+    """
+    here = pathlib.Path(__file__).resolve().parent
+    out = {}
+    with open(here / "draftprops.txt") as f:
+        for line in f:
+            line = line.split("#")[0].strip()
+            if not line:
+                continue
+            bits = line.split()
+            out[bits[0]] = bits[1]
+    return out
+
+
+def draft_grammars(dirname, drafts):
+    """Each draft property's grammar, from THE SPECIFICATION THE LIST NAMES.
+
+    Not from the merge: `string-set` is defined by css-content-3 and by
+    css-gcpm-3 and the two disagree -- `<string>+` there, `<content-list>`
+    here -- and `webref()` above picks by file name, which is not a reason.
+    """
+    out = {}
+    for name, spec in drafts.items():
+        d = json.loads((pathlib.Path(dirname) / "webref" /
+                        (spec + ".json")).read_text())
+        for pr in d.get("properties", []):
+            if pr["name"] == name and pr.get("value"):
+                out[name] = pr["value"]
+        if name not in out:
+            raise SystemExit(f"{name}: {spec} has no grammar for it")
+    return out
+
+
+def property_order(props, drafts=None):
     """The same set and order `kin/scripts/properties.py` writes, so a row in
     one table is the same property as that row in the other. Derived the same
     way in both rather than passed between them, and the gate checks the two
     tables are the same length."""
     names = {k for k, v in props.items()
              if v.get("status") == "standard" and not k.startswith("-")}
+    names.update(drafts or {})
     more = True
     while more:
         more = False
         for n in list(names):
+            # A DRAFT PROPERTY IS NOT IN mdn's FILE AT ALL, so it has no
+            # `initial` there and no longhands to close over: every one on the
+            # list is a longhand itself.
+            if n not in props:
+                continue
             v = props[n]["initial"]
             if isinstance(v, list):
                 for x in v:
@@ -607,8 +653,12 @@ def main(dir):
     props = json.load(open(dir + "/properties.json"))
     syn = json.load(open(dir + "/syntaxes.json"))
     wprops, wvals, wnews = webref(dir + "/webref")
+    drafts = draft_names(dir)
+    # THE NAMED SPECIFICATION WINS FOR A DRAFT PROPERTY, over whatever the
+    # merge picked by file name -- see `draft_grammars`.
+    wprops.update(draft_grammars(dir, drafts))
     e = Emitter(props, syn, wprops, wvals, wnews)
-    order = property_order(props)
+    order = property_order(props, drafts)
     prop_entry = []
     for n in order:
         idx = e.entry("prop", n)

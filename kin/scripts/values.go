@@ -209,6 +209,37 @@ var extCases = []struct {
 	{"appearance", "base", true, "css-forms"},
 }
 
+// AND THE DRAFT PROPERTIES nome IMPLEMENTS, which `kin/scripts/draftprops.txt`
+// names and mdn/data does not carry (D726). A property with no row is a name
+// CSS has not got as far as a stylesheet is concerned, so every one of these
+// was dropped from every sheet that wrote it while the module implementing it
+// sat in `kin/`.
+var draftCases = []struct {
+	prop  string
+	value string
+	valid bool
+	why   string
+}{
+	{"float-reference", "page", true, "css-page-floats §5.1, nome.pagefloat"},
+	{"float-reference", "sideways", false, "and not a value it does not have"},
+	{"float-defer", "2", true, "§5.1's integer form"},
+	{"float-defer", "last", true, "and its keyword"},
+	{"float-offset", "1in", true, "§7, which nome.pagefloat names"},
+	{"string-set", "title content(text)", true,
+		"css-gcpm-3 §1.1's content-list form, which nome.stringset implements " +
+			"-- css-content-3's own `<string>+` would refuse it"},
+	{"string-set", "none", true, "and the keyword"},
+	{"string-set", "content(text)", false, "but the ident is not optional"},
+	{"footnote-display", "compact", true,
+		"css-gcpm-3 §2.3, whose three values are nome.footnote's fn-display-*"},
+	{"footnote-policy", "line", true, "§2.5, which fn-break-at reads"},
+	{"bookmark-level", "1", true, "css-content-3 §6.1, nome.bookmark's tree"},
+	{"bookmark-level", "none", true, "and the keyword that is not a level"},
+	{"bookmark-state", "closed", true, "§6.3"},
+	{"text-align-all", "justify", true, "css-text-4, D702's ln-align-of"},
+	{"text-align-all", "bogus", false, "and a word that is not an alignment"},
+}
+
 func exclusions(path string) map[string]bool {
 	out := map[string]bool{}
 	raw, err := os.ReadFile(path)
@@ -333,6 +364,24 @@ func main() {
 	pass += extOk
 	fail += extBad
 
+	// AND THE DRAFT PROPERTIES THE MODULES IMPLEMENT.
+	draftOk, draftBad := 0, 0
+	for _, x := range draftCases {
+		want := values.VrInvalid()
+		if x.valid {
+			want = values.VrValid()
+		}
+		if decide(x.prop, x.value) == want {
+			draftOk++
+			continue
+		}
+		draftBad++
+		fmt.Printf("    draft property: %s: %s should be %v -- %s\n", x.prop,
+			x.value, x.valid, x.why)
+	}
+	pass += draftOk
+	fail += draftBad
+
 	// AND THE AT-RULE BODIES.
 	atOk, atBad := 0, 0
 	for _, a := range atCases {
@@ -354,6 +403,8 @@ func main() {
 		atOk, atOk+atBad)
 	fmt.Printf("    %d of %d values a spec added to a property with `New values:`\n",
 		extOk, extOk+extBad)
+	fmt.Printf("    %d of %d draft properties a nome module implements\n",
+		draftOk, draftOk+draftBad)
 	fmt.Printf("    %d of %d agree through a stylesheet -- built, checked, pruned\n",
 		wired, wired+wrong)
 	if unwrappable > 0 {

@@ -4386,6 +4386,24 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a draft property cascades like any other",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { text-align-all: end; float-reference: page }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "text-align-all": "end",
+    "float-reference": "page"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

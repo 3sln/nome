@@ -1258,6 +1258,42 @@ def shape_of(name):
     return SH_NONE, kids
 
 
+def draft_props(dirname):
+    """The draft properties `kin/scripts/draftprops.txt` names, as rows in
+    mdn's own shape so nothing downstream has to know where they came from.
+
+    THE SET IS mdn's AND A FEW NAMES ARE NOT IN IT. A property a Working
+    Draft adds is not in `properties.json`, so `propname` answered `no row`
+    and every stylesheet that wrote one had the declaration dropped -- while
+    the module implementing it was already in `kin/`. The list says which
+    module reads each one, and takes the grammar from the SPECIFICATION IT
+    NAMES, because two of them are defined twice and by different values.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = {}
+    with open(os.path.join(here, "draftprops.txt")) as f:
+        for line in f:
+            line = line.split("#")[0].strip()
+            if not line:
+                continue
+            bits = line.split()
+            name, spec = bits[0], bits[1]
+            d = json.load(open(os.path.join(dirname, "webref", spec + ".json")))
+            for pr in d.get("properties", []):
+                if pr["name"] != name or not pr.get("value"):
+                    continue
+                out[name] = {
+                    "syntax": pr["value"],
+                    "initial": pr.get("initial") or "",
+                    "inherited": (pr.get("inherited") or "").startswith("yes"),
+                    "status": "standard",
+                }
+            if name not in out:
+                raise SystemExit(f"{name}: {spec} has no grammar for it")
+    return out
+
+
+raw.update(draft_props(os.path.dirname(os.path.abspath(sys.argv[1]))))
 names = {k for k, v in raw.items()
          if v.get("status") == "standard" and not k.startswith("-")}
 # The closure, which adds the handful of renamed or experimental longhands a

@@ -36,6 +36,7 @@ already records its longhands; this table is longhands only, and the script
 errors if a name it cannot classify as one reaches it.
 """
 import json
+import os
 import re
 import sys
 
@@ -200,6 +201,25 @@ def intern(s):
     return offs[s]
 
 
+def draft_names():
+    """The draft properties `kin/scripts/draftprops.txt` names, which are in
+    the property table and not in mdn/data.
+
+    THIS FILE HOLDS ROWS OF THAT TABLE, so it has to know: a property set that
+    is nine names short puts every row after `float-defer` one place out, and
+    `margin-top` then reads as the property before it. The gate that found it
+    was `bb computed` and the gate that should have is in `bb tables` now.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = set()
+    with open(os.path.join(here, "draftprops.txt")) as f:
+        for line in f:
+            line = line.split("#")[0].strip()
+            if line:
+                out.add(line.split()[0])
+    return out
+
+
 def property_order(props):
     """The same set and order `kin/scripts/properties.py` writes, so a row in
     one table is the same property as that row in the other. Derived the same
@@ -208,10 +228,13 @@ def property_order(props):
     tables are the same length."""
     names = {k for k, v in props.items()
              if v.get("status") == "standard" and not k.startswith("-")}
+    names.update(draft_names())
     more = True
     while more:
         more = False
         for n in list(names):
+            if n not in props:
+                continue
             v = props[n]["initial"]
             if isinstance(v, list):
                 for x in v:

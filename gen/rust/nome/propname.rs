@@ -71,7 +71,7 @@ pub fn property_row(b: &[u8], at: i32, end: i32) -> i32 {
     // The row for a property name, or -1. A binary search, because the
     // table is generated sorted and there are five hundred of them.
     let mut lo: i32 = 0;
-    let mut hi: i32 = 495;
+    let mut hi: i32 = 504;
     while lo < hi {
         let mid: i32 = lo + ((hi - lo) / 2);
         let c: i32 = name_cmp(b, at, end, mid);
@@ -301,7 +301,7 @@ pub fn shape_probe() -> i32 {
     // was visible before, because `expand` answers a SET and the
     // properties the other probes ask about happened to be ones mdn
     // already had in value order.
-    let n: i32 = 495;
+    let n: i32 = 504;
     let mut acc: i32 = 19;
     let mut r: i32 = 0;
     while r < n {

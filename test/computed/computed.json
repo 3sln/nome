@@ -2136,6 +2136,24 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a DRAFT property inherits when the table says it does",
+   "html": "<html><body><div id=a><p id=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { text-align-all: end; bookmark-level: 2 }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "text-align-all": "end",
+    "bookmark-level": "none"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

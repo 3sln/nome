@@ -1,0 +1,34 @@
+# The DRAFT properties nome implements, which mdn/data does not carry.
+#
+# `kin/props.kin` takes its property SET from mdn/data because that file is the
+# only one that records which longhands a shorthand expands into. The cost is
+# that a property a Working Draft adds is not in it at all -- and `propname`
+# answering `no row` is how a stylesheet learns a name CSS has not got, so
+# every one of these was being DROPPED from every sheet that wrote it while
+# the module that implements it sat in `kin/`.
+#
+# THE RULE IS THAT A MODULE READS IT, and the third column is the evidence.
+# Not "a specification defines it": the snapshot in `test/props/webref`
+# carries 258 properties mdn does not, from `-webkit-text-stroke` to a
+# `background-tbd`, and a table that took all of them would be claiming a
+# grammar for two hundred features nome has never heard of. Not "an open
+# roadmap leaf names it" either -- `bookmark-label` and `wrap-flow` are named
+# by leaves and have no code, and they belong here the day they have some.
+#
+# THE SECOND COLUMN IS WHICH SPECIFICATION'S GRAMMAR TO TAKE, because two of
+# them are defined twice and the merge in `valuegrammar.py` picks by file name.
+# `string-set` is css-content-3's `[ <custom-ident> <string>+ ]#` and
+# css-gcpm-3's `[ <custom-ident> <content-list> ]#`, and nome implements the
+# second: `nome.stringset` is §1.1.1.1's `content(text)`, which is a
+# content-list and not a string.
+#
+#   name              spec               why
+float-reference       css-page-floats    nome.pagefloat -- §5.1's four values
+float-defer           css-page-floats    nome.pagefloat -- §5.1's own property
+float-offset          css-page-floats    nome.pagefloat names it, §7
+string-set            css-gcpm           nome.stringset, nome.xref
+footnote-display      css-gcpm           nome.footnote -- fn-display-* is its three values
+footnote-policy       css-gcpm           nome.footnote -- fn-break-at reads it
+bookmark-level        css-content        nome.bookmark -- the level IS the tree
+bookmark-state        css-content        nome.bookmark -- open or closed
+text-align-all        css-text-4         nome.lines -- D702's ln-align-of
