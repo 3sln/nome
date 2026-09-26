@@ -292,3 +292,78 @@ fn test_the_equality_holds_under_the_bounds() {
         a += 1;
     }
 }
+#[test]
+fn test_an_auto_margin_outside_10_3_3_is_nothing() {
+    crate::port::assert_eq(sz_used_margin(sz_auto()), 0, "an auto margin is zero");
+    crate::port::assert_eq(sz_used_margin(0), 0, "and zero is zero");
+    crate::port::assert_eq(sz_used_margin(640), 640, "a length is itself");
+    crate::port::assert_eq(sz_used_margin(-320), -320, "and a NEGATIVE margin is ordinary, not auto");
+}
+#[test]
+fn test_the_available_width_subtracts_the_used_margins() {
+    crate::port::assert_eq(sz_fit_avail(12800, 640, 320, 64, 128), 11648, "the containing block minus the margins and the edges");
+    crate::port::assert_eq(sz_fit_avail(12800, sz_auto(), 320, 64, 128), 12288, "and an AUTO margin takes nothing away");
+    crate::port::assert_eq(sz_fit_avail(12800, sz_auto(), sz_auto(), 0, 0), 12800, "two auto margins and no edges leave the whole containing block");
+    crate::port::assert_eq(sz_fit_avail(12800, -640, 0, 0, 0), 13440, "a negative margin makes the available width LARGER");
+}
+#[test]
+fn test_shrink_to_fit_is_a_min_of_a_max() {
+    crate::port::assert_eq(sz_shrink_to_fit(6400, 1280, 12800), 6400, "an available width between the two is the answer");
+    crate::port::assert_eq(sz_shrink_to_fit(640, 1280, 12800), 1280, "below the preferred minimum, the preferred minimum");
+    crate::port::assert_eq(sz_shrink_to_fit(25600, 1280, 12800), 12800, "above the preferred width, the preferred width");
+    crate::port::assert_eq(sz_shrink_to_fit(6400, 12800, 1280), 1280, "and where the minimum exceeds the preferred width, the latter");
+    crate::port::assert_eq(sz_shrink_to_fit(-640, 1280, 12800), 1280, "a negative available width still floors at the minimum");
+}
+#[test]
+fn test_shrink_to_fit_answers_one_of_its_inputs() {
+    let mut a: i32 = 0;
+    while a < value_count() {
+        let mut b: i32 = 0;
+        while b < value_count() {
+            let mut c: i32 = 0;
+            while c < value_count() {
+                let got: i32 = sz_shrink_to_fit(value_at(a), value_at(b), value_at(c));
+                crate::port::assert_that_at((got == value_at(a)) || ((got == value_at(b)) || (got == value_at(c))), "the answer is one of the three", a, b, c);
+                c += 1;
+            }
+            b += 1;
+        }
+        a += 1;
+    }
+}
+pub(crate) fn float_size(avail: i32, ms: i32, me: i32, sz: i32, mn: i32, mx: i32) -> i32 {
+    return sz_float(avail, ms, me, 64, 128, sz, mn, mx, sz_size());
+}
+#[test]
+fn test_a_float_does_not_fill_its_containing_block() {
+    crate::port::assert_eq(float_size(12800, 640, 320, sz_auto(), 1280, 2560), 2560, "an auto width shrinks to fit and stops at the preferred width");
+    crate::port::assert_eq(sz_float(12800, sz_auto(), 320, 64, 128, sz_auto(), 1280, 2560, sz_margin_start()), 0, "and the auto margin is zero rather than centring the box");
+    crate::port::assert_eq(sz_float(12800, sz_auto(), sz_auto(), 64, 128, 640, 1280, 2560, sz_margin_end()), 0, "both of them");
+    crate::port::assert_eq(sz_float(12800, sz_auto(), sz_auto(), 64, 128, 2560, 1280, 2560, sz_margin_start()), 0, "a float with a definite width and two auto margins is not");
+    crate::port::assert_eq(sz_inline(12800, sz_auto(), sz_auto(), 64, 128, 2560, wm_ltr(), sz_margin_start()), 5024, "where the same box under 10.3.3 is centred");
+    crate::port::assert_eq(float_size(12800, 640, 320, 6400, 1280, 2560), 6400, "a specified width is used whatever the content wants");
+    crate::port::assert_eq(float_size(12800, 6400, 6400, sz_auto(), 0, 12800), 0, "margins eating the containing block leave nothing to fit in");
+    crate::port::assert_eq(float_size(12800, 6400, 6400, sz_auto(), 1280, 12800), 1280, "and then the preferred minimum is what is left");
+}
+#[test]
+fn test_a_replaced_width_takes_the_first_clause_that_fits() {
+    crate::port::assert_eq(sz_replaced(6400, sz_auto(), 1280, 2560, 0, 0, 1), 6400, "a specified width is the used width");
+    crate::port::assert_eq(sz_replaced(sz_auto(), sz_auto(), 1280, 2560, 0, 0, 1), 1280, "both auto and a natural width: the natural width");
+    crate::port::assert_eq(sz_replaced(sz_auto(), 2560, 1280, 2560, 2, 1, 1), 5120, "a given height and a ratio: the height through the ratio");
+    crate::port::assert_eq(sz_replaced(sz_auto(), sz_auto(), -1, 2560, 2, 1, 1), 5120, "no natural width, a natural height and a ratio: the same");
+    crate::port::assert_eq(sz_replaced(sz_auto(), sz_auto(), -1, -1, 2, 1, 1), sz_auto(), "a ratio and no dimensions: auto, for 10.3.3 to solve");
+    crate::port::assert_eq(sz_replaced(sz_auto(), sz_auto(), -1, -1, 2, 1, 0), 19200, "and 300px where the containing block depends on the width");
+    crate::port::assert_eq(sz_replaced(sz_auto(), 2560, 1280, -1, 0, 0, 1), 1280, "a given height, no ratio, a natural width: the natural width");
+    crate::port::assert_eq(sz_replaced(sz_auto(), 2560, -1, -1, 0, 0, 1), 19200, "and nothing at all is 300px");
+}
+#[test]
+fn test_a_replaced_block_is_centred_where_a_float_is_not() {
+    crate::port::assert_eq(sz_block_replaced(12800, sz_auto(), sz_auto(), 64, 128, sz_auto(), sz_auto(), 2560, 1280, 0, 0, 1, wm_ltr(), sz_margin_start()), 5024, "a replaced block with two auto margins is centred");
+    crate::port::assert_eq(sz_float(12800, sz_auto(), sz_auto(), 64, 128, sz_auto(), 2560, 2560, sz_margin_start()), 0, "and a float with the same margins is not");
+    crate::port::assert_eq(sz_block_replaced(12800, sz_auto(), sz_auto(), 64, 128, sz_auto(), sz_auto(), 2560, 1280, 0, 0, 1, wm_ltr(), sz_size()), 2560, "while the width is the natural one either way");
+}
+#[test]
+fn test_an_undefined_replaced_width_is_solved_by_the_equality() {
+    crate::port::assert_eq(sz_block_replaced(12800, 0, 0, 64, 128, sz_auto(), sz_auto(), -1, -1, 2, 1, 1, wm_ltr(), sz_size()), 12608, "the equality gives the width 10.3.2 leaves undefined");
+    crate::port::assert_eq(sz_block_replaced(12800, 0, 0, 64, 128, sz_auto(), sz_auto(), -1, -1, 2, 1, 0, wm_ltr(), sz_size()), 19200, "and where it may not be solved, 300px stands");
+}

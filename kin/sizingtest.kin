@@ -21,7 +21,7 @@
                                assert-that-at]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-size sz-margin-start
                                  sz-margin-end sz-inline sz-outer sz-no-max
-                                 sz-inline-mm sz-outer-mm]]
+                                 sz-inline-mm sz-outer-mm sz-used-margin sz-fit-avail sz-shrink-to-fit sz-float sz-replaced sz-block-replaced]]
             [nome.lu :refer [lu-limit]]
             [nome.wm :refer [wm-ltr wm-rtl]]
             [kin.lang :refer [defn return let set while if do comment
@@ -472,3 +472,151 @@
                 (set mn (+ mn 1)))))
           (set c (+ c 1))))
       (set a (+ a 1)))))
+
+;; ==================== 10.3's OTHER SUBSECTIONS (D754) =======================
+;;
+;; Seven sections and three rules: every one of them zeroes an `auto` margin,
+;; four take their width from §10.3.2 and two from §10.3.5's shrink-to-fit. The
+;; laws below are about the three, and the contrast with §10.3.3 above is what
+;; most of them are for.
+
+;; §10.3.1, §10.3.2, §10.3.5, §10.3.6, §10.3.9: `A computed value of 'auto' for
+;; 'margin-left' or 'margin-right' becomes a used value of '0'.` The contrast is
+;; the law: above, an `auto` margin may CENTRE the box.
+(deftest test-an-auto-margin-outside-10-3-3-is-nothing
+  (assert-eq (sz-used-margin (sz-auto)) 0 "an auto margin is zero")
+  (assert-eq (sz-used-margin 0) 0 "and zero is zero")
+  (assert-eq (sz-used-margin 640) 640 "a length is itself")
+  (assert-eq (sz-used-margin -320) -320
+             "and a NEGATIVE margin is ordinary, not auto"))
+
+;; §10.3.5's available width: `the width of the containing block minus the used
+;; values of 'margin-left', 'border-left-width', 'padding-left',
+;; 'padding-right', 'border-right-width', 'margin-right'` -- USED values, so an
+;; `auto` margin takes nothing away.
+(deftest test-the-available-width-subtracts-the-used-margins
+  (assert-eq (sz-fit-avail 12800 640 320 64 128) 11648
+             "the containing block minus the margins and the edges")
+  (assert-eq (sz-fit-avail 12800 (sz-auto) 320 64 128) 12288
+             "and an AUTO margin takes nothing away")
+  (assert-eq (sz-fit-avail 12800 (sz-auto) (sz-auto) 0 0) 12800
+             "two auto margins and no edges leave the whole containing block")
+  (assert-eq (sz-fit-avail 12800 -640 0 0 0) 13440
+             "a negative margin makes the available width LARGER"))
+
+;; §10.3.5's answer: `min(max(preferred minimum width, available width),
+;; preferred width)`. THE NESTING IS NOT A CLAMP, which is the law: read as
+;; `clamp(avail, min-content, max-content)` it agrees wherever the two content
+;; sizes are in order and differs where they cross.
+(deftest test-shrink-to-fit-is-a-min-of-a-max
+  (assert-eq (sz-shrink-to-fit 6400 1280 12800) 6400
+             "an available width between the two is the answer")
+  (assert-eq (sz-shrink-to-fit 640 1280 12800) 1280
+             "below the preferred minimum, the preferred minimum")
+  (assert-eq (sz-shrink-to-fit 25600 1280 12800) 12800
+             "above the preferred width, the preferred width")
+  (assert-eq (sz-shrink-to-fit 6400 12800 1280) 1280
+             "and where the minimum exceeds the preferred width, the latter")
+  (assert-eq (sz-shrink-to-fit -640 1280 12800) 1280
+             "a negative available width still floors at the minimum"))
+
+;; AND IT IS ALWAYS ONE OF ITS THREE INPUTS, over the sweep -- which says the
+;; arithmetic introduces no fourth number.
+(deftest test-shrink-to-fit-answers-one-of-its-inputs
+  (let [^:mut ^I32 a 0]
+    (while (< a (value-count))
+      (do (let [^:mut ^I32 b 0]
+            (while (< b (value-count))
+              (do (let [^:mut ^I32 c 0]
+                    (while (< c (value-count))
+                      (do (let [^I32 got (sz-shrink-to-fit
+                                          (value-at a) (value-at b)
+                                          (value-at c))]
+                            (assert-that-at
+                             (or (== got (value-at a))
+                                 (or (== got (value-at b))
+                                     (== got (value-at c))))
+                             "the answer is one of the three" a b c))
+                          (set c (+ c 1)))))
+                  (set b (+ b 1)))))
+          (set a (+ a 1))))))
+
+;; §10.3.5 whole. The contrast with §10.3.3 is the law: a float's margins are
+;; never solved for, so its outer size may be LESS than its containing block --
+;; where §10.3.3's equality makes it exactly the containing block.
+(defn ^I32 float-size [^I32 avail ^I32 ms ^I32 me ^I32 sz ^I32 mn ^I32 mx]
+  (return (sz-float avail ms me 64 128 sz mn mx (sz-size))))
+
+(deftest test-a-float-does-not-fill-its-containing-block
+  (assert-eq (float-size 12800 640 320 (sz-auto) 1280 2560) 2560
+             "an auto width shrinks to fit and stops at the preferred width")
+  (assert-eq (sz-float 12800 (sz-auto) 320 64 128 (sz-auto) 1280 2560
+                       (sz-margin-start))
+             0 "and the auto margin is zero rather than centring the box")
+  (assert-eq (sz-float 12800 (sz-auto) (sz-auto) 64 128 640 1280 2560
+                       (sz-margin-end))
+             0 "both of them")
+  ;; AND WITH A DEFINITE SIZE, which is the case that tells the two sections
+  ;; apart: §10.3.3 would CENTRE this box -- two `auto` margins, a width that
+  ;; leaves 9,968 units over, so 4,984 each -- and §10.3.5 gives it nothing. An
+  ;; `auto` SIZE hides the difference, because §10.3.3's fourth rule zeroes the
+  ;; other `auto` values before its fifth can centre anything.
+  (assert-eq (sz-float 12800 (sz-auto) (sz-auto) 64 128 2560 1280 2560
+                       (sz-margin-start))
+             0 "a float with a definite width and two auto margins is not")
+  (assert-eq (sz-inline 12800 (sz-auto) (sz-auto) 64 128 2560 (wm-ltr)
+                        (sz-margin-start))
+             5024 "where the same box under 10.3.3 is centred")
+  (assert-eq (float-size 12800 640 320 6400 1280 2560) 6400
+             "a specified width is used whatever the content wants")
+  (assert-eq (float-size 12800 6400 6400 (sz-auto) 0 12800) 0
+             "margins eating the containing block leave nothing to fit in")
+  (assert-eq (float-size 12800 6400 6400 (sz-auto) 1280 12800) 1280
+             "and then the preferred minimum is what is left"))
+
+;; §10.3.2's five clauses, in the order that is the algorithm.
+(deftest test-a-replaced-width-takes-the-first-clause-that-fits
+  (assert-eq (sz-replaced 6400 (sz-auto) 1280 2560 0 0 1) 6400
+             "a specified width is the used width")
+  (assert-eq (sz-replaced (sz-auto) (sz-auto) 1280 2560 0 0 1) 1280
+             "both auto and a natural width: the natural width")
+  (assert-eq (sz-replaced (sz-auto) 2560 1280 2560 2 1 1) 5120
+             "a given height and a ratio: the height through the ratio")
+  (assert-eq (sz-replaced (sz-auto) (sz-auto) -1 2560 2 1 1) 5120
+             "no natural width, a natural height and a ratio: the same")
+  (assert-eq (sz-replaced (sz-auto) (sz-auto) -1 -1 2 1 1) (sz-auto)
+             "a ratio and no dimensions: auto, for 10.3.3 to solve")
+  (assert-eq (sz-replaced (sz-auto) (sz-auto) -1 -1 2 1 0) 19200
+             "and 300px where the containing block depends on the width")
+  (assert-eq (sz-replaced (sz-auto) 2560 1280 -1 0 0 1) 1280
+             "a given height, no ratio, a natural width: the natural width")
+  (assert-eq (sz-replaced (sz-auto) 2560 -1 -1 0 0 1) 19200
+             "and nothing at all is 300px"))
+
+;; §10.3.4: `The used value of 'width' is determined as for inline replaced
+;; elements. THEN the rules for non-replaced block-level elements are applied to
+;; determine the margins.` So a replaced block IS centred by two `auto` margins,
+;; which a float never is -- the same inputs, two sections, two answers.
+(deftest test-a-replaced-block-is-centred-where-a-float-is-not
+  (assert-eq (sz-block-replaced 12800 (sz-auto) (sz-auto) 64 128 (sz-auto)
+                                (sz-auto) 2560 1280 0 0 1 (wm-ltr)
+                                (sz-margin-start))
+             5024 "a replaced block with two auto margins is centred")
+  (assert-eq (sz-float 12800 (sz-auto) (sz-auto) 64 128 (sz-auto) 2560 2560
+                       (sz-margin-start))
+             0 "and a float with the same margins is not")
+  (assert-eq (sz-block-replaced 12800 (sz-auto) (sz-auto) 64 128 (sz-auto)
+                                (sz-auto) 2560 1280 0 0 1 (wm-ltr)
+                                (sz-size))
+             2560 "while the width is the natural one either way"))
+
+;; AND §10.3.2's `auto` ANSWER IS WHAT MAKES THE COMPOSITION WORK: a replaced
+;; block with a ratio and no natural dimensions has its width solved out of
+;; §10.3.3's equality, which is exactly what the suggestion asks for.
+(deftest test-an-undefined-replaced-width-is-solved-by-the-equality
+  (assert-eq (sz-block-replaced 12800 0 0 64 128 (sz-auto) (sz-auto)
+                               -1 -1 2 1 1 (wm-ltr) (sz-size))
+             12608 "the equality gives the width 10.3.2 leaves undefined")
+  (assert-eq (sz-block-replaced 12800 0 0 64 128 (sz-auto) (sz-auto)
+                               -1 -1 2 1 0 (wm-ltr) (sz-size))
+             19200 "and where it may not be solved, 300px stands"))

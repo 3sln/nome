@@ -28,7 +28,7 @@
 ;; direction enters.
 (ns nome.sizing
   (:require [nome.lang :refer [I32]]
-            [nome.lu :refer [lu-none lu-clamp lu-add lu-sub lu-div]]
+            [nome.lu :refer [lu-none lu-clamp lu-add lu-sub lu-div lu-one]]
             [nome.wm :refer [wm-ltr]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -268,6 +268,211 @@
   (if (== i 3) (return -320))
   (return 6400))
 
+
+;; ==================== 10.3's OTHER SUBSECTIONS =============================
+;;
+;; §10.3.3 above is one of ten, and reading the other nine together is the point
+;; of putting them here rather than in the modules that will call them:
+;;
+;;   10.3.1  inline, non-replaced        `width` does not apply; `auto` margins 0
+;;   10.3.2  inline, replaced            the width ladder, five ordered clauses
+;;   10.3.4  block-level, replaced       10.3.2's width, then 10.3.3's margins
+;;   10.3.5  floating, non-replaced      `auto` margins 0; `auto` width shrinks
+;;   10.3.6  floating, replaced          `auto` margins 0; 10.3.2's width
+;;   10.3.9  inline-block, non-replaced  `the shrink-to-fit width AS FOR
+;;                                        FLOATING ELEMENTS`
+;;   10.3.10 inline-block, replaced      `Exactly as inline replaced elements`
+;;
+;; SEVEN SECTIONS AND THREE RULES. Every one of them says an `auto` margin's
+;; used value is zero; four defer their width to §10.3.2; two defer it to
+;; §10.3.5's shrink-to-fit. So there are three functions here and not seven, and
+;; the table above is the whole mapping -- which is also why a reader should not
+;; look for `sz-inline-block`: §10.3.9 IS §10.3.5 and §10.3.10 IS §10.3.2, in
+;; the specification's own words.
+;;
+;; §10.3.7 AND §10.3.8 ARE NOT HERE. Absolute positioning solves a different
+;; equality -- one with `left` and `right` in it -- and `nome.positioned` owns
+;; it (D740, D741).
+;;
+;; A NATURAL DIMENSION IS -1 WHEN ABSENT AND A RATIO IS TWO ZEROES, which is
+;; `nome.objectfit`'s convention (`of-size`) and `nome.automin`'s: a ratio is
+;; given as two integers because a fixed-point quotient of two lengths loses
+;; the precision the conversion needs, and zero cannot be a dimension.
+
+(defn ^:pub ^I32 sz-used-margin [^I32 margin]
+  (comment "§10.3.1, §10.3.2, §10.3.5, §10.3.6 and §10.3.9, which all say it:")
+  (comment "`A computed value of 'auto' for 'margin-left' or 'margin-right'")
+  (comment "becomes a used value of '0'.`")
+  (comment "")
+  (comment "THE ONE RULE THE SIX SECTIONS SHARE, and the contrast with")
+  (comment "§10.3.3 is the reason it is a function: there an `auto` margin is")
+  (comment "SOLVED FOR and may centre the box, and here it is nothing at all.")
+  (if (== (sz-is-auto margin) 1)
+    (return 0))
+  (return margin))
+
+(defn ^:pub ^I32 sz-fit-avail [^I32 avail ^I32 margin-start ^I32 margin-end
+                               ^I32 edges-start ^I32 edges-end]
+  (comment "§10.3.5's third step: `find the AVAILABLE WIDTH: in this case,")
+  (comment "this is the width of the containing block minus the used values")
+  (comment "of 'margin-left', 'border-left-width', 'padding-left',")
+  (comment "'padding-right', 'border-right-width', 'margin-right', and the")
+  (comment "widths of any relevant scroll bars.`")
+  (comment "")
+  (comment "THE USED VALUES, so an `auto` margin is already zero -- this")
+  (comment "calls `sz-used-margin` itself rather than trusting a caller to")
+  (comment "have done it, because the one order that is wrong here")
+  (comment "(subtracting an `auto` margin) is the one a compiler cannot see.")
+  (comment "")
+  (comment "AND THE SCROLL BARS ARE NOT A TERM IN IT: nome paints no")
+  (comment "scrollbars and `overflow` produces none, so the clause has")
+  (comment "nothing to contribute. It is named here rather than dropped,")
+  (comment "because a reader comparing this with the specification will")
+  (comment "count the terms.")
+  (return (- (- (- avail (sz-used-margin margin-start))
+                (sz-used-margin margin-end))
+             (+ edges-start edges-end))))
+
+(defn ^:pub ^I32 sz-shrink-to-fit [^I32 avail ^I32 min-content
+                                   ^I32 max-content]
+  (comment "§10.3.5's answer, which is the section's last line and the only")
+  (comment "arithmetic in it: `min(max(preferred minimum width, available")
+  (comment "width), preferred width)`.")
+  (comment "")
+  (comment "THE PREFERRED MINIMUM IS NOT A FLOOR, which is what the")
+  (comment "nesting says and a reader reading it as `clamp` gets wrong: the")
+  (comment "inner `max` can exceed the preferred width, and then the outer")
+  (comment "`min` brings it back DOWN to the preferred width. A box whose")
+  (comment "min-content is wider than its max-content cannot happen from")
+  (comment "content, but it can from `min-width`, and the answer is the")
+  (comment "preferred width either way.")
+  (comment "")
+  (comment "`CSS 2.1 DOES NOT DEFINE THE EXACT ALGORITHM` for the two")
+  (comment "preferred widths, which is why they are arguments:")
+  (comment "`nome.intrinsic` answers them and this section says what to do")
+  (comment "with the answers.")
+  (let [^:mut ^I32 lower min-content]
+    (if (> avail lower)
+      (set lower avail))
+    (if (> lower max-content)
+      (return max-content))
+    (return lower)))
+
+(defn ^:pub ^I32 sz-float [^I32 avail ^I32 margin-start ^I32 margin-end
+                           ^I32 edges-start ^I32 edges-end ^I32 size
+                           ^I32 min-content ^I32 max-content ^I32 which]
+  (comment "§10.3.5 whole -- and §10.3.9, which is the same section by")
+  (comment "reference. `which` picks the answer as `sz-inline`'s does: 0 the")
+  (comment "used inline size, 1 the used margin-start, 2 the used")
+  (comment "margin-end.")
+  (comment "")
+  (comment "THE MARGINS DO NOT DEPEND ON THE SIZE HERE, which is what makes")
+  (comment "this section short where §10.3.3 is long: nothing is solved for,")
+  (comment "so a float never centres and never has a margin different from")
+  (comment "its computed one except by being `auto`.")
+  (if (== which (sz-margin-start))
+    (return (sz-used-margin margin-start)))
+  (if (== which (sz-margin-end))
+    (return (sz-used-margin margin-end)))
+  (if (== (sz-is-auto size) 0)
+    (return size))
+  (return (sz-shrink-to-fit
+           (sz-fit-avail avail margin-start margin-end edges-start edges-end)
+           min-content max-content)))
+
+(defn ^:pub ^I32 sz-replaced [^I32 size ^I32 height ^I32 nw ^I32 nh
+                              ^I32 rw ^I32 rh ^I32 cb-independent]
+  (comment "§10.3.2's used `width` for a replaced element -- the ladder that")
+  (comment "§10.3.4, §10.3.6 and §10.3.10 all defer to, in those words:")
+  (comment "`The used value of 'width' is determined as for inline replaced")
+  (comment "elements` and `Exactly as inline replaced elements`.")
+  (comment "")
+  (comment "FIVE CLAUSES IN ONE ORDER, and the order is the algorithm: the")
+  (comment "ratio clause comes BEFORE the natural-width clause, so an")
+  (comment "element with both a natural width and a ratio takes its width")
+  (comment "from its used HEIGHT when the height was given.")
+  (comment "")
+  (comment "`height` IS THE USED HEIGHT, or `sz-auto`. Where it is `auto`")
+  (comment "and there is a natural height, the used height is that natural")
+  (comment "height -- which is §10.6.2's first rule and is applied here")
+  (comment "because §10.3.2's second clause is written in terms of the used")
+  (comment "height and reaches this case.")
+  (if (== (sz-is-auto size) 0)
+    (return size))
+  (comment "`If 'height' and 'width' both have computed values of 'auto' and")
+  (comment "the element also has an INTRINSIC WIDTH, then that intrinsic")
+  (comment "width is the used value of 'width'.`")
+  (if (== (sz-is-auto height) 1)
+    (if (>= nw 0)
+      (return nw)))
+  (comment "`... and the element has no intrinsic width, but does have an")
+  (comment "intrinsic height and intrinsic ratio; OR if 'width' has a")
+  (comment "computed value of 'auto', 'height' has some other computed")
+  (comment "value, and the element does have an intrinsic ratio; then the")
+  (comment "used value of 'width' is: (used height) * (intrinsic ratio)`")
+  (if (> rh 0)
+    (do (if (== (sz-is-auto height) 0)
+          (return (quot (* height rw) rh)))
+        (if (>= nh 0)
+          (return (quot (* nh rw) rh)))
+        (comment "`... the element has an intrinsic ratio but no intrinsic")
+        (comment "height or width, then the used value of 'width' is")
+        (comment "UNDEFINED IN CSS 2.1. However, it is suggested that, if")
+        (comment "the containing block's width does not itself depend on")
+        (comment "the replaced element's width, then the used value of")
+        (comment "'width' is calculated from the CONSTRAINT EQUATION used")
+        (comment "for block-level, non-replaced elements in normal flow.`")
+        (comment "")
+        (comment "SO THE ANSWER IS `auto`, which is not a dodge: `auto` is")
+        (comment "exactly what §10.3.3 solves for, so answering it hands")
+        (comment "the caller to the equality the suggestion names. Where")
+        (comment "the containing block DOES depend on this width the")
+        (comment "section offers nothing at all, and the fall-through")
+        (comment "below -- 300px -- is the only other answer it has.")
+        (if (== cb-independent 1)
+          (return (sz-auto)))))
+  (comment "`Otherwise, if 'width' has a computed value of 'auto', and the")
+  (comment "element has an intrinsic width, then that intrinsic width is")
+  (comment "the used value of 'width'.`")
+  (if (>= nw 0)
+    (return nw))
+  (comment "`Otherwise ... the used value of 'width' becomes 300px. If")
+  (comment "300px is too wide to fit the device, UAs SHOULD use the width")
+  (comment "of the largest rectangle that has a 2:1 ratio and fits the")
+  (comment "device instead.`")
+  (comment "")
+  (comment "THE DEVICE IS NOT AN ARGUMENT HERE and the second sentence is a")
+  (comment "SHOULD: the page size is the medium's, this function is handed a")
+  (comment "containing block, and a 300px box on a narrower page overflows")
+  (comment "rather than being resized. Named rather than silently dropped.")
+  (return (* 300 (lu-one))))
+
+(defn ^:pub ^I32 sz-block-replaced [^I32 avail ^I32 margin-start
+                                    ^I32 margin-end ^I32 edges-start
+                                    ^I32 edges-end ^I32 size ^I32 height
+                                    ^I32 nw ^I32 nh ^I32 rw ^I32 rh
+                                    ^I32 cb-independent ^I32 dir
+                                    ^I32 which]
+  (comment "§10.3.4, which is two sentences and both of them matter: `The")
+  (comment "used value of 'width' is determined AS FOR INLINE REPLACED")
+  (comment "ELEMENTS. THEN the rules for non-replaced block-level elements")
+  (comment "are applied to determine the margins.`")
+  (comment "")
+  (comment "THE ORDER IS THE RULE. §10.3.3 is run with the width §10.3.2")
+  (comment "answered as its computed `width`, so a replaced block with two")
+  (comment "`auto` margins is CENTRED -- rule five, which never fires for a")
+  (comment "float -- and an over-constrained one loses the end margin. A")
+  (comment "caller that ran them the other way round would solve the")
+  (comment "equality for a width §10.3.2 was about to replace.")
+  (comment "")
+  (comment "AND §10.3.2 MAY ANSWER `auto`, in the one case it leaves")
+  (comment "undefined, which is the answer that makes this composition")
+  (comment "work: §10.3.3 then solves the equality, which is what the")
+  (comment "suggestion asks for.")
+  (return (sz-inline avail margin-start margin-end edges-start edges-end
+                     (sz-replaced size height nw nh rw rh cb-independent)
+                     dir which)))
+
 (defn ^:pub ^I32 probe []
   (comment "Through the identity gate: every combination of margins and")
   (comment "size over the sweep, in both directions, with the outer size")
@@ -311,4 +516,38 @@
                           (set c (+ c 1)))))
                   (set b (+ b 1)))))
           (set a (+ a 1))))
+    (comment "AND 10.3's OTHER SUBSECTIONS (D754), over the same sweep: the")
+    (comment "float's three answers, the replaced width with a ratio and")
+    (comment "without, and the composition of the two that is §10.3.4 -- so")
+    (comment "the four languages compare the ORDER of the clauses and not")
+    (comment "only the arithmetic inside them.")
+    (let [^:mut ^I32 e 0]
+      (while (< e 5)
+        (do (let [^:mut ^I32 f 0]
+              (while (< f 5)
+                (do (let [^I32 sz (probe-value e)
+                          ^I32 hh (probe-value f)]
+                      (set acc (+ (* acc 31)
+                                  (+ (sz-used-margin sz) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (sz-fit-avail 12800 sz hh 64 128) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (sz-shrink-to-fit 6400 sz hh) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (sz-float 12800 sz hh 64 128 sz
+                                               1280 6400 (sz-size))
+                                     1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (sz-replaced sz hh 1280 2560 2 1 1) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (sz-replaced sz hh -1 -1 2 1 1) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (sz-replaced sz hh 1280 2560 0 0 0) 1)))
+                      (set acc (+ (* acc 31)
+                                  (+ (sz-block-replaced 12800 0 0 64 128 sz hh
+                                                        -1 -1 2 1 1 0
+                                                        (sz-size))
+                                     1))))
+                    (set f (+ f 1)))))
+            (set e (+ e 1)))))
     (return (+ (* acc 31) (+ (sz-is-auto (sz-auto)) 7)))))

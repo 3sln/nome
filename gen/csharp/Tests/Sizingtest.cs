@@ -292,4 +292,79 @@ public static class Sizingtest {
             a += 1;
         }
     }
+    [Xunit.Fact]
+    public static void TestAnAutoMarginOutside1033IsNothing() {
+        nome.Port.AssertEq(Sizing.SzUsedMargin(Sizing.SzAuto()), 0, "an auto margin is zero");
+        nome.Port.AssertEq(Sizing.SzUsedMargin(0), 0, "and zero is zero");
+        nome.Port.AssertEq(Sizing.SzUsedMargin(640), 640, "a length is itself");
+        nome.Port.AssertEq(Sizing.SzUsedMargin(-320), -320, "and a NEGATIVE margin is ordinary, not auto");
+    }
+    [Xunit.Fact]
+    public static void TestTheAvailableWidthSubtractsTheUsedMargins() {
+        nome.Port.AssertEq(Sizing.SzFitAvail(12800, 640, 320, 64, 128), 11648, "the containing block minus the margins and the edges");
+        nome.Port.AssertEq(Sizing.SzFitAvail(12800, Sizing.SzAuto(), 320, 64, 128), 12288, "and an AUTO margin takes nothing away");
+        nome.Port.AssertEq(Sizing.SzFitAvail(12800, Sizing.SzAuto(), Sizing.SzAuto(), 0, 0), 12800, "two auto margins and no edges leave the whole containing block");
+        nome.Port.AssertEq(Sizing.SzFitAvail(12800, -640, 0, 0, 0), 13440, "a negative margin makes the available width LARGER");
+    }
+    [Xunit.Fact]
+    public static void TestShrinkToFitIsAMinOfAMax() {
+        nome.Port.AssertEq(Sizing.SzShrinkToFit(6400, 1280, 12800), 6400, "an available width between the two is the answer");
+        nome.Port.AssertEq(Sizing.SzShrinkToFit(640, 1280, 12800), 1280, "below the preferred minimum, the preferred minimum");
+        nome.Port.AssertEq(Sizing.SzShrinkToFit(25600, 1280, 12800), 12800, "above the preferred width, the preferred width");
+        nome.Port.AssertEq(Sizing.SzShrinkToFit(6400, 12800, 1280), 1280, "and where the minimum exceeds the preferred width, the latter");
+        nome.Port.AssertEq(Sizing.SzShrinkToFit(-640, 1280, 12800), 1280, "a negative available width still floors at the minimum");
+    }
+    [Xunit.Fact]
+    public static void TestShrinkToFitAnswersOneOfItsInputs() {
+        int a = 0;
+        while (a < ValueCount()) {
+            int b = 0;
+            while (b < ValueCount()) {
+                int c = 0;
+                while (c < ValueCount()) {
+                    int got = Sizing.SzShrinkToFit(ValueAt(a), ValueAt(b), ValueAt(c));
+                    nome.Port.AssertThatAt((got == ValueAt(a)) || ((got == ValueAt(b)) || (got == ValueAt(c))), "the answer is one of the three", a, b, c);
+                    c += 1;
+                }
+                b += 1;
+            }
+            a += 1;
+        }
+    }
+    internal static int FloatSize(int avail, int ms, int me, int sz, int mn, int mx) {
+        return Sizing.SzFloat(avail, ms, me, 64, 128, sz, mn, mx, Sizing.SzSize());
+    }
+    [Xunit.Fact]
+    public static void TestAFloatDoesNotFillItsContainingBlock() {
+        nome.Port.AssertEq(FloatSize(12800, 640, 320, Sizing.SzAuto(), 1280, 2560), 2560, "an auto width shrinks to fit and stops at the preferred width");
+        nome.Port.AssertEq(Sizing.SzFloat(12800, Sizing.SzAuto(), 320, 64, 128, Sizing.SzAuto(), 1280, 2560, Sizing.SzMarginStart()), 0, "and the auto margin is zero rather than centring the box");
+        nome.Port.AssertEq(Sizing.SzFloat(12800, Sizing.SzAuto(), Sizing.SzAuto(), 64, 128, 640, 1280, 2560, Sizing.SzMarginEnd()), 0, "both of them");
+        nome.Port.AssertEq(Sizing.SzFloat(12800, Sizing.SzAuto(), Sizing.SzAuto(), 64, 128, 2560, 1280, 2560, Sizing.SzMarginStart()), 0, "a float with a definite width and two auto margins is not");
+        nome.Port.AssertEq(Sizing.SzInline(12800, Sizing.SzAuto(), Sizing.SzAuto(), 64, 128, 2560, Wm.WmLtr(), Sizing.SzMarginStart()), 5024, "where the same box under 10.3.3 is centred");
+        nome.Port.AssertEq(FloatSize(12800, 640, 320, 6400, 1280, 2560), 6400, "a specified width is used whatever the content wants");
+        nome.Port.AssertEq(FloatSize(12800, 6400, 6400, Sizing.SzAuto(), 0, 12800), 0, "margins eating the containing block leave nothing to fit in");
+        nome.Port.AssertEq(FloatSize(12800, 6400, 6400, Sizing.SzAuto(), 1280, 12800), 1280, "and then the preferred minimum is what is left");
+    }
+    [Xunit.Fact]
+    public static void TestAReplacedWidthTakesTheFirstClauseThatFits() {
+        nome.Port.AssertEq(Sizing.SzReplaced(6400, Sizing.SzAuto(), 1280, 2560, 0, 0, 1), 6400, "a specified width is the used width");
+        nome.Port.AssertEq(Sizing.SzReplaced(Sizing.SzAuto(), Sizing.SzAuto(), 1280, 2560, 0, 0, 1), 1280, "both auto and a natural width: the natural width");
+        nome.Port.AssertEq(Sizing.SzReplaced(Sizing.SzAuto(), 2560, 1280, 2560, 2, 1, 1), 5120, "a given height and a ratio: the height through the ratio");
+        nome.Port.AssertEq(Sizing.SzReplaced(Sizing.SzAuto(), Sizing.SzAuto(), -1, 2560, 2, 1, 1), 5120, "no natural width, a natural height and a ratio: the same");
+        nome.Port.AssertEq(Sizing.SzReplaced(Sizing.SzAuto(), Sizing.SzAuto(), -1, -1, 2, 1, 1), Sizing.SzAuto(), "a ratio and no dimensions: auto, for 10.3.3 to solve");
+        nome.Port.AssertEq(Sizing.SzReplaced(Sizing.SzAuto(), Sizing.SzAuto(), -1, -1, 2, 1, 0), 19200, "and 300px where the containing block depends on the width");
+        nome.Port.AssertEq(Sizing.SzReplaced(Sizing.SzAuto(), 2560, 1280, -1, 0, 0, 1), 1280, "a given height, no ratio, a natural width: the natural width");
+        nome.Port.AssertEq(Sizing.SzReplaced(Sizing.SzAuto(), 2560, -1, -1, 0, 0, 1), 19200, "and nothing at all is 300px");
+    }
+    [Xunit.Fact]
+    public static void TestAReplacedBlockIsCentredWhereAFloatIsNot() {
+        nome.Port.AssertEq(Sizing.SzBlockReplaced(12800, Sizing.SzAuto(), Sizing.SzAuto(), 64, 128, Sizing.SzAuto(), Sizing.SzAuto(), 2560, 1280, 0, 0, 1, Wm.WmLtr(), Sizing.SzMarginStart()), 5024, "a replaced block with two auto margins is centred");
+        nome.Port.AssertEq(Sizing.SzFloat(12800, Sizing.SzAuto(), Sizing.SzAuto(), 64, 128, Sizing.SzAuto(), 2560, 2560, Sizing.SzMarginStart()), 0, "and a float with the same margins is not");
+        nome.Port.AssertEq(Sizing.SzBlockReplaced(12800, Sizing.SzAuto(), Sizing.SzAuto(), 64, 128, Sizing.SzAuto(), Sizing.SzAuto(), 2560, 1280, 0, 0, 1, Wm.WmLtr(), Sizing.SzSize()), 2560, "while the width is the natural one either way");
+    }
+    [Xunit.Fact]
+    public static void TestAnUndefinedReplacedWidthIsSolvedByTheEquality() {
+        nome.Port.AssertEq(Sizing.SzBlockReplaced(12800, 0, 0, 64, 128, Sizing.SzAuto(), Sizing.SzAuto(), -1, -1, 2, 1, 1, Wm.WmLtr(), Sizing.SzSize()), 12608, "the equality gives the width 10.3.2 leaves undefined");
+        nome.Port.AssertEq(Sizing.SzBlockReplaced(12800, 0, 0, 64, 128, Sizing.SzAuto(), Sizing.SzAuto(), -1, -1, 2, 1, 0, Wm.WmLtr(), Sizing.SzSize()), 19200, "and where it may not be solved, 300px stands");
+    }
 }

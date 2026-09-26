@@ -148,6 +148,178 @@ pub(crate) fn probe_value(i: i32) -> i32 {
     }
     return 6400;
 }
+pub fn sz_used_margin(margin: i32) -> i32 {
+    // §10.3.1, §10.3.2, §10.3.5, §10.3.6 and §10.3.9, which all say it:
+    // `A computed value of 'auto' for 'margin-left' or 'margin-right'
+    // becomes a used value of '0'.`
+    // 
+    // THE ONE RULE THE SIX SECTIONS SHARE, and the contrast with
+    // §10.3.3 is the reason it is a function: there an `auto` margin is
+    // SOLVED FOR and may centre the box, and here it is nothing at all.
+    if sz_is_auto(margin) == 1 {
+        return 0;
+    }
+    return margin;
+}
+pub fn sz_fit_avail(avail: i32, margin_start: i32, margin_end: i32, edges_start: i32, edges_end: i32) -> i32 {
+    // §10.3.5's third step: `find the AVAILABLE WIDTH: in this case,
+    // this is the width of the containing block minus the used values
+    // of 'margin-left', 'border-left-width', 'padding-left',
+    // 'padding-right', 'border-right-width', 'margin-right', and the
+    // widths of any relevant scroll bars.`
+    // 
+    // THE USED VALUES, so an `auto` margin is already zero -- this
+    // calls `sz-used-margin` itself rather than trusting a caller to
+    // have done it, because the one order that is wrong here
+    // (subtracting an `auto` margin) is the one a compiler cannot see.
+    // 
+    // AND THE SCROLL BARS ARE NOT A TERM IN IT: nome paints no
+    // scrollbars and `overflow` produces none, so the clause has
+    // nothing to contribute. It is named here rather than dropped,
+    // because a reader comparing this with the specification will
+    // count the terms.
+    return ((avail - sz_used_margin(margin_start)) - sz_used_margin(margin_end)) - (edges_start + edges_end);
+}
+pub fn sz_shrink_to_fit(avail: i32, min_content: i32, max_content: i32) -> i32 {
+    // §10.3.5's answer, which is the section's last line and the only
+    // arithmetic in it: `min(max(preferred minimum width, available
+    // width), preferred width)`.
+    // 
+    // THE PREFERRED MINIMUM IS NOT A FLOOR, which is what the
+    // nesting says and a reader reading it as `clamp` gets wrong: the
+    // inner `max` can exceed the preferred width, and then the outer
+    // `min` brings it back DOWN to the preferred width. A box whose
+    // min-content is wider than its max-content cannot happen from
+    // content, but it can from `min-width`, and the answer is the
+    // preferred width either way.
+    // 
+    // `CSS 2.1 DOES NOT DEFINE THE EXACT ALGORITHM` for the two
+    // preferred widths, which is why they are arguments:
+    // `nome.intrinsic` answers them and this section says what to do
+    // with the answers.
+    let mut lower: i32 = min_content;
+    if avail > lower {
+        lower = avail;
+    }
+    if lower > max_content {
+        return max_content;
+    }
+    return lower;
+}
+pub fn sz_float(avail: i32, margin_start: i32, margin_end: i32, edges_start: i32, edges_end: i32, size: i32, min_content: i32, max_content: i32, which: i32) -> i32 {
+    // §10.3.5 whole -- and §10.3.9, which is the same section by
+    // reference. `which` picks the answer as `sz-inline`'s does: 0 the
+    // used inline size, 1 the used margin-start, 2 the used
+    // margin-end.
+    // 
+    // THE MARGINS DO NOT DEPEND ON THE SIZE HERE, which is what makes
+    // this section short where §10.3.3 is long: nothing is solved for,
+    // so a float never centres and never has a margin different from
+    // its computed one except by being `auto`.
+    if which == sz_margin_start() {
+        return sz_used_margin(margin_start);
+    }
+    if which == sz_margin_end() {
+        return sz_used_margin(margin_end);
+    }
+    if sz_is_auto(size) == 0 {
+        return size;
+    }
+    return sz_shrink_to_fit(sz_fit_avail(avail, margin_start, margin_end, edges_start, edges_end), min_content, max_content);
+}
+pub fn sz_replaced(size: i32, height: i32, nw: i32, nh: i32, rw: i32, rh: i32, cb_independent: i32) -> i32 {
+    // §10.3.2's used `width` for a replaced element -- the ladder that
+    // §10.3.4, §10.3.6 and §10.3.10 all defer to, in those words:
+    // `The used value of 'width' is determined as for inline replaced
+    // elements` and `Exactly as inline replaced elements`.
+    // 
+    // FIVE CLAUSES IN ONE ORDER, and the order is the algorithm: the
+    // ratio clause comes BEFORE the natural-width clause, so an
+    // element with both a natural width and a ratio takes its width
+    // from its used HEIGHT when the height was given.
+    // 
+    // `height` IS THE USED HEIGHT, or `sz-auto`. Where it is `auto`
+    // and there is a natural height, the used height is that natural
+    // height -- which is §10.6.2's first rule and is applied here
+    // because §10.3.2's second clause is written in terms of the used
+    // height and reaches this case.
+    if sz_is_auto(size) == 0 {
+        return size;
+    }
+    // `If 'height' and 'width' both have computed values of 'auto' and
+    // the element also has an INTRINSIC WIDTH, then that intrinsic
+    // width is the used value of 'width'.`
+    if sz_is_auto(height) == 1 {
+        if nw >= 0 {
+            return nw;
+        }
+    }
+    // `... and the element has no intrinsic width, but does have an
+    // intrinsic height and intrinsic ratio; OR if 'width' has a
+    // computed value of 'auto', 'height' has some other computed
+    // value, and the element does have an intrinsic ratio; then the
+    // used value of 'width' is: (used height) * (intrinsic ratio)`
+    if rh > 0 {
+        if sz_is_auto(height) == 0 {
+            return (height * rw) / rh;
+        }
+        if nh >= 0 {
+            return (nh * rw) / rh;
+        }
+        // `... the element has an intrinsic ratio but no intrinsic
+        // height or width, then the used value of 'width' is
+        // UNDEFINED IN CSS 2.1. However, it is suggested that, if
+        // the containing block's width does not itself depend on
+        // the replaced element's width, then the used value of
+        // 'width' is calculated from the CONSTRAINT EQUATION used
+        // for block-level, non-replaced elements in normal flow.`
+        // 
+        // SO THE ANSWER IS `auto`, which is not a dodge: `auto` is
+        // exactly what §10.3.3 solves for, so answering it hands
+        // the caller to the equality the suggestion names. Where
+        // the containing block DOES depend on this width the
+        // section offers nothing at all, and the fall-through
+        // below -- 300px -- is the only other answer it has.
+        if cb_independent == 1 {
+            return sz_auto();
+        }
+    }
+    // `Otherwise, if 'width' has a computed value of 'auto', and the
+    // element has an intrinsic width, then that intrinsic width is
+    // the used value of 'width'.`
+    if nw >= 0 {
+        return nw;
+    }
+    // `Otherwise ... the used value of 'width' becomes 300px. If
+    // 300px is too wide to fit the device, UAs SHOULD use the width
+    // of the largest rectangle that has a 2:1 ratio and fits the
+    // device instead.`
+    // 
+    // THE DEVICE IS NOT AN ARGUMENT HERE and the second sentence is a
+    // SHOULD: the page size is the medium's, this function is handed a
+    // containing block, and a 300px box on a narrower page overflows
+    // rather than being resized. Named rather than silently dropped.
+    return 300 * lu_one();
+}
+pub fn sz_block_replaced(avail: i32, margin_start: i32, margin_end: i32, edges_start: i32, edges_end: i32, size: i32, height: i32, nw: i32, nh: i32, rw: i32, rh: i32, cb_independent: i32, dir: i32, which: i32) -> i32 {
+    // §10.3.4, which is two sentences and both of them matter: `The
+    // used value of 'width' is determined AS FOR INLINE REPLACED
+    // ELEMENTS. THEN the rules for non-replaced block-level elements
+    // are applied to determine the margins.`
+    // 
+    // THE ORDER IS THE RULE. §10.3.3 is run with the width §10.3.2
+    // answered as its computed `width`, so a replaced block with two
+    // `auto` margins is CENTRED -- rule five, which never fires for a
+    // float -- and an over-constrained one loses the end margin. A
+    // caller that ran them the other way round would solve the
+    // equality for a width §10.3.2 was about to replace.
+    // 
+    // AND §10.3.2 MAY ANSWER `auto`, in the one case it leaves
+    // undefined, which is the answer that makes this composition
+    // work: §10.3.3 then solves the equality, which is what the
+    // suggestion asks for.
+    return sz_inline(avail, margin_start, margin_end, edges_start, edges_end, sz_replaced(size, height, nw, nh, rw, rh, cb_independent), dir, which);
+}
 pub fn probe() -> i32 {
     // Through the identity gate: every combination of margins and
     // size over the sweep, in both directions, with the outer size
@@ -176,6 +348,29 @@ pub fn probe() -> i32 {
             b += 1;
         }
         a += 1;
+    }
+    // AND 10.3's OTHER SUBSECTIONS (D754), over the same sweep: the
+    // float's three answers, the replaced width with a ratio and
+    // without, and the composition of the two that is §10.3.4 -- so
+    // the four languages compare the ORDER of the clauses and not
+    // only the arithmetic inside them.
+    let mut e: i32 = 0;
+    while e < 5 {
+        let mut f: i32 = 0;
+        while f < 5 {
+            let sz: i32 = probe_value(e);
+            let hh: i32 = probe_value(f);
+            acc = (acc * 31) + (sz_used_margin(sz) + 1);
+            acc = (acc * 31) + (sz_fit_avail(12800, sz, hh, 64, 128) + 1);
+            acc = (acc * 31) + (sz_shrink_to_fit(6400, sz, hh) + 1);
+            acc = (acc * 31) + (sz_float(12800, sz, hh, 64, 128, sz, 1280, 6400, sz_size()) + 1);
+            acc = (acc * 31) + (sz_replaced(sz, hh, 1280, 2560, 2, 1, 1) + 1);
+            acc = (acc * 31) + (sz_replaced(sz, hh, -1, -1, 2, 1, 1) + 1);
+            acc = (acc * 31) + (sz_replaced(sz, hh, 1280, 2560, 0, 0, 0) + 1);
+            acc = (acc * 31) + (sz_block_replaced(12800, 0, 0, 64, 128, sz, hh, -1, -1, 2, 1, 1, 0, sz_size()) + 1);
+            f += 1;
+        }
+        e += 1;
     }
     return (acc * 31) + (sz_is_auto(sz_auto()) + 7);
 }

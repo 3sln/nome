@@ -306,3 +306,79 @@ func TestTheEqualityHoldsUnderTheBounds(t *testing.T) {
 		a += 1
 	}
 }
+
+func TestAnAutoMarginOutside1033IsNothing(t *testing.T) {
+	port.AssertEq(t, sizing.SzUsedMargin(sizing.SzAuto()), 0, "an auto margin is zero")
+	port.AssertEq(t, sizing.SzUsedMargin(0), 0, "and zero is zero")
+	port.AssertEq(t, sizing.SzUsedMargin(640), 640, "a length is itself")
+	port.AssertEq(t, sizing.SzUsedMargin(-320), -320, "and a NEGATIVE margin is ordinary, not auto")
+}
+
+func TestTheAvailableWidthSubtractsTheUsedMargins(t *testing.T) {
+	port.AssertEq(t, sizing.SzFitAvail(12800, 640, 320, 64, 128), 11648, "the containing block minus the margins and the edges")
+	port.AssertEq(t, sizing.SzFitAvail(12800, sizing.SzAuto(), 320, 64, 128), 12288, "and an AUTO margin takes nothing away")
+	port.AssertEq(t, sizing.SzFitAvail(12800, sizing.SzAuto(), sizing.SzAuto(), 0, 0), 12800, "two auto margins and no edges leave the whole containing block")
+	port.AssertEq(t, sizing.SzFitAvail(12800, -640, 0, 0, 0), 13440, "a negative margin makes the available width LARGER")
+}
+
+func TestShrinkToFitIsAMinOfAMax(t *testing.T) {
+	port.AssertEq(t, sizing.SzShrinkToFit(6400, 1280, 12800), 6400, "an available width between the two is the answer")
+	port.AssertEq(t, sizing.SzShrinkToFit(640, 1280, 12800), 1280, "below the preferred minimum, the preferred minimum")
+	port.AssertEq(t, sizing.SzShrinkToFit(25600, 1280, 12800), 12800, "above the preferred width, the preferred width")
+	port.AssertEq(t, sizing.SzShrinkToFit(6400, 12800, 1280), 1280, "and where the minimum exceeds the preferred width, the latter")
+	port.AssertEq(t, sizing.SzShrinkToFit(-640, 1280, 12800), 1280, "a negative available width still floors at the minimum")
+}
+
+func TestShrinkToFitAnswersOneOfItsInputs(t *testing.T) {
+	var a int32 = 0
+	for a < valueCount() {
+		var b int32 = 0
+		for b < valueCount() {
+			var c int32 = 0
+			for c < valueCount() {
+				var got int32 = sizing.SzShrinkToFit(valueAt(a), valueAt(b), valueAt(c))
+				port.AssertThatAt(t, (got == valueAt(a)) || ((got == valueAt(b)) || (got == valueAt(c))), "the answer is one of the three", a, b, c)
+				c += 1
+			}
+			b += 1
+		}
+		a += 1
+	}
+}
+
+func floatSize(avail int32, ms int32, me int32, sz int32, mn int32, mx int32) int32 {
+	return sizing.SzFloat(avail, ms, me, 64, 128, sz, mn, mx, sizing.SzSize())
+}
+
+func TestAFloatDoesNotFillItsContainingBlock(t *testing.T) {
+	port.AssertEq(t, floatSize(12800, 640, 320, sizing.SzAuto(), 1280, 2560), 2560, "an auto width shrinks to fit and stops at the preferred width")
+	port.AssertEq(t, sizing.SzFloat(12800, sizing.SzAuto(), 320, 64, 128, sizing.SzAuto(), 1280, 2560, sizing.SzMarginStart()), 0, "and the auto margin is zero rather than centring the box")
+	port.AssertEq(t, sizing.SzFloat(12800, sizing.SzAuto(), sizing.SzAuto(), 64, 128, 640, 1280, 2560, sizing.SzMarginEnd()), 0, "both of them")
+	port.AssertEq(t, sizing.SzFloat(12800, sizing.SzAuto(), sizing.SzAuto(), 64, 128, 2560, 1280, 2560, sizing.SzMarginStart()), 0, "a float with a definite width and two auto margins is not")
+	port.AssertEq(t, sizing.SzInline(12800, sizing.SzAuto(), sizing.SzAuto(), 64, 128, 2560, wm.WmLtr(), sizing.SzMarginStart()), 5024, "where the same box under 10.3.3 is centred")
+	port.AssertEq(t, floatSize(12800, 640, 320, 6400, 1280, 2560), 6400, "a specified width is used whatever the content wants")
+	port.AssertEq(t, floatSize(12800, 6400, 6400, sizing.SzAuto(), 0, 12800), 0, "margins eating the containing block leave nothing to fit in")
+	port.AssertEq(t, floatSize(12800, 6400, 6400, sizing.SzAuto(), 1280, 12800), 1280, "and then the preferred minimum is what is left")
+}
+
+func TestAReplacedWidthTakesTheFirstClauseThatFits(t *testing.T) {
+	port.AssertEq(t, sizing.SzReplaced(6400, sizing.SzAuto(), 1280, 2560, 0, 0, 1), 6400, "a specified width is the used width")
+	port.AssertEq(t, sizing.SzReplaced(sizing.SzAuto(), sizing.SzAuto(), 1280, 2560, 0, 0, 1), 1280, "both auto and a natural width: the natural width")
+	port.AssertEq(t, sizing.SzReplaced(sizing.SzAuto(), 2560, 1280, 2560, 2, 1, 1), 5120, "a given height and a ratio: the height through the ratio")
+	port.AssertEq(t, sizing.SzReplaced(sizing.SzAuto(), sizing.SzAuto(), -1, 2560, 2, 1, 1), 5120, "no natural width, a natural height and a ratio: the same")
+	port.AssertEq(t, sizing.SzReplaced(sizing.SzAuto(), sizing.SzAuto(), -1, -1, 2, 1, 1), sizing.SzAuto(), "a ratio and no dimensions: auto, for 10.3.3 to solve")
+	port.AssertEq(t, sizing.SzReplaced(sizing.SzAuto(), sizing.SzAuto(), -1, -1, 2, 1, 0), 19200, "and 300px where the containing block depends on the width")
+	port.AssertEq(t, sizing.SzReplaced(sizing.SzAuto(), 2560, 1280, -1, 0, 0, 1), 1280, "a given height, no ratio, a natural width: the natural width")
+	port.AssertEq(t, sizing.SzReplaced(sizing.SzAuto(), 2560, -1, -1, 0, 0, 1), 19200, "and nothing at all is 300px")
+}
+
+func TestAReplacedBlockIsCentredWhereAFloatIsNot(t *testing.T) {
+	port.AssertEq(t, sizing.SzBlockReplaced(12800, sizing.SzAuto(), sizing.SzAuto(), 64, 128, sizing.SzAuto(), sizing.SzAuto(), 2560, 1280, 0, 0, 1, wm.WmLtr(), sizing.SzMarginStart()), 5024, "a replaced block with two auto margins is centred")
+	port.AssertEq(t, sizing.SzFloat(12800, sizing.SzAuto(), sizing.SzAuto(), 64, 128, sizing.SzAuto(), 2560, 2560, sizing.SzMarginStart()), 0, "and a float with the same margins is not")
+	port.AssertEq(t, sizing.SzBlockReplaced(12800, sizing.SzAuto(), sizing.SzAuto(), 64, 128, sizing.SzAuto(), sizing.SzAuto(), 2560, 1280, 0, 0, 1, wm.WmLtr(), sizing.SzSize()), 2560, "while the width is the natural one either way")
+}
+
+func TestAnUndefinedReplacedWidthIsSolvedByTheEquality(t *testing.T) {
+	port.AssertEq(t, sizing.SzBlockReplaced(12800, 0, 0, 64, 128, sizing.SzAuto(), sizing.SzAuto(), -1, -1, 2, 1, 1, wm.WmLtr(), sizing.SzSize()), 12608, "the equality gives the width 10.3.2 leaves undefined")
+	port.AssertEq(t, sizing.SzBlockReplaced(12800, 0, 0, 64, 128, sizing.SzAuto(), sizing.SzAuto(), -1, -1, 2, 1, 0, wm.WmLtr(), sizing.SzSize()), 19200, "and where it may not be solved, 300px stands")
+}
