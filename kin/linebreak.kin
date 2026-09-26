@@ -175,6 +175,15 @@
 (defn ^:pub ^I32 lb-wb-keep-all [] (return 1))
 (defn ^:pub ^I32 lb-wb-break-all [] (return 2))
 
+;; AND THE DEPRECATED SPELLING, which §5.1 keeps `for compatibility with legacy
+;; content`: `word-break: break-word [...] has the same effect as word-break:
+;; normal and overflow-wrap: anywhere, REGARDLESS OF THE ACTUAL VALUE of the
+;; overflow-wrap property`. Half of that is this module's and half is not, which
+;; is why the value exists here and nothing here tests for it: it behaves as
+;; `normal` because it IS `normal` to every rule that reads a class, and the
+;; `overflow-wrap: anywhere` half belongs to whoever asks for the fit.
+(defn ^:pub ^I32 lb-wb-break-word [] (return 3))
+
 (defn ^:pub ^I32 lb-tailor [^I32 strictness ^I32 words ^I32 cjk]
   (comment "The three inputs as ONE number, because they travel together")
   (comment "through every rule in this file and three parameters on fourteen")

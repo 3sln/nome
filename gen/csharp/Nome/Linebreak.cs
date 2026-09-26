@@ -234,6 +234,9 @@ public static class Linebreak {
     public static int LbWbBreakAll() {
         return 2;
     }
+    public static int LbWbBreakWord() {
+        return 3;
+    }
     public static int LbTailor(int strictness, int words, int cjk) {
         // The three inputs as ONE number, because they travel together
         // through every rule in this file and three parameters on fourteen

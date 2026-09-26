@@ -650,4 +650,109 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaLinesT(run, buf, 15, @out, Linebreak.LbTailor(Linebreak.LbAuto(), Linebreak.LbWbKeepAll(), 1), Lines.LnOwNormal()), 2, "two lines instead");
         nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 2, "the first holding both, twenty units in a column of fifteen");
     }
+    internal static int PushTextProps(nome.Port.Cells props, int box, int strictness, int words, int cjk, int wrap) {
+        int want = (box + 1) * Para.PaTextStride();
+        while (nome.Port.CellsLen(props) < want) {
+            nome.Port.CellsPush(props, 0);
+        }
+        nome.Port.CellsSet(props, (box * Para.PaTextStride()) + Para.PaTextStrictness(), strictness);
+        nome.Port.CellsSet(props, (box * Para.PaTextStride()) + Para.PaTextWords(), words);
+        nome.Port.CellsSet(props, (box * Para.PaTextStride()) + Para.PaTextCjk(), cjk);
+        nome.Port.CellsSet(props, (box * Para.PaTextStride()) + Para.PaTextWrap(), wrap);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestTwoParagraphsTwoTailorings() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells props = nome.Port.NewCells();
+        // Box 1 keeps its ideographs together and box 2 breaks its letters
+        // anywhere, which is the same text answered two ways.
+        PushTextProps(props, 1, Linebreak.LbAuto(), Linebreak.LbWbKeepAll(), 1, Lines.LnOwNormal());
+        PushTextProps(props, 2, Linebreak.LbAuto(), Linebreak.LbWbBreakAll(), 0, Lines.LnOwNormal());
+        nome.Port.AssertEq(Para.PaTextAt(props, 1, Para.PaTextWords()), Linebreak.LbWbKeepAll(), "the first box keeps all");
+        nome.Port.AssertEq(Para.PaTextAt(props, 0, Para.PaTextWords()), 0, "and a box the cascade said nothing about is normal");
+        nome.Port.AssertEq(Para.PaTextAt(props, 9, Para.PaTextStrictness()), 0, "as is a box past the end");
+        // AN IDEOGRAPH, A SPACE AND TWO IDEOGRAPHS in thirty-five units,
+        // which is D706's fixture: `keep-all` ends the line at the space.
+        nome.Port.CellsPush(run, 12354);
+        nome.Port.CellsPush(run, 32);
+        nome.Port.CellsPush(run, 12356);
+        nome.Port.CellsPush(run, 12358);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Para.PaLinesBox(run, buf, 35, @out, props, 1), 2, "box 1 gives two lines");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 2, "ending after the space");
+        nome.Port.AssertEq(Para.PaLinesBox(run, buf, 35, @out, props, 0), 2, "and the untailored box gives two as well");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 3, "but ends between the ideographs, which keep-all refused");
+        // AND A LETTER PAIR BREAKS FOR BOX 2 AND NOT FOR BOX 0, which is
+        // `break-all` reaching the fit through the arena.
+        nome.Port.CellsDrop(run, 0);
+        nome.Port.CellsPush(run, 97);
+        nome.Port.CellsPush(run, 98);
+        nome.Port.CellsPush(run, 99);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Para.PaLinesBox(run, buf, 15, @out, props, 2), 3, "three letters in fifteen units break every letter");
+        nome.Port.AssertEq(Para.PaLinesBox(run, buf, 15, @out, props, 0), 1, "where a normal box has nowhere to break at all");
+    }
+    [Xunit.Fact]
+    public static void TestBreakWordIsTwoAnswers() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells props = nome.Port.NewCells();
+        // The stored `overflow-wrap` is `normal`, which the value overrides
+        // -- `regardless of the actual value` is the phrase.
+        PushTextProps(props, 1, Linebreak.LbAuto(), Linebreak.LbWbBreakWord(), 0, Lines.LnOwNormal());
+        nome.Port.AssertEq(Para.PaTextOverflow(props, 1), Lines.LnOwAnywhere(), "the overflow wrapping is `anywhere` whatever was stored");
+        nome.Port.AssertEq(Para.PaTextTailor(props, 1), Linebreak.LbTailor(Linebreak.LbAuto(), Linebreak.LbWbBreakWord(), 0), "and the tailoring carries the value as it was given");
+        // AND THE EFFECT IS THE FIT'S: three letters of ten units in a
+        // column of fifteen are cut into three lines, because two letters
+        // are twenty and do not fit -- where a `normal` box has nowhere to
+        // break and overflows on one line.
+        nome.Port.CellsPush(run, 97);
+        nome.Port.CellsPush(run, 98);
+        nome.Port.CellsPush(run, 99);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Para.PaLinesBox(run, buf, 15, @out, props, 1), 3, "the word is cut wherever it no longer fits");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 1, "one letter to a line, which is one cluster to a line");
+        nome.Port.AssertEq(Para.PaLinesBox(run, buf, 15, @out, props, 0), 1, "and a normal box overflows instead");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 0), 30, "by twice the column it was given");
+    }
+    [Xunit.Fact]
+    public static void TestAllFourCellsReachTheRules() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells props = nome.Port.NewCells();
+        // Box 3 is Japanese and `loose`, which is what lets a line break
+        // before a KATAKANA MIDDLE DOT -- css-text-3 §5.2's fourth group,
+        // `allowed for loose if the writing system is Chinese or Japanese`.
+        PushTextProps(props, 3, Linebreak.LbLoose(), Linebreak.LbWbNormal(), 1, Lines.LnOwNormal());
+        // Box 4 breaks its words anywhere, with `word-break` left normal --
+        // so the value read is the stored one and not a mapping.
+        PushTextProps(props, 4, Linebreak.LbAuto(), Linebreak.LbWbNormal(), 0, Lines.LnOwAnywhere());
+        nome.Port.AssertEq(Para.PaTextOverflow(props, 4), Lines.LnOwAnywhere(), "box 4's overflow wrapping is the one the cascade stored");
+        nome.Port.CellsPush(run, 12354);
+        nome.Port.CellsPush(run, 12539);
+        nome.Port.CellsPush(run, 12356);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Para.PaLinesBox(run, buf, 15, @out, props, 3), 3, "box 3 breaks before the middle dot and after it");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 1, "the first line is the ideograph alone");
+        // AND THE SAME TEXT IN A BOX THAT IS NOT JAPANESE cannot break
+        // there at all: the line runs to the next opportunity and
+        // overflows.
+        PushTextProps(props, 5, Linebreak.LbLoose(), Linebreak.LbWbNormal(), 0, Lines.LnOwNormal());
+        nome.Port.AssertEq(Para.PaLinesBox(run, buf, 15, @out, props, 5), 2, "two lines instead");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 2, "the first holding the ideograph and the dot, overflowing");
+        // AND BOX 4's THREE LETTERS ARE CUT, which the stored value is what
+        // asks for.
+        nome.Port.CellsDrop(run, 0);
+        nome.Port.CellsPush(run, 97);
+        nome.Port.CellsPush(run, 98);
+        nome.Port.CellsPush(run, 99);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Para.PaLinesBox(run, buf, 15, @out, props, 4), 3, "one letter to a line");
+        nome.Port.AssertEq(Para.PaLinesBox(run, buf, 15, @out, props, 5), 1, "where a box with `normal` wrapping overflows on one");
+    }
 }

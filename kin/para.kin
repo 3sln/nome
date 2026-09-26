@@ -37,7 +37,9 @@
             [nome.display :refer [ot-inline it-flow]]
             [nome.adjoin :refer [af-at af-flow]]
             [nome.lines :refer [ln-fit ln-fit-t ln-line-count ln-line-start
-                                ln-line-end ln-line-width ln-ow-normal]]
+                                ln-line-end ln-line-width ln-ow-normal
+                                ln-ow-anywhere]]
+            [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
             [nome.linebox :refer [lb-stride lb-count lb-height lb-ascent-at
                                   lb-descent-at]]
             [nome.lu :refer [lu-mul lu-add]]
@@ -415,6 +417,68 @@
                                                    lbs p-x-height)))
           (set i (+ i 1))))
     (return top)))
+
+;; ------------------------------- the text properties, per box (D707)
+;;
+;; css-text-3's tailorings are COMPUTED VALUES ON A BOX -- `line-break`,
+;; `word-break` and `overflow-wrap` all inherit and all apply to text -- so a
+;; document has one set per paragraph and the pass has to read them per
+;; paragraph. FOUR CELLS PER BOX, filled by the host from the cascade: the
+;; strictness, the word breaking, whether the writing system is Chinese or
+;; Japanese, and the overflow wrapping.
+;;
+;; A BOX PAST THE END READS NOUGHT FOR ALL FOUR, which is `auto`, `normal`, not
+;; CJK and `normal` -- the untailored answer, so an empty arena is what every
+;; caller had before this existed.
+;;
+;; AND THE DEPRECATED `word-break: break-word` IS RESOLVED HERE, because it is
+;; the one value whose meaning spans two properties: §5.1 defines it as
+;; `word-break: normal and overflow-wrap: anywhere, REGARDLESS OF THE ACTUAL
+;; VALUE of the overflow-wrap property`. So the arena stores what the cascade
+;; said and the two accessors answer what the rules should see -- one place for
+;; a rule that would otherwise be written twice and agree once.
+
+(defn ^:pub ^I32 pa-text-stride [] (return 4))
+(defn ^:pub ^I32 pa-text-strictness [] (return 0))
+(defn ^:pub ^I32 pa-text-words [] (return 1))
+(defn ^:pub ^I32 pa-text-cjk [] (return 2))
+(defn ^:pub ^I32 pa-text-wrap [] (return 3))
+
+(defn ^:pub ^I32 pa-text-at [^Cells props ^I32 box ^I32 field]
+  (comment "One of a box's four text properties, or nought for a box the")
+  (comment "cascade said nothing about.")
+  (if (< box 0)
+    (return 0))
+  (let [^I32 at (+ (* box (pa-text-stride)) field)]
+    (if (>= at (cells-len props))
+      (return 0))
+    (return (cells-at props at))))
+
+(defn ^:pub ^I32 pa-text-tailor [^Cells props ^I32 box]
+  (comment "The packed tailoring a box's lines break under. `break-word` needs")
+  (comment "no mapping on this side: it behaves as `normal` because it IS")
+  (comment "`normal` to every rule that reads a class.")
+  (return (lb-tailor (pa-text-at props box (pa-text-strictness))
+                     (pa-text-at props box (pa-text-words))
+                     (pa-text-at props box (pa-text-cjk)))))
+
+(defn ^:pub ^I32 pa-text-overflow [^Cells props ^I32 box]
+  (comment "And the overflow wrapping, which is where `word-break:")
+  (comment "break-word` lands: `anywhere`, `regardless of the actual value of")
+  (comment "the overflow-wrap property` -- so the stored value is not even")
+  (comment "read when the deprecated one is set.")
+  (if (== (pa-text-at props box (pa-text-words)) (lb-wb-break-word))
+    (return (ln-ow-anywhere)))
+  (return (pa-text-at props box (pa-text-wrap))))
+
+(defn ^:pub ^I32 pa-lines-box [^Cells para ^Cells buf ^I32 avail
+                               ^:mut ^Cells out ^Cells props ^I32 box]
+  (comment "One paragraph into lines under ITS OWN text properties, which is")
+  (comment "the call a host makes per paragraph: the box is the one that")
+  (comment "establishes the inline formatting context, and the two tailorings")
+  (comment "come out of the arena rather than out of the caller.")
+  (return (pa-lines-t para buf avail out (pa-text-tailor props box)
+                      (pa-text-overflow props box))))
 
 ;; --------------------------------------------------------------- the probe
 

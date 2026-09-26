@@ -676,3 +676,109 @@ func TestTheRelaxationKeepsTheStrictness(t *testing.T) {
 	port.AssertEq(t, para.PaLinesT(run, buf, 15, out, linebreak.LbTailor(linebreak.LbAuto(), linebreak.LbWbKeepAll(), 1), lines.LnOwNormal()), 2, "two lines instead")
 	port.AssertEq(t, lines.LnLineEnd(out, 0), 2, "the first holding both, twenty units in a column of fifteen")
 }
+
+func pushTextProps(props *port.Cells, box int32, strictness int32, words int32, cjk int32, wrap int32) int32 {
+	var want int32 = (box + 1) * para.PaTextStride()
+	for port.CellsLen(props) < want {
+		port.CellsPush(props, 0)
+	}
+	port.CellsSet(props, (box*para.PaTextStride())+para.PaTextStrictness(), strictness)
+	port.CellsSet(props, (box*para.PaTextStride())+para.PaTextWords(), words)
+	port.CellsSet(props, (box*para.PaTextStride())+para.PaTextCjk(), cjk)
+	port.CellsSet(props, (box*para.PaTextStride())+para.PaTextWrap(), wrap)
+	return 0
+}
+
+func TestTwoParagraphsTwoTailorings(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var props *port.Cells = port.NewCells()
+	// Box 1 keeps its ideographs together and box 2 breaks its letters
+	// anywhere, which is the same text answered two ways.
+	pushTextProps(props, 1, linebreak.LbAuto(), linebreak.LbWbKeepAll(), 1, lines.LnOwNormal())
+	pushTextProps(props, 2, linebreak.LbAuto(), linebreak.LbWbBreakAll(), 0, lines.LnOwNormal())
+	port.AssertEq(t, para.PaTextAt(props, 1, para.PaTextWords()), linebreak.LbWbKeepAll(), "the first box keeps all")
+	port.AssertEq(t, para.PaTextAt(props, 0, para.PaTextWords()), 0, "and a box the cascade said nothing about is normal")
+	port.AssertEq(t, para.PaTextAt(props, 9, para.PaTextStrictness()), 0, "as is a box past the end")
+	// AN IDEOGRAPH, A SPACE AND TWO IDEOGRAPHS in thirty-five units,
+	// which is D706's fixture: `keep-all` ends the line at the space.
+	port.CellsPush(run, 12354)
+	port.CellsPush(run, 32)
+	port.CellsPush(run, 12356)
+	port.CellsPush(run, 12358)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaLinesBox(run, buf, 35, out, props, 1), 2, "box 1 gives two lines")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 2, "ending after the space")
+	port.AssertEq(t, para.PaLinesBox(run, buf, 35, out, props, 0), 2, "and the untailored box gives two as well")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 3, "but ends between the ideographs, which keep-all refused")
+	// AND A LETTER PAIR BREAKS FOR BOX 2 AND NOT FOR BOX 0, which is
+	// `break-all` reaching the fit through the arena.
+	port.CellsDrop(run, 0)
+	port.CellsPush(run, 97)
+	port.CellsPush(run, 98)
+	port.CellsPush(run, 99)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaLinesBox(run, buf, 15, out, props, 2), 3, "three letters in fifteen units break every letter")
+	port.AssertEq(t, para.PaLinesBox(run, buf, 15, out, props, 0), 1, "where a normal box has nowhere to break at all")
+}
+
+func TestBreakWordIsTwoAnswers(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var props *port.Cells = port.NewCells()
+	// The stored `overflow-wrap` is `normal`, which the value overrides
+	// -- `regardless of the actual value` is the phrase.
+	pushTextProps(props, 1, linebreak.LbAuto(), linebreak.LbWbBreakWord(), 0, lines.LnOwNormal())
+	port.AssertEq(t, para.PaTextOverflow(props, 1), lines.LnOwAnywhere(), "the overflow wrapping is `anywhere` whatever was stored")
+	port.AssertEq(t, para.PaTextTailor(props, 1), linebreak.LbTailor(linebreak.LbAuto(), linebreak.LbWbBreakWord(), 0), "and the tailoring carries the value as it was given")
+	// AND THE EFFECT IS THE FIT'S: three letters of ten units in a
+	// column of fifteen are cut into three lines, because two letters
+	// are twenty and do not fit -- where a `normal` box has nowhere to
+	// break and overflows on one line.
+	port.CellsPush(run, 97)
+	port.CellsPush(run, 98)
+	port.CellsPush(run, 99)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaLinesBox(run, buf, 15, out, props, 1), 3, "the word is cut wherever it no longer fits")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 1, "one letter to a line, which is one cluster to a line")
+	port.AssertEq(t, para.PaLinesBox(run, buf, 15, out, props, 0), 1, "and a normal box overflows instead")
+	port.AssertEq(t, lines.LnLineWidth(out, 0), 30, "by twice the column it was given")
+}
+
+func TestAllFourCellsReachTheRules(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var props *port.Cells = port.NewCells()
+	// Box 3 is Japanese and `loose`, which is what lets a line break
+	// before a KATAKANA MIDDLE DOT -- css-text-3 §5.2's fourth group,
+	// `allowed for loose if the writing system is Chinese or Japanese`.
+	pushTextProps(props, 3, linebreak.LbLoose(), linebreak.LbWbNormal(), 1, lines.LnOwNormal())
+	// Box 4 breaks its words anywhere, with `word-break` left normal --
+	// so the value read is the stored one and not a mapping.
+	pushTextProps(props, 4, linebreak.LbAuto(), linebreak.LbWbNormal(), 0, lines.LnOwAnywhere())
+	port.AssertEq(t, para.PaTextOverflow(props, 4), lines.LnOwAnywhere(), "box 4's overflow wrapping is the one the cascade stored")
+	port.CellsPush(run, 12354)
+	port.CellsPush(run, 12539)
+	port.CellsPush(run, 12356)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaLinesBox(run, buf, 15, out, props, 3), 3, "box 3 breaks before the middle dot and after it")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 1, "the first line is the ideograph alone")
+	// AND THE SAME TEXT IN A BOX THAT IS NOT JAPANESE cannot break
+	// there at all: the line runs to the next opportunity and
+	// overflows.
+	pushTextProps(props, 5, linebreak.LbLoose(), linebreak.LbWbNormal(), 0, lines.LnOwNormal())
+	port.AssertEq(t, para.PaLinesBox(run, buf, 15, out, props, 5), 2, "two lines instead")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 2, "the first holding the ideograph and the dot, overflowing")
+	// AND BOX 4's THREE LETTERS ARE CUT, which the stored value is what
+	// asks for.
+	port.CellsDrop(run, 0)
+	port.CellsPush(run, 97)
+	port.CellsPush(run, 98)
+	port.CellsPush(run, 99)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaLinesBox(run, buf, 15, out, props, 4), 3, "one letter to a line")
+	port.AssertEq(t, para.PaLinesBox(run, buf, 15, out, props, 5), 1, "where a box with `normal` wrapping overflows on one")
+}

@@ -661,3 +661,108 @@ fn test_the_relaxation_keeps_the_strictness() {
     crate::port::assert_eq(pa_lines_t(run, buf, 15, out, lb_tailor(lb_auto(), lb_wb_keep_all(), 1), ln_ow_normal()), 2, "two lines instead");
     crate::port::assert_eq(ln_line_end(out, 0), 2, "the first holding both, twenty units in a column of fifteen");
 }
+pub(crate) fn push_text_props(mut props: &mut crate::port::Cells, r#box: i32, strictness: i32, words: i32, cjk: i32, wrap: i32) -> i32 {
+    let want: i32 = (r#box + 1) * pa_text_stride();
+    while crate::port::cells_len(props) < want {
+        crate::port::cells_push(props, 0);
+    }
+    crate::port::cells_set(props, (r#box * pa_text_stride()) + pa_text_strictness(), strictness);
+    crate::port::cells_set(props, (r#box * pa_text_stride()) + pa_text_words(), words);
+    crate::port::cells_set(props, (r#box * pa_text_stride()) + pa_text_cjk(), cjk);
+    crate::port::cells_set(props, (r#box * pa_text_stride()) + pa_text_wrap(), wrap);
+    return 0;
+}
+#[test]
+fn test_two_paragraphs_two_tailorings() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let props: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // Box 1 keeps its ideographs together and box 2 breaks its letters
+    // anywhere, which is the same text answered two ways.
+    push_text_props(props, 1, lb_auto(), lb_wb_keep_all(), 1, ln_ow_normal());
+    push_text_props(props, 2, lb_auto(), lb_wb_break_all(), 0, ln_ow_normal());
+    crate::port::assert_eq(pa_text_at(props, 1, pa_text_words()), lb_wb_keep_all(), "the first box keeps all");
+    crate::port::assert_eq(pa_text_at(props, 0, pa_text_words()), 0, "and a box the cascade said nothing about is normal");
+    crate::port::assert_eq(pa_text_at(props, 9, pa_text_strictness()), 0, "as is a box past the end");
+    // AN IDEOGRAPH, A SPACE AND TWO IDEOGRAPHS in thirty-five units,
+    // which is D706's fixture: `keep-all` ends the line at the space.
+    crate::port::cells_push(run, 12354);
+    crate::port::cells_push(run, 32);
+    crate::port::cells_push(run, 12356);
+    crate::port::cells_push(run, 12358);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(pa_lines_box(run, buf, 35, out, props, 1), 2, "box 1 gives two lines");
+    crate::port::assert_eq(ln_line_end(out, 0), 2, "ending after the space");
+    crate::port::assert_eq(pa_lines_box(run, buf, 35, out, props, 0), 2, "and the untailored box gives two as well");
+    crate::port::assert_eq(ln_line_end(out, 0), 3, "but ends between the ideographs, which keep-all refused");
+    // AND A LETTER PAIR BREAKS FOR BOX 2 AND NOT FOR BOX 0, which is
+    // `break-all` reaching the fit through the arena.
+    crate::port::cells_drop(run, 0);
+    crate::port::cells_push(run, 97);
+    crate::port::cells_push(run, 98);
+    crate::port::cells_push(run, 99);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(pa_lines_box(run, buf, 15, out, props, 2), 3, "three letters in fifteen units break every letter");
+    crate::port::assert_eq(pa_lines_box(run, buf, 15, out, props, 0), 1, "where a normal box has nowhere to break at all");
+}
+#[test]
+fn test_break_word_is_two_answers() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let props: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // The stored `overflow-wrap` is `normal`, which the value overrides
+    // -- `regardless of the actual value` is the phrase.
+    push_text_props(props, 1, lb_auto(), lb_wb_break_word(), 0, ln_ow_normal());
+    crate::port::assert_eq(pa_text_overflow(props, 1), ln_ow_anywhere(), "the overflow wrapping is `anywhere` whatever was stored");
+    crate::port::assert_eq(pa_text_tailor(props, 1), lb_tailor(lb_auto(), lb_wb_break_word(), 0), "and the tailoring carries the value as it was given");
+    // AND THE EFFECT IS THE FIT'S: three letters of ten units in a
+    // column of fifteen are cut into three lines, because two letters
+    // are twenty and do not fit -- where a `normal` box has nowhere to
+    // break and overflows on one line.
+    crate::port::cells_push(run, 97);
+    crate::port::cells_push(run, 98);
+    crate::port::cells_push(run, 99);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(pa_lines_box(run, buf, 15, out, props, 1), 3, "the word is cut wherever it no longer fits");
+    crate::port::assert_eq(ln_line_end(out, 0), 1, "one letter to a line, which is one cluster to a line");
+    crate::port::assert_eq(pa_lines_box(run, buf, 15, out, props, 0), 1, "and a normal box overflows instead");
+    crate::port::assert_eq(ln_line_width(out, 0), 30, "by twice the column it was given");
+}
+#[test]
+fn test_all_four_cells_reach_the_rules() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let props: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // Box 3 is Japanese and `loose`, which is what lets a line break
+    // before a KATAKANA MIDDLE DOT -- css-text-3 §5.2's fourth group,
+    // `allowed for loose if the writing system is Chinese or Japanese`.
+    push_text_props(props, 3, lb_loose(), lb_wb_normal(), 1, ln_ow_normal());
+    // Box 4 breaks its words anywhere, with `word-break` left normal --
+    // so the value read is the stored one and not a mapping.
+    push_text_props(props, 4, lb_auto(), lb_wb_normal(), 0, ln_ow_anywhere());
+    crate::port::assert_eq(pa_text_overflow(props, 4), ln_ow_anywhere(), "box 4's overflow wrapping is the one the cascade stored");
+    crate::port::cells_push(run, 12354);
+    crate::port::cells_push(run, 12539);
+    crate::port::cells_push(run, 12356);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(pa_lines_box(run, buf, 15, out, props, 3), 3, "box 3 breaks before the middle dot and after it");
+    crate::port::assert_eq(ln_line_end(out, 0), 1, "the first line is the ideograph alone");
+    // AND THE SAME TEXT IN A BOX THAT IS NOT JAPANESE cannot break
+    // there at all: the line runs to the next opportunity and
+    // overflows.
+    push_text_props(props, 5, lb_loose(), lb_wb_normal(), 0, ln_ow_normal());
+    crate::port::assert_eq(pa_lines_box(run, buf, 15, out, props, 5), 2, "two lines instead");
+    crate::port::assert_eq(ln_line_end(out, 0), 2, "the first holding the ideograph and the dot, overflowing");
+    // AND BOX 4's THREE LETTERS ARE CUT, which the stored value is what
+    // asks for.
+    crate::port::cells_drop(run, 0);
+    crate::port::cells_push(run, 97);
+    crate::port::cells_push(run, 98);
+    crate::port::cells_push(run, 99);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(pa_lines_box(run, buf, 15, out, props, 4), 3, "one letter to a line");
+    crate::port::assert_eq(pa_lines_box(run, buf, 15, out, props, 5), 1, "where a box with `normal` wrapping overflows on one");
+}

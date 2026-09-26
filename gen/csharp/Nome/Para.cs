@@ -344,6 +344,56 @@ public static class Para {
         }
         return top;
     }
+    public static int PaTextStride() {
+        return 4;
+    }
+    public static int PaTextStrictness() {
+        return 0;
+    }
+    public static int PaTextWords() {
+        return 1;
+    }
+    public static int PaTextCjk() {
+        return 2;
+    }
+    public static int PaTextWrap() {
+        return 3;
+    }
+    public static int PaTextAt(nome.Port.Cells props, int box, int field) {
+        // One of a box's four text properties, or nought for a box the
+        // cascade said nothing about.
+        if (box < 0) {
+            return 0;
+        }
+        int at = (box * PaTextStride()) + field;
+        if (at >= nome.Port.CellsLen(props)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(props, at);
+    }
+    public static int PaTextTailor(nome.Port.Cells props, int box) {
+        // The packed tailoring a box's lines break under. `break-word` needs
+        // no mapping on this side: it behaves as `normal` because it IS
+        // `normal` to every rule that reads a class.
+        return Linebreak.LbTailor(PaTextAt(props, box, PaTextStrictness()), PaTextAt(props, box, PaTextWords()), PaTextAt(props, box, PaTextCjk()));
+    }
+    public static int PaTextOverflow(nome.Port.Cells props, int box) {
+        // And the overflow wrapping, which is where `word-break:
+        // break-word` lands: `anywhere`, `regardless of the actual value of
+        // the overflow-wrap property` -- so the stored value is not even
+        // read when the deprecated one is set.
+        if (PaTextAt(props, box, PaTextWords()) == Linebreak.LbWbBreakWord()) {
+            return Lines.LnOwAnywhere();
+        }
+        return PaTextAt(props, box, PaTextWrap());
+    }
+    public static int PaLinesBox(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells @out, nome.Port.Cells props, int box) {
+        // One paragraph into lines under ITS OWN text properties, which is
+        // the call a host makes per paragraph: the box is the one that
+        // establishes the inline formatting context, and the two tailorings
+        // come out of the arena rather than out of the caller.
+        return PaLinesT(para, buf, avail, @out, PaTextTailor(props, box), PaTextOverflow(props, box));
+    }
     public static int Probe(nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells metrics, nome.Port.Cells lbs) {
         // Through the identity gate: a paragraph of twenty characters with
         // a hand-built shaped buffer -- one glyph per code point, every

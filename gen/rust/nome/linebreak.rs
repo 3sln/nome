@@ -233,6 +233,9 @@ pub fn lb_wb_keep_all() -> i32 {
 pub fn lb_wb_break_all() -> i32 {
     return 2;
 }
+pub fn lb_wb_break_word() -> i32 {
+    return 3;
+}
 pub fn lb_tailor(strictness: i32, words: i32, cjk: i32) -> i32 {
     // The three inputs as ONE number, because they travel together
     // through every rule in this file and three parameters on fourteen

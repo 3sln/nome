@@ -9,6 +9,7 @@ import (
 	"nome/display"
 	"nome/dom"
 	"nome/linebox"
+	"nome/linebreak"
 	"nome/lines"
 	"nome/lu"
 	"nome/port"
@@ -372,6 +373,65 @@ func PaLineTopOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box in
 		i += 1
 	}
 	return top
+}
+
+func PaTextStride() int32 {
+	return 4
+}
+
+func PaTextStrictness() int32 {
+	return 0
+}
+
+func PaTextWords() int32 {
+	return 1
+}
+
+func PaTextCjk() int32 {
+	return 2
+}
+
+func PaTextWrap() int32 {
+	return 3
+}
+
+func PaTextAt(props *port.Cells, box int32, field int32) int32 {
+	// One of a box's four text properties, or nought for a box the
+	// cascade said nothing about.
+	if box < 0 {
+		return 0
+	}
+	var at int32 = (box * PaTextStride()) + field
+	if at >= port.CellsLen(props) {
+		return 0
+	}
+	return port.CellsAt(props, at)
+}
+
+func PaTextTailor(props *port.Cells, box int32) int32 {
+	// The packed tailoring a box's lines break under. `break-word` needs
+	// no mapping on this side: it behaves as `normal` because it IS
+	// `normal` to every rule that reads a class.
+	return linebreak.LbTailor(PaTextAt(props, box, PaTextStrictness()), PaTextAt(props, box, PaTextWords()), PaTextAt(props, box, PaTextCjk()))
+}
+
+func PaTextOverflow(props *port.Cells, box int32) int32 {
+	// And the overflow wrapping, which is where `word-break:
+	// break-word` lands: `anywhere`, `regardless of the actual value of
+	// the overflow-wrap property` -- so the stored value is not even
+	// read when the deprecated one is set.
+	if PaTextAt(props, box, PaTextWords()) == linebreak.LbWbBreakWord() {
+		return lines.LnOwAnywhere()
+	}
+	return PaTextAt(props, box, PaTextWrap())
+}
+
+func PaLinesBox(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, props *port.Cells, box int32) int32 {
+	// One paragraph into lines under ITS OWN text properties, which is
+	// the call a host makes per paragraph: the box is the one that
+	// establishes the inline formatting context, and the two tailorings
+	// come out of the arena rather than out of the caller.
+	return PaLinesT(para, buf, avail, out, PaTextTailor(props, box), PaTextOverflow(props, box))
 }
 
 func Probe(para *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, metrics *port.Cells, lbs *port.Cells) int32 {

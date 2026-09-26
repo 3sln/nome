@@ -6,6 +6,7 @@ use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::linebox::*;
+use crate::nome::linebreak::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
 
@@ -347,6 +348,56 @@ pub fn pa_line_top_of(out: &mut crate::port::Cells, owner: &mut crate::port::Cel
         i += 1;
     }
     return top;
+}
+pub fn pa_text_stride() -> i32 {
+    return 4;
+}
+pub fn pa_text_strictness() -> i32 {
+    return 0;
+}
+pub fn pa_text_words() -> i32 {
+    return 1;
+}
+pub fn pa_text_cjk() -> i32 {
+    return 2;
+}
+pub fn pa_text_wrap() -> i32 {
+    return 3;
+}
+pub fn pa_text_at(props: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // One of a box's four text properties, or nought for a box the
+    // cascade said nothing about.
+    if r#box < 0 {
+        return 0;
+    }
+    let at: i32 = (r#box * pa_text_stride()) + field;
+    if at >= crate::port::cells_len(props) {
+        return 0;
+    }
+    return crate::port::cells_at(props, at);
+}
+pub fn pa_text_tailor(props: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The packed tailoring a box's lines break under. `break-word` needs
+    // no mapping on this side: it behaves as `normal` because it IS
+    // `normal` to every rule that reads a class.
+    return lb_tailor(pa_text_at(props, r#box, pa_text_strictness()), pa_text_at(props, r#box, pa_text_words()), pa_text_at(props, r#box, pa_text_cjk()));
+}
+pub fn pa_text_overflow(props: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // And the overflow wrapping, which is where `word-break:
+    // break-word` lands: `anywhere`, `regardless of the actual value of
+    // the overflow-wrap property` -- so the stored value is not even
+    // read when the deprecated one is set.
+    if pa_text_at(props, r#box, pa_text_words()) == lb_wb_break_word() {
+        return ln_ow_anywhere();
+    }
+    return pa_text_at(props, r#box, pa_text_wrap());
+}
+pub fn pa_lines_box(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, props: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // One paragraph into lines under ITS OWN text properties, which is
+    // the call a host makes per paragraph: the box is the one that
+    // establishes the inline formatting context, and the two tailorings
+    // come out of the arena rather than out of the caller.
+    return pa_lines_t(para, buf, avail, out, pa_text_tailor(props, r#box), pa_text_overflow(props, r#box));
 }
 pub fn probe(mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut metrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a paragraph of twenty characters with

@@ -303,6 +303,10 @@ func LbWbBreakAll() int32 {
 	return 2
 }
 
+func LbWbBreakWord() int32 {
+	return 3
+}
+
 func LbTailor(strictness int32, words int32, cjk int32) int32 {
 	// The three inputs as ONE number, because they travel together
 	// through every rule in this file and three parameters on fourteen

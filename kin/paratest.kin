@@ -33,10 +33,13 @@
                                pa-first-line pa-lines-of pa-owner-of
                                pa-metric-at pa-line-boxes pa-line-box-height
                                pa-height-of pa-line-top-of pa-atomic-box
-                               pa-object pa-lines-t]]
+                               pa-object pa-lines-t pa-text-stride
+                               pa-text-strictness pa-text-words pa-text-cjk
+                               pa-text-wrap pa-text-at pa-text-tailor
+                               pa-text-overflow pa-lines-box]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
-                                    lb-wb-break-all]]
+                                    lb-wb-break-all lb-wb-break-word]]
             [nome.lines :refer [ln-ow-normal ln-ow-anywhere
                                 ln-ow-break-word]]
             [nome.linebox :refer [lb-stride lb-count lb-baseline lb-top
@@ -805,3 +808,125 @@
                2 "two lines instead")
     (assert-eq (ln-line-end out 0) 2
                "the first holding both, twenty units in a column of fifteen")))
+
+;; ---------------------------- the text properties, per box (D707)
+;;
+;; css-text-3's tailorings inherit and apply to text, so they are computed
+;; values on a BOX: a document has one set per paragraph and the pass reads
+;; them per paragraph. Four cells a box, the host's to fill, and an empty arena
+;; is the untailored answer -- which is what every law written before this one
+;; relies on.
+(defn ^I32 push-text-props [^:mut ^Cells props ^I32 box ^I32 strictness
+                            ^I32 words ^I32 cjk ^I32 wrap]
+  (let [^I32 want (* (+ box 1) (pa-text-stride))]
+    (while (< (cells-len props) want)
+      (cells-push props 0)))
+  (cells-set props (+ (* box (pa-text-stride)) (pa-text-strictness)) strictness)
+  (cells-set props (+ (* box (pa-text-stride)) (pa-text-words)) words)
+  (cells-set props (+ (* box (pa-text-stride)) (pa-text-cjk)) cjk)
+  (cells-set props (+ (* box (pa-text-stride)) (pa-text-wrap)) wrap)
+  (return 0))
+
+(deftest test-two-paragraphs-two-tailorings
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells props (new-cells)]
+    (comment "Box 1 keeps its ideographs together and box 2 breaks its letters")
+    (comment "anywhere, which is the same text answered two ways.")
+    (push-text-props props 1 (lb-auto) (lb-wb-keep-all) 1 (ln-ow-normal))
+    (push-text-props props 2 (lb-auto) (lb-wb-break-all) 0 (ln-ow-normal))
+    (assert-eq (pa-text-at props 1 (pa-text-words)) (lb-wb-keep-all)
+               "the first box keeps all")
+    (assert-eq (pa-text-at props 0 (pa-text-words)) 0
+               "and a box the cascade said nothing about is normal")
+    (assert-eq (pa-text-at props 9 (pa-text-strictness)) 0
+               "as is a box past the end")
+    (comment "AN IDEOGRAPH, A SPACE AND TWO IDEOGRAPHS in thirty-five units,")
+    (comment "which is D706's fixture: `keep-all` ends the line at the space.")
+    (cells-push run 12354) (cells-push run 32)
+    (cells-push run 12356) (cells-push run 12358)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-lines-box run buf 35 out props 1) 2
+               "box 1 gives two lines")
+    (assert-eq (ln-line-end out 0) 2 "ending after the space")
+    (assert-eq (pa-lines-box run buf 35 out props 0) 2
+               "and the untailored box gives two as well")
+    (assert-eq (ln-line-end out 0) 3
+               "but ends between the ideographs, which keep-all refused")
+    (comment "AND A LETTER PAIR BREAKS FOR BOX 2 AND NOT FOR BOX 0, which is")
+    (comment "`break-all` reaching the fit through the arena.")
+    (cells-drop run 0)
+    (cells-push run 97) (cells-push run 98) (cells-push run 99)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-lines-box run buf 15 out props 2) 3
+               "three letters in fifteen units break every letter")
+    (assert-eq (pa-lines-box run buf 15 out props 0) 1
+               "where a normal box has nowhere to break at all")))
+
+;; AND `word-break: break-word` IS TWO ANSWERS FROM ONE VALUE, which §5.1 says
+;; and this is the one place that reads it: `the same effect as word-break:
+;; normal and overflow-wrap: anywhere, REGARDLESS OF THE ACTUAL VALUE of the
+;; overflow-wrap property`.
+(deftest test-break-word-is-two-answers
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells props (new-cells)]
+    (comment "The stored `overflow-wrap` is `normal`, which the value overrides")
+    (comment "-- `regardless of the actual value` is the phrase.")
+    (push-text-props props 1 (lb-auto) (lb-wb-break-word) 0 (ln-ow-normal))
+    (assert-eq (pa-text-overflow props 1) (ln-ow-anywhere)
+               "the overflow wrapping is `anywhere` whatever was stored")
+    (assert-eq (pa-text-tailor props 1)
+               (lb-tailor (lb-auto) (lb-wb-break-word) 0)
+               "and the tailoring carries the value as it was given")
+    (comment "AND THE EFFECT IS THE FIT'S: three letters of ten units in a")
+    (comment "column of fifteen are cut into three lines, because two letters")
+    (comment "are twenty and do not fit -- where a `normal` box has nowhere to")
+    (comment "break and overflows on one line.")
+    (cells-push run 97) (cells-push run 98) (cells-push run 99)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-lines-box run buf 15 out props 1) 3
+               "the word is cut wherever it no longer fits")
+    (assert-eq (ln-line-end out 0) 1
+               "one letter to a line, which is one cluster to a line")
+    (assert-eq (pa-lines-box run buf 15 out props 0) 1
+               "and a normal box overflows instead")
+    (assert-eq (ln-line-width out 0) 30
+               "by twice the column it was given")))
+
+;; AND EVERY ONE OF THE FOUR CELLS REACHES THE RULES, which takes two more
+;; boxes: one whose WRITING SYSTEM decides a break, and one whose stored
+;; `overflow-wrap` does.
+(deftest test-all-four-cells-reach-the-rules
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells props (new-cells)]
+    (comment "Box 3 is Japanese and `loose`, which is what lets a line break")
+    (comment "before a KATAKANA MIDDLE DOT -- css-text-3 §5.2's fourth group,")
+    (comment "`allowed for loose if the writing system is Chinese or Japanese`.")
+    (push-text-props props 3 (lb-loose) (lb-wb-normal) 1 (ln-ow-normal))
+    (comment "Box 4 breaks its words anywhere, with `word-break` left normal --")
+    (comment "so the value read is the stored one and not a mapping.")
+    (push-text-props props 4 (lb-auto) (lb-wb-normal) 0 (ln-ow-anywhere))
+    (assert-eq (pa-text-overflow props 4) (ln-ow-anywhere)
+               "box 4's overflow wrapping is the one the cascade stored")
+    (cells-push run 12354) (cells-push run 12539) (cells-push run 12356)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-lines-box run buf 15 out props 3) 3
+               "box 3 breaks before the middle dot and after it")
+    (assert-eq (ln-line-end out 0) 1
+               "the first line is the ideograph alone")
+    (comment "AND THE SAME TEXT IN A BOX THAT IS NOT JAPANESE cannot break")
+    (comment "there at all: the line runs to the next opportunity and")
+    (comment "overflows.")
+    (push-text-props props 5 (lb-loose) (lb-wb-normal) 0 (ln-ow-normal))
+    (assert-eq (pa-lines-box run buf 15 out props 5) 2
+               "two lines instead")
+    (assert-eq (ln-line-end out 0) 2
+               "the first holding the ideograph and the dot, overflowing")
+    (comment "AND BOX 4's THREE LETTERS ARE CUT, which the stored value is what")
+    (comment "asks for.")
+    (cells-drop run 0)
+    (cells-push run 97) (cells-push run 98) (cells-push run 99)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-lines-box run buf 15 out props 4) 3
+               "one letter to a line")
+    (assert-eq (pa-lines-box run buf 15 out props 5) 1
+               "where a box with `normal` wrapping overflows on one")))
