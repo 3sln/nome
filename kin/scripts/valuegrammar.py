@@ -312,7 +312,7 @@ def webref(dir):
     as the definition would make the grammar refer to itself and match
     nothing at all.
     """
-    vals, props = {}, {}
+    vals, props, news = {}, {}, {}
 
     def walk(entries):
         for v in entries or []:
@@ -340,20 +340,28 @@ def webref(dir):
         for pr in d.get("properties", []):
             if pr.get("value") and pr["value"].strip() != "<'" + pr["name"] + "'>":
                 props.setdefault(pr["name"], pr["value"])
+            # AND A SPEC THAT EXTENDS A PROPERTY WRITES `newValues`, which is
+            # how every `New values:` line in a module reaches this data:
+            # `position` gains `<running()>` in css-gcpm-3 and nowhere else,
+            # and the property's own `value` stays whatever the defining spec
+            # said. A merge that read `value` alone dropped all 33 of them.
+            if pr.get("newValues"):
+                news.setdefault(pr["name"], []).append(pr["newValues"])
             walk(pr.get("values"))
         walk(d.get("values"))
         for a in d.get("atrules", []):
             walk(a.get("values"))
             for dd in a.get("descriptors", []):
                 walk(dd.get("values"))
-    return props, vals
+    return props, vals, news
 
 
 class Emitter:
-    def __init__(self, props, syntaxes, wprops=None, wvals=None):
+    def __init__(self, props, syntaxes, wprops=None, wvals=None, wnews=None):
         self.props, self.syntaxes = props, syntaxes
         self.wprops = wprops or {}
         self.wvals = wvals or {}
+        self.wnews = wnews or {}
         self.from_webref = 0
         self.from_mdn = 0
         self.src_of = {}
@@ -446,6 +454,15 @@ class Emitter:
             self.from_mdn += 1
             w = self.syntaxes[name]["syntax"] if kind == "syntax" \
                 else self.props[name]["syntax"]
+        # A `New values:` LINE IS AN ALTERNATIVE AND NOT A COMPONENT, which is
+        # what makes this one line: `position: running(header)` is a whole
+        # value, so §1.2.2's `cannot be combined with other possible values`
+        # is the `|` and needs no rule of its own. The extension is joined on
+        # whichever source gave the base grammar, because a spec extends the
+        # property and not the snapshot.
+        if kind == "prop":
+            for extra in self.wnews.get(name, []):
+                w = w + " | " + extra
         self.src_of[key] = w
         return w
 
@@ -589,8 +606,8 @@ def flat(xs, per=16, ind="         "):
 def main(dir):
     props = json.load(open(dir + "/properties.json"))
     syn = json.load(open(dir + "/syntaxes.json"))
-    wprops, wvals = webref(dir + "/webref")
-    e = Emitter(props, syn, wprops, wvals)
+    wprops, wvals, wnews = webref(dir + "/webref")
+    e = Emitter(props, syn, wprops, wvals, wnews)
     order = property_order(props)
     prop_entry = []
     for n in order:

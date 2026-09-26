@@ -87,6 +87,22 @@ var atCases = []struct {
 		"and a descriptor there is still kept"},
 	{"@media print { p { color: red } }", true, "a style rule under a condition"},
 	{"@media print { p { color: bogus } }", false, "and a bad value in one"},
+	{"@page { @top-center { content: element(header) } }", true,
+		"the element() value, which css-gcpm-3 allows HERE and nowhere else"},
+	{"p { content: element(header) }", false,
+		"and in a style rule it is dropped, though the grammar matches it"},
+	{"@page { content: element(header) }", false,
+		"and a page context that is not a margin box is not a margin box"},
+	{"@page { @top-center { content: element(header) \"x\" } }", false,
+		"and it cannot be combined with another content value, which is a " +
+			"rule and not the `|`: css-images-4's element() shares the name"},
+	{"@page { @top-center { content: element(header, last) } }", true,
+		"while its own optional keyword is not a combination"},
+	{"p { content: attr(data-x, element(header)) }", true,
+		"and element() inside another function's arguments is not the " +
+			"element() VALUE -- an attr() fallback may hold any tokens"},
+	{"@page { @top-center { content: \"x\" } }", true,
+		"while the value it cannot be combined with is fine alone"},
 	{"@page { --x: bogus }", true, "a custom property is kept whatever it says"},
 	{"p { --x: bogus }", true,
 		"and in a style rule too, which is the only place the dashed test is " +
@@ -154,6 +170,43 @@ func wanted(prop, value string) bool {
 		return false
 	}
 	return decide(prop, value) != values.VrInvalid()
+}
+
+// THE VALUES A SPEC ADDS TO A PROPERTY IT DOES NOT DEFINE, which webref
+// publishes as `newValues` and this table is the only thing that watches
+// (D725). The vendored WPT corpus has no row for any of the 33 -- the specs
+// that write them are the ones WPT has not got parsing tests for -- so a
+// merge that dropped them scored 1701 of 1701 either way.
+var extCases = []struct {
+	prop  string
+	value string
+	valid bool
+	why   string
+}{
+	{"position", "running(header)", true, "css-gcpm-3 §1.2.1's new value"},
+	{"position", "running()", false, "and the ident is not optional"},
+	{"position", "running", false, "nor is the bare word a value"},
+	{"position", "absolute", true, "and what the property already had stays"},
+	{"position", "running(header) static", false,
+		"and a new value cannot be combined with an old one -- it is a `|`"},
+	{"content", "element(header)", true, "css-gcpm-3 §1.2.2's new value"},
+	{"content", "element(header, first)", true, "with §1.2.2's keyword"},
+	{"content", "element(header, bogus)", false, "and only those four keywords"},
+	{"content", "element(header)", true,
+		"and the grammar alone cannot refuse a combination -- see atCases"},
+	{"float", "footnote", true, "css-gcpm-3 §2.1"},
+	{"float", "footnotes", false, "and nothing next to it"},
+	{"text-align", "start", true, "css-logical §5.2"},
+	{"caption-side", "inline-start", true, "css-logical §4.1"},
+	{"clear", "inline-end", true, "and the same pair on `clear`"},
+	{"top", "anchor(top)", true, "css-anchor-position §2"},
+	{"width", "anchor-size(width)", false,
+		"and `anchor-size( [ <anchor-name> || <anchor-size> ]? , ...)` in " +
+			"this snapshot makes the comma mandatory, so the one-argument " +
+			"form the specification's own examples use does not match"},
+	{"align-self", "anchor-center", true, "and §5's keyword"},
+	{"display", "grid-lanes", true, "css-grid-3, whose LAYOUT is out of scope"},
+	{"appearance", "base", true, "css-forms"},
 }
 
 func exclusions(path string) map[string]bool {
@@ -262,6 +315,24 @@ func main() {
 		}
 	}
 
+	// AND THE VALUES A SPEC ADDED TO SOMEONE ELSE'S PROPERTY.
+	extOk, extBad := 0, 0
+	for _, x := range extCases {
+		want := values.VrInvalid()
+		if x.valid {
+			want = values.VrValid()
+		}
+		if decide(x.prop, x.value) == want {
+			extOk++
+			continue
+		}
+		extBad++
+		fmt.Printf("    new value: %s: %s should be %v -- %s\n", x.prop,
+			x.value, x.valid, x.why)
+	}
+	pass += extOk
+	fail += extBad
+
 	// AND THE AT-RULE BODIES.
 	atOk, atBad := 0, 0
 	for _, a := range atCases {
@@ -281,6 +352,8 @@ func main() {
 		100*float64(pass)/float64(total))
 	fmt.Printf("    %d of %d at-rule bodies keep what the rule they are in says\n",
 		atOk, atOk+atBad)
+	fmt.Printf("    %d of %d values a spec added to a property with `New values:`\n",
+		extOk, extOk+extBad)
 	fmt.Printf("    %d of %d agree through a stylesheet -- built, checked, pruned\n",
 		wired, wired+wrong)
 	if unwrappable > 0 {

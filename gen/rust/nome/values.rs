@@ -1778,6 +1778,81 @@ pub(crate) fn has_var(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i3
     }
     return 0;
 }
+pub(crate) fn is_element_fn(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
+    // Is the token here the `element(` function? css-gcpm-3 §1.2.2's
+    // value, by name.
+    if crate::port::cells_at(toks, j) != ct_function() {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, j + 1);
+    let end: i32 = (at + crate::port::cells_at(toks, j + 2)) - 1;
+    if unit_len(b, at, end) != 7 {
+        return 0;
+    }
+    if unit_cp(b, at, end, 0) != 101 {
+        return 0;
+    }
+    if unit_cp(b, at, end, 1) != 108 {
+        return 0;
+    }
+    if unit_cp(b, at, end, 2) != 101 {
+        return 0;
+    }
+    if unit_cp(b, at, end, 3) != 109 {
+        return 0;
+    }
+    if unit_cp(b, at, end, 4) != 101 {
+        return 0;
+    }
+    if unit_cp(b, at, end, 5) != 110 {
+        return 0;
+    }
+    if unit_cp(b, at, end, 6) != 116 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn element_use(mut vals: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // How this value uses css-gcpm-3 §1.2.2's `element()`: 0 not at
+    // all, 1 the value IS the function, 2 the function BESIDE
+    // something else -- which §1.2.2 refuses: `it cannot be combined
+    // with other possible values for the content property`.
+    // 
+    // TOP-LEVEL COMPONENT VALUES AND NOT TOKENS, which is what makes
+    // the three answers the right three: `element()` inside another
+    // function's arguments is not the element() VALUE -- an `attr()`
+    // fallback is `<declaration-value>` and may hold any tokens at all
+    // -- so nothing here is the restriction's business and the grammar
+    // decides it alone.
+    // 
+    // AND THE `|` DOES NOT SAY IT, which the first draft of D725
+    // assumed. A `New values:` line joined with a `|` is an alternative
+    // and so cannot be combined -- but `element()` is reachable a second
+    // way: `<content-list>` contains `<image>` and css-images-4's
+    // `<image>` contains `<element()>`, its own function of an
+    // `<id-selector>`, and TWO SPECIFICATIONS DEFINE A FUNCTION OF THAT
+    // NAME. The grammar table keys a function by its name alone, so the
+    // two share one entry and `content: element(header) "x"` matched as
+    // an image beside a string. So the restriction is stated here, where
+    // the sentence is, rather than left to a shape that does not hold.
+    crate::port::cells_drop(vals, 0);
+    let n: i32 = values_of(vals, toks, from, to);
+    let mut seen: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        if is_element_fn(b, toks, value_start(vals, i)) == 1 {
+            seen += 1;
+        }
+        i += 1;
+    }
+    if seen == 0 {
+        return 0;
+    }
+    if n == 1 {
+        return 1;
+    }
+    return 2;
+}
 pub fn math_context(mut mctx: &mut crate::port::Cells) -> i32 {
     // The math layer's context a GRAMMAR is asked against: all zero,
     // with a percentage RESOLVABLE so that `calc(20% + 10px)` has a
@@ -1964,6 +2039,7 @@ pub(crate) fn decl_keeps(rules: &mut crate::port::Cells, mut work: &mut crate::p
     // says about them.
     let owner: i32 = decl_at(decls, d, df_owner());
     let mut page: i32 = 0;
+    let mut margin: i32 = 0;
     if rule_at(rules, owner, rf_kind()) == rk_at() {
         page = at_is_page(b, toks, rule_at(rules, owner, rf_name()));
         if page == 0 {
@@ -1971,6 +2047,7 @@ pub(crate) fn decl_keeps(rules: &mut crate::port::Cells, mut work: &mut crate::p
             if up >= 0 {
                 if rule_at(rules, up, rf_kind()) == rk_at() {
                     page = at_is_page(b, toks, rule_at(rules, up, rf_name()));
+                    margin = page;
                 }
             }
         }
@@ -1987,6 +2064,29 @@ pub(crate) fn decl_keeps(rules: &mut crate::port::Cells, mut work: &mut crate::p
     }
     let from: i32 = decl_at(decls, d, df_value());
     let to: i32 = decl_at(decls, d, df_value_end());
+    // AND `element()` ONLY IN A PAGE MARGIN BOX (D725), which is
+    // the one restriction css-gcpm-3 §1.2.1 states that a grammar
+    // cannot: `the element value() can only be used in page margin
+    // boxes`. The other half of the same sentence -- `it cannot be
+    // combined with other possible values for the content
+    // property` -- is `element-alone` above, and it is a rule
+    // rather than a consequence of the `|` for the reason written
+    // there: css-images-4 defines a DIFFERENT function of the same
+    // name, and one entry serves both.
+    // 
+    // THE MARGIN BOX AND THE PAGE ARE NOT THE SAME CONTEXT here,
+    // where D714 needed only that both were page contexts: `@page
+    // { content: element(x) }` is a page context and is not a
+    // margin box, so the flag is set in the PARENT branch alone.
+    let r#use: i32 = element_use(vals, b, toks, from, to);
+    if r#use > 0 {
+        if r#use == 2 {
+            return 0;
+        }
+        if margin == 0 {
+            return 0;
+        }
+    }
     if check_value(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, from, to, row) == vr_invalid() {
         return 0;
     }

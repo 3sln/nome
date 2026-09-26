@@ -1369,6 +1369,62 @@
           (set j (+ j 3))))
     (return 0)))
 
+(defn ^I32 is-element-fn [^Blob b ^Cells toks ^I32 j]
+  (comment "Is the token here the `element(` function? css-gcpm-3 §1.2.2's")
+  (comment "value, by name.")
+  (if (!= (cells-at toks j) (ct-function))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ j 1))
+        ^I32 end (- (+ at (cells-at toks (+ j 2))) 1)]
+    (if (!= (unit-len b at end) 7)
+      (return 0))
+    (if (!= (unit-cp b at end 0) 101) (return 0))
+    (if (!= (unit-cp b at end 1) 108) (return 0))
+    (if (!= (unit-cp b at end 2) 101) (return 0))
+    (if (!= (unit-cp b at end 3) 109) (return 0))
+    (if (!= (unit-cp b at end 4) 101) (return 0))
+    (if (!= (unit-cp b at end 5) 110) (return 0))
+    (if (!= (unit-cp b at end 6) 116) (return 0))
+    (return 1)))
+
+(defn ^I32 element-use [^:mut ^Cells vals ^Blob b ^Cells toks
+                        ^I32 from ^I32 to]
+  (comment "How this value uses css-gcpm-3 §1.2.2's `element()`: 0 not at")
+  (comment "all, 1 the value IS the function, 2 the function BESIDE")
+  (comment "something else -- which §1.2.2 refuses: `it cannot be combined")
+  (comment "with other possible values for the content property`.")
+  (comment "")
+  (comment "TOP-LEVEL COMPONENT VALUES AND NOT TOKENS, which is what makes")
+  (comment "the three answers the right three: `element()` inside another")
+  (comment "function's arguments is not the element() VALUE -- an `attr()`")
+  (comment "fallback is `<declaration-value>` and may hold any tokens at all")
+  (comment "-- so nothing here is the restriction's business and the grammar")
+  (comment "decides it alone.")
+  (comment "")
+  (comment "AND THE `|` DOES NOT SAY IT, which the first draft of D725")
+  (comment "assumed. A `New values:` line joined with a `|` is an alternative")
+  (comment "and so cannot be combined -- but `element()` is reachable a second")
+  (comment "way: `<content-list>` contains `<image>` and css-images-4's")
+  (comment "`<image>` contains `<element()>`, its own function of an")
+  (comment "`<id-selector>`, and TWO SPECIFICATIONS DEFINE A FUNCTION OF THAT")
+  (comment "NAME. The grammar table keys a function by its name alone, so the")
+  (comment "two share one entry and `content: element(header) \"x\"` matched as")
+  (comment "an image beside a string. So the restriction is stated here, where")
+  (comment "the sentence is, rather than left to a shape that does not hold.")
+  (cells-drop vals 0)
+  (let [^I32 n (values-of vals toks from to)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (is-element-fn b toks (value-start vals i)) 1)
+            (set seen (+ seen 1)))
+          (set i (+ i 1))))
+    (if (== seen 0)
+      (return 0))
+    (if (== n 1)
+      (return 1))
+    (return 2)))
+
 (defn ^:pub ^I32 math-context [^:mut ^Cells mctx]
   (comment "The math layer's context a GRAMMAR is asked against: all zero,")
   (comment "with a percentage RESOLVABLE so that `calc(20% + 10px)` has a")
@@ -1561,15 +1617,17 @@
     (comment "its declarations never reach a candidate arena whatever this")
     (comment "says about them.")
     (let [^I32 owner (decl-at decls d (df-owner))
-          ^:mut ^I32 page 0]
+          ^:mut ^I32 page 0
+          ^:mut ^I32 margin 0]
       (if (== (rule-at rules owner (rf-kind)) (rk-at))
         (do (set page (at-is-page b toks (rule-at rules owner (rf-name))))
             (if (== page 0)
               (let [^I32 up (rule-at rules owner (rf-parent))]
                 (if (>= up 0)
                   (if (== (rule-at rules up (rf-kind)) (rk-at))
-                    (set page (at-is-page b toks
-                                          (rule-at rules up (rf-name))))))))
+                    (do (set page (at-is-page b toks
+                                              (rule-at rules up (rf-name))))
+                        (set margin page))))))
             (if (== page 0)
               (return 1))))
     (let [^I32 row (decl-at decls d (df-prop))]
@@ -1579,6 +1637,26 @@
             (return 0)))
       (let [^I32 from (decl-at decls d (df-value))
             ^I32 to (decl-at decls d (df-value-end))]
+        (comment "AND `element()` ONLY IN A PAGE MARGIN BOX (D725), which is")
+        (comment "the one restriction css-gcpm-3 §1.2.1 states that a grammar")
+        (comment "cannot: `the element value() can only be used in page margin")
+        (comment "boxes`. The other half of the same sentence -- `it cannot be")
+        (comment "combined with other possible values for the content")
+        (comment "property` -- is `element-alone` above, and it is a rule")
+        (comment "rather than a consequence of the `|` for the reason written")
+        (comment "there: css-images-4 defines a DIFFERENT function of the same")
+        (comment "name, and one entry serves both.")
+        (comment "")
+        (comment "THE MARGIN BOX AND THE PAGE ARE NOT THE SAME CONTEXT here,")
+        (comment "where D714 needed only that both were page contexts: `@page")
+        (comment "{ content: element(x) }` is a page context and is not a")
+        (comment "margin box, so the flag is set in the PARENT branch alone.")
+        (let [^I32 use (element-use vals b toks from to)]
+          (if (> use 0)
+            (do (if (== use 2)
+                  (return 0))
+                (if (== margin 0)
+                  (return 0)))))
         (if (== (check-value work accs vals flags mprog mops mstack mctx b toks
                              from to row) (vr-invalid))
           (return 0))

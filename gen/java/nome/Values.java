@@ -1776,6 +1776,81 @@ public final class Values {
         }
         return 0;
     }
+    public static int isElementFn(byte[] b, nome.Port.Cells toks, int j) {
+        // Is the token here the `element(` function? css-gcpm-3 §1.2.2's
+        // value, by name.
+        if (nome.Port.cellsAt(toks, j) != Csstokens.ctFunction()) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(toks, j + 1);
+        int end = (at + nome.Port.cellsAt(toks, j + 2)) - 1;
+        if (unitLen(b, at, end) != 7) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 0) != 101) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 1) != 108) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 2) != 101) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 3) != 109) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 4) != 101) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 5) != 110) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 6) != 116) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int elementUse(nome.Port.Cells vals, byte[] b, nome.Port.Cells toks, int from, int to) {
+        // How this value uses css-gcpm-3 §1.2.2's `element()`: 0 not at
+        // all, 1 the value IS the function, 2 the function BESIDE
+        // something else -- which §1.2.2 refuses: `it cannot be combined
+        // with other possible values for the content property`.
+        // 
+        // TOP-LEVEL COMPONENT VALUES AND NOT TOKENS, which is what makes
+        // the three answers the right three: `element()` inside another
+        // function's arguments is not the element() VALUE -- an `attr()`
+        // fallback is `<declaration-value>` and may hold any tokens at all
+        // -- so nothing here is the restriction's business and the grammar
+        // decides it alone.
+        // 
+        // AND THE `|` DOES NOT SAY IT, which the first draft of D725
+        // assumed. A `New values:` line joined with a `|` is an alternative
+        // and so cannot be combined -- but `element()` is reachable a second
+        // way: `<content-list>` contains `<image>` and css-images-4's
+        // `<image>` contains `<element()>`, its own function of an
+        // `<id-selector>`, and TWO SPECIFICATIONS DEFINE A FUNCTION OF THAT
+        // NAME. The grammar table keys a function by its name alone, so the
+        // two share one entry and `content: element(header) "x"` matched as
+        // an image beside a string. So the restriction is stated here, where
+        // the sentence is, rather than left to a shape that does not hold.
+        nome.Port.cellsDrop(vals, 0);
+        int n = valuesOf(vals, toks, from, to);
+        int seen = 0;
+        int i = 0;
+        while (i < n) {
+            if (isElementFn(b, toks, valueStart(vals, i)) == 1) {
+                seen += 1;
+            }
+            i += 1;
+        }
+        if (seen == 0) {
+            return 0;
+        }
+        if (n == 1) {
+            return 1;
+        }
+        return 2;
+    }
     public static int mathContext(nome.Port.Cells mctx) {
         // The math layer's context a GRAMMAR is asked against: all zero,
         // with a percentage RESOLVABLE so that `calc(20% + 10px)` has a
@@ -1962,6 +2037,7 @@ public final class Values {
         // says about them.
         int owner = Sheet.declAt(decls, d, Sheet.dfOwner());
         int page = 0;
+        int margin = 0;
         if (Sheet.ruleAt(rules, owner, Sheet.rfKind()) == Sheet.rkAt()) {
             page = Sheet.atIsPage(b, toks, Sheet.ruleAt(rules, owner, Sheet.rfName()));
             if (page == 0) {
@@ -1969,6 +2045,7 @@ public final class Values {
                 if (up >= 0) {
                     if (Sheet.ruleAt(rules, up, Sheet.rfKind()) == Sheet.rkAt()) {
                         page = Sheet.atIsPage(b, toks, Sheet.ruleAt(rules, up, Sheet.rfName()));
+                        margin = page;
                     }
                 }
             }
@@ -1985,6 +2062,29 @@ public final class Values {
         }
         int from = Sheet.declAt(decls, d, Sheet.dfValue());
         int to = Sheet.declAt(decls, d, Sheet.dfValueEnd());
+        // AND `element()` ONLY IN A PAGE MARGIN BOX (D725), which is
+        // the one restriction css-gcpm-3 §1.2.1 states that a grammar
+        // cannot: `the element value() can only be used in page margin
+        // boxes`. The other half of the same sentence -- `it cannot be
+        // combined with other possible values for the content
+        // property` -- is `element-alone` above, and it is a rule
+        // rather than a consequence of the `|` for the reason written
+        // there: css-images-4 defines a DIFFERENT function of the same
+        // name, and one entry serves both.
+        // 
+        // THE MARGIN BOX AND THE PAGE ARE NOT THE SAME CONTEXT here,
+        // where D714 needed only that both were page contexts: `@page
+        // { content: element(x) }` is a page context and is not a
+        // margin box, so the flag is set in the PARENT branch alone.
+        int use = elementUse(vals, b, toks, from, to);
+        if (use > 0) {
+            if (use == 2) {
+                return 0;
+            }
+            if (margin == 0) {
+                return 0;
+            }
+        }
         if (checkValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, from, to, row) == vrInvalid()) {
             return 0;
         }
