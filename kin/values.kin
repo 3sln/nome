@@ -28,7 +28,7 @@
             [nome.propname :refer [property-row dashed row-color]]
             [nome.sheet :refer [decl-at decl-count df-name df-prop df-value
                                 df-value-end prune rf-kind rk-at rule-at
-                                df-owner rf-name at-is-page]]
+                                df-owner rf-name rf-parent at-is-page]]
             [nome.grammar :refer [gram-at gram-name-byte gram-entry gram-term
                                   gram-range prop-grammar-at]]
             [nome.cssvalues :refer [one number-value unit-kind is-length lk-none
@@ -1547,10 +1547,29 @@
     (comment "context and not properties, so they have no row in the property")
     (comment "table -- and `cannot say` is kept, which is the same rule the")
     (comment "unknown-property case below is the other side of.")
+    (comment "")
+    (comment "AND A MARGIN BOX IS A PAGE CONTEXT TOO (D714), which is asked")
+    (comment "STRUCTURALLY and not by name: an at-rule whose PARENT is an")
+    (comment "`@page` rule is one of §5.1's sixteen margin boxes, because")
+    (comment "those are the only at-rules the section allows there. So this")
+    (comment "file needs no list of sixteen names -- which it could not")
+    (comment "reach anyway, since the module that decodes them is the page")
+    (comment "cascade and `nome.conds` already reaches this one.")
+    (comment "")
+    (comment "AND AN AT-RULE THERE THAT IS NOT ONE OF THE SIXTEEN loses")
+    (comment "nothing by being read this way: `nome.pagectx` refuses it, so")
+    (comment "its declarations never reach a candidate arena whatever this")
+    (comment "says about them.")
     (let [^I32 owner (decl-at decls d (df-owner))
           ^:mut ^I32 page 0]
       (if (== (rule-at rules owner (rf-kind)) (rk-at))
         (do (set page (at-is-page b toks (rule-at rules owner (rf-name))))
+            (if (== page 0)
+              (let [^I32 up (rule-at rules owner (rf-parent))]
+                (if (>= up 0)
+                  (if (== (rule-at rules up (rf-kind)) (rk-at))
+                    (set page (at-is-page b toks
+                                          (rule-at rules up (rf-name))))))))
             (if (== page 0)
               (return 1))))
     (let [^I32 row (decl-at decls d (df-prop))]

@@ -2065,10 +2065,31 @@ func declKeeps(rules *port.Cells, work *port.Cells, accs *port.Cells, vals *port
 	// context and not properties, so they have no row in the property
 	// table -- and `cannot say` is kept, which is the same rule the
 	// unknown-property case below is the other side of.
+	//
+	// AND A MARGIN BOX IS A PAGE CONTEXT TOO (D714), which is asked
+	// STRUCTURALLY and not by name: an at-rule whose PARENT is an
+	// `@page` rule is one of §5.1's sixteen margin boxes, because
+	// those are the only at-rules the section allows there. So this
+	// file needs no list of sixteen names -- which it could not
+	// reach anyway, since the module that decodes them is the page
+	// cascade and `nome.conds` already reaches this one.
+	//
+	// AND AN AT-RULE THERE THAT IS NOT ONE OF THE SIXTEEN loses
+	// nothing by being read this way: `nome.pagectx` refuses it, so
+	// its declarations never reach a candidate arena whatever this
+	// says about them.
 	var owner int32 = sheet.DeclAt(decls, d, sheet.DfOwner())
 	var page int32 = 0
 	if sheet.RuleAt(rules, owner, sheet.RfKind()) == sheet.RkAt() {
 		page = sheet.AtIsPage(b, toks, sheet.RuleAt(rules, owner, sheet.RfName()))
+		if page == 0 {
+			var up int32 = sheet.RuleAt(rules, owner, sheet.RfParent())
+			if up >= 0 {
+				if sheet.RuleAt(rules, up, sheet.RfKind()) == sheet.RkAt() {
+					page = sheet.AtIsPage(b, toks, sheet.RuleAt(rules, up, sheet.RfName()))
+				}
+			}
+		}
 		if page == 0 {
 			return 1
 		}

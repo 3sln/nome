@@ -1780,6 +1780,86 @@
     "height": -1,
     "landscape": 0
    }
+  },
+  {
+   "name": "a declaration in a margin box is validated like a property",
+   "sheets": [
+    {
+     "css": "@page { @top-center { content: \"a\" } @top-center { content: bogus } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": "\"a\""
+   }
+  },
+  {
+   "name": "and an invalid margin is dropped there too",
+   "sheets": [
+    {
+     "css": "@page { @top-center { margin-top: 1in } @top-center { margin-top: 2 } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "margin-top": "1in"
+   }
+  },
+  {
+   "name": "a descriptor nome has no grammar for is still kept in a margin box",
+   "sheets": [
+    {
+     "css": "@page { @top-center { src: url(x) } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "src": "url(x)"
+   }
+  },
+  {
+   "name": "and a custom property is kept whatever it says",
+   "sheets": [
+    {
+     "css": "@page { @top-center { --x: bogus } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "--x": "bogus"
+   }
   }
  ]
 }

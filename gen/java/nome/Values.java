@@ -1947,10 +1947,31 @@ public final class Values {
         // context and not properties, so they have no row in the property
         // table -- and `cannot say` is kept, which is the same rule the
         // unknown-property case below is the other side of.
+        // 
+        // AND A MARGIN BOX IS A PAGE CONTEXT TOO (D714), which is asked
+        // STRUCTURALLY and not by name: an at-rule whose PARENT is an
+        // `@page` rule is one of §5.1's sixteen margin boxes, because
+        // those are the only at-rules the section allows there. So this
+        // file needs no list of sixteen names -- which it could not
+        // reach anyway, since the module that decodes them is the page
+        // cascade and `nome.conds` already reaches this one.
+        // 
+        // AND AN AT-RULE THERE THAT IS NOT ONE OF THE SIXTEEN loses
+        // nothing by being read this way: `nome.pagectx` refuses it, so
+        // its declarations never reach a candidate arena whatever this
+        // says about them.
         int owner = Sheet.declAt(decls, d, Sheet.dfOwner());
         int page = 0;
         if (Sheet.ruleAt(rules, owner, Sheet.rfKind()) == Sheet.rkAt()) {
             page = Sheet.atIsPage(b, toks, Sheet.ruleAt(rules, owner, Sheet.rfName()));
+            if (page == 0) {
+                int up = Sheet.ruleAt(rules, owner, Sheet.rfParent());
+                if (up >= 0) {
+                    if (Sheet.ruleAt(rules, up, Sheet.rfKind()) == Sheet.rkAt()) {
+                        page = Sheet.atIsPage(b, toks, Sheet.ruleAt(rules, up, Sheet.rfName()));
+                    }
+                }
+            }
             if (page == 0) {
                 return 1;
             }

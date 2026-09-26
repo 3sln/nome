@@ -64,6 +64,55 @@ func decide(prop, value string) int32 {
 // the WIRING that is being tested: that a built sheet is pruned by the same
 // verdict, that the pruning relinks rather than corrupts, and that a custom
 // property and an unknown property come out on opposite sides.
+// AT-RULE BODIES, which `keeps` cannot reach: it wraps one declaration in a
+// STYLE rule, and the third question `decl-keeps` asks is about the rule a
+// declaration is IN. A descriptor is kept because nome has no grammar for one
+// (D220); an `@page` rule's declarations are PROPERTIES and are checked (D710);
+// so are a page-margin box's, which is asked structurally (D714).
+var atCases = []struct {
+	css  string
+	keep bool
+	why  string
+}{
+	{"@font-face { src: url(a.ttf) }", true, "a descriptor with no property row"},
+	{"@font-face { font-weight: 100 400 }", true,
+		"a descriptor whose name IS a property and whose value is a RANGE"},
+	{"@font-face { unicode-range: U+0-7F }", true, "and one that is not a property"},
+	{"@page { margin-top: 1in }", true, "a page property"},
+	{"@page { margin-top: bogus }", false, "and the same property with a bad value"},
+	{"@page { size: A4 }", true, "a page descriptor, which has no row"},
+	{"@page { @top-center { content: \"x\" } }", true, "a margin box's property"},
+	{"@page { @top-center { content: bogus } }", false, "and a bad value in one"},
+	{"@page { @top-center { src: url(x) } }", true,
+		"and a descriptor there is still kept"},
+	{"@media print { p { color: red } }", true, "a style rule under a condition"},
+	{"@media print { p { color: bogus } }", false, "and a bad value in one"},
+	{"@page { --x: bogus }", true, "a custom property is kept whatever it says"},
+	{"p { --x: bogus }", true,
+		"and in a style rule too, which is the only place the dashed test is " +
+			"the reason"},
+}
+
+// anyDecl is whether ANY declaration in the sheet survived the validity pass.
+// Every case above writes exactly one, so the two questions are the same.
+func anyDecl(css string) bool {
+	src := []byte(css)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, src)
+	rules, decls := port.NewCells(), port.NewCells()
+	sheet.Build(rules, decls, port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), src, toks)
+	values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), rules, decls, src, toks)
+	for r := int32(0); r < sheet.RuleCount(rules); r++ {
+		if sheet.RuleAt(rules, r, sheet.RfFirstDecl()) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func keeps(prop, value string) bool {
 	src := []byte("*{" + prop + ":" + value + "}")
 	toks := port.NewCells()
@@ -213,9 +262,25 @@ func main() {
 		}
 	}
 
+	// AND THE AT-RULE BODIES.
+	atOk, atBad := 0, 0
+	for _, a := range atCases {
+		if anyDecl(a.css) == a.keep {
+			atOk++
+			continue
+		}
+		atBad++
+		fmt.Printf("    at-rule body: %q should be %v -- %s\n", a.css, a.keep,
+			a.why)
+	}
+	pass += atOk
+	fail += atBad
+
 	total := pass + fail
 	fmt.Printf("  declaration validity: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
+	fmt.Printf("    %d of %d at-rule bodies keep what the rule they are in says\n",
+		atOk, atOk+atBad)
 	fmt.Printf("    %d of %d agree through a stylesheet -- built, checked, pruned\n",
 		wired, wired+wrong)
 	if unwrappable > 0 {

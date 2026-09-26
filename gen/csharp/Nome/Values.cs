@@ -1947,10 +1947,31 @@ public static class Values {
         // context and not properties, so they have no row in the property
         // table -- and `cannot say` is kept, which is the same rule the
         // unknown-property case below is the other side of.
+        // 
+        // AND A MARGIN BOX IS A PAGE CONTEXT TOO (D714), which is asked
+        // STRUCTURALLY and not by name: an at-rule whose PARENT is an
+        // `@page` rule is one of §5.1's sixteen margin boxes, because
+        // those are the only at-rules the section allows there. So this
+        // file needs no list of sixteen names -- which it could not
+        // reach anyway, since the module that decodes them is the page
+        // cascade and `nome.conds` already reaches this one.
+        // 
+        // AND AN AT-RULE THERE THAT IS NOT ONE OF THE SIXTEEN loses
+        // nothing by being read this way: `nome.pagectx` refuses it, so
+        // its declarations never reach a candidate arena whatever this
+        // says about them.
         int owner = Sheet.DeclAt(decls, d, Sheet.DfOwner());
         int page = 0;
         if (Sheet.RuleAt(rules, owner, Sheet.RfKind()) == Sheet.RkAt()) {
             page = Sheet.AtIsPage(b, toks, Sheet.RuleAt(rules, owner, Sheet.RfName()));
+            if (page == 0) {
+                int up = Sheet.RuleAt(rules, owner, Sheet.RfParent());
+                if (up >= 0) {
+                    if (Sheet.RuleAt(rules, up, Sheet.RfKind()) == Sheet.RkAt()) {
+                        page = Sheet.AtIsPage(b, toks, Sheet.RuleAt(rules, up, Sheet.RfName()));
+                    }
+                }
+            }
             if (page == 0) {
                 return 1;
             }
