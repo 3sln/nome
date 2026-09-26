@@ -27,7 +27,8 @@
                                     ct-integer name-cp name-next]]
             [nome.propname :refer [property-row dashed row-color]]
             [nome.sheet :refer [decl-at decl-count df-name df-prop df-value
-                                df-value-end prune rf-kind rk-at rule-at df-owner]]
+                                df-value-end prune rf-kind rk-at rule-at
+                                df-owner rf-name at-is-page]]
             [nome.grammar :refer [gram-at gram-name-byte gram-entry gram-term
                                   gram-range prop-grammar-at]]
             [nome.cssvalues :refer [one number-value unit-kind is-length lk-none
@@ -1534,17 +1535,35 @@
   (let [^I32 name (decl-at decls d (df-name))]
     (if (== (dashed b toks name) 1)
       (return 1))
-    (if (== (rule-at rules (decl-at decls d (df-owner)) (rf-kind)) (rk-at))
-      (return 1))
+    (comment "EXCEPT IN AN `@page` RULE, WHERE THEY ARE PROPERTIES (D710).")
+    (comment "css-page-3 §3: `the page context accepts the page margin")
+    (comment "properties [...] and the following properties` -- so a")
+    (comment "declaration there is a property with a grammar, and a")
+    (comment "`margin-top: bogus` inside `@page` was being kept and cascaded")
+    (comment "because the test above could not tell one at-rule from another.")
+    (comment "")
+    (comment "AND THE PAGE'S OWN DESCRIPTORS ARE STILL KEPT. `size`, `marks`,")
+    (comment "`bleed` and `page-orientation` are descriptors of the page")
+    (comment "context and not properties, so they have no row in the property")
+    (comment "table -- and `cannot say` is kept, which is the same rule the")
+    (comment "unknown-property case below is the other side of.")
+    (let [^I32 owner (decl-at decls d (df-owner))
+          ^:mut ^I32 page 0]
+      (if (== (rule-at rules owner (rf-kind)) (rk-at))
+        (do (set page (at-is-page b toks (rule-at rules owner (rf-name))))
+            (if (== page 0)
+              (return 1))))
     (let [^I32 row (decl-at decls d (df-prop))]
       (if (< row 0)
-        (return 0))
+        (do (if (== page 1)
+              (return 1))
+            (return 0)))
       (let [^I32 from (decl-at decls d (df-value))
             ^I32 to (decl-at decls d (df-value-end))]
         (if (== (check-value work accs vals flags mprog mops mstack mctx b toks
                              from to row) (vr-invalid))
           (return 0))
-        (return 1)))))
+        (return 1))))))
 
 (defn ^:pub ^I32 check-sheet [^:mut ^Cells work ^:mut ^Cells accs
                               ^:mut ^Cells vals ^:mut ^Cells flags

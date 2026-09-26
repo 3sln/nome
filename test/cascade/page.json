@@ -1,0 +1,453 @@
+{
+ "note": "the page context's cascade -- css-page-3 4.4. See README.md.",
+ "cases": [
+  {
+   "name": "one page rule",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "an empty prelude matches every page",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "narrow",
+    "first": 1,
+    "blank": 1,
+    "left": 1,
+    "right": 0
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "nothing matches",
+   "sheets": [
+    {
+     "css": "@page :left { margin-top: 1in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": ""
+   }
+  },
+  {
+   "name": "a later rule wins a tie",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 1in } @page { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "specificity beats order",
+   "sheets": [
+    {
+     "css": "@page :first { margin-top: 1in } @page { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 1,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "1in"
+   }
+  },
+  {
+   "name": "a page name beats a pseudo-class, which is f before g",
+   "sheets": [
+    {
+     "css": "@page narrow { margin-top: 1in } @page :first { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "narrow",
+    "first": 1,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "1in"
+   }
+  },
+  {
+   "name": "first beats left, which is g before h -- and the loser is LATER, so a tie would show",
+   "sheets": [
+    {
+     "css": "@page :first { margin-top: 1in } @page :left { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 1,
+    "blank": 0,
+    "left": 1,
+    "right": 0
+   },
+   "want": {
+    "margin-top": "1in"
+   }
+  },
+  {
+   "name": "and h still decides when f and g are equal",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 2in } @page :left { margin-top: 1in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 1,
+    "right": 0
+   },
+   "want": {
+    "margin-top": "1in"
+   }
+  },
+  {
+   "name": "a prelude list takes its highest matching member",
+   "sheets": [
+    {
+     "css": "@page :left, narrow { margin-top: 1in } @page :left { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "narrow",
+    "first": 0,
+    "blank": 0,
+    "left": 1,
+    "right": 0
+   },
+   "want": {
+    "margin-top": "1in"
+   }
+  },
+  {
+   "name": "and the same list matched by its other member loses the tie",
+   "sheets": [
+    {
+     "css": "@page :left, narrow { margin-top: 1in } @page :left { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "wide",
+    "first": 0,
+    "blank": 0,
+    "left": 1,
+    "right": 0
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "auto is a name that never matches",
+   "sheets": [
+    {
+     "css": "@page auto { margin-top: 1in } @page { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "auto",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "a prelude that is not a page selector list is dropped -- and it is LAST, so a rule that contributed with no specificity would win",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 2in } @page div p { margin-top: 1in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "important beats specificity",
+   "sheets": [
+    {
+     "css": "@page :first { margin-top: 1in } @page { margin-top: 2in !important }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 1,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "the author origin beats the ua one",
+   "sheets": [
+    {
+     "css": "@page :first { margin-top: 1in }",
+     "origin": "ua"
+    },
+    {
+     "css": "@page { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 1,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "and importance reverses them",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 1in !important }",
+     "origin": "ua"
+    },
+    {
+     "css": "@page { margin-top: 2in !important }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "1in"
+   }
+  },
+  {
+   "name": "a page rule in a media query that does not apply contributes nothing -- and it is LAST, so contributing would win",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 2in } @media (min-width: 9999px) { @page { margin-top: 1in } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "and one in a media query that does applies",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 2in } @media (min-width: 1px) { @page { margin-top: 1in } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "1in"
+   }
+  },
+  {
+   "name": "an unlayered rule beats a layered one",
+   "sheets": [
+    {
+     "css": "@layer a { @page :first { margin-top: 1in } } @page { margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 1,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "a shorthand in a page rule is expanded like any other",
+   "sheets": [
+    {
+     "css": "@page { margin: 1in 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "1in",
+    "margin-right": "2in",
+    "margin-bottom": "1in",
+    "margin-left": "2in"
+   }
+  },
+  {
+   "name": "a margin box's declarations are not the page box's",
+   "sheets": [
+    {
+     "css": "@page { @top-center { margin-top: 1in } margin-top: 2in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "an invalid declaration in a page rule never wins",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 2in } @page { margin-top: bogus }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "2in"
+   }
+  },
+  {
+   "name": "a page descriptor nome has no grammar for is kept",
+   "sheets": [
+    {
+     "css": "@page { size: A4 }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "size": "A4"
+   }
+  },
+  {
+   "name": "and a property in a page rule is validated like any other",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 1in } @page { margin-top: 2em bogus }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {
+    "margin-top": "1in"
+   }
+  }
+ ]
+}

@@ -1935,11 +1935,31 @@ public final class Values {
         if (Propname.dashed(b, toks, name) == 1) {
             return 1;
         }
-        if (Sheet.ruleAt(rules, Sheet.declAt(decls, d, Sheet.dfOwner()), Sheet.rfKind()) == Sheet.rkAt()) {
-            return 1;
+        // EXCEPT IN AN `@page` RULE, WHERE THEY ARE PROPERTIES (D710).
+        // css-page-3 §3: `the page context accepts the page margin
+        // properties [...] and the following properties` -- so a
+        // declaration there is a property with a grammar, and a
+        // `margin-top: bogus` inside `@page` was being kept and cascaded
+        // because the test above could not tell one at-rule from another.
+        // 
+        // AND THE PAGE'S OWN DESCRIPTORS ARE STILL KEPT. `size`, `marks`,
+        // `bleed` and `page-orientation` are descriptors of the page
+        // context and not properties, so they have no row in the property
+        // table -- and `cannot say` is kept, which is the same rule the
+        // unknown-property case below is the other side of.
+        int owner = Sheet.declAt(decls, d, Sheet.dfOwner());
+        int page = 0;
+        if (Sheet.ruleAt(rules, owner, Sheet.rfKind()) == Sheet.rkAt()) {
+            page = Sheet.atIsPage(b, toks, Sheet.ruleAt(rules, owner, Sheet.rfName()));
+            if (page == 0) {
+                return 1;
+            }
         }
         int row = Sheet.declAt(decls, d, Sheet.dfProp());
         if (row < 0) {
+            if (page == 1) {
+                return 1;
+            }
             return 0;
         }
         int from = Sheet.declAt(decls, d, Sheet.dfValue());

@@ -2053,11 +2053,31 @@ func declKeeps(rules *port.Cells, work *port.Cells, accs *port.Cells, vals *port
 	if propname.Dashed(b, toks, name) == 1 {
 		return 1
 	}
-	if sheet.RuleAt(rules, sheet.DeclAt(decls, d, sheet.DfOwner()), sheet.RfKind()) == sheet.RkAt() {
-		return 1
+	// EXCEPT IN AN `@page` RULE, WHERE THEY ARE PROPERTIES (D710).
+	// css-page-3 §3: `the page context accepts the page margin
+	// properties [...] and the following properties` -- so a
+	// declaration there is a property with a grammar, and a
+	// `margin-top: bogus` inside `@page` was being kept and cascaded
+	// because the test above could not tell one at-rule from another.
+	//
+	// AND THE PAGE'S OWN DESCRIPTORS ARE STILL KEPT. `size`, `marks`,
+	// `bleed` and `page-orientation` are descriptors of the page
+	// context and not properties, so they have no row in the property
+	// table -- and `cannot say` is kept, which is the same rule the
+	// unknown-property case below is the other side of.
+	var owner int32 = sheet.DeclAt(decls, d, sheet.DfOwner())
+	var page int32 = 0
+	if sheet.RuleAt(rules, owner, sheet.RfKind()) == sheet.RkAt() {
+		page = sheet.AtIsPage(b, toks, sheet.RuleAt(rules, owner, sheet.RfName()))
+		if page == 0 {
+			return 1
+		}
 	}
 	var row int32 = sheet.DeclAt(decls, d, sheet.DfProp())
 	if row < 0 {
+		if page == 1 {
+			return 1
+		}
 		return 0
 	}
 	var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())

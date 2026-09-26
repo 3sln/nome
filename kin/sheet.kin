@@ -44,6 +44,7 @@
 (declarefn skip-group)
 (declarefn new-rule)
 (declarefn body-mode)
+(declarefn page-byte)
 (declarefn at-name-is)
 (declarefn at-word)
 (declarefn media-byte)
@@ -285,11 +286,23 @@
   (if (== which 9) (return (font-face-byte k)))
   (if (== which 10) (return (src-byte k)))
   (if (== which 11) (return (font-family-byte k)))
+  (comment "AND `page`, WHICH IS HERE FOR ITS NAME TOO. Its body holds")
+  (comment "declarations -- and margin-box at-rules among them, which")
+  (comment "`declaration-list` already allows -- so it is not in")
+  (comment "`body-mode`'s list and the default is right for it. The page")
+  (comment "context's cascade is what has to find these rules (D710).")
+  (if (== which 12) (return (page-byte k)))
   (comment "AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table")
   (comment "for its NAME and not for its body -- `at-name-is` is the only")
   (comment "decoder there is, and `body-mode` never asks about a rule with")
   (comment "no block.")
   (return (import-byte k)))
+
+(defn ^I32 page-byte [^I32 k]
+  (if (== k 0) (return 112))
+  (if (== k 1) (return 97))
+  (if (== k 2) (return 103))
+  (return 101))
 
 (defn ^I32 import-byte [^I32 k]
   (if (== k 0) (return 105))
@@ -704,6 +717,12 @@
             (return j))
           (set j (- j 1))))
     (return from)))
+
+(defn ^:pub ^I32 at-is-page [^Blob b ^Cells toks ^I32 i]
+  (comment "Is the at-keyword at token `i` `@page`? Exported for the same")
+  (comment "reason `@layer` is: the page context's cascade has to find the")
+  (comment "rules, and this file is the only decoder of an at-keyword's name.")
+  (return (at-name-is b toks i 4 12)))
 
 (defn ^:pub ^I32 at-is-layer [^Blob b ^Cells toks ^I32 i]
   (comment "Is the at-keyword at token `i` `@layer`? Exported because the")

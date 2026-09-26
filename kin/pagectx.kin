@@ -1,0 +1,160 @@
+;; P3.15: cascading in the page context.
+;;
+;; css-page-3 §4.4, with the specification vendored at
+;; `test/pagebox/css-page-3.html`. §4.2 says which `@page` rules MATCH a page
+;; and §4.4 says which of their declarations WINS, and the second half needs a
+;; cascade rather than a comparison: three `@page` rules that all match one page
+;; contribute three `margin-top` declarations, and the used value is one of them.
+;;
+;; IT IS THE ELEMENT CASCADE WITH A DIFFERENT SPECIFICITY. CSS Cascading 4's six
+;; steps are the same six steps here -- origin and importance, layer, and order
+;; of appearance are all about where a declaration was WRITTEN and not about what
+;; it was written for -- so this collects into `nome.cascade`'s candidate arena
+;; and `cc-winner` answers. Exactly two things are page-specific: which rules
+;; contribute, and what goes in the specificity column.
+;;
+;; §4.4: `specificities are compared by comparing the three components in order
+;; (f, g, h)`. `nome.pagesel` counts them; here they are PACKED into the one
+;; integer the arena sorts by, which is exact rather than lossy because §4.4
+;; lets an implementation clamp each component and `pm-limit` is where nome says
+;; 255.
+;;
+;; AND AN `@page` RULE'S CONDITIONS STILL APPLY. `@media print { @page { ... } }`
+;; is an `@page` rule inside a condition, so the `applies` arena the element
+;; cascade reads is read here as well -- and the same layer registry, because
+;; `@layer a { @page { ... } }` is legal and a layer sorts above specificity.
+;;
+;; WHAT IS NOT HERE IS THE MARGIN BOXES. The sixteen `@top-left-corner`-shaped
+;; at-rules inside an `@page` rule are its CHILDREN in the rule tree, each with
+;; a context of its own to cascade in, and the selector they inherit is the
+;; page's. That is the next leaf, and it wants sixteen names spelled out where
+;; this one wanted four letters.
+(ns nome.pagectx
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-at cells-push cells-drop]]
+            [nome.sheet :refer [rule-count rule-at rf-kind rf-first-kid
+                                rf-first-decl rf-prelude rf-prelude-end
+                                rf-name rk-at decl-at df-next df-important
+                                df-prop at-is-page next-in-tree]]
+            [nome.cascade :refer [cc-add cc-rank]]
+            [nome.conds :refer [cd-applies]]
+            [nome.layers :refer [ly-slot]]
+            [nome.pagesel :refer [pm-f pm-g pm-h pm-compile pm-best]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 pcx-spec [^Cells sels ^I32 i]
+  (comment "§4.4's three components as ONE comparable number, with f the most")
+  (comment "significant -- which is what `pm-beats` compares in three steps")
+  (comment "and what a candidate arena has one column for.")
+  (comment "")
+  (comment "EACH COMPONENT IS A BYTE AND CANNOT CARRY INTO THE NEXT, because")
+  (comment "`pm-limit` clamps each at 255: §4.4 says `implementations may have")
+  (comment "limitations on the size of f, g or h. If so, values higher than")
+  (comment "the limit must be CLAMPED to that limit, and not overflow` -- so")
+  (comment "the pack is total and this is not the place that has to say so.")
+  (return (+ (* (pm-f sels i) 65536)
+             (+ (* (pm-g sels i) 256) (pm-h sels i)))))
+
+(defn ^:pub ^I32 pcx-rule-spec [^:mut ^Cells sels ^Blob b ^Cells toks
+                                ^Cells rules ^I32 r
+                                ^Blob pb ^I32 pfrom ^I32 pto
+                                ^I32 first ^I32 blank ^I32 left ^I32 right]
+  (comment "The specificity this `@page` rule matches a given page with, or")
+  (comment "-1 when it does not match it at all.")
+  (comment "")
+  (comment "THREE ANSWERS AND NOT TWO. `pm-compile` refuses a prelude that is")
+  (comment "not a page selector list, and an at-rule with a prelude it cannot")
+  (comment "parse is dropped: that is -1 here. An EMPTY prelude is not a")
+  (comment "refusal -- `@page { }` matches every page -- and its specificity")
+  (comment "is nought, which is the lowest any selector can have and is why")
+  (comment "a bare `@page` loses to every other one.")
+  (comment "")
+  (comment "A PRELUDE IS A LIST AND THE HIGHEST MATCHING MEMBER COUNTS, the")
+  (comment "same rule the element cascade follows for `a, #b`: `pm-best`")
+  (comment "walks the compiled rows and takes the best, with a tie going to")
+  (comment "the later one.")
+  (comment "")
+  (comment "`sels` IS SCRATCH and `pm-compile` empties it, which is what")
+  (comment "makes calling this per rule safe: it holds one rule's compiled")
+  (comment "selectors and never two rules' at once.")
+  (let [^I32 n (pm-compile b toks (rule-at rules r (rf-prelude))
+                           (rule-at rules r (rf-prelude-end)) sels)]
+    (if (< n 0)
+      (return -1))
+    (if (== n 0)
+      (return 0))
+    (let [^I32 i (pm-best b sels pb pfrom pto first blank left right)]
+      (if (< i 0)
+        (return -1))
+      (return (pcx-spec sels i)))))
+
+(defn ^:pub ^I32 pcx-collect [^:mut ^Cells cand ^Cells rules ^Cells decls
+                              ^:mut ^Cells sels ^Cells owner ^Cells ord
+                              ^Cells applies ^Blob b ^Cells toks
+                              ^Blob pb ^I32 pfrom ^I32 pto
+                              ^I32 first ^I32 blank ^I32 left ^I32 right
+                              ^I32 which ^I32 origin]
+  (comment "Every declaration of this sheet that applies to one PAGE,")
+  (comment "appended to the candidate arena. Answers how many were added.")
+  (comment "")
+  (comment "THE WALK IS `cc-collect`'S WALK, and for the same reasons: down")
+  (comment "`rf-first-kid` and along `rf-next`, which is document order by")
+  (comment "construction where the arena's own order is the worklist's; and")
+  (comment "`cd-applies` per rule, because an `@page` inside a `@media` that")
+  (comment "does not apply contributes nothing.")
+  (comment "")
+  (comment "AND ONLY THE RULE'S OWN DECLARATIONS. A margin box inside an")
+  (comment "`@page` is a CHILD RULE, so its declarations hang off it and not")
+  (comment "off the page rule -- the list walked here stops at the page box's")
+  (comment "own context without having to know the sixteen names.")
+  (let [^I32 n (rule-count rules)
+        ^:mut ^I32 added 0]
+    (if (<= n 0)
+      (return 0))
+    (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
+      (while (>= r 0)
+        (do (if (== (cd-applies applies r) 1)
+              (if (== (rule-at rules r (rf-kind)) (rk-at))
+                (if (== (at-is-page b toks (rule-at rules r (rf-name))) 1)
+                  (let [^I32 spec (pcx-rule-spec sels b toks rules r pb pfrom
+                                                 pto first blank left right)]
+                    (if (>= spec 0)
+                      (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
+                        (while (>= d 0)
+                          (do (let [^I32 prop (decl-at decls d (df-prop))
+                                    ^I32 imp (decl-at decls d (df-important))]
+                                (cc-add cand prop which d
+                                        (cc-rank origin imp 0 0
+                                                 (ly-slot ord
+                                                          (cells-at owner r)))
+                                        spec origin)
+                                (set added (+ added 1)))
+                              (set d (decl-at decls d (df-next)))))))))))
+            (set r (next-in-tree rules r)))))
+    (return added)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells sels]
+  (comment "Through the identity gate: the pack, over every corner of the")
+  (comment "three components including the clamp `pm-limit` names -- which is")
+  (comment "the part of this module that is arithmetic rather than a walk.")
+  (comment "The walk itself is a stylesheet away and `bb cascade` has it.")
+  (let [^:mut ^I32 acc 419
+        ^:mut ^I32 f 0]
+    (cells-drop sels 0)
+    (while (<= f 2)
+      (do (let [^:mut ^I32 g 0]
+            (while (<= g 2)
+              (do (let [^:mut ^I32 h 0]
+                    (while (<= h 2)
+                      (do (cells-drop sels 0)
+                          (cells-push sels -1) (cells-push sels -1)
+                          (cells-push sels (* f 127)) (cells-push sels (* g 85))
+                          (cells-push sels (* h 255)) (cells-push sels 0)
+                          (set acc (+ (* acc 31) (+ (pcx-spec sels 0) 1)))
+                          (set h (+ h 1)))))
+                  (set g (+ g 1)))))
+          (set f (+ f 1))))
+    (return acc)))

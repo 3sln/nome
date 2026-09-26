@@ -255,3 +255,28 @@ nothing else, which is how it was checked.
 - **Multi-sheet order**, in the sense of where a `<link>`'s sheet sits relative
   to a `<style>`'s. The corpus fixes it by listing the sheets in an order; what
   a document's order actually is belongs to the resolve stage.
+
+## The page context
+
+`page.json` is the same claim for `@page` rules -- css-page-3 §4.4 -- and a page
+is not an element: there is no document, no selector and no inline style. A case
+is a list of stylesheets, five facts about one page, and what each named property
+should end up as.
+
+```json
+{ "name": "specificity beats order",
+  "sheets": [{ "css": "@page :first { margin-top: 1in } @page { margin-top: 2in }",
+               "origin": "author" }],
+  "page": { "name": "", "first": 1, "blank": 0, "left": 0, "right": 1 },
+  "want": { "margin-top": "1in" } }
+```
+
+`page.name` is the page's own name, which `@page narrow` matches; `first`,
+`blank`, `left` and `right` are the four facts §4.2's pseudo-classes ask about.
+The expected value is the winning declaration's text, sliced out of the sheet it
+came from, so every case reads as a claim about which one won.
+
+**THE LOSING RULE IS WRITTEN LAST** wherever a case is about a rule that should
+NOT contribute -- an invalid prelude, a failed media query. A rule that wrongly
+contributes has no specificity, so it loses the tie to a good rule written after
+it: putting it first would hide exactly the mistake the case is for.

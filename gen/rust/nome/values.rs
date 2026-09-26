@@ -1937,11 +1937,31 @@ pub(crate) fn decl_keeps(rules: &mut crate::port::Cells, mut work: &mut crate::p
     if dashed(b, toks, name) == 1 {
         return 1;
     }
-    if rule_at(rules, decl_at(decls, d, df_owner()), rf_kind()) == rk_at() {
-        return 1;
+    // EXCEPT IN AN `@page` RULE, WHERE THEY ARE PROPERTIES (D710).
+    // css-page-3 §3: `the page context accepts the page margin
+    // properties [...] and the following properties` -- so a
+    // declaration there is a property with a grammar, and a
+    // `margin-top: bogus` inside `@page` was being kept and cascaded
+    // because the test above could not tell one at-rule from another.
+    // 
+    // AND THE PAGE'S OWN DESCRIPTORS ARE STILL KEPT. `size`, `marks`,
+    // `bleed` and `page-orientation` are descriptors of the page
+    // context and not properties, so they have no row in the property
+    // table -- and `cannot say` is kept, which is the same rule the
+    // unknown-property case below is the other side of.
+    let owner: i32 = decl_at(decls, d, df_owner());
+    let mut page: i32 = 0;
+    if rule_at(rules, owner, rf_kind()) == rk_at() {
+        page = at_is_page(b, toks, rule_at(rules, owner, rf_name()));
+        if page == 0 {
+            return 1;
+        }
     }
     let row: i32 = decl_at(decls, d, df_prop());
     if row < 0 {
+        if page == 1 {
+            return 1;
+        }
         return 0;
     }
     let from: i32 = decl_at(decls, d, df_value());

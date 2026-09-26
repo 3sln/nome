@@ -26,6 +26,7 @@ import (
 	"nome/dom"
 	"nome/layers"
 	"nome/port"
+	"nome/pagectx"
 	"nome/propname"
 	"nome/sheet"
 	"nome/shorthand"
@@ -111,6 +112,170 @@ func (b built) value(d int32) string {
 	return strings.TrimSpace(sb.String())
 }
 
+// sheetIn is one stylesheet as a corpus names it.
+type sheetIn struct {
+	css, origin string
+	ctx         int32
+}
+
+// buildSheets is the whole parse path, in the order the engine runs it:
+// tokenize, build, drop the invalid declarations, expand the shorthands, scan
+// the layers -- and only then is anything collected, because a layer's slot is
+// not known until every sheet that might name it has been read. Answers the
+// built sheets and the layer order per ORIGIN.
+//
+// IT IS SHARED WITH THE PAGE CONTEXT (D710), which needs the same path and no
+// document at all: an `@page` rule's declarations are validated, expanded and
+// layered exactly as a style rule's are.
+func buildSheets(ins []sheetIn, vw, vh int32) ([]built, map[int32]*port.Cells) {
+	var sheets []built
+	lys := map[int32]*port.Cells{}
+	lyText := map[int32]*port.Cells{}
+	ords := map[int32]*port.Cells{}
+	for _, s := range ins {
+		sb := []byte(s.css)
+		b := built{sb, port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells()}
+		csstokens.CssTokenize(b.toks, sb)
+		// THE LEXICON, exactly as the hosts append it (see
+		// `buildSheet` in host/go/nome): `nome.shorthand` reads text
+		// the sheet may not contain out of the END of the blob, and
+		// appending after tokenizing is what puts it there without
+		// moving a byte the tokenizer already named.
+		if shorthand.SynBase(sb) < 0 {
+			for _, c := range shorthand.SynText {
+				sb = append(sb, byte(c))
+			}
+			b.src = sb
+		}
+		sheet.Build(b.rules, b.decls, b.sels, port.NewCells(),
+			port.NewCells(), port.NewCells(), sb, b.toks)
+		// PRUNED BEFORE IT IS CASCADED. A declaration whose value its
+		// property cannot take was dropped at parse time (D175), and a
+		// cascade that saw one would let it win -- which is what the
+		// `an invalid declaration never applies` case is for.
+		values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			b.rules, b.decls, sb, b.toks)
+		// AND THEN THE SHORTHANDS, because a shorthand has no cascaded
+		// value of its own -- it is turned into its longhands before
+		// anything is collected. After the validity pass, so that an
+		// invalid `margin` is dropped rather than spread over four
+		// longhands.
+		shorthand.ShExpand(b.rules, b.decls, port.NewCells(), b.toks,
+			b.src, port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells())
+		b.applies = mark(b, vw, vh)
+		o := originOf(s.origin)
+		if lys[o] == nil {
+			lys[o], lyText[o], ords[o] = port.NewCells(), port.NewCells(),
+				port.NewCells()
+		}
+		layers.LyScan(lys[o], lyText[o], b.owner, b.rules, sb, b.toks, -1)
+		sheets = append(sheets, b)
+	}
+	for o, ly := range lys {
+		layers.LyOrder(ly, ords[o])
+	}
+	return sheets, ords
+}
+
+// --- the page context (D710). css-page-3 §4.4 cascades the declarations of the
+// `@page` rules that match one PAGE, and a page is not an element: there is no
+// document, no selector to match and no inline style. What there is instead is
+// five facts -- a name and where the page falls -- and a specificity made of
+// three counts.
+
+type pageCorpus struct {
+	Cases []struct {
+		Name   string `json:"name"`
+		Sheets []struct {
+			CSS    string `json:"css"`
+			Origin string `json:"origin"`
+		} `json:"sheets"`
+		Page struct {
+			Name  string `json:"name"`
+			First int32  `json:"first"`
+			Blank int32  `json:"blank"`
+			Left  int32  `json:"left"`
+			Right int32  `json:"right"`
+		} `json:"page"`
+		Want map[string]string `json:"want"`
+	} `json:"cases"`
+}
+
+// pageCases is the page half of the gate: the same parse path, `pcx-collect`
+// instead of `cc-collect`, and the same `cc-winner` answering.
+func pageCases(dir, filter, verbose string, vw, vh int32) (int, int) {
+	raw, err := os.ReadFile(filepath.Join(dir, "page.json"))
+	if err != nil {
+		fmt.Println("  SKIP page.json missing")
+		return 0, 0
+	}
+	var c pageCorpus
+	if json.Unmarshal(raw, &c) != nil {
+		fmt.Println("  FAIL page.json unreadable")
+		return 0, 1
+	}
+	pass, fail := 0, 0
+	for _, cs := range c.Cases {
+		if filter != "" && !strings.Contains(cs.Name, filter) {
+			continue
+		}
+		var ins []sheetIn
+		for _, s := range cs.Sheets {
+			ins = append(ins, sheetIn{s.CSS, s.Origin, 0})
+		}
+		sheets, ords := buildSheets(ins, vw, vh)
+		cand := port.NewCells()
+		// ONE SCRATCH ARENA FOR THE COMPILED SELECTORS, shared across sheets
+		// and rules, which is the module's own contract: `pm-compile` empties
+		// it and it never holds two rules' preludes at once.
+		sels := port.NewCells()
+		pb := []byte(cs.Page.Name)
+		for i, s := range ins {
+			o := originOf(s.origin)
+			b := sheets[i]
+			pagectx.PcxCollect(cand, b.rules, b.decls, sels, b.owner, ords[o],
+				b.applies, b.src, b.toks, pb, 0, int32(len(pb)),
+				cs.Page.First, cs.Page.Blank, cs.Page.Left, cs.Page.Right,
+				int32(i), o)
+		}
+		var names []string
+		for k := range cs.Want {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			nb := []byte(name)
+			row := propname.PropertyRow(nb, 0, int32(len(nb)))
+			got := ""
+			if w := cascade.CcWinner(cand, row); w >= 0 {
+				which := cascade.CandAt(cand, w, cascade.CfSheet())
+				got = sheets[which].value(cascade.CandAt(cand, w,
+					cascade.CfDecl()))
+			}
+			if got == cs.Want[name] {
+				pass++
+				continue
+			}
+			fail++
+			if verbose == "-v" {
+				fmt.Printf("    %s: %s\n      want %q\n      got  %q\n",
+					cs.Name, name, cs.Want[name], got)
+			}
+		}
+	}
+	fmt.Printf("  %d pages cascaded\n", len(c.Cases))
+	if len(c.Cases) < 15 {
+		fmt.Printf("  FAIL only %d page cases\n", len(c.Cases))
+		fail++
+	}
+	return pass, fail
+}
+
 func main() {
 	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
 	raw, err := os.ReadFile(filepath.Join(dir, "cascade.json"))
@@ -149,10 +314,6 @@ func main() {
 		// corpus sheet states a context, and only a real shadow root
 		// PRODUCES one. The depth is `dom/shadow-depth`, the same function
 		// the engine calls, so the number is not computed twice. D616.
-		type sheetIn struct {
-			css, origin string
-			ctx         int32
-		}
 		var ins []sheetIn
 		for _, s := range cs.Sheets {
 			ins = append(ins, sheetIn{s.CSS, s.Origin, s.Ctx})
@@ -162,64 +323,9 @@ func main() {
 				dom.ShadowDepth(nodes, se)})
 		}
 
-		var sheets []built
 		cand := port.NewCells()
 		reg := port.NewCells()
-
-		// ONE LAYER REGISTRY PER ORIGIN, because two author sheets that both
-		// say `@layer a` mean the same layer. So every sheet is parsed and
-		// scanned first, and only then is anything collected: a layer's slot
-		// is not known until every sheet that might name it has been read.
-		lys := map[int32]*port.Cells{}
-		lyText := map[int32]*port.Cells{}
-		ords := map[int32]*port.Cells{}
-		for _, s := range ins {
-			sb := []byte(s.css)
-			b := built{sb, port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells()}
-			csstokens.CssTokenize(b.toks, sb)
-			// THE LEXICON, exactly as the hosts append it (see
-			// `buildSheet` in host/go/nome): `nome.shorthand` reads text
-			// the sheet may not contain out of the END of the blob, and
-			// appending after tokenizing is what puts it there without
-			// moving a byte the tokenizer already named.
-			if shorthand.SynBase(sb) < 0 {
-				for _, c := range shorthand.SynText {
-					sb = append(sb, byte(c))
-				}
-				b.src = sb
-			}
-			sheet.Build(b.rules, b.decls, b.sels, port.NewCells(),
-				port.NewCells(), port.NewCells(), sb, b.toks)
-			// PRUNED BEFORE IT IS CASCADED. A declaration whose value its
-			// property cannot take was dropped at parse time (D175), and a
-			// cascade that saw one would let it win -- which is what the
-			// `an invalid declaration never applies` case is for.
-			values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(),
-				b.rules, b.decls, sb, b.toks)
-			// AND THEN THE SHORTHANDS, because a shorthand has no cascaded
-			// value of its own -- it is turned into its longhands before
-			// anything is collected. After the validity pass, so that an
-			// invalid `margin` is dropped rather than spread over four
-			// longhands.
-			shorthand.ShExpand(b.rules, b.decls, port.NewCells(), b.toks,
-				b.src, port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells())
-			b.applies = mark(b, cs.Vw, cs.Vh)
-			o := originOf(s.origin)
-			if lys[o] == nil {
-				lys[o], lyText[o], ords[o] = port.NewCells(), port.NewCells(),
-					port.NewCells()
-			}
-			layers.LyScan(lys[o], lyText[o], b.owner, b.rules, sb, b.toks, -1)
-			sheets = append(sheets, b)
-		}
-		for o, ly := range lys {
-			layers.LyOrder(ly, ords[o])
-		}
+		sheets, ords := buildSheets(ins, cs.Vw, cs.Vh)
 		for i, s := range ins {
 			o := originOf(s.origin)
 			b := sheets[i]
@@ -265,6 +371,12 @@ func main() {
 			}
 		}
 	}
+	// AND THE PAGE CONTEXT, which shares the parse path and nothing else.
+	// The viewport is the element cases' default, because a media query in a
+	// page case is about the medium and not about the page.
+	pp, pf := pageCases(dir, filter, verbose, 51200, 38400)
+	pass, fail = pass+pp, fail+pf
+
 	total := pass + fail
 	fmt.Printf("  cascade: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

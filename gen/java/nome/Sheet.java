@@ -287,11 +287,31 @@ public final class Sheet {
         if (which == 11) {
             return fontFamilyByte(k);
         }
+        // AND `page`, WHICH IS HERE FOR ITS NAME TOO. Its body holds
+        // declarations -- and margin-box at-rules among them, which
+        // `declaration-list` already allows -- so it is not in
+        // `body-mode`'s list and the default is right for it. The page
+        // context's cascade is what has to find these rules (D710).
+        if (which == 12) {
+            return pageByte(k);
+        }
         // AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
         // for its NAME and not for its body -- `at-name-is` is the only
         // decoder there is, and `body-mode` never asks about a rule with
         // no block.
         return importByte(k);
+    }
+    public static int pageByte(int k) {
+        if (k == 0) {
+            return 112;
+        }
+        if (k == 1) {
+            return 97;
+        }
+        if (k == 2) {
+            return 103;
+        }
+        return 101;
     }
     public static int importByte(int k) {
         if (k == 0) {
@@ -886,6 +906,12 @@ public final class Sheet {
             j -= 1;
         }
         return from;
+    }
+    public static int atIsPage(byte[] b, nome.Port.Cells toks, int i) {
+        // Is the at-keyword at token `i` `@page`? Exported for the same
+        // reason `@layer` is: the page context's cascade has to find the
+        // rules, and this file is the only decoder of an at-keyword's name.
+        return atNameIs(b, toks, i, 4, 12);
     }
     public static int atIsLayer(byte[] b, nome.Port.Cells toks, int i) {
         // Is the at-keyword at token `i` `@layer`? Exported because the

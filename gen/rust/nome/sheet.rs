@@ -288,11 +288,31 @@ pub(crate) fn at_word(which: i32, k: i32) -> i32 {
     if which == 11 {
         return font_family_byte(k);
     }
+    // AND `page`, WHICH IS HERE FOR ITS NAME TOO. Its body holds
+    // declarations -- and margin-box at-rules among them, which
+    // `declaration-list` already allows -- so it is not in
+    // `body-mode`'s list and the default is right for it. The page
+    // context's cascade is what has to find these rules (D710).
+    if which == 12 {
+        return page_byte(k);
+    }
     // AND `import`, WHOSE BODY IS A SEMICOLON. It is in this table
     // for its NAME and not for its body -- `at-name-is` is the only
     // decoder there is, and `body-mode` never asks about a rule with
     // no block.
     return import_byte(k);
+}
+pub(crate) fn page_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 112;
+    }
+    if k == 1 {
+        return 97;
+    }
+    if k == 2 {
+        return 103;
+    }
+    return 101;
 }
 pub(crate) fn import_byte(k: i32) -> i32 {
     if k == 0 {
@@ -887,6 +907,12 @@ pub(crate) fn space_back(b: &[u8], from: i32, end: i32) -> i32 {
         j -= 1;
     }
     return from;
+}
+pub fn at_is_page(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // Is the at-keyword at token `i` `@page`? Exported for the same
+    // reason `@layer` is: the page context's cascade has to find the
+    // rules, and this file is the only decoder of an at-keyword's name.
+    return at_name_is(b, toks, i, 4, 12);
 }
 pub fn at_is_layer(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // Is the at-keyword at token `i` `@layer`? Exported because the
