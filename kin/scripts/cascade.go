@@ -207,6 +207,12 @@ type pageCorpus struct {
 		} `json:"page"`
 		Want map[string]string `json:"want"`
 		Box  string            `json:"box"`
+		Pagesize *struct {
+			Kind      string `json:"kind"`
+			Width     int32  `json:"width"`
+			Height    int32  `json:"height"`
+			Landscape int32  `json:"landscape"`
+		} `json:"pagesize"`
 		Used *struct {
 			Axis   string `json:"axis"`
 			Width  int32  `json:"width"`
@@ -335,6 +341,49 @@ func pageCases(dir, filter, verbose string, vw, vh int32) (int, int) {
 			if verbose == "-v" {
 				fmt.Printf("    %s: %s\n      want %q\n      got  %q\n",
 					cs.Name, name, cs.Want[name], got)
+			}
+		}
+
+		// AND §7.1's `size`, which is a DESCRIPTOR and not a property: it has
+		// no row in the property table, so its candidates land in the -1
+		// bucket and a size case declares no other unknown name. What the
+		// cascade hands over is a token range, and `pcx-size` is the grammar.
+		if cs.Pagesize != nil {
+			ctx := port.NewCells()
+			cssvalues.CtxFill(ctx, 16*64, 16*64, 0, 0, 0, 0, 51200, 38400, 0)
+			out := port.NewCells()
+			kind := int32(-1)
+			if w := cascade.CcWinner(cand, -1); w >= 0 {
+				b := sheets[cascade.CandAt(cand, w, cascade.CfSheet())]
+				d := cascade.CandAt(cand, w, cascade.CfDecl())
+				kind = pagectx.PcxSize(out, port.NewCells(), port.NewCells(),
+					port.NewCells(), ctx, b.src, b.toks,
+					sheet.DeclAt(b.decls, d, sheet.DfValue()),
+					sheet.DeclAt(b.decls, d, sheet.DfValueEnd()))
+			}
+			names := map[string]int32{"invalid": pagectx.PcxSizeInvalid(),
+				"auto": pagectx.PcxSizeAuto(),
+				"definite": pagectx.PcxSizeDefinite()}
+			wantKind, ok := names[cs.Pagesize.Kind]
+			if !ok {
+				fail++
+				fmt.Printf("    %s: %q is not a size kind\n", cs.Name,
+					cs.Pagesize.Kind)
+				continue
+			}
+			gw, gh := pagectx.PcxSizeWidth(out), pagectx.PcxSizeHeight(out)
+			gl := pagectx.PcxSizeLandscape(out)
+			if kind == wantKind && gw == cs.Pagesize.Width &&
+				gh == cs.Pagesize.Height && gl == cs.Pagesize.Landscape {
+				pass++
+			} else {
+				fail++
+				if verbose == "-v" {
+					fmt.Printf("    %s: size kind %d %d×%d landscape %d, the "+
+						"corpus says kind %d %d×%d landscape %d\n", cs.Name,
+						kind, gw, gh, gl, wantKind, cs.Pagesize.Width,
+						cs.Pagesize.Height, cs.Pagesize.Landscape)
+				}
 			}
 		}
 

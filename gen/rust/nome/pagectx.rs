@@ -65,9 +65,15 @@ pub(crate) fn pcx_fold(c: i32) -> i32 {
     return c;
 }
 pub(crate) fn pcx_word_byte(which: i32, k: i32) -> i32 {
-    // The seven words, byte by byte, in the same shape `nome.sheet`
-    // spells an at-rule's name: a table this file can read rather than
-    // a string it cannot hold.
+    // Every word this file spells, byte by byte, in the same shape
+    // `nome.sheet` spells an at-rule's name: a table this file can read
+    // rather than a string it cannot hold.
+    // 
+    // SEVEN OF THEM BUILD THE SIXTEEN MARGIN BOXES and three are
+    // keywords a page declaration can take -- `portrait`, `landscape`
+    // and `auto`. One table and one comparison loop, because the
+    // comparison is the part that has to decode escapes and fold case
+    // and there is no reason to write it twice.
     if which == 0 {
         if k == 0 {
             return 116;
@@ -158,22 +164,85 @@ pub(crate) fn pcx_word_byte(which: i32, k: i32) -> i32 {
         }
         return 101;
     }
-    if k == 0 {
-        return 99;
-    }
-    if k == 1 {
-        return 111;
-    }
-    if k == 2 {
+    if which == 6 {
+        if k == 0 {
+            return 99;
+        }
+        if k == 1 {
+            return 111;
+        }
+        if k == 2 {
+            return 114;
+        }
+        if k == 3 {
+            return 110;
+        }
+        if k == 4 {
+            return 101;
+        }
         return 114;
     }
-    if k == 3 {
-        return 110;
+    if which == 7 {
+        if k == 0 {
+            return 112;
+        }
+        if k == 1 {
+            return 111;
+        }
+        if k == 2 {
+            return 114;
+        }
+        if k == 3 {
+            return 116;
+        }
+        if k == 4 {
+            return 114;
+        }
+        if k == 5 {
+            return 97;
+        }
+        if k == 6 {
+            return 105;
+        }
+        return 116;
     }
-    if k == 4 {
+    if which == 8 {
+        if k == 0 {
+            return 108;
+        }
+        if k == 1 {
+            return 97;
+        }
+        if k == 2 {
+            return 110;
+        }
+        if k == 3 {
+            return 100;
+        }
+        if k == 4 {
+            return 115;
+        }
+        if k == 5 {
+            return 99;
+        }
+        if k == 6 {
+            return 97;
+        }
+        if k == 7 {
+            return 112;
+        }
         return 101;
     }
-    return 114;
+    if k == 0 {
+        return 97;
+    }
+    if k == 1 {
+        return 117;
+    }
+    if k == 2 {
+        return 116;
+    }
+    return 111;
 }
 pub(crate) fn pcx_word_size(which: i32) -> i32 {
     if which == 0 {
@@ -194,7 +263,16 @@ pub(crate) fn pcx_word_size(which: i32) -> i32 {
     if which == 5 {
         return 6;
     }
-    return 6;
+    if which == 6 {
+        return 6;
+    }
+    if which == 7 {
+        return 8;
+    }
+    if which == 8 {
+        return 9;
+    }
+    return 4;
 }
 pub(crate) fn pcx_word_end(b: &[u8], j: i32, end: i32) -> i32 {
     // Where the word starting at `j` ends: the next hyphen, or the end
@@ -456,18 +534,6 @@ pub fn pcx_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::C
     // box in mind asks for.
     return pcx_collect_in(cand, rules, decls, sels, owner, ord, applies, b, toks, pb, pfrom, pto, first, blank, left, right, which, origin, -1);
 }
-pub(crate) fn pcx_auto_byte(k: i32) -> i32 {
-    if k == 0 {
-        return 97;
-    }
-    if k == 1 {
-        return 117;
-    }
-    if k == 2 {
-        return 116;
-    }
-    return 111;
-}
 pub fn pcx_is_auto(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // Is this value the single keyword `auto`?
     // 
@@ -497,24 +563,7 @@ pub fn pcx_is_auto(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) 
     if found < 0 {
         return 0;
     }
-    let at: i32 = crate::port::cells_at(toks, found + 1);
-    let end: i32 = crate::port::cells_at(toks, found + 1) + crate::port::cells_at(toks, found + 2);
-    let mut j: i32 = at;
-    let mut c: i32 = 0;
-    while j < end {
-        if c >= 4 {
-            return 0;
-        }
-        if pcx_fold(name_cp(b, j, end)) != pcx_auto_byte(c) {
-            return 0;
-        }
-        j = name_next(b, j, end);
-        c += 1;
-    }
-    if c != 4 {
-        return 0;
-    }
-    return 1;
+    return pcx_word_is(b, crate::port::cells_at(toks, found + 1), crate::port::cells_at(toks, found + 1) + crate::port::cells_at(toks, found + 2), 9);
 }
 pub fn pcx_used(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, fallback: i32) -> i32 {
     // One page-context declaration as a number the page box's own
@@ -534,7 +583,217 @@ pub fn pcx_used(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Ce
     }
     return math_value(stack);
 }
-pub fn probe(b: &[u8], mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells) -> i32 {
+pub fn pcx_size_invalid() -> i32 {
+    return 0;
+}
+pub fn pcx_size_auto() -> i32 {
+    return 1;
+}
+pub fn pcx_size_definite() -> i32 {
+    return 2;
+}
+pub fn pcx_size_width(out: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(out, 0);
+}
+pub fn pcx_size_height(out: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(out, 1);
+}
+pub fn pcx_size_landscape(out: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(out, 2);
+}
+pub(crate) fn pcx_skip(toks: &mut crate::port::Cells, j: i32, to: i32) -> i32 {
+    // Past whitespace and comments, which are between components and
+    // never part of one.
+    let mut i: i32 = j;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k != ct_whitespace() {
+            if k != ct_comment() {
+                return i;
+            }
+        }
+        i += 3;
+    }
+    return to;
+}
+pub(crate) fn pcx_part_end(toks: &mut crate::port::Cells, j: i32, to: i32) -> i32 {
+    // Where the component starting at `j` ends: the next whitespace at
+    // DEPTH NOUGHT, or the end of the value.
+    // 
+    // THE DEPTH IS WHY THIS IS NOT A SCAN FOR WHITESPACE. `calc(1in +
+    // 2px)` is ONE component with whitespace inside it, so a split on
+    // the first space would cut a calculation in half and hand
+    // `abs-length` something that is not a value.
+    let mut i: i32 = j;
+    let mut depth: i32 = 0;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k == ct_function() {
+            depth += 1;
+        } else if k == ct_lparen() {
+            depth += 1;
+        } else if k == ct_rparen() {
+            depth -= 1;
+        } else if depth == 0 {
+            if k == ct_whitespace() {
+                return i;
+            }
+        }
+        i += 3;
+    }
+    return to;
+}
+pub fn pcx_size(mut out: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // §7.1's `size`, into three cells: the width, the height and whether
+    // the orientation asked for is landscape. Answers which of the three
+    // kinds the value was.
+    // 
+    // `auto` LEAVES THE TWO SIZES AT -1, which is `pz-auto` and is what
+    // `pz-resolve` already reads as `no size given`. So a caller that
+    // passes this straight into the ladder gets the UA's own default
+    // sheet by the ladder's own arithmetic, and one that wants to choose
+    // a sheet reads the orientation and chooses.
+    let mut j: i32 = pcx_skip(toks, from, to);
+    let mut lengths: i32 = 0;
+    let mut w: i32 = -1;
+    let mut h: i32 = -1;
+    let mut named: i32 = -1;
+    let mut orient: i32 = -1;
+    let mut autos: i32 = 0;
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, -1);
+    crate::port::cells_push(out, -1);
+    crate::port::cells_push(out, 0);
+    while j < to {
+        let e: i32 = pcx_part_end(toks, j, to);
+        let k: i32 = crate::port::cells_at(toks, j);
+        // AN IDENT IS FOUR THINGS -- `auto`, `portrait`,
+        // `landscape` or a page size -- and the page size is the
+        // one that is a table rather than a word.
+        if k == ct_ident() {
+            let at: i32 = crate::port::cells_at(toks, j + 1);
+            let end: i32 = crate::port::cells_at(toks, j + 1) + crate::port::cells_at(toks, j + 2);
+            if (j + 3) != e {
+                return pcx_size_invalid();
+            }
+            if pcx_word_is(b, at, end, 9) == 1 {
+                autos += 1;
+            } else if pcx_word_is(b, at, end, 7) == 1 {
+                if orient >= 0 {
+                    return pcx_size_invalid();
+                }
+                orient = 0;
+            } else if pcx_word_is(b, at, end, 8) == 1 {
+                if orient >= 0 {
+                    return pcx_size_invalid();
+                }
+                orient = 1;
+            } else {
+                let nm: i32 = pz_name_index(b, at, end);
+                if nm < 0 {
+                    return pcx_size_invalid();
+                }
+                if named >= 0 {
+                    return pcx_size_invalid();
+                }
+                named = nm;
+            }
+        } else {
+            let sort: i32 = abs_length(prog, ops, stack, ctx, b, toks, j, e);
+            let mut v: i32 = 0;
+            // A UNITLESS ZERO IS A LENGTH, and only when it is
+            // written as one. CSS Values 4 §6.1: `for zero lengths
+            // the unit identifier is optional`, and the same
+            // section keeps a unitless zero a NUMBER inside a math
+            // function -- so `size: 0` is a zero-size page and
+            // `size: calc(0)` is not a size at all. The two are
+            // told apart by the tokens rather than by the sort: a
+            // bare zero is a NUMBER token and a math function is a
+            // function token, which is a test that needs no list of
+            // which functions are math.
+            // 
+            // AND IT IS THE KIND AND NOT THE COUNT, because an
+            // integer carries a flag token after it -- `0` is a
+            // number token and a `ct-integer` token, where `0.0` is
+            // one token. Counting would have made the two spellings
+            // of zero disagree.
+            if sort == ev_length() {
+                v = math_value(stack);
+            } else {
+                if sort != ev_number() {
+                    return pcx_size_invalid();
+                }
+                if k != ct_number() {
+                    return pcx_size_invalid();
+                }
+                if math_value(stack) != 0 {
+                    return pcx_size_invalid();
+                }
+            }
+            if v < 0 {
+                return pcx_size_invalid();
+            }
+            if lengths == 0 {
+                w = v;
+                h = v;
+            } else if lengths == 1 {
+                h = v;
+            } else {
+                return pcx_size_invalid();
+            }
+            lengths += 1;
+        }
+        j = pcx_skip(toks, e, to);
+    }
+    // AND THEN THE COMBINATIONS, which is where `|` and `||` differ:
+    // the three alternatives cannot be mixed, and inside the third
+    // both halves are optional but neither may repeat.
+    if autos > 1 {
+        return pcx_size_invalid();
+    }
+    if autos == 1 {
+        if lengths > 0 {
+            return pcx_size_invalid();
+        }
+        if named >= 0 {
+            return pcx_size_invalid();
+        }
+        if orient >= 0 {
+            return pcx_size_invalid();
+        }
+        return pcx_size_auto();
+    }
+    if lengths > 0 {
+        if named >= 0 {
+            return pcx_size_invalid();
+        }
+        if orient >= 0 {
+            return pcx_size_invalid();
+        }
+        crate::port::cells_set(out, 0, w);
+        crate::port::cells_set(out, 1, h);
+        return pcx_size_definite();
+    }
+    if named >= 0 {
+        let mut land: i32 = 0;
+        if orient == 1 {
+            land = 1;
+        }
+        crate::port::cells_set(out, 0, pz_width(named, land));
+        crate::port::cells_set(out, 1, pz_height(named, land));
+        crate::port::cells_set(out, 2, land);
+        return pcx_size_definite();
+    }
+    if orient >= 0 {
+        crate::port::cells_set(out, 2, orient);
+        return pcx_size_auto();
+    }
+    // AND AN EMPTY VALUE IS NOT `auto`, which is the difference between
+    // a declaration nobody wrote and one that says nothing: `size: ;`
+    // is a parse error and gets no default.
+    return pcx_size_invalid();
+}
+pub fn probe(b: &[u8], mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: the pack, over every corner of the
     // three components including the clamp `pm-limit` names -- and then
     // the used value, over every range of the blob the gate happens to
@@ -591,6 +850,14 @@ pub fn probe(b: &[u8], mut sels: &mut crate::port::Cells, mut toks: &mut crate::
         acc = (acc * 33) + (pcx_used(prog, ops, stack, ctx, b, toks, i, i + 3, -99) + 1);
         acc = (acc * 33) + (pcx_used(prog, ops, stack, ctx, b, toks, i, n, -99) + 1);
         acc = (acc * 33) + (pcx_box(b, toks, i) + 2);
+        // AND §7.1's OWN GRAMMAR over the same ranges: `auto` is
+        // one of the words in this blob, so one of these answers
+        // is a size the UA chooses and the rest are refusals --
+        // which is still four arms agreeing about which is which.
+        acc = (acc * 33) + (pcx_size(out, prog, ops, stack, ctx, b, toks, i, i + 3) + 2);
+        acc = (acc * 33) + (pcx_size_width(out) + 2);
+        acc = (acc * 33) + (pcx_size_height(out) + 2);
+        acc = (acc * 33) + (pcx_size_landscape(out) + 2);
         i += 3;
     }
     acc = (acc * 33) + (pcx_is_auto(b, toks, 0, n) + 1);

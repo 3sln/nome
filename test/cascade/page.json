@@ -1136,6 +1136,650 @@
     "margin-top": "",
     "content": "\"tlc\""
    }
+  },
+  {
+   "name": "size: auto is a size the UA chooses",
+   "sheets": [
+    {
+     "css": "@page { size: auto }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "auto",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "one length is a square page",
+   "sheets": [
+    {
+     "css": "@page { size: 10cm }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 24189,
+    "height": 24189,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "two lengths are the width and the height",
+   "sheets": [
+    {
+     "css": "@page { size: 10cm 20cm }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 24189,
+    "height": 48378,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a named size is portrait unless it says otherwise",
+   "sheets": [
+    {
+     "css": "@page { size: letter }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 52224,
+    "height": 67584,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "and landscape is which measurement is which, not a rotation",
+   "sheets": [
+    {
+     "css": "@page { size: letter landscape }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 67584,
+    "height": 52224,
+    "landscape": 1
+   }
+  },
+  {
+   "name": "the two halves come in either order",
+   "sheets": [
+    {
+     "css": "@page { size: landscape letter }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 67584,
+    "height": 52224,
+    "landscape": 1
+   }
+  },
+  {
+   "name": "portrait is the same as saying nothing, and says it anyway",
+   "sheets": [
+    {
+     "css": "@page { size: letter portrait }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 52224,
+    "height": 67584,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "an orientation on its own leaves the size to the UA",
+   "sheets": [
+    {
+     "css": "@page { size: landscape }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "auto",
+    "width": -1,
+    "height": -1,
+    "landscape": 1
+   }
+  },
+  {
+   "name": "a millimetre size rounds, because 96/25.4 is not a whole number of units",
+   "sheets": [
+    {
+     "css": "@page { size: A4 }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 50797,
+    "height": 71841,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a calc is a length like any other",
+   "sheets": [
+    {
+     "css": "@page { size: calc(10cm + 96px) }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 30333,
+    "height": 30333,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "an em refers to the page context's font",
+   "sheets": [
+    {
+     "css": "@page { size: 2em 4em }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 2048,
+    "height": 4096,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "three lengths are not a size",
+   "sheets": [
+    {
+     "css": "@page { size: 1cm 2cm 3cm }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a negative length is not a size",
+   "sheets": [
+    {
+     "css": "@page { size: -1cm }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a percentage is not a length here",
+   "sheets": [
+    {
+     "css": "@page { size: 50% }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "two named sizes are not a size",
+   "sheets": [
+    {
+     "css": "@page { size: A4 letter }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "two orientations are not a size",
+   "sheets": [
+    {
+     "css": "@page { size: portrait landscape }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "auto takes nothing with it",
+   "sheets": [
+    {
+     "css": "@page { size: auto landscape }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a length and a name are different alternatives",
+   "sheets": [
+    {
+     "css": "@page { size: 10cm A4 }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "and a word that is neither a size nor an orientation is nothing",
+   "sheets": [
+    {
+     "css": "@page { size: quarto }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a page of no size at all is legal, because the range is [0,inf]",
+   "sheets": [
+    {
+     "css": "@page { size: 0 }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 0,
+    "height": 0,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "the same orientation twice is not a size",
+   "sheets": [
+    {
+     "css": "@page { size: portrait portrait }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "nor is landscape twice",
+   "sheets": [
+    {
+     "css": "@page { size: landscape landscape }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a value with nothing in it is not auto",
+   "sheets": [
+    {
+     "css": "@page { size: }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a unitless zero inside a math function is a number and not a length",
+   "sheets": [
+    {
+     "css": "@page { size: calc(0) }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "and 0.0 is the same zero as 0, which is a flag token apart",
+   "sheets": [
+    {
+     "css": "@page { size: 0.0 0 }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "definite",
+    "width": 0,
+    "height": 0,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a unitless length that is not zero is not a length",
+   "sheets": [
+    {
+     "css": "@page { size: 5 }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a length of minus one unit is refused, which is what keeps -1 an auto marker",
+   "sheets": [
+    {
+     "css": "@page { size: calc(-1px / 64) }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
+  },
+  {
+   "name": "a word that is not a size is not an orientation's company either",
+   "sheets": [
+    {
+     "css": "@page { size: quarto landscape }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "pagesize": {
+    "kind": "invalid",
+    "width": -1,
+    "height": -1,
+    "landscape": 0
+   }
   }
  ]
 }

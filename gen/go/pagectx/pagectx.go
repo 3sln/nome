@@ -73,9 +73,15 @@ func pcxFold(c int32) int32 {
 }
 
 func pcxWordByte(which int32, k int32) int32 {
-	// The seven words, byte by byte, in the same shape `nome.sheet`
-	// spells an at-rule's name: a table this file can read rather than
-	// a string it cannot hold.
+	// Every word this file spells, byte by byte, in the same shape
+	// `nome.sheet` spells an at-rule's name: a table this file can read
+	// rather than a string it cannot hold.
+	//
+	// SEVEN OF THEM BUILD THE SIXTEEN MARGIN BOXES and three are
+	// keywords a page declaration can take -- `portrait`, `landscape`
+	// and `auto`. One table and one comparison loop, because the
+	// comparison is the part that has to decode escapes and fold case
+	// and there is no reason to write it twice.
 	if which == 0 {
 		if k == 0 {
 			return 116
@@ -166,22 +172,85 @@ func pcxWordByte(which int32, k int32) int32 {
 		}
 		return 101
 	}
-	if k == 0 {
-		return 99
-	}
-	if k == 1 {
-		return 111
-	}
-	if k == 2 {
+	if which == 6 {
+		if k == 0 {
+			return 99
+		}
+		if k == 1 {
+			return 111
+		}
+		if k == 2 {
+			return 114
+		}
+		if k == 3 {
+			return 110
+		}
+		if k == 4 {
+			return 101
+		}
 		return 114
 	}
-	if k == 3 {
-		return 110
+	if which == 7 {
+		if k == 0 {
+			return 112
+		}
+		if k == 1 {
+			return 111
+		}
+		if k == 2 {
+			return 114
+		}
+		if k == 3 {
+			return 116
+		}
+		if k == 4 {
+			return 114
+		}
+		if k == 5 {
+			return 97
+		}
+		if k == 6 {
+			return 105
+		}
+		return 116
 	}
-	if k == 4 {
+	if which == 8 {
+		if k == 0 {
+			return 108
+		}
+		if k == 1 {
+			return 97
+		}
+		if k == 2 {
+			return 110
+		}
+		if k == 3 {
+			return 100
+		}
+		if k == 4 {
+			return 115
+		}
+		if k == 5 {
+			return 99
+		}
+		if k == 6 {
+			return 97
+		}
+		if k == 7 {
+			return 112
+		}
 		return 101
 	}
-	return 114
+	if k == 0 {
+		return 97
+	}
+	if k == 1 {
+		return 117
+	}
+	if k == 2 {
+		return 116
+	}
+	return 111
 }
 
 func pcxWordSize(which int32) int32 {
@@ -203,7 +272,16 @@ func pcxWordSize(which int32) int32 {
 	if which == 5 {
 		return 6
 	}
-	return 6
+	if which == 6 {
+		return 6
+	}
+	if which == 7 {
+		return 8
+	}
+	if which == 8 {
+		return 9
+	}
+	return 4
 }
 
 func pcxWordEnd(b []byte, j int32, end int32) int32 {
@@ -477,19 +555,6 @@ func PcxCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *po
 	return PcxCollectIn(cand, rules, decls, sels, owner, ord, applies, b, toks, pb, pfrom, pto, first, blank, left, right, which, origin, -1)
 }
 
-func pcxAutoByte(k int32) int32 {
-	if k == 0 {
-		return 97
-	}
-	if k == 1 {
-		return 117
-	}
-	if k == 2 {
-		return 116
-	}
-	return 111
-}
-
 func PcxIsAuto(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	// Is this value the single keyword `auto`?
 	//
@@ -519,24 +584,7 @@ func PcxIsAuto(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	if found < 0 {
 		return 0
 	}
-	var at int32 = port.CellsAt(toks, found+1)
-	var end int32 = port.CellsAt(toks, found+1) + port.CellsAt(toks, found+2)
-	var j int32 = at
-	var c int32 = 0
-	for j < end {
-		if c >= 4 {
-			return 0
-		}
-		if pcxFold(csstokens.NameCp(b, j, end)) != pcxAutoByte(c) {
-			return 0
-		}
-		j = csstokens.NameNext(b, j, end)
-		c += 1
-	}
-	if c != 4 {
-		return 0
-	}
-	return 1
+	return pcxWordIs(b, port.CellsAt(toks, found+1), port.CellsAt(toks, found+1)+port.CellsAt(toks, found+2), 9)
 }
 
 func PcxUsed(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32, fallback int32) int32 {
@@ -558,7 +606,226 @@ func PcxUsed(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cel
 	return cssvalues.MathValue(stack)
 }
 
-func Probe(b []byte, sels *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells) int32 {
+func PcxSizeInvalid() int32 {
+	return 0
+}
+
+func PcxSizeAuto() int32 {
+	return 1
+}
+
+func PcxSizeDefinite() int32 {
+	return 2
+}
+
+func PcxSizeWidth(out *port.Cells) int32 {
+	return port.CellsAt(out, 0)
+}
+
+func PcxSizeHeight(out *port.Cells) int32 {
+	return port.CellsAt(out, 1)
+}
+
+func PcxSizeLandscape(out *port.Cells) int32 {
+	return port.CellsAt(out, 2)
+}
+
+func pcxSkip(toks *port.Cells, j int32, to int32) int32 {
+	// Past whitespace and comments, which are between components and
+	// never part of one.
+	var i int32 = j
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				return i
+			}
+		}
+		i += 3
+	}
+	return to
+}
+
+func pcxPartEnd(toks *port.Cells, j int32, to int32) int32 {
+	// Where the component starting at `j` ends: the next whitespace at
+	// DEPTH NOUGHT, or the end of the value.
+	//
+	// THE DEPTH IS WHY THIS IS NOT A SCAN FOR WHITESPACE. `calc(1in +
+	// 2px)` is ONE component with whitespace inside it, so a split on
+	// the first space would cut a calculation in half and hand
+	// `abs-length` something that is not a value.
+	var i int32 = j
+	var depth int32 = 0
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k == csstokens.CtFunction() {
+			depth += 1
+		} else if k == csstokens.CtLparen() {
+			depth += 1
+		} else if k == csstokens.CtRparen() {
+			depth -= 1
+		} else if depth == 0 {
+			if k == csstokens.CtWhitespace() {
+				return i
+			}
+		}
+		i += 3
+	}
+	return to
+}
+
+func PcxSize(out *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// §7.1's `size`, into three cells: the width, the height and whether
+	// the orientation asked for is landscape. Answers which of the three
+	// kinds the value was.
+	//
+	// `auto` LEAVES THE TWO SIZES AT -1, which is `pz-auto` and is what
+	// `pz-resolve` already reads as `no size given`. So a caller that
+	// passes this straight into the ladder gets the UA's own default
+	// sheet by the ladder's own arithmetic, and one that wants to choose
+	// a sheet reads the orientation and chooses.
+	var j int32 = pcxSkip(toks, from, to)
+	var lengths int32 = 0
+	var w int32 = -1
+	var h int32 = -1
+	var named int32 = -1
+	var orient int32 = -1
+	var autos int32 = 0
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, -1)
+	port.CellsPush(out, -1)
+	port.CellsPush(out, 0)
+	for j < to {
+		var e int32 = pcxPartEnd(toks, j, to)
+		var k int32 = port.CellsAt(toks, j)
+		// AN IDENT IS FOUR THINGS -- `auto`, `portrait`,
+		// `landscape` or a page size -- and the page size is the
+		// one that is a table rather than a word.
+		if k == csstokens.CtIdent() {
+			var at int32 = port.CellsAt(toks, j+1)
+			var end int32 = port.CellsAt(toks, j+1) + port.CellsAt(toks, j+2)
+			if (j + 3) != e {
+				return PcxSizeInvalid()
+			}
+			if pcxWordIs(b, at, end, 9) == 1 {
+				autos += 1
+			} else if pcxWordIs(b, at, end, 7) == 1 {
+				if orient >= 0 {
+					return PcxSizeInvalid()
+				}
+				orient = 0
+			} else if pcxWordIs(b, at, end, 8) == 1 {
+				if orient >= 0 {
+					return PcxSizeInvalid()
+				}
+				orient = 1
+			} else {
+				var nm int32 = pagesize.PzNameIndex(b, at, end)
+				if nm < 0 {
+					return PcxSizeInvalid()
+				}
+				if named >= 0 {
+					return PcxSizeInvalid()
+				}
+				named = nm
+			}
+		} else {
+			var sort int32 = cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, j, e)
+			var v int32 = 0
+			// A UNITLESS ZERO IS A LENGTH, and only when it is
+			// written as one. CSS Values 4 §6.1: `for zero lengths
+			// the unit identifier is optional`, and the same
+			// section keeps a unitless zero a NUMBER inside a math
+			// function -- so `size: 0` is a zero-size page and
+			// `size: calc(0)` is not a size at all. The two are
+			// told apart by the tokens rather than by the sort: a
+			// bare zero is a NUMBER token and a math function is a
+			// function token, which is a test that needs no list of
+			// which functions are math.
+			//
+			// AND IT IS THE KIND AND NOT THE COUNT, because an
+			// integer carries a flag token after it -- `0` is a
+			// number token and a `ct-integer` token, where `0.0` is
+			// one token. Counting would have made the two spellings
+			// of zero disagree.
+			if sort == cssvalues.EvLength() {
+				v = cssvalues.MathValue(stack)
+			} else {
+				if sort != cssvalues.EvNumber() {
+					return PcxSizeInvalid()
+				}
+				if k != csstokens.CtNumber() {
+					return PcxSizeInvalid()
+				}
+				if cssvalues.MathValue(stack) != 0 {
+					return PcxSizeInvalid()
+				}
+			}
+			if v < 0 {
+				return PcxSizeInvalid()
+			}
+			if lengths == 0 {
+				w = v
+				h = v
+			} else if lengths == 1 {
+				h = v
+			} else {
+				return PcxSizeInvalid()
+			}
+			lengths += 1
+		}
+		j = pcxSkip(toks, e, to)
+	}
+	// AND THEN THE COMBINATIONS, which is where `|` and `||` differ:
+	// the three alternatives cannot be mixed, and inside the third
+	// both halves are optional but neither may repeat.
+	if autos > 1 {
+		return PcxSizeInvalid()
+	}
+	if autos == 1 {
+		if lengths > 0 {
+			return PcxSizeInvalid()
+		}
+		if named >= 0 {
+			return PcxSizeInvalid()
+		}
+		if orient >= 0 {
+			return PcxSizeInvalid()
+		}
+		return PcxSizeAuto()
+	}
+	if lengths > 0 {
+		if named >= 0 {
+			return PcxSizeInvalid()
+		}
+		if orient >= 0 {
+			return PcxSizeInvalid()
+		}
+		port.CellsSet(out, 0, w)
+		port.CellsSet(out, 1, h)
+		return PcxSizeDefinite()
+	}
+	if named >= 0 {
+		var land int32 = 0
+		if orient == 1 {
+			land = 1
+		}
+		port.CellsSet(out, 0, pagesize.PzWidth(named, land))
+		port.CellsSet(out, 1, pagesize.PzHeight(named, land))
+		port.CellsSet(out, 2, land)
+		return PcxSizeDefinite()
+	}
+	if orient >= 0 {
+		port.CellsSet(out, 2, orient)
+		return PcxSizeAuto()
+	}
+	// AND AN EMPTY VALUE IS NOT `auto`, which is the difference between
+	// a declaration nobody wrote and one that says nothing: `size: ;`
+	// is a parse error and gets no default.
+	return PcxSizeInvalid()
+}
+
+func Probe(b []byte, sels *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, out *port.Cells) int32 {
 	// Through the identity gate: the pack, over every corner of the
 	// three components including the clamp `pm-limit` names -- and then
 	// the used value, over every range of the blob the gate happens to
@@ -615,6 +882,14 @@ func Probe(b []byte, sels *port.Cells, toks *port.Cells, prog *port.Cells, ops *
 		acc = (acc * 33) + (PcxUsed(prog, ops, stack, ctx, b, toks, i, i+3, -99) + 1)
 		acc = (acc * 33) + (PcxUsed(prog, ops, stack, ctx, b, toks, i, n, -99) + 1)
 		acc = (acc * 33) + (PcxBox(b, toks, i) + 2)
+		// AND §7.1's OWN GRAMMAR over the same ranges: `auto` is
+		// one of the words in this blob, so one of these answers
+		// is a size the UA chooses and the rest are refusals --
+		// which is still four arms agreeing about which is which.
+		acc = (acc * 33) + (PcxSize(out, prog, ops, stack, ctx, b, toks, i, i+3) + 2)
+		acc = (acc * 33) + (PcxSizeWidth(out) + 2)
+		acc = (acc * 33) + (PcxSizeHeight(out) + 2)
+		acc = (acc * 33) + (PcxSizeLandscape(out) + 2)
 		i += 3
 	}
 	acc = (acc * 33) + (PcxIsAuto(b, toks, 0, n) + 1)

@@ -42,10 +42,13 @@
             [nome.layers :refer [ly-slot]]
             [nome.pagesel :refer [pm-f pm-g pm-h pm-compile pm-best]]
             [nome.csstokens :refer [ct-ident ct-whitespace ct-comment
+                                    ct-function ct-lparen ct-rparen
+                                    ct-number
                                     name-cp name-next css-tokenize]]
-            [nome.cssvalues :refer [abs-length ev-length math-value ctx-fill
+            [nome.cssvalues :refer [abs-length ev-length ev-number math-value
+                                    ctx-fill
                                     cx-basis cx-basis-ok]]
-            [nome.pagesize :refer [pz-auto]]
+            [nome.pagesize :refer [pz-auto pz-name-index pz-width pz-height]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -123,9 +126,15 @@
   (return c))
 
 (defn ^I32 pcx-word-byte [^I32 which ^I32 k]
-  (comment "The seven words, byte by byte, in the same shape `nome.sheet`")
-  (comment "spells an at-rule's name: a table this file can read rather than")
-  (comment "a string it cannot hold.")
+  (comment "Every word this file spells, byte by byte, in the same shape")
+  (comment "`nome.sheet` spells an at-rule's name: a table this file can read")
+  (comment "rather than a string it cannot hold.")
+  (comment "")
+  (comment "SEVEN OF THEM BUILD THE SIXTEEN MARGIN BOXES and three are")
+  (comment "keywords a page declaration can take -- `portrait`, `landscape`")
+  (comment "and `auto`. One table and one comparison loop, because the")
+  (comment "comparison is the part that has to decode escapes and fold case")
+  (comment "and there is no reason to write it twice.")
   (if (== which 0)
     (do (if (== k 0) (return 116))
         (if (== k 1) (return 111))
@@ -162,12 +171,36 @@
         (if (== k 3) (return 100))
         (if (== k 4) (return 108))
         (return 101)))
-  (if (== k 0) (return 99))
-  (if (== k 1) (return 111))
-  (if (== k 2) (return 114))
-  (if (== k 3) (return 110))
-  (if (== k 4) (return 101))
-  (return 114))
+  (if (== which 6)
+    (do (if (== k 0) (return 99))
+        (if (== k 1) (return 111))
+        (if (== k 2) (return 114))
+        (if (== k 3) (return 110))
+        (if (== k 4) (return 101))
+        (return 114)))
+  (if (== which 7)
+    (do (if (== k 0) (return 112))
+        (if (== k 1) (return 111))
+        (if (== k 2) (return 114))
+        (if (== k 3) (return 116))
+        (if (== k 4) (return 114))
+        (if (== k 5) (return 97))
+        (if (== k 6) (return 105))
+        (return 116)))
+  (if (== which 8)
+    (do (if (== k 0) (return 108))
+        (if (== k 1) (return 97))
+        (if (== k 2) (return 110))
+        (if (== k 3) (return 100))
+        (if (== k 4) (return 115))
+        (if (== k 5) (return 99))
+        (if (== k 6) (return 97))
+        (if (== k 7) (return 112))
+        (return 101)))
+  (if (== k 0) (return 97))
+  (if (== k 1) (return 117))
+  (if (== k 2) (return 116))
+  (return 111))
 
 (defn ^I32 pcx-word-size [^I32 which]
   (if (== which 0) (return 3))
@@ -176,7 +209,10 @@
   (if (== which 3) (return 5))
   (if (== which 4) (return 6))
   (if (== which 5) (return 6))
-  (return 6))
+  (if (== which 6) (return 6))
+  (if (== which 7) (return 8))
+  (if (== which 8) (return 9))
+  (return 4))
 
 (defn ^I32 pcx-word-end [^Blob b ^I32 j ^I32 end]
   (comment "Where the word starting at `j` ends: the next hyphen, or the end")
@@ -434,12 +470,6 @@
 ;; caller puts in the context, and it is here because nothing else in this
 ;; module would say it.
 
-(defn ^I32 pcx-auto-byte [^I32 k]
-  (if (== k 0) (return 97))
-  (if (== k 1) (return 117))
-  (if (== k 2) (return 116))
-  (return 111))
-
 (defn ^:pub ^I32 pcx-is-auto [^Blob b ^Cells toks ^I32 from ^I32 to]
   (comment "Is this value the single keyword `auto`?")
   (comment "")
@@ -464,20 +494,9 @@
           (set i (+ i 3))))
     (if (< found 0)
       (return 0))
-    (let [^I32 at (cells-at toks (+ found 1))
-          ^I32 end (+ (cells-at toks (+ found 1)) (cells-at toks (+ found 2)))
-          ^:mut ^I32 j at
-          ^:mut ^I32 c 0]
-      (while (< j end)
-        (do (if (>= c 4)
-              (return 0))
-            (if (!= (pcx-fold (name-cp b j end)) (pcx-auto-byte c))
-              (return 0))
-            (set j (name-next b j end))
-            (set c (+ c 1))))
-      (if (!= c 4)
-        (return 0))
-      (return 1))))
+    (return (pcx-word-is b (cells-at toks (+ found 1))
+                         (+ (cells-at toks (+ found 1))
+                            (cells-at toks (+ found 2))) 9))))
 
 (defn ^:pub ^I32 pcx-used [^:mut ^Cells prog ^:mut ^Cells ops
                            ^:mut ^Cells stack ^Cells ctx ^Blob b ^Cells toks
@@ -497,11 +516,209 @@
     (return fallback))
   (return (math-value stack)))
 
+;; ------------------------------------------------------ §7.1's `size` (D713)
+;;
+;; `size: <length [0,∞]>{1,2} | auto | [ <page-size> || [ portrait | landscape ] ]`
+;;
+;; THREE SHAPES AND TWO ANSWERS. The shapes are a pair of lengths, the keyword
+;; `auto`, and a named size with an optional orientation -- and what a caller
+;; gets back is either A SIZE (two numbers) or NOT YET (`auto`, with an
+;; orientation that may still have been named). §7.1 is explicit about the
+;; second: `auto: The page box will be set to a size and orientation chosen by
+;; the UA`, and `portrait` or `landscape` on its own says which way round the
+;; UA's choice goes without saying how big it is.
+;;
+;; `||` MEANS EACH AT MOST ONCE AND IN ANY ORDER, so `A4 landscape` and
+;; `landscape A4` are the same declaration and `A4 A5` is not one. That is why
+;; this is a loop over components with four pieces of state rather than a
+;; sequence of tests: the grammar does not say which order they come in.
+;;
+;; A LENGTH IS NON-NEGATIVE AND `em` IS THE PAGE CONTEXT'S FONT. The range in
+;; the grammar is `[0,∞]`, so a negative length makes the declaration invalid
+;; rather than clamping; and the unit resolves through the same `abs-length`
+;; and the same context `pcx-used` takes, which is where §3's sentence about
+;; the root element's font is already written down.
+;;
+;; AND A PERCENTAGE IS NOT A LENGTH HERE. The grammar says `<length>` and not
+;; `<length-percentage>`, and there is nothing for a percentage of a page to be
+;; a percentage OF -- the page box is what the containing block is made from.
+;; So `size: 50%` is invalid, which a context with no basis would also make
+;; true by accident; this refuses it on the grammar instead.
+
+(defn ^:pub ^I32 pcx-size-invalid [] (return 0))
+(defn ^:pub ^I32 pcx-size-auto [] (return 1))
+(defn ^:pub ^I32 pcx-size-definite [] (return 2))
+
+(defn ^:pub ^I32 pcx-size-width [^Cells out] (return (cells-at out 0)))
+(defn ^:pub ^I32 pcx-size-height [^Cells out] (return (cells-at out 1)))
+(defn ^:pub ^I32 pcx-size-landscape [^Cells out] (return (cells-at out 2)))
+
+(defn ^I32 pcx-skip [^Cells toks ^I32 j ^I32 to]
+  (comment "Past whitespace and comments, which are between components and")
+  (comment "never part of one.")
+  (let [^:mut ^I32 i j]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (return i))))
+          (set i (+ i 3))))
+    (return to)))
+
+(defn ^I32 pcx-part-end [^Cells toks ^I32 j ^I32 to]
+  (comment "Where the component starting at `j` ends: the next whitespace at")
+  (comment "DEPTH NOUGHT, or the end of the value.")
+  (comment "")
+  (comment "THE DEPTH IS WHY THIS IS NOT A SCAN FOR WHITESPACE. `calc(1in +")
+  (comment "2px)` is ONE component with whitespace inside it, so a split on")
+  (comment "the first space would cut a calculation in half and hand")
+  (comment "`abs-length` something that is not a value.")
+  (let [^:mut ^I32 i j
+        ^:mut ^I32 depth 0]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (== k (ct-function))
+              (set depth (+ depth 1))
+              (if (== k (ct-lparen))
+                (set depth (+ depth 1))
+                (if (== k (ct-rparen))
+                  (set depth (- depth 1))
+                  (if (== depth 0)
+                    (if (== k (ct-whitespace))
+                      (return i)))))))
+          (set i (+ i 3))))
+    (return to)))
+
+(defn ^:pub ^I32 pcx-size [^:mut ^Cells out ^:mut ^Cells prog ^:mut ^Cells ops
+                           ^:mut ^Cells stack ^Cells ctx ^Blob b ^Cells toks
+                           ^I32 from ^I32 to]
+  (comment "§7.1's `size`, into three cells: the width, the height and whether")
+  (comment "the orientation asked for is landscape. Answers which of the three")
+  (comment "kinds the value was.")
+  (comment "")
+  (comment "`auto` LEAVES THE TWO SIZES AT -1, which is `pz-auto` and is what")
+  (comment "`pz-resolve` already reads as `no size given`. So a caller that")
+  (comment "passes this straight into the ladder gets the UA's own default")
+  (comment "sheet by the ladder's own arithmetic, and one that wants to choose")
+  (comment "a sheet reads the orientation and chooses.")
+  (let [^:mut ^I32 j (pcx-skip toks from to)
+        ^:mut ^I32 lengths 0
+        ^:mut ^I32 w -1
+        ^:mut ^I32 h -1
+        ^:mut ^I32 named -1
+        ^:mut ^I32 orient -1
+        ^:mut ^I32 autos 0]
+    (cells-drop out 0)
+    (cells-push out -1)
+    (cells-push out -1)
+    (cells-push out 0)
+    (while (< j to)
+      (do (let [^I32 e (pcx-part-end toks j to)
+                ^I32 k (cells-at toks j)]
+            (comment "AN IDENT IS FOUR THINGS -- `auto`, `portrait`,")
+            (comment "`landscape` or a page size -- and the page size is the")
+            (comment "one that is a table rather than a word.")
+            (if (== k (ct-ident))
+              (let [^I32 at (cells-at toks (+ j 1))
+                    ^I32 end (+ (cells-at toks (+ j 1)) (cells-at toks (+ j 2)))]
+                (if (!= (+ j 3) e)
+                  (return (pcx-size-invalid)))
+                (if (== (pcx-word-is b at end 9) 1)
+                  (set autos (+ autos 1))
+                  (if (== (pcx-word-is b at end 7) 1)
+                    (do (if (>= orient 0)
+                          (return (pcx-size-invalid)))
+                        (set orient 0))
+                    (if (== (pcx-word-is b at end 8) 1)
+                      (do (if (>= orient 0)
+                            (return (pcx-size-invalid)))
+                          (set orient 1))
+                      (let [^I32 nm (pz-name-index b at end)]
+                        (if (< nm 0)
+                          (return (pcx-size-invalid)))
+                        (if (>= named 0)
+                          (return (pcx-size-invalid)))
+                        (set named nm))))))
+              (let [^I32 sort (abs-length prog ops stack ctx b toks j e)
+                    ^:mut ^I32 v 0]
+                (comment "A UNITLESS ZERO IS A LENGTH, and only when it is")
+                (comment "written as one. CSS Values 4 §6.1: `for zero lengths")
+                (comment "the unit identifier is optional`, and the same")
+                (comment "section keeps a unitless zero a NUMBER inside a math")
+                (comment "function -- so `size: 0` is a zero-size page and")
+                (comment "`size: calc(0)` is not a size at all. The two are")
+                (comment "told apart by the tokens rather than by the sort: a")
+                (comment "bare zero is a NUMBER token and a math function is a")
+                (comment "function token, which is a test that needs no list of")
+                (comment "which functions are math.")
+                (comment "")
+                (comment "AND IT IS THE KIND AND NOT THE COUNT, because an")
+                (comment "integer carries a flag token after it -- `0` is a")
+                (comment "number token and a `ct-integer` token, where `0.0` is")
+                (comment "one token. Counting would have made the two spellings")
+                (comment "of zero disagree.")
+                (if (== sort (ev-length))
+                  (set v (math-value stack))
+                  (do (if (!= sort (ev-number))
+                        (return (pcx-size-invalid)))
+                      (if (!= k (ct-number))
+                        (return (pcx-size-invalid)))
+                      (if (!= (math-value stack) 0)
+                        (return (pcx-size-invalid)))))
+                (do
+                  (if (< v 0)
+                    (return (pcx-size-invalid)))
+                  (if (== lengths 0)
+                    (do (set w v)
+                        (set h v))
+                    (if (== lengths 1)
+                      (set h v)
+                      (return (pcx-size-invalid))))
+                  (set lengths (+ lengths 1)))))
+            (set j (pcx-skip toks e to)))))
+    (comment "AND THEN THE COMBINATIONS, which is where `|` and `||` differ:")
+    (comment "the three alternatives cannot be mixed, and inside the third")
+    (comment "both halves are optional but neither may repeat.")
+    (if (> autos 1)
+      (return (pcx-size-invalid)))
+    (if (== autos 1)
+      (do (if (> lengths 0)
+            (return (pcx-size-invalid)))
+          (if (>= named 0)
+            (return (pcx-size-invalid)))
+          (if (>= orient 0)
+            (return (pcx-size-invalid)))
+          (return (pcx-size-auto))))
+    (if (> lengths 0)
+      (do (if (>= named 0)
+            (return (pcx-size-invalid)))
+          (if (>= orient 0)
+            (return (pcx-size-invalid)))
+          (cells-set out 0 w)
+          (cells-set out 1 h)
+          (return (pcx-size-definite))))
+    (if (>= named 0)
+      (do (let [^:mut ^I32 land 0]
+            (if (== orient 1)
+              (set land 1))
+            (cells-set out 0 (pz-width named land))
+            (cells-set out 1 (pz-height named land))
+            (cells-set out 2 land))
+          (return (pcx-size-definite))))
+    (if (>= orient 0)
+      (do (cells-set out 2 orient)
+          (return (pcx-size-auto))))
+    (comment "AND AN EMPTY VALUE IS NOT `auto`, which is the difference between")
+    (comment "a declaration nobody wrote and one that says nothing: `size: ;`")
+    (comment "is a parse error and gets no default.")
+    (return (pcx-size-invalid))))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells sels ^:mut ^Cells toks
                         ^:mut ^Cells prog ^:mut ^Cells ops
-                        ^:mut ^Cells stack ^:mut ^Cells ctx]
+                        ^:mut ^Cells stack ^:mut ^Cells ctx
+                        ^:mut ^Cells out]
   (comment "Through the identity gate: the pack, over every corner of the")
   (comment "three components including the clamp `pm-limit` names -- and then")
   (comment "the used value, over every range of the blob the gate happens to")
@@ -553,6 +770,16 @@
             (set acc (+ (* acc 33)
                         (+ (pcx-used prog ops stack ctx b toks i n -99) 1)))
             (set acc (+ (* acc 33) (+ (pcx-box b toks i) 2)))
+            (comment "AND §7.1's OWN GRAMMAR over the same ranges: `auto` is")
+            (comment "one of the words in this blob, so one of these answers")
+            (comment "is a size the UA chooses and the rest are refusals --")
+            (comment "which is still four arms agreeing about which is which.")
+            (set acc (+ (* acc 33)
+                        (+ (pcx-size out prog ops stack ctx b toks i
+                                     (+ i 3)) 2)))
+            (set acc (+ (* acc 33) (+ (pcx-size-width out) 2)))
+            (set acc (+ (* acc 33) (+ (pcx-size-height out) 2)))
+            (set acc (+ (* acc 33) (+ (pcx-size-landscape out) 2)))
             (set i (+ i 3))))
       (set acc (+ (* acc 33) (+ (pcx-is-auto b toks 0 n) 1))))
     (return acc)))

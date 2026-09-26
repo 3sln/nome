@@ -60,9 +60,15 @@ public final class Pagectx {
         return c;
     }
     public static int pcxWordByte(int which, int k) {
-        // The seven words, byte by byte, in the same shape `nome.sheet`
-        // spells an at-rule's name: a table this file can read rather than
-        // a string it cannot hold.
+        // Every word this file spells, byte by byte, in the same shape
+        // `nome.sheet` spells an at-rule's name: a table this file can read
+        // rather than a string it cannot hold.
+        // 
+        // SEVEN OF THEM BUILD THE SIXTEEN MARGIN BOXES and three are
+        // keywords a page declaration can take -- `portrait`, `landscape`
+        // and `auto`. One table and one comparison loop, because the
+        // comparison is the part that has to decode escapes and fold case
+        // and there is no reason to write it twice.
         if (which == 0) {
             if (k == 0) {
                 return 116;
@@ -153,22 +159,85 @@ public final class Pagectx {
             }
             return 101;
         }
-        if (k == 0) {
-            return 99;
-        }
-        if (k == 1) {
-            return 111;
-        }
-        if (k == 2) {
+        if (which == 6) {
+            if (k == 0) {
+                return 99;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 114;
+            }
+            if (k == 3) {
+                return 110;
+            }
+            if (k == 4) {
+                return 101;
+            }
             return 114;
         }
-        if (k == 3) {
-            return 110;
+        if (which == 7) {
+            if (k == 0) {
+                return 112;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 114;
+            }
+            if (k == 3) {
+                return 116;
+            }
+            if (k == 4) {
+                return 114;
+            }
+            if (k == 5) {
+                return 97;
+            }
+            if (k == 6) {
+                return 105;
+            }
+            return 116;
         }
-        if (k == 4) {
+        if (which == 8) {
+            if (k == 0) {
+                return 108;
+            }
+            if (k == 1) {
+                return 97;
+            }
+            if (k == 2) {
+                return 110;
+            }
+            if (k == 3) {
+                return 100;
+            }
+            if (k == 4) {
+                return 115;
+            }
+            if (k == 5) {
+                return 99;
+            }
+            if (k == 6) {
+                return 97;
+            }
+            if (k == 7) {
+                return 112;
+            }
             return 101;
         }
-        return 114;
+        if (k == 0) {
+            return 97;
+        }
+        if (k == 1) {
+            return 117;
+        }
+        if (k == 2) {
+            return 116;
+        }
+        return 111;
     }
     public static int pcxWordSize(int which) {
         if (which == 0) {
@@ -189,7 +258,16 @@ public final class Pagectx {
         if (which == 5) {
             return 6;
         }
-        return 6;
+        if (which == 6) {
+            return 6;
+        }
+        if (which == 7) {
+            return 8;
+        }
+        if (which == 8) {
+            return 9;
+        }
+        return 4;
     }
     public static int pcxWordEnd(byte[] b, int j, int end) {
         // Where the word starting at `j` ends: the next hyphen, or the end
@@ -451,18 +529,6 @@ public final class Pagectx {
         // box in mind asks for.
         return pcxCollectIn(cand, rules, decls, sels, owner, ord, applies, b, toks, pb, pfrom, pto, first, blank, left, right, which, origin, -1);
     }
-    public static int pcxAutoByte(int k) {
-        if (k == 0) {
-            return 97;
-        }
-        if (k == 1) {
-            return 117;
-        }
-        if (k == 2) {
-            return 116;
-        }
-        return 111;
-    }
     public static int pcxIsAuto(byte[] b, nome.Port.Cells toks, int from, int to) {
         // Is this value the single keyword `auto`?
         // 
@@ -492,24 +558,7 @@ public final class Pagectx {
         if (found < 0) {
             return 0;
         }
-        int at = nome.Port.cellsAt(toks, found + 1);
-        int end = nome.Port.cellsAt(toks, found + 1) + nome.Port.cellsAt(toks, found + 2);
-        int j = at;
-        int c = 0;
-        while (j < end) {
-            if (c >= 4) {
-                return 0;
-            }
-            if (pcxFold(Csstokens.nameCp(b, j, end)) != pcxAutoByte(c)) {
-                return 0;
-            }
-            j = Csstokens.nameNext(b, j, end);
-            c += 1;
-        }
-        if (c != 4) {
-            return 0;
-        }
-        return 1;
+        return pcxWordIs(b, nome.Port.cellsAt(toks, found + 1), nome.Port.cellsAt(toks, found + 1) + nome.Port.cellsAt(toks, found + 2), 9);
     }
     public static int pcxUsed(nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks, int from, int to, int fallback) {
         // One page-context declaration as a number the page box's own
@@ -529,7 +578,217 @@ public final class Pagectx {
         }
         return Cssvalues.mathValue(stack);
     }
-    public static int probe(byte[] b, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx) {
+    public static int pcxSizeInvalid() {
+        return 0;
+    }
+    public static int pcxSizeAuto() {
+        return 1;
+    }
+    public static int pcxSizeDefinite() {
+        return 2;
+    }
+    public static int pcxSizeWidth(nome.Port.Cells out) {
+        return nome.Port.cellsAt(out, 0);
+    }
+    public static int pcxSizeHeight(nome.Port.Cells out) {
+        return nome.Port.cellsAt(out, 1);
+    }
+    public static int pcxSizeLandscape(nome.Port.Cells out) {
+        return nome.Port.cellsAt(out, 2);
+    }
+    public static int pcxSkip(nome.Port.Cells toks, int j, int to) {
+        // Past whitespace and comments, which are between components and
+        // never part of one.
+        int i = j;
+        while (i < to) {
+            int k = nome.Port.cellsAt(toks, i);
+            if (k != Csstokens.ctWhitespace()) {
+                if (k != Csstokens.ctComment()) {
+                    return i;
+                }
+            }
+            i += 3;
+        }
+        return to;
+    }
+    public static int pcxPartEnd(nome.Port.Cells toks, int j, int to) {
+        // Where the component starting at `j` ends: the next whitespace at
+        // DEPTH NOUGHT, or the end of the value.
+        // 
+        // THE DEPTH IS WHY THIS IS NOT A SCAN FOR WHITESPACE. `calc(1in +
+        // 2px)` is ONE component with whitespace inside it, so a split on
+        // the first space would cut a calculation in half and hand
+        // `abs-length` something that is not a value.
+        int i = j;
+        int depth = 0;
+        while (i < to) {
+            int k = nome.Port.cellsAt(toks, i);
+            if (k == Csstokens.ctFunction()) {
+                depth += 1;
+            } else if (k == Csstokens.ctLparen()) {
+                depth += 1;
+            } else if (k == Csstokens.ctRparen()) {
+                depth -= 1;
+            } else if (depth == 0) {
+                if (k == Csstokens.ctWhitespace()) {
+                    return i;
+                }
+            }
+            i += 3;
+        }
+        return to;
+    }
+    public static int pcxSize(nome.Port.Cells out, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks, int from, int to) {
+        // §7.1's `size`, into three cells: the width, the height and whether
+        // the orientation asked for is landscape. Answers which of the three
+        // kinds the value was.
+        // 
+        // `auto` LEAVES THE TWO SIZES AT -1, which is `pz-auto` and is what
+        // `pz-resolve` already reads as `no size given`. So a caller that
+        // passes this straight into the ladder gets the UA's own default
+        // sheet by the ladder's own arithmetic, and one that wants to choose
+        // a sheet reads the orientation and chooses.
+        int j = pcxSkip(toks, from, to);
+        int lengths = 0;
+        int w = -1;
+        int h = -1;
+        int named = -1;
+        int orient = -1;
+        int autos = 0;
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, -1);
+        nome.Port.cellsPush(out, -1);
+        nome.Port.cellsPush(out, 0);
+        while (j < to) {
+            int e = pcxPartEnd(toks, j, to);
+            int k = nome.Port.cellsAt(toks, j);
+            // AN IDENT IS FOUR THINGS -- `auto`, `portrait`,
+            // `landscape` or a page size -- and the page size is the
+            // one that is a table rather than a word.
+            if (k == Csstokens.ctIdent()) {
+                int at = nome.Port.cellsAt(toks, j + 1);
+                int end = nome.Port.cellsAt(toks, j + 1) + nome.Port.cellsAt(toks, j + 2);
+                if ((j + 3) != e) {
+                    return pcxSizeInvalid();
+                }
+                if (pcxWordIs(b, at, end, 9) == 1) {
+                    autos += 1;
+                } else if (pcxWordIs(b, at, end, 7) == 1) {
+                    if (orient >= 0) {
+                        return pcxSizeInvalid();
+                    }
+                    orient = 0;
+                } else if (pcxWordIs(b, at, end, 8) == 1) {
+                    if (orient >= 0) {
+                        return pcxSizeInvalid();
+                    }
+                    orient = 1;
+                } else {
+                    int nm = Pagesize.pzNameIndex(b, at, end);
+                    if (nm < 0) {
+                        return pcxSizeInvalid();
+                    }
+                    if (named >= 0) {
+                        return pcxSizeInvalid();
+                    }
+                    named = nm;
+                }
+            } else {
+                int sort = Cssvalues.absLength(prog, ops, stack, ctx, b, toks, j, e);
+                int v = 0;
+                // A UNITLESS ZERO IS A LENGTH, and only when it is
+                // written as one. CSS Values 4 §6.1: `for zero lengths
+                // the unit identifier is optional`, and the same
+                // section keeps a unitless zero a NUMBER inside a math
+                // function -- so `size: 0` is a zero-size page and
+                // `size: calc(0)` is not a size at all. The two are
+                // told apart by the tokens rather than by the sort: a
+                // bare zero is a NUMBER token and a math function is a
+                // function token, which is a test that needs no list of
+                // which functions are math.
+                // 
+                // AND IT IS THE KIND AND NOT THE COUNT, because an
+                // integer carries a flag token after it -- `0` is a
+                // number token and a `ct-integer` token, where `0.0` is
+                // one token. Counting would have made the two spellings
+                // of zero disagree.
+                if (sort == Cssvalues.evLength()) {
+                    v = Cssvalues.mathValue(stack);
+                } else {
+                    if (sort != Cssvalues.evNumber()) {
+                        return pcxSizeInvalid();
+                    }
+                    if (k != Csstokens.ctNumber()) {
+                        return pcxSizeInvalid();
+                    }
+                    if (Cssvalues.mathValue(stack) != 0) {
+                        return pcxSizeInvalid();
+                    }
+                }
+                if (v < 0) {
+                    return pcxSizeInvalid();
+                }
+                if (lengths == 0) {
+                    w = v;
+                    h = v;
+                } else if (lengths == 1) {
+                    h = v;
+                } else {
+                    return pcxSizeInvalid();
+                }
+                lengths += 1;
+            }
+            j = pcxSkip(toks, e, to);
+        }
+        // AND THEN THE COMBINATIONS, which is where `|` and `||` differ:
+        // the three alternatives cannot be mixed, and inside the third
+        // both halves are optional but neither may repeat.
+        if (autos > 1) {
+            return pcxSizeInvalid();
+        }
+        if (autos == 1) {
+            if (lengths > 0) {
+                return pcxSizeInvalid();
+            }
+            if (named >= 0) {
+                return pcxSizeInvalid();
+            }
+            if (orient >= 0) {
+                return pcxSizeInvalid();
+            }
+            return pcxSizeAuto();
+        }
+        if (lengths > 0) {
+            if (named >= 0) {
+                return pcxSizeInvalid();
+            }
+            if (orient >= 0) {
+                return pcxSizeInvalid();
+            }
+            nome.Port.cellsSet(out, 0, w);
+            nome.Port.cellsSet(out, 1, h);
+            return pcxSizeDefinite();
+        }
+        if (named >= 0) {
+            int land = 0;
+            if (orient == 1) {
+                land = 1;
+            }
+            nome.Port.cellsSet(out, 0, Pagesize.pzWidth(named, land));
+            nome.Port.cellsSet(out, 1, Pagesize.pzHeight(named, land));
+            nome.Port.cellsSet(out, 2, land);
+            return pcxSizeDefinite();
+        }
+        if (orient >= 0) {
+            nome.Port.cellsSet(out, 2, orient);
+            return pcxSizeAuto();
+        }
+        // AND AN EMPTY VALUE IS NOT `auto`, which is the difference between
+        // a declaration nobody wrote and one that says nothing: `size: ;`
+        // is a parse error and gets no default.
+        return pcxSizeInvalid();
+    }
+    public static int probe(byte[] b, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells out) {
         // Through the identity gate: the pack, over every corner of the
         // three components including the clamp `pm-limit` names -- and then
         // the used value, over every range of the blob the gate happens to
@@ -586,6 +845,14 @@ public final class Pagectx {
             acc = (acc * 33) + (pcxUsed(prog, ops, stack, ctx, b, toks, i, i + 3, -99) + 1);
             acc = (acc * 33) + (pcxUsed(prog, ops, stack, ctx, b, toks, i, n, -99) + 1);
             acc = (acc * 33) + (pcxBox(b, toks, i) + 2);
+            // AND §7.1's OWN GRAMMAR over the same ranges: `auto` is
+            // one of the words in this blob, so one of these answers
+            // is a size the UA chooses and the rest are refusals --
+            // which is still four arms agreeing about which is which.
+            acc = (acc * 33) + (pcxSize(out, prog, ops, stack, ctx, b, toks, i, i + 3) + 2);
+            acc = (acc * 33) + (pcxSizeWidth(out) + 2);
+            acc = (acc * 33) + (pcxSizeHeight(out) + 2);
+            acc = (acc * 33) + (pcxSizeLandscape(out) + 2);
             i += 3;
         }
         acc = (acc * 33) + (pcxIsAuto(b, toks, 0, n) + 1);

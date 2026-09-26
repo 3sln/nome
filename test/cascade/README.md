@@ -326,3 +326,21 @@ The sixteen names are listed in the harness and DERIVED in the module from seven
 words, which is the same order stated twice; `notMarginBoxes` is the other half
 of that claim, and every name in it is a spelling the structure refuses rather
 than one the list happens to omit.
+
+### `size`
+
+A page case may add a `pagesize` block, and then the winning `size` declaration
+is parsed by css-page-3 §7.1's grammar:
+
+```json
+"pagesize": { "kind": "definite", "width": 52224, "height": 67584, "landscape": 0 }
+```
+
+`kind` is `auto`, `definite` or `invalid`. **`size` is a DESCRIPTOR and not a
+property**, so it has no row in the property table and its candidates land in
+the -1 bucket -- which is why a `pagesize` case declares no other unknown name.
+
+The numbers are 1/64 of a pixel. `letter` is 8.5in × 11in and an inch is 96px,
+so 52224 and 67584 are exact; `A4` is 210mm × 297mm and a millimetre is 96/25.4,
+so 50797 and 71841 are rounded -- and it is `pz-to-units` doing the rounding,
+which `bb pagesize` gates over all thirteen sizes independently.
