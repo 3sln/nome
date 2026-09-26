@@ -1,0 +1,201 @@
+;; P3.19: the quote depth, and which quotation mark goes where.
+;;
+;; css-content-3 §2.4, vendored at `test/xref/css-content-3.html`. The `quotes`
+;; property names a SYSTEM -- a list of pairs, outermost first -- and the four
+;; `*-quote` values of `content` take a mark from it and move the depth:
+;;
+;;   Which pair of quotes is used depends on the nesting level of quotes (the
+;;   quote depth): the number of occurrences of `open-quote` in all generated
+;;   text before the current occurrence, minus the number of occurrences of
+;;   `close-quote` in all generated text before AND INCLUDING the current
+;;   occurrence.
+;;
+;; THE ASYMMETRY IN THAT SENTENCE IS THE WHOLE OF THE ARITHMETIC. An
+;; `open-quote` is counted BEFORE itself and a `close-quote` INCLUDING itself,
+;; so `open-quote` uses the depth it arrived at and `close-quote` uses the depth
+;; it leaves -- which is why a quote and its mate use the SAME pair, and why a
+;; reader who makes the two symmetric gets the closing mark of the next level
+;; in.
+;;
+;; A DEPTH IS NOT A NESTING. §2.4.2's note: `quote depth is independent of the
+;; nesting of the source document or the formatting structure` -- it is a
+;; running total over the generated text in document order, so two sibling
+;; elements each with one `open-quote` are at depths 0 and 1, and an element
+;; three levels down that opens nothing is at the depth its predecessors left.
+;; That is why this module holds no tree: a caller walking the generated content
+;; in document order carries one number.
+;;
+;; AND A NEGATIVE DEPTH IS AN ERROR THE RENDERER IGNORES: `a close-quote or
+;; no-close-quote that would make the quote depth negative is in error and is
+;; ignored (at rendering time): the depth stays at 0 and no quote mark is
+;; inserted (although the rest of the content property's value is still
+;; inserted)`. So the clamp is not arithmetic tidiness -- it changes what is
+;; DRAWN, and `qt-mark` says so separately from `qt-step`.
+(ns nome.quotes
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; --------------------------------------------------------- the four values
+;;
+;; The same four `nome.contentlist` numbers a `<quote>` item carries (D730),
+;; because they are the same four values: a caller reading a content list hands
+;; this what it found.
+(defn ^:pub ^I32 qt-open [] (return 0))
+(defn ^:pub ^I32 qt-close [] (return 1))
+(defn ^:pub ^I32 qt-no-open [] (return 2))
+(defn ^:pub ^I32 qt-no-close [] (return 3))
+
+(defn ^:pub ^I32 qt-opens [^I32 which]
+  (comment "Does this value open a level? `open-quote` and `no-open-quote`")
+  (comment "both do -- §2.4.2 gives the no- forms the same effect on the depth")
+  (comment "and only takes the mark away.")
+  (if (== which (qt-open))
+    (return 1))
+  (if (== which (qt-no-open))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 qt-silent [^I32 which]
+  (comment "And does it insert nothing? `no-open-quote` and `no-close-quote`")
+  (comment "`insert nothing (as in none), but increment ... or decrement ...")
+  (comment "the level of nesting`.")
+  (if (== which (qt-no-open))
+    (return 1))
+  (if (== which (qt-no-close))
+    (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------- the system
+;;
+;; `quotes` is `auto | none | match-parent | [ <string> <string> ]+`, and what
+;; reaches this module is the LIST: a caller with the computed value hands over
+;; how many pairs there are, because the strings themselves are text and the
+;; depth arithmetic never looks at one.
+;;
+;; `none` IS ZERO PAIRS, which is what makes it one rule rather than two:
+;; §2.4.1 says `the open-quote and close-quote values ... produce no quotation
+;; marks, as if they were no-open-quote and no-close-quote respectively` -- the
+;; depth still moves and no mark is drawn, which is exactly what a system with
+;; no pair in it can offer.
+;;
+;; `auto` AND `match-parent` ARE NOT THIS MODULE'S. One is a content-language
+;; question the specification leaves to the user agent (`a typographically
+;; appropriate quotation mark system is automatically chosen by the UA based on
+;; the content language of the parent`, with CLDR named as a source), and the
+;; other is inheritance. Both answer with a LIST OF PAIRS, and the list is what
+;; arrives here.
+
+(defn ^:pub ^I32 qt-pairs [^Cells pairs]
+  (comment "How many pairs the system has: two cells per pair, an offset and a")
+  (comment "length for each of the two strings would be four -- so this counts")
+  (comment "in fours and a caller with no `quotes` at all passes an empty")
+  (comment "arena, which is `none`.")
+  (return (quot (cells-len pairs) 4)))
+
+(defn ^:pub ^I32 qt-pair-at [^Cells pairs ^I32 i ^I32 f]
+  (comment "One cell of one pair: 0 and 1 are the opening string's offset and")
+  (comment "length, 2 and 3 the closing string's.")
+  (if (< i 0)
+    (return -1))
+  (if (>= i (qt-pairs pairs))
+    (return -1))
+  (return (cells-at pairs (+ (* i 4) f))))
+
+;; --------------------------------------------------------------- the depth
+
+(defn ^:pub ^I32 qt-step [^I32 depth ^I32 which]
+  (comment "The depth AFTER this occurrence. An opener adds one; a closer")
+  (comment "takes one away and stops at zero, because `a close-quote or")
+  (comment "no-close-quote that would make the quote depth negative is in")
+  (comment "error and is ignored`.")
+  (if (== (qt-opens which) 1)
+    (return (+ depth 1)))
+  (if (<= depth 0)
+    (return 0))
+  (return (- depth 1)))
+
+(defn ^:pub ^I32 qt-used [^I32 depth ^I32 which]
+  (comment "The depth THIS occurrence's mark is taken at, or -1 for an")
+  (comment "occurrence that draws nothing.")
+  (comment "")
+  (comment "`before the current occurrence` FOR AN OPENER AND `before and")
+  (comment "including` FOR A CLOSER, which is §2.4.2's own sentence and puts a")
+  (comment "quote and its mate on the same pair: `open-quote` at depth 0 takes")
+  (comment "the first pair and leaves the depth at 1, and the `close-quote`")
+  (comment "that arrives at depth 1 takes the pair for depth 0.")
+  (if (== (qt-silent which) 1)
+    (return -1))
+  (if (== which (qt-open))
+    (return depth))
+  (comment "AND THE ERROR CASE NEEDS NO LINE OF ITS OWN: at depth 0 a")
+  (comment "closer's own decrement takes the answer to -1, which is what this")
+  (comment "function already returns for `draws nothing`. The specification's")
+  (comment "rule -- `the depth stays at 0 and no quote mark is inserted` -- and")
+  (comment "the arithmetic agree, so a guard saying it a second time is a line")
+  (comment "no mutation can reach. `qt-step` is where the depth is clamped,")
+  (comment "and that clamp IS reachable: it stops the running total going")
+  (comment "negative for the occurrences after this one.")
+  (return (- depth 1)))
+
+(defn ^:pub ^I32 qt-pair-for [^Cells pairs ^I32 depth]
+  (comment "Which pair a depth uses: `if the depth is 0, the first pair is")
+  (comment "used, if the depth is 1, the second pair ... IF THE DEPTH IS")
+  (comment "GREATER THAN THE NUMBER OF PAIRS, THE LAST PAIR IS REPEATED`.")
+  (comment "")
+  (comment "AND A SYSTEM WITH NO PAIRS HAS NOTHING TO REPEAT, which is `none`")
+  (comment "and answers -1 -- the depth still moved, and `qt-used` already")
+  (comment "said the mark's depth, so the two together are the two halves of")
+  (comment "`produce no quotation marks`.")
+  (comment "AND A SYSTEM WITH NO PAIRS FALLS OUT OF THE SAME CLAMP: `none` is")
+  (comment "zero pairs, every depth is past the last one, and `the last pair`")
+  (comment "of nothing is -1 -- which is the answer for `no pair to draw`. Two")
+  (comment "sentences of the specification, one line of arithmetic, and a")
+  (comment "guard for the empty case was another line no mutation could reach.")
+  (comment "AND A NEGATIVE DEPTH ANSWERS -1 WITHOUT BEING ASKED ABOUT, which")
+  (comment "is the third guard this function did not need: -1 is less than any")
+  (comment "pair count, so the clamp below leaves it alone and a depth that")
+  (comment "means `no mark` reads back as `no pair`. `qt-mark-at` never passes")
+  (comment "one -- it returns before it gets here -- so the line was reachable")
+  (comment "only by a caller making a mistake, and it made the same answer.")
+  (let [^I32 n (qt-pairs pairs)]
+    (if (>= depth n)
+      (return (- n 1)))
+    (return depth)))
+
+(defn ^:pub ^I32 qt-mark-at [^Cells pairs ^I32 depth ^I32 which ^I32 f]
+  (comment "The mark one occurrence draws, as a cell of the pair: `f` 0 and 1")
+  (comment "for an offset and a length. -1 when nothing is drawn, whichever of")
+  (comment "the three reasons it is -- silent value, error depth, or a system")
+  (comment "with no pairs.")
+  (comment "")
+  (comment "`WITHIN A PAIR, THE open-quote VALUE REFERS TO THE FIRST <string>,")
+  (comment "close-quote REFERS TO THE SECOND`, which is why the field is")
+  (comment "shifted by two for a closer and is not a second table.")
+  (let [^I32 at (qt-used depth which)]
+    (if (< at 0)
+      (return -1))
+    (let [^I32 p (qt-pair-for pairs at)]
+      (if (< p 0)
+        (return -1))
+      (if (== which (qt-open))
+        (return (qt-pair-at pairs p f))
+        (return (qt-pair-at pairs p (+ f 2)))))))
+
+(defn ^:pub ^I32 probe [^Cells pairs]
+  (comment "Through the identity gate: the depth walked over the")
+  (comment "specification's own phantom-quote example -- an opener on every")
+  (comment "paragraph and a `no-close-quote` after each but the last -- folded")
+  (comment "with the marks each occurrence draws.")
+  (let [^:mut ^I32 acc 11
+        ^:mut ^I32 depth 0
+        ^:mut ^I32 i 0]
+    (while (< i 8)
+      (do (let [^I32 which (rem i 4)]
+            (set acc (+ (* acc 31) (+ (qt-used depth which) 2)))
+            (set acc (+ (* acc 31) (+ (qt-pair-for pairs depth) 2)))
+            (set acc (+ (* acc 31) (+ (qt-mark-at pairs depth which 0) 2)))
+            (set depth (qt-step depth which)))
+          (set i (+ i 1))))
+    (return (+ (* acc 31) depth))))

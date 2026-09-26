@@ -149,6 +149,8 @@
           :task (apply shell "kin/scripts/leader" (concat *command-line-args* ["" ""]))}
   contentlist {:doc "What does a `content` value say -- which of §1's eleven?"
               :task (apply shell "kin/scripts/contentlist" (concat *command-line-args* ["" ""]))}
+  quotes {:doc "Which quotation mark goes where -- css-content-3 2.4"
+          :task (apply shell "kin/scripts/quotes" (concat *command-line-args* ["" ""]))}
 
   impose {:doc "Page boxes imposed onto sheets -- css-page-3 7, ISO 32000-1 14.11"
           :task (apply shell "kin/scripts/impose" (concat *command-line-args* ["" ""]))}
