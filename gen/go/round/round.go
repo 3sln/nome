@@ -173,7 +173,7 @@ func RdInlineState(boxes *port.Cells, kids *port.Cells, state *port.Cells) int32
 	return filled
 }
 
-func RdBoxes(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, root int32) int32 {
+func RdBoxes(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, root int32) int32 {
 	// SPEC §2.2.1's first stage, and a name for it so that the round's
 	// two halves are two calls. Answers the root box, or -1.
 	//
@@ -186,7 +186,12 @@ func RdBoxes(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *po
 	// took box-indexed inputs was asking for arenas nobody could have
 	// sized. The stages are in SPEC's order; what is between them is
 	// the cascade's, and the cascade is the host's.
-	return boxtree.BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	// AND `pgen` IS THE GENERATED CONTENT, which is the host's for the
+	// same reason `disp` is: which elements have a `::before` and what
+	// `display` it got are the CASCADE's answers, and the cascade needs a
+	// collection of stylesheets kin cannot hold (D208). An empty arena is
+	// a document with none.
+	return boxtree.BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root)
 }
 
 func RdRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, blocks *port.Cells, rows *port.Cells, fill *port.Cells, pages *port.Cells, state *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, rootbox int32, avail int32, firstRoom int32, nextRoom int32, mode int32, dir int32) int32 {

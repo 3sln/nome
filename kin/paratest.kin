@@ -139,7 +139,7 @@
           (do (push-box-facts facts model (lu-none) 0)
               (set b (+ b 1)))))
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
-                                   slotof text disp root)]
+                                   slotof text disp (new-cells) root)]
         (assert-eq (bx-count boxes) 6 "six boxes")
         (assert-eq (pa-context boxes kids facts rootbox) 0
                    "the root's children are blocks, so it is no paragraph")
@@ -186,7 +186,7 @@
           (do (push-box-facts facts model (lu-none) 0)
               (set b (+ b 1)))))
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
-                                   slotof text disp root)]
+                                   slotof text disp (new-cells) root)]
         (assert-eq (pa-context boxes kids facts rootbox) 1
                    "a root with text and an inline in it is a paragraph")
         (assert-eq (pa-gather boxes kids facts nodes text rootbox run owner)
@@ -339,7 +339,7 @@
           (do (push-box-facts facts model (lu-none) 0)
               (set r (+ r 1)))))
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
-                                   slotof text disp root)]
+                                   slotof text disp (new-cells) root)]
         (assert-eq (bx-count boxes) 5
                    "a root, two paragraphs and two text boxes")
         (assert-that (> (rd-inlines boxes) 0)
@@ -566,7 +566,7 @@
           (do (push-box-facts facts model (lu-none) 0)
               (set b (+ b 1)))))
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
-                                   slotof text disp root)]
+                                   slotof text disp (new-cells) root)]
         (assert-eq (bx-count boxes) 5
                    "a root, two text boxes, the inline-block and its text")
         (comment "WHICH BOXES ARE ATOMIC: the inline-block is, and a text box")

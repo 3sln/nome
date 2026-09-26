@@ -103,7 +103,7 @@ fn test_what_establishes_an_inline_formatting_context() {
         push_box_facts(facts, model, lu_none(), 0);
         b += 1;
     }
-    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     crate::port::assert_eq(bx_count(boxes), 6, "six boxes");
     crate::port::assert_eq(pa_context(boxes, kids, facts, rootbox), 0, "the root's children are blocks, so it is no paragraph");
     crate::port::assert_eq(pa_context(boxes, kids, facts, 1), 1, "the first child holds text, so it is one");
@@ -153,7 +153,7 @@ fn test_a_paragraph_is_gathered_in_box_order() {
         push_box_facts(facts, model, lu_none(), 0);
         b += 1;
     }
-    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     crate::port::assert_eq(pa_context(boxes, kids, facts, rootbox), 1, "a root with text and an inline in it is a paragraph");
     crate::port::assert_eq(pa_gather(boxes, kids, facts, nodes, text, rootbox, run, owner), 4, "four characters gathered");
     crate::port::assert_eq(crate::port::cells_at(run, 0), 97, "the first text node's first");
@@ -309,7 +309,7 @@ fn test_a_document_of_text_paginates() {
         push_box_facts(facts, model, lu_none(), 0);
         r += 1;
     }
-    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     crate::port::assert_eq(bx_count(boxes), 5, "a root, two paragraphs and two text boxes");
     crate::port::assert_that(rd_inlines(boxes) > 0, "the document has inline content in it");
     // THE HOST'S LOOP, one paragraph at a time. Twenty characters
@@ -474,7 +474,7 @@ fn test_an_atomic_inline_is_one_code_point() {
         push_box_facts(facts, model, lu_none(), 0);
         b += 1;
     }
-    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     crate::port::assert_eq(bx_count(boxes), 5, "a root, two text boxes, the inline-block and its text");
     // WHICH BOXES ARE ATOMIC: the inline-block is, and a text box
     // is not -- both are `ot-inline`, and the inner display is what

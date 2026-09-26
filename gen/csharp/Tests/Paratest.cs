@@ -92,7 +92,7 @@ public static class Paratest {
             PushBoxFacts(facts, model, Lu.LuNone(), 0);
             b += 1;
         }
-        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
         nome.Port.AssertEq(Boxtree.BxCount(boxes), 6, "six boxes");
         nome.Port.AssertEq(Para.PaContext(boxes, kids, facts, rootbox), 0, "the root's children are blocks, so it is no paragraph");
         nome.Port.AssertEq(Para.PaContext(boxes, kids, facts, 1), 1, "the first child holds text, so it is one");
@@ -142,7 +142,7 @@ public static class Paratest {
             PushBoxFacts(facts, model, Lu.LuNone(), 0);
             b += 1;
         }
-        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
         nome.Port.AssertEq(Para.PaContext(boxes, kids, facts, rootbox), 1, "a root with text and an inline in it is a paragraph");
         nome.Port.AssertEq(Para.PaGather(boxes, kids, facts, nodes, text, rootbox, run, owner), 4, "four characters gathered");
         nome.Port.AssertEq(nome.Port.CellsAt(run, 0), 97, "the first text node's first");
@@ -298,7 +298,7 @@ public static class Paratest {
             PushBoxFacts(facts, model, Lu.LuNone(), 0);
             r += 1;
         }
-        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
         nome.Port.AssertEq(Boxtree.BxCount(boxes), 5, "a root, two paragraphs and two text boxes");
         nome.Port.AssertThat(Round.RdInlines(boxes) > 0, "the document has inline content in it");
         // THE HOST'S LOOP, one paragraph at a time. Twenty characters
@@ -463,7 +463,7 @@ public static class Paratest {
             PushBoxFacts(facts, model, Lu.LuNone(), 0);
             b += 1;
         }
-        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
         nome.Port.AssertEq(Boxtree.BxCount(boxes), 5, "a root, two text boxes, the inline-block and its text");
         // WHICH BOXES ARE ATOMIC: the inline-block is, and a text box
         // is not -- both are `ot-inline`, and the inner display is what

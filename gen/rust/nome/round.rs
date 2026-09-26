@@ -162,7 +162,7 @@ pub fn rd_inline_state(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     return filled;
 }
-pub fn rd_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, root: i32) -> i32 {
+pub fn rd_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, root: i32) -> i32 {
     // SPEC §2.2.1's first stage, and a name for it so that the round's
     // two halves are two calls. Answers the root box, or -1.
     // 
@@ -175,7 +175,12 @@ pub fn rd_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::
     // took box-indexed inputs was asking for arenas nobody could have
     // sized. The stages are in SPEC's order; what is between them is
     // the cascade's, and the cascade is the host's.
-    return bt_build(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    // AND `pgen` IS THE GENERATED CONTENT, which is the host's for the
+    // same reason `disp` is: which elements have a `::before` and what
+    // `display` it got are the CASCADE's answers, and the cascade needs a
+    // collection of stylesheets kin cannot hold (D208). An empty arena is
+    // a document with none.
+    return bt_build(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root);
 }
 pub fn rd_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut fill: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, rootbox: i32, avail: i32, first_room: i32, next_room: i32, mode: i32, dir: i32) -> i32 {
     // One round, and the answer is the page of every box: SPEC §2.2.1's

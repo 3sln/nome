@@ -154,7 +154,7 @@ public static class Round {
         }
         return filled;
     }
-    public static int RdBoxes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, int root) {
+    public static int RdBoxes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, nome.Port.Cells pgen, int root) {
         // SPEC §2.2.1's first stage, and a name for it so that the round's
         // two halves are two calls. Answers the root box, or -1.
         // 
@@ -167,7 +167,12 @@ public static class Round {
         // took box-indexed inputs was asking for arenas nobody could have
         // sized. The stages are in SPEC's order; what is between them is
         // the cascade's, and the cascade is the host's.
-        return Boxtree.BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        // AND `pgen` IS THE GENERATED CONTENT, which is the host's for the
+        // same reason `disp` is: which elements have a `::before` and what
+        // `display` it got are the CASCADE's answers, and the cascade needs a
+        // collection of stylesheets kin cannot hold (D208). An empty arena is
+        // a document with none.
+        return Boxtree.BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root);
     }
     public static int RdRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells blocks, nome.Port.Cells rows, nome.Port.Cells fill, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, int rootbox, int avail, int firstRoom, int nextRoom, int mode, int dir) {
         // One round, and the answer is the page of every box: SPEC §2.2.1's

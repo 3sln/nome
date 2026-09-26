@@ -34,7 +34,28 @@ type corpus struct {
 		CSS  string `json:"css"`
 		Root string `json:"root"`
 		Want string `json:"want"`
+		// GENERATED CONTENT, as `tag: display` pairs for `::before` and
+		// `::after` (P3.19). The cascade can answer which elements have a
+		// generating `content` and what `display` their pseudo-element got
+		// (D732), and this gate is about the TREE -- so a case states the
+		// answer rather than writing a `content` declaration and depending on
+		// two more modules to read it.
+		Before map[string]string `json:"before"`
+		After  map[string]string `json:"after"`
 	} `json:"cases"`
+}
+
+// outerInner reads a `display` value into the outer and inner types a
+// generated box takes, which is `dp-parse`'s answer and not a second opinion.
+func outerInner(v string) (int32, int32) {
+	vb := []byte(v)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, vb)
+	out := port.NewCells()
+	if display.DpParse(out, vb, toks, 0, port.CellsLen(toks)) != 1 {
+		return display.OtNone(), display.ItNone()
+	}
+	return port.CellsAt(out, 0), port.CellsAt(out, 1)
 }
 
 func main() {
@@ -116,10 +137,38 @@ func main() {
 				tags.UnusualOf(nt, 0, int32(len(nb))))
 		}
 
+		// AND THE GENERATED BOXES, `pg-stride` cells per node and every
+		// cell `ot-none` unless the case says otherwise -- which is the
+		// arena reading as "no generated content" that lets every other
+		// case stay as it was.
+		pgen := port.NewCells()
+		for i := int32(0); i <= max; i++ {
+			for f := int32(0); f < boxtree.PgStride(); f++ {
+				port.CellsPush(pgen, display.OtNone())
+			}
+		}
+		for _, el := range els {
+			tag := d.TagName(el)
+			if v, ok := cs.Before[tag]; ok {
+				o, in := outerInner(v)
+				port.CellsSet(pgen, el*boxtree.PgStride()+
+					boxtree.PgBefore()*boxtree.PgSize(), o)
+				port.CellsSet(pgen, el*boxtree.PgStride()+
+					boxtree.PgBefore()*boxtree.PgSize()+1, in)
+			}
+			if v, ok := cs.After[tag]; ok {
+				o, in := outerInner(v)
+				port.CellsSet(pgen, el*boxtree.PgStride()+
+					boxtree.PgAfter()*boxtree.PgSize(), o)
+				port.CellsSet(pgen, el*boxtree.PgStride()+
+					boxtree.PgAfter()*boxtree.PgSize()+1, in)
+			}
+		}
+
 		boxes, kids := port.NewCells(), port.NewCells()
 		root := boxtree.BtBuild(boxes, kids, port.NewCells(),
 			port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
-			disp, d.DocumentElement())
+			disp, pgen, d.DocumentElement())
 		got := show(d, boxes, kids, root)
 		// THE ROOT BOX'S OWN DISPLAY, when a case asks for it. CSS Display
 		// 3 §2.8 gives the root three rules that the shape notation cannot
@@ -220,6 +269,20 @@ func show(d *nomeapi.Document, boxes, kids *port.Cells, b int32) string {
 	name := anonName(boxtree.BxAt(boxes, b, boxtree.BfInner()))
 	if el == boxtree.BxMarker() {
 		return "marker"
+	}
+	// A GENERATED BOX CARRIES ITS OWN DISPLAY, and the notation says so when
+	// it is not the common `flow`: `before` is an inline or block box in flow
+	// and `before(flow-root)` is an inline-block one, which is a different box
+	// to lay out and would otherwise be invisible here (P3.19).
+	if el == boxtree.BxBefore() || el == boxtree.BxAfter() {
+		who := "before"
+		if el == boxtree.BxAfter() {
+			who = "after"
+		}
+		if in := boxtree.BxAt(boxes, b, boxtree.BfInner()); in != display.ItFlow() {
+			return who + "(" + innerName(in) + ")"
+		}
+		return who
 	}
 	if el >= 0 {
 		if dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {

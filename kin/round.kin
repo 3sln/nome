@@ -252,7 +252,7 @@
 (defn ^:pub ^I32 rd-boxes [^:mut ^Cells boxes ^:mut ^Cells kids
                            ^:mut ^Cells scratch ^:mut ^Cells fkids
                            ^:mut ^Cells fstack ^Cells nodes ^Cells slotof
-                           ^Cells text ^Cells disp ^I32 root]
+                           ^Cells text ^Cells disp ^Cells pgen ^I32 root]
   (comment "SPEC §2.2.1's first stage, and a name for it so that the round's")
   (comment "two halves are two calls. Answers the root box, or -1.")
   (comment "")
@@ -265,8 +265,13 @@
   (comment "took box-indexed inputs was asking for arenas nobody could have")
   (comment "sized. The stages are in SPEC's order; what is between them is")
   (comment "the cascade's, and the cascade is the host's.")
+  (comment "AND `pgen` IS THE GENERATED CONTENT, which is the host's for the")
+  (comment "same reason `disp` is: which elements have a `::before` and what")
+  (comment "`display` it got are the CASCADE's answers, and the cascade needs a")
+  (comment "collection of stylesheets kin cannot hold (D208). An empty arena is")
+  (comment "a document with none.")
   (return (bt-build boxes kids scratch fkids fstack nodes slotof text disp
-                    root)))
+                    pgen root)))
 
 (defn ^:pub ^I32 rd-run [^:mut ^Cells frags
                          ^:mut ^Cells links ^:mut ^Cells results

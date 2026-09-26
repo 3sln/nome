@@ -538,7 +538,8 @@ fn main() {
                                         &mut port::Cells::new(),
                                         &mut port::Cells::new(),
                                         &mut port::Cells::new(),
-                                        nodes, slot_of, text, &mut disp, de)
+                                        nodes, slot_of, text, &mut disp,
+                                        &mut port::Cells::new(), de)
             };
             let mut body = port::Cells::new();
             let n = box_record(&mut d, &mut boxes, &mut kids, root, &mut body);

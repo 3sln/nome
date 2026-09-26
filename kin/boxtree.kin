@@ -43,7 +43,7 @@
             [nome.flat :refer [flat-children]]
             [nome.tags :refer [un-none un-unusual un-replaced]]
             [nome.display :refer [ot-none ot-contents ot-block ot-inline
-                                  it-flow it-flow-root it-table it-table-row
+                                  it-none it-flow it-flow-root it-table it-table-row
                                   it-table-cell it-table-row-group
                                   it-table-header-group it-table-footer-group
                                   it-table-column it-table-column-group
@@ -180,7 +180,7 @@
 (defn ^:pub ^I32 bt-build [^:mut ^Cells boxes ^:mut ^Cells kids
                            ^:mut ^Cells scratch ^:mut ^Cells fkids
                            ^:mut ^Cells fstack ^Cells nodes ^Cells slotof
-                           ^Cells text ^Cells disp ^I32 root]
+                           ^Cells text ^Cells disp ^Cells pgen ^I32 root]
   (comment "The box tree for a document. Answers the root box, or -1 when")
   (comment "the root generates none.")
   (comment "")
@@ -192,6 +192,13 @@
   (comment "A node past the end of `disp` reads as `block flow`, which is")
   (comment "what a document with no stylesheet gets -- and is why a caller")
   (comment "may pass an empty arena and still get a tree.")
+  (comment "")
+  (comment "`pgen` IS THE GENERATED CONTENT, `pg-stride` cells per node, and")
+  (comment "an EMPTY arena is a document whose elements have no `::before` and")
+  (comment "no `::after` -- which is every caller that had one before P3.19. A")
+  (comment "module cannot make an arena (SPEC 5's whole point), so the")
+  (comment "parameter is the caller's to pass and passing nothing is not a")
+  (comment "thing kin can say.")
   (comment "")
   (comment "THIS COMMENT SAID THREE UNTIL D680 and the stride said four, so")
   (comment "a caller that believed it built a `disp` in which every node but")
@@ -221,10 +228,10 @@
             ^I32 grid (bx-add boxes root (ot-block) (it-table)
                               (marker-of disp root))]
         (table-kids boxes kids scratch fkids fstack nodes slotof text disp
-                    root grid wrap)
+                    pgen root grid wrap)
         (return wrap)))
     (let [^I32 b (bx-add boxes root (ot-block) inner (marker-of disp root))]
-      (gather boxes kids scratch fkids fstack nodes slotof text disp
+      (gather boxes kids scratch fkids fstack nodes slotof text disp pgen
               root b)
       (return b))))
 
@@ -738,9 +745,72 @@
     (return 0))
   (return 1))
 
+(defn ^:pub ^I32 bx-before [] (return -3))
+(defn ^:pub ^I32 bx-after [] (return -4))
+
+;; ------------------------------------------- the generated boxes (P3.19)
+;;
+;; css-content-3 §1: a `::before` or `::after` whose `content` is neither
+;; `normal` nor `none` generates a box, and it is the element's FIRST or LAST
+;; child. So this is two boxes in the child list, and `pgen` is how a caller
+;; says which elements have them.
+;;
+;; `pgen` IS THE CALLER'S ARENA, like `disp` -- `pg-stride` cells per node, two
+;; pseudo-elements of `pg-size` each, holding the outer and inner display type
+;; the cascade gave that pseudo-element. A node past the end reads `ot-none`,
+;; which is no box, so a caller with no generated content passes an EMPTY arena
+;; and gets the tree it got before this existed. That is the seam this project
+;; uses everywhere an input arrives late (D689's `lines`, D719's `pages`).
+;;
+;; AND THE BOX IS EMPTY, as a marker box is: what goes INSIDE it is a
+;; `<content-list>` (D730) and a text node that no arena holds yet, which is
+;; P3.19's next leaf. A box in the right place with the right display is what
+;; makes the leaf after it about content rather than about structure.
+(defn ^:pub ^I32 pg-size [] (return 2))
+(defn ^:pub ^I32 pg-stride [] (return 4))
+(defn ^:pub ^I32 pg-before [] (return 0))
+(defn ^:pub ^I32 pg-after [] (return 1))
+
+(defn ^I32 pg-cell [^Cells pgen ^I32 node ^I32 which ^I32 f]
+  (comment "One cell of one pseudo-element's row, or 0 past the end -- and 0")
+  (comment "is `ot-none`, which is why an empty arena is a document with no")
+  (comment "generated content rather than a document that breaks.")
+  (let [^I32 at (+ (+ (* node (pg-stride)) (* which (pg-size))) f)]
+    (if (< at 0)
+      (return 0))
+    (if (>= at (cells-len pgen))
+      (return 0))
+    (return (cells-at pgen at))))
+
+(defn ^I32 pseudo-child [^:mut ^Cells boxes ^:mut ^Cells scratch ^Cells pgen
+                         ^I32 node ^I32 which]
+  (comment "The box one pseudo-element of `node` generates, pushed onto the")
+  (comment "child list. Answers 1 when there was one.")
+  (comment "")
+  (comment "PUSHED INTO `scratch` AND NOT INTO `kids`, which is the difference")
+  (comment "from a marker box and is `list-style-position` again: an outside")
+  (comment "marker sits outside the principal box and is not part of the")
+  (comment "content the anonymous-block pass groups, where a `::before` IS one")
+  (comment "of the element's children -- an inline one beside a block sibling")
+  (comment "needs the anonymous block that pass makes.")
+  (comment "AND IT IS NEVER ASKED ABOUT A BOX WITHOUT AN ELEMENT: every")
+  (comment "caller is walking a node -- the root, or a child of one -- and an")
+  (comment "anonymous box is made by the grouping pass, which runs after this.")
+  (comment "A guard against a negative node was a line no mutation could turn")
+  (comment "red, which is a line that says nothing.")
+  (let [^I32 outer (pg-cell pgen node which 0)]
+    (if (== outer (ot-none))
+      (return 0))
+    (if (== which (pg-before))
+      (cells-push scratch (bx-add boxes (bx-before) outer
+                                  (pg-cell pgen node which 1) 0))
+      (cells-push scratch (bx-add boxes (bx-after) outer
+                                  (pg-cell pgen node which 1) 0))))
+  (return 1))
+
 (defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
                    ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
-                   ^Cells slotof ^Cells text ^Cells disp
+                   ^Cells slotof ^Cells text ^Cells disp ^Cells pgen
                    ^I32 node ^I32 box]
   (comment "One box's children, built and attached.")
   (comment "")
@@ -755,8 +825,10 @@
   (comment "taken first and dropped to at the end, which is how one arena")
   (comment "serves a whole tree without an allocation per level.")
   (let [^I32 mark (cells-len scratch)]
-    (kids-of boxes kids scratch fkids fstack nodes slotof text disp
+    (pseudo-child boxes scratch pgen node (pg-before))
+    (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
              node)
+    (pseudo-child boxes scratch pgen node (pg-after))
     ;; THE TABLE FIXUP FIRST, because it decides what the children ARE and
     ;; the anonymous-block pass decides how to group them. A `<div>` holding
     ;; three `table-cell`s has one child after fixup -- an anonymous table --
@@ -826,10 +898,10 @@
   (comment "that sets it is in HTML's QUIRKS-MODE block, which the sheet")
   (comment "declines because the quirks flag does not survive parsing.")
   (comment "")
-  (comment "BEFORE `::before`, which the spec also says. nome generates no")
-  (comment "pseudo-element boxes yet, so there is nothing for it to be")
-  (comment "before -- the ordering is recorded here so that whoever adds")
-  (comment "them has it.")
+  (comment "BEFORE `::before`, which the spec also says -- and there is one")
+  (comment "now (P3.19): `pseudo-child` pushes the generated boxes into the")
+  (comment "CHILD LIST where this pushes the marker beside it, so the marker")
+  (comment "comes first by construction and `li[marker|before|'x']` is a case.")
   (if (!= (marker-of disp node) 1)
     (return 0))
   (cells-push kids (bx-add boxes (bx-marker) (ot-block) (it-flow) 0))
@@ -978,7 +1050,7 @@
 (defn ^I32 table-kids [^:mut ^Cells boxes ^:mut ^Cells kids
                        ^:mut ^Cells scratch ^:mut ^Cells fkids
                        ^:mut ^Cells fstack ^Cells nodes ^Cells slotof
-                       ^Cells text ^Cells disp ^I32 node ^I32 grid
+                       ^Cells text ^Cells disp ^Cells pgen ^I32 node ^I32 grid
                        ^I32 wrap]
   (comment "A table-root's children, split between the GRID and its WRAPPER.")
   (comment "")
@@ -995,7 +1067,8 @@
   (comment "all `caption-side` needs later, since it puts every caption at")
   (comment "one end or the other regardless.")
   (let [^I32 mark (cells-len scratch)]
-    (kids-of boxes kids scratch fkids fstack nodes slotof text disp node)
+    (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
+             node)
     (let [^I32 n (table-fix boxes kids scratch text nodes mark
                             (- (cells-len scratch) mark)
                             (it-table) (ot-block))
@@ -1038,7 +1111,7 @@
 
 (defn ^I32 kids-of [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
                     ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
-                    ^Cells slotof ^Cells text ^Cells disp
+                    ^Cells slotof ^Cells text ^Cells disp ^Cells pgen
                     ^I32 node]
   (comment "Every box one node contributes, pushed onto `scratch`.")
   (comment "")
@@ -1063,7 +1136,7 @@
                     (if (== outer (ot-contents))
                       ;; NO BOX, AND ITS CHILDREN TAKE ITS PLACE.
                       (kids-of boxes kids scratch fkids fstack nodes
-                               slotof text disp c)
+                               slotof text disp pgen c)
                       (if (>= (unusual-of-node disp c) (un-replaced))
                         ;; A REPLACED ELEMENT'S CHILDREN ARE NOT ITS BOX'S.
                         ;; HTML 15.4 names the eight elements that can be
@@ -1087,8 +1160,15 @@
                                                 (inner-of disp c)
                                                 (marker-of disp c))
                               ^I32 kmark (cells-len scratch)]
+                          (comment "AND A SPLIT INLINE'S OWN CHILDREN CARRY")
+                          (comment "ITS GENERATED BOXES (P3.19): the")
+                          (comment "pseudo-elements belong to the ELEMENT and")
+                          (comment "not to a fragment, and the first fragment")
+                          (comment "is where the child list starts.")
+                          (pseudo-child boxes scratch pgen c (pg-before))
                           (kids-of boxes kids scratch fkids fstack nodes
-                                   slotof text disp c)
+                                   slotof text disp pgen c)
+                          (pseudo-child boxes scratch pgen c (pg-after))
                           ;; THE FIXUP RUNS HERE TOO, and with `inline` as
                           ;; the outer to give a generated table: Tables 3
                           ;; 2.2.1 says a misparented proper table child
@@ -1135,12 +1215,12 @@
                                                (marker-of disp c))]
                             (cells-push scratch wrap)
                             (table-kids boxes kids scratch fkids fstack nodes
-                                        slotof text disp c b wrap))
+                                        slotof text disp pgen c b wrap))
                           (let [^I32 b (bx-add boxes c outer (inner-of disp c)
                                                (marker-of disp c))]
                             (cells-push scratch b)
                             (gather boxes kids scratch fkids fstack nodes
-                                    slotof text disp c b)))))))))))
+                                    slotof text disp pgen c b)))))))))))
           (set i (+ i 1))))
     (cells-drop fkids fmark)
     (return 0)))
@@ -1190,6 +1270,7 @@
 (defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells kids
                         ^:mut ^Cells scratch ^:mut ^Cells fkids
                         ^:mut ^Cells fstack ^:mut ^Cells disp
+                        ^:mut ^Cells pgen
                         ^Cells nodes ^Cells slotof ^Cells text ^I32 root]
   (comment "Through the identity gate: a whole box tree, built from a")
   (comment "document the harness parsed and a `display` per node this")
@@ -1211,6 +1292,7 @@
   (comment "module compiled and checked none of the walk. A probe that")
   (comment "cannot be reached is worse than no probe: it reads as coverage.")
   (cells-drop disp 0)
+  (cells-drop pgen 0)
   (let [^I32 n (node-count nodes)
         ^:mut ^I32 i 0]
     (while (< i n)
@@ -1218,9 +1300,25 @@
           (cells-push disp (probe-inner (rem i 11)))
           (cells-push disp (rem i 2))
           (cells-push disp (probe-unusual (rem i 5)))
+          (comment "AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):")
+          (comment "every third node has an INLINE `::before` and every fifth a")
+          (comment "BLOCK `::after`, which is chosen to reach both moves -- an")
+          (comment "inline generated box joins the run the anonymous pass")
+          (comment "groups, and a block one makes a run out of siblings that")
+          (comment "had none.")
+          (if (== (rem i 3) 0)
+            (do (cells-push pgen (ot-inline))
+                (cells-push pgen (it-flow)))
+            (do (cells-push pgen (ot-none))
+                (cells-push pgen (it-none))))
+          (if (== (rem i 5) 0)
+            (do (cells-push pgen (ot-block))
+                (cells-push pgen (it-flow)))
+            (do (cells-push pgen (ot-none))
+                (cells-push pgen (it-none))))
           (set i (+ i 1)))))
   (let [^I32 b (bt-build boxes kids scratch fkids fstack nodes slotof text
-                         disp root)
+                         disp pgen root)
         ^I32 nb (cells-len boxes)
         ^I32 nk (cells-len kids)
         ^:mut ^I32 acc 53

@@ -554,9 +554,12 @@ func main() {
 				tags.UnusualOf(nt, 0, int32(len(nb))))
 		}
 		boxes, kids := port.NewCells(), port.NewCells()
+		// NO GENERATED CONTENT YET, which is an empty arena: the driver
+		// prints a box tree and the boxes a `content` declaration would add
+		// need the content itself, which is P3.19's next leaf.
 		root := boxtree.BtBuild(boxes, kids, port.NewCells(),
 			port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
-			disp, d.DocumentElement())
+			disp, port.NewCells(), d.DocumentElement())
 		body := port.NewCells()
 		n := boxRecord(d, boxes, kids, root, body)
 		// AND THE ROOT BOX'S OWN OUTER AND INNER TYPES, always. CSS Display

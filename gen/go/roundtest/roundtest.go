@@ -127,7 +127,7 @@ func TestARoundPaginatesTheRootSChildren(t *testing.T) {
 	var heights *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var n int32 = round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, n, 4, "a root and three blocks are four boxes")
 	port.AssertEq(t, boxtree.BxCount(boxes), 4, "and the box tree agrees")
@@ -171,7 +171,7 @@ func TestOnePageWhenEverythingFits(t *testing.T) {
 	var heights *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 64000, 64000, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdPagesUsed(fill), 1, "everything fits on one page")
 	port.AssertEq(t, round.RdLastPage(state), 0, "so nothing is on a second")
@@ -216,7 +216,7 @@ func TestAForcedBreakStartsAPage(t *testing.T) {
 	pushBreak(brk, breaks.BkAuto())
 	pushBreak(brk, breaks.BkPage())
 	pushBreak(brk, breaks.BkAuto())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdPageOf(state, 1), 0, "the first block stays where it was")
 	port.AssertEq(t, round.RdPageOf(state, 2), 1, "the forced break moved the second")
@@ -276,7 +276,7 @@ func TestANestedBlockIsOnItsParentSPage(t *testing.T) {
 	pushBreak(brk, breaks.BkAuto())
 	pushBreak(brk, breaks.BkAuto())
 	pushBreak(brk, breaks.BkAuto())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var n int32 = round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 3200, 3200, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, n, 4, "four boxes: a root, two children and a grandchild")
 	port.AssertEq(t, round.RdPagesUsed(fill), 2, "two 50px children on 50px pages are two pages")
@@ -316,14 +316,14 @@ func TestARoundRunTwiceAnswersTheSameThing(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var first *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 5, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	var i int32 = 0
 	for i < port.CellsLen(state) {
 		port.CellsPush(first, port.CellsAt(state, i))
 		i += 1
 	}
-	var again int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var again int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, again, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, port.CellsLen(state), port.CellsLen(first), "the second round answers as many boxes as the first")
 	var j int32 = 0
@@ -364,7 +364,7 @@ func TestTheRoundSaysWhenItCannotLayADocumentOut(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	// Three blocks: defined, and the round says so.
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdInlines(boxes), 0, "a document of blocks has no inline boxes")
 	port.AssertEq(t, round.RdDefined(boxes), 1, "so the round's answer means what it says")
@@ -400,7 +400,7 @@ func TestTheRoundSaysWhenItCannotLayADocumentOut(t *testing.T) {
 	// row it could not have known about before the tree was built.
 	// That is why `rd-boxes` is its own call, and this is the
 	// document that says so.
-	var withtext int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, top)
+	var withtext int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), top)
 	port.AssertEq(t, boxtree.BxCount(boxes), 4, "a text node beside a block makes an anonymous block")
 	pushBoxFacts(facts, model, lu.LuNone(), 0)
 	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, withtext, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
@@ -443,7 +443,7 @@ func TestTheFillAndTheTokenAgree(t *testing.T) {
 	var room int32 = 3200
 	for room <= 22400 {
 		var root int32 = buildDoc(nodes, disp, facts, model, brk, 6, 3200)
-		var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+		var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 		// The fill's answer.
 		round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, room, room, wm.WmHorizontalTb(), wm.WmLtr())
 		port.CellsDrop(other, 0)
@@ -507,7 +507,7 @@ func TestAForcedBreakMovesAPageInBothPaginations(t *testing.T) {
 	pushBreak(brk, breaks.BkAuto())
 	pushBreak(brk, breaks.BkPage())
 	pushBreak(brk, breaks.BkAuto())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 9600, 9600, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdPagesUsed(fill), 2, "the fill makes two pages")
 	port.AssertEq(t, round.RdPageOf(state, 2), 0, "the second block on the first page")
@@ -591,7 +591,7 @@ func TestABoxThatBreaksAcrossThreePages(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildNested(nodes, disp, facts, model, brk, 5, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var n int32 = round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, n, 7, "seven boxes: the root, the middle one and five")
 	port.AssertEq(t, port.CellsLen(pagefrags), 3, "two blocks a page and one left over is three pages")
@@ -633,7 +633,7 @@ func TestTheTokenArenaIsThePathDownTheTree(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildNested(nodes, disp, facts, model, brk, 5, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, port.CellsLen(tokens), 7, "one cell per box")
 	port.AssertEq(t, port.CellsAt(tokens, 0), 0, "the root carried on at its only child")
@@ -672,7 +672,7 @@ func TestAPageAlwaysAdvances(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 6, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var n int32 = round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 640, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, port.CellsLen(pagefrags), 6, "a room smaller than one block is a page each")
 	port.AssertEq(t, n, 7, "and the state still answers every box")
@@ -716,7 +716,7 @@ func TestThePagesBecomeSheets(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	// Six blocks of 50px on 100px pages: three pages.
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 6, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdPagesUsed(fill), 3, "six 50px blocks are three pages")
 	// ONE PAGE A SHEET when nothing is imposed, and one side
@@ -774,7 +774,7 @@ func TestEveryBoxLandsOnAPageThatExists(t *testing.T) {
 		var room int32 = 3200
 		for room <= 25600 {
 			var root int32 = buildDoc(nodes, disp, facts, model, brk, n, 3200)
-			var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+			var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 			var count int32 = round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, room, room, wm.WmHorizontalTb(), wm.WmLtr())
 			port.AssertEq(t, count, n+1, "one cell per box, root included")
 			port.AssertEq(t, port.CellsLen(state), n+1, "and the vector is that wide")
@@ -943,7 +943,7 @@ func TestAFixedBoxIsPlacedOnEveryPage(t *testing.T) {
 	var poi *port.Cells = port.NewCells()
 	var pob *port.Cells = port.NewCells()
 	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, fixed, 3, 3200, 6400, 0, positioned.PoAuto(), 0, positioned.PoAuto())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	port.AssertEq(t, boxtree.BxCount(boxes), 7, "a root, three blocks, a fixed box and its two children")
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 2, "three 50px blocks fill two 100px pages, and the fixed box is not in the flow")
@@ -1005,7 +1005,7 @@ func TestAFixedBoxIsPlacedAgainstThePageArea(t *testing.T) {
 	var pob *port.Cells = port.NewCells()
 	// `right: 0` and `bottom: 0` with a 40px box in a 200x100px area.
 	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, positioned.PoAuto(), 0, positioned.PoAuto(), 0)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 1, "one 50px block is one page")
 	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
@@ -1049,7 +1049,7 @@ func TestNoFixedBoxesIsNoPlacements(t *testing.T) {
 	var poi *port.Cells = port.NewCells()
 	var pob *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 2, "two pages")
 	port.AssertEq(t, round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr()), 0, "and nothing to place on either")
@@ -1133,7 +1133,7 @@ func TestAFixedBoxIsNotFragmented(t *testing.T) {
 	var poi *port.Cells = port.NewCells()
 	var pob *port.Cells = port.NewCells()
 	var root int32 = buildDocTall(nodes, disp, facts, model, brk, fixed, 1, 3200, 6400)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfBlockSize()), 9600, "three 50px children make a 150px box in a 100px area")
@@ -1173,7 +1173,7 @@ func TestAnOverConstrainedFixedBoxFollowsTheDirection(t *testing.T) {
 	var poi *port.Cells = port.NewCells()
 	var pob *port.Cells = port.NewCells()
 	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, 0, 0, 0, positioned.PoAuto())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 0, "left to right, `right` is the one ignored")
@@ -1219,7 +1219,7 @@ func TestAFixedBoxWithEdgesKeepsTheWidthTheLadderChose(t *testing.T) {
 	// offsets and the box's own 16px of edge is 184px of content, and
 	// the fragment is the 200px border box that makes.
 	var root int32 = buildDocEdged(nodes, disp, facts, model, brk, fixed, 1, 3200, sizing.SzAuto(), 512, 0, 0)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfInlineSize()), 12800, "the box fills the area between its two offsets")
@@ -1258,7 +1258,7 @@ func TestAFixedBoxIsPlacedByItsMarginBox(t *testing.T) {
 	var poi *port.Cells = port.NewCells()
 	var pob *port.Cells = port.NewCells()
 	var root int32 = buildDocEdged(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, 512, positioned.PoAuto(), 0)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfInlineSize()), 3584, "the border box is the content and the edges")
@@ -1295,7 +1295,7 @@ func TestTheDeepestBoxSpanningABreak(t *testing.T) {
 	// blocks inside it -- so the path down is root, middle, and the
 	// middle box is the deepest thing that spans every break.
 	var root int32 = buildNested(nodes, disp, facts, model, brk, 5, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	port.AssertEq(t, round.RdDeepest(boxes, kids, tokens, rootbox), rootbox, "before anything is laid out, nothing spans a break")
 	round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdSpans(tokens, 0), 1, "the root spans the last break")
@@ -1335,7 +1335,7 @@ func TestNothingSpansABreakInAOnePageDocument(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 1, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 1, "one 50px block is one page")
 	port.AssertEq(t, round.RdSpans(tokens, 0), 0, "and the root finished on it")
@@ -1379,7 +1379,7 @@ func TestAFirstPageWithMoreRoomThanTheRest(t *testing.T) {
 	// of two; with a FIRST page of 150px it is three on the first and
 	// one on the second, which is a page count no uniform room gives.
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 4, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	port.AssertEq(t, round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr()), 2, "four 50px blocks on 100px pages are two pages")
 	// AND NOW THE FIRST PAGE IS 150px, the rest unchanged.
 	port.CellsPush(sizes, 12800)
@@ -1419,7 +1419,7 @@ func TestAFirstPageWithLessRoomThanTheRest(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 5, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	port.CellsPush(sizes, 12800)
 	port.CellsPush(sizes, 3200)
 	port.AssertEq(t, round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr()), 3, "one block, then two and two")
@@ -1454,7 +1454,7 @@ func TestAPageNarrowerThanTheRest(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 4, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	// THE TWO CELLS DIFFER ON PURPOSE: a page 100px wide and
 	// 150px tall, so a reader that took the room for the width
 	// would answer 150 and the fragment says 100. With both cells
@@ -1548,7 +1548,7 @@ func TestTheBoxAPageTakesItsNameFrom(t *testing.T) {
 	// page and block 3 on the second, so the first page's name comes
 	// from box 1 and the second's from box 3.
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 2, "two pages")
 	port.AssertEq(t, round.RdPageStart(frags, links, port.CellsAt(pagefrags, 0)), 1, "the first page's name comes from the first block")
@@ -1659,7 +1659,7 @@ func TestASpreadBreakOnTheWrongSideMakesABlankPage(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 3, 3200, 2, breaks.BkRight())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 3, "one page, a blank one, and the rest")
 	port.AssertEq(t, round.RdPageBlank(pagefrags, 0), 0, "the first page has content")
@@ -1699,7 +1699,7 @@ func TestASpreadBreakOnTheRightSideMakesNoBlankPage(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 3, 3200, 2, breaks.BkLeft())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 2, "two pages and nothing between them")
 	port.AssertEq(t, round.RdPageBlank(pagefrags, 1), 0, "neither of them blank")
@@ -1745,7 +1745,7 @@ func TestTheProgressionDecidesWhichBreakNeedsABlankPage(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 3, 3200, 2, breaks.BkLeft())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmHorizontalTb(), wm.WmRtl())
 	port.AssertEq(t, pages, 3, "right to left, the same break needs a blank page")
 	port.AssertEq(t, round.RdPageBlank(pagefrags, 1), 1, "which is page one")
@@ -1779,7 +1779,7 @@ func TestASpreadBreakAfterABlockCountsToo(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDocSpreadAfter(nodes, disp, facts, model, brk, 3, 3200, 1, breaks.BkRight())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 3, "the break after the first block makes a blank page")
 	port.AssertEq(t, round.RdPageBlank(pagefrags, 1), 1, "which is page one")
@@ -1813,7 +1813,7 @@ func TestAVerticalDocumentDecidesTheSideByItsBlockFlow(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 3, 3200, 2, breaks.BkLeft())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmVerticalRl(), wm.WmLtr())
 	port.AssertEq(t, pages, 3, "vertically set, the pages progress right to left and the break needs a blank one")
 	port.AssertEq(t, round.RdPageBlank(pagefrags, 1), 1, "which is page one")
@@ -1853,7 +1853,7 @@ func TestARootBreakSuppressesTheEmptyPageItMakes(t *testing.T) {
 	// THE BREAK IS ON BOX NOUGHT, the root: `build-doc-spread` puts it
 	// on the block whose index it is given, and nought is the root.
 	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 2, 3200, 0, breaks.BkPage())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	port.AssertEq(t, round.RdLeadBlanks(brk, rootbox, wm.WmLtr()), 1, "a plain page break before the root makes one empty page")
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 2, "two pages: the empty one and the content")
@@ -1899,7 +1899,7 @@ func TestARootSpreadBreakSuppressesTwoPages(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 2, 3200, 0, breaks.BkRight())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	port.AssertEq(t, round.RdLeadBlanks(brk, rootbox, wm.WmLtr()), 2, "a right-page break needs two empty pages in front of it")
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 3, "two empty pages and the content")
@@ -1943,7 +1943,7 @@ func TestADocumentWithNoRootBreakSuppressesNothing(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	port.AssertEq(t, round.RdLeadBlanks(brk, rootbox, wm.WmLtr()), 0, "nothing forces an empty page")
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 2, "two pages as before")
@@ -1985,7 +1985,7 @@ func TestARootSpreadBreakOnTheNearSideSuppressesOnePage(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
 	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 2, 3200, 0, breaks.BkLeft())
-	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	port.AssertEq(t, round.RdLeadBlanks(brk, rootbox, wm.WmLtr()), 1, "page one is already a left page, so one empty page is enough")
 	// AND RIGHT TO LEFT IT IS TWO, because page one is a RIGHT page
 	// there -- the same value and the same document, and the

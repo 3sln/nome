@@ -386,6 +386,117 @@
    "html": "<div class=f><div class=c><b>a</b><i>b</i></div></div>",
    "css": ".f{display:flex} .c{display:contents}",
    "want": "html[body[div[b['a']|i['b']]]]"
+  },
+  {
+   "name": "a ::before box is the element's first child",
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "before": {
+    "div": "inline"
+   },
+   "want": "html[body[div[anon[before]|p['x']]]]"
+  },
+  {
+   "html": "<p>x</p>",
+   "css": "",
+   "before": {
+    "p": "inline"
+   },
+   "name": "a ::before box beside an inline sibling needs no anonymous block",
+   "want": "html[body[p[before|'x']]]"
+  },
+  {
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "before": {
+    "div": "inline"
+   },
+   "name": "and an inline ::before beside a BLOCK sibling gets one",
+   "want": "html[body[div[anon[before]|p['x']]]]"
+  },
+  {
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "after": {
+    "div": "inline"
+   },
+   "name": "a ::after box is the element's last child",
+   "want": "html[body[div[p['x']|anon[after]]]]"
+  },
+  {
+   "html": "<p>x</p>",
+   "css": "",
+   "before": {
+    "p": "inline"
+   },
+   "after": {
+    "p": "inline"
+   },
+   "name": "and both of them are in document order around the content",
+   "want": "html[body[p[before|'x'|after]]]"
+  },
+  {
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "before": {
+    "div": "block"
+   },
+   "name": "a BLOCK ::before is a block sibling and wraps nothing",
+   "want": "html[body[div[before|p['x']]]]"
+  },
+  {
+   "html": "<ul><li>x</li></ul>",
+   "css": "li { display: list-item }",
+   "before": {
+    "li": "inline"
+   },
+   "name": "the marker comes before the ::before, which css-lists says and boxtree recorded",
+   "want": "html[body[ul[li[marker|before|'x']]]]"
+  },
+  {
+   "html": "<div><p>x</p></div>",
+   "css": "div { display: none }",
+   "before": {
+    "div": "inline"
+   },
+   "name": "an element with no box generates no pseudo-element boxes either",
+   "want": "html[body[]]"
+  },
+  {
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "before": {
+    "div": "none"
+   },
+   "name": "and a pseudo-element with no display generates nothing",
+   "want": "html[body[div[p['x']]]]"
+  },
+  {
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "before": {
+    "p": "inline"
+   },
+   "name": "a nested element's ::before is its own",
+   "want": "html[body[div[p[before|'x']]]]"
+  },
+  {
+   "name": "a split inline's ::before is in its first fragment",
+   "html": "<div><span>a<p>b</p>c</span></div>",
+   "css": "",
+   "before": {
+    "span": "inline"
+   },
+   "want": "html[body[div[anon[span[before|'a']]|p['b']|anon[span'['c']]]]]"
+  },
+  {
+   "name": "an inline-block ::before is an atomic inline and says so",
+   "html": "<p>x</p>",
+   "css": "",
+   "before": {
+    "p": "inline-block"
+   },
+   "want": "html[body[p[before(flow-root)|'x']]]"
   }
  ]
 }
