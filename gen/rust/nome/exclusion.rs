@@ -496,6 +496,123 @@ pub fn ex_taken(mut out: &mut crate::port::Cells, band: &mut crate::port::Cells,
     crate::port::cells_push(out, biend);
     return 1;
 }
+pub fn ex_kind_rect() -> i32 {
+    return 0;
+}
+pub fn ex_kind_round() -> i32 {
+    return 1;
+}
+pub fn ex_kind_circle() -> i32 {
+    return 2;
+}
+pub fn ex_kind_ellipse() -> i32 {
+    return 3;
+}
+pub fn ex_kind_polygon() -> i32 {
+    return 4;
+}
+pub fn ex_kinds() -> i32 {
+    return 5;
+}
+pub fn ex_margin_exact(kind: i32) -> i32 {
+    // Whether a `shape-margin` on this kind of shape is another shape
+    // of the same kind -- which is whether this module can answer for
+    // it at all. A caller that gets 0 has a shape whose expansion has
+    // to be CONSTRUCTED, which is a pass and not a query, and nothing
+    // here pretends otherwise.
+    // 
+    // A NEGATIVE MARGIN IS NOT A CASE. `This property takes only
+    // non-negative values`, so the shrinking sweep -- which is a
+    // different geometry and can disconnect a shape -- never arises.
+    if kind == ex_kind_rect() {
+        return 1;
+    }
+    if kind == ex_kind_round() {
+        return 1;
+    }
+    if kind == ex_kind_circle() {
+        return 1;
+    }
+    return 0;
+}
+pub fn ex_margin_circular(radii: &mut crate::port::Cells) -> i32 {
+    // Whether every corner of a box is a CIRCLE rather than an ellipse,
+    // which is what decides whether `ex-margin-band` can answer for it:
+    // a circular corner is a disc swept along a rectangle and sweeping
+    // it again gives a disc of `r + m`, where an elliptical corner's
+    // offset is a curve of a higher degree.
+    // 
+    // AN EMPTY ARENA IS CIRCULAR, because a square corner sweeps to a
+    // quarter circle of exactly the margin -- §6.3's `take all points
+    // on the circle centered at the point`. So a plain box takes a
+    // margin and a box with one elliptical corner does not.
+    // 
+    // A CORNER WITH ONE RADIUS AT NOTHING IS `nome.radius`'s TO
+    // NORMALISE: `rd-pair` squares such a corner, so a USED set never
+    // holds one, and this reads the pair it is given rather than
+    // guessing which half was meant.
+    let mut c: i32 = 0;
+    while c < 4 {
+        if ex_radius_at(radii, c * 2) != ex_radius_at(radii, (c * 2) + 1) {
+            return 0;
+        }
+        c += 1;
+    }
+    return 1;
+}
+pub fn ex_margin_radius(radius: i32, margin: i32) -> i32 {
+    // A corner radius under a `shape-margin`: the radius PLUS the
+    // margin, with no sharpening -- a right angle becomes a quarter
+    // circle of exactly the margin, because §6.3 says `take all points
+    // on the circle centered at the point and with a radius of
+    // shape-margin`.
+    // 
+    // THIS IS NOT `rd-grow` AND THE DIFFERENCE IS DELIBERATE. That
+    // function is css-backgrounds-3's, where a corner grown by more
+    // than its own radius is sharpened by `1 + (r-1)^3` so that a
+    // square corner stays square. A sweeping disc does the opposite:
+    // a square corner becomes a full quarter circle. The two rules
+    // agree only where the radius is at least the amount, which is
+    // exactly where `rd-grow`'s first branch answers.
+    // 
+    // A NEGATIVE MARGIN IS REFUSED BY THE PROPERTY, not here: §6.3
+    // `takes only non-negative values`, so a caller with one has a
+    // value the cascade should have thrown away.
+    if margin < 0 {
+        return radius;
+    }
+    return lu_add(radius, margin);
+}
+pub fn ex_margin_band(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells, radii: &mut crate::port::Cells, from: i32, to: i32, bstart: i32, bend: i32, istart: i32, iend: i32, margin: i32) -> i32 {
+    // A box with a `shape-margin`, which is the box OUTSET by the
+    // margin with every corner grown by it -- and a plain box is the
+    // same call with no radii, whose corners the margin rounds from
+    // nothing to exactly itself.
+    // 
+    // THE GROWN RADII NEED AN ARENA AND A MODULE CANNOT MAKE ONE
+    // (SPEC §5), so `work` is the caller's -- and it may not be `out`,
+    // which `ex-round-band` clears before it reads anything. The
+    // alternative was to write that function's body again with eight
+    // grown radii in the argument list, which is one band query in two
+    // places.
+    // AND AN ELLIPTICAL CORNER IS REFUSED, not approximated: growing
+    // both of its radii by the margin is wrong by tens of units where
+    // a circle's is exact to one, and the gate measures both.
+    crate::port::cells_drop(out, 0);
+    if margin < 0 {
+        return 0;
+    }
+    if ex_margin_circular(radii) == 0 {
+        return 0;
+    }
+    crate::port::cells_drop(work, 0);
+    let mut i: i32 = 0;
+    while i < ex_radii() {
+        crate::port::cells_push(work, ex_margin_radius(ex_radius_at(radii, i), margin));
+        i += 1;
+    }
+    return ex_round_band(out, work, from, to, lu_sub(bstart, margin), lu_add(bend, margin), lu_sub(istart, margin), lu_add(iend, margin));
+}
 pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut pts: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: every shape over bands that walk
     // past both of its ends, a polygon whose vertices are not
@@ -598,5 +715,37 @@ pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells
         g += 211;
     }
     acc = (acc * 31) + (ex_radii() + 1);
+    // AND A `shape-margin` OVER THE SAME BOX, circular corners and
+    // elliptical ones, so the four languages compare the refusal as
+    // well as the sweep.
+    acc = (acc * 31) + (ex_margin_circular(pts) + 1);
+    let mut mr: i32 = 0;
+    while mr < 8 {
+        acc = (acc * 31) + (ex_margin_radius(mr * 137, 640 - (mr * 211)) + 1);
+        acc = (acc * 31) + (ex_margin_exact(mr) + 1);
+        mr += 1;
+    }
+    crate::port::cells_drop(pts, 0);
+    crate::port::cells_push(pts, 1280);
+    crate::port::cells_push(pts, 1280);
+    crate::port::cells_push(pts, 320);
+    crate::port::cells_push(pts, 320);
+    crate::port::cells_push(pts, 0);
+    crate::port::cells_push(pts, 0);
+    crate::port::cells_push(pts, 640);
+    crate::port::cells_push(pts, 640);
+    acc = (acc * 31) + (ex_margin_circular(pts) + 1);
+    let mut mg: i32 = 700;
+    let mut mi: i32 = 0;
+    while mg <= 9300 {
+        acc = (acc * 31) + (ex_margin_band(out, work, pts, mg, mg + 211, 1000, 9000, 500, 6500, 320) + 1);
+        mi = 0;
+        while mi < crate::port::cells_len(out) {
+            acc = (acc * 31) + (crate::port::cells_at(out, mi) + 1);
+            mi += 1;
+        }
+        mg += 419;
+    }
+    acc = (acc * 31) + (ex_kinds() + 1);
     return acc;
 }

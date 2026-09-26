@@ -523,6 +523,133 @@ func ExTaken(out *port.Cells, band *port.Cells, side int32, bistart int32, biend
 	return 1
 }
 
+func ExKindRect() int32 {
+	return 0
+}
+
+func ExKindRound() int32 {
+	return 1
+}
+
+func ExKindCircle() int32 {
+	return 2
+}
+
+func ExKindEllipse() int32 {
+	return 3
+}
+
+func ExKindPolygon() int32 {
+	return 4
+}
+
+func ExKinds() int32 {
+	return 5
+}
+
+func ExMarginExact(kind int32) int32 {
+	// Whether a `shape-margin` on this kind of shape is another shape
+	// of the same kind -- which is whether this module can answer for
+	// it at all. A caller that gets 0 has a shape whose expansion has
+	// to be CONSTRUCTED, which is a pass and not a query, and nothing
+	// here pretends otherwise.
+	//
+	// A NEGATIVE MARGIN IS NOT A CASE. `This property takes only
+	// non-negative values`, so the shrinking sweep -- which is a
+	// different geometry and can disconnect a shape -- never arises.
+	if kind == ExKindRect() {
+		return 1
+	}
+	if kind == ExKindRound() {
+		return 1
+	}
+	if kind == ExKindCircle() {
+		return 1
+	}
+	return 0
+}
+
+func ExMarginCircular(radii *port.Cells) int32 {
+	// Whether every corner of a box is a CIRCLE rather than an ellipse,
+	// which is what decides whether `ex-margin-band` can answer for it:
+	// a circular corner is a disc swept along a rectangle and sweeping
+	// it again gives a disc of `r + m`, where an elliptical corner's
+	// offset is a curve of a higher degree.
+	//
+	// AN EMPTY ARENA IS CIRCULAR, because a square corner sweeps to a
+	// quarter circle of exactly the margin -- §6.3's `take all points
+	// on the circle centered at the point`. So a plain box takes a
+	// margin and a box with one elliptical corner does not.
+	//
+	// A CORNER WITH ONE RADIUS AT NOTHING IS `nome.radius`'s TO
+	// NORMALISE: `rd-pair` squares such a corner, so a USED set never
+	// holds one, and this reads the pair it is given rather than
+	// guessing which half was meant.
+	var c int32 = 0
+	for c < 4 {
+		if ExRadiusAt(radii, c*2) != ExRadiusAt(radii, (c*2)+1) {
+			return 0
+		}
+		c += 1
+	}
+	return 1
+}
+
+func ExMarginRadius(radius int32, margin int32) int32 {
+	// A corner radius under a `shape-margin`: the radius PLUS the
+	// margin, with no sharpening -- a right angle becomes a quarter
+	// circle of exactly the margin, because §6.3 says `take all points
+	// on the circle centered at the point and with a radius of
+	// shape-margin`.
+	//
+	// THIS IS NOT `rd-grow` AND THE DIFFERENCE IS DELIBERATE. That
+	// function is css-backgrounds-3's, where a corner grown by more
+	// than its own radius is sharpened by `1 + (r-1)^3` so that a
+	// square corner stays square. A sweeping disc does the opposite:
+	// a square corner becomes a full quarter circle. The two rules
+	// agree only where the radius is at least the amount, which is
+	// exactly where `rd-grow`'s first branch answers.
+	//
+	// A NEGATIVE MARGIN IS REFUSED BY THE PROPERTY, not here: §6.3
+	// `takes only non-negative values`, so a caller with one has a
+	// value the cascade should have thrown away.
+	if margin < 0 {
+		return radius
+	}
+	return lu.LuAdd(radius, margin)
+}
+
+func ExMarginBand(out *port.Cells, work *port.Cells, radii *port.Cells, from int32, to int32, bstart int32, bend int32, istart int32, iend int32, margin int32) int32 {
+	// A box with a `shape-margin`, which is the box OUTSET by the
+	// margin with every corner grown by it -- and a plain box is the
+	// same call with no radii, whose corners the margin rounds from
+	// nothing to exactly itself.
+	//
+	// THE GROWN RADII NEED AN ARENA AND A MODULE CANNOT MAKE ONE
+	// (SPEC §5), so `work` is the caller's -- and it may not be `out`,
+	// which `ex-round-band` clears before it reads anything. The
+	// alternative was to write that function's body again with eight
+	// grown radii in the argument list, which is one band query in two
+	// places.
+	// AND AN ELLIPTICAL CORNER IS REFUSED, not approximated: growing
+	// both of its radii by the margin is wrong by tens of units where
+	// a circle's is exact to one, and the gate measures both.
+	port.CellsDrop(out, 0)
+	if margin < 0 {
+		return 0
+	}
+	if ExMarginCircular(radii) == 0 {
+		return 0
+	}
+	port.CellsDrop(work, 0)
+	var i int32 = 0
+	for i < ExRadii() {
+		port.CellsPush(work, ExMarginRadius(ExRadiusAt(radii, i), margin))
+		i += 1
+	}
+	return ExRoundBand(out, work, from, to, lu.LuSub(bstart, margin), lu.LuAdd(bend, margin), lu.LuSub(istart, margin), lu.LuAdd(iend, margin))
+}
+
 func Probe(out *port.Cells, work *port.Cells, pts *port.Cells) int32 {
 	// Through the identity gate: every shape over bands that walk
 	// past both of its ends, a polygon whose vertices are not
@@ -625,5 +752,37 @@ func Probe(out *port.Cells, work *port.Cells, pts *port.Cells) int32 {
 		g += 211
 	}
 	acc = (acc * 31) + (ExRadii() + 1)
+	// AND A `shape-margin` OVER THE SAME BOX, circular corners and
+	// elliptical ones, so the four languages compare the refusal as
+	// well as the sweep.
+	acc = (acc * 31) + (ExMarginCircular(pts) + 1)
+	var mr int32 = 0
+	for mr < 8 {
+		acc = (acc * 31) + (ExMarginRadius(mr*137, 640-(mr*211)) + 1)
+		acc = (acc * 31) + (ExMarginExact(mr) + 1)
+		mr += 1
+	}
+	port.CellsDrop(pts, 0)
+	port.CellsPush(pts, 1280)
+	port.CellsPush(pts, 1280)
+	port.CellsPush(pts, 320)
+	port.CellsPush(pts, 320)
+	port.CellsPush(pts, 0)
+	port.CellsPush(pts, 0)
+	port.CellsPush(pts, 640)
+	port.CellsPush(pts, 640)
+	acc = (acc * 31) + (ExMarginCircular(pts) + 1)
+	var mg int32 = 700
+	var mi int32 = 0
+	for mg <= 9300 {
+		acc = (acc * 31) + (ExMarginBand(out, work, pts, mg, mg+211, 1000, 9000, 500, 6500, 320) + 1)
+		mi = 0
+		for mi < port.CellsLen(out) {
+			acc = (acc * 31) + (port.CellsAt(out, mi) + 1)
+			mi += 1
+		}
+		mg += 419
+	}
+	acc = (acc * 31) + (ExKinds() + 1)
 	return acc
 }

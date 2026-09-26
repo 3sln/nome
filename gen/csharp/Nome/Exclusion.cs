@@ -498,6 +498,123 @@ public static class Exclusion {
         nome.Port.CellsPush(@out, biend);
         return 1;
     }
+    public static int ExKindRect() {
+        return 0;
+    }
+    public static int ExKindRound() {
+        return 1;
+    }
+    public static int ExKindCircle() {
+        return 2;
+    }
+    public static int ExKindEllipse() {
+        return 3;
+    }
+    public static int ExKindPolygon() {
+        return 4;
+    }
+    public static int ExKinds() {
+        return 5;
+    }
+    public static int ExMarginExact(int kind) {
+        // Whether a `shape-margin` on this kind of shape is another shape
+        // of the same kind -- which is whether this module can answer for
+        // it at all. A caller that gets 0 has a shape whose expansion has
+        // to be CONSTRUCTED, which is a pass and not a query, and nothing
+        // here pretends otherwise.
+        // 
+        // A NEGATIVE MARGIN IS NOT A CASE. `This property takes only
+        // non-negative values`, so the shrinking sweep -- which is a
+        // different geometry and can disconnect a shape -- never arises.
+        if (kind == ExKindRect()) {
+            return 1;
+        }
+        if (kind == ExKindRound()) {
+            return 1;
+        }
+        if (kind == ExKindCircle()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ExMarginCircular(nome.Port.Cells radii) {
+        // Whether every corner of a box is a CIRCLE rather than an ellipse,
+        // which is what decides whether `ex-margin-band` can answer for it:
+        // a circular corner is a disc swept along a rectangle and sweeping
+        // it again gives a disc of `r + m`, where an elliptical corner's
+        // offset is a curve of a higher degree.
+        // 
+        // AN EMPTY ARENA IS CIRCULAR, because a square corner sweeps to a
+        // quarter circle of exactly the margin -- §6.3's `take all points
+        // on the circle centered at the point`. So a plain box takes a
+        // margin and a box with one elliptical corner does not.
+        // 
+        // A CORNER WITH ONE RADIUS AT NOTHING IS `nome.radius`'s TO
+        // NORMALISE: `rd-pair` squares such a corner, so a USED set never
+        // holds one, and this reads the pair it is given rather than
+        // guessing which half was meant.
+        int c = 0;
+        while (c < 4) {
+            if (ExRadiusAt(radii, c * 2) != ExRadiusAt(radii, (c * 2) + 1)) {
+                return 0;
+            }
+            c += 1;
+        }
+        return 1;
+    }
+    public static int ExMarginRadius(int radius, int margin) {
+        // A corner radius under a `shape-margin`: the radius PLUS the
+        // margin, with no sharpening -- a right angle becomes a quarter
+        // circle of exactly the margin, because §6.3 says `take all points
+        // on the circle centered at the point and with a radius of
+        // shape-margin`.
+        // 
+        // THIS IS NOT `rd-grow` AND THE DIFFERENCE IS DELIBERATE. That
+        // function is css-backgrounds-3's, where a corner grown by more
+        // than its own radius is sharpened by `1 + (r-1)^3` so that a
+        // square corner stays square. A sweeping disc does the opposite:
+        // a square corner becomes a full quarter circle. The two rules
+        // agree only where the radius is at least the amount, which is
+        // exactly where `rd-grow`'s first branch answers.
+        // 
+        // A NEGATIVE MARGIN IS REFUSED BY THE PROPERTY, not here: §6.3
+        // `takes only non-negative values`, so a caller with one has a
+        // value the cascade should have thrown away.
+        if (margin < 0) {
+            return radius;
+        }
+        return Lu.LuAdd(radius, margin);
+    }
+    public static int ExMarginBand(nome.Port.Cells @out, nome.Port.Cells work, nome.Port.Cells radii, int from, int to, int bstart, int bend, int istart, int iend, int margin) {
+        // A box with a `shape-margin`, which is the box OUTSET by the
+        // margin with every corner grown by it -- and a plain box is the
+        // same call with no radii, whose corners the margin rounds from
+        // nothing to exactly itself.
+        // 
+        // THE GROWN RADII NEED AN ARENA AND A MODULE CANNOT MAKE ONE
+        // (SPEC §5), so `work` is the caller's -- and it may not be `out`,
+        // which `ex-round-band` clears before it reads anything. The
+        // alternative was to write that function's body again with eight
+        // grown radii in the argument list, which is one band query in two
+        // places.
+        // AND AN ELLIPTICAL CORNER IS REFUSED, not approximated: growing
+        // both of its radii by the margin is wrong by tens of units where
+        // a circle's is exact to one, and the gate measures both.
+        nome.Port.CellsDrop(@out, 0);
+        if (margin < 0) {
+            return 0;
+        }
+        if (ExMarginCircular(radii) == 0) {
+            return 0;
+        }
+        nome.Port.CellsDrop(work, 0);
+        int i = 0;
+        while (i < ExRadii()) {
+            nome.Port.CellsPush(work, ExMarginRadius(ExRadiusAt(radii, i), margin));
+            i += 1;
+        }
+        return ExRoundBand(@out, work, from, to, Lu.LuSub(bstart, margin), Lu.LuAdd(bend, margin), Lu.LuSub(istart, margin), Lu.LuAdd(iend, margin));
+    }
     public static int Probe(nome.Port.Cells @out, nome.Port.Cells work, nome.Port.Cells pts) {
         // Through the identity gate: every shape over bands that walk
         // past both of its ends, a polygon whose vertices are not
@@ -600,6 +717,38 @@ public static class Exclusion {
             g += 211;
         }
         acc = (acc * 31) + (ExRadii() + 1);
+        // AND A `shape-margin` OVER THE SAME BOX, circular corners and
+        // elliptical ones, so the four languages compare the refusal as
+        // well as the sweep.
+        acc = (acc * 31) + (ExMarginCircular(pts) + 1);
+        int mr = 0;
+        while (mr < 8) {
+            acc = (acc * 31) + (ExMarginRadius(mr * 137, 640 - (mr * 211)) + 1);
+            acc = (acc * 31) + (ExMarginExact(mr) + 1);
+            mr += 1;
+        }
+        nome.Port.CellsDrop(pts, 0);
+        nome.Port.CellsPush(pts, 1280);
+        nome.Port.CellsPush(pts, 1280);
+        nome.Port.CellsPush(pts, 320);
+        nome.Port.CellsPush(pts, 320);
+        nome.Port.CellsPush(pts, 0);
+        nome.Port.CellsPush(pts, 0);
+        nome.Port.CellsPush(pts, 640);
+        nome.Port.CellsPush(pts, 640);
+        acc = (acc * 31) + (ExMarginCircular(pts) + 1);
+        int mg = 700;
+        int mi = 0;
+        while (mg <= 9300) {
+            acc = (acc * 31) + (ExMarginBand(@out, work, pts, mg, mg + 211, 1000, 9000, 500, 6500, 320) + 1);
+            mi = 0;
+            while (mi < nome.Port.CellsLen(@out)) {
+                acc = (acc * 31) + (nome.Port.CellsAt(@out, mi) + 1);
+                mi += 1;
+            }
+            mg += 419;
+        }
+        acc = (acc * 31) + (ExKinds() + 1);
         return acc;
     }
 }

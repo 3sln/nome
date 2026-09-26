@@ -561,6 +561,160 @@
   (cells-push out biend)
   (return 1))
 
+;; -------------------------------------------- §6.3's `shape-margin`
+
+;; WHAT A MARGIN DOES TO A SHAPE, and it is not what a margin does to a box:
+;;
+;;   The shape-margin property adds a margin to a shape-outside. This defines
+;;   a new shape that is the SMALLEST CONTOUR (in the shrink-wrap sense) that
+;;   includes all the points that are the shape-margin distance outward IN THE
+;;   PERPENDICULAR DIRECTION from a point on the underlying shape. ... Note
+;;   that at points where a perpendicular is not defined (e.g. sharp points or
+;;   line ends) take all points on the circle centered at the point and with a
+;;   radius of shape-margin.
+;;
+;; That is the shape swept by a disc of radius `shape-margin`, and for three
+;; of the shapes here it is another shape of the same family:
+;;
+;;   a circle of r        -> a circle of r + m
+;;   a box                -> the box outset by m, corners rounded by m
+;;   a box with CIRCULAR  -> the box outset by m, each radius grown by m
+;;   corners
+;;
+;; -- and the third is conditional in a way the first two are not. A rounded
+;; box with CIRCULAR corners is itself a disc swept along a smaller rectangle,
+;; so sweeping it again by `m` is the same rectangle swept by a disc of `r + m`
+;; and the corner stays a circle. A box with ELLIPTICAL corners is not a swept
+;; anything: `border-radius: 20px / 40px` is a quarter ellipse, and the offset
+;; of an ellipse is not an ellipse -- so a box like that is refused here with
+;; the ellipse. The gate measures the error a reader would make: an ellipse
+;; with both radii grown is wrong by tens of units where a circle's is exact to
+;; one.
+;;
+;; AND IT IS NOT THE OTHER TWO. The sweep of an ELLIPSE is not an ellipse and
+;; the sweep of a POLYGON is not a polygon -- both are offset curves, of a
+;; higher degree than the shape they came from, and neither has a band query
+;; that is one row's arithmetic. §6.3 says what to do about that in the same
+;; breath: the new shape `must be CONSTRUCTED before making any wrap
+;; decisions`. Constructing it is a pass over the shape, not a reading of it,
+;; so this module refuses and says so -- the same refusal `cf-subset` makes
+;; for a CID-keyed CFF and `im-order` for a quarto.
+;;
+;; AND `r + m` IS NOT `rd-grow`, which is the trap. css-backgrounds-3 grows a
+;; corner by an amount with a CUBIC SHARPENING -- `when the border radius is
+;; less than the spread distance, the spread distance is first multiplied by
+;; the proportion 1 + (r-1)^3` -- and that is the rule for the MARGIN BOX's
+;; own corners (§4.2) and for a shadow's spread (§6.1.1), both of which are
+;; about a box's edges. §6.3 is about a DISC SWEEPING A CONTOUR, where a right
+;; angle becomes a quarter circle of exactly the margin: the section says so,
+;; `take all points on the circle centered at the point`. Two expansions, two
+;; different corners, in two specifications -- and a module that reached for
+;; the function it already had would round every shaped float a little too
+;; sharply.
+
+(defn ^:pub ^I32 ex-kind-rect [] (return 0))
+(defn ^:pub ^I32 ex-kind-round [] (return 1))
+(defn ^:pub ^I32 ex-kind-circle [] (return 2))
+(defn ^:pub ^I32 ex-kind-ellipse [] (return 3))
+(defn ^:pub ^I32 ex-kind-polygon [] (return 4))
+(defn ^:pub ^I32 ex-kinds [] (return 5))
+
+(defn ^:pub ^I32 ex-margin-exact [^I32 kind]
+  (comment "Whether a `shape-margin` on this kind of shape is another shape")
+  (comment "of the same kind -- which is whether this module can answer for")
+  (comment "it at all. A caller that gets 0 has a shape whose expansion has")
+  (comment "to be CONSTRUCTED, which is a pass and not a query, and nothing")
+  (comment "here pretends otherwise.")
+  (comment "")
+  (comment "A NEGATIVE MARGIN IS NOT A CASE. `This property takes only")
+  (comment "non-negative values`, so the shrinking sweep -- which is a")
+  (comment "different geometry and can disconnect a shape -- never arises.")
+  (if (== kind (ex-kind-rect))
+    (return 1))
+  (if (== kind (ex-kind-round))
+    (return 1))
+  (if (== kind (ex-kind-circle))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ex-margin-circular [^Cells radii]
+  (comment "Whether every corner of a box is a CIRCLE rather than an ellipse,")
+  (comment "which is what decides whether `ex-margin-band` can answer for it:")
+  (comment "a circular corner is a disc swept along a rectangle and sweeping")
+  (comment "it again gives a disc of `r + m`, where an elliptical corner's")
+  (comment "offset is a curve of a higher degree.")
+  (comment "")
+  (comment "AN EMPTY ARENA IS CIRCULAR, because a square corner sweeps to a")
+  (comment "quarter circle of exactly the margin -- §6.3's `take all points")
+  (comment "on the circle centered at the point`. So a plain box takes a")
+  (comment "margin and a box with one elliptical corner does not.")
+  (comment "")
+  (comment "A CORNER WITH ONE RADIUS AT NOTHING IS `nome.radius`'s TO")
+  (comment "NORMALISE: `rd-pair` squares such a corner, so a USED set never")
+  (comment "holds one, and this reads the pair it is given rather than")
+  (comment "guessing which half was meant.")
+  (let [^:mut ^I32 c 0]
+    (while (< c 4)
+      (do (if (!= (ex-radius-at radii (* c 2))
+                  (ex-radius-at radii (+ (* c 2) 1)))
+            (return 0))
+          (set c (+ c 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 ex-margin-radius [^I32 radius ^I32 margin]
+  (comment "A corner radius under a `shape-margin`: the radius PLUS the")
+  (comment "margin, with no sharpening -- a right angle becomes a quarter")
+  (comment "circle of exactly the margin, because §6.3 says `take all points")
+  (comment "on the circle centered at the point and with a radius of")
+  (comment "shape-margin`.")
+  (comment "")
+  (comment "THIS IS NOT `rd-grow` AND THE DIFFERENCE IS DELIBERATE. That")
+  (comment "function is css-backgrounds-3's, where a corner grown by more")
+  (comment "than its own radius is sharpened by `1 + (r-1)^3` so that a")
+  (comment "square corner stays square. A sweeping disc does the opposite:")
+  (comment "a square corner becomes a full quarter circle. The two rules")
+  (comment "agree only where the radius is at least the amount, which is")
+  (comment "exactly where `rd-grow`'s first branch answers.")
+  (comment "")
+  (comment "A NEGATIVE MARGIN IS REFUSED BY THE PROPERTY, not here: §6.3")
+  (comment "`takes only non-negative values`, so a caller with one has a")
+  (comment "value the cascade should have thrown away.")
+  (if (< margin 0)
+    (return radius))
+  (return (lu-add radius margin)))
+
+(defn ^:pub ^I32 ex-margin-band [^:mut ^Cells out ^:mut ^Cells work
+                                 ^Cells radii ^I32 from ^I32 to
+                                 ^I32 bstart ^I32 bend
+                                 ^I32 istart ^I32 iend ^I32 margin]
+  (comment "A box with a `shape-margin`, which is the box OUTSET by the")
+  (comment "margin with every corner grown by it -- and a plain box is the")
+  (comment "same call with no radii, whose corners the margin rounds from")
+  (comment "nothing to exactly itself.")
+  (comment "")
+  (comment "THE GROWN RADII NEED AN ARENA AND A MODULE CANNOT MAKE ONE")
+  (comment "(SPEC §5), so `work` is the caller's -- and it may not be `out`,")
+  (comment "which `ex-round-band` clears before it reads anything. The")
+  (comment "alternative was to write that function's body again with eight")
+  (comment "grown radii in the argument list, which is one band query in two")
+  (comment "places.")
+  (comment "AND AN ELLIPTICAL CORNER IS REFUSED, not approximated: growing")
+  (comment "both of its radii by the margin is wrong by tens of units where")
+  (comment "a circle's is exact to one, and the gate measures both.")
+  (cells-drop out 0)
+  (if (< margin 0)
+    (return 0))
+  (if (== (ex-margin-circular radii) 0)
+    (return 0))
+  (cells-drop work 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (ex-radii))
+      (do (cells-push work (ex-margin-radius (ex-radius-at radii i) margin))
+          (set i (+ i 1)))))
+  (return (ex-round-band out work from to
+                         (lu-sub bstart margin) (lu-add bend margin)
+                         (lu-sub istart margin) (lu-add iend margin))))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells work
                         ^:mut ^Cells pts]
   (comment "Through the identity gate: every shape over bands that walk")
@@ -660,4 +814,37 @@
             (set acc (+ (* acc 31) (+ (ex-radius-at pts (rem g 9)) 1)))
             (set g (+ g 211)))))
     (set acc (+ (* acc 31) (+ (ex-radii) 1)))
+    (comment "AND A `shape-margin` OVER THE SAME BOX, circular corners and")
+    (comment "elliptical ones, so the four languages compare the refusal as")
+    (comment "well as the sweep.")
+    (set acc (+ (* acc 31) (+ (ex-margin-circular pts) 1)))
+    (let [^:mut ^I32 mr 0]
+      (while (< mr 8)
+        (do (set acc (+ (* acc 31)
+                        (+ (ex-margin-radius (* mr 137) (- 640 (* mr 211)))
+                           1)))
+            (set acc (+ (* acc 31) (+ (ex-margin-exact mr) 1)))
+            (set mr (+ mr 1)))))
+    (cells-drop pts 0)
+    (cells-push pts 1280)
+    (cells-push pts 1280)
+    (cells-push pts 320)
+    (cells-push pts 320)
+    (cells-push pts 0)
+    (cells-push pts 0)
+    (cells-push pts 640)
+    (cells-push pts 640)
+    (set acc (+ (* acc 31) (+ (ex-margin-circular pts) 1)))
+    (let [^:mut ^I32 mg 700
+          ^:mut ^I32 mi 0]
+      (while (<= mg 9300)
+        (do (set acc (+ (* acc 31)
+                        (+ (ex-margin-band out work pts mg (+ mg 211)
+                                           1000 9000 500 6500 320) 1)))
+            (set mi 0)
+            (while (< mi (cells-len out))
+              (do (set acc (+ (* acc 31) (+ (cells-at out mi) 1)))
+                  (set mi (+ mi 1))))
+            (set mg (+ mg 419)))))
+    (set acc (+ (* acc 31) (+ (ex-kinds) 1)))
     (return acc)))

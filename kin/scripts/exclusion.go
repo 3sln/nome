@@ -430,6 +430,234 @@ func main() {
 		}
 	}
 
+	// ----------------------------------------- §6.3's shape-margin
+	//
+	// A SWEEPING DISC, and the oracle is the sweep itself: the expanded
+	// shape's extent at a row is the widest of the base shape's extents at
+	// every row within the margin, each grown by the disc's own half-width
+	// there. That brute force is what the closed form has to agree with.
+	marginBand := func(radii [8]int32, from, to, bs, be, is, ie, m int32) (int32, int32, bool) {
+		port.CellsDrop(pts, 0)
+		for _, r := range radii {
+			port.CellsPush(pts, r)
+		}
+		got := exclusion.ExMarginBand(out, aux, pts, from, to, bs, be, is,
+			ie, m)
+		if got == 0 {
+			return 0, 0, false
+		}
+		return port.CellsAt(out, 0), port.CellsAt(out, 1), true
+	}
+	// The base shape's own edge at a row, for a box with radii.
+	boxEdges := func(radii [8]int32, bs, be, is, ie, y int32) (float64, float64, bool) {
+		if y < bs || y > be {
+			return 0, 0, false
+		}
+		near := edgeAt(float64(radii[0]), float64(radii[1]), float64(y-bs))
+		far := edgeAt(float64(radii[6]), float64(radii[7]), float64(be-y))
+		nearE := edgeAt(float64(radii[2]), float64(radii[3]), float64(y-bs))
+		farE := edgeAt(float64(radii[4]), float64(radii[5]), float64(be-y))
+		return float64(is) + math.Max(near, far),
+			float64(ie) - math.Max(nearE, farE), true
+	}
+	// CIRCULAR CORNERS ONLY, which is what the module refuses to guess at:
+	// these three sets are square, uniform and mixed-but-circular.
+	for _, radii := range [][8]int32{
+		{0, 0, 0, 0, 0, 0, 0, 0},
+		{640, 640, 640, 640, 640, 640, 640, 640},
+		{1280, 1280, 0, 0, 640, 640, 320, 320},
+	} {
+		bs, be, is, ie := int32(1000), int32(9000), int32(500), int32(6500)
+		for _, m := range []int32{0, 64, 320, 1280} {
+			for from := bs - m - 200; from <= be+m+200; from += 311 {
+				to := from + 64
+				gs, ge, ok := marginBand(radii, from, to, bs, be, is, ie, m)
+				// The sweep, row by row and disc offset by disc offset.
+				wideS, wideE := math.Inf(1), math.Inf(-1)
+				for y := from; y <= to; y++ {
+					for dy := -m; dy <= m; dy++ {
+						es, ee, in := boxEdges(radii, bs, be, is, ie, y+dy)
+						if !in {
+							continue
+						}
+						grow := math.Sqrt(float64(m)*float64(m) -
+							float64(dy)*float64(dy))
+						wideS = math.Min(wideS, es-grow)
+						wideE = math.Max(wideE, ee+grow)
+					}
+				}
+				if math.IsInf(wideS, 1) {
+					says(!ok, "an expanded box outside the band answered")
+					continue
+				}
+				says(ok, "an expanded box in the band answered nothing")
+				if !ok {
+					continue
+				}
+				// The closed form may not be NARROWER than the sweep, and may
+				// exceed it only by the outward rounding.
+				says(float64(gs) <= wideS+1e-9,
+					fmt.Sprintf("a margin's band understates the sweep:"+
+						" %d for %.3f (m=%d)", gs, wideS, m))
+				says(float64(ge) >= wideE-1e-9,
+					fmt.Sprintf("a margin's band understates the sweep:"+
+						" %d for %.3f (m=%d)", ge, wideE, m))
+				says(float64(gs) >= wideS-1.0000001 &&
+					float64(ge) <= wideE+1.0000001,
+					fmt.Sprintf("a margin's band overstates the sweep:"+
+						" %d..%d for %.3f..%.3f (m=%d)", gs, ge, wideS,
+						wideE, m))
+			}
+		}
+	}
+	// A MARGIN OF NOTHING IS THE SHAPE ITSELF.
+	for from := int32(900); from <= 9100; from += 411 {
+		a, b, ok := marginBand([8]int32{640, 640, 640, 640, 640, 640, 640, 640},
+			from, from+64, 1000, 9000, 500, 6500, 0)
+		c, d, ok2 := roundBox([8]int32{640, 640, 640, 640, 640, 640, 640, 640},
+			from, from+64, 1000, 9000, 500, 6500)
+		says(ok == ok2 && a == c && b == d,
+			"a margin of nothing changed the shape")
+	}
+	// AND AN ELLIPTICAL CORNER IS REFUSED RATHER THAN APPROXIMATED, because
+	// the offset of a quarter ellipse is not a quarter ellipse.
+	_, _, okEll := marginBand([8]int32{1280, 320, 0, 0, 0, 0, 0, 0},
+		2000, 2064, 1000, 9000, 500, 6500, 320)
+	says(!okEll, "a box with an elliptical corner took a margin")
+	port.CellsDrop(pts, 0)
+	says(exclusion.ExMarginCircular(pts) == 1,
+		"a square-cornered box is not circular")
+	for _, r := range []int32{640, 640, 320, 320, 0, 0, 1280, 1280} {
+		port.CellsPush(pts, r)
+	}
+	says(exclusion.ExMarginCircular(pts) == 1,
+		"four circular corners are not circular")
+	port.CellsDrop(pts, 0)
+	for _, r := range []int32{640, 640, 320, 321, 0, 0, 1280, 1280} {
+		port.CellsPush(pts, r)
+	}
+	says(exclusion.ExMarginCircular(pts) == 0,
+		"one corner off by a unit is still circular")
+
+	// AND A NEGATIVE MARGIN IS REFUSED, because §6.3 `takes only non-negative
+	// values` -- a shrinking sweep is a different geometry that can
+	// disconnect a shape.
+	_, _, ok := marginBand([8]int32{0, 0, 0, 0, 0, 0, 0, 0},
+		2000, 2064, 1000, 9000, 500, 6500, -64)
+	says(!ok, "a negative shape-margin was swept")
+	says(exclusion.ExMarginRadius(300, -64) == 300,
+		"a negative margin changed a radius")
+
+	// A SQUARE CORNER BECOMES A QUARTER CIRCLE OF EXACTLY THE MARGIN, which
+	// is where §6.3 and css-backgrounds-3 part company: `rd-grow` sharpens a
+	// corner smaller than the amount by `1 + (r-1)^3` so that a square corner
+	// stays square, and a sweeping disc does the opposite.
+	says(exclusion.ExMarginRadius(0, 640) == 640,
+		"a swept square corner is not a quarter circle of the margin")
+	says(radius.RdGrow(0, 640) == 0,
+		"css-backgrounds-3 rounded a square corner after all")
+	says(exclusion.ExMarginRadius(0, 640) != radius.RdGrow(0, 640),
+		"the two expansions agree about a square corner")
+	apartCorners := 0
+	for r := int32(0); r <= 2000; r += 137 {
+		for m := int32(0); m <= 2000; m += 197 {
+			swept := exclusion.ExMarginRadius(r, m)
+			grown := radius.RdGrow(r, m)
+			says(swept == r+m, "a swept radius is not the sum")
+			if r >= m {
+				says(swept == grown,
+					"the two expansions differ where the radius is the larger")
+			} else if swept != grown {
+				apartCorners++
+			}
+		}
+	}
+	says(apartCorners > 20, fmt.Sprintf("the two expansions agreed"+
+		" everywhere but %d corners", apartCorners))
+
+	// AND THE ELLIPSE AND THE POLYGON ARE REFUSED, which is a claim about
+	// geometry and not a shrug: an ellipse swept by a disc is NOT the ellipse
+	// with both radii grown, and the gate measures how wrong that would be.
+	says(exclusion.ExMarginExact(exclusion.ExKindRect()) == 1 &&
+		exclusion.ExMarginExact(exclusion.ExKindRound()) == 1 &&
+		exclusion.ExMarginExact(exclusion.ExKindCircle()) == 1,
+		"a box or a circle cannot take a margin")
+	says(exclusion.ExMarginExact(exclusion.ExKindEllipse()) == 0 &&
+		exclusion.ExMarginExact(exclusion.ExKindPolygon()) == 0,
+		"an ellipse or a polygon took a margin")
+	kseen := map[int32]bool{}
+	for k := int32(0); k < exclusion.ExKinds(); k++ {
+		says(!kseen[k], "two shape kinds share a number")
+		kseen[k] = true
+	}
+	{
+		// A circle IS exact: the sweep of a circle of r is a circle of r + m,
+		// to the unit, at every row.
+		cb, ci, r, m := int32(4000), int32(3000), int32(1600), int32(500)
+		worst := 0.0
+		for from := cb - r - m; from <= cb+r+m; from += 97 {
+			to := from + 64
+			exclusion.ExCircleBand(out, from, to, cb, ci, r+m)
+			if port.CellsLen(out) < 2 {
+				continue
+			}
+			got := float64(port.CellsAt(out, 1)-port.CellsAt(out, 0)) / 2
+			// The sweep of the base circle over the same band.
+			wide := 0.0
+			for y := from; y <= to; y++ {
+				for dy := -m; dy <= m; dy++ {
+					d := math.Abs(float64(y+dy) - float64(cb))
+					if d > float64(r) {
+						continue
+					}
+					half := math.Sqrt(float64(r)*float64(r) - d*d)
+					grow := math.Sqrt(float64(m)*float64(m) -
+						float64(dy)*float64(dy))
+					wide = math.Max(wide, half+grow)
+				}
+			}
+			if wide > 0 {
+				worst = math.Max(worst, math.Abs(got-wide))
+			}
+		}
+		says(worst <= 1.0000001, fmt.Sprintf("a swept circle is not a circle"+
+			" of r+m: worst %.3f", worst))
+	}
+	{
+		// AND AN ELLIPSE IS NOT: the same sweep against the ellipse with both
+		// radii grown, which is the shape a reader would reach for.
+		cb, ci, rb, ri, m := int32(4000), int32(3000), int32(1600),
+			int32(600), int32(500)
+		worst := 0.0
+		for from := cb - rb - m; from <= cb+rb+m; from += 97 {
+			to := from + 64
+			exclusion.ExEllipseBand(out, from, to, cb, ci, rb+m, ri+m)
+			if port.CellsLen(out) < 2 {
+				continue
+			}
+			got := float64(port.CellsAt(out, 1)-port.CellsAt(out, 0)) / 2
+			wide := 0.0
+			for y := from; y <= to; y++ {
+				for dy := -m; dy <= m; dy++ {
+					d := math.Abs(float64(y+dy) - float64(cb))
+					if d > float64(rb) {
+						continue
+					}
+					half := float64(ri) * math.Sqrt(1-(d*d)/
+						(float64(rb)*float64(rb)))
+					grow := math.Sqrt(float64(m)*float64(m) -
+						float64(dy)*float64(dy))
+					wide = math.Max(wide, half+grow)
+				}
+			}
+			if wide > 0 {
+				worst = math.Max(worst, math.Abs(got-wide))
+			}
+		}
+		says(worst > 10, fmt.Sprintf("an ellipse with both radii grown is"+
+			" the sweep after all: worst %.3f", worst))
+	}
+
 	// ------------------------------------------------------ a polygon
 	//
 	// §2's own triangle, and the oracle is the edges again.
