@@ -363,6 +363,8 @@ func pushMetrics(metrics *port.Cells, box int32, ascent int32, descent int32, he
 	port.CellsSet(metrics, (box*linebox.LbStride())+2, height)
 	port.CellsSet(metrics, (box*linebox.LbStride())+3, align)
 	port.CellsSet(metrics, (box*linebox.LbStride())+4, 0)
+	port.CellsSet(metrics, (box*linebox.LbStride())+5, 0)
+	port.CellsSet(metrics, (box*linebox.LbStride())+6, 400)
 	return 0
 }
 
@@ -398,21 +400,21 @@ func TestAParagraphInTwoFonts(t *testing.T) {
 	// second holds both and is the bigger one's.
 	port.AssertEq(t, para.PaLineBoxes(out, owner, metrics, 3, 0, lbs), 2, "the strut and the one box on the first line")
 	port.AssertEq(t, para.PaLineBoxes(out, owner, metrics, 3, 1, lbs), 3, "and three rows where the fonts meet")
-	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 3, 0, lbs, 400), 1024, "a line in the small font is the small line height")
-	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 3, 1, lbs, 400), 2048, "and a line with the big font in it is the big one")
-	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 3, 3, lbs, 400), 2048, "as is the last, which is all big")
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 3, 0, lbs), 1024, "a line in the small font is the small line height")
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 3, 1, lbs), 2048, "and a line with the big font in it is the big one")
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 3, 3, lbs), 2048, "as is the last, which is all big")
 	// AND THE PARAGRAPH IS THE SUM AND NOT A MULTIPLE, which is the
 	// whole difference between this and `pa-height`.
-	port.AssertEq(t, para.PaHeightOf(out, owner, metrics, 3, lbs, 400), 7168, "one small line and three big ones")
+	port.AssertEq(t, para.PaHeightOf(out, owner, metrics, 3, lbs), 7168, "one small line and three big ones")
 	port.AssertEq(t, para.PaHeight(out, 1024), 4096, "where the one-font answer would have said four small ones")
-	port.AssertEq(t, para.PaLineTopOf(out, owner, metrics, 3, lbs, 400, 0), 0, "the first line starts at nought")
-	port.AssertEq(t, para.PaLineTopOf(out, owner, metrics, 3, lbs, 400, 1), 1024, "the second below the small one")
-	port.AssertEq(t, para.PaLineTopOf(out, owner, metrics, 3, lbs, 400, 2), 3072, "and the third below both")
+	port.AssertEq(t, para.PaLineTopOf(out, owner, metrics, 3, lbs, 0), 0, "the first line starts at nought")
+	port.AssertEq(t, para.PaLineTopOf(out, owner, metrics, 3, lbs, 1), 1024, "the second below the small one")
+	port.AssertEq(t, para.PaLineTopOf(out, owner, metrics, 3, lbs, 2), 3072, "and the third below both")
 	// AND THE TWO AGREE WHEN THE FONTS DO: give box 9 the strut's own
 	// metrics and every line is the same, which is when `pa-height`'s
 	// multiplication is right.
 	pushMetrics(metrics, 9, 800, 200, 1024, linebox.LbBaseline())
-	port.AssertEq(t, para.PaHeightOf(out, owner, metrics, 3, lbs, 400), para.PaHeight(out, 1024), "one font in two boxes is four equal line boxes")
+	port.AssertEq(t, para.PaHeightOf(out, owner, metrics, 3, lbs), para.PaHeight(out, 1024), "one font in two boxes is four equal line boxes")
 }
 
 func TestAnUnmeasuredBoxContributesNothing(t *testing.T) {
@@ -429,11 +431,11 @@ func TestAnUnmeasuredBoxContributesNothing(t *testing.T) {
 	port.AssertEq(t, para.PaMetricAt(metrics, 7, 0), 0, "box 7 has no ascent recorded")
 	port.AssertEq(t, para.PaMetricAt(metrics, 99, 2), 0, "nor has a box past the end")
 	port.AssertEq(t, para.PaMetricAt(metrics, -1, 2), 0, "nor has not-a-box")
-	port.AssertEq(t, port.CellsLen(metrics), 20, "four rows of five")
+	port.AssertEq(t, port.CellsLen(metrics), 28, "four rows of seven")
 	port.AssertEq(t, para.PaMetricAt(metrics, 4, 0), 0, "and the box that begins where the arena ends reads nought")
 	para.PaLines(run, buf, 60, out)
-	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 3, 0, lbs, 400), 1024, "so every line is the strut's own height")
-	port.AssertEq(t, para.PaHeightOf(out, owner, metrics, 3, lbs, 400), 4096, "and the paragraph is four of them")
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 3, 0, lbs), 1024, "so every line is the strut's own height")
+	port.AssertEq(t, para.PaHeightOf(out, owner, metrics, 3, lbs), 4096, "and the paragraph is four of them")
 	// AND A LINE THAT IS NOT A LINE IS THE STRUT ALONE, which is what
 	// a caller asking about line nought of an empty paragraph gets.
 	port.AssertEq(t, para.PaLineBoxes(out, owner, metrics, 3, -1, lbs), 1, "one row, the strut")
@@ -581,10 +583,10 @@ func TestTheLineHoldingAnObjectIsAsTallAsTheObject(t *testing.T) {
 	port.AssertEq(t, para.PaMetricAt(metrics, 2, 0), 2560, "the whole margin box is above the baseline")
 	port.AssertEq(t, para.PaMetricAt(metrics, 2, 1), 0, "and nothing below it")
 	port.AssertEq(t, para.PaLines(run, buf, 40, out), 3, "three lines again")
-	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 0, 0, lbs, 400), 1024, "a line of text is the strut's own height")
-	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 0, 1, lbs, 400), 2772, "and the line with the object is the object and the strut's descender")
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 0, 0, lbs), 1024, "a line of text is the strut's own height")
+	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 0, 1, lbs), 2772, "and the line with the object is the object and the strut's descender")
 	port.AssertEq(t, para.PaLineBoxes(out, owner, metrics, 0, 1, lbs), 2, "which is two rows: the strut and the object")
-	port.AssertEq(t, para.PaHeightOf(out, owner, metrics, 0, lbs, 400), 4820, "and the paragraph is one short line, one tall one and one short")
+	port.AssertEq(t, para.PaHeightOf(out, owner, metrics, 0, lbs), 4820, "and the paragraph is one short line, one tall one and one short")
 }
 
 func fourIdeographs(run *port.Cells) int32 {

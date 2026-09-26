@@ -81,7 +81,7 @@ pub fn lb_offset(align: i32, shift: i32, line_height: i32, ascent: i32, descent:
     return 0;
 }
 pub fn lb_stride() -> i32 {
-    return 5;
+    return 7;
 }
 pub fn lb_count(boxes: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(boxes) / lb_stride();
@@ -101,81 +101,149 @@ pub fn lb_align_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
 pub fn lb_shift_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(boxes, (i * lb_stride()) + 4);
 }
-pub fn lb_offset_at(boxes: &mut crate::port::Cells, i: i32, p_ascent: i32, p_descent: i32, p_x_height: i32) -> i32 {
-    // One row's offset, read out of the arena. The parent is the
-    // STRUT for everything on a line box's top level, which is what
-    // `vertical-align`'s definitions mean by `the strut of a parent
-    // block container element`.
-    return lb_offset(lb_align_at(boxes, i), lb_shift_at(boxes, i), lb_line_height_at(boxes, i), lb_ascent_at(boxes, i), lb_descent_at(boxes, i), p_ascent, p_descent, p_x_height);
+pub fn lb_parent_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
+    // Which row a box hangs from: ROW 0, the strut, for a box directly
+    // inside the block container, and the containing inline box's row
+    // for a nested one.
+    return crate::port::cells_at(boxes, (i * lb_stride()) + 5);
 }
-pub fn lb_above_baseline(boxes: &mut crate::port::Cells, p_ascent: i32, p_descent: i32, p_x_height: i32) -> i32 {
-    // How far the line box reaches above its baseline, counting only
-    // the boxes whose position the baseline decides -- `top` and
-    // `bottom` are measured from the line box and so cannot be in the
-    // measurement that produces it.
+pub fn lb_x_height_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(boxes, (i * lb_stride()) + 6);
+}
+pub fn lb_offset_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
+    // One row's offset from its PARENT's baseline, read out of the
+    // arena. The parent's ascent, descent and x-height come from the
+    // parent's own row, which is the whole of what the parent column
+    // buys: `text-top` against the enclosing inline box's font rather
+    // than against the block container's.
+    let p: i32 = lb_parent_at(boxes, i);
+    return lb_offset(lb_align_at(boxes, i), lb_shift_at(boxes, i), lb_line_height_at(boxes, i), lb_ascent_at(boxes, i), lb_descent_at(boxes, i), lb_ascent_at(boxes, p), lb_descent_at(boxes, p), lb_x_height_at(boxes, p));
+}
+pub fn lb_line_relative(align: i32) -> i32 {
+    // Whether a value is measured from the LINE BOX rather than from a
+    // parent's baseline, which is exactly what makes a box the ROOT of
+    // an aligned subtree.
+    if align == lb_top() {
+        return 1;
+    }
+    if align == lb_bottom() {
+        return 1;
+    }
+    return 0;
+}
+pub fn lb_root_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
+    // Which aligned subtree a row is in, named by the row at its root:
+    // the nearest `top` or `bottom` at or above it, or row 0 -- the
+    // strut's subtree, the one whose bounds place the baseline.
+    let mut q: i32 = i;
+    while q > 0 {
+        if lb_line_relative(lb_align_at(boxes, q)) == 1 {
+            return q;
+        }
+        q = lb_parent_at(boxes, q);
+    }
+    return 0;
+}
+pub fn lb_baseline_of(boxes: &mut crate::port::Cells, i: i32) -> i32 {
+    // Where a row's baseline sits relative to its SUBTREE ROOT's, up
+    // positive: the offsets summed up the chain and stopping AT the
+    // root, whose own offset is not in the sum because it is not
+    // measured from a parent at all.
+    let mut q: i32 = i;
+    let mut sum: i32 = 0;
+    while q > 0 {
+        if lb_line_relative(lb_align_at(boxes, q)) == 1 {
+            return sum;
+        }
+        sum += lb_offset_at(boxes, q);
+        q = lb_parent_at(boxes, q);
+    }
+    return sum;
+}
+pub fn lb_subtree_above(boxes: &mut crate::port::Cells, r: i32) -> i32 {
+    // The top of one aligned subtree, measured UP from its root's
+    // baseline: `the highest of the tops of the boxes in the subtree`,
+    // which is the sentence and nothing more.
+    // 
+    // NOUGHT IS A FLOOR. A subtree every box of which sits below its
+    // root's baseline reaches nowhere above it, and a negative reach
+    // would make the extent smaller than the boxes in it.
     let n: i32 = lb_count(boxes);
     let mut best: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
-        let align: i32 = lb_align_at(boxes, i);
-        if align != lb_top() {
-            if align != lb_bottom() {
-                let up: i32 = lb_offset_at(boxes, i, p_ascent, p_descent, p_x_height) + lb_above(lb_line_height_at(boxes, i), lb_ascent_at(boxes, i), lb_descent_at(boxes, i));
-                if up > best {
-                    best = up;
-                }
+        if lb_root_at(boxes, i) == r {
+            let up: i32 = lb_baseline_of(boxes, i) + lb_above(lb_line_height_at(boxes, i), lb_ascent_at(boxes, i), lb_descent_at(boxes, i));
+            if up > best {
+                best = up;
             }
         }
         i += 1;
     }
     return best;
 }
-pub fn lb_below_baseline(boxes: &mut crate::port::Cells, p_ascent: i32, p_descent: i32, p_x_height: i32) -> i32 {
-    // And how far below, which is not the same computation mirrored:
-    // a raised box reaches LESS far down, so the offset is subtracted
-    // where the other added it.
+pub fn lb_subtree_below(boxes: &mut crate::port::Cells, r: i32) -> i32 {
+    // And the bottom, which is `analogous` and not mirrored: a raised
+    // box reaches LESS far down, so the offset is subtracted where the
+    // other added it.
     let n: i32 = lb_count(boxes);
     let mut best: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
-        let align: i32 = lb_align_at(boxes, i);
-        if align != lb_top() {
-            if align != lb_bottom() {
-                let down: i32 = lb_below(lb_line_height_at(boxes, i), lb_ascent_at(boxes, i), lb_descent_at(boxes, i)) - lb_offset_at(boxes, i, p_ascent, p_descent, p_x_height);
-                if down > best {
-                    best = down;
-                }
+        if lb_root_at(boxes, i) == r {
+            let down: i32 = lb_below(lb_line_height_at(boxes, i), lb_ascent_at(boxes, i), lb_descent_at(boxes, i)) - lb_baseline_of(boxes, i);
+            if down > best {
+                best = down;
             }
         }
         i += 1;
     }
     return best;
 }
-pub fn lb_height_with_top(boxes: &mut crate::port::Cells, p_ascent: i32, p_descent: i32, p_x_height: i32) -> i32 {
-    // The line box after the `top`-aligned boxes have had their say.
+pub fn lb_subtree_height(boxes: &mut crate::port::Cells, r: i32) -> i32 {
+    // How tall one aligned subtree is: the distance from its top to its
+    // bottom, which is what a `top` or `bottom` box occupies on the
+    // line and is its own `line-height` only when nothing nests in it.
+    return lb_subtree_above(boxes, r) + lb_subtree_below(boxes, r);
+}
+pub fn lb_above_baseline(boxes: &mut crate::port::Cells) -> i32 {
+    // How far the line box reaches above its baseline: the top of the
+    // STRUT's aligned subtree, which is the one the baseline decides.
+    // `top` and `bottom` roots and everything under them are measured
+    // from the line box and so cannot be in the measurement that
+    // produces it.
+    return lb_subtree_above(boxes, 0);
+}
+pub fn lb_below_baseline(boxes: &mut crate::port::Cells) -> i32 {
+    // And how far below.
+    return lb_subtree_below(boxes, 0);
+}
+pub fn lb_height_with_top(boxes: &mut crate::port::Cells) -> i32 {
+    // The line box after the `top`-aligned subtrees have had their say.
     // 
     // A `top` BOX GROWS THE LINE DOWNWARD. It is aligned to the top of
     // the line box, so the line cannot grow upward to hold it without
     // moving it as well; the room has to come from below, and the
     // baseline stays where the other boxes put it.
     let n: i32 = lb_count(boxes);
-    let mut h: i32 = lb_above_baseline(boxes, p_ascent, p_descent, p_x_height) + lb_below_baseline(boxes, p_ascent, p_descent, p_x_height);
+    let mut h: i32 = lb_above_baseline(boxes) + lb_below_baseline(boxes);
     let mut i: i32 = 0;
     while i < n {
         if lb_align_at(boxes, i) == lb_top() {
-            if lb_line_height_at(boxes, i) > h {
-                h = lb_line_height_at(boxes, i);
+            let e: i32 = lb_subtree_height(boxes, i);
+            if e > h {
+                h = e;
             }
         }
         i += 1;
     }
     return h;
 }
-pub fn lb_height(boxes: &mut crate::port::Cells, p_ascent: i32, p_descent: i32, p_x_height: i32) -> i32 {
+pub fn lb_height(boxes: &mut crate::port::Cells) -> i32 {
     // The distance from the uppermost box top to the lowermost box
     // bottom, which is the whole of §10.8's first paragraph.
     // 
-    // AND THEN THE `bottom` BOXES, which grow it the other way. THE
+    // AND THEN THE `bottom` SUBTREES, which grow it the other way. THE
     // SPEC LEAVES THIS UNDEFINED -- `if such boxes are tall enough,
     // there are multiple solutions and CSS 2.1 does not define the
     // position of the line box's baseline` -- so the choice is stated
@@ -183,28 +251,29 @@ pub fn lb_height(boxes: &mut crate::port::Cells, p_ascent: i32, p_descent: i32, 
     // and `bottom` boxes from above, in that order, which is what
     // browsers do and is at least a function of the input.
     let n: i32 = lb_count(boxes);
-    let mut h: i32 = lb_height_with_top(boxes, p_ascent, p_descent, p_x_height);
+    let mut h: i32 = lb_height_with_top(boxes);
     let mut i: i32 = 0;
     while i < n {
         if lb_align_at(boxes, i) == lb_bottom() {
-            if lb_line_height_at(boxes, i) > h {
-                h = lb_line_height_at(boxes, i);
+            let e: i32 = lb_subtree_height(boxes, i);
+            if e > h {
+                h = e;
             }
         }
         i += 1;
     }
     return h;
 }
-pub fn lb_baseline_from_top(boxes: &mut crate::port::Cells, p_ascent: i32, p_descent: i32, p_x_height: i32) -> i32 {
+pub fn lb_baseline_from_top(boxes: &mut crate::port::Cells) -> i32 {
     // Where the baseline sits, measured DOWN from the top of the line
     // box, which is what a caller places glyphs with.
     // 
     // It is the reach above the baseline, plus whatever a `bottom`
     // box added on top -- and nothing for a `top` box, which took its
     // room from the other end.
-    let above: i32 = lb_above_baseline(boxes, p_ascent, p_descent, p_x_height);
-    let mid: i32 = lb_height_with_top(boxes, p_ascent, p_descent, p_x_height);
-    let h: i32 = lb_height(boxes, p_ascent, p_descent, p_x_height);
+    let above: i32 = lb_above_baseline(boxes);
+    let mid: i32 = lb_height_with_top(boxes);
+    let h: i32 = lb_height(boxes);
     return above + (h - mid);
 }
 pub fn lb_atomic_ascent(height: i32, baseline: i32, has: i32, visible: i32) -> i32 {
@@ -225,17 +294,23 @@ pub fn lb_atomic_descent(height: i32, baseline: i32, has: i32, visible: i32) -> 
     // a scrolling inline-block's whole height above the line's baseline.
     return height - lb_atomic_ascent(height, baseline, has, visible);
 }
-pub fn lb_atomic_push(mut boxes: &mut crate::port::Cells, height: i32, baseline: i32, has: i32, visible: i32, align: i32, shift: i32) -> i32 {
-    // One row for an atomic inline, in the same five cells a text box
+pub fn lb_atomic_push(mut boxes: &mut crate::port::Cells, height: i32, baseline: i32, has: i32, visible: i32, align: i32, shift: i32, parent: i32) -> i32 {
+    // One row for an atomic inline, in the same seven cells a text box
     // uses: the pair this section computes, the MARGIN BOX as the
-    // line-height, and whatever `vertical-align` says -- which applies
-    // to an atomic inline exactly as it does to anything else on the
-    // line.
+    // line-height, whatever `vertical-align` says -- which applies to an
+    // atomic inline exactly as it does to anything else on the line --
+    // and the row it hangs from.
+    // 
+    // ITS X-HEIGHT IS NOUGHT because nothing reads it: an atomic inline
+    // is a LEAF of the line, its own contents being lines of its own, so
+    // no row on this line has it for a parent.
     crate::port::cells_push(boxes, lb_atomic_ascent(height, baseline, has, visible));
     crate::port::cells_push(boxes, lb_atomic_descent(height, baseline, has, visible));
     crate::port::cells_push(boxes, height);
     crate::port::cells_push(boxes, align);
     crate::port::cells_push(boxes, shift);
+    crate::port::cells_push(boxes, parent);
+    crate::port::cells_push(boxes, 0);
     return 0;
 }
 pub fn probe(mut boxes: &mut crate::port::Cells) -> i32 {
@@ -243,6 +318,13 @@ pub fn probe(mut boxes: &mut crate::port::Cells) -> i32 {
     // them use every value `vertical-align` has -- including the two
     // that are measured from the line box rather than the baseline,
     // because those are where the arms could differ and not notice.
+    // 
+    // AND THEY ARE NESTED THREE DEEP, which is what the aligned subtree
+    // needs to be visible at all: the box under test is inside a raised
+    // box and has a box of its own inside it, so which subtree a row is
+    // in, where its baseline sits within that subtree, and how tall the
+    // subtree is are all in the fold -- and none of the three is a
+    // function of the row alone.
     let mut acc: i32 = 313;
     let mut a: i32 = 0;
     crate::port::cells_drop(boxes, 0);
@@ -253,19 +335,39 @@ pub fn probe(mut boxes: &mut crate::port::Cells) -> i32 {
         crate::port::cells_push(boxes, 1000);
         crate::port::cells_push(boxes, 0);
         crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 500);
+        crate::port::cells_push(boxes, 600);
+        crate::port::cells_push(boxes, 150);
+        crate::port::cells_push(boxes, 900);
+        crate::port::cells_push(boxes, 2);
+        crate::port::cells_push(boxes, 250);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 400);
         crate::port::cells_push(boxes, 400);
         crate::port::cells_push(boxes, 100);
         crate::port::cells_push(boxes, 700);
         crate::port::cells_push(boxes, a);
         crate::port::cells_push(boxes, 250);
+        crate::port::cells_push(boxes, 1);
+        crate::port::cells_push(boxes, 300);
         crate::port::cells_push(boxes, 900);
         crate::port::cells_push(boxes, 300);
         crate::port::cells_push(boxes, 900);
+        crate::port::cells_push(boxes, 3);
         crate::port::cells_push(boxes, 0);
-        crate::port::cells_push(boxes, 0);
-        acc = (acc * 31) + (lb_height(boxes, 800, 200, 500) + 1);
-        acc = (acc * 31) + (lb_baseline_from_top(boxes, 800, 200, 500) + 1);
-        acc = (acc * 31) + (lb_offset_at(boxes, 1, 800, 200, 500) + 1);
+        crate::port::cells_push(boxes, 2);
+        crate::port::cells_push(boxes, 200);
+        acc = (acc * 31) + (lb_height(boxes) + 1);
+        acc = (acc * 31) + (lb_baseline_from_top(boxes) + 1);
+        acc = (acc * 31) + (lb_offset_at(boxes, 1) + 1);
+        acc = (acc * 31) + (lb_offset_at(boxes, 2) + 1);
+        acc = (acc * 31) + (lb_offset_at(boxes, 3) + 1);
+        acc = (acc * 31) + (lb_root_at(boxes, 2) + 1);
+        acc = (acc * 31) + (lb_root_at(boxes, 3) + 1);
+        acc = (acc * 31) + (lb_baseline_of(boxes, 2) + 1);
+        acc = (acc * 31) + (lb_baseline_of(boxes, 3) + 1);
+        acc = (acc * 31) + (lb_subtree_height(boxes, 2) + 1);
         let mut has: i32 = 0;
         while has <= 1 {
             let mut vis: i32 = 0;
@@ -276,11 +378,13 @@ pub fn probe(mut boxes: &mut crate::port::Cells) -> i32 {
                 crate::port::cells_push(boxes, 1000);
                 crate::port::cells_push(boxes, 0);
                 crate::port::cells_push(boxes, 0);
-                lb_atomic_push(boxes, 2560, 1920, has, vis, a, 640);
+                crate::port::cells_push(boxes, 0);
+                crate::port::cells_push(boxes, 500);
+                lb_atomic_push(boxes, 2560, 1920, has, vis, a, 640, 0);
                 acc = (acc * 33) + (lb_atomic_ascent(2560, 1920, has, vis) + 1);
                 acc = (acc * 33) + (lb_atomic_descent(2560, 1920, has, vis) + 1);
-                acc = (acc * 33) + (lb_height(boxes, 800, 200, 500) + 1);
-                acc = (acc * 33) + (lb_baseline_from_top(boxes, 800, 200, 500) + 1);
+                acc = (acc * 33) + (lb_height(boxes) + 1);
+                acc = (acc * 33) + (lb_baseline_from_top(boxes) + 1);
                 vis += 1;
             }
             has += 1;

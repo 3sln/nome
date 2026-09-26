@@ -270,10 +270,20 @@ public static class Para {
         return nome.Port.CellsAt(metrics, at);
     }
     internal static int PaCopyMetrics(nome.Port.Cells metrics, int box, nome.Port.Cells lbs) {
-        // One box's five cells, appended to a line's arena.
+        // One box's row, appended to a line's arena.
+        // 
+        // THE PARENT CELL IS WRITTEN AND NOT COPIED: the input is indexed by
+        // BOX and `nome.linebox`'s parent is a ROW, and the two are the same
+        // number only by accident. Every box gets ROW 0 -- the strut, the
+        // block container -- which is the flat line this join has always
+        // produced, and carrying the nesting instead is P3.11c's own leaf.
         int f = 0;
         while (f < Linebox.LbStride()) {
-            nome.Port.CellsPush(lbs, PaMetricAt(metrics, box, f));
+            if (f == 5) {
+                nome.Port.CellsPush(lbs, 0);
+            } else {
+                nome.Port.CellsPush(lbs, PaMetricAt(metrics, box, f));
+            }
             f += 1;
         }
         return 0;
@@ -305,17 +315,16 @@ public static class Para {
         }
         return Linebox.LbCount(lbs);
     }
-    public static int PaLineBoxHeight(nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, int line, nome.Port.Cells lbs, int pXHeight) {
+    public static int PaLineBoxHeight(nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, int line, nome.Port.Cells lbs) {
         // How tall one line is when the boxes on it are not all in the same
         // font: `lb-height` over the arena this fills. The strut's ascent,
-        // descent and line height are read back out of row NOUGHT rather
-        // than passed twice, because the row is where they already are.
+        // descent, line height and x-height are all read back out of row
+        // NOUGHT rather than passed twice, because the row is where they
+        // already are.
         PaLineBoxes(@out, owner, metrics, box, line, lbs);
-        int a = Linebox.LbAscentAt(lbs, 0);
-        int d = Linebox.LbDescentAt(lbs, 0);
-        return Linebox.LbHeight(lbs, a, d, pXHeight);
+        return Linebox.LbHeight(lbs);
     }
-    public static int PaHeightOf(nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, nome.Port.Cells lbs, int pXHeight) {
+    public static int PaHeightOf(nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, nome.Port.Cells lbs) {
         // The paragraph's block size when its lines are NOT all the same
         // height: the sum of them. `pa-height` multiplies instead, which is
         // the same answer whenever one font makes every line alike and is
@@ -324,12 +333,12 @@ public static class Para {
         int tall = 0;
         int i = 0;
         while (i < n) {
-            tall = Lu.LuAdd(tall, PaLineBoxHeight(@out, owner, metrics, box, i, lbs, pXHeight));
+            tall = Lu.LuAdd(tall, PaLineBoxHeight(@out, owner, metrics, box, i, lbs));
             i += 1;
         }
         return tall;
     }
-    public static int PaLineTopOf(nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, nome.Port.Cells lbs, int pXHeight, int line) {
+    public static int PaLineTopOf(nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, nome.Port.Cells lbs, int line) {
         // Where a line's box starts, measured down from the paragraph's
         // content edge, when the lines differ in height: the sum of the
         // ones above it.
@@ -339,7 +348,7 @@ public static class Para {
         int top = 0;
         int i = 0;
         while (i < line) {
-            top = Lu.LuAdd(top, PaLineBoxHeight(@out, owner, metrics, box, i, lbs, pXHeight));
+            top = Lu.LuAdd(top, PaLineBoxHeight(@out, owner, metrics, box, i, lbs));
             i += 1;
         }
         return top;
@@ -434,6 +443,8 @@ public static class Para {
             nome.Port.CellsPush(metrics, 1024 + (1024 * (m - (2 * (m / 2)))));
             nome.Port.CellsPush(metrics, 0);
             nome.Port.CellsPush(metrics, 0);
+            nome.Port.CellsPush(metrics, 0);
+            nome.Port.CellsPush(metrics, 400);
             m += 1;
         }
         int avail = 1280;
@@ -461,13 +472,13 @@ public static class Para {
             acc = (acc * 31) + (PaOwnerOf(owner, 0) + 2);
             acc = (acc * 31) + (PaOwnerOf(owner, 99) + 2);
             acc = (acc * 31) + PaObject();
-            acc = (acc * 31) + PaHeightOf(@out, owner, metrics, 0, lbs, 400);
+            acc = (acc * 31) + PaHeightOf(@out, owner, metrics, 0, lbs);
             int many = Lines.LnLineCount(@out);
             int e = 0;
             while (e < many) {
                 acc = (acc * 33) + PaLineBoxes(@out, owner, metrics, 0, e, lbs);
-                acc = (acc * 33) + PaLineBoxHeight(@out, owner, metrics, 0, e, lbs, 400);
-                acc = (acc * 33) + PaLineTopOf(@out, owner, metrics, 0, lbs, 400, e);
+                acc = (acc * 33) + PaLineBoxHeight(@out, owner, metrics, 0, e, lbs);
+                acc = (acc * 33) + PaLineTopOf(@out, owner, metrics, 0, lbs, e);
                 e += 1;
             }
             avail *= 2;

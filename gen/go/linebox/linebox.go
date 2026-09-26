@@ -100,7 +100,7 @@ func LbOffset(align int32, shift int32, lineHeight int32, ascent int32, descent 
 }
 
 func LbStride() int32 {
-	return 5
+	return 7
 }
 
 func LbCount(boxes *port.Cells) int32 {
@@ -127,30 +127,87 @@ func LbShiftAt(boxes *port.Cells, i int32) int32 {
 	return port.CellsAt(boxes, (i*LbStride())+4)
 }
 
-func LbOffsetAt(boxes *port.Cells, i int32, pAscent int32, pDescent int32, pXHeight int32) int32 {
-	// One row's offset, read out of the arena. The parent is the
-	// STRUT for everything on a line box's top level, which is what
-	// `vertical-align`'s definitions mean by `the strut of a parent
-	// block container element`.
-	return LbOffset(LbAlignAt(boxes, i), LbShiftAt(boxes, i), LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i), pAscent, pDescent, pXHeight)
+func LbParentAt(boxes *port.Cells, i int32) int32 {
+	// Which row a box hangs from: ROW 0, the strut, for a box directly
+	// inside the block container, and the containing inline box's row
+	// for a nested one.
+	return port.CellsAt(boxes, (i*LbStride())+5)
 }
 
-func LbAboveBaseline(boxes *port.Cells, pAscent int32, pDescent int32, pXHeight int32) int32 {
-	// How far the line box reaches above its baseline, counting only
-	// the boxes whose position the baseline decides -- `top` and
-	// `bottom` are measured from the line box and so cannot be in the
-	// measurement that produces it.
+func LbXHeightAt(boxes *port.Cells, i int32) int32 {
+	return port.CellsAt(boxes, (i*LbStride())+6)
+}
+
+func LbOffsetAt(boxes *port.Cells, i int32) int32 {
+	// One row's offset from its PARENT's baseline, read out of the
+	// arena. The parent's ascent, descent and x-height come from the
+	// parent's own row, which is the whole of what the parent column
+	// buys: `text-top` against the enclosing inline box's font rather
+	// than against the block container's.
+	var p int32 = LbParentAt(boxes, i)
+	return LbOffset(LbAlignAt(boxes, i), LbShiftAt(boxes, i), LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i), LbAscentAt(boxes, p), LbDescentAt(boxes, p), LbXHeightAt(boxes, p))
+}
+
+func LbLineRelative(align int32) int32 {
+	// Whether a value is measured from the LINE BOX rather than from a
+	// parent's baseline, which is exactly what makes a box the ROOT of
+	// an aligned subtree.
+	if align == LbTop() {
+		return 1
+	}
+	if align == LbBottom() {
+		return 1
+	}
+	return 0
+}
+
+func LbRootAt(boxes *port.Cells, i int32) int32 {
+	// Which aligned subtree a row is in, named by the row at its root:
+	// the nearest `top` or `bottom` at or above it, or row 0 -- the
+	// strut's subtree, the one whose bounds place the baseline.
+	var q int32 = i
+	for q > 0 {
+		if LbLineRelative(LbAlignAt(boxes, q)) == 1 {
+			return q
+		}
+		q = LbParentAt(boxes, q)
+	}
+	return 0
+}
+
+func LbBaselineOf(boxes *port.Cells, i int32) int32 {
+	// Where a row's baseline sits relative to its SUBTREE ROOT's, up
+	// positive: the offsets summed up the chain and stopping AT the
+	// root, whose own offset is not in the sum because it is not
+	// measured from a parent at all.
+	var q int32 = i
+	var sum int32 = 0
+	for q > 0 {
+		if LbLineRelative(LbAlignAt(boxes, q)) == 1 {
+			return sum
+		}
+		sum += LbOffsetAt(boxes, q)
+		q = LbParentAt(boxes, q)
+	}
+	return sum
+}
+
+func LbSubtreeAbove(boxes *port.Cells, r int32) int32 {
+	// The top of one aligned subtree, measured UP from its root's
+	// baseline: `the highest of the tops of the boxes in the subtree`,
+	// which is the sentence and nothing more.
+	//
+	// NOUGHT IS A FLOOR. A subtree every box of which sits below its
+	// root's baseline reaches nowhere above it, and a negative reach
+	// would make the extent smaller than the boxes in it.
 	var n int32 = LbCount(boxes)
 	var best int32 = 0
 	var i int32 = 0
 	for i < n {
-		var align int32 = LbAlignAt(boxes, i)
-		if align != LbTop() {
-			if align != LbBottom() {
-				var up int32 = LbOffsetAt(boxes, i, pAscent, pDescent, pXHeight) + LbAbove(LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i))
-				if up > best {
-					best = up
-				}
+		if LbRootAt(boxes, i) == r {
+			var up int32 = LbBaselineOf(boxes, i) + LbAbove(LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i))
+			if up > best {
+				best = up
 			}
 		}
 		i += 1
@@ -158,21 +215,18 @@ func LbAboveBaseline(boxes *port.Cells, pAscent int32, pDescent int32, pXHeight 
 	return best
 }
 
-func LbBelowBaseline(boxes *port.Cells, pAscent int32, pDescent int32, pXHeight int32) int32 {
-	// And how far below, which is not the same computation mirrored:
-	// a raised box reaches LESS far down, so the offset is subtracted
-	// where the other added it.
+func LbSubtreeBelow(boxes *port.Cells, r int32) int32 {
+	// And the bottom, which is `analogous` and not mirrored: a raised
+	// box reaches LESS far down, so the offset is subtracted where the
+	// other added it.
 	var n int32 = LbCount(boxes)
 	var best int32 = 0
 	var i int32 = 0
 	for i < n {
-		var align int32 = LbAlignAt(boxes, i)
-		if align != LbTop() {
-			if align != LbBottom() {
-				var down int32 = LbBelow(LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i)) - LbOffsetAt(boxes, i, pAscent, pDescent, pXHeight)
-				if down > best {
-					best = down
-				}
+		if LbRootAt(boxes, i) == r {
+			var down int32 = LbBelow(LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i)) - LbBaselineOf(boxes, i)
+			if down > best {
+				best = down
 			}
 		}
 		i += 1
@@ -180,20 +234,42 @@ func LbBelowBaseline(boxes *port.Cells, pAscent int32, pDescent int32, pXHeight 
 	return best
 }
 
-func LbHeightWithTop(boxes *port.Cells, pAscent int32, pDescent int32, pXHeight int32) int32 {
-	// The line box after the `top`-aligned boxes have had their say.
+func LbSubtreeHeight(boxes *port.Cells, r int32) int32 {
+	// How tall one aligned subtree is: the distance from its top to its
+	// bottom, which is what a `top` or `bottom` box occupies on the
+	// line and is its own `line-height` only when nothing nests in it.
+	return LbSubtreeAbove(boxes, r) + LbSubtreeBelow(boxes, r)
+}
+
+func LbAboveBaseline(boxes *port.Cells) int32 {
+	// How far the line box reaches above its baseline: the top of the
+	// STRUT's aligned subtree, which is the one the baseline decides.
+	// `top` and `bottom` roots and everything under them are measured
+	// from the line box and so cannot be in the measurement that
+	// produces it.
+	return LbSubtreeAbove(boxes, 0)
+}
+
+func LbBelowBaseline(boxes *port.Cells) int32 {
+	// And how far below.
+	return LbSubtreeBelow(boxes, 0)
+}
+
+func LbHeightWithTop(boxes *port.Cells) int32 {
+	// The line box after the `top`-aligned subtrees have had their say.
 	//
 	// A `top` BOX GROWS THE LINE DOWNWARD. It is aligned to the top of
 	// the line box, so the line cannot grow upward to hold it without
 	// moving it as well; the room has to come from below, and the
 	// baseline stays where the other boxes put it.
 	var n int32 = LbCount(boxes)
-	var h int32 = LbAboveBaseline(boxes, pAscent, pDescent, pXHeight) + LbBelowBaseline(boxes, pAscent, pDescent, pXHeight)
+	var h int32 = LbAboveBaseline(boxes) + LbBelowBaseline(boxes)
 	var i int32 = 0
 	for i < n {
 		if LbAlignAt(boxes, i) == LbTop() {
-			if LbLineHeightAt(boxes, i) > h {
-				h = LbLineHeightAt(boxes, i)
+			var e int32 = LbSubtreeHeight(boxes, i)
+			if e > h {
+				h = e
 			}
 		}
 		i += 1
@@ -201,11 +277,11 @@ func LbHeightWithTop(boxes *port.Cells, pAscent int32, pDescent int32, pXHeight 
 	return h
 }
 
-func LbHeight(boxes *port.Cells, pAscent int32, pDescent int32, pXHeight int32) int32 {
+func LbHeight(boxes *port.Cells) int32 {
 	// The distance from the uppermost box top to the lowermost box
 	// bottom, which is the whole of §10.8's first paragraph.
 	//
-	// AND THEN THE `bottom` BOXES, which grow it the other way. THE
+	// AND THEN THE `bottom` SUBTREES, which grow it the other way. THE
 	// SPEC LEAVES THIS UNDEFINED -- `if such boxes are tall enough,
 	// there are multiple solutions and CSS 2.1 does not define the
 	// position of the line box's baseline` -- so the choice is stated
@@ -213,12 +289,13 @@ func LbHeight(boxes *port.Cells, pAscent int32, pDescent int32, pXHeight int32) 
 	// and `bottom` boxes from above, in that order, which is what
 	// browsers do and is at least a function of the input.
 	var n int32 = LbCount(boxes)
-	var h int32 = LbHeightWithTop(boxes, pAscent, pDescent, pXHeight)
+	var h int32 = LbHeightWithTop(boxes)
 	var i int32 = 0
 	for i < n {
 		if LbAlignAt(boxes, i) == LbBottom() {
-			if LbLineHeightAt(boxes, i) > h {
-				h = LbLineHeightAt(boxes, i)
+			var e int32 = LbSubtreeHeight(boxes, i)
+			if e > h {
+				h = e
 			}
 		}
 		i += 1
@@ -226,16 +303,16 @@ func LbHeight(boxes *port.Cells, pAscent int32, pDescent int32, pXHeight int32) 
 	return h
 }
 
-func LbBaselineFromTop(boxes *port.Cells, pAscent int32, pDescent int32, pXHeight int32) int32 {
+func LbBaselineFromTop(boxes *port.Cells) int32 {
 	// Where the baseline sits, measured DOWN from the top of the line
 	// box, which is what a caller places glyphs with.
 	//
 	// It is the reach above the baseline, plus whatever a `bottom`
 	// box added on top -- and nothing for a `top` box, which took its
 	// room from the other end.
-	var above int32 = LbAboveBaseline(boxes, pAscent, pDescent, pXHeight)
-	var mid int32 = LbHeightWithTop(boxes, pAscent, pDescent, pXHeight)
-	var h int32 = LbHeight(boxes, pAscent, pDescent, pXHeight)
+	var above int32 = LbAboveBaseline(boxes)
+	var mid int32 = LbHeightWithTop(boxes)
+	var h int32 = LbHeight(boxes)
 	return above + (h - mid)
 }
 
@@ -259,17 +336,23 @@ func LbAtomicDescent(height int32, baseline int32, has int32, visible int32) int
 	return height - LbAtomicAscent(height, baseline, has, visible)
 }
 
-func LbAtomicPush(boxes *port.Cells, height int32, baseline int32, has int32, visible int32, align int32, shift int32) int32 {
-	// One row for an atomic inline, in the same five cells a text box
+func LbAtomicPush(boxes *port.Cells, height int32, baseline int32, has int32, visible int32, align int32, shift int32, parent int32) int32 {
+	// One row for an atomic inline, in the same seven cells a text box
 	// uses: the pair this section computes, the MARGIN BOX as the
-	// line-height, and whatever `vertical-align` says -- which applies
-	// to an atomic inline exactly as it does to anything else on the
-	// line.
+	// line-height, whatever `vertical-align` says -- which applies to an
+	// atomic inline exactly as it does to anything else on the line --
+	// and the row it hangs from.
+	//
+	// ITS X-HEIGHT IS NOUGHT because nothing reads it: an atomic inline
+	// is a LEAF of the line, its own contents being lines of its own, so
+	// no row on this line has it for a parent.
 	port.CellsPush(boxes, LbAtomicAscent(height, baseline, has, visible))
 	port.CellsPush(boxes, LbAtomicDescent(height, baseline, has, visible))
 	port.CellsPush(boxes, height)
 	port.CellsPush(boxes, align)
 	port.CellsPush(boxes, shift)
+	port.CellsPush(boxes, parent)
+	port.CellsPush(boxes, 0)
 	return 0
 }
 
@@ -278,6 +361,13 @@ func Probe(boxes *port.Cells) int32 {
 	// them use every value `vertical-align` has -- including the two
 	// that are measured from the line box rather than the baseline,
 	// because those are where the arms could differ and not notice.
+	//
+	// AND THEY ARE NESTED THREE DEEP, which is what the aligned subtree
+	// needs to be visible at all: the box under test is inside a raised
+	// box and has a box of its own inside it, so which subtree a row is
+	// in, where its baseline sits within that subtree, and how tall the
+	// subtree is are all in the fold -- and none of the three is a
+	// function of the row alone.
 	var acc int32 = 313
 	var a int32 = 0
 	port.CellsDrop(boxes, 0)
@@ -288,19 +378,39 @@ func Probe(boxes *port.Cells) int32 {
 		port.CellsPush(boxes, 1000)
 		port.CellsPush(boxes, 0)
 		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 500)
+		port.CellsPush(boxes, 600)
+		port.CellsPush(boxes, 150)
+		port.CellsPush(boxes, 900)
+		port.CellsPush(boxes, 2)
+		port.CellsPush(boxes, 250)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 400)
 		port.CellsPush(boxes, 400)
 		port.CellsPush(boxes, 100)
 		port.CellsPush(boxes, 700)
 		port.CellsPush(boxes, a)
 		port.CellsPush(boxes, 250)
+		port.CellsPush(boxes, 1)
+		port.CellsPush(boxes, 300)
 		port.CellsPush(boxes, 900)
 		port.CellsPush(boxes, 300)
 		port.CellsPush(boxes, 900)
+		port.CellsPush(boxes, 3)
 		port.CellsPush(boxes, 0)
-		port.CellsPush(boxes, 0)
-		acc = (acc * 31) + (LbHeight(boxes, 800, 200, 500) + 1)
-		acc = (acc * 31) + (LbBaselineFromTop(boxes, 800, 200, 500) + 1)
-		acc = (acc * 31) + (LbOffsetAt(boxes, 1, 800, 200, 500) + 1)
+		port.CellsPush(boxes, 2)
+		port.CellsPush(boxes, 200)
+		acc = (acc * 31) + (LbHeight(boxes) + 1)
+		acc = (acc * 31) + (LbBaselineFromTop(boxes) + 1)
+		acc = (acc * 31) + (LbOffsetAt(boxes, 1) + 1)
+		acc = (acc * 31) + (LbOffsetAt(boxes, 2) + 1)
+		acc = (acc * 31) + (LbOffsetAt(boxes, 3) + 1)
+		acc = (acc * 31) + (LbRootAt(boxes, 2) + 1)
+		acc = (acc * 31) + (LbRootAt(boxes, 3) + 1)
+		acc = (acc * 31) + (LbBaselineOf(boxes, 2) + 1)
+		acc = (acc * 31) + (LbBaselineOf(boxes, 3) + 1)
+		acc = (acc * 31) + (LbSubtreeHeight(boxes, 2) + 1)
 		var has int32 = 0
 		for has <= 1 {
 			var vis int32 = 0
@@ -311,11 +421,13 @@ func Probe(boxes *port.Cells) int32 {
 				port.CellsPush(boxes, 1000)
 				port.CellsPush(boxes, 0)
 				port.CellsPush(boxes, 0)
-				LbAtomicPush(boxes, 2560, 1920, has, vis, a, 640)
+				port.CellsPush(boxes, 0)
+				port.CellsPush(boxes, 500)
+				LbAtomicPush(boxes, 2560, 1920, has, vis, a, 640, 0)
 				acc = (acc * 33) + (LbAtomicAscent(2560, 1920, has, vis) + 1)
 				acc = (acc * 33) + (LbAtomicDescent(2560, 1920, has, vis) + 1)
-				acc = (acc * 33) + (LbHeight(boxes, 800, 200, 500) + 1)
-				acc = (acc * 33) + (LbBaselineFromTop(boxes, 800, 200, 500) + 1)
+				acc = (acc * 33) + (LbHeight(boxes) + 1)
+				acc = (acc * 33) + (LbBaselineFromTop(boxes) + 1)
 				vis += 1
 			}
 			has += 1

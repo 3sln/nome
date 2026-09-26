@@ -5,15 +5,21 @@
 #
 #     # a name
 #     strut <ascent> <descent> <line-height> <x-height>
-#     box   <ascent> <descent> <line-height> <align> <shift>
-#     atomic <height> <baseline> <has a baseline?> <visible?> <align> <shift>
+#     box   <ascent> <descent> <line-height> <align> <shift> [parent [x-height]]
+#     atomic <height> <baseline> <has a baseline?> <visible?> <align> <shift> [parent]
 #     -> height <h> baseline <b>
 #
 # `align` is one of baseline sub super text-top middle text-bottom length top
 # bottom. The strut is a box too -- it is row 0 and its alignment is always
-# baseline -- and it is also the PARENT every other box's alignment is
-# measured against, which is what CSS 2.1 10.8 means by "the strut of a parent
-# block container element".
+# baseline.
+#
+# `parent` IS A ROW NUMBER and it defaults to 0, the strut, which is what CSS
+# 2.1 10.8 means by "the strut of a parent block container element" -- a box
+# whose parent is the block container itself. A box nested inside another inline
+# box names that box's row instead, and a parent is always written before its
+# children. `x-height` defaults to nought and is read only when the box HAS
+# children with `vertical-align: middle`, since that value wants the parent's
+# x-height and any box can be a parent.
 
 # A LINE WITH NOTHING ON IT IS AS TALL AS THE STRUT, which is the whole reason
 # the strut exists: an empty paragraph still takes room.
@@ -156,3 +162,117 @@ atomic 2560 1920 1 1 top 0
 strut 800 200 1000 500
 atomic 512 0 0 1 baseline 0
 -> height 1000 baseline 800
+
+# ---- THE ALIGNED SUBTREE, which is 10.8.1's answer to what `top` and `bottom`
+# align: "Since the element may have children aligned relative to it (which in
+# turn may have descendants aligned relative to them), these values use the
+# bounds of the ALIGNED SUBTREE. The aligned subtree of an inline element
+# contains that element and the aligned subtrees of all children inline elements
+# whose computed 'vertical-align' value is not 'top' or 'bottom'. The top of the
+# aligned subtree is the highest of the tops of the boxes in the subtree, and
+# the bottom is analogous."
+#
+# So a line is a FOREST: the strut's subtree decides the baseline, and every
+# `top` or `bottom` box is a subtree of its own that has to fit.
+
+# A SUPERSCRIPT INSIDE A `top` BOX MAKES THE SUBTREE TALLER THAN THE BOX. Row 1
+# is a 16px box aligned to the top of the line; row 2 is inside it, raised 400.
+# Row 2's own bounds are 1200 above row 1's baseline and -200 below it, so the
+# subtree is 1200 + 200 = 1400 -- and the strut, which is the only thing left in
+# the baseline's own subtree, is 1000. The line is the subtree and the baseline
+# is still the strut's: a `top` box takes its room from below.
+strut 800 200 1000 500
+box 800 200 1000 top 0 0 500
+box 800 200 1000 super 400 1
+-> height 1400 baseline 800
+
+# AND THE SAME BOXES WITHOUT THE NESTING ARE A DIFFERENT LINE, which is what
+# makes the case above a test of anything: with row 2 hanging from the strut it
+# is in the BASELINE's subtree, reaching 1200 above it, and the line's baseline
+# moves to 1200 while the `top` box shrinks back to its own 1000.
+strut 800 200 1000 500
+box 800 200 1000 top 0
+box 800 200 1000 super 400
+-> height 1400 baseline 1200
+
+# A DESCENDER INSIDE A `bottom` BOX, the same thing from the other end: row 2 is
+# lowered 400, so the subtree is 800 above row 1's baseline and 600 below it.
+# The line is 1400 and the baseline is 800 + (1400 - 1000) = 1200, because a
+# `bottom` box takes its room from ABOVE and the baseline moves down with it.
+strut 800 200 1000 500
+box 800 200 1000 bottom 0 0 500
+box 800 200 1000 sub 400 1
+-> height 1400 baseline 1200
+
+# `text-top` NAMES THE PARENT INLINE BOX'S CONTENT AREA and not the strut's,
+# which is the other half of the parent column. Row 1 is a 32px face with
+# NEGATIVE leading -- 1600 + 400 of content in 2000... in 1600 of line-height --
+# so its content top is 200 above its own line-height box. Row 2's top is put
+# there: 1600 - 400 = 1200 above row 1's baseline, and 1200 + 400 = 1600 above
+# the line's, which is 200 more than row 1 itself reaches.
+strut 800 200 1000 500
+box 1600 400 1600 baseline 0
+box 400 100 500 text-top 0 1
+-> height 1800 baseline 1600
+
+# AND AGAINST THE STRUT INSTEAD IT REACHES NOWHERE: the strut's content top is
+# 800 up, so the same box sits at 800 - 400 = 400 and disappears inside row 1.
+strut 800 200 1000 500
+box 1600 400 1600 baseline 0
+box 400 100 500 text-top 0
+-> height 1600 baseline 1400
+
+# `middle` WANTS THE PARENT'S x-HEIGHT, which is why the x-height is per row.
+# Row 1 is a 32px face with an x-height of 1400; row 2, inside it, is centred on
+# half of that -- 700 above row 1's baseline -- less half its own (1600-400)/2 =
+# 600, so its baseline is 100 up and its top is 1700, which beats row 1's 1600.
+strut 800 200 1000 500
+box 1600 400 2000 baseline 0 0 1400
+box 1600 400 2000 middle 0 1
+-> height 2100 baseline 1700
+
+# AND ON HALF THE STRUT'S 500 INSTEAD it would sit 350 BELOW row 1's baseline,
+# which is a line of the same boxes 250 taller and a different baseline.
+strut 800 200 1000 500
+box 1600 400 2000 baseline 0 0 1400
+box 1600 400 2000 middle 0
+-> height 2350 baseline 1600
+
+# A `top` BOX INSIDE A RAISED BOX IS STILL ITS OWN SUBTREE, and its parent's
+# offset is not part of it: row 2 is aligned to the top of the LINE, so how far
+# up row 1 sits cannot matter. The line is row 2's own 2000 and the baseline is
+# the strut's 800 -- the same answer as a `top` box directly on the line.
+strut 800 200 1000 500
+box 400 100 500 super 300 0 400
+box 1500 500 2000 top 0 1
+-> height 2000 baseline 800
+
+# AND THREE DEEP: a `bottom` box inside a raised box with a superscript of its
+# own inside it. The subtree is rows 2 and 3 -- row 3 is raised 400 above row
+# 2's baseline, reaching 1200 up and -200 down -- so it is 1400 tall and the
+# line is 1400. Row 1 and the strut are what is left of the baseline's subtree:
+# 800 above and 200 below, so the baseline is 800 + (1400 - 1000) = 1200.
+strut 800 200 1000 500
+box 400 100 500 super 300 0 400
+box 800 200 1000 bottom 0 1 500
+box 800 200 1000 super 400 2
+-> height 1400 baseline 1200
+
+# AN ATOMIC INLINE NESTS TOO: a 40px image inside a `top`-aligned inline box,
+# raised 640. The subtree is the box's own 800/200 and the image's 3200 above
+# and -640 below, so it is 3200 + 200 = 3400 tall and the baseline stays put.
+strut 800 200 1000 500
+box 800 200 1000 top 0 0 500
+atomic 2560 1920 1 0 super 640 1
+-> height 3400 baseline 800
+
+# AND A BOX TWO LEVELS BELOW ITS SUBTREE ROOT, which is what makes the walk a
+# SUM and not one offset: row 3 is raised 300 inside row 2, which is itself
+# raised 200 inside the `top`-aligned row 1, so its baseline is 500 above row
+# 1's and its top is 1300 -- 500 more than row 1 reaches. The subtree is
+# 1300 + 200 and the baseline is still the strut's.
+strut 800 200 1000 500
+box 800 200 1000 top 0 0 500
+box 800 200 1000 super 200 1 500
+box 800 200 1000 super 300 2 500
+-> height 1500 baseline 800

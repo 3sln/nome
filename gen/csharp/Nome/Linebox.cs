@@ -84,7 +84,7 @@ public static class Linebox {
         return 0;
     }
     public static int LbStride() {
-        return 5;
+        return 7;
     }
     public static int LbCount(nome.Port.Cells boxes) {
         return nome.Port.CellsLen(boxes) / LbStride();
@@ -104,81 +104,149 @@ public static class Linebox {
     public static int LbShiftAt(nome.Port.Cells boxes, int i) {
         return nome.Port.CellsAt(boxes, (i * LbStride()) + 4);
     }
-    public static int LbOffsetAt(nome.Port.Cells boxes, int i, int pAscent, int pDescent, int pXHeight) {
-        // One row's offset, read out of the arena. The parent is the
-        // STRUT for everything on a line box's top level, which is what
-        // `vertical-align`'s definitions mean by `the strut of a parent
-        // block container element`.
-        return LbOffset(LbAlignAt(boxes, i), LbShiftAt(boxes, i), LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i), pAscent, pDescent, pXHeight);
+    public static int LbParentAt(nome.Port.Cells boxes, int i) {
+        // Which row a box hangs from: ROW 0, the strut, for a box directly
+        // inside the block container, and the containing inline box's row
+        // for a nested one.
+        return nome.Port.CellsAt(boxes, (i * LbStride()) + 5);
     }
-    public static int LbAboveBaseline(nome.Port.Cells boxes, int pAscent, int pDescent, int pXHeight) {
-        // How far the line box reaches above its baseline, counting only
-        // the boxes whose position the baseline decides -- `top` and
-        // `bottom` are measured from the line box and so cannot be in the
-        // measurement that produces it.
+    public static int LbXHeightAt(nome.Port.Cells boxes, int i) {
+        return nome.Port.CellsAt(boxes, (i * LbStride()) + 6);
+    }
+    public static int LbOffsetAt(nome.Port.Cells boxes, int i) {
+        // One row's offset from its PARENT's baseline, read out of the
+        // arena. The parent's ascent, descent and x-height come from the
+        // parent's own row, which is the whole of what the parent column
+        // buys: `text-top` against the enclosing inline box's font rather
+        // than against the block container's.
+        int p = LbParentAt(boxes, i);
+        return LbOffset(LbAlignAt(boxes, i), LbShiftAt(boxes, i), LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i), LbAscentAt(boxes, p), LbDescentAt(boxes, p), LbXHeightAt(boxes, p));
+    }
+    public static int LbLineRelative(int align) {
+        // Whether a value is measured from the LINE BOX rather than from a
+        // parent's baseline, which is exactly what makes a box the ROOT of
+        // an aligned subtree.
+        if (align == LbTop()) {
+            return 1;
+        }
+        if (align == LbBottom()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int LbRootAt(nome.Port.Cells boxes, int i) {
+        // Which aligned subtree a row is in, named by the row at its root:
+        // the nearest `top` or `bottom` at or above it, or row 0 -- the
+        // strut's subtree, the one whose bounds place the baseline.
+        int q = i;
+        while (q > 0) {
+            if (LbLineRelative(LbAlignAt(boxes, q)) == 1) {
+                return q;
+            }
+            q = LbParentAt(boxes, q);
+        }
+        return 0;
+    }
+    public static int LbBaselineOf(nome.Port.Cells boxes, int i) {
+        // Where a row's baseline sits relative to its SUBTREE ROOT's, up
+        // positive: the offsets summed up the chain and stopping AT the
+        // root, whose own offset is not in the sum because it is not
+        // measured from a parent at all.
+        int q = i;
+        int sum = 0;
+        while (q > 0) {
+            if (LbLineRelative(LbAlignAt(boxes, q)) == 1) {
+                return sum;
+            }
+            sum += LbOffsetAt(boxes, q);
+            q = LbParentAt(boxes, q);
+        }
+        return sum;
+    }
+    public static int LbSubtreeAbove(nome.Port.Cells boxes, int r) {
+        // The top of one aligned subtree, measured UP from its root's
+        // baseline: `the highest of the tops of the boxes in the subtree`,
+        // which is the sentence and nothing more.
+        // 
+        // NOUGHT IS A FLOOR. A subtree every box of which sits below its
+        // root's baseline reaches nowhere above it, and a negative reach
+        // would make the extent smaller than the boxes in it.
         int n = LbCount(boxes);
         int best = 0;
         int i = 0;
         while (i < n) {
-            int align = LbAlignAt(boxes, i);
-            if (align != LbTop()) {
-                if (align != LbBottom()) {
-                    int up = LbOffsetAt(boxes, i, pAscent, pDescent, pXHeight) + LbAbove(LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i));
-                    if (up > best) {
-                        best = up;
-                    }
+            if (LbRootAt(boxes, i) == r) {
+                int up = LbBaselineOf(boxes, i) + LbAbove(LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i));
+                if (up > best) {
+                    best = up;
                 }
             }
             i += 1;
         }
         return best;
     }
-    public static int LbBelowBaseline(nome.Port.Cells boxes, int pAscent, int pDescent, int pXHeight) {
-        // And how far below, which is not the same computation mirrored:
-        // a raised box reaches LESS far down, so the offset is subtracted
-        // where the other added it.
+    public static int LbSubtreeBelow(nome.Port.Cells boxes, int r) {
+        // And the bottom, which is `analogous` and not mirrored: a raised
+        // box reaches LESS far down, so the offset is subtracted where the
+        // other added it.
         int n = LbCount(boxes);
         int best = 0;
         int i = 0;
         while (i < n) {
-            int align = LbAlignAt(boxes, i);
-            if (align != LbTop()) {
-                if (align != LbBottom()) {
-                    int down = LbBelow(LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i)) - LbOffsetAt(boxes, i, pAscent, pDescent, pXHeight);
-                    if (down > best) {
-                        best = down;
-                    }
+            if (LbRootAt(boxes, i) == r) {
+                int down = LbBelow(LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i)) - LbBaselineOf(boxes, i);
+                if (down > best) {
+                    best = down;
                 }
             }
             i += 1;
         }
         return best;
     }
-    public static int LbHeightWithTop(nome.Port.Cells boxes, int pAscent, int pDescent, int pXHeight) {
-        // The line box after the `top`-aligned boxes have had their say.
+    public static int LbSubtreeHeight(nome.Port.Cells boxes, int r) {
+        // How tall one aligned subtree is: the distance from its top to its
+        // bottom, which is what a `top` or `bottom` box occupies on the
+        // line and is its own `line-height` only when nothing nests in it.
+        return LbSubtreeAbove(boxes, r) + LbSubtreeBelow(boxes, r);
+    }
+    public static int LbAboveBaseline(nome.Port.Cells boxes) {
+        // How far the line box reaches above its baseline: the top of the
+        // STRUT's aligned subtree, which is the one the baseline decides.
+        // `top` and `bottom` roots and everything under them are measured
+        // from the line box and so cannot be in the measurement that
+        // produces it.
+        return LbSubtreeAbove(boxes, 0);
+    }
+    public static int LbBelowBaseline(nome.Port.Cells boxes) {
+        // And how far below.
+        return LbSubtreeBelow(boxes, 0);
+    }
+    public static int LbHeightWithTop(nome.Port.Cells boxes) {
+        // The line box after the `top`-aligned subtrees have had their say.
         // 
         // A `top` BOX GROWS THE LINE DOWNWARD. It is aligned to the top of
         // the line box, so the line cannot grow upward to hold it without
         // moving it as well; the room has to come from below, and the
         // baseline stays where the other boxes put it.
         int n = LbCount(boxes);
-        int h = LbAboveBaseline(boxes, pAscent, pDescent, pXHeight) + LbBelowBaseline(boxes, pAscent, pDescent, pXHeight);
+        int h = LbAboveBaseline(boxes) + LbBelowBaseline(boxes);
         int i = 0;
         while (i < n) {
             if (LbAlignAt(boxes, i) == LbTop()) {
-                if (LbLineHeightAt(boxes, i) > h) {
-                    h = LbLineHeightAt(boxes, i);
+                int e = LbSubtreeHeight(boxes, i);
+                if (e > h) {
+                    h = e;
                 }
             }
             i += 1;
         }
         return h;
     }
-    public static int LbHeight(nome.Port.Cells boxes, int pAscent, int pDescent, int pXHeight) {
+    public static int LbHeight(nome.Port.Cells boxes) {
         // The distance from the uppermost box top to the lowermost box
         // bottom, which is the whole of §10.8's first paragraph.
         // 
-        // AND THEN THE `bottom` BOXES, which grow it the other way. THE
+        // AND THEN THE `bottom` SUBTREES, which grow it the other way. THE
         // SPEC LEAVES THIS UNDEFINED -- `if such boxes are tall enough,
         // there are multiple solutions and CSS 2.1 does not define the
         // position of the line box's baseline` -- so the choice is stated
@@ -186,28 +254,29 @@ public static class Linebox {
         // and `bottom` boxes from above, in that order, which is what
         // browsers do and is at least a function of the input.
         int n = LbCount(boxes);
-        int h = LbHeightWithTop(boxes, pAscent, pDescent, pXHeight);
+        int h = LbHeightWithTop(boxes);
         int i = 0;
         while (i < n) {
             if (LbAlignAt(boxes, i) == LbBottom()) {
-                if (LbLineHeightAt(boxes, i) > h) {
-                    h = LbLineHeightAt(boxes, i);
+                int e = LbSubtreeHeight(boxes, i);
+                if (e > h) {
+                    h = e;
                 }
             }
             i += 1;
         }
         return h;
     }
-    public static int LbBaselineFromTop(nome.Port.Cells boxes, int pAscent, int pDescent, int pXHeight) {
+    public static int LbBaselineFromTop(nome.Port.Cells boxes) {
         // Where the baseline sits, measured DOWN from the top of the line
         // box, which is what a caller places glyphs with.
         // 
         // It is the reach above the baseline, plus whatever a `bottom`
         // box added on top -- and nothing for a `top` box, which took its
         // room from the other end.
-        int above = LbAboveBaseline(boxes, pAscent, pDescent, pXHeight);
-        int mid = LbHeightWithTop(boxes, pAscent, pDescent, pXHeight);
-        int h = LbHeight(boxes, pAscent, pDescent, pXHeight);
+        int above = LbAboveBaseline(boxes);
+        int mid = LbHeightWithTop(boxes);
+        int h = LbHeight(boxes);
         return above + (h - mid);
     }
     public static int LbAtomicAscent(int height, int baseline, int has, int visible) {
@@ -228,17 +297,23 @@ public static class Linebox {
         // a scrolling inline-block's whole height above the line's baseline.
         return height - LbAtomicAscent(height, baseline, has, visible);
     }
-    public static int LbAtomicPush(nome.Port.Cells boxes, int height, int baseline, int has, int visible, int align, int shift) {
-        // One row for an atomic inline, in the same five cells a text box
+    public static int LbAtomicPush(nome.Port.Cells boxes, int height, int baseline, int has, int visible, int align, int shift, int parent) {
+        // One row for an atomic inline, in the same seven cells a text box
         // uses: the pair this section computes, the MARGIN BOX as the
-        // line-height, and whatever `vertical-align` says -- which applies
-        // to an atomic inline exactly as it does to anything else on the
-        // line.
+        // line-height, whatever `vertical-align` says -- which applies to an
+        // atomic inline exactly as it does to anything else on the line --
+        // and the row it hangs from.
+        // 
+        // ITS X-HEIGHT IS NOUGHT because nothing reads it: an atomic inline
+        // is a LEAF of the line, its own contents being lines of its own, so
+        // no row on this line has it for a parent.
         nome.Port.CellsPush(boxes, LbAtomicAscent(height, baseline, has, visible));
         nome.Port.CellsPush(boxes, LbAtomicDescent(height, baseline, has, visible));
         nome.Port.CellsPush(boxes, height);
         nome.Port.CellsPush(boxes, align);
         nome.Port.CellsPush(boxes, shift);
+        nome.Port.CellsPush(boxes, parent);
+        nome.Port.CellsPush(boxes, 0);
         return 0;
     }
     public static int Probe(nome.Port.Cells boxes) {
@@ -246,6 +321,13 @@ public static class Linebox {
         // them use every value `vertical-align` has -- including the two
         // that are measured from the line box rather than the baseline,
         // because those are where the arms could differ and not notice.
+        // 
+        // AND THEY ARE NESTED THREE DEEP, which is what the aligned subtree
+        // needs to be visible at all: the box under test is inside a raised
+        // box and has a box of its own inside it, so which subtree a row is
+        // in, where its baseline sits within that subtree, and how tall the
+        // subtree is are all in the fold -- and none of the three is a
+        // function of the row alone.
         int acc = 313;
         int a = 0;
         nome.Port.CellsDrop(boxes, 0);
@@ -256,19 +338,39 @@ public static class Linebox {
             nome.Port.CellsPush(boxes, 1000);
             nome.Port.CellsPush(boxes, 0);
             nome.Port.CellsPush(boxes, 0);
+            nome.Port.CellsPush(boxes, 0);
+            nome.Port.CellsPush(boxes, 500);
+            nome.Port.CellsPush(boxes, 600);
+            nome.Port.CellsPush(boxes, 150);
+            nome.Port.CellsPush(boxes, 900);
+            nome.Port.CellsPush(boxes, 2);
+            nome.Port.CellsPush(boxes, 250);
+            nome.Port.CellsPush(boxes, 0);
+            nome.Port.CellsPush(boxes, 400);
             nome.Port.CellsPush(boxes, 400);
             nome.Port.CellsPush(boxes, 100);
             nome.Port.CellsPush(boxes, 700);
             nome.Port.CellsPush(boxes, a);
             nome.Port.CellsPush(boxes, 250);
+            nome.Port.CellsPush(boxes, 1);
+            nome.Port.CellsPush(boxes, 300);
             nome.Port.CellsPush(boxes, 900);
             nome.Port.CellsPush(boxes, 300);
             nome.Port.CellsPush(boxes, 900);
+            nome.Port.CellsPush(boxes, 3);
             nome.Port.CellsPush(boxes, 0);
-            nome.Port.CellsPush(boxes, 0);
-            acc = (acc * 31) + (LbHeight(boxes, 800, 200, 500) + 1);
-            acc = (acc * 31) + (LbBaselineFromTop(boxes, 800, 200, 500) + 1);
-            acc = (acc * 31) + (LbOffsetAt(boxes, 1, 800, 200, 500) + 1);
+            nome.Port.CellsPush(boxes, 2);
+            nome.Port.CellsPush(boxes, 200);
+            acc = (acc * 31) + (LbHeight(boxes) + 1);
+            acc = (acc * 31) + (LbBaselineFromTop(boxes) + 1);
+            acc = (acc * 31) + (LbOffsetAt(boxes, 1) + 1);
+            acc = (acc * 31) + (LbOffsetAt(boxes, 2) + 1);
+            acc = (acc * 31) + (LbOffsetAt(boxes, 3) + 1);
+            acc = (acc * 31) + (LbRootAt(boxes, 2) + 1);
+            acc = (acc * 31) + (LbRootAt(boxes, 3) + 1);
+            acc = (acc * 31) + (LbBaselineOf(boxes, 2) + 1);
+            acc = (acc * 31) + (LbBaselineOf(boxes, 3) + 1);
+            acc = (acc * 31) + (LbSubtreeHeight(boxes, 2) + 1);
             int has = 0;
             while (has <= 1) {
                 int vis = 0;
@@ -279,11 +381,13 @@ public static class Linebox {
                     nome.Port.CellsPush(boxes, 1000);
                     nome.Port.CellsPush(boxes, 0);
                     nome.Port.CellsPush(boxes, 0);
-                    LbAtomicPush(boxes, 2560, 1920, has, vis, a, 640);
+                    nome.Port.CellsPush(boxes, 0);
+                    nome.Port.CellsPush(boxes, 500);
+                    LbAtomicPush(boxes, 2560, 1920, has, vis, a, 640, 0);
                     acc = (acc * 33) + (LbAtomicAscent(2560, 1920, has, vis) + 1);
                     acc = (acc * 33) + (LbAtomicDescent(2560, 1920, has, vis) + 1);
-                    acc = (acc * 33) + (LbHeight(boxes, 800, 200, 500) + 1);
-                    acc = (acc * 33) + (LbBaselineFromTop(boxes, 800, 200, 500) + 1);
+                    acc = (acc * 33) + (LbHeight(boxes) + 1);
+                    acc = (acc * 33) + (LbBaselineFromTop(boxes) + 1);
                     vis += 1;
                 }
                 has += 1;

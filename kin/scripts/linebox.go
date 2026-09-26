@@ -24,7 +24,12 @@ import (
 	"nome/port"
 )
 
-type boxRow struct{ ascent, descent, lineHeight, align, shift int32 }
+// A row is what the arena holds: the pair, the line height, the alignment, the
+// length two of the alignments need, the PARENT ROW and the x-height. The
+// parent is what makes an aligned subtree a tree rather than a list.
+type boxRow struct {
+	ascent, descent, lineHeight, align, shift, parent, xHeight int32
+}
 
 // An ATOMIC row is written as what an inline-block has -- a margin box, a
 // baseline, whether it has one, and whether it scrolls -- and the pair is
@@ -40,7 +45,6 @@ type caseRow struct {
 	// the atomic rows by their index in `boxes`, so the second implementation
 	// can derive the same pair from the same four numbers
 	atomics map[int]atomicRow
-	xHeight int32
 	height  int32
 	base    int32
 	told    bool
@@ -87,16 +91,17 @@ func readCases(path string) ([]caseRow, error) {
 				}
 				v[i] = int32(x)
 			}
-			rows = append(rows, caseRow{name: name, line: n, xHeight: v[3],
-				boxes:   []boxRow{{v[0], v[1], v[2], 0, 0}},
+			rows = append(rows, caseRow{name: name, line: n,
+				boxes:   []boxRow{{v[0], v[1], v[2], 0, 0, 0, v[3]}},
 				atomics: map[int]atomicRow{}})
 		case "box":
 			if len(rows) == 0 {
 				return nil, fmt.Errorf("%s:%d: a box with no strut", path, n)
 			}
-			if len(f) != 6 {
+			if len(f) < 6 || len(f) > 8 {
 				return nil, fmt.Errorf("%s:%d: box wants three numbers, an "+
-					"alignment and a shift", path, n)
+					"alignment, a shift and optionally a parent row and an "+
+					"x-height", path, n)
 			}
 			align, ok := alignNames[f[4]]
 			if !ok {
@@ -110,16 +115,35 @@ func readCases(path string) ([]caseRow, error) {
 				}
 				v[i] = int32(x)
 			}
+			// the parent defaults to row 0, the strut -- a box directly inside
+			// the block container -- and the x-height to nought, which only a
+			// box with `middle` children reads
+			var extra [2]int32
+			for i := 6; i < len(f); i++ {
+				x, err := strconv.Atoi(f[i])
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+				}
+				extra[i-6] = int32(x)
+			}
 			r := &rows[len(rows)-1]
-			r.boxes = append(r.boxes, boxRow{v[0], v[1], v[2], align, v[3]})
+			// AND A PARENT IS WRITTEN BEFORE ITS CHILDREN, which is what makes
+			// every walk up the chain terminate; the corpus says so and the
+			// reader checks it rather than looping forever on a typo
+			if extra[0] < 0 || int(extra[0]) >= len(r.boxes) {
+				return nil, fmt.Errorf("%s:%d: row %d is not a parent this box "+
+					"can have", path, n, extra[0])
+			}
+			r.boxes = append(r.boxes, boxRow{v[0], v[1], v[2], align, v[3],
+				extra[0], extra[1]})
 		case "atomic":
 			if len(rows) == 0 {
 				return nil, fmt.Errorf("%s:%d: an atomic with no strut", path, n)
 			}
-			if len(f) != 7 {
+			if len(f) < 7 || len(f) > 8 {
 				return nil, fmt.Errorf("%s:%d: atomic wants a height, a "+
 					"baseline, whether it has one, whether it is visible, an "+
-					"alignment and a shift", path, n)
+					"alignment, a shift and optionally a parent row", path, n)
 			}
 			align, ok := alignNames[f[5]]
 			if !ok {
@@ -133,14 +157,26 @@ func readCases(path string) ([]caseRow, error) {
 				}
 				a[i] = int32(x)
 			}
+			parent := int32(0)
+			if len(f) == 8 {
+				x, err := strconv.Atoi(f[7])
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+				}
+				parent = int32(x)
+			}
 			r := &rows[len(rows)-1]
+			if parent < 0 || int(parent) >= len(r.boxes) {
+				return nil, fmt.Errorf("%s:%d: row %d is not a parent this "+
+					"atomic can have", path, n, parent)
+			}
 			// the module computes the pair; the row is filled in below so the
 			// corpus can carry the four numbers an inline-block actually has
 			r.atomics[len(r.boxes)] = atomicRow{a[0], a[1], a[2], a[3]}
 			r.boxes = append(r.boxes, boxRow{
 				linebox.LbAtomicAscent(a[0], a[1], a[2], a[3]),
 				linebox.LbAtomicDescent(a[0], a[1], a[2], a[3]),
-				a[0], align, a[4]})
+				a[0], align, a[4], parent, 0})
 		case "->":
 			if len(rows) == 0 {
 				return nil, fmt.Errorf("%s:%d: an answer with no case", path, n)
@@ -174,7 +210,7 @@ func readCases(path string) ([]caseRow, error) {
 func above(lh, a, d int32) int32 { return a + (lh-(a+d))/2 }
 func below(lh, a, d int32) int32 { return lh - above(lh, a, d) }
 
-func offset(b boxRow, p boxRow, xh int32) int32 {
+func offset(b boxRow, p boxRow) int32 {
 	a, d := above(b.lineHeight, b.ascent, b.descent),
 		below(b.lineHeight, b.ascent, b.descent)
 	switch b.align {
@@ -187,36 +223,72 @@ func offset(b boxRow, p boxRow, xh int32) int32 {
 	case 5: // text-bottom
 		return d - p.descent
 	case 4: // middle
-		return xh/2 - (a-d)/2
+		return p.xHeight/2 - (a-d)/2
 	}
 	return 0
 }
 
-func measure(boxes []boxRow, xh int32) (h, baseline int32) {
-	p := boxes[0]
-	up, down := int32(0), int32(0)
-	for _, b := range boxes {
-		if b.align == 7 || b.align == 8 {
+// --- the aligned subtree, written from §10.8.1's own sentence: a box is in its
+// parent's subtree unless its own `vertical-align` is `top` or `bottom`, and a
+// subtree's top is the highest of the tops of the boxes in it.
+
+func rootOf(bs []boxRow, i int) int {
+	for i > 0 {
+		if bs[i].align == 7 || bs[i].align == 8 {
+			return i
+		}
+		i = int(bs[i].parent)
+	}
+	return 0
+}
+
+// Where a box's baseline sits relative to its subtree ROOT's.
+func baselineOf(bs []boxRow, i int) int32 {
+	sum := int32(0)
+	for i > 0 {
+		if bs[i].align == 7 || bs[i].align == 8 {
+			return sum
+		}
+		sum += offset(bs[i], bs[bs[i].parent])
+		i = int(bs[i].parent)
+	}
+	return sum
+}
+
+// The bounds of one aligned subtree, measured from its root's baseline.
+func bounds(bs []boxRow, r int) (up, down int32) {
+	for i := range bs {
+		if rootOf(bs, i) != r {
 			continue
 		}
-		o := offset(b, p, xh)
-		if u := o + above(b.lineHeight, b.ascent, b.descent); u > up {
+		o := baselineOf(bs, i)
+		if u := o + above(bs[i].lineHeight, bs[i].ascent, bs[i].descent); u > up {
 			up = u
 		}
-		if l := below(b.lineHeight, b.ascent, b.descent) - o; l > down {
+		if l := below(bs[i].lineHeight, bs[i].ascent, bs[i].descent) - o; l > down {
 			down = l
 		}
 	}
+	return up, down
+}
+
+func measure(boxes []boxRow) (h, baseline int32) {
+	// the strut's subtree is the one the baseline is measured from
+	up, down := bounds(boxes, 0)
 	h = up + down
-	for _, b := range boxes {
-		if b.align == 7 && b.lineHeight > h {
-			h = b.lineHeight
+	for i := range boxes {
+		if boxes[i].align == 7 {
+			if a, b := bounds(boxes, i); a+b > h {
+				h = a + b
+			}
 		}
 	}
 	mid := h
-	for _, b := range boxes {
-		if b.align == 8 && b.lineHeight > h {
-			h = b.lineHeight
+	for i := range boxes {
+		if boxes[i].align == 8 {
+			if a, b := bounds(boxes, i); a+b > h {
+				h = a + b
+			}
 		}
 	}
 	return h, up + (h - mid)
@@ -259,6 +331,8 @@ func main() {
 			port.CellsPush(boxes, b.lineHeight)
 			port.CellsPush(boxes, b.align)
 			port.CellsPush(boxes, b.shift)
+			port.CellsPush(boxes, b.parent)
+			port.CellsPush(boxes, b.xHeight)
 		}
 		// AND THE ATOMIC ROWS AGREE WITH THE SENTENCE, checked before the line
 		// is measured: `lb-atomic-push` fills a row the same way the parser
@@ -274,13 +348,15 @@ func main() {
 			}
 			one := port.NewCells()
 			linebox.LbAtomicPush(one, a.height, a.baseline, a.has, a.visible,
-				got.align, got.shift)
+				got.align, got.shift, got.parent)
 			if port.CellsLen(one) != linebox.LbStride() ||
 				linebox.LbAscentAt(one, 0) != wantA ||
 				linebox.LbDescentAt(one, 0) != wantD ||
 				linebox.LbLineHeightAt(one, 0) != a.height ||
 				linebox.LbAlignAt(one, 0) != got.align ||
-				linebox.LbShiftAt(one, 0) != got.shift {
+				linebox.LbShiftAt(one, 0) != got.shift ||
+				linebox.LbParentAt(one, 0) != got.parent ||
+				linebox.LbXHeightAt(one, 0) != 0 {
 				note(fmt.Sprintf("%s (line %d): the pushed row for the atomic "+
 					"at %d is not the row", row.name, row.line, at))
 				continue
@@ -289,9 +365,8 @@ func main() {
 		}
 
 		strut := row.boxes[0]
-		h := linebox.LbHeight(boxes, strut.ascent, strut.descent, row.xHeight)
-		b := linebox.LbBaselineFromTop(boxes, strut.ascent, strut.descent,
-			row.xHeight)
+		h := linebox.LbHeight(boxes)
+		b := linebox.LbBaselineFromTop(boxes)
 
 		if !row.told {
 			note(fmt.Sprintf("%s (line %d): no answer recorded -- nome says "+
@@ -306,7 +381,7 @@ func main() {
 			pass++
 		}
 
-		wantH, wantB := measure(row.boxes, row.xHeight)
+		wantH, wantB := measure(row.boxes)
 		if h != wantH || b != wantB {
 			note(fmt.Sprintf("%s (line %d): height %d baseline %d, the "+
 				"harness says height %d baseline %d", row.name, row.line,
@@ -335,6 +410,34 @@ func main() {
 				note(fmt.Sprintf("%s (line %d): box %d splits a leading of "+
 					"%d into %d and %d", row.name, row.line, i, l,
 					a-bx.ascent, d-bx.descent))
+				bad = true
+				break
+			}
+			// AND THE SUBTREE WALK AGREES WITH THE SENTENCE: which subtree a
+			// box is in, and where its baseline sits inside it.
+			if linebox.LbRootAt(boxes, int32(i)) != int32(rootOf(row.boxes, i)) {
+				note(fmt.Sprintf("%s (line %d): box %d is in subtree %d, the "+
+					"harness says %d", row.name, row.line, i,
+					linebox.LbRootAt(boxes, int32(i)), rootOf(row.boxes, i)))
+				bad = true
+				break
+			}
+			if linebox.LbBaselineOf(boxes, int32(i)) != baselineOf(row.boxes, i) {
+				note(fmt.Sprintf("%s (line %d): box %d sits %d above its "+
+					"root's baseline, the harness says %d", row.name, row.line,
+					i, linebox.LbBaselineOf(boxes, int32(i)),
+					baselineOf(row.boxes, i)))
+				bad = true
+				break
+			}
+			// AND A SUBTREE IS AT LEAST AS TALL AS EVERY BOX IN IT, whatever
+			// the offsets: the box contributes its own top and its own bottom
+			// to the two maxima, and they are `line-height` apart.
+			if e := linebox.LbSubtreeHeight(boxes,
+				linebox.LbRootAt(boxes, int32(i))); e < bx.lineHeight {
+				note(fmt.Sprintf("%s (line %d): the subtree holding box %d is "+
+					"%d and the box is %d", row.name, row.line, i, e,
+					bx.lineHeight))
 				bad = true
 				break
 			}

@@ -94,15 +94,26 @@
 
 ;; ------------------------------------------------------------- the line box
 ;;
-;; A row is FIVE CELLS -- `lb-stride`, which a caller filling the arena needs
+;; A row is SEVEN CELLS -- `lb-stride`, which a caller filling the arena needs
 ;; and which was a literal in six places until `nome.para` became that caller:
-;; the ascent, the descent, the used `line-height`, the
-;; `vertical-align` keyword and the length that two of the keywords need. Row
-;; 0 is the STRUT -- the block container's own font and line height, an
-;; invisible glyph of zero width that every line has whether or not anything
-;; is on it, which is what stops an empty line from having no height.
+;; the ascent, the descent, the used `line-height`, the `vertical-align`
+;; keyword, the length that two of the keywords need, the PARENT ROW and the
+;; x-height. Row 0 is the STRUT -- the block container's own font and line
+;; height, an invisible glyph of zero width that every line has whether or not
+;; anything is on it, which is what stops an empty line from having no height.
+;;
+;; THE PARENT IS A ROW INDEX AND IT ALWAYS COMES FIRST. A box's parent is at a
+;; lower index than the box, which is document order and is what makes every
+;; walk up the chain terminate. A box whose parent is the block container names
+;; ROW 0, which is what `vertical-align`'s definitions mean by `the strut of a
+;; parent block container element` -- and it is why the strut naming itself as
+;; its own parent is harmless: no walk goes past row 0.
+;;
+;; AND THE X-HEIGHT IS PER ROW, because `middle` wants the PARENT's x-height
+;; and any box can be a parent. One number for the whole line was right exactly
+;; while every box's parent was the strut.
 
-(defn ^:pub ^I32 lb-stride [] (return 5))
+(defn ^:pub ^I32 lb-stride [] (return 7))
 
 (defn ^:pub ^I32 lb-count [^Cells boxes]
   (return (quot (cells-len boxes) (lb-stride))))
@@ -122,87 +133,169 @@
 (defn ^:pub ^I32 lb-shift-at [^Cells boxes ^I32 i]
   (return (cells-at boxes (+ (* i (lb-stride)) 4))))
 
-(defn ^:pub ^I32 lb-offset-at [^Cells boxes ^I32 i
-                               ^I32 p-ascent ^I32 p-descent ^I32 p-x-height]
-  (comment "One row's offset, read out of the arena. The parent is the")
-  (comment "STRUT for everything on a line box's top level, which is what")
-  (comment "`vertical-align`'s definitions mean by `the strut of a parent")
-  (comment "block container element`.")
-  (return (lb-offset (lb-align-at boxes i) (lb-shift-at boxes i)
-                     (lb-line-height-at boxes i) (lb-ascent-at boxes i)
-                     (lb-descent-at boxes i)
-                     p-ascent p-descent p-x-height)))
+(defn ^:pub ^I32 lb-parent-at [^Cells boxes ^I32 i]
+  (comment "Which row a box hangs from: ROW 0, the strut, for a box directly")
+  (comment "inside the block container, and the containing inline box's row")
+  (comment "for a nested one.")
+  (return (cells-at boxes (+ (* i (lb-stride)) 5))))
 
-(defn ^:pub ^I32 lb-above-baseline [^Cells boxes ^I32 p-ascent ^I32 p-descent
-                                    ^I32 p-x-height]
-  (comment "How far the line box reaches above its baseline, counting only")
-  (comment "the boxes whose position the baseline decides -- `top` and")
-  (comment "`bottom` are measured from the line box and so cannot be in the")
-  (comment "measurement that produces it.")
+(defn ^:pub ^I32 lb-x-height-at [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i (lb-stride)) 6))))
+
+(defn ^:pub ^I32 lb-offset-at [^Cells boxes ^I32 i]
+  (comment "One row's offset from its PARENT's baseline, read out of the")
+  (comment "arena. The parent's ascent, descent and x-height come from the")
+  (comment "parent's own row, which is the whole of what the parent column")
+  (comment "buys: `text-top` against the enclosing inline box's font rather")
+  (comment "than against the block container's.")
+  (let [^I32 p (lb-parent-at boxes i)]
+    (return (lb-offset (lb-align-at boxes i) (lb-shift-at boxes i)
+                       (lb-line-height-at boxes i) (lb-ascent-at boxes i)
+                       (lb-descent-at boxes i)
+                       (lb-ascent-at boxes p) (lb-descent-at boxes p)
+                       (lb-x-height-at boxes p)))))
+
+;; ------------------------------------------------------- the aligned subtree
+;;
+;; §10.8.1 on `top` and `bottom`: `Since the element may have children aligned
+;; relative to it (which in turn may have descendants aligned relative to
+;; them), these values use the bounds of the ALIGNED SUBTREE. The aligned
+;; subtree of an inline element contains that element and the aligned subtrees
+;; of all children inline elements whose computed 'vertical-align' value is not
+;; 'top' or 'bottom'. The top of the aligned subtree is the highest of the tops
+;; of the boxes in the subtree, and the bottom is analogous.`
+;;
+;; SO A LINE IS NOT ONE MEASUREMENT BUT A FOREST OF THEM. Every row belongs to
+;; exactly one aligned subtree -- walk up until a box is `top` or `bottom`, and
+;; otherwise you arrive at the strut -- and a subtree is measured as a UNIT:
+;; the strut's subtree is what decides where the baseline goes, and every
+;; `top` or `bottom` subtree is a block of known extent that has to fit.
+;;
+;; A `top` BOX IS THEREFORE TALLER THAN ITS OWN `line-height` whenever
+;; something inside it sticks out, and that is the whole difference this
+;; section makes: a superscript in a `top`-aligned box reaches above the box,
+;; and the line has to be tall enough for where the glyphs actually are.
+;;
+;; AND A FLAT LINE IS THE SAME ARITHMETIC AS BEFORE. With every parent the
+;; strut, a `top` box is a subtree of one and its extent is exactly its own
+;; `line-height` -- which is what this module measured while it had no tree.
+
+(defn ^:pub ^I32 lb-line-relative [^I32 align]
+  (comment "Whether a value is measured from the LINE BOX rather than from a")
+  (comment "parent's baseline, which is exactly what makes a box the ROOT of")
+  (comment "an aligned subtree.")
+  (if (== align (lb-top))
+    (return 1))
+  (if (== align (lb-bottom))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 lb-root-at [^Cells boxes ^I32 i]
+  (comment "Which aligned subtree a row is in, named by the row at its root:")
+  (comment "the nearest `top` or `bottom` at or above it, or row 0 -- the")
+  (comment "strut's subtree, the one whose bounds place the baseline.")
+  (let [^:mut ^I32 q i]
+    (while (> q 0)
+      (do (if (== (lb-line-relative (lb-align-at boxes q)) 1)
+            (return q))
+          (set q (lb-parent-at boxes q))))
+    (return 0)))
+
+(defn ^:pub ^I32 lb-baseline-of [^Cells boxes ^I32 i]
+  (comment "Where a row's baseline sits relative to its SUBTREE ROOT's, up")
+  (comment "positive: the offsets summed up the chain and stopping AT the")
+  (comment "root, whose own offset is not in the sum because it is not")
+  (comment "measured from a parent at all.")
+  (let [^:mut ^I32 q i
+        ^:mut ^I32 sum 0]
+    (while (> q 0)
+      (do (if (== (lb-line-relative (lb-align-at boxes q)) 1)
+            (return sum))
+          (set sum (+ sum (lb-offset-at boxes q)))
+          (set q (lb-parent-at boxes q))))
+    (return sum)))
+
+(defn ^:pub ^I32 lb-subtree-above [^Cells boxes ^I32 r]
+  (comment "The top of one aligned subtree, measured UP from its root's")
+  (comment "baseline: `the highest of the tops of the boxes in the subtree`,")
+  (comment "which is the sentence and nothing more.")
+  (comment "")
+  (comment "NOUGHT IS A FLOOR. A subtree every box of which sits below its")
+  (comment "root's baseline reaches nowhere above it, and a negative reach")
+  (comment "would make the extent smaller than the boxes in it.")
   (let [^I32 n (lb-count boxes)
         ^:mut ^I32 best 0
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (let [^I32 align (lb-align-at boxes i)]
-            (if (!= align (lb-top))
-              (if (!= align (lb-bottom))
-                (let [^I32 up (+ (lb-offset-at boxes i p-ascent p-descent
-                                               p-x-height)
-                                 (lb-above (lb-line-height-at boxes i)
-                                           (lb-ascent-at boxes i)
-                                           (lb-descent-at boxes i)))]
-                  (if (> up best)
-                    (set best up))))))
+      (do (if (== (lb-root-at boxes i) r)
+            (let [^I32 up (+ (lb-baseline-of boxes i)
+                             (lb-above (lb-line-height-at boxes i)
+                                       (lb-ascent-at boxes i)
+                                       (lb-descent-at boxes i)))]
+              (if (> up best)
+                (set best up))))
           (set i (+ i 1))))
     (return best)))
 
-(defn ^:pub ^I32 lb-below-baseline [^Cells boxes ^I32 p-ascent ^I32 p-descent
-                                    ^I32 p-x-height]
-  (comment "And how far below, which is not the same computation mirrored:")
-  (comment "a raised box reaches LESS far down, so the offset is subtracted")
-  (comment "where the other added it.")
+(defn ^:pub ^I32 lb-subtree-below [^Cells boxes ^I32 r]
+  (comment "And the bottom, which is `analogous` and not mirrored: a raised")
+  (comment "box reaches LESS far down, so the offset is subtracted where the")
+  (comment "other added it.")
   (let [^I32 n (lb-count boxes)
         ^:mut ^I32 best 0
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (let [^I32 align (lb-align-at boxes i)]
-            (if (!= align (lb-top))
-              (if (!= align (lb-bottom))
-                (let [^I32 down (- (lb-below (lb-line-height-at boxes i)
-                                             (lb-ascent-at boxes i)
-                                             (lb-descent-at boxes i))
-                                   (lb-offset-at boxes i p-ascent p-descent
-                                                 p-x-height))]
-                  (if (> down best)
-                    (set best down))))))
+      (do (if (== (lb-root-at boxes i) r)
+            (let [^I32 down (- (lb-below (lb-line-height-at boxes i)
+                                         (lb-ascent-at boxes i)
+                                         (lb-descent-at boxes i))
+                               (lb-baseline-of boxes i))]
+              (if (> down best)
+                (set best down))))
           (set i (+ i 1))))
     (return best)))
 
-(defn ^:pub ^I32 lb-height-with-top [^Cells boxes ^I32 p-ascent
-                                     ^I32 p-descent ^I32 p-x-height]
-  (comment "The line box after the `top`-aligned boxes have had their say.")
+(defn ^:pub ^I32 lb-subtree-height [^Cells boxes ^I32 r]
+  (comment "How tall one aligned subtree is: the distance from its top to its")
+  (comment "bottom, which is what a `top` or `bottom` box occupies on the")
+  (comment "line and is its own `line-height` only when nothing nests in it.")
+  (return (+ (lb-subtree-above boxes r) (lb-subtree-below boxes r))))
+
+(defn ^:pub ^I32 lb-above-baseline [^Cells boxes]
+  (comment "How far the line box reaches above its baseline: the top of the")
+  (comment "STRUT's aligned subtree, which is the one the baseline decides.")
+  (comment "`top` and `bottom` roots and everything under them are measured")
+  (comment "from the line box and so cannot be in the measurement that")
+  (comment "produces it.")
+  (return (lb-subtree-above boxes 0)))
+
+(defn ^:pub ^I32 lb-below-baseline [^Cells boxes]
+  (comment "And how far below.")
+  (return (lb-subtree-below boxes 0)))
+
+(defn ^:pub ^I32 lb-height-with-top [^Cells boxes]
+  (comment "The line box after the `top`-aligned subtrees have had their say.")
   (comment "")
   (comment "A `top` BOX GROWS THE LINE DOWNWARD. It is aligned to the top of")
   (comment "the line box, so the line cannot grow upward to hold it without")
   (comment "moving it as well; the room has to come from below, and the")
   (comment "baseline stays where the other boxes put it.")
   (let [^I32 n (lb-count boxes)
-        ^:mut ^I32 h (+ (lb-above-baseline boxes p-ascent p-descent p-x-height)
-                        (lb-below-baseline boxes p-ascent p-descent p-x-height))
+        ^:mut ^I32 h (+ (lb-above-baseline boxes) (lb-below-baseline boxes))
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (== (lb-align-at boxes i) (lb-top))
-            (if (> (lb-line-height-at boxes i) h)
-              (set h (lb-line-height-at boxes i))))
+            (let [^I32 e (lb-subtree-height boxes i)]
+              (if (> e h)
+                (set h e))))
           (set i (+ i 1))))
     (return h)))
 
-(defn ^:pub ^I32 lb-height [^Cells boxes ^I32 p-ascent ^I32 p-descent
-                            ^I32 p-x-height]
+(defn ^:pub ^I32 lb-height [^Cells boxes]
   (comment "The distance from the uppermost box top to the lowermost box")
   (comment "bottom, which is the whole of §10.8's first paragraph.")
   (comment "")
-  (comment "AND THEN THE `bottom` BOXES, which grow it the other way. THE")
+  (comment "AND THEN THE `bottom` SUBTREES, which grow it the other way. THE")
   (comment "SPEC LEAVES THIS UNDEFINED -- `if such boxes are tall enough,")
   (comment "there are multiple solutions and CSS 2.1 does not define the")
   (comment "position of the line box's baseline` -- so the choice is stated")
@@ -210,26 +303,26 @@
   (comment "and `bottom` boxes from above, in that order, which is what")
   (comment "browsers do and is at least a function of the input.")
   (let [^I32 n (lb-count boxes)
-        ^:mut ^I32 h (lb-height-with-top boxes p-ascent p-descent p-x-height)
+        ^:mut ^I32 h (lb-height-with-top boxes)
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (== (lb-align-at boxes i) (lb-bottom))
-            (if (> (lb-line-height-at boxes i) h)
-              (set h (lb-line-height-at boxes i))))
+            (let [^I32 e (lb-subtree-height boxes i)]
+              (if (> e h)
+                (set h e))))
           (set i (+ i 1))))
     (return h)))
 
-(defn ^:pub ^I32 lb-baseline-from-top [^Cells boxes ^I32 p-ascent
-                                       ^I32 p-descent ^I32 p-x-height]
+(defn ^:pub ^I32 lb-baseline-from-top [^Cells boxes]
   (comment "Where the baseline sits, measured DOWN from the top of the line")
   (comment "box, which is what a caller places glyphs with.")
   (comment "")
   (comment "It is the reach above the baseline, plus whatever a `bottom`")
   (comment "box added on top -- and nothing for a `top` box, which took its")
   (comment "room from the other end.")
-  (let [^I32 above (lb-above-baseline boxes p-ascent p-descent p-x-height)
-        ^I32 mid (lb-height-with-top boxes p-ascent p-descent p-x-height)
-        ^I32 h (lb-height boxes p-ascent p-descent p-x-height)]
+  (let [^I32 above (lb-above-baseline boxes)
+        ^I32 mid (lb-height-with-top boxes)
+        ^I32 h (lb-height boxes)]
     (return (+ above (- h mid)))))
 
 ;; -------------------------------------------- an atomic inline (D700)
@@ -278,17 +371,24 @@
   (return (- height (lb-atomic-ascent height baseline has visible))))
 
 (defn ^:pub ^I32 lb-atomic-push [^:mut ^Cells boxes ^I32 height ^I32 baseline
-                                 ^I32 has ^I32 visible ^I32 align ^I32 shift]
-  (comment "One row for an atomic inline, in the same five cells a text box")
+                                 ^I32 has ^I32 visible ^I32 align ^I32 shift
+                                 ^I32 parent]
+  (comment "One row for an atomic inline, in the same seven cells a text box")
   (comment "uses: the pair this section computes, the MARGIN BOX as the")
-  (comment "line-height, and whatever `vertical-align` says -- which applies")
-  (comment "to an atomic inline exactly as it does to anything else on the")
-  (comment "line.")
+  (comment "line-height, whatever `vertical-align` says -- which applies to an")
+  (comment "atomic inline exactly as it does to anything else on the line --")
+  (comment "and the row it hangs from.")
+  (comment "")
+  (comment "ITS X-HEIGHT IS NOUGHT because nothing reads it: an atomic inline")
+  (comment "is a LEAF of the line, its own contents being lines of its own, so")
+  (comment "no row on this line has it for a parent.")
   (cells-push boxes (lb-atomic-ascent height baseline has visible))
   (cells-push boxes (lb-atomic-descent height baseline has visible))
   (cells-push boxes height)
   (cells-push boxes align)
   (cells-push boxes shift)
+  (cells-push boxes parent)
+  (cells-push boxes 0)
   (return 0))
 
 ;; ------------------------------------------------------------- the probe
@@ -298,23 +398,47 @@
   (comment "them use every value `vertical-align` has -- including the two")
   (comment "that are measured from the line box rather than the baseline,")
   (comment "because those are where the arms could differ and not notice.")
+  (comment "")
+  (comment "AND THEY ARE NESTED THREE DEEP, which is what the aligned subtree")
+  (comment "needs to be visible at all: the box under test is inside a raised")
+  (comment "box and has a box of its own inside it, so which subtree a row is")
+  (comment "in, where its baseline sits within that subtree, and how tall the")
+  (comment "subtree is are all in the fold -- and none of the three is a")
+  (comment "function of the row alone.")
   (let [^:mut ^I32 acc 313
         ^:mut ^I32 a 0]
     (cells-drop boxes 0)
     (while (< a 9)
       (do (cells-drop boxes 0)
-          ;; the strut: A 800, D 200, line-height 1000
+          ;; row 0, the strut: A 800, D 200, line-height 1000, x-height 500
           (cells-push boxes 800) (cells-push boxes 200)
           (cells-push boxes 1000) (cells-push boxes 0) (cells-push boxes 0)
-          ;; one box in the alignment under test, and one always-baseline
+          (cells-push boxes 0) (cells-push boxes 500)
+          ;; row 1, a raised box inside the block container -- a NONZERO
+          ;; offset above the box under test, which is what makes the walk's
+          ;; stop at a subtree root observable
+          (cells-push boxes 600) (cells-push boxes 150)
+          (cells-push boxes 900) (cells-push boxes 2) (cells-push boxes 250)
+          (cells-push boxes 0) (cells-push boxes 400)
+          ;; row 2, in the alignment under test, inside row 1
           (cells-push boxes 400) (cells-push boxes 100)
           (cells-push boxes 700) (cells-push boxes a) (cells-push boxes 250)
+          (cells-push boxes 1) (cells-push boxes 300)
+          ;; row 3, `text-top` inside row 2 -- against row 2's font, which is
+          ;; the parent column, and in row 2's subtree whenever row 2 is a root
           (cells-push boxes 900) (cells-push boxes 300)
-          (cells-push boxes 900) (cells-push boxes 0) (cells-push boxes 0)
-          (set acc (+ (* acc 31) (+ (lb-height boxes 800 200 500) 1)))
-          (set acc (+ (* acc 31)
-                      (+ (lb-baseline-from-top boxes 800 200 500) 1)))
-          (set acc (+ (* acc 31) (+ (lb-offset-at boxes 1 800 200 500) 1)))
+          (cells-push boxes 900) (cells-push boxes 3) (cells-push boxes 0)
+          (cells-push boxes 2) (cells-push boxes 200)
+          (set acc (+ (* acc 31) (+ (lb-height boxes) 1)))
+          (set acc (+ (* acc 31) (+ (lb-baseline-from-top boxes) 1)))
+          (set acc (+ (* acc 31) (+ (lb-offset-at boxes 1) 1)))
+          (set acc (+ (* acc 31) (+ (lb-offset-at boxes 2) 1)))
+          (set acc (+ (* acc 31) (+ (lb-offset-at boxes 3) 1)))
+          (set acc (+ (* acc 31) (+ (lb-root-at boxes 2) 1)))
+          (set acc (+ (* acc 31) (+ (lb-root-at boxes 3) 1)))
+          (set acc (+ (* acc 31) (+ (lb-baseline-of boxes 2) 1)))
+          (set acc (+ (* acc 31) (+ (lb-baseline-of boxes 3) 1)))
+          (set acc (+ (* acc 31) (+ (lb-subtree-height boxes 2) 1)))
           ;; AND AN ATOMIC INLINE IN THE SAME ALIGNMENT, pushed the way a
           ;; caller pushes one -- four numbers rather than a pair -- with all
           ;; four combinations of `has a baseline` and `visible`, so the three
@@ -326,19 +450,18 @@
                       (do (cells-drop boxes 0)
                           (cells-push boxes 800) (cells-push boxes 200)
                           (cells-push boxes 1000) (cells-push boxes 0)
-                          (cells-push boxes 0)
-                          (lb-atomic-push boxes 2560 1920 has vis a 640)
+                          (cells-push boxes 0) (cells-push boxes 0)
+                          (cells-push boxes 500)
+                          (lb-atomic-push boxes 2560 1920 has vis a 640 0)
                           (set acc (+ (* acc 33)
                                       (+ (lb-atomic-ascent 2560 1920 has vis)
                                          1)))
                           (set acc (+ (* acc 33)
                                       (+ (lb-atomic-descent 2560 1920 has vis)
                                          1)))
+                          (set acc (+ (* acc 33) (+ (lb-height boxes) 1)))
                           (set acc (+ (* acc 33)
-                                      (+ (lb-height boxes 800 200 500) 1)))
-                          (set acc (+ (* acc 33)
-                                      (+ (lb-baseline-from-top boxes 800 200
-                                                               500) 1)))
+                                      (+ (lb-baseline-from-top boxes) 1)))
                           (set vis (+ vis 1)))))
                   (set has (+ has 1)))))
           (set a (+ a 1))))

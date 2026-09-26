@@ -95,6 +95,7 @@ switch (which) {
                 nome.Port.NewCells(), nome.Port.NewCells(),
                 nome.Port.NewCells(), nome.Port.NewCells(),
                 nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
                 boxes, kids, facts, model, nome.Port.NewCells(),
                 nome.Port.NewCells(), nome.Port.NewCells(),
                 0, 12800, 3200, 0, 0);

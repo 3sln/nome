@@ -352,6 +352,8 @@ pub(crate) fn push_metrics(mut metrics: &mut crate::port::Cells, r#box: i32, asc
     crate::port::cells_set(metrics, (r#box * lb_stride()) + 2, height);
     crate::port::cells_set(metrics, (r#box * lb_stride()) + 3, align);
     crate::port::cells_set(metrics, (r#box * lb_stride()) + 4, 0);
+    crate::port::cells_set(metrics, (r#box * lb_stride()) + 5, 0);
+    crate::port::cells_set(metrics, (r#box * lb_stride()) + 6, 400);
     return 0;
 }
 pub(crate) fn two_owners(mut owner: &mut crate::port::Cells, n: i32) -> i32 {
@@ -386,21 +388,21 @@ fn test_a_paragraph_in_two_fonts() {
     // second holds both and is the bigger one's.
     crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 3, 0, lbs), 2, "the strut and the one box on the first line");
     crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 3, 1, lbs), 3, "and three rows where the fonts meet");
-    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 0, lbs, 400), 1024, "a line in the small font is the small line height");
-    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 1, lbs, 400), 2048, "and a line with the big font in it is the big one");
-    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 3, lbs, 400), 2048, "as is the last, which is all big");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 0, lbs), 1024, "a line in the small font is the small line height");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 1, lbs), 2048, "and a line with the big font in it is the big one");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 3, lbs), 2048, "as is the last, which is all big");
     // AND THE PARAGRAPH IS THE SUM AND NOT A MULTIPLE, which is the
     // whole difference between this and `pa-height`.
-    crate::port::assert_eq(pa_height_of(out, owner, metrics, 3, lbs, 400), 7168, "one small line and three big ones");
+    crate::port::assert_eq(pa_height_of(out, owner, metrics, 3, lbs), 7168, "one small line and three big ones");
     crate::port::assert_eq(pa_height(out, 1024), 4096, "where the one-font answer would have said four small ones");
-    crate::port::assert_eq(pa_line_top_of(out, owner, metrics, 3, lbs, 400, 0), 0, "the first line starts at nought");
-    crate::port::assert_eq(pa_line_top_of(out, owner, metrics, 3, lbs, 400, 1), 1024, "the second below the small one");
-    crate::port::assert_eq(pa_line_top_of(out, owner, metrics, 3, lbs, 400, 2), 3072, "and the third below both");
+    crate::port::assert_eq(pa_line_top_of(out, owner, metrics, 3, lbs, 0), 0, "the first line starts at nought");
+    crate::port::assert_eq(pa_line_top_of(out, owner, metrics, 3, lbs, 1), 1024, "the second below the small one");
+    crate::port::assert_eq(pa_line_top_of(out, owner, metrics, 3, lbs, 2), 3072, "and the third below both");
     // AND THE TWO AGREE WHEN THE FONTS DO: give box 9 the strut's own
     // metrics and every line is the same, which is when `pa-height`'s
     // multiplication is right.
     push_metrics(metrics, 9, 800, 200, 1024, lb_baseline());
-    crate::port::assert_eq(pa_height_of(out, owner, metrics, 3, lbs, 400), pa_height(out, 1024), "one font in two boxes is four equal line boxes");
+    crate::port::assert_eq(pa_height_of(out, owner, metrics, 3, lbs), pa_height(out, 1024), "one font in two boxes is four equal line boxes");
 }
 #[test]
 fn test_an_unmeasured_box_contributes_nothing() {
@@ -417,11 +419,11 @@ fn test_an_unmeasured_box_contributes_nothing() {
     crate::port::assert_eq(pa_metric_at(metrics, 7, 0), 0, "box 7 has no ascent recorded");
     crate::port::assert_eq(pa_metric_at(metrics, 99, 2), 0, "nor has a box past the end");
     crate::port::assert_eq(pa_metric_at(metrics, -1, 2), 0, "nor has not-a-box");
-    crate::port::assert_eq(crate::port::cells_len(metrics), 20, "four rows of five");
+    crate::port::assert_eq(crate::port::cells_len(metrics), 28, "four rows of seven");
     crate::port::assert_eq(pa_metric_at(metrics, 4, 0), 0, "and the box that begins where the arena ends reads nought");
     pa_lines(run, buf, 60, out);
-    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 0, lbs, 400), 1024, "so every line is the strut's own height");
-    crate::port::assert_eq(pa_height_of(out, owner, metrics, 3, lbs, 400), 4096, "and the paragraph is four of them");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 3, 0, lbs), 1024, "so every line is the strut's own height");
+    crate::port::assert_eq(pa_height_of(out, owner, metrics, 3, lbs), 4096, "and the paragraph is four of them");
     // AND A LINE THAT IS NOT A LINE IS THE STRUT ALONE, which is what
     // a caller asking about line nought of an empty paragraph gets.
     crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 3, -1, lbs), 1, "one row, the strut");
@@ -567,10 +569,10 @@ fn test_the_line_holding_an_object_is_as_tall_as_the_object() {
     crate::port::assert_eq(pa_metric_at(metrics, 2, 0), 2560, "the whole margin box is above the baseline");
     crate::port::assert_eq(pa_metric_at(metrics, 2, 1), 0, "and nothing below it");
     crate::port::assert_eq(pa_lines(run, buf, 40, out), 3, "three lines again");
-    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 0, 0, lbs, 400), 1024, "a line of text is the strut's own height");
-    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 0, 1, lbs, 400), 2772, "and the line with the object is the object and the strut's descender");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 0, 0, lbs), 1024, "a line of text is the strut's own height");
+    crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 0, 1, lbs), 2772, "and the line with the object is the object and the strut's descender");
     crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 0, 1, lbs), 2, "which is two rows: the strut and the object");
-    crate::port::assert_eq(pa_height_of(out, owner, metrics, 0, lbs, 400), 4820, "and the paragraph is one short line, one tall one and one short");
+    crate::port::assert_eq(pa_height_of(out, owner, metrics, 0, lbs), 4820, "and the paragraph is one short line, one tall one and one short");
 }
 pub(crate) fn four_ideographs(mut run: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(run, 0);

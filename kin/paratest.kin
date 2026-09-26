@@ -396,7 +396,7 @@
 ;; font. So the paragraph is NOT four equal line boxes, which is exactly what
 ;; `pa-height` would have said.
 
-;; One box's five metrics into an arena indexed by BOX -- `nome.linebox`'s row
+;; One box's metrics into an arena indexed by BOX -- `nome.linebox`'s row
 ;; shape, so filling it is a copy and not a conversion.
 (defn ^I32 push-metrics [^:mut ^Cells metrics ^I32 box ^I32 ascent
                          ^I32 descent ^I32 height ^I32 align]
@@ -408,6 +408,11 @@
   (cells-set metrics (+ (* box (lb-stride)) 2) height)
   (cells-set metrics (+ (* box (lb-stride)) 3) align)
   (cells-set metrics (+ (* box (lb-stride)) 4) 0)
+  ;; the parent cell is NOT a box here: `pa-copy-metrics` writes the row it
+  ;; belongs to, so whatever is in this one is ignored
+  (cells-set metrics (+ (* box (lb-stride)) 5) 0)
+  ;; and an x-height of 400, which is the 16px face these laws use throughout
+  (cells-set metrics (+ (* box (lb-stride)) 6) 400)
   (return 0))
 
 ;; Box 7 owns the first ten characters and box 9 the rest, which is the shape
@@ -440,29 +445,29 @@
                "the strut and the one box on the first line")
     (assert-eq (pa-line-boxes out owner metrics 3 1 lbs) 3
                "and three rows where the fonts meet")
-    (assert-eq (pa-line-box-height out owner metrics 3 0 lbs 400) 1024
+    (assert-eq (pa-line-box-height out owner metrics 3 0 lbs) 1024
                "a line in the small font is the small line height")
-    (assert-eq (pa-line-box-height out owner metrics 3 1 lbs 400) 2048
+    (assert-eq (pa-line-box-height out owner metrics 3 1 lbs) 2048
                "and a line with the big font in it is the big one")
-    (assert-eq (pa-line-box-height out owner metrics 3 3 lbs 400) 2048
+    (assert-eq (pa-line-box-height out owner metrics 3 3 lbs) 2048
                "as is the last, which is all big")
     (comment "AND THE PARAGRAPH IS THE SUM AND NOT A MULTIPLE, which is the")
     (comment "whole difference between this and `pa-height`.")
-    (assert-eq (pa-height-of out owner metrics 3 lbs 400) 7168
+    (assert-eq (pa-height-of out owner metrics 3 lbs) 7168
                "one small line and three big ones")
     (assert-eq (pa-height out 1024) 4096
                "where the one-font answer would have said four small ones")
-    (assert-eq (pa-line-top-of out owner metrics 3 lbs 400 0) 0
+    (assert-eq (pa-line-top-of out owner metrics 3 lbs 0) 0
                "the first line starts at nought")
-    (assert-eq (pa-line-top-of out owner metrics 3 lbs 400 1) 1024
+    (assert-eq (pa-line-top-of out owner metrics 3 lbs 1) 1024
                "the second below the small one")
-    (assert-eq (pa-line-top-of out owner metrics 3 lbs 400 2) 3072
+    (assert-eq (pa-line-top-of out owner metrics 3 lbs 2) 3072
                "and the third below both")
     (comment "AND THE TWO AGREE WHEN THE FONTS DO: give box 9 the strut's own")
     (comment "metrics and every line is the same, which is when `pa-height`'s")
     (comment "multiplication is right.")
     (push-metrics metrics 9 800 200 1024 (lb-baseline))
-    (assert-eq (pa-height-of out owner metrics 3 lbs 400)
+    (assert-eq (pa-height-of out owner metrics 3 lbs)
                (pa-height out 1024)
                "one font in two boxes is four equal line boxes")))
 
@@ -484,13 +489,13 @@
     ;; AND THE BOX EXACTLY ONE ROW PAST THE END, which is the row a
     ;; less-than-or-equal would read and the arena would not hold: the arena is
     ;; four rows here, so box four begins at the first cell that is not there.
-    (assert-eq (cells-len metrics) 20 "four rows of five")
+    (assert-eq (cells-len metrics) 28 "four rows of seven")
     (assert-eq (pa-metric-at metrics 4 0) 0
                "and the box that begins where the arena ends reads nought")
     (pa-lines run buf 60 out)
-    (assert-eq (pa-line-box-height out owner metrics 3 0 lbs 400) 1024
+    (assert-eq (pa-line-box-height out owner metrics 3 0 lbs) 1024
                "so every line is the strut's own height")
-    (assert-eq (pa-height-of out owner metrics 3 lbs 400) 4096
+    (assert-eq (pa-height-of out owner metrics 3 lbs) 4096
                "and the paragraph is four of them")
     (comment "AND A LINE THAT IS NOT A LINE IS THE STRUT ALONE, which is what")
     (comment "a caller asking about line nought of an empty paragraph gets.")
@@ -658,16 +663,16 @@
                "the whole margin box is above the baseline")
     (assert-eq (pa-metric-at metrics 2 1) 0 "and nothing below it")
     (assert-eq (pa-lines run buf 40 out) 3 "three lines again")
-    (assert-eq (pa-line-box-height out owner metrics 0 0 lbs 400) 1024
+    (assert-eq (pa-line-box-height out owner metrics 0 0 lbs) 1024
                "a line of text is the strut's own height")
     ;; 2560 of object above the baseline and 212 of strut below it -- the
     ;; strut's own descent is 200 and the 24 units of leading are split, which
     ;; is why the line is 2772 and not 2760.
-    (assert-eq (pa-line-box-height out owner metrics 0 1 lbs 400) 2772
+    (assert-eq (pa-line-box-height out owner metrics 0 1 lbs) 2772
                "and the line with the object is the object and the strut's descender")
     (assert-eq (pa-line-boxes out owner metrics 0 1 lbs) 2
                "which is two rows: the strut and the object")
-    (assert-eq (pa-height-of out owner metrics 0 lbs 400) 4820
+    (assert-eq (pa-height-of out owner metrics 0 lbs) 4820
                "and the paragraph is one short line, one tall one and one short")))
 
 ;; ------------------------ keep-all, relaxed rather than overflowing (D706)

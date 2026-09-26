@@ -296,10 +296,20 @@ func PaMetricAt(metrics *port.Cells, box int32, field int32) int32 {
 }
 
 func paCopyMetrics(metrics *port.Cells, box int32, lbs *port.Cells) int32 {
-	// One box's five cells, appended to a line's arena.
+	// One box's row, appended to a line's arena.
+	//
+	// THE PARENT CELL IS WRITTEN AND NOT COPIED: the input is indexed by
+	// BOX and `nome.linebox`'s parent is a ROW, and the two are the same
+	// number only by accident. Every box gets ROW 0 -- the strut, the
+	// block container -- which is the flat line this join has always
+	// produced, and carrying the nesting instead is P3.11c's own leaf.
 	var f int32 = 0
 	for f < linebox.LbStride() {
-		port.CellsPush(lbs, PaMetricAt(metrics, box, f))
+		if f == 5 {
+			port.CellsPush(lbs, 0)
+		} else {
+			port.CellsPush(lbs, PaMetricAt(metrics, box, f))
+		}
 		f += 1
 	}
 	return 0
@@ -333,18 +343,17 @@ func PaLineBoxes(out *port.Cells, owner *port.Cells, metrics *port.Cells, box in
 	return linebox.LbCount(lbs)
 }
 
-func PaLineBoxHeight(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, line int32, lbs *port.Cells, pXHeight int32) int32 {
+func PaLineBoxHeight(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, line int32, lbs *port.Cells) int32 {
 	// How tall one line is when the boxes on it are not all in the same
 	// font: `lb-height` over the arena this fills. The strut's ascent,
-	// descent and line height are read back out of row NOUGHT rather
-	// than passed twice, because the row is where they already are.
+	// descent, line height and x-height are all read back out of row
+	// NOUGHT rather than passed twice, because the row is where they
+	// already are.
 	PaLineBoxes(out, owner, metrics, box, line, lbs)
-	var a int32 = linebox.LbAscentAt(lbs, 0)
-	var d int32 = linebox.LbDescentAt(lbs, 0)
-	return linebox.LbHeight(lbs, a, d, pXHeight)
+	return linebox.LbHeight(lbs)
 }
 
-func PaHeightOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, lbs *port.Cells, pXHeight int32) int32 {
+func PaHeightOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, lbs *port.Cells) int32 {
 	// The paragraph's block size when its lines are NOT all the same
 	// height: the sum of them. `pa-height` multiplies instead, which is
 	// the same answer whenever one font makes every line alike and is
@@ -353,13 +362,13 @@ func PaHeightOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int
 	var tall int32 = 0
 	var i int32 = 0
 	for i < n {
-		tall = lu.LuAdd(tall, PaLineBoxHeight(out, owner, metrics, box, i, lbs, pXHeight))
+		tall = lu.LuAdd(tall, PaLineBoxHeight(out, owner, metrics, box, i, lbs))
 		i += 1
 	}
 	return tall
 }
 
-func PaLineTopOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, lbs *port.Cells, pXHeight int32, line int32) int32 {
+func PaLineTopOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, lbs *port.Cells, line int32) int32 {
 	// Where a line's box starts, measured down from the paragraph's
 	// content edge, when the lines differ in height: the sum of the
 	// ones above it.
@@ -369,7 +378,7 @@ func PaLineTopOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box in
 	var top int32 = 0
 	var i int32 = 0
 	for i < line {
-		top = lu.LuAdd(top, PaLineBoxHeight(out, owner, metrics, box, i, lbs, pXHeight))
+		top = lu.LuAdd(top, PaLineBoxHeight(out, owner, metrics, box, i, lbs))
 		i += 1
 	}
 	return top
@@ -474,6 +483,8 @@ func Probe(para *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells
 		port.CellsPush(metrics, 1024+(1024*(m-(2*(m/2)))))
 		port.CellsPush(metrics, 0)
 		port.CellsPush(metrics, 0)
+		port.CellsPush(metrics, 0)
+		port.CellsPush(metrics, 400)
 		m += 1
 	}
 	var avail int32 = 1280
@@ -501,13 +512,13 @@ func Probe(para *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells
 		acc = (acc * 31) + (PaOwnerOf(owner, 0) + 2)
 		acc = (acc * 31) + (PaOwnerOf(owner, 99) + 2)
 		acc = (acc * 31) + PaObject()
-		acc = (acc * 31) + PaHeightOf(out, owner, metrics, 0, lbs, 400)
+		acc = (acc * 31) + PaHeightOf(out, owner, metrics, 0, lbs)
 		var many int32 = lines.LnLineCount(out)
 		var e int32 = 0
 		for e < many {
 			acc = (acc * 33) + PaLineBoxes(out, owner, metrics, 0, e, lbs)
-			acc = (acc * 33) + PaLineBoxHeight(out, owner, metrics, 0, e, lbs, 400)
-			acc = (acc * 33) + PaLineTopOf(out, owner, metrics, 0, lbs, 400, e)
+			acc = (acc * 33) + PaLineBoxHeight(out, owner, metrics, 0, e, lbs)
+			acc = (acc * 33) + PaLineTopOf(out, owner, metrics, 0, lbs, e)
 			e += 1
 		}
 		avail *= 2

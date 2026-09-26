@@ -125,6 +125,8 @@ fn main() {
                                   &mut port::Cells::new(),
                                   &mut port::Cells::new(),
                                   &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
                                   &mut boxes, &mut kids, &mut facts,
                                   &mut model, &mut port::Cells::new(),
                                   &mut port::Cells::new(),

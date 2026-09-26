@@ -40,8 +40,7 @@
                                 ln-line-end ln-line-width ln-ow-normal
                                 ln-ow-anywhere]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
-            [nome.linebox :refer [lb-stride lb-count lb-height lb-ascent-at
-                                  lb-descent-at]]
+            [nome.linebox :refer [lb-stride lb-count lb-height]]
             [nome.lu :refer [lu-mul lu-add]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -325,11 +324,12 @@
 ;; because an ascent and a descent are a FONT's and a font is a resource. That
 ;; is the same seam the shaped buffer comes through and the same reason.
 ;;
-;; AND WHAT IS STILL PARKED IS THE ALIGNED SUBTREE: `vertical-align: top` and
-;; `bottom` align a box AND its non-top/bottom descendants, which is a walk over
-;; the nesting rather than over a line. `owner` flattens that away, so the
-;; nesting is exactly what this join does not carry -- and P3.11c's leaf is
-;; still its leaf.
+;; AND THE NESTING IS WHAT THIS JOIN DOES NOT CARRY. `nome.linebox` measures
+;; the aligned subtree -- `vertical-align: top` and `bottom` take the bounds of
+;; a box AND its non-top/bottom descendants (D708) -- and it reads the nesting
+;; out of a PARENT COLUMN in the row. `owner` flattens that away, so every row
+;; this join writes hangs from the strut: correct for a line whose boxes are
+;; siblings, and P3.11c's remaining leaf for one whose boxes are not.
 
 (defn ^:pub ^I32 pa-metric-at [^Cells metrics ^I32 box ^I32 field]
   (comment "One box's line-box metric, or NOUGHT for a box nobody measured --")
@@ -344,10 +344,18 @@
     (return (cells-at metrics at))))
 
 (defn ^I32 pa-copy-metrics [^Cells metrics ^I32 box ^:mut ^Cells lbs]
-  (comment "One box's five cells, appended to a line's arena.")
+  (comment "One box's row, appended to a line's arena.")
+  (comment "")
+  (comment "THE PARENT CELL IS WRITTEN AND NOT COPIED: the input is indexed by")
+  (comment "BOX and `nome.linebox`'s parent is a ROW, and the two are the same")
+  (comment "number only by accident. Every box gets ROW 0 -- the strut, the")
+  (comment "block container -- which is the flat line this join has always")
+  (comment "produced, and carrying the nesting instead is P3.11c's own leaf.")
   (let [^:mut ^I32 f 0]
     (while (< f (lb-stride))
-      (do (cells-push lbs (pa-metric-at metrics box f))
+      (do (if (== f 5)
+            (cells-push lbs 0)
+            (cells-push lbs (pa-metric-at metrics box f)))
           (set f (+ f 1)))))
   (return 0))
 
@@ -376,19 +384,17 @@
   (return (lb-count lbs)))
 
 (defn ^:pub ^I32 pa-line-box-height [^Cells out ^Cells owner ^Cells metrics
-                                     ^I32 box ^I32 line ^:mut ^Cells lbs
-                                     ^I32 p-x-height]
+                                     ^I32 box ^I32 line ^:mut ^Cells lbs]
   (comment "How tall one line is when the boxes on it are not all in the same")
   (comment "font: `lb-height` over the arena this fills. The strut's ascent,")
-  (comment "descent and line height are read back out of row NOUGHT rather")
-  (comment "than passed twice, because the row is where they already are.")
+  (comment "descent, line height and x-height are all read back out of row")
+  (comment "NOUGHT rather than passed twice, because the row is where they")
+  (comment "already are.")
   (pa-line-boxes out owner metrics box line lbs)
-  (let [^I32 a (lb-ascent-at lbs 0)
-        ^I32 d (lb-descent-at lbs 0)]
-    (return (lb-height lbs a d p-x-height))))
+  (return (lb-height lbs)))
 
 (defn ^:pub ^I32 pa-height-of [^Cells out ^Cells owner ^Cells metrics
-                               ^I32 box ^:mut ^Cells lbs ^I32 p-x-height]
+                               ^I32 box ^:mut ^Cells lbs]
   (comment "The paragraph's block size when its lines are NOT all the same")
   (comment "height: the sum of them. `pa-height` multiplies instead, which is")
   (comment "the same answer whenever one font makes every line alike and is")
@@ -398,13 +404,12 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (set tall (lu-add tall (pa-line-box-height out owner metrics box i
-                                                     lbs p-x-height)))
+                                                     lbs)))
           (set i (+ i 1))))
     (return tall)))
 
 (defn ^:pub ^I32 pa-line-top-of [^Cells out ^Cells owner ^Cells metrics
-                                 ^I32 box ^:mut ^Cells lbs ^I32 p-x-height
-                                 ^I32 line]
+                                 ^I32 box ^:mut ^Cells lbs ^I32 line]
   (comment "Where a line's box starts, measured down from the paragraph's")
   (comment "content edge, when the lines differ in height: the sum of the")
   (comment "ones above it.")
@@ -414,7 +419,7 @@
         ^:mut ^I32 i 0]
     (while (< i line)
       (do (set top (lu-add top (pa-line-box-height out owner metrics box i
-                                                   lbs p-x-height)))
+                                                   lbs)))
           (set i (+ i 1))))
     (return top)))
 
@@ -524,6 +529,8 @@
             (cells-push metrics (+ 1024 (* 1024 (- m (* 2 (quot m 2))))))
             (cells-push metrics 0)
             (cells-push metrics 0)
+            (cells-push metrics 0)
+            (cells-push metrics 400)
             (set m (+ m 1)))))
     (let [^:mut ^I32 avail 1280]
       (while (<= avail 20480)
@@ -548,19 +555,17 @@
             (set acc (+ (* acc 31) (+ (pa-owner-of owner 0) 2)))
             (set acc (+ (* acc 31) (+ (pa-owner-of owner 99) 2)))
             (set acc (+ (* acc 31) (pa-object)))
-            (set acc (+ (* acc 31) (pa-height-of out owner metrics 0 lbs
-                                                 400)))
+            (set acc (+ (* acc 31) (pa-height-of out owner metrics 0 lbs)))
             (let [^I32 many (ln-line-count out)
                   ^:mut ^I32 e 0]
               (while (< e many)
                 (do (set acc (+ (* acc 33)
                                 (pa-line-boxes out owner metrics 0 e lbs)))
                     (set acc (+ (* acc 33)
-                                (pa-line-box-height out owner metrics 0 e lbs
-                                                    400)))
+                                (pa-line-box-height out owner metrics 0 e
+                                                    lbs)))
                     (set acc (+ (* acc 33)
-                                (pa-line-top-of out owner metrics 0 lbs 400
-                                                e)))
+                                (pa-line-top-of out owner metrics 0 lbs e)))
                     (set e (+ e 1)))))
             (set avail (* avail 2)))))
     (return acc)))
