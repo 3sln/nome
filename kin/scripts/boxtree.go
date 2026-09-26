@@ -49,6 +49,11 @@ type corpus struct {
 		// shortcut.
 		BeforeText map[string]string `json:"beforeText"`
 		AfterText  map[string]string `json:"afterText"`
+		// AND AN ELEMENT'S OWN `content` (D736), as a word: `contents` (the
+		// default and what `normal` computes to), `none`, or the resolved
+		// text in quotes. A case that says nothing gets the default, which is
+		// every case written before this existed.
+		Content map[string]string `json:"content"`
 	} `json:"cases"`
 }
 
@@ -185,6 +190,19 @@ func main() {
 			}
 			if v, ok := cs.After[tag]; ok {
 				set(boxtree.PgAfter(), v, cs.AfterText[tag])
+			}
+			if v, ok := cs.Content[tag]; ok {
+				base := el*boxtree.PgStride() +
+					boxtree.PgSelf()*boxtree.PgSize()
+				switch v {
+				case "contents":
+					port.CellsSet(pgen, base, boxtree.PgKeeps())
+				case "none":
+					port.CellsSet(pgen, base, boxtree.PgEmpty())
+				default:
+					port.CellsSet(pgen, base, boxtree.PgText())
+					port.CellsSet(pgen, base+2, textNode(v)+1)
+				}
 			}
 		}
 

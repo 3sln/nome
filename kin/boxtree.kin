@@ -783,9 +783,24 @@
 ;; `<image>`, which is a REPLACED box and not text; the host resolves the items
 ;; it can to characters and this puts them in one text box.
 (defn ^:pub ^I32 pg-size [] (return 3))
-(defn ^:pub ^I32 pg-stride [] (return 6))
+(defn ^:pub ^I32 pg-stride [] (return 9))
 (defn ^:pub ^I32 pg-before [] (return 0))
 (defn ^:pub ^I32 pg-after [] (return 1))
+;; AND A THIRD SLOT FOR THE ELEMENT ITSELF (D736), because `content` applies to
+;; `all elements, tree-abiding pseudo-elements, and page margin boxes` and an
+;; element's own `content` REPLACES its children. Its first cell is not a
+;; display -- `content` does not change `display` -- but which of three things
+;; the element's content is:
+;;
+;;   `pg-keeps`   the element's descendants, which is `contents` and is what
+;;                `normal` computes to on an element: the default, and zero, so
+;;                an empty arena is every element keeping its children;
+;;   `pg-empty`   `content: none`, which is an element with no content at all;
+;;   `pg-text`    the resolved characters, in the node the third cell names.
+(defn ^:pub ^I32 pg-self [] (return 2))
+(defn ^:pub ^I32 pg-keeps [] (return 0))
+(defn ^:pub ^I32 pg-empty [] (return 1))
+(defn ^:pub ^I32 pg-text [] (return 2))
 
 (defn ^I32 pg-cell [^Cells pgen ^I32 node ^I32 which ^I32 f]
   (comment "One cell of one pseudo-element's row, or 0 past the end -- and 0")
@@ -870,8 +885,20 @@
   (comment "serves a whole tree without an allocation per level.")
   (let [^I32 mark (cells-len scratch)]
     (pseudo-child boxes kids scratch pgen node (pg-before))
-    (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
-             node)
+    (comment "AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its")
+    (comment "descendants by default, nothing when `content` is `none`, and one")
+    (comment "text box when the content was replaced by text. The three go in")
+    (comment "the same child list the pseudo-elements went in, so the")
+    (comment "anonymous-block pass groups them together and nothing else here")
+    (comment "has to know which of the three happened.")
+    (let [^I32 mine (pg-cell pgen node (pg-self) 0)]
+      (if (== mine (pg-keeps))
+        (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
+                 node))
+      (if (== mine (pg-text))
+        (let [^I32 tn (pg-text-node pgen node (pg-self))]
+          (if (>= tn 0)
+            (cells-push scratch (bx-add boxes tn (ot-inline) (it-flow) 0))))))
     (pseudo-child boxes kids scratch pgen node (pg-after))
     ;; THE TABLE FIXUP FIRST, because it decides what the children ARE and
     ;; the anonymous-block pass decides how to group them. A `<div>` holding

@@ -684,13 +684,25 @@ public final class Boxtree {
         return 3;
     }
     public static int pgStride() {
-        return 6;
+        return 9;
     }
     public static int pgBefore() {
         return 0;
     }
     public static int pgAfter() {
         return 1;
+    }
+    public static int pgSelf() {
+        return 2;
+    }
+    public static int pgKeeps() {
+        return 0;
+    }
+    public static int pgEmpty() {
+        return 1;
+    }
+    public static int pgText() {
+        return 2;
     }
     public static int pgCell(nome.Port.Cells pgen, int node, int which, int f) {
         // One cell of one pseudo-element's row, or 0 past the end -- and 0
@@ -774,7 +786,22 @@ public final class Boxtree {
         // serves a whole tree without an allocation per level.
         int mark = nome.Port.cellsLen(scratch);
         pseudoChild(boxes, kids, scratch, pgen, node, pgBefore());
-        kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+        // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
+        // descendants by default, nothing when `content` is `none`, and one
+        // text box when the content was replaced by text. The three go in
+        // the same child list the pseudo-elements went in, so the
+        // anonymous-block pass groups them together and nothing else here
+        // has to know which of the three happened.
+        int mine = pgCell(pgen, node, pgSelf(), 0);
+        if (mine == pgKeeps()) {
+            kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+        }
+        if (mine == pgText()) {
+            int tn = pgTextNode(pgen, node, pgSelf());
+            if (tn >= 0) {
+                nome.Port.cellsPush(scratch, bxAdd(boxes, tn, Display.otInline(), Display.itFlow(), 0));
+            }
+        }
         pseudoChild(boxes, kids, scratch, pgen, node, pgAfter());
         int n = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, innerOf(disp, node), Display.otBlock());
         int blocks = 0;

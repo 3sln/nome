@@ -740,7 +740,7 @@ func PgSize() int32 {
 }
 
 func PgStride() int32 {
-	return 6
+	return 9
 }
 
 func PgBefore() int32 {
@@ -749,6 +749,22 @@ func PgBefore() int32 {
 
 func PgAfter() int32 {
 	return 1
+}
+
+func PgSelf() int32 {
+	return 2
+}
+
+func PgKeeps() int32 {
+	return 0
+}
+
+func PgEmpty() int32 {
+	return 1
+}
+
+func PgText() int32 {
+	return 2
 }
 
 func pgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
@@ -836,7 +852,22 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	// serves a whole tree without an allocation per level.
 	var mark int32 = port.CellsLen(scratch)
 	pseudoChild(boxes, kids, scratch, pgen, node, PgBefore())
-	kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node)
+	// AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
+	// descendants by default, nothing when `content` is `none`, and one
+	// text box when the content was replaced by text. The three go in
+	// the same child list the pseudo-elements went in, so the
+	// anonymous-block pass groups them together and nothing else here
+	// has to know which of the three happened.
+	var mine int32 = pgCell(pgen, node, PgSelf(), 0)
+	if mine == PgKeeps() {
+		kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node)
+	}
+	if mine == PgText() {
+		var tn int32 = pgTextNode(pgen, node, PgSelf())
+		if tn >= 0 {
+			port.CellsPush(scratch, bxAdd(boxes, tn, display.OtInline(), display.ItFlow(), 0))
+		}
+	}
 	pseudoChild(boxes, kids, scratch, pgen, node, PgAfter())
 	var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
 	var blocks int32 = 0

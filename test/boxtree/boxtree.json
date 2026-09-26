@@ -551,6 +551,54 @@
    },
    "name": "a block ::before with text needs no anonymous block",
    "want": "html[body[div[before['Q']|p['x']]]]"
+  },
+  {
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "content": {
+    "div": "Q"
+   },
+   "name": "an element's own `content` replaces its children",
+   "want": "html[body[div['Q']]]"
+  },
+  {
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "content": {
+    "div": "none"
+   },
+   "name": "`content: none` on an element leaves it with no content at all",
+   "want": "html[body[div[]]]"
+  },
+  {
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "content": {
+    "div": "contents"
+   },
+   "name": "and `contents` is the default, which is what `normal` computes to",
+   "want": "html[body[div[p['x']]]]"
+  },
+  {
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "content": {
+    "div": "Q"
+   },
+   "before": {
+    "div": "inline"
+   },
+   "beforeText": {
+    "div": "B"
+   },
+   "after": {
+    "div": "inline"
+   },
+   "afterText": {
+    "div": "A"
+   },
+   "name": "the three slots in order: ::before, the element's content, ::after",
+   "want": "html[body[div[before['B']|'Q'|after['A']]]]"
   }
  ]
 }

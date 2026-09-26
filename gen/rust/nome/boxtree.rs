@@ -685,13 +685,25 @@ pub fn pg_size() -> i32 {
     return 3;
 }
 pub fn pg_stride() -> i32 {
-    return 6;
+    return 9;
 }
 pub fn pg_before() -> i32 {
     return 0;
 }
 pub fn pg_after() -> i32 {
     return 1;
+}
+pub fn pg_self() -> i32 {
+    return 2;
+}
+pub fn pg_keeps() -> i32 {
+    return 0;
+}
+pub fn pg_empty() -> i32 {
+    return 1;
+}
+pub fn pg_text() -> i32 {
+    return 2;
 }
 pub(crate) fn pg_cell(pgen: &mut crate::port::Cells, node: i32, which: i32, f: i32) -> i32 {
     // One cell of one pseudo-element's row, or 0 past the end -- and 0
@@ -775,7 +787,22 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     // serves a whole tree without an allocation per level.
     let mark: i32 = crate::port::cells_len(scratch);
     pseudo_child(boxes, kids, scratch, pgen, node, pg_before());
-    kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+    // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
+    // descendants by default, nothing when `content` is `none`, and one
+    // text box when the content was replaced by text. The three go in
+    // the same child list the pseudo-elements went in, so the
+    // anonymous-block pass groups them together and nothing else here
+    // has to know which of the three happened.
+    let mine: i32 = pg_cell(pgen, node, pg_self(), 0);
+    if mine == pg_keeps() {
+        kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+    }
+    if mine == pg_text() {
+        let tn: i32 = pg_text_node(pgen, node, pg_self());
+        if tn >= 0 {
+            crate::port::cells_push(scratch, bx_add(boxes, tn, ot_inline(), it_flow(), 0));
+        }
+    }
     pseudo_child(boxes, kids, scratch, pgen, node, pg_after());
     let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner_of(disp, node), ot_block());
     let mut blocks: i32 = 0;

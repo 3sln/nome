@@ -684,13 +684,25 @@ public static class Boxtree {
         return 3;
     }
     public static int PgStride() {
-        return 6;
+        return 9;
     }
     public static int PgBefore() {
         return 0;
     }
     public static int PgAfter() {
         return 1;
+    }
+    public static int PgSelf() {
+        return 2;
+    }
+    public static int PgKeeps() {
+        return 0;
+    }
+    public static int PgEmpty() {
+        return 1;
+    }
+    public static int PgText() {
+        return 2;
     }
     internal static int PgCell(nome.Port.Cells pgen, int node, int which, int f) {
         // One cell of one pseudo-element's row, or 0 past the end -- and 0
@@ -774,7 +786,22 @@ public static class Boxtree {
         // serves a whole tree without an allocation per level.
         int mark = nome.Port.CellsLen(scratch);
         PseudoChild(boxes, kids, scratch, pgen, node, PgBefore());
-        KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+        // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
+        // descendants by default, nothing when `content` is `none`, and one
+        // text box when the content was replaced by text. The three go in
+        // the same child list the pseudo-elements went in, so the
+        // anonymous-block pass groups them together and nothing else here
+        // has to know which of the three happened.
+        int mine = PgCell(pgen, node, PgSelf(), 0);
+        if (mine == PgKeeps()) {
+            KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+        }
+        if (mine == PgText()) {
+            int tn = PgTextNode(pgen, node, PgSelf());
+            if (tn >= 0) {
+                nome.Port.CellsPush(scratch, BxAdd(boxes, tn, Display.OtInline(), Display.ItFlow(), 0));
+            }
+        }
         PseudoChild(boxes, kids, scratch, pgen, node, PgAfter());
         int n = TableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.CellsLen(scratch) - mark, InnerOf(disp, node), Display.OtBlock());
         int blocks = 0;
