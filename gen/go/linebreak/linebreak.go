@@ -225,7 +225,7 @@ func lbRow(cp int32) int32 {
 	// The row covering a code point, or -1. One search answers both the
 	// class and the flags, which is why they share a table.
 	var lo int32 = 0
-	var hi int32 = 3159 - 1
+	var hi int32 = 3283 - 1
 	var found int32 = -1
 	for lo <= hi {
 		var mid int32 = lo + ((hi - lo) / 2)
@@ -303,15 +303,23 @@ func LbWbBreakAll() int32 {
 	return 2
 }
 
-func LbTailor(strictness int32, words int32) int32 {
-	// The two properties as ONE number, because they travel together
-	// through every rule in this file and two parameters on thirteen
-	// functions is twenty-six places for them to get out of order.
+func LbTailor(strictness int32, words int32, cjk int32) int32 {
+	// The three inputs as ONE number, because they travel together
+	// through every rule in this file and three parameters on fourteen
+	// functions is forty-two places for them to get out of order.
 	//
-	// NOUGHT IS THE UNTAILORED ANSWER -- `auto` and `normal` -- so the
-	// functions that take no tailoring pass nought and every existing
-	// caller keeps the answer it had.
-	return strictness + (8 * words)
+	// NOUGHT IS THE UNTAILORED ANSWER -- `auto`, `normal` and a writing
+	// system that is not Chinese or Japanese -- so the functions that
+	// take no tailoring pass nought and every existing caller keeps the
+	// answer it had.
+	//
+	// AND THE THIRD IS A LANGUAGE AND NOT A PROPERTY, which §5.2 needs
+	// and does not name as one: three of its four required distinctions
+	// say `if the writing system is Chinese or Japanese`, so the question
+	// is binary and one bit answers it. Which language a run is in is the
+	// caller's -- `nome.shape` already takes a language tag for the same
+	// reason.
+	return strictness + ((8 * words) + (64 * cjk))
 }
 
 func lbTailorStrict(tailor int32) int32 {
@@ -319,7 +327,11 @@ func lbTailorStrict(tailor int32) int32 {
 }
 
 func lbTailorWords(tailor int32) int32 {
-	return tailor / 8
+	return (tailor / 8) - (8 * (tailor / 64))
+}
+
+func lbTailorCjk(tailor int32) int32 {
+	return tailor / 64
 }
 
 func LbLetterish(c int32) int32 {
@@ -1344,6 +1356,161 @@ func lbRulesT(tailor int32, text *port.Cells, at int32) int32 {
 	return LbOpportunity()
 }
 
+func lbCjkHyphenish(cp int32) int32 {
+	// §5.2's first group: `〜 U+301C, ゠ U+30A0`.
+	if cp == 12316 {
+		return 1
+	}
+	if cp == 12448 {
+		return 1
+	}
+	return 0
+}
+
+func lbLooseHyphen(cp int32) int32 {
+	// Its second group: `‐ U+2010, – U+2013`.
+	if cp == 8208 {
+		return 1
+	}
+	if cp == 8211 {
+		return 1
+	}
+	return 0
+}
+
+func lbIterationMark(cp int32) int32 {
+	// Its third group's iteration marks: `々 U+3005, 〻 U+303B, ゝ
+	// U+309D, ゞ U+309E, ヽ U+30FD, ヾ U+30FE`.
+	if cp == 12293 {
+		return 1
+	}
+	if cp == 12347 {
+		return 1
+	}
+	if cp == 12445 {
+		return 1
+	}
+	if cp == 12446 {
+		return 1
+	}
+	if cp == 12541 {
+		return 1
+	}
+	if cp == 12542 {
+		return 1
+	}
+	return 0
+}
+
+func lbCentred(cp int32) int32 {
+	// And its fourth group's centred punctuation: `・ U+30FB, ： U+FF1A,
+	// ； U+FF1B, ･ U+FF65, ‼ U+203C, ⁇ U+2047, ⁈ U+2048, ⁉ U+2049, ！
+	// U+FF01, ？ U+FF1F`.
+	if cp == 12539 {
+		return 1
+	}
+	if cp == 65306 {
+		return 1
+	}
+	if cp == 65307 {
+		return 1
+	}
+	if cp == 65381 {
+		return 1
+	}
+	if cp == 8252 {
+		return 1
+	}
+	if cp == 8263 {
+		return 1
+	}
+	if cp == 8264 {
+		return 1
+	}
+	if cp == 8265 {
+		return 1
+	}
+	if cp == 65281 {
+		return 1
+	}
+	if cp == 65311 {
+		return 1
+	}
+	return 0
+}
+
+func lbAfw(cp int32) int32 {
+	// East_Asian_Width in A, F or W -- flag 32, which is NOT flag 16:
+	// UAX #14's own rules read W, F or H, and §5.2's suffix and prefix
+	// rules read Ambiguous, Fullwidth or Wide. H is in one set and A in
+	// the other, so the table carries both.
+	return lbHasFlag(LbFlags(cp), 32)
+}
+
+func lbAdded(tailor int32, text *port.Cells, at int32) int32 {
+	// Whether §5.2 ALLOWS a break here that the rules forbid. Four
+	// groups, in the section's own order.
+	//
+	// THE SECOND GROUP READS THE TAILORED CLASS, which is the one place
+	// the section says so: breaks before a hyphen are allowed for loose
+	// `if the preceding character belongs to [...] ID (INCLUDING WHEN
+	// THE PRECEDING CHARACTER IS TREATED AS ID DUE TO word-break:
+	// break-all)`. So `line-break` and `word-break` are not independent
+	// after all, and the parenthesis is the whole reason this asks
+	// `lb-at-t` rather than `lb-class`.
+	var st int32 = lbTailorStrict(tailor)
+	var cjk int32 = lbTailorCjk(tailor)
+	var before int32 = LbAtT(tailor, text, at)
+	var beforecp int32 = lbCpAtT(tailor, text, at)
+	var afterclass int32 = LbAtT(tailor, text, at+1)
+	var after int32 = lbCpAtT(tailor, text, at+1)
+	if lbCjkHyphenish(after) == 1 {
+		if cjk == 1 {
+			if st == LbNormal() {
+				return 1
+			}
+			if st == LbLoose() {
+				return 1
+			}
+		}
+	}
+	if lbLooseHyphen(after) == 1 {
+		if st == LbLoose() {
+			if before == LbId() {
+				return 1
+			}
+		}
+	}
+	if st == LbLoose() {
+		if lbIterationMark(after) == 1 {
+			return 1
+		}
+		if before == LbIn() {
+			if afterclass == LbIn() {
+				return 1
+			}
+		}
+	}
+	if st == LbLoose() {
+		if cjk == 1 {
+			if lbCentred(after) == 1 {
+				return 1
+			}
+			if afterclass == LbPo() {
+				if lbAfw(after) == 1 {
+					return 1
+				}
+			}
+			if before == LbPr() {
+				if lbAfw(beforecp) == 1 {
+					return 1
+				}
+			}
+		}
+	}
+	return 0
+}
+
 func LbBreakBetweenT(tailor int32, text *port.Cells, at int32) int32 {
 	// UAX #14's rules with the two tailorings css-text-3 applies AROUND
 	// them rather than inside them, which is the shape both sections
@@ -1388,6 +1555,18 @@ func LbBreakBetweenT(tailor int32, text *port.Cells, at int32) int32 {
 					return LbNoBreak()
 				}
 			}
+		}
+	}
+	// AND §5.2's ADDITIONS COME LAST, which is where `keep-all` winning
+	// over them falls out rather than being arranged: a suppression
+	// returns above this, so a break it refused is never added back.
+	// The two cannot conflict anyway -- none of the four groups is a
+	// break between two LETTERISH units, which is the only thing
+	// `keep-all` suppresses -- but the order says what would happen if
+	// a future group were.
+	if answer == LbNoBreak() {
+		if lbAdded(tailor, text, at) == 1 {
+			return LbOpportunity()
 		}
 	}
 	return answer
@@ -1499,7 +1678,7 @@ func Probe(text *port.Cells) int32 {
 	for st <= 4 {
 		var wb int32 = 0
 		for wb <= 2 {
-			var t int32 = LbTailor(st, wb)
+			var t int32 = LbTailor(st, wb, 1)
 			var d int32 = -1
 			for d < 21 {
 				acc = (acc * 33) + (LbBreakBetweenT(t, text, d) + 1)
@@ -1509,5 +1688,5 @@ func Probe(text *port.Cells) int32 {
 		}
 		st += 1
 	}
-	return (acc * 31) + (3159 + 1)
+	return (acc * 31) + (3283 + 1)
 }

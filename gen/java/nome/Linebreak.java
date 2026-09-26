@@ -168,7 +168,7 @@ public final class Linebreak {
         // The row covering a code point, or -1. One search answers both the
         // class and the flags, which is why they share a table.
         int lo = 0;
-        int hi = 3159 - 1;
+        int hi = 3283 - 1;
         int found = -1;
         while (lo <= hi) {
             int mid = lo + ((hi - lo) / 2);
@@ -234,21 +234,32 @@ public final class Linebreak {
     public static int lbWbBreakAll() {
         return 2;
     }
-    public static int lbTailor(int strictness, int words) {
-        // The two properties as ONE number, because they travel together
-        // through every rule in this file and two parameters on thirteen
-        // functions is twenty-six places for them to get out of order.
+    public static int lbTailor(int strictness, int words, int cjk) {
+        // The three inputs as ONE number, because they travel together
+        // through every rule in this file and three parameters on fourteen
+        // functions is forty-two places for them to get out of order.
         // 
-        // NOUGHT IS THE UNTAILORED ANSWER -- `auto` and `normal` -- so the
-        // functions that take no tailoring pass nought and every existing
-        // caller keeps the answer it had.
-        return strictness + (8 * words);
+        // NOUGHT IS THE UNTAILORED ANSWER -- `auto`, `normal` and a writing
+        // system that is not Chinese or Japanese -- so the functions that
+        // take no tailoring pass nought and every existing caller keeps the
+        // answer it had.
+        // 
+        // AND THE THIRD IS A LANGUAGE AND NOT A PROPERTY, which §5.2 needs
+        // and does not name as one: three of its four required distinctions
+        // say `if the writing system is Chinese or Japanese`, so the question
+        // is binary and one bit answers it. Which language a run is in is the
+        // caller's -- `nome.shape` already takes a language tag for the same
+        // reason.
+        return strictness + ((8 * words) + (64 * cjk));
     }
     public static int lbTailorStrict(int tailor) {
         return tailor - (8 * (tailor / 8));
     }
     public static int lbTailorWords(int tailor) {
-        return tailor / 8;
+        return (tailor / 8) - (8 * (tailor / 64));
+    }
+    public static int lbTailorCjk(int tailor) {
+        return tailor / 64;
     }
     public static int lbLetterish(int c) {
         // Whether a resolved class is one of the ones §5.1 calls a
@@ -1237,6 +1248,155 @@ public final class Linebreak {
         }
         return lbOpportunity();
     }
+    public static int lbCjkHyphenish(int cp) {
+        // §5.2's first group: `〜 U+301C, ゠ U+30A0`.
+        if (cp == 12316) {
+            return 1;
+        }
+        if (cp == 12448) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lbLooseHyphen(int cp) {
+        // Its second group: `‐ U+2010, – U+2013`.
+        if (cp == 8208) {
+            return 1;
+        }
+        if (cp == 8211) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lbIterationMark(int cp) {
+        // Its third group's iteration marks: `々 U+3005, 〻 U+303B, ゝ
+        // U+309D, ゞ U+309E, ヽ U+30FD, ヾ U+30FE`.
+        if (cp == 12293) {
+            return 1;
+        }
+        if (cp == 12347) {
+            return 1;
+        }
+        if (cp == 12445) {
+            return 1;
+        }
+        if (cp == 12446) {
+            return 1;
+        }
+        if (cp == 12541) {
+            return 1;
+        }
+        if (cp == 12542) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lbCentred(int cp) {
+        // And its fourth group's centred punctuation: `・ U+30FB, ： U+FF1A,
+        // ； U+FF1B, ･ U+FF65, ‼ U+203C, ⁇ U+2047, ⁈ U+2048, ⁉ U+2049, ！
+        // U+FF01, ？ U+FF1F`.
+        if (cp == 12539) {
+            return 1;
+        }
+        if (cp == 65306) {
+            return 1;
+        }
+        if (cp == 65307) {
+            return 1;
+        }
+        if (cp == 65381) {
+            return 1;
+        }
+        if (cp == 8252) {
+            return 1;
+        }
+        if (cp == 8263) {
+            return 1;
+        }
+        if (cp == 8264) {
+            return 1;
+        }
+        if (cp == 8265) {
+            return 1;
+        }
+        if (cp == 65281) {
+            return 1;
+        }
+        if (cp == 65311) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lbAfw(int cp) {
+        // East_Asian_Width in A, F or W -- flag 32, which is NOT flag 16:
+        // UAX #14's own rules read W, F or H, and §5.2's suffix and prefix
+        // rules read Ambiguous, Fullwidth or Wide. H is in one set and A in
+        // the other, so the table carries both.
+        return lbHasFlag(lbFlags(cp), 32);
+    }
+    public static int lbAdded(int tailor, nome.Port.Cells text, int at) {
+        // Whether §5.2 ALLOWS a break here that the rules forbid. Four
+        // groups, in the section's own order.
+        // 
+        // THE SECOND GROUP READS THE TAILORED CLASS, which is the one place
+        // the section says so: breaks before a hyphen are allowed for loose
+        // `if the preceding character belongs to [...] ID (INCLUDING WHEN
+        // THE PRECEDING CHARACTER IS TREATED AS ID DUE TO word-break:
+        // break-all)`. So `line-break` and `word-break` are not independent
+        // after all, and the parenthesis is the whole reason this asks
+        // `lb-at-t` rather than `lb-class`.
+        int st = lbTailorStrict(tailor);
+        int cjk = lbTailorCjk(tailor);
+        int before = lbAtT(tailor, text, at);
+        int beforecp = lbCpAtT(tailor, text, at);
+        int afterclass = lbAtT(tailor, text, at + 1);
+        int after = lbCpAtT(tailor, text, at + 1);
+        if (lbCjkHyphenish(after) == 1) {
+            if (cjk == 1) {
+                if (st == lbNormal()) {
+                    return 1;
+                }
+                if (st == lbLoose()) {
+                    return 1;
+                }
+            }
+        }
+        if (lbLooseHyphen(after) == 1) {
+            if (st == lbLoose()) {
+                if (before == lbId()) {
+                    return 1;
+                }
+            }
+        }
+        if (st == lbLoose()) {
+            if (lbIterationMark(after) == 1) {
+                return 1;
+            }
+            if (before == lbIn()) {
+                if (afterclass == lbIn()) {
+                    return 1;
+                }
+            }
+        }
+        if (st == lbLoose()) {
+            if (cjk == 1) {
+                if (lbCentred(after) == 1) {
+                    return 1;
+                }
+                if (afterclass == lbPo()) {
+                    if (lbAfw(after) == 1) {
+                        return 1;
+                    }
+                }
+                if (before == lbPr()) {
+                    if (lbAfw(beforecp) == 1) {
+                        return 1;
+                    }
+                }
+            }
+        }
+        return 0;
+    }
     public static int lbBreakBetweenT(int tailor, nome.Port.Cells text, int at) {
         // UAX #14's rules with the two tailorings css-text-3 applies AROUND
         // them rather than inside them, which is the shape both sections
@@ -1281,6 +1441,18 @@ public final class Linebreak {
                         return lbNoBreak();
                     }
                 }
+            }
+        }
+        // AND §5.2's ADDITIONS COME LAST, which is where `keep-all` winning
+        // over them falls out rather than being arranged: a suppression
+        // returns above this, so a break it refused is never added back.
+        // The two cannot conflict anyway -- none of the four groups is a
+        // break between two LETTERISH units, which is the only thing
+        // `keep-all` suppresses -- but the order says what would happen if
+        // a future group were.
+        if (answer == lbNoBreak()) {
+            if (lbAdded(tailor, text, at) == 1) {
+                return lbOpportunity();
             }
         }
         return answer;
@@ -1389,7 +1561,7 @@ public final class Linebreak {
         while (st <= 4) {
             int wb = 0;
             while (wb <= 2) {
-                int t = lbTailor(st, wb);
+                int t = lbTailor(st, wb, 1);
                 int d = -1;
                 while (d < 21) {
                     acc = (acc * 33) + (lbBreakBetweenT(t, text, d) + 1);
@@ -1399,6 +1571,6 @@ public final class Linebreak {
             }
             st += 1;
         }
-        return (acc * 31) + (3159 + 1);
+        return (acc * 31) + (3283 + 1);
     }
 }

@@ -112,3 +112,84 @@
 # settings OTHER THAN anywhere".
 @tailor anywhere keep-all
 × 3042 ÷ 3044 ÷	# the suppression does not apply
+
+# ---- line-break's other required distinctions (D705) ----------------------
+#
+# §5.2 leaves loose, normal and strict to the UA and then REQUIRES four
+# distinctions. Every one ALLOWS a break the rules forbid -- the phrase in all
+# four is "and are otherwise forbidden" -- so each row below pairs the value
+# that allows it with a value that does not.
+#
+# THE WRITING SYSTEM IS A THIRD FIELD, because three of the four groups say "if
+# the writing system is Chinese or Japanese": `@tailor <line-break>
+# <word-break> cjk`.
+
+# 1. "breaks before certain CJK hyphen-like characters: 〜 U+301C, ゠ U+30A0 --
+#    allowed for normal and loose line breaking if the writing system is
+#    Chinese or Japanese, and are otherwise forbidden."
+@tailor normal normal cjk
+× 3042 ÷ 301C ÷	# before a WAVE DASH, in Japanese
+× 3042 ÷ 30A0 ÷	# and before a KATAKANA-HIRAGANA DOUBLE HYPHEN
+@tailor loose normal cjk
+× 3042 ÷ 301C ÷	# loose allows it too
+@tailor normal normal other
+× 3042 × 301C ÷	# and outside Chinese or Japanese it is forbidden
+@tailor strict normal cjk
+× 3042 × 301C ÷	# as it is for strict, whatever the writing system
+
+# 2. "breaks before hyphens: ‐ U+2010, – U+2013 -- allowed for loose line
+#    breaking if the preceding character belongs to the Unicode line breaking
+#    class ID (including when the preceding character is treated as ID due to
+#    word-break: break-all), and are otherwise forbidden."
+@tailor loose normal other
+× 3042 ÷ 2010 ÷	# an ideograph then a HYPHEN
+× 3042 ÷ 2013 ÷	# and an EN DASH
+× 0061 × 2010 ÷	# but a LETTER then a hyphen is still forbidden
+@tailor loose break-all other
+× 0061 ÷ 2010 ÷	# unless `break-all` made that letter an ID, which the
+			# parenthesis in the sentence is about
+@tailor normal normal other
+× 3042 × 2010 ÷	# and normal forbids it after an ideograph too
+
+# 3. "forbidden for normal and strict line breaking and allowed in loose:
+#    breaks before Japanese small kana [...] breaks before iteration marks: 々
+#    U+3005 [...] breaks between inseparable characters (such as ‥ U+2025, …
+#    U+2026) i.e. characters from the Unicode line breaking class IN."
+@tailor loose normal other
+× 3042 ÷ 3005 ÷	# before an IDEOGRAPHIC ITERATION MARK
+× 3042 ÷ 309D ÷	# and before a HIRAGANA ITERATION MARK
+× 2026 ÷ 2026 ÷	# and between two ellipses, which are class IN
+× 3042 × 2026 ÷	# but NOT before one after an ideograph: the sentence says
+			# "breaks BETWEEN inseparable characters", so both sides
+			# have to be class IN and LB22 still refuses this one
+@tailor normal normal other
+× 3042 × 3005 ÷	# normal forbids the iteration mark
+× 2026 × 2026 ÷	# and the ellipses
+@tailor strict normal other
+× 2026 × 2026 ÷	# and so does strict
+
+# 4. "allowed for loose if the writing system is Chinese or Japanese and are
+#    otherwise forbidden: breaks before certain centered punctuation marks
+#    [...] breaks before suffixes: characters with the Unicode line breaking
+#    class PO and the East Asian Width property Ambiguous, Fullwidth, or Wide
+#    [...] breaks after prefixes: characters with the class PR and the same
+#    widths."
+@tailor loose normal cjk
+× 3042 ÷ 30FB ÷	# before a KATAKANA MIDDLE DOT
+× 3042 ÷ FF1F ÷	# before a FULLWIDTH QUESTION MARK
+× 3042 ÷ FF05 ÷	# before a FULLWIDTH PERCENT SIGN, which is PO and Fullwidth
+× 3042 ÷ 00B0 ÷	# and before a DEGREE SIGN, which is PO and AMBIGUOUS -- in
+			# css-text-3's set and not in UAX #14's
+× FFE5 ÷ 3042 ÷	# and AFTER a FULLWIDTH YEN SIGN, which is PR and Fullwidth
+@tailor loose normal other
+× 3042 × 30FB ÷	# none of which applies outside Chinese or Japanese
+× 3042 × FF05 ÷	# not the suffix
+× FFE5 × 3042 ÷	# and not the prefix
+@tailor normal normal cjk
+× 3042 × 30FB ÷	# nor for normal, even in Japanese
+#
+# AND THE WIDTH IS A, F OR W AND NOT W, F OR H, which is the set css-text-3
+# names and not the one UAX #14's own rules read: U+0025 PERCENT SIGN is PO and
+# NEUTRAL, so it is not a suffix this rule allows a break before.
+@tailor loose normal cjk
+× 3042 × 0025 ÷	# a plain PERCENT SIGN is not Ambiguous, Fullwidth or Wide

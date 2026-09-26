@@ -167,7 +167,7 @@ pub(crate) fn lb_row(cp: i32) -> i32 {
     // The row covering a code point, or -1. One search answers both the
     // class and the flags, which is why they share a table.
     let mut lo: i32 = 0;
-    let mut hi: i32 = 3159 - 1;
+    let mut hi: i32 = 3283 - 1;
     let mut found: i32 = -1;
     while lo <= hi {
         let mid: i32 = lo + ((hi - lo) / 2);
@@ -233,21 +233,32 @@ pub fn lb_wb_keep_all() -> i32 {
 pub fn lb_wb_break_all() -> i32 {
     return 2;
 }
-pub fn lb_tailor(strictness: i32, words: i32) -> i32 {
-    // The two properties as ONE number, because they travel together
-    // through every rule in this file and two parameters on thirteen
-    // functions is twenty-six places for them to get out of order.
+pub fn lb_tailor(strictness: i32, words: i32, cjk: i32) -> i32 {
+    // The three inputs as ONE number, because they travel together
+    // through every rule in this file and three parameters on fourteen
+    // functions is forty-two places for them to get out of order.
     // 
-    // NOUGHT IS THE UNTAILORED ANSWER -- `auto` and `normal` -- so the
-    // functions that take no tailoring pass nought and every existing
-    // caller keeps the answer it had.
-    return strictness + (8 * words);
+    // NOUGHT IS THE UNTAILORED ANSWER -- `auto`, `normal` and a writing
+    // system that is not Chinese or Japanese -- so the functions that
+    // take no tailoring pass nought and every existing caller keeps the
+    // answer it had.
+    // 
+    // AND THE THIRD IS A LANGUAGE AND NOT A PROPERTY, which §5.2 needs
+    // and does not name as one: three of its four required distinctions
+    // say `if the writing system is Chinese or Japanese`, so the question
+    // is binary and one bit answers it. Which language a run is in is the
+    // caller's -- `nome.shape` already takes a language tag for the same
+    // reason.
+    return strictness + ((8 * words) + (64 * cjk));
 }
 pub(crate) fn lb_tailor_strict(tailor: i32) -> i32 {
     return tailor - (8 * (tailor / 8));
 }
 pub(crate) fn lb_tailor_words(tailor: i32) -> i32 {
-    return tailor / 8;
+    return (tailor / 8) - (8 * (tailor / 64));
+}
+pub(crate) fn lb_tailor_cjk(tailor: i32) -> i32 {
+    return tailor / 64;
 }
 pub fn lb_letterish(c: i32) -> i32 {
     // Whether a resolved class is one of the ones §5.1 calls a
@@ -1236,6 +1247,155 @@ pub(crate) fn lb_rules_t(tailor: i32, text: &mut crate::port::Cells, at: i32) ->
     }
     return lb_opportunity();
 }
+pub(crate) fn lb_cjk_hyphenish(cp: i32) -> i32 {
+    // §5.2's first group: `〜 U+301C, ゠ U+30A0`.
+    if cp == 12316 {
+        return 1;
+    }
+    if cp == 12448 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn lb_loose_hyphen(cp: i32) -> i32 {
+    // Its second group: `‐ U+2010, – U+2013`.
+    if cp == 8208 {
+        return 1;
+    }
+    if cp == 8211 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn lb_iteration_mark(cp: i32) -> i32 {
+    // Its third group's iteration marks: `々 U+3005, 〻 U+303B, ゝ
+    // U+309D, ゞ U+309E, ヽ U+30FD, ヾ U+30FE`.
+    if cp == 12293 {
+        return 1;
+    }
+    if cp == 12347 {
+        return 1;
+    }
+    if cp == 12445 {
+        return 1;
+    }
+    if cp == 12446 {
+        return 1;
+    }
+    if cp == 12541 {
+        return 1;
+    }
+    if cp == 12542 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn lb_centred(cp: i32) -> i32 {
+    // And its fourth group's centred punctuation: `・ U+30FB, ： U+FF1A,
+    // ； U+FF1B, ･ U+FF65, ‼ U+203C, ⁇ U+2047, ⁈ U+2048, ⁉ U+2049, ！
+    // U+FF01, ？ U+FF1F`.
+    if cp == 12539 {
+        return 1;
+    }
+    if cp == 65306 {
+        return 1;
+    }
+    if cp == 65307 {
+        return 1;
+    }
+    if cp == 65381 {
+        return 1;
+    }
+    if cp == 8252 {
+        return 1;
+    }
+    if cp == 8263 {
+        return 1;
+    }
+    if cp == 8264 {
+        return 1;
+    }
+    if cp == 8265 {
+        return 1;
+    }
+    if cp == 65281 {
+        return 1;
+    }
+    if cp == 65311 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn lb_afw(cp: i32) -> i32 {
+    // East_Asian_Width in A, F or W -- flag 32, which is NOT flag 16:
+    // UAX #14's own rules read W, F or H, and §5.2's suffix and prefix
+    // rules read Ambiguous, Fullwidth or Wide. H is in one set and A in
+    // the other, so the table carries both.
+    return lb_has_flag(lb_flags(cp), 32);
+}
+pub(crate) fn lb_added(tailor: i32, text: &mut crate::port::Cells, at: i32) -> i32 {
+    // Whether §5.2 ALLOWS a break here that the rules forbid. Four
+    // groups, in the section's own order.
+    // 
+    // THE SECOND GROUP READS THE TAILORED CLASS, which is the one place
+    // the section says so: breaks before a hyphen are allowed for loose
+    // `if the preceding character belongs to [...] ID (INCLUDING WHEN
+    // THE PRECEDING CHARACTER IS TREATED AS ID DUE TO word-break:
+    // break-all)`. So `line-break` and `word-break` are not independent
+    // after all, and the parenthesis is the whole reason this asks
+    // `lb-at-t` rather than `lb-class`.
+    let st: i32 = lb_tailor_strict(tailor);
+    let cjk: i32 = lb_tailor_cjk(tailor);
+    let before: i32 = lb_at_t(tailor, text, at);
+    let beforecp: i32 = lb_cp_at_t(tailor, text, at);
+    let afterclass: i32 = lb_at_t(tailor, text, at + 1);
+    let after: i32 = lb_cp_at_t(tailor, text, at + 1);
+    if lb_cjk_hyphenish(after) == 1 {
+        if cjk == 1 {
+            if st == lb_normal() {
+                return 1;
+            }
+            if st == lb_loose() {
+                return 1;
+            }
+        }
+    }
+    if lb_loose_hyphen(after) == 1 {
+        if st == lb_loose() {
+            if before == lb_id() {
+                return 1;
+            }
+        }
+    }
+    if st == lb_loose() {
+        if lb_iteration_mark(after) == 1 {
+            return 1;
+        }
+        if before == lb_in() {
+            if afterclass == lb_in() {
+                return 1;
+            }
+        }
+    }
+    if st == lb_loose() {
+        if cjk == 1 {
+            if lb_centred(after) == 1 {
+                return 1;
+            }
+            if afterclass == lb_po() {
+                if lb_afw(after) == 1 {
+                    return 1;
+                }
+            }
+            if before == lb_pr() {
+                if lb_afw(beforecp) == 1 {
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
 pub fn lb_break_between_t(tailor: i32, text: &mut crate::port::Cells, at: i32) -> i32 {
     // UAX #14's rules with the two tailorings css-text-3 applies AROUND
     // them rather than inside them, which is the shape both sections
@@ -1280,6 +1440,18 @@ pub fn lb_break_between_t(tailor: i32, text: &mut crate::port::Cells, at: i32) -
                     return lb_no_break();
                 }
             }
+        }
+    }
+    // AND §5.2's ADDITIONS COME LAST, which is where `keep-all` winning
+    // over them falls out rather than being arranged: a suppression
+    // returns above this, so a break it refused is never added back.
+    // The two cannot conflict anyway -- none of the four groups is a
+    // break between two LETTERISH units, which is the only thing
+    // `keep-all` suppresses -- but the order says what would happen if
+    // a future group were.
+    if answer == lb_no_break() {
+        if lb_added(tailor, text, at) == 1 {
+            return lb_opportunity();
         }
     }
     return answer;
@@ -1388,7 +1560,7 @@ pub fn probe(mut text: &mut crate::port::Cells) -> i32 {
     while st <= 4 {
         let mut wb: i32 = 0;
         while wb <= 2 {
-            let t: i32 = lb_tailor(st, wb);
+            let t: i32 = lb_tailor(st, wb, 1);
             let mut d: i32 = -1;
             while d < 21 {
                 acc = (acc * 33) + (lb_break_between_t(t, text, d) + 1);
@@ -1398,5 +1570,5 @@ pub fn probe(mut text: &mut crate::port::Cells) -> i32 {
         }
         st += 1;
     }
-    return (acc * 31) + (3159 + 1);
+    return (acc * 31) + (3283 + 1);
 }

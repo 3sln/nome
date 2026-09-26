@@ -269,15 +269,23 @@ func checkTable(repo string, pass *int, note func(string)) {
 		return
 	}
 	path = filepath.Join(repo, "test", "linebreak", "EastAsianWidth.txt")
+	// TWO SETS OUT OF ONE FILE, because UAX #14 and css-text-3 do not want the
+	// same one: LB19a and LB30 read W, F or H, and css-text-3 5.2's suffix and
+	// prefix rules read "Ambiguous, Fullwidth, or Wide". H is in the first and
+	// A in the second, so one bit cannot serve both.
 	if err := ucdLines(path, func(a, b int32, f []string) {
 		if len(f) < 2 {
 			return
 		}
-		if f[1] != "W" && f[1] != "F" && f[1] != "H" {
-			return
+		if f[1] == "W" || f[1] == "F" || f[1] == "H" {
+			for cp := a; cp <= b; cp++ {
+				flags[cp] |= 16
+			}
 		}
-		for cp := a; cp <= b; cp++ {
-			flags[cp] |= 16
+		if f[1] == "A" || f[1] == "F" || f[1] == "W" {
+			for cp := a; cp <= b; cp++ {
+				flags[cp] |= 32
+			}
 		}
 	}, nil); err != nil {
 		note(fmt.Sprintf("cannot read %s: %v", path, err))
@@ -356,9 +364,10 @@ func main() {
 			}
 			fields := strings.Fields(s)
 			if fields[0] == "@tailor" {
-				if len(fields) != 3 {
-					note(fmt.Sprintf("%s line %d: @tailor wants a line-break "+
-						"and a word-break", name, line))
+				if len(fields) != 3 && len(fields) != 4 {
+					note(fmt.Sprintf("%s line %d: @tailor wants a line-break, "+
+						"a word-break and optionally a writing system", name,
+						line))
 					continue
 				}
 				st, ok1 := strictNames[fields[1]]
@@ -368,7 +377,22 @@ func main() {
 						name, line, fields[1], fields[2]))
 					continue
 				}
-				tailor = linebreak.LbTailor(st, wb)
+				// css-text-3 5.2 asks whether the writing system is Chinese or
+				// Japanese, which is one bit and not a language tag.
+				cjk := int32(0)
+				if len(fields) == 4 {
+					switch fields[3] {
+					case "cjk":
+						cjk = 1
+					case "other":
+						cjk = 0
+					default:
+						note(fmt.Sprintf("%s line %d: %q is not cjk or other",
+							name, line, fields[3]))
+						continue
+					}
+				}
+				tailor = linebreak.LbTailor(st, wb, cjk)
 				continue
 			}
 			var cps []int32
@@ -432,7 +456,7 @@ func main() {
 			hard := ""
 			for st := int32(0); st <= 4 && hard == ""; st++ {
 				for wb := int32(0); wb <= 2; wb++ {
-					t := linebreak.LbTailor(st, wb)
+					t := linebreak.LbTailor(st, wb, 1)
 					for i := int32(-1); i < int32(len(cps)); i++ {
 						if linebreak.LbBreakBetween(text, i) == 2 &&
 							linebreak.LbBreakBetweenT(t, text, i) != 2 {
