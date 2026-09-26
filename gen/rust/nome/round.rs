@@ -298,6 +298,91 @@ pub fn rd_page_on(fill: &mut crate::port::Cells, mode: i32, up: i32, page: i32, 
     }
     return -1;
 }
+pub fn rd_progression(mode: i32, dir: i32) -> i32 {
+    // The page progression: `wm-ltr` or `wm-rtl`.
+    if wm_vertical(mode) == 0 {
+        return dir;
+    }
+    if mode == wm_vertical_lr() {
+        return wm_ltr();
+    }
+    if mode == wm_sideways_lr() {
+        return wm_ltr();
+    }
+    return wm_rtl();
+}
+pub fn rd_page_first(page: i32) -> i32 {
+    // §4.2.2: `:first matches the FIRST PRINTED PAGE of a document`, and
+    // the pages this module answers about are the printed ones -- a page
+    // §3.3 says to suppress never became one.
+    if page == 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn rd_page_right(page: i32, progression: i32) -> i32 {
+    // Is this a RIGHT page? §3.3: the first page is a right page when the
+    // progression is left-to-right, and the sides alternate from there.
+    // 
+    // A PAGE BEFORE THE FIRST IS NEITHER, which is what -1 asks and is
+    // not the same question as `is page nought a left page`.
+    if page < 0 {
+        return 0;
+    }
+    let even: i32 = page - (2 * (page / 2));
+    if progression == wm_ltr() {
+        if even == 0 {
+            return 1;
+        }
+        return 0;
+    }
+    if even == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn rd_page_left(page: i32, progression: i32) -> i32 {
+    // And a left page is every page that is not a right one, which is
+    // §3.3's `each left page is followed by a right page and vice versa`
+    // said once rather than twice.
+    if page < 0 {
+        return 0;
+    }
+    if rd_page_right(page, progression) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub fn rd_page_start(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, frag: i32) -> i32 {
+    // The first box whose content is on a page, which is the box whose
+    // page NAME the page takes: the page fragment's first child, and its
+    // first child, as deep as they go.
+    // 
+    // IT IS THE SAME ANSWER AS §8.1'S START PAGE VALUE BY A SHORTER
+    // ROAD. The section names a page after `the start page value of the
+    // box succeeding the break`, and a start value descends to the first
+    // child the property applies to (D715) -- so descending the
+    // FRAGMENTS to the first box on the page arrives at the same place,
+    // and arrives at it for a page that RESUMES a box as well, where
+    // there is no box succeeding a break to ask about.
+    // 
+    // AND A PAGE WITH NO FRAGMENT HAS NO SUCH BOX, which is what a blank
+    // page is: -1, and a caller reads the page's name off the page
+    // before it.
+    if frag < 0 {
+        return -1;
+    }
+    let mut at: i32 = frag;
+    let mut going: i32 = 1;
+    while going == 1 {
+        if fr_at(frags, at, ff_count()) <= 0 {
+            going = 0;
+        } else {
+            at = fr_child(frags, links, at, 0);
+        }
+    }
+    return fr_at(frags, at, ff_box());
+}
 pub fn rd_pr_stride() -> i32 {
     return 2;
 }
@@ -648,6 +733,28 @@ pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut
         acc = (acc * 31) + (rd_page_of(c, 9) + 2);
         acc = (acc * 31) + rd_pages_used(b);
         room += 1600;
+    }
+    // AND WHICH PAGE EACH PAGE IS (D720): every writing mode against
+    // both directions against seven page numbers, one of them before
+    // the first -- which is the whole of §3.3's arithmetic and needs no
+    // arena at all, so the four arms agree about it here and not only
+    // in Go.
+    let mut mode: i32 = 0;
+    while mode <= 4 {
+        let mut way: i32 = 0;
+        while way <= 1 {
+            let prog: i32 = rd_progression(mode, way);
+            let mut page: i32 = -1;
+            acc = (acc * 37) + (prog + 1);
+            while page <= 5 {
+                acc = (acc * 37) + (rd_page_first(page) + 1);
+                acc = (acc * 37) + (rd_page_left(page, prog) + 1);
+                acc = (acc * 37) + (rd_page_right(page, prog) + 1);
+                page += 1;
+            }
+            way += 1;
+        }
+        mode += 1;
     }
     return acc;
 }

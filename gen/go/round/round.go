@@ -317,6 +317,96 @@ func RdPageOn(fill *port.Cells, mode int32, up int32, page int32, flip int32) in
 	return -1
 }
 
+func RdProgression(mode int32, dir int32) int32 {
+	// The page progression: `wm-ltr` or `wm-rtl`.
+	if wm.WmVertical(mode) == 0 {
+		return dir
+	}
+	if mode == wm.WmVerticalLr() {
+		return wm.WmLtr()
+	}
+	if mode == wm.WmSidewaysLr() {
+		return wm.WmLtr()
+	}
+	return wm.WmRtl()
+}
+
+func RdPageFirst(page int32) int32 {
+	// §4.2.2: `:first matches the FIRST PRINTED PAGE of a document`, and
+	// the pages this module answers about are the printed ones -- a page
+	// §3.3 says to suppress never became one.
+	if page == 0 {
+		return 1
+	}
+	return 0
+}
+
+func RdPageRight(page int32, progression int32) int32 {
+	// Is this a RIGHT page? §3.3: the first page is a right page when the
+	// progression is left-to-right, and the sides alternate from there.
+	//
+	// A PAGE BEFORE THE FIRST IS NEITHER, which is what -1 asks and is
+	// not the same question as `is page nought a left page`.
+	if page < 0 {
+		return 0
+	}
+	var even int32 = page - (2 * (page / 2))
+	if progression == wm.WmLtr() {
+		if even == 0 {
+			return 1
+		}
+		return 0
+	}
+	if even == 0 {
+		return 0
+	}
+	return 1
+}
+
+func RdPageLeft(page int32, progression int32) int32 {
+	// And a left page is every page that is not a right one, which is
+	// §3.3's `each left page is followed by a right page and vice versa`
+	// said once rather than twice.
+	if page < 0 {
+		return 0
+	}
+	if RdPageRight(page, progression) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func RdPageStart(frags *port.Cells, links *port.Cells, frag int32) int32 {
+	// The first box whose content is on a page, which is the box whose
+	// page NAME the page takes: the page fragment's first child, and its
+	// first child, as deep as they go.
+	//
+	// IT IS THE SAME ANSWER AS §8.1'S START PAGE VALUE BY A SHORTER
+	// ROAD. The section names a page after `the start page value of the
+	// box succeeding the break`, and a start value descends to the first
+	// child the property applies to (D715) -- so descending the
+	// FRAGMENTS to the first box on the page arrives at the same place,
+	// and arrives at it for a page that RESUMES a box as well, where
+	// there is no box succeeding a break to ask about.
+	//
+	// AND A PAGE WITH NO FRAGMENT HAS NO SUCH BOX, which is what a blank
+	// page is: -1, and a caller reads the page's name off the page
+	// before it.
+	if frag < 0 {
+		return -1
+	}
+	var at int32 = frag
+	var going int32 = 1
+	for going == 1 {
+		if fragment.FrAt(frags, at, fragment.FfCount()) <= 0 {
+			going = 0
+		} else {
+			at = fragment.FrChild(frags, links, at, 0)
+		}
+	}
+	return fragment.FrAt(frags, at, fragment.FfBox())
+}
+
 func RdPrStride() int32 {
 	return 2
 }
@@ -698,6 +788,28 @@ func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.C
 		acc = (acc * 31) + (RdPageOf(c, 9) + 2)
 		acc = (acc * 31) + RdPagesUsed(b)
 		room += 1600
+	}
+	// AND WHICH PAGE EACH PAGE IS (D720): every writing mode against
+	// both directions against seven page numbers, one of them before
+	// the first -- which is the whole of §3.3's arithmetic and needs no
+	// arena at all, so the four arms agree about it here and not only
+	// in Go.
+	var mode int32 = 0
+	for mode <= 4 {
+		var way int32 = 0
+		for way <= 1 {
+			var prog int32 = RdProgression(mode, way)
+			var page int32 = -1
+			acc = (acc * 37) + (prog + 1)
+			for page <= 5 {
+				acc = (acc * 37) + (RdPageFirst(page) + 1)
+				acc = (acc * 37) + (RdPageLeft(page, prog) + 1)
+				acc = (acc * 37) + (RdPageRight(page, prog) + 1)
+				page += 1
+			}
+			way += 1
+		}
+		mode += 1
 	}
 	return acc
 }

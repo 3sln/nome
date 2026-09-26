@@ -1458,3 +1458,85 @@ fn test_a_page_narrower_than_the_rest() {
     crate::port::assert_eq(fr_at(frags, crate::port::cells_at(pagefrags, 1), ff_inline_size()), 12800, "and the second is the wide one");
     crate::port::assert_eq(rd_pr_stride(), 2, "a page's row is two cells");
 }
+#[test]
+fn test_which_side_a_page_falls_on() {
+    // A LEFT-TO-RIGHT PROGRESSION STARTS ON A RIGHT PAGE, and they
+    // alternate: right, left, right. The `:first` page is page nought
+    // whatever the progression.
+    crate::port::assert_eq(rd_page_first(0), 1, "page nought is the first page");
+    crate::port::assert_eq(rd_page_first(1), 0, "and page one is not");
+    crate::port::assert_eq(rd_page_right(0, wm_ltr()), 1, "left to right, the first page is a right page");
+    crate::port::assert_eq(rd_page_left(0, wm_ltr()), 0, "and so is not a left one");
+    crate::port::assert_eq(rd_page_right(1, wm_ltr()), 0, "the second is a left page");
+    crate::port::assert_eq(rd_page_left(1, wm_ltr()), 1, "which is the same answer twice");
+    crate::port::assert_eq(rd_page_right(2, wm_ltr()), 1, "and the third is a right page again");
+    // AND A RIGHT-TO-LEFT PROGRESSION STARTS ON A LEFT PAGE, which is
+    // the `and vice versa` -- a Japanese book, and not a Japanese
+    // document laid out horizontally.
+    crate::port::assert_eq(rd_page_right(0, wm_rtl()), 0, "right to left, the first page is a left page");
+    crate::port::assert_eq(rd_page_left(0, wm_rtl()), 1, "which is what :left matches");
+    crate::port::assert_eq(rd_page_right(1, wm_rtl()), 1, "and the second is a right page");
+    // AND A PAGE BEFORE THE FIRST IS NEITHER, which is a different
+    // question from `which side is page nought`.
+    crate::port::assert_eq(rd_page_right(-1, wm_ltr()), 0, "page minus one is not a right page");
+    crate::port::assert_eq(rd_page_left(-1, wm_ltr()), 0, "nor a left one");
+    crate::port::assert_eq(rd_page_first(-1), 0, "nor the first");
+}
+#[test]
+fn test_the_page_progression_is_the_writing_mode_s() {
+    crate::port::assert_eq(rd_progression(wm_horizontal_tb(), wm_ltr()), wm_ltr(), "horizontal lines progress the way the text does");
+    crate::port::assert_eq(rd_progression(wm_horizontal_tb(), wm_rtl()), wm_rtl(), "which for Arabic is right to left");
+    // AND A VERTICAL MODE IGNORES THE INLINE DIRECTION, because the
+    // pages follow the BLOCK flow: `vertical-rl` progresses right to
+    // left whatever the text inside a line does.
+    crate::port::assert_eq(rd_progression(wm_vertical_rl(), wm_ltr()), wm_rtl(), "vertical-rl progresses right to left");
+    crate::port::assert_eq(rd_progression(wm_vertical_rl(), wm_rtl()), wm_rtl(), "and says so whatever the direction is");
+    crate::port::assert_eq(rd_progression(wm_sideways_rl(), wm_ltr()), wm_rtl(), "and sideways-rl with it");
+    crate::port::assert_eq(rd_progression(wm_vertical_lr(), wm_ltr()), wm_ltr(), "vertical-lr progresses left to right");
+    crate::port::assert_eq(rd_progression(wm_vertical_lr(), wm_rtl()), wm_ltr(), "whatever the direction says");
+    crate::port::assert_eq(rd_progression(wm_sideways_lr(), wm_rtl()), wm_ltr(), "and sideways-lr with it");
+    // SO A JAPANESE BOOK STARTS ON A LEFT PAGE and an English one on a
+    // right one, which is the whole of why this function exists.
+    crate::port::assert_eq(rd_page_right(0, rd_progression(wm_vertical_rl(), wm_ltr())), 0, "vertically set Japanese starts on a left page");
+    crate::port::assert_eq(rd_page_right(0, rd_progression(wm_horizontal_tb(), wm_ltr())), 1, "and English on a right one");
+}
+#[test]
+fn test_the_box_a_page_takes_its_name_from() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // THREE 50px BLOCKS ON 100px PAGES: blocks 1 and 2 on the first
+    // page and block 3 on the second, so the first page's name comes
+    // from box 1 and the second's from box 3.
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 3, 3200);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(pages, 2, "two pages");
+    crate::port::assert_eq(rd_page_start(frags, links, crate::port::cells_at(pagefrags, 0)), 1, "the first page's name comes from the first block");
+    crate::port::assert_eq(rd_page_start(frags, links, crate::port::cells_at(pagefrags, 1)), 3, "and the second page's from the third, which resumed there");
+    // AND A PAGE WITH NO FRAGMENT HAS NO SUCH BOX, which is what
+    // a blank page will be.
+    crate::port::assert_eq(rd_page_start(frags, links, -1), -1, "no fragment is no box");
+}

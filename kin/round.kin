@@ -50,7 +50,8 @@
                                       bm-margin-block-end
                                       bl-in-at bl-in-min bl-in-max]]
             [nome.positioned :refer [po-inline po-block po-start po-size]]
-            [nome.wm :refer [wm-ltr]]
+            [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
+                             wm-sideways-lr]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
                                    ff-box ff-block-size ff-count ff-break
                                    fr-complete fr-is-complete fr-resume-at]]
@@ -408,6 +409,105 @@
                   (set side (+ side 1)))))
           (set sheet (+ sheet 1))))
     (return -1)))
+
+;; ------------------------------------ which page is this, and whose (D720)
+;;
+;; A PAGE'S SIZE COMES FROM THE `@page` RULES THAT MATCH IT, and `pm-matches`
+;; (P3.15) asks five things of a page: its NAME, and whether it is the first,
+;; blank, a left page or a right page. Four of the five are facts about the page
+;; NUMBER and the writing mode, and the fifth is a box -- so they are here, where
+;; the pages are, rather than in four host layers deciding them four times.
+;;
+;; §3.3: `CSS distinguishes between left pages and right pages on all documents,
+;; whether they are printed duplex or not. Each left page is followed by a right
+;; page and vice versa [...] In documents with a left-to-right page progression
+;; THE FIRST PAGE OF THE DOCUMENT IS A RIGHT PAGE, and vice versa.` So the
+;; parity is the whole rule and the only question is which way round it starts.
+;;
+;; AND THE PROGRESSION IS THE PRINCIPAL WRITING MODE'S, which §3.3 gives in two
+;; clauses and one override: `if text is laid out in horizontal lines, the page
+;; progression is the same as the INLINE BASE DIRECTION. If text is laid out in
+;; vertical lines, the page progression is the same as the BLOCK FLOW DIRECTION
+;; [...] If the UA supports the direction and writing-mode properties, it must
+;; determine the page progression by the principal writing mode.` nome supports
+;; both, so the answer is a function of the mode and the direction and of nothing
+;; else.
+;;
+;; A VERTICAL MODE'S BLOCK FLOW DIRECTION IS IN ITS NAME: `vertical-rl` and
+;; `sideways-rl` flow right to left, the two `-lr` modes left to right -- which
+;; is why a Japanese book progresses right to left and its first page is a LEFT
+;; page, and an English one progresses left to right and starts on a right page.
+
+(defn ^:pub ^I32 rd-progression [^I32 mode ^I32 dir]
+  (comment "The page progression: `wm-ltr` or `wm-rtl`.")
+  (if (== (wm-vertical mode) 0)
+    (return dir))
+  (if (== mode (wm-vertical-lr))
+    (return (wm-ltr)))
+  (if (== mode (wm-sideways-lr))
+    (return (wm-ltr)))
+  (return (wm-rtl)))
+
+(defn ^:pub ^I32 rd-page-first [^I32 page]
+  (comment "§4.2.2: `:first matches the FIRST PRINTED PAGE of a document`, and")
+  (comment "the pages this module answers about are the printed ones -- a page")
+  (comment "§3.3 says to suppress never became one.")
+  (if (== page 0)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 rd-page-right [^I32 page ^I32 progression]
+  (comment "Is this a RIGHT page? §3.3: the first page is a right page when the")
+  (comment "progression is left-to-right, and the sides alternate from there.")
+  (comment "")
+  (comment "A PAGE BEFORE THE FIRST IS NEITHER, which is what -1 asks and is")
+  (comment "not the same question as `is page nought a left page`.")
+  (if (< page 0)
+    (return 0))
+  (let [^I32 even (- page (* 2 (quot page 2)))]
+    (if (== progression (wm-ltr))
+      (do (if (== even 0)
+            (return 1))
+          (return 0)))
+    (if (== even 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 rd-page-left [^I32 page ^I32 progression]
+  (comment "And a left page is every page that is not a right one, which is")
+  (comment "§3.3's `each left page is followed by a right page and vice versa`")
+  (comment "said once rather than twice.")
+  (if (< page 0)
+    (return 0))
+  (if (== (rd-page-right page progression) 1)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 rd-page-start [^Cells frags ^Cells links ^I32 frag]
+  (comment "The first box whose content is on a page, which is the box whose")
+  (comment "page NAME the page takes: the page fragment's first child, and its")
+  (comment "first child, as deep as they go.")
+  (comment "")
+  (comment "IT IS THE SAME ANSWER AS §8.1'S START PAGE VALUE BY A SHORTER")
+  (comment "ROAD. The section names a page after `the start page value of the")
+  (comment "box succeeding the break`, and a start value descends to the first")
+  (comment "child the property applies to (D715) -- so descending the")
+  (comment "FRAGMENTS to the first box on the page arrives at the same place,")
+  (comment "and arrives at it for a page that RESUMES a box as well, where")
+  (comment "there is no box succeeding a break to ask about.")
+  (comment "")
+  (comment "AND A PAGE WITH NO FRAGMENT HAS NO SUCH BOX, which is what a blank")
+  (comment "page is: -1, and a caller reads the page's name off the page")
+  (comment "before it.")
+  (if (< frag 0)
+    (return -1))
+  (let [^:mut ^I32 at frag
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (<= (fr-at frags at (ff-count)) 0)
+            (set going 0)
+            (set at (fr-child frags links at 0)))))
+    (return (fr-at frags at (ff-box)))))
 
 ;; ------------------------------------- a page that is not the same size (D719)
 ;;
@@ -900,4 +1000,25 @@
             (set acc (+ (* acc 31) (+ (rd-page-of c 9) 2)))
             (set acc (+ (* acc 31) (rd-pages-used b)))
             (set room (+ room 1600)))))
+    (comment "AND WHICH PAGE EACH PAGE IS (D720): every writing mode against")
+    (comment "both directions against seven page numbers, one of them before")
+    (comment "the first -- which is the whole of §3.3's arithmetic and needs no")
+    (comment "arena at all, so the four arms agree about it here and not only")
+    (comment "in Go.")
+    (let [^:mut ^I32 mode 0]
+      (while (<= mode 4)
+        (do (let [^:mut ^I32 way 0]
+              (while (<= way 1)
+                (do (let [^I32 prog (rd-progression mode way)
+                          ^:mut ^I32 page -1]
+                      (set acc (+ (* acc 37) (+ prog 1)))
+                      (while (<= page 5)
+                        (do (set acc (+ (* acc 37) (+ (rd-page-first page) 1)))
+                            (set acc (+ (* acc 37)
+                                        (+ (rd-page-left page prog) 1)))
+                            (set acc (+ (* acc 37)
+                                        (+ (rd-page-right page prog) 1)))
+                            (set page (+ page 1)))))
+                    (set way (+ way 1)))))
+            (set mode (+ mode 1)))))
     (return acc)))

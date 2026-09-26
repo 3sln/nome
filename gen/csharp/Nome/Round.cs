@@ -290,6 +290,91 @@ public static class Round {
         }
         return -1;
     }
+    public static int RdProgression(int mode, int dir) {
+        // The page progression: `wm-ltr` or `wm-rtl`.
+        if (Wm.WmVertical(mode) == 0) {
+            return dir;
+        }
+        if (mode == Wm.WmVerticalLr()) {
+            return Wm.WmLtr();
+        }
+        if (mode == Wm.WmSidewaysLr()) {
+            return Wm.WmLtr();
+        }
+        return Wm.WmRtl();
+    }
+    public static int RdPageFirst(int page) {
+        // §4.2.2: `:first matches the FIRST PRINTED PAGE of a document`, and
+        // the pages this module answers about are the printed ones -- a page
+        // §3.3 says to suppress never became one.
+        if (page == 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int RdPageRight(int page, int progression) {
+        // Is this a RIGHT page? §3.3: the first page is a right page when the
+        // progression is left-to-right, and the sides alternate from there.
+        // 
+        // A PAGE BEFORE THE FIRST IS NEITHER, which is what -1 asks and is
+        // not the same question as `is page nought a left page`.
+        if (page < 0) {
+            return 0;
+        }
+        int even = page - (2 * (page / 2));
+        if (progression == Wm.WmLtr()) {
+            if (even == 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if (even == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int RdPageLeft(int page, int progression) {
+        // And a left page is every page that is not a right one, which is
+        // §3.3's `each left page is followed by a right page and vice versa`
+        // said once rather than twice.
+        if (page < 0) {
+            return 0;
+        }
+        if (RdPageRight(page, progression) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int RdPageStart(nome.Port.Cells frags, nome.Port.Cells links, int frag) {
+        // The first box whose content is on a page, which is the box whose
+        // page NAME the page takes: the page fragment's first child, and its
+        // first child, as deep as they go.
+        // 
+        // IT IS THE SAME ANSWER AS §8.1'S START PAGE VALUE BY A SHORTER
+        // ROAD. The section names a page after `the start page value of the
+        // box succeeding the break`, and a start value descends to the first
+        // child the property applies to (D715) -- so descending the
+        // FRAGMENTS to the first box on the page arrives at the same place,
+        // and arrives at it for a page that RESUMES a box as well, where
+        // there is no box succeeding a break to ask about.
+        // 
+        // AND A PAGE WITH NO FRAGMENT HAS NO SUCH BOX, which is what a blank
+        // page is: -1, and a caller reads the page's name off the page
+        // before it.
+        if (frag < 0) {
+            return -1;
+        }
+        int at = frag;
+        int going = 1;
+        while (going == 1) {
+            if (Fragment.FrAt(frags, at, Fragment.FfCount()) <= 0) {
+                going = 0;
+            } else {
+                at = Fragment.FrChild(frags, links, at, 0);
+            }
+        }
+        return Fragment.FrAt(frags, at, Fragment.FfBox());
+    }
     public static int RdPrStride() {
         return 2;
     }
@@ -640,6 +725,28 @@ public static class Round {
             acc = (acc * 31) + (RdPageOf(c, 9) + 2);
             acc = (acc * 31) + RdPagesUsed(b);
             room += 1600;
+        }
+        // AND WHICH PAGE EACH PAGE IS (D720): every writing mode against
+        // both directions against seven page numbers, one of them before
+        // the first -- which is the whole of §3.3's arithmetic and needs no
+        // arena at all, so the four arms agree about it here and not only
+        // in Go.
+        int mode = 0;
+        while (mode <= 4) {
+            int way = 0;
+            while (way <= 1) {
+                int prog = RdProgression(mode, way);
+                int page = -1;
+                acc = (acc * 37) + (prog + 1);
+                while (page <= 5) {
+                    acc = (acc * 37) + (RdPageFirst(page) + 1);
+                    acc = (acc * 37) + (RdPageLeft(page, prog) + 1);
+                    acc = (acc * 37) + (RdPageRight(page, prog) + 1);
+                    page += 1;
+                }
+                way += 1;
+            }
+            mode += 1;
         }
         return acc;
     }

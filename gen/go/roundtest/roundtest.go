@@ -1471,3 +1471,85 @@ func TestAPageNarrowerThanTheRest(t *testing.T) {
 	port.AssertEq(t, fragment.FrAt(frags, port.CellsAt(pagefrags, 1), fragment.FfInlineSize()), 12800, "and the second is the wide one")
 	port.AssertEq(t, round.RdPrStride(), 2, "a page's row is two cells")
 }
+
+func TestWhichSideAPageFallsOn(t *testing.T) {
+	// A LEFT-TO-RIGHT PROGRESSION STARTS ON A RIGHT PAGE, and they
+	// alternate: right, left, right. The `:first` page is page nought
+	// whatever the progression.
+	port.AssertEq(t, round.RdPageFirst(0), 1, "page nought is the first page")
+	port.AssertEq(t, round.RdPageFirst(1), 0, "and page one is not")
+	port.AssertEq(t, round.RdPageRight(0, wm.WmLtr()), 1, "left to right, the first page is a right page")
+	port.AssertEq(t, round.RdPageLeft(0, wm.WmLtr()), 0, "and so is not a left one")
+	port.AssertEq(t, round.RdPageRight(1, wm.WmLtr()), 0, "the second is a left page")
+	port.AssertEq(t, round.RdPageLeft(1, wm.WmLtr()), 1, "which is the same answer twice")
+	port.AssertEq(t, round.RdPageRight(2, wm.WmLtr()), 1, "and the third is a right page again")
+	// AND A RIGHT-TO-LEFT PROGRESSION STARTS ON A LEFT PAGE, which is
+	// the `and vice versa` -- a Japanese book, and not a Japanese
+	// document laid out horizontally.
+	port.AssertEq(t, round.RdPageRight(0, wm.WmRtl()), 0, "right to left, the first page is a left page")
+	port.AssertEq(t, round.RdPageLeft(0, wm.WmRtl()), 1, "which is what :left matches")
+	port.AssertEq(t, round.RdPageRight(1, wm.WmRtl()), 1, "and the second is a right page")
+	// AND A PAGE BEFORE THE FIRST IS NEITHER, which is a different
+	// question from `which side is page nought`.
+	port.AssertEq(t, round.RdPageRight(-1, wm.WmLtr()), 0, "page minus one is not a right page")
+	port.AssertEq(t, round.RdPageLeft(-1, wm.WmLtr()), 0, "nor a left one")
+	port.AssertEq(t, round.RdPageFirst(-1), 0, "nor the first")
+}
+
+func TestThePageProgressionIsTheWritingModeS(t *testing.T) {
+	port.AssertEq(t, round.RdProgression(wm.WmHorizontalTb(), wm.WmLtr()), wm.WmLtr(), "horizontal lines progress the way the text does")
+	port.AssertEq(t, round.RdProgression(wm.WmHorizontalTb(), wm.WmRtl()), wm.WmRtl(), "which for Arabic is right to left")
+	// AND A VERTICAL MODE IGNORES THE INLINE DIRECTION, because the
+	// pages follow the BLOCK flow: `vertical-rl` progresses right to
+	// left whatever the text inside a line does.
+	port.AssertEq(t, round.RdProgression(wm.WmVerticalRl(), wm.WmLtr()), wm.WmRtl(), "vertical-rl progresses right to left")
+	port.AssertEq(t, round.RdProgression(wm.WmVerticalRl(), wm.WmRtl()), wm.WmRtl(), "and says so whatever the direction is")
+	port.AssertEq(t, round.RdProgression(wm.WmSidewaysRl(), wm.WmLtr()), wm.WmRtl(), "and sideways-rl with it")
+	port.AssertEq(t, round.RdProgression(wm.WmVerticalLr(), wm.WmLtr()), wm.WmLtr(), "vertical-lr progresses left to right")
+	port.AssertEq(t, round.RdProgression(wm.WmVerticalLr(), wm.WmRtl()), wm.WmLtr(), "whatever the direction says")
+	port.AssertEq(t, round.RdProgression(wm.WmSidewaysLr(), wm.WmRtl()), wm.WmLtr(), "and sideways-lr with it")
+	// SO A JAPANESE BOOK STARTS ON A LEFT PAGE and an English one on a
+	// right one, which is the whole of why this function exists.
+	port.AssertEq(t, round.RdPageRight(0, round.RdProgression(wm.WmVerticalRl(), wm.WmLtr())), 0, "vertically set Japanese starts on a left page")
+	port.AssertEq(t, round.RdPageRight(0, round.RdProgression(wm.WmHorizontalTb(), wm.WmLtr())), 1, "and English on a right one")
+}
+
+func TestTheBoxAPageTakesItsNameFrom(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	// THREE 50px BLOCKS ON 100px PAGES: blocks 1 and 2 on the first
+	// page and block 3 on the second, so the first page's name comes
+	// from box 1 and the second's from box 3.
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 2, "two pages")
+	port.AssertEq(t, round.RdPageStart(frags, links, port.CellsAt(pagefrags, 0)), 1, "the first page's name comes from the first block")
+	port.AssertEq(t, round.RdPageStart(frags, links, port.CellsAt(pagefrags, 1)), 3, "and the second page's from the third, which resumed there")
+	// AND A PAGE WITH NO FRAGMENT HAS NO SUCH BOX, which is what
+	// a blank page will be.
+	port.AssertEq(t, round.RdPageStart(frags, links, -1), -1, "no fragment is no box")
+}

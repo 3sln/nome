@@ -40,12 +40,15 @@
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-fx-stride rd-deepest rd-spans
                                 rd-margin-element rd-page-avail rd-page-room
-                                rd-pr-stride rd-pr-count]]
+                                rd-pr-stride rd-pr-count rd-progression
+                                rd-page-first rd-page-left rd-page-right
+                                rd-page-start]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-page]]
             [nome.lu :refer [lu-none]]
             [nome.positioned :refer [po-auto]]
-            [nome.wm :refer [wm-horizontal-tb wm-ltr wm-rtl]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-vertical-lr
+                             wm-sideways-lr wm-sideways-rl wm-ltr wm-rtl]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -1512,3 +1515,102 @@
         (assert-eq (fr-at frags (cells-at pagefrags 1) (ff-inline-size)) 12800
                    "and the second is the wide one")
         (assert-eq (rd-pr-stride) 2 "a page's row is two cells")))))
+
+;; ------------------------------------ which page is this, and whose (D720)
+;;
+;; `pm-matches` asks five things of a page and four of them are arithmetic: the
+;; number says which is first and which side it falls on, and §3.3 says which
+;; side the FIRST page is -- `in documents with a left-to-right page progression
+;; the first page of the document is a right page, and vice versa`.
+(deftest test-which-side-a-page-falls-on
+  (comment "A LEFT-TO-RIGHT PROGRESSION STARTS ON A RIGHT PAGE, and they")
+  (comment "alternate: right, left, right. The `:first` page is page nought")
+  (comment "whatever the progression.")
+  (assert-eq (rd-page-first 0) 1 "page nought is the first page")
+  (assert-eq (rd-page-first 1) 0 "and page one is not")
+  (assert-eq (rd-page-right 0 (wm-ltr)) 1
+             "left to right, the first page is a right page")
+  (assert-eq (rd-page-left 0 (wm-ltr)) 0 "and so is not a left one")
+  (assert-eq (rd-page-right 1 (wm-ltr)) 0 "the second is a left page")
+  (assert-eq (rd-page-left 1 (wm-ltr)) 1 "which is the same answer twice")
+  (assert-eq (rd-page-right 2 (wm-ltr)) 1 "and the third is a right page again")
+  (comment "AND A RIGHT-TO-LEFT PROGRESSION STARTS ON A LEFT PAGE, which is")
+  (comment "the `and vice versa` -- a Japanese book, and not a Japanese")
+  (comment "document laid out horizontally.")
+  (assert-eq (rd-page-right 0 (wm-rtl)) 0
+             "right to left, the first page is a left page")
+  (assert-eq (rd-page-left 0 (wm-rtl)) 1 "which is what :left matches")
+  (assert-eq (rd-page-right 1 (wm-rtl)) 1 "and the second is a right page")
+  (comment "AND A PAGE BEFORE THE FIRST IS NEITHER, which is a different")
+  (comment "question from `which side is page nought`.")
+  (assert-eq (rd-page-right -1 (wm-ltr)) 0 "page minus one is not a right page")
+  (assert-eq (rd-page-left -1 (wm-ltr)) 0 "nor a left one")
+  (assert-eq (rd-page-first -1) 0 "nor the first"))
+
+;; AND THE PROGRESSION IS THE PRINCIPAL WRITING MODE'S: the inline base
+;; direction in a horizontal mode and the BLOCK FLOW DIRECTION in a vertical
+;; one, which is §3.3's two clauses. A vertical mode's block flow direction is
+;; in its name.
+(deftest test-the-page-progression-is-the-writing-mode-s
+  (assert-eq (rd-progression (wm-horizontal-tb) (wm-ltr)) (wm-ltr)
+             "horizontal lines progress the way the text does")
+  (assert-eq (rd-progression (wm-horizontal-tb) (wm-rtl)) (wm-rtl)
+             "which for Arabic is right to left")
+  (comment "AND A VERTICAL MODE IGNORES THE INLINE DIRECTION, because the")
+  (comment "pages follow the BLOCK flow: `vertical-rl` progresses right to")
+  (comment "left whatever the text inside a line does.")
+  (assert-eq (rd-progression (wm-vertical-rl) (wm-ltr)) (wm-rtl)
+             "vertical-rl progresses right to left")
+  (assert-eq (rd-progression (wm-vertical-rl) (wm-rtl)) (wm-rtl)
+             "and says so whatever the direction is")
+  (assert-eq (rd-progression (wm-sideways-rl) (wm-ltr)) (wm-rtl)
+             "and sideways-rl with it")
+  (assert-eq (rd-progression (wm-vertical-lr) (wm-ltr)) (wm-ltr)
+             "vertical-lr progresses left to right")
+  (assert-eq (rd-progression (wm-vertical-lr) (wm-rtl)) (wm-ltr)
+             "whatever the direction says")
+  (assert-eq (rd-progression (wm-sideways-lr) (wm-rtl)) (wm-ltr)
+             "and sideways-lr with it")
+  (comment "SO A JAPANESE BOOK STARTS ON A LEFT PAGE and an English one on a")
+  (comment "right one, which is the whole of why this function exists.")
+  (assert-eq (rd-page-right 0 (rd-progression (wm-vertical-rl) (wm-ltr))) 0
+             "vertically set Japanese starts on a left page")
+  (assert-eq (rd-page-right 0 (rd-progression (wm-horizontal-tb) (wm-ltr))) 1
+             "and English on a right one"))
+
+;; AND THE FIFTH THING `pm-matches` ASKS IS A NAME, which is a BOX: the first
+;; box whose content is on the page, whose used `page` value is the page's type.
+(deftest test-the-box-a-page-takes-its-name-from
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (comment "THREE 50px BLOCKS ON 100px PAGES: blocks 1 and 2 on the first")
+    (comment "page and block 3 on the second, so the first page's name comes")
+    (comment "from box 1 and the second's from box 3.")
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 6400
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 2 "two pages")
+          (assert-eq (rd-page-start frags links (cells-at pagefrags 0)) 1
+                     "the first page's name comes from the first block")
+          (assert-eq (rd-page-start frags links (cells-at pagefrags 1)) 3
+                     "and the second page's from the third, which resumed there")
+          (comment "AND A PAGE WITH NO FRAGMENT HAS NO SUCH BOX, which is what")
+          (comment "a blank page will be.")
+          (assert-eq (rd-page-start frags links -1) -1
+                     "no fragment is no box"))))))

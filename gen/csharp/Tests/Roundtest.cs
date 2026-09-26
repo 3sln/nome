@@ -1446,4 +1446,86 @@ public static class Roundtest {
         nome.Port.AssertEq(Fragment.FrAt(frags, nome.Port.CellsAt(pagefrags, 1), Fragment.FfInlineSize()), 12800, "and the second is the wide one");
         nome.Port.AssertEq(Round.RdPrStride(), 2, "a page's row is two cells");
     }
+    [Xunit.Fact]
+    public static void TestWhichSideAPageFallsOn() {
+        // A LEFT-TO-RIGHT PROGRESSION STARTS ON A RIGHT PAGE, and they
+        // alternate: right, left, right. The `:first` page is page nought
+        // whatever the progression.
+        nome.Port.AssertEq(Round.RdPageFirst(0), 1, "page nought is the first page");
+        nome.Port.AssertEq(Round.RdPageFirst(1), 0, "and page one is not");
+        nome.Port.AssertEq(Round.RdPageRight(0, Wm.WmLtr()), 1, "left to right, the first page is a right page");
+        nome.Port.AssertEq(Round.RdPageLeft(0, Wm.WmLtr()), 0, "and so is not a left one");
+        nome.Port.AssertEq(Round.RdPageRight(1, Wm.WmLtr()), 0, "the second is a left page");
+        nome.Port.AssertEq(Round.RdPageLeft(1, Wm.WmLtr()), 1, "which is the same answer twice");
+        nome.Port.AssertEq(Round.RdPageRight(2, Wm.WmLtr()), 1, "and the third is a right page again");
+        // AND A RIGHT-TO-LEFT PROGRESSION STARTS ON A LEFT PAGE, which is
+        // the `and vice versa` -- a Japanese book, and not a Japanese
+        // document laid out horizontally.
+        nome.Port.AssertEq(Round.RdPageRight(0, Wm.WmRtl()), 0, "right to left, the first page is a left page");
+        nome.Port.AssertEq(Round.RdPageLeft(0, Wm.WmRtl()), 1, "which is what :left matches");
+        nome.Port.AssertEq(Round.RdPageRight(1, Wm.WmRtl()), 1, "and the second is a right page");
+        // AND A PAGE BEFORE THE FIRST IS NEITHER, which is a different
+        // question from `which side is page nought`.
+        nome.Port.AssertEq(Round.RdPageRight(-1, Wm.WmLtr()), 0, "page minus one is not a right page");
+        nome.Port.AssertEq(Round.RdPageLeft(-1, Wm.WmLtr()), 0, "nor a left one");
+        nome.Port.AssertEq(Round.RdPageFirst(-1), 0, "nor the first");
+    }
+    [Xunit.Fact]
+    public static void TestThePageProgressionIsTheWritingModeS() {
+        nome.Port.AssertEq(Round.RdProgression(Wm.WmHorizontalTb(), Wm.WmLtr()), Wm.WmLtr(), "horizontal lines progress the way the text does");
+        nome.Port.AssertEq(Round.RdProgression(Wm.WmHorizontalTb(), Wm.WmRtl()), Wm.WmRtl(), "which for Arabic is right to left");
+        // AND A VERTICAL MODE IGNORES THE INLINE DIRECTION, because the
+        // pages follow the BLOCK flow: `vertical-rl` progresses right to
+        // left whatever the text inside a line does.
+        nome.Port.AssertEq(Round.RdProgression(Wm.WmVerticalRl(), Wm.WmLtr()), Wm.WmRtl(), "vertical-rl progresses right to left");
+        nome.Port.AssertEq(Round.RdProgression(Wm.WmVerticalRl(), Wm.WmRtl()), Wm.WmRtl(), "and says so whatever the direction is");
+        nome.Port.AssertEq(Round.RdProgression(Wm.WmSidewaysRl(), Wm.WmLtr()), Wm.WmRtl(), "and sideways-rl with it");
+        nome.Port.AssertEq(Round.RdProgression(Wm.WmVerticalLr(), Wm.WmLtr()), Wm.WmLtr(), "vertical-lr progresses left to right");
+        nome.Port.AssertEq(Round.RdProgression(Wm.WmVerticalLr(), Wm.WmRtl()), Wm.WmLtr(), "whatever the direction says");
+        nome.Port.AssertEq(Round.RdProgression(Wm.WmSidewaysLr(), Wm.WmRtl()), Wm.WmLtr(), "and sideways-lr with it");
+        // SO A JAPANESE BOOK STARTS ON A LEFT PAGE and an English one on a
+        // right one, which is the whole of why this function exists.
+        nome.Port.AssertEq(Round.RdPageRight(0, Round.RdProgression(Wm.WmVerticalRl(), Wm.WmLtr())), 0, "vertically set Japanese starts on a left page");
+        nome.Port.AssertEq(Round.RdPageRight(0, Round.RdProgression(Wm.WmHorizontalTb(), Wm.WmLtr())), 1, "and English on a right one");
+    }
+    [Xunit.Fact]
+    public static void TestTheBoxAPageTakesItsNameFrom() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        // THREE 50px BLOCKS ON 100px PAGES: blocks 1 and 2 on the first
+        // page and block 3 on the second, so the first page's name comes
+        // from box 1 and the second's from box 3.
+        int root = BuildDoc(nodes, disp, facts, model, brk, 3, 3200);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(pages, 2, "two pages");
+        nome.Port.AssertEq(Round.RdPageStart(frags, links, nome.Port.CellsAt(pagefrags, 0)), 1, "the first page's name comes from the first block");
+        nome.Port.AssertEq(Round.RdPageStart(frags, links, nome.Port.CellsAt(pagefrags, 1)), 3, "and the second page's from the third, which resumed there");
+        // AND A PAGE WITH NO FRAGMENT HAS NO SUCH BOX, which is what
+        // a blank page will be.
+        nome.Port.AssertEq(Round.RdPageStart(frags, links, -1), -1, "no fragment is no box");
+    }
 }
