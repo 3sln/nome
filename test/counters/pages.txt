@@ -1,0 +1,95 @@
+# Page counters: css-page-3 §6.1, and the two the user agent creates are not
+# alike. `page` runs through the pages the way a document counter runs through
+# the elements; `pages` is the total and cannot be manipulated.
+#
+#     case <a name for the case>
+#     page [reset=N] [inc=N] -> <what counter(page) answers>
+#     pages <what counter(pages) answers>
+#
+# One `page` line per page of the document, in order, with the page context's own
+# `counter-reset` and `counter-increment` for the `page` counter -- which is per
+# page because `@page :first` and a named page may say different things. A page
+# line with neither is a page context that said nothing about it.
+#
+# `pages` is asserted against the number of `page` lines, because that is what
+# the total is; a case may also give the reset and increment that are supposed to
+# be ignored.
+
+case the implied increment is one a page
+page -> 1
+page -> 2
+page -> 3
+pages 3
+
+case one page is page one
+page -> 1
+pages 1
+
+case and no pages at all is no counter
+pages 0
+
+case the specification's own even-numbered pages
+# §6.1: "Adding the following rule will make all pages even-numbered:
+# @page { counter-increment: page 2 }"
+page inc=2 -> 2
+page inc=2 -> 4
+page inc=2 -> 6
+pages 3
+
+case an increment of nought is the only way to stop the counter
+# which is §4.6's shape for `list-item 0`, and is why `has-increment` is a cell
+# of its own rather than a test for zero
+page inc=0 -> 0
+page inc=0 -> 0
+pages 2
+
+case a reset in the page context, and the page's own increment follows it
+# `@page { counter-reset: page 3 }` on every page resets to three and then
+# increments: four, and four again.
+page reset=3 -> 4
+page reset=3 -> 4
+pages 2
+
+case a reset on the first page only, which is what `@page :first` is for
+page reset=0 -> 1
+page -> 2
+page -> 3
+pages 3
+
+case a reset partway through, which is a chapter starting again
+page -> 1
+page -> 2
+page reset=0 -> 1
+page -> 2
+pages 4
+
+case a negative increment counts backwards
+page reset=10 inc=-1 -> 9
+page inc=-1 -> 8
+page inc=-1 -> 7
+pages 3
+
+case a reset and an explicit increment together
+page reset=100 inc=5 -> 105
+page inc=5 -> 110
+pages 2
+
+case the pages counter ignores a reset that names it
+# §6.1: "while counter-reset and counter-increment statements that set it are
+# valid, they have no effect."
+page reset=50 -> 51
+page -> 52
+pages 2
+
+case and it ignores an increment that names it
+page inc=7 -> 7
+page inc=7 -> 14
+pages 2
+
+case an explicit increment of one is the implied one written down
+# which is worth a case because it is the value the arena holds in its last
+# cell: an out-of-range read that answered that cell rather than nought would
+# agree with every case above and not with this one.
+page inc=1 -> 1
+page inc=1 -> 2
+pages 2

@@ -201,6 +201,87 @@ pub fn ct_resolve(tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut c
     }
     return 0;
 }
+pub fn ct_pg_stride() -> i32 {
+    return 4;
+}
+pub fn ct_pg_count(pages: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_len(pages) / ct_pg_stride();
+}
+pub(crate) fn ct_pg_at(pages: &mut crate::port::Cells, p: i32, field: i32) -> i32 {
+    // One page's cell, or NOUGHT for a page the arena does not hold --
+    // which is a page context that said nothing, and is why a document
+    // with no `@page` rule at all can be an empty arena.
+    if p < 0 {
+        return 0;
+    }
+    let at: i32 = (p * ct_pg_stride()) + field;
+    if at >= crate::port::cells_len(pages) {
+        return 0;
+    }
+    return crate::port::cells_at(pages, at);
+}
+pub fn ct_pg_has_reset(pages: &mut crate::port::Cells, p: i32) -> i32 {
+    return ct_pg_at(pages, p, 0);
+}
+pub fn ct_pg_reset(pages: &mut crate::port::Cells, p: i32) -> i32 {
+    return ct_pg_at(pages, p, 1);
+}
+pub fn ct_pg_has_increment(pages: &mut crate::port::Cells, p: i32) -> i32 {
+    return ct_pg_at(pages, p, 2);
+}
+pub fn ct_pg_increment(pages: &mut crate::port::Cells, p: i32) -> i32 {
+    return ct_pg_at(pages, p, 3);
+}
+pub fn ct_pg_by(pages: &mut crate::port::Cells, p: i32) -> i32 {
+    // How much this page increments the `page` counter: what the page
+    // context asked for, or the implied 1.
+    // 
+    // AND `counter-increment: page 0` IS NOUGHT AND NOT ONE, which is
+    // the only way to turn the implied increment off -- the same shape
+    // `list-item 0` has in §4.6 and the reason `has-increment` is a cell
+    // of its own rather than a zero test.
+    if ct_pg_has_increment(pages, p) == 1 {
+        return ct_pg_increment(pages, p);
+    }
+    return 1;
+}
+pub fn ct_page_value(pages: &mut crate::port::Cells, p: i32) -> i32 {
+    // What `counter(page)` answers on page `p`, counting from page 0.
+    // 
+    // RESET THEN INCREMENT, PER PAGE, which is the order css-lists-3
+    // gives an element's own two properties and is why `@page { counter-
+    // reset: page 3 }` makes the first page FOUR: the page context resets
+    // to three and the page's own increment follows.
+    // 
+    // AND IT IS A FOLD FROM THE FIRST PAGE, not a per-page arithmetic:
+    // the value on page `p` depends on every page before it, because a
+    // reset on page five says nothing about page six's increment.
+    let mut v: i32 = 0;
+    let mut i: i32 = 0;
+    while i <= p {
+        if ct_pg_has_reset(pages, i) == 1 {
+            v = ct_pg_reset(pages, i);
+        }
+        v += ct_pg_by(pages, i);
+        i += 1;
+    }
+    return v;
+}
+pub fn ct_pages_value(pages: &mut crate::port::Cells, total: i32) -> i32 {
+    // And what `counter(pages)` answers: the total, always. §6.1: `the
+    // value of pages cannot be manipulated -- while counter-reset and
+    // counter-increment statements that set it are VALID, they have no
+    // effect.`
+    // 
+    // THE ARENA IS A PARAMETER IT DOES NOT READ, deliberately: `they
+    // have no effect` is a claim about an input, and a function that
+    // never took the input could not be wrong about it. A mutation that
+    // reads a row is what the corpus is waiting for.
+    if total < 0 {
+        return 0;
+    }
+    return total;
+}
 pub(crate) fn ct_push(mut tree: &mut crate::port::Cells, parent: i32, prev: i32, boxed: i32, hr: i32, r: i32, hi: i32, i: i32, hs: i32, s: i32, li: i32) -> i32 {
     crate::port::cells_push(tree, parent);
     crate::port::cells_push(tree, prev);
@@ -271,5 +352,43 @@ pub fn probe(mut tree: &mut crate::port::Cells, mut sets: &mut crate::port::Cell
     acc = (acc * 31) + (ct_implicit() + 1);
     acc = (acc * 31) + (ct_not_implicit() + 1);
     acc = (acc * 31) + (ct_stride() + 1);
+    // AND THE PAGE COUNTERS, in the same arena: the rows are four cells
+    // here rather than ten, and the tree is finished with -- which is
+    // why the fold can reuse it and this needs no arena of its own in
+    // the identity gate's four call sites.
+    // 
+    // FIVE PAGES THAT BETWEEN THEM USE EVERY CLAUSE of §6.1: the
+    // implied increment, an explicit one, an increment of nought, a
+    // reset, and a reset with an increment beside it.
+    crate::port::cells_drop(tree, 0);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 1);
+    crate::port::cells_push(tree, 2);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 1);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 1);
+    crate::port::cells_push(tree, 7);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 0);
+    crate::port::cells_push(tree, 1);
+    crate::port::cells_push(tree, 100);
+    crate::port::cells_push(tree, 1);
+    crate::port::cells_push(tree, -5);
+    let mut q: i32 = 0;
+    while q < 7 {
+        acc = (acc * 37) + (ct_page_value(tree, q) + 2);
+        acc = (acc * 37) + (ct_pg_by(tree, q) + 2);
+        acc = (acc * 37) + (ct_pages_value(tree, q) + 1);
+        q += 1;
+    }
+    acc = (acc * 37) + (ct_pg_count(tree) + 1);
+    acc = (acc * 37) + (ct_pg_stride() + 1);
     return acc;
 }

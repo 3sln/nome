@@ -229,6 +229,97 @@ func CtResolve(tree *port.Cells, implicit int32, sets *port.Cells, index *port.C
 	return 0
 }
 
+func CtPgStride() int32 {
+	return 4
+}
+
+func CtPgCount(pages *port.Cells) int32 {
+	return port.CellsLen(pages) / CtPgStride()
+}
+
+func ctPgAt(pages *port.Cells, p int32, field int32) int32 {
+	// One page's cell, or NOUGHT for a page the arena does not hold --
+	// which is a page context that said nothing, and is why a document
+	// with no `@page` rule at all can be an empty arena.
+	if p < 0 {
+		return 0
+	}
+	var at int32 = (p * CtPgStride()) + field
+	if at >= port.CellsLen(pages) {
+		return 0
+	}
+	return port.CellsAt(pages, at)
+}
+
+func CtPgHasReset(pages *port.Cells, p int32) int32 {
+	return ctPgAt(pages, p, 0)
+}
+
+func CtPgReset(pages *port.Cells, p int32) int32 {
+	return ctPgAt(pages, p, 1)
+}
+
+func CtPgHasIncrement(pages *port.Cells, p int32) int32 {
+	return ctPgAt(pages, p, 2)
+}
+
+func CtPgIncrement(pages *port.Cells, p int32) int32 {
+	return ctPgAt(pages, p, 3)
+}
+
+func CtPgBy(pages *port.Cells, p int32) int32 {
+	// How much this page increments the `page` counter: what the page
+	// context asked for, or the implied 1.
+	//
+	// AND `counter-increment: page 0` IS NOUGHT AND NOT ONE, which is
+	// the only way to turn the implied increment off -- the same shape
+	// `list-item 0` has in §4.6 and the reason `has-increment` is a cell
+	// of its own rather than a zero test.
+	if CtPgHasIncrement(pages, p) == 1 {
+		return CtPgIncrement(pages, p)
+	}
+	return 1
+}
+
+func CtPageValue(pages *port.Cells, p int32) int32 {
+	// What `counter(page)` answers on page `p`, counting from page 0.
+	//
+	// RESET THEN INCREMENT, PER PAGE, which is the order css-lists-3
+	// gives an element's own two properties and is why `@page { counter-
+	// reset: page 3 }` makes the first page FOUR: the page context resets
+	// to three and the page's own increment follows.
+	//
+	// AND IT IS A FOLD FROM THE FIRST PAGE, not a per-page arithmetic:
+	// the value on page `p` depends on every page before it, because a
+	// reset on page five says nothing about page six's increment.
+	var v int32 = 0
+	var i int32 = 0
+	for i <= p {
+		if CtPgHasReset(pages, i) == 1 {
+			v = CtPgReset(pages, i)
+		}
+		v += CtPgBy(pages, i)
+		i += 1
+	}
+	return v
+}
+
+func CtPagesValue(pages *port.Cells, total int32) int32 {
+	// And what `counter(pages)` answers: the total, always. §6.1: `the
+	// value of pages cannot be manipulated -- while counter-reset and
+	// counter-increment statements that set it are VALID, they have no
+	// effect.`
+	//
+	// THE ARENA IS A PARAMETER IT DOES NOT READ, deliberately: `they
+	// have no effect` is a claim about an input, and a function that
+	// never took the input could not be wrong about it. A mutation that
+	// reads a row is what the corpus is waiting for.
+	if total < 0 {
+		return 0
+	}
+	return total
+}
+
 func ctPush(tree *port.Cells, parent int32, prev int32, boxed int32, hr int32, r int32, hi int32, i int32, hs int32, s int32, li int32) int32 {
 	port.CellsPush(tree, parent)
 	port.CellsPush(tree, prev)
@@ -300,5 +391,43 @@ func Probe(tree *port.Cells, sets *port.Cells, index *port.Cells) int32 {
 	acc = (acc * 31) + (CtImplicit() + 1)
 	acc = (acc * 31) + (CtNotImplicit() + 1)
 	acc = (acc * 31) + (CtStride() + 1)
+	// AND THE PAGE COUNTERS, in the same arena: the rows are four cells
+	// here rather than ten, and the tree is finished with -- which is
+	// why the fold can reuse it and this needs no arena of its own in
+	// the identity gate's four call sites.
+	//
+	// FIVE PAGES THAT BETWEEN THEM USE EVERY CLAUSE of §6.1: the
+	// implied increment, an explicit one, an increment of nought, a
+	// reset, and a reset with an increment beside it.
+	port.CellsDrop(tree, 0)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 1)
+	port.CellsPush(tree, 2)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 1)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 1)
+	port.CellsPush(tree, 7)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 0)
+	port.CellsPush(tree, 1)
+	port.CellsPush(tree, 100)
+	port.CellsPush(tree, 1)
+	port.CellsPush(tree, -5)
+	var q int32 = 0
+	for q < 7 {
+		acc = (acc * 37) + (CtPageValue(tree, q) + 2)
+		acc = (acc * 37) + (CtPgBy(tree, q) + 2)
+		acc = (acc * 37) + (CtPagesValue(tree, q) + 1)
+		q += 1
+	}
+	acc = (acc * 37) + (CtPgCount(tree) + 1)
+	acc = (acc * 37) + (CtPgStride() + 1)
 	return acc
 }

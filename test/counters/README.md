@@ -632,3 +632,26 @@ not emitted" is a different statement about a different step.
 So zero and below are refused rather than given a sign, which is the one
 place this style differs from every other in the specification. Checked from
 −200 to 0.
+
+## Page counters (`pages.txt`)
+
+css-page-3 §6.1 makes two counters the document never declares, and they are not
+alike. A case is a LIST OF PAGES rather than a tree, because that is what the
+page counters run through:
+
+```
+case the specification's own even-numbered pages
+page inc=2 -> 2
+page inc=2 -> 4
+pages 2
+```
+
+One `page` line per page, in order, carrying the page context's own
+`counter-reset` and `counter-increment` FOR THE page COUNTER -- per page, because
+`@page :first` and a named page may say different things. `-> N` is what
+`counter(page)` answers there; `pages N` is what `counter(pages)` answers, and a
+case may set a reset or an increment that is supposed to be ignored, because
+"they have no effect" is the rule being checked.
+
+**`reset` IS FOLLOWED BY THE PAGE'S OWN INCREMENT**, so `reset=3` makes a page
+FOUR. A reader guesses three, which is why a case says so.

@@ -251,6 +251,113 @@
           (set e (+ e 1)))))
   (return 0))
 
+;; --------------------------------------------- the page counters (D717)
+;;
+;; css-page-3 §6.1, vendored at `test/pagebox/css-page-3.html`. Two counters the
+;; user agent creates on its own, and they are not alike:
+;;
+;;   `page`  -- `automatically created and incremented by 1 on every page of the
+;;              document, unless the counter-increment property in the page
+;;              context explicitly specifies a different increment for the page
+;;              counter [...] The implied page counter is a REAL counter, and
+;;              can be directly affected using the counter-increment and
+;;              counter-reset properties when named explicitly.`
+;;   `pages` -- `automatically created by the UA. Its value is always the total
+;;              number of pages in the document [...] The value of pages CANNOT
+;;              BE MANIPULATED: while counter-reset and counter-increment
+;;              statements that set it are valid, they have no effect.`
+;;
+;; SO ONE OF THEM IS A COUNTER AND THE OTHER IS A NUMBER, and the difference is
+;; the whole of what this section is: `page` runs through the pages the way a
+;; document counter runs through the elements -- reset then increment, per page
+;; -- and `pages` is the page count with the properties that name it ignored.
+;;
+;; `has-increment` MEANS `THIS PAGE CONTEXT NAMED page`, which is the same
+;; distinction the implicit `list-item` counter needed (D334) and the same reason
+;; it is free here: the module runs once per NAME, so a page context that
+;; increments some other counter does not touch this one and the implied 1 still
+;; applies.
+;;
+;; A ROW PER PAGE AND THE CASCADE FILLS IT. Which `@page` rules match a page is
+;; `nome.pagesel`'s question and which of their declarations wins is
+;; `nome.pagectx`'s (D710), so by the time a page counter is asked for, the two
+;; numbers per page are known -- and they are per page because `@page :first`
+;; and a named page may say different things.
+
+(defn ^:pub ^I32 ct-pg-stride [] (return 4))
+
+(defn ^:pub ^I32 ct-pg-count [^Cells pages]
+  (return (quot (cells-len pages) (ct-pg-stride))))
+
+(defn ^I32 ct-pg-at [^Cells pages ^I32 p ^I32 field]
+  (comment "One page's cell, or NOUGHT for a page the arena does not hold --")
+  (comment "which is a page context that said nothing, and is why a document")
+  (comment "with no `@page` rule at all can be an empty arena.")
+  (if (< p 0)
+    (return 0))
+  (let [^I32 at (+ (* p (ct-pg-stride)) field)]
+    (if (>= at (cells-len pages))
+      (return 0))
+    (return (cells-at pages at))))
+
+(defn ^:pub ^I32 ct-pg-has-reset [^Cells pages ^I32 p]
+  (return (ct-pg-at pages p 0)))
+
+(defn ^:pub ^I32 ct-pg-reset [^Cells pages ^I32 p]
+  (return (ct-pg-at pages p 1)))
+
+(defn ^:pub ^I32 ct-pg-has-increment [^Cells pages ^I32 p]
+  (return (ct-pg-at pages p 2)))
+
+(defn ^:pub ^I32 ct-pg-increment [^Cells pages ^I32 p]
+  (return (ct-pg-at pages p 3)))
+
+(defn ^:pub ^I32 ct-pg-by [^Cells pages ^I32 p]
+  (comment "How much this page increments the `page` counter: what the page")
+  (comment "context asked for, or the implied 1.")
+  (comment "")
+  (comment "AND `counter-increment: page 0` IS NOUGHT AND NOT ONE, which is")
+  (comment "the only way to turn the implied increment off -- the same shape")
+  (comment "`list-item 0` has in §4.6 and the reason `has-increment` is a cell")
+  (comment "of its own rather than a zero test.")
+  (if (== (ct-pg-has-increment pages p) 1)
+    (return (ct-pg-increment pages p)))
+  (return 1))
+
+(defn ^:pub ^I32 ct-page-value [^Cells pages ^I32 p]
+  (comment "What `counter(page)` answers on page `p`, counting from page 0.")
+  (comment "")
+  (comment "RESET THEN INCREMENT, PER PAGE, which is the order css-lists-3")
+  (comment "gives an element's own two properties and is why `@page { counter-")
+  (comment "reset: page 3 }` makes the first page FOUR: the page context resets")
+  (comment "to three and the page's own increment follows.")
+  (comment "")
+  (comment "AND IT IS A FOLD FROM THE FIRST PAGE, not a per-page arithmetic:")
+  (comment "the value on page `p` depends on every page before it, because a")
+  (comment "reset on page five says nothing about page six's increment.")
+  (let [^:mut ^I32 v 0
+        ^:mut ^I32 i 0]
+    (while (<= i p)
+      (do (if (== (ct-pg-has-reset pages i) 1)
+            (set v (ct-pg-reset pages i)))
+          (set v (+ v (ct-pg-by pages i)))
+          (set i (+ i 1))))
+    (return v)))
+
+(defn ^:pub ^I32 ct-pages-value [^Cells pages ^I32 total]
+  (comment "And what `counter(pages)` answers: the total, always. §6.1: `the")
+  (comment "value of pages cannot be manipulated -- while counter-reset and")
+  (comment "counter-increment statements that set it are VALID, they have no")
+  (comment "effect.`")
+  (comment "")
+  (comment "THE ARENA IS A PARAMETER IT DOES NOT READ, deliberately: `they")
+  (comment "have no effect` is a claim about an input, and a function that")
+  (comment "never took the input could not be wrong about it. A mutation that")
+  (comment "reads a row is what the corpus is waiting for.")
+  (if (< total 0)
+    (return 0))
+  (return total))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^I32 ct-push [^:mut ^Cells tree ^I32 parent ^I32 prev ^I32 boxed
@@ -329,4 +436,31 @@
     (set acc (+ (* acc 31) (+ (ct-implicit) 1)))
     (set acc (+ (* acc 31) (+ (ct-not-implicit) 1)))
     (set acc (+ (* acc 31) (+ (ct-stride) 1)))
+    (comment "AND THE PAGE COUNTERS, in the same arena: the rows are four cells")
+    (comment "here rather than ten, and the tree is finished with -- which is")
+    (comment "why the fold can reuse it and this needs no arena of its own in")
+    (comment "the identity gate's four call sites.")
+    (comment "")
+    (comment "FIVE PAGES THAT BETWEEN THEM USE EVERY CLAUSE of §6.1: the")
+    (comment "implied increment, an explicit one, an increment of nought, a")
+    (comment "reset, and a reset with an increment beside it.")
+    (cells-drop tree 0)
+    (cells-push tree 0) (cells-push tree 0)
+    (cells-push tree 0) (cells-push tree 0)
+    (cells-push tree 0) (cells-push tree 0)
+    (cells-push tree 1) (cells-push tree 2)
+    (cells-push tree 0) (cells-push tree 0)
+    (cells-push tree 1) (cells-push tree 0)
+    (cells-push tree 1) (cells-push tree 7)
+    (cells-push tree 0) (cells-push tree 0)
+    (cells-push tree 1) (cells-push tree 100)
+    (cells-push tree 1) (cells-push tree -5)
+    (let [^:mut ^I32 q 0]
+      (while (< q 7)
+        (do (set acc (+ (* acc 37) (+ (ct-page-value tree q) 2)))
+            (set acc (+ (* acc 37) (+ (ct-pg-by tree q) 2)))
+            (set acc (+ (* acc 37) (+ (ct-pages-value tree q) 1)))
+            (set q (+ q 1)))))
+    (set acc (+ (* acc 37) (+ (ct-pg-count tree) 1)))
+    (set acc (+ (* acc 37) (+ (ct-pg-stride) 1)))
     (return acc)))

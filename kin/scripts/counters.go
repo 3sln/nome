@@ -230,6 +230,122 @@ func isSelfOrPrevSibling(nodes []node, creator, e int32) bool {
 	return false
 }
 
+// --- THE PAGE COUNTERS (D717): css-page-3 §6.1's two, which are not alike. A
+// case is a LIST OF PAGES and not a tree, because that is what the page
+// counters run through -- one row per page, with the page context's own reset
+// and increment for the `page` counter.
+
+type pageRow struct {
+	hasReset bool
+	reset    int32
+	hasInc   bool
+	inc      int32
+	want     int32
+	told     bool
+	line     int
+}
+
+type pageCase struct {
+	name  string
+	line  int
+	pages []pageRow
+	// what `counter(pages)` should answer, and whether the case says
+	total int32
+	told  bool
+}
+
+func readPages(path string) ([]pageCase, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var cases []pageCase
+	sc := bufio.NewScanner(f)
+	for n := 1; sc.Scan(); n++ {
+		s := strings.TrimSpace(sc.Text())
+		if s == "" || strings.HasPrefix(s, "#") {
+			continue
+		}
+		f := strings.Fields(s)
+		switch f[0] {
+		case "case":
+			cases = append(cases, pageCase{name: strings.Join(f[1:], " "),
+				line: n})
+		case "page":
+			if len(cases) == 0 {
+				return nil, fmt.Errorf("%s:%d: a page with no case", path, n)
+			}
+			r := pageRow{line: n}
+			for i := 1; i < len(f); i++ {
+				switch {
+				case strings.HasPrefix(f[i], "reset="):
+					v, err := strconv.Atoi(strings.TrimPrefix(f[i], "reset="))
+					if err != nil {
+						return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+					}
+					r.hasReset, r.reset = true, int32(v)
+				case strings.HasPrefix(f[i], "inc="):
+					v, err := strconv.Atoi(strings.TrimPrefix(f[i], "inc="))
+					if err != nil {
+						return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+					}
+					r.hasInc, r.inc = true, int32(v)
+				case f[i] == "->":
+					if i+1 >= len(f) {
+						return nil, fmt.Errorf("%s:%d: `->` with no value",
+							path, n)
+					}
+					v, err := strconv.Atoi(f[i+1])
+					if err != nil {
+						return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+					}
+					r.want, r.told = int32(v), true
+					i++
+				default:
+					return nil, fmt.Errorf("%s:%d: %q is not reset=, inc= or ->",
+						path, n, f[i])
+				}
+			}
+			c := &cases[len(cases)-1]
+			c.pages = append(c.pages, r)
+		case "pages":
+			if len(cases) == 0 {
+				return nil, fmt.Errorf("%s:%d: a total with no case", path, n)
+			}
+			if len(f) != 2 {
+				return nil, fmt.Errorf("%s:%d: expected `pages <n>`", path, n)
+			}
+			v, err := strconv.Atoi(f[1])
+			if err != nil {
+				return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+			}
+			c := &cases[len(cases)-1]
+			c.total, c.told = int32(v), true
+		default:
+			return nil, fmt.Errorf("%s:%d: %q is not case, page or pages",
+				path, n, f[0])
+		}
+	}
+	return cases, sc.Err()
+}
+
+// and §6.1 written again: reset then increment, per page, folded from the first.
+func pageValue(rows []pageRow, p int) int32 {
+	v := int32(0)
+	for i := 0; i <= p && i < len(rows); i++ {
+		if rows[i].hasReset {
+			v = rows[i].reset
+		}
+		if rows[i].hasInc {
+			v += rows[i].inc
+		} else {
+			v++
+		}
+	}
+	return v
+}
+
 func main() {
 	repo := os.Args[1]
 	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
@@ -348,9 +464,85 @@ func main() {
 		fmt.Printf("  FAIL only %d documents\n", len(docs))
 		fail++
 	}
+	// --- AND THE PAGE COUNTERS.
+	cases, perr := readPages(filepath.Join(repo, "test", "counters",
+		"pages.txt"))
+	if perr != nil {
+		fmt.Printf("  FAIL %v\n", perr)
+		os.Exit(1)
+	}
+	pageRows := port.NewCells()
+	for _, c := range cases {
+		port.CellsDrop(pageRows, 0)
+		for _, r := range c.pages {
+			port.CellsPush(pageRows, boolCell(r.hasReset))
+			port.CellsPush(pageRows, r.reset)
+			port.CellsPush(pageRows, boolCell(r.hasInc))
+			port.CellsPush(pageRows, r.inc)
+		}
+		if counters.CtPgCount(pageRows) != int32(len(c.pages)) {
+			note(fmt.Sprintf("%s (line %d): %d page rows and the arena says %d",
+				c.name, c.line, len(c.pages), counters.CtPgCount(pageRows)))
+			continue
+		}
+		bad := false
+		for i, r := range c.pages {
+			got := counters.CtPageValue(pageRows, int32(i))
+			if r.told && got != r.want {
+				note(fmt.Sprintf("%s (line %d): page %d is %d, the corpus says "+
+					"%d", c.name, r.line, i, got, r.want))
+				bad = true
+				break
+			}
+			if got != pageValue(c.pages, i) {
+				note(fmt.Sprintf("%s (line %d): page %d is %d, the harness says "+
+					"%d", c.name, r.line, i, got, pageValue(c.pages, i)))
+				bad = true
+				break
+			}
+			pass++
+		}
+		if bad {
+			continue
+		}
+		// `pages` IS THE TOTAL AND NOTHING ELSE, which is the claim worth a
+		// case of its own: the rows may say `counter-reset: pages 50` and the
+		// answer is still the count.
+		if c.told {
+			if got := counters.CtPagesValue(pageRows,
+				int32(len(c.pages))); got != c.total {
+				note(fmt.Sprintf("%s (line %d): the total is %d, the corpus "+
+					"says %d", c.name, c.line, got, c.total))
+				continue
+			}
+			pass++
+		}
+		// AND THE COUNTER ON A PAGE PAST THE END keeps counting by the implied
+		// one, which is what a row the arena does not hold reads as.
+		if len(c.pages) > 0 {
+			beyond := counters.CtPageValue(pageRows, int32(len(c.pages)))
+			if beyond != counters.CtPageValue(pageRows,
+				int32(len(c.pages)-1))+1 {
+				note(fmt.Sprintf("%s (line %d): the page past the end does not "+
+					"count by one", c.name, c.line))
+				continue
+			}
+			pass++
+		}
+	}
+	fmt.Printf("  %d page-counter cases\n", len(cases))
+	if len(cases) < 8 {
+		fmt.Printf("  FAIL only %d page cases\n", len(cases))
+		fail++
+	}
+
+	// THE FAILURES ARE PRINTED AFTER EVERY SECTION and not after the first,
+	// which is what having a second section found: a page-counter failure was
+	// counted and never shown.
 	for _, sh := range shown {
 		fmt.Println(sh)
 	}
+
 	total := pass + fail
 	fmt.Printf("  counters: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
@@ -374,6 +566,15 @@ func by(nd node, implicit bool) int32 {
 		return nd.inc
 	}
 	if implicit && nd.listItem {
+		return 1
+	}
+	return 0
+}
+
+
+// kin has no booleans: a flag is an integer, and the harness says so once.
+func boolCell(b bool) int32 {
+	if b {
 		return 1
 	}
 	return 0

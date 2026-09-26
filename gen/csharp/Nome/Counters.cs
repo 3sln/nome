@@ -204,6 +204,87 @@ public static class Counters {
         }
         return 0;
     }
+    public static int CtPgStride() {
+        return 4;
+    }
+    public static int CtPgCount(nome.Port.Cells pages) {
+        return nome.Port.CellsLen(pages) / CtPgStride();
+    }
+    internal static int CtPgAt(nome.Port.Cells pages, int p, int field) {
+        // One page's cell, or NOUGHT for a page the arena does not hold --
+        // which is a page context that said nothing, and is why a document
+        // with no `@page` rule at all can be an empty arena.
+        if (p < 0) {
+            return 0;
+        }
+        int at = (p * CtPgStride()) + field;
+        if (at >= nome.Port.CellsLen(pages)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(pages, at);
+    }
+    public static int CtPgHasReset(nome.Port.Cells pages, int p) {
+        return CtPgAt(pages, p, 0);
+    }
+    public static int CtPgReset(nome.Port.Cells pages, int p) {
+        return CtPgAt(pages, p, 1);
+    }
+    public static int CtPgHasIncrement(nome.Port.Cells pages, int p) {
+        return CtPgAt(pages, p, 2);
+    }
+    public static int CtPgIncrement(nome.Port.Cells pages, int p) {
+        return CtPgAt(pages, p, 3);
+    }
+    public static int CtPgBy(nome.Port.Cells pages, int p) {
+        // How much this page increments the `page` counter: what the page
+        // context asked for, or the implied 1.
+        // 
+        // AND `counter-increment: page 0` IS NOUGHT AND NOT ONE, which is
+        // the only way to turn the implied increment off -- the same shape
+        // `list-item 0` has in §4.6 and the reason `has-increment` is a cell
+        // of its own rather than a zero test.
+        if (CtPgHasIncrement(pages, p) == 1) {
+            return CtPgIncrement(pages, p);
+        }
+        return 1;
+    }
+    public static int CtPageValue(nome.Port.Cells pages, int p) {
+        // What `counter(page)` answers on page `p`, counting from page 0.
+        // 
+        // RESET THEN INCREMENT, PER PAGE, which is the order css-lists-3
+        // gives an element's own two properties and is why `@page { counter-
+        // reset: page 3 }` makes the first page FOUR: the page context resets
+        // to three and the page's own increment follows.
+        // 
+        // AND IT IS A FOLD FROM THE FIRST PAGE, not a per-page arithmetic:
+        // the value on page `p` depends on every page before it, because a
+        // reset on page five says nothing about page six's increment.
+        int v = 0;
+        int i = 0;
+        while (i <= p) {
+            if (CtPgHasReset(pages, i) == 1) {
+                v = CtPgReset(pages, i);
+            }
+            v += CtPgBy(pages, i);
+            i += 1;
+        }
+        return v;
+    }
+    public static int CtPagesValue(nome.Port.Cells pages, int total) {
+        // And what `counter(pages)` answers: the total, always. §6.1: `the
+        // value of pages cannot be manipulated -- while counter-reset and
+        // counter-increment statements that set it are VALID, they have no
+        // effect.`
+        // 
+        // THE ARENA IS A PARAMETER IT DOES NOT READ, deliberately: `they
+        // have no effect` is a claim about an input, and a function that
+        // never took the input could not be wrong about it. A mutation that
+        // reads a row is what the corpus is waiting for.
+        if (total < 0) {
+            return 0;
+        }
+        return total;
+    }
     internal static int CtPush(nome.Port.Cells tree, int parent, int prev, int boxed, int hr, int r, int hi, int i, int hs, int s, int li) {
         nome.Port.CellsPush(tree, parent);
         nome.Port.CellsPush(tree, prev);
@@ -274,6 +355,44 @@ public static class Counters {
         acc = (acc * 31) + (CtImplicit() + 1);
         acc = (acc * 31) + (CtNotImplicit() + 1);
         acc = (acc * 31) + (CtStride() + 1);
+        // AND THE PAGE COUNTERS, in the same arena: the rows are four cells
+        // here rather than ten, and the tree is finished with -- which is
+        // why the fold can reuse it and this needs no arena of its own in
+        // the identity gate's four call sites.
+        // 
+        // FIVE PAGES THAT BETWEEN THEM USE EVERY CLAUSE of §6.1: the
+        // implied increment, an explicit one, an increment of nought, a
+        // reset, and a reset with an increment beside it.
+        nome.Port.CellsDrop(tree, 0);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 1);
+        nome.Port.CellsPush(tree, 2);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 1);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 1);
+        nome.Port.CellsPush(tree, 7);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 0);
+        nome.Port.CellsPush(tree, 1);
+        nome.Port.CellsPush(tree, 100);
+        nome.Port.CellsPush(tree, 1);
+        nome.Port.CellsPush(tree, -5);
+        int q = 0;
+        while (q < 7) {
+            acc = (acc * 37) + (CtPageValue(tree, q) + 2);
+            acc = (acc * 37) + (CtPgBy(tree, q) + 2);
+            acc = (acc * 37) + (CtPagesValue(tree, q) + 1);
+            q += 1;
+        }
+        acc = (acc * 37) + (CtPgCount(tree) + 1);
+        acc = (acc * 37) + (CtPgStride() + 1);
         return acc;
     }
 }
