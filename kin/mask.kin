@@ -1,0 +1,448 @@
+;; P5.10: what a CSS mask is worth at a point -- css-masking-1 §7.
+;;
+;; The specification is vendored at `test/clip/css-masking-1.html` and
+;; `test/clip/filter-effects-1.html`.
+;;
+;; A MASK IS A NUMBER PER PIXEL AND THE REST IS WHICH NUMBER. §7.10.1's
+;; sentence is the whole of it:
+;;
+;;   The effect of a mask is identical to what would have happened if there
+;;   were no mask but instead the alpha channel of the given object were
+;;   multiplied with the mask's resulting mask values.
+;;
+;; -- so this module answers what that value is, and `nome.surface` does the
+;; multiplying it already does for a PDF soft mask. What is NOT here is a
+;; pixel: `ma-value` is a reading of one, as `su-mask-at` is, and the loop
+;; over a surface belongs to the caller that has one.
+;;
+;; AND THE VALUE IS NOT THE ALPHA OF A PDF LUMINOSITY MASK. §11.5.3 of ISO
+;; 32000-1 converts with `0.30 R + 0.59 G + 0.11 B` and css-masking-1 with
+;; feColorMatrix's `luminanceToAlpha`, which filter-effects-1 §9.6 writes as
+;; `0.2126 0.7152 0.0722` -- different numbers for the same pixel, which is
+;; why `nome.surface`'s `su-luminosity` is the PDF one and this is the CSS
+;; one, and why a CSS luminance mask cannot be handed to a viewer as
+;; `/S /Luminosity`. It is computed here and emitted as an alpha mask.
+;;
+;; AND IT IS NOT LINEARISED, which the note in the decision log had wrong.
+;; §7.10.1 conditions the conversion: `IF the computed value of
+;; color-interpolation on the mask element is linearRGB, convert the original
+;; image color values ... to the linearRGB color space`. `color-interpolation`
+;; is a property of an SVG `mask` element and its initial value is `sRGB`, so
+;; a CSS mask layer image -- which has no mask element at all -- is read as it
+;; is held. The linearisation is a branch nothing in nome can reach, not a
+;; step.
+;;
+;; THREE PROPERTIES TAKE A KEYWORD LIST THAT LOOKS LIKE ONE LIST AND IS
+;; THREE. `<geometry-box> = <shape-box> | fill-box | stroke-box | view-box`
+;; is seven keywords; `mask-clip` takes those seven AND `no-clip`;
+;; `transform-box` (css-transforms-1 §6, and `nome.transform`) takes FIVE of
+;; them and not `padding-box` or `margin-box`. The specification says so in a
+;; note -- `the mask-origin property is similar to the background-origin
+;; property, but it has a DIFFERENT SET OF VALUES, and a different` initial
+;; value -- and the used-value mappings differ too, which is the part a
+;; reader skims past:
+;;
+;;   mask-clip, with a layout box:   fill-box -> content-box,
+;;                                   stroke-box and view-box -> border-box
+;;   mask-origin, with a layout box: fill-box, stroke-box and view-box ->
+;;                                   THE INITIAL VALUE of mask-origin
+;;
+;; -- so `fill-box` means the CONTENT box for `mask-clip` and the BORDER box
+;; for `mask-origin`, on the same element, in the same declaration. One
+;; function for both would be wrong for one of them.
+;;
+;; WHAT IS NOT HERE. `mask-repeat`, `mask-position` and `mask-size` are
+;; `nome.background`'s arithmetic under other names -- §4's terminology table
+;; says so outright, mapping `mask-size` to `background-size` and `mask
+;; positioning area` to `background positioning area` -- so they are not
+;; written twice. The mask BORDER (§8) is `border-image`'s nine pieces and
+;; waits on that. And which pixels a mask layer image has is a decode, not a
+;; rule.
+(ns nome.mask
+  (:require [nome.lang :refer [I32]]
+            [nome.lu :refer [round-div]]
+            [nome.surface :refer [su-mul]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------------- §3's `<geometry-box>`
+
+(defn ^:pub ^I32 ma-content-box [] (return 0))
+(defn ^:pub ^I32 ma-padding-box [] (return 1))
+(defn ^:pub ^I32 ma-border-box [] (return 2))
+(defn ^:pub ^I32 ma-margin-box [] (return 3))
+(defn ^:pub ^I32 ma-fill-box [] (return 4))
+(defn ^:pub ^I32 ma-stroke-box [] (return 5))
+(defn ^:pub ^I32 ma-view-box [] (return 6))
+(defn ^:pub ^I32 ma-no-clip [] (return 7))
+(defn ^:pub ^I32 ma-boxes [] (return 8))
+
+(defn ^:pub ^I32 ma-geometry-boxes []
+  (comment "The seven `<geometry-box>` keywords, which is every value but")
+  (comment "`no-clip` -- so `mask-origin`'s grammar is the first seven and")
+  (comment "`mask-clip`'s is all eight.")
+  (return 7))
+
+(defn ^:pub ^I32 ma-clip-initial [] (return (ma-border-box)))
+(defn ^:pub ^I32 ma-origin-initial [] (return (ma-border-box)))
+
+(defn ^:pub ^I32 ma-clip-takes [^I32 box]
+  (comment "`mask-clip: [ <geometry-box> | no-clip ]#` -- eight values.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (ma-boxes))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ma-origin-takes [^I32 box]
+  (comment "`mask-origin: <geometry-box>#` -- seven, because a positioning")
+  (comment "area is a rectangle and `no-clip` is not one.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (ma-geometry-boxes))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ma-clip-used [^I32 box ^I32 laid-out]
+  (comment "§7.5's two used-value mappings. `laid-out` is whether the")
+  (comment "element has an associated CSS layout box.")
+  (comment "")
+  (comment "`For SVG elements without associated CSS layout box, the used")
+  (comment "values for content-box and padding-box compute to fill-box and")
+  (comment "for border-box AND MARGIN-BOX compute to stroke-box` -- which")
+  (comment "is how a reader learns that `margin-box` is in the grammar:")
+  (comment "the mapping sentence names a value the property's own line")
+  (comment "spells `<geometry-box>`.")
+  (comment "")
+  (comment "`For elements with associated CSS layout box, the used values")
+  (comment "for fill-box compute to content-box and for stroke-box and")
+  (comment "view-box compute to border-box`.")
+  (comment "")
+  (comment "`no-clip` IS NOT A BOX AND MAPS TO NOTHING: it is the absence")
+  (comment "of a clip, so neither mapping mentions it and it comes through")
+  (comment "both.")
+  (if (== box (ma-no-clip))
+    (return box))
+  (if (== laid-out 0)
+    (do (if (== box (ma-content-box))
+          (return (ma-fill-box)))
+        (if (== box (ma-padding-box))
+          (return (ma-fill-box)))
+        (if (== box (ma-border-box))
+          (return (ma-stroke-box)))
+        (if (== box (ma-margin-box))
+          (return (ma-stroke-box)))
+        (return box)))
+  (if (== box (ma-fill-box))
+    (return (ma-content-box)))
+  (if (== box (ma-stroke-box))
+    (return (ma-border-box)))
+  (if (== box (ma-view-box))
+    (return (ma-border-box)))
+  (return box))
+
+(defn ^:pub ^I32 ma-origin-used [^I32 box ^I32 laid-out]
+  (comment "§7.6's pair, which is NOT §7.5's pair.")
+  (comment "")
+  (comment "`For SVG elements without associated CSS layout box, the")
+  (comment "values content-box, padding-box and border-box compute to")
+  (comment "fill-box` -- three to one, where `mask-clip` sent the last two")
+  (comment "to the STROKE box. A positioning area has no stroke to sit")
+  (comment "outside of.")
+  (comment "")
+  (comment "`For elements with associated CSS layout box, the values")
+  (comment "fill-box, stroke-box and view-box compute to THE INITIAL VALUE")
+  (comment "of mask-origin` -- said as `the initial value` and not as")
+  (comment "`border-box`, which is the same box and a different sentence:")
+  (comment "a specification that changed the initial value would change")
+  (comment "this mapping with it.")
+  (comment "")
+  (comment "SO `fill-box` MEANS TWO BOXES. Under `mask-clip` it is the")
+  (comment "content box and under `mask-origin` it is the border box, on")
+  (comment "one element in one declaration -- which is why these are two")
+  (comment "functions and not one with a flag.")
+  (if (== laid-out 0)
+    (do (if (== box (ma-content-box))
+          (return (ma-fill-box)))
+        (if (== box (ma-padding-box))
+          (return (ma-fill-box)))
+        (if (== box (ma-border-box))
+          (return (ma-fill-box)))
+        (return box)))
+  (if (== box (ma-fill-box))
+    (return (ma-origin-initial)))
+  (if (== box (ma-stroke-box))
+    (return (ma-origin-initial)))
+  (if (== box (ma-view-box))
+    (return (ma-origin-initial)))
+  (return box))
+
+;; ------------------------------------ §7.2's `<masking-mode>` and §7.10.1
+
+(defn ^:pub ^I32 ma-alpha [] (return 0))
+(defn ^:pub ^I32 ma-luminance [] (return 1))
+(defn ^:pub ^I32 ma-match-source [] (return 2))
+(defn ^:pub ^I32 ma-modes [] (return 3))
+
+(defn ^:pub ^I32 ma-mode-initial [] (return (ma-match-source)))
+
+(defn ^:pub ^I32 ma-src-image [] (return 0))
+(defn ^:pub ^I32 ma-src-mask [] (return 1))
+
+(defn ^:pub ^I32 ma-mode-used [^I32 mode ^I32 source ^I32 mask-type]
+  (comment "§7.2's `match-source`, which is the initial value and so the")
+  (comment "one every unstyled mask takes:")
+  (comment "")
+  (comment "  If the <mask-reference> of the mask-image property is of type")
+  (comment "  <mask-source> the value specified by the referenced mask")
+  (comment "  element's mask-type property must be used. If the")
+  (comment "  <mask-reference> ... is of type <image> the ALPHA values of")
+  (comment "  the mask layer image should be used as the mask values.")
+  (comment "")
+  (comment "SO FOR NOME IT IS ALWAYS ALPHA. A `<mask-source>` is a")
+  (comment "reference to an SVG `mask` element and there is no SVG here,")
+  (comment "so every mask layer image is an `<image>` and `match-source`")
+  (comment "resolves to `alpha` -- and an engine that read the initial")
+  (comment "value as `luminance` would mask a fully opaque black PNG to")
+  (comment "nothing where a browser shows all of it.")
+  (comment "")
+  (comment "AND `alpha` AND `luminance` ARE NOT A DEFAULT AND AN")
+  (comment "OVERRIDE: the property `will override the definition of")
+  (comment "mask-type`, so a said mode wins over the element's own and")
+  (comment "`mask-type` is consulted only for `match-source`.")
+  (if (!= mode (ma-match-source))
+    (return mode))
+  (if (== source (ma-src-mask))
+    (return mask-type))
+  (return (ma-alpha)))
+
+(defn ^:pub ^I32 ma-lum-r [] (return 2126))
+(defn ^:pub ^I32 ma-lum-g [] (return 7152))
+(defn ^:pub ^I32 ma-lum-b [] (return 722))
+(defn ^:pub ^I32 ma-lum-whole [] (return 10000))
+
+(defn ^:pub ^I32 ma-luminance-of [^I32 r ^I32 g ^I32 b]
+  (comment "§7.10.1: `apply the LUMINANCE-TO-ALPHA COEFFICIENTS (as defined")
+  (comment "in the feColorMatrix filter primitive) to convert the RGB")
+  (comment "color values to luminance values`. The reference is to a")
+  (comment "primitive and not to three numbers, so the numbers come from")
+  (comment "the vendored filter-effects-1 §9.6, whose `luminanceToAlpha`")
+  (comment "matrix has the row `0.2126 0.7152 0.0722` -- THE SAME THREE")
+  (comment "`nome.filter`'s `grayscale()` uses, which is why a mask's")
+  (comment "luminance and a filter's grey agree by construction.")
+  (comment "")
+  (comment "The three sum to 10000 exactly, so an opaque white is 255 and")
+  (comment "not 254.")
+  (return (round-div (+ (* (ma-lum-r) r)
+                        (+ (* (ma-lum-g) g) (* (ma-lum-b) b)))
+                     (ma-lum-whole))))
+
+(defn ^:pub ^I32 ma-value [^I32 mode ^I32 r ^I32 g ^I32 b ^I32 a]
+  (comment "The mask value at one point, by §7.10.1's two methods.")
+  (comment "")
+  (comment "ALPHA IS THE ALPHA AND NOTHING ELSE: `the mask value at a")
+  (comment "given point is simply the value of the alpha channel at that")
+  (comment "point. THE COLOR CHANNELS DO NOT CONTRIBUTE to the mask")
+  (comment "value.`")
+  (comment "")
+  (comment "AND LUMINANCE IS STILL MULTIPLIED BY THE ALPHA: the procedure")
+  (comment "is two steps, `compute a luminance value from the color")
+  (comment "channel values` and then `MULTIPLY the computed luminance")
+  (comment "value BY THE CORRESPONDING ALPHA VALUE to produce the mask")
+  (comment "value` -- so a transparent white masks nothing, and an engine")
+  (comment "that stopped at the luminance would show a whole element")
+  (comment "through a mask that is not there.")
+  (comment "")
+  (comment "AND THE CHANNELS ARE NOT PREMULTIPLIED: `using")
+  (comment "NON-PREMULTIPLIED RGB color values`. This takes them as it is")
+  (comment "given them, so the caller undoes its own surface's multiply --")
+  (comment "which is the opposite of `su-mask-at`, whose surface is opaque")
+  (comment "by construction and needs no undoing. The two functions read")
+  (comment "two different things and say so.")
+  (comment "")
+  (comment "`match-source` IS NOT A METHOD: it is a value of a property,")
+  (comment "and `ma-mode-used` turns it into one. A caller that passed it")
+  (comment "here is asking for a mask whose kind it has not worked out,")
+  (comment "so the answer is the alpha it would have resolved to.")
+  (if (== mode (ma-luminance))
+    (return (su-mul (ma-luminance-of r g b) a)))
+  (return a))
+
+(defn ^:pub ^I32 ma-outside []
+  (comment "`Regions not covered by a mask image are treated as")
+  (comment "transparent black. THE MASK VALUE IS 0.` And the note that")
+  (comment "follows says the same of the gaps between tiles, which is why")
+  (comment "this is a constant rather than a rule about a rectangle.")
+  (return 0))
+
+(defn ^:pub ^I32 ma-through [^I32 value ^I32 alpha]
+  (comment "§7.10.1's closing sentence, which is the only thing a mask")
+  (comment "does: `the effect of a mask is identical to what would have")
+  (comment "happened if there were no mask but instead THE ALPHA CHANNEL")
+  (comment "OF THE GIVEN OBJECT WERE MULTIPLIED WITH the mask's resulting")
+  (comment "mask values`.")
+  (comment "")
+  (comment "A mask value of 255 therefore leaves an object alone exactly,")
+  (comment "which is what makes `no mask` and `a mask of white` the same")
+  (comment "page.")
+  (return (su-mul value alpha)))
+
+;; ----------------------------------------- §7.8's compositing operators
+
+(defn ^:pub ^I32 ma-add [] (return 0))
+(defn ^:pub ^I32 ma-subtract [] (return 1))
+(defn ^:pub ^I32 ma-intersect [] (return 2))
+(defn ^:pub ^I32 ma-exclude [] (return 3))
+(defn ^:pub ^I32 ma-operators [] (return 4))
+
+(defn ^:pub ^I32 ma-composite-initial [] (return (ma-add)))
+
+(defn ^:pub ^I32 ma-composite [^I32 op ^I32 source ^I32 dest]
+  (comment "§7.8's four keywords, which are four Porter-Duff operators")
+  (comment "over ONE CHANNEL -- the mask value, which is both the colour")
+  (comment "and the coverage of a mask layer, so `source over` is")
+  (comment "`s + d(1-s)` with no colour to carry.")
+  (comment "")
+  (comment "  add       The source is placed OVER the destination.")
+  (comment "  subtract  The source is placed, WHERE IT FALLS OUTSIDE of")
+  (comment "            the destination. (source out)")
+  (comment "  intersect The parts of source that OVERLAP the destination,")
+  (comment "            replace the destination. (source in)")
+  (comment "  exclude   The NON-OVERLAPPING regions of source and")
+  (comment "            destination are combined. (XOR)")
+  (comment "")
+  (comment "AND `subtract` DOES NOT SUBTRACT. Its name says `take the")
+  (comment "destination away from the source` and its definition says")
+  (comment "`source out`, which is the source kept where the destination")
+  (comment "is absent -- so two masks that do not overlap give the whole")
+  (comment "source and not a difference, and a source under a full")
+  (comment "destination gives nothing rather than a negative clamped to")
+  (comment "zero.")
+  (comment "")
+  (comment "AN UNKNOWN OPERATOR IS `add`, which is the initial value.")
+  (if (== op (ma-intersect))
+    (return (su-mul source dest)))
+  (if (== op (ma-subtract))
+    (return (su-mul source (- 255 dest))))
+  (if (== op (ma-exclude))
+    (return (+ (su-mul source (- 255 dest))
+               (su-mul dest (- 255 source)))))
+  (return (+ source (su-mul dest (- 255 source)))))
+
+(defn ^:pub ^I32 ma-composites [^I32 layer ^I32 layers]
+  (comment "WHETHER AN OPERATOR IS USED AT ALL: `if there is no further")
+  (comment "mask layer, the compositing operator MUST BE IGNORED`.")
+  (comment "")
+  (comment "`layer` is an index from the top, as the property's list is")
+  (comment "written, so the last layer is the one with nothing below it --")
+  (comment "and its operator is dropped however many were written. The")
+  (comment "specification's own example says it twice, once with two")
+  (comment "layers and two operators and once with three layers and two:")
+  (comment "`there is no further mask layer to use exclude and therefore,")
+  (comment "exclude is ignored`.")
+  (comment "")
+  (comment "This is the rule that makes a fold BOTTOM-UP: `all mask layers")
+  (comment "below the current mask layer must be composited BEFORE")
+  (comment "applying the compositing operation for the current mask")
+  (comment "layer`, so the bottom layer is the seed and every operator")
+  (comment "above it is applied once.")
+  (if (< layer 0)
+    (return 0))
+  (if (>= layer (- layers 1))
+    (return 0))
+  (return 1))
+
+;; -------------------------------------------- §7.10.2's layering of lists
+
+(defn ^:pub ^I32 ma-layers [^I32 images]
+  (comment "`The number of layers is determined by the number of")
+  (comment "comma-separated values for the mask-image property. A VALUE OF")
+  (comment "`none` IN A LIST OF VALUES WITH OTHER <mask-reference>s STILL")
+  (comment "CREATES A LAYER.` So a layer count is a count of values and")
+  (comment "not a count of images -- and the layer a `none` makes is a")
+  (comment "layer whose value is `ma-outside` everywhere, which the")
+  (comment "operators above then composite like any other.")
+  (if (< images 0)
+    (return 0))
+  (return images))
+
+(defn ^:pub ^I32 ma-layer-value [^I32 layer ^I32 values]
+  (comment "WHICH VALUE OF ANOTHER PROPERTY BELONGS TO A LAYER: `the list")
+  (comment "of values are matched up from the first value: EXCESS VALUES")
+  (comment "AT THE END ARE NOT USED. If a property doesn't have enough")
+  (comment "comma-separated values to match the number of layers, the UA")
+  (comment "must calculate its used value by REPEATING THE LIST OF VALUES")
+  (comment "until there are enough.`")
+  (comment "")
+  (comment "Which is `layer mod values` -- the two halves of that sentence")
+  (comment "being one function, since a list longer than the layers is cut")
+  (comment "by the same index that repeats a shorter one. A property with")
+  (comment "no values at all has no answer, and answers its first.")
+  (if (<= values 0)
+    (return 0))
+  (return (rem layer values)))
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every keyword of all three")
+  (comment "enumerations, laid out and not, and the mask value and the")
+  (comment "four operators over channels that are not multiples of")
+  (comment "anything -- so the four languages compare two used-value")
+  (comment "mappings, the luminance rounding, and the four composites.")
+  (let [^:mut ^I32 acc 6421
+        ^:mut ^I32 bx 0]
+    (while (< bx (ma-boxes))
+      (do (set acc (+ (* acc 31) (+ (ma-clip-takes bx) 1)))
+          (set acc (+ (* acc 31) (+ (ma-origin-takes bx) 1)))
+          (let [^:mut ^I32 lo 0]
+            (while (< lo 2)
+              (do (set acc (+ (* acc 31) (+ (ma-clip-used bx lo) 1)))
+                  (set acc (+ (* acc 31) (+ (ma-origin-used bx lo) 1)))
+                  (set lo (+ lo 1)))))
+          (set bx (+ bx 1))))
+    (set acc (+ (* acc 31) (+ (ma-clip-initial) 1)))
+    (set acc (+ (* acc 31) (+ (ma-origin-initial) 1)))
+    (set acc (+ (* acc 31) (+ (ma-geometry-boxes) 1)))
+    (let [^:mut ^I32 md 0]
+      (while (< md (ma-modes))
+        (do (let [^:mut ^I32 sr 0]
+              (while (< sr 2)
+                (do (set acc (+ (* acc 31)
+                                (+ (ma-mode-used md sr (ma-luminance)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (ma-mode-used md sr (ma-alpha)) 1)))
+                    (set sr (+ sr 1)))))
+            (set md (+ md 1))))) 
+    (set acc (+ (* acc 31) (+ (ma-mode-initial) 1)))
+    (let [^:mut ^I32 ch 0]
+      (while (<= ch 255)
+        (do (set acc (+ (* acc 31) (+ (ma-luminance-of ch (- 255 ch)
+                                                      (quot ch 3)) 1)))
+            (set acc (+ (* acc 31) (+ (ma-value (ma-luminance) ch
+                                                (- 255 ch) (quot ch 3)
+                                                (- 200 (quot ch 2))) 1)))
+            (set acc (+ (* acc 31) (+ (ma-value (ma-alpha) ch (- 255 ch)
+                                                (quot ch 3) 40) 1)))
+            (set acc (+ (* acc 31) (+ (ma-through ch (- 255 ch)) 1)))
+            (set ch (+ ch 7))))) 
+    (let [^:mut ^I32 op 0]
+      (while (< op (ma-operators))
+        (do (let [^:mut ^I32 sv 0]
+              (while (<= sv 255)
+                (do (set acc (+ (* acc 31)
+                                (+ (ma-composite op sv (- 255 sv)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (ma-composite op sv (quot sv 2)) 1)))
+                    (set sv (+ sv 11)))))
+            (set op (+ op 1)))))
+    (set acc (+ (* acc 31) (+ (ma-composite-initial) 1)))
+    (set acc (+ (* acc 31) (+ (ma-outside) 1)))
+    (let [^:mut ^I32 ly 0]
+      (while (< ly 6)
+        (do (set acc (+ (* acc 31) (+ (ma-layers ly) 1)))
+            (let [^:mut ^I32 vc 0]
+              (while (< vc 5)
+                (do (set acc (+ (* acc 31) (+ (ma-layer-value ly vc) 1)))
+                    (set acc (+ (* acc 31) (+ (ma-composites ly vc) 1)))
+                    (set vc (+ vc 1)))))
+            (set ly (+ ly 1)))))
+    (return acc)))

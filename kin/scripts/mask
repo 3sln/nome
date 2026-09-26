@@ -1,0 +1,34 @@
+#!/bin/sh
+# What a CSS mask is worth at a point, and what the specification says it is.
+#
+#     kin/scripts/mask          everything
+#     kin/scripts/mask "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. css-masking-1 §7 and
+# filter-effects-1 §9.6, vendored at test/clip/.
+#
+# THERE IS NO BROWSER ORACLE FOR A MASK. Chrome rasterises a masked element
+# into one bitmap, so a printed page says nothing about which mask value was
+# used at a point -- and the two things worth testing are arithmetic (four
+# Porter-Duff operators over one channel, one luminance) and TRANSCRIPTION
+# (three keyword sets and three used-value mappings that look like one). So
+# this gate is laws and vendored sentences, the way `bb roles` is.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-mask.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in mask surface blend clip gradient transform trig trigtable pow lu limits cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/mask.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

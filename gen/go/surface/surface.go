@@ -417,10 +417,20 @@ func SuLuminosity(r int32, g int32, b int32) int32 {
 	// a note, which is as normative as this gets.
 	//
 	// AND THESE ARE NOT CSS's COEFFICIENTS. css-masking-1's
-	// luminance is 0.2126/0.7152/0.0722 over linearised channels,
-	// which is a different number for the same pixel. A CSS mask
-	// is therefore not expressible as `/S /Luminosity` -- see the
-	// decision log -- and this function is the PDF one.
+	// luminance is feColorMatrix's 0.2126/0.7152/0.0722, which is a
+	// different number for the same pixel. A CSS mask is therefore
+	// not expressible as `/S /Luminosity` -- see the decision log --
+	// and this function is the PDF one. `nome.mask`'s
+	// `ma-luminance-of` is the CSS one, and the two must not be
+	// merged.
+	//
+	// NOT OVER LINEARISED CHANNELS, which this comment used to say
+	// (D765): css-masking-1 §7.10.1 makes that conditional on `the
+	// computed value of COLOR-INTERPOLATION on the mask element`
+	// being `linearRGB`, and a CSS mask layer image has no mask
+	// element -- so the channels are read as they are held either
+	// way. The difference between the two conversions is the
+	// coefficients and nothing else.
 	return lu.RoundDiv((30*r)+((59*g)+(11*b)), 100)
 }
 
