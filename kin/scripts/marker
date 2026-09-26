@@ -1,0 +1,31 @@
+#!/bin/sh
+# What goes in a marker box, and whether there is one.
+#
+#     kin/scripts/marker          everything
+#     kin/scripts/marker "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. css-lists-3 §3.2, §3.3 and §3.4,
+# vendored at test/counters/css-lists-3.html.
+#
+# THE CASES ARE THE THREE SECTIONS' OWN SENTENCES, including the four examples
+# they carry. There is no corpus: WPT's marker tests are reference renderings,
+# and what they assert -- that the image and the text do not touch, that a
+# `<string>` takes no suffix, that `list-style-type: none` leaves no marker box
+# at all -- is what this module answers and a picture compares.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-marker.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in marker; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/marker.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

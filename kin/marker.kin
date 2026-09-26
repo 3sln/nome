@@ -1,0 +1,214 @@
+;; P3.2: what is IN a marker box.
+;;
+;; css-lists-3 §3.2, vendored at `test/counters/css-lists-3.html`. The marker
+;; BOX has been here since D241 -- a list item's first child, outside the
+;; content the anonymous-block pass groups -- and it has been empty ever since.
+;; §3.2 says what goes in it, as FOUR ORDERED CONDITIONS and not four rules:
+;;
+;;   The contents of a marker box are determined by the FIRST of these
+;;   conditions that is true:
+;;     `content` on the ::marker itself is not `normal` -- the contents are
+;;       determined as defined by the `content` property, exactly as for
+;;       `::before`.
+;;     `list-style-image` on the originating element defines a marker image --
+;;       the marker box contains an anonymous inline replaced element
+;;       representing the specified marker image, FOLLOWED BY A TEXT RUN
+;;       CONSISTING OF A SINGLE SPACE (U+0020 SPACE).
+;;     `list-style-type` on the originating element defines a marker string --
+;;       the marker box contains a text run consisting of the specified marker
+;;       string.
+;;     otherwise -- the marker box has no contents AND ::marker DOES NOT
+;;       GENERATE A BOX.
+;;
+;; THE FOURTH CONDITION IS THE ONE THAT CHANGES THE BOX TREE, which is why this
+;; module answers `mk-generates` and not only `mk-fill`: `list-style-type: none`
+;; with no image and no `content` is not an empty marker box, it is NO marker
+;; box, and the box tree has been making one for every list item.
+;;
+;; AND THE PARTS ARE ORDERED, so a caller that wants to fill the box asks for
+;; them in order rather than reading the four cases again: an image marker is
+;; TWO parts, and the second is a space that most implementations forget until
+;; a test notices the image and the text are touching.
+;;
+;; §3.4's TWO KINDS OF `list-style-type` ARE NOT ONE. A `<counter-style>` is
+;; `the result of generating a counter representation of the list-item counter
+;; value using the specified <counter-style>, PREFIXED BY THE PREFIX of the
+;; <counter-style>, and FOLLOWED BY THE SUFFIX` -- three parts. A `<string>` is
+;; `the specified <string>`, flat: no prefix, no suffix, and no counter read at
+;; all. That is why `mk-part-at` takes the kind as well as the fill, and why
+;; `list-style-type: "Note: "` needs no `@counter-style` to exist.
+;;
+;; WHAT IS NOT HERE. The representation itself is `nome.counterstyle`'s
+;; (`cs-format`), the counter's value is `nome.counters`' (`ct-value` over the
+;; implicit `list-item` counter), and a `content` value is
+;; `nome.contentlist`'s -- this module says WHICH of them to ask and in what
+;; order, which is the part §3.2 is and none of them holds. Nor does it hold
+;; the strings: a part is a KIND, and the caller has the text.
+(ns nome.marker
+  (:require [nome.lang :refer [I32]]
+            [kin.lang :refer [defn return let set while do if comment
+                              + * < >= == !=]]))
+
+;; ------------------------------------------------------- the four fillings
+;;
+;; Numbered in §3.2's own order, so `mk-fill` returning the lowest true
+;; condition is the section's `the first of these conditions that is true`.
+(defn ^:pub ^I32 mk-content [] (return 0))
+(defn ^:pub ^I32 mk-image [] (return 1))
+(defn ^:pub ^I32 mk-string [] (return 2))
+(defn ^:pub ^I32 mk-empty [] (return 3))
+
+;; ------------------------------------------------ what `list-style-type` is
+;;
+;; §3.4's three values. `lt-none` is `the element has no marker string`, which
+;; is the condition that falls through to `mk-empty` -- and it is NOT the same
+;; as the empty string: `list-style-type: ""` is a `<string>` and defines a
+;; marker string, an empty one, so the box exists and holds an empty text run.
+(defn ^:pub ^I32 lt-none [] (return 0))
+(defn ^:pub ^I32 lt-style [] (return 1))
+(defn ^:pub ^I32 lt-string [] (return 2))
+
+;; ------------------------------------------------------------- the parts
+;;
+;; What one part of a marker box's contents IS. A caller reads them in order
+;; and has the text for each.
+(defn ^:pub ^I32 mp-content [] (return 0))
+(defn ^:pub ^I32 mp-image [] (return 1))
+(defn ^:pub ^I32 mp-space [] (return 2))
+(defn ^:pub ^I32 mp-prefix [] (return 3))
+(defn ^:pub ^I32 mp-number [] (return 4))
+(defn ^:pub ^I32 mp-suffix [] (return 5))
+(defn ^:pub ^I32 mp-literal [] (return 6))
+
+(defn ^:pub ^I32 mk-space-cp [] (return 32))
+
+;; ------------------------------------------------------------ the choice
+
+(defn ^:pub ^I32 mk-fill [^I32 list-item ^I32 own-content ^I32 image
+                          ^I32 kind]
+  (comment "Which of §3.2's four conditions is the first true one.")
+  (comment "")
+  (comment "`list-item` is whether the originating element IS a list item,")
+  (comment "which §3.1 makes the question before all four: `marker boxes only")
+  (comment "exist for list items: on any other element, the ::marker")
+  (comment "pseudo-element's content property MUST COMPUTE TO NONE, which")
+  (comment "suppresses its creation`. So it is not a fifth condition -- it")
+  (comment "takes the first one away, and then the fourth is what is left.")
+  (comment "")
+  (comment "`own-content` is whether `content` on the ::marker computes to")
+  (comment "something other than `normal`; `image` is whether")
+  (comment "`list-style-image` names a VALID image, which §3.3 makes the same")
+  (comment "question as naming none: `if the <image> represents a valid")
+  (comment "image ... OTHERWISE, THE ELEMENT HAS NO MARKER IMAGE`.")
+  (if (== list-item 0)
+    (return (mk-empty)))
+  (if (!= own-content 0)
+    (return (mk-content)))
+  (if (!= image 0)
+    (return (mk-image)))
+  (if (!= kind (lt-none))
+    (return (mk-string)))
+  (return (mk-empty)))
+
+(defn ^:pub ^I32 mk-generates [^I32 fill]
+  (comment "Whether the ::marker generates a box at all. Only `mk-empty`")
+  (comment "does not, and that is §3.2's fourth condition saying two things")
+  (comment "at once -- `the marker box has no contents AND ::marker does not")
+  (comment "generate a box`. A caller that read the first half alone would")
+  (comment "make an empty box, which is a box: it takes part in the")
+  (comment "grouping, it has a `display`, and it can be styled.")
+  (if (== fill (mk-empty))
+    (return 0))
+  (return 1))
+
+;; --------------------------------------------------------- and its contents
+
+(defn ^:pub ^I32 mk-part-count [^I32 fill ^I32 kind]
+  (comment "How many parts the contents are.")
+  (comment "")
+  (comment "TWO FOR AN IMAGE, because of §3.2's own `followed by a text run")
+  (comment "consisting of a single space`; THREE FOR A COUNTER STYLE, which")
+  (comment "is §3.4's prefix, representation and suffix; and ONE for a")
+  (comment "`<string>`, which takes neither affix.")
+  (if (== fill (mk-content))
+    (return 1))
+  (if (== fill (mk-image))
+    (return 2))
+  (if (== fill (mk-string))
+    (if (== kind (lt-style))
+      (return 3)))
+  (if (== fill (mk-string))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 mk-part-at [^I32 fill ^I32 kind ^I32 i]
+  (comment "The `i`th part of the contents, or -1 past the end.")
+  (comment "")
+  (comment "THE ORDER IS THE SPECIFICATION'S SENTENCES, read left to right:")
+  (comment "the image and then the space, the prefix and then the number and")
+  (comment "then the suffix. A caller walking `0` to `mk-part-count` writes")
+  (comment "the box's children in document order without knowing which of")
+  (comment "the four cases it is in.")
+  (if (< i 0)
+    (return -1))
+  (if (>= i (mk-part-count fill kind))
+    (return -1))
+  (if (== fill (mk-content))
+    (return (mp-content)))
+  (if (== fill (mk-image))
+    (if (== i 0)
+      (return (mp-image))
+      (return (mp-space))))
+  (if (== kind (lt-string))
+    (return (mp-literal)))
+  (if (== i 0)
+    (return (mp-prefix)))
+  (if (== i 1)
+    (return (mp-number)))
+  (return (mp-suffix)))
+
+(defn ^:pub ^I32 mk-affixes [^I32 kind]
+  (comment "Whether the counter style's `prefix` and `suffix` descriptors")
+  (comment "apply. §3.4 gives them to a `<counter-style>` and not to a")
+  (comment "`<string>`, which is the distinction a reader loses when both")
+  (comment "values are called `the marker string`: `list-style-type: \"* \"`")
+  (comment "draws exactly `* `, with no `. ` after it, and")
+  (comment "`list-style-type: decimal` draws `1. ` because `decimal`'s")
+  (comment "suffix is `. `.")
+  (if (== kind (lt-style))
+    (return 1))
+  (return 0))
+
+;; ---------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every filling and every part of each,")
+  (comment "folded in §3.2's order.")
+  (let [^:mut ^I32 acc 7
+        ^:mut ^I32 li 0]
+    (while (< li 2)
+      (do (let [^:mut ^I32 oc 0]
+            (while (< oc 2)
+              (do (let [^:mut ^I32 im 0]
+                    (while (< im 2)
+                      (do (let [^:mut ^I32 ty 0]
+                            (while (< ty 3)
+                              (do (let [^I32 f (mk-fill li oc im ty)]
+                                    (set acc (+ (* acc 31) f))
+                                    (set acc (+ (* acc 31)
+                                                (mk-generates f)))
+                                    (set acc (+ (* acc 31)
+                                                (mk-part-count f ty)))
+                                    (let [^:mut ^I32 i 0]
+                                      (while (< i 3)
+                                        (do (set acc (+ (* acc 31)
+                                                        (+ (mk-part-at f ty i)
+                                                           2)))
+                                            (set i (+ i 1)))))
+                                    (set acc (+ (* acc 31)
+                                                (mk-affixes ty))))
+                                  (set ty (+ ty 1)))))
+                          (set im (+ im 1)))))
+                  (set oc (+ oc 1)))))
+          (set li (+ li 1))))
+    (return (+ (* acc 31) (mk-space-cp)))))
