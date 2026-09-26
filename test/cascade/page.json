@@ -448,6 +448,412 @@
    "want": {
     "margin-top": "1in"
    }
+  },
+  {
+   "name": "the used margins of a page: an inch each side",
+   "sheets": [
+    {
+     "css": "@page { margin-left: 1in; margin-right: 1in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "auto",
+    "want": {
+     "start": 6144,
+     "size": 26112,
+     "end": 6144,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "a margin no rule declared is nought, which is its initial value",
+   "sheets": [
+    {
+     "css": "@page { margin-left: 1in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "auto",
+    "want": {
+     "start": 6144,
+     "size": 32256,
+     "end": 0,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "a percentage margin resolves against the width in the inline axis",
+   "sheets": [
+    {
+     "css": "@page { margin-left: 10% }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "auto",
+    "want": {
+     "start": 3840,
+     "size": 34560,
+     "end": 0,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "and against the HEIGHT in the block axis, which is not the element rule",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 10% }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "block",
+    "width": 38400,
+    "height": 51200,
+    "size": "auto",
+    "want": {
+     "start": 5120,
+     "size": 46080,
+     "end": 0,
+     "block": 51200
+    }
+   }
+  },
+  {
+   "name": "a calc margin goes through the same door as a dimension",
+   "sheets": [
+    {
+     "css": "@page { margin-left: calc(1in - 32px) }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "auto",
+    "want": {
+     "start": 4096,
+     "size": 34304,
+     "end": 0,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "an em in the page context is the root element's font",
+   "sheets": [
+    {
+     "css": "@page { margin-left: 2em }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "auto",
+    "want": {
+     "start": 2048,
+     "size": 36352,
+     "end": 0,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "a negative page margin is legal and is not floored",
+   "sheets": [
+    {
+     "css": "@page { margin-left: -0.5in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "auto",
+    "want": {
+     "start": -3072,
+     "size": 41472,
+     "end": 0,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "two auto margins and a definite size centre the page box",
+   "sheets": [
+    {
+     "css": "@page { margin-left: auto; margin-right: auto }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "20000",
+    "want": {
+     "start": 9200,
+     "size": 20000,
+     "end": 9200,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "one auto margin takes the rest",
+   "sheets": [
+    {
+     "css": "@page { margin-left: 10%; margin-right: auto }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "20000",
+    "want": {
+     "start": 3840,
+     "size": 20000,
+     "end": 14560,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "and an over-constrained page moves the sheet rather than losing a margin",
+   "sheets": [
+    {
+     "css": "@page { margin-left: 1in; margin-right: 1in }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "30000",
+    "want": {
+     "start": 6144,
+     "size": 30000,
+     "end": 6144,
+     "block": 42288
+    }
+   }
+  },
+  {
+   "name": "AUTO is auto, because a keyword is case-insensitive",
+   "sheets": [
+    {
+     "css": "@page { margin-left: AUTO; margin-right: AUTO }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "20000",
+    "want": {
+     "start": 9200,
+     "size": 20000,
+     "end": 9200,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "and so is an escaped one, which a stylesheet may write",
+   "sheets": [
+    {
+     "css": "@page { margin-left: \\61 uto; margin-right: auto }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "20000",
+    "want": {
+     "start": 9200,
+     "size": 20000,
+     "end": 9200,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "a comment inside the value does not stop it being auto",
+   "sheets": [
+    {
+     "css": "@page { margin-left: /* one */ auto ; margin-right: auto }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "20000",
+    "want": {
+     "start": 9200,
+     "size": 20000,
+     "end": 9200,
+     "block": 38400
+    }
+   }
+  },
+  {
+   "name": "and a value nome cannot make a number of falls back to the initial one",
+   "sheets": [
+    {
+     "css": "@page { margin-left: var(--x) }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "want": {},
+   "used": {
+    "axis": "inline",
+    "width": 38400,
+    "height": 51200,
+    "size": "auto",
+    "want": {
+     "start": 0,
+     "size": 38400,
+     "end": 0,
+     "block": 38400
+    }
+   }
   }
  ]
 }

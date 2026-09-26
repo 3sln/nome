@@ -280,3 +280,25 @@ came from, so every case reads as a claim about which one won.
 NOT contribute -- an invalid prelude, a failed media query. A rule that wrongly
 contributes has no specificity, so it loses the tie to a good rule written after
 it: putting it first would hide exactly the mistake the case is for.
+
+### The used margins
+
+A page case may add a `used` block, which takes the cascade's answer one step
+further: the winning declaration is a token range, `pcx-used` makes it a number
+against the page context, and `pz-resolve` is css-page-3 §3's ladder.
+
+```json
+"used": { "axis": "inline", "width": 38400, "height": 51200, "size": "auto",
+          "want": { "start": 6144, "size": 26112, "end": 6144, "block": 38400 } }
+```
+
+`axis` picks which two margins are read -- `margin-left`/`margin-right` for the
+inline axis, `margin-top`/`margin-bottom` for the block one -- and with them the
+PERCENTAGE BASIS, which is the width in one axis and the height in the other.
+That is §3's rule and not CSS 2.1's for an element, so the pages here are not
+square and the same `10%` appears in both axes. Widths are 1/64 of a pixel: 38400
+is 600px, and one inch is 6144.
+
+`size` is `auto` or a number, because parsing the `size` property is still open;
+`block` is the containing block the ladder resolved against, which the
+over-constrained case MOVES rather than losing a margin.

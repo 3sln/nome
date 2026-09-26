@@ -18,15 +18,18 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"nome/cascade"
 	"nome/conds"
+	"nome/cssvalues"
 	"nome/csstokens"
 	"nome/dom"
 	"nome/layers"
 	"nome/port"
 	"nome/pagectx"
+	"nome/pagesize"
 	"nome/propname"
 	"nome/sheet"
 	"nome/shorthand"
@@ -203,6 +206,18 @@ type pageCorpus struct {
 			Right int32  `json:"right"`
 		} `json:"page"`
 		Want map[string]string `json:"want"`
+		Used *struct {
+			Axis   string `json:"axis"`
+			Width  int32  `json:"width"`
+			Height int32  `json:"height"`
+			Size   string `json:"size"`
+			Want   struct {
+				Start int32 `json:"start"`
+				Size  int32 `json:"size"`
+				End   int32 `json:"end"`
+				Block int32 `json:"block"`
+			} `json:"want"`
+		} `json:"used"`
 	} `json:"cases"`
 }
 
@@ -265,6 +280,75 @@ func pageCases(dir, filter, verbose string, vw, vh int32) (int, int) {
 			if verbose == "-v" {
 				fmt.Printf("    %s: %s\n      want %q\n      got  %q\n",
 					cs.Name, name, cs.Want[name], got)
+			}
+		}
+
+		// AND THE USED VALUES, WHICH IS THE OTHER HALF OF `what the used
+		// margins then are` (D711): the winner is a token range, `pcx-used`
+		// makes it a number against the page context, and `pz-resolve` is
+		// §3's ladder over the two margins and the size.
+		if cs.Used != nil {
+			u := cs.Used
+			// THE BASIS IS THE AXIS' OWN DIMENSION, which is css-page-3 §3
+			// and is not CSS 2.1's rule for an element: `for right and left
+			// values, percentages are relative to the width of the
+			// containing block; for top and bottom values, percentages are
+			// relative to the height`.
+			avail, basis := u.Width, u.Width
+			startName, endName := "margin-left", "margin-right"
+			if u.Axis == "block" {
+				avail, basis = u.Height, u.Height
+				startName, endName = "margin-top", "margin-bottom"
+			}
+			ctx := port.NewCells()
+			// the page context's font is the ROOT ELEMENT's, which §3 says in
+			// as many words, and 16px is `Config`'s own default
+			cssvalues.CtxFill(ctx, 16*64, 16*64, 0, 0, 0, 0, u.Width, u.Height, 0)
+			port.CellsSet(ctx, cssvalues.CxBasis(), basis)
+			port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+			// A MARGIN NO RULE DECLARED IS ITS INITIAL VALUE, which is nought
+			// -- and that is also the fallback for a value nome cannot make a
+			// number of, because `margin` has no other answer to fall back to.
+			used := func(name string) int32 {
+				nb := []byte(name)
+				w := cascade.CcWinner(cand, propname.PropertyRow(nb, 0,
+					int32(len(nb))))
+				if w < 0 {
+					return 0
+				}
+				b := sheets[cascade.CandAt(cand, w, cascade.CfSheet())]
+				d := cascade.CandAt(cand, w, cascade.CfDecl())
+				return pagectx.PcxUsed(port.NewCells(), port.NewCells(),
+					port.NewCells(), ctx, b.src, b.toks,
+					sheet.DeclAt(b.decls, d, sheet.DfValue()),
+					sheet.DeclAt(b.decls, d, sheet.DfValueEnd()), 0)
+			}
+			size := pagesize.PzAuto()
+			if u.Size != "auto" {
+				n, err := strconv.Atoi(u.Size)
+				if err != nil {
+					fail++
+					fmt.Printf("    %s: size %q is neither auto nor a number\n",
+						cs.Name, u.Size)
+					continue
+				}
+				size = int32(n)
+			}
+			out := port.NewCells()
+			pagesize.PzResolve(avail, 0, 0, 0, 0, size, used(startName),
+				used(endName), out)
+			gs, gz := pagesize.PzMarginStart(out), pagesize.PzUsedSize(out)
+			ge, gb := pagesize.PzMarginEnd(out), pagesize.PzBlock(out)
+			if gs == u.Want.Start && gz == u.Want.Size && ge == u.Want.End &&
+				gb == u.Want.Block {
+				pass++
+			} else {
+				fail++
+				if verbose == "-v" {
+					fmt.Printf("    %s: used %d/%d/%d in %d, the corpus says "+
+						"%d/%d/%d in %d\n", cs.Name, gs, gz, ge, gb,
+						u.Want.Start, u.Want.Size, u.Want.End, u.Want.Block)
+				}
 			}
 		}
 	}

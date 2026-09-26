@@ -91,11 +91,99 @@ public static class Pagectx {
         }
         return added;
     }
-    public static int Probe(nome.Port.Cells sels) {
+    internal static int PcxFold(int c) {
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    internal static int PcxAutoByte(int k) {
+        if (k == 0) {
+            return 97;
+        }
+        if (k == 1) {
+            return 117;
+        }
+        if (k == 2) {
+            return 116;
+        }
+        return 111;
+    }
+    public static int PcxIsAuto(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // Is this value the single keyword `auto`?
+        // 
+        // THE NAME IS DECODED, because `\61 uto` is `auto`: the same
+        // decoding `nome.sheet` does for an at-keyword and `nome.pagesel`
+        // for a page name, and for the same reason -- a stylesheet may
+        // spell any identifier with escapes and every reader has to know.
+        // 
+        // AND IT IS THE ONLY TOKEN IN THE RANGE. `auto auto` is not `auto`,
+        // and whitespace and comments do not count either way.
+        int i = from;
+        int found = -1;
+        while (i < to) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k == Csstokens.CtIdent()) {
+                if (found >= 0) {
+                    return 0;
+                }
+                found = i;
+            } else if (k != Csstokens.CtWhitespace()) {
+                if (k != Csstokens.CtComment()) {
+                    return 0;
+                }
+            }
+            i += 3;
+        }
+        if (found < 0) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(toks, found + 1);
+        int end = nome.Port.CellsAt(toks, found + 1) + nome.Port.CellsAt(toks, found + 2);
+        int j = at;
+        int c = 0;
+        while (j < end) {
+            if (c >= 4) {
+                return 0;
+            }
+            if (PcxFold(Csstokens.NameCp(b, j, end)) != PcxAutoByte(c)) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            c += 1;
+        }
+        if (c != 4) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int PcxUsed(nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks, int from, int to, int fallback) {
+        // One page-context declaration as a number the page box's own
+        // ladder can use: `pz-auto` for `auto`, 1/64 of a pixel for a
+        // length -- a percentage included, when the context carries the
+        // basis for the axis -- and the caller's `fallback` for anything
+        // else.
+        // 
+        // A NEGATIVE MARGIN IS A LEGAL ANSWER and is not floored: css-page-3
+        // declines to forbid one, exactly as CSS 2.1 does for an element,
+        // and `pz-resolve` does the arithmetic either way.
+        if (PcxIsAuto(b, toks, from, to) == 1) {
+            return Pagesize.PzAuto();
+        }
+        if (Cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, from, to) != Cssvalues.EvLength()) {
+            return fallback;
+        }
+        return Cssvalues.MathValue(stack);
+    }
+    public static int Probe(byte[] b, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx) {
         // Through the identity gate: the pack, over every corner of the
-        // three components including the clamp `pm-limit` names -- which is
-        // the part of this module that is arithmetic rather than a walk.
-        // The walk itself is a stylesheet away and `bb cascade` has it.
+        // three components including the clamp `pm-limit` names -- and then
+        // the used value, over every range of the blob the gate happens to
+        // hand it, which is the same trick `nome.pagesel`'s probe uses and
+        // needs no stylesheet of its own. The WALK is a stylesheet away and
+        // `bb cascade` has it.
         int acc = 419;
         int f = 0;
         nome.Port.CellsDrop(sels, 0);
@@ -118,6 +206,22 @@ public static class Pagectx {
             }
             f += 1;
         }
+        // AND THE CONVERSION, with a basis so that a percentage resolves
+        // and a font so that an `em` does -- the two context cells a page
+        // box actually fills.
+        Csstokens.CssTokenize(toks, b);
+        Cssvalues.CtxFill(ctx, 1024, 1024, 700, 700, 1536, 1536, 51200, 38400, 0);
+        nome.Port.CellsSet(ctx, Cssvalues.CxBasis(), 12800);
+        nome.Port.CellsSet(ctx, Cssvalues.CxBasisOk(), 1);
+        int n = nome.Port.CellsLen(toks);
+        int i = 0;
+        while (i < n) {
+            acc = (acc * 33) + (PcxIsAuto(b, toks, i, i + 3) + 1);
+            acc = (acc * 33) + (PcxUsed(prog, ops, stack, ctx, b, toks, i, i + 3, -99) + 1);
+            acc = (acc * 33) + (PcxUsed(prog, ops, stack, ctx, b, toks, i, n, -99) + 1);
+            i += 3;
+        }
+        acc = (acc * 33) + (PcxIsAuto(b, toks, 0, n) + 1);
         return acc;
     }
 }

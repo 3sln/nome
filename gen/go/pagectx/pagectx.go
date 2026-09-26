@@ -6,8 +6,11 @@ package pagectx
 import (
 	"nome/cascade"
 	"nome/conds"
+	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/layers"
 	"nome/pagesel"
+	"nome/pagesize"
 	"nome/port"
 	"nome/sheet"
 )
@@ -101,11 +104,103 @@ func PcxCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *po
 	return added
 }
 
-func Probe(sels *port.Cells) int32 {
+func pcxFold(c int32) int32 {
+	if c >= 65 {
+		if c <= 90 {
+			return c + 32
+		}
+	}
+	return c
+}
+
+func pcxAutoByte(k int32) int32 {
+	if k == 0 {
+		return 97
+	}
+	if k == 1 {
+		return 117
+	}
+	if k == 2 {
+		return 116
+	}
+	return 111
+}
+
+func PcxIsAuto(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// Is this value the single keyword `auto`?
+	//
+	// THE NAME IS DECODED, because `\61 uto` is `auto`: the same
+	// decoding `nome.sheet` does for an at-keyword and `nome.pagesel`
+	// for a page name, and for the same reason -- a stylesheet may
+	// spell any identifier with escapes and every reader has to know.
+	//
+	// AND IT IS THE ONLY TOKEN IN THE RANGE. `auto auto` is not `auto`,
+	// and whitespace and comments do not count either way.
+	var i int32 = from
+	var found int32 = -1
+	for i < to {
+		var k int32 = port.CellsAt(toks, i)
+		if k == csstokens.CtIdent() {
+			if found >= 0 {
+				return 0
+			}
+			found = i
+		} else if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				return 0
+			}
+		}
+		i += 3
+	}
+	if found < 0 {
+		return 0
+	}
+	var at int32 = port.CellsAt(toks, found+1)
+	var end int32 = port.CellsAt(toks, found+1) + port.CellsAt(toks, found+2)
+	var j int32 = at
+	var c int32 = 0
+	for j < end {
+		if c >= 4 {
+			return 0
+		}
+		if pcxFold(csstokens.NameCp(b, j, end)) != pcxAutoByte(c) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		c += 1
+	}
+	if c != 4 {
+		return 0
+	}
+	return 1
+}
+
+func PcxUsed(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32, fallback int32) int32 {
+	// One page-context declaration as a number the page box's own
+	// ladder can use: `pz-auto` for `auto`, 1/64 of a pixel for a
+	// length -- a percentage included, when the context carries the
+	// basis for the axis -- and the caller's `fallback` for anything
+	// else.
+	//
+	// A NEGATIVE MARGIN IS A LEGAL ANSWER and is not floored: css-page-3
+	// declines to forbid one, exactly as CSS 2.1 does for an element,
+	// and `pz-resolve` does the arithmetic either way.
+	if PcxIsAuto(b, toks, from, to) == 1 {
+		return pagesize.PzAuto()
+	}
+	if cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, from, to) != cssvalues.EvLength() {
+		return fallback
+	}
+	return cssvalues.MathValue(stack)
+}
+
+func Probe(b []byte, sels *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells) int32 {
 	// Through the identity gate: the pack, over every corner of the
-	// three components including the clamp `pm-limit` names -- which is
-	// the part of this module that is arithmetic rather than a walk.
-	// The walk itself is a stylesheet away and `bb cascade` has it.
+	// three components including the clamp `pm-limit` names -- and then
+	// the used value, over every range of the blob the gate happens to
+	// hand it, which is the same trick `nome.pagesel`'s probe uses and
+	// needs no stylesheet of its own. The WALK is a stylesheet away and
+	// `bb cascade` has it.
 	var acc int32 = 419
 	var f int32 = 0
 	port.CellsDrop(sels, 0)
@@ -128,5 +223,21 @@ func Probe(sels *port.Cells) int32 {
 		}
 		f += 1
 	}
+	// AND THE CONVERSION, with a basis so that a percentage resolves
+	// and a font so that an `em` does -- the two context cells a page
+	// box actually fills.
+	csstokens.CssTokenize(toks, b)
+	cssvalues.CtxFill(ctx, 1024, 1024, 700, 700, 1536, 1536, 51200, 38400, 0)
+	port.CellsSet(ctx, cssvalues.CxBasis(), 12800)
+	port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+	var n int32 = port.CellsLen(toks)
+	var i int32 = 0
+	for i < n {
+		acc = (acc * 33) + (PcxIsAuto(b, toks, i, i+3) + 1)
+		acc = (acc * 33) + (PcxUsed(prog, ops, stack, ctx, b, toks, i, i+3, -99) + 1)
+		acc = (acc * 33) + (PcxUsed(prog, ops, stack, ctx, b, toks, i, n, -99) + 1)
+		i += 3
+	}
+	acc = (acc * 33) + (PcxIsAuto(b, toks, 0, n) + 1)
 	return acc
 }

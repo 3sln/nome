@@ -31,7 +31,7 @@
 ;; this one wanted four letters.
 (ns nome.pagectx
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-first-kid
                                 rf-first-decl rf-prelude rf-prelude-end
                                 rf-name rk-at decl-at df-next df-important
@@ -40,6 +40,11 @@
             [nome.conds :refer [cd-applies]]
             [nome.layers :refer [ly-slot]]
             [nome.pagesel :refer [pm-f pm-g pm-h pm-compile pm-best]]
+            [nome.csstokens :refer [ct-ident ct-whitespace ct-comment
+                                    name-cp name-next css-tokenize]]
+            [nome.cssvalues :refer [abs-length ev-length math-value ctx-fill
+                                    cx-basis cx-basis-ok]]
+            [nome.pagesize :refer [pz-auto]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -134,13 +139,120 @@
             (set r (next-in-tree rules r)))))
     (return added)))
 
+;; ------------------------------------------ and what the used value then is
+;;
+;; A CASCADE ANSWERS WITH A TOKEN RANGE, and a page box wants numbers. §3's
+;; ladder -- `pz-resolve` -- takes a size and two margins and works out the
+;; rest, so what sits between the two is one conversion per declaration: the
+;; value made ABSOLUTE against the page context.
+;;
+;; `abs-length` IS THE CONVERSION AND IT IS NOT DUPLICATED HERE. A plain
+;; dimension and a `calc()` go through the same door there, so `1in` and
+;; `calc(1in - 2px)` are the same call and there is no easy case to get wrong.
+;; What this adds is the two answers that are not lengths: `auto`, which the
+;; ladder wants as `pz-auto` because the ladder is where an auto margin is
+;; resolved; and everything else, which is the caller's `fallback` -- a page
+;; margin nome cannot make a number of has to become SOMETHING, and which
+;; something is a question about the property's initial value and not about
+;; this conversion.
+;;
+;; THE PERCENTAGE BASIS IS THE CALLER'S AND IT IS PER AXIS. css-page-3 §3:
+;; `Percentage values on the margin and padding properties are relative to the
+;; dimensions of the containing block. For right and left values, percentages
+;; are relative to the WIDTH of the containing block; for top and bottom
+;; values, percentages are relative to the HEIGHT.` That is not CSS 2.1's rule
+;; for an element -- where every margin percentage resolves against the
+;; containing block's width -- so a caller that fills one context for both axes
+;; of a page box is wrong in the block axis, and the context is filled per axis
+;; instead. `cx-basis` is where it goes, which is what makes
+;; `calc(50% + 10px)` work rather than only a bare `50%`.
+;;
+;; AND `em` IN THE PAGE CONTEXT IS THE ROOT ELEMENT'S FONT, which §3 also says:
+;; `When used on the font-size property in the page context, they are relative
+;; to the font-size of the root element.` That is a statement about what the
+;; caller puts in the context, and it is here because nothing else in this
+;; module would say it.
+
+(defn ^I32 pcx-fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 pcx-auto-byte [^I32 k]
+  (if (== k 0) (return 97))
+  (if (== k 1) (return 117))
+  (if (== k 2) (return 116))
+  (return 111))
+
+(defn ^:pub ^I32 pcx-is-auto [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "Is this value the single keyword `auto`?")
+  (comment "")
+  (comment "THE NAME IS DECODED, because `\\61 uto` is `auto`: the same")
+  (comment "decoding `nome.sheet` does for an at-keyword and `nome.pagesel`")
+  (comment "for a page name, and for the same reason -- a stylesheet may")
+  (comment "spell any identifier with escapes and every reader has to know.")
+  (comment "")
+  (comment "AND IT IS THE ONLY TOKEN IN THE RANGE. `auto auto` is not `auto`,")
+  (comment "and whitespace and comments do not count either way.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 found -1]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (== k (ct-ident))
+              (do (if (>= found 0)
+                    (return 0))
+                  (set found i))
+              (if (!= k (ct-whitespace))
+                (if (!= k (ct-comment))
+                  (return 0)))))
+          (set i (+ i 3))))
+    (if (< found 0)
+      (return 0))
+    (let [^I32 at (cells-at toks (+ found 1))
+          ^I32 end (+ (cells-at toks (+ found 1)) (cells-at toks (+ found 2)))
+          ^:mut ^I32 j at
+          ^:mut ^I32 c 0]
+      (while (< j end)
+        (do (if (>= c 4)
+              (return 0))
+            (if (!= (pcx-fold (name-cp b j end)) (pcx-auto-byte c))
+              (return 0))
+            (set j (name-next b j end))
+            (set c (+ c 1))))
+      (if (!= c 4)
+        (return 0))
+      (return 1))))
+
+(defn ^:pub ^I32 pcx-used [^:mut ^Cells prog ^:mut ^Cells ops
+                           ^:mut ^Cells stack ^Cells ctx ^Blob b ^Cells toks
+                           ^I32 from ^I32 to ^I32 fallback]
+  (comment "One page-context declaration as a number the page box's own")
+  (comment "ladder can use: `pz-auto` for `auto`, 1/64 of a pixel for a")
+  (comment "length -- a percentage included, when the context carries the")
+  (comment "basis for the axis -- and the caller's `fallback` for anything")
+  (comment "else.")
+  (comment "")
+  (comment "A NEGATIVE MARGIN IS A LEGAL ANSWER and is not floored: css-page-3")
+  (comment "declines to forbid one, exactly as CSS 2.1 does for an element,")
+  (comment "and `pz-resolve` does the arithmetic either way.")
+  (if (== (pcx-is-auto b toks from to) 1)
+    (return (pz-auto)))
+  (if (!= (abs-length prog ops stack ctx b toks from to) (ev-length))
+    (return fallback))
+  (return (math-value stack)))
+
 ;; ------------------------------------------------------------- the probe
 
-(defn ^:pub ^I32 probe [^:mut ^Cells sels]
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells sels ^:mut ^Cells toks
+                        ^:mut ^Cells prog ^:mut ^Cells ops
+                        ^:mut ^Cells stack ^:mut ^Cells ctx]
   (comment "Through the identity gate: the pack, over every corner of the")
-  (comment "three components including the clamp `pm-limit` names -- which is")
-  (comment "the part of this module that is arithmetic rather than a walk.")
-  (comment "The walk itself is a stylesheet away and `bb cascade` has it.")
+  (comment "three components including the clamp `pm-limit` names -- and then")
+  (comment "the used value, over every range of the blob the gate happens to")
+  (comment "hand it, which is the same trick `nome.pagesel`'s probe uses and")
+  (comment "needs no stylesheet of its own. The WALK is a stylesheet away and")
+  (comment "`bb cascade` has it.")
   (let [^:mut ^I32 acc 419
         ^:mut ^I32 f 0]
     (cells-drop sels 0)
@@ -157,4 +269,22 @@
                           (set h (+ h 1)))))
                   (set g (+ g 1)))))
           (set f (+ f 1))))
+    (comment "AND THE CONVERSION, with a basis so that a percentage resolves")
+    (comment "and a font so that an `em` does -- the two context cells a page")
+    (comment "box actually fills.")
+    (css-tokenize toks b)
+    (ctx-fill ctx 1024 1024 700 700 1536 1536 51200 38400 0)
+    (cells-set ctx (cx-basis) 12800)
+    (cells-set ctx (cx-basis-ok) 1)
+    (let [^I32 n (cells-len toks)
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (set acc (+ (* acc 33) (+ (pcx-is-auto b toks i (+ i 3)) 1)))
+            (set acc (+ (* acc 33)
+                        (+ (pcx-used prog ops stack ctx b toks i (+ i 3)
+                                     -99) 1)))
+            (set acc (+ (* acc 33)
+                        (+ (pcx-used prog ops stack ctx b toks i n -99) 1)))
+            (set i (+ i 3))))
+      (set acc (+ (* acc 33) (+ (pcx-is-auto b toks 0 n) 1))))
     (return acc)))

@@ -3,8 +3,11 @@
 
 use crate::nome::cascade::*;
 use crate::nome::conds::*;
+use crate::nome::csstokens::*;
+use crate::nome::cssvalues::*;
 use crate::nome::layers::*;
 use crate::nome::pagesel::*;
+use crate::nome::pagesize::*;
 use crate::nome::sheet::*;
 
 pub fn pcx_spec(sels: &mut crate::port::Cells, i: i32) -> i32 {
@@ -93,11 +96,99 @@ pub fn pcx_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::C
     }
     return added;
 }
-pub fn probe(mut sels: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pcx_fold(c: i32) -> i32 {
+    if c >= 65 {
+        if c <= 90 {
+            return c + 32;
+        }
+    }
+    return c;
+}
+pub(crate) fn pcx_auto_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 97;
+    }
+    if k == 1 {
+        return 117;
+    }
+    if k == 2 {
+        return 116;
+    }
+    return 111;
+}
+pub fn pcx_is_auto(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // Is this value the single keyword `auto`?
+    // 
+    // THE NAME IS DECODED, because `\61 uto` is `auto`: the same
+    // decoding `nome.sheet` does for an at-keyword and `nome.pagesel`
+    // for a page name, and for the same reason -- a stylesheet may
+    // spell any identifier with escapes and every reader has to know.
+    // 
+    // AND IT IS THE ONLY TOKEN IN THE RANGE. `auto auto` is not `auto`,
+    // and whitespace and comments do not count either way.
+    let mut i: i32 = from;
+    let mut found: i32 = -1;
+    while i < to {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if k == ct_ident() {
+            if found >= 0 {
+                return 0;
+            }
+            found = i;
+        } else if k != ct_whitespace() {
+            if k != ct_comment() {
+                return 0;
+            }
+        }
+        i += 3;
+    }
+    if found < 0 {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, found + 1);
+    let end: i32 = crate::port::cells_at(toks, found + 1) + crate::port::cells_at(toks, found + 2);
+    let mut j: i32 = at;
+    let mut c: i32 = 0;
+    while j < end {
+        if c >= 4 {
+            return 0;
+        }
+        if pcx_fold(name_cp(b, j, end)) != pcx_auto_byte(c) {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        c += 1;
+    }
+    if c != 4 {
+        return 0;
+    }
+    return 1;
+}
+pub fn pcx_used(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, fallback: i32) -> i32 {
+    // One page-context declaration as a number the page box's own
+    // ladder can use: `pz-auto` for `auto`, 1/64 of a pixel for a
+    // length -- a percentage included, when the context carries the
+    // basis for the axis -- and the caller's `fallback` for anything
+    // else.
+    // 
+    // A NEGATIVE MARGIN IS A LEGAL ANSWER and is not floored: css-page-3
+    // declines to forbid one, exactly as CSS 2.1 does for an element,
+    // and `pz-resolve` does the arithmetic either way.
+    if pcx_is_auto(b, toks, from, to) == 1 {
+        return pz_auto();
+    }
+    if abs_length(prog, ops, stack, ctx, b, toks, from, to) != ev_length() {
+        return fallback;
+    }
+    return math_value(stack);
+}
+pub fn probe(b: &[u8], mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: the pack, over every corner of the
-    // three components including the clamp `pm-limit` names -- which is
-    // the part of this module that is arithmetic rather than a walk.
-    // The walk itself is a stylesheet away and `bb cascade` has it.
+    // three components including the clamp `pm-limit` names -- and then
+    // the used value, over every range of the blob the gate happens to
+    // hand it, which is the same trick `nome.pagesel`'s probe uses and
+    // needs no stylesheet of its own. The WALK is a stylesheet away and
+    // `bb cascade` has it.
     let mut acc: i32 = 419;
     let mut f: i32 = 0;
     crate::port::cells_drop(sels, 0);
@@ -120,5 +211,21 @@ pub fn probe(mut sels: &mut crate::port::Cells) -> i32 {
         }
         f += 1;
     }
+    // AND THE CONVERSION, with a basis so that a percentage resolves
+    // and a font so that an `em` does -- the two context cells a page
+    // box actually fills.
+    css_tokenize(toks, b);
+    ctx_fill(ctx, 1024, 1024, 700, 700, 1536, 1536, 51200, 38400, 0);
+    crate::port::cells_set(ctx, cx_basis(), 12800);
+    crate::port::cells_set(ctx, cx_basis_ok(), 1);
+    let n: i32 = crate::port::cells_len(toks);
+    let mut i: i32 = 0;
+    while i < n {
+        acc = (acc * 33) + (pcx_is_auto(b, toks, i, i + 3) + 1);
+        acc = (acc * 33) + (pcx_used(prog, ops, stack, ctx, b, toks, i, i + 3, -99) + 1);
+        acc = (acc * 33) + (pcx_used(prog, ops, stack, ctx, b, toks, i, n, -99) + 1);
+        i += 3;
+    }
+    acc = (acc * 33) + (pcx_is_auto(b, toks, 0, n) + 1);
     return acc;
 }
