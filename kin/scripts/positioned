@@ -18,7 +18,14 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-positioned.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in positioned lu cells limits; do
+# AND THE CONTAINING BLOCK'S CLOSURE (D740): the module answers WHICH box and
+# HOW BIG as well as the two ladders now, so it reads the box tree, the box
+# model and the fragment tree -- and a gate's module list is closed under what
+# it imports, which `bb harnesses` checks.
+for m in positioned boxtree blocklayout fragment adjoin sizing geom ortho strut \
+         logical logicaltable wm wmtable display flat tags dom tree tokens \
+         entities breaks breakprop earlybreak linefrag floats lines linebox \
+         fragmentainer csstokens lu cells slots limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

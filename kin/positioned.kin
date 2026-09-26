@@ -43,8 +43,15 @@
 ;; a way -1 is not.
 (ns nome.positioned
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop
+                               cells-set]]
             [nome.lu :refer [lu-none]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-first bf-count]]
+            [nome.blocklayout :refer [bm-at bm-border-inline-start
+                                      bm-border-inline-end
+                                      bm-border-block-start
+                                      bm-border-block-end]]
+            [nome.fragment :refer [fr-at ff-box ff-inline-size ff-block-size]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -295,6 +302,115 @@
   (return 0))
 
 ;; ------------------------------------------------------------- the probe
+
+;; ------------------------------------------- the containing block (D740)
+;;
+;; CSS 2.1 §10.1: for an absolutely positioned box, the containing block is
+;; `the PADDING BOX of its NEAREST POSITIONED ANCESTOR`, or the initial
+;; containing block when it has none. Two questions and this answers both --
+;; WHICH box, and HOW BIG -- and neither is the ladder above, which takes a
+;; size and never asks where it came from.
+;;
+;; A BOX TREE HAS NO PARENT POINTER, and `nome.boxtree` says why: nothing
+;; inserts into a finished tree, so a linked list would cost a cell per box to
+;; save nothing. The cell is built HERE, by one pass over every box's children,
+;; because this is the first question that needs it -- and it is a derived index
+;; like `fg-state`'s transpose rather than a new input a caller could get wrong.
+;;
+;; WHICH ANCESTORS ARE POSITIONED IS THE CASCADE'S, one cell per box, and a box
+;; past the end of that arena is STATIC: an empty arena is a document with no
+;; positioned ancestor anywhere, which is the initial containing block for
+;; everything and is the answer `rd-fixed` already gives a fixed box.
+
+(defn ^:pub ^I32 po-parents [^Cells boxes ^Cells kids ^:mut ^Cells out]
+  (comment "One cell per box: its parent, or -1 for a box nothing claims --")
+  (comment "the root, and any box a broken tree left unattached. Answers how")
+  (comment "many boxes there were.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out -1)
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 count (bx-at boxes i (bf-count))
+                ^:mut ^I32 k 0]
+            (while (< k count)
+              (do (let [^I32 kid (bx-kid boxes kids i k)]
+                    (if (>= kid 0)
+                      (if (< kid n)
+                        (cells-set out kid i))))
+                  (set k (+ k 1)))))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 po-is-positioned [^Cells posn ^I32 box]
+  (comment "Is this box positioned? A box past the end of the arena is")
+  (comment "STATIC, which makes an empty arena a document where nothing is --")
+  (comment "and `static` is the initial value of `position`, so the honest")
+  (comment "default and the specification's agree.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (cells-len posn))
+    (return 0))
+  (if (== (cells-at posn box) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 po-container [^Cells parents ^Cells posn ^I32 box]
+  (comment "The nearest POSITIONED ANCESTOR of this box, or -1 for none --")
+  (comment "which is §10.1's initial containing block and is the page area in")
+  (comment "paged media, a fact this module does not hold (D716 does).")
+  (comment "")
+  (comment "THE BOX ITSELF IS NOT ITS OWN ANCESTOR, which is worth a line")
+  (comment "because an absolutely positioned box IS positioned: the walk starts")
+  (comment "at the parent, and a box whose parent chain is all static gets the")
+  (comment "initial containing block however positioned it is itself.")
+  (if (< box 0)
+    (return -1))
+  (if (>= box (cells-len parents))
+    (return -1))
+  (let [^:mut ^I32 at (cells-at parents box)]
+    (while (>= at 0)
+      (do (if (== (po-is-positioned posn at) 1)
+            (return at))
+          (set at (cells-at parents at))))
+    (return -1)))
+
+(defn ^:pub ^I32 po-cb-inline [^Cells frags ^Cells model ^I32 frag]
+  (comment "The containing block's INLINE size: the padding box of that")
+  (comment "fragment, which is its size less the border on each side.")
+  (comment "")
+  (comment "A FRAGMENT'S SIZE IS ITS BORDER BOX, which `bl-inline-size` says in")
+  (comment "its own comment and which is why this subtracts rather than adds:")
+  (comment "10.3.3's `width` is the CONTENT width and layout already added the")
+  (comment "edges back, so the padding box is between the two.")
+  (if (< frag 0)
+    (return 0))
+  (let [^I32 box (fr-at frags frag (ff-box))
+        ^I32 size (fr-at frags frag (ff-inline-size))
+        ^I32 edge (+ (bm-at model box (bm-border-inline-start))
+                     (bm-at model box (bm-border-inline-end)))]
+    (if (>= edge size)
+      (return 0))
+    (return (- size edge))))
+
+(defn ^:pub ^I32 po-cb-block [^Cells frags ^Cells model ^I32 frag]
+  (comment "And the BLOCK size, the same subtraction on the other axis. A")
+  (comment "fragment of a box that broke carries the size of THAT fragment,")
+  (comment "which is what css-break-3 means by a containing block that")
+  (comment "fragments -- and which fragment a caller wants is `fr-first-of`'s")
+  (comment "answer and not this one's.")
+  (if (< frag 0)
+    (return 0))
+  (let [^I32 box (fr-at frags frag (ff-box))
+        ^I32 size (fr-at frags frag (ff-block-size))
+        ^I32 edge (+ (bm-at model box (bm-border-block-start))
+                     (bm-at model box (bm-border-block-end)))]
+    (if (>= edge size)
+      (return 0))
+    (return (- size edge))))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells out]
   (comment "Through the identity gate: every rung of both ladders, and")

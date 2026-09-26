@@ -25,21 +25,26 @@ import (
 	"strconv"
 	"strings"
 
-	"nome/positioned"
+	"nome/blocklayout"
+	"nome/boxtree"
+	"nome/display"
+	"nome/fragment"
 	"nome/port"
+	"nome/positioned"
+	"nome/sizing"
 )
 
 var auto = positioned.PoAuto()
 
 type row struct {
-	inline                      bool
-	avail, bs, ps, pe, be       int32
-	size, start, end            int32
-	ms, me                      int32
-	hypo, minc, maxc, content   int32
-	rtl                         int32
-	want                        [5]int32
-	line                        int
+	inline                    bool
+	avail, bs, ps, pe, be     int32
+	size, start, end          int32
+	ms, me                    int32
+	hypo, minc, maxc, content int32
+	rtl                       int32
+	want                      [5]int32
+	line                      int
 }
 
 // secondInline is §10.3.7 written out a second time.
@@ -325,12 +330,12 @@ func main() {
 	// min(max(minimum, available), preferred) for every ordering of the
 	// three.
 	for _, c := range []struct{ a, mn, mx, want int32 }{
-		{500, 100, 300, 300},  // more room than the content wants
-		{200, 100, 300, 200},  // between the two
-		{50, 100, 300, 100},   // less room than the content needs
-		{50, 300, 100, 100},   // a minimum above the maximum: the max wins
+		{500, 100, 300, 300}, // more room than the content wants
+		{200, 100, 300, 200}, // between the two
+		{50, 100, 300, 100},  // less room than the content needs
+		{50, 300, 100, 100},  // a minimum above the maximum: the max wins
 		{0, 0, 0, 0},
-		{-20, 0, 300, 0},      // no room at all
+		{-20, 0, 300, 0}, // no room at all
 	} {
 		if got := positioned.PoShrinkToFit(c.a, c.mn, c.mx); got != c.want {
 			note(fmt.Sprintf("shrink-to-fit(%d, %d, %d) is %d and should be "+
@@ -348,6 +353,136 @@ func main() {
 			"reach", auto))
 	} else {
 		pass++
+	}
+
+	// ------------------------------------ the containing block (D740)
+	//
+	// §10.1: the containing block of an absolutely positioned box is the
+	// PADDING BOX of its nearest positioned ancestor. Two questions -- which
+	// box, and how big -- and the ladders above answer neither: they take a
+	// size and never ask where it came from.
+	{
+		// A box tree by hand: root > a > b > c, and a fourth box `d` that is
+		// a sibling of `a`. Four boxes and their children as a contiguous
+		// run each, which is what `bx-kid` reads.
+		boxes, kids := port.NewCells(), port.NewCells()
+		add := func(first, count int32) int32 {
+			row := boxtree.BxCount(boxes)
+			port.CellsPush(boxes, -1)                // el
+			port.CellsPush(boxes, display.OtBlock()) // outer
+			port.CellsPush(boxes, display.ItFlow())  // inner
+			port.CellsPush(boxes, 0)                 // marker
+			port.CellsPush(boxes, first)             // first kid
+			port.CellsPush(boxes, count)             // kid count
+			port.CellsPush(boxes, -1)                // split
+			return row
+		}
+		// kids: [1] for the root, [2] for a, [3] for b, and d has none.
+		root := add(0, 2) // children at links 0..1: a and d
+		a := add(2, 1)    // child at link 2: b
+		b := add(3, 1)    // child at link 3: c
+		c := add(-1, 0)
+		d := add(-1, 0)
+		port.CellsPush(kids, a)
+		port.CellsPush(kids, d)
+		port.CellsPush(kids, b)
+		port.CellsPush(kids, c)
+
+		parents := port.NewCells()
+		if got := positioned.PoParents(boxes, kids, parents); got != 5 {
+			note(fmt.Sprintf("po-parents answered %d boxes, not five", got))
+		} else {
+			pass++
+		}
+		for who, want := range map[int32]int32{root: -1, a: root, d: root,
+			b: a, c: b} {
+			if got := port.CellsAt(parents, who); got != want {
+				note(fmt.Sprintf("box %d's parent is %d and should be %d",
+					who, got, want))
+				continue
+			}
+			pass++
+		}
+
+		// NOTHING POSITIONED: every box gets the initial containing block,
+		// which is -1 here and the page area to a caller (D716's).
+		none := port.NewCells()
+		if got := positioned.PoContainer(parents, none, c); got != -1 {
+			note(fmt.Sprintf("with nothing positioned c's container is %d",
+				got))
+		} else {
+			pass++
+		}
+
+		// AND THE NEAREST ONE WINS, not the first or the outermost: with
+		// both `root` and `a` positioned, c's container is `a`.
+		posn := port.NewCells()
+		for i := int32(0); i < 5; i++ {
+			port.CellsPush(posn, 0)
+		}
+		port.CellsSet(posn, root, 1)
+		if got := positioned.PoContainer(parents, posn, c); got != root {
+			note(fmt.Sprintf("only the root positioned: c's container is %d",
+				got))
+		} else {
+			pass++
+		}
+		port.CellsSet(posn, a, 1)
+		if got := positioned.PoContainer(parents, posn, c); got != a {
+			note(fmt.Sprintf("the nearest positioned ancestor of c is %d",
+				got))
+		} else {
+			pass++
+		}
+		// THE BOX ITSELF IS NOT ITS OWN ANCESTOR, which matters because an
+		// absolutely positioned box is itself positioned.
+		port.CellsSet(posn, c, 1)
+		if got := positioned.PoContainer(parents, posn, c); got != a {
+			note(fmt.Sprintf("a positioned box is its own container: %d", got))
+		} else {
+			pass++
+		}
+		// AND A SIBLING IS NOT AN ANCESTOR: d's chain is root alone.
+		if got := positioned.PoContainer(parents, posn, d); got != root {
+			note(fmt.Sprintf("d's container is %d and should be the root",
+				got))
+		} else {
+			pass++
+		}
+
+		// THE SIZE IS THE PADDING BOX, which is the fragment's size less the
+		// border on each side -- a fragment's size being its BORDER box.
+		model := port.NewCells()
+		for i := int32(0); i < 5; i++ {
+			blocklayout.BmPushBordered(model, 0, 0, 0, 0,
+				40, 40, 30, 30, // edges: border and padding together
+				sizing.SzAuto(), sizing.SzAuto(),
+				10, 10, 5, 5) // of which this much is border
+		}
+		frags := port.NewCells()
+		frag := fragment.FrPush(frags, a, 1000, 600, 0, -1, 0, -1, -1, 0)
+		if got := positioned.PoCbInline(frags, model, frag); got != 990 {
+			note(fmt.Sprintf("the containing block's inline size is %d, not "+
+				"1000 less two borders of five", got))
+		} else {
+			pass++
+		}
+		if got := positioned.PoCbBlock(frags, model, frag); got != 580 {
+			note(fmt.Sprintf("the containing block's block size is %d, not "+
+				"600 less two borders of ten", got))
+		} else {
+			pass++
+		}
+		// AND A FRAGMENT SMALLER THAN ITS OWN BORDERS HAS NO PADDING BOX
+		// rather than a negative one, which is the same clamp `bm-padding-at`
+		// makes and for the same reason.
+		tiny := fragment.FrPush(frags, a, 4, 8, 0, -1, 0, -1, -1, 0)
+		if got := positioned.PoCbInline(frags, model, tiny); got != 0 {
+			note(fmt.Sprintf("a fragment of four units has a padding box of "+
+				"%d", got))
+		} else {
+			pass++
+		}
 	}
 
 	fmt.Printf("  %d inline boxes, %d block boxes\n", inlines, blocks)

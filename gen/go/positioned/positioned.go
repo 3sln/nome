@@ -4,6 +4,9 @@
 package positioned
 
 import (
+	"nome/blocklayout"
+	"nome/boxtree"
+	"nome/fragment"
 	"nome/lu"
 	"nome/port"
 )
@@ -305,6 +308,115 @@ func PoBlock(avail int32, bstart int32, pstart int32, pend int32, bend int32, si
 	e = avail - (fixed + (h + s))
 	poEmit(out, s, h, e, ms, me)
 	return 0
+}
+
+func PoParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
+	// One cell per box: its parent, or -1 for a box nothing claims --
+	// the root, and any box a broken tree left unattached. Answers how
+	// many boxes there were.
+	port.CellsDrop(out, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, -1)
+		i += 1
+	}
+	i = 0
+	for i < n {
+		var count int32 = boxtree.BxAt(boxes, i, boxtree.BfCount())
+		var k int32 = 0
+		for k < count {
+			var kid int32 = boxtree.BxKid(boxes, kids, i, k)
+			if kid >= 0 {
+				if kid < n {
+					port.CellsSet(out, kid, i)
+				}
+			}
+			k += 1
+		}
+		i += 1
+	}
+	return n
+}
+
+func poIsPositioned(posn *port.Cells, box int32) int32 {
+	// Is this box positioned? A box past the end of the arena is
+	// STATIC, which makes an empty arena a document where nothing is --
+	// and `static` is the initial value of `position`, so the honest
+	// default and the specification's agree.
+	if box < 0 {
+		return 0
+	}
+	if box >= port.CellsLen(posn) {
+		return 0
+	}
+	if port.CellsAt(posn, box) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func PoContainer(parents *port.Cells, posn *port.Cells, box int32) int32 {
+	// The nearest POSITIONED ANCESTOR of this box, or -1 for none --
+	// which is §10.1's initial containing block and is the page area in
+	// paged media, a fact this module does not hold (D716 does).
+	//
+	// THE BOX ITSELF IS NOT ITS OWN ANCESTOR, which is worth a line
+	// because an absolutely positioned box IS positioned: the walk starts
+	// at the parent, and a box whose parent chain is all static gets the
+	// initial containing block however positioned it is itself.
+	if box < 0 {
+		return -1
+	}
+	if box >= port.CellsLen(parents) {
+		return -1
+	}
+	var at int32 = port.CellsAt(parents, box)
+	for at >= 0 {
+		if poIsPositioned(posn, at) == 1 {
+			return at
+		}
+		at = port.CellsAt(parents, at)
+	}
+	return -1
+}
+
+func PoCbInline(frags *port.Cells, model *port.Cells, frag int32) int32 {
+	// The containing block's INLINE size: the padding box of that
+	// fragment, which is its size less the border on each side.
+	//
+	// A FRAGMENT'S SIZE IS ITS BORDER BOX, which `bl-inline-size` says in
+	// its own comment and which is why this subtracts rather than adds:
+	// 10.3.3's `width` is the CONTENT width and layout already added the
+	// edges back, so the padding box is between the two.
+	if frag < 0 {
+		return 0
+	}
+	var box int32 = fragment.FrAt(frags, frag, fragment.FfBox())
+	var size int32 = fragment.FrAt(frags, frag, fragment.FfInlineSize())
+	var edge int32 = blocklayout.BmAt(model, box, blocklayout.BmBorderInlineStart()) + blocklayout.BmAt(model, box, blocklayout.BmBorderInlineEnd())
+	if edge >= size {
+		return 0
+	}
+	return size - edge
+}
+
+func PoCbBlock(frags *port.Cells, model *port.Cells, frag int32) int32 {
+	// And the BLOCK size, the same subtraction on the other axis. A
+	// fragment of a box that broke carries the size of THAT fragment,
+	// which is what css-break-3 means by a containing block that
+	// fragments -- and which fragment a caller wants is `fr-first-of`'s
+	// answer and not this one's.
+	if frag < 0 {
+		return 0
+	}
+	var box int32 = fragment.FrAt(frags, frag, fragment.FfBox())
+	var size int32 = fragment.FrAt(frags, frag, fragment.FfBlockSize())
+	var edge int32 = blocklayout.BmAt(model, box, blocklayout.BmBorderBlockStart()) + blocklayout.BmAt(model, box, blocklayout.BmBorderBlockEnd())
+	if edge >= size {
+		return 0
+	}
+	return size - edge
 }
 
 func Probe(out *port.Cells) int32 {

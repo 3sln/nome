@@ -294,6 +294,110 @@ public static class Positioned {
         PoEmit(@out, s, h, e, ms, me);
         return 0;
     }
+    public static int PoParents(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells @out) {
+        // One cell per box: its parent, or -1 for a box nothing claims --
+        // the root, and any box a broken tree left unattached. Answers how
+        // many boxes there were.
+        nome.Port.CellsDrop(@out, 0);
+        int n = Boxtree.BxCount(boxes);
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(@out, -1);
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int count = Boxtree.BxAt(boxes, i, Boxtree.BfCount());
+            int k = 0;
+            while (k < count) {
+                int kid = Boxtree.BxKid(boxes, kids, i, k);
+                if (kid >= 0) {
+                    if (kid < n) {
+                        nome.Port.CellsSet(@out, kid, i);
+                    }
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        return n;
+    }
+    internal static int PoIsPositioned(nome.Port.Cells posn, int box) {
+        // Is this box positioned? A box past the end of the arena is
+        // STATIC, which makes an empty arena a document where nothing is --
+        // and `static` is the initial value of `position`, so the honest
+        // default and the specification's agree.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= nome.Port.CellsLen(posn)) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(posn, box) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int PoContainer(nome.Port.Cells parents, nome.Port.Cells posn, int box) {
+        // The nearest POSITIONED ANCESTOR of this box, or -1 for none --
+        // which is §10.1's initial containing block and is the page area in
+        // paged media, a fact this module does not hold (D716 does).
+        // 
+        // THE BOX ITSELF IS NOT ITS OWN ANCESTOR, which is worth a line
+        // because an absolutely positioned box IS positioned: the walk starts
+        // at the parent, and a box whose parent chain is all static gets the
+        // initial containing block however positioned it is itself.
+        if (box < 0) {
+            return -1;
+        }
+        if (box >= nome.Port.CellsLen(parents)) {
+            return -1;
+        }
+        int at = nome.Port.CellsAt(parents, box);
+        while (at >= 0) {
+            if (PoIsPositioned(posn, at) == 1) {
+                return at;
+            }
+            at = nome.Port.CellsAt(parents, at);
+        }
+        return -1;
+    }
+    public static int PoCbInline(nome.Port.Cells frags, nome.Port.Cells model, int frag) {
+        // The containing block's INLINE size: the padding box of that
+        // fragment, which is its size less the border on each side.
+        // 
+        // A FRAGMENT'S SIZE IS ITS BORDER BOX, which `bl-inline-size` says in
+        // its own comment and which is why this subtracts rather than adds:
+        // 10.3.3's `width` is the CONTENT width and layout already added the
+        // edges back, so the padding box is between the two.
+        if (frag < 0) {
+            return 0;
+        }
+        int box = Fragment.FrAt(frags, frag, Fragment.FfBox());
+        int size = Fragment.FrAt(frags, frag, Fragment.FfInlineSize());
+        int edge = Blocklayout.BmAt(model, box, Blocklayout.BmBorderInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmBorderInlineEnd());
+        if (edge >= size) {
+            return 0;
+        }
+        return size - edge;
+    }
+    public static int PoCbBlock(nome.Port.Cells frags, nome.Port.Cells model, int frag) {
+        // And the BLOCK size, the same subtraction on the other axis. A
+        // fragment of a box that broke carries the size of THAT fragment,
+        // which is what css-break-3 means by a containing block that
+        // fragments -- and which fragment a caller wants is `fr-first-of`'s
+        // answer and not this one's.
+        if (frag < 0) {
+            return 0;
+        }
+        int box = Fragment.FrAt(frags, frag, Fragment.FfBox());
+        int size = Fragment.FrAt(frags, frag, Fragment.FfBlockSize());
+        int edge = Blocklayout.BmAt(model, box, Blocklayout.BmBorderBlockStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmBorderBlockEnd());
+        if (edge >= size) {
+            return 0;
+        }
+        return size - edge;
+    }
     public static int Probe(nome.Port.Cells @out) {
         // Through the identity gate: every rung of both ladders, and
         // both directions of the inline one. THE SHAPES ARE ENUMERATED
