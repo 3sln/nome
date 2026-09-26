@@ -22,8 +22,11 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-push cells-drop cells-at cells-len]]
             [nome.lu :refer [lu-add lu-sub lu-min lu-max]]
+            [nome.pdfwrite :refer [pw-real pw-array-open pw-array-close
+                                   pw-dict-open pw-dict-close pw-space
+                                   pw-name pw-string]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != quot rem defdata]]))
 
 (defn ^:pub ^I32 lk-uri [] (return 0))
 (defn ^:pub ^I32 lk-dest [] (return 1))
@@ -112,7 +115,139 @@
     (return (lk-uri)))
   (return (lk-dest)))
 
-(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells frags]
+;; =================== THE DICTIONARY (D759) ==================================
+;;
+;; ISO 32000-1 §12.5.2's Table 164, vendored at `test/pdf/iso32000-extract.txt`:
+;; an annotation dictionary's `Type` `shall be Annot`, its `Subtype` is
+;; `(Required)`, its `Rect` is `(Required)` and is `the annotation rectangle,
+;; defining the location of the annotation on the page in DEFAULT USER SPACE
+;; UNITS`, and its `Border` is `three numbers defining the horizontal corner
+;; radius, vertical corner radius, and border width`.
+;;
+;; IT IS WRITTEN HERE AND NOT IN `nome.pdfwrite`, which is where the roadmap put
+;; it and is the wrong way round: the writer holds objects -- dictionaries,
+;; names, strings, streams -- and knows nothing about links, while this module
+;; already holds what a link IS. A writer that grew a `/Subtype /Link` would be
+;; a writer with one domain in it, and the next annotation type would be the
+;; second. The dependency runs the other way: a domain module uses the writer.
+;;
+;; DEFAULT USER SPACE UNITS ARE NOT LAYOUT UNITS, and the conversion is exact.
+;; A PDF unit is 1/72 inch, a CSS pixel is 1/96, so a pixel is THREE QUARTERS of
+;; a unit -- and a layout unit is a sixty-fourth of a pixel, so it is 3/256 of a
+;; PDF unit. 256 is a power of two, so `pw-real` writes `v * 3` over a shift of
+;; eight and NOTHING ROUNDS (D757). A writer that scaled by 0.75 in binary
+;; floating point would be exact too, and would then have to choose how many
+;; digits to print; this one has no choice to make.
+;;
+;; THE TARGET IS A NAME OR A STRING and that is the whole of the branch: a
+;; destination is `/Dest` with a NAME object, and a URI is an `/A` action whose
+;; `/URI` is a STRING. §12.3.2's named destinations and §12.6.4.7's URI action
+;; are the two the corpus carries, which is Chrome's answer for sixteen
+;; annotations -- and §12.6.4.7 is not in the vendored extract, so the corpus is
+;; the oracle for that half and Table 164 for the other.
+
+(defn ^:pub ^I32 lk-units [^I32 v]
+  (comment "A layout unit as the NUMERATOR of a PDF number over a shift of")
+  (comment "eight -- three times the value, which `lk-number` writes.")
+  (comment "")
+  (comment "A LENGTH BEYOND 2^29 UNITS OVERFLOWS and no page has one: that")
+  (comment "is eight million CSS pixels, eighty thousand inches of paper.")
+  (comment "The bound is named rather than guarded, because a guard here")
+  (comment "would be a line no case could reach.")
+  (return (* v 3)))
+
+(defn ^:pub ^I32 lk-shift [] (return 8))
+
+(defn ^:pub ^I32 lk-number [^:mut ^Cells out ^I32 v]
+  (comment "One length, in default user space units.")
+  (return (pw-real out (lk-units v) (lk-shift))))
+
+(defn ^:pub ^I32 lk-rect [^:mut ^Cells out ^Cells rect]
+  (comment "`Rect ... (Required) The annotation rectangle, defining the")
+  (comment "location of the annotation on the page in default user space")
+  (comment "units.` Four numbers from `lk-flip`, which has already put y up")
+  (comment "from the bottom and normalised the corners.")
+  (pw-array-open out)
+  (let [^:mut ^I32 i 0]
+    (while (< i 4)
+      (do (if (> i 0)
+            (pw-space out))
+          (lk-number out (cells-at rect i))
+          (set i (+ i 1)))))
+  (pw-array-close out)
+  (return 0))
+
+(defdata ^:pub lk-dict-bytes
+  :emitter kin.lang/flat-array
+  :data [47 84 121 112 101 32 47 65 110 110 111 116 32 47 83 117 98 116 121 112
+         101 32 47 76 105 110 107 32 47 82 101 99 116 32 32 47 66 111 114 100
+         101 114 32 91 48 32 48 32 48 93 32 47 68 101 115 116 32 47 65 32
+         47 83 32 47 85 82 73 32 47 85 82 73 32]
+  :accessors {^I32 lk-dict-len [^I32 ignored]
+              ^I32 lk-dict-byte [^I32 ignored ^I32 i]})
+
+;; THE FIXED TEXT OF THE DICTIONARY IS DATA, which is the alternative to a
+;; function with eleven byte parameters: a PDF dictionary's keys are literal
+;; bytes, so they sit in a blob and this writes RUNS of it. The four runs, in
+;; order: the head through `/Rect `, the border and its space, `/Dest ` for a
+;; destination, and `/A ` plus the action's own three names for a URI.
+(defn ^:pub ^I32 lk-run-head [] (return 0))
+(defn ^:pub ^I32 lk-run-head-len [] (return 34))
+(defn ^:pub ^I32 lk-run-border [] (return 34))
+(defn ^:pub ^I32 lk-run-border-len [] (return 17))
+(defn ^:pub ^I32 lk-run-dest [] (return 51))
+(defn ^:pub ^I32 lk-run-dest-len [] (return 6))
+(defn ^:pub ^I32 lk-run-action [] (return 57))
+(defn ^:pub ^I32 lk-run-action-len [] (return 3))
+(defn ^:pub ^I32 lk-run-uri [] (return 60))
+(defn ^:pub ^I32 lk-run-uri-len [] (return 13))
+
+(defn ^I32 lk-run [^:mut ^Cells out ^I32 at ^I32 n]
+  (comment "One run of the blob above, byte for byte.")
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (lk-dict-byte 0 (+ at i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 lk-annot [^:mut ^Cells out ^Cells rect ^I32 kind
+                           ^Cells target]
+  (comment "One link annotation's dictionary. `kind` is `lk-uri` or")
+  (comment "`lk-dest` and `target` is the URI's bytes or the destination")
+  (comment "name's -- a STRING for one and a NAME for the other, which is")
+  (comment "the only difference between the two shapes.")
+  (comment "")
+  (comment "`/Type` IS OPTIONAL AND IS WRITTEN: Table 164 says `(Optional)")
+  (comment "The type of PDF object that this dictionary describes; IF")
+  (comment "PRESENT, shall be Annot`. A reader looking for annotations by")
+  (comment "type finds nothing without it, and four bytes is not a saving")
+  (comment "worth a surprise.")
+  (comment "")
+  (comment "`/Border [0 0 0]` IS THE CORPUS'S, and Table 164 says what it")
+  (comment "means: `three numbers defining the horizontal corner radius,")
+  (comment "vertical corner radius, and border width ... IF THE BORDER")
+  (comment "WIDTH IS 0, NO BORDER IS DRAWN`. So the array is not an empty")
+  (comment "gesture -- it is how a link is drawn without a box round it,")
+  (comment "and a reader's own default draws one.")
+  (pw-dict-open out)
+  (lk-run out (lk-run-head) (lk-run-head-len))
+  (lk-rect out rect)
+  (lk-run out (lk-run-border) (lk-run-border-len))
+  (if (== kind (lk-dest))
+    (do (lk-run out (lk-run-dest) (lk-run-dest-len))
+        (pw-name out target)
+        (pw-dict-close out)
+        (return 0)))
+  (lk-run out (lk-run-action) (lk-run-action-len))
+  (pw-dict-open out)
+  (lk-run out (lk-run-uri) (lk-run-uri-len))
+  (pw-string out target)
+  (pw-dict-close out)
+  (pw-dict-close out)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells frags
+                        ^:mut ^Cells buf]
   (comment "Through the identity gate: rectangles on the page and off")
   (comment "it, measured from both corners, on pages of several heights")
   (comment "-- and a run of fragments read as a list.")
@@ -155,4 +290,43 @@
             (set s (+ s 1)))))
     (set acc (+ (* acc 31) (+ (lk-uri) 1)))
     (set acc (+ (* acc 31) (+ (lk-dest) 1)))
+    (comment "AND THE DICTIONARY'S BYTES (D759), both shapes, folded whole --")
+    (comment "so an arm whose conversion or whose escaping differed says so")
+    (comment "here. The target's bytes double as a URI and as a name, which")
+    (comment "is two writers over one arena and the one place the two")
+    (comment "escaping rules can be compared.")
+    (comment "`buf` IS THE TARGET'S BYTES and `frags` the rectangle, which")
+    (comment "is why this probe takes a third arena: a module cannot make")
+    (comment "one (SPEC §5), and a dictionary wants a rectangle, a target")
+    (comment "and somewhere to write at once.")
+    (cells-drop buf 0)
+    (cells-push buf 97)
+    (cells-push buf 32)
+    (cells-push buf 98)
+    (cells-drop frags 0)
+    (cells-push frags 2560)
+    (cells-push frags 4224)
+    (cells-push frags 8704)
+    (cells-push frags 5440)
+    (cells-drop out 0)
+    (lk-annot out frags (lk-uri) buf)
+    (let [^:mut ^I32 b 0]
+      (while (< b (cells-len out))
+        (do (set acc (+ (* acc 31) (+ (cells-at out b) 1)))
+            (set b (+ b 1)))))
+    (cells-drop out 0)
+    (lk-annot out frags (lk-dest) buf)
+    (let [^:mut ^I32 c 0]
+      (while (< c (cells-len out))
+        (do (set acc (+ (* acc 31) (+ (cells-at out c) 1)))
+            (set c (+ c 1)))))
+    (let [^:mut ^I32 u 0]
+      (while (< u 300)
+        (do (cells-drop out 0)
+            (lk-number out (- u 150))
+            (let [^:mut ^I32 d 0]
+              (while (< d (cells-len out))
+                (do (set acc (+ (* acc 31) (+ (cells-at out d) 1)))
+                    (set d (+ d 1)))))
+            (set u (+ u 1)))))
     (return acc)))

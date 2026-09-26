@@ -5,6 +5,7 @@ package link
 
 import (
 	"nome/lu"
+	"nome/pdfwrite"
 	"nome/port"
 )
 
@@ -105,7 +106,140 @@ func LkTarget(sameDocument int32, hasFragment int32) int32 {
 	return LkDest()
 }
 
-func Probe(out *port.Cells, frags *port.Cells) int32 {
+func LkUnits(v int32) int32 {
+	// A layout unit as the NUMERATOR of a PDF number over a shift of
+	// eight -- three times the value, which `lk-number` writes.
+	//
+	// A LENGTH BEYOND 2^29 UNITS OVERFLOWS and no page has one: that
+	// is eight million CSS pixels, eighty thousand inches of paper.
+	// The bound is named rather than guarded, because a guard here
+	// would be a line no case could reach.
+	return v * 3
+}
+
+func LkShift() int32 {
+	return 8
+}
+
+func LkNumber(out *port.Cells, v int32) int32 {
+	// One length, in default user space units.
+	return pdfwrite.PwReal(out, LkUnits(v), LkShift())
+}
+
+func LkRect(out *port.Cells, rect *port.Cells) int32 {
+	// `Rect ... (Required) The annotation rectangle, defining the
+	// location of the annotation on the page in default user space
+	// units.` Four numbers from `lk-flip`, which has already put y up
+	// from the bottom and normalised the corners.
+	pdfwrite.PwArrayOpen(out)
+	var i int32 = 0
+	for i < 4 {
+		if i > 0 {
+			pdfwrite.PwSpace(out)
+		}
+		LkNumber(out, port.CellsAt(rect, i))
+		i += 1
+	}
+	pdfwrite.PwArrayClose(out)
+	return 0
+}
+
+var LkDictBytes [73]int32 = [73]int32{
+	47, 84, 121, 112, 101, 32, 47, 65, 110, 110, 111, 116, 32, 47, 83, 117,
+	98, 116, 121, 112, 101, 32, 47, 76, 105, 110, 107, 32, 47, 82, 101, 99,
+	116, 32, 32, 47, 66, 111, 114, 100, 101, 114, 32, 91, 48, 32, 48, 32,
+	48, 93, 32, 47, 68, 101, 115, 116, 32, 47, 65, 32, 47, 83, 32, 47,
+	85, 82, 73, 32, 47, 85, 82, 73, 32,
+}
+
+func LkRunHead() int32 {
+	return 0
+}
+
+func LkRunHeadLen() int32 {
+	return 34
+}
+
+func LkRunBorder() int32 {
+	return 34
+}
+
+func LkRunBorderLen() int32 {
+	return 17
+}
+
+func LkRunDest() int32 {
+	return 51
+}
+
+func LkRunDestLen() int32 {
+	return 6
+}
+
+func LkRunAction() int32 {
+	return 57
+}
+
+func LkRunActionLen() int32 {
+	return 3
+}
+
+func LkRunUri() int32 {
+	return 60
+}
+
+func LkRunUriLen() int32 {
+	return 13
+}
+
+func lkRun(out *port.Cells, at int32, n int32) int32 {
+	// One run of the blob above, byte for byte.
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, LkDictBytes[at+i])
+		i += 1
+	}
+	return 0
+}
+
+func LkAnnot(out *port.Cells, rect *port.Cells, kind int32, target *port.Cells) int32 {
+	// One link annotation's dictionary. `kind` is `lk-uri` or
+	// `lk-dest` and `target` is the URI's bytes or the destination
+	// name's -- a STRING for one and a NAME for the other, which is
+	// the only difference between the two shapes.
+	//
+	// `/Type` IS OPTIONAL AND IS WRITTEN: Table 164 says `(Optional)
+	// The type of PDF object that this dictionary describes; IF
+	// PRESENT, shall be Annot`. A reader looking for annotations by
+	// type finds nothing without it, and four bytes is not a saving
+	// worth a surprise.
+	//
+	// `/Border [0 0 0]` IS THE CORPUS'S, and Table 164 says what it
+	// means: `three numbers defining the horizontal corner radius,
+	// vertical corner radius, and border width ... IF THE BORDER
+	// WIDTH IS 0, NO BORDER IS DRAWN`. So the array is not an empty
+	// gesture -- it is how a link is drawn without a box round it,
+	// and a reader's own default draws one.
+	pdfwrite.PwDictOpen(out)
+	lkRun(out, LkRunHead(), LkRunHeadLen())
+	LkRect(out, rect)
+	lkRun(out, LkRunBorder(), LkRunBorderLen())
+	if kind == LkDest() {
+		lkRun(out, LkRunDest(), LkRunDestLen())
+		pdfwrite.PwName(out, target)
+		pdfwrite.PwDictClose(out)
+		return 0
+	}
+	lkRun(out, LkRunAction(), LkRunActionLen())
+	pdfwrite.PwDictOpen(out)
+	lkRun(out, LkRunUri(), LkRunUriLen())
+	pdfwrite.PwString(out, target)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwDictClose(out)
+	return 0
+}
+
+func Probe(out *port.Cells, frags *port.Cells, buf *port.Cells) int32 {
 	// Through the identity gate: rectangles on the page and off
 	// it, measured from both corners, on pages of several heights
 	// -- and a run of fragments read as a list.
@@ -154,5 +288,48 @@ func Probe(out *port.Cells, frags *port.Cells) int32 {
 	}
 	acc = (acc * 31) + (LkUri() + 1)
 	acc = (acc * 31) + (LkDest() + 1)
+	// AND THE DICTIONARY'S BYTES (D759), both shapes, folded whole --
+	// so an arm whose conversion or whose escaping differed says so
+	// here. The target's bytes double as a URI and as a name, which
+	// is two writers over one arena and the one place the two
+	// escaping rules can be compared.
+	// `buf` IS THE TARGET'S BYTES and `frags` the rectangle, which
+	// is why this probe takes a third arena: a module cannot make
+	// one (SPEC §5), and a dictionary wants a rectangle, a target
+	// and somewhere to write at once.
+	port.CellsDrop(buf, 0)
+	port.CellsPush(buf, 97)
+	port.CellsPush(buf, 32)
+	port.CellsPush(buf, 98)
+	port.CellsDrop(frags, 0)
+	port.CellsPush(frags, 2560)
+	port.CellsPush(frags, 4224)
+	port.CellsPush(frags, 8704)
+	port.CellsPush(frags, 5440)
+	port.CellsDrop(out, 0)
+	LkAnnot(out, frags, LkUri(), buf)
+	var b int32 = 0
+	for b < port.CellsLen(out) {
+		acc = (acc * 31) + (port.CellsAt(out, b) + 1)
+		b += 1
+	}
+	port.CellsDrop(out, 0)
+	LkAnnot(out, frags, LkDest(), buf)
+	var c int32 = 0
+	for c < port.CellsLen(out) {
+		acc = (acc * 31) + (port.CellsAt(out, c) + 1)
+		c += 1
+	}
+	var u int32 = 0
+	for u < 300 {
+		port.CellsDrop(out, 0)
+		LkNumber(out, u-150)
+		var d int32 = 0
+		for d < port.CellsLen(out) {
+			acc = (acc * 31) + (port.CellsAt(out, d) + 1)
+			d += 1
+		}
+		u += 1
+	}
 	return acc
 }

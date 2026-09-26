@@ -97,7 +97,123 @@ public static class Link {
         }
         return LkDest();
     }
-    public static int Probe(nome.Port.Cells @out, nome.Port.Cells frags) {
+    public static int LkUnits(int v) {
+        // A layout unit as the NUMERATOR of a PDF number over a shift of
+        // eight -- three times the value, which `lk-number` writes.
+        // 
+        // A LENGTH BEYOND 2^29 UNITS OVERFLOWS and no page has one: that
+        // is eight million CSS pixels, eighty thousand inches of paper.
+        // The bound is named rather than guarded, because a guard here
+        // would be a line no case could reach.
+        return v * 3;
+    }
+    public static int LkShift() {
+        return 8;
+    }
+    public static int LkNumber(nome.Port.Cells @out, int v) {
+        // One length, in default user space units.
+        return Pdfwrite.PwReal(@out, LkUnits(v), LkShift());
+    }
+    public static int LkRect(nome.Port.Cells @out, nome.Port.Cells rect) {
+        // `Rect ... (Required) The annotation rectangle, defining the
+        // location of the annotation on the page in default user space
+        // units.` Four numbers from `lk-flip`, which has already put y up
+        // from the bottom and normalised the corners.
+        Pdfwrite.PwArrayOpen(@out);
+        int i = 0;
+        while (i < 4) {
+            if (i > 0) {
+                Pdfwrite.PwSpace(@out);
+            }
+            LkNumber(@out, nome.Port.CellsAt(rect, i));
+            i += 1;
+        }
+        Pdfwrite.PwArrayClose(@out);
+        return 0;
+    }
+    public static readonly int[] LkDictBytes = new int[] {
+        47, 84, 121, 112, 101, 32, 47, 65, 110, 110, 111, 116, 32, 47, 83, 117,
+        98, 116, 121, 112, 101, 32, 47, 76, 105, 110, 107, 32, 47, 82, 101, 99,
+        116, 32, 32, 47, 66, 111, 114, 100, 101, 114, 32, 91, 48, 32, 48, 32,
+        48, 93, 32, 47, 68, 101, 115, 116, 32, 47, 65, 32, 47, 83, 32, 47,
+        85, 82, 73, 32, 47, 85, 82, 73, 32
+    };
+    public static int LkRunHead() {
+        return 0;
+    }
+    public static int LkRunHeadLen() {
+        return 34;
+    }
+    public static int LkRunBorder() {
+        return 34;
+    }
+    public static int LkRunBorderLen() {
+        return 17;
+    }
+    public static int LkRunDest() {
+        return 51;
+    }
+    public static int LkRunDestLen() {
+        return 6;
+    }
+    public static int LkRunAction() {
+        return 57;
+    }
+    public static int LkRunActionLen() {
+        return 3;
+    }
+    public static int LkRunUri() {
+        return 60;
+    }
+    public static int LkRunUriLen() {
+        return 13;
+    }
+    internal static int LkRun(nome.Port.Cells @out, int at, int n) {
+        // One run of the blob above, byte for byte.
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(@out, LkDictBytes[at + i]);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int LkAnnot(nome.Port.Cells @out, nome.Port.Cells rect, int kind, nome.Port.Cells target) {
+        // One link annotation's dictionary. `kind` is `lk-uri` or
+        // `lk-dest` and `target` is the URI's bytes or the destination
+        // name's -- a STRING for one and a NAME for the other, which is
+        // the only difference between the two shapes.
+        // 
+        // `/Type` IS OPTIONAL AND IS WRITTEN: Table 164 says `(Optional)
+        // The type of PDF object that this dictionary describes; IF
+        // PRESENT, shall be Annot`. A reader looking for annotations by
+        // type finds nothing without it, and four bytes is not a saving
+        // worth a surprise.
+        // 
+        // `/Border [0 0 0]` IS THE CORPUS'S, and Table 164 says what it
+        // means: `three numbers defining the horizontal corner radius,
+        // vertical corner radius, and border width ... IF THE BORDER
+        // WIDTH IS 0, NO BORDER IS DRAWN`. So the array is not an empty
+        // gesture -- it is how a link is drawn without a box round it,
+        // and a reader's own default draws one.
+        Pdfwrite.PwDictOpen(@out);
+        LkRun(@out, LkRunHead(), LkRunHeadLen());
+        LkRect(@out, rect);
+        LkRun(@out, LkRunBorder(), LkRunBorderLen());
+        if (kind == LkDest()) {
+            LkRun(@out, LkRunDest(), LkRunDestLen());
+            Pdfwrite.PwName(@out, target);
+            Pdfwrite.PwDictClose(@out);
+            return 0;
+        }
+        LkRun(@out, LkRunAction(), LkRunActionLen());
+        Pdfwrite.PwDictOpen(@out);
+        LkRun(@out, LkRunUri(), LkRunUriLen());
+        Pdfwrite.PwString(@out, target);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwDictClose(@out);
+        return 0;
+    }
+    public static int Probe(nome.Port.Cells @out, nome.Port.Cells frags, nome.Port.Cells buf) {
         // Through the identity gate: rectangles on the page and off
         // it, measured from both corners, on pages of several heights
         // -- and a run of fragments read as a list.
@@ -146,6 +262,49 @@ public static class Link {
         }
         acc = (acc * 31) + (LkUri() + 1);
         acc = (acc * 31) + (LkDest() + 1);
+        // AND THE DICTIONARY'S BYTES (D759), both shapes, folded whole --
+        // so an arm whose conversion or whose escaping differed says so
+        // here. The target's bytes double as a URI and as a name, which
+        // is two writers over one arena and the one place the two
+        // escaping rules can be compared.
+        // `buf` IS THE TARGET'S BYTES and `frags` the rectangle, which
+        // is why this probe takes a third arena: a module cannot make
+        // one (SPEC §5), and a dictionary wants a rectangle, a target
+        // and somewhere to write at once.
+        nome.Port.CellsDrop(buf, 0);
+        nome.Port.CellsPush(buf, 97);
+        nome.Port.CellsPush(buf, 32);
+        nome.Port.CellsPush(buf, 98);
+        nome.Port.CellsDrop(frags, 0);
+        nome.Port.CellsPush(frags, 2560);
+        nome.Port.CellsPush(frags, 4224);
+        nome.Port.CellsPush(frags, 8704);
+        nome.Port.CellsPush(frags, 5440);
+        nome.Port.CellsDrop(@out, 0);
+        LkAnnot(@out, frags, LkUri(), buf);
+        int b = 0;
+        while (b < nome.Port.CellsLen(@out)) {
+            acc = (acc * 31) + (nome.Port.CellsAt(@out, b) + 1);
+            b += 1;
+        }
+        nome.Port.CellsDrop(@out, 0);
+        LkAnnot(@out, frags, LkDest(), buf);
+        int c = 0;
+        while (c < nome.Port.CellsLen(@out)) {
+            acc = (acc * 31) + (nome.Port.CellsAt(@out, c) + 1);
+            c += 1;
+        }
+        int u = 0;
+        while (u < 300) {
+            nome.Port.CellsDrop(@out, 0);
+            LkNumber(@out, u - 150);
+            int d = 0;
+            while (d < nome.Port.CellsLen(@out)) {
+                acc = (acc * 31) + (nome.Port.CellsAt(@out, d) + 1);
+                d += 1;
+            }
+            u += 1;
+        }
         return acc;
     }
 }

@@ -301,6 +301,96 @@ func main() {
 		ok(same, "a list of fragments did not give each one's own rectangle")
 	}
 
+	// ------------------------------------------ the dictionary (D759)
+	//
+	// ISO 32000-1 §12.5.2's Table 164 for the common entries, and the corpus
+	// for the two targets Chrome writes. The bytes are compared whole, because
+	// a dictionary is bytes and a reader that accepted a different spelling
+	// would still be reading a different file.
+	bytesOf := func(cs *port.Cells) string {
+		out := make([]byte, 0, port.CellsLen(cs))
+		for i := int32(0); i < port.CellsLen(cs); i++ {
+			out = append(out, byte(port.CellsAt(cs, i)))
+		}
+		return string(out)
+	}
+	cellsOf := func(str string) *port.Cells {
+		c := port.NewCells()
+		for _, b := range []byte(str) {
+			port.CellsPush(c, int32(b))
+		}
+		return c
+	}
+	rect := func(a, b, c, d int32) *port.Cells {
+		out := port.NewCells()
+		port.CellsPush(out, a)
+		port.CellsPush(out, b)
+		port.CellsPush(out, c)
+		port.CellsPush(out, d)
+		return out
+	}
+	{
+		// A LAYOUT UNIT IS 3/256 OF A PDF UNIT, exactly: a point is 1/72 inch
+		// and a CSS pixel 1/96, so a pixel is three quarters of a unit and a
+		// sixty-fourth of a pixel is 3/256. 64 units is one pixel is 0.75.
+		out := port.NewCells()
+		link.LkNumber(out, 64)
+		ok(bytesOf(out) == "0.75", "one pixel is not 0.75 user space units")
+		out = port.NewCells()
+		link.LkNumber(out, 1)
+		ok(bytesOf(out) == "0.01171875",
+			"one layout unit is not 3/256 of a unit")
+		out = port.NewCells()
+		link.LkNumber(out, 4096)
+		ok(bytesOf(out) == "48", "sixty-four pixels are not 48 units")
+		out = port.NewCells()
+		link.LkNumber(out, 0)
+		ok(bytesOf(out) == "0", "nothing is not nothing")
+		// AND THE CORPUS'S OWN NUMBERS LAND WHOLE OR ON A QUARTER, which is
+		// what 3/256 of a 64th means for a browser's pixel grid.
+		out = port.NewCells()
+		link.LkNumber(out, 2560)
+		ok(bytesOf(out) == "30", "the corpus's x0 is not 30 units")
+	}
+	{
+		out := port.NewCells()
+		link.LkAnnot(out, rect(2560, 4224, 8704, 5440), link.LkUri(),
+			cellsOf("https://example.com/a"))
+		want := "<</Type /Annot /Subtype /Link /Rect [30 49.5 102 63.75]" +
+			" /Border [0 0 0] /A <</S /URI /URI (https://example.com/a)>>>>"
+		ok(bytesOf(out) == want,
+			fmt.Sprintf("a URI annotation wrote\n      %s\n      %s",
+				bytesOf(out), want))
+	}
+	{
+		out := port.NewCells()
+		link.LkAnnot(out, rect(2560, 4224, 7488, 5440), link.LkDest(),
+			cellsOf("target"))
+		want := "<</Type /Annot /Subtype /Link /Rect [30 49.5 87.75 63.75]" +
+			" /Border [0 0 0] /Dest /target>>"
+		ok(bytesOf(out) == want,
+			fmt.Sprintf("a destination annotation wrote\n      %s\n      %s",
+				bytesOf(out), want))
+	}
+	{
+		// A URI WITH A PARENTHESIS IN IT IS A STRING AND IS ESCAPED, which is
+		// `pw-string`'s job and is why the target is not written as a run of
+		// bytes: a URI is data and every PDF string rule applies to it.
+		out := port.NewCells()
+		link.LkAnnot(out, rect(0, 0, 64, 64), link.LkUri(),
+			cellsOf("https://example.com/a(b)"))
+		ok(strings.Contains(bytesOf(out), `(https://example.com/a\(b\))`),
+			"a parenthesis in a URI was not escaped: "+bytesOf(out))
+	}
+	{
+		// AND A DESTINATION NAME WITH A SPACE IS A NAME AND IS ESCAPED TOO,
+		// the other writer and the other rule -- #20 and not a backslash.
+		out := port.NewCells()
+		link.LkAnnot(out, rect(0, 0, 64, 64), link.LkDest(), cellsOf("a b"))
+		ok(strings.Contains(bytesOf(out), "/a#20b"),
+			"a space in a destination name was not escaped: "+bytesOf(out))
+	}
+
 	for _, sh := range shown {
 		fmt.Println(sh)
 	}

@@ -20,7 +20,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-link.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in link lu cells limits; do
+for m in link lu pdfwrite cells limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

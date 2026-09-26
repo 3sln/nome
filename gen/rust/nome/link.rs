@@ -2,6 +2,7 @@
 // source: nome.link
 
 use crate::nome::lu::*;
+use crate::nome::pdfwrite::*;
 
 pub fn lk_uri() -> i32 {
     return 0;
@@ -95,7 +96,123 @@ pub fn lk_target(same_document: i32, has_fragment: i32) -> i32 {
     }
     return lk_dest();
 }
-pub fn probe(mut out: &mut crate::port::Cells, mut frags: &mut crate::port::Cells) -> i32 {
+pub fn lk_units(v: i32) -> i32 {
+    // A layout unit as the NUMERATOR of a PDF number over a shift of
+    // eight -- three times the value, which `lk-number` writes.
+    // 
+    // A LENGTH BEYOND 2^29 UNITS OVERFLOWS and no page has one: that
+    // is eight million CSS pixels, eighty thousand inches of paper.
+    // The bound is named rather than guarded, because a guard here
+    // would be a line no case could reach.
+    return v * 3;
+}
+pub fn lk_shift() -> i32 {
+    return 8;
+}
+pub fn lk_number(mut out: &mut crate::port::Cells, v: i32) -> i32 {
+    // One length, in default user space units.
+    return pw_real(out, lk_units(v), lk_shift());
+}
+pub fn lk_rect(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells) -> i32 {
+    // `Rect ... (Required) The annotation rectangle, defining the
+    // location of the annotation on the page in default user space
+    // units.` Four numbers from `lk-flip`, which has already put y up
+    // from the bottom and normalised the corners.
+    pw_array_open(out);
+    let mut i: i32 = 0;
+    while i < 4 {
+        if i > 0 {
+            pw_space(out);
+        }
+        lk_number(out, crate::port::cells_at(rect, i));
+        i += 1;
+    }
+    pw_array_close(out);
+    return 0;
+}
+pub static LK_DICT_BYTES: [i32; 73] = [
+    47, 84, 121, 112, 101, 32, 47, 65, 110, 110, 111, 116, 32, 47, 83, 117,
+    98, 116, 121, 112, 101, 32, 47, 76, 105, 110, 107, 32, 47, 82, 101, 99,
+    116, 32, 32, 47, 66, 111, 114, 100, 101, 114, 32, 91, 48, 32, 48, 32,
+    48, 93, 32, 47, 68, 101, 115, 116, 32, 47, 65, 32, 47, 83, 32, 47,
+    85, 82, 73, 32, 47, 85, 82, 73, 32
+];
+pub fn lk_run_head() -> i32 {
+    return 0;
+}
+pub fn lk_run_head_len() -> i32 {
+    return 34;
+}
+pub fn lk_run_border() -> i32 {
+    return 34;
+}
+pub fn lk_run_border_len() -> i32 {
+    return 17;
+}
+pub fn lk_run_dest() -> i32 {
+    return 51;
+}
+pub fn lk_run_dest_len() -> i32 {
+    return 6;
+}
+pub fn lk_run_action() -> i32 {
+    return 57;
+}
+pub fn lk_run_action_len() -> i32 {
+    return 3;
+}
+pub fn lk_run_uri() -> i32 {
+    return 60;
+}
+pub fn lk_run_uri_len() -> i32 {
+    return 13;
+}
+pub(crate) fn lk_run(mut out: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
+    // One run of the blob above, byte for byte.
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(out, LK_DICT_BYTES[(at + i) as usize]);
+        i += 1;
+    }
+    return 0;
+}
+pub fn lk_annot(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, kind: i32, target: &mut crate::port::Cells) -> i32 {
+    // One link annotation's dictionary. `kind` is `lk-uri` or
+    // `lk-dest` and `target` is the URI's bytes or the destination
+    // name's -- a STRING for one and a NAME for the other, which is
+    // the only difference between the two shapes.
+    // 
+    // `/Type` IS OPTIONAL AND IS WRITTEN: Table 164 says `(Optional)
+    // The type of PDF object that this dictionary describes; IF
+    // PRESENT, shall be Annot`. A reader looking for annotations by
+    // type finds nothing without it, and four bytes is not a saving
+    // worth a surprise.
+    // 
+    // `/Border [0 0 0]` IS THE CORPUS'S, and Table 164 says what it
+    // means: `three numbers defining the horizontal corner radius,
+    // vertical corner radius, and border width ... IF THE BORDER
+    // WIDTH IS 0, NO BORDER IS DRAWN`. So the array is not an empty
+    // gesture -- it is how a link is drawn without a box round it,
+    // and a reader's own default draws one.
+    pw_dict_open(out);
+    lk_run(out, lk_run_head(), lk_run_head_len());
+    lk_rect(out, rect);
+    lk_run(out, lk_run_border(), lk_run_border_len());
+    if kind == lk_dest() {
+        lk_run(out, lk_run_dest(), lk_run_dest_len());
+        pw_name(out, target);
+        pw_dict_close(out);
+        return 0;
+    }
+    lk_run(out, lk_run_action(), lk_run_action_len());
+    pw_dict_open(out);
+    lk_run(out, lk_run_uri(), lk_run_uri_len());
+    pw_string(out, target);
+    pw_dict_close(out);
+    pw_dict_close(out);
+    return 0;
+}
+pub fn probe(mut out: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut buf: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: rectangles on the page and off
     // it, measured from both corners, on pages of several heights
     // -- and a run of fragments read as a list.
@@ -144,5 +261,48 @@ pub fn probe(mut out: &mut crate::port::Cells, mut frags: &mut crate::port::Cell
     }
     acc = (acc * 31) + (lk_uri() + 1);
     acc = (acc * 31) + (lk_dest() + 1);
+    // AND THE DICTIONARY'S BYTES (D759), both shapes, folded whole --
+    // so an arm whose conversion or whose escaping differed says so
+    // here. The target's bytes double as a URI and as a name, which
+    // is two writers over one arena and the one place the two
+    // escaping rules can be compared.
+    // `buf` IS THE TARGET'S BYTES and `frags` the rectangle, which
+    // is why this probe takes a third arena: a module cannot make
+    // one (SPEC §5), and a dictionary wants a rectangle, a target
+    // and somewhere to write at once.
+    crate::port::cells_drop(buf, 0);
+    crate::port::cells_push(buf, 97);
+    crate::port::cells_push(buf, 32);
+    crate::port::cells_push(buf, 98);
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_push(frags, 2560);
+    crate::port::cells_push(frags, 4224);
+    crate::port::cells_push(frags, 8704);
+    crate::port::cells_push(frags, 5440);
+    crate::port::cells_drop(out, 0);
+    lk_annot(out, frags, lk_uri(), buf);
+    let mut b: i32 = 0;
+    while b < crate::port::cells_len(out) {
+        acc = (acc * 31) + (crate::port::cells_at(out, b) + 1);
+        b += 1;
+    }
+    crate::port::cells_drop(out, 0);
+    lk_annot(out, frags, lk_dest(), buf);
+    let mut c: i32 = 0;
+    while c < crate::port::cells_len(out) {
+        acc = (acc * 31) + (crate::port::cells_at(out, c) + 1);
+        c += 1;
+    }
+    let mut u: i32 = 0;
+    while u < 300 {
+        crate::port::cells_drop(out, 0);
+        lk_number(out, u - 150);
+        let mut d: i32 = 0;
+        while d < crate::port::cells_len(out) {
+            acc = (acc * 31) + (crate::port::cells_at(out, d) + 1);
+            d += 1;
+        }
+        u += 1;
+    }
     return acc;
 }
