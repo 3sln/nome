@@ -151,6 +151,118 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaOwnerOf(owner, 99), -1, "a code point past the end belongs to nothing");
     }
     [Xunit.Fact]
+    public static void TestAGeneratedBoxContributesItsTextToTheParagraph() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells pgen = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        // `Qx` in the arena: `Q` is the generated content and `x` the
+        // document's own text, so the gathered run says which came first.
+        nome.Port.CellsPush(text, 81);
+        nome.Port.CellsPush(text, 120);
+        int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int root = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, doc, root);
+        int txt = Dom.NewNode(nodes, Dom.NkText(), 1, 1);
+        Dom.AppendChild(nodes, root, txt);
+        // AND THE GENERATED TEXT IS A NODE NOTHING APPENDED (D735), so
+        // the walk over the document never reaches it and the box tree
+        // reaches it only through `pgen`.
+        int gen = Dom.NewNode(nodes, Dom.NkText(), 0, 1);
+        PushDisp(disp, 4);
+        // The root's `::before` is an inline box holding that node:
+        // `pg-stride` cells a node, three per slot, and the third cell
+        // is the node PLUS ONE because zero is the document.
+        int c = 0;
+        while (c < (4 * Boxtree.PgStride())) {
+            nome.Port.CellsPush(pgen, 0);
+            c += 1;
+        }
+        nome.Port.CellsSet(pgen, (root * Boxtree.PgStride()) + (Boxtree.PgBefore() * Boxtree.PgSize()), Display.OtInline());
+        nome.Port.CellsSet(pgen, ((root * Boxtree.PgStride()) + (Boxtree.PgBefore() * Boxtree.PgSize())) + 1, Display.ItFlow());
+        nome.Port.CellsSet(pgen, ((root * Boxtree.PgStride()) + (Boxtree.PgBefore() * Boxtree.PgSize())) + 2, gen + 1);
+        int b = 0;
+        while (b < 5) {
+            PushBoxFacts(facts, model, Lu.LuNone(), 0);
+            b += 1;
+        }
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root);
+        nome.Port.AssertEq(Boxtree.BxCount(boxes), 4, "the root, its text, the generated box and its text");
+        nome.Port.AssertEq(Para.PaContext(boxes, kids, facts, rootbox), 1, "a root with a generated box and text in it is a paragraph");
+        nome.Port.AssertEq(Para.PaGather(boxes, kids, facts, nodes, text, rootbox, run, owner), 2, "two characters gathered");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 0), 81, "the generated content comes first, because the box does");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 1), 120, "and the document's text after it");
+        nome.Port.AssertThat(Para.PaOwnerOf(owner, 0) != Para.PaOwnerOf(owner, 1), "and the two belong to different boxes");
+        // AND THE GENERATED TEXT BOX IS AN INLINE BOX, which is CSS
+        // 2.1 §9.2.1's own rule about text and is the one thing a
+        // content node's kind decides: a text node's box is inline
+        // whatever `display` that node's row happens to hold, because
+        // `display` does not apply to text.
+        nome.Port.AssertEq(Para.PaInlineBox(boxes, Para.PaOwnerOf(owner, 0)), 1, "the generated text box is an inline box");
+    }
+    [Xunit.Fact]
+    public static void TestAGeneratedImageIsOneObjectInTheParagraph() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells pgen = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 120);
+        int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int root = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, doc, root);
+        int txt = Dom.NewNode(nodes, Dom.NkText(), 0, 1);
+        Dom.AppendChild(nodes, root, txt);
+        // AN ELEMENT NODE FOR THE IMAGE, nothing appended, with its own
+        // display: inline outside and flow-root inside, which is what a
+        // replaced box is and what makes it atomic.
+        int pic = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        PushDisp(disp, 4);
+        nome.Port.CellsSet(disp, pic * 4, Display.OtInline());
+        nome.Port.CellsSet(disp, (pic * 4) + 1, Display.ItFlowRoot());
+        int c = 0;
+        while (c < (4 * Boxtree.PgStride())) {
+            nome.Port.CellsPush(pgen, 0);
+            c += 1;
+        }
+        nome.Port.CellsSet(pgen, (root * Boxtree.PgStride()) + (Boxtree.PgBefore() * Boxtree.PgSize()), Display.OtInline());
+        nome.Port.CellsSet(pgen, ((root * Boxtree.PgStride()) + (Boxtree.PgBefore() * Boxtree.PgSize())) + 1, Display.ItFlow());
+        nome.Port.CellsSet(pgen, ((root * Boxtree.PgStride()) + (Boxtree.PgBefore() * Boxtree.PgSize())) + 2, pic + 1);
+        int b = 0;
+        while (b < 5) {
+            PushBoxFacts(facts, model, Lu.LuNone(), 0);
+            b += 1;
+        }
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root);
+        nome.Port.AssertEq(Para.PaGather(boxes, kids, facts, nodes, text, rootbox, run, owner), 2, "the image and the document's own character");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 0), Para.PaObject(), "the image is one object replacement character");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 1), 120, "and the text after it");
+        // AND THE BOX CARRIES THE DISPLAY THE CASCADE GAVE THE NODE,
+        // which is what makes it atomic: `flow-root` inside is a
+        // formatting context of its own, and a box that took its
+        // inner from its outer would be flowed as text.
+        nome.Port.AssertEq(Boxtree.BxAt(boxes, Para.PaOwnerOf(owner, 0), Boxtree.BfInner()), Display.ItFlowRoot(), "the image box's inner display is flow-root");
+    }
+    [Xunit.Fact]
     public static void TestAParagraphBreaksIntoLinesAndHasAHeight() {
         nome.Port.Cells run = nome.Port.NewCells();
         nome.Port.Cells buf = nome.Port.NewCells();

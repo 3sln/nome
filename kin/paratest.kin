@@ -23,7 +23,8 @@
             [nome.adjoin :refer [af-push]]
             [nome.sizing :refer [sz-auto]]
             [nome.blocklayout :refer [bm-push bm-at bm-block-size bm-stride]]
-            [nome.boxtree :refer [bx-count bx-at bf-outer]]
+            [nome.boxtree :refer [bx-count bx-at bf-outer bf-inner
+                                  pg-stride pg-size pg-before]]
             [nome.display :refer [ot-block ot-inline it-flow it-flow-root]]
             [nome.tags :refer [un-none]]
             [nome.lines :refer [ln-line-count ln-line-start ln-line-end
@@ -197,6 +198,128 @@
                      "and the two runs belong to different boxes")
         (assert-eq (pa-owner-of owner 99) -1
                    "a code point past the end belongs to nothing")))))
+
+;; AND A GENERATED BOX'S TEXT IS IN THE PARAGRAPH (D738), which is P3.19 meeting
+;; the inline walk: a `::before` box has no element of its own -- `bf-el` is
+;; negative, as a marker box's is -- and its TEXT BOX has a node like any other,
+;; so the walk descends into the one and copies the other. Nothing in
+;; `nome.para` had to change; what was untested was whether anything would.
+(deftest test-a-generated-box-contributes-its-text-to-the-paragraph
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells pgen (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells text (new-cells) ^Cells slotof (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells run (new-cells)
+        ^Cells owner (new-cells)]
+    (comment "`Qx` in the arena: `Q` is the generated content and `x` the")
+    (comment "document's own text, so the gathered run says which came first.")
+    (cells-push text 81) (cells-push text 120)
+    (let [^I32 doc (new-node nodes (nk-document) 0 0)
+          ^I32 root (new-node nodes (nk-element) 0 0)]
+      (append-child nodes doc root)
+      (let [^I32 txt (new-node nodes (nk-text) 1 1)]
+        (append-child nodes root txt))
+      (comment "AND THE GENERATED TEXT IS A NODE NOTHING APPENDED (D735), so")
+      (comment "the walk over the document never reaches it and the box tree")
+      (comment "reaches it only through `pgen`.")
+      (let [^I32 gen (new-node nodes (nk-text) 0 1)]
+        (push-disp disp 4)
+        (comment "The root's `::before` is an inline box holding that node:")
+        (comment "`pg-stride` cells a node, three per slot, and the third cell")
+        (comment "is the node PLUS ONE because zero is the document.")
+        (let [^:mut ^I32 c 0]
+          (while (< c (* 4 (pg-stride)))
+            (do (cells-push pgen 0)
+                (set c (+ c 1)))))
+        (cells-set pgen (+ (* root (pg-stride)) (* (pg-before) (pg-size)))
+                   (ot-inline))
+        (cells-set pgen (+ (+ (* root (pg-stride)) (* (pg-before) (pg-size))) 1)
+                   (it-flow))
+        (cells-set pgen (+ (+ (* root (pg-stride)) (* (pg-before) (pg-size))) 2)
+                   (+ gen 1))
+        (let [^:mut ^I32 b 0]
+          (while (< b 5)
+            (do (push-box-facts facts model (lu-none) 0)
+                (set b (+ b 1)))))
+        (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                     slotof text disp pgen root)]
+          (assert-eq (bx-count boxes) 4
+                     "the root, its text, the generated box and its text")
+          (assert-eq (pa-context boxes kids facts rootbox) 1
+                     "a root with a generated box and text in it is a paragraph")
+          (assert-eq (pa-gather boxes kids facts nodes text rootbox run owner)
+                     2 "two characters gathered")
+          (assert-eq (cells-at run 0) 81
+                     "the generated content comes first, because the box does")
+          (assert-eq (cells-at run 1) 120 "and the document's text after it")
+          (assert-that (!= (pa-owner-of owner 0) (pa-owner-of owner 1))
+                       "and the two belong to different boxes")
+          (comment "AND THE GENERATED TEXT BOX IS AN INLINE BOX, which is CSS")
+          (comment "2.1 §9.2.1's own rule about text and is the one thing a")
+          (comment "content node's kind decides: a text node's box is inline")
+          (comment "whatever `display` that node's row happens to hold, because")
+          (comment "`display` does not apply to text.")
+          (assert-eq (pa-inline-box boxes (pa-owner-of owner 0)) 1
+                     "the generated text box is an inline box"))))))
+
+;; AND AN IMAGE ITEM IS ONE OBJECT AND NO DESCENT (D737, D738), which is where
+;; a content node's own `display` becomes observable: an element node whose
+;; inner display is not `flow` is an ATOMIC inline, so the paragraph gets U+FFFC
+;; and the walk does not go inside it. A content box built as text instead --
+;; which is what the box tree cannot tell apart -- would put no object in the
+;; run, and this law is what says so.
+(deftest test-a-generated-image-is-one-object-in-the-paragraph
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells pgen (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells text (new-cells) ^Cells slotof (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells run (new-cells)
+        ^Cells owner (new-cells)]
+    (cells-push text 120)
+    (let [^I32 doc (new-node nodes (nk-document) 0 0)
+          ^I32 root (new-node nodes (nk-element) 0 0)]
+      (append-child nodes doc root)
+      (let [^I32 txt (new-node nodes (nk-text) 0 1)]
+        (append-child nodes root txt))
+      (comment "AN ELEMENT NODE FOR THE IMAGE, nothing appended, with its own")
+      (comment "display: inline outside and flow-root inside, which is what a")
+      (comment "replaced box is and what makes it atomic.")
+      (let [^I32 pic (new-node nodes (nk-element) 0 0)]
+        (push-disp disp 4)
+        (cells-set disp (* pic 4) (ot-inline))
+        (cells-set disp (+ (* pic 4) 1) (it-flow-root))
+        (let [^:mut ^I32 c 0]
+          (while (< c (* 4 (pg-stride)))
+            (do (cells-push pgen 0)
+                (set c (+ c 1)))))
+        (cells-set pgen (+ (* root (pg-stride)) (* (pg-before) (pg-size)))
+                   (ot-inline))
+        (cells-set pgen (+ (+ (* root (pg-stride)) (* (pg-before) (pg-size))) 1)
+                   (it-flow))
+        (cells-set pgen (+ (+ (* root (pg-stride)) (* (pg-before) (pg-size))) 2)
+                   (+ pic 1))
+        (let [^:mut ^I32 b 0]
+          (while (< b 5)
+            (do (push-box-facts facts model (lu-none) 0)
+                (set b (+ b 1)))))
+        (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                     slotof text disp pgen root)]
+          (assert-eq (pa-gather boxes kids facts nodes text rootbox run owner)
+                     2 "the image and the document's own character")
+          (assert-eq (cells-at run 0) (pa-object)
+                     "the image is one object replacement character")
+          (assert-eq (cells-at run 1) 120 "and the text after it")
+          (comment "AND THE BOX CARRIES THE DISPLAY THE CASCADE GAVE THE NODE,")
+          (comment "which is what makes it atomic: `flow-root` inside is a")
+          (comment "formatting context of its own, and a box that took its")
+          (comment "inner from its outer would be flowed as text.")
+          (assert-eq (bx-at boxes (pa-owner-of owner 0) (bf-inner))
+                     (it-flow-root)
+                     "the image box's inner display is flow-root"))))))
 
 ;; THE LINES, AND THE HEIGHT THEY MAKE. Twenty characters at ten units, a
 ;; column of sixty: six characters a line, and a break only at a space -- so

@@ -171,6 +171,118 @@ func TestAParagraphIsGatheredInBoxOrder(t *testing.T) {
 	port.AssertEq(t, para.PaOwnerOf(owner, 99), -1, "a code point past the end belongs to nothing")
 }
 
+func TestAGeneratedBoxContributesItsTextToTheParagraph(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var pgen *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var run *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	// `Qx` in the arena: `Q` is the generated content and `x` the
+	// document's own text, so the gathered run says which came first.
+	port.CellsPush(text, 81)
+	port.CellsPush(text, 120)
+	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var root int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, doc, root)
+	var txt int32 = dom.NewNode(nodes, dom.NkText(), 1, 1)
+	dom.AppendChild(nodes, root, txt)
+	// AND THE GENERATED TEXT IS A NODE NOTHING APPENDED (D735), so
+	// the walk over the document never reaches it and the box tree
+	// reaches it only through `pgen`.
+	var gen int32 = dom.NewNode(nodes, dom.NkText(), 0, 1)
+	pushDisp(disp, 4)
+	// The root's `::before` is an inline box holding that node:
+	// `pg-stride` cells a node, three per slot, and the third cell
+	// is the node PLUS ONE because zero is the document.
+	var c int32 = 0
+	for c < (4 * boxtree.PgStride()) {
+		port.CellsPush(pgen, 0)
+		c += 1
+	}
+	port.CellsSet(pgen, (root*boxtree.PgStride())+(boxtree.PgBefore()*boxtree.PgSize()), display.OtInline())
+	port.CellsSet(pgen, ((root*boxtree.PgStride())+(boxtree.PgBefore()*boxtree.PgSize()))+1, display.ItFlow())
+	port.CellsSet(pgen, ((root*boxtree.PgStride())+(boxtree.PgBefore()*boxtree.PgSize()))+2, gen+1)
+	var b int32 = 0
+	for b < 5 {
+		pushBoxFacts(facts, model, lu.LuNone(), 0)
+		b += 1
+	}
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root)
+	port.AssertEq(t, boxtree.BxCount(boxes), 4, "the root, its text, the generated box and its text")
+	port.AssertEq(t, para.PaContext(boxes, kids, facts, rootbox), 1, "a root with a generated box and text in it is a paragraph")
+	port.AssertEq(t, para.PaGather(boxes, kids, facts, nodes, text, rootbox, run, owner), 2, "two characters gathered")
+	port.AssertEq(t, port.CellsAt(run, 0), 81, "the generated content comes first, because the box does")
+	port.AssertEq(t, port.CellsAt(run, 1), 120, "and the document's text after it")
+	port.AssertThat(t, para.PaOwnerOf(owner, 0) != para.PaOwnerOf(owner, 1), "and the two belong to different boxes")
+	// AND THE GENERATED TEXT BOX IS AN INLINE BOX, which is CSS
+	// 2.1 §9.2.1's own rule about text and is the one thing a
+	// content node's kind decides: a text node's box is inline
+	// whatever `display` that node's row happens to hold, because
+	// `display` does not apply to text.
+	port.AssertEq(t, para.PaInlineBox(boxes, para.PaOwnerOf(owner, 0)), 1, "the generated text box is an inline box")
+}
+
+func TestAGeneratedImageIsOneObjectInTheParagraph(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var pgen *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var run *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	port.CellsPush(text, 120)
+	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var root int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, doc, root)
+	var txt int32 = dom.NewNode(nodes, dom.NkText(), 0, 1)
+	dom.AppendChild(nodes, root, txt)
+	// AN ELEMENT NODE FOR THE IMAGE, nothing appended, with its own
+	// display: inline outside and flow-root inside, which is what a
+	// replaced box is and what makes it atomic.
+	var pic int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	pushDisp(disp, 4)
+	port.CellsSet(disp, pic*4, display.OtInline())
+	port.CellsSet(disp, (pic*4)+1, display.ItFlowRoot())
+	var c int32 = 0
+	for c < (4 * boxtree.PgStride()) {
+		port.CellsPush(pgen, 0)
+		c += 1
+	}
+	port.CellsSet(pgen, (root*boxtree.PgStride())+(boxtree.PgBefore()*boxtree.PgSize()), display.OtInline())
+	port.CellsSet(pgen, ((root*boxtree.PgStride())+(boxtree.PgBefore()*boxtree.PgSize()))+1, display.ItFlow())
+	port.CellsSet(pgen, ((root*boxtree.PgStride())+(boxtree.PgBefore()*boxtree.PgSize()))+2, pic+1)
+	var b int32 = 0
+	for b < 5 {
+		pushBoxFacts(facts, model, lu.LuNone(), 0)
+		b += 1
+	}
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root)
+	port.AssertEq(t, para.PaGather(boxes, kids, facts, nodes, text, rootbox, run, owner), 2, "the image and the document's own character")
+	port.AssertEq(t, port.CellsAt(run, 0), para.PaObject(), "the image is one object replacement character")
+	port.AssertEq(t, port.CellsAt(run, 1), 120, "and the text after it")
+	// AND THE BOX CARRIES THE DISPLAY THE CASCADE GAVE THE NODE,
+	// which is what makes it atomic: `flow-root` inside is a
+	// formatting context of its own, and a box that took its
+	// inner from its outer would be flowed as text.
+	port.AssertEq(t, boxtree.BxAt(boxes, para.PaOwnerOf(owner, 0), boxtree.BfInner()), display.ItFlowRoot(), "the image box's inner display is flow-root")
+}
+
 func TestAParagraphBreaksIntoLinesAndHasAHeight(t *testing.T) {
 	var run *port.Cells = port.NewCells()
 	var buf *port.Cells = port.NewCells()

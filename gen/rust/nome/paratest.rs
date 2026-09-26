@@ -162,6 +162,118 @@ fn test_a_paragraph_is_gathered_in_box_order() {
     crate::port::assert_eq(pa_owner_of(owner, 99), -1, "a code point past the end belongs to nothing");
 }
 #[test]
+fn test_a_generated_box_contributes_its_text_to_the_paragraph() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pgen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // `Qx` in the arena: `Q` is the generated content and `x` the
+    // document's own text, so the gathered run says which came first.
+    crate::port::cells_push(text, 81);
+    crate::port::cells_push(text, 120);
+    let doc: i32 = new_node(nodes, nk_document(), 0, 0);
+    let root: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, doc, root);
+    let txt: i32 = new_node(nodes, nk_text(), 1, 1);
+    append_child(nodes, root, txt);
+    // AND THE GENERATED TEXT IS A NODE NOTHING APPENDED (D735), so
+    // the walk over the document never reaches it and the box tree
+    // reaches it only through `pgen`.
+    let gen: i32 = new_node(nodes, nk_text(), 0, 1);
+    push_disp(disp, 4);
+    // The root's `::before` is an inline box holding that node:
+    // `pg-stride` cells a node, three per slot, and the third cell
+    // is the node PLUS ONE because zero is the document.
+    let mut c: i32 = 0;
+    while c < (4 * pg_stride()) {
+        crate::port::cells_push(pgen, 0);
+        c += 1;
+    }
+    crate::port::cells_set(pgen, (root * pg_stride()) + (pg_before() * pg_size()), ot_inline());
+    crate::port::cells_set(pgen, ((root * pg_stride()) + (pg_before() * pg_size())) + 1, it_flow());
+    crate::port::cells_set(pgen, ((root * pg_stride()) + (pg_before() * pg_size())) + 2, gen + 1);
+    let mut b: i32 = 0;
+    while b < 5 {
+        push_box_facts(facts, model, lu_none(), 0);
+        b += 1;
+    }
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root);
+    crate::port::assert_eq(bx_count(boxes), 4, "the root, its text, the generated box and its text");
+    crate::port::assert_eq(pa_context(boxes, kids, facts, rootbox), 1, "a root with a generated box and text in it is a paragraph");
+    crate::port::assert_eq(pa_gather(boxes, kids, facts, nodes, text, rootbox, run, owner), 2, "two characters gathered");
+    crate::port::assert_eq(crate::port::cells_at(run, 0), 81, "the generated content comes first, because the box does");
+    crate::port::assert_eq(crate::port::cells_at(run, 1), 120, "and the document's text after it");
+    crate::port::assert_that(pa_owner_of(owner, 0) != pa_owner_of(owner, 1), "and the two belong to different boxes");
+    // AND THE GENERATED TEXT BOX IS AN INLINE BOX, which is CSS
+    // 2.1 §9.2.1's own rule about text and is the one thing a
+    // content node's kind decides: a text node's box is inline
+    // whatever `display` that node's row happens to hold, because
+    // `display` does not apply to text.
+    crate::port::assert_eq(pa_inline_box(boxes, pa_owner_of(owner, 0)), 1, "the generated text box is an inline box");
+}
+#[test]
+fn test_a_generated_image_is_one_object_in_the_paragraph() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pgen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 120);
+    let doc: i32 = new_node(nodes, nk_document(), 0, 0);
+    let root: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, doc, root);
+    let txt: i32 = new_node(nodes, nk_text(), 0, 1);
+    append_child(nodes, root, txt);
+    // AN ELEMENT NODE FOR THE IMAGE, nothing appended, with its own
+    // display: inline outside and flow-root inside, which is what a
+    // replaced box is and what makes it atomic.
+    let pic: i32 = new_node(nodes, nk_element(), 0, 0);
+    push_disp(disp, 4);
+    crate::port::cells_set(disp, pic * 4, ot_inline());
+    crate::port::cells_set(disp, (pic * 4) + 1, it_flow_root());
+    let mut c: i32 = 0;
+    while c < (4 * pg_stride()) {
+        crate::port::cells_push(pgen, 0);
+        c += 1;
+    }
+    crate::port::cells_set(pgen, (root * pg_stride()) + (pg_before() * pg_size()), ot_inline());
+    crate::port::cells_set(pgen, ((root * pg_stride()) + (pg_before() * pg_size())) + 1, it_flow());
+    crate::port::cells_set(pgen, ((root * pg_stride()) + (pg_before() * pg_size())) + 2, pic + 1);
+    let mut b: i32 = 0;
+    while b < 5 {
+        push_box_facts(facts, model, lu_none(), 0);
+        b += 1;
+    }
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root);
+    crate::port::assert_eq(pa_gather(boxes, kids, facts, nodes, text, rootbox, run, owner), 2, "the image and the document's own character");
+    crate::port::assert_eq(crate::port::cells_at(run, 0), pa_object(), "the image is one object replacement character");
+    crate::port::assert_eq(crate::port::cells_at(run, 1), 120, "and the text after it");
+    // AND THE BOX CARRIES THE DISPLAY THE CASCADE GAVE THE NODE,
+    // which is what makes it atomic: `flow-root` inside is a
+    // formatting context of its own, and a box that took its
+    // inner from its outer would be flowed as text.
+    crate::port::assert_eq(bx_at(boxes, pa_owner_of(owner, 0), bf_inner()), it_flow_root(), "the image box's inner display is flow-root");
+}
+#[test]
 fn test_a_paragraph_breaks_into_lines_and_has_a_height() {
     let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
