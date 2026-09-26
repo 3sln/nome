@@ -1,0 +1,479 @@
+;; P3.13: the float area, when it is not a rectangle -- css-shapes-1 §2.
+;;
+;; The specification is vendored at `test/clip/css-shapes-1.html`.
+;;
+;; `nome.floats` asks two questions of every float and no others: where may a
+;; line between these two block offsets BEGIN, and where must it STOP. A
+;; float's row answers them with two numbers that hold for its whole block
+;; extent, because a margin box is a rectangle. A SHAPE ANSWERS THE SAME TWO
+;; QUESTIONS AND THE ANSWER MOVES, and that is the whole difference: nothing
+;; above the band cares which kind of exclusion answered.
+;;
+;; So this module is a BAND QUERY. `[from, to)` is the block range a line box
+;; occupies and the answer is the inline extent the shape covers over ALL of
+;; it -- the widest it gets, because a line box that avoided the shape at its
+;; top edge and not at its bottom would intersect it. css-shapes-1 §1.3 says
+;; what a band is for in its own words: `line boxes next to a float are
+;; shortened AS NECESSARY TO AVOID INTERSECTIONS with the float area`.
+;;
+;; AND `AS NECESSARY` IS WHY EVERY ROUNDING HERE GOES OUTWARD. A curve's
+;; half-width is irrational at nearly every row, and a half-width rounded
+;; down is a line box that overlaps a shape by up to a unit. The floor exists
+;; -- `lu-root` is a floor by SPEC §7, because four languages round a square
+;; root four ways -- so the ceiling is taken from it explicitly.
+;;
+;; EVERYTHING HERE IS LOGICAL, as in `nome.floats`: a vertex is (block,
+;; inline) and not (x, y), and `nome.geom` is where the two are reconciled.
+;; The specification says left and right because CSS 2.1 §9.5 did.
+;;
+;; THREE RULES FROM §2 DECIDE MORE THAN THE ARITHMETIC DOES.
+;;
+;;   `When a shape is used to define a float area, the shape is CLIPPED TO
+;;   THE FLOAT'S MARGIN BOX. In other words, a shape can only ever REDUCE a
+;;   float area, not increase it.`
+;;
+;; -- so `ex-clip` is not a convenience: a `polygon(0 0, 500% 500%, 0 500%)`
+;; and a `polygon(0 0, 100% 100%, 0 100%)` are the same float area, which the
+;; section says outright, and a module that trusted its coordinates would
+;; wrap text around a triangle three pages tall.
+;;
+;;   `A float area defined by a shape may reduce the normal float area on all
+;;   sides, but this does not allow content to wrap on BOTH sides of a float.
+;;   Left floats with a shape-outside still only allow content wrapping on
+;;   the right side, and right floats only allow wrapping on the left.`
+;;
+;; -- so `ex-taken` is not the shape's extent. A start-side float takes
+;; everything from the container's start edge to the shape's inline END,
+;; however far inside the shape's own start edge is; the gap a shape opens on
+;; a float's own side is not a gap a line may use.
+;;
+;;   `If a shape does not enclose any area, the shape's edges are STILL USED
+;;   to define the float area.` And: `If the shape is only a HORIZONTAL line,
+;;   then it is an empty float area and has no effect on wrapping.`
+;;
+;; -- WHICH IS AN ASYMMETRY AND NOT A DEGENERATE CASE. A vertical line
+;; narrows every line box it crosses; a horizontal line narrows nothing. The
+;; two sentences are three paragraphs apart and mean one rule: a float area
+;; is empty exactly when its BLOCK extent is empty, because a band is a block
+;; range and a shape of no height overlaps no band. `nome.floats` already
+;; says the same thing about a float of zero height, in `fl-overlaps`, and
+;; the agreement is not a coincidence: it is the same geometry.
+;;
+;; WHAT IS NOT HERE. `shape-margin` (§6.3), whose expansion is `the smallest
+;; contour (in the shrink-wrap sense) that includes all the points that are
+;; the shape-margin distance outward in the perpendicular direction` -- for a
+;; circle that is one addition and for anything else it is an offset curve,
+;; which is not a basic shape and has to be CONSTRUCTED (the section says so:
+;; `must be constructed before making any wrap decisions`). A box with corner
+;; shaping, which §5's `margin-box` value asks for, is the next leaf and is
+;; `nome.radius`'s eight radii read at a row. `shape-image-threshold` (§6.2)
+;; is a shape out of a bitmap's alpha and needs a decoded image. And which
+;; shape a float HAS is the cascade's answer, not this module's.
+(ns nome.exclusion
+  (:require [nome.lang :refer [I32 I64 i64 i32 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [nome.lu :refer [lu-add lu-sub lu-min lu-max lu-scale lu-root]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------------------ the two arithmetics
+
+(defn ^:pub ^I32 ex-ceil-root [^I64 n]
+  (comment "The smallest integer whose square is at least `n` -- `lu-root`")
+  (comment "and one step, taken where the floor is not exact.")
+  (comment "")
+  (comment "THE CEILING IS THE ANSWER A BAND WANTS. §1.3: a line box is")
+  (comment "shortened `as necessary to avoid intersections`, so a half-width")
+  (comment "that rounded down would leave the line overlapping the shape by")
+  (comment "up to a unit -- an error the specification's own words rule out,")
+  (comment "and one that nothing downstream could correct because the band")
+  (comment "is all it is told.")
+  (let [^I32 f (lu-root n)]
+    (if (>= (* (i64 f) (i64 f)) n)
+      (return f))
+    (return (+ f 1))))
+
+(defn ^:pub ^I32 ex-ceil-div [^I64 a ^I32 b]
+  (comment "`a / b` rounded away from zero, for the same reason: an")
+  (comment "ellipse's half-width is a radius times a root over a radius,")
+  (comment "and a division that rounded to nearest would undo the ceiling")
+  (comment "above half the time.")
+  (comment "")
+  (comment "THE NUMERATOR IS SIXTY-FOUR BITS because it is a product of")
+  (comment "two lengths: a root times a radius passes an i32 at any size")
+  (comment "worth drawing, and the quotient does not -- the root is at most")
+  (comment "the block radius, so the answer is at most the inline one.")
+  (comment "")
+  (comment "A DIVISOR OF NOTHING ANSWERS NOTHING, as `lu-div` does: a")
+  (comment "radius of zero is a shape with no area, and the callers here")
+  (comment "have already answered for that case before they divide.")
+  (if (== b 0)
+    (return 0))
+  (if (< a (i64 0))
+    (return (- 0 (ex-ceil-div (- (i64 0) a) b))))
+  (if (< b 0)
+    (return (- 0 (ex-ceil-div a (- 0 b)))))
+  (let [^I64 d (i64 b)]
+    (if (== (rem a d) (i64 0))
+      (return (i32 (quot a d))))
+    (return (i32 (+ (quot a d) (i64 1))))))
+
+;; ------------------------------------------------- what a band overlaps
+
+(defn ^:pub ^I32 ex-covers [^I32 from ^I32 to ^I32 bstart ^I32 bend]
+  (comment "Does a shape whose block extent is [bstart, bend) reach into")
+  (comment "the band [from, to)?")
+  (comment "")
+  (comment "STRICTLY AT BOTH ENDS AND EMPTY WHERE IT HAS NO HEIGHT, which")
+  (comment "is `fl-overlaps`' rule and §2's horizontal line in one test: a")
+  (comment "shape that ends exactly where a line begins does not narrow it,")
+  (comment "and `if the shape is only a horizontal line, then it is an EMPTY")
+  (comment "float area and has no effect on wrapping`.")
+  (if (>= bstart bend)
+    (return 0))
+  (if (<= bend from)
+    (return 0))
+  (if (>= bstart to)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ex-nearest [^I32 from ^I32 to ^I32 at]
+  (comment "The point of the band closest to a block offset -- `at` itself")
+  (comment "where the band contains it, and the nearer edge otherwise.")
+  (comment "")
+  (comment "THE BAND IS CLOSED HERE ALTHOUGH IT IS HALF-OPEN EVERYWHERE")
+  (comment "ELSE. A line box occupies the block range continuously, so the")
+  (comment "row at `to` is the boundary the last sliver of it touches; a")
+  (comment "band that stopped a unit short would let a curve poke into its")
+  (comment "own last row. This is the outward rounding again, in the other")
+  (comment "coordinate.")
+  (return (lu-min (lu-max at from) to)))
+
+;; ----------------------------------------------- §3.1's shapes, as bands
+
+(defn ^:pub ^I32 ex-rect-band [^:mut ^Cells out ^I32 from ^I32 to
+                               ^I32 bstart ^I32 bend
+                               ^I32 istart ^I32 iend]
+  (comment "A rectangle: `inset()` with no corner radii, `rect()`,")
+  (comment "`xywh()`, and the margin box a float has when it says no shape")
+  (comment "at all -- §1.3: `by default, the float area is the float")
+  (comment "element's MARGIN BOX`.")
+  (comment "")
+  (comment "The band is the rectangle's own inline extent wherever it")
+  (comment "overlaps at all, which is why a float's row could hold two")
+  (comment "numbers for its whole height.")
+  (comment "")
+  (comment "AND A VERTICAL LINE IS NOT EMPTY. `istart == iend` is §2's")
+  (comment "`inset(0% 50% 0% 50%)`, a shape enclosing no area whose `edges")
+  (comment "are still used to define the float area` -- so it answers a")
+  (comment "band of no width at that offset and narrows every line that")
+  (comment "crosses it. The horizontal line, `inset(50% 0% 0% 50%)`, is")
+  (comment "empty instead, and `ex-covers` is where the two part.")
+  (cells-drop out 0)
+  (if (== (ex-covers from to bstart bend) 0)
+    (return 0))
+  (cells-push out istart)
+  (cells-push out iend)
+  (return 1))
+
+(defn ^:pub ^I32 ex-ellipse-band [^:mut ^Cells out ^I32 from ^I32 to
+                                  ^I32 cblock ^I32 cinline
+                                  ^I32 rblock ^I32 rinline]
+  (comment "An `ellipse()`, and a `circle()` with its two radii equal --")
+  (comment "ONE FUNCTION FOR BOTH, because §3.1 defines the second as the")
+  (comment "first with one radius, and two functions would be two places")
+  (comment "for the arithmetic to differ.")
+  (comment "")
+  (comment "The widest half-width over the band is at the row NEAREST THE")
+  (comment "CENTRE, since the ellipse is widest there and narrows either")
+  (comment "way -- so the band's answer is one row's answer, at")
+  (comment "`ex-nearest`, and no loop over the band is needed.")
+  (comment "")
+  (comment "  half = rinline x sqrt(rblock^2 - dy^2) / rblock")
+  (comment "")
+  (comment "TAKEN IN SIXTY-FOUR BITS AND CEILED TWICE. Two radii at the")
+  (comment "limit square past an i32 the way `lu-hypot`'s do; and the root")
+  (comment "is ceiled before the scale and the quotient after it, because")
+  (comment "one outward rounding in the middle of two operations is not an")
+  (comment "outward rounding.")
+  (comment "")
+  (comment "A RADIUS OF NOTHING IS AN EMPTY FLOAT AREA. It encloses no")
+  (comment "area and its edges are a point or a segment of no height --")
+  (comment "and `ex-covers` ALREADY ANSWERS FOR IT, because a block radius")
+  (comment "of nothing makes an extent of no height and a negative one")
+  (comment "makes an extent that runs backwards. A guard here said so")
+  (comment "twice; a mutation proved it could say anything, so it is gone")
+  (comment "and this comment is the argument. An INLINE radius of nothing")
+  (comment "is a different case entirely -- a vertical segment, which")
+  (comment "narrows -- so only a negative one is refused.")
+  (cells-drop out 0)
+  (if (< rinline 0)
+    (return 0))
+  (if (== (ex-covers from to (lu-sub cblock rblock) (lu-add cblock rblock)) 0)
+    (return 0))
+  (let [^I32 dy (lu-sub (ex-nearest from to cblock) cblock)
+        ^I64 sq (- (* (i64 rblock) (i64 rblock)) (* (i64 dy) (i64 dy)))]
+    (comment "AND THIS GUARD IS THE DIVISION'S AND NOT THE INPUT'S.")
+    (comment "`ex-covers` has already refused every band that does not")
+    (comment "overlap the extent strictly, so the nearest row is strictly")
+    (comment "inside it and the bracket is strictly positive -- no input")
+    (comment "reaches the branch, which is why no mutation can redden it.")
+    (comment "It stays because the line below DIVIDES BY IT: a precondition")
+    (comment "of the arithmetic is not a safety net for a caller.")
+    (if (<= sq (i64 0))
+      (return 0))
+    (let [^I64 ri2 (* (i64 rinline) (i64 rinline))
+          ^:mut ^I32 half 0]
+      (comment "ONE CEILING AND NOT TWO, wherever the product fits. The")
+      (comment "root of `rinline^2 x (rblock^2 - dy^2)` divided by `rblock`")
+      (comment "is the same number as `rinline` times the root of the")
+      (comment "bracket over `rblock`, and the difference is where the")
+      (comment "rounding lands: taking the root FIRST and scaling it")
+      (comment "afterwards multiplies the root's own ceiling by")
+      (comment "`rinline/rblock`, which for a flat ellipse is three units of")
+      (comment "overstatement rather than one. Rooting the product instead")
+      (comment "leaves one ceiling at the end and one inside a number so")
+      (comment "large that its effect is `1/rblock` of a unit.")
+      (comment "")
+      (comment "THE FALLBACK IS FOR RADII NO PAGE HAS. The product needs")
+      (comment "`rinline x rblock` under 2^31 to have an exact root in an")
+      (comment "i64 -- 46,000 layout units each, which is 724 CSS pixels of")
+      (comment "radius -- and past that the two-step answer is taken and is")
+      (comment "wider by up to `1 + rinline/rblock` units instead of one.")
+      (comment "Wider is safe and narrower would not be: the band exists to")
+      (comment "keep a line box out of the shape.")
+      (if (<= ri2 (quot (i64 4611686018427387903) sq))
+        (set half (ex-ceil-div (i64 (ex-ceil-root (* ri2 sq))) rblock))
+        (set half (ex-ceil-div (* (i64 (ex-ceil-root sq)) (i64 rinline))
+                               rblock)))
+      (cells-push out (lu-sub cinline half))
+      (cells-push out (lu-add cinline half))
+      (return 1))))
+
+(defn ^:pub ^I32 ex-circle-band [^:mut ^Cells out ^I32 from ^I32 to
+                                 ^I32 cblock ^I32 cinline ^I32 r]
+  (comment "`circle()`: the ellipse whose radii are one radius. Written as")
+  (comment "a call and not as a copy, so a gate can require the two to")
+  (comment "agree by construction rather than by comparison.")
+  (return (ex-ellipse-band out from to cblock cinline r r)))
+
+(defn ^:pub ^I32 ex-polygon-vertices [^Cells points]
+  (comment "How many vertices -- two cells each, block first.")
+  (return (quot (cells-len points) 2)))
+
+(defn ^:pub ^I32 ex-polygon-block [^Cells points ^I32 i]
+  (return (cells-at points (* i 2))))
+
+(defn ^:pub ^I32 ex-polygon-inline [^Cells points ^I32 i]
+  (return (cells-at points (+ (* i 2) 1))))
+
+(defn ^I32 ex-edge-at [^I32 b0 ^I32 i0 ^I32 b1 ^I32 i1 ^I32 at]
+  (comment "Where an edge is, inline, at one block offset inside it. The")
+  (comment "caller has already clamped `at` into the edge's own block")
+  (comment "range, so this is a linear interpolation and not a test.")
+  (comment "")
+  (comment "A HORIZONTAL EDGE HAS NO ONE ANSWER and answers its first")
+  (comment "vertex: both of its ends are visited by the loop below, so the")
+  (comment "extent it contributes is complete either way.")
+  (if (== b0 b1)
+    (return i0))
+  (return (lu-add i0 (lu-scale (lu-sub i1 i0) (lu-sub at b0) (lu-sub b1 b0)))))
+
+(defn ^:pub ^I32 ex-polygon-band [^:mut ^Cells out ^Cells points
+                                  ^I32 from ^I32 to]
+  (comment "A `polygon()`: the inline extent of every edge over the band,")
+  (comment "unioned. §2's examples are triangles, and a triangle's band is")
+  (comment "the reason a shape is worth having at all -- `sometimes a web")
+  (comment "page's text content appears to be funneling your attention")
+  (comment "towards a spot on the page`.")
+  (comment "")
+  (comment "TWO POINTS PER EDGE AND THE EDGES ARE ENOUGH. Clipping the")
+  (comment "polygon to the band would need a point list; what a band wants")
+  (comment "is two numbers, and the extreme inline coordinates of a convex")
+  (comment "or concave polygon inside a horizontal slab are always ON its")
+  (comment "boundary -- at a vertex inside the slab or where an edge")
+  (comment "crosses one of the slab's two lines. Both are visited by")
+  (comment "evaluating each edge at its own clamped ends.")
+  (comment "")
+  (comment "AND A POLYGON OF NO HEIGHT IS EMPTY, by §2's horizontal line:")
+  (comment "the block extent is taken first and `ex-covers` answers for it,")
+  (comment "so a polygon whose vertices share a block offset narrows")
+  (comment "nothing however wide it is.")
+  (cells-drop out 0)
+  (let [^I32 n (ex-polygon-vertices points)]
+    (if (< n 2)
+      (return 0))
+    (let [^:mut ^I32 bs (ex-polygon-block points 0)
+          ^:mut ^I32 be (ex-polygon-block points 0)
+          ^:mut ^I32 v 1]
+      (while (< v n)
+        (do (set bs (lu-min bs (ex-polygon-block points v)))
+            (set be (lu-max be (ex-polygon-block points v)))
+            (set v (+ v 1))))
+      (if (== (ex-covers from to bs be) 0)
+        (return 0))
+      (let [^:mut ^I32 lo 0
+            ^:mut ^I32 hi 0
+            ^:mut ^I32 any 0
+            ^:mut ^I32 e 0]
+        (while (< e n)
+          (do (let [^I32 nx (rem (+ e 1) n)
+                    ^I32 b0 (ex-polygon-block points e)
+                    ^I32 i0 (ex-polygon-inline points e)
+                    ^I32 b1 (ex-polygon-block points nx)
+                    ^I32 i1 (ex-polygon-inline points nx)]
+                (let [^I32 elo (lu-max (lu-min b0 b1) from)
+                      ^I32 ehi (lu-min (lu-max b0 b1) to)]
+                  (if (<= elo ehi)
+                    (do (let [^I32 ai (ex-edge-at b0 i0 b1 i1 elo)
+                              ^I32 bi (ex-edge-at b0 i0 b1 i1 ehi)]
+                          (if (== any 0)
+                            (do (set lo (lu-min ai bi))
+                                (set hi (lu-max ai bi))
+                                (set any 1))
+                            (do (set lo (lu-min lo (lu-min ai bi)))
+                                (set hi (lu-max hi (lu-max ai bi))))))))))
+              (set e (+ e 1))))
+        (if (== any 0)
+          (return 0))
+        (cells-push out lo)
+        (cells-push out hi)
+        (return 1)))))
+
+;; ------------------------------------------------- §2's two other rules
+
+(defn ^:pub ^I32 ex-clip [^:mut ^Cells out ^Cells band
+                          ^I32 bistart ^I32 biend]
+  (comment "§2: `the shape is clipped to the float's margin box. In other")
+  (comment "words, a shape can only ever REDUCE a float area, not increase")
+  (comment "it.` The section's own example is the proof that this is not")
+  (comment "an optimisation: `polygon(0 0, 500% 500%, 0 500%)` and")
+  (comment "`polygon(0 0, 100% 100%, 0 100%)` are the SAME float area, and")
+  (comment "a module that trusted its coordinates would wrap text around a")
+  (comment "triangle three pages tall.")
+  (comment "")
+  (comment "The block half of the clip is the band itself: a caller asking")
+  (comment "about a band outside the margin box has a float that is not")
+  (comment "there, and `ex-covers` was given the margin box's extent by")
+  (comment "whoever made the shape.")
+  (comment "")
+  (comment "AND A SHAPE ENTIRELY OUTSIDE THE BOX IS EMPTY rather than")
+  (comment "clamped to its edge, because an empty intersection is an empty")
+  (comment "float area and a sliver at the edge is not.")
+  (cells-drop out 0)
+  (if (< (cells-len band) 2)
+    (return 0))
+  (let [^I32 s (lu-max (cells-at band 0) bistart)
+        ^I32 e (lu-min (cells-at band 1) biend)]
+    (if (> s e)
+      (return 0))
+    (cells-push out s)
+    (cells-push out e)
+    (return 1)))
+
+(defn ^:pub ^I32 ex-side-start [] (return 0))
+(defn ^:pub ^I32 ex-side-end [] (return 1))
+
+(defn ^:pub ^I32 ex-taken [^:mut ^Cells out ^Cells band ^I32 side
+                           ^I32 bistart ^I32 biend]
+  (comment "WHAT A FLOAT ACTUALLY TAKES, which is not the shape's extent:")
+  (comment "")
+  (comment "  A float area defined by a shape may reduce the normal float")
+  (comment "  area on all sides, but THIS DOES NOT ALLOW CONTENT TO WRAP ON")
+  (comment "  BOTH SIDES OF A FLOAT. Left floats with a shape-outside still")
+  (comment "  only allow content wrapping on the right side, and right")
+  (comment "  floats only allow wrapping on the left.")
+  (comment "")
+  (comment "So a start-side float takes everything from its margin box's")
+  (comment "start edge to the shape's inline END, and the gap the shape")
+  (comment "opens on the float's own side is not a gap a line may use --")
+  (comment "§2's `a shape-outside can create open areas on both the left")
+  (comment "and right of a float area. CONTENT STILL WRAPS ONLY ON ONE")
+  (comment "SIDE.`")
+  (comment "")
+  (comment "This is also what makes the answer a `nome.floats` row: two")
+  (comment "numbers, one of which is the margin box's own edge, which is")
+  (comment "exactly the shape `fl-band-start` and `fl-band-end` read.")
+  (cells-drop out 0)
+  (if (< (cells-len band) 2)
+    (return 0))
+  (if (== side (ex-side-start))
+    (do (cells-push out bistart)
+        (cells-push out (cells-at band 1))
+        (return 1)))
+  (cells-push out (cells-at band 0))
+  (cells-push out biend)
+  (return 1))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells work
+                        ^:mut ^Cells pts]
+  (comment "Through the identity gate: every shape over bands that walk")
+  (comment "past both of its ends, a polygon whose vertices are not")
+  (comment "multiples of anything, and both sides of the take.")
+  (let [^:mut ^I32 acc 7723
+        ^:mut ^I32 b -4000]
+    (while (<= b 12000)
+      (do (let [^I32 lo b
+                ^I32 hi (+ b 613)]
+            (set acc (+ (* acc 31)
+                        (+ (ex-rect-band out lo hi 1000 5000 200 900) 1)))
+            (let [^:mut ^I32 k 0]
+              (while (< k (cells-len out))
+                (do (set acc (+ (* acc 31) (+ (cells-at out k) 1)))
+                    (set k (+ k 1)))))
+            (set acc (+ (* acc 31)
+                        (+ (ex-circle-band out lo hi 3000 1500 1700) 1)))
+            (let [^:mut ^I32 m 0]
+              (while (< m (cells-len out))
+                (do (set acc (+ (* acc 31) (+ (cells-at out m) 1)))
+                    (set m (+ m 1)))))
+            (set acc (+ (* acc 31)
+                        (+ (ex-ellipse-band out lo hi 3000 1500 1700 911) 1)))
+            (let [^:mut ^I32 q 0]
+              (while (< q (cells-len out))
+                (do (set acc (+ (* acc 31) (+ (cells-at out q) 1)))
+                    (set q (+ q 1)))))
+            (set acc (+ (* acc 31) (+ (ex-nearest lo hi 3000) 1)))
+            (set acc (+ (* acc 31) (+ (ex-covers lo hi 1000 5000) 1))))
+          (set b (+ b 419))))
+    (cells-drop pts 0)
+    (cells-push pts 800)
+    (cells-push pts 100)
+    (cells-push pts 4300)
+    (cells-push pts 2600)
+    (cells-push pts 2100)
+    (cells-push pts 3900)
+    (cells-push pts 1700)
+    (cells-push pts -600)
+    (let [^:mut ^I32 p -2000]
+      (while (<= p 6000)
+        (do (set acc (+ (* acc 31)
+                        (+ (ex-polygon-band out pts p (+ p 311)) 1)))
+            (let [^:mut ^I32 r 0]
+              (while (< r (cells-len out))
+                (do (set acc (+ (* acc 31) (+ (cells-at out r) 1)))
+                    (set r (+ r 1)))))
+            (set acc (+ (* acc 31) (+ (ex-clip work out 300 3000) 1)))
+            (let [^:mut ^I32 s 0]
+              (while (< s (cells-len work))
+                (do (set acc (+ (* acc 31) (+ (cells-at work s) 1)))
+                    (set s (+ s 1)))))
+            (set acc (+ (* acc 31)
+                        (+ (ex-taken work out (ex-side-start) 300 3000) 1)))
+            (let [^:mut ^I32 t 0]
+              (while (< t (cells-len work))
+                (do (set acc (+ (* acc 31) (+ (cells-at work t) 1)))
+                    (set t (+ t 1)))))
+            (set acc (+ (* acc 31)
+                        (+ (ex-taken work out (ex-side-end) 300 3000) 1)))
+            (let [^:mut ^I32 u 0]
+              (while (< u (cells-len work))
+                (do (set acc (+ (* acc 31) (+ (cells-at work u) 1)))
+                    (set u (+ u 1)))))
+            (set p (+ p 311)))))
+    (let [^:mut ^I32 d -3000]
+      (while (<= d 3000)
+        (do (set acc (+ (* acc 31) (+ (ex-ceil-div (i64 d) 311) 1)))
+            (set acc (+ (* acc 31) (+ (ex-ceil-root (i64 (+ d 4000))) 1)))
+            (set d (+ d 211))))) 
+    (return acc)))

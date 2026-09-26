@@ -155,6 +155,8 @@
         :task (apply shell "kin/scripts/dest" (concat *command-line-args* ["" ""]))}
   pdfpage {:doc "Where a page attribute's value comes from -- ISO 32000-1 7.7.3"
            :task (apply shell "kin/scripts/pdfpage" (concat *command-line-args* ["" ""]))}
+  exclusion {:doc "Where a float area is, where it is not a rectangle -- css-shapes-1 2"
+             :task (apply shell "kin/scripts/exclusion" (concat *command-line-args* ["" ""]))}
   mask {:doc "What a CSS mask is worth at a point -- css-masking-1 7"
         :task (apply shell "kin/scripts/mask" (concat *command-line-args* ["" ""]))}
   marker {:doc "What goes in a marker box -- css-lists-3 3.2"

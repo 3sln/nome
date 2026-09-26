@@ -1,0 +1,526 @@
+// Where is a float area, where it is not a rectangle?
+//
+// css-shapes-1 §1.3 and §2, vendored at test/clip/css-shapes-1.html.
+//
+// THE ORACLE IS THE SHAPE'S OWN EQUATION. A band query claims one thing: over
+// a block range, the shape reaches no further than this and no less far. So
+// every case below walks the rows of the band, computes the shape's extent at
+// each row from its definition -- an ellipse's `x = cx +/- rx sqrt(1 - dy^2 /
+// ry^2)` in floating point, a polygon's edges by interpolation -- and asks
+// whether the band CONTAINS every row and EXCEEDS none of them by more than
+// the outward rounding the module promises. That is stronger than a corpus of
+// expected numbers, and it is why this gate has none.
+package main
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"nome/exclusion"
+	"nome/floats"
+	"nome/port"
+)
+
+func main() {
+	repo := os.Args[1]
+	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
+	pass, fail := 0, 0
+	var shown []string
+	says := func(good bool, what string) {
+		if good {
+			pass++
+			return
+		}
+		fail++
+		if verbose && len(shown) < 25 {
+			shown = append(shown, "    "+what)
+		}
+	}
+
+	out := port.NewCells()
+	aux := port.NewCells()
+	pts := port.NewCells()
+	band := func() (int32, int32, bool) {
+		if port.CellsLen(out) < 2 {
+			return 0, 0, false
+		}
+		return port.CellsAt(out, 0), port.CellsAt(out, 1), true
+	}
+
+	// ------------------------------------------------- the two arithmetics
+	//
+	// A CEILING AND NOT A FLOOR, which is the module's whole rounding policy
+	// and the one thing a caller cannot check for itself.
+	for n := int64(0); n <= 400; n++ {
+		r := exclusion.ExCeilRoot(n)
+		says(int64(r)*int64(r) >= n, "a ceiling root squared below its input")
+		says(r == 0 || int64(r-1)*int64(r-1) < n,
+			"a ceiling root was not the smallest such integer")
+	}
+	says(exclusion.ExCeilRoot(0) == 0, "the root of nothing is not nothing")
+	says(exclusion.ExCeilRoot(-9) == 0, "a negative had a root")
+	says(exclusion.ExCeilRoot(144) == 12, "an exact root was rounded up")
+	says(exclusion.ExCeilRoot(145) == 13, "an inexact root was rounded down")
+	for a := int64(-50); a <= 50; a++ {
+		for _, b := range []int32{1, 3, 7, -5} {
+			q := exclusion.ExCeilDiv(a, b)
+			f := float64(a) / float64(b)
+			// Away from zero, which is a ceiling for a positive quotient and
+			// a floor for a negative one -- the same rule `round-div` uses
+			// for its halves, in the direction a band needs.
+			want := int32(math.Trunc(f))
+			if f != math.Trunc(f) {
+				if f > 0 {
+					want++
+				} else {
+					want--
+				}
+			}
+			says(q == want, fmt.Sprintf("%d/%d rounded to %d and not %d",
+				a, b, q, want))
+		}
+	}
+	says(exclusion.ExCeilDiv(7, 0) == 0, "a division by nothing answered")
+
+	// --------------------------------------------------- what a band covers
+	//
+	// STRICT AT BOTH ENDS, and empty where the shape has no height -- §2's
+	// horizontal line and `fl-overlaps`' zero-height float in one test. The
+	// gate asserts the two modules agree, because the agreement is the seam:
+	// a shape and a rectangle answer the same question.
+	for from := int32(-20); from <= 60; from += 7 {
+		for to := from; to <= from+40; to += 11 {
+			for _, ext := range [][2]int32{{0, 0}, {0, 30}, {10, 10},
+				{30, 0}, {-10, 5}, {20, 50}} {
+				port.CellsDrop(aux, 0)
+				port.CellsPush(aux, floats.FlSideStart())
+				port.CellsPush(aux, 0)
+				port.CellsPush(aux, 100)
+				port.CellsPush(aux, ext[0])
+				port.CellsPush(aux, ext[1])
+				says(exclusion.ExCovers(from, to, ext[0], ext[1]) ==
+					floats.FlOverlaps(aux, 0, from, to),
+					"a shape and a float disagree about what a band covers")
+			}
+		}
+	}
+	says(exclusion.ExCovers(0, 10, 5, 5) == 0,
+		"a shape of no height covered a band")
+	says(exclusion.ExCovers(0, 10, 10, 20) == 0,
+		"a shape starting where the band ends covered it")
+	says(exclusion.ExCovers(10, 20, 0, 10) == 0,
+		"a shape ending where the band begins covered it")
+	says(exclusion.ExCovers(10, 20, 9, 11) == 1,
+		"a shape reaching one unit into the band did not cover it")
+	// AND THE NEAREST POINT OF A BAND IS INSIDE IT, with the band closed at
+	// both ends so a curve cannot poke into its own last row.
+	says(exclusion.ExNearest(10, 20, 15) == 15, "a centre inside the band moved")
+	says(exclusion.ExNearest(10, 20, 4) == 10, "a centre above the band")
+	says(exclusion.ExNearest(10, 20, 44) == 20, "a centre below the band")
+
+	// ----------------------------------------- a rectangle, and its two lines
+	//
+	// A VERTICAL LINE NARROWS AND A HORIZONTAL LINE DOES NOT, which is §2's
+	// asymmetry and the case a reader would call degenerate.
+	says(exclusion.ExRectBand(out, 0, 10, 0, 100, 40, 40) == 1,
+		"a vertical line is not a float area")
+	if s, e, ok := band(); ok {
+		says(s == 40 && e == 40, "a vertical line is not where it was put")
+	}
+	says(exclusion.ExRectBand(out, 0, 10, 50, 50, 0, 100) == 0,
+		"a horizontal line is a float area")
+	says(port.CellsLen(out) == 0, "an empty float area left a band behind")
+	says(exclusion.ExRectBand(out, 0, 10, 0, 100, 20, 80) == 1,
+		"a rectangle overlapping the band answered nothing")
+	if s, e, ok := band(); ok {
+		says(s == 20 && e == 80, "a rectangle's band is not its own extent")
+	}
+	// AND IT DOES NOT MOVE WITH THE BAND, which is why a float's row could
+	// hold two numbers for its whole height.
+	for from := int32(0); from < 100; from += 9 {
+		exclusion.ExRectBand(out, from, from+5, 0, 100, 20, 80)
+		s, e, ok := band()
+		says(ok && s == 20 && e == 80, "a rectangle's band moved")
+	}
+
+	// ------------------------------------------ a circle and an ellipse
+	//
+	// THE ORACLE IS THE EQUATION. For every band, every row's true extent
+	// must lie inside the band's answer, and the answer must not exceed the
+	// widest row by more than the outward rounding.
+	type shape struct {
+		cb, ci, rb, ri int32
+	}
+	for _, sh := range []shape{{3000, 1500, 1700, 1700}, {3000, 1500, 1700, 900},
+		{3000, 1500, 900, 1700}, {0, 0, 64, 64}, {500, -200, 311, 37}} {
+		for from := sh.cb - sh.rb - 200; from <= sh.cb+sh.rb+200; from += 97 {
+			for _, h := range []int32{1, 64, 313} {
+				to := from + h
+				got := exclusion.ExEllipseBand(out, from, to, sh.cb, sh.ci,
+					sh.rb, sh.ri)
+				// The true extent, row by row, in floating point.
+				worst := -1.0
+				for y := from; y <= to; y++ {
+					dy := math.Abs(float64(y) - float64(sh.cb))
+					if dy > float64(sh.rb) {
+						continue
+					}
+					half := float64(sh.ri) *
+						math.Sqrt(1-(dy*dy)/(float64(sh.rb)*float64(sh.rb)))
+					if half > worst {
+						worst = half
+					}
+				}
+				if worst < 0 {
+					says(got == 0, "an ellipse that misses a band answered")
+					continue
+				}
+				s, e, ok := band()
+				if got == 0 {
+					// Only legitimate where the true extent is nothing at
+					// every row -- a tangent band.
+					says(worst < 1e-9, "an ellipse in the band answered nothing")
+					continue
+				}
+				says(ok, "an ellipse answered without a band")
+				says(float64(s) <= float64(sh.ci)-worst+1e-9 &&
+					float64(e) >= float64(sh.ci)+worst-1e-9,
+					fmt.Sprintf("an ellipse's band understates it by %.3f",
+						worst-float64(e-s)/2))
+				says(float64(e-s)/2 <= worst+1.0000001,
+					fmt.Sprintf("an ellipse's band overstates it: %d for %.3f",
+						(e-s)/2, worst))
+				// And it is centred, whatever the rounding.
+				says(int64(s)+int64(e) == 2*int64(sh.ci),
+					"an ellipse's band is not centred on it")
+			}
+		}
+	}
+	// A CIRCLE IS THE ELLIPSE WITH ONE RADIUS, by construction and not by
+	// comparison -- but the gate compares anyway, because `circle()` is
+	// defined that way in §3.1 and a copy would be a second place to differ.
+	for from := int32(-2000); from <= 8000; from += 311 {
+		exclusion.ExCircleBand(out, from, from+100, 3000, 1500, 1700)
+		cs, ce, cok := band()
+		exclusion.ExEllipseBand(aux, from, from+100, 3000, 1500, 1700, 1700)
+		es, ee := int32(0), int32(0)
+		eok := port.CellsLen(aux) >= 2
+		if eok {
+			es, ee = port.CellsAt(aux, 0), port.CellsAt(aux, 1)
+		}
+		says(cok == eok && cs == es && ce == ee,
+			"a circle is not the ellipse with one radius")
+	}
+	// A RADIUS OF NOTHING IS AN EMPTY FLOAT AREA, and an inline radius of
+	// nothing is a vertical line that still narrows.
+	says(exclusion.ExCircleBand(out, 0, 10, 5, 5, 0) == 0,
+		"a circle of no radius is a float area")
+	says(exclusion.ExEllipseBand(out, 0, 100, 50, 20, 40, 0) == 1,
+		"an ellipse of no inline radius is not a vertical line")
+	if s, e, ok := band(); ok {
+		says(s == 20 && e == 20, "a vertical ellipse is not where it was put")
+	}
+	says(exclusion.ExEllipseBand(out, 0, 100, 50, 20, 0, 40) == 0,
+		"an ellipse of no block radius is a float area")
+	says(exclusion.ExEllipseBand(out, 0, 100, 50, 20, 40, -3) == 0,
+		"a negative radius was drawn")
+	// AND A RADIUS OF MINUS ONE IS NEGATIVE TOO, which a guard written as
+	// `less than minus one` would let through -- and a negative half-width
+	// gives a band whose start is past its end, which no reader checks.
+	says(exclusion.ExEllipseBand(out, 0, 100, 50, 20, 40, -1) == 0,
+		"a radius of minus one was drawn")
+
+	// ------------------------------------------------------ a polygon
+	//
+	// §2's own triangle, and the oracle is the edges again.
+	// The triangle of §2's example, and a DIAMOND -- which is the shape that
+	// says whether the edges were clamped to the band at BOTH ends: a
+	// triangle's widest row is at one of its own ends, so an edge evaluated
+	// past the band still lands inside the answer, and a diamond's does not.
+	for _, tri := range [][][2]int32{
+		{{0, 0}, {100, 100}, {100, 0}},
+		{{0, 50}, {100, 150}, {200, 50}, {100, -50}},
+	} {
+		port.CellsDrop(pts, 0)
+		for _, v := range tri {
+			port.CellsPush(pts, v[0])
+			port.CellsPush(pts, v[1])
+		}
+		says(exclusion.ExPolygonVertices(pts) == int32(len(tri)),
+			"a polygon's vertices were miscounted")
+		for from := int32(-10); from <= 210; from += 3 {
+			for _, h := range []int32{0, 1, 17} {
+				to := from + h
+				got := exclusion.ExPolygonBand(out, pts, from, to)
+				lo, hi := math.Inf(1), math.Inf(-1)
+				for i := 0; i < len(tri); i++ {
+					b0, i0 := float64(tri[i][0]), float64(tri[i][1])
+					b1, i1 := float64(tri[(i+1)%len(tri)][0]),
+						float64(tri[(i+1)%len(tri)][1])
+					elo, ehi := math.Max(math.Min(b0, b1), float64(from)),
+						math.Min(math.Max(b0, b1), float64(to))
+					if elo > ehi {
+						continue
+					}
+					for _, at := range []float64{elo, ehi} {
+						v := i0
+						if b0 != b1 {
+							v = i0 + (i1-i0)*(at-b0)/(b1-b0)
+						}
+						lo = math.Min(lo, v)
+						hi = math.Max(hi, v)
+					}
+				}
+				bs, be := float64(tri[0][0]), float64(tri[0][0])
+				for _, v := range tri {
+					bs = math.Min(bs, float64(v[0]))
+					be = math.Max(be, float64(v[0]))
+				}
+				if math.IsInf(lo, 1) || float64(from) >= be || float64(to) <= bs {
+					says(got == 0, "a polygon outside the band answered")
+					continue
+				}
+				s, e, ok := band()
+				says(got == 1 && ok, "a polygon in the band answered nothing")
+				if ok {
+					says(math.Abs(float64(s)-lo) <= 1 &&
+						math.Abs(float64(e)-hi) <= 1,
+						fmt.Sprintf("a polygon's band is %d..%d for %.2f..%.2f",
+							s, e, lo, hi))
+				}
+			}
+		}
+	}
+	// A POLYGON OF NO HEIGHT IS EMPTY however wide it is, and a polygon that
+	// is a vertical segment is not.
+	port.CellsDrop(pts, 0)
+	for _, v := range [][2]int32{{50, 0}, {50, 100}, {50, 40}} {
+		port.CellsPush(pts, v[0])
+		port.CellsPush(pts, v[1])
+	}
+	says(exclusion.ExPolygonBand(out, pts, 0, 100) == 0,
+		"a polygon with no height is a float area")
+	port.CellsDrop(pts, 0)
+	for _, v := range [][2]int32{{0, 50}, {100, 50}, {40, 50}} {
+		port.CellsPush(pts, v[0])
+		port.CellsPush(pts, v[1])
+	}
+	says(exclusion.ExPolygonBand(out, pts, 0, 100) == 1,
+		"a polygon that is a vertical segment is not a float area")
+	if s, e, ok := band(); ok {
+		says(s == 50 && e == 50, "a vertical segment is not where it was put")
+	}
+	port.CellsDrop(pts, 0)
+	says(exclusion.ExPolygonBand(out, pts, 0, 100) == 0,
+		"a polygon with no vertices is a float area")
+	port.CellsPush(pts, 10)
+	port.CellsPush(pts, 10)
+	says(exclusion.ExPolygonBand(out, pts, 0, 100) == 0,
+		"a polygon with one vertex is a float area")
+
+	// ------------------------------------- §2's clip, and its own example
+	//
+	// `polygon(0 0, 500% 500%, 0 500%)` IS THE SAME FLOAT AREA as
+	// `polygon(0 0, 100% 100%, 0 100%)`, which the section says outright --
+	// so the gate asks the two for the same answer band by band.
+	// The vertices are (block, inline), so `polygon(0 0, 500% 500%, 0 500%)`
+	// -- whose pairs are (x y) -- arrives with its coordinates swapped.
+	big := [][2]int32{{0, 0}, {500, 500}, {500, 0}}
+	small := [][2]int32{{0, 0}, {100, 100}, {100, 0}}
+	fill := func(vs [][2]int32) {
+		port.CellsDrop(pts, 0)
+		for _, v := range vs {
+			port.CellsPush(pts, v[0])
+			port.CellsPush(pts, v[1])
+		}
+	}
+	for from := int32(0); from < 100; from += 7 {
+		to := from + 5
+		fill(big)
+		exclusion.ExPolygonBand(out, pts, from, to)
+		gotBig := exclusion.ExClip(aux, out, 0, 100)
+		bs, be := int32(-1), int32(-1)
+		if port.CellsLen(aux) >= 2 {
+			bs, be = port.CellsAt(aux, 0), port.CellsAt(aux, 1)
+		}
+		fill(small)
+		gotSmall := exclusion.ExPolygonBand(out, pts, from, to)
+		ss, se := int32(-1), int32(-1)
+		if port.CellsLen(out) >= 2 {
+			ss, se = port.CellsAt(out, 0), port.CellsAt(out, 1)
+		}
+		says(gotBig == gotSmall && bs == ss && be == se,
+			fmt.Sprintf("the section's two polygons are not one float area:"+
+				" %d..%d and %d..%d", bs, be, ss, se))
+		says(bs >= 0 && be <= 100, "a clip let a shape out of the margin box")
+	}
+	// A SHAPE ENTIRELY OUTSIDE THE BOX IS EMPTY rather than a sliver at its
+	// edge.
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 200)
+	port.CellsPush(out, 300)
+	says(exclusion.ExClip(aux, out, 0, 100) == 0,
+		"a shape outside the margin box survived the clip")
+	says(port.CellsLen(aux) == 0, "an empty clip left a band behind")
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, -50)
+	port.CellsPush(out, 40)
+	says(exclusion.ExClip(aux, out, 0, 100) == 1, "a clip refused an overlap")
+	if port.CellsLen(aux) >= 2 {
+		says(port.CellsAt(aux, 0) == 0 && port.CellsAt(aux, 1) == 40,
+			"a clip did not cut at the box's edge")
+	}
+	port.CellsDrop(out, 0)
+	says(exclusion.ExClip(aux, out, 0, 100) == 0, "an empty band was clipped")
+
+	// ------------------------------- and content wraps on ONE side only
+	//
+	// A start-side float takes everything from its margin box's start edge to
+	// the shape's inline END, however far inside the shape's own start edge
+	// is -- §2: `a shape-outside can create open areas on both the left and
+	// right of a float area. Content still wraps only on one side.`
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 30)
+	port.CellsPush(out, 70)
+	says(exclusion.ExTaken(aux, out, exclusion.ExSideStart(), 0, 100) == 1,
+		"a start-side float took nothing")
+	if port.CellsLen(aux) >= 2 {
+		says(port.CellsAt(aux, 0) == 0 && port.CellsAt(aux, 1) == 70,
+			"a start-side float did not take the gap on its own side")
+	}
+	says(exclusion.ExTaken(aux, out, exclusion.ExSideEnd(), 0, 100) == 1,
+		"an end-side float took nothing")
+	if port.CellsLen(aux) >= 2 {
+		says(port.CellsAt(aux, 0) == 30 && port.CellsAt(aux, 1) == 100,
+			"an end-side float did not take the gap on its own side")
+	}
+	says(exclusion.ExSideStart() != exclusion.ExSideEnd(),
+		"the two sides share a number")
+	// AND THE TAKEN BAND IS WHAT `nome.floats` READS. A row built from it
+	// gives a line box the same start and end as the shape's own answer.
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 30)
+	port.CellsPush(out, 70)
+	exclusion.ExTaken(aux, out, exclusion.ExSideStart(), 0, 100)
+	port.CellsDrop(pts, 0)
+	port.CellsPush(pts, floats.FlSideStart())
+	port.CellsPush(pts, port.CellsAt(aux, 0))
+	port.CellsPush(pts, port.CellsAt(aux, 1))
+	port.CellsPush(pts, 0)
+	port.CellsPush(pts, 50)
+	says(floats.FlBandStart(pts, 0, 10) == 70,
+		"a taken band does not narrow a line where the shape ends")
+	says(floats.FlBandEnd(pts, 0, 10, 100) == 100,
+		"a start-side float narrowed the end of a line")
+	port.CellsDrop(out, 0)
+	says(exclusion.ExTaken(aux, out, exclusion.ExSideStart(), 0, 100) == 0,
+		"an empty band was taken")
+
+	// ------------------------------- and what the vendored specification says
+	for _, c := range []struct {
+		file  string
+		says  string
+		times int
+	}{
+		{"test/clip/css-shapes-1.html",
+			"lineboxesnexttoafloatareshortenedasnecessarytoavoid" +
+				"intersectionswiththefloatarea", 1},
+		{"test/clip/css-shapes-1.html",
+			"Bydefault,thefloatareaisthefloatelement'smarginbox", 1},
+		{"test/clip/css-shapes-1.html",
+			"Whenashapeisusedtodefineafloatarea,theshapeisclippedtothe" +
+				"float'smarginbox.Inotherwords,ashapecanonlyeverreducea" +
+				"floatarea,notincreaseit", 1},
+		{"test/clip/css-shapes-1.html",
+			"Ifashapedoesnotencloseanyarea,theshape'sedgesarestillusedto" +
+				"definethefloatarea", 1},
+		{"test/clip/css-shapes-1.html",
+			"Iftheshapeisonlyahorizontalline,thenitisanemptyfloatareaand" +
+				"hasnoeffectonwrapping", 1},
+		{"test/clip/css-shapes-1.html",
+			"butthisdoesnotallowcontenttowraponbothsidesofafloat", 1},
+		{"test/clip/css-shapes-1.html",
+			"Leftfloatswithashape-outsidestillonlyallowcontentwrappingon" +
+				"therightside,andrightfloatsonlyallowwrappingontheleft", 1},
+		{"test/clip/css-shapes-1.html",
+			"Contentstillwrapsonlyononesideofafloatinthiscase", 1},
+		// The two polygons the section calls one float area.
+		{"test/clip/css-shapes-1.html", "polygon(00,500%500%,0500%)", 1},
+		// And shape-margin, which is not here and says why.
+		{"test/clip/css-shapes-1.html",
+			"thesmallestcontour(intheshrink-wrapsense)thatincludesallthe" +
+				"pointsthatarethe", 1},
+		{"test/clip/css-shapes-1.html",
+			"mustbeconstructedbeforemakinganywrapdecisions", 1},
+	} {
+		raw, err := os.ReadFile(filepath.Join(repo, c.file))
+		if err != nil {
+			says(false, "the vendored "+c.file+" is missing")
+			continue
+		}
+		flat := strings.Join(strings.Fields(stripTags(string(raw))), "")
+		short := c.says
+		if len(short) > 44 {
+			short = short[:44] + "..."
+		}
+		says(strings.Count(flat, c.says) == c.times,
+			c.file+" no longer says `"+short+"` "+
+				strconv.Itoa(c.times)+" times")
+	}
+
+	for _, sh := range shown {
+		fmt.Println(sh)
+	}
+	total := pass + fail
+	fmt.Printf("  exclusion: %d of %d (%.1f%%)\n", pass, total,
+		100*float64(pass)/float64(total))
+	if fail > 0 {
+		os.Exit(1)
+	}
+}
+
+// stripTags is the crudest possible HTML reader and is enough: the sentences
+// this gate looks for are prose, and the tags around them become spaces which
+// the squeeze then removes. A `>` with no tag open is a CHARACTER, since a
+// specification writes `&lt;basic-shape>` with the `<` escaped and the `>`
+// not.
+func stripTags(in string) string {
+	out := make([]byte, 0, len(in))
+	depth := 0
+	for i := 0; i < len(in); i++ {
+		switch in[i] {
+		case '<':
+			depth++
+			out = append(out, ' ')
+		case '>':
+			if depth > 0 {
+				depth--
+				out = append(out, ' ')
+			} else {
+				out = append(out, '>')
+			}
+		default:
+			if depth == 0 {
+				out = append(out, in[i])
+			}
+		}
+	}
+	return unescape(string(out))
+}
+
+// unescape turns the entities and the typographic apostrophes back into the
+// characters they stand for. `&amp;` is done LAST, because doing it first
+// would turn `&amp;lt;` into `<`.
+func unescape(in string) string {
+	for _, p := range [][2]string{{"&lt;", "<"}, {"&gt;", ">"},
+		{"&quot;", "\""}, {"&#39;", "'"}, {"&#x27;", "'"},
+		{"’", "'"}, {"‘", "'"}, {"&#8217;", "'"},
+		{"&amp;", "&"}} {
+		in = strings.ReplaceAll(in, p[0], p[1])
+	}
+	return in
+}
