@@ -582,6 +582,72 @@ func main() {
 		fail++
 	}
 
+	// ------------------------------------------------ P1, the split (D743)
+	//
+	// `P1. Split the text into separate paragraphs. A paragraph separator is
+	// kept with the previous paragraph.` Neither vendored file tests it --
+	// BidiTest.txt and BidiCharacterTest.txt each give ONE paragraph per line,
+	// which is what makes P1 the rule with no corpus -- so the cases are the
+	// rule's own sentences plus the CR LF pair the classes cannot tell apart.
+	{
+		// each case: the code points, and the paragraph ranges expected
+		cases := []struct {
+			cps  []int32
+			want [][2]int32
+			why  string
+		}{
+			{[]int32{97}, [][2]int32{{0, 1}}, "a text with no separator is one paragraph"},
+			{[]int32{}, nil, "and an empty text is no paragraphs at all"},
+			{[]int32{97, 0x2029}, [][2]int32{{0, 2}},
+				"THE SEPARATOR IS KEPT WITH ITS PARAGRAPH, so the range ends past it"},
+			{[]int32{97, 0x2029, 98}, [][2]int32{{0, 2}, {2, 3}},
+				"and what follows it is the next paragraph"},
+			{[]int32{0x2029}, [][2]int32{{0, 1}},
+				"a separator alone is one paragraph holding it"},
+			{[]int32{0x2029, 0x2029}, [][2]int32{{0, 1}, {1, 2}},
+				"and two are two, the second holding nothing else"},
+			{[]int32{97, 13, 10, 98}, [][2]int32{{0, 3}, {3, 4}},
+				"CR LF IS ONE SEPARATOR, so there is no empty paragraph between them"},
+			{[]int32{97, 13, 98}, [][2]int32{{0, 2}, {2, 3}},
+				"a CR not followed by LF is a separator on its own"},
+			{[]int32{97, 10, 13, 98}, [][2]int32{{0, 2}, {2, 3}, {3, 4}},
+				"and LF CR is two separators, which is the pair the other way round"},
+			{[]int32{97, 13}, [][2]int32{{0, 2}},
+				"a CR at the end has no LF to join and ends the text"},
+			{[]int32{97, 10, 98, 0x2029, 99, 13, 10},
+				[][2]int32{{0, 2}, {2, 4}, {4, 7}},
+				"three paragraphs, each ending with the separator that ended it"},
+		}
+		for _, c := range cases {
+			cps := port.NewCells()
+			types := port.NewCells()
+			for _, cp := range c.cps {
+				port.CellsPush(cps, cp)
+				port.CellsPush(types, bidi.BcClass(cp))
+			}
+			out := port.NewCells()
+			got := bidi.BdParagraphs(cps, types, out)
+			ok := got == int32(len(c.want))
+			for k := 0; ok && k < len(c.want); k++ {
+				if bidi.BdParaStart(out, int32(k)) != c.want[k][0] ||
+					bidi.BdParaEnd(out, int32(k)) != c.want[k][1] {
+					ok = false
+				}
+			}
+			if !ok {
+				had := make([][2]int32, 0, got)
+				for k := int32(0); k < got; k++ {
+					had = append(had, [2]int32{bidi.BdParaStart(out, k),
+						bidi.BdParaEnd(out, k)})
+				}
+				note(fmt.Sprintf("P1 of %v gave %v, wanted %v -- %s",
+					c.cps, had, c.want, c.why))
+				continue
+			}
+			pass++
+		}
+	}
+
 	total := pass + fail
 	for _, s := range shown {
 		fmt.Println(s)

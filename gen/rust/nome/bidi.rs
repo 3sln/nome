@@ -215,6 +215,61 @@ pub fn bd_matching_pdi(types: &mut crate::port::Cells, at: i32) -> i32 {
     }
     return answer;
 }
+pub fn bd_paragraphs(cps: &mut crate::port::Cells, types: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // P1: the paragraphs of a text, as `[start, end)` pairs in `out`.
+    // Answers how many -- and NOUGHT for an empty text, which has no
+    // paragraph rather than one empty one: there is nothing for the other
+    // rules to apply to, and a caller looping over the answer does the
+    // right thing with none.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = crate::port::cells_len(types);
+    let mut start: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        if crate::port::cells_at(types, i) == bc_b() {
+            let mut end: i32 = i + 1;
+            // CR LF: the pair is one separator, so the second
+            // character joins the first paragraph rather than
+            // starting an empty one.
+            if crate::port::cells_at(cps, i) == 13 {
+                if end < n {
+                    if crate::port::cells_at(cps, end) == 10 {
+                        end += 1;
+                    }
+                }
+            }
+            crate::port::cells_push(out, start);
+            crate::port::cells_push(out, end);
+            start = end;
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    // AND THE TAIL IS A PARAGRAPH, because a text need not end with a
+    // separator: one character is one paragraph, and one character
+    // followed by a separator is also one.
+    // 
+    // AND THIS COMMENT MAY NOT HOLD THE CHARACTER IT IS ABOUT. U+2029
+    // is a LINE TERMINATOR to a C# compiler, so a `//` comment with one
+    // in it ends there and the rest of the sentence is read as code --
+    // `error CS1056: Unexpected character` for a backtick that was
+    // inside a comment when it was written. U+2028 is the same. What a
+    // comment may hold is a language question, which is the third one
+    // this project has met: kin's `if` arms, EDN's escapes, and now a
+    // separator that separates the compiler's lines too.
+    if start < n {
+        crate::port::cells_push(out, start);
+        crate::port::cells_push(out, n);
+    }
+    return crate::port::cells_len(out) / 2;
+}
+pub fn bd_para_start(out: &mut crate::port::Cells, k: i32) -> i32 {
+    return crate::port::cells_at(out, k * 2);
+}
+pub fn bd_para_end(out: &mut crate::port::Cells, k: i32) -> i32 {
+    return crate::port::cells_at(out, (k * 2) + 1);
+}
 pub fn bd_paragraph_level(types: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // P2 and P3 over `[from, to)`. Answers 0 or 1.
     // 

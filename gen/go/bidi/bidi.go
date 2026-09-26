@@ -254,6 +254,64 @@ func BdMatchingPdi(types *port.Cells, at int32) int32 {
 	return answer
 }
 
+func BdParagraphs(cps *port.Cells, types *port.Cells, out *port.Cells) int32 {
+	// P1: the paragraphs of a text, as `[start, end)` pairs in `out`.
+	// Answers how many -- and NOUGHT for an empty text, which has no
+	// paragraph rather than one empty one: there is nothing for the other
+	// rules to apply to, and a caller looping over the answer does the
+	// right thing with none.
+	port.CellsDrop(out, 0)
+	var n int32 = port.CellsLen(types)
+	var start int32 = 0
+	var i int32 = 0
+	for i < n {
+		if port.CellsAt(types, i) == BcB() {
+			var end int32 = i + 1
+			// CR LF: the pair is one separator, so the second
+			// character joins the first paragraph rather than
+			// starting an empty one.
+			if port.CellsAt(cps, i) == 13 {
+				if end < n {
+					if port.CellsAt(cps, end) == 10 {
+						end += 1
+					}
+				}
+			}
+			port.CellsPush(out, start)
+			port.CellsPush(out, end)
+			start = end
+			i = end
+		} else {
+			i += 1
+		}
+	}
+	// AND THE TAIL IS A PARAGRAPH, because a text need not end with a
+	// separator: one character is one paragraph, and one character
+	// followed by a separator is also one.
+	//
+	// AND THIS COMMENT MAY NOT HOLD THE CHARACTER IT IS ABOUT. U+2029
+	// is a LINE TERMINATOR to a C# compiler, so a `//` comment with one
+	// in it ends there and the rest of the sentence is read as code --
+	// `error CS1056: Unexpected character` for a backtick that was
+	// inside a comment when it was written. U+2028 is the same. What a
+	// comment may hold is a language question, which is the third one
+	// this project has met: kin's `if` arms, EDN's escapes, and now a
+	// separator that separates the compiler's lines too.
+	if start < n {
+		port.CellsPush(out, start)
+		port.CellsPush(out, n)
+	}
+	return port.CellsLen(out) / 2
+}
+
+func BdParaStart(out *port.Cells, k int32) int32 {
+	return port.CellsAt(out, k*2)
+}
+
+func BdParaEnd(out *port.Cells, k int32) int32 {
+	return port.CellsAt(out, (k*2)+1)
+}
+
 func BdParagraphLevel(types *port.Cells, from int32, to int32) int32 {
 	// P2 and P3 over `[from, to)`. Answers 0 or 1.
 	//

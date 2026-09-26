@@ -216,6 +216,61 @@ public static class Bidi {
         }
         return answer;
     }
+    public static int BdParagraphs(nome.Port.Cells cps, nome.Port.Cells types, nome.Port.Cells @out) {
+        // P1: the paragraphs of a text, as `[start, end)` pairs in `out`.
+        // Answers how many -- and NOUGHT for an empty text, which has no
+        // paragraph rather than one empty one: there is nothing for the other
+        // rules to apply to, and a caller looping over the answer does the
+        // right thing with none.
+        nome.Port.CellsDrop(@out, 0);
+        int n = nome.Port.CellsLen(types);
+        int start = 0;
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(types, i) == BcB()) {
+                int end = i + 1;
+                // CR LF: the pair is one separator, so the second
+                // character joins the first paragraph rather than
+                // starting an empty one.
+                if (nome.Port.CellsAt(cps, i) == 13) {
+                    if (end < n) {
+                        if (nome.Port.CellsAt(cps, end) == 10) {
+                            end += 1;
+                        }
+                    }
+                }
+                nome.Port.CellsPush(@out, start);
+                nome.Port.CellsPush(@out, end);
+                start = end;
+                i = end;
+            } else {
+                i += 1;
+            }
+        }
+        // AND THE TAIL IS A PARAGRAPH, because a text need not end with a
+        // separator: one character is one paragraph, and one character
+        // followed by a separator is also one.
+        // 
+        // AND THIS COMMENT MAY NOT HOLD THE CHARACTER IT IS ABOUT. U+2029
+        // is a LINE TERMINATOR to a C# compiler, so a `//` comment with one
+        // in it ends there and the rest of the sentence is read as code --
+        // `error CS1056: Unexpected character` for a backtick that was
+        // inside a comment when it was written. U+2028 is the same. What a
+        // comment may hold is a language question, which is the third one
+        // this project has met: kin's `if` arms, EDN's escapes, and now a
+        // separator that separates the compiler's lines too.
+        if (start < n) {
+            nome.Port.CellsPush(@out, start);
+            nome.Port.CellsPush(@out, n);
+        }
+        return nome.Port.CellsLen(@out) / 2;
+    }
+    public static int BdParaStart(nome.Port.Cells @out, int k) {
+        return nome.Port.CellsAt(@out, k * 2);
+    }
+    public static int BdParaEnd(nome.Port.Cells @out, int k) {
+        return nome.Port.CellsAt(@out, (k * 2) + 1);
+    }
     public static int BdParagraphLevel(nome.Port.Cells types, int from, int to) {
         // P2 and P3 over `[from, to)`. Answers 0 or 1.
         // 

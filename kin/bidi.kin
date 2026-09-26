@@ -150,6 +150,81 @@
           (set i (+ i 1))))
     (return answer)))
 
+;; ------------------------------------------------------------ P1 (D743)
+;;
+;; `P1. Split the text into separate paragraphs. A paragraph separator is kept
+;; with the previous paragraph. Within each paragraph, apply all the other rules
+;; of this algorithm.`
+;;
+;; EVERY OTHER RULE IN THIS FILE TAKES A RANGE, which is why P1 belongs here and
+;; not in a caller: `bd-paragraph-level` is `P2 and P3 over [from, to)` and
+;; `bd-resolve` runs X through L over one paragraph. What was missing was the
+;; function that says which ranges those are -- and the roadmap said `whoever
+;; divides the text owns P1`, which turned out to be nobody.
+;;
+;; THE SEPARATOR STAYS WITH THE PARAGRAPH IT ENDS, which is the half of P1 a
+;; reader gets wrong: the range is `[start, after the B)`, not `[start, the B)`.
+;; X8 then terminates every embedding at that end, and L1 resets the separator's
+;; own level to the paragraph level -- both of which need the separator INSIDE
+;; the range to see it at all.
+;;
+;; AND CR LF IS ONE SEPARATOR AND NOT TWO. Both are `B` by Bidi_Class, so a walk
+;; over types alone makes an EMPTY paragraph between them; UAX #9 says nothing
+;; about the pair, and every other text algorithm in this project reads it as one
+;; break (`nome.normalize` before the tokenizer, UAX #14's BK rule in
+;; `nome.linebreak`). Reading it as two would put an empty paragraph in every
+;; document that uses Windows line endings, which is a paragraph nothing is in.
+;; So this takes the code points as well as the classes, because the classes
+;; cannot tell the two characters apart.
+
+(defn ^:pub ^I32 bd-paragraphs [^Cells cps ^Cells types ^:mut ^Cells out]
+  (comment "P1: the paragraphs of a text, as `[start, end)` pairs in `out`.")
+  (comment "Answers how many -- and NOUGHT for an empty text, which has no")
+  (comment "paragraph rather than one empty one: there is nothing for the other")
+  (comment "rules to apply to, and a caller looping over the answer does the")
+  (comment "right thing with none.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len types)
+        ^:mut ^I32 start 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at types i) (bc-b))
+            (let [^:mut ^I32 end (+ i 1)]
+              (comment "CR LF: the pair is one separator, so the second")
+              (comment "character joins the first paragraph rather than")
+              (comment "starting an empty one.")
+              (if (== (cells-at cps i) 13)
+                (if (< end n)
+                  (if (== (cells-at cps end) 10)
+                    (set end (+ end 1)))))
+              (cells-push out start)
+              (cells-push out end)
+              (set start end)
+              (set i end))
+            (set i (+ i 1)))))
+    (comment "AND THE TAIL IS A PARAGRAPH, because a text need not end with a")
+    (comment "separator: one character is one paragraph, and one character")
+    (comment "followed by a separator is also one.")
+    (comment "")
+    (comment "AND THIS COMMENT MAY NOT HOLD THE CHARACTER IT IS ABOUT. U+2029")
+    (comment "is a LINE TERMINATOR to a C# compiler, so a `//` comment with one")
+    (comment "in it ends there and the rest of the sentence is read as code --")
+    (comment "`error CS1056: Unexpected character` for a backtick that was")
+    (comment "inside a comment when it was written. U+2028 is the same. What a")
+    (comment "comment may hold is a language question, which is the third one")
+    (comment "this project has met: kin's `if` arms, EDN's escapes, and now a")
+    (comment "separator that separates the compiler's lines too.")
+    (if (< start n)
+      (do (cells-push out start)
+          (cells-push out n)))
+    (return (quot (cells-len out) 2))))
+
+(defn ^:pub ^I32 bd-para-start [^Cells out ^I32 k]
+  (return (cells-at out (* k 2))))
+
+(defn ^:pub ^I32 bd-para-end [^Cells out ^I32 k]
+  (return (cells-at out (+ (* k 2) 1))))
+
 (defn ^:pub ^I32 bd-paragraph-level [^Cells types ^I32 from ^I32 to]
   (comment "P2 and P3 over `[from, to)`. Answers 0 or 1.")
   (comment "")
