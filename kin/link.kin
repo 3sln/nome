@@ -22,7 +22,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-push cells-drop cells-at cells-len]]
             [nome.lu :refer [lu-add lu-sub lu-min lu-max]]
-            [nome.pdfwrite :refer [pw-real pw-array-open pw-array-close
+            [nome.pdfwrite :refer [pw-lu pw-array-open pw-array-close
                                    pw-dict-open pw-dict-close pw-space
                                    pw-name pw-string]]
             [kin.lang :refer [defn return let set while if comment do
@@ -146,21 +146,11 @@
 ;; annotations -- and §12.6.4.7 is not in the vendored extract, so the corpus is
 ;; the oracle for that half and Table 164 for the other.
 
-(defn ^:pub ^I32 lk-units [^I32 v]
-  (comment "A layout unit as the NUMERATOR of a PDF number over a shift of")
-  (comment "eight -- three times the value, which `lk-number` writes.")
-  (comment "")
-  (comment "A LENGTH BEYOND 2^29 UNITS OVERFLOWS and no page has one: that")
-  (comment "is eight million CSS pixels, eighty thousand inches of paper.")
-  (comment "The bound is named rather than guarded, because a guard here")
-  (comment "would be a line no case could reach.")
-  (return (* v 3)))
-
-(defn ^:pub ^I32 lk-shift [] (return 8))
-
 (defn ^:pub ^I32 lk-number [^:mut ^Cells out ^I32 v]
-  (comment "One length, in default user space units.")
-  (return (pw-real out (lk-units v) (lk-shift))))
+  (comment "One length, in default user space units -- `pw-lu`'s, which was")
+  (comment "written here in D759 and moved to the writer in D760 when a")
+  (comment "destination's coordinates turned out to want the same scale.")
+  (return (pw-lu out v)))
 
 (defn ^:pub ^I32 lk-rect [^:mut ^Cells out ^Cells rect]
   (comment "`Rect ... (Required) The annotation rectangle, defining the")

@@ -1,0 +1,260 @@
+;; P5.12: a DESTINATION -- which page a link or an outline item lands on, and
+;; what the window shows when it does.
+;;
+;; ISO 32000-1 §12.3.2, vendored at `test/pdf/iso32000-extract.txt`. §12.3.2.1:
+;;
+;;   A destination defines a particular view of a document, consisting of the
+;;   following items: the PAGE of the document that shall be displayed; the
+;;   LOCATION of the document window on that page; the MAGNIFICATION (zoom)
+;;   factor.
+;;
+;; THREE THINGS AND EIGHT SYNTAXES. Table 151 gives eight array shapes and they
+;; differ in how much of the three they pin: `/XYZ` pins all of it, `/Fit` pins
+;; none of it, and the six between pin one coordinate or one rectangle. So this
+;; module is a table -- how many parameters each kind takes, and which of them
+;; may be `null` -- and a writer for the array.
+;;
+;; A `null` IS NOT A ZERO. `A null value for any of the parameters left, top, or
+;; zoom specifies that THE CURRENT VALUE OF THAT PARAMETER SHALL BE RETAINED
+;; UNCHANGED` -- so a destination with a null `top` scrolls to the page and
+;; leaves the scroll position alone, where a zero would jump to the page's
+;; bottom edge in a y-up coordinate system. One of these is what a table of
+;; contents wants and the other is a bug nobody notices until the page is long.
+;;
+;; AND A ZOOM OF ZERO *IS* A NULL: `A zoom value of 0 has the same meaning as a
+;; null value.` The one place in the table where a number and an absence agree,
+;; and it is why `ds-zoom-kept` exists rather than a caller comparing to zero.
+;;
+;; `/FitR`'S FOUR ARE NOT NULLABLE, which the table says by saying nothing:
+;; every other coordinate row has a sentence about `null` and `/FitR`'s has
+;; none. A rectangle with a missing edge is not a rectangle, so the silence is
+;; the rule -- and it is the kind of rule an implementation gets wrong by being
+;; uniform.
+(ns nome.dest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.pdfwrite :refer [pw-lu pw-int pw-array-open pw-array-close
+                                   pw-space]]
+            [kin.lang :refer [defn declarefn defdata return let set while if
+                              comment do + - * < > <= >= == !=]]))
+
+(declarefn ds-is-zoom)
+(declarefn ds-null)
+(declarefn ds-name)
+(declarefn ds-run)
+
+;; --------------------------------------------------- Table 151's eight kinds
+;;
+;; In the table's own order, which is also PDF's history: the first five are
+;; PDF 1.0 and the last three are marked `(PDF 1.1)`.
+(defn ^:pub ^I32 ds-xyz [] (return 0))
+(defn ^:pub ^I32 ds-fit [] (return 1))
+(defn ^:pub ^I32 ds-fith [] (return 2))
+(defn ^:pub ^I32 ds-fitv [] (return 3))
+(defn ^:pub ^I32 ds-fitr [] (return 4))
+(defn ^:pub ^I32 ds-fitb [] (return 5))
+(defn ^:pub ^I32 ds-fitbh [] (return 6))
+(defn ^:pub ^I32 ds-fitbv [] (return 7))
+(defn ^:pub ^I32 ds-kinds [] (return 8))
+
+;; A parameter that is `null`: the current value is kept. Negative, so no
+;; coordinate can be mistaken for one -- a destination's coordinates are in
+;; user space and may be negative, so an in-range sentinel would be a
+;; coordinate somewhere.
+(defn ^:pub ^I32 ds-kept [] (return -2147483648))
+
+(defn ^:pub ^I32 ds-is-kept [^I32 v]
+  (if (== v (ds-kept))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ds-params [^I32 kind]
+  (comment "How many parameters follow the name in Table 151's array.")
+  (comment "")
+  (comment "`/XYZ left top zoom` is three, `/FitR left bottom right top` is")
+  (comment "four, `/Fit` and `/FitB` are NONE, and the four remaining are one")
+  (comment "each. An unknown kind is none, which writes a valid array of a")
+  (comment "kind no reader knows rather than a broken one.")
+  (if (== kind (ds-xyz))
+    (return 3))
+  (if (== kind (ds-fitr))
+    (return 4))
+  (if (== kind (ds-fith))
+    (return 1))
+  (if (== kind (ds-fitv))
+    (return 1))
+  (if (== kind (ds-fitbh))
+    (return 1))
+  (if (== kind (ds-fitbv))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ds-nullable [^I32 kind ^I32 i]
+  (comment "May the `i`th parameter be `null`? Table 151 says so for every")
+  (comment "coordinate it names EXCEPT `/FitR`'s four, whose row has no")
+  (comment "sentence about `null` at all -- and a rectangle with a missing")
+  (comment "edge is not a rectangle.")
+  (comment "")
+  (comment "SO THE ANSWER IS `NOT /FitR`, and writing it that way round is")
+  (comment "the point: a table of eight rows with seven the same and one")
+  (comment "different invites a reader to read the seven and generalise.")
+  (if (>= i (ds-params kind))
+    (return 0))
+  (if (== kind (ds-fitr))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ds-zoom-kept [^I32 zoom]
+  (comment "Is this `/XYZ` zoom one that keeps the current magnification?")
+  (comment "TWO VALUES MEAN IT: `A null value for any of the parameters")
+  (comment "left, top, or zoom specifies that the current value of that")
+  (comment "parameter shall be retained unchanged. A ZOOM VALUE OF 0 HAS THE")
+  (comment "SAME MEANING AS A NULL VALUE.`")
+  (comment "")
+  (comment "So a caller that means `keep the zoom` may write either, and a")
+  (comment "reader of somebody else's file has to accept both -- which is")
+  (comment "why this is a function and not a comparison at a call site.")
+  (if (== (ds-is-kept zoom) 1)
+    (return 1))
+  (if (== zoom 0)
+    (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------ the array
+;;
+;; `[ page /XYZ left top zoom ]`, and the page is an INDIRECT REFERENCE to a
+;; page object -- `the page designated by page`. A destination in the same
+;; document names the object; one in another document names a page NUMBER, and
+;; §12.3.2.2 is where that difference lives: `in a remote go-to action, the
+;; first element is an integer page number rather than a reference`.
+
+(defdata ^:pub ds-name-bytes
+  :emitter kin.lang/flat-array
+  :data [88 89 90 70 105 116 70 105 116 72 70 105 116 86 70 105 116 82 70 105
+         116 66 70 105 116 66 72 70 105 116 66 86 110 117 108 108]
+  :accessors {^I32 ds-name-len [^I32 ignored]
+              ^I32 ds-name-byte [^I32 ignored ^I32 i]})
+
+;; Where each kind's name starts and how long it is, in the blob above -- and
+;; `null`'s four bytes after them, which is the one word in the array that is
+;; neither a name nor a number.
+(defdata ^:pub ds-name-rows
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [0 3 3 3 6 4 10 4 14 4 18 4 22 5 27 5]
+  :accessors {^I32 ds-name-count [^I32 ignored]
+              ^I32 ds-name-at [^I32 ignored ^I32 row ^I32 field]})
+
+(defn ^:pub ^I32 ds-null-at [] (return 32))
+
+(defn ^I32 ds-run [^:mut ^Cells out ^I32 at ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (ds-name-byte 0 (+ at i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ds-null [^:mut ^Cells out]
+  (comment "§7.3.9's null object, which Table 151 asks for wherever a")
+  (comment "parameter's `current value shall be retained unchanged`.")
+  (return (ds-run out (ds-null-at) 4)))
+
+(defn ^:pub ^I32 ds-name [^:mut ^Cells out ^I32 kind]
+  (comment "The kind's name object -- `/XYZ`, `/Fit` and the six others.")
+  (comment "Written from the blob rather than through `pw-name`, because")
+  (comment "every one of the eight is ASCII letters and has nothing to")
+  (comment "escape: a name writer would be eight arenas built to be copied.")
+  (if (< kind 0)
+    (return 0))
+  (if (>= kind (ds-kinds))
+    (return 0))
+  (cells-push out 47)
+  (return (ds-run out (ds-name-at 0 kind 0) (ds-name-at 0 kind 1))))
+
+(defn ^:pub ^I32 ds-array [^:mut ^Cells out ^I32 page ^I32 kind
+                           ^Cells params]
+  (comment "One explicit destination. `page` is the page object's NUMBER and")
+  (comment "the reference is written here; `params` holds as many numbers as")
+  (comment "`ds-params` says, in LAYOUT UNITS, with `ds-kept` for a null.")
+  (comment "")
+  (comment "THE COORDINATES ARE CONVERTED AND THE ZOOM IS NOT, which is the")
+  (comment "one asymmetry in the array: `left`, `top`, `bottom` and `right`")
+  (comment "are lengths in default user space units and the zoom is a")
+  (comment "FACTOR -- a pure number, where 1 is actual size. Converting it")
+  (comment "would magnify every destination by three quarters.")
+  (pw-array-open out)
+  (pw-int out page)
+  (pw-space out)
+  (cells-push out 48)
+  (pw-space out)
+  (cells-push out 82)
+  (pw-space out)
+  (ds-name out kind)
+  (let [^I32 n (ds-params kind)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (pw-space out)
+          (let [^I32 v (cells-at params i)]
+            (if (== (ds-is-kept v) 1)
+              (ds-null out)
+              (if (== (ds-is-zoom kind i) 1)
+                (pw-int out v)
+                (pw-lu out v))))
+          (set i (+ i 1)))))
+  (pw-array-close out)
+  (return 0))
+
+(defn ^:pub ^I32 ds-is-zoom [^I32 kind ^I32 i]
+  (comment "Is this parameter the ZOOM FACTOR? Only `/XYZ`'s third, and")
+  (comment "that is the whole of the asymmetry above.")
+  (if (!= kind (ds-xyz))
+    (return 0))
+  (if (== i 2)
+    (return 1))
+  (return 0))
+
+;; ---------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells params]
+  (comment "Through the identity gate: every kind written twice -- once with")
+  (comment "coordinates and once with as many nulls as it allows -- and the")
+  (comment "table itself folded, so an arm whose blob or whose conversion")
+  (comment "differed says so here.")
+  (let [^:mut ^I32 acc 6151
+        ^:mut ^I32 kind 0]
+    (while (< kind (ds-kinds))
+      (do (set acc (+ (* acc 31) (+ (ds-params kind) 1)))
+          (let [^:mut ^I32 i 0]
+            (while (< i 4)
+              (do (set acc (+ (* acc 31) (+ (ds-nullable kind i) 1)))
+                  (set acc (+ (* acc 31) (+ (ds-is-zoom kind i) 1)))
+                  (set i (+ i 1)))))
+          (cells-drop params 0)
+          (cells-push params 2560)
+          (cells-push params 4224)
+          (cells-push params 2)
+          (cells-push params 8704)
+          (cells-drop out 0)
+          (ds-array out (+ kind 3) kind params)
+          (let [^:mut ^I32 b 0]
+            (while (< b (cells-len out))
+              (do (set acc (+ (* acc 31) (+ (cells-at out b) 1)))
+                  (set b (+ b 1)))))
+          (cells-drop params 0)
+          (cells-push params (ds-kept))
+          (cells-push params (ds-kept))
+          (cells-push params (ds-kept))
+          (cells-push params (ds-kept))
+          (cells-drop out 0)
+          (ds-array out 1 kind params)
+          (let [^:mut ^I32 c 0]
+            (while (< c (cells-len out))
+              (do (set acc (+ (* acc 31) (+ (cells-at out c) 1)))
+                  (set c (+ c 1)))))
+          (set kind (+ kind 1))))
+    (let [^:mut ^I32 z 0]
+      (while (< z 4)
+        (do (set acc (+ (* acc 31) (+ (ds-zoom-kept (- z 1)) 1)))
+            (set z (+ z 1)))))
+    (set acc (+ (* acc 31) (+ (ds-zoom-kept (ds-kept)) 1)))
+    (return (+ (* acc 31) (+ (ds-kinds) (ds-name-len 0))))))

@@ -96,22 +96,11 @@ pub fn lk_target(same_document: i32, has_fragment: i32) -> i32 {
     }
     return lk_dest();
 }
-pub fn lk_units(v: i32) -> i32 {
-    // A layout unit as the NUMERATOR of a PDF number over a shift of
-    // eight -- three times the value, which `lk-number` writes.
-    // 
-    // A LENGTH BEYOND 2^29 UNITS OVERFLOWS and no page has one: that
-    // is eight million CSS pixels, eighty thousand inches of paper.
-    // The bound is named rather than guarded, because a guard here
-    // would be a line no case could reach.
-    return v * 3;
-}
-pub fn lk_shift() -> i32 {
-    return 8;
-}
 pub fn lk_number(mut out: &mut crate::port::Cells, v: i32) -> i32 {
-    // One length, in default user space units.
-    return pw_real(out, lk_units(v), lk_shift());
+    // One length, in default user space units -- `pw-lu`'s, which was
+    // written here in D759 and moved to the writer in D760 when a
+    // destination's coordinates turned out to want the same scale.
+    return pw_lu(out, v);
 }
 pub fn lk_rect(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells) -> i32 {
     // `Rect ... (Required) The annotation rectangle, defining the

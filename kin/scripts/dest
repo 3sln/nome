@@ -1,0 +1,33 @@
+#!/bin/sh
+# What a destination array says, and which of its parameters may be null.
+#
+#     kin/scripts/dest          everything
+#     kin/scripts/dest "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. ISO 32000-1 §12.3.2, vendored at
+# test/pdf/iso32000-extract.txt.
+#
+# HALF THE CASES READ THE EXTRACT. Table 151's eight rows give the parameters
+# each kind takes and say which may be `null` -- so the parameter counts are
+# read back out of the vendored text rather than trusted, and `/FitR`'s silence
+# about `null` is asserted as a silence.
+# transcription that drifts.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-dest.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in dest pdfwrite cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/dest.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

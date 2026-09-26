@@ -97,22 +97,11 @@ public final class Link {
         }
         return lkDest();
     }
-    public static int lkUnits(int v) {
-        // A layout unit as the NUMERATOR of a PDF number over a shift of
-        // eight -- three times the value, which `lk-number` writes.
-        // 
-        // A LENGTH BEYOND 2^29 UNITS OVERFLOWS and no page has one: that
-        // is eight million CSS pixels, eighty thousand inches of paper.
-        // The bound is named rather than guarded, because a guard here
-        // would be a line no case could reach.
-        return v * 3;
-    }
-    public static int lkShift() {
-        return 8;
-    }
     public static int lkNumber(nome.Port.Cells out, int v) {
-        // One length, in default user space units.
-        return Pdfwrite.pwReal(out, lkUnits(v), lkShift());
+        // One length, in default user space units -- `pw-lu`'s, which was
+        // written here in D759 and moved to the writer in D760 when a
+        // destination's coordinates turned out to want the same scale.
+        return Pdfwrite.pwLu(out, v);
     }
     public static int lkRect(nome.Port.Cells out, nome.Port.Cells rect) {
         // `Rect ... (Required) The annotation rectangle, defining the

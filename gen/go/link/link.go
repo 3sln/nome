@@ -106,24 +106,11 @@ func LkTarget(sameDocument int32, hasFragment int32) int32 {
 	return LkDest()
 }
 
-func LkUnits(v int32) int32 {
-	// A layout unit as the NUMERATOR of a PDF number over a shift of
-	// eight -- three times the value, which `lk-number` writes.
-	//
-	// A LENGTH BEYOND 2^29 UNITS OVERFLOWS and no page has one: that
-	// is eight million CSS pixels, eighty thousand inches of paper.
-	// The bound is named rather than guarded, because a guard here
-	// would be a line no case could reach.
-	return v * 3
-}
-
-func LkShift() int32 {
-	return 8
-}
-
 func LkNumber(out *port.Cells, v int32) int32 {
-	// One length, in default user space units.
-	return pdfwrite.PwReal(out, LkUnits(v), LkShift())
+	// One length, in default user space units -- `pw-lu`'s, which was
+	// written here in D759 and moved to the writer in D760 when a
+	// destination's coordinates turned out to want the same scale.
+	return pdfwrite.PwLu(out, v)
 }
 
 func LkRect(out *port.Cells, rect *port.Cells) int32 {

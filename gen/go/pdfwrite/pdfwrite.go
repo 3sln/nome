@@ -194,6 +194,36 @@ func PwReal(out *port.Cells, v int32, shift int32) int32 {
 	return 0
 }
 
+func PwLuShift() int32 {
+	return 8
+}
+
+func PwLu(out *port.Cells, v int32) int32 {
+	// A LAYOUT UNIT as a number in DEFAULT USER SPACE UNITS, which is
+	// what every coordinate in a PDF is measured in and what none of
+	// nome's are.
+	//
+	// A PDF unit is 1/72 inch and a CSS pixel is 1/96, so a pixel is
+	// THREE QUARTERS of a unit -- and a layout unit is a sixty-fourth
+	// of a pixel (SPEC §7), so it is 3/256 of one. 256 is a power of
+	// two, so `pw-real` writes `v * 3` over a shift of eight and
+	// NOTHING ROUNDS: 64 units is `0.75`, one unit is `0.01171875`,
+	// and a browser's own pixel grid lands whole or on a quarter.
+	//
+	// IT IS THE WRITER'S AND NOT A CALLER'S (D760), which is a change
+	// of mind from D759: a link's rectangle and a destination's
+	// coordinates are the same conversion, and the second caller is
+	// what says where it belongs. The scale is a fact about the two
+	// FORMATS -- this engine's unit and this file's -- and both of
+	// those are this module's business.
+	//
+	// A LENGTH BEYOND 2^29 UNITS OVERFLOWS and no page has one: that
+	// is eight million CSS pixels, eighty thousand inches of paper.
+	// Named rather than guarded, because a guard here would be a line
+	// no case could reach.
+	return PwReal(out, v*3, PwLuShift())
+}
+
 func pwOctal(out *port.Cells, b int32) int32 {
 	// `\ddd character code ddd (octal)` -- and always THREE digits,
 	// because `three octal digits shall be used, with leading zeros
