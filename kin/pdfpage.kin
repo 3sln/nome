@@ -1,0 +1,321 @@
+;; P5.3: a page's attributes, and where each one's value comes from.
+;;
+;; ISO 32000-1 §7.7.3, vendored at `test/pdf/iso32000-extract.txt`. The page
+;; tree has two kinds of node -- `Pages` nodes and `Page` objects -- and §7.7.3.4
+;; says what happens when a page does not carry an attribute of its own:
+;;
+;;   Some of the page attributes shown in Table 30 are designated as
+;;   INHERITABLE. If such an attribute is omitted from a page object, its value
+;;   shall be inherited from an ANCESTOR NODE in the page tree. If the attribute
+;;   is a REQUIRED one, a value shall be supplied in an ancestor node. If the
+;;   attribute is OPTIONAL and no inherited value is specified, THE DEFAULT
+;;   VALUE shall be used.
+;;
+;; TWO FALLBACKS AND A READER CONFLATES THEM. Inheritance walks UP THE TREE;
+;; a default value comes from ANOTHER KEY of the same node -- `CropBox`'s
+;; default is `the value of MediaBox`, and `BleedBox`, `TrimBox` and `ArtBox`
+;; each default to `the value of CropBox`. So resolving one attribute may take
+;; several steps and they are not all the same kind of step.
+;;
+;; AND THE CHAIN ALTERNATES, which is the part worth writing down: `BleedBox` is
+;; NOT inheritable, so a page that omits it does not look at its ancestors at
+;; all -- Table 30's own sentence is `Attributes that are not explicitly
+;; identified in the table as inheritable shall not be inherited`. Its default
+;; is `CropBox`, which IS inheritable, so THAT step walks up; and `CropBox`'s
+;; own default is `MediaBox`, which is inheritable too, so the walk happens
+;; again from the same page. One attribute, three lookups, two of them up the
+;; tree and one of them not.
+;;
+;; FOUR ARE INHERITABLE AND NO MORE. `Resources`, `MediaBox`, `CropBox` and
+;; `Rotate` are the four Table 30 marks, and `bb pdfpage` asserts that against
+;; the vendored extract rather than trusting this list -- the same arrangement
+;; `nome.roles` has for §14.8.4's vocabulary, and for the same reason: a
+;; transcription nothing checks is a transcription that drifts.
+;;
+;; WHAT IS NOT HERE IS THE VALUE. A `MediaBox` is a rectangle and a `Resources`
+;; is a dictionary; kin holds neither, and the writer's caller has both. This
+;; answers WHICH NODE and WHICH KEY a page's value comes from, which is the part
+;; that is a tree walk and the part a caller gets wrong.
+(ns nome.pdfpage
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot bit-and]]))
+
+(declarefn pp-is-leaf)
+(declarefn pp-descends)
+
+;; ------------------------------------------------------------- the keys
+;;
+;; The seven Table 30 entries a resolution is about: the four inheritable ones
+;; and the three boxes whose default is another box. Numbered so that the
+;; bitset a node carries is one cell.
+(defn ^:pub ^I32 pp-resources [] (return 0))
+(defn ^:pub ^I32 pp-media-box [] (return 1))
+(defn ^:pub ^I32 pp-crop-box [] (return 2))
+(defn ^:pub ^I32 pp-rotate [] (return 3))
+(defn ^:pub ^I32 pp-bleed-box [] (return 4))
+(defn ^:pub ^I32 pp-trim-box [] (return 5))
+(defn ^:pub ^I32 pp-art-box [] (return 6))
+(defn ^:pub ^I32 pp-keys [] (return 7))
+
+(defn ^:pub ^I32 pp-bit [^I32 key]
+  (comment "The bit a key takes in a node's bitset. Two to the key, by")
+  (comment "multiplication, because kin has `bit-and` and no shift.")
+  (if (< key 0)
+    (return 0))
+  (if (>= key (pp-keys))
+    (return 0))
+  (let [^:mut ^I32 n 1
+        ^:mut ^I32 k 0]
+    (while (< k key)
+      (do (set n (* n 2))
+          (set k (+ k 1))))
+    (return n)))
+
+(defn ^:pub ^I32 pp-inherits [^I32 key]
+  (comment "Is this one of Table 30's INHERITABLE attributes? Four are:")
+  (comment "`Resources`, `MediaBox`, `CropBox` and `Rotate`. The three")
+  (comment "remaining boxes are not, which is why omitting a `BleedBox`")
+  (comment "does not look at an ancestor -- `Attributes that are not")
+  (comment "explicitly identified in the table as inheritable shall not be")
+  (comment "inherited`.")
+  (if (== key (pp-resources))
+    (return 1))
+  (if (== key (pp-media-box))
+    (return 1))
+  (if (== key (pp-crop-box))
+    (return 1))
+  (if (== key (pp-rotate))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pp-required [^I32 key]
+  (comment "And is it REQUIRED? `Resources` and `MediaBox` are; §7.7.3.4")
+  (comment "says what that means for a walk that finds nothing -- `If the")
+  (comment "attribute is a required one, A VALUE SHALL BE SUPPLIED IN AN")
+  (comment "ANCESTOR NODE` -- so -1 for one of these two is a malformed")
+  (comment "document and -1 for the others is the default value's turn.")
+  (if (== key (pp-resources))
+    (return 1))
+  (if (== key (pp-media-box))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pp-defaults-to [^I32 key]
+  (comment "The key this one's DEFAULT VALUE is, or -1 where the default is")
+  (comment "not another entry. Table 30: `CropBox ... Default value: the")
+  (comment "value of MediaBox`, and `BleedBox`, `TrimBox` and `ArtBox` each")
+  (comment "`Default value: the value of CropBox`.")
+  (comment "")
+  (comment "`Rotate`'s DEFAULT IS A NUMBER AND NOT A KEY -- `Default value:")
+  (comment "0` -- so it answers -1 here and the caller supplies the zero.")
+  (comment "That is the line between this module and the writer: a key is a")
+  (comment "tree question and a zero is a value.")
+  (if (== key (pp-crop-box))
+    (return (pp-media-box)))
+  (if (== key (pp-bleed-box))
+    (return (pp-crop-box)))
+  (if (== key (pp-trim-box))
+    (return (pp-crop-box)))
+  (if (== key (pp-art-box))
+    (return (pp-crop-box)))
+  (return -1))
+
+;; ------------------------------------------------------------- the tree
+;;
+;; TWO CELLS A NODE: its parent, and a bitset of the keys it carries an entry
+;; for. The root's parent is -1, which is §7.7.3.2's own rule read as a number:
+;; `Parent ... (Required except in root node; PROHIBITED in the root node)`.
+(defn ^:pub ^I32 pp-stride [] (return 2))
+
+(defn ^:pub ^I32 pp-count [^Cells tree]
+  (return (quot (cells-len tree) (pp-stride))))
+
+(defn ^:pub ^I32 pp-parent [^Cells tree ^I32 node]
+  (comment "The node's parent, or -1 for the root and for a node the arena")
+  (comment "does not hold. A walk that ran off the end would loop.")
+  (if (< node 0)
+    (return -1))
+  (if (>= node (pp-count tree))
+    (return -1))
+  (return (cells-at tree (* node (pp-stride)))))
+
+(defn ^:pub ^I32 pp-has [^Cells tree ^I32 node ^I32 key]
+  (comment "Does this node carry an entry for this key?")
+  (if (< node 0)
+    (return 0))
+  (if (>= node (pp-count tree))
+    (return 0))
+  (let [^I32 bits (cells-at tree (+ (* node (pp-stride)) 1))]
+    (if (== (bit-and bits (pp-bit key)) (pp-bit key))
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 pp-nearest [^Cells tree ^I32 node ^I32 key]
+  (comment "§7.7.3.4's inheritance: the nearest node at or above this one")
+  (comment "that carries the key, or -1.")
+  (comment "")
+  (comment "A NON-INHERITABLE KEY LOOKS AT THIS NODE AND NOWHERE ELSE,")
+  (comment "which is the whole of Table 30's last sentence and the half a")
+  (comment "walk written for `MediaBox` gets wrong when it is handed a")
+  (comment "`BleedBox`.")
+  (if (== (pp-inherits key) 0)
+    (do (if (== (pp-has tree node key) 1)
+          (return node))
+        (return -1)))
+  (let [^:mut ^I32 at node]
+    (while (>= at 0)
+      (do (if (== (pp-has tree at key) 1)
+            (return at))
+          (set at (pp-parent tree at))))
+    (return -1)))
+
+(defn ^:pub ^I32 pp-source-key [^Cells tree ^I32 node ^I32 key]
+  (comment "WHICH KEY's value a page ends up using, following the default")
+  (comment "chain: the key itself where something on the chain carries it,")
+  (comment "else what it defaults to, else -1.")
+  (comment "")
+  (comment "THE CHAIN ALTERNATES between inherited and not, which is why")
+  (comment "this is a loop over `pp-nearest` rather than one walk: a")
+  (comment "`BleedBox` is looked for on the page alone, its default")
+  (comment "`CropBox` is looked for up the whole tree, and that one's")
+  (comment "default `MediaBox` up the whole tree again. Three lookups of")
+  (comment "two kinds for one attribute.")
+  (comment "")
+  (comment "THE CHAIN IS AT MOST THREE LONG in Table 30 and the loop is")
+  (comment "bounded by the number of keys, which is what makes it total: a")
+  (comment "table whose defaults formed a cycle would stop rather than")
+  (comment "spin, and the specification's do not.")
+  (let [^:mut ^I32 want key
+        ^:mut ^I32 steps 0]
+    (while (< steps (pp-keys))
+      (do (if (>= (pp-nearest tree node want) 0)
+            (return want))
+          (set want (pp-defaults-to want))
+          (if (< want 0)
+            (return -1))
+          (set steps (+ steps 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 pp-source [^Cells tree ^I32 node ^I32 key]
+  (comment "And WHICH NODE that value is on, or -1 when nothing supplies")
+  (comment "it. The pair is what a writer needs: take the value of")
+  (comment "`pp-source-key`'s answer from `pp-source`'s node.")
+  (comment "")
+  (comment "TWO FUNCTIONS FOR ONE WALK, which is `lg-physical-name` and")
+  (comment "`lg-physical-row`'s arrangement: kin returns one integer, the")
+  (comment "answer is a pair, and computing it twice is cheaper than an")
+  (comment "arena to hold two numbers.")
+  (let [^I32 from (pp-source-key tree node key)]
+    (if (< from 0)
+      (return -1))
+    (return (pp-nearest tree node from))))
+
+(defn ^:pub ^I32 pp-missing [^Cells tree ^I32 node ^I32 key]
+  (comment "Is this a document §7.7.3.4 calls malformed? `If the attribute")
+  (comment "is a required one, a value shall be supplied in an ancestor")
+  (comment "node` -- so a REQUIRED key that nothing on the chain carries is")
+  (comment "a file no writer should produce, where an optional one falling")
+  (comment "through is ordinary and means `use the default`.")
+  (comment "")
+  (comment "IT IS ANSWERED AND NOT ASSERTED, because the module that knows")
+  (comment "is not the module that can refuse: a writer assembling a page")
+  (comment "tree asks this before it writes, and a reader asking it of a")
+  (comment "file somebody else wrote wants the answer rather than a stop.")
+  (if (== (pp-required key) 0)
+    (return 0))
+  (if (>= (pp-source tree node key) 0)
+    (return 0))
+  (return 1))
+
+;; ------------------------------------------------------------- /Count
+;;
+;; §7.7.3.2's Table 29: `Count integer (Required) The number of LEAF NODES
+;; (page objects) that are DESCENDANTS of this node within the page tree.`
+;;
+;; NOT A COUNT OF CHILDREN, which is the reading a writer with a flat tree
+;; never finds out is wrong: with one `Pages` node holding every page the two
+;; numbers agree, and they part the moment the tree has a middle level. The
+;; same trap `bookmark`'s `/Count` has (D420) with a different rule -- there a
+;; closed child counts as one and its descendants do not, here every leaf below
+;; counts however deep it is.
+(defn ^:pub ^I32 pp-leaves [^Cells tree ^I32 node]
+  (comment "How many leaves descend from this node. A leaf is a node with no")
+  (comment "children, which is a `Page`; anything with children is a")
+  (comment "`Pages`. Counted by a walk over every node, because the arena")
+  (comment "holds parents and not children -- one pass per node and no")
+  (comment "recursion, which is what a fold over a parent array buys.")
+  (let [^I32 n (pp-count tree)
+        ^:mut ^I32 leaves 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (pp-is-leaf tree i) 1)
+            (if (== (pp-descends tree i node) 1)
+              (set leaves (+ leaves 1))))
+          (set i (+ i 1))))
+    (return leaves)))
+
+(defn ^:pub ^I32 pp-is-leaf [^Cells tree ^I32 node]
+  (comment "A node nothing names as a parent.")
+  (let [^I32 n (pp-count tree)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (pp-parent tree i) node)
+            (return 0))
+          (set i (+ i 1))))
+    (return 1))) 
+
+(defn ^:pub ^I32 pp-descends [^Cells tree ^I32 node ^I32 from]
+  (comment "Is `node` at or below `from`? A node is its own descendant for")
+  (comment "this purpose only when it is a leaf, which is what makes")
+  (comment "`pp-leaves` of a one-page tree answer one.")
+  (let [^:mut ^I32 at node]
+    (while (>= at 0)
+      (do (if (== at from)
+            (return 1))
+          (set at (pp-parent tree at))))
+    (return 0)))
+
+;; ---------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells tree]
+  (comment "Through the identity gate: the five-node tree the gate uses --")
+  (comment "a root with the required attributes, a middle node that")
+  (comment "overrides the rotation, a bare page, a page with its own media")
+  (comment "box and a page under the root -- with every key resolved from")
+  (comment "every node, both halves of the answer folded, and the leaf")
+  (comment "counts after them.")
+  (cells-drop tree 0)
+  (comment "root: Resources, MediaBox, Rotate")
+  (cells-push tree -1)
+  (cells-push tree (+ (+ (pp-bit (pp-resources)) (pp-bit (pp-media-box)))
+                      (pp-bit (pp-rotate))))
+  (comment "a middle node that overrides the rotation")
+  (cells-push tree 0)
+  (cells-push tree (pp-bit (pp-rotate)))
+  (comment "a bare page under it, and one with its own media box")
+  (cells-push tree 1)
+  (cells-push tree 0)
+  (cells-push tree 1)
+  (cells-push tree (pp-bit (pp-media-box)))
+  (comment "and a page under the root, with a BleedBox of its own")
+  (cells-push tree 0)
+  (cells-push tree (pp-bit (pp-bleed-box)))
+  (let [^:mut ^I32 acc 8191
+        ^:mut ^I32 n 0]
+    (while (< n (pp-count tree))
+      (do (let [^:mut ^I32 k 0]
+            (while (< k (pp-keys))
+              (do (set acc (+ (* acc 31) (+ (pp-nearest tree n k) 2)))
+                  (set acc (+ (* acc 31) (+ (pp-source-key tree n k) 2)))
+                  (set acc (+ (* acc 31) (+ (pp-source tree n k) 2)))
+                  (set acc (+ (* acc 31) (+ (pp-missing tree n k) 1)))
+                  (set acc (+ (* acc 31) (+ (pp-inherits k) 1)))
+                  (set acc (+ (* acc 31) (+ (pp-defaults-to k) 2)))
+                  (set k (+ k 1)))))
+          (set acc (+ (* acc 31) (+ (pp-leaves tree n) 1)))
+          (set acc (+ (* acc 31) (+ (pp-is-leaf tree n) 1)))
+          (set acc (+ (* acc 31) (+ (pp-parent tree n) 2)))
+          (set n (+ n 1))))
+    (return (+ (* acc 31) (+ (pp-keys) (pp-stride))))))
