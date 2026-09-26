@@ -72,6 +72,48 @@ func LnOwAnywhere() int32 {
 	return 2
 }
 
+func lnScanLine(text *port.Cells, buf *port.Cells, avail int32, start int32, tailor int32) int32 {
+	// Where ONE line ends: the last break opportunity that fits, or the
+	// first one when none does, or the end of the text when there is no
+	// opportunity at all. The greedy first fit, for one line.
+	//
+	// IT IS A FUNCTION SO THAT IT CAN BE ASKED TWICE (D706), which is
+	// what css-text-3 §5.4's relaxation of `keep-all` needs: the same
+	// line, scanned again with a different `word-break`. It was the
+	// middle of a loop until then, and a loop cannot be asked anything.
+	var n int32 = port.CellsLen(text)
+	var best int32 = -1
+	var i int32 = start
+	var going int32 = 1
+	for going == 1 {
+		if i >= n {
+			going = 0
+		} else {
+			var b int32 = linebreak.LbBreakBetweenT(tailor, text, i)
+			if b > 0 {
+				var end int32 = i + 1
+				var w int32 = LnWidth(text, buf, start, end)
+				if w <= avail {
+					best = end
+					if b == 2 {
+						going = 0
+					}
+				} else {
+					if best < 0 {
+						best = end
+					}
+					going = 0
+				}
+			}
+		}
+		i += 1
+	}
+	if best < 0 {
+		return n
+	}
+	return best
+}
+
 func lnClusterFit(text *port.Cells, buf *port.Cells, avail int32, start int32, limit int32) int32 {
 	// The last cluster boundary at or before `limit` that fits the
 	// available width -- and the FIRST one when even that does not,
@@ -136,34 +178,11 @@ func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tai
 		return 0
 	}
 	for start < n {
-		var best int32 = -1
-		var i int32 = start
-		var going int32 = 1
-		for going == 1 {
-			if i >= n {
-				going = 0
-			} else {
-				var b int32 = linebreak.LbBreakBetweenT(tailor, text, i)
-				if b > 0 {
-					var end int32 = i + 1
-					var w int32 = LnWidth(text, buf, start, end)
-					if w <= avail {
-						best = end
-						if b == 2 {
-							going = 0
-						}
-					} else {
-						if best < 0 {
-							best = end
-						}
-						going = 0
-					}
-				}
+		var best int32 = lnScanLine(text, buf, avail, start, tailor)
+		if LnWidth(text, buf, start, best) > avail {
+			if linebreak.LbTailorWords(tailor) == linebreak.LbWbKeepAll() {
+				best = lnScanLine(text, buf, avail, start, linebreak.LbTailor(linebreak.LbTailorStrict(tailor), linebreak.LbWbNormal(), linebreak.LbTailorCjk(tailor)))
 			}
-			i += 1
-		}
-		if best < 0 {
-			best = n
 		}
 		if overflow != LnOwNormal() {
 			if LnWidth(text, buf, start, best) > avail {

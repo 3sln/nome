@@ -251,13 +251,13 @@ pub fn lb_tailor(strictness: i32, words: i32, cjk: i32) -> i32 {
     // reason.
     return strictness + ((8 * words) + (64 * cjk));
 }
-pub(crate) fn lb_tailor_strict(tailor: i32) -> i32 {
+pub fn lb_tailor_strict(tailor: i32) -> i32 {
     return tailor - (8 * (tailor / 8));
 }
-pub(crate) fn lb_tailor_words(tailor: i32) -> i32 {
+pub fn lb_tailor_words(tailor: i32) -> i32 {
     return (tailor / 8) - (8 * (tailor / 64));
 }
-pub(crate) fn lb_tailor_cjk(tailor: i32) -> i32 {
+pub fn lb_tailor_cjk(tailor: i32) -> i32 {
     return tailor / 64;
 }
 pub fn lb_letterish(c: i32) -> i32 {

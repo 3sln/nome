@@ -60,6 +60,47 @@ public static class Lines {
     public static int LnOwAnywhere() {
         return 2;
     }
+    internal static int LnScanLine(nome.Port.Cells text, nome.Port.Cells buf, int avail, int start, int tailor) {
+        // Where ONE line ends: the last break opportunity that fits, or the
+        // first one when none does, or the end of the text when there is no
+        // opportunity at all. The greedy first fit, for one line.
+        // 
+        // IT IS A FUNCTION SO THAT IT CAN BE ASKED TWICE (D706), which is
+        // what css-text-3 §5.4's relaxation of `keep-all` needs: the same
+        // line, scanned again with a different `word-break`. It was the
+        // middle of a loop until then, and a loop cannot be asked anything.
+        int n = nome.Port.CellsLen(text);
+        int best = -1;
+        int i = start;
+        int going = 1;
+        while (going == 1) {
+            if (i >= n) {
+                going = 0;
+            } else {
+                int b = Linebreak.LbBreakBetweenT(tailor, text, i);
+                if (b > 0) {
+                    int end = i + 1;
+                    int w = LnWidth(text, buf, start, end);
+                    if (w <= avail) {
+                        best = end;
+                        if (b == 2) {
+                            going = 0;
+                        }
+                    } else {
+                        if (best < 0) {
+                            best = end;
+                        }
+                        going = 0;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (best < 0) {
+            return n;
+        }
+        return best;
+    }
     internal static int LnClusterFit(nome.Port.Cells text, nome.Port.Cells buf, int avail, int start, int limit) {
         // The last cluster boundary at or before `limit` that fits the
         // available width -- and the FIRST one when even that does not,
@@ -123,34 +164,11 @@ public static class Lines {
             return 0;
         }
         while (start < n) {
-            int best = -1;
-            int i = start;
-            int going = 1;
-            while (going == 1) {
-                if (i >= n) {
-                    going = 0;
-                } else {
-                    int b = Linebreak.LbBreakBetweenT(tailor, text, i);
-                    if (b > 0) {
-                        int end = i + 1;
-                        int w = LnWidth(text, buf, start, end);
-                        if (w <= avail) {
-                            best = end;
-                            if (b == 2) {
-                                going = 0;
-                            }
-                        } else {
-                            if (best < 0) {
-                                best = end;
-                            }
-                            going = 0;
-                        }
-                    }
+            int best = LnScanLine(text, buf, avail, start, tailor);
+            if (LnWidth(text, buf, start, best) > avail) {
+                if (Linebreak.LbTailorWords(tailor) == Linebreak.LbWbKeepAll()) {
+                    best = LnScanLine(text, buf, avail, start, Linebreak.LbTailor(Linebreak.LbTailorStrict(tailor), Linebreak.LbWbNormal(), Linebreak.LbTailorCjk(tailor)));
                 }
-                i += 1;
-            }
-            if (best < 0) {
-                best = n;
             }
             if (overflow != LnOwNormal()) {
                 if (LnWidth(text, buf, start, best) > avail) {

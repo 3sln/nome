@@ -7,6 +7,7 @@ use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::linebox::*;
+use crate::nome::linebreak::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
 use crate::nome::para::*;
@@ -570,4 +571,93 @@ fn test_the_line_holding_an_object_is_as_tall_as_the_object() {
     crate::port::assert_eq(pa_line_box_height(out, owner, metrics, 0, 1, lbs, 400), 2772, "and the line with the object is the object and the strut's descender");
     crate::port::assert_eq(pa_line_boxes(out, owner, metrics, 0, 1, lbs), 2, "which is two rows: the strut and the object");
     crate::port::assert_eq(pa_height_of(out, owner, metrics, 0, lbs, 400), 4820, "and the paragraph is one short line, one tall one and one short");
+}
+pub(crate) fn four_ideographs(mut run: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(run, 0);
+    crate::port::cells_push(run, 12354);
+    crate::port::cells_push(run, 12356);
+    crate::port::cells_push(run, 12358);
+    crate::port::cells_push(run, 12360);
+    return 4;
+}
+#[test]
+fn test_keep_all_is_relaxed_rather_than_overflowing() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    four_ideographs(run);
+    shape_evenly(buf, run, 10);
+    // WITHOUT `keep-all` the ideographs break wherever they must: a
+    // column of twenty-five takes two of them.
+    crate::port::assert_eq(pa_lines_t(run, buf, 25, out, lb_tailor(lb_auto(), lb_wb_normal(), 1), ln_ow_normal()), 2, "two lines of two ideographs");
+    crate::port::assert_eq(ln_line_width(out, 0), 20, "and neither overflows");
+    // AND WITH IT the same column gives the same answer, because the
+    // relaxation is taken: the alternative is one line of forty in a
+    // column of twenty-five.
+    crate::port::assert_eq(pa_lines_t(run, buf, 25, out, lb_tailor(lb_auto(), lb_wb_keep_all(), 1), ln_ow_normal()), 2, "keep-all is relaxed and the line still breaks");
+    crate::port::assert_eq(ln_line_width(out, 0), 20, "and still does not overflow");
+    // AND THE RELAXATION IS ONLY FOR A LINE WITH NOWHERE ELSE TO BREAK,
+    // which is the condition in the sentence: a column wide enough for
+    // everything is one line either way, and `keep-all` is not relaxed
+    // into extra breaks.
+    crate::port::assert_eq(pa_lines_t(run, buf, 400, out, lb_tailor(lb_auto(), lb_wb_keep_all(), 1), ln_ow_normal()), 1, "a wide column is one line");
+}
+#[test]
+fn test_keep_all_holds_where_a_space_will_do() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_drop(run, 0);
+    crate::port::cells_push(run, 12354);
+    crate::port::cells_push(run, 32);
+    crate::port::cells_push(run, 12356);
+    crate::port::cells_push(run, 12358);
+    shape_evenly(buf, run, 10);
+    // WITHOUT `keep-all` the line runs to the break between the last
+    // two ideographs, which is thirty units and fits.
+    crate::port::assert_eq(pa_lines_t(run, buf, 35, out, lb_tailor(lb_auto(), lb_wb_normal(), 1), ln_ow_normal()), 2, "two lines");
+    crate::port::assert_eq(ln_line_end(out, 0), 3, "and the first ends between the two ideographs");
+    // AND WITH IT that break is prohibited, so the line ends at the
+    // SPACE instead -- ten units, well inside the column, so there is
+    // no overflow and nothing to relax.
+    crate::port::assert_eq(pa_lines_t(run, buf, 35, out, lb_tailor(lb_auto(), lb_wb_keep_all(), 1), ln_ow_normal()), 2, "still two lines");
+    crate::port::assert_eq(ln_line_end(out, 0), 2, "but the first ends after the space");
+    crate::port::assert_eq(ln_line_width(out, 0), 10, "and is one ideograph wide, the space hanging");
+}
+#[test]
+fn test_relaxing_comes_before_cutting() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_drop(run, 0);
+    crate::port::cells_push(run, 12354);
+    crate::port::cells_push(run, 12356);
+    crate::port::cells_push(run, 97);
+    crate::port::cells_push(run, 98);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(pa_lines_t(run, buf, 35, out, lb_tailor(lb_auto(), lb_wb_keep_all(), 1), ln_ow_break_word()), 2, "two lines");
+    crate::port::assert_eq(ln_line_end(out, 0), 2, "and the first ends at the break relaxing found, not inside the word");
+    // AND WITHOUT `keep-all` there is nothing to relax and nothing to
+    // cut: the same break is the last one that fits.
+    crate::port::assert_eq(pa_lines_t(run, buf, 35, out, lb_tailor(lb_auto(), lb_wb_normal(), 1), ln_ow_break_word()), 2, "still two lines");
+    crate::port::assert_eq(ln_line_end(out, 0), 2, "ending in the same place");
+}
+#[test]
+fn test_the_relaxation_keeps_the_strictness() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_drop(run, 0);
+    crate::port::cells_push(run, 12354);
+    crate::port::cells_push(run, 12353);
+    crate::port::cells_push(run, 97);
+    crate::port::cells_push(run, 98);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(pa_lines_t(run, buf, 15, out, lb_tailor(lb_loose(), lb_wb_keep_all(), 1), ln_ow_normal()), 3, "three lines");
+    crate::port::assert_eq(ln_line_end(out, 0), 1, "and the first is the ideograph alone, which loose allows");
+    // AND UNDER `auto` THE SAME COLUMN CANNOT BREAK THERE, because the
+    // small kana is NS again: the line runs to the next opportunity and
+    // overflows.
+    crate::port::assert_eq(pa_lines_t(run, buf, 15, out, lb_tailor(lb_auto(), lb_wb_keep_all(), 1), ln_ow_normal()), 2, "two lines instead");
+    crate::port::assert_eq(ln_line_end(out, 0), 2, "the first holding both, twenty units in a column of fifteen");
 }

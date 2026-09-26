@@ -252,13 +252,13 @@ public static class Linebreak {
         // reason.
         return strictness + ((8 * words) + (64 * cjk));
     }
-    internal static int LbTailorStrict(int tailor) {
+    public static int LbTailorStrict(int tailor) {
         return tailor - (8 * (tailor / 8));
     }
-    internal static int LbTailorWords(int tailor) {
+    public static int LbTailorWords(int tailor) {
         return (tailor / 8) - (8 * (tailor / 64));
     }
-    internal static int LbTailorCjk(int tailor) {
+    public static int LbTailorCjk(int tailor) {
         return tailor / 64;
     }
     public static int LbLetterish(int c) {

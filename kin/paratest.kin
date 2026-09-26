@@ -33,7 +33,12 @@
                                pa-first-line pa-lines-of pa-owner-of
                                pa-metric-at pa-line-boxes pa-line-box-height
                                pa-height-of pa-line-top-of pa-atomic-box
-                               pa-object]]
+                               pa-object pa-lines-t]]
+            [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
+                                    lb-wb-normal lb-wb-keep-all
+                                    lb-wb-break-all]]
+            [nome.lines :refer [ln-ow-normal ln-ow-anywhere
+                                ln-ow-break-word]]
             [nome.linebox :refer [lb-stride lb-count lb-baseline lb-top
                                   lb-ascent-at lb-line-height-at
                                   lb-atomic-ascent lb-atomic-descent]]
@@ -661,3 +666,142 @@
                "which is two rows: the strut and the object")
     (assert-eq (pa-height-of out owner metrics 0 lbs 400) 4820
                "and the paragraph is one short line, one tall one and one short")))
+
+;; ------------------------ keep-all, relaxed rather than overflowing (D706)
+;;
+;; css-text-3 §5.4, under `overflow-wrap: normal`: `the restrictions introduced
+;; by word-break: keep-all MAY be relaxed to match word-break: normal if there
+;; are no otherwise-acceptable break points in the line`. It is a `may`, and
+;; taking it is the decision D706 records -- the alternative for a line of CJK
+;; with `keep-all` on it is a line that overflows its column while a legal break
+;; sits inside it.
+;;
+;; FOUR IDEOGRAPHS AT TEN UNITS, in a column of twenty-five. `keep-all`
+;; prohibits every break between them, so there is no acceptable break point in
+;; the line at all -- which is the condition the sentence names.
+(defn ^I32 four-ideographs [^:mut ^Cells run]
+  (cells-drop run 0)
+  (cells-push run 12354) (cells-push run 12356)
+  (cells-push run 12358) (cells-push run 12360)
+  (return 4))
+
+(deftest test-keep-all-is-relaxed-rather-than-overflowing
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (four-ideographs run)
+    (shape-evenly buf run 10)
+    (comment "WITHOUT `keep-all` the ideographs break wherever they must: a")
+    (comment "column of twenty-five takes two of them.")
+    (assert-eq (pa-lines-t run buf 25 out
+                          (lb-tailor (lb-auto) (lb-wb-normal) 1)
+                          (ln-ow-normal))
+               2 "two lines of two ideographs")
+    (assert-eq (ln-line-width out 0) 20 "and neither overflows")
+    (comment "AND WITH IT the same column gives the same answer, because the")
+    (comment "relaxation is taken: the alternative is one line of forty in a")
+    (comment "column of twenty-five.")
+    (assert-eq (pa-lines-t run buf 25 out
+                           (lb-tailor (lb-auto) (lb-wb-keep-all) 1)
+                           (ln-ow-normal))
+               2 "keep-all is relaxed and the line still breaks")
+    (assert-eq (ln-line-width out 0) 20 "and still does not overflow")
+    (comment "AND THE RELAXATION IS ONLY FOR A LINE WITH NOWHERE ELSE TO BREAK,")
+    (comment "which is the condition in the sentence: a column wide enough for")
+    (comment "everything is one line either way, and `keep-all` is not relaxed")
+    (comment "into extra breaks.")
+    (assert-eq (pa-lines-t run buf 400 out
+                           (lb-tailor (lb-auto) (lb-wb-keep-all) 1)
+                           (ln-ow-normal))
+               1 "a wide column is one line")))
+
+;; AND A LINE WITH A LEGAL BREAK IN IT IS NOT RELAXED, which is the condition
+;; from the other side -- and seeing it takes some care, because A GREEDY FIT
+;; HIDES MOST OF `keep-all`. The fit takes the LAST opportunity that fits, and
+;; suppressing opportunities can only make a line shorter, so the suppression
+;; shows only where the last fitting opportunity is one of the suppressed ones
+;; AND an earlier unsuppressed one exists. That is this fixture: an ideograph, a
+;; space, two ideographs, in a column of thirty-five.
+(deftest test-keep-all-holds-where-a-space-will-do
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (cells-drop run 0)
+    (cells-push run 12354)
+    (cells-push run 32)
+    (cells-push run 12356) (cells-push run 12358)
+    (shape-evenly buf run 10)
+    (comment "WITHOUT `keep-all` the line runs to the break between the last")
+    (comment "two ideographs, which is thirty units and fits.")
+    (assert-eq (pa-lines-t run buf 35 out
+                           (lb-tailor (lb-auto) (lb-wb-normal) 1)
+                           (ln-ow-normal))
+               2 "two lines")
+    (assert-eq (ln-line-end out 0) 3
+               "and the first ends between the two ideographs")
+    (comment "AND WITH IT that break is prohibited, so the line ends at the")
+    (comment "SPACE instead -- ten units, well inside the column, so there is")
+    (comment "no overflow and nothing to relax.")
+    (assert-eq (pa-lines-t run buf 35 out
+                           (lb-tailor (lb-auto) (lb-wb-keep-all) 1)
+                           (ln-ow-normal))
+               2 "still two lines")
+    (assert-eq (ln-line-end out 0) 2
+               "but the first ends after the space")
+    (assert-eq (ln-line-width out 0) 10
+               "and is one ideograph wide, the space hanging")))
+
+;; AND RELAXING COMES BEFORE CUTTING, which needs a line where the two differ:
+;; two ideographs and then a two-letter word, in a column of thirty-five, with
+;; `keep-all` and `overflow-wrap: break-word`. `keep-all` suppresses both
+;; letterish breaks, so the line overflows; relaxing gives the break after the
+;; second ideograph, and cutting would give the one INSIDE the word -- which is
+;; further along and so what a greedy cut prefers.
+(deftest test-relaxing-comes-before-cutting
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (cells-drop run 0)
+    (cells-push run 12354) (cells-push run 12356)
+    (cells-push run 97) (cells-push run 98)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-lines-t run buf 35 out
+                           (lb-tailor (lb-auto) (lb-wb-keep-all) 1)
+                           (ln-ow-break-word))
+               2 "two lines")
+    (assert-eq (ln-line-end out 0) 2
+               "and the first ends at the break relaxing found, not inside the word")
+    (comment "AND WITHOUT `keep-all` there is nothing to relax and nothing to")
+    (comment "cut: the same break is the last one that fits.")
+    (assert-eq (pa-lines-t run buf 35 out
+                           (lb-tailor (lb-auto) (lb-wb-normal) 1)
+                           (ln-ow-break-word))
+               2 "still two lines")
+    (assert-eq (ln-line-end out 0) 2 "ending in the same place")))
+
+;; AND THE RELAXATION CHANGES ONE PROPERTY AND LEAVES THE STRICTNESS ALONE,
+;; which takes a `line-break` that matters: an ideograph, a SMALL KANA, and a
+;; two-letter word, in a column of fifteen, with `keep-all` and `loose`. Under
+;; `loose` the small kana is ID -- css-text-3 §5.2's third group -- so the
+;; relaxed scan can break before it; under `auto` it is NS and `× NS` forbids
+;; that break, which would push the line to the next opportunity and make it
+;; twice as long.
+(deftest test-the-relaxation-keeps-the-strictness
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (cells-drop run 0)
+    (cells-push run 12354) (cells-push run 12353)
+    (cells-push run 97) (cells-push run 98)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-lines-t run buf 15 out
+                           (lb-tailor (lb-loose) (lb-wb-keep-all) 1)
+                           (ln-ow-normal))
+               3 "three lines")
+    (assert-eq (ln-line-end out 0) 1
+               "and the first is the ideograph alone, which loose allows")
+    (comment "AND UNDER `auto` THE SAME COLUMN CANNOT BREAK THERE, because the")
+    (comment "small kana is NS again: the line runs to the next opportunity and")
+    (comment "overflows.")
+    (assert-eq (pa-lines-t run buf 15 out
+                           (lb-tailor (lb-auto) (lb-wb-keep-all) 1)
+                           (ln-ow-normal))
+               2 "two lines instead")
+    (assert-eq (ln-line-end out 0) 2
+               "the first holding both, twenty units in a column of fifteen")))

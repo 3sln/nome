@@ -561,4 +561,93 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, metrics, 0, 1, lbs), 2, "which is two rows: the strut and the object");
         nome.Port.AssertEq(Para.PaHeightOf(@out, owner, metrics, 0, lbs, 400), 4820, "and the paragraph is one short line, one tall one and one short");
     }
+    internal static int FourIdeographs(nome.Port.Cells run) {
+        nome.Port.CellsDrop(run, 0);
+        nome.Port.CellsPush(run, 12354);
+        nome.Port.CellsPush(run, 12356);
+        nome.Port.CellsPush(run, 12358);
+        nome.Port.CellsPush(run, 12360);
+        return 4;
+    }
+    [Xunit.Fact]
+    public static void TestKeepAllIsRelaxedRatherThanOverflowing() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        FourIdeographs(run);
+        ShapeEvenly(buf, run, 10);
+        // WITHOUT `keep-all` the ideographs break wherever they must: a
+        // column of twenty-five takes two of them.
+        nome.Port.AssertEq(Para.PaLinesT(run, buf, 25, @out, Linebreak.LbTailor(Linebreak.LbAuto(), Linebreak.LbWbNormal(), 1), Lines.LnOwNormal()), 2, "two lines of two ideographs");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 0), 20, "and neither overflows");
+        // AND WITH IT the same column gives the same answer, because the
+        // relaxation is taken: the alternative is one line of forty in a
+        // column of twenty-five.
+        nome.Port.AssertEq(Para.PaLinesT(run, buf, 25, @out, Linebreak.LbTailor(Linebreak.LbAuto(), Linebreak.LbWbKeepAll(), 1), Lines.LnOwNormal()), 2, "keep-all is relaxed and the line still breaks");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 0), 20, "and still does not overflow");
+        // AND THE RELAXATION IS ONLY FOR A LINE WITH NOWHERE ELSE TO BREAK,
+        // which is the condition in the sentence: a column wide enough for
+        // everything is one line either way, and `keep-all` is not relaxed
+        // into extra breaks.
+        nome.Port.AssertEq(Para.PaLinesT(run, buf, 400, @out, Linebreak.LbTailor(Linebreak.LbAuto(), Linebreak.LbWbKeepAll(), 1), Lines.LnOwNormal()), 1, "a wide column is one line");
+    }
+    [Xunit.Fact]
+    public static void TestKeepAllHoldsWhereASpaceWillDo() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.CellsDrop(run, 0);
+        nome.Port.CellsPush(run, 12354);
+        nome.Port.CellsPush(run, 32);
+        nome.Port.CellsPush(run, 12356);
+        nome.Port.CellsPush(run, 12358);
+        ShapeEvenly(buf, run, 10);
+        // WITHOUT `keep-all` the line runs to the break between the last
+        // two ideographs, which is thirty units and fits.
+        nome.Port.AssertEq(Para.PaLinesT(run, buf, 35, @out, Linebreak.LbTailor(Linebreak.LbAuto(), Linebreak.LbWbNormal(), 1), Lines.LnOwNormal()), 2, "two lines");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 3, "and the first ends between the two ideographs");
+        // AND WITH IT that break is prohibited, so the line ends at the
+        // SPACE instead -- ten units, well inside the column, so there is
+        // no overflow and nothing to relax.
+        nome.Port.AssertEq(Para.PaLinesT(run, buf, 35, @out, Linebreak.LbTailor(Linebreak.LbAuto(), Linebreak.LbWbKeepAll(), 1), Lines.LnOwNormal()), 2, "still two lines");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 2, "but the first ends after the space");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 0), 10, "and is one ideograph wide, the space hanging");
+    }
+    [Xunit.Fact]
+    public static void TestRelaxingComesBeforeCutting() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.CellsDrop(run, 0);
+        nome.Port.CellsPush(run, 12354);
+        nome.Port.CellsPush(run, 12356);
+        nome.Port.CellsPush(run, 97);
+        nome.Port.CellsPush(run, 98);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Para.PaLinesT(run, buf, 35, @out, Linebreak.LbTailor(Linebreak.LbAuto(), Linebreak.LbWbKeepAll(), 1), Lines.LnOwBreakWord()), 2, "two lines");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 2, "and the first ends at the break relaxing found, not inside the word");
+        // AND WITHOUT `keep-all` there is nothing to relax and nothing to
+        // cut: the same break is the last one that fits.
+        nome.Port.AssertEq(Para.PaLinesT(run, buf, 35, @out, Linebreak.LbTailor(Linebreak.LbAuto(), Linebreak.LbWbNormal(), 1), Lines.LnOwBreakWord()), 2, "still two lines");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 2, "ending in the same place");
+    }
+    [Xunit.Fact]
+    public static void TestTheRelaxationKeepsTheStrictness() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.CellsDrop(run, 0);
+        nome.Port.CellsPush(run, 12354);
+        nome.Port.CellsPush(run, 12353);
+        nome.Port.CellsPush(run, 97);
+        nome.Port.CellsPush(run, 98);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Para.PaLinesT(run, buf, 15, @out, Linebreak.LbTailor(Linebreak.LbLoose(), Linebreak.LbWbKeepAll(), 1), Lines.LnOwNormal()), 3, "three lines");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 1, "and the first is the ideograph alone, which loose allows");
+        // AND UNDER `auto` THE SAME COLUMN CANNOT BREAK THERE, because the
+        // small kana is NS again: the line runs to the next opportunity and
+        // overflows.
+        nome.Port.AssertEq(Para.PaLinesT(run, buf, 15, @out, Linebreak.LbTailor(Linebreak.LbAuto(), Linebreak.LbWbKeepAll(), 1), Lines.LnOwNormal()), 2, "two lines instead");
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 2, "the first holding both, twenty units in a column of fifteen");
+    }
 }

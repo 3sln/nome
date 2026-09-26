@@ -61,6 +61,47 @@ pub fn ln_ow_break_word() -> i32 {
 pub fn ln_ow_anywhere() -> i32 {
     return 2;
 }
+pub(crate) fn ln_scan_line(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, start: i32, tailor: i32) -> i32 {
+    // Where ONE line ends: the last break opportunity that fits, or the
+    // first one when none does, or the end of the text when there is no
+    // opportunity at all. The greedy first fit, for one line.
+    // 
+    // IT IS A FUNCTION SO THAT IT CAN BE ASKED TWICE (D706), which is
+    // what css-text-3 §5.4's relaxation of `keep-all` needs: the same
+    // line, scanned again with a different `word-break`. It was the
+    // middle of a loop until then, and a loop cannot be asked anything.
+    let n: i32 = crate::port::cells_len(text);
+    let mut best: i32 = -1;
+    let mut i: i32 = start;
+    let mut going: i32 = 1;
+    while going == 1 {
+        if i >= n {
+            going = 0;
+        } else {
+            let b: i32 = lb_break_between_t(tailor, text, i);
+            if b > 0 {
+                let end: i32 = i + 1;
+                let w: i32 = ln_width(text, buf, start, end);
+                if w <= avail {
+                    best = end;
+                    if b == 2 {
+                        going = 0;
+                    }
+                } else {
+                    if best < 0 {
+                        best = end;
+                    }
+                    going = 0;
+                }
+            }
+        }
+        i += 1;
+    }
+    if best < 0 {
+        return n;
+    }
+    return best;
+}
 pub(crate) fn ln_cluster_fit(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, start: i32, limit: i32) -> i32 {
     // The last cluster boundary at or before `limit` that fits the
     // available width -- and the FIRST one when even that does not,
@@ -124,34 +165,11 @@ pub fn ln_fit_t(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, ava
         return 0;
     }
     while start < n {
-        let mut best: i32 = -1;
-        let mut i: i32 = start;
-        let mut going: i32 = 1;
-        while going == 1 {
-            if i >= n {
-                going = 0;
-            } else {
-                let b: i32 = lb_break_between_t(tailor, text, i);
-                if b > 0 {
-                    let end: i32 = i + 1;
-                    let w: i32 = ln_width(text, buf, start, end);
-                    if w <= avail {
-                        best = end;
-                        if b == 2 {
-                            going = 0;
-                        }
-                    } else {
-                        if best < 0 {
-                            best = end;
-                        }
-                        going = 0;
-                    }
-                }
+        let mut best: i32 = ln_scan_line(text, buf, avail, start, tailor);
+        if ln_width(text, buf, start, best) > avail {
+            if lb_tailor_words(tailor) == lb_wb_keep_all() {
+                best = ln_scan_line(text, buf, avail, start, lb_tailor(lb_tailor_strict(tailor), lb_wb_normal(), lb_tailor_cjk(tailor)));
             }
-            i += 1;
-        }
-        if best < 0 {
-            best = n;
         }
         if overflow != ln_ow_normal() {
             if ln_width(text, buf, start, best) > avail {

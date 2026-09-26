@@ -19,7 +19,10 @@
 (ns nome.lines
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [nome.linebreak :refer [lb-break-between lb-break-between-t]]
+            [nome.linebreak :refer [lb-break-between lb-break-between-t
+                                    lb-tailor lb-tailor-strict lb-tailor-words
+                                    lb-tailor-cjk lb-wb-keep-all
+                                    lb-wb-normal]]
             [nome.hyphen :refer [hy-lower hy-breaks]]
             [nome.graphemes :refer [gr-break-between]]
             [nome.shape :refer [sh-slice-width sh-shape sh-default-features
@@ -100,6 +103,39 @@
 (defn ^:pub ^I32 ln-ow-break-word [] (return 1))
 (defn ^:pub ^I32 ln-ow-anywhere [] (return 2))
 
+(defn ^I32 ln-scan-line [^Cells text ^Cells buf ^I32 avail ^I32 start
+                         ^I32 tailor]
+  (comment "Where ONE line ends: the last break opportunity that fits, or the")
+  (comment "first one when none does, or the end of the text when there is no")
+  (comment "opportunity at all. The greedy first fit, for one line.")
+  (comment "")
+  (comment "IT IS A FUNCTION SO THAT IT CAN BE ASKED TWICE (D706), which is")
+  (comment "what css-text-3 §5.4's relaxation of `keep-all` needs: the same")
+  (comment "line, scanned again with a different `word-break`. It was the")
+  (comment "middle of a loop until then, and a loop cannot be asked anything.")
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 i start
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (>= i n)
+            (set going 0)
+            (let [^I32 b (lb-break-between-t tailor text i)]
+              (if (> b 0)
+                (let [^I32 end (+ i 1)
+                      ^I32 w (ln-width text buf start end)]
+                  (if (<= w avail)
+                    (do (set best end)
+                        (if (== b 2)
+                          (set going 0)))
+                    (do (if (< best 0)
+                          (set best end))
+                        (set going 0)))))))
+          (set i (+ i 1))))
+    (if (< best 0)
+      (return n))
+    (return best)))
+
 (defn ^I32 ln-cluster-fit [^Cells text ^Cells buf ^I32 avail ^I32 start
                            ^I32 limit]
   (comment "The last cluster boundary at or before `limit` that fits the")
@@ -159,26 +195,35 @@
     (if (== n 0)
       (return 0))
     (while (< start n)
-      (do (let [^:mut ^I32 best -1
-                ^:mut ^I32 i start
-                ^:mut ^I32 going 1]
-            (while (== going 1)
-              (do (if (>= i n)
-                    (set going 0)
-                    (let [^I32 b (lb-break-between-t tailor text i)]
-                      (if (> b 0)
-                        (let [^I32 end (+ i 1)
-                              ^I32 w (ln-width text buf start end)]
-                          (if (<= w avail)
-                            (do (set best end)
-                                (if (== b 2)
-                                  (set going 0)))
-                            (do (if (< best 0)
-                                  (set best end))
-                                (set going 0)))))))
-                  (set i (+ i 1))))
-            (if (< best 0)
-              (set best n))
+      (do (let [^:mut ^I32 best (ln-scan-line text buf avail start tailor)]
+            ;; AND THE TWO FALLBACKS, IN THE ORDER OF HOW MUCH THEY CHANGE
+            ;; (D706). §5.4 offers the smaller one under `overflow-wrap:
+            ;; normal`: `the restrictions introduced by word-break: keep-all MAY
+            ;; be relaxed to match word-break: normal if there are no
+            ;; otherwise-acceptable break points in the line`. It is a `may`, so
+            ;; taking it is a DECISION -- and it is the right one, because the
+            ;; alternative for a line of CJK with `keep-all` on it is a line
+            ;; that overflows its column while a legal break sits inside it.
+            ;;
+            ;; RELAXING COMES FIRST because it is the lesser change: a break
+            ;; between two ideographs is a break the rules would have offered,
+            ;; where `overflow-wrap`'s cut is a break nothing in the text
+            ;; sanctions. Under `overflow-wrap: normal` the relaxation is the
+            ;; only fallback there is.
+            ;;
+            ;; AND THE WRITING SYSTEM TRAVELS WITH IT, which is correct by
+            ;; construction and unobservable: the relaxation changes ONE
+            ;; property and leaves the rest alone, and a mutation that drops
+            ;; the language stays green because the two scans differ only in
+            ;; the breaks `keep-all` suppressed -- and those are between
+            ;; letterish units, where none of §5.2's language-dependent
+            ;; additions live.
+            (if (> (ln-width text buf start best) avail)
+              (if (== (lb-tailor-words tailor) (lb-wb-keep-all))
+                (set best (ln-scan-line text buf avail start
+                                        (lb-tailor (lb-tailor-strict tailor)
+                                                   (lb-wb-normal)
+                                                   (lb-tailor-cjk tailor))))))
             (if (!= overflow (ln-ow-normal))
               (if (> (ln-width text buf start best) avail)
                 (set best (ln-cluster-fit text buf avail start best))))

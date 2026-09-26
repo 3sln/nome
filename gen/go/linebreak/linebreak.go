@@ -322,15 +322,15 @@ func LbTailor(strictness int32, words int32, cjk int32) int32 {
 	return strictness + ((8 * words) + (64 * cjk))
 }
 
-func lbTailorStrict(tailor int32) int32 {
+func LbTailorStrict(tailor int32) int32 {
 	return tailor - (8 * (tailor / 8))
 }
 
-func lbTailorWords(tailor int32) int32 {
+func LbTailorWords(tailor int32) int32 {
 	return (tailor / 8) - (8 * (tailor / 64))
 }
 
-func lbTailorCjk(tailor int32) int32 {
+func LbTailorCjk(tailor int32) int32 {
 	return tailor / 64
 }
 
@@ -401,8 +401,8 @@ func LbClassT(cp int32, tailor int32) int32 {
 	// attached to its consonant, which is LB9's business and not a
 	// place a line may break.
 	var c int32 = LbClass(cp)
-	var strictness int32 = lbTailorStrict(tailor)
-	var words int32 = lbTailorWords(tailor)
+	var strictness int32 = LbTailorStrict(tailor)
+	var words int32 = LbTailorWords(tailor)
 	var answer int32 = c
 	if LbRawClass(cp) == LbCj() {
 		if strictness == LbLoose() {
@@ -1458,8 +1458,8 @@ func lbAdded(tailor int32, text *port.Cells, at int32) int32 {
 	// break-all)`. So `line-break` and `word-break` are not independent
 	// after all, and the parenthesis is the whole reason this asks
 	// `lb-at-t` rather than `lb-class`.
-	var st int32 = lbTailorStrict(tailor)
-	var cjk int32 = lbTailorCjk(tailor)
+	var st int32 = LbTailorStrict(tailor)
+	var cjk int32 = LbTailorCjk(tailor)
 	var before int32 = LbAtT(tailor, text, at)
 	var beforecp int32 = lbCpAtT(tailor, text, at)
 	var afterclass int32 = LbAtT(tailor, text, at+1)
@@ -1533,7 +1533,7 @@ func LbBreakBetweenT(tailor int32, text *port.Cells, at int32) int32 {
 	if at < 0 {
 		return answer
 	}
-	if lbTailorStrict(tailor) == LbAnywhere() {
+	if LbTailorStrict(tailor) == LbAnywhere() {
 		// §5.2: a soft wrap opportunity around every typographic
 		// character unit -- which is a GRAPHEME CLUSTER and not a
 		// code point, so an `e` and its combining acute are still
@@ -1543,7 +1543,7 @@ func LbBreakBetweenT(tailor int32, text *port.Cells, at int32) int32 {
 		}
 		return answer
 	}
-	if lbTailorWords(tailor) == LbWbKeepAll() {
+	if LbTailorWords(tailor) == LbWbKeepAll() {
 		if answer == LbOpportunity() {
 			if LbLetterish(LbAtT(tailor, text, at)) == 1 {
 				if LbLetterish(LbAtT(tailor, text, at+1)) == 1 {

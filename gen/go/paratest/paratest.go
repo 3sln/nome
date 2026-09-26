@@ -10,6 +10,7 @@ import (
 	"nome/display"
 	"nome/dom"
 	"nome/linebox"
+	"nome/linebreak"
 	"nome/lines"
 	"nome/lu"
 	"nome/para"
@@ -584,4 +585,94 @@ func TestTheLineHoldingAnObjectIsAsTallAsTheObject(t *testing.T) {
 	port.AssertEq(t, para.PaLineBoxHeight(out, owner, metrics, 0, 1, lbs, 400), 2772, "and the line with the object is the object and the strut's descender")
 	port.AssertEq(t, para.PaLineBoxes(out, owner, metrics, 0, 1, lbs), 2, "which is two rows: the strut and the object")
 	port.AssertEq(t, para.PaHeightOf(out, owner, metrics, 0, lbs, 400), 4820, "and the paragraph is one short line, one tall one and one short")
+}
+
+func fourIdeographs(run *port.Cells) int32 {
+	port.CellsDrop(run, 0)
+	port.CellsPush(run, 12354)
+	port.CellsPush(run, 12356)
+	port.CellsPush(run, 12358)
+	port.CellsPush(run, 12360)
+	return 4
+}
+
+func TestKeepAllIsRelaxedRatherThanOverflowing(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	fourIdeographs(run)
+	shapeEvenly(buf, run, 10)
+	// WITHOUT `keep-all` the ideographs break wherever they must: a
+	// column of twenty-five takes two of them.
+	port.AssertEq(t, para.PaLinesT(run, buf, 25, out, linebreak.LbTailor(linebreak.LbAuto(), linebreak.LbWbNormal(), 1), lines.LnOwNormal()), 2, "two lines of two ideographs")
+	port.AssertEq(t, lines.LnLineWidth(out, 0), 20, "and neither overflows")
+	// AND WITH IT the same column gives the same answer, because the
+	// relaxation is taken: the alternative is one line of forty in a
+	// column of twenty-five.
+	port.AssertEq(t, para.PaLinesT(run, buf, 25, out, linebreak.LbTailor(linebreak.LbAuto(), linebreak.LbWbKeepAll(), 1), lines.LnOwNormal()), 2, "keep-all is relaxed and the line still breaks")
+	port.AssertEq(t, lines.LnLineWidth(out, 0), 20, "and still does not overflow")
+	// AND THE RELAXATION IS ONLY FOR A LINE WITH NOWHERE ELSE TO BREAK,
+	// which is the condition in the sentence: a column wide enough for
+	// everything is one line either way, and `keep-all` is not relaxed
+	// into extra breaks.
+	port.AssertEq(t, para.PaLinesT(run, buf, 400, out, linebreak.LbTailor(linebreak.LbAuto(), linebreak.LbWbKeepAll(), 1), lines.LnOwNormal()), 1, "a wide column is one line")
+}
+
+func TestKeepAllHoldsWhereASpaceWillDo(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	port.CellsDrop(run, 0)
+	port.CellsPush(run, 12354)
+	port.CellsPush(run, 32)
+	port.CellsPush(run, 12356)
+	port.CellsPush(run, 12358)
+	shapeEvenly(buf, run, 10)
+	// WITHOUT `keep-all` the line runs to the break between the last
+	// two ideographs, which is thirty units and fits.
+	port.AssertEq(t, para.PaLinesT(run, buf, 35, out, linebreak.LbTailor(linebreak.LbAuto(), linebreak.LbWbNormal(), 1), lines.LnOwNormal()), 2, "two lines")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 3, "and the first ends between the two ideographs")
+	// AND WITH IT that break is prohibited, so the line ends at the
+	// SPACE instead -- ten units, well inside the column, so there is
+	// no overflow and nothing to relax.
+	port.AssertEq(t, para.PaLinesT(run, buf, 35, out, linebreak.LbTailor(linebreak.LbAuto(), linebreak.LbWbKeepAll(), 1), lines.LnOwNormal()), 2, "still two lines")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 2, "but the first ends after the space")
+	port.AssertEq(t, lines.LnLineWidth(out, 0), 10, "and is one ideograph wide, the space hanging")
+}
+
+func TestRelaxingComesBeforeCutting(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	port.CellsDrop(run, 0)
+	port.CellsPush(run, 12354)
+	port.CellsPush(run, 12356)
+	port.CellsPush(run, 97)
+	port.CellsPush(run, 98)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaLinesT(run, buf, 35, out, linebreak.LbTailor(linebreak.LbAuto(), linebreak.LbWbKeepAll(), 1), lines.LnOwBreakWord()), 2, "two lines")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 2, "and the first ends at the break relaxing found, not inside the word")
+	// AND WITHOUT `keep-all` there is nothing to relax and nothing to
+	// cut: the same break is the last one that fits.
+	port.AssertEq(t, para.PaLinesT(run, buf, 35, out, linebreak.LbTailor(linebreak.LbAuto(), linebreak.LbWbNormal(), 1), lines.LnOwBreakWord()), 2, "still two lines")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 2, "ending in the same place")
+}
+
+func TestTheRelaxationKeepsTheStrictness(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	port.CellsDrop(run, 0)
+	port.CellsPush(run, 12354)
+	port.CellsPush(run, 12353)
+	port.CellsPush(run, 97)
+	port.CellsPush(run, 98)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaLinesT(run, buf, 15, out, linebreak.LbTailor(linebreak.LbLoose(), linebreak.LbWbKeepAll(), 1), lines.LnOwNormal()), 3, "three lines")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 1, "and the first is the ideograph alone, which loose allows")
+	// AND UNDER `auto` THE SAME COLUMN CANNOT BREAK THERE, because the
+	// small kana is NS again: the line runs to the next opportunity and
+	// overflows.
+	port.AssertEq(t, para.PaLinesT(run, buf, 15, out, linebreak.LbTailor(linebreak.LbAuto(), linebreak.LbWbKeepAll(), 1), lines.LnOwNormal()), 2, "two lines instead")
+	port.AssertEq(t, lines.LnLineEnd(out, 0), 2, "the first holding both, twenty units in a column of fifteen")
 }

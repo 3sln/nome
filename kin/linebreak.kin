@@ -193,13 +193,13 @@
   (comment "reason.")
   (return (+ strictness (+ (* 8 words) (* 64 cjk)))))
 
-(defn ^I32 lb-tailor-strict [^I32 tailor]
+(defn ^:pub ^I32 lb-tailor-strict [^I32 tailor]
   (return (- tailor (* 8 (quot tailor 8)))))
 
-(defn ^I32 lb-tailor-words [^I32 tailor]
+(defn ^:pub ^I32 lb-tailor-words [^I32 tailor]
   (return (- (quot tailor 8) (* 8 (quot tailor 64)))))
 
-(defn ^I32 lb-tailor-cjk [^I32 tailor]
+(defn ^:pub ^I32 lb-tailor-cjk [^I32 tailor]
   (return (quot tailor 64)))
 
 (defn ^:pub ^I32 lb-letterish [^I32 c]
