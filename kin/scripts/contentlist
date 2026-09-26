@@ -1,0 +1,35 @@
+#!/bin/sh
+# What does a `content` value say?
+#
+#     kin/scripts/contentlist          everything
+#     kin/scripts/contentlist "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. css-content-3 §1, vendored at
+# test/xref/css-content-3.html.
+#
+# THERE IS NO CORPUS AND THERE CANNOT BE ONE YET: the question is which of
+# eleven alternatives each component value of a `content` declaration is, and
+# nothing prints an answer to that -- a browser's `getComputedStyle` gives the
+# value back as text and WPT's parsing tests ask whether it is valid, which is
+# `bb values`' question and was settled before this module existed. So the
+# cases are the production's own alternatives, one each, and the compositions
+# that a table of contents actually writes.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-contentlist.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in contentlist csstokens dom tags tree tokens entities cells slots limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/contentlist.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

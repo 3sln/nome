@@ -1,0 +1,604 @@
+;; Reading a `content` value into the items it names.
+;;
+;; css-content-3 §1, vendored at `test/xref/css-content-3.html`:
+;;
+;;   content: normal | none | [ <content-replacement> | <content-list> ]
+;;                            [/ [ <string> | <counter> | <attr()> ]+ ]?
+;;   <content-list> = [ <string> | <image> | <attr()> | contents | <quote> |
+;;                      <leader()> | <target> | <string()> | <content()> |
+;;                      <counter> | <symbolic-counter-style> ]+
+;;
+;; ELEVEN ALTERNATIVES WITH ELEVEN OWNERS, and this module is none of them:
+;; `nome.leader` reads a `leader()` (D728), `nome.xref` reads the three
+;; `target-*()` (D729), `nome.counters` formats a counter, `nome.running`
+;; and `nome.stringset` answer `string()` and `content()`, an `attr()` is the
+;; DOM's and an image is the resource layer's. What was missing was the LIST:
+;; which of the eleven each component value is, so that a caller walking a
+;; `content` declaration can hand each one to whoever owns it.
+;;
+;; AND AN UNKNOWN FUNCTION IS AN IMAGE, which is the one classification rule
+;; worth arguing for. The value layer has already said the declaration is
+;; VALID, so the only functions that can be here are the ones the grammar
+;; allows -- and of those, the nine this module names have owners here while
+;; every other one is a way of writing an `<image>`: `url()`, `image()`,
+;; `image-set()`, `cross-fade()`, `element()` and the six gradients. Naming
+;; them would be a list that grows with css-images and says nothing, and a
+;; reader that refused what it did not recognise would refuse the next
+;; gradient CSS adds.
+;;
+;; THE ALT TEXT IS AFTER A SOLIDUS AND IS A SECOND LIST: §1.2's `content:
+;; url(star.png) / "New!"` gives the accessible name, and its three
+;; alternatives are a subset of the eleven. So the split is a question of its
+;; own and the same reader runs over both halves.
+(ns nome.contentlist
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push
+                               cells-drop]]
+            [nome.csstokens :refer [ct-ident ct-function ct-string ct-url
+                                    ct-delim ct-rparen ct-whitespace ct-comment
+                                    name-cp name-next]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------------------------ the kinds
+;;
+;; One per alternative of `<content-list>`, in the order the production
+;; writes them -- and `ci-quote`, `ci-target`, `ci-counter` and `ci-symbol`
+;; carry a SECOND number, because each stands for several spellings and a
+;; caller needs to know which.
+(defn ^:pub ^I32 ci-string [] (return 0))
+(defn ^:pub ^I32 ci-image [] (return 1))
+(defn ^:pub ^I32 ci-attr [] (return 2))
+(defn ^:pub ^I32 ci-contents [] (return 3))
+(defn ^:pub ^I32 ci-quote [] (return 4))
+(defn ^:pub ^I32 ci-leader [] (return 5))
+(defn ^:pub ^I32 ci-target [] (return 6))
+(defn ^:pub ^I32 ci-string-fn [] (return 7))
+(defn ^:pub ^I32 ci-content-fn [] (return 8))
+(defn ^:pub ^I32 ci-counter [] (return 9))
+(defn ^:pub ^I32 ci-symbol [] (return 10))
+
+;; `<quote>`: open-quote | close-quote | no-open-quote | no-close-quote
+(defn ^:pub ^I32 cq-open [] (return 0))
+(defn ^:pub ^I32 cq-close [] (return 1))
+(defn ^:pub ^I32 cq-no-open [] (return 2))
+(defn ^:pub ^I32 cq-no-close [] (return 3))
+
+;; `<symbolic-counter-style>`: disc | circle | square | disclosure-open |
+;; disclosure-closed -- css-content-3's own list, which is css-lists'
+;; bullet shapes and not every predefined style.
+(defn ^:pub ^I32 cs-disc [] (return 0))
+(defn ^:pub ^I32 cs-circle [] (return 1))
+(defn ^:pub ^I32 cs-square [] (return 2))
+(defn ^:pub ^I32 cs-disclosure-open [] (return 3))
+(defn ^:pub ^I32 cs-disclosure-closed [] (return 4))
+
+;; What the WHOLE value is, before any item: the two keywords stand alone.
+(defn ^:pub ^I32 cl-normal [] (return 0))
+(defn ^:pub ^I32 cl-none [] (return 1))
+(defn ^:pub ^I32 cl-list [] (return 2))
+
+;; ---------------------------------------------------------- the keywords
+;;
+;; Spelled out the way `nome.display` spells its own, for the reason given
+;; there: kin has no string literal, and a keyword table is code points.
+;; The first twelve are idents and the last nine are FUNCTION names, which
+;; is why one table serves both -- a function token's name is an ident with
+;; a parenthesis after it.
+
+(defn ^I32 kw-len [^I32 w]
+  (if (== w 0) (return 6))    ;; normal
+  (if (== w 1) (return 4))    ;; none
+  (if (== w 2) (return 8))    ;; contents
+  (if (== w 3) (return 10))    ;; open-quote
+  (if (== w 4) (return 11))    ;; close-quote
+  (if (== w 5) (return 13))    ;; no-open-quote
+  (if (== w 6) (return 14))    ;; no-close-quote
+  (if (== w 7) (return 4))    ;; disc
+  (if (== w 8) (return 6))    ;; circle
+  (if (== w 9) (return 6))    ;; square
+  (if (== w 10) (return 15))    ;; disclosure-open
+  (if (== w 11) (return 17))    ;; disclosure-closed
+  (if (== w 12) (return 4))    ;; attr
+  (if (== w 13) (return 6))    ;; leader
+  (if (== w 14) (return 6))    ;; string
+  (if (== w 15) (return 7))    ;; content
+  (if (== w 16) (return 7))    ;; counter
+  (if (== w 17) (return 8))    ;; counters
+  (if (== w 18) (return 14))    ;; target-counter
+  (if (== w 19) (return 15))    ;; target-counters
+  (return 11))                  ;; target-text
+
+(defn ^I32 w-normal [^I32 k]
+  (comment "`normal`")
+  (if (== k 0) (return 110))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 109))
+  (if (== k 4) (return 97))
+  (return 108))
+
+(defn ^I32 w-none [^I32 k]
+  (comment "`none`")
+  (if (== k 0) (return 110))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 110))
+  (return 101))
+
+(defn ^I32 w-contents [^I32 k]
+  (comment "`contents`")
+  (if (== k 0) (return 99))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 110))
+  (if (== k 3) (return 116))
+  (if (== k 4) (return 101))
+  (if (== k 5) (return 110))
+  (if (== k 6) (return 116))
+  (return 115))
+
+(defn ^I32 w-openquote [^I32 k]
+  (comment "`open-quote`")
+  (if (== k 0) (return 111))
+  (if (== k 1) (return 112))
+  (if (== k 2) (return 101))
+  (if (== k 3) (return 110))
+  (if (== k 4) (return 45))
+  (if (== k 5) (return 113))
+  (if (== k 6) (return 117))
+  (if (== k 7) (return 111))
+  (if (== k 8) (return 116))
+  (return 101))
+
+(defn ^I32 w-closequote [^I32 k]
+  (comment "`close-quote`")
+  (if (== k 0) (return 99))
+  (if (== k 1) (return 108))
+  (if (== k 2) (return 111))
+  (if (== k 3) (return 115))
+  (if (== k 4) (return 101))
+  (if (== k 5) (return 45))
+  (if (== k 6) (return 113))
+  (if (== k 7) (return 117))
+  (if (== k 8) (return 111))
+  (if (== k 9) (return 116))
+  (return 101))
+
+(defn ^I32 w-noopenquote [^I32 k]
+  (comment "`no-open-quote`")
+  (if (== k 0) (return 110))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 45))
+  (if (== k 3) (return 111))
+  (if (== k 4) (return 112))
+  (if (== k 5) (return 101))
+  (if (== k 6) (return 110))
+  (if (== k 7) (return 45))
+  (if (== k 8) (return 113))
+  (if (== k 9) (return 117))
+  (if (== k 10) (return 111))
+  (if (== k 11) (return 116))
+  (return 101))
+
+(defn ^I32 w-noclosequote [^I32 k]
+  (comment "`no-close-quote`")
+  (if (== k 0) (return 110))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 45))
+  (if (== k 3) (return 99))
+  (if (== k 4) (return 108))
+  (if (== k 5) (return 111))
+  (if (== k 6) (return 115))
+  (if (== k 7) (return 101))
+  (if (== k 8) (return 45))
+  (if (== k 9) (return 113))
+  (if (== k 10) (return 117))
+  (if (== k 11) (return 111))
+  (if (== k 12) (return 116))
+  (return 101))
+
+(defn ^I32 w-disc [^I32 k]
+  (comment "`disc`")
+  (if (== k 0) (return 100))
+  (if (== k 1) (return 105))
+  (if (== k 2) (return 115))
+  (return 99))
+
+(defn ^I32 w-circle [^I32 k]
+  (comment "`circle`")
+  (if (== k 0) (return 99))
+  (if (== k 1) (return 105))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 99))
+  (if (== k 4) (return 108))
+  (return 101))
+
+(defn ^I32 w-square [^I32 k]
+  (comment "`square`")
+  (if (== k 0) (return 115))
+  (if (== k 1) (return 113))
+  (if (== k 2) (return 117))
+  (if (== k 3) (return 97))
+  (if (== k 4) (return 114))
+  (return 101))
+
+(defn ^I32 w-disclosureopen [^I32 k]
+  (comment "`disclosure-open`")
+  (if (== k 0) (return 100))
+  (if (== k 1) (return 105))
+  (if (== k 2) (return 115))
+  (if (== k 3) (return 99))
+  (if (== k 4) (return 108))
+  (if (== k 5) (return 111))
+  (if (== k 6) (return 115))
+  (if (== k 7) (return 117))
+  (if (== k 8) (return 114))
+  (if (== k 9) (return 101))
+  (if (== k 10) (return 45))
+  (if (== k 11) (return 111))
+  (if (== k 12) (return 112))
+  (if (== k 13) (return 101))
+  (return 110))
+
+(defn ^I32 w-disclosureclosed [^I32 k]
+  (comment "`disclosure-closed`")
+  (if (== k 0) (return 100))
+  (if (== k 1) (return 105))
+  (if (== k 2) (return 115))
+  (if (== k 3) (return 99))
+  (if (== k 4) (return 108))
+  (if (== k 5) (return 111))
+  (if (== k 6) (return 115))
+  (if (== k 7) (return 117))
+  (if (== k 8) (return 114))
+  (if (== k 9) (return 101))
+  (if (== k 10) (return 45))
+  (if (== k 11) (return 99))
+  (if (== k 12) (return 108))
+  (if (== k 13) (return 111))
+  (if (== k 14) (return 115))
+  (if (== k 15) (return 101))
+  (return 100))
+
+(defn ^I32 w-attr [^I32 k]
+  (comment "`attr`")
+  (if (== k 0) (return 97))
+  (if (== k 1) (return 116))
+  (if (== k 2) (return 116))
+  (return 114))
+
+(defn ^I32 w-leader [^I32 k]
+  (comment "`leader`")
+  (if (== k 0) (return 108))
+  (if (== k 1) (return 101))
+  (if (== k 2) (return 97))
+  (if (== k 3) (return 100))
+  (if (== k 4) (return 101))
+  (return 114))
+
+(defn ^I32 w-string [^I32 k]
+  (comment "`string`")
+  (if (== k 0) (return 115))
+  (if (== k 1) (return 116))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 105))
+  (if (== k 4) (return 110))
+  (return 103))
+
+(defn ^I32 w-content [^I32 k]
+  (comment "`content`")
+  (if (== k 0) (return 99))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 110))
+  (if (== k 3) (return 116))
+  (if (== k 4) (return 101))
+  (if (== k 5) (return 110))
+  (return 116))
+
+(defn ^I32 w-counter [^I32 k]
+  (comment "`counter`")
+  (if (== k 0) (return 99))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 117))
+  (if (== k 3) (return 110))
+  (if (== k 4) (return 116))
+  (if (== k 5) (return 101))
+  (return 114))
+
+(defn ^I32 w-counters [^I32 k]
+  (comment "`counters`")
+  (if (== k 0) (return 99))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 117))
+  (if (== k 3) (return 110))
+  (if (== k 4) (return 116))
+  (if (== k 5) (return 101))
+  (if (== k 6) (return 114))
+  (return 115))
+
+(defn ^I32 w-targetcounter [^I32 k]
+  (comment "`target-counter`")
+  (if (== k 0) (return 116))
+  (if (== k 1) (return 97))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 103))
+  (if (== k 4) (return 101))
+  (if (== k 5) (return 116))
+  (if (== k 6) (return 45))
+  (if (== k 7) (return 99))
+  (if (== k 8) (return 111))
+  (if (== k 9) (return 117))
+  (if (== k 10) (return 110))
+  (if (== k 11) (return 116))
+  (if (== k 12) (return 101))
+  (return 114))
+
+(defn ^I32 w-targetcounters [^I32 k]
+  (comment "`target-counters`")
+  (if (== k 0) (return 116))
+  (if (== k 1) (return 97))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 103))
+  (if (== k 4) (return 101))
+  (if (== k 5) (return 116))
+  (if (== k 6) (return 45))
+  (if (== k 7) (return 99))
+  (if (== k 8) (return 111))
+  (if (== k 9) (return 117))
+  (if (== k 10) (return 110))
+  (if (== k 11) (return 116))
+  (if (== k 12) (return 101))
+  (if (== k 13) (return 114))
+  (return 115))
+
+(defn ^I32 w-targettext [^I32 k]
+  (comment "`target-text`")
+  (if (== k 0) (return 116))
+  (if (== k 1) (return 97))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 103))
+  (if (== k 4) (return 101))
+  (if (== k 5) (return 116))
+  (if (== k 6) (return 45))
+  (if (== k 7) (return 116))
+  (if (== k 8) (return 101))
+  (if (== k 9) (return 120))
+  (return 116))
+
+(defn ^I32 kw-cp [^I32 w ^I32 k]
+  (if (== w 0) (return (w-normal k)))
+  (if (== w 1) (return (w-none k)))
+  (if (== w 2) (return (w-contents k)))
+  (if (== w 3) (return (w-openquote k)))
+  (if (== w 4) (return (w-closequote k)))
+  (if (== w 5) (return (w-noopenquote k)))
+  (if (== w 6) (return (w-noclosequote k)))
+  (if (== w 7) (return (w-disc k)))
+  (if (== w 8) (return (w-circle k)))
+  (if (== w 9) (return (w-square k)))
+  (if (== w 10) (return (w-disclosureopen k)))
+  (if (== w 11) (return (w-disclosureclosed k)))
+  (if (== w 12) (return (w-attr k)))
+  (if (== w 13) (return (w-leader k)))
+  (if (== w 14) (return (w-string k)))
+  (if (== w 15) (return (w-content k)))
+  (if (== w 16) (return (w-counter k)))
+  (if (== w 17) (return (w-counters k)))
+  (if (== w 18) (return (w-targetcounter k)))
+  (if (== w 19) (return (w-targetcounters k)))
+  (return (w-targettext k)))
+
+(defn ^I32 fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 word-is [^Blob b ^Cells toks ^I32 t ^I32 w ^I32 fnkind]
+  (comment "Is the token at `t` this keyword? DECODED and ASCII-folded, which")
+  (comment "is what every other keyword reader in this project does and for the")
+  (comment "same two reasons: a stylesheet may escape any character of an")
+  (comment "identifier, and a CSS keyword is case-insensitive.")
+  (comment "")
+  (comment "`fnkind` IS WHETHER THE PARENTHESIS IS PART OF THE SPAN. A function")
+  (comment "token carries its `(` and an ident does not, so the two differ by")
+  (comment "one character and by nothing else -- which is why one table holds")
+  (comment "the idents and the function names together.")
+  (let [^I32 size (kw-len w)
+        ^I32 at (cells-at toks (+ t 1))
+        ^:mut ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (if (== fnkind 1)
+      (set end (- end 1)))
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (kw-cp w k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 ident-word [^Blob b ^Cells toks ^I32 t]
+  (comment "Which of the twelve idents this is, or -1. A linear walk over")
+  (comment "twelve names, because the alternative is a trie for a list this")
+  (comment "short and `nome.display` already made that argument for a list")
+  (comment "twice as long.")
+  (let [^:mut ^I32 w 0]
+    (while (< w 12)
+      (do (if (== (word-is b toks t w 0) 1)
+            (return w))
+          (set w (+ w 1))))
+    (return -1)))
+
+(defn ^I32 fn-word [^Blob b ^Cells toks ^I32 t]
+  (comment "Which of the nine function names this is, or -1 -- and -1 is an")
+  (comment "IMAGE and not an error, for the reason in the header.")
+  (let [^:mut ^I32 w 12]
+    (while (< w 21)
+      (do (if (== (word-is b toks t w 1) 1)
+            (return w))
+          (set w (+ w 1))))
+    (return -1)))
+
+;; -------------------------------------------------------------- the items
+
+(defn ^:pub ^I32 cl-stride [] (return 3))
+
+(defn ^:pub ^I32 cl-count [^Cells items]
+  (return (quot (cells-len items) (cl-stride))))
+
+(defn ^:pub ^I32 cl-kind [^Cells items ^I32 i]
+  (return (cells-at items (* i (cl-stride)))))
+
+(defn ^:pub ^I32 cl-token [^Cells items ^I32 i]
+  (comment "The token the item starts at, which is what its OWNER is handed:")
+  (comment "`nome.leader` wants the function token, `nome.xref` wants it, and a")
+  (comment "string wants its quotes taken off.")
+  (return (cells-at items (+ (* i (cl-stride)) 1))))
+
+(defn ^:pub ^I32 cl-detail [^Cells items ^I32 i]
+  (comment "Which spelling, for the four kinds that have several: a quote, a")
+  (comment "target function, a counter function or a symbol. -1 for the rest,")
+  (comment "which is not the same as 0 and is why this is not a flag.")
+  (return (cells-at items (+ (* i (cl-stride)) 2))))
+
+(defn ^I32 push-item [^:mut ^Cells items ^I32 kind ^I32 t ^I32 detail]
+  (cells-push items kind)
+  (cells-push items t)
+  (cells-push items detail)
+  (return 0))
+
+(defn ^I32 is-solidus [^Blob b ^Cells toks ^I32 t]
+  (comment "The `/` that divides the content from its alt text. A DELIM and")
+  (comment "not a token of its own, so the character has to be looked at.")
+  (if (!= (cells-at toks t) (ct-delim))
+    (return 0))
+  (if (!= (blob-u8 b (cells-at toks (+ t 1))) 47)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 cl-alt-at [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "Where the alt text begins -- the token after the solidus -- or -1")
+  (comment "for a value that has none. Nesting is not a question here: the")
+  (comment "solidus is at the top level of the value and a function's")
+  (comment "arguments cannot hold one, `<declaration-value>` fallbacks aside,")
+  (comment "and an `attr()` fallback with a `/` in it is inside the function's")
+  (comment "span. So the walk skips a function's own tokens.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 depth 0]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== k (ct-function))
+              (set depth (+ depth 1))
+              (if (== k (ct-rparen))
+                (if (> depth 0)
+                  (set depth (- depth 1)))
+                (if (== depth 0)
+                  (if (== (is-solidus b toks j) 1)
+                    (return (+ j 3)))))))
+          (set j (+ j 3))))
+    (return -1)))
+
+(defn ^:pub ^I32 cl-value [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "What the whole value is: `normal`, `none`, or a list. THE TWO")
+  (comment "KEYWORDS STAND ALONE -- `normal none` is not a value and neither is")
+  (comment "`normal \"x\"` -- so a list is what is left once the value is more")
+  (comment "than one component or its one component is not one of them.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 word -1]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (do (set seen (+ seen 1))
+                    (if (== seen 1)
+                      (if (== k (ct-ident))
+                        (set word (ident-word b toks j))))))))
+          (set j (+ j 3))))
+    (if (!= seen 1)
+      (return (cl-list)))
+    (if (== word 0)
+      (return (cl-normal)))
+    (if (== word 1)
+      (return (cl-none)))
+    (return (cl-list))))
+
+(defn ^:pub ^I32 cl-read [^Blob b ^Cells toks ^I32 from ^I32 to
+                         ^:mut ^Cells items]
+  (comment "Every item of one list, in order, three cells each. The range is")
+  (comment "the caller's: the content half of a declaration ends at the")
+  (comment "solidus `cl-alt-at` found, and the alt half runs to the end.")
+  (comment "")
+  (comment "A FUNCTION'S ARGUMENTS ARE NOT ITEMS, which is what the depth")
+  (comment "counter is for: `counters(c, \".\")` holds a string and that string")
+  (comment "is not a second item of the list.")
+  (comment "")
+  (comment "AND AN UNRECOGNISED IDENT IS NOT AN ITEM AT ALL. The grammar has")
+  (comment "already refused a value that has one, so this cannot be reached by")
+  (comment "a valid declaration -- and a reader that guessed would put a kind")
+  (comment "on a word nobody can own.")
+  (cells-drop items 0)
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 depth 0]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== k (ct-function))
+              (do (if (== depth 0)
+                    (let [^I32 w (fn-word b toks j)]
+                      (if (< w 0)
+                        (push-item items (ci-image) j -1)
+                        (if (== w 12)
+                          (push-item items (ci-attr) j -1)
+                          (if (== w 13)
+                            (push-item items (ci-leader) j -1)
+                            (if (== w 14)
+                              (push-item items (ci-string-fn) j -1)
+                              (if (== w 15)
+                                (push-item items (ci-content-fn) j -1)
+                                (if (== w 16)
+                                  (push-item items (ci-counter) j 0)
+                                  (if (== w 17)
+                                    (push-item items (ci-counter) j 1)
+                                    (push-item items (ci-target) j
+                                               (- w 18)))))))))))
+                  (set depth (+ depth 1)))
+              (if (== k (ct-rparen))
+                (if (> depth 0)
+                  (set depth (- depth 1)))
+                (if (== depth 0)
+                  (do (if (== k (ct-string))
+                        (push-item items (ci-string) j -1))
+                      (if (== k (ct-url))
+                        (push-item items (ci-image) j -1))
+                      (if (== k (ct-ident))
+                        (let [^I32 w (ident-word b toks j)]
+                          (if (== w 2)
+                            (push-item items (ci-contents) j -1))
+                          (if (>= w 3)
+                            (if (<= w 6)
+                              (push-item items (ci-quote) j (- w 3))))
+                          (if (>= w 7)
+                            (if (<= w 11)
+                              (push-item items (ci-symbol) j (- w 7)))))))))))
+          (set j (+ j 3)))))
+  (return (cl-count items)))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells items]
+  (comment "Through the identity gate: the eleven kinds, the four quotes, the")
+  (comment "five symbols and the three whole-value answers, folded with a list")
+  (comment "read out of nothing so that an empty range is part of the answer.")
+  (let [^:mut ^I32 acc 7
+        ^:mut ^I32 i 0]
+    (while (< i 21)
+      (do (set acc (+ (* acc 31) (+ (kw-len i) (kw-cp i 0))))
+          (set i (+ i 1))))
+    (set acc (+ (* acc 31) (+ (ci-string) (ci-symbol))))
+    (set acc (+ (* acc 31) (+ (cq-open) (cq-no-close))))
+    (set acc (+ (* acc 31) (+ (cs-disc) (cs-disclosure-closed))))
+    (set acc (+ (* acc 31) (+ (cl-normal) (cl-list))))
+    (set acc (+ (* acc 31) (+ (cl-stride) (cl-count items))))
+    (return acc)))
