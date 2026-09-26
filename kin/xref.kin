@@ -38,8 +38,11 @@
 ;; that are. The conservative reading refuses it, and refusing it is what the
 ;; section asks for when it cannot be shown to be the current document.
 (ns nome.xref
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-drop cells-push]]
+            [nome.csstokens :refer [ct-ident ct-string ct-url ct-function
+                                    ct-whitespace ct-comment ct-comma
+                                    ct-rparen name-cp name-next]]
             [nome.dom :refer [node-at nf-kind nf-tag nf-attrs nf-next
                               nf-parent nk-element attr-at af-name
                               af-name-span af-value af-value-span af-next
@@ -98,6 +101,278 @@
   (if (!= (xr-status text at span) (xr-ok))
     (return 0))
   (return (- span 1)))
+
+;; ------------------------------------------------- reading the call (D729)
+;;
+;; §2.6's three functions all begin with a URL and differ after it:
+;;
+;;   target-counter( [ <string> | <url> ] , <custom-ident> , <counter-style>? )
+;;   target-counters( [ <string> | <url> ] , <custom-ident> , <string> ,
+;;                    <counter-style>? )
+;;   target-text( [ <string> | <url> ] , [ content | before | after |
+;;                                         first-letter ]? )
+;;
+;; THE ARGUMENTS ARE THIS MODULE'S AND WHAT THEY MEAN IS NOT, which is the
+;; division D728 made for `leader()` and the same one here: the counter STYLE
+;; is `nome.counterstyle`'s, the keyword is `nome.stringset`'s four sources,
+;; the separator is a string and the URL is the part above. So these answer
+;; WHICH TOKEN each argument is, and hand each on to whoever owns it.
+;;
+;; AND THE FIRST ARGUMENT IS TWO TOKENS' WORTH OF THE SAME THING: a `<url>` is
+;; a `ct-url` whose span carries `url(` and `)`, and a `<string>` is a
+;; `ct-string` whose span carries its quotes. Both become the code points
+;; `xr-status` above reads, which is why the read ends in an arena rather than
+;; in an offset.
+
+(defn ^:pub ^I32 xr-fn-counter [] (return 0))
+(defn ^:pub ^I32 xr-fn-counters [] (return 1))
+(defn ^:pub ^I32 xr-fn-text [] (return 2))
+
+(defn ^I32 xr-fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 xr-fn-cp [^I32 which ^I32 k]
+  (comment "`target-counter`, `target-counters` and `target-text`, a code")
+  (comment "point at a time. The three share a prefix of seven and differ")
+  (comment "after it, which is why this is one function and not three tables.")
+  (if (< k 7)
+    (do (if (== k 0) (return 116))
+        (if (== k 1) (return 97))
+        (if (== k 2) (return 114))
+        (if (== k 3) (return 103))
+        (if (== k 4) (return 101))
+        (if (== k 5) (return 116))
+        (return 45)))
+  (if (== which (xr-fn-text))
+    (do (if (== k 7) (return 116))
+        (if (== k 8) (return 101))
+        (if (== k 9) (return 120))
+        (if (== k 10) (return 116))
+        (return -1)))
+  (if (== k 7) (return 99))
+  (if (== k 8) (return 111))
+  (if (== k 9) (return 117))
+  (if (== k 10) (return 110))
+  (if (== k 11) (return 116))
+  (if (== k 12) (return 101))
+  (if (== k 13) (return 114))
+  (if (== which (xr-fn-counters))
+    (do (if (== k 14) (return 115))
+        (return -1)))
+  (return -1))
+
+(defn ^I32 xr-fn-is [^Blob b ^Cells toks ^I32 t ^I32 which]
+  (comment "Is the function token at `t` this one? Its span carries the")
+  (comment "opening parenthesis, so the name is one shorter than the token --")
+  (comment "and the name is DECODED and folded, a function name being ASCII")
+  (comment "case-insensitive like every other CSS keyword.")
+  (if (!= (cells-at toks t) (ct-function))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (- (+ at (cells-at toks (+ t 2))) 1)
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (!= (xr-fold (name-cp b j end)) (xr-fn-cp which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (>= (xr-fn-cp which k) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 xr-fn-at [^Blob b ^Cells toks ^I32 t]
+  (comment "Which of §2.6's three functions is here, or -1 for anything")
+  (comment "else. `target-counters` is tried before `target-counter` nowhere:")
+  (comment "the name test compares the WHOLE name, so a prefix is not a")
+  (comment "match and the order of these three lines says nothing.")
+  (if (== (xr-fn-is b toks t (xr-fn-counter)) 1)
+    (return (xr-fn-counter)))
+  (if (== (xr-fn-is b toks t (xr-fn-counters)) 1)
+    (return (xr-fn-counters)))
+  (if (== (xr-fn-is b toks t (xr-fn-text)) 1)
+    (return (xr-fn-text)))
+  (return -1))
+
+(defn ^:pub ^I32 xr-arg-at [^Cells toks ^I32 t ^I32 n ^I32 want]
+  (comment "The first token of the `want`th argument of the function at `t`,")
+  (comment "or -1 when the call has no such argument.")
+  (comment "")
+  (comment "TOP-LEVEL COMMAS ONLY, because an argument may be a function of")
+  (comment "its own: `attr(href url)` is one argument and so is")
+  (comment "`counters(c, ".")`, and a comma inside either belongs to it. A")
+  (comment "depth counter is the whole of that rule.")
+  (comment "AND `THE FIRST TOKEN` NEEDS NO FLAG TO SAY SO. The walk returns")
+  (comment "at the first token it finds in the argument it was asked for, so a")
+  (comment "second one is never reached -- a `fresh` flag marking the start of")
+  (comment "each argument was state that could not change an answer, and the")
+  (comment "mutation that leaves it set proves it.")
+  (let [^:mut ^I32 j (+ t 3)
+        ^:mut ^I32 depth 0
+        ^:mut ^I32 k 0]
+    (while (< j n)
+      (do (let [^I32 kind (cells-at toks j)]
+            (if (== kind (ct-rparen))
+              (do (if (== depth 0)
+                    (return -1))
+                  (set depth (- depth 1)))
+              (if (== kind (ct-function))
+                (set depth (+ depth 1))
+                (if (== kind (ct-comma))
+                  (if (== depth 0)
+                    (set k (+ k 1)))
+                  (if (!= kind (ct-whitespace))
+                    (if (!= kind (ct-comment))
+                      (if (== k want)
+                        (return j))))))))
+          (set j (+ j 3))))
+    (return -1)))
+
+(defn ^:pub ^I32 xr-text-at [^Cells toks ^I32 t]
+  (comment "Where a token's TEXT begins: past the quote of a `ct-string` and")
+  (comment "past the `url(` of a `ct-url`, which is `nome.fontface`'s own")
+  (comment "reading of the same three shapes.")
+  (if (< t 0)
+    (return -1))
+  (let [^I32 k (cells-at toks t)
+        ^I32 at (cells-at toks (+ t 1))]
+    (if (== k (ct-url))
+      (return (+ at 4)))
+    (if (== k (ct-string))
+      (return (+ at 1)))
+    (return at)))
+
+(defn ^:pub ^I32 xr-text-end [^Cells toks ^I32 t]
+  (comment "And where it ends: before the closing quote or parenthesis.")
+  (if (< t 0)
+    (return -1))
+  (let [^I32 k (cells-at toks t)
+        ^I32 at (cells-at toks (+ t 1))
+        ^I32 span (cells-at toks (+ t 2))]
+    (if (== k (ct-url))
+      (return (- (+ at span) 1)))
+    (if (== k (ct-string))
+      (return (- (+ at span) 1)))
+    (return (+ at span))))
+
+(defn ^:pub ^I32 xr-chars [^Blob b ^Cells toks ^I32 t ^:mut ^Cells out]
+  (comment "A token's text as code points, decoded -- which is what")
+  (comment "`xr-status` and `xr-by-id` above read. An escape is decoded here")
+  (comment "for the same reason `leader()`'s string is (D728): a stylesheet")
+  (comment "may spell any character that way and mean the character.")
+  (cells-drop out 0)
+  (if (< t 0)
+    (return 0))
+  (let [^I32 end (xr-text-end toks t)
+        ^:mut ^I32 j (xr-text-at toks t)]
+    (while (< j end)
+      (do (cells-push out (name-cp b j end))
+          (set j (name-next b j end)))))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 xr-style-at [^Cells toks ^I32 t ^I32 n ^I32 which]
+  (comment "The `<counter-style>` argument, which is the THIRD of")
+  (comment "`target-counter` and the FOURTH of `target-counters` -- the")
+  (comment "separator sits between them -- and which `target-text` has not")
+  (comment "got. -1 when it is omitted, and the caller's own default then")
+  (comment "applies: §2.6.1 says `an optional counter-style argument can be")
+  (comment "used to format the result`, and `decimal` is what css-lists gives")
+  (comment "a counter with no style.")
+  (if (== which (xr-fn-counter))
+    (return (xr-arg-at toks t n 2)))
+  (if (== which (xr-fn-counters))
+    (return (xr-arg-at toks t n 3)))
+  (return -1))
+
+(defn ^:pub ^I32 xr-sep-at [^Cells toks ^I32 t ^I32 n ^I32 which]
+  (comment "`target-counters()`'s separator, its third argument and a")
+  (comment "`<string>` -- `nome.counters`' own `counters(name, string)` has")
+  (comment "the same argument in the same place, which is the point of the")
+  (comment "function: it formats every counter of a name with something")
+  (comment "between them. Required, not optional, and -1 for the other two")
+  (comment "functions.")
+  (if (!= which (xr-fn-counters))
+    (return -1))
+  (return (xr-arg-at toks t n 2)))
+
+(defn ^:pub ^I32 xr-which-cp [^I32 which ^I32 k]
+  (comment "`content`, `before`, `after` and `first-letter` -- §2.6.3's")
+  (comment "keywords, which are `nome.stringset`'s four sources with the")
+  (comment "first spelled `content` here and `text` there.")
+  (if (== which 0)
+    (do (if (== k 0) (return 99))
+        (if (== k 1) (return 111))
+        (if (== k 2) (return 110))
+        (if (== k 3) (return 116))
+        (if (== k 4) (return 101))
+        (if (== k 5) (return 110))
+        (if (== k 6) (return 116))
+        (return -1)))
+  (if (== which 1)
+    (do (if (== k 0) (return 98))
+        (if (== k 1) (return 101))
+        (if (== k 2) (return 102))
+        (if (== k 3) (return 111))
+        (if (== k 4) (return 114))
+        (if (== k 5) (return 101))
+        (return -1)))
+  (if (== which 2)
+    (do (if (== k 0) (return 97))
+        (if (== k 1) (return 102))
+        (if (== k 2) (return 116))
+        (if (== k 3) (return 101))
+        (if (== k 4) (return 114))
+        (return -1)))
+  (if (== k 0) (return 102))
+  (if (== k 1) (return 105))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 115))
+  (if (== k 4) (return 116))
+  (if (== k 5) (return 45))
+  (if (== k 6) (return 108))
+  (if (== k 7) (return 101))
+  (if (== k 8) (return 116))
+  (if (== k 9) (return 116))
+  (if (== k 10) (return 101))
+  (if (== k 11) (return 114))
+  (return -1))
+
+(defn ^I32 xr-which-is [^Blob b ^Cells toks ^I32 t ^I32 which]
+  (if (!= (cells-at toks t) (ct-ident))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (!= (xr-fold (name-cp b j end)) (xr-which-cp which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (>= (xr-which-cp which k) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 xr-which-at [^Blob b ^Cells toks ^I32 t ^I32 n]
+  (comment "Which of §2.6.3's four `target-text()` asked for, as")
+  (comment "`nome.stringset`'s numbering -- 0 for `content`, which is the")
+  (comment "default and what an omitted argument means: `target-text(url)`")
+  (comment "is the element's text.")
+  (let [^I32 a (xr-arg-at toks t n 1)]
+    (if (< a 0)
+      (return 0))
+    (if (== (xr-which-is b toks a 0) 1)
+      (return 0))
+    (if (== (xr-which-is b toks a 1) 1)
+      (return 1))
+    (if (== (xr-which-is b toks a 2) 1)
+      (return 2))
+    (if (== (xr-which-is b toks a 3) 1)
+      (return 3))
+    (return -1)))
 
 ;; -------------------------------------------------------- the element
 ;;

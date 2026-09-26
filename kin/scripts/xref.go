@@ -28,10 +28,11 @@ import (
 	"os"
 	"strings"
 
+	"nome/csstokens"
 	"nome/port"
 	"nome/stringset"
-	"nome/xref"
 	"nome/tree"
+	"nome/xref"
 )
 
 func text(c *port.Cells) string {
@@ -202,6 +203,173 @@ func main() {
 		ok(found == -1,
 			fmt.Sprintf("a document with no id answered at node %d", found))
 		_ = r2
+	}
+
+	// ----------------------------------------- reading the call (D729)
+	//
+	// §2.6's three functions, read out of a declaration: which function it
+	// is, where each argument is, and the three arguments whose MEANING
+	// belongs to another module -- the counter style, the separator and
+	// `target-text`'s keyword.
+	{
+		read := func(css string) (*port.Cells, int32, int32) {
+			src := []byte(css)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, src)
+			return toks, port.CellsLen(toks), xref.XrFnAt(src, toks, 0)
+		}
+		chars := func(css string, t int32) string {
+			src := []byte(css)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, src)
+			out := port.NewCells()
+			xref.XrChars(src, toks, t, out)
+			return text(out)
+		}
+		// WHICH FUNCTION, and a prefix is not one.
+		fns := []struct {
+			css  string
+			want int32
+			why  string
+		}{
+			{"target-counter(url(#a), page)", xref.XrFnCounter(), "§2.6.1"},
+			{"target-counters(url(#a), c, \".\")", xref.XrFnCounters(), "§2.6.2"},
+			{"target-text(url(#a))", xref.XrFnText(), "§2.6.3"},
+			{"TARGET-TEXT(url(#a))", xref.XrFnText(),
+				"a function name is ASCII case-insensitive"},
+			{"target-count(url(#a), page)", -1, "and a prefix is not a name"},
+			{"target-countersx(url(#a), c, \".\")", -1, "nor is a longer word"},
+			{"counter(page)", -1, "and counter() is somebody else's function"},
+		}
+		for _, c := range fns {
+			_, _, got := read(c.css)
+			ok(got == c.want, fmt.Sprintf("%s read as function %d, wanted %d"+
+				" -- %s", c.css, got, c.want, c.why))
+		}
+		// THE FIRST ARGUMENT IS A URL OR A STRING, and both become the code
+		// points `xr-status` reads.
+		{
+			css := "target-counter(url(#a), page)"
+			toks, n, _ := read(css)
+			a0 := xref.XrArgAt(toks, 0, n, 0)
+			ok(chars(css, a0) == "#a",
+				fmt.Sprintf("a url() argument read as %q", chars(css, a0)))
+			ok(xref.XrStatus(func() *port.Cells {
+				c := port.NewCells()
+				for _, r := range chars(css, a0) {
+					port.CellsPush(c, int32(r))
+				}
+				return c
+			}(), 0, 2) == xref.XrOk(),
+				"and the URL it read is not one §2.6 accepts")
+		}
+		{
+			css := "target-counter(\"#a\", page)"
+			toks, n, _ := read(css)
+			a0 := xref.XrArgAt(toks, 0, n, 0)
+			ok(chars(css, a0) == "#a",
+				fmt.Sprintf("a string argument read as %q", chars(css, a0)))
+		}
+		// AND AN ARGUMENT THAT IS A FUNCTION IS ONE ARGUMENT, commas and all
+		// -- which is what the examples write: `attr(href url)`.
+		{
+			css := "target-counter(attr(href url), page, lower-roman)"
+			toks, n, which := read(css)
+			ok(which == xref.XrFnCounter(), "the example is not target-counter")
+			ok(xref.XrArgAt(toks, 0, n, 1) >= 0 &&
+				chars(css, xref.XrArgAt(toks, 0, n, 1)) == "page",
+				"the counter name is not the second argument")
+			st := xref.XrStyleAt(toks, 0, n, which)
+			ok(st >= 0 && chars(css, st) == "lower-roman",
+				fmt.Sprintf("the counter style read as %q", chars(css, st)))
+		}
+		{
+			css := "target-counters(attr(href url), c, \" - \", decimal)"
+			toks, n, which := read(css)
+			sep := xref.XrSepAt(toks, 0, n, which)
+			ok(chars(css, sep) == " - ",
+				fmt.Sprintf("the separator read as %q", chars(css, sep)))
+			st := xref.XrStyleAt(toks, 0, n, which)
+			ok(chars(css, st) == "decimal",
+				fmt.Sprintf("the fourth argument read as %q", chars(css, st)))
+		}
+		// AND A COMMA INSIDE AN ARGUMENT BELONGS TO IT: `attr()`'s second
+		// argument is a fallback, and the comma before it is not this
+		// call's.
+		{
+			css := "target-counter(attr(data-x, \"#a\"), page, lower-roman)"
+			toks, n, which := read(css)
+			ok(chars(css, xref.XrArgAt(toks, 0, n, 1)) == "page",
+				fmt.Sprintf("the second argument read as %q",
+					chars(css, xref.XrArgAt(toks, 0, n, 1))))
+			ok(chars(css, xref.XrStyleAt(toks, 0, n, which)) == "lower-roman",
+				"and the style after it moved")
+		}
+		// AND THE CALL ENDS AT ITS OWN PARENTHESIS, which a content value
+		// makes worth asserting: `leader('.') target-counter(...) "x"` is
+		// three components and the walk must not read the third as a fourth
+		// argument of the second.
+		{
+			css := "target-counter(url(#a), page) \"x\" target-text(url(#b))"
+			toks, n, which := read(css)
+			ok(xref.XrStyleAt(toks, 0, n, which) == -1,
+				"a style was read from the tokens after the call")
+			ok(xref.XrArgAt(toks, 0, n, 3) == -1,
+				"and so was a fourth argument")
+		}
+		// AND THE VALUE AFTER IT MAY BE ANOTHER CALL, which is what makes the
+		// end of the call load-bearing rather than tidy: the second call's
+		// own commas are at the same nesting depth as the first call's, so a
+		// walk that ran past the first `)` would read `c` -- the second
+		// call's counter name -- as the first call's counter style.
+		{
+			css := "target-counter(url(#a), page) " +
+				"target-counters(url(#b), c, \".\")"
+			toks, n, which := read(css)
+			got := xref.XrStyleAt(toks, 0, n, which)
+			ok(got == -1, fmt.Sprintf("the first call's style read as %q",
+				chars(css, got)))
+		}
+		// AND AN OMITTED STYLE IS -1 AND NOT AN EMPTY NAME, because the
+		// caller's default is `decimal` and a name it cannot find is an error.
+		{
+			css := "target-counter(url(#a), page)"
+			toks, n, which := read(css)
+			ok(xref.XrStyleAt(toks, 0, n, which) == -1,
+				"an omitted counter style read as something")
+			ok(xref.XrSepAt(toks, 0, n, which) == -1,
+				"target-counter() has a separator")
+		}
+		// AND §2.6.3's KEYWORD IS `nome.stringset`'s NUMBERING, with
+		// `content` where string-set writes `text` -- and omitted means that.
+		{
+			cases := []struct {
+				css  string
+				want int32
+				why  string
+			}{
+				{"target-text(url(#a))", stringset.SsText(),
+					"omitted is the element's text"},
+				{"target-text(url(#a), content)", stringset.SsText(),
+					"and `content` is the same thing spelled"},
+				{"target-text(url(#a), before)", stringset.SsBefore(), "§2.6.3"},
+				{"target-text(url(#a), after)", stringset.SsAfter(), "§2.6.3"},
+				{"target-text(url(#a), first-letter)",
+					stringset.SsFirstLetter(), "§2.6.3"},
+				{"target-text(url(#a), FIRST-LETTER)",
+					stringset.SsFirstLetter(), "case-insensitively"},
+				{"target-text(url(#a), text)", -1,
+					"and `text` is string-set's spelling, not this one"},
+			}
+			for _, c := range cases {
+				src := []byte(c.css)
+				toks := port.NewCells()
+				csstokens.CssTokenize(toks, src)
+				got := xref.XrWhichAt(src, toks, 0, port.CellsLen(toks))
+				ok(got == c.want, fmt.Sprintf("%s asked for %d, wanted %d"+
+					" -- %s", c.css, got, c.want, c.why))
+			}
+		}
 	}
 
 	total := pass + fail

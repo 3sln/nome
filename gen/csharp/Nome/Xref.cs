@@ -60,6 +60,400 @@ public static class Xref {
         }
         return span - 1;
     }
+    public static int XrFnCounter() {
+        return 0;
+    }
+    public static int XrFnCounters() {
+        return 1;
+    }
+    public static int XrFnText() {
+        return 2;
+    }
+    internal static int XrFold(int c) {
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    internal static int XrFnCp(int which, int k) {
+        // `target-counter`, `target-counters` and `target-text`, a code
+        // point at a time. The three share a prefix of seven and differ
+        // after it, which is why this is one function and not three tables.
+        if (k < 7) {
+            if (k == 0) {
+                return 116;
+            }
+            if (k == 1) {
+                return 97;
+            }
+            if (k == 2) {
+                return 114;
+            }
+            if (k == 3) {
+                return 103;
+            }
+            if (k == 4) {
+                return 101;
+            }
+            if (k == 5) {
+                return 116;
+            }
+            return 45;
+        }
+        if (which == XrFnText()) {
+            if (k == 7) {
+                return 116;
+            }
+            if (k == 8) {
+                return 101;
+            }
+            if (k == 9) {
+                return 120;
+            }
+            if (k == 10) {
+                return 116;
+            }
+            return -1;
+        }
+        if (k == 7) {
+            return 99;
+        }
+        if (k == 8) {
+            return 111;
+        }
+        if (k == 9) {
+            return 117;
+        }
+        if (k == 10) {
+            return 110;
+        }
+        if (k == 11) {
+            return 116;
+        }
+        if (k == 12) {
+            return 101;
+        }
+        if (k == 13) {
+            return 114;
+        }
+        if (which == XrFnCounters()) {
+            if (k == 14) {
+                return 115;
+            }
+            return -1;
+        }
+        return -1;
+    }
+    internal static int XrFnIs(byte[] b, nome.Port.Cells toks, int t, int which) {
+        // Is the function token at `t` this one? Its span carries the
+        // opening parenthesis, so the name is one shorter than the token --
+        // and the name is DECODED and folded, a function name being ASCII
+        // case-insensitive like every other CSS keyword.
+        if (nome.Port.CellsAt(toks, t) != Csstokens.CtFunction()) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(toks, t + 1);
+        int end = (at + nome.Port.CellsAt(toks, t + 2)) - 1;
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (XrFold(Csstokens.NameCp(b, j, end)) != XrFnCp(which, k)) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            k += 1;
+        }
+        if (XrFnCp(which, k) >= 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int XrFnAt(byte[] b, nome.Port.Cells toks, int t) {
+        // Which of §2.6's three functions is here, or -1 for anything
+        // else. `target-counters` is tried before `target-counter` nowhere:
+        // the name test compares the WHOLE name, so a prefix is not a
+        // match and the order of these three lines says nothing.
+        if (XrFnIs(b, toks, t, XrFnCounter()) == 1) {
+            return XrFnCounter();
+        }
+        if (XrFnIs(b, toks, t, XrFnCounters()) == 1) {
+            return XrFnCounters();
+        }
+        if (XrFnIs(b, toks, t, XrFnText()) == 1) {
+            return XrFnText();
+        }
+        return -1;
+    }
+    public static int XrArgAt(nome.Port.Cells toks, int t, int n, int want) {
+        // The first token of the `want`th argument of the function at `t`,
+        // or -1 when the call has no such argument.
+        // 
+        // TOP-LEVEL COMMAS ONLY, because an argument may be a function of
+        // its own: `attr(href url)` is one argument and so is
+        // `counters(c, 
+        // .
+        // )`, and a comma inside either belongs to it. A
+        // depth counter is the whole of that rule.
+        // AND `THE FIRST TOKEN` NEEDS NO FLAG TO SAY SO. The walk returns
+        // at the first token it finds in the argument it was asked for, so a
+        // second one is never reached -- a `fresh` flag marking the start of
+        // each argument was state that could not change an answer, and the
+        // mutation that leaves it set proves it.
+        int j = t + 3;
+        int depth = 0;
+        int k = 0;
+        while (j < n) {
+            int kind = nome.Port.CellsAt(toks, j);
+            if (kind == Csstokens.CtRparen()) {
+                if (depth == 0) {
+                    return -1;
+                }
+                depth -= 1;
+            } else if (kind == Csstokens.CtFunction()) {
+                depth += 1;
+            } else if (kind == Csstokens.CtComma()) {
+                if (depth == 0) {
+                    k += 1;
+                }
+            } else if (kind != Csstokens.CtWhitespace()) {
+                if (kind != Csstokens.CtComment()) {
+                    if (k == want) {
+                        return j;
+                    }
+                }
+            }
+            j += 3;
+        }
+        return -1;
+    }
+    public static int XrTextAt(nome.Port.Cells toks, int t) {
+        // Where a token's TEXT begins: past the quote of a `ct-string` and
+        // past the `url(` of a `ct-url`, which is `nome.fontface`'s own
+        // reading of the same three shapes.
+        if (t < 0) {
+            return -1;
+        }
+        int k = nome.Port.CellsAt(toks, t);
+        int at = nome.Port.CellsAt(toks, t + 1);
+        if (k == Csstokens.CtUrl()) {
+            return at + 4;
+        }
+        if (k == Csstokens.CtString()) {
+            return at + 1;
+        }
+        return at;
+    }
+    public static int XrTextEnd(nome.Port.Cells toks, int t) {
+        // And where it ends: before the closing quote or parenthesis.
+        if (t < 0) {
+            return -1;
+        }
+        int k = nome.Port.CellsAt(toks, t);
+        int at = nome.Port.CellsAt(toks, t + 1);
+        int span = nome.Port.CellsAt(toks, t + 2);
+        if (k == Csstokens.CtUrl()) {
+            return (at + span) - 1;
+        }
+        if (k == Csstokens.CtString()) {
+            return (at + span) - 1;
+        }
+        return at + span;
+    }
+    public static int XrChars(byte[] b, nome.Port.Cells toks, int t, nome.Port.Cells @out) {
+        // A token's text as code points, decoded -- which is what
+        // `xr-status` and `xr-by-id` above read. An escape is decoded here
+        // for the same reason `leader()`'s string is (D728): a stylesheet
+        // may spell any character that way and mean the character.
+        nome.Port.CellsDrop(@out, 0);
+        if (t < 0) {
+            return 0;
+        }
+        int end = XrTextEnd(toks, t);
+        int j = XrTextAt(toks, t);
+        while (j < end) {
+            nome.Port.CellsPush(@out, Csstokens.NameCp(b, j, end));
+            j = Csstokens.NameNext(b, j, end);
+        }
+        return nome.Port.CellsLen(@out);
+    }
+    public static int XrStyleAt(nome.Port.Cells toks, int t, int n, int which) {
+        // The `<counter-style>` argument, which is the THIRD of
+        // `target-counter` and the FOURTH of `target-counters` -- the
+        // separator sits between them -- and which `target-text` has not
+        // got. -1 when it is omitted, and the caller's own default then
+        // applies: §2.6.1 says `an optional counter-style argument can be
+        // used to format the result`, and `decimal` is what css-lists gives
+        // a counter with no style.
+        if (which == XrFnCounter()) {
+            return XrArgAt(toks, t, n, 2);
+        }
+        if (which == XrFnCounters()) {
+            return XrArgAt(toks, t, n, 3);
+        }
+        return -1;
+    }
+    public static int XrSepAt(nome.Port.Cells toks, int t, int n, int which) {
+        // `target-counters()`'s separator, its third argument and a
+        // `<string>` -- `nome.counters`' own `counters(name, string)` has
+        // the same argument in the same place, which is the point of the
+        // function: it formats every counter of a name with something
+        // between them. Required, not optional, and -1 for the other two
+        // functions.
+        if (which != XrFnCounters()) {
+            return -1;
+        }
+        return XrArgAt(toks, t, n, 2);
+    }
+    public static int XrWhichCp(int which, int k) {
+        // `content`, `before`, `after` and `first-letter` -- §2.6.3's
+        // keywords, which are `nome.stringset`'s four sources with the
+        // first spelled `content` here and `text` there.
+        if (which == 0) {
+            if (k == 0) {
+                return 99;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 110;
+            }
+            if (k == 3) {
+                return 116;
+            }
+            if (k == 4) {
+                return 101;
+            }
+            if (k == 5) {
+                return 110;
+            }
+            if (k == 6) {
+                return 116;
+            }
+            return -1;
+        }
+        if (which == 1) {
+            if (k == 0) {
+                return 98;
+            }
+            if (k == 1) {
+                return 101;
+            }
+            if (k == 2) {
+                return 102;
+            }
+            if (k == 3) {
+                return 111;
+            }
+            if (k == 4) {
+                return 114;
+            }
+            if (k == 5) {
+                return 101;
+            }
+            return -1;
+        }
+        if (which == 2) {
+            if (k == 0) {
+                return 97;
+            }
+            if (k == 1) {
+                return 102;
+            }
+            if (k == 2) {
+                return 116;
+            }
+            if (k == 3) {
+                return 101;
+            }
+            if (k == 4) {
+                return 114;
+            }
+            return -1;
+        }
+        if (k == 0) {
+            return 102;
+        }
+        if (k == 1) {
+            return 105;
+        }
+        if (k == 2) {
+            return 114;
+        }
+        if (k == 3) {
+            return 115;
+        }
+        if (k == 4) {
+            return 116;
+        }
+        if (k == 5) {
+            return 45;
+        }
+        if (k == 6) {
+            return 108;
+        }
+        if (k == 7) {
+            return 101;
+        }
+        if (k == 8) {
+            return 116;
+        }
+        if (k == 9) {
+            return 116;
+        }
+        if (k == 10) {
+            return 101;
+        }
+        if (k == 11) {
+            return 114;
+        }
+        return -1;
+    }
+    internal static int XrWhichIs(byte[] b, nome.Port.Cells toks, int t, int which) {
+        if (nome.Port.CellsAt(toks, t) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(toks, t + 1);
+        int end = at + nome.Port.CellsAt(toks, t + 2);
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (XrFold(Csstokens.NameCp(b, j, end)) != XrWhichCp(which, k)) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            k += 1;
+        }
+        if (XrWhichCp(which, k) >= 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int XrWhichAt(byte[] b, nome.Port.Cells toks, int t, int n) {
+        // Which of §2.6.3's four `target-text()` asked for, as
+        // `nome.stringset`'s numbering -- 0 for `content`, which is the
+        // default and what an omitted argument means: `target-text(url)`
+        // is the element's text.
+        int a = XrArgAt(toks, t, n, 1);
+        if (a < 0) {
+            return 0;
+        }
+        if (XrWhichIs(b, toks, a, 0) == 1) {
+            return 0;
+        }
+        if (XrWhichIs(b, toks, a, 1) == 1) {
+            return 1;
+        }
+        if (XrWhichIs(b, toks, a, 2) == 1) {
+            return 2;
+        }
+        if (XrWhichIs(b, toks, a, 3) == 1) {
+            return 3;
+        }
+        return -1;
+    }
     internal static int XrLower(int cp) {
         if (cp < 65) {
             return cp;

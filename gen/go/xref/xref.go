@@ -4,6 +4,7 @@
 package xref
 
 import (
+	"nome/csstokens"
 	"nome/dom"
 	"nome/port"
 )
@@ -69,6 +70,416 @@ func XrFragmentSpan(text *port.Cells, at int32, span int32) int32 {
 		return 0
 	}
 	return span - 1
+}
+
+func XrFnCounter() int32 {
+	return 0
+}
+
+func XrFnCounters() int32 {
+	return 1
+}
+
+func XrFnText() int32 {
+	return 2
+}
+
+func xrFold(c int32) int32 {
+	if c >= 65 {
+		if c <= 90 {
+			return c + 32
+		}
+	}
+	return c
+}
+
+func xrFnCp(which int32, k int32) int32 {
+	// `target-counter`, `target-counters` and `target-text`, a code
+	// point at a time. The three share a prefix of seven and differ
+	// after it, which is why this is one function and not three tables.
+	if k < 7 {
+		if k == 0 {
+			return 116
+		}
+		if k == 1 {
+			return 97
+		}
+		if k == 2 {
+			return 114
+		}
+		if k == 3 {
+			return 103
+		}
+		if k == 4 {
+			return 101
+		}
+		if k == 5 {
+			return 116
+		}
+		return 45
+	}
+	if which == XrFnText() {
+		if k == 7 {
+			return 116
+		}
+		if k == 8 {
+			return 101
+		}
+		if k == 9 {
+			return 120
+		}
+		if k == 10 {
+			return 116
+		}
+		return -1
+	}
+	if k == 7 {
+		return 99
+	}
+	if k == 8 {
+		return 111
+	}
+	if k == 9 {
+		return 117
+	}
+	if k == 10 {
+		return 110
+	}
+	if k == 11 {
+		return 116
+	}
+	if k == 12 {
+		return 101
+	}
+	if k == 13 {
+		return 114
+	}
+	if which == XrFnCounters() {
+		if k == 14 {
+			return 115
+		}
+		return -1
+	}
+	return -1
+}
+
+func xrFnIs(b []byte, toks *port.Cells, t int32, which int32) int32 {
+	// Is the function token at `t` this one? Its span carries the
+	// opening parenthesis, so the name is one shorter than the token --
+	// and the name is DECODED and folded, a function name being ASCII
+	// case-insensitive like every other CSS keyword.
+	if port.CellsAt(toks, t) != csstokens.CtFunction() {
+		return 0
+	}
+	var at int32 = port.CellsAt(toks, t+1)
+	var end int32 = (at + port.CellsAt(toks, t+2)) - 1
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if xrFold(csstokens.NameCp(b, j, end)) != xrFnCp(which, k) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if xrFnCp(which, k) >= 0 {
+		return 0
+	}
+	return 1
+}
+
+func XrFnAt(b []byte, toks *port.Cells, t int32) int32 {
+	// Which of §2.6's three functions is here, or -1 for anything
+	// else. `target-counters` is tried before `target-counter` nowhere:
+	// the name test compares the WHOLE name, so a prefix is not a
+	// match and the order of these three lines says nothing.
+	if xrFnIs(b, toks, t, XrFnCounter()) == 1 {
+		return XrFnCounter()
+	}
+	if xrFnIs(b, toks, t, XrFnCounters()) == 1 {
+		return XrFnCounters()
+	}
+	if xrFnIs(b, toks, t, XrFnText()) == 1 {
+		return XrFnText()
+	}
+	return -1
+}
+
+func XrArgAt(toks *port.Cells, t int32, n int32, want int32) int32 {
+	// The first token of the `want`th argument of the function at `t`,
+	// or -1 when the call has no such argument.
+	//
+	// TOP-LEVEL COMMAS ONLY, because an argument may be a function of
+	// its own: `attr(href url)` is one argument and so is
+	// `counters(c,
+	// .
+	// )`, and a comma inside either belongs to it. A
+	// depth counter is the whole of that rule.
+	// AND `THE FIRST TOKEN` NEEDS NO FLAG TO SAY SO. The walk returns
+	// at the first token it finds in the argument it was asked for, so a
+	// second one is never reached -- a `fresh` flag marking the start of
+	// each argument was state that could not change an answer, and the
+	// mutation that leaves it set proves it.
+	var j int32 = t + 3
+	var depth int32 = 0
+	var k int32 = 0
+	for j < n {
+		var kind int32 = port.CellsAt(toks, j)
+		if kind == csstokens.CtRparen() {
+			if depth == 0 {
+				return -1
+			}
+			depth -= 1
+		} else if kind == csstokens.CtFunction() {
+			depth += 1
+		} else if kind == csstokens.CtComma() {
+			if depth == 0 {
+				k += 1
+			}
+		} else if kind != csstokens.CtWhitespace() {
+			if kind != csstokens.CtComment() {
+				if k == want {
+					return j
+				}
+			}
+		}
+		j += 3
+	}
+	return -1
+}
+
+func XrTextAt(toks *port.Cells, t int32) int32 {
+	// Where a token's TEXT begins: past the quote of a `ct-string` and
+	// past the `url(` of a `ct-url`, which is `nome.fontface`'s own
+	// reading of the same three shapes.
+	if t < 0 {
+		return -1
+	}
+	var k int32 = port.CellsAt(toks, t)
+	var at int32 = port.CellsAt(toks, t+1)
+	if k == csstokens.CtUrl() {
+		return at + 4
+	}
+	if k == csstokens.CtString() {
+		return at + 1
+	}
+	return at
+}
+
+func XrTextEnd(toks *port.Cells, t int32) int32 {
+	// And where it ends: before the closing quote or parenthesis.
+	if t < 0 {
+		return -1
+	}
+	var k int32 = port.CellsAt(toks, t)
+	var at int32 = port.CellsAt(toks, t+1)
+	var span int32 = port.CellsAt(toks, t+2)
+	if k == csstokens.CtUrl() {
+		return (at + span) - 1
+	}
+	if k == csstokens.CtString() {
+		return (at + span) - 1
+	}
+	return at + span
+}
+
+func XrChars(b []byte, toks *port.Cells, t int32, out *port.Cells) int32 {
+	// A token's text as code points, decoded -- which is what
+	// `xr-status` and `xr-by-id` above read. An escape is decoded here
+	// for the same reason `leader()`'s string is (D728): a stylesheet
+	// may spell any character that way and mean the character.
+	port.CellsDrop(out, 0)
+	if t < 0 {
+		return 0
+	}
+	var end int32 = XrTextEnd(toks, t)
+	var j int32 = XrTextAt(toks, t)
+	for j < end {
+		port.CellsPush(out, csstokens.NameCp(b, j, end))
+		j = csstokens.NameNext(b, j, end)
+	}
+	return port.CellsLen(out)
+}
+
+func XrStyleAt(toks *port.Cells, t int32, n int32, which int32) int32 {
+	// The `<counter-style>` argument, which is the THIRD of
+	// `target-counter` and the FOURTH of `target-counters` -- the
+	// separator sits between them -- and which `target-text` has not
+	// got. -1 when it is omitted, and the caller's own default then
+	// applies: §2.6.1 says `an optional counter-style argument can be
+	// used to format the result`, and `decimal` is what css-lists gives
+	// a counter with no style.
+	if which == XrFnCounter() {
+		return XrArgAt(toks, t, n, 2)
+	}
+	if which == XrFnCounters() {
+		return XrArgAt(toks, t, n, 3)
+	}
+	return -1
+}
+
+func XrSepAt(toks *port.Cells, t int32, n int32, which int32) int32 {
+	// `target-counters()`'s separator, its third argument and a
+	// `<string>` -- `nome.counters`' own `counters(name, string)` has
+	// the same argument in the same place, which is the point of the
+	// function: it formats every counter of a name with something
+	// between them. Required, not optional, and -1 for the other two
+	// functions.
+	if which != XrFnCounters() {
+		return -1
+	}
+	return XrArgAt(toks, t, n, 2)
+}
+
+func XrWhichCp(which int32, k int32) int32 {
+	// `content`, `before`, `after` and `first-letter` -- §2.6.3's
+	// keywords, which are `nome.stringset`'s four sources with the
+	// first spelled `content` here and `text` there.
+	if which == 0 {
+		if k == 0 {
+			return 99
+		}
+		if k == 1 {
+			return 111
+		}
+		if k == 2 {
+			return 110
+		}
+		if k == 3 {
+			return 116
+		}
+		if k == 4 {
+			return 101
+		}
+		if k == 5 {
+			return 110
+		}
+		if k == 6 {
+			return 116
+		}
+		return -1
+	}
+	if which == 1 {
+		if k == 0 {
+			return 98
+		}
+		if k == 1 {
+			return 101
+		}
+		if k == 2 {
+			return 102
+		}
+		if k == 3 {
+			return 111
+		}
+		if k == 4 {
+			return 114
+		}
+		if k == 5 {
+			return 101
+		}
+		return -1
+	}
+	if which == 2 {
+		if k == 0 {
+			return 97
+		}
+		if k == 1 {
+			return 102
+		}
+		if k == 2 {
+			return 116
+		}
+		if k == 3 {
+			return 101
+		}
+		if k == 4 {
+			return 114
+		}
+		return -1
+	}
+	if k == 0 {
+		return 102
+	}
+	if k == 1 {
+		return 105
+	}
+	if k == 2 {
+		return 114
+	}
+	if k == 3 {
+		return 115
+	}
+	if k == 4 {
+		return 116
+	}
+	if k == 5 {
+		return 45
+	}
+	if k == 6 {
+		return 108
+	}
+	if k == 7 {
+		return 101
+	}
+	if k == 8 {
+		return 116
+	}
+	if k == 9 {
+		return 116
+	}
+	if k == 10 {
+		return 101
+	}
+	if k == 11 {
+		return 114
+	}
+	return -1
+}
+
+func xrWhichIs(b []byte, toks *port.Cells, t int32, which int32) int32 {
+	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+		return 0
+	}
+	var at int32 = port.CellsAt(toks, t+1)
+	var end int32 = at + port.CellsAt(toks, t+2)
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if xrFold(csstokens.NameCp(b, j, end)) != XrWhichCp(which, k) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if XrWhichCp(which, k) >= 0 {
+		return 0
+	}
+	return 1
+}
+
+func XrWhichAt(b []byte, toks *port.Cells, t int32, n int32) int32 {
+	// Which of §2.6.3's four `target-text()` asked for, as
+	// `nome.stringset`'s numbering -- 0 for `content`, which is the
+	// default and what an omitted argument means: `target-text(url)`
+	// is the element's text.
+	var a int32 = XrArgAt(toks, t, n, 1)
+	if a < 0 {
+		return 0
+	}
+	if xrWhichIs(b, toks, a, 0) == 1 {
+		return 0
+	}
+	if xrWhichIs(b, toks, a, 1) == 1 {
+		return 1
+	}
+	if xrWhichIs(b, toks, a, 2) == 1 {
+		return 2
+	}
+	if xrWhichIs(b, toks, a, 3) == 1 {
+		return 3
+	}
+	return -1
 }
 
 func xrLower(cp int32) int32 {
