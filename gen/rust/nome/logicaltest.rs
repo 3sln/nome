@@ -112,6 +112,8 @@ fn test_direction_reaches_only_the_inline_sides() {
             let rtlen: i32 = lg_physical_len(row, mode, wm_rtl());
             if kind == lg_kind_axis() {
                 crate::port::assert_eq_at(blob_eq(lf, lflen, rt, rtlen), 1, "an axis mapping ignores direction", row, m, 0);
+            } else if kind == lg_kind_corner() {
+                crate::port::assert_eq_at(blob_eq(lf, lflen, rt, rtlen), 0, "a corner reverses with direction", row, m, 3);
             } else if code < 2 {
                 crate::port::assert_eq_at(blob_eq(lf, lflen, rt, rtlen), 1, "a block side ignores direction", row, m, 1);
             } else {
@@ -129,10 +131,16 @@ pub(crate) fn slots_agree(a: i32, b: i32) -> i32 {
     return 0;
 }
 pub(crate) fn is_side(row: i32) -> i32 {
-    if lg_field(row, lf_kind()) == lg_kind_axis() {
-        return 0;
+    // A SIDE AND NOT `NOT AN AXIS`, which is what this said until there
+    // was a third kind (D752): a corner row's code is a PAIR of ends and
+    // resolves through 6.4's table twice, so every law below that reads
+    // a code as one side had to be told which rows it is about. The
+    // positive test is the one that stays true when a fourth kind
+    // arrives.
+    if lg_field(row, lf_kind()) == lg_kind_side() {
+        return 1;
     }
-    return 1;
+    return 0;
 }
 pub(crate) fn both_sides(a: i32, b: i32) -> i32 {
     if is_side(a) == 0 {
@@ -184,12 +192,51 @@ pub(crate) fn term_of(code: i32) -> i32 {
 fn test_the_two_enumerations_agree() {
     let mut row: i32 = 0;
     while row < lg_count() {
-        if lg_field(row, lf_kind()) != lg_kind_axis() {
+        if is_side(row) == 1 {
             let mut m: i32 = 0;
             while m < mode_count() {
                 let mut d: i32 = 0;
                 while d < 2 {
                     crate::port::assert_eq_at(lg_physical_slot(row, mode_at(m), dir_at(d)), wm_physical(term_of(lg_field(row, lf_code())), mode_at(m), dir_at(d)), "the table's codes agree with nome.wm's terms", row, m, d);
+                    d += 1;
+                }
+                m += 1;
+            }
+        }
+        row += 1;
+    }
+}
+pub(crate) fn corner_of(a: i32, b: i32) -> i32 {
+    let mut down: i32 = 0;
+    let mut across: i32 = 0;
+    if a == px_bottom() {
+        down = 1;
+    }
+    if b == px_bottom() {
+        down = 1;
+    }
+    if a == px_right() {
+        across = 1;
+    }
+    if b == px_right() {
+        across = 1;
+    }
+    return (down * 2) + across;
+}
+#[test]
+fn test_a_corner_is_its_two_sides() {
+    let mut row: i32 = 0;
+    while row < lg_count() {
+        if lg_field(row, lf_kind()) == lg_kind_corner() {
+            let mut m: i32 = 0;
+            let code: i32 = lg_field(row, lf_code());
+            while m < mode_count() {
+                let mut d: i32 = 0;
+                while d < 2 {
+                    let blk: i32 = wm_physical(term_of(code / 2), mode_at(m), dir_at(d));
+                    let inl: i32 = wm_physical(term_of(2 + (code % 2)), mode_at(m), dir_at(d));
+                    crate::port::assert_eq_at(lg_physical_slot(row, mode_at(m), dir_at(d)), corner_of(blk, inl), "a corner is the two sides it is made of", row, m, d);
+                    crate::port::assert_eq_at(corner_of(blk, inl), corner_of(inl, blk), "and it does not depend on their order", row, m, d);
                     d += 1;
                 }
                 m += 1;

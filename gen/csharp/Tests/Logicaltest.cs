@@ -113,6 +113,8 @@ public static class Logicaltest {
                 int rtlen = Logical.LgPhysicalLen(row, mode, Wm.WmRtl());
                 if (kind == Logical.LgKindAxis()) {
                     nome.Port.AssertEqAt(BlobEq(lf, lflen, rt, rtlen), 1, "an axis mapping ignores direction", row, m, 0);
+                } else if (kind == Logical.LgKindCorner()) {
+                    nome.Port.AssertEqAt(BlobEq(lf, lflen, rt, rtlen), 0, "a corner reverses with direction", row, m, 3);
                 } else if (code < 2) {
                     nome.Port.AssertEqAt(BlobEq(lf, lflen, rt, rtlen), 1, "a block side ignores direction", row, m, 1);
                 } else {
@@ -130,10 +132,16 @@ public static class Logicaltest {
         return 0;
     }
     internal static int IsSide(int row) {
-        if (Logical.LgField(row, Logical.LfKind()) == Logical.LgKindAxis()) {
-            return 0;
+        // A SIDE AND NOT `NOT AN AXIS`, which is what this said until there
+        // was a third kind (D752): a corner row's code is a PAIR of ends and
+        // resolves through 6.4's table twice, so every law below that reads
+        // a code as one side had to be told which rows it is about. The
+        // positive test is the one that stays true when a fourth kind
+        // arrives.
+        if (Logical.LgField(row, Logical.LfKind()) == Logical.LgKindSide()) {
+            return 1;
         }
-        return 1;
+        return 0;
     }
     internal static int BothSides(int a, int b) {
         if (IsSide(a) == 0) {
@@ -185,12 +193,51 @@ public static class Logicaltest {
     public static void TestTheTwoEnumerationsAgree() {
         int row = 0;
         while (row < Logical.LgCount()) {
-            if (Logical.LgField(row, Logical.LfKind()) != Logical.LgKindAxis()) {
+            if (IsSide(row) == 1) {
                 int m = 0;
                 while (m < ModeCount()) {
                     int d = 0;
                     while (d < 2) {
                         nome.Port.AssertEqAt(Logical.LgPhysicalSlot(row, ModeAt(m), DirAt(d)), Wm.WmPhysical(TermOf(Logical.LgField(row, Logical.LfCode())), ModeAt(m), DirAt(d)), "the table's codes agree with nome.wm's terms", row, m, d);
+                        d += 1;
+                    }
+                    m += 1;
+                }
+            }
+            row += 1;
+        }
+    }
+    internal static int CornerOf(int a, int b) {
+        int down = 0;
+        int across = 0;
+        if (a == Wm.PxBottom()) {
+            down = 1;
+        }
+        if (b == Wm.PxBottom()) {
+            down = 1;
+        }
+        if (a == Wm.PxRight()) {
+            across = 1;
+        }
+        if (b == Wm.PxRight()) {
+            across = 1;
+        }
+        return (down * 2) + across;
+    }
+    [Xunit.Fact]
+    public static void TestACornerIsItsTwoSides() {
+        int row = 0;
+        while (row < Logical.LgCount()) {
+            if (Logical.LgField(row, Logical.LfKind()) == Logical.LgKindCorner()) {
+                int m = 0;
+                int code = Logical.LgField(row, Logical.LfCode());
+                while (m < ModeCount()) {
+                    int d = 0;
+                    while (d < 2) {
+                        int blk = Wm.WmPhysical(TermOf(code / 2), ModeAt(m), DirAt(d));
+                        int inl = Wm.WmPhysical(TermOf(2 + (code % 2)), ModeAt(m), DirAt(d));
+                        nome.Port.AssertEqAt(Logical.LgPhysicalSlot(row, ModeAt(m), DirAt(d)), CornerOf(blk, inl), "a corner is the two sides it is made of", row, m, d);
+                        nome.Port.AssertEqAt(CornerOf(blk, inl), CornerOf(inl, blk), "and it does not depend on their order", row, m, d);
                         d += 1;
                     }
                     m += 1;

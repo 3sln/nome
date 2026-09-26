@@ -32,13 +32,14 @@
             [nome.logical :refer [lg-count lg-field lg-blob-len lg-name-byte
                                   lg-find lg-physical-name lg-physical-len
                                   lg-physical-slot lg-kind-axis
-                                  lf-name lf-name-len lf-kind lf-code]]
+                                  lf-name lf-name-len lf-kind lf-code lg-kind-side lg-kind-corner]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl
                              wm-vertical-lr wm-sideways-lr wm-ltr wm-rtl
                              wm-physical lg-block-start lg-block-end
-                             lg-inline-start lg-inline-end]]
+                             lg-inline-start lg-inline-end px-bottom
+                             px-right]]
             [kin.lang :refer [defn declarefn return let set while if do comment
-                              + - < > <= >= == !=]]))
+                              + - < > <= >= == != rem * quot]]))
 
 (declarefn mode-at)
 
@@ -162,12 +163,20 @@
             (if (== kind (lg-kind-axis))
               (assert-eq-at (blob-eq lf lflen rt rtlen) 1
                             "an axis mapping ignores direction" row m 0)
-              (if (< code 2)
-                (assert-eq-at (blob-eq lf lflen rt rtlen) 1
-                              "a block side ignores direction" row m 1)
+              (if (== kind (lg-kind-corner))
+                ;; A CORNER ALWAYS REVERSES (D752), in every mode: one of its
+                ;; two components is an inline end, that end flips with the
+                ;; direction, and the corner it names changes with it. So the
+                ;; two answers differ for a corner wherever they differ for an
+                ;; inline side -- which is everywhere.
                 (assert-eq-at (blob-eq lf lflen rt rtlen) 0
-                              "an inline side reverses with direction"
-                              row m 2)))
+                              "a corner reverses with direction" row m 3)
+                (if (< code 2)
+                  (assert-eq-at (blob-eq lf lflen rt rtlen) 1
+                                "a block side ignores direction" row m 1)
+                  (assert-eq-at (blob-eq lf lflen rt rtlen) 0
+                                "an inline side reverses with direction"
+                                row m 2))))
             (set m (+ m 1))))
         (set row (+ row 1))))))
 
@@ -189,8 +198,14 @@
   (return 0))
 
 (defn ^I32 is-side [^I32 row]
-  (if (== (lg-field row (lf-kind)) (lg-kind-axis)) (return 0))
-  (return 1))
+  (comment "A SIDE AND NOT `NOT AN AXIS`, which is what this said until there")
+  (comment "was a third kind (D752): a corner row's code is a PAIR of ends and")
+  (comment "resolves through 6.4's table twice, so every law below that reads")
+  (comment "a code as one side had to be told which rows it is about. The")
+  (comment "positive test is the one that stays true when a fourth kind")
+  (comment "arrives.")
+  (if (== (lg-field row (lf-kind)) (lg-kind-side)) (return 1))
+  (return 0))
 
 (defn ^I32 both-sides [^I32 a ^I32 b]
   (if (== (is-side a) 0) (return 0))
@@ -233,7 +248,7 @@
     (while (< row (lg-count))
       ;; THE `do` IS NOT DECORATION. D612: a `while` body is ONE form, and a
       ;; second one written beside it is dropped without a word.
-      (do (if (!= (lg-field row (lf-kind)) (lg-kind-axis))
+      (do (if (== (is-side row) 1)
             (let [^:mut ^I32 m 0]
               (while (< m (mode-count))
                 (let [^:mut ^I32 d 0]
@@ -245,6 +260,50 @@
                          "the table's codes agree with nome.wm's terms"
                          row m d)
                         (set d (+ d 1))))
+                  (set m (+ m 1))))))
+          (set row (+ row 1))))))
+
+;; AND A CORNER'S SLOT IS THE TWO TERMS COMBINED (D752), which is the same
+;; statement one kind up: the block end and the inline end each resolve through
+;; §6.4's table, one of the two answers is a vertical side and the other
+;; horizontal, and the slot is the corner they make. Stated over every row, mode
+;; and direction rather than over the rows a case happened to write -- and it is
+;; where the CLAIM that the two components can trade places lives as an
+;; invariant: `down` is read from whichever of the two answers is `bottom`.
+(defn ^I32 corner-of [^I32 a ^I32 b]
+  (let [^:mut ^I32 down 0
+        ^:mut ^I32 across 0]
+    (if (== a (px-bottom)) (set down 1))
+    (if (== b (px-bottom)) (set down 1))
+    (if (== a (px-right)) (set across 1))
+    (if (== b (px-right)) (set across 1))
+    (return (+ (* down 2) across))))
+
+(deftest test-a-corner-is-its-two-sides
+  (let [^:mut ^I32 row 0]
+    (while (< row (lg-count))
+      (do (if (== (lg-field row (lf-kind)) (lg-kind-corner))
+            (let [^:mut ^I32 m 0
+                  ^I32 code (lg-field row (lf-code))]
+              (while (< m (mode-count))
+                (let [^:mut ^I32 d 0]
+                  (while (< d 2)
+                    (let [^I32 blk (wm-physical (term-of (quot code 2))
+                                                (mode-at m) (dir-at d))
+                          ^I32 inl (wm-physical (term-of (+ 2 (rem code 2)))
+                                                (mode-at m) (dir-at d))]
+                      (do (assert-eq-at
+                           (lg-physical-slot row (mode-at m) (dir-at d))
+                           (corner-of blk inl)
+                           "a corner is the two sides it is made of"
+                           row m d)
+                          ;; AND THE TWO ARE NEVER THE SAME AXIS, which is what
+                          ;; makes the combination well defined at all.
+                          (assert-eq-at (corner-of blk inl)
+                                        (corner-of inl blk)
+                                        "and it does not depend on their order"
+                                        row m d)
+                          (set d (+ d 1)))))
                   (set m (+ m 1))))))
           (set row (+ row 1))))))
 

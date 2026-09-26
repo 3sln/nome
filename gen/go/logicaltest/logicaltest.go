@@ -122,6 +122,8 @@ func TestDirectionReachesOnlyTheInlineSides(t *testing.T) {
 			var rtlen int32 = logical.LgPhysicalLen(row, mode, wm.WmRtl())
 			if kind == logical.LgKindAxis() {
 				port.AssertEqAt(t, blobEq(lf, lflen, rt, rtlen), 1, "an axis mapping ignores direction", row, m, 0)
+			} else if kind == logical.LgKindCorner() {
+				port.AssertEqAt(t, blobEq(lf, lflen, rt, rtlen), 0, "a corner reverses with direction", row, m, 3)
 			} else if code < 2 {
 				port.AssertEqAt(t, blobEq(lf, lflen, rt, rtlen), 1, "a block side ignores direction", row, m, 1)
 			} else {
@@ -141,10 +143,16 @@ func slotsAgree(a int32, b int32) int32 {
 }
 
 func isSide(row int32) int32 {
-	if logical.LgField(row, logical.LfKind()) == logical.LgKindAxis() {
-		return 0
+	// A SIDE AND NOT `NOT AN AXIS`, which is what this said until there
+	// was a third kind (D752): a corner row's code is a PAIR of ends and
+	// resolves through 6.4's table twice, so every law below that reads
+	// a code as one side had to be told which rows it is about. The
+	// positive test is the one that stays true when a fourth kind
+	// arrives.
+	if logical.LgField(row, logical.LfKind()) == logical.LgKindSide() {
+		return 1
 	}
-	return 1
+	return 0
 }
 
 func bothSides(a int32, b int32) int32 {
@@ -198,12 +206,52 @@ func termOf(code int32) int32 {
 func TestTheTwoEnumerationsAgree(t *testing.T) {
 	var row int32 = 0
 	for row < logical.LgCount() {
-		if logical.LgField(row, logical.LfKind()) != logical.LgKindAxis() {
+		if isSide(row) == 1 {
 			var m int32 = 0
 			for m < modeCount() {
 				var d int32 = 0
 				for d < 2 {
 					port.AssertEqAt(t, logical.LgPhysicalSlot(row, modeAt(m), dirAt(d)), wm.WmPhysical(termOf(logical.LgField(row, logical.LfCode())), modeAt(m), dirAt(d)), "the table's codes agree with nome.wm's terms", row, m, d)
+					d += 1
+				}
+				m += 1
+			}
+		}
+		row += 1
+	}
+}
+
+func cornerOf(a int32, b int32) int32 {
+	var down int32 = 0
+	var across int32 = 0
+	if a == wm.PxBottom() {
+		down = 1
+	}
+	if b == wm.PxBottom() {
+		down = 1
+	}
+	if a == wm.PxRight() {
+		across = 1
+	}
+	if b == wm.PxRight() {
+		across = 1
+	}
+	return (down * 2) + across
+}
+
+func TestACornerIsItsTwoSides(t *testing.T) {
+	var row int32 = 0
+	for row < logical.LgCount() {
+		if logical.LgField(row, logical.LfKind()) == logical.LgKindCorner() {
+			var m int32 = 0
+			var code int32 = logical.LgField(row, logical.LfCode())
+			for m < modeCount() {
+				var d int32 = 0
+				for d < 2 {
+					var blk int32 = wm.WmPhysical(termOf(code/2), modeAt(m), dirAt(d))
+					var inl int32 = wm.WmPhysical(termOf(2+(code%2)), modeAt(m), dirAt(d))
+					port.AssertEqAt(t, logical.LgPhysicalSlot(row, modeAt(m), dirAt(d)), cornerOf(blk, inl), "a corner is the two sides it is made of", row, m, d)
+					port.AssertEqAt(t, cornerOf(blk, inl), cornerOf(inl, blk), "and it does not depend on their order", row, m, d)
 					d += 1
 				}
 				m += 1
