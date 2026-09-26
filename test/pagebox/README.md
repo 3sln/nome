@@ -154,3 +154,34 @@ that a sibling scope already named, so the three distribution branches cannot
 all call their variable `space`. Neither is a fact about page margins.
 `kin/scripts/rustc-arm` exists so the first of those is found in thirty
 seconds rather than in the four-arm gate.
+
+## Named pages (`named.txt`, `bb namedpage`)
+
+`named.txt` is the other half of §8.1, and it shares this directory because it
+shares the vendored specification. A case is a BOX TREE in document order and
+what §8.1 makes of it -- the used, start and end page value of every box, and
+whether a page break is forced between two boxes that meet at a class A break
+point:
+
+```
+case the specification's own example
+box -1 1 auto
+box 0 1 narrow
+box 1 1 rotated
+box 1 1 rotated
+box 1 1 auto
+used - narrow rotated rotated narrow
+start rotated rotated rotated rotated narrow
+end narrow narrow rotated rotated narrow
+break 3 4 yes
+```
+
+`-` is the empty string, which is what the root's `auto` resolves to; `applies?`
+-- the second field of a `box` -- is whether the property applies to that box,
+which §8.1 defines as *boxes that create class A break points* and is the
+caller's question rather than this module's.
+
+**THE TREE IS GIVEN AND NOT BUILT FROM A DOCUMENT**, for the reason
+`test/breakprop` gives: the property's answer is a fact about the tree and about
+one cell per box, so a case that built a document would be testing the box tree
+builder instead.

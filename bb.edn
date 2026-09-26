@@ -189,6 +189,8 @@
 
   pagesel {:doc "Which @page rules match a page, css-page-3 4.2 to 4.4"
            :task (apply shell "kin/scripts/pagesel" (concat *command-line-args* ["" ""]))}
+  namedpage {:doc "Which page is a box on, and where does that force a break? css-page-3 8.1"
+             :task (apply shell "kin/scripts/namedpage" (concat *command-line-args* ["" ""]))}
 
   pagesize {:doc "The page box, the page area and the ten media names"
             :task (apply shell "kin/scripts/pagesize" (concat *command-line-args* ["" ""]))}

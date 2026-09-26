@@ -1,0 +1,147 @@
+# Named pages: the `page` property, css-page-3 §8.1.
+#
+# A case is a BOX TREE in document order and what §8.1 makes of it:
+#
+#     case <a name for the case>
+#     box <parent> <applies?> <page>      one per box, parents before children
+#     used  <page> <page> ...             one per box, in the same order
+#     start <page> <page> ...
+#     end   <page> <page> ...
+#     break <before> <after> <yes|no>     repeatable, and optional
+#
+# `<page>` is a page type name, `auto`, or `-` for the EMPTY STRING -- which is
+# what §8.1 says the root's `auto` resolves to and is the name `@page { }`
+# matches. `applies?` is 1 where the property applies to the box, which §8.1
+# defines as `boxes that create class A break points`: the caller's question,
+# and one cell per box here.
+#
+# `used` is the resolved value per box, `start` and `end` are the values at the
+# two ends of the box -- the DEEPEST ones, propagated up from the first and last
+# child the property applies to -- and `break` asks whether a page break is
+# forced between two boxes meeting at a class A break point.
+
+case the specification's own example
+# @page narrow { size: 9cm 18cm } @page rotated { size: landscape }
+# div { page: narrow } table { page: rotated }
+# <div> <table/> <table/> <p>This text is rendered on a 'narrow' page</p> </div>
+box -1 1 auto
+box 0 1 narrow
+box 1 1 rotated
+box 1 1 rotated
+box 1 1 auto
+used - narrow rotated rotated narrow
+start rotated rotated rotated rotated narrow
+end narrow narrow rotated rotated narrow
+break 2 3 no
+break 3 4 yes
+
+case a document nobody named is one unnamed page
+box -1 1 auto
+box 0 1 auto
+box 0 1 auto
+used - - -
+start - - -
+end - - -
+break 1 2 no
+
+case a named box among unnamed ones forces a break on each side
+box -1 1 auto
+box 0 1 auto
+box 0 1 chapter
+box 0 1 auto
+used - - chapter -
+start - - chapter -
+end - - chapter -
+break 1 2 yes
+break 2 3 yes
+
+case an auto descendant of a named box is on the named page
+box -1 1 auto
+box 0 1 chapter
+box 1 1 auto
+used - chapter chapter
+start chapter chapter chapter
+end chapter chapter chapter
+break 1 2 no
+
+case and a named descendant of a named box is not
+box -1 1 auto
+box 0 1 chapter
+box 1 1 index
+used - chapter index
+start index index index
+end index index index
+
+case a box the property does not apply to is stepped over
+# the middle box is an inline: it creates no class A break point, so it does
+# not propagate -- and the box after it does
+box -1 1 auto
+box 0 0 index
+box 0 1 chapter
+used - index chapter
+start chapter index chapter
+end chapter index chapter
+
+case and its own children are stepped over with it
+box -1 1 auto
+box 0 0 index
+box 1 1 verse
+box 0 1 chapter
+used - index verse chapter
+start chapter verse verse chapter
+end chapter verse verse chapter
+
+case the first page is the start value of the root, which is the deepest first
+box -1 1 auto
+box 0 1 front
+box 1 1 cover
+box 0 1 body
+used - front cover body
+start cover cover cover body
+end body cover cover body
+break 1 3 yes
+
+case a name explicitly set to auto takes the ancestor's, which the spec allows
+# §8.1: "an implementation that inherits the page property and treats auto as
+# always naming the empty string remains conformant" -- and nome resolves the
+# property as written, so an explicit `auto` here is the same as none.
+box -1 1 chapter
+box 0 1 auto
+used chapter chapter
+start chapter chapter
+end chapter chapter
+
+case a page named on the root is the page the whole document is on
+box -1 1 cover
+box 0 1 auto
+box 0 1 auto
+used cover cover cover
+start cover cover cover
+end cover cover cover
+break 1 2 no
+
+case two names that differ only in case are two names
+# §8.1: "Page type names are case-sensitive identifiers."
+box -1 1 auto
+box 0 1 Chapter
+box 0 1 chapter
+used - Chapter chapter
+start Chapter Chapter chapter
+end chapter Chapter chapter
+break 1 2 yes
+
+case a box whose two ends differ, which is what makes the break read the END
+# §8.1 compares "the end page value of the box preceding the break and start
+# page value of the box succeeding" -- so a box that starts on one page and ends
+# on another is the case that tells the two apart. Box 1 starts `front` and ends
+# `back`, and the box after it wants `back`: no break.
+box -1 1 auto
+box 0 1 auto
+box 1 1 front
+box 1 1 back
+box 0 1 back
+used - - front back back
+start front front front back back
+end back back front back back
+break 2 3 yes
+break 1 4 no

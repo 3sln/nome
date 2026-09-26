@@ -1,0 +1,306 @@
+;; P3.15: named pages -- the `page` property, and the break it forces.
+;;
+;; css-page-3 §8.1, vendored at `test/pagebox/css-page-3.html`. `@page narrow`
+;; has been able to match a page named `narrow` since P3.15's selectors; what
+;; said which pages ARE named `narrow` was missing, and this is it.
+;;
+;; THE PROPERTY DOES NOT INHERIT AND IS RESOLVED UP THE TREE ANYWAY, which §8.1
+;; states as two sentences that read like a contradiction and are not: `The page
+;; property does not inherit. However, if the page value on an element is auto,
+;; then its used value is the value specified on its nearest ancestor with a
+;; non-auto value.` The difference from inheritance is what happens to a
+;; DESCENDANT that says `auto` explicitly -- under inheritance it would take the
+;; parent's value, and here it does too, which is why the spec adds that an
+;; implementation which inherits `page` `remains conformant`. nome resolves it
+;; the way the property is written.
+;;
+;; AND ON THE ROOT, `auto` IS THE EMPTY STRING. §8.1 says so in as many words,
+;; and it is what makes `@page { }` -- a prelude naming no page -- the rule for
+;; a document that never mentions `page`.
+;;
+;; A START VALUE AND AN END VALUE PER BOX, and they are not the box's own value:
+;; `a start page value and end page value is determined for each box as the value
+;; (if any) propagated from its first or last child box (respectively), else the
+;; used value on the box itself. A child propagates its own start or end page
+;; value if and only if the page property applies to it.` So the value at a
+;; break point is the DEEPEST one there -- §8.1's note says exactly that -- and
+;; the spec's own example turns on it: a `<p>` after two `page: rotated` tables
+;; inside a `page: narrow` div is on a narrow page, because the div's END value
+;; comes from its last child and that is the `<p>`.
+;;
+;; WHICH BOXES IT APPLIES TO IS THE CALLER'S, one cell per box. `Applies to:
+;; boxes that create class A break points` is a question about display and about
+;; the parent's formatting context -- a block-level box in a block container --
+;; which is what `nome.breaks` and the box tree answer between them, and not a
+;; question about names. The same seam `nome.breakprop` takes its own rows
+;; through, and the same reason.
+;;
+;; A NAME IS A SPAN AND NOT AN ID. Page type names are compared as CSS
+;; identifiers -- decoded and case-SENSITIVE, §4.2 -- so `nome.pagesel` already
+;; has the comparison and the arena carries what it needs: where the name starts
+;; and ends in the source. Interning would mean a table, and a table would mean
+;; a decision about who owns it.
+(ns nome.namedpage
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-count]]
+            [nome.pagesel :refer [pm-same-name]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; A row is THREE CELLS: whether the property applies to this box, and where
+;; its specified name starts and ends in the source. A `from` of -1 is `auto`,
+;; which is the initial value and so is what a box nobody styled reads.
+
+(defn ^:pub ^I32 np-stride [] (return 3))
+
+(defn ^:pub ^I32 np-auto []
+  (comment "`auto`, as a name that is not one.")
+  (return -1))
+
+(defn ^:pub ^I32 np-applies [^Cells pages ^I32 box]
+  (comment "Does `page` apply to this box? A box past the end of the arena")
+  (comment "reads NOUGHT, so a caller that filled nothing gets a document")
+  (comment "where the property applies nowhere -- which is a document of one")
+  (comment "unnamed page, and is what nome did before this module existed.")
+  (if (< box 0)
+    (return 0))
+  (let [^I32 at (* box (np-stride))]
+    (if (>= at (cells-len pages))
+      (return 0))
+    (return (cells-at pages at))))
+
+(defn ^:pub ^I32 np-from [^Cells pages ^I32 box]
+  (comment "Where this box's specified name begins, or -1 for `auto`.")
+  (if (< box 0)
+    (return (np-auto)))
+  (let [^I32 at (+ (* box (np-stride)) 1)]
+    (if (>= at (cells-len pages))
+      (return (np-auto)))
+    (return (cells-at pages at))))
+
+(defn ^:pub ^I32 np-to [^Cells pages ^I32 box]
+  (if (< box 0)
+    (return (np-auto)))
+  (let [^I32 at (+ (* box (np-stride)) 2)]
+    (if (>= at (cells-len pages))
+      (return (np-auto)))
+    (return (cells-at pages at))))
+
+(defn ^:pub ^I32 np-resolve [^Cells boxes ^Cells kids ^Cells pages
+                             ^:mut ^Cells out]
+  (comment "§8.1's first step: `any auto values are resolved against non-auto")
+  (comment "ancestors`. One cell per box, holding WHICH BOX'S NAME is this")
+  (comment "box's used value -- itself, or the nearest ancestor that said")
+  (comment "something, or -1 for the empty string the root's `auto` means.")
+  (comment "")
+  (comment "A BOX INDEX AND NOT A SPAN, because a span is two numbers and a")
+  (comment "box is one: everything that reads a name has the arena anyway, so")
+  (comment "the answer says where to look rather than copying what is there.")
+  (comment "")
+  (comment "ONE FORWARD PASS AND NO PARENT LINKS. A parent is built before its")
+  (comment "children, so its index is lower -- so a pass in index order can")
+  (comment "push each box's answer DOWN to its children as it goes, and the")
+  (comment "box tree needs no field this module would be the only reader of.")
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 i 0]
+    (cells-drop out 0)
+    (while (< i n)
+      (do (cells-push out -1)
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (if (!= (np-from pages i) (np-auto))
+            (cells-set out i i))
+          (comment "AND THE GUARD IS REDUNDANT GIVEN THE ORDER, which a green")
+          (comment "mutation said and this argument explains: a child's index")
+          (comment "is higher than its parent's, so a child that names a page")
+          (comment "writes its own answer AFTER the parent pushed one down. The")
+          (comment "test is kept because it makes each box's answer written")
+          (comment "once rather than overwritten, which is what makes the pass")
+          (comment "readable without the ordering argument in hand.")
+          (let [^I32 many (bx-at boxes i (bf-count))
+                ^:mut ^I32 k 0]
+            (while (< k many)
+              (do (let [^I32 kid (bx-kid boxes kids i k)]
+                    (if (>= kid 0)
+                      (if (== (np-from pages kid) (np-auto))
+                        (cells-set out kid (cells-at out i)))))
+                  (set k (+ k 1)))))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 np-used [^Cells out ^I32 box]
+  (comment "The box whose name is this box's used value, read back out of")
+  (comment "`np-resolve`'s answer. -1 is the empty string.")
+  (if (< box 0)
+    (return -1))
+  (if (>= box (cells-len out))
+    (return -1))
+  (return (cells-at out box)))
+
+(defn ^:pub ^I32 np-start [^Cells boxes ^Cells kids ^Cells pages ^Cells out
+                           ^I32 box]
+  (comment "The START page value of a box, as the box whose name it is: down")
+  (comment "the FIRST children the property applies to, as far as it goes.")
+  (comment "")
+  (comment "`if and only if the page property applies to it` IS WHAT STOPS THE")
+  (comment "DESCENT, and it is not the same as stopping at the first box with")
+  (comment "a name: a `page: auto` block inside a named one propagates its")
+  (comment "USED value, which is the named ancestor's -- so the descent goes")
+  (comment "through it and the answer is the same name by a longer road.")
+  (let [^:mut ^I32 at box
+        ^:mut ^I32 going 1]
+    (if (< box 0)
+      (return -1))
+    (while (== going 1)
+      (do (let [^I32 many (bx-at boxes at (bf-count))
+                ^:mut ^I32 k 0
+                ^:mut ^I32 next -1]
+            (while (< k many)
+              (do (if (< next 0)
+                    (let [^I32 kid (bx-kid boxes kids at k)]
+                      (if (>= kid 0)
+                        (if (== (np-applies pages kid) 1)
+                          (set next kid)))))
+                  (set k (+ k 1))))
+            (if (< next 0)
+              (set going 0)
+              (set at next)))))
+    (return (np-used out at))))
+
+(defn ^:pub ^I32 np-end [^Cells boxes ^Cells kids ^Cells pages ^Cells out
+                         ^I32 box]
+  (comment "And the END page value, down the LAST children instead -- which is")
+  (comment "the same walk and the reason the two are separate functions rather")
+  (comment "than one with a flag: a caller asks for one or the other by name,")
+  (comment "and §8.1 names them.")
+  (let [^:mut ^I32 at box
+        ^:mut ^I32 going 1]
+    (if (< box 0)
+      (return -1))
+    (while (== going 1)
+      (do (let [^I32 many (bx-at boxes at (bf-count))
+                ^:mut ^I32 k 0
+                ^:mut ^I32 next -1]
+            (while (< k many)
+              (do (let [^I32 kid (bx-kid boxes kids at k)]
+                    (if (>= kid 0)
+                      (if (== (np-applies pages kid) 1)
+                        (set next kid))))
+                  (set k (+ k 1))))
+            (if (< next 0)
+              (set going 0)
+              (set at next)))))
+    (return (np-used out at))))
+
+(defn ^:pub ^I32 np-same [^Blob b ^Cells pages ^I32 a ^I32 c]
+  (comment "Do two answers name the same page? Both are box indices, and -1")
+  (comment "is the empty string -- so two boxes that resolved to nothing name")
+  (comment "the same page, which is the ordinary document where nobody")
+  (comment "mentioned `page` at all.")
+  (comment "")
+  (comment "AND THE SAME BOX IS THE SAME NAME without reading the source,")
+  (comment "which is not an optimisation: it is what makes the comparison")
+  (comment "total when the arena holds a name the blob does not.")
+  (if (== a c)
+    (return 1))
+  (if (< a 0)
+    (return 0))
+  (if (< c 0)
+    (return 0))
+  (return (pm-same-name b (np-from pages a) (np-to pages a)
+                        b (np-from pages c) (np-to pages c))))
+
+(defn ^:pub ^I32 np-forced [^Blob b ^Cells boxes ^Cells kids ^Cells pages
+                            ^Cells out ^I32 before ^I32 after]
+  (comment "§8.1's last rule: `if for any two boxes meeting at a class A break")
+  (comment "point, the end page value of the box preceding the break and start")
+  (comment "page value of the box succeeding the break do not match, then a")
+  (comment "page break is forced between the two boxes, and content after the")
+  (comment "break resumes on a page box of the named type.`")
+  (comment "")
+  (comment "WHETHER THE TWO BOXES MEET AT A CLASS A BREAK POINT IS NOT ASKED")
+  (comment "HERE. `nome.breaks` answers that, and a caller that asks this")
+  (comment "about two boxes which do not meet there gets an answer about")
+  (comment "their names -- which is the same division `bk-class-a` makes")
+  (comment "between what a break point IS and what the values say about it.")
+  (comment "")
+  (comment "AND THE TWO ENDS ARE BOUND FIRST, because Rust refuses two")
+  (comment "borrows of one arena in a single call and the arena is the same")
+  (comment "`pages` both times.")
+  (let [^I32 a (np-end boxes kids pages out before)
+        ^I32 c (np-start boxes kids pages out after)]
+    (if (== (np-same b pages a c) 1)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 np-first-page [^Cells boxes ^Cells kids ^Cells pages
+                                ^Cells out]
+  (comment "§8.1: `the first printed page's type is the start page value of")
+  (comment "the root`. Which is a sentence about the root and not about the")
+  (comment "first page, and is why it is here rather than in the page loop.")
+  (return (np-start boxes kids pages out 0)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells boxes ^:mut ^Cells kids
+                        ^:mut ^Cells pages ^:mut ^Cells out]
+  (comment "Through the identity gate: one tree of five boxes, named with")
+  (comment "SPANS OF THE BLOB the gate happens to hand it -- which is what")
+  (comment "`nome.pagesel`'s probe does with the same blob and for the same")
+  (comment "reason: a name is a span, and a probe cannot hold a string.")
+  (comment "")
+  (comment "THE TREE IS THE SHAPE THAT ANSWERS DIFFERENTLY AT ITS TWO ENDS:")
+  (comment "an unnamed box with two named children, so its start and its end")
+  (comment "are two different pages and the fold can tell them apart.")
+  (let [^:mut ^I32 acc 523]
+    (cells-drop boxes 0)
+    (cells-drop kids 0)
+    (cells-drop pages 0)
+    ;; the children, flat: box 0's are 1 and 4, box 1's are 2 and 3
+    (cells-push kids 1) (cells-push kids 4)
+    (cells-push kids 2) (cells-push kids 3)
+    ;; box 0, the root: children at 0, two of them
+    (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 2)
+    (cells-push boxes -1)
+    ;; box 1: children at 2, two of them
+    (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes -1) (cells-push boxes 2) (cells-push boxes 2)
+    (cells-push boxes -1)
+    ;; boxes 2, 3 and 4: no children
+    (let [^:mut ^I32 i 0]
+      (while (< i 3)
+        (do (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
+            (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
+            (cells-push boxes -1)
+            (set i (+ i 1)))))
+    ;; and the names: the root and box 1 say `auto`, box 2 is the blob's first
+    ;; nine bytes, box 3 the next five, and box 4 the first nine again -- so
+    ;; two boxes name the same page by different rows, which `np-same` has to see
+    (cells-push pages 1) (cells-push pages -1) (cells-push pages -1)
+    (cells-push pages 1) (cells-push pages -1) (cells-push pages -1)
+    (cells-push pages 1) (cells-push pages 0) (cells-push pages 9)
+    (cells-push pages 1) (cells-push pages 9) (cells-push pages 14)
+    (cells-push pages 1) (cells-push pages 0) (cells-push pages 9)
+    (set acc (+ (* acc 31) (+ (np-resolve boxes kids pages out) 1)))
+    (let [^:mut ^I32 q 0]
+      (while (< q 5)
+        (do (set acc (+ (* acc 31) (+ (np-used out q) 2)))
+            (set acc (+ (* acc 31) (+ (np-start boxes kids pages out q) 2)))
+            (set acc (+ (* acc 31) (+ (np-end boxes kids pages out q) 2)))
+            (let [^:mut ^I32 j 0]
+              (while (< j 5)
+                (do (set acc (+ (* acc 33)
+                                (+ (np-forced b boxes kids pages out q j) 1)))
+                    (set acc (+ (* acc 33)
+                                (+ (np-same b pages q j) 1)))
+                    (set j (+ j 1)))))
+            (set q (+ q 1)))))
+    (set acc (+ (* acc 31) (+ (np-first-page boxes kids pages out) 2)))
+    (set acc (+ (* acc 31) (+ (np-applies pages 99) 1)))
+    (set acc (+ (* acc 31) (+ (np-from pages 99) 2)))
+    (set acc (+ (* acc 31) (+ (np-to pages 99) 2)))
+    (return acc)))
