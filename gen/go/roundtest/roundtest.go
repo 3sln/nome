@@ -1252,3 +1252,85 @@ func TestAFixedBoxIsPlacedByItsMarginBox(t *testing.T) {
 	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfInlineSize()), 3584, "the border box is the content and the edges")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 9216, "and 200px less all of it is 144px along")
 }
+
+func TestTheDeepestBoxSpanningABreak(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	// FIVE NESTED BLOCKS: the root, one box in the middle, and five
+	// blocks inside it -- so the path down is root, middle, and the
+	// middle box is the deepest thing that spans every break.
+	var root int32 = buildNested(nodes, disp, facts, model, brk, 5, 3200)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	port.AssertEq(t, round.RdDeepest(boxes, kids, tokens, rootbox), rootbox, "before anything is laid out, nothing spans a break")
+	round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, round.RdSpans(tokens, 0), 1, "the root spans the last break")
+	port.AssertEq(t, round.RdSpans(tokens, 1), 1, "and so does the box inside it")
+	port.AssertEq(t, round.RdSpans(tokens, 2), 0, "the first block finished")
+	port.AssertEq(t, round.RdDeepest(boxes, kids, tokens, rootbox), 1, "so the deepest box spanning the break is the middle one")
+	// AND THE ELEMENT IS THE BOX'S OWN, which is the step §6.1's
+	// sentence takes past the box: the middle box's element is
+	// node 2 -- the document, the root element, and then it.
+	port.AssertEq(t, round.RdMarginElement(boxes, kids, tokens, rootbox), 2, "the margin boxes inherit their counters from that element")
+}
+
+func TestNothingSpansABreakInAOnePageDocument(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 1, 3200)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 1, "one 50px block is one page")
+	port.AssertEq(t, round.RdSpans(tokens, 0), 0, "and the root finished on it")
+	port.AssertEq(t, round.RdDeepest(boxes, kids, tokens, rootbox), rootbox, "so the deepest box spanning a break is the root")
+	port.AssertEq(t, round.RdMarginElement(boxes, kids, tokens, rootbox), 1, "whose element is the root element")
+	// AND A DOCUMENT WITH NO ROOT BOX HAS NO SUCH ELEMENT, which
+	// is what `rd-boxes` answers -1 for -- a root that generates
+	// no box, `display: none` on the html element. The margin
+	// boxes of a document with nothing in it inherit nothing.
+	port.AssertEq(t, round.RdDeepest(boxes, kids, tokens, -1), -1, "no root box is no box spanning anything")
+	port.AssertEq(t, round.RdMarginElement(boxes, kids, tokens, -1), -1, "and so no element either")
+}

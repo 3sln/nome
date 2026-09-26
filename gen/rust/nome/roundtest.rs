@@ -1239,3 +1239,85 @@ fn test_a_fixed_box_is_placed_by_its_margin_box() {
     crate::port::assert_eq(fr_at(frags, rd_fp_at(placed, 0, rd_fp_frag()), ff_inline_size()), 3584, "the border box is the content and the edges");
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_inline()), 9216, "and 200px less all of it is 144px along");
 }
+#[test]
+fn test_the_deepest_box_spanning_a_break() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // FIVE NESTED BLOCKS: the root, one box in the middle, and five
+    // blocks inside it -- so the path down is root, middle, and the
+    // middle box is the deepest thing that spans every break.
+    let root: i32 = build_nested(nodes, disp, facts, model, brk, 5, 3200);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    crate::port::assert_eq(rd_deepest(boxes, kids, tokens, rootbox), rootbox, "before anything is laid out, nothing spans a break");
+    rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(rd_spans(tokens, 0), 1, "the root spans the last break");
+    crate::port::assert_eq(rd_spans(tokens, 1), 1, "and so does the box inside it");
+    crate::port::assert_eq(rd_spans(tokens, 2), 0, "the first block finished");
+    crate::port::assert_eq(rd_deepest(boxes, kids, tokens, rootbox), 1, "so the deepest box spanning the break is the middle one");
+    // AND THE ELEMENT IS THE BOX'S OWN, which is the step §6.1's
+    // sentence takes past the box: the middle box's element is
+    // node 2 -- the document, the root element, and then it.
+    crate::port::assert_eq(rd_margin_element(boxes, kids, tokens, rootbox), 2, "the margin boxes inherit their counters from that element");
+}
+#[test]
+fn test_nothing_spans_a_break_in_a_one_page_document() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 1, 3200);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(pages, 1, "one 50px block is one page");
+    crate::port::assert_eq(rd_spans(tokens, 0), 0, "and the root finished on it");
+    crate::port::assert_eq(rd_deepest(boxes, kids, tokens, rootbox), rootbox, "so the deepest box spanning a break is the root");
+    crate::port::assert_eq(rd_margin_element(boxes, kids, tokens, rootbox), 1, "whose element is the root element");
+    // AND A DOCUMENT WITH NO ROOT BOX HAS NO SUCH ELEMENT, which
+    // is what `rd-boxes` answers -1 for -- a root that generates
+    // no box, `display: none` on the html element. The margin
+    // boxes of a document with nothing in it inherit nothing.
+    crate::port::assert_eq(rd_deepest(boxes, kids, tokens, -1), -1, "no root box is no box spanning anything");
+    crate::port::assert_eq(rd_margin_element(boxes, kids, tokens, -1), -1, "and so no element either");
+}

@@ -552,6 +552,67 @@ func RdFixed(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	return RdFpCount(placed)
 }
 
+func RdSpans(tokens *port.Cells, box int32) int32 {
+	// Does this box span the break into the page the token arena
+	// describes? `fr-complete` is `no`, and so is a box the arena is too
+	// short to hold.
+	if blocklayout.BlTokenAt(tokens, box) >= 0 {
+		return 1
+	}
+	return 0
+}
+
+func RdDeepest(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int32) int32 {
+	// The deepest box in the normal flow that spans the break, which is
+	// the end of the token arena's path -- or `root` when nothing spans
+	// it.
+	//
+	// ONE CHILD AT MOST RESUMES, so the descent needs no search: a box
+	// resumes at ONE index and the child it resumes at is the only one
+	// that can have carried on. The loop takes the first it finds
+	// because there is only one to find, and a second would mean the
+	// arena describes two pages at once.
+	if root < 0 {
+		return -1
+	}
+	var at int32 = root
+	var going int32 = 1
+	for going == 1 {
+		var many int32 = boxtree.BxAt(boxes, at, boxtree.BfCount())
+		var k int32 = 0
+		var next int32 = -1
+		for k < many {
+			if next < 0 {
+				var kid int32 = boxtree.BxKid(boxes, kids, at, k)
+				if kid >= 0 {
+					if RdSpans(tokens, kid) == 1 {
+						next = kid
+					}
+				}
+			}
+			k += 1
+		}
+		if next < 0 {
+			going = 0
+		} else {
+			at = next
+		}
+	}
+	return at
+}
+
+func RdMarginElement(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int32) int32 {
+	// And the ELEMENT a page's margin boxes inherit their counters from,
+	// which is the one step past `rd-deepest` that §6.1's sentence
+	// takes: the box's element, or -1 for an anonymous box, which has
+	// none by definition and whose counters are its parent's.
+	var box int32 = RdDeepest(boxes, kids, tokens, root)
+	if box < 0 {
+		return -1
+	}
+	return boxtree.BxAt(boxes, box, boxtree.BfEl())
+}
+
 func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, f *port.Cells, g *port.Cells, h *port.Cells, i *port.Cells, j *port.Cells, k *port.Cells, l *port.Cells, m *port.Cells, n *port.Cells) int32 {
 	// Through the identity gate: a document of three blocks, paginated
 	// at every room from one block to all three. The document is built

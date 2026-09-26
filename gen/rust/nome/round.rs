@@ -509,6 +509,64 @@ pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port:
     }
     return rd_fp_count(placed);
 }
+pub fn rd_spans(tokens: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Does this box span the break into the page the token arena
+    // describes? `fr-complete` is `no`, and so is a box the arena is too
+    // short to hold.
+    if bl_token_at(tokens, r#box) >= 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn rd_deepest(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32) -> i32 {
+    // The deepest box in the normal flow that spans the break, which is
+    // the end of the token arena's path -- or `root` when nothing spans
+    // it.
+    // 
+    // ONE CHILD AT MOST RESUMES, so the descent needs no search: a box
+    // resumes at ONE index and the child it resumes at is the only one
+    // that can have carried on. The loop takes the first it finds
+    // because there is only one to find, and a second would mean the
+    // arena describes two pages at once.
+    if root < 0 {
+        return -1;
+    }
+    let mut at: i32 = root;
+    let mut going: i32 = 1;
+    while going == 1 {
+        let many: i32 = bx_at(boxes, at, bf_count());
+        let mut k: i32 = 0;
+        let mut next: i32 = -1;
+        while k < many {
+            if next < 0 {
+                let kid: i32 = bx_kid(boxes, kids, at, k);
+                if kid >= 0 {
+                    if rd_spans(tokens, kid) == 1 {
+                        next = kid;
+                    }
+                }
+            }
+            k += 1;
+        }
+        if next < 0 {
+            going = 0;
+        } else {
+            at = next;
+        }
+    }
+    return at;
+}
+pub fn rd_margin_element(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32) -> i32 {
+    // And the ELEMENT a page's margin boxes inherit their counters from,
+    // which is the one step past `rd-deepest` that §6.1's sentence
+    // takes: the box's element, or -1 for an anonymous box, which has
+    // none by definition and whose counters are its parent's.
+    let r#box: i32 = rd_deepest(boxes, kids, tokens, root);
+    if r#box < 0 {
+        return -1;
+    }
+    return bx_at(boxes, r#box, bf_el());
+}
 pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, mut f: &mut crate::port::Cells, mut g: &mut crate::port::Cells, mut h: &mut crate::port::Cells, mut i: &mut crate::port::Cells, mut j: &mut crate::port::Cells, mut k: &mut crate::port::Cells, mut l: &mut crate::port::Cells, mut m: &mut crate::port::Cells, mut n: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a document of three blocks, paginated
     // at every room from one block to all three. The document is built

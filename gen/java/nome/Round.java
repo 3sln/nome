@@ -501,6 +501,64 @@ public final class Round {
         }
         return rdFpCount(placed);
     }
+    public static int rdSpans(nome.Port.Cells tokens, int box) {
+        // Does this box span the break into the page the token arena
+        // describes? `fr-complete` is `no`, and so is a box the arena is too
+        // short to hold.
+        if (Blocklayout.blTokenAt(tokens, box) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rdDeepest(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells tokens, int root) {
+        // The deepest box in the normal flow that spans the break, which is
+        // the end of the token arena's path -- or `root` when nothing spans
+        // it.
+        // 
+        // ONE CHILD AT MOST RESUMES, so the descent needs no search: a box
+        // resumes at ONE index and the child it resumes at is the only one
+        // that can have carried on. The loop takes the first it finds
+        // because there is only one to find, and a second would mean the
+        // arena describes two pages at once.
+        if (root < 0) {
+            return -1;
+        }
+        int at = root;
+        int going = 1;
+        while (going == 1) {
+            int many = Boxtree.bxAt(boxes, at, Boxtree.bfCount());
+            int k = 0;
+            int next = -1;
+            while (k < many) {
+                if (next < 0) {
+                    int kid = Boxtree.bxKid(boxes, kids, at, k);
+                    if (kid >= 0) {
+                        if (rdSpans(tokens, kid) == 1) {
+                            next = kid;
+                        }
+                    }
+                }
+                k += 1;
+            }
+            if (next < 0) {
+                going = 0;
+            } else {
+                at = next;
+            }
+        }
+        return at;
+    }
+    public static int rdMarginElement(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells tokens, int root) {
+        // And the ELEMENT a page's margin boxes inherit their counters from,
+        // which is the one step past `rd-deepest` that §6.1's sentence
+        // takes: the box's element, or -1 for an anonymous box, which has
+        // none by definition and whose counters are its parent's.
+        int box = rdDeepest(boxes, kids, tokens, root);
+        if (box < 0) {
+            return -1;
+        }
+        return Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+    }
     public static int probe(nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells f, nome.Port.Cells g, nome.Port.Cells h, nome.Port.Cells i, nome.Port.Cells j, nome.Port.Cells k, nome.Port.Cells l, nome.Port.Cells m, nome.Port.Cells n) {
         // Through the identity gate: a document of three blocks, paginated
         // at every room from one block to all three. The document is built

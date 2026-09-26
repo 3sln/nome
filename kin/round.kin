@@ -36,9 +36,10 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set limit-of limit-breach]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
-                                  bf-outer]]
+                                  bf-outer bf-el]]
             [nome.display :refer [ot-inline]]
             [nome.blocklayout :refer [bl-layout bl-break-at bl-before
+                                      bl-token-at
                                       bm-at bm-inline-of bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-edges-block-end
@@ -712,6 +713,87 @@
                   (set i (+ i 1)))))
           (set p (+ p 1))))
     (return (rd-fp-count placed))))
+
+;; ------------------------- the box a page's margin boxes inherit from (D718)
+;;
+;; css-page-3 §6.1, last clause: `If a counter that has not been reset or
+;; incremented within the margin context or the page context is used by counter()
+;; or counters() in the margin context, then the resultant value is exactly as if
+;; the page-margin box were an element within the document AT THE START OF THE
+;; PAGE, INSIDE THE DEEPEST ELEMENT IN THE NORMAL FLOW THAT SPANS THE PAGE BREAK.
+;; Use of the counter in this way does not affect the calculation of the
+;; counter's value.`
+;;
+;; SO THE ANSWER IS A BOX, and everything else is a lookup the caller already
+;; has: the box's element is `bf-el`, and what a counter is worth at an element
+;; is `ct-value` (P3.17b). What was missing is which box, and this file is where
+;; the answer lives because it is the only one that knows what spans a break.
+;;
+;; AND THE TOKEN ARENA IS THAT ANSWER ALREADY. `rd-tokens` builds one cell per
+;; box holding where it resumes, and the cells that are not `fr-complete` are a
+;; PATH FROM THE ROOT DOWN -- a box resumes only if its parent does, because a
+;; parent that finished has no children left to lay out. The deepest element
+;; spanning the break is therefore the end of that path, found by descending from
+;; the root through whichever child resumes.
+;;
+;; A PAGE WITH NOTHING SPANNING INTO IT ANSWERS THE ROOT, which is the first
+;; page's case and is right rather than a fallback: at the start of the first
+;; page nothing has been laid out, so the element the margin box sits inside is
+;; the root -- and an empty token arena says exactly that, everywhere.
+;;
+;; AND IT IS ASKED BETWEEN PAGES, not after them. The arena holds the resume
+;; points that produced the page being laid out, so a caller asks this while the
+;; loop is where it wants the answer -- which is the same discipline `rd-tokens`
+;; itself is under.
+
+(defn ^:pub ^I32 rd-spans [^Cells tokens ^I32 box]
+  (comment "Does this box span the break into the page the token arena")
+  (comment "describes? `fr-complete` is `no`, and so is a box the arena is too")
+  (comment "short to hold.")
+  (if (>= (bl-token-at tokens box) 0)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 rd-deepest [^Cells boxes ^Cells kids ^Cells tokens ^I32 root]
+  (comment "The deepest box in the normal flow that spans the break, which is")
+  (comment "the end of the token arena's path -- or `root` when nothing spans")
+  (comment "it.")
+  (comment "")
+  (comment "ONE CHILD AT MOST RESUMES, so the descent needs no search: a box")
+  (comment "resumes at ONE index and the child it resumes at is the only one")
+  (comment "that can have carried on. The loop takes the first it finds")
+  (comment "because there is only one to find, and a second would mean the")
+  (comment "arena describes two pages at once.")
+  (if (< root 0)
+    (return -1))
+  (let [^:mut ^I32 at root
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (let [^I32 many (bx-at boxes at (bf-count))
+                ^:mut ^I32 k 0
+                ^:mut ^I32 next -1]
+            (while (< k many)
+              (do (if (< next 0)
+                    (let [^I32 kid (bx-kid boxes kids at k)]
+                      (if (>= kid 0)
+                        (if (== (rd-spans tokens kid) 1)
+                          (set next kid)))))
+                  (set k (+ k 1))))
+            (if (< next 0)
+              (set going 0)
+              (set at next)))))
+    (return at)))
+
+(defn ^:pub ^I32 rd-margin-element [^Cells boxes ^Cells kids ^Cells tokens
+                                    ^I32 root]
+  (comment "And the ELEMENT a page's margin boxes inherit their counters from,")
+  (comment "which is the one step past `rd-deepest` that §6.1's sentence")
+  (comment "takes: the box's element, or -1 for an anonymous box, which has")
+  (comment "none by definition and whose counters are its parent's.")
+  (let [^I32 box (rd-deepest boxes kids tokens root)]
+    (if (< box 0)
+      (return -1))
+    (return (bx-at boxes box (bf-el)))))
 
 ;; --------------------------------------------------------------- the probe
 

@@ -1227,4 +1227,86 @@ public static class Roundtest {
         nome.Port.AssertEq(Fragment.FrAt(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag()), Fragment.FfInlineSize()), 3584, "the border box is the content and the edges");
         nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpInline()), 9216, "and 200px less all of it is 144px along");
     }
+    [Xunit.Fact]
+    public static void TestTheDeepestBoxSpanningABreak() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        // FIVE NESTED BLOCKS: the root, one box in the middle, and five
+        // blocks inside it -- so the path down is root, middle, and the
+        // middle box is the deepest thing that spans every break.
+        int root = BuildNested(nodes, disp, facts, model, brk, 5, 3200);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        nome.Port.AssertEq(Round.RdDeepest(boxes, kids, tokens, rootbox), rootbox, "before anything is laid out, nothing spans a break");
+        Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Round.RdSpans(tokens, 0), 1, "the root spans the last break");
+        nome.Port.AssertEq(Round.RdSpans(tokens, 1), 1, "and so does the box inside it");
+        nome.Port.AssertEq(Round.RdSpans(tokens, 2), 0, "the first block finished");
+        nome.Port.AssertEq(Round.RdDeepest(boxes, kids, tokens, rootbox), 1, "so the deepest box spanning the break is the middle one");
+        // AND THE ELEMENT IS THE BOX'S OWN, which is the step §6.1's
+        // sentence takes past the box: the middle box's element is
+        // node 2 -- the document, the root element, and then it.
+        nome.Port.AssertEq(Round.RdMarginElement(boxes, kids, tokens, rootbox), 2, "the margin boxes inherit their counters from that element");
+    }
+    [Xunit.Fact]
+    public static void TestNothingSpansABreakInAOnePageDocument() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        int root = BuildDoc(nodes, disp, facts, model, brk, 1, 3200);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(pages, 1, "one 50px block is one page");
+        nome.Port.AssertEq(Round.RdSpans(tokens, 0), 0, "and the root finished on it");
+        nome.Port.AssertEq(Round.RdDeepest(boxes, kids, tokens, rootbox), rootbox, "so the deepest box spanning a break is the root");
+        nome.Port.AssertEq(Round.RdMarginElement(boxes, kids, tokens, rootbox), 1, "whose element is the root element");
+        // AND A DOCUMENT WITH NO ROOT BOX HAS NO SUCH ELEMENT, which
+        // is what `rd-boxes` answers -1 for -- a root that generates
+        // no box, `display: none` on the html element. The margin
+        // boxes of a document with nothing in it inherit nothing.
+        nome.Port.AssertEq(Round.RdDeepest(boxes, kids, tokens, -1), -1, "no root box is no box spanning anything");
+        nome.Port.AssertEq(Round.RdMarginElement(boxes, kids, tokens, -1), -1, "and so no element either");
+    }
 }

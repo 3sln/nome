@@ -38,7 +38,8 @@
                                 rd-page-on rd-break rd-page-frags
                                 rd-fixed rd-fp-count rd-fp-at rd-fp-page
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
-                                rd-fx-stride]]
+                                rd-fx-stride rd-deepest rd-spans
+                                rd-margin-element]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-page]]
             [nome.lu :refer [lu-none]]
@@ -1293,3 +1294,85 @@
                      "the border box is the content and the edges")
           (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 9216
                      "and 200px less all of it is 144px along"))))))
+
+;; -------------------- the box a page's margin boxes inherit from (D718)
+;;
+;; css-page-3 §6.1: a counter used in a margin context that neither context set
+;; is worth what it would be `as if the page-margin box were an element within
+;; the document at the start of the page, inside the DEEPEST ELEMENT IN THE
+;; NORMAL FLOW THAT SPANS THE PAGE BREAK`. `rd-deepest` is which box that is, and
+;; the token arena is the answer already: the cells that are not `fr-complete`
+;; are a path from the root down.
+(deftest test-the-deepest-box-spanning-a-break
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)]
+    (comment "FIVE NESTED BLOCKS: the root, one box in the middle, and five")
+    (comment "blocks inside it -- so the path down is root, middle, and the")
+    (comment "middle box is the deepest thing that spans every break.")
+    (let [^I32 root (build-nested nodes disp facts model brk 5 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (rd-deepest boxes kids tokens rootbox) rootbox
+                   "before anything is laid out, nothing spans a break")
+        (rd-page-frags frags links results struts kidbuf pagefrags cands
+                       tokens intr heights boxes kids facts model flts brk
+                       lines rootbox 12800 6400 (wm-horizontal-tb) (wm-ltr))
+        (assert-eq (rd-spans tokens 0) 1 "the root spans the last break")
+        (assert-eq (rd-spans tokens 1) 1 "and so does the box inside it")
+        (assert-eq (rd-spans tokens 2) 0 "the first block finished")
+        (assert-eq (rd-deepest boxes kids tokens rootbox) 1
+                   "so the deepest box spanning the break is the middle one")
+        (comment "AND THE ELEMENT IS THE BOX'S OWN, which is the step §6.1's")
+        (comment "sentence takes past the box: the middle box's element is")
+        (comment "node 2 -- the document, the root element, and then it.")
+        (assert-eq (rd-margin-element boxes kids tokens rootbox) 2
+                   "the margin boxes inherit their counters from that element")))))
+
+;; AND A DOCUMENT THAT FITS ON ONE PAGE HAS NOTHING SPANNING ANYTHING, so the
+;; answer is the root -- which is `at the start of the page` for the first page
+;; and is right rather than a fallback.
+(deftest test-nothing-spans-a-break-in-a-one-page-document
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 1 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        rootbox 12800 6400
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 1 "one 50px block is one page")
+          (assert-eq (rd-spans tokens 0) 0 "and the root finished on it")
+          (assert-eq (rd-deepest boxes kids tokens rootbox) rootbox
+                     "so the deepest box spanning a break is the root")
+          (assert-eq (rd-margin-element boxes kids tokens rootbox) 1
+                     "whose element is the root element")
+          (comment "AND A DOCUMENT WITH NO ROOT BOX HAS NO SUCH ELEMENT, which")
+          (comment "is what `rd-boxes` answers -1 for -- a root that generates")
+          (comment "no box, `display: none` on the html element. The margin")
+          (comment "boxes of a document with nothing in it inherit nothing.")
+          (assert-eq (rd-deepest boxes kids tokens -1) -1
+                     "no root box is no box spanning anything")
+          (assert-eq (rd-margin-element boxes kids tokens -1) -1
+                     "and so no element either"))))))
