@@ -787,8 +787,12 @@ func properties(bs []box, got []step) string {
 
 
 // stripTags is the crudest possible HTML reader and is enough: the sentences
-// this gate looks for are prose, and the tags around them become spaces which
+// these gates look for are prose, and the tags around them become spaces which
 // the squeeze then removes.
+//
+// AND IT UNESCAPES FIVE ENTITIES, which the grammars need: a specification that
+// writes `<polygon()>` writes it as `&lt;polygon()&gt;`, so a reader that only
+// dropped tags would find no grammar at all.
 func stripTags(in string) string {
 	out := make([]byte, 0, len(in))
 	depth := 0
@@ -798,15 +802,32 @@ func stripTags(in string) string {
 			depth++
 			out = append(out, ' ')
 		case '>':
+			// A `>` WITH NO TAG OPEN IS A CHARACTER, which the grammars need:
+			// a specification writes `&lt;inset()>` -- the `<` escaped and the
+			// `>` not -- so a reader that ate every `>` would lose the end of
+			// every production it was looking for.
 			if depth > 0 {
 				depth--
+				out = append(out, ' ')
+			} else {
+				out = append(out, '>')
 			}
-			out = append(out, ' ')
 		default:
 			if depth == 0 {
 				out = append(out, in[i])
 			}
 		}
 	}
-	return string(out)
+	return unescape(string(out))
+}
+
+// unescape turns the five entities a specification's grammars are written with
+// back into the characters they stand for. `&amp;` is done LAST, because doing
+// it first would turn `&amp;lt;` into `<`.
+func unescape(in string) string {
+	for _, p := range [][2]string{{"&lt;", "<"}, {"&gt;", ">"},
+		{"&quot;", "\""}, {"&#39;", "'"}, {"&#x27;", "'"}, {"&amp;", "&"}} {
+		in = strings.ReplaceAll(in, p[0], p[1])
+	}
+	return in
 }

@@ -207,6 +207,108 @@ func CpEvenodd() int32 {
 	return 1
 }
 
+func CpRuleOmitted() int32 {
+	return -1
+}
+
+func CpInsetFn() int32 {
+	return 0
+}
+
+func CpXywhFn() int32 {
+	return 1
+}
+
+func CpRectFn() int32 {
+	return 2
+}
+
+func CpCircleFn() int32 {
+	return 3
+}
+
+func CpEllipseFn() int32 {
+	return 4
+}
+
+func CpPolygonFn() int32 {
+	return 5
+}
+
+func CpPathFn() int32 {
+	return 6
+}
+
+func CpShapeFn() int32 {
+	return 7
+}
+
+func CpFunctions() int32 {
+	return 8
+}
+
+func CpTakesRule(fn int32) int32 {
+	// Does this shape function take a `<'fill-rule'>` at all? Three of
+	// the eight do, which is what §3.1's grammars say -- and the five
+	// that do not are the ones whose interior is not in question.
+	if fn == CpPolygonFn() {
+		return 1
+	}
+	if fn == CpPathFn() {
+		return 1
+	}
+	if fn == CpShapeFn() {
+		return 1
+	}
+	return 0
+}
+
+func CpDefaultsToProperty(fn int32) int32 {
+	// And does an OMITTED rule fall back to the `fill-rule` property?
+	// `path()` and `shape()` do in an SVG context and `polygon()` never
+	// does -- the one difference between two functions whose grammars
+	// are otherwise the same argument, and css-shapes-1's change log
+	// says it was made on purpose.
+	if fn == CpPathFn() {
+		return 1
+	}
+	if fn == CpShapeFn() {
+		return 1
+	}
+	return 0
+}
+
+func CpFillRule(fn int32, said int32, svg int32, property int32) int32 {
+	// The winding rule a shape is filled by: `cp-nonzero` or
+	// `cp-evenodd`, which are `nome.raster`'s `ra-nonzero` and
+	// `ra-evenodd` -- two enumerations that must agree, so `bb clip`
+	// checks that they do rather than this asserting it.
+	//
+	// `said` is the argument or `cp-rule-omitted`; `svg` is whether the
+	// function sits in `a context such as SVG shapes where the
+	// fill-rule property is relevant`; `property` is that property's
+	// computed value. For nome `svg` is always 0 -- there is no SVG
+	// here -- and the branch exists because the RULE is the
+	// specification's.
+	//
+	// A SHAPE WITH NO SUCH ARGUMENT IS ALWAYS NONZERO, which is not a
+	// default so much as an absence of a question: an `inset()` has one
+	// inside and counting crossings either way finds it.
+	if CpTakesRule(fn) == 0 {
+		return CpNonzero()
+	}
+	if said != CpRuleOmitted() {
+		return said
+	}
+	if CpDefaultsToProperty(fn) == 0 {
+		return CpNonzero()
+	}
+	if svg == 0 {
+		return CpNonzero()
+	}
+	return property
+}
+
 func CpPolygon(out *port.Cells, pairs *port.Cells, x int32, y int32) int32 {
 	// §3.1's `polygon()`: the vertices, offset into the page.
 	// Percentages are resolved by the caller against the reference
@@ -304,5 +406,21 @@ func Probe(out *port.Cells, work *port.Cells, edges *port.Cells) int32 {
 	}
 	acc = (acc * 31) + (CpNonzero() + 1)
 	acc = (acc * 31) + (CpEvenodd() + 1)
+	// AND THE FILL RULE FOR EVERY SHAPE FUNCTION (D762), with the
+	// argument said and omitted, inside an SVG context and outside
+	// it -- thirty-two answers, so the four languages compare the
+	// two defaults and not only the arithmetic.
+	var fn int32 = 0
+	for fn < CpFunctions() {
+		acc = (acc * 31) + (CpTakesRule(fn) + 1)
+		acc = (acc * 31) + (CpDefaultsToProperty(fn) + 1)
+		var sv int32 = 0
+		for sv < 2 {
+			acc = (acc * 31) + (CpFillRule(fn, CpRuleOmitted(), sv, CpEvenodd()) + 1)
+			acc = (acc * 31) + (CpFillRule(fn, CpEvenodd(), sv, CpNonzero()) + 1)
+			sv += 1
+		}
+		fn += 1
+	}
 	return acc
 }

@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"nome/clip"
+	"nome/raster"
 	"nome/gradient"
 	"nome/port"
 )
@@ -510,6 +511,109 @@ func main() {
 	fmt.Printf("  %d of the corpus's %d shapes against Chrome, worst"+
 		" difference %d units\n", len(checked), len(order), worst)
 
+	// ------------------------------ which winding rule fills a shape (D762)
+	//
+	// Three specifications and one line of arithmetic. css-shapes-1 gives three
+	// of the eight shape functions a `<'fill-rule'>` and five of them none;
+	// `polygon()`'s omitted rule is nonzero ALWAYS and `path()`'s is nonzero
+	// unless it sits in an SVG context; and css-masking-1's `clip-rule`, which
+	// looks like the property those would consult, says it does not apply to
+	// `<basic-shape>`s at all.
+	says := ok
+	nz, eo := clip.CpNonzero(), clip.CpEvenodd()
+	omitted := clip.CpRuleOmitted()
+	// `path` is the corpus file's name in this function, so the shape
+	// functions take their own: kin's `path()` and the harness's path.
+	polyFn, pathFn, shapeFn := clip.CpPolygonFn(), clip.CpPathFn(),
+		clip.CpShapeFn()
+
+	// THE TWO ENUMERATIONS MUST AGREE: `nome.clip` says which rule and
+	// `nome.raster` fills by it, and they are separate modules with separate
+	// constants.
+	says(nz == raster.RaNonzero(), "clip and raster disagree about nonzero")
+	says(eo == raster.RaEvenodd(), "clip and raster disagree about evenodd")
+	says(nz != eo, "the two rules are one number")
+	says(omitted != nz && omitted != eo, "an omitted rule is one of them")
+
+	// Three functions take the argument and five do not.
+	for _, fn := range []int32{polyFn, pathFn, shapeFn} {
+		says(clip.CpTakesRule(fn) == 1, "a shape that takes a rule does not")
+		says(clip.CpFillRule(fn, eo, 0, nz) == eo,
+			"a stated evenodd was not used")
+		says(clip.CpFillRule(fn, nz, 0, eo) == nz,
+			"a stated nonzero was not used")
+	}
+	for _, fn := range []int32{clip.CpInsetFn(), clip.CpXywhFn(),
+		clip.CpRectFn(), clip.CpCircleFn(), clip.CpEllipseFn()} {
+		says(clip.CpTakesRule(fn) == 0, "a shape without a rule has one")
+		// AND ITS ANSWER IS NONZERO WHATEVER IT IS HANDED, because the question
+		// is not asked of a rectangle or an ellipse.
+		says(clip.CpFillRule(fn, eo, 1, eo) == nz,
+			"a shape with no fill rule was filled evenodd")
+	}
+
+	// THE TWO DEFAULTS DIFFER, which is the finding: `polygon()`'s omitted rule
+	// is nonzero even in an SVG context, and `path()`'s and `shape()`'s take
+	// the property there.
+	says(clip.CpFillRule(polyFn, omitted, 0, eo) == nz,
+		"an omitted polygon rule is not nonzero")
+	says(clip.CpFillRule(polyFn, omitted, 1, eo) == nz,
+		"an omitted polygon rule in SVG is not nonzero either")
+	says(clip.CpDefaultsToProperty(polyFn) == 0,
+		"polygon() defers to the fill-rule property")
+	for _, fn := range []int32{pathFn, shapeFn} {
+		says(clip.CpFillRule(fn, omitted, 0, eo) == nz,
+			"an omitted path rule outside SVG is not nonzero")
+		says(clip.CpFillRule(fn, omitted, 1, eo) == eo,
+			"an omitted path rule in SVG does not take the property")
+		says(clip.CpFillRule(fn, omitted, 1, nz) == nz,
+			"and it takes the property's nonzero too")
+		says(clip.CpDefaultsToProperty(fn) == 1,
+			"path() and shape() do not defer to the property")
+	}
+
+	// ------------------------------- and what the vendored specs say
+	for _, c := range []struct {
+		file string
+		says string
+	}{
+		// The three grammars with a fill rule, and two without.
+		{"test/clip/css-shapes-1.html", "<polygon()>=polygon(<'fill-rule'>?"},
+		{"test/clip/css-shapes-1.html", "<path()>=path(<'fill-rule'>?,<string>)"},
+		{"test/clip/css-shapes-1.html", "<shape()>=shape(<'fill-rule'>?from"},
+		{"test/clip/css-shapes-1.html", "<inset()>=inset(<length-percentage>{1,4}"},
+		{"test/clip/css-shapes-1.html", "<circle()>=circle(<radial-size>?"},
+		// The two defaults, and the change log that says the difference is
+		// deliberate.
+		{"test/clip/css-shapes-1.html", "Defaultstononzeroifomitted."},
+		{"test/clip/css-shapes-1.html",
+			"Defaultstononzeroifomitted,unlessthefunctionisbeingusedina" +
+				"contextsuchasSVGshapeswherethefill-rulepropertyisrelevant"},
+		{"test/clip/css-shapes-1.html", "Changedfill-ruledefaultforpath()inSVGshapes"},
+		// And clip-rule's refusal.
+		{"test/clip/css-masking-1.html",
+			"Theclip-rulepropertydoesnotapplyto<basic-shape>s"},
+		{"test/clip/css-masking-1.html",
+			"Theclip-rulepropertyonlyappliestographicselementsthatare" +
+				"containedwithinaclipPathelement"},
+		{"test/clip/css-masking-1.html",
+			"becausetheclip-ruleisspecifiedonthereferencingelement,noton" +
+				"theobjectdefiningtheclippingshape"},
+	} {
+		raw, err := os.ReadFile(filepath.Join(repo, c.file))
+		if err != nil {
+			says(false, "the vendored "+c.file+" is missing")
+			continue
+		}
+		flat := strings.Join(strings.Fields(stripTags(string(raw))), "")
+		short := c.says
+		if len(short) > 44 {
+			short = short[:44] + "..."
+		}
+		says(strings.Contains(flat, c.says),
+			c.file+" no longer says `"+short+"`")
+	}
+
 	for _, sh := range shown {
 		fmt.Println(sh)
 	}
@@ -519,4 +623,51 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+
+// stripTags is the crudest possible HTML reader and is enough: the sentences
+// these gates look for are prose, and the tags around them become spaces which
+// the squeeze then removes.
+//
+// AND IT UNESCAPES FIVE ENTITIES, which the grammars need: a specification that
+// writes `<polygon()>` writes it as `&lt;polygon()&gt;`, so a reader that only
+// dropped tags would find no grammar at all.
+func stripTags(in string) string {
+	out := make([]byte, 0, len(in))
+	depth := 0
+	for i := 0; i < len(in); i++ {
+		switch in[i] {
+		case '<':
+			depth++
+			out = append(out, ' ')
+		case '>':
+			// A `>` WITH NO TAG OPEN IS A CHARACTER, which the grammars need:
+			// a specification writes `&lt;inset()>` -- the `<` escaped and the
+			// `>` not -- so a reader that ate every `>` would lose the end of
+			// every production it was looking for.
+			if depth > 0 {
+				depth--
+				out = append(out, ' ')
+			} else {
+				out = append(out, '>')
+			}
+		default:
+			if depth == 0 {
+				out = append(out, in[i])
+			}
+		}
+	}
+	return unescape(string(out))
+}
+
+// unescape turns the five entities a specification's grammars are written with
+// back into the characters they stand for. `&amp;` is done LAST, because doing
+// it first would turn `&amp;lt;` into `<`.
+func unescape(in string) string {
+	for _, p := range [][2]string{{"&lt;", "<"}, {"&gt;", ">"},
+		{"&quot;", "\""}, {"&#39;", "'"}, {"&#x27;", "'"}, {"&amp;", "&"}} {
+		in = strings.ReplaceAll(in, p[0], p[1])
+	}
+	return in
 }

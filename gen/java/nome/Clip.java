@@ -191,6 +191,95 @@ public final class Clip {
     public static int cpEvenodd() {
         return 1;
     }
+    public static int cpRuleOmitted() {
+        return -1;
+    }
+    public static int cpInsetFn() {
+        return 0;
+    }
+    public static int cpXywhFn() {
+        return 1;
+    }
+    public static int cpRectFn() {
+        return 2;
+    }
+    public static int cpCircleFn() {
+        return 3;
+    }
+    public static int cpEllipseFn() {
+        return 4;
+    }
+    public static int cpPolygonFn() {
+        return 5;
+    }
+    public static int cpPathFn() {
+        return 6;
+    }
+    public static int cpShapeFn() {
+        return 7;
+    }
+    public static int cpFunctions() {
+        return 8;
+    }
+    public static int cpTakesRule(int fn) {
+        // Does this shape function take a `<'fill-rule'>` at all? Three of
+        // the eight do, which is what §3.1's grammars say -- and the five
+        // that do not are the ones whose interior is not in question.
+        if (fn == cpPolygonFn()) {
+            return 1;
+        }
+        if (fn == cpPathFn()) {
+            return 1;
+        }
+        if (fn == cpShapeFn()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int cpDefaultsToProperty(int fn) {
+        // And does an OMITTED rule fall back to the `fill-rule` property?
+        // `path()` and `shape()` do in an SVG context and `polygon()` never
+        // does -- the one difference between two functions whose grammars
+        // are otherwise the same argument, and css-shapes-1's change log
+        // says it was made on purpose.
+        if (fn == cpPathFn()) {
+            return 1;
+        }
+        if (fn == cpShapeFn()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int cpFillRule(int fn, int said, int svg, int property) {
+        // The winding rule a shape is filled by: `cp-nonzero` or
+        // `cp-evenodd`, which are `nome.raster`'s `ra-nonzero` and
+        // `ra-evenodd` -- two enumerations that must agree, so `bb clip`
+        // checks that they do rather than this asserting it.
+        // 
+        // `said` is the argument or `cp-rule-omitted`; `svg` is whether the
+        // function sits in `a context such as SVG shapes where the
+        // fill-rule property is relevant`; `property` is that property's
+        // computed value. For nome `svg` is always 0 -- there is no SVG
+        // here -- and the branch exists because the RULE is the
+        // specification's.
+        // 
+        // A SHAPE WITH NO SUCH ARGUMENT IS ALWAYS NONZERO, which is not a
+        // default so much as an absence of a question: an `inset()` has one
+        // inside and counting crossings either way finds it.
+        if (cpTakesRule(fn) == 0) {
+            return cpNonzero();
+        }
+        if (said != cpRuleOmitted()) {
+            return said;
+        }
+        if (cpDefaultsToProperty(fn) == 0) {
+            return cpNonzero();
+        }
+        if (svg == 0) {
+            return cpNonzero();
+        }
+        return property;
+    }
     public static int cpPolygon(nome.Port.Cells out, nome.Port.Cells pairs, int x, int y) {
         // §3.1's `polygon()`: the vertices, offset into the page.
         // Percentages are resolved by the caller against the reference
@@ -287,6 +376,22 @@ public final class Clip {
         }
         acc = (acc * 31) + (cpNonzero() + 1);
         acc = (acc * 31) + (cpEvenodd() + 1);
+        // AND THE FILL RULE FOR EVERY SHAPE FUNCTION (D762), with the
+        // argument said and omitted, inside an SVG context and outside
+        // it -- thirty-two answers, so the four languages compare the
+        // two defaults and not only the arithmetic.
+        int fn = 0;
+        while (fn < cpFunctions()) {
+            acc = (acc * 31) + (cpTakesRule(fn) + 1);
+            acc = (acc * 31) + (cpDefaultsToProperty(fn) + 1);
+            int sv = 0;
+            while (sv < 2) {
+                acc = (acc * 31) + (cpFillRule(fn, cpRuleOmitted(), sv, cpEvenodd()) + 1);
+                acc = (acc * 31) + (cpFillRule(fn, cpEvenodd(), sv, cpNonzero()) + 1);
+                sv += 1;
+            }
+            fn += 1;
+        }
         return acc;
     }
 }

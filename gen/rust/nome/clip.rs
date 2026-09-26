@@ -190,6 +190,95 @@ pub fn cp_nonzero() -> i32 {
 pub fn cp_evenodd() -> i32 {
     return 1;
 }
+pub fn cp_rule_omitted() -> i32 {
+    return -1;
+}
+pub fn cp_inset_fn() -> i32 {
+    return 0;
+}
+pub fn cp_xywh_fn() -> i32 {
+    return 1;
+}
+pub fn cp_rect_fn() -> i32 {
+    return 2;
+}
+pub fn cp_circle_fn() -> i32 {
+    return 3;
+}
+pub fn cp_ellipse_fn() -> i32 {
+    return 4;
+}
+pub fn cp_polygon_fn() -> i32 {
+    return 5;
+}
+pub fn cp_path_fn() -> i32 {
+    return 6;
+}
+pub fn cp_shape_fn() -> i32 {
+    return 7;
+}
+pub fn cp_functions() -> i32 {
+    return 8;
+}
+pub fn cp_takes_rule(r#fn: i32) -> i32 {
+    // Does this shape function take a `<'fill-rule'>` at all? Three of
+    // the eight do, which is what §3.1's grammars say -- and the five
+    // that do not are the ones whose interior is not in question.
+    if r#fn == cp_polygon_fn() {
+        return 1;
+    }
+    if r#fn == cp_path_fn() {
+        return 1;
+    }
+    if r#fn == cp_shape_fn() {
+        return 1;
+    }
+    return 0;
+}
+pub fn cp_defaults_to_property(r#fn: i32) -> i32 {
+    // And does an OMITTED rule fall back to the `fill-rule` property?
+    // `path()` and `shape()` do in an SVG context and `polygon()` never
+    // does -- the one difference between two functions whose grammars
+    // are otherwise the same argument, and css-shapes-1's change log
+    // says it was made on purpose.
+    if r#fn == cp_path_fn() {
+        return 1;
+    }
+    if r#fn == cp_shape_fn() {
+        return 1;
+    }
+    return 0;
+}
+pub fn cp_fill_rule(r#fn: i32, said: i32, svg: i32, property: i32) -> i32 {
+    // The winding rule a shape is filled by: `cp-nonzero` or
+    // `cp-evenodd`, which are `nome.raster`'s `ra-nonzero` and
+    // `ra-evenodd` -- two enumerations that must agree, so `bb clip`
+    // checks that they do rather than this asserting it.
+    // 
+    // `said` is the argument or `cp-rule-omitted`; `svg` is whether the
+    // function sits in `a context such as SVG shapes where the
+    // fill-rule property is relevant`; `property` is that property's
+    // computed value. For nome `svg` is always 0 -- there is no SVG
+    // here -- and the branch exists because the RULE is the
+    // specification's.
+    // 
+    // A SHAPE WITH NO SUCH ARGUMENT IS ALWAYS NONZERO, which is not a
+    // default so much as an absence of a question: an `inset()` has one
+    // inside and counting crossings either way finds it.
+    if cp_takes_rule(r#fn) == 0 {
+        return cp_nonzero();
+    }
+    if said != cp_rule_omitted() {
+        return said;
+    }
+    if cp_defaults_to_property(r#fn) == 0 {
+        return cp_nonzero();
+    }
+    if svg == 0 {
+        return cp_nonzero();
+    }
+    return property;
+}
 pub fn cp_polygon(mut out: &mut crate::port::Cells, pairs: &mut crate::port::Cells, x: i32, y: i32) -> i32 {
     // §3.1's `polygon()`: the vertices, offset into the page.
     // Percentages are resolved by the caller against the reference
@@ -286,5 +375,21 @@ pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells
     }
     acc = (acc * 31) + (cp_nonzero() + 1);
     acc = (acc * 31) + (cp_evenodd() + 1);
+    // AND THE FILL RULE FOR EVERY SHAPE FUNCTION (D762), with the
+    // argument said and omitted, inside an SVG context and outside
+    // it -- thirty-two answers, so the four languages compare the
+    // two defaults and not only the arithmetic.
+    let mut r#fn: i32 = 0;
+    while r#fn < cp_functions() {
+        acc = (acc * 31) + (cp_takes_rule(r#fn) + 1);
+        acc = (acc * 31) + (cp_defaults_to_property(r#fn) + 1);
+        let mut sv: i32 = 0;
+        while sv < 2 {
+            acc = (acc * 31) + (cp_fill_rule(r#fn, cp_rule_omitted(), sv, cp_evenodd()) + 1);
+            acc = (acc * 31) + (cp_fill_rule(r#fn, cp_evenodd(), sv, cp_nonzero()) + 1);
+            sv += 1;
+        }
+        r#fn += 1;
+    }
     return acc;
 }
