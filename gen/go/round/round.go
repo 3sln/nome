@@ -923,6 +923,64 @@ func RdFixed(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	return RdFpCount(placed)
 }
 
+func rdAbsPage(placed *port.Cells, state *port.Cells, cb int32) int32 {
+	// Which page a containing block is on: its in-flow page when it has
+	// one, the page an earlier placement gave it when it is out of flow
+	// too, and the FIRST when there is no containing block at all.
+	if cb < 0 {
+		return 0
+	}
+	var inflow int32 = RdPageOf(state, cb)
+	if inflow >= 0 {
+		return inflow
+	}
+	var n int32 = RdFpCount(placed)
+	var i int32 = 0
+	for i < n {
+		if RdFpAt(placed, i, RdFpBox()) == cb {
+			return RdFpAt(placed, i, RdFpPage())
+		}
+		i += 1
+	}
+	return 0
+}
+
+func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, avail int32, room int32, mode int32, dir int32) int32 {
+	// Every absolutely positioned box, placed once. Answers how many
+	// placements there are, which is one per box -- where `rd-fixed`
+	// answers one per (page, box).
+	//
+	// `parents` IS SCRATCH THIS FILLS, not an input: the parent index is
+	// derived from the box tree (D740) and deriving it here means a caller
+	// cannot hand over one that disagrees with `boxes`.
+	port.CellsDrop(placed, 0)
+	positioned.PoParents(boxes, kids, parents)
+	var n int32 = RdFxCount(abs)
+	var i int32 = 0
+	for i < n {
+		var box int32 = RdFxAt(abs, i, RdFxBox())
+		var cb int32 = positioned.PoContainer(parents, posn, box)
+		var wide int32 = avail
+		var tall int32 = room
+		if cb >= 0 {
+			var frag int32 = fragment.FrFirstOf(frags, cb)
+			if frag >= 0 {
+				wide = positioned.PoCbInline(frags, model, frag)
+				tall = positioned.PoCbBlock(frags, model, frag)
+			}
+		}
+		// AND THE PAGE IS BOUND FIRST, because Rust refuses two
+		// borrows of one arena in a single call -- `placed` is read
+		// to find the container's page and written to hold this
+		// box's placement, and the two cannot be arguments of the
+		// same expression. The same shape D716's `rd-fx-one` needed.
+		var page int32 = rdAbsPage(placed, state, cb)
+		rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir)
+		i += 1
+	}
+	return RdFpCount(placed)
+}
+
 func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, f *port.Cells, g *port.Cells, h *port.Cells, i *port.Cells, j *port.Cells, k *port.Cells, l *port.Cells, m *port.Cells, n *port.Cells) int32 {
 	// Through the identity gate: a document of three blocks, paginated
 	// at every room from one block to all three. The document is built

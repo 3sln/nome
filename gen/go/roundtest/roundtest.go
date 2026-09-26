@@ -972,6 +972,203 @@ func TestAFixedBoxIsPlacedOnEveryPage(t *testing.T) {
 	port.AssertEq(t, fragment.FrIsComplete(frags, round.RdFpAt(placed, 1, round.RdFpFrag())), 1, "on both pages")
 }
 
+func TestAnAbsoluteBoxIsPlacedOnceInItsContainingBlock(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var abs *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var abstokens *port.Cells = port.NewCells()
+	var poi *port.Cells = port.NewCells()
+	var pob *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
+	var posn *port.Cells = port.NewCells()
+	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, abs, 3, 3200, 6400, 0, positioned.PoAuto(), 0, positioned.PoAuto())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	// THE ROOT IS THE POSITIONED ANCESTOR, one cell per box and
+	// the root is box nought -- which is the cascade's answer and
+	// arrives as an arena for the same reason `disp` does.
+	var b int32 = 0
+	for b < 7 {
+		port.CellsPush(posn, 0)
+		b += 1
+	}
+	port.CellsSet(posn, rootbox, 1)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 2, "three 50px blocks fill two 100px pages")
+	fragment.FrBoxState(frags, pagefrags, boxtree.BxCount(boxes), state)
+	var many int32 = round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, many, 1, "ONE placement, whatever the page count")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBox()), 4, "and it is the out-of-flow box")
+	// ON THE CONTAINING BLOCK'S PAGE, which is the root's --
+	// and the root's first fragment is on page nought, so a
+	// box placed in it is too however many pages there are.
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpPage()), 0, "on the page its containing block is on")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 0, "flush with the start edge")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 0, "and with the top")
+	// AND ITS CONTENTS ARE LAID OUT, which is the same call
+	// `rd-fixed` makes -- one body, two callers, so §10.3.7's
+	// six rules are counted in one place.
+	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfBlockSize()), 6400, "its two 50px children make it 100px tall")
+}
+
+func TestAnAbsoluteBoxIsPlacedAgainstThePaddingBox(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var abs *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var abstokens *port.Cells = port.NewCells()
+	var poi *port.Cells = port.NewCells()
+	var pob *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
+	var posn *port.Cells = port.NewCells()
+	// `right: 0` and a box 25px wide, in a page area of 200px with a
+	// root whose border is 10px a side.
+	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, abs, 3, 3200, 1600, positioned.PoAuto(), 0, 0, positioned.PoAuto())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	// THE ROOT'S BORDER, written into the model row the fixture
+	// pushed: the four edge cells already say border AND padding
+	// together, so saying which part was border is four more cells
+	// (D739) and changes nothing else about the layout.
+	port.CellsSet(model, (rootbox*blocklayout.BmStride())+blocklayout.BmEdgesInlineStart(), 640)
+	port.CellsSet(model, (rootbox*blocklayout.BmStride())+blocklayout.BmEdgesInlineEnd(), 640)
+	port.CellsSet(model, (rootbox*blocklayout.BmStride())+blocklayout.BmBorderInlineStart(), 640)
+	port.CellsSet(model, (rootbox*blocklayout.BmStride())+blocklayout.BmBorderInlineEnd(), 640)
+	var b int32 = 0
+	for b < 7 {
+		port.CellsPush(posn, 0)
+		b += 1
+	}
+	port.CellsSet(posn, rootbox, 1)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertThat(t, pages > 0, "the flow filled at least one page")
+	fragment.FrBoxState(frags, pagefrags, boxtree.BxCount(boxes), state)
+	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	// The root's border box is the page area, 12800; its padding
+	// box is that less two borders of 640, which is 11520. A 1600
+	// box at `right: 0` starts at 11520 - 1600 = 9920.
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 9920, "the box is at the padding box's far edge")
+	// AND WITH NO POSITIONED ANCESTOR IT WOULD BE THE PAGE AREA,
+	// which is the same document with an empty `posn`: 12800 less
+	// 1600 is 11200, and the difference between the two answers is
+	// exactly the root's two borders.
+	var nothing *port.Cells = port.NewCells()
+	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 11200, "against the page area it is 1280 further out")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpPage()), 0, "and the initial containing block is the FIRST page")
+}
+
+func TestAnAbsoluteBoxTakesThePaddingBoxOnTheBlockAxis(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var abs *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var abstokens *port.Cells = port.NewCells()
+	var poi *port.Cells = port.NewCells()
+	var pob *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
+	var posn *port.Cells = port.NewCells()
+	// `bottom: 0` and a box two 50px children tall, with a root whose
+	// block border is 50px a side.
+	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, abs, 3, 3200, 1600, 0, positioned.PoAuto(), positioned.PoAuto(), 0)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	port.CellsSet(model, (rootbox*blocklayout.BmStride())+blocklayout.BmEdgesBlockStart(), 3200)
+	port.CellsSet(model, (rootbox*blocklayout.BmStride())+blocklayout.BmBorderBlockStart(), 3200)
+	var b int32 = 0
+	for b < 7 {
+		port.CellsPush(posn, 0)
+		b += 1
+	}
+	port.CellsSet(posn, rootbox, 1)
+	round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	fragment.FrBoxState(frags, pagefrags, boxtree.BxCount(boxes), state)
+	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	// The root's first fragment is a page tall, 6400; its padding
+	// box is that less the 3200 of block-start border, which is
+	// 3200. A 6400-tall box at `bottom: 0` starts at 3200 - 6400 =
+	// -3200 and overflows the containing block, which is what
+	// §10.6.4 does rather than shrink anything.
+	var at int32 = round.RdFpAt(placed, 0, round.RdFpBlock())
+	port.AssertEq(t, at, -3200, "the block offset is the padding box less the height")
+	// AND AGAINST THE PAGE AREA IT WOULD BE NOUGHT, the 6400 area
+	// less the 6400 box -- so the border moved it by exactly the
+	// 3200 the root declared.
+	var nothing *port.Cells = port.NewCells()
+	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 0, "against the page area the box ends where the area does")
+}
+
 func TestAFixedBoxIsPlacedAgainstThePageArea(t *testing.T) {
 	var nodes *port.Cells = port.NewCells()
 	var disp *port.Cells = port.NewCells()

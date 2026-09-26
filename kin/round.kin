@@ -50,10 +50,13 @@
                                       bm-margin-block-end
                                       bl-in-at bl-in-min bl-in-max
                                       bl-after]]
-            [nome.positioned :refer [po-inline po-block po-start po-size]]
+            [nome.positioned :refer [po-inline po-block po-start po-size
+                                     po-parents po-container po-cb-inline
+                                     po-cb-block]]
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
                              wm-sideways-lr]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
+                                   fr-first-of
                                    ff-box ff-block-size ff-count ff-break
                                    fr-complete fr-is-complete fr-resume-at]]
             [nome.limits :refer [lk-pages]]
@@ -1158,6 +1161,102 @@
                              lines intr heights fixed p i avail room mode dir)
                   (set i (+ i 1)))))
           (set p (+ p 1))))
+    (return (rd-fp-count placed))))
+
+;; ------------------------------------------- `position: absolute` (D741)
+;;
+;; The same two ladders against a different containing block and WITHOUT the
+;; repetition, which is the whole difference from `rd-fixed`: §9.6.1 draws a
+;; fixed box on every page and §10.1 places an absolute one ONCE, in the padding
+;; box of its nearest positioned ancestor.
+;;
+;; SO IT IS THE SAME BODY WITH THREE NUMBERS COMPUTED DIFFERENTLY. `rd-fx-one`
+;; takes a page, an available inline size and a room and does everything else --
+;; the inline ladder, the layout, the block ladder, the placement row -- so this
+;; computes the three and calls it. Writing §10.3.7's six rules a second time is
+;; what `nome.positioned`'s own header refuses, and the same argument applies one
+;; level up.
+;;
+;; THE ROW SHAPE IS `fixed`'s, because the inputs are the same: which box, its
+;; four offsets and its two static positions. A caller with both kinds keeps two
+;; arenas of the same shape and the accessors serve both.
+;;
+;; AND THE PAGE COMES FROM THE CONTAINING BLOCK AND NOT FROM THE BOX. An
+;; absolutely positioned box has no place in the flow, so `rd-page-of` answers
+;; -1 for it -- the state vector holds where a box's first FRAGMENT landed and it
+;; has none. What has a page is its container, which is an ancestor; and an
+;; ancestor that is itself out of flow was placed by an earlier turn of this
+;; loop, because `bt-build` numbers boxes in TREE ORDER and an ancestor's number
+;; is lower than its descendant's. So the placements are consulted, and nesting
+;; needs no second pass.
+;;
+;; AND WITH NO POSITIONED ANCESTOR IT IS THE INITIAL CONTAINING BLOCK, which in
+;; paged media is a page area -- and css-break-3 says WHICH: `where an initial
+;; containing block size is needed to resolve an intrinsic size, assume the size
+;; of THE FIRST FRAGMENTAINER defining a fragmentation context`. That sentence is
+;; about a size and nome takes it for the page as well, because the alternative
+;; is a box whose containing block is one page's area and whose position is
+;; measured on another. The specification does not say; this is the decision.
+
+(defn ^I32 rd-abs-page [^Cells placed ^Cells state ^I32 cb]
+  (comment "Which page a containing block is on: its in-flow page when it has")
+  (comment "one, the page an earlier placement gave it when it is out of flow")
+  (comment "too, and the FIRST when there is no containing block at all.")
+  (if (< cb 0)
+    (return 0))
+  (let [^I32 inflow (rd-page-of state cb)]
+    (if (>= inflow 0)
+      (return inflow))
+    (let [^I32 n (rd-fp-count placed)
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (if (== (rd-fp-at placed i (rd-fp-box)) cb)
+              (return (rd-fp-at placed i (rd-fp-page))))
+            (set i (+ i 1))))
+      (return 0))))
+
+(defn ^:pub ^I32 rd-absolute [^:mut ^Cells frags ^:mut ^Cells links
+                              ^:mut ^Cells results ^:mut ^Cells struts
+                              ^:mut ^Cells kidbuf ^:mut ^Cells placed
+                              ^:mut ^Cells abstokens ^:mut ^Cells cands
+                              ^:mut ^Cells poi ^:mut ^Cells pob
+                              ^:mut ^Cells parents
+                              ^Cells boxes ^Cells kids ^Cells facts
+                              ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                              ^Cells intr ^Cells heights ^Cells abs
+                              ^Cells posn ^Cells state
+                              ^I32 avail ^I32 room ^I32 mode ^I32 dir]
+  (comment "Every absolutely positioned box, placed once. Answers how many")
+  (comment "placements there are, which is one per box -- where `rd-fixed`")
+  (comment "answers one per (page, box).")
+  (comment "")
+  (comment "`parents` IS SCRATCH THIS FILLS, not an input: the parent index is")
+  (comment "derived from the box tree (D740) and deriving it here means a caller")
+  (comment "cannot hand over one that disagrees with `boxes`.")
+  (cells-drop placed 0)
+  (po-parents boxes kids parents)
+  (let [^I32 n (rd-fx-count abs)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 box (rd-fx-at abs i (rd-fx-box))
+                ^I32 cb (po-container parents posn box)
+                ^:mut ^I32 wide avail
+                ^:mut ^I32 tall room]
+            (if (>= cb 0)
+              (let [^I32 frag (fr-first-of frags cb)]
+                (if (>= frag 0)
+                  (do (set wide (po-cb-inline frags model frag))
+                      (set tall (po-cb-block frags model frag))))))
+            (comment "AND THE PAGE IS BOUND FIRST, because Rust refuses two")
+            (comment "borrows of one arena in a single call -- `placed` is read")
+            (comment "to find the container's page and written to hold this")
+            (comment "box's placement, and the two cannot be arguments of the")
+            (comment "same expression. The same shape D716's `rd-fx-one` needed.")
+            (let [^I32 page (rd-abs-page placed state cb)]
+              (rd-fx-one frags links results struts kidbuf placed abstokens
+                         cands poi pob boxes kids facts model flts brk lines
+                         intr heights abs page i wide tall mode dir)))
+          (set i (+ i 1))))
     (return (rd-fp-count placed))))
 
 ;; --------------------------------------------------------------- the probe

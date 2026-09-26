@@ -852,6 +852,62 @@ public final class Round {
         }
         return rdFpCount(placed);
     }
+    public static int rdAbsPage(nome.Port.Cells placed, nome.Port.Cells state, int cb) {
+        // Which page a containing block is on: its in-flow page when it has
+        // one, the page an earlier placement gave it when it is out of flow
+        // too, and the FIRST when there is no containing block at all.
+        if (cb < 0) {
+            return 0;
+        }
+        int inflow = rdPageOf(state, cb);
+        if (inflow >= 0) {
+            return inflow;
+        }
+        int n = rdFpCount(placed);
+        int i = 0;
+        while (i < n) {
+            if (rdFpAt(placed, i, rdFpBox()) == cb) {
+                return rdFpAt(placed, i, rdFpPage());
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int rdAbsolute(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells abstokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells parents, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells state, int avail, int room, int mode, int dir) {
+        // Every absolutely positioned box, placed once. Answers how many
+        // placements there are, which is one per box -- where `rd-fixed`
+        // answers one per (page, box).
+        // 
+        // `parents` IS SCRATCH THIS FILLS, not an input: the parent index is
+        // derived from the box tree (D740) and deriving it here means a caller
+        // cannot hand over one that disagrees with `boxes`.
+        nome.Port.cellsDrop(placed, 0);
+        Positioned.poParents(boxes, kids, parents);
+        int n = rdFxCount(abs);
+        int i = 0;
+        while (i < n) {
+            int box = rdFxAt(abs, i, rdFxBox());
+            int cb = Positioned.poContainer(parents, posn, box);
+            int wide = avail;
+            int tall = room;
+            if (cb >= 0) {
+                int frag = Fragment.frFirstOf(frags, cb);
+                if (frag >= 0) {
+                    wide = Positioned.poCbInline(frags, model, frag);
+                    tall = Positioned.poCbBlock(frags, model, frag);
+                }
+            }
+            // AND THE PAGE IS BOUND FIRST, because Rust refuses two
+            // borrows of one arena in a single call -- `placed` is read
+            // to find the container's page and written to hold this
+            // box's placement, and the two cannot be arguments of the
+            // same expression. The same shape D716's `rd-fx-one` needed.
+            int page = rdAbsPage(placed, state, cb);
+            rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir);
+            i += 1;
+        }
+        return rdFpCount(placed);
+    }
     public static int probe(nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells f, nome.Port.Cells g, nome.Port.Cells h, nome.Port.Cells i, nome.Port.Cells j, nome.Port.Cells k, nome.Port.Cells l, nome.Port.Cells m, nome.Port.Cells n) {
         // Through the identity gate: a document of three blocks, paginated
         // at every room from one block to all three. The document is built

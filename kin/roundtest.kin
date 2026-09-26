@@ -20,23 +20,30 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that
                                assert-that-at new-cells]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
             [nome.dom :refer [new-node append-child nk-document nk-element
                               nk-text]]
             [nome.adjoin :refer [af-push]]
             [nome.sizing :refer [sz-auto]]
-            [nome.blocklayout :refer [bm-push]]
+            [nome.blocklayout :refer [bm-push bm-stride bm-edges-inline-start
+                                      bm-edges-inline-end
+                                      bm-border-inline-start
+                                      bm-border-inline-end
+                                      bm-edges-block-start
+                                      bm-border-block-start]]
             [nome.boxtree :refer [bx-count]]
             [nome.display :refer [ot-block it-flow]]
             [nome.tags :refer [un-none]]
             [nome.fragment :refer [fr-count fr-at ff-block-size ff-inline-size
-                                   ff-count fr-complete fr-is-complete]]
+                                   ff-count fr-complete fr-is-complete
+                                   fr-box-state]]
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
             [nome.round :refer [rd-run rd-boxes rd-blocks rd-pages rd-page-of
                                 rd-pages-used rd-last-page rd-defined
                                 rd-inlines rd-sheets rd-sheet-sides
                                 rd-page-on rd-break rd-page-frags
-                                rd-fixed rd-fp-count rd-fp-at rd-fp-page
+                                rd-fixed rd-absolute
+                                rd-fp-count rd-fp-at rd-fp-page
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-fx-stride rd-deepest rd-spans
                                 rd-margin-element rd-page-avail rd-page-room
@@ -1018,6 +1025,208 @@
                        "the fragment is complete")
             (assert-eq (fr-is-complete frags (rd-fp-at placed 1 (rd-fp-frag))) 1
                        "on both pages")))))))
+
+;; AND AN ABSOLUTELY POSITIONED BOX IS PLACED ONCE (D741), which is the whole
+;; difference from a fixed one: §9.6.1 repeats a fixed box on every page and
+;; §10.1 places an absolute one in the padding box of its nearest positioned
+;; ancestor. The same document, the same row shape, and one placement instead of
+;; two.
+(deftest test-an-absolute-box-is-placed-once-in-its-containing-block
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells) ^Cells state (new-cells)
+        ^Cells abs (new-cells) ^Cells placed (new-cells)
+        ^Cells abstokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells) ^Cells parents (new-cells)
+        ^Cells posn (new-cells)]
+    (let [^I32 root (build-doc-fixed nodes disp facts model brk abs 3 3200
+                                     6400 0 (po-auto) 0 (po-auto))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (comment "THE ROOT IS THE POSITIONED ANCESTOR, one cell per box and")
+        (comment "the root is box nought -- which is the cascade's answer and")
+        (comment "arrives as an arena for the same reason `disp` does.")
+        (let [^:mut ^I32 b 0]
+          (while (< b 7)
+            (do (cells-push posn 0)
+                (set b (+ b 1)))))
+        (cells-set posn rootbox 1)
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 6400
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 2 "three 50px blocks fill two 100px pages")
+          (fr-box-state frags pagefrags (bx-count boxes) state)
+          (let [^I32 many (rd-absolute frags links results struts kidbuf placed
+                                       abstokens cands poi pob parents boxes
+                                       kids facts model flts brk lines intr
+                                       heights abs posn state 12800 6400
+                                       (wm-horizontal-tb) (wm-ltr))]
+            (assert-eq many 1 "ONE placement, whatever the page count")
+            (assert-eq (rd-fp-at placed 0 (rd-fp-box)) 4
+                       "and it is the out-of-flow box")
+            (comment "ON THE CONTAINING BLOCK'S PAGE, which is the root's --")
+            (comment "and the root's first fragment is on page nought, so a")
+            (comment "box placed in it is too however many pages there are.")
+            (assert-eq (rd-fp-at placed 0 (rd-fp-page)) 0
+                       "on the page its containing block is on")
+            (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 0
+                       "flush with the start edge")
+            (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 0 "and with the top")
+            (comment "AND ITS CONTENTS ARE LAID OUT, which is the same call")
+            (comment "`rd-fixed` makes -- one body, two callers, so §10.3.7's")
+            (comment "six rules are counted in one place.")
+            (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
+                              (ff-block-size)) 6400
+                       "its two 50px children make it 100px tall")))))))
+
+;; AND THE CONTAINING BLOCK IS THE PADDING BOX (D739, D740): the root gets a
+;; border, and `right: 0` lands the box at the far edge of the PADDING box
+;; rather than of the border box -- which is the whole of §10.1's sentence and
+;; the reason the box model carries a border at all.
+(deftest test-an-absolute-box-is-placed-against-the-padding-box
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells) ^Cells state (new-cells)
+        ^Cells abs (new-cells) ^Cells placed (new-cells)
+        ^Cells abstokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells) ^Cells parents (new-cells)
+        ^Cells posn (new-cells)]
+    (comment "`right: 0` and a box 25px wide, in a page area of 200px with a")
+    (comment "root whose border is 10px a side.")
+    (let [^I32 root (build-doc-fixed nodes disp facts model brk abs 3 3200
+                                     1600 (po-auto) 0 0 (po-auto))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (comment "THE ROOT'S BORDER, written into the model row the fixture")
+        (comment "pushed: the four edge cells already say border AND padding")
+        (comment "together, so saying which part was border is four more cells")
+        (comment "(D739) and changes nothing else about the layout.")
+        (cells-set model (+ (* rootbox (bm-stride)) (bm-edges-inline-start)) 640)
+        (cells-set model (+ (* rootbox (bm-stride)) (bm-edges-inline-end)) 640)
+        (cells-set model (+ (* rootbox (bm-stride))
+                            (bm-border-inline-start)) 640)
+        (cells-set model (+ (* rootbox (bm-stride))
+                            (bm-border-inline-end)) 640)
+        (let [^:mut ^I32 b 0]
+          (while (< b 7)
+            (do (cells-push posn 0)
+                (set b (+ b 1)))))
+        (cells-set posn rootbox 1)
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 6400
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-that (> pages 0) "the flow filled at least one page")
+          (fr-box-state frags pagefrags (bx-count boxes) state)
+          (rd-absolute frags links results struts kidbuf placed abstokens cands
+                       poi pob parents boxes kids facts model flts brk lines
+                       intr heights abs posn state 12800 6400
+                       (wm-horizontal-tb) (wm-ltr))
+          (comment "The root's border box is the page area, 12800; its padding")
+          (comment "box is that less two borders of 640, which is 11520. A 1600")
+          (comment "box at `right: 0` starts at 11520 - 1600 = 9920.")
+          (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 9920
+                     "the box is at the padding box's far edge")
+          (comment "AND WITH NO POSITIONED ANCESTOR IT WOULD BE THE PAGE AREA,")
+          (comment "which is the same document with an empty `posn`: 12800 less")
+          (comment "1600 is 11200, and the difference between the two answers is")
+          (comment "exactly the root's two borders.")
+          (let [^Cells nothing (new-cells)]
+            (rd-absolute frags links results struts kidbuf placed abstokens
+                         cands poi pob parents boxes kids facts model flts brk
+                         lines intr heights abs nothing state 12800 6400
+                         (wm-horizontal-tb) (wm-ltr))
+            (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 11200
+                       "against the page area it is 1280 further out")
+            (assert-eq (rd-fp-at placed 0 (rd-fp-page)) 0
+                       "and the initial containing block is the FIRST page")))))))
+
+;; AND THE BLOCK AXIS TAKES THE PADDING BOX TOO, which `bottom: 0` is the test
+;; of: the box's block position is the containing block's block size less its
+;; own height, so a root with a block border moves it by exactly that border.
+;; Without this law the block ROOM could be the inline size and nothing would
+;; say so -- which is what a mutation showed.
+(deftest test-an-absolute-box-takes-the-padding-box-on-the-block-axis
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells) ^Cells state (new-cells)
+        ^Cells abs (new-cells) ^Cells placed (new-cells)
+        ^Cells abstokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells) ^Cells parents (new-cells)
+        ^Cells posn (new-cells)]
+    (comment "`bottom: 0` and a box two 50px children tall, with a root whose")
+    (comment "block border is 50px a side.")
+    (let [^I32 root (build-doc-fixed nodes disp facts model brk abs 3 3200
+                                     1600 0 (po-auto) (po-auto) 0)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (cells-set model (+ (* rootbox (bm-stride)) (bm-edges-block-start)) 3200)
+        (cells-set model (+ (* rootbox (bm-stride))
+                            (bm-border-block-start)) 3200)
+        (let [^:mut ^I32 b 0]
+          (while (< b 7)
+            (do (cells-push posn 0)
+                (set b (+ b 1)))))
+        (cells-set posn rootbox 1)
+        (rd-page-frags frags links results struts kidbuf pagefrags cands tokens
+                       intr heights boxes kids facts model flts brk lines sizes
+                       rootbox 12800 6400 (wm-horizontal-tb) (wm-ltr))
+        (fr-box-state frags pagefrags (bx-count boxes) state)
+        (rd-absolute frags links results struts kidbuf placed abstokens cands
+                     poi pob parents boxes kids facts model flts brk lines intr
+                     heights abs posn state 12800 6400 (wm-horizontal-tb)
+                     (wm-ltr))
+        (comment "The root's first fragment is a page tall, 6400; its padding")
+        (comment "box is that less the 3200 of block-start border, which is")
+        (comment "3200. A 6400-tall box at `bottom: 0` starts at 3200 - 6400 =")
+        (comment "-3200 and overflows the containing block, which is what")
+        (comment "§10.6.4 does rather than shrink anything.")
+        (let [^I32 at (rd-fp-at placed 0 (rd-fp-block))]
+          (assert-eq at -3200
+                     "the block offset is the padding box less the height"))
+        (comment "AND AGAINST THE PAGE AREA IT WOULD BE NOUGHT, the 6400 area")
+        (comment "less the 6400 box -- so the border moved it by exactly the")
+        (comment "3200 the root declared.")
+        (let [^Cells nothing (new-cells)]
+          (rd-absolute frags links results struts kidbuf placed abstokens cands
+                       poi pob parents boxes kids facts model flts brk lines
+                       intr heights abs nothing state 12800 6400
+                       (wm-horizontal-tb) (wm-ltr))
+          (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 0
+                     "against the page area the box ends where the area does"))))))
 
 ;; THE OFFSETS ARE AGAINST THE PAGE AREA, which is what `right: 0` and
 ;; `bottom: 0` are the test of: the box lands at the far edge of the AREA and

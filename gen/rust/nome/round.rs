@@ -860,6 +860,62 @@ pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port:
     }
     return rd_fp_count(placed);
 }
+pub(crate) fn rd_abs_page(placed: &mut crate::port::Cells, state: &mut crate::port::Cells, cb: i32) -> i32 {
+    // Which page a containing block is on: its in-flow page when it has
+    // one, the page an earlier placement gave it when it is out of flow
+    // too, and the FIRST when there is no containing block at all.
+    if cb < 0 {
+        return 0;
+    }
+    let inflow: i32 = rd_page_of(state, cb);
+    if inflow >= 0 {
+        return inflow;
+    }
+    let n: i32 = rd_fp_count(placed);
+    let mut i: i32 = 0;
+    while i < n {
+        if rd_fp_at(placed, i, rd_fp_box()) == cb {
+            return rd_fp_at(placed, i, rd_fp_page());
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    // Every absolutely positioned box, placed once. Answers how many
+    // placements there are, which is one per box -- where `rd-fixed`
+    // answers one per (page, box).
+    // 
+    // `parents` IS SCRATCH THIS FILLS, not an input: the parent index is
+    // derived from the box tree (D740) and deriving it here means a caller
+    // cannot hand over one that disagrees with `boxes`.
+    crate::port::cells_drop(placed, 0);
+    po_parents(boxes, kids, parents);
+    let n: i32 = rd_fx_count(abs);
+    let mut i: i32 = 0;
+    while i < n {
+        let r#box: i32 = rd_fx_at(abs, i, rd_fx_box());
+        let cb: i32 = po_container(parents, posn, r#box);
+        let mut wide: i32 = avail;
+        let mut tall: i32 = room;
+        if cb >= 0 {
+            let frag: i32 = fr_first_of(frags, cb);
+            if frag >= 0 {
+                wide = po_cb_inline(frags, model, frag);
+                tall = po_cb_block(frags, model, frag);
+            }
+        }
+        // AND THE PAGE IS BOUND FIRST, because Rust refuses two
+        // borrows of one arena in a single call -- `placed` is read
+        // to find the container's page and written to hold this
+        // box's placement, and the two cannot be arguments of the
+        // same expression. The same shape D716's `rd-fx-one` needed.
+        let page: i32 = rd_abs_page(placed, state, cb);
+        rd_fx_one(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir);
+        i += 1;
+    }
+    return rd_fp_count(placed);
+}
 pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, mut f: &mut crate::port::Cells, mut g: &mut crate::port::Cells, mut h: &mut crate::port::Cells, mut i: &mut crate::port::Cells, mut j: &mut crate::port::Cells, mut k: &mut crate::port::Cells, mut l: &mut crate::port::Cells, mut m: &mut crate::port::Cells, mut n: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a document of three blocks, paginated
     // at every room from one block to all three. The document is built
