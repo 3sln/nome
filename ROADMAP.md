@@ -8364,9 +8364,15 @@ is worth looking at.
     form needs has no answer when the alpha is zero. See D384.
     - [ ] **Colour spaces beyond sRGB**, which is P5.7's: this holds three
       channels and an alpha and says nothing about what they mean.
-    - [ ] **Blend modes and the general formula** (§6, §10), which need a
-      compositing operator and a mixing function beside the two lines
-      §5.1 has.
+    - [x] **Blend modes and the general formula** (§6, §10) — DONE SINCE
+      D393 AND D395 and this line was never ticked. `bl-blend`'s sixteen
+      mixing functions (`bb blend` — **76 of 76**, against Ghostscript, one
+      page per mode), §9.1's thirteen operators as one equation with `Fa`
+      and `Fb` filled in, and `su-blend`/`su-composite` for §6's two steps
+      in order — a blend and then an operator, with `su-composite` under
+      source-over required to equal `su-blend` for all sixteen modes,
+      because a table of operators tested with `normal` cannot see whether
+      the blend happened at all. `bb surface` **85 of 85**.
   - [x] **The image as a file** — `kin/png.kin`, `bb png` — 17 CRCs, 65
     filtered scanlines, **279 of 279**, thirty-five mutations and none
     surviving. PNG (Third Edition), vendored at `test/png/png-3.html`.
