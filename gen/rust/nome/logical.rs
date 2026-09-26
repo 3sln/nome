@@ -61,8 +61,11 @@ pub fn lg_kind_side() -> i32 {
 pub fn lg_kind_axis() -> i32 {
     return 1;
 }
+pub fn lg_kind_corner() -> i32 {
+    return 2;
+}
 pub fn lg_count() -> i32 {
-    return 44;
+    return 52;
 }
 pub(crate) fn lg_at(row: i32, field: i32) -> i32 {
     // THE STRIDE IS THE TABLE'S, not this file's: a `defdata`
@@ -79,7 +82,7 @@ pub fn lg_blob_len() -> i32 {
     // is INLINED AT ITS CALL SITE rather than emitted as a function,
     // so nothing outside this file can ask the table directly -- and
     // a corpus has to be able to ask where the blob ends.
-    return 1564;
+    return 1932;
 }
 pub fn lg_name_byte(at: i32) -> i32 {
     // One byte of the name blob, which is where every property name
@@ -87,7 +90,7 @@ pub fn lg_name_byte(at: i32) -> i32 {
     if at < 0 {
         return -1;
     }
-    if at >= 1564 {
+    if at >= 1932 {
         return -1;
     }
     return LOGICAL_NAMES[(at) as usize];
@@ -118,7 +121,7 @@ pub fn lg_find(src: &[u8], at: i32, nb: i32) -> i32 {
     // like every property-name comparison -- see `nome.propname`.
     let mut row: i32 = 0;
     let mut found: i32 = -1;
-    while row < 44 {
+    while row < 52 {
         if found == -1 {
             if lg_at(row, lf_name_len()) == nb {
                 if name_eq(src, at, nb, lg_at(row, lf_name())) == 1 {
@@ -141,6 +144,9 @@ pub fn lg_physical_slot(row: i32, mode: i32, used_dir: i32) -> i32 {
     // `vertical-rl`, and `inline-size` is a different one in a
     // vertical mode than a horizontal one but the SAME one in `ltr`
     // and `rtl`.
+    if lg_at(row, lf_kind()) == lg_kind_corner() {
+        return corner_slot(wm_physical(corner_block_side(lg_at(row, lf_code())), mode, used_dir), wm_physical(corner_inline_side(lg_at(row, lf_code())), mode, used_dir));
+    }
     if lg_at(row, lf_kind()) == lg_kind_axis() {
         if lg_at(row, lf_code()) == 0 {
             if wm_vertical(mode) == 1 {
@@ -170,6 +176,58 @@ pub(crate) fn logical_side(code: i32) -> i32 {
         return lg_inline_start();
     }
     return lg_inline_end();
+}
+pub(crate) fn corner_block_side(code: i32) -> i32 {
+    // The BLOCK end a corner code names, as `nome.wm`'s term. The code
+    // is the pair in the order the property's own name uses -- block
+    // first, which the generator DERIVED from which longhands the side
+    // shorthands set rather than assuming it.
+    if code < 2 {
+        return lg_block_start();
+    }
+    return lg_block_end();
+}
+pub(crate) fn corner_inline_side(code: i32) -> i32 {
+    // And the inline end, which is the low bit of the same pair.
+    if (code % 2) == 0 {
+        return lg_inline_start();
+    }
+    return lg_inline_end();
+}
+pub(crate) fn corner_slot(a: i32, b: i32) -> i32 {
+    // Two physical sides as one of the four physical corners: 0
+    // top-left, 1 top-right, 2 bottom-left, 3 bottom-right -- which is
+    // the order the generator emits the names in, and it is
+    // VERTICAL-THEN-HORIZONTAL because that is the order CSS spells a
+    // corner (`border-top-left-radius` exists and
+    // `border-left-top-radius` does not, which is how the generator
+    // derives it).
+    // 
+    // AND THE TWO ARGUMENTS ARE IN NEITHER ORDER, which is the whole
+    // point: one of them is a vertical side and the other horizontal,
+    // but WHICH depends on the writing mode. In `horizontal-tb` the
+    // block side is vertical and the inline side horizontal; in
+    // `vertical-rl` they swap, so `border-start-start-radius` is
+    // `border-top-RIGHT-radius` -- the block component supplying the
+    // horizontal half of the physical name. A function that took
+    // `(vertical, horizontal)` would have to be called with its
+    // arguments swapped in a vertical mode, and whoever forgot would
+    // get a corner on the wrong side.
+    let mut down: i32 = 0;
+    let mut across: i32 = 0;
+    if a == px_bottom() {
+        down = 1;
+    }
+    if b == px_bottom() {
+        down = 1;
+    }
+    if a == px_right() {
+        across = 1;
+    }
+    if b == px_right() {
+        across = 1;
+    }
+    return (down * 2) + across;
 }
 pub(crate) fn side_slot(side: i32) -> i32 {
     if side == px_top() {
@@ -303,7 +361,7 @@ pub fn lg_of_row(prop: i32) -> i32 {
     // The logical row that property row `prop` is, or -1. A walk over
     // forty-four rows rather than a second index: the caller asks it
     // once per candidate and a table this size is not worth a map.
-    let n: i32 = 44;
+    let n: i32 = 52;
     let mut i: i32 = 0;
     while i < n {
         if lg_at(i, lf_row()) == prop {
@@ -319,7 +377,7 @@ pub fn probe() -> i32 {
     // fold covers the table, the 6.4 mapping and the blob at once.
     let mut acc: i32 = 89;
     let mut row: i32 = 0;
-    while row < 44 {
+    while row < 52 {
         acc = (acc * 31) + (lg_at(row, lf_kind()) + 1);
         acc = (acc * 31) + (lg_at(row, lf_code()) + 1);
         acc = (acc * 31) + (lg_at(row, lf_name_len()) + 1);
@@ -361,5 +419,5 @@ pub fn probe() -> i32 {
         acc = (acc * 31) + (logical_side(LOGICAL_VALUES[(rv * 4 + 3) as usize]) + 1);
         rv += 1;
     }
-    return (acc * 31) + (44 + 1564);
+    return (acc * 31) + (52 + 1932);
 }

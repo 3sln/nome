@@ -227,6 +227,78 @@
    "mode": "vertical-rl",
    "dir": "ltr",
    "want": "overscroll-behavior-y"
+  },
+  {
+   "prop": "border-start-start-radius",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "border-top-left-radius"
+  },
+  {
+   "prop": "border-start-end-radius",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "border-top-right-radius"
+  },
+  {
+   "prop": "border-end-start-radius",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "border-bottom-left-radius"
+  },
+  {
+   "prop": "border-end-end-radius",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "border-bottom-right-radius"
+  },
+  {
+   "prop": "border-start-start-radius",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "border-top-right-radius"
+  },
+  {
+   "prop": "border-start-start-radius",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "border-top-right-radius"
+  },
+  {
+   "prop": "border-end-start-radius",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "border-top-left-radius"
+  },
+  {
+   "prop": "border-start-start-radius",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "border-top-left-radius"
+  },
+  {
+   "prop": "border-end-end-radius",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "border-top-right-radius"
+  },
+  {
+   "prop": "corner-start-start-shape",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "corner-top-left-shape"
+  },
+  {
+   "prop": "corner-start-start-shape",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "corner-top-right-shape"
+  },
+  {
+   "prop": "corner-end-end-shape",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "corner-top-left-shape"
   }
  ]
 }

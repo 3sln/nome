@@ -30,11 +30,14 @@
                              px-left lg-block-start lg-block-end
                              lg-inline-start lg-inline-end]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 (declarefn lg-at)
 (declarefn side-slot)
 (declarefn logical-side)
+(declarefn corner-slot)
+(declarefn corner-block-side)
+(declarefn corner-inline-side)
 
 ;; --------------------------------------------------------------- the row
 
@@ -69,6 +72,10 @@
 
 (defn ^:pub ^I32 lg-kind-side [] (return 0))
 (defn ^:pub ^I32 lg-kind-axis [] (return 1))
+;; AND A CORNER, which is two sides at once (D752): `border-start-start-radius`
+;; is the corner between the block-start and inline-start sides, and which
+;; physical corner that is takes 6.4's table TWICE.
+(defn ^:pub ^I32 lg-kind-corner [] (return 2))
 
 (defn ^:pub ^I32 lg-count [] (return (logical-count 0)))
 
@@ -151,6 +158,12 @@
   (comment "`vertical-rl`, and `inline-size` is a different one in a")
   (comment "vertical mode than a horizontal one but the SAME one in `ltr`")
   (comment "and `rtl`.")
+  (if (== (lg-at row (lf-kind)) (lg-kind-corner))
+    (return (corner-slot
+             (wm-physical (corner-block-side (lg-at row (lf-code)))
+                          mode used-dir)
+             (wm-physical (corner-inline-side (lg-at row (lf-code)))
+                          mode used-dir))))
   (if (== (lg-at row (lf-kind)) (lg-kind-axis))
     (do (if (== (lg-at row (lf-code)) 0)
           (do (if (== (wm-vertical mode) 1)
@@ -171,6 +184,52 @@
   (if (== code 1) (return (lg-block-end)))
   (if (== code 2) (return (lg-inline-start)))
   (return (lg-inline-end)))
+
+(defn ^I32 corner-block-side [^I32 code]
+  (comment "The BLOCK end a corner code names, as `nome.wm`'s term. The code")
+  (comment "is the pair in the order the property's own name uses -- block")
+  (comment "first, which the generator DERIVED from which longhands the side")
+  (comment "shorthands set rather than assuming it.")
+  (if (< code 2)
+    (return (lg-block-start)))
+  (return (lg-block-end)))
+
+(defn ^I32 corner-inline-side [^I32 code]
+  (comment "And the inline end, which is the low bit of the same pair.")
+  (if (== (rem code 2) 0)
+    (return (lg-inline-start)))
+  (return (lg-inline-end)))
+
+(defn ^I32 corner-slot [^I32 a ^I32 b]
+  (comment "Two physical sides as one of the four physical corners: 0")
+  (comment "top-left, 1 top-right, 2 bottom-left, 3 bottom-right -- which is")
+  (comment "the order the generator emits the names in, and it is")
+  (comment "VERTICAL-THEN-HORIZONTAL because that is the order CSS spells a")
+  (comment "corner (`border-top-left-radius` exists and")
+  (comment "`border-left-top-radius` does not, which is how the generator")
+  (comment "derives it).")
+  (comment "")
+  (comment "AND THE TWO ARGUMENTS ARE IN NEITHER ORDER, which is the whole")
+  (comment "point: one of them is a vertical side and the other horizontal,")
+  (comment "but WHICH depends on the writing mode. In `horizontal-tb` the")
+  (comment "block side is vertical and the inline side horizontal; in")
+  (comment "`vertical-rl` they swap, so `border-start-start-radius` is")
+  (comment "`border-top-RIGHT-radius` -- the block component supplying the")
+  (comment "horizontal half of the physical name. A function that took")
+  (comment "`(vertical, horizontal)` would have to be called with its")
+  (comment "arguments swapped in a vertical mode, and whoever forgot would")
+  (comment "get a corner on the wrong side.")
+  (let [^:mut ^I32 down 0
+        ^:mut ^I32 across 0]
+    (if (== a (px-bottom))
+      (set down 1))
+    (if (== b (px-bottom))
+      (set down 1))
+    (if (== a (px-right))
+      (set across 1))
+    (if (== b (px-right))
+      (set across 1))
+    (return (+ (* down 2) across))))
 
 (defn ^I32 side-slot [^I32 side]
   (if (== side (px-top)) (return 0))

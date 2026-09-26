@@ -125,6 +125,77 @@ func main() {
 	ok(term(row("float"), "inline-start-ish") == -1,
 		"a longer value matched `inline-start`")
 
+	// -------------------------------------------- the flow-relative corners
+	//
+	// `border-start-start-radius` is the corner between the block-start and
+	// inline-start sides, and which physical corner that is takes 6.4's table
+	// twice. THE TWO COMPONENTS CAN SWAP PLACES: in `horizontal-tb` the block
+	// side is the vertical half of the physical name and the inline side the
+	// horizontal one, and in a vertical writing mode they trade -- which is
+	// what these rows are here to show.
+	physical := func(name string, mode, dir int32) string {
+		b := []byte(name)
+		r := logical.LgFind(b, 0, int32(len(b)))
+		if r < 0 {
+			return "(not in the table)"
+		}
+		off := logical.LgPhysicalName(r, mode, dir)
+		n := logical.LgPhysicalLen(r, mode, dir)
+		out := make([]byte, 0, n)
+		for i := int32(0); i < n; i++ {
+			out = append(out, byte(logical.LgNameByte(off+i)))
+		}
+		return string(out)
+	}
+	htb, vrl, vlr := wm.WmHorizontalTb(), wm.WmVerticalRl(), wm.WmVerticalLr()
+	// Horizontal, left to right: block-start is the top and inline-start the
+	// left, so the name reads in the same order as the property's.
+	ok(physical("border-start-start-radius", htb, ltr) == "border-top-left-radius",
+		"start-start in horizontal-tb ltr is not top-left")
+	ok(physical("border-start-end-radius", htb, ltr) == "border-top-right-radius",
+		"start-end in horizontal-tb ltr is not top-right")
+	ok(physical("border-end-start-radius", htb, ltr) == "border-bottom-left-radius",
+		"end-start in horizontal-tb ltr is not bottom-left")
+	ok(physical("border-end-end-radius", htb, ltr) == "border-bottom-right-radius",
+		"end-end in horizontal-tb ltr is not bottom-right")
+	// RTL swaps the inline half alone.
+	ok(physical("border-start-start-radius", htb, rtl) == "border-top-right-radius",
+		"start-start in horizontal-tb rtl is not top-right")
+	ok(physical("border-end-start-radius", htb, rtl) == "border-bottom-right-radius",
+		"end-start in horizontal-tb rtl is not bottom-right")
+	// AND A VERTICAL MODE SWAPS THE COMPONENTS' ROLES: in vertical-rl the
+	// block-start side is the RIGHT and the inline-start side the TOP, so the
+	// block component supplies the horizontal half of the physical name.
+	ok(physical("border-start-start-radius", vrl, ltr) == "border-top-right-radius",
+		"start-start in vertical-rl ltr is not top-right")
+	ok(physical("border-start-end-radius", vrl, ltr) == "border-bottom-right-radius",
+		"start-end in vertical-rl ltr is not bottom-right")
+	ok(physical("border-end-start-radius", vrl, ltr) == "border-top-left-radius",
+		"end-start in vertical-rl ltr is not top-left")
+	ok(physical("border-end-end-radius", vrl, ltr) == "border-bottom-left-radius",
+		"end-end in vertical-rl ltr is not bottom-left")
+	// vertical-lr puts the block-start side on the left instead.
+	ok(physical("border-start-start-radius", vlr, ltr) == "border-top-left-radius",
+		"start-start in vertical-lr ltr is not top-left")
+	ok(physical("border-start-end-radius", vlr, ltr) == "border-bottom-left-radius",
+		"start-end in vertical-lr ltr is not bottom-left")
+	// And the corner shapes are the same eight answers in another family.
+	ok(physical("corner-start-start-shape", htb, ltr) == "corner-top-left-shape",
+		"the corner-shape family does not map like the radius one")
+	ok(physical("corner-start-start-shape", vrl, ltr) == "corner-top-right-shape",
+		"the corner-shape family does not swap in vertical-rl")
+	ok(physical("corner-end-end-shape", vrl, rtl) == "corner-top-left-shape",
+		"vertical-rl rtl does not swap both halves")
+	// AND A CORNER IS A THIRD KIND, which the reader must branch on: a side
+	// mapping has four candidates indexed by physical side and an axis two,
+	// and neither indexing gives a corner.
+	r := logical.LgFind([]byte("border-start-start-radius"), 0, 25)
+	ok(logical.LgField(r, logical.LfKind()) == logical.LgKindCorner(),
+		"a corner is not a corner kind")
+	s := logical.LgFind([]byte("margin-block-start"), 0, 18)
+	ok(logical.LgField(s, logical.LfKind()) == logical.LgKindSide(),
+		"a side stopped being a side")
+
 	// ---------------------------------------------------- §7.5's two lists
 	//
 	// `The line-right and line-left directions are calculated with respect to

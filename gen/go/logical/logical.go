@@ -85,8 +85,12 @@ func LgKindAxis() int32 {
 	return 1
 }
 
+func LgKindCorner() int32 {
+	return 2
+}
+
 func LgCount() int32 {
-	return 44
+	return 52
 }
 
 func lgAt(row int32, field int32) int32 {
@@ -106,7 +110,7 @@ func LgBlobLen() int32 {
 	// is INLINED AT ITS CALL SITE rather than emitted as a function,
 	// so nothing outside this file can ask the table directly -- and
 	// a corpus has to be able to ask where the blob ends.
-	return 1564
+	return 1932
 }
 
 func LgNameByte(at int32) int32 {
@@ -115,7 +119,7 @@ func LgNameByte(at int32) int32 {
 	if at < 0 {
 		return -1
 	}
-	if at >= 1564 {
+	if at >= 1932 {
 		return -1
 	}
 	return logicaltable.LogicalNames[at]
@@ -149,7 +153,7 @@ func LgFind(src []byte, at int32, nb int32) int32 {
 	// like every property-name comparison -- see `nome.propname`.
 	var row int32 = 0
 	var found int32 = -1
-	for row < 44 {
+	for row < 52 {
 		if found == -1 {
 			if lgAt(row, LfNameLen()) == nb {
 				if nameEq(src, at, nb, lgAt(row, LfName())) == 1 {
@@ -173,6 +177,9 @@ func LgPhysicalSlot(row int32, mode int32, usedDir int32) int32 {
 	// `vertical-rl`, and `inline-size` is a different one in a
 	// vertical mode than a horizontal one but the SAME one in `ltr`
 	// and `rtl`.
+	if lgAt(row, LfKind()) == LgKindCorner() {
+		return cornerSlot(wm.WmPhysical(cornerBlockSide(lgAt(row, LfCode())), mode, usedDir), wm.WmPhysical(cornerInlineSide(lgAt(row, LfCode())), mode, usedDir))
+	}
 	if lgAt(row, LfKind()) == LgKindAxis() {
 		if lgAt(row, LfCode()) == 0 {
 			if wm.WmVertical(mode) == 1 {
@@ -203,6 +210,61 @@ func logicalSide(code int32) int32 {
 		return wm.LgInlineStart()
 	}
 	return wm.LgInlineEnd()
+}
+
+func cornerBlockSide(code int32) int32 {
+	// The BLOCK end a corner code names, as `nome.wm`'s term. The code
+	// is the pair in the order the property's own name uses -- block
+	// first, which the generator DERIVED from which longhands the side
+	// shorthands set rather than assuming it.
+	if code < 2 {
+		return wm.LgBlockStart()
+	}
+	return wm.LgBlockEnd()
+}
+
+func cornerInlineSide(code int32) int32 {
+	// And the inline end, which is the low bit of the same pair.
+	if (code % 2) == 0 {
+		return wm.LgInlineStart()
+	}
+	return wm.LgInlineEnd()
+}
+
+func cornerSlot(a int32, b int32) int32 {
+	// Two physical sides as one of the four physical corners: 0
+	// top-left, 1 top-right, 2 bottom-left, 3 bottom-right -- which is
+	// the order the generator emits the names in, and it is
+	// VERTICAL-THEN-HORIZONTAL because that is the order CSS spells a
+	// corner (`border-top-left-radius` exists and
+	// `border-left-top-radius` does not, which is how the generator
+	// derives it).
+	//
+	// AND THE TWO ARGUMENTS ARE IN NEITHER ORDER, which is the whole
+	// point: one of them is a vertical side and the other horizontal,
+	// but WHICH depends on the writing mode. In `horizontal-tb` the
+	// block side is vertical and the inline side horizontal; in
+	// `vertical-rl` they swap, so `border-start-start-radius` is
+	// `border-top-RIGHT-radius` -- the block component supplying the
+	// horizontal half of the physical name. A function that took
+	// `(vertical, horizontal)` would have to be called with its
+	// arguments swapped in a vertical mode, and whoever forgot would
+	// get a corner on the wrong side.
+	var down int32 = 0
+	var across int32 = 0
+	if a == wm.PxBottom() {
+		down = 1
+	}
+	if b == wm.PxBottom() {
+		down = 1
+	}
+	if a == wm.PxRight() {
+		across = 1
+	}
+	if b == wm.PxRight() {
+		across = 1
+	}
+	return (down * 2) + across
 }
 
 func sideSlot(side int32) int32 {
@@ -348,7 +410,7 @@ func LgOfRow(prop int32) int32 {
 	// The logical row that property row `prop` is, or -1. A walk over
 	// forty-four rows rather than a second index: the caller asks it
 	// once per candidate and a table this size is not worth a map.
-	var n int32 = 44
+	var n int32 = 52
 	var i int32 = 0
 	for i < n {
 		if lgAt(i, LfRow()) == prop {
@@ -365,7 +427,7 @@ func Probe() int32 {
 	// fold covers the table, the 6.4 mapping and the blob at once.
 	var acc int32 = 89
 	var row int32 = 0
-	for row < 44 {
+	for row < 52 {
 		acc = (acc * 31) + (lgAt(row, LfKind()) + 1)
 		acc = (acc * 31) + (lgAt(row, LfCode()) + 1)
 		acc = (acc * 31) + (lgAt(row, LfNameLen()) + 1)
@@ -407,5 +469,5 @@ func Probe() int32 {
 		acc = (acc * 31) + (logicalSide(logicaltable.LogicalValues[rv*4+3]) + 1)
 		rv += 1
 	}
-	return (acc * 31) + (44 + 1564)
+	return (acc * 31) + (52 + 1932)
 }

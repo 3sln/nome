@@ -62,8 +62,11 @@ public static class Logical {
     public static int LgKindAxis() {
         return 1;
     }
+    public static int LgKindCorner() {
+        return 2;
+    }
     public static int LgCount() {
-        return 44;
+        return 52;
     }
     internal static int LgAt(int row, int field) {
         // THE STRIDE IS THE TABLE'S, not this file's: a `defdata`
@@ -80,7 +83,7 @@ public static class Logical {
         // is INLINED AT ITS CALL SITE rather than emitted as a function,
         // so nothing outside this file can ask the table directly -- and
         // a corpus has to be able to ask where the blob ends.
-        return 1564;
+        return 1932;
     }
     public static int LgNameByte(int at) {
         // One byte of the name blob, which is where every property name
@@ -88,7 +91,7 @@ public static class Logical {
         if (at < 0) {
             return -1;
         }
-        if (at >= 1564) {
+        if (at >= 1932) {
             return -1;
         }
         return Logicaltable.LogicalNames[at];
@@ -119,7 +122,7 @@ public static class Logical {
         // like every property-name comparison -- see `nome.propname`.
         int row = 0;
         int found = -1;
-        while (row < 44) {
+        while (row < 52) {
             if (found == -1) {
                 if (LgAt(row, LfNameLen()) == nb) {
                     if (NameEq(src, at, nb, LgAt(row, LfName())) == 1) {
@@ -142,6 +145,9 @@ public static class Logical {
         // `vertical-rl`, and `inline-size` is a different one in a
         // vertical mode than a horizontal one but the SAME one in `ltr`
         // and `rtl`.
+        if (LgAt(row, LfKind()) == LgKindCorner()) {
+            return CornerSlot(Wm.WmPhysical(CornerBlockSide(LgAt(row, LfCode())), mode, usedDir), Wm.WmPhysical(CornerInlineSide(LgAt(row, LfCode())), mode, usedDir));
+        }
         if (LgAt(row, LfKind()) == LgKindAxis()) {
             if (LgAt(row, LfCode()) == 0) {
                 if (Wm.WmVertical(mode) == 1) {
@@ -171,6 +177,58 @@ public static class Logical {
             return Wm.LgInlineStart();
         }
         return Wm.LgInlineEnd();
+    }
+    internal static int CornerBlockSide(int code) {
+        // The BLOCK end a corner code names, as `nome.wm`'s term. The code
+        // is the pair in the order the property's own name uses -- block
+        // first, which the generator DERIVED from which longhands the side
+        // shorthands set rather than assuming it.
+        if (code < 2) {
+            return Wm.LgBlockStart();
+        }
+        return Wm.LgBlockEnd();
+    }
+    internal static int CornerInlineSide(int code) {
+        // And the inline end, which is the low bit of the same pair.
+        if ((code % 2) == 0) {
+            return Wm.LgInlineStart();
+        }
+        return Wm.LgInlineEnd();
+    }
+    internal static int CornerSlot(int a, int b) {
+        // Two physical sides as one of the four physical corners: 0
+        // top-left, 1 top-right, 2 bottom-left, 3 bottom-right -- which is
+        // the order the generator emits the names in, and it is
+        // VERTICAL-THEN-HORIZONTAL because that is the order CSS spells a
+        // corner (`border-top-left-radius` exists and
+        // `border-left-top-radius` does not, which is how the generator
+        // derives it).
+        // 
+        // AND THE TWO ARGUMENTS ARE IN NEITHER ORDER, which is the whole
+        // point: one of them is a vertical side and the other horizontal,
+        // but WHICH depends on the writing mode. In `horizontal-tb` the
+        // block side is vertical and the inline side horizontal; in
+        // `vertical-rl` they swap, so `border-start-start-radius` is
+        // `border-top-RIGHT-radius` -- the block component supplying the
+        // horizontal half of the physical name. A function that took
+        // `(vertical, horizontal)` would have to be called with its
+        // arguments swapped in a vertical mode, and whoever forgot would
+        // get a corner on the wrong side.
+        int down = 0;
+        int across = 0;
+        if (a == Wm.PxBottom()) {
+            down = 1;
+        }
+        if (b == Wm.PxBottom()) {
+            down = 1;
+        }
+        if (a == Wm.PxRight()) {
+            across = 1;
+        }
+        if (b == Wm.PxRight()) {
+            across = 1;
+        }
+        return (down * 2) + across;
     }
     internal static int SideSlot(int side) {
         if (side == Wm.PxTop()) {
@@ -304,7 +362,7 @@ public static class Logical {
         // The logical row that property row `prop` is, or -1. A walk over
         // forty-four rows rather than a second index: the caller asks it
         // once per candidate and a table this size is not worth a map.
-        int n = 44;
+        int n = 52;
         int i = 0;
         while (i < n) {
             if (LgAt(i, LfRow()) == prop) {
@@ -320,7 +378,7 @@ public static class Logical {
         // fold covers the table, the 6.4 mapping and the blob at once.
         int acc = 89;
         int row = 0;
-        while (row < 44) {
+        while (row < 52) {
             acc = (acc * 31) + (LgAt(row, LfKind()) + 1);
             acc = (acc * 31) + (LgAt(row, LfCode()) + 1);
             acc = (acc * 31) + (LgAt(row, LfNameLen()) + 1);
@@ -362,6 +420,6 @@ public static class Logical {
             acc = (acc * 31) + (LogicalSide(Logicaltable.LogicalValues[rv * 4 + 3]) + 1);
             rv += 1;
         }
-        return (acc * 31) + (44 + 1564);
+        return (acc * 31) + (52 + 1932);
     }
 }

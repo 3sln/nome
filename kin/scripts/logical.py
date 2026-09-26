@@ -165,6 +165,10 @@ def longhands(name):
 # drifted from the module that reads them would be a table read wrongly.
 SIDES = {"block-start": 0, "block-end": 1, "inline-start": 2, "inline-end": 3}
 AXES = {"block": 0, "inline": 1}
+# A CORNER IS TWO SIDES AT ONCE (D752), so its code is the pair: the block end
+# and the inline end, in that order, which is the order the names use.
+CORNERS = {("start", "start"): 0, ("start", "end"): 1,
+           ("end", "start"): 2, ("end", "end"): 3}
 
 # --- the families ----------------------------------------------------------
 #
@@ -202,6 +206,77 @@ AXIS_WORDS = {
     "contain-intrinsic-size": ("height", "width"),
 }
 
+# --- the flow-relative corners ---------------------------------------------
+#
+# `border-start-start-radius` and `corner-start-start-shape` and their six
+# siblings: a corner is named by TWO flow-relative ends, and the physical
+# corner it is depends on the writing mode twice over.
+CORNER_RE = re.compile(r"^(.*)-(start|end)-(start|end)(-[a-z]+)?$")
+
+
+def corner_order():
+    """WHICH COMPONENT IS THE BLOCK ONE, derived from the side shorthands.
+
+    `corner-block-start-shape` sets the two corners on the block-start side, so
+    its two longhands must agree in whichever position holds the BLOCK end --
+    and `corner-inline-end-shape`'s must agree in the other. mdn records those
+    expansions, so the convention is read rather than typed.
+
+    AND THE VENDORED DATA HAS ONE ROW WRONG, which is why this counts votes
+    instead of trusting the first shorthand it finds: `corner-inline-start-shape`
+    is recorded as setting `corner-start-start-shape` and `corner-start-end-shape`
+    -- the block-start side's pair -- where the inline-start side's is
+    `corner-start-start-shape` and `corner-end-start-shape`. Three shorthands
+    agree that the first component is the block end and that one contradicts
+    itself, so at most one contradiction is allowed and it is named in the
+    output. A second would stop the generator.
+    """
+    votes, against = {}, []
+    for axis in ("block", "inline"):
+        for end in ("start", "end"):
+            name = "corner-%s-%s-shape" % (axis, end)
+            if name not in raw:
+                sys.exit("logical: no %s to read the corner order from" % name)
+            longs = raw[name]["initial"]
+            if not isinstance(longs, list) or len(longs) != 2:
+                sys.exit("logical: %s does not set two corners" % name)
+            pairs = []
+            for lh in longs:
+                m = CORNER_RE.match(lh)
+                if m is None:
+                    sys.exit("logical: %s sets %s, which is not a corner"
+                             % (name, lh))
+                pairs.append((m.group(2), m.group(3)))
+            # The position the two longhands AGREE in is the side's own axis.
+            same = [i for i in (0, 1) if pairs[0][i] == pairs[1][i]]
+            if len(same) != 1:
+                sys.exit("logical: %s's two corners agree in %d positions"
+                         % (name, len(same)))
+            pos = same[0]
+            if pairs[0][pos] != end:
+                sys.exit("logical: %s's corners are on the %s end"
+                         % (name, pairs[0][pos]))
+            votes.setdefault((axis, pos), []).append(name)
+    block_first = votes.get(("block", 0), [])
+    block_second = votes.get(("block", 1), [])
+    inline_first = votes.get(("inline", 0), [])
+    inline_second = votes.get(("inline", 1), [])
+    for_first = block_first + inline_second
+    against = block_second + inline_first
+    # THREE VOTES AND AT MOST ONE AGAINST, which today's data satisfies with
+    # three for and one against -- so relaxing the bound changes nothing and is
+    # the second unreachable refusal here. It exists because ONE contradictory
+    # row is a typo and TWO would mean the convention itself had moved, and the
+    # second is the case where deriving the order from these shorthands stops
+    # being sound.
+    if len(for_first) < 3 or len(against) > 1:
+        sys.exit("logical: the corner order is not agreed: for %s against %s"
+                 % (" ".join(for_first), " ".join(against)))
+    return against
+
+
+CORNER_DISAGREES = corner_order()
+
 SIDE_RE = re.compile(r"^(?:(.*)-)?(block|inline)-(start|end)(?:-(width|style|color))?$")
 AXIS_RE = re.compile(r"^(min|max)?-?(?:(.*)-)?(block|inline)(?:-(size))?$")
 
@@ -237,16 +312,43 @@ def classify(name):
 
 
 PAT = re.compile(r"(^|-)(block|inline)(-(start|end))?($|-)")
-CORNER = re.compile(r"^corner-(block|inline)-(start|end)-shape$")
+
+def corner_physical(head, part):
+    """The four physical corner names, and the ORDER derived rather than assumed.
+
+    `border-top-left-radius` is in mdn's list and `border-left-top-radius` is
+    not, so the physical name puts the VERTICAL side first. Both spellings are
+    built and exactly one has to exist.
+    """
+    out = []
+    for v in ("top", "bottom"):
+        for h in ("left", "right"):
+            a = "%s-%s-%s%s" % (head, v, h, part)
+            b = "%s-%s-%s%s" % (head, h, v, part)
+            # NEITHER THIS CHECK NOR THE VOTE COUNT ABOVE CAN BE MADE RED BY
+            # TODAY'S DATA, and both are refusals about a revision that has not
+            # happened. Only one spelling of each corner exists, so a mutation
+            # that trusted the first one it built answers the same name; the
+            # check is here because a data set with both spellings, or neither,
+            # would otherwise pick one silently.
+            if (a in std) == (b in std):
+                sys.exit("logical: neither or both of %s and %s" % (a, b))
+            out.append(a if a in std else b)
+    # In the order the reader indexes them: top-left, top-right, bottom-left,
+    # bottom-right, which is `corner-slot`'s numbering in `nome.logical`.
+    return out
+
 
 for name in sorted(std):
-    if not PAT.search(name):
+    m = CORNER_RE.match(name)
+    if m and not longhands(name):
+        head, first, second, part = m.groups()
+        # THE FIRST COMPONENT IS THE BLOCK END, which `corner_order` derived.
+        rows.append((name, "corner-%s" % (part or ""), "corner",
+                     CORNERS[(first, second)],
+                     corner_physical(head, part or "")))
         continue
-    if CORNER.match(name):
-        # Corner shapes are flow-relative CORNERS, not sides: a corner is two
-        # sides and needs 6.5's line-relative mapping as well. Deferred here
-        # rather than mis-paired, and the gate says so.
-        skipped.append((name, "a flow-relative corner, not a side"))
+    if not PAT.search(name):
         continue
     if longhands(name):
         skipped.append((name, "a shorthand; the cascade expands it"))
@@ -278,6 +380,22 @@ print(";; mapping, or TWO for an axis mapping -- because which physical")
 print(";; property a logical one is depends on the writing mode, and this")
 print(";; table does not know the writing mode. `nome.wm`'s 6.4 table answers")
 print(";; that and `nome.logical` puts the two together.")
+print(";;")
+print(";; AND FOUR FOR A CORNER (D752), which is two sides at once:")
+print(";; `border-start-start-radius` is the corner between the block-start")
+print(";; and inline-start sides, so the reader asks 6.4 TWICE and combines")
+print(";; the answers. The four names are in corner order -- top-left,")
+print(";; top-right, bottom-left, bottom-right -- and the order is derived:")
+print(";; `border-top-left-radius` is a standard property and")
+print(";; `border-left-top-radius` is not.")
+print(";;")
+print(";; WHICH COMPONENT IS THE BLOCK ONE IS ALSO DERIVED, from which")
+print(";; longhands the side shorthands set: `corner-block-start-shape` sets")
+print(";; the two whose FIRST component is `start`. Three of the four")
+print(";; shorthands agree and one contradicts itself in the vendored data:")
+for n in CORNER_DISAGREES:
+    print(";;   %s is recorded as setting the block-start side's pair" % n)
+print(";; The generator allows one such row and refuses at two.")
 print(";;")
 print(";; %d rows. Skipped, each for a stated reason:" % len(rows))
 for n, why in skipped:
@@ -356,10 +474,12 @@ ORDER = property_order(raw)
 ROW = {n: i for i, n in enumerate(ORDER)}
 
 data = []
+KINDS = {"side": 0, "axis": 1, "corner": 2}
+
 for name, key, kind, code, phys in rows:
     if kind == "axis":
         phys = [phys[0], phys[1], phys[0], phys[1]]
-    cells = [intern(name), len(name), 0 if kind == "side" else 1, code]
+    cells = [intern(name), len(name), KINDS[kind], code]
     for p in phys:
         cells.append(intern(p))
         cells.append(len(p))
