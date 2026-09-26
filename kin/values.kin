@@ -30,6 +30,7 @@
                                 df-value-end prune rf-kind rk-at rule-at
                                 df-owner rf-name rf-parent at-is-page]]
             [nome.grammar :refer [gram-at gram-name-byte gram-entry gram-term
+                                  gram-subst gram-subst-count
                                   gram-range prop-grammar-at]]
             [nome.cssvalues :refer [one number-value unit-kind is-length lk-none
                                     parse-math-range eval-math math-value ctx-size
@@ -56,7 +57,7 @@
 (declarefn fold)
 (declarefn func-name-is)
 (declarefn wide-keyword)
-(declarefn has-var)
+(declarefn has-subst)
 (declarefn run-entry)
 (declarefn inner-end)
 (declarefn comma-pair-at)
@@ -1348,24 +1349,37 @@
 
 ;; -------------------------------------------------------------- the entry
 
-(defn ^I32 has-var [^Blob b ^Cells toks ^I32 from ^I32 to]
-  (comment "Does the value mention `var()` anywhere, at any depth?")
+(defn ^I32 has-subst [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "Does the value use an ARBITRARY SUBSTITUTION FUNCTION anywhere, at")
+  (comment "any depth?")
   (comment "")
   (comment "A DECLARATION WITH A SUBSTITUTION IN IT IS VALID AT PARSE TIME")
   (comment "whatever it says -- what it will become is not known until the")
-  (comment "custom property is resolved, so CSS defers the question rather")
-  (comment "than answering it. Answering it here would drop declarations a")
-  (comment "browser keeps.")
-  (let [^:mut ^I32 j from]
+  (comment "substitution happens, so CSS defers the question rather than")
+  (comment "answering it. Answering it here would drop declarations a browser")
+  (comment "keeps.")
+  (comment "")
+  (comment "AND THERE ARE SEVEN OF THEM AND NOT ONE (D727). This asked about")
+  (comment "`var()` by name, and `attr()`, `env()`, `if()`, `inherit()`,")
+  (comment "`ident()` and `random-item()` are the same kind of thing: every")
+  (comment "declaration that used one was being DROPPED, including")
+  (comment "css-content-3's own `target-counter(attr(href url), page)`, which")
+  (comment "is the example that section gives twice. `nome.grammar` derives")
+  (comment "the set from the lax `<X-args>` grammar each of them carries; the")
+  (comment "rule and its evidence are written there.")
+  (comment "AND IT DOES NOT ASK WHETHER THE TOKEN IS A FUNCTION, because")
+  (comment "`func-name-is` asks that itself and answers 0 for anything else --")
+  (comment "a second test here is a guard a mutation removes without turning")
+  (comment "anything red, which is the definition of a line that says nothing.")
+  (let [^I32 n (gram-subst-count 0)
+        ^:mut ^I32 j from]
     (while (< j to)
-      (do (if (== (cells-at toks j) (ct-function))
-            (let [^I32 at (cells-at toks (+ j 1))
-                  ^I32 end (- (+ at (cells-at toks (+ j 2))) 1)]
-              (if (== (unit-len b at end) 3)
-                (if (== (unit-cp b at end 0) 118)
-                  (if (== (unit-cp b at end 1) 97)
-                    (if (== (unit-cp b at end 2) 114)
-                      (return 1)))))))
+      (do (let [^:mut ^I32 i 0]
+            (while (< i n)
+              (do (if (== (func-name-is b toks j (gram-subst 0 i 0)
+                                        (gram-subst 0 i 1)) 1)
+                    (return 1))
+                  (set i (+ i 1)))))
           (set j (+ j 3))))
     (return 0)))
 
@@ -1466,7 +1480,7 @@
   (comment "range as `initial`, because that is what a shorthand's omitted")
   (comment "component carries; and a shorthand is expanded AFTER this pass")
   (comment "has run and pruned, so no declaration is ever read both ways.")
-  (if (== (has-var b toks from to) 1)
+  (if (== (has-subst b toks from to) 1)
     (return (vr-unknown)))
   (cells-drop flags 0)
   (cells-push flags 0)

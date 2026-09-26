@@ -1749,28 +1749,37 @@ public final class Values {
         nome.Port.cellsPush(accs, mask);
         return 1;
     }
-    public static int hasVar(byte[] b, nome.Port.Cells toks, int from, int to) {
-        // Does the value mention `var()` anywhere, at any depth?
+    public static int hasSubst(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // Does the value use an ARBITRARY SUBSTITUTION FUNCTION anywhere, at
+        // any depth?
         // 
         // A DECLARATION WITH A SUBSTITUTION IN IT IS VALID AT PARSE TIME
         // whatever it says -- what it will become is not known until the
-        // custom property is resolved, so CSS defers the question rather
-        // than answering it. Answering it here would drop declarations a
-        // browser keeps.
+        // substitution happens, so CSS defers the question rather than
+        // answering it. Answering it here would drop declarations a browser
+        // keeps.
+        // 
+        // AND THERE ARE SEVEN OF THEM AND NOT ONE (D727). This asked about
+        // `var()` by name, and `attr()`, `env()`, `if()`, `inherit()`,
+        // `ident()` and `random-item()` are the same kind of thing: every
+        // declaration that used one was being DROPPED, including
+        // css-content-3's own `target-counter(attr(href url), page)`, which
+        // is the example that section gives twice. `nome.grammar` derives
+        // the set from the lax `<X-args>` grammar each of them carries; the
+        // rule and its evidence are written there.
+        // AND IT DOES NOT ASK WHETHER THE TOKEN IS A FUNCTION, because
+        // `func-name-is` asks that itself and answers 0 for anything else --
+        // a second test here is a guard a mutation removes without turning
+        // anything red, which is the definition of a line that says nothing.
+        int n = 7;
         int j = from;
         while (j < to) {
-            if (nome.Port.cellsAt(toks, j) == Csstokens.ctFunction()) {
-                int at = nome.Port.cellsAt(toks, j + 1);
-                int end = (at + nome.Port.cellsAt(toks, j + 2)) - 1;
-                if (unitLen(b, at, end) == 3) {
-                    if (unitCp(b, at, end, 0) == 118) {
-                        if (unitCp(b, at, end, 1) == 97) {
-                            if (unitCp(b, at, end, 2) == 114) {
-                                return 1;
-                            }
-                        }
-                    }
+            int i = 0;
+            while (i < n) {
+                if (funcNameIs(b, toks, j, Grammar.GRAM_SUBSTS[i * 2 + 0], Grammar.GRAM_SUBSTS[i * 2 + 1]) == 1) {
+                    return 1;
                 }
+                i += 1;
             }
             j += 3;
         }
@@ -1890,7 +1899,7 @@ public final class Values {
         // range as `initial`, because that is what a shorthand's omitted
         // component carries; and a shorthand is expanded AFTER this pass
         // has run and pruned, so no declaration is ever read both ways.
-        if (hasVar(b, toks, from, to) == 1) {
+        if (hasSubst(b, toks, from, to) == 1) {
             return vrUnknown();
         }
         nome.Port.cellsDrop(flags, 0);

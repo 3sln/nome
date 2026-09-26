@@ -693,6 +693,27 @@ def main(dir):
         f"(defn ^:pub ^I32 api-ty-{t} [] (return {i}))"
         for i, t in enumerate(API_TYPES))
 
+    # --- the ARBITRARY SUBSTITUTION functions ---------------------------
+    #
+    # A declaration with one of these in it is VALID AT PARSE TIME whatever
+    # else it says, because what the function becomes is not known until it is
+    # substituted -- so a grammar cannot answer and `nome.values` says `cannot
+    # say`. It special-cased `var()` by name, which is one of seven.
+    #
+    # AND THE DATA SAYS WHICH SEVEN, which is why this is a table and not a
+    # list typed here. css-values-5 gives every one of them a SECOND, lax
+    # grammar for exactly this purpose -- `<attr-args> = attr(
+    # <declaration-value>, <declaration-value>? )` beside the real
+    # `attr( <attr-name> <attr-type>? , ... )` -- so a function with an
+    # `<X-args>` production beside it is an arbitrary substitution function,
+    # and one without is not. `var()` has `<var-args>` in css-variables and
+    # `env()` has `<env-args>` in css-env, which is the check on the rule: the
+    # one nome already knew about comes out of it.
+    substs = sorted(k[:-5] for k in e.wvals
+                    if k.endswith("-args") and k[:-5] + "()" in e.wvals)
+    subst_rows = [e.text(n) for n in substs]
+    subst_named = ", ".join(substs)
+
     unchecked = sorted(e.unchecked)
     wrapped = "\n;;   ".join(", ".join(unchecked[i:i + 6])
                              for i in range(0, len(unchecked), 6))
@@ -785,6 +806,27 @@ def main(dir):
 ;; And each of them by name, so that a consumer coercing a registered
 ;; property's computed value can say WHICH type it is rather than counting.
 {api_named}
+
+;; The ARBITRARY SUBSTITUTION functions, as `[name-offset name-length]`.
+;; There are {len(substs)} of them: {subst_named}.
+;;
+;; A declaration that uses one is VALID AT PARSE TIME whatever else it says,
+;; because what the function becomes is not known until it is substituted -- so
+;; `nome.values` answers `cannot say` rather than reading the grammar.
+;;
+;; AND THE SET IS DERIVED. css-values-5 gives every one of these a SECOND, lax
+;; grammar for exactly this purpose -- `<attr-args> = attr( <declaration-value>,
+;; <declaration-value>? )` beside the real `attr( <attr-name> <attr-type>? ,
+;; ... )` -- so a function with an `<X-args>` production beside it is an
+;; arbitrary substitution function and one without is not. `var()` carries
+;; `<var-args>` in css-variables and `env()` carries `<env-args>` in css-env,
+;; which is the check on the rule: the one nome already knew comes out of it.
+(defdata ^:pub gram-substs
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [{flat([x for r in subst_rows for x in r], per=16)}]
+  :accessors {{^I32 gram-subst-count [^I32 ignored]
+              ^I32 gram-subst [^I32 ignored ^I32 i ^I32 f]}})
 
 (defdata ^:pub prop-grammar
   :emitter kin.lang/flat-array

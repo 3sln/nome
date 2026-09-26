@@ -2633,7 +2633,9 @@
          108 117 116 105 111 110 116 114 97 110 115 102 111 114 109 45
          102 117 110 99 116 105 111 110 116 114 97 110 115 102 111 114
          109 45 108 105 115 116 99 117 115 116 111 109 45 105 100 101
-         110 116 115 116 114 105 110 103]
+         110 116 115 116 114 105 110 103 97 116 116 114 101 110 118 105
+         100 101 110 116 105 102 105 110 104 101 114 105 116 114 97 110
+         100 111 109 45 105 116 101 109 118 97 114]
   :accessors {^I32 gram-name-size [^I32 ignored]
               ^I32 gram-name-byte [^I32 ignored ^I32 i]})
 
@@ -2910,6 +2912,27 @@
 (defn ^:pub ^I32 api-ty-transform-list [] (return 12))
 (defn ^:pub ^I32 api-ty-custom-ident [] (return 13))
 (defn ^:pub ^I32 api-ty-string [] (return 14))
+
+;; The ARBITRARY SUBSTITUTION functions, as `[name-offset name-length]`.
+;; There are 7 of them: attr, env, ident, if, inherit, random-item, var.
+;;
+;; A declaration that uses one is VALID AT PARSE TIME whatever else it says,
+;; because what the function becomes is not known until it is substituted -- so
+;; `nome.values` answers `cannot say` rather than reading the grammar.
+;;
+;; AND THE SET IS DERIVED. css-values-5 gives every one of these a SECOND, lax
+;; grammar for exactly this purpose -- `<attr-args> = attr( <declaration-value>,
+;; <declaration-value>? )` beside the real `attr( <attr-name> <attr-type>? ,
+;; ... )` -- so a function with an `<X-args>` production beside it is an
+;; arbitrary substitution function and one without is not. `var()` carries
+;; `<var-args>` in css-variables and `env()` carries `<env-args>` in css-env,
+;; which is the check on the rule: the one nome already knew comes out of it.
+(defdata ^:pub gram-substs
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [25176 4 25180 3 25183 5 25188 2 25190 7 25197 11 25208 3]
+  :accessors {^I32 gram-subst-count [^I32 ignored]
+              ^I32 gram-subst [^I32 ignored ^I32 i ^I32 f]})
 
 (defdata ^:pub prop-grammar
   :emitter kin.lang/flat-array

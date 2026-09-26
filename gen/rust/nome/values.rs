@@ -1751,28 +1751,37 @@ pub(crate) fn add_state(mut accs: &mut crate::port::Cells, sb: i32, p: i32, mask
     crate::port::cells_push(accs, mask);
     return 1;
 }
-pub(crate) fn has_var(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
-    // Does the value mention `var()` anywhere, at any depth?
+pub(crate) fn has_subst(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // Does the value use an ARBITRARY SUBSTITUTION FUNCTION anywhere, at
+    // any depth?
     // 
     // A DECLARATION WITH A SUBSTITUTION IN IT IS VALID AT PARSE TIME
     // whatever it says -- what it will become is not known until the
-    // custom property is resolved, so CSS defers the question rather
-    // than answering it. Answering it here would drop declarations a
-    // browser keeps.
+    // substitution happens, so CSS defers the question rather than
+    // answering it. Answering it here would drop declarations a browser
+    // keeps.
+    // 
+    // AND THERE ARE SEVEN OF THEM AND NOT ONE (D727). This asked about
+    // `var()` by name, and `attr()`, `env()`, `if()`, `inherit()`,
+    // `ident()` and `random-item()` are the same kind of thing: every
+    // declaration that used one was being DROPPED, including
+    // css-content-3's own `target-counter(attr(href url), page)`, which
+    // is the example that section gives twice. `nome.grammar` derives
+    // the set from the lax `<X-args>` grammar each of them carries; the
+    // rule and its evidence are written there.
+    // AND IT DOES NOT ASK WHETHER THE TOKEN IS A FUNCTION, because
+    // `func-name-is` asks that itself and answers 0 for anything else --
+    // a second test here is a guard a mutation removes without turning
+    // anything red, which is the definition of a line that says nothing.
+    let n: i32 = 7;
     let mut j: i32 = from;
     while j < to {
-        if crate::port::cells_at(toks, j) == ct_function() {
-            let at: i32 = crate::port::cells_at(toks, j + 1);
-            let end: i32 = (at + crate::port::cells_at(toks, j + 2)) - 1;
-            if unit_len(b, at, end) == 3 {
-                if unit_cp(b, at, end, 0) == 118 {
-                    if unit_cp(b, at, end, 1) == 97 {
-                        if unit_cp(b, at, end, 2) == 114 {
-                            return 1;
-                        }
-                    }
-                }
+        let mut i: i32 = 0;
+        while i < n {
+            if func_name_is(b, toks, j, GRAM_SUBSTS[(i * 2 + 0) as usize], GRAM_SUBSTS[(i * 2 + 1) as usize]) == 1 {
+                return 1;
             }
+            i += 1;
         }
         j += 3;
     }
@@ -1892,7 +1901,7 @@ pub fn check_value(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
     // range as `initial`, because that is what a shorthand's omitted
     // component carries; and a shorthand is expanded AFTER this pass
     // has run and pruned, so no declaration is ever read both ways.
-    if has_var(b, toks, from, to) == 1 {
+    if has_subst(b, toks, from, to) == 1 {
         return vr_unknown();
     }
     crate::port::cells_drop(flags, 0);

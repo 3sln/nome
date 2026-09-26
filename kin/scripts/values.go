@@ -240,6 +240,37 @@ var draftCases = []struct {
 	{"text-align-all", "bogus", false, "and a word that is not an alignment"},
 }
 
+// AND THE ARBITRARY SUBSTITUTION FUNCTIONS, all seven (D727). A declaration
+// that uses one is valid at PARSE time whatever else it says, so the answer is
+// `cannot say` and not `valid` -- nome cannot know what the function will
+// become. The vendored WPT subset has a row for none of them, which is why
+// this table is here: `var()` was special-cased by name and the other six were
+// being judged by a grammar that cannot see through them, so
+// `target-counter(attr(href url), page)` -- css-content-3's own example, given
+// twice in §2.6.1 -- was INVALID.
+var substCases = []struct {
+	prop  string
+	value string
+	want  int32
+	why   string
+}{
+	{"color", "var(--c)", 2, "the one nome already knew"},
+	{"color", "VAR(--c)", 2, "and a function name is ASCII case-insensitive"},
+	{"width", "attr(x px)", 2, "css-values-5's attr(), with a type"},
+	{"content", "target-counter(attr(href url), page)", 2,
+		"which is css-content-3 §2.6.1's own example and was invalid"},
+	{"width", "env(safe-area-inset-left)", 2, "css-env"},
+	{"color", "if(style(--x: 1): red; else: blue)", 2, "css-values-5 §4"},
+	{"content", "ident(x)", 2, "css-values-5"},
+	{"color", "inherit(--c)", 2, "css-values-5"},
+	{"width", "random-item(--k, 1px, 2px)", 2, "css-values-5"},
+	{"width", "calc(1px + 2px)", 1,
+		"and a function that is NOT a substitution is still decided"},
+	{"color", "rgb(1, 2, 3)", 1, "so is a colour"},
+	{"width", "bogus(1)", 0, "and a function CSS has not got is still invalid"},
+	{"content", "counter(page)", 1, "nor is counter() a substitution"},
+}
+
 func exclusions(path string) map[string]bool {
 	out := map[string]bool{}
 	raw, err := os.ReadFile(path)
@@ -364,6 +395,20 @@ func main() {
 	pass += extOk
 	fail += extBad
 
+	// AND THE SUBSTITUTIONS, WHOSE ANSWER IS THE THIRD ONE.
+	subOk, subBad := 0, 0
+	for _, x := range substCases {
+		if decide(x.prop, x.value) == x.want {
+			subOk++
+			continue
+		}
+		subBad++
+		fmt.Printf("    substitution: %s: %s should be %d, got %d -- %s\n",
+			x.prop, x.value, x.want, decide(x.prop, x.value), x.why)
+	}
+	pass += subOk
+	fail += subBad
+
 	// AND THE DRAFT PROPERTIES THE MODULES IMPLEMENT.
 	draftOk, draftBad := 0, 0
 	for _, x := range draftCases {
@@ -405,6 +450,8 @@ func main() {
 		extOk, extOk+extBad)
 	fmt.Printf("    %d of %d draft properties a nome module implements\n",
 		draftOk, draftOk+draftBad)
+	fmt.Printf("    %d of %d values using an arbitrary substitution function\n",
+		subOk, subOk+subBad)
 	fmt.Printf("    %d of %d agree through a stylesheet -- built, checked, pruned\n",
 		wired, wired+wrong)
 	if unwrappable > 0 {
@@ -415,7 +462,7 @@ func main() {
 		fmt.Printf("    sheet and value layer disagree: %s\n", w)
 	}
 	if unknown > 0 {
-		fmt.Printf("    %d answered `cannot say` -- an unchecked terminal or a var()\n",
+		fmt.Printf("    %d answered `cannot say` -- an unchecked terminal or a substitution\n",
 			unknown)
 	}
 	if excluded > 0 {
