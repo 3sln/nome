@@ -17,14 +17,16 @@
 ;; whether it is infinite FIRST, which is tedious and is the price of not
 ;; having a number that behaves like one.
 ;;
-;; WHAT IS NOT HERE: percentages, `fit-content()`, and the min-content and
-;; max-content CONSTRAINTS a grid is sized under when its own width is
-;; intrinsic. Every phase those constraints add is named in `gt-spanning`
-;; where it would go.
+;; WHAT IS NOT HERE: `fit-content()`, whose rules are threaded through §12
+;; rather than stated once -- a growth limit clamped in §12.5, a distribution
+;; limit in §12.5.1, and a track that does not stretch in §12.8 -- so it is a
+;; pass through the algorithm and not a rewrite in front of it. Percentages ARE
+;; a rewrite and are here (D723).
 (ns nome.gridtrack
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
+            [nome.lu :refer [lu-scale]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -145,6 +147,87 @@
   (if (== kind (gt-flex))
     (return 0))
   (return 1))
+
+;; ------------------------------------------- a percentage track (D723)
+;;
+;; css-grid-2 §7.2.3.1: `<percentage> values of grid-template-columns and
+;; grid-template-rows are resolved against the inline size / block size of the
+;; content box of the grid container. If the size of the grid container depends
+;; on the size of its tracks, then the <percentage> must be treated as `auto`.`
+;;
+;; SO IT IS A REWRITE AND NOT A SIXTH KIND EVERYWHERE, which is what makes it a
+;; page rather than a pass through twenty functions: a percentage track is a
+;; LENGTH track when the container's size is definite and an AUTO track when it
+;; is not, and §12's algorithm never has to hear the word. The same shape D703
+;; gave `word-break: break-all` -- rewrite the input and leave the rules alone.
+;;
+;; THE CONSTRAINT IS THE TEST AND NOT THE NUMBER. `gt-under-min` and
+;; `gt-under-max` are exactly the cases where the container's size depends on
+;; its tracks -- a grid being asked what its own min-content or max-content size
+;; would be -- so the sentence above is `treat a percentage as auto under either
+;; constraint`, and `avail` under a constraint is not a size to resolve against
+;; even though it is a number.
+;;
+;; A PERCENTAGE IN HUNDREDTHS, which is `nome.background`'s scale and the one a
+;; corpus can write: 33.5% is 3350.
+
+(defn ^:pub ^I32 gt-percent [] (return 5))
+
+(defn ^:pub ^I32 gt-whole [] (return 10000))
+
+(defn ^:pub ^I32 gt-resolve-kind [^I32 kind ^I32 constraint]
+  (comment "What a sizing function becomes once the container is known: every")
+  (comment "kind but a percentage is itself.")
+  (if (!= kind (gt-percent))
+    (return kind))
+  (if (== constraint (gt-definite))
+    (return (gt-length)))
+  (return (gt-auto)))
+
+(defn ^:pub ^I32 gt-resolve-arg [^I32 kind ^I32 arg ^I32 constraint
+                                 ^I32 avail]
+  (comment "And its argument: a percentage of the available space where that")
+  (comment "means something, and NOUGHT where the percentage became `auto` --")
+  (comment "because an `auto` track's argument is not read and a number left")
+  (comment "behind in it would be a fact nobody stated.")
+  (comment "")
+  (comment "WHICH MAKES THE ZERO UNOBSERVABLE, and two mutations said so: one")
+  (comment "that resolves the percentage anyway and one that leaves it as it")
+  (comment "was both answer what this does, because nothing downstream reads")
+  (comment "an `auto` track's argument. The zero is kept as a statement and")
+  (comment "not as a rule -- the argument of a function that is no longer a")
+  (comment "percentage is not a percentage.")
+  (if (!= kind (gt-percent))
+    (return arg))
+  (if (== constraint (gt-definite))
+    (return (lu-scale avail arg (gt-whole))))
+  (return 0))
+
+(defn ^:pub ^I32 gt-resolve [^Cells tracks ^I32 avail ^I32 constraint
+                             ^:mut ^Cells out]
+  (comment "The track list with its percentages resolved, in `out`: the list")
+  (comment "§12 is run over. Answers how many tracks, which is the count it")
+  (comment "was given.")
+  (comment "")
+  (comment "A SECOND ARENA AND NOT A REWRITE IN PLACE, because the track list")
+  (comment "is the CALLER'S and a grid sized twice -- once under each")
+  (comment "constraint, which is what an intrinsic grid inside a definite one")
+  (comment "needs -- would otherwise resolve against the first answer the")
+  (comment "second time.")
+  (let [^I32 n (gt-count tracks)
+        ^:mut ^I32 i 0]
+    (cells-drop out 0)
+    (while (< i n)
+      (do (let [^I32 mink (gt-min-kind tracks i)
+                ^I32 maxk (gt-max-kind tracks i)]
+            (cells-push out (gt-resolve-kind mink constraint))
+            (cells-push out (gt-resolve-arg mink (gt-min-arg tracks i)
+                                            constraint avail))
+            (cells-push out (gt-resolve-kind maxk constraint))
+            (cells-push out (gt-resolve-arg maxk (gt-max-arg tracks i)
+                                            constraint avail)))
+          (set i (+ i 1))))
+    (return n)))
 
 (defn ^:pub ^I32 gt-init [^Cells tracks ^:mut ^Cells sizes]
   (comment "§12.4: a base size from the minimum sizing function and a growth")

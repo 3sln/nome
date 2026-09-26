@@ -36,6 +36,7 @@ const (
 	kindMinContent
 	kindMaxContent
 	kindFlex
+	kindPercent
 )
 
 const infinite = int32(-1)
@@ -63,7 +64,7 @@ func parseFn(fs []string, at int) (int32, int32, int, error) {
 		return kindMinContent, 0, at + 1, nil
 	case "max-content":
 		return kindMaxContent, 0, at + 1, nil
-	case "len", "flex":
+	case "len", "flex", "pct":
 		v, err := strconv.Atoi(fs[at+1])
 		if err != nil {
 			return 0, 0, 0, err
@@ -71,6 +72,11 @@ func parseFn(fs []string, at int) (int32, int32, int, error) {
 		k := int32(kindLength)
 		if fs[at] == "flex" {
 			k = kindFlex
+		}
+		// A PERCENTAGE IN HUNDREDTHS, which is `nome.background`'s scale: 33.5%
+		// is 3350. The module rewrites it before §12 runs (D723).
+		if fs[at] == "pct" {
+			k = kindPercent
 		}
 		return k, int32(v), at + 2, nil
 	}
@@ -704,7 +710,42 @@ func frRange(tracks []track, base []int32, space int32, from, span int) int32 {
 	return fr
 }
 
-func size(tracks []track, items []gitem, avail int32, constraint int32) []int32 {
+// A PERCENTAGE TRACK, resolved before anything else and written again here
+// rather than shared: §7.2.3.1 resolves a percentage against the container's
+// content box, and treats it as `auto` when the container's size depends on its
+// tracks -- which is exactly the two constraints. In hundredths, so 50% is 5000.
+// Nought is `definite` here, which is the number the corpus reader writes and
+// `gt-definite` answers.
+func resolvePercents(tracks []track, avail int32, constraint int32) []track {
+	out := make([]track, len(tracks))
+	kind := func(k int32) int32 {
+		if k != kindPercent {
+			return k
+		}
+		if constraint == 0 {
+			return kindLength
+		}
+		return kindAuto
+	}
+	arg := func(k, a int32) int32 {
+		if k != kindPercent {
+			return a
+		}
+		if constraint == 0 {
+			// rounded, which is what `lu-scale` does
+			return int32((int64(avail)*int64(a) + 5000) / 10000)
+		}
+		return 0
+	}
+	for i, t := range tracks {
+		out[i] = track{kind(t.minKind), arg(t.minKind, t.minArg),
+			kind(t.maxKind), arg(t.maxKind, t.maxArg)}
+	}
+	return out
+}
+
+func size(rawTracks []track, items []gitem, avail int32, constraint int32) []int32 {
+	tracks := resolvePercents(rawTracks, avail, constraint)
 	n := len(tracks)
 	base := make([]int32, n)
 	limit := make([]int32, n)
@@ -928,6 +969,7 @@ func main() {
 	}
 
 	tcells, icells := port.NewCells(), port.NewCells()
+	resolved := port.NewCells()
 	sizes, scratch := port.NewCells(), port.NewCells()
 	for _, row := range rows {
 		port.CellsDrop(tcells, 0)
@@ -944,7 +986,16 @@ func main() {
 			}
 		}
 		port.CellsDrop(scratch, 0)
-		gridtrack.GtSize(tcells, icells, sizes, scratch, row.avail, 1,
+		// THE PERCENTAGES ARE RESOLVED FIRST (D723), which is what a caller
+		// does: §12 is run over a track list with no percentages in it, and
+		// `gt-resolve` is the one step between the two.
+		//
+		// AND THE ARENA IS REUSED ACROSS CASES, which is what a caller does
+		// too -- one set of arenas for a whole document -- and is what makes
+		// the module's `this arena is emptied` contract observable: a fresh
+		// arena per case would agree with a `gt-resolve` that appended.
+		gridtrack.GtResolve(tcells, row.avail, row.constraint, resolved)
+		gridtrack.GtSize(resolved, icells, sizes, scratch, row.avail, 1,
 			row.constraint)
 		var got []int32
 		for i := 0; i < len(row.tracks); i++ {

@@ -16,12 +16,15 @@
 # MIN-CONTENT contributions`. The specification's own note gives the order:
 # minimum <= min-content <= max-content.
 #
-# A sizing function is `len N`, `auto`, `min-content`, `max-content` or
-# `flex N` -- and EVERY TRACK IS A PAIR of them. `minmax(a, b)` is the
+# A sizing function is `len N`, `auto`, `min-content`, `max-content`,
+# `flex N` or `pct N` -- and EVERY TRACK IS A PAIR of them. `minmax(a, b)` is the
 # general form: `auto` is `minmax(auto, auto)`, `100px` is `minmax(100px,
 # 100px)` and `1fr` is `minmax(auto, 1fr)`.
 #
-# Flex factors are in THOUSANDTHS, so `1fr` is `flex 1000`.
+# Flex factors are in THOUSANDTHS, so `1fr` is `flex 1000`. PERCENTAGES ARE IN
+# HUNDREDTHS, so `50%` is `pct 5000` and `33.5%` is `pct 3350` -- and §7.2.3.1
+# resolves them against the container or treats them as `auto`, which is what the
+# `constraint` line decides.
 
 # fixed tracks are what they say, whatever the space
 avail 600
@@ -520,3 +523,74 @@ item 0 10 10 10
 item 1 0 0 500
 -> 10 200
 
+
+# ---------------------------------------------------------------------------
+# PERCENTAGE TRACKS, §7.2.3.1: `<percentage> values [...] are resolved against
+# the inline size / block size of the content box of the grid container. If the
+# size of the grid container depends on the size of its tracks, then the
+# <percentage> must be treated as `auto`.`
+
+# 50% of 600 is 300, and the rest is free space an auto track takes
+avail 600
+track pct 5000 pct 5000
+track auto auto
+-> 300 300
+
+# a percentage in BOTH slots of one track is one number twice
+avail 800
+track pct 2500 pct 2500
+track len 100 len 100
+-> 200 100
+
+# AND A PERCENTAGE MINIMUM WITH A FLEXIBLE MAXIMUM is a floor a flex fraction
+# grows from: 25% of 400 is 100, and the one flexible track takes all 400 --
+# which is more than its floor, so the floor does not show. The second track's
+# 100 is what it does show.
+avail 400
+track pct 2500 flex 1000
+-> 400
+
+# a percentage minimum the flex fraction cannot reach is the size
+avail 400
+track pct 2500 flex 1000
+track len 350 len 350
+-> 100 350
+
+# 33.5% of 1000 is 335, which is the scale HUNDREDTHS buys
+avail 1000
+track pct 3350 pct 3350
+-> 335
+
+# AND A PERCENTAGE IS `auto` UNDER A MIN-CONTENT CONSTRAINT, because a grid
+# being asked its own min-content size is a grid whose size depends on its
+# tracks. An `auto` MINIMUM takes the item's MINIMUM contribution -- 20 and not
+# its min-content 30, which is §12.5's three contributions doing their work.
+avail 600
+constraint min-content
+track pct 5000 pct 5000
+item 0 20 30 80
+-> 20
+
+# and the same track resolves against the same number when the constraint is
+# definite, which is the pair that says the constraint is doing the deciding
+avail 600
+constraint definite
+track pct 5000 pct 5000
+item 0 20 30 80
+-> 300
+
+# AND UNDER A MAX-CONTENT CONSTRAINT IT IS `auto` TOO, which then reaches the
+# item's max-content contribution rather than the container's half
+avail 600
+constraint max-content
+track pct 5000 pct 5000
+item 0 20 30 80
+-> 80
+
+# a percentage of nothing is nothing, which is a definite container of no size
+avail 0
+constraint definite
+track pct 5000 pct 5000
+track auto auto
+item 1 10 10 10
+-> 0 10

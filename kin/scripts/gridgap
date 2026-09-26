@@ -17,7 +17,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-gridgap.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in gridgap gridtrack cells limits; do
+for m in gridgap gridtrack lu cells limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

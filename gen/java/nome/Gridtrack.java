@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Gridtrack {
     public static int gtLength() {
         return 0;
@@ -86,6 +87,67 @@ public final class Gridtrack {
             return 0;
         }
         return 1;
+    }
+    public static int gtPercent() {
+        return 5;
+    }
+    public static int gtWhole() {
+        return 10000;
+    }
+    public static int gtResolveKind(int kind, int constraint) {
+        // What a sizing function becomes once the container is known: every
+        // kind but a percentage is itself.
+        if (kind != gtPercent()) {
+            return kind;
+        }
+        if (constraint == gtDefinite()) {
+            return gtLength();
+        }
+        return gtAuto();
+    }
+    public static int gtResolveArg(int kind, int arg, int constraint, int avail) {
+        // And its argument: a percentage of the available space where that
+        // means something, and NOUGHT where the percentage became `auto` --
+        // because an `auto` track's argument is not read and a number left
+        // behind in it would be a fact nobody stated.
+        // 
+        // WHICH MAKES THE ZERO UNOBSERVABLE, and two mutations said so: one
+        // that resolves the percentage anyway and one that leaves it as it
+        // was both answer what this does, because nothing downstream reads
+        // an `auto` track's argument. The zero is kept as a statement and
+        // not as a rule -- the argument of a function that is no longer a
+        // percentage is not a percentage.
+        if (kind != gtPercent()) {
+            return arg;
+        }
+        if (constraint == gtDefinite()) {
+            return Lu.luScale(avail, arg, gtWhole());
+        }
+        return 0;
+    }
+    public static int gtResolve(nome.Port.Cells tracks, int avail, int constraint, nome.Port.Cells out) {
+        // The track list with its percentages resolved, in `out`: the list
+        // §12 is run over. Answers how many tracks, which is the count it
+        // was given.
+        // 
+        // A SECOND ARENA AND NOT A REWRITE IN PLACE, because the track list
+        // is the CALLER'S and a grid sized twice -- once under each
+        // constraint, which is what an intrinsic grid inside a definite one
+        // needs -- would otherwise resolve against the first answer the
+        // second time.
+        int n = gtCount(tracks);
+        int i = 0;
+        nome.Port.cellsDrop(out, 0);
+        while (i < n) {
+            int mink = gtMinKind(tracks, i);
+            int maxk = gtMaxKind(tracks, i);
+            nome.Port.cellsPush(out, gtResolveKind(mink, constraint));
+            nome.Port.cellsPush(out, gtResolveArg(mink, gtMinArg(tracks, i), constraint, avail));
+            nome.Port.cellsPush(out, gtResolveKind(maxk, constraint));
+            nome.Port.cellsPush(out, gtResolveArg(maxk, gtMaxArg(tracks, i), constraint, avail));
+            i += 1;
+        }
+        return n;
     }
     public static int gtInit(nome.Port.Cells tracks, nome.Port.Cells sizes) {
         // §12.4: a base size from the minimum sizing function and a growth

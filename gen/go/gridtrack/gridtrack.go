@@ -4,6 +4,7 @@
 package gridtrack
 
 import (
+	"nome/lu"
 	"nome/port"
 )
 
@@ -111,6 +112,72 @@ func gtIntrinsic(kind int32) int32 {
 		return 0
 	}
 	return 1
+}
+
+func GtPercent() int32 {
+	return 5
+}
+
+func GtWhole() int32 {
+	return 10000
+}
+
+func GtResolveKind(kind int32, constraint int32) int32 {
+	// What a sizing function becomes once the container is known: every
+	// kind but a percentage is itself.
+	if kind != GtPercent() {
+		return kind
+	}
+	if constraint == GtDefinite() {
+		return GtLength()
+	}
+	return GtAuto()
+}
+
+func GtResolveArg(kind int32, arg int32, constraint int32, avail int32) int32 {
+	// And its argument: a percentage of the available space where that
+	// means something, and NOUGHT where the percentage became `auto` --
+	// because an `auto` track's argument is not read and a number left
+	// behind in it would be a fact nobody stated.
+	//
+	// WHICH MAKES THE ZERO UNOBSERVABLE, and two mutations said so: one
+	// that resolves the percentage anyway and one that leaves it as it
+	// was both answer what this does, because nothing downstream reads
+	// an `auto` track's argument. The zero is kept as a statement and
+	// not as a rule -- the argument of a function that is no longer a
+	// percentage is not a percentage.
+	if kind != GtPercent() {
+		return arg
+	}
+	if constraint == GtDefinite() {
+		return lu.LuScale(avail, arg, GtWhole())
+	}
+	return 0
+}
+
+func GtResolve(tracks *port.Cells, avail int32, constraint int32, out *port.Cells) int32 {
+	// The track list with its percentages resolved, in `out`: the list
+	// §12 is run over. Answers how many tracks, which is the count it
+	// was given.
+	//
+	// A SECOND ARENA AND NOT A REWRITE IN PLACE, because the track list
+	// is the CALLER'S and a grid sized twice -- once under each
+	// constraint, which is what an intrinsic grid inside a definite one
+	// needs -- would otherwise resolve against the first answer the
+	// second time.
+	var n int32 = GtCount(tracks)
+	var i int32 = 0
+	port.CellsDrop(out, 0)
+	for i < n {
+		var mink int32 = GtMinKind(tracks, i)
+		var maxk int32 = GtMaxKind(tracks, i)
+		port.CellsPush(out, GtResolveKind(mink, constraint))
+		port.CellsPush(out, GtResolveArg(mink, GtMinArg(tracks, i), constraint, avail))
+		port.CellsPush(out, GtResolveKind(maxk, constraint))
+		port.CellsPush(out, GtResolveArg(maxk, GtMaxArg(tracks, i), constraint, avail))
+		i += 1
+	}
+	return n
 }
 
 func GtInit(tracks *port.Cells, sizes *port.Cells) int32 {
