@@ -174,9 +174,19 @@ public static class Cascade {
         nome.Port.CellsPush(cand, origin);
         return row;
     }
-    public static int CcCollect(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx) {
-        // Every declaration of this sheet that applies to `el`, appended as
-        // candidates. Answers how many were added.
+    public static int CcCollectAs(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx, int want) {
+        // Every declaration of this sheet that applies to `el` AS the
+        // pseudo-element `want`, appended as candidates. Answers how many
+        // were added. `want` is -1 for the element itself, which is
+        // `cc-collect` below and every caller that has one today.
+        // 
+        // A PSEUDO-ELEMENT'S CANDIDATES ARE ITS OWN (D732). css-cascade says
+        // the cascade runs per element AND per pseudo-element, and what it
+        // collects for one is the rules that name it: `p::before` for
+        // `::before` and `p` for the `p`. What the pseudo INHERITS from the
+        // element is the computed-value stage's, so nothing here mixes the
+        // two -- and a candidate arena holding both would have no way to say
+        // which was which.
         // 
         // IN DOCUMENT ORDER AND THEN DECLARATION ORDER, because that is
         // what makes the row index the order of appearance.
@@ -214,7 +224,7 @@ public static class Cascade {
         while (r >= 0) {
             if (Conds.CdApplies(applies, r) == 1) {
                 if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
-                    int spec = BestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope);
+                    int spec = BestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope, want);
                     if (spec >= 0) {
                         int d = Sheet.RuleAt(rules, r, Sheet.RfFirstDecl());
                         while (d >= 0) {
@@ -230,6 +240,11 @@ public static class Cascade {
             r = Sheet.NextInTree(rules, r);
         }
         return added;
+    }
+    public static int CcCollect(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx) {
+        // And the same for the ELEMENT, which is what every caller but a
+        // generated-content one asks for.
+        return CcCollectAs(cand, rules, decls, sels, nodes, attrs, text, b, toks, bounds, owner, ord, applies, el, root, slotof, reg, scope, which, origin, ctx, -1);
     }
     public static int CcInline(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, int at, int which, int ctx) {
         // Every declaration of a `style` ATTRIBUTE, appended as candidates.
@@ -266,9 +281,36 @@ public static class Cascade {
         }
         return added;
     }
-    internal static int BestSpec(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
+    public static int CcMemberPseudo(nome.Port.Cells sels, nome.Port.Cells bounds, int at, int stop) {
+        // Which GENERATED pseudo-element one selector is about: -1 for a
+        // selector that is about an element, and a pseudo-element's code for
+        // one that is about a box generated for one (D732).
+        // 
+        // `::slotted()` AND `::part()` ARE NOT GENERATED CONTENT, which is
+        // the distinction this needs and `sel-subject-pseudo` does not draw:
+        // they are pseudo-elements that name a REAL ELEMENT in another tree,
+        // so `::part(x) { color: red }` colours that element and belongs to
+        // the element's own candidates. `::before` has no element to belong
+        // to until one is generated.
+        int p = Selectors.SubjectPseudo(sels, bounds, at, stop);
+        if (p < 0) {
+            return -1;
+        }
+        if (Selectors.PseudoSelectsElement(p) == 1) {
+            return -1;
+        }
+        return p;
+    }
+    internal static int BestSpec(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want) {
         // The highest specificity among the rule's selectors that match, or
         // -1 when none does.
+        // 
+        // AND THEY MUST BE ABOUT WHAT WAS ASKED FOR (D732). `want` is the
+        // pseudo-element being collected for, -1 being the element itself, and
+        // a member about something else contributes nothing: an element's
+        // candidates do not include `::before`'s declarations, and
+        // `::before`'s do not include the element's -- inheritance is the
+        // computed-value stage's business and not this one.
         int @base = Sheet.RuleAt(rules, r, Sheet.RfSel());
         int span = Sheet.RuleAt(rules, r, Sheet.RfSelLen());
         if (@base < 0) {
@@ -284,10 +326,12 @@ public static class Cascade {
         while (k < count) {
             int at = Selectors.SelectorAt(sels, @base, k);
             if (at >= 0) {
-                if (Selectors.MatchComplex(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope) == 1) {
-                    int sp = Selectors.Specificity(sels, at);
-                    if (sp > best) {
-                        best = sp;
+                if (CcMemberPseudo(sels, bounds, at, stop) == want) {
+                    if (Selectors.MatchComplexAs(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1) {
+                        int sp = Selectors.Specificity(sels, at);
+                        if (sp > best) {
+                            best = sp;
+                        }
                     }
                 }
             }

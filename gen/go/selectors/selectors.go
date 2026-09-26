@@ -305,6 +305,22 @@ func IsElementPseudo(code int32) int32 {
 	return 1
 }
 
+func PseudoSelectsElement(code int32) int32 {
+	// Which pseudo-ELEMENTS name a REAL ELEMENT rather than a box
+	// generated for one (D732). `::slotted()` names a node assigned to a
+	// slot and `::part()` an element a shadow tree exported -- both are
+	// elements that exist in some tree, which is why they MATCH where
+	// `::before` cannot, and why their declarations belong to the
+	// element's own candidates.
+	if code == PsSlotted() {
+		return 1
+	}
+	if code == PsPart() {
+		return 1
+	}
+	return 0
+}
+
 func ElementTakesMore(code int32) int32 {
 	// Which pseudo-elements may be FOLLOWED by another one. CSS Shadow
 	// Parts and Selectors 4 both say these two may: they name an
@@ -2253,7 +2269,7 @@ func isEmpty(nodes *port.Cells, el int32) int32 {
 	return 1
 }
 
-func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, code int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, code int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// A pseudo-class with no argument.
 	//
 	// `:hover`, `:focus`, `:active`, `:target` and `:visited` answer
@@ -2334,6 +2350,9 @@ func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		return 0
 	}
 	if code >= PsBefore() {
+		if code == want {
+			return 1
+		}
 		return 0
 	}
 	if code == PsLink() {
@@ -3123,7 +3142,7 @@ func ChainAnchor(nodes *port.Cells, prog *port.Cells, at int32, stop int32, slot
 	return el
 }
 
-func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// Every simple selector of one compound. Against one element,
 	// unless the compound has a `::slotted()` -- then the rest of it
 	// is about the slot and only the argument is about the element.
@@ -3155,7 +3174,10 @@ func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		if inShadow(nodes, subject, scope) == 0 {
 			return 0
 		}
-		if MatchList(nodes, attrs, text, b, toks, prog, bounds, sl+3, (sl+3)+port.CellsAt(prog, sl+2), el, root, slotof, reg, scope) == 0 {
+		// AND THE ARGUMENT CARRIES NO REQUEST. `::slotted(p)` asks
+		// whether the assigned node is a `p`, which is a question
+		// about an element and not about a generated box, so -1.
+		if MatchList(nodes, attrs, text, b, toks, prog, bounds, sl+3, (sl+3)+port.CellsAt(prog, sl+2), el, root, slotof, reg, scope, -1) == 0 {
 			return 0
 		}
 	}
@@ -3175,7 +3197,7 @@ func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 			} else {
 				if i != sl {
 					if i != pt {
-						if simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, reg, scope) == 0 {
+						if simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, reg, scope, want) == 0 {
 							return 0
 						}
 					}
@@ -3217,7 +3239,7 @@ func nsAllows(nodes *port.Cells, el int32, nsq int32) int32 {
 	return 1
 }
 
-func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, i int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, i int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	var op int32 = port.CellsAt(prog, i)
 	if op == OpUniversal() {
 		return nsAllows(nodes, el, port.CellsAt(prog, i+1))
@@ -3253,7 +3275,7 @@ func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		return attrValueMatches(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), b, toks, port.CellsAt(prog, i+3), port.CellsAt(prog, i+2), flagFold(port.CellsAt(prog, i+4)))
 	}
 	if op == OpPseudo() {
-		return pseudoMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1), root, slotof, reg, scope)
+		return pseudoMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1), root, slotof, reg, scope, want)
 	}
 	if op == OpNth() {
 		return nthOp(nodes, prog, i, el)
@@ -3331,7 +3353,7 @@ func langMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byt
 	return 0
 }
 
-func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, base int32, k int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, base int32, k int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// Compound `k` against `el`, and everything to its LEFT against
 	// whatever the combinator allows.
 	//
@@ -3341,7 +3363,7 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 	// selector matching, and it is why the walk is a recursion rather
 	// than a loop.
 	var start int32 = port.CellsAt(bounds, base+((k*2)+1))
-	if MatchCompound(nodes, attrs, text, b, toks, prog, bounds, start, stop, el, root, slotof, reg, scope) == 0 {
+	if MatchCompound(nodes, attrs, text, b, toks, prog, bounds, start, stop, el, root, slotof, reg, scope, want) == 0 {
 		return 0
 	}
 	if k == 0 {
@@ -3357,19 +3379,24 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 		if dom.NodeAt(nodes, p, dom.NfKind()) != dom.NkElement() {
 			return 0
 		}
-		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, p, root, slotof, reg, scope)
+		// AND THE REQUEST DOES NOT TRAVEL LEFTWARD (D732). A
+		// compound to the left of the subject is about an ancestor or a
+		// sibling, and a pseudo-element may only END a selector -- the
+		// parser refuses `p::before > q` outright -- so every compound
+		// but the subject is matched as an element, which is -1.
+		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, p, root, slotof, reg, scope, -1)
 	}
 	if comb == OpNext() {
 		var s int32 = prevElement(nodes, anchor)
 		if s < 0 {
 			return 0
 		}
-		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, s, root, slotof, reg, scope)
+		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, s, root, slotof, reg, scope, -1)
 	}
 	if comb == OpLater() {
 		var s int32 = prevElement(nodes, anchor)
 		for s >= 0 {
-			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, s, root, slotof, reg, scope) == 1 {
+			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, s, root, slotof, reg, scope, -1) == 1 {
 				return 1
 			}
 			s = prevElement(nodes, s)
@@ -3379,7 +3406,7 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 	var anc int32 = dom.NodeAt(nodes, anchor, dom.NfParent())
 	for anc >= 0 {
 		if dom.NodeAt(nodes, anc, dom.NfKind()) == dom.NkElement() {
-			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, anc, root, slotof, reg, scope) == 1 {
+			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, anc, root, slotof, reg, scope, -1) == 1 {
 				return 1
 			}
 		}
@@ -3388,20 +3415,28 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 	return 0
 }
 
-func MatchComplex(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+func MatchComplexAs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+	// ONE complex selector, matched as the pseudo-element `want` asks
+	// about -- see `matches-as` (D732).
 	var base int32 = port.CellsLen(bounds)
 	var count int32 = ScanCompounds(bounds, prog, at, stop)
-	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count-1, stop, el, root, slotof, reg, scope)
+	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count-1, stop, el, root, slotof, reg, scope, want)
 	port.CellsDrop(bounds, base)
 	return r
 }
 
-func MatchList(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+func MatchComplex(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+	// And the same question about an ELEMENT, which is what every caller
+	// but the cascade asks.
+	return MatchComplexAs(nodes, attrs, text, b, toks, prog, bounds, at, stop, el, root, slotof, reg, scope, -1)
+}
+
+func MatchList(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// A comma-separated list: any one matching is a match.
 	var i int32 = at
 	var more int32 = 1
 	for more == 1 {
-		if MatchComplex(nodes, attrs, text, b, toks, prog, bounds, i, stop, el, root, slotof, reg, scope) == 1 {
+		if MatchComplexAs(nodes, attrs, text, b, toks, prog, bounds, i, stop, el, root, slotof, reg, scope, want) == 1 {
 			return 1
 		}
 		var nxt int32 = nextAlternative(prog, i, stop)
@@ -3447,12 +3482,16 @@ func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 		if el != dom.NodeAt(nodes, scope, dom.NfParent()) {
 			return 0
 		}
-		return MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope)
+		return MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope, -1)
 	}
 	if code == PsSlotted() {
 		return 0
 	}
-	var r int32 = MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope)
+	// AND A FUNCTIONAL PSEUDO-CLASS'S ARGUMENT CARRIES NO REQUEST
+	// (D732): `:is()`, `:not()`, `:where()` and `:has()` take a list
+	// about elements, and a pseudo-element inside one selects nothing --
+	// which a forgiving list drops rather than refusing. So -1.
+	var r int32 = MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope, -1)
 	if code == PsNot() {
 		if r == 1 {
 			return 0
@@ -3473,7 +3512,7 @@ func hasMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 	var c int32 = dom.FirstChild(nodes, el)
 	for c >= 0 {
 		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
-			if MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, reg, scope) == 1 {
+			if MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, reg, scope, -1) == 1 {
 				return 1
 			}
 			if hasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, reg, scope) == 1 {
@@ -3502,8 +3541,26 @@ func ParseAnB(out *port.Cells, b []byte, toks *port.Cells) int32 {
 }
 
 func Matches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
-	// Does this element match the compiled selector? The entry point.
-	return MatchList(nodes, attrs, text, b, toks, prog, bounds, 0, port.CellsLen(prog), el, root, slotof, reg, scope)
+	// Does this element match the compiled selector? The entry point --
+	// and the DOM's question, which is about elements: a selector ending
+	// in a pseudo-element matches nothing, because `querySelectorAll` has
+	// no box to answer with. That is `matches-as` with no request.
+	return MatchList(nodes, attrs, text, b, toks, prog, bounds, 0, port.CellsLen(prog), el, root, slotof, reg, scope, -1)
+}
+
+func MatchesAs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+	// Does this element match the selector AS the pseudo-element `want`
+	// asks about? -1 is the element itself, which is `matches` above.
+	//
+	// WHAT THIS IS FOR is the cascade: a `::before` rule is collected
+	// against the ORIGINATING element, so the match is an element match
+	// with one sentence changed -- the pseudo-element in the selector is
+	// the thing being asked about rather than something that selects
+	// nothing. Which pseudo-element a selector is about is
+	// `sel-subject-pseudo`'s answer (D731), and the caller compares the
+	// two: this does not check that the selector's pseudo-element IS
+	// `want`, only that one which is `want` does not refuse the match.
+	return MatchList(nodes, attrs, text, b, toks, prog, bounds, 0, port.CellsLen(prog), el, root, slotof, reg, scope, want)
 }
 
 func SpecPack(a int32, c int32, d int32) int32 {

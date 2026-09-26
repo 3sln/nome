@@ -269,6 +269,17 @@
     (return 0))
   (return 1))
 
+(defn ^:pub ^I32 pseudo-selects-element [^I32 code]
+  (comment "Which pseudo-ELEMENTS name a REAL ELEMENT rather than a box")
+  (comment "generated for one (D732). `::slotted()` names a node assigned to a")
+  (comment "slot and `::part()` an element a shadow tree exported -- both are")
+  (comment "elements that exist in some tree, which is why they MATCH where")
+  (comment "`::before` cannot, and why their declarations belong to the")
+  (comment "element's own candidates.")
+  (if (== code (ps-slotted)) (return 1))
+  (if (== code (ps-part)) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 element-takes-more [^I32 code]
   (comment "Which pseudo-elements may be FOLLOWED by another one. CSS Shadow")
   (comment "Parts and Selectors 4 both say these two may: they name an")
@@ -1805,6 +1816,7 @@
 ;; --------------------------------------------------------- one compound
 
 (declarefn match-complex)
+(declarefn match-complex-as)
 (declarefn next-alternative)
 (declarefn has-matches)
 (declarefn match-from)
@@ -1818,7 +1830,8 @@
 (declarefn match-list)
 
 (defn ^I32 pseudo-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
-                           ^Cells toks ^I32 el ^I32 code ^I32 root ^Cells slotof ^Cells reg ^I32 scope]
+                           ^Cells toks ^I32 el ^I32 code ^I32 root ^Cells slotof ^Cells reg ^I32 scope
+                           ^I32 want]
   (comment "A pseudo-class with no argument.")
   (comment "")
   (comment "`:hover`, `:focus`, `:active`, `:target` and `:visited` answer")
@@ -1876,8 +1889,17 @@
     (return 0))
   ;; A pseudo-ELEMENT selects no element, so a selector ending in one
   ;; matches nothing -- which is not the same as being ignored.
+  ;;
+  ;; UNLESS THE CALLER ASKED FOR THAT PSEUDO-ELEMENT (D732). `want` is which
+  ;; one the match is about: -1 for an element, and a pseudo-element's code for
+  ;; the box generated for one. A cascade collecting `::before`'s declarations
+  ;; is matching the ORIGINATING element and has to be told that the `::before`
+  ;; in the selector is the thing it asked about -- and every other caller
+  ;; passes -1 and gets the answer this always gave.
   (if (>= code (ps-before))
-    (return 0))
+    (do (if (== code want)
+          (return 1))
+        (return 0)))
   (if (== code (ps-link))
     (return (is-link nodes attrs text el)))
   (if (== code (ps-any-link))
@@ -2511,7 +2533,8 @@
 (defn ^:pub ^I32 match-compound [^Cells nodes ^Cells attrs ^Cells text
                                  ^Blob b ^Cells toks ^Cells prog
                                  ^:mut ^Cells bounds ^I32 at ^I32 stop
-                                 ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope]
+                                 ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope
+                                 ^I32 want]
   (comment "Every simple selector of one compound. Against one element,")
   (comment "unless the compound has a `::slotted()` -- then the rest of it")
   (comment "is about the slot and only the argument is about the element.")
@@ -2542,9 +2565,12 @@
           ;; says nothing about another's.
           (if (== (in-shadow nodes subject scope) 0)
             (return 0))
+          (comment "AND THE ARGUMENT CARRIES NO REQUEST. `::slotted(p)` asks")
+          (comment "whether the assigned node is a `p`, which is a question")
+          (comment "about an element and not about a generated box, so -1.")
           (if (== (match-list nodes attrs text b toks prog bounds (+ sl 3)
                               (+ (+ sl 3) (cells-at prog (+ sl 2)))
-                              el root slotof reg scope) 0)
+                              el root slotof reg scope -1) 0)
             (return 0))))
     (let [^:mut ^I32 i at
           ^:mut ^I32 more 1]
@@ -2562,7 +2588,7 @@
                       (if (!= i pt)
                         (if (== (simple-matches nodes attrs text b toks prog
                                                 bounds i subject root slotof reg
-                                                scope) 0)
+                                                scope want) 0)
                           (return 0))))
                     (set i (+ i (op-width prog i))))))))))
       (return 1))))
@@ -2594,7 +2620,8 @@
 
 (defn ^I32 simple-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                            ^Cells toks ^Cells prog ^:mut ^Cells bounds
-                           ^I32 i ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope]
+                           ^I32 i ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope
+                           ^I32 want]
   (let [^I32 op (cells-at prog i)]
     (if (== op (op-universal))
       (return (ns-allows nodes el (cells-at prog (+ i 1)))))
@@ -2633,7 +2660,8 @@
                                     (flag-fold (cells-at prog (+ i 4)))))))
     (if (== op (op-pseudo))
       (return (pseudo-matches nodes attrs text b toks el
-                              (cells-at prog (+ i 1)) root slotof reg scope)))
+                              (cells-at prog (+ i 1)) root slotof reg scope
+                              want)))
     (if (== op (op-nth))
       (return (nth-op nodes prog i el)))
     (if (== op (op-lang))
@@ -2704,7 +2732,7 @@
 (defn ^I32 match-from [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                        ^Cells toks ^Cells prog ^Cells bounds ^I32 base
                        ^I32 k ^I32 stop ^I32 el ^I32 root ^Cells slotof ^Cells reg
-                       ^I32 scope]
+                       ^I32 scope ^I32 want]
   (comment "Compound `k` against `el`, and everything to its LEFT against")
   (comment "whatever the combinator allows.")
   (comment "")
@@ -2714,7 +2742,7 @@
   (comment "selector matching, and it is why the walk is a recursion rather")
   (comment "than a loop.")
   (let [^I32 start (cells-at bounds (+ base (+ (* k 2) 1)))]
-    (if (== (match-compound nodes attrs text b toks prog bounds start stop el root slotof reg scope) 0)
+    (if (== (match-compound nodes attrs text b toks prog bounds start stop el root slotof reg scope want) 0)
       (return 0)))
   (if (== k 0)
     (return 1))
@@ -2731,19 +2759,24 @@
           (return 0))
         (if (!= (node-at nodes p (nf-kind)) (nk-element))
           (return 0))
+        (comment "AND THE REQUEST DOES NOT TRAVEL LEFTWARD (D732). A")
+        (comment "compound to the left of the subject is about an ancestor or a")
+        (comment "sibling, and a pseudo-element may only END a selector -- the")
+        (comment "parser refuses `p::before > q` outright -- so every compound")
+        (comment "but the subject is matched as an element, which is -1.")
         (return (match-from nodes attrs text b toks prog bounds base
-                            (- k 1) stop p root slotof reg scope))))
+                            (- k 1) stop p root slotof reg scope -1))))
     (if (== comb (op-next))
       (let [^I32 s (prev-element nodes anchor)]
         (if (< s 0)
           (return 0))
         (return (match-from nodes attrs text b toks prog bounds base
-                            (- k 1) stop s root slotof reg scope))))
+                            (- k 1) stop s root slotof reg scope -1))))
     (if (== comb (op-later))
       (let [^:mut ^I32 s (prev-element nodes anchor)]
         (while (>= s 0)
           (do (if (== (match-from nodes attrs text b toks prog bounds base
-                                  (- k 1) stop s root slotof reg scope) 1)
+                                  (- k 1) stop s root slotof reg scope -1) 1)
                 (return 1))
               (set s (prev-element nodes s))))
         (return 0)))
@@ -2753,30 +2786,43 @@
       (while (>= anc 0)
         (do (if (== (node-at nodes anc (nf-kind)) (nk-element))
               (if (== (match-from nodes attrs text b toks prog bounds base
-                                  (- k 1) stop anc root slotof reg scope) 1)
+                                  (- k 1) stop anc root slotof reg scope -1) 1)
                 (return 1)))
             (set anc (node-at nodes anc (nf-parent)))))
       (return 0))))
+
+(defn ^:pub ^I32 match-complex-as [^Cells nodes ^Cells attrs ^Cells text
+                                   ^Blob b ^Cells toks ^Cells prog
+                                   ^:mut ^Cells bounds ^I32 at ^I32 stop
+                                   ^I32 el ^I32 root ^Cells slotof ^Cells reg
+                                   ^I32 scope ^I32 want]
+  (comment "ONE complex selector, matched as the pseudo-element `want` asks")
+  (comment "about -- see `matches-as` (D732).")
+  (let [^I32 base (cells-len bounds)
+        ^I32 count (scan-compounds bounds prog at stop)
+        ^I32 r (match-from nodes attrs text b toks prog bounds base
+                           (- count 1) stop el root slotof reg scope want)]
+    (cells-drop bounds base)
+    (return r)))
 
 (defn ^:pub ^I32 match-complex [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                                 ^Cells toks ^Cells prog ^:mut ^Cells bounds
                                 ^I32 at ^I32 stop ^I32 el ^I32 root
                                 ^Cells slotof ^Cells reg ^I32 scope]
-  (let [^I32 base (cells-len bounds)
-        ^I32 count (scan-compounds bounds prog at stop)
-        ^I32 r (match-from nodes attrs text b toks prog bounds base
-                           (- count 1) stop el root slotof reg scope)]
-    (cells-drop bounds base)
-    (return r)))
+  (comment "And the same question about an ELEMENT, which is what every caller")
+  (comment "but the cascade asks.")
+  (return (match-complex-as nodes attrs text b toks prog bounds at stop el
+                            root slotof reg scope -1)))
 
 (defn ^:pub ^I32 match-list [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                              ^Cells toks ^Cells prog ^:mut ^Cells bounds
-                             ^I32 at ^I32 stop ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope]
+                             ^I32 at ^I32 stop ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope
+                             ^I32 want]
   (comment "A comma-separated list: any one matching is a match.")
   (let [^:mut ^I32 i at
         ^:mut ^I32 more 1]
     (while (== more 1)
-      (do (if (== (match-complex nodes attrs text b toks prog bounds i stop el root slotof reg scope) 1)
+      (do (if (== (match-complex-as nodes attrs text b toks prog bounds i stop el root slotof reg scope want) 1)
             (return 1))
           ;; Past this complex selector to the next `op-or`.
           (let [^I32 nxt (next-alternative prog i stop)]
@@ -2821,7 +2867,7 @@
       (do (if (< scope 0) (return 0))
           (if (!= el (node-at nodes scope (nf-parent))) (return 0))
           (return (match-list nodes attrs text b toks prog bounds from stop
-                              el root slotof reg scope))))
+                              el root slotof reg scope -1))))
     ;; `::slotted(x)` IS NOT ANSWERED HERE. It is a pseudo-ELEMENT, and the
     ;; compound carrying it describes two elements at once, so `match-compound`
     ;; takes it out of the compound before any of this runs and asks the two
@@ -2829,8 +2875,12 @@
     ;; in one compound, which selects nothing.
     (if (== code (ps-slotted))
       (return 0))
+    (comment "AND A FUNCTIONAL PSEUDO-CLASS'S ARGUMENT CARRIES NO REQUEST")
+    (comment "(D732): `:is()`, `:not()`, `:where()` and `:has()` take a list")
+    (comment "about elements, and a pseudo-element inside one selects nothing --")
+    (comment "which a forgiving list drops rather than refusing. So -1.")
     (let [^I32 r (match-list nodes attrs text b toks prog bounds from stop
-                             el root slotof reg scope)]
+                             el root slotof reg scope -1)]
       (if (== code (ps-not))
         (do (if (== r 1) (return 0))
             (return 1)))
@@ -2850,7 +2900,7 @@
     (while (>= c 0)
       (do (if (== (node-at nodes c (nf-kind)) (nk-element))
             (do (if (== (match-list nodes attrs text b toks prog bounds from
-                                    stop c root slotof reg scope) 1)
+                                    stop c root slotof reg scope -1) 1)
                   (return 1))
                 (if (== (has-matches nodes attrs text b toks prog bounds from
                                      stop c root slotof reg scope) 1)
@@ -2875,9 +2925,30 @@
 (defn ^:pub ^I32 matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                           ^Cells toks ^Cells prog ^:mut ^Cells bounds
                           ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope]
-  (comment "Does this element match the compiled selector? The entry point.")
+  (comment "Does this element match the compiled selector? The entry point --")
+  (comment "and the DOM's question, which is about elements: a selector ending")
+  (comment "in a pseudo-element matches nothing, because `querySelectorAll` has")
+  (comment "no box to answer with. That is `matches-as` with no request.")
   (return (match-list nodes attrs text b toks prog bounds 0
-                      (cells-len prog) el root slotof reg scope)))
+                      (cells-len prog) el root slotof reg scope -1)))
+
+(defn ^:pub ^I32 matches-as [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                             ^Cells toks ^Cells prog ^:mut ^Cells bounds
+                             ^I32 el ^I32 root ^Cells slotof ^Cells reg
+                             ^I32 scope ^I32 want]
+  (comment "Does this element match the selector AS the pseudo-element `want`")
+  (comment "asks about? -1 is the element itself, which is `matches` above.")
+  (comment "")
+  (comment "WHAT THIS IS FOR is the cascade: a `::before` rule is collected")
+  (comment "against the ORIGINATING element, so the match is an element match")
+  (comment "with one sentence changed -- the pseudo-element in the selector is")
+  (comment "the thing being asked about rather than something that selects")
+  (comment "nothing. Which pseudo-element a selector is about is")
+  (comment "`sel-subject-pseudo`'s answer (D731), and the caller compares the")
+  (comment "two: this does not check that the selector's pseudo-element IS")
+  (comment "`want`, only that one which is `want` does not refuse the match.")
+  (return (match-list nodes attrs text b toks prog bounds 0
+                      (cells-len prog) el root slotof reg scope want)))
 
 ;; ------------------------------------------------------------ specificity
 ;;

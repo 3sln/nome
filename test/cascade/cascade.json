@@ -4404,6 +4404,202 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a ::before rule is the pseudo-element's and not the element's",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p::before { content: \"x\" } p { content: \"y\" }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "content": "\"x\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and the element's is not the pseudo-element's",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p::before { content: \"x\" } p { content: \"y\" }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "content": "\"y\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an element rule contributes nothing to ::before",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "two ::before rules cascade by specificity like any other pair",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p::before { color: red } .c::before { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "blue"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "::after and ::before are different pseudo-elements",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p::before { content: \"b\" } p::after { content: \"a\" }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "after",
+   "want": {
+    "content": "\"a\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a ::before rule for another element is not this one's",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "div::before { content: \"d\" }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "content": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a descendant selector's subject is what the pseudo hangs off",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "div p::before { content: \"x\" }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "content": "\"x\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a ::marker rule is the marker's",
+   "html": "<html><body><ul><li id=p>t</li></ul></body></html>",
+   "sheets": [
+    {
+     "css": "li::marker { content: \"m\" } li { content: \"l\" }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "marker",
+   "want": {
+    "content": "\"m\""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an important ::before declaration still beats a normal one",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": ".c::before { color: blue } p::before { color: red !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a ::part() rule is the element's own, not a pseudo-element's",
+   "html": "<html><body><div id=host><template shadowrootmode=open><p id=p part=label>t</p></template></div></body></html>",
+   "sheets": [
+    {
+     "css": "#host::part(label) { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and it contributes nothing to that element's ::before",
+   "html": "<html><body><div id=host><template shadowrootmode=open><p id=p part=label>t</p></template></div></body></html>",
+   "sheets": [
+    {
+     "css": "#host::part(label) { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": ""
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

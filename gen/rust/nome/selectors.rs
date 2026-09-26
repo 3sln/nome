@@ -239,6 +239,21 @@ pub fn is_element_pseudo(code: i32) -> i32 {
     }
     return 1;
 }
+pub fn pseudo_selects_element(code: i32) -> i32 {
+    // Which pseudo-ELEMENTS name a REAL ELEMENT rather than a box
+    // generated for one (D732). `::slotted()` names a node assigned to a
+    // slot and `::part()` an element a shadow tree exported -- both are
+    // elements that exist in some tree, which is why they MATCH where
+    // `::before` cannot, and why their declarations belong to the
+    // element's own candidates.
+    if code == ps_slotted() {
+        return 1;
+    }
+    if code == ps_part() {
+        return 1;
+    }
+    return 0;
+}
 pub fn element_takes_more(code: i32) -> i32 {
     // Which pseudo-elements may be FOLLOWED by another one. CSS Shadow
     // Parts and Selectors 4 both say these two may: they name an
@@ -2099,7 +2114,7 @@ pub(crate) fn is_empty(nodes: &mut crate::port::Cells, el: i32) -> i32 {
     }
     return 1;
 }
-pub(crate) fn pseudo_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, el: i32, code: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+pub(crate) fn pseudo_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, el: i32, code: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
     // A pseudo-class with no argument.
     // 
     // `:hover`, `:focus`, `:active`, `:target` and `:visited` answer
@@ -2180,6 +2195,9 @@ pub(crate) fn pseudo_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
         return 0;
     }
     if code >= ps_before() {
+        if code == want {
+            return 1;
+        }
         return 0;
     }
     if code == ps_link() {
@@ -2933,7 +2951,7 @@ pub fn chain_anchor(nodes: &mut crate::port::Cells, prog: &mut crate::port::Cell
     }
     return el;
 }
-pub fn match_compound(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+pub fn match_compound(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
     // Every simple selector of one compound. Against one element,
     // unless the compound has a `::slotted()` -- then the rest of it
     // is about the slot and only the argument is about the element.
@@ -2965,7 +2983,10 @@ pub fn match_compound(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
         if in_shadow(nodes, subject, scope) == 0 {
             return 0;
         }
-        if match_list(nodes, attrs, text, b, toks, prog, bounds, sl + 3, (sl + 3) + crate::port::cells_at(prog, sl + 2), el, root, slotof, reg, scope) == 0 {
+        // AND THE ARGUMENT CARRIES NO REQUEST. `::slotted(p)` asks
+        // whether the assigned node is a `p`, which is a question
+        // about an element and not about a generated box, so -1.
+        if match_list(nodes, attrs, text, b, toks, prog, bounds, sl + 3, (sl + 3) + crate::port::cells_at(prog, sl + 2), el, root, slotof, reg, scope, -1) == 0 {
             return 0;
         }
     }
@@ -2985,7 +3006,7 @@ pub fn match_compound(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
             } else {
                 if i != sl {
                     if i != pt {
-                        if simple_matches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, reg, scope) == 0 {
+                        if simple_matches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, reg, scope, want) == 0 {
                             return 0;
                         }
                     }
@@ -3024,7 +3045,7 @@ pub(crate) fn ns_allows(nodes: &mut crate::port::Cells, el: i32, nsq: i32) -> i3
     }
     return 1;
 }
-pub(crate) fn simple_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, i: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+pub(crate) fn simple_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, i: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
     let op: i32 = crate::port::cells_at(prog, i);
     if op == op_universal() {
         return ns_allows(nodes, el, crate::port::cells_at(prog, i + 1));
@@ -3060,7 +3081,7 @@ pub(crate) fn simple_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
         return attr_value_matches(text, attr_at(attrs, a, af_value()), attr_at(attrs, a, af_value_span()), b, toks, crate::port::cells_at(prog, i + 3), crate::port::cells_at(prog, i + 2), flag_fold(crate::port::cells_at(prog, i + 4)));
     }
     if op == op_pseudo() {
-        return pseudo_matches(nodes, attrs, text, b, toks, el, crate::port::cells_at(prog, i + 1), root, slotof, reg, scope);
+        return pseudo_matches(nodes, attrs, text, b, toks, el, crate::port::cells_at(prog, i + 1), root, slotof, reg, scope, want);
     }
     if op == op_nth() {
         return nth_op(nodes, prog, i, el);
@@ -3133,7 +3154,7 @@ pub(crate) fn lang_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::po
     }
     return 0;
 }
-pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, bounds: &mut crate::port::Cells, base: i32, k: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, bounds: &mut crate::port::Cells, base: i32, k: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
     // Compound `k` against `el`, and everything to its LEFT against
     // whatever the combinator allows.
     // 
@@ -3143,7 +3164,7 @@ pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port
     // selector matching, and it is why the walk is a recursion rather
     // than a loop.
     let start: i32 = crate::port::cells_at(bounds, base + ((k * 2) + 1));
-    if match_compound(nodes, attrs, text, b, toks, prog, bounds, start, stop, el, root, slotof, reg, scope) == 0 {
+    if match_compound(nodes, attrs, text, b, toks, prog, bounds, start, stop, el, root, slotof, reg, scope, want) == 0 {
         return 0;
     }
     if k == 0 {
@@ -3159,19 +3180,24 @@ pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port
         if node_at(nodes, p, nf_kind()) != nk_element() {
             return 0;
         }
-        return match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, p, root, slotof, reg, scope);
+        // AND THE REQUEST DOES NOT TRAVEL LEFTWARD (D732). A
+        // compound to the left of the subject is about an ancestor or a
+        // sibling, and a pseudo-element may only END a selector -- the
+        // parser refuses `p::before > q` outright -- so every compound
+        // but the subject is matched as an element, which is -1.
+        return match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, p, root, slotof, reg, scope, -1);
     }
     if comb == op_next() {
         let s: i32 = prev_element(nodes, anchor);
         if s < 0 {
             return 0;
         }
-        return match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, s, root, slotof, reg, scope);
+        return match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, s, root, slotof, reg, scope, -1);
     }
     if comb == op_later() {
         let mut s: i32 = prev_element(nodes, anchor);
         while s >= 0 {
-            if match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, s, root, slotof, reg, scope) == 1 {
+            if match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, s, root, slotof, reg, scope, -1) == 1 {
                 return 1;
             }
             s = prev_element(nodes, s);
@@ -3181,7 +3207,7 @@ pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port
     let mut anc: i32 = node_at(nodes, anchor, nf_parent());
     while anc >= 0 {
         if node_at(nodes, anc, nf_kind()) == nk_element() {
-            if match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, anc, root, slotof, reg, scope) == 1 {
+            if match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, anc, root, slotof, reg, scope, -1) == 1 {
                 return 1;
             }
         }
@@ -3189,19 +3215,26 @@ pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port
     }
     return 0;
 }
-pub fn match_complex(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+pub fn match_complex_as(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
+    // ONE complex selector, matched as the pseudo-element `want` asks
+    // about -- see `matches-as` (D732).
     let base: i32 = crate::port::cells_len(bounds);
     let count: i32 = scan_compounds(bounds, prog, at, stop);
-    let r: i32 = match_from(nodes, attrs, text, b, toks, prog, bounds, base, count - 1, stop, el, root, slotof, reg, scope);
+    let r: i32 = match_from(nodes, attrs, text, b, toks, prog, bounds, base, count - 1, stop, el, root, slotof, reg, scope, want);
     crate::port::cells_drop(bounds, base);
     return r;
 }
-pub fn match_list(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+pub fn match_complex(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+    // And the same question about an ELEMENT, which is what every caller
+    // but the cascade asks.
+    return match_complex_as(nodes, attrs, text, b, toks, prog, bounds, at, stop, el, root, slotof, reg, scope, -1);
+}
+pub fn match_list(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
     // A comma-separated list: any one matching is a match.
     let mut i: i32 = at;
     let mut more: i32 = 1;
     while more == 1 {
-        if match_complex(nodes, attrs, text, b, toks, prog, bounds, i, stop, el, root, slotof, reg, scope) == 1 {
+        if match_complex_as(nodes, attrs, text, b, toks, prog, bounds, i, stop, el, root, slotof, reg, scope, want) == 1 {
             return 1;
         }
         let nxt: i32 = next_alternative(prog, i, stop);
@@ -3245,12 +3278,16 @@ pub(crate) fn sub_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::por
         if el != node_at(nodes, scope, nf_parent()) {
             return 0;
         }
-        return match_list(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope);
+        return match_list(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope, -1);
     }
     if code == ps_slotted() {
         return 0;
     }
-    let r: i32 = match_list(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope);
+    // AND A FUNCTIONAL PSEUDO-CLASS'S ARGUMENT CARRIES NO REQUEST
+    // (D732): `:is()`, `:not()`, `:where()` and `:has()` take a list
+    // about elements, and a pseudo-element inside one selects nothing --
+    // which a forgiving list drops rather than refusing. So -1.
+    let r: i32 = match_list(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope, -1);
     if code == ps_not() {
         if r == 1 {
             return 0;
@@ -3270,7 +3307,7 @@ pub(crate) fn has_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::por
     let mut c: i32 = first_child(nodes, el);
     while c >= 0 {
         if node_at(nodes, c, nf_kind()) == nk_element() {
-            if match_list(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, reg, scope) == 1 {
+            if match_list(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, reg, scope, -1) == 1 {
                 return 1;
             }
             if has_matches(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, reg, scope) == 1 {
@@ -3297,8 +3334,25 @@ pub fn parse_an_b(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::
     return 1;
 }
 pub fn matches(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
-    // Does this element match the compiled selector? The entry point.
-    return match_list(nodes, attrs, text, b, toks, prog, bounds, 0, crate::port::cells_len(prog), el, root, slotof, reg, scope);
+    // Does this element match the compiled selector? The entry point --
+    // and the DOM's question, which is about elements: a selector ending
+    // in a pseudo-element matches nothing, because `querySelectorAll` has
+    // no box to answer with. That is `matches-as` with no request.
+    return match_list(nodes, attrs, text, b, toks, prog, bounds, 0, crate::port::cells_len(prog), el, root, slotof, reg, scope, -1);
+}
+pub fn matches_as(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
+    // Does this element match the selector AS the pseudo-element `want`
+    // asks about? -1 is the element itself, which is `matches` above.
+    // 
+    // WHAT THIS IS FOR is the cascade: a `::before` rule is collected
+    // against the ORIGINATING element, so the match is an element match
+    // with one sentence changed -- the pseudo-element in the selector is
+    // the thing being asked about rather than something that selects
+    // nothing. Which pseudo-element a selector is about is
+    // `sel-subject-pseudo`'s answer (D731), and the caller compares the
+    // two: this does not check that the selector's pseudo-element IS
+    // `want`, only that one which is `want` does not refuse the match.
+    return match_list(nodes, attrs, text, b, toks, prog, bounds, 0, crate::port::cells_len(prog), el, root, slotof, reg, scope, want);
 }
 pub fn spec_pack(a: i32, c: i32, d: i32) -> i32 {
     // SATURATING AT A THOUSAND AND TWENTY-THREE of each, which is a

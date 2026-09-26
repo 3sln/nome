@@ -176,9 +176,19 @@ pub fn cc_add(mut cand: &mut crate::port::Cells, prop: i32, which: i32, decl: i3
     crate::port::cells_push(cand, origin);
     return row;
 }
-pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, which: i32, origin: i32, ctx: i32) -> i32 {
-    // Every declaration of this sheet that applies to `el`, appended as
-    // candidates. Answers how many were added.
+pub fn cc_collect_as(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, which: i32, origin: i32, ctx: i32, want: i32) -> i32 {
+    // Every declaration of this sheet that applies to `el` AS the
+    // pseudo-element `want`, appended as candidates. Answers how many
+    // were added. `want` is -1 for the element itself, which is
+    // `cc-collect` below and every caller that has one today.
+    // 
+    // A PSEUDO-ELEMENT'S CANDIDATES ARE ITS OWN (D732). css-cascade says
+    // the cascade runs per element AND per pseudo-element, and what it
+    // collects for one is the rules that name it: `p::before` for
+    // `::before` and `p` for the `p`. What the pseudo INHERITS from the
+    // element is the computed-value stage's, so nothing here mixes the
+    // two -- and a candidate arena holding both would have no way to say
+    // which was which.
     // 
     // IN DOCUMENT ORDER AND THEN DECLARATION ORDER, because that is
     // what makes the row index the order of appearance.
@@ -216,7 +226,7 @@ pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Ce
     while r >= 0 {
         if cd_applies(applies, r) == 1 {
             if rule_at(rules, r, rf_kind()) == rk_style() {
-                let spec: i32 = best_spec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope);
+                let spec: i32 = best_spec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope, want);
                 if spec >= 0 {
                     let mut d: i32 = rule_at(rules, r, rf_first_decl());
                     while d >= 0 {
@@ -232,6 +242,11 @@ pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Ce
         r = next_in_tree(rules, r);
     }
     return added;
+}
+pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, which: i32, origin: i32, ctx: i32) -> i32 {
+    // And the same for the ELEMENT, which is what every caller but a
+    // generated-content one asks for.
+    return cc_collect_as(cand, rules, decls, sels, nodes, attrs, text, b, toks, bounds, owner, ord, applies, el, root, slotof, reg, scope, which, origin, ctx, -1);
 }
 pub fn cc_inline(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, at: i32, which: i32, ctx: i32) -> i32 {
     // Every declaration of a `style` ATTRIBUTE, appended as candidates.
@@ -268,9 +283,36 @@ pub fn cc_inline(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cel
     }
     return added;
 }
-pub(crate) fn best_spec(rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
+pub fn cc_member_pseudo(sels: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
+    // Which GENERATED pseudo-element one selector is about: -1 for a
+    // selector that is about an element, and a pseudo-element's code for
+    // one that is about a box generated for one (D732).
+    // 
+    // `::slotted()` AND `::part()` ARE NOT GENERATED CONTENT, which is
+    // the distinction this needs and `sel-subject-pseudo` does not draw:
+    // they are pseudo-elements that name a REAL ELEMENT in another tree,
+    // so `::part(x) { color: red }` colours that element and belongs to
+    // the element's own candidates. `::before` has no element to belong
+    // to until one is generated.
+    let p: i32 = subject_pseudo(sels, bounds, at, stop);
+    if p < 0 {
+        return -1;
+    }
+    if pseudo_selects_element(p) == 1 {
+        return -1;
+    }
+    return p;
+}
+pub(crate) fn best_spec(rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
     // The highest specificity among the rule's selectors that match, or
     // -1 when none does.
+    // 
+    // AND THEY MUST BE ABOUT WHAT WAS ASKED FOR (D732). `want` is the
+    // pseudo-element being collected for, -1 being the element itself, and
+    // a member about something else contributes nothing: an element's
+    // candidates do not include `::before`'s declarations, and
+    // `::before`'s do not include the element's -- inheritance is the
+    // computed-value stage's business and not this one.
     let base: i32 = rule_at(rules, r, rf_sel());
     let span: i32 = rule_at(rules, r, rf_sel_len());
     if base < 0 {
@@ -286,10 +328,12 @@ pub(crate) fn best_spec(rules: &mut crate::port::Cells, decls: &mut crate::port:
     while k < count {
         let at: i32 = selector_at(sels, base, k);
         if at >= 0 {
-            if match_complex(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope) == 1 {
-                let sp: i32 = specificity(sels, at);
-                if sp > best {
-                    best = sp;
+            if cc_member_pseudo(sels, bounds, at, stop) == want {
+                if match_complex_as(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1 {
+                    let sp: i32 = specificity(sels, at);
+                    if sp > best {
+                        best = sp;
+                    }
                 }
             }
         }

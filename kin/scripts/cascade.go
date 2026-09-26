@@ -23,14 +23,15 @@ import (
 
 	"nome/cascade"
 	"nome/conds"
-	"nome/cssvalues"
 	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/dom"
 	"nome/layers"
-	"nome/port"
 	"nome/pagectx"
 	"nome/pagesize"
+	"nome/port"
 	"nome/propname"
+	"nome/selectors"
 	"nome/sheet"
 	"nome/shorthand"
 	"nome/slots"
@@ -51,7 +52,36 @@ type corpus struct {
 		Vw   int32             `json:"vw"`
 		Vh   int32             `json:"vh"`
 		Want map[string]string `json:"want"`
+		// WHICH PSEUDO-ELEMENT THE CASE IS ABOUT (D732), by name and empty
+		// for the element itself: the cascade runs per element AND per
+		// pseudo-element, so a case that says `before` is asking what
+		// `p::before`'s declarations are.
+		Pseudo string `json:"pseudo"`
 	} `json:"cases"`
+}
+
+// pseudoCode maps a case's `pseudo` name to `nome.selectors`' code, or -1 for
+// the element itself. An unknown name is a fault in the corpus rather than a
+// missing feature, so it stops the run.
+func pseudoCode(name string) int32 {
+	switch name {
+	case "":
+		return -1
+	case "before":
+		return selectors.PsBefore()
+	case "after":
+		return selectors.PsAfter()
+	case "marker":
+		return selectors.PsMarker()
+	case "first-line":
+		return selectors.PsFirstLine()
+	case "first-letter":
+		return selectors.PsFirstLetter()
+	}
+	fmt.Printf("  FAIL a case names the pseudo-element %q, which is not one\n",
+		name)
+	os.Exit(1)
+	return -1
 }
 
 // built is one stylesheet, kept because a winner names the sheet it came from
@@ -205,8 +235,8 @@ type pageCorpus struct {
 			Left  int32  `json:"left"`
 			Right int32  `json:"right"`
 		} `json:"page"`
-		Want map[string]string `json:"want"`
-		Box  string            `json:"box"`
+		Want     map[string]string `json:"want"`
+		Box      string            `json:"box"`
 		Pagesize *struct {
 			Kind      string `json:"kind"`
 			Width     int32  `json:"width"`
@@ -362,7 +392,7 @@ func pageCases(dir, filter, verbose string, vw, vh int32) (int, int) {
 					sheet.DeclAt(b.decls, d, sheet.DfValueEnd()))
 			}
 			names := map[string]int32{"invalid": pagectx.PcxSizeInvalid(),
-				"auto": pagectx.PcxSizeAuto(),
+				"auto":     pagectx.PcxSizeAuto(),
 				"definite": pagectx.PcxSizeDefinite()}
 			wantKind, ok := names[cs.Pagesize.Kind]
 			if !ok {
@@ -567,9 +597,10 @@ func main() {
 		for i, s := range ins {
 			o := originOf(s.origin)
 			b := sheets[i]
-			cascade.CcCollect(cand, b.rules, b.decls, b.sels, nodes, attrs,
+			cascade.CcCollectAs(cand, b.rules, b.decls, b.sels, nodes, attrs,
 				text, b.src, b.toks, port.NewCells(), b.owner, ords[o], b.applies, el,
-				docEl, slotof, reg, -1, int32(i), o, s.ctx)
+				docEl, slotof, reg, -1, int32(i), o, s.ctx,
+				pseudoCode(cs.Pseudo))
 		}
 
 		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and

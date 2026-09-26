@@ -739,6 +739,60 @@ func main() {
 				}
 			}
 		}
+		// AND MATCHING AS A PSEUDO-ELEMENT (D732) is the other half: the
+		// selector is matched against the ORIGINATING element, and the
+		// pseudo-element in it is the thing being asked about rather than
+		// something that selects nothing. `matches` keeps the DOM's answer,
+		// which is that `p::before` matches no element at all.
+		{
+			d := build("<div id=a><p id=b>x</p></div>")
+			p := d.elementById("b")
+			asks := []struct {
+				sel  string
+				want int32
+				ok   bool
+				why  string
+			}{
+				{"p::before", selectors.PsBefore(), true,
+					"the originating element, asked as ::before"},
+				{"p::before", selectors.PsAfter(), false,
+					"and not as another pseudo-element"},
+				{"p::before", -1, false,
+					"nor as the element, which is what `matches` asks"},
+				{"p", -1, true, "an element selector still matches one"},
+				{"p", selectors.PsBefore(), true,
+					"AND SO DOES IT WHEN A PSEUDO IS ASKED FOR, which is why " +
+						"the cascade filters by the selector's own subject " +
+						"pseudo before it matches at all"},
+				{"div p::before", selectors.PsBefore(), true,
+					"a descendant selector's subject carries the pseudo"},
+				{"p.x::before", selectors.PsBefore(), false,
+					"and the rest of the compound still has to match"},
+			}
+			for _, a := range asks {
+				b := []byte(a.sel)
+				t := port.NewCells()
+				csstokens.CssTokenize(t, b)
+				prog := port.NewCells()
+				if selectors.ParseSelector(prog, b, t) < 0 {
+					fail++
+					continue
+				}
+				got := selectors.MatchesAs(d.nodes, d.attrs, d.text, b, t, prog,
+					port.NewCells(), p, d.docElement(), port.NewCells(),
+					port.NewCells(), -1, a.want) == 1
+				if got == a.ok {
+					pass++
+					continue
+				}
+				fail++
+				if verbose == "-v" {
+					fmt.Printf("    matches-as: %q as %d answered %v -- %s\n",
+						a.sel, a.want, got, a.why)
+				}
+			}
+		}
+
 		// AND A COMPOUND THAT IS NOT THE SUBJECT ANSWERS FOR ITSELF, which is
 		// the whole reason `compound-pseudo` stops at a combinator: the `div`
 		// of `div p::before` has no pseudo-element, and a walk that ran past

@@ -202,9 +202,19 @@ func CcAdd(cand *port.Cells, prop int32, which int32, decl int32, rank int32, sp
 	return row
 }
 
-func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, which int32, origin int32, ctx int32) int32 {
-	// Every declaration of this sheet that applies to `el`, appended as
-	// candidates. Answers how many were added.
+func CcCollectAs(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, which int32, origin int32, ctx int32, want int32) int32 {
+	// Every declaration of this sheet that applies to `el` AS the
+	// pseudo-element `want`, appended as candidates. Answers how many
+	// were added. `want` is -1 for the element itself, which is
+	// `cc-collect` below and every caller that has one today.
+	//
+	// A PSEUDO-ELEMENT'S CANDIDATES ARE ITS OWN (D732). css-cascade says
+	// the cascade runs per element AND per pseudo-element, and what it
+	// collects for one is the rules that name it: `p::before` for
+	// `::before` and `p` for the `p`. What the pseudo INHERITS from the
+	// element is the computed-value stage's, so nothing here mixes the
+	// two -- and a candidate arena holding both would have no way to say
+	// which was which.
 	//
 	// IN DOCUMENT ORDER AND THEN DECLARATION ORDER, because that is
 	// what makes the row index the order of appearance.
@@ -242,7 +252,7 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 	for r >= 0 {
 		if conds.CdApplies(applies, r) == 1 {
 			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
-				var spec int32 = bestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope)
+				var spec int32 = bestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope, want)
 				if spec >= 0 {
 					var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
 					for d >= 0 {
@@ -258,6 +268,12 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 		r = sheet.NextInTree(rules, r)
 	}
 	return added
+}
+
+func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, which int32, origin int32, ctx int32) int32 {
+	// And the same for the ELEMENT, which is what every caller but a
+	// generated-content one asks for.
+	return CcCollectAs(cand, rules, decls, sels, nodes, attrs, text, b, toks, bounds, owner, ord, applies, el, root, slotof, reg, scope, which, origin, ctx, -1)
 }
 
 func CcInline(cand *port.Cells, rules *port.Cells, decls *port.Cells, at int32, which int32, ctx int32) int32 {
@@ -296,9 +312,37 @@ func CcInline(cand *port.Cells, rules *port.Cells, decls *port.Cells, at int32, 
 	return added
 }
 
-func bestSpec(rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, r int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+func CcMemberPseudo(sels *port.Cells, bounds *port.Cells, at int32, stop int32) int32 {
+	// Which GENERATED pseudo-element one selector is about: -1 for a
+	// selector that is about an element, and a pseudo-element's code for
+	// one that is about a box generated for one (D732).
+	//
+	// `::slotted()` AND `::part()` ARE NOT GENERATED CONTENT, which is
+	// the distinction this needs and `sel-subject-pseudo` does not draw:
+	// they are pseudo-elements that name a REAL ELEMENT in another tree,
+	// so `::part(x) { color: red }` colours that element and belongs to
+	// the element's own candidates. `::before` has no element to belong
+	// to until one is generated.
+	var p int32 = selectors.SubjectPseudo(sels, bounds, at, stop)
+	if p < 0 {
+		return -1
+	}
+	if selectors.PseudoSelectsElement(p) == 1 {
+		return -1
+	}
+	return p
+}
+
+func bestSpec(rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, r int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// The highest specificity among the rule's selectors that match, or
 	// -1 when none does.
+	//
+	// AND THEY MUST BE ABOUT WHAT WAS ASKED FOR (D732). `want` is the
+	// pseudo-element being collected for, -1 being the element itself, and
+	// a member about something else contributes nothing: an element's
+	// candidates do not include `::before`'s declarations, and
+	// `::before`'s do not include the element's -- inheritance is the
+	// computed-value stage's business and not this one.
 	var base int32 = sheet.RuleAt(rules, r, sheet.RfSel())
 	var span int32 = sheet.RuleAt(rules, r, sheet.RfSelLen())
 	if base < 0 {
@@ -314,10 +358,12 @@ func bestSpec(rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *por
 	for k < count {
 		var at int32 = selectors.SelectorAt(sels, base, k)
 		if at >= 0 {
-			if selectors.MatchComplex(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope) == 1 {
-				var sp int32 = selectors.Specificity(sels, at)
-				if sp > best {
-					best = sp
+			if CcMemberPseudo(sels, bounds, at, stop) == want {
+				if selectors.MatchComplexAs(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1 {
+					var sp int32 = selectors.Specificity(sels, at)
+					if sp > best {
+						best = sp
+					}
 				}
 			}
 		}
