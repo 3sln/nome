@@ -283,6 +283,103 @@ func main() {
 			}
 			pass++
 		}
+		// OVERFLOW-WRAP, css-text-3 5.4: the line that would overflow is cut
+		// at a cluster boundary instead. These are invariants rather than
+		// hand-written answers, because what the property promises is a
+		// property of every line: no line wider than the column unless it is
+		// one cluster, every boundary a cluster boundary, and the lines still
+		// covering the paragraph.
+		for _, ow := range []int32{lines.LnOwBreakWord(), lines.LnOwAnywhere()} {
+			cut := port.NewCells()
+			lines.LnFitT(text, buf, row.avail, cut, 0, ow)
+			m := lines.LnLineCount(cut)
+			if len(row.text) == 0 {
+				// an empty paragraph is no lines at all, under every value:
+				// `ln-fit` says so and the corpus has a row for it
+				if m != 0 {
+					note(fmt.Sprintf("%s (line %d): an empty paragraph has %d "+
+						"lines under overflow-wrap %d", row.name, row.line, m,
+						ow))
+					continue
+				}
+				pass++
+				continue
+			}
+			if m == 0 {
+				note(fmt.Sprintf("%s (line %d): no lines under overflow-wrap %d",
+					row.name, row.line, ow))
+				continue
+			}
+			bad := ""
+			at := int32(0)
+			for i := int32(0); i < m && bad == ""; i++ {
+				from, to := lines.LnLineStart(cut, i), lines.LnLineEnd(cut, i)
+				if from != at {
+					bad = fmt.Sprintf("line %d starts at %d and the one before "+
+						"it ended at %d", i, from, at)
+					break
+				}
+				if to <= from {
+					bad = fmt.Sprintf("line %d does not advance", i)
+					break
+				}
+				at = to
+				// every boundary is a cluster boundary: 5.5's "CSS never allows
+				// soft wrap opportunities within typographic character units"
+				if to < int32(len(row.text)) &&
+					graphemes.GrBreakBetween(text, to-1) != 1 {
+					bad = fmt.Sprintf("line %d ends at %d, inside a cluster",
+						i, to)
+					break
+				}
+				// and no line is wider than the column unless it is a single
+				// cluster, which is the smallest thing a line can be
+				if lines.LnLineWidth(cut, i) > row.avail {
+					single := true
+					for k := from; k < to-1; k++ {
+						if graphemes.GrBreakBetween(text, k) == 1 {
+							single = false
+							break
+						}
+					}
+					if !single {
+						bad = fmt.Sprintf("line %d is %d of %d and is more "+
+							"than one cluster", i, lines.LnLineWidth(cut, i),
+							row.avail)
+						break
+					}
+				}
+			}
+			if bad == "" && at != int32(len(row.text)) {
+				bad = fmt.Sprintf("the lines end at %d of %d", at,
+					len(row.text))
+			}
+			if bad != "" {
+				note(fmt.Sprintf("%s (line %d) under overflow-wrap %d: %s",
+					row.name, row.line, ow, bad))
+				continue
+			}
+			pass++
+		}
+		// AND `normal` IS THE ANSWER IT ALWAYS WAS, which is the delegation:
+		// the tailored fit with `normal` is the untailored one, line for line.
+		{
+			same := port.NewCells()
+			lines.LnFitT(text, buf, row.avail, same, 0, lines.LnOwNormal())
+			ok := lines.LnLineCount(same) == n
+			for i := int32(0); ok && i < n; i++ {
+				if lines.LnLineStart(same, i) != lines.LnLineStart(out, i) ||
+					lines.LnLineEnd(same, i) != lines.LnLineEnd(out, i) {
+					ok = false
+				}
+			}
+			if !ok {
+				note(fmt.Sprintf("%s (line %d): the tailored fit with `normal` "+
+					"is not the untailored one", row.name, row.line))
+				continue
+			}
+			pass++
+		}
 		// TEXT-ALIGN: the line's width becomes a position. Three of the four
 		// values are an offset and the fourth is a stretch, so they are
 		// checked differently -- the offsets against arithmetic written out

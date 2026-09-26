@@ -271,3 +271,38 @@ func TestTheWrittenFoldAndTheComputedOneAgree(t *testing.T) {
 	port.AssertEq(t, intrinsic.InAt(intr, 0, intrinsic.InMax()), 13568, "and the root still carries the paragraph's margins")
 	port.AssertEq(t, intrinsic.InAt(intr, 1, intrinsic.InMin()), 640, "while the paragraph's own row is the one the host measured")
 }
+
+func TestOverflowWrapAndTheMinimum(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	// `abcdefghij` -- ten letters at ten units and not a space among
+	// them, so there is nowhere the breaker would break.
+	var i int32 = 0
+	for i < 10 {
+		port.CellsPush(run, 97+i)
+		i += 1
+	}
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, intrinsic.InParaMin(run, buf, out), 100, "one unbreakable word is as wide as itself")
+	port.AssertEq(t, intrinsic.InParaMinT(run, buf, out, 0, lines.LnOwNormal()), 100, "and `overflow-wrap: normal` is the same answer")
+	port.AssertEq(t, intrinsic.InParaMinT(run, buf, out, 0, lines.LnOwBreakWord()), 100, "`break-word` introduces opportunities a minimum does not count")
+	port.AssertEq(t, intrinsic.InParaMinT(run, buf, out, 0, lines.LnOwAnywhere()), 10, "and `anywhere` introduces ones it does -- one letter wide")
+	// AND THE PREFERRED WIDTH IS THE WORD WHATEVER THE VALUE, because
+	// no line overflows a room of `lu-limit` and the arbitrary break is
+	// never reached.
+	port.AssertEq(t, intrinsic.InParaMaxT(run, buf, out, 0, lines.LnOwAnywhere()), 100, "the preferred width does not shrink")
+	port.AssertEq(t, intrinsic.InParaMaxT(run, buf, out, 0, lines.LnOwBreakWord()), 100, "either way")
+}
+
+func TestAnywhereDoesNotCutACluster(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	port.CellsPush(run, 101)
+	port.CellsPush(run, 769)
+	port.CellsPush(run, 102)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, intrinsic.InParaMinT(run, buf, out, 0, lines.LnOwAnywhere()), 20, "the widest unit is the letter and its accent together")
+	port.AssertEq(t, intrinsic.InParaMinT(run, buf, out, 0, lines.LnOwNormal()), 30, "where without the tailoring the whole run is one word")
+}

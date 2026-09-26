@@ -17,9 +17,10 @@
             [nome.sizing :refer [sz-auto]]
             [nome.display :refer [ot-block ot-inline]]
             [nome.blocklayout :refer [bm-push]]
-            [nome.lines :refer [ln-line-count ln-line-width]]
+            [nome.lines :refer [ln-line-count ln-line-width ln-ow-normal
+                                ln-ow-break-word ln-ow-anywhere]]
             [nome.intrinsic :refer [in-stride in-min in-max in-at in-push
-                                    in-fill
+                                    in-fill in-para-min-t in-para-max-t
                                     in-count in-widest in-para-min in-para-max
                                     in-outer in-inner in-min-content
                                     in-max-content in-shrink-to-fit]]
@@ -308,3 +309,50 @@
                "and the root still carries the paragraph's margins")
     (assert-eq (in-at intr 1 (in-min)) 640
                "while the paragraph's own row is the one the host measured")))
+
+;; -------------------------------- overflow-wrap and a minimum (D704)
+;;
+;; css-text-3 §5.4's two non-normal values differ in ONE place: `soft wrap
+;; opportunities introduced by break-word are NOT CONSIDERED when calculating
+;; min-content intrinsic sizes`, and `anywhere`'s are. So a paragraph of one
+;; long word is as wide as the word under `break-word` and as wide as its widest
+;; grapheme cluster under `anywhere`.
+(deftest test-overflow-wrap-and-the-minimum
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (comment "`abcdefghij` -- ten letters at ten units and not a space among")
+    (comment "them, so there is nowhere the breaker would break.")
+    (let [^:mut ^I32 i 0]
+      (while (< i 10)
+        (do (cells-push run (+ 97 i))
+            (set i (+ i 1)))))
+    (shape-evenly buf run 10)
+    (assert-eq (in-para-min run buf out) 100
+               "one unbreakable word is as wide as itself")
+    (assert-eq (in-para-min-t run buf out 0 (ln-ow-normal)) 100
+               "and `overflow-wrap: normal` is the same answer")
+    (assert-eq (in-para-min-t run buf out 0 (ln-ow-break-word)) 100
+               "`break-word` introduces opportunities a minimum does not count")
+    (assert-eq (in-para-min-t run buf out 0 (ln-ow-anywhere)) 10
+               "and `anywhere` introduces ones it does -- one letter wide")
+    (comment "AND THE PREFERRED WIDTH IS THE WORD WHATEVER THE VALUE, because")
+    (comment "no line overflows a room of `lu-limit` and the arbitrary break is")
+    (comment "never reached.")
+    (assert-eq (in-para-max-t run buf out 0 (ln-ow-anywhere)) 100
+               "the preferred width does not shrink")
+    (assert-eq (in-para-max-t run buf out 0 (ln-ow-break-word)) 100
+               "either way")))
+
+;; AND A GRAPHEME CLUSTER IS NOT CUT, which §5.4 says twice -- `grapheme
+;; clusters must stay together as one unit` -- so a minimum under `anywhere` is
+;; the widest CLUSTER and not the widest code point: `é` written as two code
+;; points is twenty units here and a bare `f` is ten.
+(deftest test-anywhere-does-not-cut-a-cluster
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (cells-push run 101) (cells-push run 769) (cells-push run 102)
+    (shape-evenly buf run 10)
+    (assert-eq (in-para-min-t run buf out 0 (ln-ow-anywhere)) 20
+               "the widest unit is the letter and its accent together")
+    (assert-eq (in-para-min-t run buf out 0 (ln-ow-normal)) 30
+               "where without the tailoring the whole run is one word")))

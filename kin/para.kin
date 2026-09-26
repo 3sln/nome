@@ -36,8 +36,8 @@
                                   bf-outer bf-inner]]
             [nome.display :refer [ot-inline it-flow]]
             [nome.adjoin :refer [af-at af-flow]]
-            [nome.lines :refer [ln-fit ln-line-count ln-line-start
-                                ln-line-end ln-line-width]]
+            [nome.lines :refer [ln-fit ln-fit-t ln-line-count ln-line-start
+                                ln-line-end ln-line-width ln-ow-normal]]
             [nome.linebox :refer [lb-stride lb-count lb-height lb-ascent-at
                                   lb-descent-at]]
             [nome.lu :refer [lu-mul lu-add]]
@@ -185,6 +185,15 @@
 
 ;; -------------------------------------------------------------- the lines
 
+(defn ^:pub ^I32 pa-lines-t [^Cells para ^Cells buf ^I32 avail
+                             ^:mut ^Cells out ^I32 tailor ^I32 overflow]
+  (comment "The tailored break, which is the same answer under a `line-break`,")
+  (comment "a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and")
+  (comment "§5.4. The values are the box's computed ones and so the caller's:")
+  (comment "this module is the pass and not the cascade.")
+  (ln-fit-t para buf avail out tailor overflow)
+  (return (ln-line-count out)))
+
 (defn ^:pub ^I32 pa-lines [^Cells para ^Cells buf ^I32 avail
                            ^:mut ^Cells out]
   (comment "The paragraph into lines, which is `nome.lines`' answer under a")
@@ -196,8 +205,7 @@
   (comment "returns nought and leaves the count to `ln-line-count`. A wrapper")
   (comment "whose answer is its callee's would be a wrapper that answers")
   (comment "nothing, so this counts.")
-  (ln-fit para buf avail out)
-  (return (ln-line-count out)))
+  (return (pa-lines-t para buf avail out 0 (ln-ow-normal))))
 
 (defn ^:pub ^I32 pa-line-height [^I32 line-height]
   (comment "How tall one line box is, for a paragraph in ONE font.")

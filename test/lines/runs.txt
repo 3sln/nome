@@ -86,3 +86,10 @@
 # cluster had one.
 20480 | café naïve
 -> café naïve
+
+# A PARAGRAPH THAT IS ONE TYPOGRAPHIC CHARACTER UNIT, in a column narrower
+# than it: there is nowhere to cut it, so `overflow-wrap: anywhere` has to
+# leave it whole and overflowing. A cut that could answer `nowhere` would
+# make a line that does not advance.
+100 | é
+-> é

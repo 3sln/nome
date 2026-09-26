@@ -153,6 +153,15 @@ func PaGather(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *por
 	return paWalk(boxes, kids, facts, nodes, text, box, para, owner)
 }
 
+func PaLinesT(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {
+	// The tailored break, which is the same answer under a `line-break`,
+	// a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and
+	// §5.4. The values are the box's computed ones and so the caller's:
+	// this module is the pass and not the cascade.
+	lines.LnFitT(para, buf, avail, out, tailor, overflow)
+	return lines.LnLineCount(out)
+}
+
 func PaLines(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells) int32 {
 	// The paragraph into lines, which is `nome.lines`' answer under a
 	// name that says which stage it is. `buf` is the SHAPED paragraph,
@@ -163,8 +172,7 @@ func PaLines(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells) in
 	// returns nought and leaves the count to `ln-line-count`. A wrapper
 	// whose answer is its callee's would be a wrapper that answers
 	// nothing, so this counts.
-	lines.LnFit(para, buf, avail, out)
-	return lines.LnLineCount(out)
+	return PaLinesT(para, buf, avail, out, 0, lines.LnOwNormal())
 }
 
 func PaLineHeight(lineHeight int32) int32 {

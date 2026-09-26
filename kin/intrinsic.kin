@@ -65,8 +65,9 @@
                                       bl-in-stride bl-in-min bl-in-max
                                       bl-in-at]]
             [nome.sizing :refer [sz-is-auto sz-auto]]
-            [nome.lines :refer [ln-line-count ln-line-width]]
-            [nome.para :refer [pa-context pa-lines]]
+            [nome.lines :refer [ln-line-count ln-line-width ln-ow-normal
+                                ln-ow-anywhere]]
+            [nome.para :refer [pa-context pa-lines pa-lines-t]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -115,6 +116,41 @@
           (set i (+ i 1))))
     (return wide)))
 
+(defn ^I32 in-min-overflow [^I32 overflow]
+  (comment "Which `overflow-wrap` a MIN-CONTENT measurement honours, which is")
+  (comment "the one sentence that tells §5.4's two non-normal values apart:")
+  (comment "`break-word` is `as for anywhere except that soft wrap")
+  (comment "opportunities introduced by break-word are NOT CONSIDERED when")
+  (comment "calculating min-content intrinsic sizes`.")
+  (comment "")
+  (comment "So a paragraph of one long word is as wide as the word under")
+  (comment "`break-word` and as wide as its widest grapheme cluster under")
+  (comment "`anywhere` -- which is the whole difference between them, and the")
+  (comment "reason it lives here rather than in the breaker: the breaker is")
+  (comment "asked the same question either way and this is the caller that")
+  (comment "asks it differently.")
+  (if (== overflow (ln-ow-anywhere))
+    (return overflow))
+  (return (ln-ow-normal)))
+
+(defn ^:pub ^I32 in-para-min-t [^Cells run ^Cells buf ^:mut ^Cells out
+                                ^I32 tailor ^I32 overflow]
+  (comment "The min-content width under a tailoring: the line breaker with no")
+  (comment "room at all, asked with the `overflow-wrap` a minimum honours.")
+  (pa-lines-t run buf 0 out tailor (in-min-overflow overflow))
+  (return (in-widest out)))
+
+(defn ^:pub ^I32 in-para-max-t [^Cells run ^Cells buf ^:mut ^Cells out
+                                ^I32 tailor ^I32 overflow]
+  (comment "And the max-content width, where `overflow-wrap` CANNOT matter and")
+  (comment "is passed through anyway rather than dropped: the room is")
+  (comment "`lu-limit`, so no line overflows, so the arbitrary break the")
+  (comment "property allows is never reached. A caller that passed it and saw")
+  (comment "it ignored would wonder; a signature that refused it would make")
+  (comment "the caller ask why.")
+  (pa-lines-t run buf (lu-limit) out tailor overflow)
+  (return (in-widest out)))
+
 (defn ^:pub ^I32 in-para-min [^Cells run ^Cells buf ^:mut ^Cells out]
   (comment "css-sizing-3 §5.1's min-content inline size of one inline")
   (comment "formatting context: THE LINE BREAKER WITH NO ROOM AT ALL. `ln-fit`")
@@ -129,16 +165,14 @@
   (comment "AND THE PARAGRAPH IS `run` AND NOT `para`, because a local named")
   (comment "after a module it requires shadows that module's package in Go --")
   (comment "the trap `nome.para` itself records.")
-  (pa-lines run buf 0 out)
-  (return (in-widest out)))
+  (return (in-para-min-t run buf out 0 (ln-ow-normal))))
 
 (defn ^:pub ^I32 in-para-max [^Cells run ^Cells buf ^:mut ^Cells out]
   (comment "And the max-content inline size: the same call with NO LIMIT, so")
   (comment "every opportunity fits and a line ends only at a mandatory break.")
   (comment "`lu-limit` is the largest length there is, which is what `no")
   (comment "limit` has to be for a function that takes one.")
-  (pa-lines run buf (lu-limit) out)
-  (return (in-widest out)))
+  (return (in-para-max-t run buf out 0 (ln-ow-normal))))
 
 ;; ------------------------------------------------------------- the fold
 ;;

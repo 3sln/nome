@@ -72,8 +72,66 @@
   (comment "of the clusters it covers, less what hangs off the end of it.")
   (return (sh-slice-width buf start (ln-visible-end text start end))))
 
+;; ------------------------------------ overflow wrapping (D704)
+;;
+;; css-text-3 §5.4, which is the one tailoring that is NOT about where the
+;; opportunities are: `this property specifies whether the UA may break at
+;; otherwise disallowed points within a line TO PREVENT OVERFLOW, when an
+;; otherwise-unbreakable string is too long to fit within the line box`. So it
+;; belongs to the fit loop, and the loop already had the case it is about --
+;; `if not one opportunity fits [...] the first one is taken anyway and the line
+;; overflows` is exactly the sentence `overflow-wrap` answers differently.
+;;
+;; AND GRAPHEME CLUSTERS MUST STAY TOGETHER, which the section says twice: `only
+;; break at [...] an arbitrary point [...] grapheme clusters must stay together
+;; as one unit`, and §5.5 again as a rule for the whole of line breaking -- `CSS
+;; never allows soft wrap opportunities within typographic character units`. So
+;; the arbitrary point is a cluster boundary and `nome.graphemes` is what knows
+;; where those are.
+;;
+;; AND THE TWO NON-NORMAL VALUES DIFFER IN EXACTLY ONE PLACE: `break-word` is
+;; `as for anywhere except that soft wrap opportunities introduced by break-word
+;; are NOT CONSIDERED when calculating min-content intrinsic sizes`. So a
+;; paragraph of one long word has a min-content width of the whole word under
+;; `break-word` and of its widest cluster under `anywhere` -- one sentence, and
+;; it is the only thing that tells them apart.
+
+(defn ^:pub ^I32 ln-ow-normal [] (return 0))
+(defn ^:pub ^I32 ln-ow-break-word [] (return 1))
+(defn ^:pub ^I32 ln-ow-anywhere [] (return 2))
+
+(defn ^I32 ln-cluster-fit [^Cells text ^Cells buf ^I32 avail ^I32 start
+                           ^I32 limit]
+  (comment "The last cluster boundary at or before `limit` that fits the")
+  (comment "available width -- and the FIRST one when even that does not,")
+  (comment "because a line has to advance and one cluster is the smallest")
+  (comment "thing there is to advance by.")
+  (comment "")
+  (comment "AND THE SCAN CANNOT COME BACK EMPTY, which is why there is no")
+  (comment "fallback here and a mutation removing one stayed green: `limit` is")
+  (comment "the break the RULES chose, so the position before it is a cluster")
+  (comment "boundary -- a line ends at a break opportunity, CSS never allows")
+  (comment "one inside a typographic character unit (§5.5), and the end of the")
+  (comment "text is a boundary by UAX #29's GB2. A guard for the empty answer")
+  (comment "would be defending a caller that cannot exist (D633).")
+  (let [^:mut ^I32 best -1
+        ^:mut ^I32 i start
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (>= i limit)
+            (set going 0)
+            (if (== (gr-break-between text i) 1)
+              (let [^I32 end (+ i 1)]
+                (if (<= (ln-width text buf start end) avail)
+                  (set best end)
+                  (do (if (< best 0)
+                        (set best end))
+                      (set going 0))))))
+          (set i (+ i 1))))
+    (return best)))
+
 (defn ^:pub ^I32 ln-fit-t [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out
-                           ^I32 tailor]
+                           ^I32 tailor ^I32 overflow]
   (comment "The paragraph into lines: one row of (START, END, WIDTH) each,")
   (comment "where the two indices are into the TEXT and the width is what")
   (comment "the line measures with its trailing spaces hanging.")
@@ -82,6 +140,19 @@
   (comment "longer than the column, which is what `overflow-wrap` exists to")
   (comment "cut -- the first one is taken anyway and the line overflows,")
   (comment "because the alternative is a loop that makes no progress.")
+  (comment "")
+  (comment "AND THAT IS WHERE `overflow-wrap` GOES (D704): the line that")
+  (comment "overflows is cut at the last cluster boundary that fits instead,")
+  (comment "and only that line -- §5.4's condition is `if there are no")
+  (comment "otherwise-acceptable break points in the line`, so a line that")
+  (comment "found one is not touched.")
+  (comment "")
+  (comment "THE OVERFLOW TEST IS AN EARLY EXIT AND NOT A RULE, which a green")
+  (comment "mutation showed and this argument explains: the cut is BOUNDED by")
+  (comment "the break the rules chose, so cutting a line that already fits")
+  (comment "asks for the last cluster boundary at or before its own end -- and")
+  (comment "that is its own end, because a break opportunity is always a")
+  (comment "cluster boundary. The test saves the scan and changes no answer.")
   (let [^I32 n (cells-len text)
         ^:mut ^I32 start 0]
     (cells-drop out 0)
@@ -108,6 +179,9 @@
                   (set i (+ i 1))))
             (if (< best 0)
               (set best n))
+            (if (!= overflow (ln-ow-normal))
+              (if (> (ln-width text buf start best) avail)
+                (set best (ln-cluster-fit text buf avail start best))))
             (cells-push out start)
             (cells-push out best)
             (cells-push out (ln-width text buf start best))
@@ -115,10 +189,11 @@
   (return 0))
 
 (defn ^:pub ^I32 ln-fit [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out]
-  (comment "The untailored fit, which is `line-break: auto` and `word-break:")
-  (comment "normal` -- what every caller asked for before D703 and what a")
-  (comment "caller with no computed values to honour asks for still.")
-  (return (ln-fit-t text buf avail out 0)))
+  (comment "The untailored fit: `line-break: auto`, `word-break: normal` and")
+  (comment "`overflow-wrap: normal` -- what every caller asked for before D703")
+  (comment "and what a caller with no computed values to honour asks for")
+  (comment "still.")
+  (return (ln-fit-t text buf avail out 0 (ln-ow-normal))))
 
 ;; ------------------------------------------------------- hyphenation
 ;;

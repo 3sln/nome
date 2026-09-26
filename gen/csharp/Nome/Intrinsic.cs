@@ -40,6 +40,40 @@ public static class Intrinsic {
         }
         return wide;
     }
+    internal static int InMinOverflow(int overflow) {
+        // Which `overflow-wrap` a MIN-CONTENT measurement honours, which is
+        // the one sentence that tells §5.4's two non-normal values apart:
+        // `break-word` is `as for anywhere except that soft wrap
+        // opportunities introduced by break-word are NOT CONSIDERED when
+        // calculating min-content intrinsic sizes`.
+        // 
+        // So a paragraph of one long word is as wide as the word under
+        // `break-word` and as wide as its widest grapheme cluster under
+        // `anywhere` -- which is the whole difference between them, and the
+        // reason it lives here rather than in the breaker: the breaker is
+        // asked the same question either way and this is the caller that
+        // asks it differently.
+        if (overflow == Lines.LnOwAnywhere()) {
+            return overflow;
+        }
+        return Lines.LnOwNormal();
+    }
+    public static int InParaMinT(nome.Port.Cells run, nome.Port.Cells buf, nome.Port.Cells @out, int tailor, int overflow) {
+        // The min-content width under a tailoring: the line breaker with no
+        // room at all, asked with the `overflow-wrap` a minimum honours.
+        Para.PaLinesT(run, buf, 0, @out, tailor, InMinOverflow(overflow));
+        return InWidest(@out);
+    }
+    public static int InParaMaxT(nome.Port.Cells run, nome.Port.Cells buf, nome.Port.Cells @out, int tailor, int overflow) {
+        // And the max-content width, where `overflow-wrap` CANNOT matter and
+        // is passed through anyway rather than dropped: the room is
+        // `lu-limit`, so no line overflows, so the arbitrary break the
+        // property allows is never reached. A caller that passed it and saw
+        // it ignored would wonder; a signature that refused it would make
+        // the caller ask why.
+        Para.PaLinesT(run, buf, Lu.LuLimit(), @out, tailor, overflow);
+        return InWidest(@out);
+    }
     public static int InParaMin(nome.Port.Cells run, nome.Port.Cells buf, nome.Port.Cells @out) {
         // css-sizing-3 §5.1's min-content inline size of one inline
         // formatting context: THE LINE BREAKER WITH NO ROOM AT ALL. `ln-fit`
@@ -54,16 +88,14 @@ public static class Intrinsic {
         // AND THE PARAGRAPH IS `run` AND NOT `para`, because a local named
         // after a module it requires shadows that module's package in Go --
         // the trap `nome.para` itself records.
-        Para.PaLines(run, buf, 0, @out);
-        return InWidest(@out);
+        return InParaMinT(run, buf, @out, 0, Lines.LnOwNormal());
     }
     public static int InParaMax(nome.Port.Cells run, nome.Port.Cells buf, nome.Port.Cells @out) {
         // And the max-content inline size: the same call with NO LIMIT, so
         // every opportunity fits and a line ends only at a mandatory break.
         // `lu-limit` is the largest length there is, which is what `no
         // limit` has to be for a function that takes one.
-        Para.PaLines(run, buf, Lu.LuLimit(), @out);
-        return InWidest(@out);
+        return InParaMaxT(run, buf, @out, 0, Lines.LnOwNormal());
     }
     internal static int InMargin(int v) {
         // An inline margin's contribution: NOUGHT for `auto`, which is

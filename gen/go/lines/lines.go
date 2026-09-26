@@ -60,7 +60,54 @@ func LnWidth(text *port.Cells, buf *port.Cells, start int32, end int32) int32 {
 	return shape.ShSliceWidth(buf, start, LnVisibleEnd(text, start, end))
 }
 
-func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32) int32 {
+func LnOwNormal() int32 {
+	return 0
+}
+
+func LnOwBreakWord() int32 {
+	return 1
+}
+
+func LnOwAnywhere() int32 {
+	return 2
+}
+
+func lnClusterFit(text *port.Cells, buf *port.Cells, avail int32, start int32, limit int32) int32 {
+	// The last cluster boundary at or before `limit` that fits the
+	// available width -- and the FIRST one when even that does not,
+	// because a line has to advance and one cluster is the smallest
+	// thing there is to advance by.
+	//
+	// AND THE SCAN CANNOT COME BACK EMPTY, which is why there is no
+	// fallback here and a mutation removing one stayed green: `limit` is
+	// the break the RULES chose, so the position before it is a cluster
+	// boundary -- a line ends at a break opportunity, CSS never allows
+	// one inside a typographic character unit (§5.5), and the end of the
+	// text is a boundary by UAX #29's GB2. A guard for the empty answer
+	// would be defending a caller that cannot exist (D633).
+	var best int32 = -1
+	var i int32 = start
+	var going int32 = 1
+	for going == 1 {
+		if i >= limit {
+			going = 0
+		} else if graphemes.GrBreakBetween(text, i) == 1 {
+			var end int32 = i + 1
+			if LnWidth(text, buf, start, end) <= avail {
+				best = end
+			} else {
+				if best < 0 {
+					best = end
+				}
+				going = 0
+			}
+		}
+		i += 1
+	}
+	return best
+}
+
+func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {
 	// The paragraph into lines: one row of (START, END, WIDTH) each,
 	// where the two indices are into the TEXT and the width is what
 	// the line measures with its trailing spaces hanging.
@@ -69,6 +116,19 @@ func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tai
 	// longer than the column, which is what `overflow-wrap` exists to
 	// cut -- the first one is taken anyway and the line overflows,
 	// because the alternative is a loop that makes no progress.
+	//
+	// AND THAT IS WHERE `overflow-wrap` GOES (D704): the line that
+	// overflows is cut at the last cluster boundary that fits instead,
+	// and only that line -- §5.4's condition is `if there are no
+	// otherwise-acceptable break points in the line`, so a line that
+	// found one is not touched.
+	//
+	// THE OVERFLOW TEST IS AN EARLY EXIT AND NOT A RULE, which a green
+	// mutation showed and this argument explains: the cut is BOUNDED by
+	// the break the rules chose, so cutting a line that already fits
+	// asks for the last cluster boundary at or before its own end -- and
+	// that is its own end, because a break opportunity is always a
+	// cluster boundary. The test saves the scan and changes no answer.
 	var n int32 = port.CellsLen(text)
 	var start int32 = 0
 	port.CellsDrop(out, 0)
@@ -105,6 +165,11 @@ func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tai
 		if best < 0 {
 			best = n
 		}
+		if overflow != LnOwNormal() {
+			if LnWidth(text, buf, start, best) > avail {
+				best = lnClusterFit(text, buf, avail, start, best)
+			}
+		}
 		port.CellsPush(out, start)
 		port.CellsPush(out, best)
 		port.CellsPush(out, LnWidth(text, buf, start, best))
@@ -114,10 +179,11 @@ func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tai
 }
 
 func LnFit(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells) int32 {
-	// The untailored fit, which is `line-break: auto` and `word-break:
-	// normal` -- what every caller asked for before D703 and what a
-	// caller with no computed values to honour asks for still.
-	return LnFitT(text, buf, avail, out, 0)
+	// The untailored fit: `line-break: auto`, `word-break: normal` and
+	// `overflow-wrap: normal` -- what every caller asked for before D703
+	// and what a caller with no computed values to honour asks for
+	// still.
+	return LnFitT(text, buf, avail, out, 0, LnOwNormal())
 }
 
 func lnLetter(cp int32) int32 {

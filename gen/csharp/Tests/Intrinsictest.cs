@@ -260,4 +260,39 @@ public static class Intrinsictest {
         nome.Port.AssertEq(Intrinsic.InAt(intr, 0, Intrinsic.InMax()), 13568, "and the root still carries the paragraph's margins");
         nome.Port.AssertEq(Intrinsic.InAt(intr, 1, Intrinsic.InMin()), 640, "while the paragraph's own row is the one the host measured");
     }
+    [Xunit.Fact]
+    public static void TestOverflowWrapAndTheMinimum() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        // `abcdefghij` -- ten letters at ten units and not a space among
+        // them, so there is nowhere the breaker would break.
+        int i = 0;
+        while (i < 10) {
+            nome.Port.CellsPush(run, 97 + i);
+            i += 1;
+        }
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Intrinsic.InParaMin(run, buf, @out), 100, "one unbreakable word is as wide as itself");
+        nome.Port.AssertEq(Intrinsic.InParaMinT(run, buf, @out, 0, Lines.LnOwNormal()), 100, "and `overflow-wrap: normal` is the same answer");
+        nome.Port.AssertEq(Intrinsic.InParaMinT(run, buf, @out, 0, Lines.LnOwBreakWord()), 100, "`break-word` introduces opportunities a minimum does not count");
+        nome.Port.AssertEq(Intrinsic.InParaMinT(run, buf, @out, 0, Lines.LnOwAnywhere()), 10, "and `anywhere` introduces ones it does -- one letter wide");
+        // AND THE PREFERRED WIDTH IS THE WORD WHATEVER THE VALUE, because
+        // no line overflows a room of `lu-limit` and the arbitrary break is
+        // never reached.
+        nome.Port.AssertEq(Intrinsic.InParaMaxT(run, buf, @out, 0, Lines.LnOwAnywhere()), 100, "the preferred width does not shrink");
+        nome.Port.AssertEq(Intrinsic.InParaMaxT(run, buf, @out, 0, Lines.LnOwBreakWord()), 100, "either way");
+    }
+    [Xunit.Fact]
+    public static void TestAnywhereDoesNotCutACluster() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.CellsPush(run, 101);
+        nome.Port.CellsPush(run, 769);
+        nome.Port.CellsPush(run, 102);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Intrinsic.InParaMinT(run, buf, @out, 0, Lines.LnOwAnywhere()), 20, "the widest unit is the letter and its accent together");
+        nome.Port.AssertEq(Intrinsic.InParaMinT(run, buf, @out, 0, Lines.LnOwNormal()), 30, "where without the tailoring the whole run is one word");
+    }
 }

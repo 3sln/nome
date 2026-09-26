@@ -263,3 +263,38 @@ fn test_the_written_fold_and_the_computed_one_agree() {
     crate::port::assert_eq(in_at(intr, 0, in_max()), 13568, "and the root still carries the paragraph's margins");
     crate::port::assert_eq(in_at(intr, 1, in_min()), 640, "while the paragraph's own row is the one the host measured");
 }
+#[test]
+fn test_overflow_wrap_and_the_minimum() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // `abcdefghij` -- ten letters at ten units and not a space among
+    // them, so there is nowhere the breaker would break.
+    let mut i: i32 = 0;
+    while i < 10 {
+        crate::port::cells_push(run, 97 + i);
+        i += 1;
+    }
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(in_para_min(run, buf, out), 100, "one unbreakable word is as wide as itself");
+    crate::port::assert_eq(in_para_min_t(run, buf, out, 0, ln_ow_normal()), 100, "and `overflow-wrap: normal` is the same answer");
+    crate::port::assert_eq(in_para_min_t(run, buf, out, 0, ln_ow_break_word()), 100, "`break-word` introduces opportunities a minimum does not count");
+    crate::port::assert_eq(in_para_min_t(run, buf, out, 0, ln_ow_anywhere()), 10, "and `anywhere` introduces ones it does -- one letter wide");
+    // AND THE PREFERRED WIDTH IS THE WORD WHATEVER THE VALUE, because
+    // no line overflows a room of `lu-limit` and the arbitrary break is
+    // never reached.
+    crate::port::assert_eq(in_para_max_t(run, buf, out, 0, ln_ow_anywhere()), 100, "the preferred width does not shrink");
+    crate::port::assert_eq(in_para_max_t(run, buf, out, 0, ln_ow_break_word()), 100, "either way");
+}
+#[test]
+fn test_anywhere_does_not_cut_a_cluster() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(run, 101);
+    crate::port::cells_push(run, 769);
+    crate::port::cells_push(run, 102);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(in_para_min_t(run, buf, out, 0, ln_ow_anywhere()), 20, "the widest unit is the letter and its accent together");
+    crate::port::assert_eq(in_para_min_t(run, buf, out, 0, ln_ow_normal()), 30, "where without the tailoring the whole run is one word");
+}

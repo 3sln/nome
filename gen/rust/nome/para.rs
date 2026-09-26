@@ -141,6 +141,14 @@ pub fn pa_gather(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
     }
     return pa_walk(boxes, kids, facts, nodes, text, r#box, para, owner);
 }
+pub fn pa_lines_t(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32) -> i32 {
+    // The tailored break, which is the same answer under a `line-break`,
+    // a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and
+    // §5.4. The values are the box's computed ones and so the caller's:
+    // this module is the pass and not the cascade.
+    ln_fit_t(para, buf, avail, out, tailor, overflow);
+    return ln_line_count(out);
+}
 pub fn pa_lines(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The paragraph into lines, which is `nome.lines`' answer under a
     // name that says which stage it is. `buf` is the SHAPED paragraph,
@@ -151,8 +159,7 @@ pub fn pa_lines(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, ava
     // returns nought and leaves the count to `ln-line-count`. A wrapper
     // whose answer is its callee's would be a wrapper that answers
     // nothing, so this counts.
-    ln_fit(para, buf, avail, out);
-    return ln_line_count(out);
+    return pa_lines_t(para, buf, avail, out, 0, ln_ow_normal());
 }
 pub fn pa_line_height(line_height: i32) -> i32 {
     // How tall one line box is, for a paragraph in ONE font.

@@ -137,6 +137,14 @@ public static class Para {
         }
         return PaWalk(boxes, kids, facts, nodes, text, box, para, owner);
     }
+    public static int PaLinesT(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow) {
+        // The tailored break, which is the same answer under a `line-break`,
+        // a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and
+        // §5.4. The values are the box's computed ones and so the caller's:
+        // this module is the pass and not the cascade.
+        Lines.LnFitT(para, buf, avail, @out, tailor, overflow);
+        return Lines.LnLineCount(@out);
+    }
     public static int PaLines(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells @out) {
         // The paragraph into lines, which is `nome.lines`' answer under a
         // name that says which stage it is. `buf` is the SHAPED paragraph,
@@ -147,8 +155,7 @@ public static class Para {
         // returns nought and leaves the count to `ln-line-count`. A wrapper
         // whose answer is its callee's would be a wrapper that answers
         // nothing, so this counts.
-        Lines.LnFit(para, buf, avail, @out);
-        return Lines.LnLineCount(@out);
+        return PaLinesT(para, buf, avail, @out, 0, Lines.LnOwNormal());
     }
     public static int PaLineHeight(int lineHeight) {
         // How tall one line box is, for a paragraph in ONE font.

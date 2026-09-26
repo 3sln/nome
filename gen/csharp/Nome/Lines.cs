@@ -51,7 +51,50 @@ public static class Lines {
         // of the clusters it covers, less what hangs off the end of it.
         return Shape.ShSliceWidth(buf, start, LnVisibleEnd(text, start, end));
     }
-    public static int LnFitT(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor) {
+    public static int LnOwNormal() {
+        return 0;
+    }
+    public static int LnOwBreakWord() {
+        return 1;
+    }
+    public static int LnOwAnywhere() {
+        return 2;
+    }
+    internal static int LnClusterFit(nome.Port.Cells text, nome.Port.Cells buf, int avail, int start, int limit) {
+        // The last cluster boundary at or before `limit` that fits the
+        // available width -- and the FIRST one when even that does not,
+        // because a line has to advance and one cluster is the smallest
+        // thing there is to advance by.
+        // 
+        // AND THE SCAN CANNOT COME BACK EMPTY, which is why there is no
+        // fallback here and a mutation removing one stayed green: `limit` is
+        // the break the RULES chose, so the position before it is a cluster
+        // boundary -- a line ends at a break opportunity, CSS never allows
+        // one inside a typographic character unit (§5.5), and the end of the
+        // text is a boundary by UAX #29's GB2. A guard for the empty answer
+        // would be defending a caller that cannot exist (D633).
+        int best = -1;
+        int i = start;
+        int going = 1;
+        while (going == 1) {
+            if (i >= limit) {
+                going = 0;
+            } else if (Graphemes.GrBreakBetween(text, i) == 1) {
+                int end = i + 1;
+                if (LnWidth(text, buf, start, end) <= avail) {
+                    best = end;
+                } else {
+                    if (best < 0) {
+                        best = end;
+                    }
+                    going = 0;
+                }
+            }
+            i += 1;
+        }
+        return best;
+    }
+    public static int LnFitT(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow) {
         // The paragraph into lines: one row of (START, END, WIDTH) each,
         // where the two indices are into the TEXT and the width is what
         // the line measures with its trailing spaces hanging.
@@ -60,6 +103,19 @@ public static class Lines {
         // longer than the column, which is what `overflow-wrap` exists to
         // cut -- the first one is taken anyway and the line overflows,
         // because the alternative is a loop that makes no progress.
+        // 
+        // AND THAT IS WHERE `overflow-wrap` GOES (D704): the line that
+        // overflows is cut at the last cluster boundary that fits instead,
+        // and only that line -- §5.4's condition is `if there are no
+        // otherwise-acceptable break points in the line`, so a line that
+        // found one is not touched.
+        // 
+        // THE OVERFLOW TEST IS AN EARLY EXIT AND NOT A RULE, which a green
+        // mutation showed and this argument explains: the cut is BOUNDED by
+        // the break the rules chose, so cutting a line that already fits
+        // asks for the last cluster boundary at or before its own end -- and
+        // that is its own end, because a break opportunity is always a
+        // cluster boundary. The test saves the scan and changes no answer.
         int n = nome.Port.CellsLen(text);
         int start = 0;
         nome.Port.CellsDrop(@out, 0);
@@ -96,6 +152,11 @@ public static class Lines {
             if (best < 0) {
                 best = n;
             }
+            if (overflow != LnOwNormal()) {
+                if (LnWidth(text, buf, start, best) > avail) {
+                    best = LnClusterFit(text, buf, avail, start, best);
+                }
+            }
             nome.Port.CellsPush(@out, start);
             nome.Port.CellsPush(@out, best);
             nome.Port.CellsPush(@out, LnWidth(text, buf, start, best));
@@ -104,10 +165,11 @@ public static class Lines {
         return 0;
     }
     public static int LnFit(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out) {
-        // The untailored fit, which is `line-break: auto` and `word-break:
-        // normal` -- what every caller asked for before D703 and what a
-        // caller with no computed values to honour asks for still.
-        return LnFitT(text, buf, avail, @out, 0);
+        // The untailored fit: `line-break: auto`, `word-break: normal` and
+        // `overflow-wrap: normal` -- what every caller asked for before D703
+        // and what a caller with no computed values to honour asks for
+        // still.
+        return LnFitT(text, buf, avail, @out, 0, LnOwNormal());
     }
     internal static int LnLetter(int cp) {
         // Is this code point part of a word the dictionary knows?
