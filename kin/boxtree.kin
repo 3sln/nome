@@ -42,6 +42,7 @@
                               node-at node-count new-node new-element]]
             [nome.flat :refer [flat-children]]
             [nome.tags :refer [un-none un-unusual un-replaced]]
+            [nome.marker :refer [mk-content mk-generates]]
             [nome.display :refer [ot-none ot-contents ot-block ot-inline
                                   it-none it-flow it-flow-root it-table it-table-row
                                   it-table-cell it-table-row-group
@@ -60,6 +61,7 @@
 (declarefn outer-of)
 (declarefn inner-of)
 (declarefn marker-of)
+(declarefn marks-node)
 (declarefn kids-of)
 (declarefn bx-set)
 (declarefn any-block)
@@ -226,11 +228,11 @@
       ;; one in a sibling scope, where the other three allow it.
       (let [^I32 wrap (bx-add boxes -1 (ot-block) (it-flow-root) 0)
             ^I32 grid (bx-add boxes root (ot-block) (it-table)
-                              (marker-of disp root))]
+                              (marks-node disp pgen root))]
         (table-kids boxes kids scratch fkids fstack nodes slotof text disp
                     pgen root grid wrap)
         (return wrap)))
-    (let [^I32 b (bx-add boxes root (ot-block) inner (marker-of disp root))]
+    (let [^I32 b (bx-add boxes root (ot-block) inner (marks-node disp pgen root))]
       (gather boxes kids scratch fkids fstack nodes slotof text disp pgen
               root b)
       (return b))))
@@ -783,7 +785,7 @@
 ;; `<image>`, which is a REPLACED box and not text; the host resolves the items
 ;; it can to characters and this puts them in one text box.
 (defn ^:pub ^I32 pg-size [] (return 3))
-(defn ^:pub ^I32 pg-stride [] (return 9))
+(defn ^:pub ^I32 pg-stride [] (return 12))
 (defn ^:pub ^I32 pg-before [] (return 0))
 (defn ^:pub ^I32 pg-after [] (return 1))
 ;; AND A THIRD SLOT FOR THE ELEMENT ITSELF (D736), because `content` applies to
@@ -802,6 +804,18 @@
 (defn ^:pub ^I32 pg-empty [] (return 1))
 (defn ^:pub ^I32 pg-text [] (return 2))
 
+;; AND A FOURTH FOR THE MARKER (D748), which is the same kind of answer about a
+;; fourth pseudo-element: `::marker`. Its first cell is `nome.marker`'s FILL
+;; PLUS ONE -- css-lists-3 §3.2's four ordered conditions, of which the fourth
+;; is `the marker box has no contents AND ::marker DOES NOT GENERATE A BOX`.
+;;
+;; PLUS ONE BECAUSE `mk-content` IS ZERO, and an empty arena has to read as the
+;; caller saying nothing. A caller that says nothing keeps the marker box it
+;; got before this cell existed -- which is every list item, since D241 -- and
+;; a caller that says `mk-empty` loses it. Same trick as the text node's cell,
+;; and for the same reason.
+(defn ^:pub ^I32 pg-marker [] (return 3))
+
 (defn ^I32 pg-cell [^Cells pgen ^I32 node ^I32 which ^I32 f]
   (comment "One cell of one pseudo-element's row, or 0 past the end -- and 0")
   (comment "is `ot-none`, which is why an empty arena is a document with no")
@@ -818,6 +832,13 @@
   (comment "cell holds the node PLUS ONE so that an empty arena, which is all")
   (comment "zeroes, reads as no text rather than as the document node.")
   (return (- (pg-cell pgen node which 2) 1)))
+
+(defn ^:pub ^I32 pg-marker-fill [^Cells pgen ^I32 node]
+  (comment "What the caller said is in this node's marker box, or `mk-unsaid`")
+  (comment "for a caller that did not say. The cell is the fill PLUS ONE, so")
+  (comment "an empty arena answers `mk-unsaid` -- which is -1 by the same")
+  (comment "arithmetic and by `nome.marker`'s own definition.")
+  (return (- (pg-cell pgen node (pg-marker) 0) 1)))
 
 (defn ^I32 content-box [^:mut ^Cells boxes ^Cells nodes ^Cells disp ^I32 tn]
   (comment "The box one CONTENT NODE gets (D737). A text node is an inline text")
@@ -943,7 +964,7 @@
               (set blocks (+ blocks 1)))
             (set i (+ i 1))))
       (let [^I32 first (cells-len kids)
-            ^:mut ^I32 own (marker-first boxes kids disp node)]
+            ^:mut ^I32 own (marker-first boxes kids disp pgen node)]
         (if (== blocks 0)
           ;; NO BLOCK SIBLING, so nothing is wrapped: a block container whose
           ;; children are all inline is an inline formatting context and
@@ -975,8 +996,30 @@
     (return 0))
   (return 1))
 
+(defn ^I32 marks-node [^Cells disp ^Cells pgen ^I32 node]
+  (comment "Does this element have a marker box at all? TWO QUESTIONS AND")
+  (comment "NOT ONE, which is D748: `display` says the element is a list")
+  (comment "item -- css-lists-3 §2, the `list-item` flag -- and css-lists-3")
+  (comment "§3.2's fourth condition can still take the box away, because a")
+  (comment "list item with `list-style-type: none`, no marker image and no")
+  (comment "`content` on its ::marker has a ::marker that `DOES NOT")
+  (comment "GENERATE A BOX`.")
+  (comment "")
+  (comment "EVERY PLACE A MARKER BOX IS DECIDED ASKS THIS, and that is the")
+  (comment "reason it is a function: the flag is read in seven places -- the")
+  (comment "root, the block-container path, and five in the walk over")
+  (comment "children -- and a suppression written into one of them would")
+  (comment "have left the other six making the box. The probe found exactly")
+  (comment "that: it changed nothing, because the one call site that had the")
+  (comment "new rule was not the one the probe's own documents reach.")
+  (if (!= (marker-of disp node) 1)
+    (return 0))
+  (if (== (mk-generates (pg-marker-fill pgen node)) 0)
+    (return 0))
+  (return 1))
+
 (defn ^I32 marker-first [^:mut ^Cells boxes ^:mut ^Cells kids ^Cells disp
-                         ^I32 node]
+                         ^Cells pgen ^I32 node]
   (comment "A list item's MARKER BOX, pushed as its first child. Answers 1")
   (comment "when there was one and 0 otherwise, so the caller adds it to its")
   (comment "own count rather than knowing the rule.")
@@ -1000,7 +1043,16 @@
   (comment "now (P3.19): `pseudo-child` pushes the generated boxes into the")
   (comment "CHILD LIST where this pushes the marker beside it, so the marker")
   (comment "comes first by construction and `li[marker|before|'x']` is a case.")
-  (if (!= (marker-of disp node) 1)
+  (comment "")
+  (comment "AND §3.2'S FOURTH CONDITION IS WHY THIS CAN ANSWER 0 FOR A LIST")
+  (comment "ITEM (D748): `list-style-type: none` with no marker image and no")
+  (comment "`content` on the ::marker means `the marker box has no contents")
+  (comment "and ::marker DOES NOT GENERATE A BOX` -- not an empty box, which")
+  (comment "is what this made for every list item until the caller could say")
+  (comment "otherwise. `nome.marker` holds the four conditions and their")
+  (comment "order; the answer arrives in `pgen` because the question is about")
+  (comment "a cascaded value and a resolved image, and neither is here.")
+  (if (== (marks-node disp pgen node) 0)
     (return 0))
   (cells-push kids (bx-add boxes (bx-marker) (ot-block) (it-flow) 0))
   (return 1))
@@ -1247,7 +1299,7 @@
                         (cells-push scratch
                                     (bx-add boxes c (outer-of disp c)
                                             (inner-of disp c)
-                                            (marker-of disp c)))
+                                            (marks-node disp pgen c)))
                         (if (== (splits-around disp c) 1)
                         ;; AN INLINE BOX MAY BECOME SEVERAL. Its first
                         ;; fragment is allocated here, before its children,
@@ -1256,7 +1308,7 @@
                         ;; anything to break around.
                         (let [^I32 head (bx-add boxes c (ot-inline)
                                                 (inner-of disp c)
-                                                (marker-of disp c))
+                                                (marks-node disp pgen c))
                               ^I32 kmark (cells-len scratch)]
                           (comment "AND A SPLIT INLINE'S OWN CHILDREN CARRY")
                           (comment "ITS GENERATED BOXES (P3.19): the")
@@ -1281,14 +1333,14 @@
                             (if (== (any-block boxes scratch kmark kn) 1)
                               (split-inline boxes kids scratch kmark kn head
                                             c (inner-of disp c)
-                                            (marker-of disp c))
+                                            (marks-node disp pgen c))
                               ;; NOTHING TO BREAK AROUND, so one box, and
                               ;; no anonymous wrapping either: an inline
                               ;; box's children are an inline formatting
                               ;; context by construction.
                               (do (attach-run boxes kids scratch kmark kn
                                               head
-                                              (marker-of disp c))
+                                              (marks-node disp pgen c))
                                   (cells-drop scratch kmark)
                                   (cells-push scratch head)))))
                         (if (== (tb-root (inner-of disp c)) 1)
@@ -1310,12 +1362,12 @@
                           (let [^I32 wrap (bx-add boxes -1 outer
                                                   (it-flow-root) 0)
                                 ^I32 b (bx-add boxes c (ot-block) (it-table)
-                                               (marker-of disp c))]
+                                               (marks-node disp pgen c))]
                             (cells-push scratch wrap)
                             (table-kids boxes kids scratch fkids fstack nodes
                                         slotof text disp pgen c b wrap))
                           (let [^I32 b (bx-add boxes c outer (inner-of disp c)
-                                               (marker-of disp c))]
+                                               (marks-node disp pgen c))]
                             (cells-push scratch b)
                             (gather boxes kids scratch fkids fstack nodes
                                     slotof text disp pgen c b)))))))))))
@@ -1335,6 +1387,28 @@
   (if (== r 8) (return (ot-inline)))
   (if (== r 10) (return (ot-none)))
   (return (ot-block)))
+
+(defn ^I32 probe-marker [^I32 i]
+  (comment "Whether the probe calls node `i` a list item.")
+  (comment "")
+  (comment "EVEN NODES, AND THE POINT IS NODE 0 (D748). This said `rem i 2`")
+  (comment "-- the ODD nodes -- from D241 until now, and it never built one")
+  (comment "marker box: the only box in this probe's tree that can carry a")
+  (comment "marker is the ROOT's, the root of the document `bb check` parses")
+  (comment "is node 0, and 0 is even. Measured, not reasoned: turning the")
+  (comment "flag off for every node left the pinned stream where it was, and")
+  (comment "turning it on for every node moved it.")
+  (comment "")
+  (comment "WHY ONLY THE ROOT'S BOX. The made-up displays make the root a")
+  (comment "TABLE (node 2 is `it-table` by the same pattern) and the table")
+  (comment "fixup eats the element subtree, so seven boxes come out of")
+  (comment "eighteen nodes and six of them are anonymous or generated. That")
+  (comment "is thin coverage for a box tree and it is worth its own leaf")
+  (comment "rather than a bigger comment; what matters here is that one")
+  (comment "marker box now exists where none ever did.")
+  (if (!= (rem i 2) 0)
+    (return 0))
+  (return 1))
 
 (defn ^I32 probe-inner [^I32 r]
   (comment "And its inner type. ELEVEN PATTERNS, chosen to reach every move")
@@ -1399,7 +1473,7 @@
     (while (< i n)
       (do (cells-push disp (probe-outer (rem i 11)))
           (cells-push disp (probe-inner (rem i 11)))
-          (cells-push disp (rem i 2))
+          (cells-push disp (probe-marker i))
           (cells-push disp (probe-unusual (rem i 5)))
           (comment "AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):")
           (comment "every third node has an INLINE `::before` and every fifth a")
@@ -1439,6 +1513,29 @@
                 (cells-push pgen 0)
                 (cells-push pgen (+ gen 1)))
             (do (cells-push pgen (pg-keeps))
+                (cells-push pgen 0)
+                (cells-push pgen 0)))
+          (comment "AND EVERY FOURTH NODE'S MARKER IS THE ONE THAT DRAWS")
+          (comment "NOTHING (D748), which is §3.2's fourth condition: the")
+          (comment "cell is the fill PLUS ONE, so the others read as a")
+          (comment "caller that said nothing and keep the marker box a list")
+          (comment "item has had since D241.")
+          (comment "")
+          (comment "EVERY THIRD NODE HAS A FILL THE CALLER STATED, which")
+          (comment "includes node 0 -- the one node whose marker box exists")
+          (comment "-- so `pg-marker-fill` and `mk-generates` both run on a")
+          (comment "said fill in all four languages, and the answer is to")
+          (comment "keep the box. The SUPPRESSION cannot be reached from")
+          (comment "here, because the only marker-bearing box is the root's")
+          (comment "and a root whose marker vanished would be the same tree")
+          (comment "as a root that never had one: `bb boxtree` carries that")
+          (comment "half, in four corpus rows, and `nome.marker`'s own probe")
+          (comment "carries the arithmetic in all four languages.")
+          (if (== (rem i 3) 0)
+            (do (cells-push pgen (+ (mk-content) 1))
+                (cells-push pgen 0)
+                (cells-push pgen 0))
+            (do (cells-push pgen 0)
                 (cells-push pgen 0)
                 (cells-push pgen 0)))
           (set i (+ i 1)))))

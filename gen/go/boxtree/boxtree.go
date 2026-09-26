@@ -7,6 +7,7 @@ import (
 	"nome/display"
 	"nome/dom"
 	"nome/flat"
+	"nome/marker"
 	"nome/port"
 	"nome/tags"
 )
@@ -119,11 +120,11 @@ func BtBuild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *po
 	}
 	if tbRoot(inner) == 1 {
 		var wrap int32 = bxAdd(boxes, -1, display.OtBlock(), display.ItFlowRoot(), 0)
-		var grid int32 = bxAdd(boxes, root, display.OtBlock(), display.ItTable(), markerOf(disp, root))
+		var grid int32 = bxAdd(boxes, root, display.OtBlock(), display.ItTable(), marksNode(disp, pgen, root))
 		tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, grid, wrap)
 		return wrap
 	}
-	var b int32 = bxAdd(boxes, root, display.OtBlock(), inner, markerOf(disp, root))
+	var b int32 = bxAdd(boxes, root, display.OtBlock(), inner, marksNode(disp, pgen, root))
 	gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, b)
 	return b
 }
@@ -740,7 +741,7 @@ func PgSize() int32 {
 }
 
 func PgStride() int32 {
-	return 9
+	return 12
 }
 
 func PgBefore() int32 {
@@ -767,6 +768,10 @@ func PgText() int32 {
 	return 2
 }
 
+func PgMarker() int32 {
+	return 3
+}
+
 func pgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
 	// One cell of one pseudo-element's row, or 0 past the end -- and 0
 	// is `ot-none`, which is why an empty arena is a document with no
@@ -786,6 +791,14 @@ func pgTextNode(pgen *port.Cells, node int32, which int32) int32 {
 	// cell holds the node PLUS ONE so that an empty arena, which is all
 	// zeroes, reads as no text rather than as the document node.
 	return pgCell(pgen, node, which, 2) - 1
+}
+
+func PgMarkerFill(pgen *port.Cells, node int32) int32 {
+	// What the caller said is in this node's marker box, or `mk-unsaid`
+	// for a caller that did not say. The cell is the fill PLUS ONE, so
+	// an empty arena answers `mk-unsaid` -- which is -1 by the same
+	// arithmetic and by `nome.marker`'s own definition.
+	return pgCell(pgen, node, PgMarker(), 0) - 1
 }
 
 func contentBox(boxes *port.Cells, nodes *port.Cells, disp *port.Cells, tn int32) int32 {
@@ -907,7 +920,7 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 		i += 1
 	}
 	var first int32 = port.CellsLen(kids)
-	var own int32 = markerFirst(boxes, kids, disp, node)
+	var own int32 = markerFirst(boxes, kids, disp, pgen, node)
 	if blocks == 0 {
 		i = 0
 		for i < n {
@@ -937,7 +950,32 @@ func marksThis(frag int32, head int32, marker int32) int32 {
 	return 1
 }
 
-func markerFirst(boxes *port.Cells, kids *port.Cells, disp *port.Cells, node int32) int32 {
+func marksNode(disp *port.Cells, pgen *port.Cells, node int32) int32 {
+	// Does this element have a marker box at all? TWO QUESTIONS AND
+	// NOT ONE, which is D748: `display` says the element is a list
+	// item -- css-lists-3 §2, the `list-item` flag -- and css-lists-3
+	// §3.2's fourth condition can still take the box away, because a
+	// list item with `list-style-type: none`, no marker image and no
+	// `content` on its ::marker has a ::marker that `DOES NOT
+	// GENERATE A BOX`.
+	//
+	// EVERY PLACE A MARKER BOX IS DECIDED ASKS THIS, and that is the
+	// reason it is a function: the flag is read in seven places -- the
+	// root, the block-container path, and five in the walk over
+	// children -- and a suppression written into one of them would
+	// have left the other six making the box. The probe found exactly
+	// that: it changed nothing, because the one call site that had the
+	// new rule was not the one the probe's own documents reach.
+	if markerOf(disp, node) != 1 {
+		return 0
+	}
+	if marker.MkGenerates(PgMarkerFill(pgen, node)) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func markerFirst(boxes *port.Cells, kids *port.Cells, disp *port.Cells, pgen *port.Cells, node int32) int32 {
 	// A list item's MARKER BOX, pushed as its first child. Answers 1
 	// when there was one and 0 otherwise, so the caller adds it to its
 	// own count rather than knowing the rule.
@@ -961,7 +999,16 @@ func markerFirst(boxes *port.Cells, kids *port.Cells, disp *port.Cells, node int
 	// now (P3.19): `pseudo-child` pushes the generated boxes into the
 	// CHILD LIST where this pushes the marker beside it, so the marker
 	// comes first by construction and `li[marker|before|'x']` is a case.
-	if markerOf(disp, node) != 1 {
+	//
+	// AND §3.2'S FOURTH CONDITION IS WHY THIS CAN ANSWER 0 FOR A LIST
+	// ITEM (D748): `list-style-type: none` with no marker image and no
+	// `content` on the ::marker means `the marker box has no contents
+	// and ::marker DOES NOT GENERATE A BOX` -- not an empty box, which
+	// is what this made for every list item until the caller could say
+	// otherwise. `nome.marker` holds the four conditions and their
+	// order; the answer arrives in `pgen` because the question is about
+	// a cascaded value and a resolved image, and neither is here.
+	if marksNode(disp, pgen, node) == 0 {
 		return 0
 	}
 	port.CellsPush(kids, bxAdd(boxes, BxMarker(), display.OtBlock(), display.ItFlow(), 0))
@@ -1189,9 +1236,9 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 				if outer == display.OtContents() {
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c)
 				} else if unusualOfNode(disp, c) >= tags.UnReplaced() {
-					port.CellsPush(scratch, bxAdd(boxes, c, outerOf(disp, c), innerOf(disp, c), markerOf(disp, c)))
+					port.CellsPush(scratch, bxAdd(boxes, c, outerOf(disp, c), innerOf(disp, c), marksNode(disp, pgen, c)))
 				} else if splitsAround(disp, c) == 1 {
-					var head int32 = bxAdd(boxes, c, display.OtInline(), innerOf(disp, c), markerOf(disp, c))
+					var head int32 = bxAdd(boxes, c, display.OtInline(), innerOf(disp, c), marksNode(disp, pgen, c))
 					var kmark int32 = port.CellsLen(scratch)
 					// AND A SPLIT INLINE'S OWN CHILDREN CARRY
 					// ITS GENERATED BOXES (P3.19): the
@@ -1203,19 +1250,19 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 					pseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, PgAfter())
 					var kn int32 = tableFix(boxes, kids, scratch, text, nodes, kmark, port.CellsLen(scratch)-kmark, display.ItFlow(), display.OtInline())
 					if anyBlock(boxes, scratch, kmark, kn) == 1 {
-						splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), markerOf(disp, c))
+						splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), marksNode(disp, pgen, c))
 					} else {
-						attachRun(boxes, kids, scratch, kmark, kn, head, markerOf(disp, c))
+						attachRun(boxes, kids, scratch, kmark, kn, head, marksNode(disp, pgen, c))
 						port.CellsDrop(scratch, kmark)
 						port.CellsPush(scratch, head)
 					}
 				} else if tbRoot(innerOf(disp, c)) == 1 {
 					var wrap int32 = bxAdd(boxes, -1, outer, display.ItFlowRoot(), 0)
-					var b int32 = bxAdd(boxes, c, display.OtBlock(), display.ItTable(), markerOf(disp, c))
+					var b int32 = bxAdd(boxes, c, display.OtBlock(), display.ItTable(), marksNode(disp, pgen, c))
 					port.CellsPush(scratch, wrap)
 					tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap)
 				} else {
-					var b int32 = bxAdd(boxes, c, outer, innerOf(disp, c), markerOf(disp, c))
+					var b int32 = bxAdd(boxes, c, outer, innerOf(disp, c), marksNode(disp, pgen, c))
 					port.CellsPush(scratch, b)
 					gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b)
 				}
@@ -1247,6 +1294,30 @@ func probeOuter(r int32) int32 {
 		return display.OtNone()
 	}
 	return display.OtBlock()
+}
+
+func probeMarker(i int32) int32 {
+	// Whether the probe calls node `i` a list item.
+	//
+	// EVEN NODES, AND THE POINT IS NODE 0 (D748). This said `rem i 2`
+	// -- the ODD nodes -- from D241 until now, and it never built one
+	// marker box: the only box in this probe's tree that can carry a
+	// marker is the ROOT's, the root of the document `bb check` parses
+	// is node 0, and 0 is even. Measured, not reasoned: turning the
+	// flag off for every node left the pinned stream where it was, and
+	// turning it on for every node moved it.
+	//
+	// WHY ONLY THE ROOT'S BOX. The made-up displays make the root a
+	// TABLE (node 2 is `it-table` by the same pattern) and the table
+	// fixup eats the element subtree, so seven boxes come out of
+	// eighteen nodes and six of them are anonymous or generated. That
+	// is thin coverage for a box tree and it is worth its own leaf
+	// rather than a bigger comment; what matters here is that one
+	// marker box now exists where none ever did.
+	if (i % 2) != 0 {
+		return 0
+	}
+	return 1
 }
 
 func probeInner(r int32) int32 {
@@ -1327,7 +1398,7 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 	for i < n {
 		port.CellsPush(disp, probeOuter(i%11))
 		port.CellsPush(disp, probeInner(i%11))
-		port.CellsPush(disp, i%2)
+		port.CellsPush(disp, probeMarker(i))
 		port.CellsPush(disp, probeUnusual(i%5))
 		// AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
 		// every third node has an INLINE `::before` and every fifth a
@@ -1372,6 +1443,31 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 			port.CellsPush(pgen, gen+1)
 		} else {
 			port.CellsPush(pgen, PgKeeps())
+			port.CellsPush(pgen, 0)
+			port.CellsPush(pgen, 0)
+		}
+		// AND EVERY FOURTH NODE'S MARKER IS THE ONE THAT DRAWS
+		// NOTHING (D748), which is §3.2's fourth condition: the
+		// cell is the fill PLUS ONE, so the others read as a
+		// caller that said nothing and keep the marker box a list
+		// item has had since D241.
+		//
+		// EVERY THIRD NODE HAS A FILL THE CALLER STATED, which
+		// includes node 0 -- the one node whose marker box exists
+		// -- so `pg-marker-fill` and `mk-generates` both run on a
+		// said fill in all four languages, and the answer is to
+		// keep the box. The SUPPRESSION cannot be reached from
+		// here, because the only marker-bearing box is the root's
+		// and a root whose marker vanished would be the same tree
+		// as a root that never had one: `bb boxtree` carries that
+		// half, in four corpus rows, and `nome.marker`'s own probe
+		// carries the arithmetic in all four languages.
+		if (i % 3) == 0 {
+			port.CellsPush(pgen, marker.MkContent()+1)
+			port.CellsPush(pgen, 0)
+			port.CellsPush(pgen, 0)
+		} else {
+			port.CellsPush(pgen, 0)
 			port.CellsPush(pgen, 0)
 			port.CellsPush(pgen, 0)
 		}

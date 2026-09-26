@@ -367,6 +367,30 @@
    "want": "html[body[div[marker]]]"
   },
   {
+   "name": "but `list-style-type: none` leaves it no marker box at all",
+   "html": "<ul><li>a</li></ul>",
+   "css": "li{list-style-type:none}",
+   "want": "html[body[ul[li['a']]]]"
+  },
+  {
+   "name": "and a marker box with nothing in it is not a marker box: an empty one is gone too",
+   "html": "<div class=m></div>",
+   "css": ".m{display:list-item;list-style-type:none}",
+   "want": "html[body[div[]]]"
+  },
+  {
+   "name": "a `<string>` type is a marker string, so the box stays",
+   "html": "<ul><li>a</li></ul>",
+   "css": "li{list-style-type:\"*\"}",
+   "want": "html[body[ul[li[marker|'a']]]]"
+  },
+  {
+   "name": "and `disc`, the initial value, names one, so that box stays",
+   "html": "<ul><li>a</li></ul>",
+   "css": "li{list-style-type:disc}",
+   "want": "html[body[ul[li[marker|'a']]]]"
+  },
+  {
    "name": "a summary is a list item, which is where the disclosure triangle comes from",
    "html": "<details><summary>s</summary>t</details>",
    "css": "",

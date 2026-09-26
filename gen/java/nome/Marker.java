@@ -16,6 +16,9 @@ public final class Marker {
     public static int mkEmpty() {
         return 3;
     }
+    public static int mkUnsaid() {
+        return -1;
+    }
     public static int ltNone() {
         return 0;
     }
@@ -85,6 +88,17 @@ public final class Marker {
         // generate a box`. A caller that read the first half alone would
         // make an empty box, which is a box: it takes part in the
         // grouping, it has a `display`, and it can be styled.
+        // 
+        // AND `mk-unsaid` GENERATES ONE, which is the seam stated where it
+        // belongs (D748). A caller that has not resolved the ::marker's
+        // `content`, the image and the type keeps the marker box a list
+        // item has always had -- and saying so HERE rather than in the box
+        // tree is what makes it a rule a gate can reach: the box tree's
+        // guard against an unsaid fill was a line no mutation could turn
+        // red, because it said the same thing this line says.
+        if (fill == mkUnsaid()) {
+            return 1;
+        }
         if (fill == mkEmpty()) {
             return 0;
         }
@@ -191,6 +205,10 @@ public final class Marker {
             }
             li += 1;
         }
+        // AND THE ANSWER FOR A CALLER THAT SAID NOTHING, which no sweep
+        // over the four conditions reaches: `mk-fill` never answers it.
+        acc = (acc * 31) + mkGenerates(mkUnsaid());
+        acc = (acc * 31) + mkPartCount(mkUnsaid(), ltStyle());
         return (acc * 31) + mkSpaceCp();
     }
 }

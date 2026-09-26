@@ -21,6 +21,7 @@ import (
 	"nome/boxtree"
 	"nome/csstokens"
 	"nome/display"
+	"nome/marker"
 	"nome/dom"
 	nomeapi "nome/nome"
 	"nome/port"
@@ -330,6 +331,35 @@ func main() {
 				return -1
 			}
 			return textNode(text)
+		}
+		// AND THE MARKER'S FILL (D748), which is `nome.marker`'s four ordered
+		// conditions and the HOST's to answer: they are about a cascaded
+		// `content` on the ::marker, a RESOLVED marker image and a computed
+		// `list-style-type`, and the box tree has none of the three.
+		//
+		// THIS GATE CAN ANSWER ONE OF THEM. The type is a computed value it
+		// has; an image would have to be resolved and it resolves none, which
+		// §3.3 makes the same answer as `none` (`if the <image> represents a
+		// valid image ... otherwise, the element has no marker image`); and
+		// the ::marker's own `content` wants a cascade for a pseudo-element
+		// the document API does not expose. So the corpus rows here are about
+		// the type, and `bb marker` is where all four conditions and their
+		// order are proved.
+		for _, el := range els {
+			if port.CellsAt(disp, el*display.DpSize()+display.DpMarker()) != 1 {
+				continue
+			}
+			kind := marker.LtStyle() // the initial value is `disc`
+			switch v := strings.TrimSpace(d.Value(el, "list-style-type")); {
+			case v == "none":
+				kind = marker.LtNone()
+			case strings.HasPrefix(v, `"`), strings.HasPrefix(v, "'"):
+				kind = marker.LtString()
+			}
+			fill := marker.MkFill(1, 0, 0, kind)
+			port.CellsSet(pgen,
+				el*boxtree.PgStride()+boxtree.PgMarker()*boxtree.PgSize(),
+				fill+1)
 		}
 		for _, el := range els {
 			tag := d.TagName(el)

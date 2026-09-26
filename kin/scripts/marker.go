@@ -142,6 +142,22 @@ func main() {
 	ok(len(parts(empty, style)) == 0,
 		"the empty marker has contents when a type is named")
 
+	// ------------------------------------------- and a caller who said nothing
+	//
+	// NOT ONE OF §3.2'S CONDITIONS, and it is here because an engine that
+	// asks a host for the fill needs a way for the host to say nothing: the
+	// answer has to be what was right before the question existed, which is
+	// that a list item keeps the marker box. `nome.boxtree`'s `pg-marker`
+	// cell holds the fill PLUS ONE so an empty arena reads as this (D748).
+	ok(marker.MkGenerates(marker.MkUnsaid()) == 1,
+		"an unsaid fill takes the marker box away")
+	ok(marker.MkPartCount(marker.MkUnsaid(), style) == 0,
+		"an unsaid fill has contents")
+	ok(marker.MkPartAt(marker.MkUnsaid(), style, 0) == -1,
+		"an unsaid fill has a first part")
+	ok(marker.MkUnsaid() < 0,
+		"the unsaid fill could be confused with a condition")
+
 	// -------------------------------------------------- and off both ends
 	ok(marker.MkPartAt(text, style, -1) == -1, "a negative part is a part")
 	ok(marker.MkPartAt(text, style, 3) == -1, "a fourth part is a part")

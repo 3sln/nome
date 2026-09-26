@@ -57,6 +57,14 @@
 (defn ^:pub ^I32 mk-image [] (return 1))
 (defn ^:pub ^I32 mk-string [] (return 2))
 (defn ^:pub ^I32 mk-empty [] (return 3))
+;; AND ONE THAT IS NOT A CONDITION: what a caller who has not resolved the
+;; three inputs says. It is not §3.2's -- the specification assumes a renderer
+;; that knows -- but an engine that asks a host for the fill needs a way for
+;; the host to say nothing, and the answer has to be the one that was right
+;; before the question was asked: a list item keeps its marker box. Negative,
+;; so it can never be confused with a condition, and so that an arena cell
+;; holding the fill PLUS ONE reads it out of a zero.
+(defn ^:pub ^I32 mk-unsaid [] (return -1))
 
 ;; ------------------------------------------------ what `list-style-type` is
 ;;
@@ -117,6 +125,16 @@
   (comment "generate a box`. A caller that read the first half alone would")
   (comment "make an empty box, which is a box: it takes part in the")
   (comment "grouping, it has a `display`, and it can be styled.")
+  (comment "")
+  (comment "AND `mk-unsaid` GENERATES ONE, which is the seam stated where it")
+  (comment "belongs (D748). A caller that has not resolved the ::marker's")
+  (comment "`content`, the image and the type keeps the marker box a list")
+  (comment "item has always had -- and saying so HERE rather than in the box")
+  (comment "tree is what makes it a rule a gate can reach: the box tree's")
+  (comment "guard against an unsaid fill was a line no mutation could turn")
+  (comment "red, because it said the same thing this line says.")
+  (if (== fill (mk-unsaid))
+    (return 1))
   (if (== fill (mk-empty))
     (return 0))
   (return 1))
@@ -211,4 +229,8 @@
                           (set im (+ im 1)))))
                   (set oc (+ oc 1)))))
           (set li (+ li 1))))
+    (comment "AND THE ANSWER FOR A CALLER THAT SAID NOTHING, which no sweep")
+    (comment "over the four conditions reaches: `mk-fill` never answers it.")
+    (set acc (+ (* acc 31) (mk-generates (mk-unsaid))))
+    (set acc (+ (* acc 31) (mk-part-count (mk-unsaid) (lt-style))))
     (return (+ (* acc 31) (mk-space-cp)))))

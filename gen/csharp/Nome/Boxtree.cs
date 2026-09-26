@@ -99,11 +99,11 @@ public static class Boxtree {
         }
         if (TbRoot(inner) == 1) {
             int wrap = BxAdd(boxes, -1, Display.OtBlock(), Display.ItFlowRoot(), 0);
-            int grid = BxAdd(boxes, root, Display.OtBlock(), Display.ItTable(), MarkerOf(disp, root));
+            int grid = BxAdd(boxes, root, Display.OtBlock(), Display.ItTable(), MarksNode(disp, pgen, root));
             TableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, grid, wrap);
             return wrap;
         }
-        int b = BxAdd(boxes, root, Display.OtBlock(), inner, MarkerOf(disp, root));
+        int b = BxAdd(boxes, root, Display.OtBlock(), inner, MarksNode(disp, pgen, root));
         Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root, b);
         return b;
     }
@@ -684,7 +684,7 @@ public static class Boxtree {
         return 3;
     }
     public static int PgStride() {
-        return 9;
+        return 12;
     }
     public static int PgBefore() {
         return 0;
@@ -704,6 +704,9 @@ public static class Boxtree {
     public static int PgText() {
         return 2;
     }
+    public static int PgMarker() {
+        return 3;
+    }
     internal static int PgCell(nome.Port.Cells pgen, int node, int which, int f) {
         // One cell of one pseudo-element's row, or 0 past the end -- and 0
         // is `ot-none`, which is why an empty arena is a document with no
@@ -722,6 +725,13 @@ public static class Boxtree {
         // cell holds the node PLUS ONE so that an empty arena, which is all
         // zeroes, reads as no text rather than as the document node.
         return PgCell(pgen, node, which, 2) - 1;
+    }
+    public static int PgMarkerFill(nome.Port.Cells pgen, int node) {
+        // What the caller said is in this node's marker box, or `mk-unsaid`
+        // for a caller that did not say. The cell is the fill PLUS ONE, so
+        // an empty arena answers `mk-unsaid` -- which is -1 by the same
+        // arithmetic and by `nome.marker`'s own definition.
+        return PgCell(pgen, node, PgMarker(), 0) - 1;
     }
     internal static int ContentBox(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells disp, int tn) {
         // The box one CONTENT NODE gets (D737). A text node is an inline text
@@ -840,7 +850,7 @@ public static class Boxtree {
             i += 1;
         }
         int first = nome.Port.CellsLen(kids);
-        int own = MarkerFirst(boxes, kids, disp, node);
+        int own = MarkerFirst(boxes, kids, disp, pgen, node);
         if (blocks == 0) {
             i = 0;
             while (i < n) {
@@ -868,7 +878,31 @@ public static class Boxtree {
         }
         return 1;
     }
-    internal static int MarkerFirst(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells disp, int node) {
+    internal static int MarksNode(nome.Port.Cells disp, nome.Port.Cells pgen, int node) {
+        // Does this element have a marker box at all? TWO QUESTIONS AND
+        // NOT ONE, which is D748: `display` says the element is a list
+        // item -- css-lists-3 §2, the `list-item` flag -- and css-lists-3
+        // §3.2's fourth condition can still take the box away, because a
+        // list item with `list-style-type: none`, no marker image and no
+        // `content` on its ::marker has a ::marker that `DOES NOT
+        // GENERATE A BOX`.
+        // 
+        // EVERY PLACE A MARKER BOX IS DECIDED ASKS THIS, and that is the
+        // reason it is a function: the flag is read in seven places -- the
+        // root, the block-container path, and five in the walk over
+        // children -- and a suppression written into one of them would
+        // have left the other six making the box. The probe found exactly
+        // that: it changed nothing, because the one call site that had the
+        // new rule was not the one the probe's own documents reach.
+        if (MarkerOf(disp, node) != 1) {
+            return 0;
+        }
+        if (Marker.MkGenerates(PgMarkerFill(pgen, node)) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int MarkerFirst(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells disp, nome.Port.Cells pgen, int node) {
         // A list item's MARKER BOX, pushed as its first child. Answers 1
         // when there was one and 0 otherwise, so the caller adds it to its
         // own count rather than knowing the rule.
@@ -892,7 +926,16 @@ public static class Boxtree {
         // now (P3.19): `pseudo-child` pushes the generated boxes into the
         // CHILD LIST where this pushes the marker beside it, so the marker
         // comes first by construction and `li[marker|before|'x']` is a case.
-        if (MarkerOf(disp, node) != 1) {
+        // 
+        // AND §3.2'S FOURTH CONDITION IS WHY THIS CAN ANSWER 0 FOR A LIST
+        // ITEM (D748): `list-style-type: none` with no marker image and no
+        // `content` on the ::marker means `the marker box has no contents
+        // and ::marker DOES NOT GENERATE A BOX` -- not an empty box, which
+        // is what this made for every list item until the caller could say
+        // otherwise. `nome.marker` holds the four conditions and their
+        // order; the answer arrives in `pgen` because the question is about
+        // a cascaded value and a resolved image, and neither is here.
+        if (MarksNode(disp, pgen, node) == 0) {
             return 0;
         }
         nome.Port.CellsPush(kids, BxAdd(boxes, BxMarker(), Display.OtBlock(), Display.ItFlow(), 0));
@@ -1116,9 +1159,9 @@ public static class Boxtree {
                     if (outer == Display.OtContents()) {
                         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
                     } else if (UnusualOfNode(disp, c) >= Tags.UnReplaced()) {
-                        nome.Port.CellsPush(scratch, BxAdd(boxes, c, OuterOf(disp, c), InnerOf(disp, c), MarkerOf(disp, c)));
+                        nome.Port.CellsPush(scratch, BxAdd(boxes, c, OuterOf(disp, c), InnerOf(disp, c), MarksNode(disp, pgen, c)));
                     } else if (SplitsAround(disp, c) == 1) {
-                        int head = BxAdd(boxes, c, Display.OtInline(), InnerOf(disp, c), MarkerOf(disp, c));
+                        int head = BxAdd(boxes, c, Display.OtInline(), InnerOf(disp, c), MarksNode(disp, pgen, c));
                         int kmark = nome.Port.CellsLen(scratch);
                         // AND A SPLIT INLINE'S OWN CHILDREN CARRY
                         // ITS GENERATED BOXES (P3.19): the
@@ -1130,19 +1173,19 @@ public static class Boxtree {
                         PseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, PgAfter());
                         int kn = TableFix(boxes, kids, scratch, text, nodes, kmark, nome.Port.CellsLen(scratch) - kmark, Display.ItFlow(), Display.OtInline());
                         if (AnyBlock(boxes, scratch, kmark, kn) == 1) {
-                            SplitInline(boxes, kids, scratch, kmark, kn, head, c, InnerOf(disp, c), MarkerOf(disp, c));
+                            SplitInline(boxes, kids, scratch, kmark, kn, head, c, InnerOf(disp, c), MarksNode(disp, pgen, c));
                         } else {
-                            AttachRun(boxes, kids, scratch, kmark, kn, head, MarkerOf(disp, c));
+                            AttachRun(boxes, kids, scratch, kmark, kn, head, MarksNode(disp, pgen, c));
                             nome.Port.CellsDrop(scratch, kmark);
                             nome.Port.CellsPush(scratch, head);
                         }
                     } else if (TbRoot(InnerOf(disp, c)) == 1) {
                         int wrap = BxAdd(boxes, -1, outer, Display.ItFlowRoot(), 0);
-                        int b = BxAdd(boxes, c, Display.OtBlock(), Display.ItTable(), MarkerOf(disp, c));
+                        int b = BxAdd(boxes, c, Display.OtBlock(), Display.ItTable(), MarksNode(disp, pgen, c));
                         nome.Port.CellsPush(scratch, wrap);
                         TableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap);
                     } else {
-                        int b = BxAdd(boxes, c, outer, InnerOf(disp, c), MarkerOf(disp, c));
+                        int b = BxAdd(boxes, c, outer, InnerOf(disp, c), MarksNode(disp, pgen, c));
                         nome.Port.CellsPush(scratch, b);
                         Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b);
                     }
@@ -1173,6 +1216,29 @@ public static class Boxtree {
             return Display.OtNone();
         }
         return Display.OtBlock();
+    }
+    internal static int ProbeMarker(int i) {
+        // Whether the probe calls node `i` a list item.
+        // 
+        // EVEN NODES, AND THE POINT IS NODE 0 (D748). This said `rem i 2`
+        // -- the ODD nodes -- from D241 until now, and it never built one
+        // marker box: the only box in this probe's tree that can carry a
+        // marker is the ROOT's, the root of the document `bb check` parses
+        // is node 0, and 0 is even. Measured, not reasoned: turning the
+        // flag off for every node left the pinned stream where it was, and
+        // turning it on for every node moved it.
+        // 
+        // WHY ONLY THE ROOT'S BOX. The made-up displays make the root a
+        // TABLE (node 2 is `it-table` by the same pattern) and the table
+        // fixup eats the element subtree, so seven boxes come out of
+        // eighteen nodes and six of them are anonymous or generated. That
+        // is thin coverage for a box tree and it is worth its own leaf
+        // rather than a bigger comment; what matters here is that one
+        // marker box now exists where none ever did.
+        if ((i % 2) != 0) {
+            return 0;
+        }
+        return 1;
     }
     internal static int ProbeInner(int r) {
         // And its inner type. ELEVEN PATTERNS, chosen to reach every move
@@ -1250,7 +1316,7 @@ public static class Boxtree {
         while (i < n) {
             nome.Port.CellsPush(disp, ProbeOuter(i % 11));
             nome.Port.CellsPush(disp, ProbeInner(i % 11));
-            nome.Port.CellsPush(disp, i % 2);
+            nome.Port.CellsPush(disp, ProbeMarker(i));
             nome.Port.CellsPush(disp, ProbeUnusual(i % 5));
             // AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
             // every third node has an INLINE `::before` and every fifth a
@@ -1295,6 +1361,31 @@ public static class Boxtree {
                 nome.Port.CellsPush(pgen, gen + 1);
             } else {
                 nome.Port.CellsPush(pgen, PgKeeps());
+                nome.Port.CellsPush(pgen, 0);
+                nome.Port.CellsPush(pgen, 0);
+            }
+            // AND EVERY FOURTH NODE'S MARKER IS THE ONE THAT DRAWS
+            // NOTHING (D748), which is §3.2's fourth condition: the
+            // cell is the fill PLUS ONE, so the others read as a
+            // caller that said nothing and keep the marker box a list
+            // item has had since D241.
+            // 
+            // EVERY THIRD NODE HAS A FILL THE CALLER STATED, which
+            // includes node 0 -- the one node whose marker box exists
+            // -- so `pg-marker-fill` and `mk-generates` both run on a
+            // said fill in all four languages, and the answer is to
+            // keep the box. The SUPPRESSION cannot be reached from
+            // here, because the only marker-bearing box is the root's
+            // and a root whose marker vanished would be the same tree
+            // as a root that never had one: `bb boxtree` carries that
+            // half, in four corpus rows, and `nome.marker`'s own probe
+            // carries the arithmetic in all four languages.
+            if ((i % 3) == 0) {
+                nome.Port.CellsPush(pgen, Marker.MkContent() + 1);
+                nome.Port.CellsPush(pgen, 0);
+                nome.Port.CellsPush(pgen, 0);
+            } else {
+                nome.Port.CellsPush(pgen, 0);
                 nome.Port.CellsPush(pgen, 0);
                 nome.Port.CellsPush(pgen, 0);
             }

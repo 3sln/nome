@@ -19,6 +19,10 @@ func MkEmpty() int32 {
 	return 3
 }
 
+func MkUnsaid() int32 {
+	return -1
+}
+
 func LtNone() int32 {
 	return 0
 }
@@ -100,6 +104,17 @@ func MkGenerates(fill int32) int32 {
 	// generate a box`. A caller that read the first half alone would
 	// make an empty box, which is a box: it takes part in the
 	// grouping, it has a `display`, and it can be styled.
+	//
+	// AND `mk-unsaid` GENERATES ONE, which is the seam stated where it
+	// belongs (D748). A caller that has not resolved the ::marker's
+	// `content`, the image and the type keeps the marker box a list
+	// item has always had -- and saying so HERE rather than in the box
+	// tree is what makes it a rule a gate can reach: the box tree's
+	// guard against an unsaid fill was a line no mutation could turn
+	// red, because it said the same thing this line says.
+	if fill == MkUnsaid() {
+		return 1
+	}
 	if fill == MkEmpty() {
 		return 0
 	}
@@ -210,5 +225,9 @@ func Probe() int32 {
 		}
 		li += 1
 	}
+	// AND THE ANSWER FOR A CALLER THAT SAID NOTHING, which no sweep
+	// over the four conditions reaches: `mk-fill` never answers it.
+	acc = (acc * 31) + MkGenerates(MkUnsaid())
+	acc = (acc * 31) + MkPartCount(MkUnsaid(), LtStyle())
 	return (acc * 31) + MkSpaceCp()
 }

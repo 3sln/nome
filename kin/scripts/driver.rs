@@ -531,6 +531,34 @@ fn main() {
             }
             let mut boxes = port::Cells::new();
             let mut kids = port::Cells::new();
+            // AND THE MARKER'S FILL (D748), as the Go arm says at more
+            // length: §3.2's fourth condition is a `list-style-type` the
+            // driver has, and it means the ::marker generates no box.
+            let mut pgen = port::Cells::new();
+            for _ in 0..(max + 1) * nome::boxtree::pg_stride() {
+                port::cells_push(&mut pgen, 0);
+            }
+            for el in &els {
+                let at = el * nome::display::dp_size() + nome::display::dp_marker();
+                if port::cells_at(&mut disp, at) != 1 {
+                    continue;
+                }
+                let v = d.value(*el, "list-style-type");
+                let t = v.trim();
+                let kind = if t == "none" {
+                    nome::marker::lt_none()
+                } else if t.starts_with('"') || t.starts_with('\'') {
+                    nome::marker::lt_string()
+                } else {
+                    nome::marker::lt_style()
+                };
+                let fill = nome::marker::mk_fill(1, 0, 0, kind) + 1;
+                port::cells_set(&mut pgen,
+                                el * nome::boxtree::pg_stride()
+                                    + nome::boxtree::pg_marker()
+                                        * nome::boxtree::pg_size(),
+                                fill);
+            }
             let de = d.document_element();
             let root = {
                 // DESTRUCTURED INTO DISJOINT FIELD BORROWS, for the reason
@@ -543,7 +571,7 @@ fn main() {
                                         &mut port::Cells::new(),
                                         &mut port::Cells::new(),
                                         nodes, slot_of, text, &mut disp,
-                                        &mut port::Cells::new(), de)
+                                        &mut pgen, de)
             };
             let mut body = port::Cells::new();
             let n = box_record(&mut d, &mut boxes, &mut kids, root, &mut body);

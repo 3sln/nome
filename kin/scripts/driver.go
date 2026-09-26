@@ -40,6 +40,7 @@ import (
 	"nome/computed"
 	"nome/csstokens"
 	"nome/display"
+	"nome/marker"
 	"nome/docurl"
 	"nome/dom"
 	"nome/expand"
@@ -560,12 +561,41 @@ func main() {
 					tags.RpUnsaid()))
 		}
 		boxes, kids := port.NewCells(), port.NewCells()
-		// NO GENERATED CONTENT YET, which is an empty arena: the driver
+		// NO GENERATED CONTENT YET, which is a zeroed arena: the driver
 		// prints a box tree and the boxes a `content` declaration would add
-		// need the content itself, which is P3.19's next leaf.
+		// need the content itself, which is P3.19's open leaf.
+		//
+		// EXCEPT THE MARKER'S FILL (D748), which needs no content to resolve:
+		// css-lists-3 §3.2's fourth condition is `list-style-type: none` with
+		// no marker image and no `content` on the ::marker, and it means the
+		// ::marker generates NO BOX. The type is a computed value the driver
+		// has; an image would have to be resolved, and the driver resolves
+		// images for `<img>` but not for `list-style-image`, which §3.3 makes
+		// the same answer as `none`.
+		pgen := port.NewCells()
+		for i := int32(0); i <= max; i++ {
+			for f := int32(0); f < boxtree.PgStride(); f++ {
+				port.CellsPush(pgen, 0)
+			}
+		}
+		for _, el := range els {
+			if port.CellsAt(disp, el*display.DpSize()+display.DpMarker()) != 1 {
+				continue
+			}
+			kind := marker.LtStyle() // the initial value is `disc`
+			switch v := strings.TrimSpace(d.Value(el, "list-style-type")); {
+			case v == "none":
+				kind = marker.LtNone()
+			case strings.HasPrefix(v, `"`), strings.HasPrefix(v, "'"):
+				kind = marker.LtString()
+			}
+			port.CellsSet(pgen,
+				el*boxtree.PgStride()+boxtree.PgMarker()*boxtree.PgSize(),
+				marker.MkFill(1, 0, 0, kind)+1)
+		}
 		root := boxtree.BtBuild(boxes, kids, port.NewCells(),
 			port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
-			disp, port.NewCells(), d.DocumentElement())
+			disp, pgen, d.DocumentElement())
 		body := port.NewCells()
 		n := boxRecord(d, boxes, kids, root, body)
 		// AND THE ROOT BOX'S OWN OUTER AND INNER TYPES, always. CSS Display
