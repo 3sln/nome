@@ -788,7 +788,35 @@ func pgTextNode(pgen *port.Cells, node int32, which int32) int32 {
 	return pgCell(pgen, node, which, 2) - 1
 }
 
-func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, pgen *port.Cells, node int32, which int32) int32 {
+func contentBox(boxes *port.Cells, nodes *port.Cells, disp *port.Cells, tn int32) int32 {
+	// The box one CONTENT NODE gets (D737). A text node is an inline text
+	// box, which is every string a content list resolves to; an ELEMENT
+	// node takes its own `display`, which is how an `<image>` item gets
+	// in -- `<content-list>` allows one (D730), an image is a REPLACED
+	// box, and replacedness is a fact about a node that `disp` already
+	// carries.
+	//
+	// AND IT HAS NO CHILDREN EITHER WAY. A text node has none, and a
+	// node made to carry an image has none -- the host makes it, and a
+	// replaced box's children are not its box's (HTML 15.4), which is the
+	// rule `kids-of` already follows for an `<img>` in the document.
+	//
+	// AND THE DISPLAY IT TAKES IS FOR THE LAYOUT AND NOT FOR THE TREE,
+	// which two surviving mutations say plainly: a generated box has
+	// exactly one child, so no grouping decision depends on that child's
+	// outer type and no shape in `bb boxtree` can show it. What reads it
+	// is layout -- `nome.para`'s inline test and `splits-around` -- and
+	// the leaf that gives a generated box to layout is where it becomes
+	// observable. The branch stays because a replaced box laid out as
+	// text is the bug it prevents, and the corpus shows the box's NODE,
+	// which is what a wrong branch would get wrong.
+	if dom.NodeAt(nodes, tn, dom.NfKind()) == dom.NkElement() {
+		return bxAdd(boxes, tn, outerOf(disp, tn), innerOf(disp, tn), 0)
+	}
+	return bxAdd(boxes, tn, display.OtInline(), display.ItFlow(), 0)
+}
+
+func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, pgen *port.Cells, nodes *port.Cells, disp *port.Cells, node int32, which int32) int32 {
 	// The box one pseudo-element of `node` generates, pushed onto the
 	// child list. Answers 1 when there was one.
 	//
@@ -830,7 +858,7 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, pgen 
 	var tn int32 = pgTextNode(pgen, node, which)
 	if tn >= 0 {
 		var first int32 = port.CellsLen(kids)
-		port.CellsPush(kids, bxAdd(boxes, tn, display.OtInline(), display.ItFlow(), 0))
+		port.CellsPush(kids, contentBox(boxes, nodes, disp, tn))
 		bxSet(boxes, b, BfFirst(), first)
 		bxSet(boxes, b, BfCount(), 1)
 	}
@@ -851,7 +879,7 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	// taken first and dropped to at the end, which is how one arena
 	// serves a whole tree without an allocation per level.
 	var mark int32 = port.CellsLen(scratch)
-	pseudoChild(boxes, kids, scratch, pgen, node, PgBefore())
+	pseudoChild(boxes, kids, scratch, pgen, nodes, disp, node, PgBefore())
 	// AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
 	// descendants by default, nothing when `content` is `none`, and one
 	// text box when the content was replaced by text. The three go in
@@ -865,10 +893,10 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	if mine == PgText() {
 		var tn int32 = pgTextNode(pgen, node, PgSelf())
 		if tn >= 0 {
-			port.CellsPush(scratch, bxAdd(boxes, tn, display.OtInline(), display.ItFlow(), 0))
+			port.CellsPush(scratch, contentBox(boxes, nodes, disp, tn))
 		}
 	}
-	pseudoChild(boxes, kids, scratch, pgen, node, PgAfter())
+	pseudoChild(boxes, kids, scratch, pgen, nodes, disp, node, PgAfter())
 	var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
 	var blocks int32 = 0
 	var i int32 = 0
@@ -1170,9 +1198,9 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 					// pseudo-elements belong to the ELEMENT and
 					// not to a fragment, and the first fragment
 					// is where the child list starts.
-					pseudoChild(boxes, kids, scratch, pgen, c, PgBefore())
+					pseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, PgBefore())
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c)
-					pseudoChild(boxes, kids, scratch, pgen, c, PgAfter())
+					pseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, PgAfter())
 					var kn int32 = tableFix(boxes, kids, scratch, text, nodes, kmark, port.CellsLen(scratch)-kmark, display.ItFlow(), display.OtInline())
 					if anyBlock(boxes, scratch, kmark, kn) == 1 {
 						splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), markerOf(disp, c))
@@ -1293,6 +1321,7 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 	port.CellsDrop(disp, 0)
 	port.CellsDrop(pgen, 0)
 	var gen int32 = dom.NewNode(nodes, dom.NkText(), 0, 1)
+	var pic int32 = dom.NewElement(nodes, 0, 1, 0, 0)
 	var n int32 = dom.NodeCount(nodes)
 	var i int32 = 0
 	for i < n {
@@ -1320,13 +1349,30 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 			port.CellsPush(pgen, display.ItNone())
 			port.CellsPush(pgen, 0)
 		}
+		// AND EVERY FIFTH `::after` HOLDS AN ELEMENT NODE, which is
+		// the image half of `content-box` (D737): a node whose own
+		// `display` decides its box, where a text node's is always
+		// inline. The node is made above and its display comes from
+		// the same made-up pattern as every other node's.
 		if (i % 5) == 0 {
 			port.CellsPush(pgen, display.OtBlock())
 			port.CellsPush(pgen, display.ItFlow())
-			port.CellsPush(pgen, 0)
+			port.CellsPush(pgen, pic+1)
 		} else {
 			port.CellsPush(pgen, display.OtNone())
 			port.CellsPush(pgen, display.ItNone())
+			port.CellsPush(pgen, 0)
+		}
+		// AND EVERY SEVENTH ELEMENT'S OWN CONTENT IS REPLACED (D736),
+		// which reaches the third slot; the others keep their
+		// children, which is the default and is zero.
+		if (i % 7) == 0 {
+			port.CellsPush(pgen, PgText())
+			port.CellsPush(pgen, 0)
+			port.CellsPush(pgen, gen+1)
+		} else {
+			port.CellsPush(pgen, PgKeeps())
+			port.CellsPush(pgen, 0)
 			port.CellsPush(pgen, 0)
 		}
 		i += 1

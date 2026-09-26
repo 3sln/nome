@@ -172,6 +172,41 @@ func main() {
 			return dom.NewNode(d.Nodes, dom.NkText(), at,
 				port.CellsLen(d.Text)-at)
 		}
+		// AND AN IMAGE ITEM IS AN ELEMENT NODE (D737), because an image is a
+		// REPLACED box and replacedness is a fact about a node that `disp`
+		// carries. A case writes `<img>` for one; the host that resolved the
+		// content list would make the same node.
+		imageNode := func(tag string) int32 {
+			at := port.CellsLen(d.Text)
+			for _, r := range tag {
+				port.CellsPush(d.Text, int32(r))
+			}
+			el := dom.NewElement(d.Nodes, at, port.CellsLen(d.Text)-at, 0, 0)
+			for port.CellsLen(pgen) < (el+1)*boxtree.PgStride() {
+				port.CellsPush(pgen, display.OtNone())
+			}
+			for port.CellsLen(disp) < (el+1)*display.DpSize() {
+				port.CellsPush(disp, display.OtNone())
+			}
+			port.CellsSet(disp, el*display.DpSize(), display.OtInline())
+			port.CellsSet(disp, el*display.DpSize()+1, display.ItFlowRoot())
+			port.CellsSet(disp, el*display.DpSize()+display.DpReplaced(),
+				tags.UnReplaced())
+			return el
+		}
+		// ONE SENTINEL FOR THE ONE ITEM THAT IS NOT TEXT: a case writes
+		// `<img>` where the resolved content is an image, and anything else
+		// is characters. The host resolving a real content list makes the
+		// same two kinds of node (D737).
+		contentNode := func(text string) int32 {
+			if text == "<img>" {
+				return imageNode("img")
+			}
+			if text == "" {
+				return -1
+			}
+			return textNode(text)
+		}
 		for _, el := range els {
 			tag := d.TagName(el)
 			set := func(which int32, disp, text string) {
@@ -181,8 +216,8 @@ func main() {
 				port.CellsSet(pgen, base+1, in)
 				// THE NODE PLUS ONE, because zero is the document node and an
 				// unset cell has to mean nothing.
-				if text != "" {
-					port.CellsSet(pgen, base+2, textNode(text)+1)
+				if n := contentNode(text); n >= 0 {
+					port.CellsSet(pgen, base+2, n+1)
 				}
 			}
 			if v, ok := cs.Before[tag]; ok {
@@ -201,7 +236,9 @@ func main() {
 					port.CellsSet(pgen, base, boxtree.PgEmpty())
 				default:
 					port.CellsSet(pgen, base, boxtree.PgText())
-					port.CellsSet(pgen, base+2, textNode(v)+1)
+					if n := contentNode(v); n >= 0 {
+						port.CellsSet(pgen, base+2, n+1)
+					}
 				}
 			}
 		}

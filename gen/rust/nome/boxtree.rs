@@ -724,7 +724,34 @@ pub(crate) fn pg_text_node(pgen: &mut crate::port::Cells, node: i32, which: i32)
     // zeroes, reads as no text rather than as the document node.
     return pg_cell(pgen, node, which, 2) - 1;
 }
-pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
+pub(crate) fn content_box(mut boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, tn: i32) -> i32 {
+    // The box one CONTENT NODE gets (D737). A text node is an inline text
+    // box, which is every string a content list resolves to; an ELEMENT
+    // node takes its own `display`, which is how an `<image>` item gets
+    // in -- `<content-list>` allows one (D730), an image is a REPLACED
+    // box, and replacedness is a fact about a node that `disp` already
+    // carries.
+    // 
+    // AND IT HAS NO CHILDREN EITHER WAY. A text node has none, and a
+    // node made to carry an image has none -- the host makes it, and a
+    // replaced box's children are not its box's (HTML 15.4), which is the
+    // rule `kids-of` already follows for an `<img>` in the document.
+    // 
+    // AND THE DISPLAY IT TAKES IS FOR THE LAYOUT AND NOT FOR THE TREE,
+    // which two surviving mutations say plainly: a generated box has
+    // exactly one child, so no grouping decision depends on that child's
+    // outer type and no shape in `bb boxtree` can show it. What reads it
+    // is layout -- `nome.para`'s inline test and `splits-around` -- and
+    // the leaf that gives a generated box to layout is where it becomes
+    // observable. The branch stays because a replaced box laid out as
+    // text is the bug it prevents, and the corpus shows the box's NODE,
+    // which is what a wrong branch would get wrong.
+    if node_at(nodes, tn, nf_kind()) == nk_element() {
+        return bx_add(boxes, tn, outer_of(disp, tn), inner_of(disp, tn), 0);
+    }
+    return bx_add(boxes, tn, ot_inline(), it_flow(), 0);
+}
+pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, pgen: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
     // The box one pseudo-element of `node` generates, pushed onto the
     // child list. Answers 1 when there was one.
     // 
@@ -766,7 +793,7 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
     let tn: i32 = pg_text_node(pgen, node, which);
     if tn >= 0 {
         let first: i32 = crate::port::cells_len(kids);
-        crate::port::cells_push(kids, bx_add(boxes, tn, ot_inline(), it_flow(), 0));
+        crate::port::cells_push(kids, content_box(boxes, nodes, disp, tn));
         bx_set(boxes, b, bf_first(), first);
         bx_set(boxes, b, bf_count(), 1);
     }
@@ -786,7 +813,7 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     // taken first and dropped to at the end, which is how one arena
     // serves a whole tree without an allocation per level.
     let mark: i32 = crate::port::cells_len(scratch);
-    pseudo_child(boxes, kids, scratch, pgen, node, pg_before());
+    pseudo_child(boxes, kids, scratch, pgen, nodes, disp, node, pg_before());
     // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
     // descendants by default, nothing when `content` is `none`, and one
     // text box when the content was replaced by text. The three go in
@@ -800,10 +827,10 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     if mine == pg_text() {
         let tn: i32 = pg_text_node(pgen, node, pg_self());
         if tn >= 0 {
-            crate::port::cells_push(scratch, bx_add(boxes, tn, ot_inline(), it_flow(), 0));
+            crate::port::cells_push(scratch, content_box(boxes, nodes, disp, tn));
         }
     }
-    pseudo_child(boxes, kids, scratch, pgen, node, pg_after());
+    pseudo_child(boxes, kids, scratch, pgen, nodes, disp, node, pg_after());
     let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner_of(disp, node), ot_block());
     let mut blocks: i32 = 0;
     let mut i: i32 = 0;
@@ -1099,9 +1126,9 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
                     // pseudo-elements belong to the ELEMENT and
                     // not to a fragment, and the first fragment
                     // is where the child list starts.
-                    pseudo_child(boxes, kids, scratch, pgen, c, pg_before());
+                    pseudo_child(boxes, kids, scratch, pgen, nodes, disp, c, pg_before());
                     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                    pseudo_child(boxes, kids, scratch, pgen, c, pg_after());
+                    pseudo_child(boxes, kids, scratch, pgen, nodes, disp, c, pg_after());
                     let kn: i32 = table_fix(boxes, kids, scratch, text, nodes, kmark, crate::port::cells_len(scratch) - kmark, it_flow(), ot_inline());
                     if any_block(boxes, scratch, kmark, kn) == 1 {
                         split_inline(boxes, kids, scratch, kmark, kn, head, c, inner_of(disp, c), marker_of(disp, c));
@@ -1218,6 +1245,7 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
     crate::port::cells_drop(disp, 0);
     crate::port::cells_drop(pgen, 0);
     let gen: i32 = new_node(nodes, nk_text(), 0, 1);
+    let pic: i32 = new_element(nodes, 0, 1, 0, 0);
     let n: i32 = node_count(nodes);
     let mut i: i32 = 0;
     while i < n {
@@ -1245,13 +1273,30 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
             crate::port::cells_push(pgen, it_none());
             crate::port::cells_push(pgen, 0);
         }
+        // AND EVERY FIFTH `::after` HOLDS AN ELEMENT NODE, which is
+        // the image half of `content-box` (D737): a node whose own
+        // `display` decides its box, where a text node's is always
+        // inline. The node is made above and its display comes from
+        // the same made-up pattern as every other node's.
         if (i % 5) == 0 {
             crate::port::cells_push(pgen, ot_block());
             crate::port::cells_push(pgen, it_flow());
-            crate::port::cells_push(pgen, 0);
+            crate::port::cells_push(pgen, pic + 1);
         } else {
             crate::port::cells_push(pgen, ot_none());
             crate::port::cells_push(pgen, it_none());
+            crate::port::cells_push(pgen, 0);
+        }
+        // AND EVERY SEVENTH ELEMENT'S OWN CONTENT IS REPLACED (D736),
+        // which reaches the third slot; the others keep their
+        // children, which is the default and is zero.
+        if (i % 7) == 0 {
+            crate::port::cells_push(pgen, pg_text());
+            crate::port::cells_push(pgen, 0);
+            crate::port::cells_push(pgen, gen + 1);
+        } else {
+            crate::port::cells_push(pgen, pg_keeps());
+            crate::port::cells_push(pgen, 0);
             crate::port::cells_push(pgen, 0);
         }
         i += 1;

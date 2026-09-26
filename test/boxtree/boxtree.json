@@ -599,6 +599,27 @@
    },
    "name": "the three slots in order: ::before, the element's content, ::after",
    "want": "html[body[div[before['B']|'Q'|after['A']]]]"
+  },
+  {
+   "name": "an image item is a replaced box inside the generated one",
+   "html": "<p>x</p>",
+   "css": "",
+   "before": {
+    "p": "inline"
+   },
+   "beforeText": {
+    "p": "<img>"
+   },
+   "want": "html[body[p[before[img[]]|'x']]]"
+  },
+  {
+   "name": "and an element whose own content is an image has one child",
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "content": {
+    "div": "<img>"
+   },
+   "want": "html[body[div[img[]]]]"
   }
  ]
 }

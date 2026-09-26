@@ -39,7 +39,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.dom :refer [nf-kind nf-start nf-span nk-element nk-text
-                              node-at node-count new-node]]
+                              node-at node-count new-node new-element]]
             [nome.flat :refer [flat-children]]
             [nome.tags :refer [un-none un-unusual un-replaced]]
             [nome.display :refer [ot-none ot-contents ot-block ot-inline
@@ -819,8 +819,35 @@
   (comment "zeroes, reads as no text rather than as the document node.")
   (return (- (pg-cell pgen node which 2) 1)))
 
+(defn ^I32 content-box [^:mut ^Cells boxes ^Cells nodes ^Cells disp ^I32 tn]
+  (comment "The box one CONTENT NODE gets (D737). A text node is an inline text")
+  (comment "box, which is every string a content list resolves to; an ELEMENT")
+  (comment "node takes its own `display`, which is how an `<image>` item gets")
+  (comment "in -- `<content-list>` allows one (D730), an image is a REPLACED")
+  (comment "box, and replacedness is a fact about a node that `disp` already")
+  (comment "carries.")
+  (comment "")
+  (comment "AND IT HAS NO CHILDREN EITHER WAY. A text node has none, and a")
+  (comment "node made to carry an image has none -- the host makes it, and a")
+  (comment "replaced box's children are not its box's (HTML 15.4), which is the")
+  (comment "rule `kids-of` already follows for an `<img>` in the document.")
+  (comment "")
+  (comment "AND THE DISPLAY IT TAKES IS FOR THE LAYOUT AND NOT FOR THE TREE,")
+  (comment "which two surviving mutations say plainly: a generated box has")
+  (comment "exactly one child, so no grouping decision depends on that child's")
+  (comment "outer type and no shape in `bb boxtree` can show it. What reads it")
+  (comment "is layout -- `nome.para`'s inline test and `splits-around` -- and")
+  (comment "the leaf that gives a generated box to layout is where it becomes")
+  (comment "observable. The branch stays because a replaced box laid out as")
+  (comment "text is the bug it prevents, and the corpus shows the box's NODE,")
+  (comment "which is what a wrong branch would get wrong.")
+  (if (== (node-at nodes tn (nf-kind)) (nk-element))
+    (return (bx-add boxes tn (outer-of disp tn) (inner-of disp tn) 0)))
+  (return (bx-add boxes tn (ot-inline) (it-flow) 0)))
+
 (defn ^I32 pseudo-child [^:mut ^Cells boxes ^:mut ^Cells kids
                          ^:mut ^Cells scratch ^Cells pgen
+                         ^Cells nodes ^Cells disp
                          ^I32 node ^I32 which]
   (comment "The box one pseudo-element of `node` generates, pushed onto the")
   (comment "child list. Answers 1 when there was one.")
@@ -862,7 +889,7 @@
       (let [^I32 tn (pg-text-node pgen node which)]
         (if (>= tn 0)
           (let [^I32 first (cells-len kids)]
-            (cells-push kids (bx-add boxes tn (ot-inline) (it-flow) 0))
+            (cells-push kids (content-box boxes nodes disp tn))
             (bx-set boxes b (bf-first) first)
             (bx-set boxes b (bf-count) 1))))))
   (return 1))
@@ -884,7 +911,7 @@
   (comment "taken first and dropped to at the end, which is how one arena")
   (comment "serves a whole tree without an allocation per level.")
   (let [^I32 mark (cells-len scratch)]
-    (pseudo-child boxes kids scratch pgen node (pg-before))
+    (pseudo-child boxes kids scratch pgen nodes disp node (pg-before))
     (comment "AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its")
     (comment "descendants by default, nothing when `content` is `none`, and one")
     (comment "text box when the content was replaced by text. The three go in")
@@ -898,8 +925,8 @@
       (if (== mine (pg-text))
         (let [^I32 tn (pg-text-node pgen node (pg-self))]
           (if (>= tn 0)
-            (cells-push scratch (bx-add boxes tn (ot-inline) (it-flow) 0))))))
-    (pseudo-child boxes kids scratch pgen node (pg-after))
+            (cells-push scratch (content-box boxes nodes disp tn))))))
+    (pseudo-child boxes kids scratch pgen nodes disp node (pg-after))
     ;; THE TABLE FIXUP FIRST, because it decides what the children ARE and
     ;; the anonymous-block pass decides how to group them. A `<div>` holding
     ;; three `table-cell`s has one child after fixup -- an anonymous table --
@@ -1236,10 +1263,10 @@
                           (comment "pseudo-elements belong to the ELEMENT and")
                           (comment "not to a fragment, and the first fragment")
                           (comment "is where the child list starts.")
-                          (pseudo-child boxes kids scratch pgen c (pg-before))
+                          (pseudo-child boxes kids scratch pgen nodes disp c (pg-before))
                           (kids-of boxes kids scratch fkids fstack nodes
                                    slotof text disp pgen c)
-                          (pseudo-child boxes kids scratch pgen c (pg-after))
+                          (pseudo-child boxes kids scratch pgen nodes disp c (pg-after))
                           ;; THE FIXUP RUNS HERE TOO, and with `inline` as
                           ;; the outer to give a generated table: Tables 3
                           ;; 2.2.1 says a misparented proper table child
@@ -1366,6 +1393,7 @@
   (cells-drop disp 0)
   (cells-drop pgen 0)
   (let [^I32 gen (new-node nodes (nk-text) 0 1)
+        ^I32 pic (new-element nodes 0 1 0 0)
         ^I32 n (node-count nodes)
         ^:mut ^I32 i 0]
     (while (< i n)
@@ -1391,12 +1419,27 @@
             (do (cells-push pgen (ot-none))
                 (cells-push pgen (it-none))
                 (cells-push pgen 0)))
+          (comment "AND EVERY FIFTH `::after` HOLDS AN ELEMENT NODE, which is")
+          (comment "the image half of `content-box` (D737): a node whose own")
+          (comment "`display` decides its box, where a text node's is always")
+          (comment "inline. The node is made above and its display comes from")
+          (comment "the same made-up pattern as every other node's.")
           (if (== (rem i 5) 0)
             (do (cells-push pgen (ot-block))
                 (cells-push pgen (it-flow))
-                (cells-push pgen 0))
+                (cells-push pgen (+ pic 1)))
             (do (cells-push pgen (ot-none))
                 (cells-push pgen (it-none))
+                (cells-push pgen 0)))
+          (comment "AND EVERY SEVENTH ELEMENT'S OWN CONTENT IS REPLACED (D736),")
+          (comment "which reaches the third slot; the others keep their")
+          (comment "children, which is the default and is zero.")
+          (if (== (rem i 7) 0)
+            (do (cells-push pgen (pg-text))
+                (cells-push pgen 0)
+                (cells-push pgen (+ gen 1)))
+            (do (cells-push pgen (pg-keeps))
+                (cells-push pgen 0)
                 (cells-push pgen 0)))
           (set i (+ i 1)))))
   (let [^I32 b (bt-build boxes kids scratch fkids fstack nodes slotof text

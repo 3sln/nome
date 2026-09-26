@@ -723,7 +723,34 @@ public static class Boxtree {
         // zeroes, reads as no text rather than as the document node.
         return PgCell(pgen, node, which, 2) - 1;
     }
-    internal static int PseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells pgen, int node, int which) {
+    internal static int ContentBox(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells disp, int tn) {
+        // The box one CONTENT NODE gets (D737). A text node is an inline text
+        // box, which is every string a content list resolves to; an ELEMENT
+        // node takes its own `display`, which is how an `<image>` item gets
+        // in -- `<content-list>` allows one (D730), an image is a REPLACED
+        // box, and replacedness is a fact about a node that `disp` already
+        // carries.
+        // 
+        // AND IT HAS NO CHILDREN EITHER WAY. A text node has none, and a
+        // node made to carry an image has none -- the host makes it, and a
+        // replaced box's children are not its box's (HTML 15.4), which is the
+        // rule `kids-of` already follows for an `<img>` in the document.
+        // 
+        // AND THE DISPLAY IT TAKES IS FOR THE LAYOUT AND NOT FOR THE TREE,
+        // which two surviving mutations say plainly: a generated box has
+        // exactly one child, so no grouping decision depends on that child's
+        // outer type and no shape in `bb boxtree` can show it. What reads it
+        // is layout -- `nome.para`'s inline test and `splits-around` -- and
+        // the leaf that gives a generated box to layout is where it becomes
+        // observable. The branch stays because a replaced box laid out as
+        // text is the bug it prevents, and the corpus shows the box's NODE,
+        // which is what a wrong branch would get wrong.
+        if (Dom.NodeAt(nodes, tn, Dom.NfKind()) == Dom.NkElement()) {
+            return BxAdd(boxes, tn, OuterOf(disp, tn), InnerOf(disp, tn), 0);
+        }
+        return BxAdd(boxes, tn, Display.OtInline(), Display.ItFlow(), 0);
+    }
+    internal static int PseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells pgen, nome.Port.Cells nodes, nome.Port.Cells disp, int node, int which) {
         // The box one pseudo-element of `node` generates, pushed onto the
         // child list. Answers 1 when there was one.
         // 
@@ -765,7 +792,7 @@ public static class Boxtree {
         int tn = PgTextNode(pgen, node, which);
         if (tn >= 0) {
             int first = nome.Port.CellsLen(kids);
-            nome.Port.CellsPush(kids, BxAdd(boxes, tn, Display.OtInline(), Display.ItFlow(), 0));
+            nome.Port.CellsPush(kids, ContentBox(boxes, nodes, disp, tn));
             BxSet(boxes, b, BfFirst(), first);
             BxSet(boxes, b, BfCount(), 1);
         }
@@ -785,7 +812,7 @@ public static class Boxtree {
         // taken first and dropped to at the end, which is how one arena
         // serves a whole tree without an allocation per level.
         int mark = nome.Port.CellsLen(scratch);
-        PseudoChild(boxes, kids, scratch, pgen, node, PgBefore());
+        PseudoChild(boxes, kids, scratch, pgen, nodes, disp, node, PgBefore());
         // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
         // descendants by default, nothing when `content` is `none`, and one
         // text box when the content was replaced by text. The three go in
@@ -799,10 +826,10 @@ public static class Boxtree {
         if (mine == PgText()) {
             int tn = PgTextNode(pgen, node, PgSelf());
             if (tn >= 0) {
-                nome.Port.CellsPush(scratch, BxAdd(boxes, tn, Display.OtInline(), Display.ItFlow(), 0));
+                nome.Port.CellsPush(scratch, ContentBox(boxes, nodes, disp, tn));
             }
         }
-        PseudoChild(boxes, kids, scratch, pgen, node, PgAfter());
+        PseudoChild(boxes, kids, scratch, pgen, nodes, disp, node, PgAfter());
         int n = TableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.CellsLen(scratch) - mark, InnerOf(disp, node), Display.OtBlock());
         int blocks = 0;
         int i = 0;
@@ -1098,9 +1125,9 @@ public static class Boxtree {
                         // pseudo-elements belong to the ELEMENT and
                         // not to a fragment, and the first fragment
                         // is where the child list starts.
-                        PseudoChild(boxes, kids, scratch, pgen, c, PgBefore());
+                        PseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, PgBefore());
                         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                        PseudoChild(boxes, kids, scratch, pgen, c, PgAfter());
+                        PseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, PgAfter());
                         int kn = TableFix(boxes, kids, scratch, text, nodes, kmark, nome.Port.CellsLen(scratch) - kmark, Display.ItFlow(), Display.OtInline());
                         if (AnyBlock(boxes, scratch, kmark, kn) == 1) {
                             SplitInline(boxes, kids, scratch, kmark, kn, head, c, InnerOf(disp, c), MarkerOf(disp, c));
@@ -1217,6 +1244,7 @@ public static class Boxtree {
         nome.Port.CellsDrop(disp, 0);
         nome.Port.CellsDrop(pgen, 0);
         int gen = Dom.NewNode(nodes, Dom.NkText(), 0, 1);
+        int pic = Dom.NewElement(nodes, 0, 1, 0, 0);
         int n = Dom.NodeCount(nodes);
         int i = 0;
         while (i < n) {
@@ -1244,13 +1272,30 @@ public static class Boxtree {
                 nome.Port.CellsPush(pgen, Display.ItNone());
                 nome.Port.CellsPush(pgen, 0);
             }
+            // AND EVERY FIFTH `::after` HOLDS AN ELEMENT NODE, which is
+            // the image half of `content-box` (D737): a node whose own
+            // `display` decides its box, where a text node's is always
+            // inline. The node is made above and its display comes from
+            // the same made-up pattern as every other node's.
             if ((i % 5) == 0) {
                 nome.Port.CellsPush(pgen, Display.OtBlock());
                 nome.Port.CellsPush(pgen, Display.ItFlow());
-                nome.Port.CellsPush(pgen, 0);
+                nome.Port.CellsPush(pgen, pic + 1);
             } else {
                 nome.Port.CellsPush(pgen, Display.OtNone());
                 nome.Port.CellsPush(pgen, Display.ItNone());
+                nome.Port.CellsPush(pgen, 0);
+            }
+            // AND EVERY SEVENTH ELEMENT'S OWN CONTENT IS REPLACED (D736),
+            // which reaches the third slot; the others keep their
+            // children, which is the default and is zero.
+            if ((i % 7) == 0) {
+                nome.Port.CellsPush(pgen, PgText());
+                nome.Port.CellsPush(pgen, 0);
+                nome.Port.CellsPush(pgen, gen + 1);
+            } else {
+                nome.Port.CellsPush(pgen, PgKeeps());
+                nome.Port.CellsPush(pgen, 0);
                 nome.Port.CellsPush(pgen, 0);
             }
             i += 1;
