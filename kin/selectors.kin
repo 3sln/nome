@@ -81,6 +81,7 @@
 (declarefn digits-value)
 (declarefn attr-name-at)
 (declarefn element-code)
+(declarefn legacy-element)
 (declarefn pseudo-code-or-element)
 (declarefn ns-allows)
 (declarefn prefix-kind)
@@ -203,18 +204,32 @@
 ;; exported. Both parse now and match once slot assignment lands.
 (defn ^:pub ^I32 ps-slotted [] (return 30))
 (defn ^:pub ^I32 ps-part [] (return 31))
+;; `::marker` (css-pseudo-4 §4.5), which is the one pseudo-element nome ALREADY
+;; GENERATES A BOX FOR: `nome.boxtree` makes a marker box for a list item and
+;; had no way to be told what is in it, because the selector was refused. Its
+;; code goes at the END of the element range and the pseudo-CLASSES above move
+;; up, because `is-element-pseudo` is a range and a code inside it is a type
+;; for specificity.
+;;
+;; THE OTHERS CSS DEFINES ARE STILL REFUSED and each for the same reason:
+;; `::placeholder`, `::selection`, `::file-selector-button`, `::backdrop` and
+;; `::details-content` are about interaction or about a widget a print engine
+;; does not have, and `::first-letter::prefix` and `::suffix` wait on P3.10d's
+;; own leaf. A pseudo-element that parses and generates nothing would be a
+;; selector that silently keeps declarations nobody applies.
+(defn ^:pub ^I32 ps-marker [] (return 32))
 ;; `:hover`, `:focus` and `:active` are never true in print, like `:visited`
 ;; and `:target` -- but they are the ONLY pseudo-classes a pseudo-element may
 ;; be followed by, so they need a code of their own to say so. It sits above
 ;; the pseudo-elements and outside their range on purpose.
-(defn ^:pub ^I32 ps-user-action [] (return 32))
+(defn ^:pub ^I32 ps-user-action [] (return 33))
 ;; `:defined` READS THE REGISTRY, which is the one pseudo-class whose answer
 ;; comes from outside the document (SPEC 2.0.1): in a browser it reads the
 ;; window's custom element registry, and here it reads what the embedder
 ;; registered plus what the document's registry comment carried. Everything is
 ;; defined except a custom element name nothing registered -- see
 ;; `nome.registry`.
-(defn ^:pub ^I32 ps-defined [] (return 33))
+(defn ^:pub ^I32 ps-defined [] (return 34))
 ;; `:heading` and `:heading()` -- Selectors 5 8. An element has a heading
 ;; LEVEL, which HTML defines as the digit in `h1`-`h6` plus a
 ;; `headingoffset`/`headingreset` ancestor walk, clamped to nine; the bare
@@ -225,7 +240,7 @@
 ;; THE CODE SITS ABOVE THE PSEUDO-ELEMENTS, like `ps-user-action` and
 ;; `ps-defined`, because `is-element-pseudo` is a RANGE and a pseudo-class
 ;; added inside it would start counting as a type.
-(defn ^:pub ^I32 ps-heading [] (return 34))
+(defn ^:pub ^I32 ps-heading [] (return 35))
 
 (defn ^I32 op-width [^Cells prog ^I32 at]
   (comment "How many cells the instruction at `at` occupies.")
@@ -250,7 +265,7 @@
   (comment "class as a class -- and only an element may end a compound.")
   (if (< code (ps-before))
     (return 0))
-  (if (> code (ps-part))
+  (if (> code (ps-marker))
     (return 0))
   (return 1))
 
@@ -555,6 +570,19 @@
   (if (== (name-is b toks i 12 102 105 114 115 116 45 108 101) 1) (return (ps-first-letter)))
   (if (== (name-is b toks i 7 115 108 111 116 116 101 100 -1) 1) (return (ps-slotted)))
   (if (== (name-is b toks i 4 112 97 114 116 -1 -1 -1 -1) 1) (return (ps-part)))
+  (if (== (name-is b toks i 6 109 97 114 107 101 114 -1 -1) 1) (return (ps-marker)))
+  (return 0))
+
+(defn ^I32 legacy-element [^I32 code]
+  (comment "Which pseudo-elements MAY BE WRITTEN WITH ONE COLON. Selectors 4:")
+  (comment "`for compatibility with existing style sheets, user agents must")
+  (comment "also accept the previous one-colon notation for the pseudo-elements")
+  (comment "introduced in CSS levels 1 and 2` -- which is these four and")
+  (comment "nothing since. `:marker` is not a selector.")
+  (if (== code (ps-before)) (return 1))
+  (if (== code (ps-after)) (return 1))
+  (if (== code (ps-first-line)) (return 1))
+  (if (== code (ps-first-letter)) (return 1))
   (return 0))
 
 (defn ^I32 takes-selector [^I32 code]
@@ -772,7 +800,10 @@
   (let [^I32 c (pseudo-code b toks i)]
     (if (> c 0)
       (return c))
-    (return (element-code b toks i))))
+    (let [^I32 e (element-code b toks i)]
+      (if (== (legacy-element e) 1)
+        (return e))
+      (return 0))))
 
 (defn ^:pub ^I32 pseudo [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 n
                          ^I32 depth]
@@ -2123,6 +2154,65 @@
                   (set i (+ i (op-width prog i))))))))))
     (return -1)))
 
+
+(defn ^:pub ^I32 compound-pseudo [^Cells prog ^I32 at ^I32 stop]
+  (comment "Which pseudo-ELEMENT one compound ends with, or -1 -- the code and")
+  (comment "not the instruction, because a caller that has it wants to know")
+  (comment "WHAT it is and `slotted-at` and `part-at` above answer WHERE for")
+  (comment "the two that need their arguments.")
+  (comment "")
+  (comment "THE LAST ONE, because a compound may hold two: `element-takes-more`")
+  (comment "says `::slotted()` and `::part()` may be followed by another")
+  (comment "pseudo-element, and `::part(x)::before` is the generated content of")
+  (comment "that part -- so the subject of the compound is `::before` and the")
+  (comment "`::part()` is how the element was reached.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 got -1
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (>= i stop)
+        (set more 0)
+      (let [^I32 op (cells-at prog i)]
+        (if (== op (op-end))
+          (set more 0)
+          (if (== op (op-or))
+            (set more 0)
+            (if (== (is-combinator op) 1)
+              (set more 0)
+              (do (if (== op (op-pseudo))
+                    (if (== (is-element-pseudo (cells-at prog (+ i 1))) 1)
+                      (set got (cells-at prog (+ i 1)))))
+                  (if (== op (op-sub))
+                    (if (== (is-element-pseudo (cells-at prog (+ i 1))) 1)
+                      (set got (cells-at prog (+ i 1)))))
+                  (if (== op (op-part))
+                    (set got (ps-part)))
+                  (set i (+ i (op-width prog i))))))))))
+    (return got)))
+
+(defn ^:pub ^I32 subject-pseudo [^Cells prog ^:mut ^Cells bounds ^I32 at
+                                 ^I32 stop]
+  (comment "Which pseudo-element ONE COMPLEX SELECTOR's subject ends with, or")
+  (comment "-1 for a selector that is about an element. The subject is the LAST")
+  (comment "compound -- `div p::before` is about a `p`'s generated content and")
+  (comment "not a `div`'s -- and a pseudo-element may only be in that one,")
+  (comment "which is what makes this a question about the selector rather than")
+  (comment "about each of its compounds.")
+  (comment "")
+  (comment "AND THE ANSWER IS NOT WHETHER THE SELECTOR MATCHES ANYTHING. A")
+  (comment "pseudo-element selects no element, so `matches` answers 0 for one")
+  (comment "and will go on doing so; what a caller needs before it can collect")
+  (comment "declarations for `::before` is WHICH pseudo-element a rule is")
+  (comment "about, and that is here (P3.19).")
+  (let [^I32 base (cells-len bounds)
+        ^I32 count (scan-compounds bounds prog at stop)]
+    (if (<= count 0)
+      (do (cells-drop bounds base)
+          (return -1)))
+    (let [^I32 last (cells-at bounds (+ base (+ (* (- count 1) 2) 1)))
+          ^I32 got (compound-pseudo prog last stop)]
+      (cells-drop bounds base)
+      (return got))))
 
 (defn ^I32 find-attr-named [^Cells nodes ^Cells attrs ^Cells text ^I32 el
                             ^I32 a ^I32 c ^I32 d ^I32 e ^I32 f ^I32 g ^I32 h

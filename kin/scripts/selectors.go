@@ -647,6 +647,127 @@ func main() {
 			}
 		}
 	}
+	// WHICH PSEUDO-ELEMENT A SELECTOR IS ABOUT (P3.19, D731). A pseudo-element
+	// selects no element, so `matches` answers 0 for one and goes on doing so;
+	// what a cascade needs before it can collect declarations for `::before` is
+	// WHICH pseudo-element a rule names, and that is a question about the
+	// selector rather than about any element.
+	{
+		pseudoOf := func(sel string) int32 {
+			b := []byte(sel)
+			t := port.NewCells()
+			csstokens.CssTokenize(t, b)
+			prog := port.NewCells()
+			if selectors.ParseSelector(prog, b, t) < 0 {
+				return -2
+			}
+			return selectors.SubjectPseudo(prog, port.NewCells(), 0,
+				port.CellsLen(prog))
+		}
+		cases := []struct {
+			sel  string
+			want int32
+			why  string
+		}{
+			{"p", -1, "a selector about an element"},
+			{"p::before", selectors.PsBefore(), "CSS Pseudo 4 §3.1"},
+			{"p::after", selectors.PsAfter(), "§3.2"},
+			{"p::marker", selectors.PsMarker(), "§4.5"},
+			{"p::first-line", selectors.PsFirstLine(), "§4.1"},
+			{"p::first-letter", selectors.PsFirstLetter(), "§4.2"},
+			{"p:before", selectors.PsBefore(),
+				"and the one-colon spelling is the same pseudo-element"},
+			{"div p::before", selectors.PsBefore(),
+				"THE SUBJECT IS THE LAST COMPOUND -- a descendant's content"},
+			{"p::before + q", -2,
+				"and a pseudo-element may not be followed by a combinator, " +
+					"which the parser refuses outright"},
+			{"p:marker", -2,
+				"ONE COLON IS FOR THE FOUR CSS2 PSEUDO-ELEMENTS and " +
+					"`::marker` is not one of them"},
+			{"p.x:hover::before", selectors.PsBefore(),
+				"a pseudo-element after a class and a pseudo-class"},
+			{"p::before:hover", selectors.PsBefore(),
+				"and a user-action pseudo-class after the pseudo-element, " +
+					"which is the only kind that may follow one"},
+			{"::part(x)::before", selectors.PsBefore(),
+				"THE LAST OF TWO: `::part()` says how the element was " +
+					"reached and `::before` is what the rule is about"},
+			{"::part(x)", selectors.PsPart(),
+				"and `::part()` alone is the part itself"},
+			{"::slotted(x)", selectors.PsSlotted(), "so is `::slotted()`"},
+			{"p:not(q)", -1,
+				"a pseudo-CLASS is not a pseudo-element, functional or not"},
+			{"p:is(q::before)", -1,
+				"and a pseudo-element inside `:is()` is not the SUBJECT's: " +
+					"`:is()` takes a forgiving list, so the selector is " +
+					"valid and is about a `p`"},
+		}
+		for _, c := range cases {
+			got := pseudoOf(c.sel)
+			if got == c.want {
+				pass++
+				continue
+			}
+			fail++
+			if verbose == "-v" {
+				fmt.Printf("    subject pseudo: %q answered %d, wanted %d -- %s\n",
+					c.sel, got, c.want, c.why)
+			}
+		}
+		// A LIST HAS ONE ANSWER PER MEMBER, which is what `selector-at` is
+		// for: `a::before, b` is a rule about generated content AND about an
+		// element, and a cascade collecting it has to ask twice.
+		{
+			b := []byte("a::before, b")
+			t := port.NewCells()
+			csstokens.CssTokenize(t, b)
+			prog := port.NewCells()
+			n := selectors.ParseSelector(prog, b, t)
+			one := selectors.SubjectPseudo(prog, port.NewCells(),
+				selectors.SelectorAt(prog, 0, 0), n)
+			two := selectors.SubjectPseudo(prog, port.NewCells(),
+				selectors.SelectorAt(prog, 0, 1), n)
+			okp := one == selectors.PsBefore() && two == -1
+			if okp {
+				pass++
+			} else {
+				fail++
+				if verbose == "-v" {
+					fmt.Printf("    subject pseudo: the list answered %d and %d\n",
+						one, two)
+				}
+			}
+		}
+		// AND A COMPOUND THAT IS NOT THE SUBJECT ANSWERS FOR ITSELF, which is
+		// the whole reason `compound-pseudo` stops at a combinator: the `div`
+		// of `div p::before` has no pseudo-element, and a walk that ran past
+		// the combinator would read the `p`'s.
+		{
+			b := []byte("div p::before")
+			t := port.NewCells()
+			csstokens.CssTokenize(t, b)
+			prog := port.NewCells()
+			n := selectors.ParseSelector(prog, b, t)
+			bounds := port.NewCells()
+			count := selectors.ScanCompounds(bounds, prog, 0, n)
+			_ = count
+			// the bounds are pairs: (combinator, start), so the first
+			// compound's start is cell 1
+			first := port.CellsAt(bounds, 1)
+			got := selectors.CompoundPseudo(prog, first, n)
+			if got == -1 {
+				pass++
+			} else {
+				fail++
+				if verbose == "-v" {
+					fmt.Printf("    compound pseudo: the first compound of "+
+						"`div p::before` answered %d\n", got)
+				}
+			}
+		}
+	}
+
 	total := pass + fail
 	fmt.Printf("  selectors: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

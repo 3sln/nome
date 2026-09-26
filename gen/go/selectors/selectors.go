@@ -232,16 +232,20 @@ func PsPart() int32 {
 	return 31
 }
 
-func PsUserAction() int32 {
+func PsMarker() int32 {
 	return 32
 }
 
-func PsDefined() int32 {
+func PsUserAction() int32 {
 	return 33
 }
 
-func PsHeading() int32 {
+func PsDefined() int32 {
 	return 34
+}
+
+func PsHeading() int32 {
+	return 35
 }
 
 func opWidth(prog *port.Cells, at int32) int32 {
@@ -295,7 +299,7 @@ func IsElementPseudo(code int32) int32 {
 	if code < PsBefore() {
 		return 0
 	}
-	if code > PsPart() {
+	if code > PsMarker() {
 		return 0
 	}
 	return 1
@@ -784,6 +788,30 @@ func elementCode(b []byte, toks *port.Cells, i int32) int32 {
 	if nameIs(b, toks, i, 4, 112, 97, 114, 116, -1, -1, -1, -1) == 1 {
 		return PsPart()
 	}
+	if nameIs(b, toks, i, 6, 109, 97, 114, 107, 101, 114, -1, -1) == 1 {
+		return PsMarker()
+	}
+	return 0
+}
+
+func legacyElement(code int32) int32 {
+	// Which pseudo-elements MAY BE WRITTEN WITH ONE COLON. Selectors 4:
+	// `for compatibility with existing style sheets, user agents must
+	// also accept the previous one-colon notation for the pseudo-elements
+	// introduced in CSS levels 1 and 2` -- which is these four and
+	// nothing since. `:marker` is not a selector.
+	if code == PsBefore() {
+		return 1
+	}
+	if code == PsAfter() {
+		return 1
+	}
+	if code == PsFirstLine() {
+		return 1
+	}
+	if code == PsFirstLetter() {
+		return 1
+	}
 	return 0
 }
 
@@ -1041,7 +1069,11 @@ func pseudoCodeOrElement(b []byte, toks *port.Cells, i int32) int32 {
 	if c > 0 {
 		return c
 	}
-	return elementCode(b, toks, i)
+	var e int32 = elementCode(b, toks, i)
+	if legacyElement(e) == 1 {
+		return e
+	}
+	return 0
 }
 
 func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth int32) int32 {
@@ -2663,6 +2695,77 @@ func SlottedAt(prog *port.Cells, at int32, stop int32) int32 {
 		}
 	}
 	return -1
+}
+
+func CompoundPseudo(prog *port.Cells, at int32, stop int32) int32 {
+	// Which pseudo-ELEMENT one compound ends with, or -1 -- the code and
+	// not the instruction, because a caller that has it wants to know
+	// WHAT it is and `slotted-at` and `part-at` above answer WHERE for
+	// the two that need their arguments.
+	//
+	// THE LAST ONE, because a compound may hold two: `element-takes-more`
+	// says `::slotted()` and `::part()` may be followed by another
+	// pseudo-element, and `::part(x)::before` is the generated content of
+	// that part -- so the subject of the compound is `::before` and the
+	// `::part()` is how the element was reached.
+	var i int32 = at
+	var got int32 = -1
+	var more int32 = 1
+	for more == 1 {
+		if i >= stop {
+			more = 0
+		} else {
+			var op int32 = port.CellsAt(prog, i)
+			if op == OpEnd() {
+				more = 0
+			} else if op == OpOr() {
+				more = 0
+			} else if isCombinator(op) == 1 {
+				more = 0
+			} else {
+				if op == OpPseudo() {
+					if IsElementPseudo(port.CellsAt(prog, i+1)) == 1 {
+						got = port.CellsAt(prog, i+1)
+					}
+				}
+				if op == OpSub() {
+					if IsElementPseudo(port.CellsAt(prog, i+1)) == 1 {
+						got = port.CellsAt(prog, i+1)
+					}
+				}
+				if op == OpPart() {
+					got = PsPart()
+				}
+				i += opWidth(prog, i)
+			}
+		}
+	}
+	return got
+}
+
+func SubjectPseudo(prog *port.Cells, bounds *port.Cells, at int32, stop int32) int32 {
+	// Which pseudo-element ONE COMPLEX SELECTOR's subject ends with, or
+	// -1 for a selector that is about an element. The subject is the LAST
+	// compound -- `div p::before` is about a `p`'s generated content and
+	// not a `div`'s -- and a pseudo-element may only be in that one,
+	// which is what makes this a question about the selector rather than
+	// about each of its compounds.
+	//
+	// AND THE ANSWER IS NOT WHETHER THE SELECTOR MATCHES ANYTHING. A
+	// pseudo-element selects no element, so `matches` answers 0 for one
+	// and will go on doing so; what a caller needs before it can collect
+	// declarations for `::before` is WHICH pseudo-element a rule is
+	// about, and that is here (P3.19).
+	var base int32 = port.CellsLen(bounds)
+	var count int32 = ScanCompounds(bounds, prog, at, stop)
+	if count <= 0 {
+		port.CellsDrop(bounds, base)
+		return -1
+	}
+	var last int32 = port.CellsAt(bounds, base+(((count-1)*2)+1))
+	var got int32 = CompoundPseudo(prog, last, stop)
+	port.CellsDrop(bounds, base)
+	return got
 }
 
 func findAttrNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {

@@ -170,14 +170,17 @@ public final class Selectors {
     public static int psPart() {
         return 31;
     }
-    public static int psUserAction() {
+    public static int psMarker() {
         return 32;
     }
-    public static int psDefined() {
+    public static int psUserAction() {
         return 33;
     }
-    public static int psHeading() {
+    public static int psDefined() {
         return 34;
+    }
+    public static int psHeading() {
+        return 35;
     }
     public static int opWidth(nome.Port.Cells prog, int at) {
         // How many cells the instruction at `at` occupies.
@@ -229,7 +232,7 @@ public final class Selectors {
         if (code < psBefore()) {
             return 0;
         }
-        if (code > psPart()) {
+        if (code > psMarker()) {
             return 0;
         }
         return 1;
@@ -696,6 +699,29 @@ public final class Selectors {
         if (nameIs(b, toks, i, 4, 112, 97, 114, 116, -1, -1, -1, -1) == 1) {
             return psPart();
         }
+        if (nameIs(b, toks, i, 6, 109, 97, 114, 107, 101, 114, -1, -1) == 1) {
+            return psMarker();
+        }
+        return 0;
+    }
+    public static int legacyElement(int code) {
+        // Which pseudo-elements MAY BE WRITTEN WITH ONE COLON. Selectors 4:
+        // `for compatibility with existing style sheets, user agents must
+        // also accept the previous one-colon notation for the pseudo-elements
+        // introduced in CSS levels 1 and 2` -- which is these four and
+        // nothing since. `:marker` is not a selector.
+        if (code == psBefore()) {
+            return 1;
+        }
+        if (code == psAfter()) {
+            return 1;
+        }
+        if (code == psFirstLine()) {
+            return 1;
+        }
+        if (code == psFirstLetter()) {
+            return 1;
+        }
         return 0;
     }
     public static int takesSelector(int code) {
@@ -940,7 +966,11 @@ public final class Selectors {
         if (c > 0) {
             return c;
         }
-        return elementCode(b, toks, i);
+        int e = elementCode(b, toks, i);
+        if (legacyElement(e) == 1) {
+            return e;
+        }
+        return 0;
     }
     public static int pseudo(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i, int n, int depth) {
         // What follows a `:`. A second `:` makes it a pseudo-ELEMENT, and
@@ -2495,6 +2525,75 @@ public final class Selectors {
             }
         }
         return -1;
+    }
+    public static int compoundPseudo(nome.Port.Cells prog, int at, int stop) {
+        // Which pseudo-ELEMENT one compound ends with, or -1 -- the code and
+        // not the instruction, because a caller that has it wants to know
+        // WHAT it is and `slotted-at` and `part-at` above answer WHERE for
+        // the two that need their arguments.
+        // 
+        // THE LAST ONE, because a compound may hold two: `element-takes-more`
+        // says `::slotted()` and `::part()` may be followed by another
+        // pseudo-element, and `::part(x)::before` is the generated content of
+        // that part -- so the subject of the compound is `::before` and the
+        // `::part()` is how the element was reached.
+        int i = at;
+        int got = -1;
+        int more = 1;
+        while (more == 1) {
+            if (i >= stop) {
+                more = 0;
+            } else {
+                int op = nome.Port.cellsAt(prog, i);
+                if (op == opEnd()) {
+                    more = 0;
+                } else if (op == opOr()) {
+                    more = 0;
+                } else if (isCombinator(op) == 1) {
+                    more = 0;
+                } else {
+                    if (op == opPseudo()) {
+                        if (isElementPseudo(nome.Port.cellsAt(prog, i + 1)) == 1) {
+                            got = nome.Port.cellsAt(prog, i + 1);
+                        }
+                    }
+                    if (op == opSub()) {
+                        if (isElementPseudo(nome.Port.cellsAt(prog, i + 1)) == 1) {
+                            got = nome.Port.cellsAt(prog, i + 1);
+                        }
+                    }
+                    if (op == opPart()) {
+                        got = psPart();
+                    }
+                    i += opWidth(prog, i);
+                }
+            }
+        }
+        return got;
+    }
+    public static int subjectPseudo(nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop) {
+        // Which pseudo-element ONE COMPLEX SELECTOR's subject ends with, or
+        // -1 for a selector that is about an element. The subject is the LAST
+        // compound -- `div p::before` is about a `p`'s generated content and
+        // not a `div`'s -- and a pseudo-element may only be in that one,
+        // which is what makes this a question about the selector rather than
+        // about each of its compounds.
+        // 
+        // AND THE ANSWER IS NOT WHETHER THE SELECTOR MATCHES ANYTHING. A
+        // pseudo-element selects no element, so `matches` answers 0 for one
+        // and will go on doing so; what a caller needs before it can collect
+        // declarations for `::before` is WHICH pseudo-element a rule is
+        // about, and that is here (P3.19).
+        int base = nome.Port.cellsLen(bounds);
+        int count = scanCompounds(bounds, prog, at, stop);
+        if (count <= 0) {
+            nome.Port.cellsDrop(bounds, base);
+            return -1;
+        }
+        int last = nome.Port.cellsAt(bounds, base + (((count - 1) * 2) + 1));
+        int got = compoundPseudo(prog, last, stop);
+        nome.Port.cellsDrop(bounds, base);
+        return got;
     }
     public static int findAttrNamed(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int a, int c, int d, int e, int f, int g, int h, int j) {
         int at = Dom.nodeAt(nodes, el, Dom.nfAttrs());

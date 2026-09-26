@@ -172,14 +172,17 @@ pub fn ps_slotted() -> i32 {
 pub fn ps_part() -> i32 {
     return 31;
 }
-pub fn ps_user_action() -> i32 {
+pub fn ps_marker() -> i32 {
     return 32;
 }
-pub fn ps_defined() -> i32 {
+pub fn ps_user_action() -> i32 {
     return 33;
 }
-pub fn ps_heading() -> i32 {
+pub fn ps_defined() -> i32 {
     return 34;
+}
+pub fn ps_heading() -> i32 {
+    return 35;
 }
 pub(crate) fn op_width(prog: &mut crate::port::Cells, at: i32) -> i32 {
     // How many cells the instruction at `at` occupies.
@@ -231,7 +234,7 @@ pub fn is_element_pseudo(code: i32) -> i32 {
     if code < ps_before() {
         return 0;
     }
-    if code > ps_part() {
+    if code > ps_marker() {
         return 0;
     }
     return 1;
@@ -698,6 +701,29 @@ pub(crate) fn element_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i
     if name_is(b, toks, i, 4, 112, 97, 114, 116, -1, -1, -1, -1) == 1 {
         return ps_part();
     }
+    if name_is(b, toks, i, 6, 109, 97, 114, 107, 101, 114, -1, -1) == 1 {
+        return ps_marker();
+    }
+    return 0;
+}
+pub(crate) fn legacy_element(code: i32) -> i32 {
+    // Which pseudo-elements MAY BE WRITTEN WITH ONE COLON. Selectors 4:
+    // `for compatibility with existing style sheets, user agents must
+    // also accept the previous one-colon notation for the pseudo-elements
+    // introduced in CSS levels 1 and 2` -- which is these four and
+    // nothing since. `:marker` is not a selector.
+    if code == ps_before() {
+        return 1;
+    }
+    if code == ps_after() {
+        return 1;
+    }
+    if code == ps_first_line() {
+        return 1;
+    }
+    if code == ps_first_letter() {
+        return 1;
+    }
     return 0;
 }
 pub(crate) fn takes_selector(code: i32) -> i32 {
@@ -942,7 +968,11 @@ pub(crate) fn pseudo_code_or_element(b: &[u8], toks: &mut crate::port::Cells, i:
     if c > 0 {
         return c;
     }
-    return element_code(b, toks, i);
+    let e: i32 = element_code(b, toks, i);
+    if legacy_element(e) == 1 {
+        return e;
+    }
+    return 0;
 }
 pub fn pseudo(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, depth: i32) -> i32 {
     // What follows a `:`. A second `:` makes it a pseudo-ELEMENT, and
@@ -2497,6 +2527,75 @@ pub fn slotted_at(prog: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
         }
     }
     return -1;
+}
+pub fn compound_pseudo(prog: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
+    // Which pseudo-ELEMENT one compound ends with, or -1 -- the code and
+    // not the instruction, because a caller that has it wants to know
+    // WHAT it is and `slotted-at` and `part-at` above answer WHERE for
+    // the two that need their arguments.
+    // 
+    // THE LAST ONE, because a compound may hold two: `element-takes-more`
+    // says `::slotted()` and `::part()` may be followed by another
+    // pseudo-element, and `::part(x)::before` is the generated content of
+    // that part -- so the subject of the compound is `::before` and the
+    // `::part()` is how the element was reached.
+    let mut i: i32 = at;
+    let mut got: i32 = -1;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if i >= stop {
+            more = 0;
+        } else {
+            let op: i32 = crate::port::cells_at(prog, i);
+            if op == op_end() {
+                more = 0;
+            } else if op == op_or() {
+                more = 0;
+            } else if is_combinator(op) == 1 {
+                more = 0;
+            } else {
+                if op == op_pseudo() {
+                    if is_element_pseudo(crate::port::cells_at(prog, i + 1)) == 1 {
+                        got = crate::port::cells_at(prog, i + 1);
+                    }
+                }
+                if op == op_sub() {
+                    if is_element_pseudo(crate::port::cells_at(prog, i + 1)) == 1 {
+                        got = crate::port::cells_at(prog, i + 1);
+                    }
+                }
+                if op == op_part() {
+                    got = ps_part();
+                }
+                i += op_width(prog, i);
+            }
+        }
+    }
+    return got;
+}
+pub fn subject_pseudo(prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
+    // Which pseudo-element ONE COMPLEX SELECTOR's subject ends with, or
+    // -1 for a selector that is about an element. The subject is the LAST
+    // compound -- `div p::before` is about a `p`'s generated content and
+    // not a `div`'s -- and a pseudo-element may only be in that one,
+    // which is what makes this a question about the selector rather than
+    // about each of its compounds.
+    // 
+    // AND THE ANSWER IS NOT WHETHER THE SELECTOR MATCHES ANYTHING. A
+    // pseudo-element selects no element, so `matches` answers 0 for one
+    // and will go on doing so; what a caller needs before it can collect
+    // declarations for `::before` is WHICH pseudo-element a rule is
+    // about, and that is here (P3.19).
+    let base: i32 = crate::port::cells_len(bounds);
+    let count: i32 = scan_compounds(bounds, prog, at, stop);
+    if count <= 0 {
+        crate::port::cells_drop(bounds, base);
+        return -1;
+    }
+    let last: i32 = crate::port::cells_at(bounds, base + (((count - 1) * 2) + 1));
+    let got: i32 = compound_pseudo(prog, last, stop);
+    crate::port::cells_drop(bounds, base);
+    return got;
 }
 pub(crate) fn find_attr_named(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, a: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, j: i32) -> i32 {
     let mut at: i32 = node_at(nodes, el, nf_attrs());
