@@ -54,6 +54,25 @@
 
 (def corpus (json/parse-string (slurp (str repo "/test/boxtree/boxtree.json"))
                                true))
+
+;; AND THE CASES THIS GATE CANNOT ASK, which are not failures and were counted
+;; as such for as long as it took to notice (D746). P3.19 gave the box tree a
+;; GENERATED-CONTENT ARENA, `pgen`, and a module cannot make one: the caller
+;; resolves the `content` value and writes the boxes it asks for. `bb boxtree`
+;; is that caller, because its corpus states the resolved content in fields of
+;; its own -- and the driver is not, because a `--stage=boxtree` run is handed
+;; a file and nothing else. So twenty-two cases here say what a caller said,
+;; and the driver's answer to them is the answer to a different question.
+;;
+;; SKIPPED AND NOT DELETED, and the count is printed, because the leaf that
+;; closes this is named: P3.19's `And then the loop, which is the caller's`.
+;; Three of the twenty-two pass today, which is the reason to skip them too --
+;; they expect nothing to be generated, and a driver that generates nothing
+;; passes them without being right.
+(def generated-fields [:before :after :beforeText :afterText :content])
+(defn generated? [cs] (boolean (some #(contains? cs %) generated-fields)))
+(def skipped (count (filter generated? (:cases corpus))))
+(def cases (remove generated? (:cases corpus)))
 (def work (str (fs/create-temp-dir {:prefix "nome-driverboxtree"})))
 
 (defn case-file [i cs]
@@ -114,7 +133,7 @@
 (def t0 (now))
 (def results
   (doall
-   (for [[i cs] (map-indexed vector (:cases corpus))
+   (for [[i cs] (map-indexed vector cases)
          :let [path (case-file i cs)
                outs (into {} (for [[a bin] bins]
                                (let [r (sh/sh bin "--stage=boxtree" path
@@ -143,6 +162,10 @@
 (println)
 (println (format "  corpus      %d cases from test/boxtree/boxtree.json"
                  (count results)))
+(when (pos? skipped)
+  (println (format (str "  skipped     %d whose generated content is the "
+                        "caller's to resolve (P3.19)")
+                   skipped)))
 (println (format "  answered    %d of %d as the corpus says (%.1f%%)"
                  agree (count results)
                  (* 100.0 (/ (double agree) (max 1 (count results))))))
