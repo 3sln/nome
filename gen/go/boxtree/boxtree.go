@@ -585,7 +585,7 @@ func wrapInto(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, text *po
 	var outer int32 = ifInlineTable(want, tblOuter)
 	var b int32 = bxAdd(boxes, -1, outer, want, 0)
 	var m int32 = tableFix(boxes, kids, scratch, text, nodes, top, stop-from, want, display.OtBlock())
-	attachRun(boxes, kids, scratch, top, m, b, 0)
+	attachRun(boxes, kids, scratch, top, m, b, -1)
 	port.CellsDrop(scratch, top)
 	return b
 }
@@ -682,23 +682,26 @@ func anyBlock(boxes *port.Cells, scratch *port.Cells, from int32, n int32) int32
 	return 0
 }
 
-func attachRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, from int32, n int32, box int32, marks int32) int32 {
+func attachRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, from int32, n int32, box int32, markBox int32) int32 {
 	// Those `n` boxes become `box`'s children, as one contiguous run,
-	// with a MARKER BOX before them when `marks` is 1.
+	// with `mark-box` before them when there is one -- the MARKER BOX,
+	// already built and holding its own contents (D749), because a
+	// marker's children have to be in `kids` before the run this
+	// function is about to start.
 	// An EMPTY run is a real answer and not a no-op: a fragment on the
 	// far side of a block may have no content at all, and CSS2
 	// 9.2.1.1 says the split happens "even if either side is empty".
 	//
-	// `marks` IS A PARAMETER AND NOT A LOOKUP, because four callers
-	// want four answers: an anonymous fixup box never has a marker, a
+	// IT IS A PARAMETER AND NOT A LOOKUP, because four callers want
+	// four answers: an anonymous fixup box never has a marker, a
 	// continuation fragment never has one either -- a split inline is
 	// one box in several fragments and one box has one marker -- and
 	// only the element's own first box does.
 	var first int32 = port.CellsLen(kids)
 	var own int32 = 0
 	var i int32 = 0
-	if marks == 1 {
-		port.CellsPush(kids, bxAdd(boxes, BxMarker(), display.OtBlock(), display.ItFlow(), 0))
+	if markBox >= 0 {
+		port.CellsPush(kids, markBox)
 		own = 1
 	}
 	for i < n {
@@ -791,6 +794,21 @@ func pgTextNode(pgen *port.Cells, node int32, which int32) int32 {
 	// cell holds the node PLUS ONE so that an empty arena, which is all
 	// zeroes, reads as no text rather than as the document node.
 	return pgCell(pgen, node, which, 2) - 1
+}
+
+func PgMarkerSpace(pgen *port.Cells, node int32) int32 {
+	// The marker's SECOND node, or -1 (D749). §3.2 gives one filling
+	// two parts: an image marker is `an anonymous inline replaced
+	// element representing the specified marker image, FOLLOWED BY A
+	// TEXT RUN CONSISTING OF A SINGLE SPACE (U+0020 SPACE)` -- so the
+	// cell holds the space's text node, and every other filling leaves
+	// it 0. Plus one, like every node cell in this arena.
+	//
+	// THE SPACE IS A NODE AND NOT A CONSTANT, because a text box finds
+	// its characters through its node (D735) and a box carrying a run
+	// of its own would be a second way to hold text. The caller that
+	// resolved the image makes it.
+	return pgCell(pgen, node, PgMarker(), 1) - 1
 }
 
 func PgMarkerFill(pgen *port.Cells, node int32) int32 {
@@ -919,8 +937,9 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 		}
 		i += 1
 	}
+	var mb int32 = markerBox(boxes, kids, disp, pgen, nodes, node)
 	var first int32 = port.CellsLen(kids)
-	var own int32 = markerFirst(boxes, kids, disp, pgen, node)
+	var own int32 = pushMarker(kids, mb)
 	if blocks == 0 {
 		i = 0
 		for i < n {
@@ -935,6 +954,17 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	bxSet(boxes, box, BfCount(), own)
 	port.CellsDrop(scratch, mark)
 	return box
+}
+
+func markerHere(frag int32, head int32, marker int32, markBox int32) int32 {
+	// The marker box for THIS fragment of a split inline, or -1: the
+	// box itself for the first fragment and nothing for the rest --
+	// `marks-this`'s answer turned into the box it decides about
+	// (D749).
+	if marksThis(frag, head, marker) == 0 {
+		return -1
+	}
+	return markBox
 }
 
 func marksThis(frag int32, head int32, marker int32) int32 {
@@ -975,10 +1005,21 @@ func marksNode(disp *port.Cells, pgen *port.Cells, node int32) int32 {
 	return 1
 }
 
-func markerFirst(boxes *port.Cells, kids *port.Cells, disp *port.Cells, pgen *port.Cells, node int32) int32 {
-	// A list item's MARKER BOX, pushed as its first child. Answers 1
-	// when there was one and 0 otherwise, so the caller adds it to its
-	// own count rather than knowing the rule.
+func pushMarker(kids *port.Cells, mb int32) int32 {
+	// The marker box as the first cell of the run that starts here.
+	// Answers 1 when there was one, so the caller adds it to its own
+	// count rather than knowing the rule.
+	if mb < 0 {
+		return 0
+	}
+	port.CellsPush(kids, mb)
+	return 1
+}
+
+func markerBox(boxes *port.Cells, kids *port.Cells, disp *port.Cells, pgen *port.Cells, nodes *port.Cells, node int32) int32 {
+	// A list item's MARKER BOX WITH ITS CONTENTS, or -1 when this
+	// element has none. The CALLER pushes it, because where it goes is
+	// the caller's business and what is in it is not.
 	//
 	// CSS Lists 3 3.1: the marker box is generated by the `::marker`
 	// pseudo-element of a list item AS THE LIST ITEM'S FIRST CHILD,
@@ -1008,11 +1049,41 @@ func markerFirst(boxes *port.Cells, kids *port.Cells, disp *port.Cells, pgen *po
 	// otherwise. `nome.marker` holds the four conditions and their
 	// order; the answer arrives in `pgen` because the question is about
 	// a cascaded value and a resolved image, and neither is here.
+	//
+	// AND ITS CHILDREN GO INTO `kids` FIRST, THE BOX AFTER THEM
+	// (D749), which is the order `pseudo-child` uses for a ::before's
+	// text and for the same reason: the marker box is about to become
+	// one cell of ITS parent's run, a run is contiguous, and children
+	// pushed after it would land inside the parent's.
+	//
+	// TWO NODES AND NOT A LIST OF PARTS. `nome.marker` says a marker's
+	// contents are up to three parts -- §3.4's prefix, representation
+	// and suffix -- but they are three parts of ONE TEXT RUN, which
+	// §3.2 asks for: `the marker box contains a text run consisting of
+	// the specified marker string`. So the caller concatenates and the
+	// box tree sees one node. The only filling with two BOXES is the
+	// image, whose space is the second node.
 	if marksNode(disp, pgen, node) == 0 {
-		return 0
+		return -1
 	}
-	port.CellsPush(kids, bxAdd(boxes, BxMarker(), display.OtBlock(), display.ItFlow(), 0))
-	return 1
+	var first int32 = port.CellsLen(kids)
+	var one int32 = pgTextNode(pgen, node, PgMarker())
+	var two int32 = PgMarkerSpace(pgen, node)
+	var n int32 = 0
+	if one >= 0 {
+		port.CellsPush(kids, contentBox(boxes, nodes, disp, one))
+		n += 1
+	}
+	if two >= 0 {
+		port.CellsPush(kids, contentBox(boxes, nodes, disp, two))
+		n += 1
+	}
+	var b int32 = bxAdd(boxes, BxMarker(), display.OtBlock(), display.ItFlow(), 0)
+	if n > 0 {
+		bxSet(boxes, b, BfFirst(), first)
+		bxSet(boxes, b, BfCount(), n)
+	}
+	return b
 }
 
 func wrapRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark int32, n int32) int32 {
@@ -1089,7 +1160,7 @@ func wrapRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark int3
 	return own
 }
 
-func splitInline(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark int32, n int32, head int32, el int32, inner int32, marker int32) int32 {
+func splitInline(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark int32, n int32, head int32, el int32, inner int32, marker int32, markBox int32) int32 {
 	// CSS2 9.2.1.1: an inline box containing an in-flow block-level
 	// box is BROKEN AROUND IT, splitting into two boxes -- even if
 	// either side is empty -- and the block becomes their sibling.
@@ -1126,13 +1197,13 @@ func splitInline(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark 
 				from = n
 				open = 1
 			}
-			attachRun(boxes, kids, scratch, mark+from, i-from, frag, marksThis(frag, head, marker))
+			attachRun(boxes, kids, scratch, mark+from, i-from, frag, markerHere(frag, head, marker, markBox))
 			bxSet(boxes, frag, BfSplit(), head)
 			port.CellsPush(scratch, frag)
 			more = 0
 		} else if BxAt(boxes, port.CellsAt(scratch, mark+i), BfOuter()) == display.OtBlock() {
 			if open == 1 {
-				attachRun(boxes, kids, scratch, mark+from, i-from, frag, marksThis(frag, head, marker))
+				attachRun(boxes, kids, scratch, mark+from, i-from, frag, markerHere(frag, head, marker, markBox))
 				bxSet(boxes, frag, BfSplit(), head)
 				port.CellsPush(scratch, frag)
 				open = 0
@@ -1249,10 +1320,11 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c)
 					pseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, PgAfter())
 					var kn int32 = tableFix(boxes, kids, scratch, text, nodes, kmark, port.CellsLen(scratch)-kmark, display.ItFlow(), display.OtInline())
+					var mb int32 = markerBox(boxes, kids, disp, pgen, nodes, c)
 					if anyBlock(boxes, scratch, kmark, kn) == 1 {
-						splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), marksNode(disp, pgen, c))
+						splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), marksNode(disp, pgen, c), mb)
 					} else {
-						attachRun(boxes, kids, scratch, kmark, kn, head, marksNode(disp, pgen, c))
+						attachRun(boxes, kids, scratch, kmark, kn, head, mb)
 						port.CellsDrop(scratch, kmark)
 						port.CellsPush(scratch, head)
 					}
@@ -1452,20 +1524,27 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		// caller that said nothing and keep the marker box a list
 		// item has had since D241.
 		//
-		// EVERY THIRD NODE HAS A FILL THE CALLER STATED, which
+		// EVERY THIRD NODE HAS A MARKER THE CALLER RESOLVED, which
 		// includes node 0 -- the one node whose marker box exists
-		// -- so `pg-marker-fill` and `mk-generates` both run on a
-		// said fill in all four languages, and the answer is to
-		// keep the box. The SUPPRESSION cannot be reached from
-		// here, because the only marker-bearing box is the root's
-		// and a root whose marker vanished would be the same tree
-		// as a root that never had one: `bb boxtree` carries that
-		// half, in four corpus rows, and `nome.marker`'s own probe
-		// carries the arithmetic in all four languages.
+		// -- so `pg-marker-fill`, `mk-generates` and both of
+		// `marker-box`'s children run in all four languages.
+		//
+		// AND IT IS THE IMAGE FILLING, because that is the one with
+		// TWO parts (D749): the element node made above stands for
+		// `an anonymous inline replaced element representing the
+		// specified marker image` and the text node for `a text run
+		// consisting of a single space`. One child would have left
+		// the second unreached.
+		//
+		// THE SUPPRESSION IS NOT REACHABLE FROM HERE: the only
+		// marker-bearing box is the root's, and a root whose marker
+		// vanished is the same tree as a root that never had one.
+		// `bb boxtree` carries that half in four corpus rows and
+		// `nome.marker`'s own probe carries the arithmetic.
 		if (i % 3) == 0 {
-			port.CellsPush(pgen, marker.MkContent()+1)
-			port.CellsPush(pgen, 0)
-			port.CellsPush(pgen, 0)
+			port.CellsPush(pgen, marker.MkImage()+1)
+			port.CellsPush(pgen, gen+1)
+			port.CellsPush(pgen, pic+1)
 		} else {
 			port.CellsPush(pgen, 0)
 			port.CellsPush(pgen, 0)

@@ -2023,6 +2023,11 @@ fn box_record(d: &mut nome_api::Document, boxes: &mut port::Cells, kids: &mut po
     {
         cls = 1;
         name = d.child_text_of(el).split_whitespace().collect::<Vec<_>>().join("");
+        // AND A TEXT BOX OF NOTHING BUT SPACE IS STILL A BOX (D749), as the Go
+        // arm says: one space says so where the collapsed name cannot.
+        if name.is_empty() && !d.child_text_of(el).is_empty() {
+            name = " ".to_string();
+        }
     } else if el >= 0 {
         cls = 0;
         name = d.tag_name(el);

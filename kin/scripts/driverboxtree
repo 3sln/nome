@@ -69,7 +69,8 @@
 ;; Three of the twenty-two pass today, which is the reason to skip them too --
 ;; they expect nothing to be generated, and a driver that generates nothing
 ;; passes them without being right.
-(def generated-fields [:before :after :beforeText :afterText :content])
+(def generated-fields [:before :after :beforeText :afterText :content
+                       :markerText])
 (defn generated? [cs] (boolean (some #(contains? cs %) generated-fields)))
 (def skipped (count (filter generated? (:cases corpus))))
 (def cases (remove generated? (:cases corpus)))
@@ -119,12 +120,21 @@
         (let [[c m] (read-tree v k)]
           (recur m (dec n) (conj kids c)))))))
 
+;; A MARKER BOX HAS CONTENTS NOW (D749), so class 3 falls through to the child
+;; walk like any other named box: `marker[]` is an empty one. And a text box of
+;; nothing but space is still a box -- css-lists-3 §3.2 gives an image marker `a
+;; text run consisting of a single space` -- so the driver sends one space as
+;; the name where the collapsed text is empty and the raw text was not, and it
+;; prints as `' '`.
 (defn show [b]
   (case (:class b)
-    3 "marker"
-    1 (let [t (:name b)] (if (str/blank? t) "" (str "'" t "'")))
+    1 (let [t (:name b)]
+        (cond (= t " ") "' '"
+              (str/blank? t) ""
+              :else (str "'" t "'")))
     (let [nm (case (:class b)
                0 (:name b)
+               3 "marker"
                4 (str (:name b) "'")
                (get anon-names (:anon b) "anon"))
           parts (remove str/blank? (map show (:kids b)))]

@@ -42,7 +42,7 @@
                               node-at node-count new-node new-element]]
             [nome.flat :refer [flat-children]]
             [nome.tags :refer [un-none un-unusual un-replaced]]
-            [nome.marker :refer [mk-content mk-generates]]
+            [nome.marker :refer [mk-image mk-generates]]
             [nome.display :refer [ot-none ot-contents ot-block ot-inline
                                   it-none it-flow it-flow-root it-table it-table-row
                                   it-table-cell it-table-row-group
@@ -93,7 +93,9 @@
 (declarefn probe-outer)
 (declarefn probe-inner)
 (declarefn probe-unusual)
-(declarefn marker-first)
+(declarefn marker-box)
+(declarefn push-marker)
+(declarefn marker-here)
 (declarefn marks-this)
 (declarefn root-inner)
 (declarefn independent)
@@ -608,7 +610,7 @@
           ^I32 b (bx-add boxes -1 outer want 0)
           ^I32 m (table-fix boxes kids scratch text nodes top (- stop from)
                             want (ot-block))]
-      (attach-run boxes kids scratch top m b 0)
+      (attach-run boxes kids scratch top m b -1)
       (cells-drop scratch top)
       (return b))))
 
@@ -707,23 +709,26 @@
     (return 0)))
 
 (defn ^I32 attach-run [^:mut ^Cells boxes ^:mut ^Cells kids ^Cells scratch
-                       ^I32 from ^I32 n ^I32 box ^I32 marks]
+                       ^I32 from ^I32 n ^I32 box ^I32 mark-box]
   (comment "Those `n` boxes become `box`'s children, as one contiguous run,")
-  (comment "with a MARKER BOX before them when `marks` is 1.")
+  (comment "with `mark-box` before them when there is one -- the MARKER BOX,")
+  (comment "already built and holding its own contents (D749), because a")
+  (comment "marker's children have to be in `kids` before the run this")
+  (comment "function is about to start.")
   (comment "An EMPTY run is a real answer and not a no-op: a fragment on the")
   (comment "far side of a block may have no content at all, and CSS2")
   (comment "9.2.1.1 says the split happens \"even if either side is empty\".")
   (comment "")
-  (comment "`marks` IS A PARAMETER AND NOT A LOOKUP, because four callers")
-  (comment "want four answers: an anonymous fixup box never has a marker, a")
+  (comment "IT IS A PARAMETER AND NOT A LOOKUP, because four callers want")
+  (comment "four answers: an anonymous fixup box never has a marker, a")
   (comment "continuation fragment never has one either -- a split inline is")
   (comment "one box in several fragments and one box has one marker -- and")
   (comment "only the element's own first box does.")
   (let [^I32 first (cells-len kids)
         ^:mut ^I32 own 0
         ^:mut ^I32 i 0]
-    (if (== marks 1)
-      (do (cells-push kids (bx-add boxes (bx-marker) (ot-block) (it-flow) 0))
+    (if (>= mark-box 0)
+      (do (cells-push kids mark-box)
           (set own 1)))
     (while (< i n)
       (do (cells-push kids (cells-at scratch (+ from i)))
@@ -832,6 +837,20 @@
   (comment "cell holds the node PLUS ONE so that an empty arena, which is all")
   (comment "zeroes, reads as no text rather than as the document node.")
   (return (- (pg-cell pgen node which 2) 1)))
+
+(defn ^:pub ^I32 pg-marker-space [^Cells pgen ^I32 node]
+  (comment "The marker's SECOND node, or -1 (D749). §3.2 gives one filling")
+  (comment "two parts: an image marker is `an anonymous inline replaced")
+  (comment "element representing the specified marker image, FOLLOWED BY A")
+  (comment "TEXT RUN CONSISTING OF A SINGLE SPACE (U+0020 SPACE)` -- so the")
+  (comment "cell holds the space's text node, and every other filling leaves")
+  (comment "it 0. Plus one, like every node cell in this arena.")
+  (comment "")
+  (comment "THE SPACE IS A NODE AND NOT A CONSTANT, because a text box finds")
+  (comment "its characters through its node (D735) and a box carrying a run")
+  (comment "of its own would be a second way to hold text. The caller that")
+  (comment "resolved the image makes it.")
+  (return (- (pg-cell pgen node (pg-marker) 1) 1)))
 
 (defn ^:pub ^I32 pg-marker-fill [^Cells pgen ^I32 node]
   (comment "What the caller said is in this node's marker box, or `mk-unsaid`")
@@ -963,8 +982,9 @@
                     (ot-block))
               (set blocks (+ blocks 1)))
             (set i (+ i 1))))
-      (let [^I32 first (cells-len kids)
-            ^:mut ^I32 own (marker-first boxes kids disp pgen node)]
+      (let [^I32 mb (marker-box boxes kids disp pgen nodes node)
+            ^I32 first (cells-len kids)
+            ^:mut ^I32 own (push-marker kids mb)]
         (if (== blocks 0)
           ;; NO BLOCK SIBLING, so nothing is wrapped: a block container whose
           ;; children are all inline is an inline formatting context and
@@ -985,6 +1005,15 @@
         (bx-set boxes box (bf-count) own)))
     (cells-drop scratch mark)
     (return box)))
+
+(defn ^I32 marker-here [^I32 frag ^I32 head ^I32 marker ^I32 mark-box]
+  (comment "The marker box for THIS fragment of a split inline, or -1: the")
+  (comment "box itself for the first fragment and nothing for the rest --")
+  (comment "`marks-this`'s answer turned into the box it decides about")
+  (comment "(D749).")
+  (if (== (marks-this frag head marker) 0)
+    (return -1))
+  (return mark-box))
 
 (defn ^I32 marks-this [^I32 frag ^I32 head ^I32 marker]
   (comment "Does THIS fragment of a split inline carry the marker? The first")
@@ -1018,11 +1047,20 @@
     (return 0))
   (return 1))
 
-(defn ^I32 marker-first [^:mut ^Cells boxes ^:mut ^Cells kids ^Cells disp
-                         ^Cells pgen ^I32 node]
-  (comment "A list item's MARKER BOX, pushed as its first child. Answers 1")
-  (comment "when there was one and 0 otherwise, so the caller adds it to its")
-  (comment "own count rather than knowing the rule.")
+(defn ^I32 push-marker [^:mut ^Cells kids ^I32 mb]
+  (comment "The marker box as the first cell of the run that starts here.")
+  (comment "Answers 1 when there was one, so the caller adds it to its own")
+  (comment "count rather than knowing the rule.")
+  (if (< mb 0)
+    (return 0))
+  (cells-push kids mb)
+  (return 1))
+
+(defn ^I32 marker-box [^:mut ^Cells boxes ^:mut ^Cells kids ^Cells disp
+                       ^Cells pgen ^Cells nodes ^I32 node]
+  (comment "A list item's MARKER BOX WITH ITS CONTENTS, or -1 when this")
+  (comment "element has none. The CALLER pushes it, because where it goes is")
+  (comment "the caller's business and what is in it is not.")
   (comment "")
   (comment "CSS Lists 3 3.1: the marker box is generated by the `::marker`")
   (comment "pseudo-element of a list item AS THE LIST ITEM'S FIRST CHILD,")
@@ -1052,10 +1090,37 @@
   (comment "otherwise. `nome.marker` holds the four conditions and their")
   (comment "order; the answer arrives in `pgen` because the question is about")
   (comment "a cascaded value and a resolved image, and neither is here.")
+  (comment "")
+  (comment "AND ITS CHILDREN GO INTO `kids` FIRST, THE BOX AFTER THEM")
+  (comment "(D749), which is the order `pseudo-child` uses for a ::before's")
+  (comment "text and for the same reason: the marker box is about to become")
+  (comment "one cell of ITS parent's run, a run is contiguous, and children")
+  (comment "pushed after it would land inside the parent's.")
+  (comment "")
+  (comment "TWO NODES AND NOT A LIST OF PARTS. `nome.marker` says a marker's")
+  (comment "contents are up to three parts -- §3.4's prefix, representation")
+  (comment "and suffix -- but they are three parts of ONE TEXT RUN, which")
+  (comment "§3.2 asks for: `the marker box contains a text run consisting of")
+  (comment "the specified marker string`. So the caller concatenates and the")
+  (comment "box tree sees one node. The only filling with two BOXES is the")
+  (comment "image, whose space is the second node.")
   (if (== (marks-node disp pgen node) 0)
-    (return 0))
-  (cells-push kids (bx-add boxes (bx-marker) (ot-block) (it-flow) 0))
-  (return 1))
+    (return -1))
+  (let [^I32 first (cells-len kids)
+        ^I32 one (pg-text-node pgen node (pg-marker))
+        ^I32 two (pg-marker-space pgen node)
+        ^:mut ^I32 n 0]
+    (if (>= one 0)
+      (do (cells-push kids (content-box boxes nodes disp one))
+          (set n (+ n 1))))
+    (if (>= two 0)
+      (do (cells-push kids (content-box boxes nodes disp two))
+          (set n (+ n 1))))
+    (let [^I32 b (bx-add boxes (bx-marker) (ot-block) (it-flow) 0)]
+      (if (> n 0)
+        (do (bx-set boxes b (bf-first) first)
+            (bx-set boxes b (bf-count) n)))
+      (return b))))
 
 (defn ^I32 wrap-run [^:mut ^Cells boxes ^:mut ^Cells kids
                      ^:mut ^Cells scratch ^I32 mark ^I32 n]
@@ -1128,7 +1193,7 @@
 
 (defn ^I32 split-inline [^:mut ^Cells boxes ^:mut ^Cells kids
                         ^:mut ^Cells scratch ^I32 mark ^I32 n ^I32 head
-                        ^I32 el ^I32 inner ^I32 marker]
+                        ^I32 el ^I32 inner ^I32 marker ^I32 mark-box]
   (comment "CSS2 9.2.1.1: an inline box containing an in-flow block-level")
   (comment "box is BROKEN AROUND IT, splitting into two boxes -- even if")
   (comment "either side is empty -- and the block becomes their sibling.")
@@ -1167,7 +1232,7 @@
                   (set from n)
                   (set open 1)))
             (attach-run boxes kids scratch (+ mark from) (- i from) frag
-                        (marks-this frag head marker))
+                        (marker-here frag head marker mark-box))
             (bx-set boxes frag (bf-split) head)
             (cells-push scratch frag)
             (set more 0))
@@ -1176,7 +1241,7 @@
           (do (if (== open 1)
                 (do (attach-run boxes kids scratch (+ mark from)
                                 (- i from) frag
-                                (marks-this frag head marker))
+                                (marker-here frag head marker mark-box))
                     (bx-set boxes frag (bf-split) head)
                     (cells-push scratch frag)
                     (set open 0)))
@@ -1330,19 +1395,26 @@
                                                    (- (cells-len scratch)
                                                       kmark)
                                                    (it-flow) (ot-inline))]
-                            (if (== (any-block boxes scratch kmark kn) 1)
-                              (split-inline boxes kids scratch kmark kn head
-                                            c (inner-of disp c)
-                                            (marks-node disp pgen c))
-                              ;; NOTHING TO BREAK AROUND, so one box, and
-                              ;; no anonymous wrapping either: an inline
-                              ;; box's children are an inline formatting
-                              ;; context by construction.
-                              (do (attach-run boxes kids scratch kmark kn
-                                              head
-                                              (marks-node disp pgen c))
-                                  (cells-drop scratch kmark)
-                                  (cells-push scratch head)))))
+                            ;; AND THE MARKER BOX IS BUILT HERE (D749), not
+                            ;; in `attach-run`: its contents are children of
+                            ;; its own and they have to be in `kids` before
+                            ;; the run `attach-run` is about to start. One
+                            ;; box for the element, whichever fragment of it
+                            ;; ends up carrying it.
+                            (let [^I32 mb (marker-box boxes kids disp pgen
+                                                      nodes c)]
+                              (if (== (any-block boxes scratch kmark kn) 1)
+                                (split-inline boxes kids scratch kmark kn head
+                                              c (inner-of disp c)
+                                              (marks-node disp pgen c) mb)
+                                ;; NOTHING TO BREAK AROUND, so one box, and
+                                ;; no anonymous wrapping either: an inline
+                                ;; box's children are an inline formatting
+                                ;; context by construction.
+                                (do (attach-run boxes kids scratch kmark kn
+                                                head mb)
+                                    (cells-drop scratch kmark)
+                                    (cells-push scratch head))))))
                         (if (== (tb-root (inner-of disp c)) 1)
                           ;; A TABLE-ROOT COMES WITH A WRAPPER. Tables 3
                           ;; 2.2.1: an anonymous table-wrapper box is
@@ -1521,20 +1593,27 @@
           (comment "caller that said nothing and keep the marker box a list")
           (comment "item has had since D241.")
           (comment "")
-          (comment "EVERY THIRD NODE HAS A FILL THE CALLER STATED, which")
+          (comment "EVERY THIRD NODE HAS A MARKER THE CALLER RESOLVED, which")
           (comment "includes node 0 -- the one node whose marker box exists")
-          (comment "-- so `pg-marker-fill` and `mk-generates` both run on a")
-          (comment "said fill in all four languages, and the answer is to")
-          (comment "keep the box. The SUPPRESSION cannot be reached from")
-          (comment "here, because the only marker-bearing box is the root's")
-          (comment "and a root whose marker vanished would be the same tree")
-          (comment "as a root that never had one: `bb boxtree` carries that")
-          (comment "half, in four corpus rows, and `nome.marker`'s own probe")
-          (comment "carries the arithmetic in all four languages.")
+          (comment "-- so `pg-marker-fill`, `mk-generates` and both of")
+          (comment "`marker-box`'s children run in all four languages.")
+          (comment "")
+          (comment "AND IT IS THE IMAGE FILLING, because that is the one with")
+          (comment "TWO parts (D749): the element node made above stands for")
+          (comment "`an anonymous inline replaced element representing the")
+          (comment "specified marker image` and the text node for `a text run")
+          (comment "consisting of a single space`. One child would have left")
+          (comment "the second unreached.")
+          (comment "")
+          (comment "THE SUPPRESSION IS NOT REACHABLE FROM HERE: the only")
+          (comment "marker-bearing box is the root's, and a root whose marker")
+          (comment "vanished is the same tree as a root that never had one.")
+          (comment "`bb boxtree` carries that half in four corpus rows and")
+          (comment "`nome.marker`'s own probe carries the arithmetic.")
           (if (== (rem i 3) 0)
-            (do (cells-push pgen (+ (mk-content) 1))
-                (cells-push pgen 0)
-                (cells-push pgen 0))
+            (do (cells-push pgen (+ (mk-image) 1))
+                (cells-push pgen (+ gen 1))
+                (cells-push pgen (+ pic 1)))
             (do (cells-push pgen 0)
                 (cells-push pgen 0)
                 (cells-push pgen 0)))

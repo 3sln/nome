@@ -2297,6 +2297,12 @@ func boxRecord(d *nomeapi.Document, boxes, kids *port.Cells, b int32,
 	case el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText():
 		cls = 1
 		name = strings.Join(strings.Fields(d.ChildTextOf(el)), "")
+		// AND A TEXT BOX OF NOTHING BUT SPACE IS STILL A BOX (D749), which
+		// the collapsed name cannot say: one space says it, and the script
+		// prints that as `' '`.
+		if name == "" && d.ChildTextOf(el) != "" {
+			name = " "
+		}
 	case el >= 0:
 		cls = 0
 		name = d.TagName(el)

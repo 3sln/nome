@@ -55,6 +55,19 @@ type corpus struct {
 		// text in quotes. A case that says nothing gets the default, which is
 		// every case written before this existed.
 		Content map[string]string `json:"content"`
+		// AND WHAT IS IN A MARKER BOX (D749), as the resolved text -- or
+		// `<img>` for an image marker, which css-lists-3 §3.2 makes two parts:
+		// `an anonymous inline replaced element representing the specified
+		// marker image, followed by a text run consisting of a single space`.
+		// The space is the harness's to make, because the host that resolved
+		// the image is the one that makes both nodes.
+		//
+		// A CASE STATES THE STRING RATHER THAN THE COUNTER, for the same
+		// reason `beforeText` does: §3.4's marker string is a counter
+		// representation with the style's prefix and suffix around it
+		// (`cs-format`, `ct-value`, and `mk-part-at` for the order), and this
+		// gate is about the TREE.
+		MarkerText map[string]string `json:"markerText"`
 	} `json:"cases"`
 }
 
@@ -357,9 +370,24 @@ func main() {
 				kind = marker.LtString()
 			}
 			fill := marker.MkFill(1, 0, 0, kind)
-			port.CellsSet(pgen,
-				el*boxtree.PgStride()+boxtree.PgMarker()*boxtree.PgSize(),
-				fill+1)
+			base := el*boxtree.PgStride() + boxtree.PgMarker()*boxtree.PgSize()
+			port.CellsSet(pgen, base, fill+1)
+			// AND WHAT IS IN IT, when the case says (D749). The primary node
+			// is the third cell, as it is for a ::before, and the second cell
+			// is the image marker's trailing space -- a node, because a text
+			// box finds its characters through one.
+			t, ok := cs.MarkerText[d.TagName(el)]
+			if !ok {
+				continue
+			}
+			if t == "<img>" {
+				port.CellsSet(pgen, base+2, imageNode("img")+1)
+				port.CellsSet(pgen, base+1, textNode(" ")+1)
+				continue
+			}
+			if t != "" {
+				port.CellsSet(pgen, base+2, textNode(t)+1)
+			}
 		}
 		for _, el := range els {
 			tag := d.TagName(el)
@@ -499,14 +527,17 @@ func show(d *nomeapi.Document, boxes, kids *port.Cells, b int32) string {
 	// makes five different ones and a tree of `anon[anon[anon[…]]]` says
 	// nothing about which rule made which.
 	name := anonName(boxtree.BxAt(boxes, b, boxtree.BfInner()))
+	// A MARKER BOX HAS CONTENTS NOW (D749), so this falls through to the
+	// child walk as a generated box does: `marker['1.']` is a box with its
+	// marker string in it and `marker[]` is one with nothing, which is a
+	// different box and used to print the same.
 	if el == boxtree.BxMarker() {
-		return "marker"
-	}
-	// A GENERATED BOX CARRIES ITS OWN DISPLAY, and the notation says so when
-	// it is not the common `flow`: `before` is an inline or block box in flow
-	// and `before(flow-root)` is an inline-block one, which is a different box
-	// to lay out and would otherwise be invisible here (P3.19).
-	if el == boxtree.BxBefore() || el == boxtree.BxAfter() {
+		name = "marker"
+		// A GENERATED BOX CARRIES ITS OWN DISPLAY, and the notation says so
+		// when it is not the common `flow`: `before` is an inline or block box
+		// in flow and `before(flow-root)` is an inline-block one, which is a
+		// different box to lay out and would otherwise be invisible (P3.19).
+	} else if el == boxtree.BxBefore() || el == boxtree.BxAfter() {
 		name = "before"
 		if el == boxtree.BxAfter() {
 			name = "after"
@@ -520,7 +551,17 @@ func show(d *nomeapi.Document, boxes, kids *port.Cells, b int32) string {
 		// the content arrived or not.
 	} else if el >= 0 {
 		if dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
-			t := strings.Join(strings.Fields(d.ChildTextOf(el)), "")
+			raw := d.ChildTextOf(el)
+			t := strings.Join(strings.Fields(raw), "")
+			// A TEXT BOX OF NOTHING BUT SPACE IS STILL A BOX (D749), and the
+			// notation has to be able to say so: css-lists-3 §3.2 gives an
+			// image marker `a text run consisting of a single space (U+0020
+			// SPACE)`, and a notation that collapsed it would show the same row
+			// whether that run was there or not. Source whitespace between
+			// tags is the same box and prints the same way.
+			if t == "" && raw != "" {
+				return "' '"
+			}
 			if t == "" {
 				return ""
 			}

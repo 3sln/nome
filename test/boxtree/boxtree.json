@@ -334,7 +334,7 @@
    "name": "a list item gets a marker box as its first child",
    "html": "<ul><li>a</li><li>b</li></ul>",
    "css": "",
-   "want": "html[body[ul[li[marker|'a']|li[marker|'b']]]]"
+   "want": "html[body[ul[li[marker[]|'a']|li[marker[]|'b']]]]"
   },
   {
    "name": "and nothing else does",
@@ -346,25 +346,25 @@
    "name": "the flag is what asks, not the element",
    "html": "<div class=m>x</div>",
    "css": ".m{display:list-item}",
-   "want": "html[body[div[marker|'x']]]"
+   "want": "html[body[div[marker[]|'x']]]"
   },
   {
    "name": "an INLINE list item has one too",
    "html": "<div><span class=m>x</span></div>",
    "css": ".m{display:inline list-item}",
-   "want": "html[body[div[span[marker|'x']]]]"
+   "want": "html[body[div[span[marker[]|'x']]]]"
   },
   {
    "name": "an outside marker is not part of the content the anonymous pass groups",
    "html": "<ul><li><p>a</p>b</li></ul>",
    "css": "",
-   "want": "html[body[ul[li[marker|p['a']|anon['b']]]]]"
+   "want": "html[body[ul[li[marker[]|p['a']|anon['b']]]]]"
   },
   {
    "name": "an empty list item still has a marker",
    "html": "<div class=m></div>",
    "css": ".m{display:list-item}",
-   "want": "html[body[div[marker]]]"
+   "want": "html[body[div[marker[]]]]"
   },
   {
    "name": "but `list-style-type: none` leaves it no marker box at all",
@@ -382,25 +382,61 @@
    "name": "a `<string>` type is a marker string, so the box stays",
    "html": "<ul><li>a</li></ul>",
    "css": "li{list-style-type:\"*\"}",
-   "want": "html[body[ul[li[marker|'a']]]]"
+   "want": "html[body[ul[li[marker[]|'a']]]]"
   },
   {
    "name": "and `disc`, the initial value, names one, so that box stays",
    "html": "<ul><li>a</li></ul>",
    "css": "li{list-style-type:disc}",
-   "want": "html[body[ul[li[marker|'a']]]]"
+   "want": "html[body[ul[li[marker[]|'a']]]]"
+  },
+  {
+   "name": "a marker box holds the marker string the caller resolved",
+   "html": "<ul><li>a</li></ul>",
+   "css": "",
+   "markerText": {
+    "li": "1."
+   },
+   "want": "html[body[ul[li[marker['1.']|'a']]]]"
+  },
+  {
+   "name": "an image marker is a replaced box and a single space, in that order",
+   "html": "<ul><li>a</li></ul>",
+   "css": "",
+   "markerText": {
+    "li": "<img>"
+   },
+   "want": "html[body[ul[li[marker[img[]|' ']|'a']]]]"
+  },
+  {
+   "name": "and the marker's contents do not join the content the anonymous pass groups",
+   "html": "<ul><li><p>a</p>b</li></ul>",
+   "css": "",
+   "markerText": {
+    "li": "1."
+   },
+   "want": "html[body[ul[li[marker['1.']|p['a']|anon['b']]]]]"
+  },
+  {
+   "name": "a split inline list item's marker keeps its contents on the first fragment",
+   "html": "<div><span class=m>a<p>b</p>c</span></div>",
+   "css": ".m{display:inline list-item} p{display:block}",
+   "markerText": {
+    "span": "1."
+   },
+   "want": "html[body[div[anon[span[marker['1.']|'a']]|p['b']|anon[span'['c']]]]]"
   },
   {
    "name": "a summary is a list item, which is where the disclosure triangle comes from",
    "html": "<details><summary>s</summary>t</details>",
    "css": "",
-   "want": "html[body[details[summary[marker|'s']|anon['t']]]]"
+   "want": "html[body[details[summary[marker[]|'s']|anon['t']]]]"
   },
   {
    "name": "a split inline list item has ONE marker, on the first fragment",
    "html": "<div><span class=m>a<p>b</p>c</span></div>",
    "css": ".m{display:inline list-item} p{display:block}",
-   "want": "html[body[div[anon[span[marker|'a']]|p['b']|anon[span'['c']]]]]"
+   "want": "html[body[div[anon[span[marker[]|'a']]|p['b']|anon[span'['c']]]]]"
   },
   {
    "name": "the root's box always establishes an independent formatting context",
@@ -493,7 +529,7 @@
     "li": "inline"
    },
    "name": "the marker comes before the ::before, which css-lists says and boxtree recorded",
-   "want": "html[body[ul[li[marker|before[]|'x']]]]"
+   "want": "html[body[ul[li[marker[]|before[]|'x']]]]"
   },
   {
    "html": "<div><p>x</p></div>",
@@ -580,7 +616,7 @@
     "li": "1."
    },
    "name": "a marker, a ::before with text, and the content, in that order",
-   "want": "html[body[ul[li[marker|before['1.']|'x']]]]"
+   "want": "html[body[ul[li[marker[]|before['1.']|'x']]]]"
   },
   {
    "html": "<div><p>x</p></div>",

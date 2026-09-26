@@ -538,7 +538,7 @@ public final class Boxtree {
         int outer = ifInlineTable(want, tblOuter);
         int b = bxAdd(boxes, -1, outer, want, 0);
         int m = tableFix(boxes, kids, scratch, text, nodes, top, stop - from, want, Display.otBlock());
-        attachRun(boxes, kids, scratch, top, m, b, 0);
+        attachRun(boxes, kids, scratch, top, m, b, -1);
         nome.Port.cellsDrop(scratch, top);
         return b;
     }
@@ -630,23 +630,26 @@ public final class Boxtree {
         }
         return 0;
     }
-    public static int attachRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int from, int n, int box, int marks) {
+    public static int attachRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int from, int n, int box, int markBox) {
         // Those `n` boxes become `box`'s children, as one contiguous run,
-        // with a MARKER BOX before them when `marks` is 1.
+        // with `mark-box` before them when there is one -- the MARKER BOX,
+        // already built and holding its own contents (D749), because a
+        // marker's children have to be in `kids` before the run this
+        // function is about to start.
         // An EMPTY run is a real answer and not a no-op: a fragment on the
         // far side of a block may have no content at all, and CSS2
         // 9.2.1.1 says the split happens "even if either side is empty".
         // 
-        // `marks` IS A PARAMETER AND NOT A LOOKUP, because four callers
-        // want four answers: an anonymous fixup box never has a marker, a
+        // IT IS A PARAMETER AND NOT A LOOKUP, because four callers want
+        // four answers: an anonymous fixup box never has a marker, a
         // continuation fragment never has one either -- a split inline is
         // one box in several fragments and one box has one marker -- and
         // only the element's own first box does.
         int first = nome.Port.cellsLen(kids);
         int own = 0;
         int i = 0;
-        if (marks == 1) {
-            nome.Port.cellsPush(kids, bxAdd(boxes, bxMarker(), Display.otBlock(), Display.itFlow(), 0));
+        if (markBox >= 0) {
+            nome.Port.cellsPush(kids, markBox);
             own = 1;
         }
         while (i < n) {
@@ -725,6 +728,20 @@ public final class Boxtree {
         // cell holds the node PLUS ONE so that an empty arena, which is all
         // zeroes, reads as no text rather than as the document node.
         return pgCell(pgen, node, which, 2) - 1;
+    }
+    public static int pgMarkerSpace(nome.Port.Cells pgen, int node) {
+        // The marker's SECOND node, or -1 (D749). §3.2 gives one filling
+        // two parts: an image marker is `an anonymous inline replaced
+        // element representing the specified marker image, FOLLOWED BY A
+        // TEXT RUN CONSISTING OF A SINGLE SPACE (U+0020 SPACE)` -- so the
+        // cell holds the space's text node, and every other filling leaves
+        // it 0. Plus one, like every node cell in this arena.
+        // 
+        // THE SPACE IS A NODE AND NOT A CONSTANT, because a text box finds
+        // its characters through its node (D735) and a box carrying a run
+        // of its own would be a second way to hold text. The caller that
+        // resolved the image makes it.
+        return pgCell(pgen, node, pgMarker(), 1) - 1;
     }
     public static int pgMarkerFill(nome.Port.Cells pgen, int node) {
         // What the caller said is in this node's marker box, or `mk-unsaid`
@@ -849,8 +866,9 @@ public final class Boxtree {
             }
             i += 1;
         }
+        int mb = markerBox(boxes, kids, disp, pgen, nodes, node);
         int first = nome.Port.cellsLen(kids);
-        int own = markerFirst(boxes, kids, disp, pgen, node);
+        int own = pushMarker(kids, mb);
         if (blocks == 0) {
             i = 0;
             while (i < n) {
@@ -865,6 +883,16 @@ public final class Boxtree {
         bxSet(boxes, box, bfCount(), own);
         nome.Port.cellsDrop(scratch, mark);
         return box;
+    }
+    public static int markerHere(int frag, int head, int marker, int markBox) {
+        // The marker box for THIS fragment of a split inline, or -1: the
+        // box itself for the first fragment and nothing for the rest --
+        // `marks-this`'s answer turned into the box it decides about
+        // (D749).
+        if (marksThis(frag, head, marker) == 0) {
+            return -1;
+        }
+        return markBox;
     }
     public static int marksThis(int frag, int head, int marker) {
         // Does THIS fragment of a split inline carry the marker? The first
@@ -902,10 +930,20 @@ public final class Boxtree {
         }
         return 1;
     }
-    public static int markerFirst(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells disp, nome.Port.Cells pgen, int node) {
-        // A list item's MARKER BOX, pushed as its first child. Answers 1
-        // when there was one and 0 otherwise, so the caller adds it to its
-        // own count rather than knowing the rule.
+    public static int pushMarker(nome.Port.Cells kids, int mb) {
+        // The marker box as the first cell of the run that starts here.
+        // Answers 1 when there was one, so the caller adds it to its own
+        // count rather than knowing the rule.
+        if (mb < 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(kids, mb);
+        return 1;
+    }
+    public static int markerBox(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells disp, nome.Port.Cells pgen, nome.Port.Cells nodes, int node) {
+        // A list item's MARKER BOX WITH ITS CONTENTS, or -1 when this
+        // element has none. The CALLER pushes it, because where it goes is
+        // the caller's business and what is in it is not.
         // 
         // CSS Lists 3 3.1: the marker box is generated by the `::marker`
         // pseudo-element of a list item AS THE LIST ITEM'S FIRST CHILD,
@@ -935,11 +973,41 @@ public final class Boxtree {
         // otherwise. `nome.marker` holds the four conditions and their
         // order; the answer arrives in `pgen` because the question is about
         // a cascaded value and a resolved image, and neither is here.
+        // 
+        // AND ITS CHILDREN GO INTO `kids` FIRST, THE BOX AFTER THEM
+        // (D749), which is the order `pseudo-child` uses for a ::before's
+        // text and for the same reason: the marker box is about to become
+        // one cell of ITS parent's run, a run is contiguous, and children
+        // pushed after it would land inside the parent's.
+        // 
+        // TWO NODES AND NOT A LIST OF PARTS. `nome.marker` says a marker's
+        // contents are up to three parts -- §3.4's prefix, representation
+        // and suffix -- but they are three parts of ONE TEXT RUN, which
+        // §3.2 asks for: `the marker box contains a text run consisting of
+        // the specified marker string`. So the caller concatenates and the
+        // box tree sees one node. The only filling with two BOXES is the
+        // image, whose space is the second node.
         if (marksNode(disp, pgen, node) == 0) {
-            return 0;
+            return -1;
         }
-        nome.Port.cellsPush(kids, bxAdd(boxes, bxMarker(), Display.otBlock(), Display.itFlow(), 0));
-        return 1;
+        int first = nome.Port.cellsLen(kids);
+        int one = pgTextNode(pgen, node, pgMarker());
+        int two = pgMarkerSpace(pgen, node);
+        int n = 0;
+        if (one >= 0) {
+            nome.Port.cellsPush(kids, contentBox(boxes, nodes, disp, one));
+            n += 1;
+        }
+        if (two >= 0) {
+            nome.Port.cellsPush(kids, contentBox(boxes, nodes, disp, two));
+            n += 1;
+        }
+        int b = bxAdd(boxes, bxMarker(), Display.otBlock(), Display.itFlow(), 0);
+        if (n > 0) {
+            bxSet(boxes, b, bfFirst(), first);
+            bxSet(boxes, b, bfCount(), n);
+        }
+        return b;
     }
     public static int wrapRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int mark, int n) {
         // Each run of inline children wrapped in one anonymous block.
@@ -1014,7 +1082,7 @@ public final class Boxtree {
         nome.Port.cellsDrop(scratch, runs);
         return own;
     }
-    public static int splitInline(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int mark, int n, int head, int el, int inner, int marker) {
+    public static int splitInline(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int mark, int n, int head, int el, int inner, int marker, int markBox) {
         // CSS2 9.2.1.1: an inline box containing an in-flow block-level
         // box is BROKEN AROUND IT, splitting into two boxes -- even if
         // either side is empty -- and the block becomes their sibling.
@@ -1051,13 +1119,13 @@ public final class Boxtree {
                     from = n;
                     open = 1;
                 }
-                attachRun(boxes, kids, scratch, mark + from, i - from, frag, marksThis(frag, head, marker));
+                attachRun(boxes, kids, scratch, mark + from, i - from, frag, markerHere(frag, head, marker, markBox));
                 bxSet(boxes, frag, bfSplit(), head);
                 nome.Port.cellsPush(scratch, frag);
                 more = 0;
             } else if (bxAt(boxes, nome.Port.cellsAt(scratch, mark + i), bfOuter()) == Display.otBlock()) {
                 if (open == 1) {
-                    attachRun(boxes, kids, scratch, mark + from, i - from, frag, marksThis(frag, head, marker));
+                    attachRun(boxes, kids, scratch, mark + from, i - from, frag, markerHere(frag, head, marker, markBox));
                     bxSet(boxes, frag, bfSplit(), head);
                     nome.Port.cellsPush(scratch, frag);
                     open = 0;
@@ -1172,10 +1240,11 @@ public final class Boxtree {
                         kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
                         pseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, pgAfter());
                         int kn = tableFix(boxes, kids, scratch, text, nodes, kmark, nome.Port.cellsLen(scratch) - kmark, Display.itFlow(), Display.otInline());
+                        int mb = markerBox(boxes, kids, disp, pgen, nodes, c);
                         if (anyBlock(boxes, scratch, kmark, kn) == 1) {
-                            splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), marksNode(disp, pgen, c));
+                            splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), marksNode(disp, pgen, c), mb);
                         } else {
-                            attachRun(boxes, kids, scratch, kmark, kn, head, marksNode(disp, pgen, c));
+                            attachRun(boxes, kids, scratch, kmark, kn, head, mb);
                             nome.Port.cellsDrop(scratch, kmark);
                             nome.Port.cellsPush(scratch, head);
                         }
@@ -1370,20 +1439,27 @@ public final class Boxtree {
             // caller that said nothing and keep the marker box a list
             // item has had since D241.
             // 
-            // EVERY THIRD NODE HAS A FILL THE CALLER STATED, which
+            // EVERY THIRD NODE HAS A MARKER THE CALLER RESOLVED, which
             // includes node 0 -- the one node whose marker box exists
-            // -- so `pg-marker-fill` and `mk-generates` both run on a
-            // said fill in all four languages, and the answer is to
-            // keep the box. The SUPPRESSION cannot be reached from
-            // here, because the only marker-bearing box is the root's
-            // and a root whose marker vanished would be the same tree
-            // as a root that never had one: `bb boxtree` carries that
-            // half, in four corpus rows, and `nome.marker`'s own probe
-            // carries the arithmetic in all four languages.
+            // -- so `pg-marker-fill`, `mk-generates` and both of
+            // `marker-box`'s children run in all four languages.
+            // 
+            // AND IT IS THE IMAGE FILLING, because that is the one with
+            // TWO parts (D749): the element node made above stands for
+            // `an anonymous inline replaced element representing the
+            // specified marker image` and the text node for `a text run
+            // consisting of a single space`. One child would have left
+            // the second unreached.
+            // 
+            // THE SUPPRESSION IS NOT REACHABLE FROM HERE: the only
+            // marker-bearing box is the root's, and a root whose marker
+            // vanished is the same tree as a root that never had one.
+            // `bb boxtree` carries that half in four corpus rows and
+            // `nome.marker`'s own probe carries the arithmetic.
             if ((i % 3) == 0) {
-                nome.Port.cellsPush(pgen, Marker.mkContent() + 1);
-                nome.Port.cellsPush(pgen, 0);
-                nome.Port.cellsPush(pgen, 0);
+                nome.Port.cellsPush(pgen, Marker.mkImage() + 1);
+                nome.Port.cellsPush(pgen, gen + 1);
+                nome.Port.cellsPush(pgen, pic + 1);
             } else {
                 nome.Port.cellsPush(pgen, 0);
                 nome.Port.cellsPush(pgen, 0);
