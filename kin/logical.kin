@@ -23,7 +23,9 @@
   (:require [nome.lang :refer [I32 Blob]]
             [nome.port :refer [blob-u8]]
             [nome.logicaltable :refer [logical-at logical-name-byte
-                                       logical-count logical-blob-len]]
+                                       logical-count logical-blob-len
+                                       logical-value-count logical-value-at
+                                       logical-ref-count logical-ref-at]]
             [nome.wm :refer [wm-physical wm-vertical px-top px-right px-bottom
                              px-left lg-block-start lg-block-end
                              lg-inline-start lg-inline-end]]
@@ -200,6 +202,84 @@
     (if (== slot 2) (return (lg-at row (lf-bottom-row))))
     (return (lg-at row (lf-left-row)))))
 
+;; ------------------------------------------- a VALUE, and whose writing mode
+;;
+;; Two tables and two different questions, both from css-writing-modes-4 and
+;; both about a DECLARATION's value rather than its name (D751).
+;;
+;; `logical-values` says which properties accept a flow-relative value, and it
+;; is two: `float` and `clear`, with `inline-start` and `inline-end`. Derived
+;; from the vendored syntaxes, because every other flow-relative value is a
+;; BARE keyword -- `block`, `inline`, `start`, `end`, `over`, `under` -- that
+;; other properties use for other things, and which axis a bare one names is
+;; the property's own business that the data does not record.
+;;
+;; `logical-refs` says whose writing mode interprets a PHYSICAL value, which is
+;; §7.5's finding and the one a reader never remembers: `float`, `clear` and
+;; `caption-side` have their `left` and `right` read as line-left and
+;; line-right OF THE CONTAINING BLOCK, while `text-align` reads its own -- and
+;; `vertical-align` and `text-decoration` substitute over and under for the
+;; line box's top and bottom, again the box's own.
+
+(defn ^:pub ^I32 lv-ref-line [] (return 0))
+(defn ^:pub ^I32 lv-ref-over [] (return 1))
+(defn ^:pub ^I32 lv-of-box [] (return 0))
+(defn ^:pub ^I32 lv-of-containing [] (return 1))
+
+(defn ^:pub ^I32 lv-value-term [^I32 prop ^Blob src ^I32 at ^I32 nb]
+  (comment "Which flow-relative term this VALUE of this property names, as")
+  (comment "`nome.wm`'s term, or -1. Asked with the property's row because")
+  (comment "the same keyword is not flow-relative everywhere: `block` is an")
+  (comment "axis in `resize` and a shape in `caret-shape`.")
+  (comment "")
+  (comment "OVER THE STYLESHEET'S BYTES and case-insensitively, like")
+  (comment "`lg-find` beside it: a value keyword is a CSS identifier and")
+  (comment "arrives the same way a property name does.")
+  (comment "")
+  (comment "A LINEAR SCAN over four rows, which is what the derivation leaves:")
+  (comment "two properties and two values each.")
+  (let [^:mut ^I32 r 0
+        ^I32 n (logical-value-count 0)]
+    (while (< r n)
+      (do (if (== (logical-value-at 0 r 0) prop)
+            (if (== (logical-value-at 0 r 2) nb)
+              (if (== (name-eq src at nb (logical-value-at 0 r 1)) 1)
+                (return (logical-side (logical-value-at 0 r 3))))))
+          (set r (+ r 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 lv-ref-kind [^I32 prop]
+  (comment "Which pair of sides §7.5 substitutes for this property's physical")
+  (comment "values -- `lv-ref-line` or `lv-ref-over` -- or -1 for a property")
+  (comment "§7.5 does not name, whose values stay physical (§7.6).")
+  (let [^:mut ^I32 r 0
+        ^I32 n (logical-ref-count 0)]
+    (while (< r n)
+      (do (if (== (logical-ref-at 0 r 0) prop)
+            (return (logical-ref-at 0 r 1)))
+          (set r (+ r 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 lv-ref-whose [^I32 prop]
+  (comment "And WHOSE writing mode calculates it: `lv-of-box` or")
+  (comment "`lv-of-containing`, or -1 for a property §7.5 does not name.")
+  (comment "")
+  (comment "THIS FIELD IS WHY THE TABLE EXISTS. §7.5 gives two lists of")
+  (comment "properties whose `left` and `right` are line-relative and they")
+  (comment "differ only here: `text-align` is calculated with respect to the")
+  (comment "writing mode of the BOX, while `float`, `clear` and `caption-side`")
+  (comment "are calculated with respect to the writing mode of THE CONTAINING")
+  (comment "BLOCK OF THE BOX. An implementation that used one writing mode for")
+  (comment "all four is right until a float sits in a container whose mode")
+  (comment "differs from its own.")
+  (let [^:mut ^I32 r 0
+        ^I32 n (logical-ref-count 0)]
+    (while (< r n)
+      (do (if (== (logical-ref-at 0 r 0) prop)
+            (return (logical-ref-at 0 r 2)))
+          (set r (+ r 1))))
+    (return -1)))
+
 (defn ^:pub ^I32 lg-of-row [^I32 prop]
   (comment "The logical row that property row `prop` is, or -1. A walk over")
   (comment "forty-four rows rather than a second index: the caller asks it")
@@ -243,4 +323,24 @@
                           (set d (+ d 1)))))
                   (set mode (+ mode 1)))))
           (set row (+ row 1))))
+    (comment "AND §7.5's TABLE (D751), which is a different question about")
+    (comment "the same properties: every row of it, both fields, folded in.")
+    (let [^:mut ^I32 rk 0]
+      (while (< rk (logical-ref-count 0))
+        (do (set acc (+ (* acc 31) (+ (logical-ref-at 0 rk 0) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (lv-ref-kind (logical-ref-at 0 rk 0)) 2)))
+            (set acc (+ (* acc 31)
+                        (+ (lv-ref-whose (logical-ref-at 0 rk 0)) 2)))
+            (set rk (+ rk 1)))))
+    (comment "AND THE FLOW-RELATIVE VALUES, asked the way a caller asks: the")
+    (comment "value's own row gives the property and the offset, so the fold")
+    (comment "covers the scan without a stylesheet to read from.")
+    (let [^:mut ^I32 rv 0]
+      (while (< rv (logical-value-count 0))
+        (do (set acc (+ (* acc 31) (+ (logical-value-at 0 rv 0) 1)))
+            (set acc (+ (* acc 31) (+ (logical-value-at 0 rv 3) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (logical-side (logical-value-at 0 rv 3)) 1)))
+            (set rv (+ rv 1)))))
     (return (+ (* acc 31) (+ (logical-count 0) (logical-blob-len 0))))))

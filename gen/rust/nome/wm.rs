@@ -149,6 +149,42 @@ pub fn wm_logical(side: i32, mode: i32, used_dir: i32, lines: i32) -> i32 {
     }
     return -1;
 }
+pub fn wm_line_of(term: i32, used_dir: i32) -> i32 {
+    // An INLINE side as a LINE-RELATIVE one, which is §6.2's own
+    // sentence and needs no writing mode:
+    // 
+    //   `inline-start`: The side from which text of the inline base
+    //   direction would start. FOR BOXES WITH A USED direction VALUE OF
+    //   ltr, THIS MEANS THE line-left SIDE. For boxes with a used
+    //   direction value of rtl, this means the line-right side.
+    // 
+    // AND THAT IS WHY A FLOW-RELATIVE VALUE RESOLVES WITHOUT ONE
+    // (D751). `float: inline-start` computes to the keyword `left` or
+    // `right` from the DIRECTION ALONE, because §7.5 makes `float`'s own
+    // `left` and `right` line-relative -- the writing mode enters later,
+    // when the line-left side is turned into a physical one, and then it
+    // is the CONTAINING BLOCK's. A reader who expects `inline-start` in
+    // `vertical-rl` to become `top` is applying 6.4's table one step too
+    // early.
+    // 
+    // THE BLOCK SIDES HAVE NO LINE-RELATIVE EQUIVALENT and answer -1:
+    // §7.5's own words are that these features `primarily reference the
+    // left or right sides of the line box ... and therefore have no top
+    // or bottom equivalent`.
+    if term == lg_inline_start() {
+        if used_dir == wm_rtl() {
+            return lg_line_right();
+        }
+        return lg_line_left();
+    }
+    if term == lg_inline_end() {
+        if used_dir == wm_rtl() {
+            return lg_line_left();
+        }
+        return lg_line_right();
+    }
+    return -1;
+}
 pub(crate) fn wm_family(lines: i32) -> i32 {
     // Where a family of four side terms starts: the flow-relative ones
     // at `block-start` and the line-relative ones at `over`.
@@ -311,6 +347,15 @@ pub fn probe(mut buf: &mut crate::port::Cells) -> i32 {
                 acc = (acc * 31) + (wm_logical(s, mode, d, 0) + 2);
                 acc = (acc * 31) + (wm_logical(s, mode, d, 1) + 2);
                 s += 1;
+            }
+            // AND §6.2's LINE-RELATIVE READING OF THE INLINE
+            // SIDES (D751), which takes no mode -- so it is
+            // folded inside the mode loop and answers the same
+            // thing five times, which is the claim.
+            let mut q: i32 = 0;
+            while q < wm_terms() {
+                acc = (acc * 31) + (wm_line_of(q, d) + 2);
+                q += 1;
             }
             acc = (acc * 31) + (wm_used_dir(mode, d, wm_upright()) + 1);
             d += 1;

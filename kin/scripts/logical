@@ -1,0 +1,33 @@
+#!/bin/sh
+# Whose writing mode reads a physical value, and which values are not physical.
+#
+#     kin/scripts/logical          everything
+#     kin/scripts/logical "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. css-writing-modes-4 §6.2 and §7.5,
+# vendored at test/wm/css-writing-modes-4.html.
+#
+# THE PROPERTY-NAME MAPPING IS NOT HERE. `bb driverrows` runs the worked cases
+# for `margin-block-start` and its forty-three siblings through both host arms;
+# this is about a declaration's VALUE -- the two properties that take a
+# flow-relative one, and the six whose physical `left`/`right` or `top`/`bottom`
+# are read against somebody's writing mode.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-logical.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in $(ls gen/go); do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/logical.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

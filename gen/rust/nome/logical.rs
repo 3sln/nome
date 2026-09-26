@@ -79,7 +79,7 @@ pub fn lg_blob_len() -> i32 {
     // is INLINED AT ITS CALL SITE rather than emitted as a function,
     // so nothing outside this file can ask the table directly -- and
     // a corpus has to be able to ask where the blob ends.
-    return 1542;
+    return 1564;
 }
 pub fn lg_name_byte(at: i32) -> i32 {
     // One byte of the name blob, which is where every property name
@@ -87,7 +87,7 @@ pub fn lg_name_byte(at: i32) -> i32 {
     if at < 0 {
         return -1;
     }
-    if at >= 1542 {
+    if at >= 1564 {
         return -1;
     }
     return LOGICAL_NAMES[(at) as usize];
@@ -225,6 +225,80 @@ pub fn lg_physical_row(row: i32, mode: i32, used_dir: i32) -> i32 {
     }
     return lg_at(row, lf_left_row());
 }
+pub fn lv_ref_line() -> i32 {
+    return 0;
+}
+pub fn lv_ref_over() -> i32 {
+    return 1;
+}
+pub fn lv_of_box() -> i32 {
+    return 0;
+}
+pub fn lv_of_containing() -> i32 {
+    return 1;
+}
+pub fn lv_value_term(prop: i32, src: &[u8], at: i32, nb: i32) -> i32 {
+    // Which flow-relative term this VALUE of this property names, as
+    // `nome.wm`'s term, or -1. Asked with the property's row because
+    // the same keyword is not flow-relative everywhere: `block` is an
+    // axis in `resize` and a shape in `caret-shape`.
+    // 
+    // OVER THE STYLESHEET'S BYTES and case-insensitively, like
+    // `lg-find` beside it: a value keyword is a CSS identifier and
+    // arrives the same way a property name does.
+    // 
+    // A LINEAR SCAN over four rows, which is what the derivation leaves:
+    // two properties and two values each.
+    let mut r: i32 = 0;
+    let n: i32 = 4;
+    while r < n {
+        if LOGICAL_VALUES[(r * 4 + 0) as usize] == prop {
+            if LOGICAL_VALUES[(r * 4 + 2) as usize] == nb {
+                if name_eq(src, at, nb, LOGICAL_VALUES[(r * 4 + 1) as usize]) == 1 {
+                    return logical_side(LOGICAL_VALUES[(r * 4 + 3) as usize]);
+                }
+            }
+        }
+        r += 1;
+    }
+    return -1;
+}
+pub fn lv_ref_kind(prop: i32) -> i32 {
+    // Which pair of sides §7.5 substitutes for this property's physical
+    // values -- `lv-ref-line` or `lv-ref-over` -- or -1 for a property
+    // §7.5 does not name, whose values stay physical (§7.6).
+    let mut r: i32 = 0;
+    let n: i32 = 6;
+    while r < n {
+        if LOGICAL_REFS[(r * 3 + 0) as usize] == prop {
+            return LOGICAL_REFS[(r * 3 + 1) as usize];
+        }
+        r += 1;
+    }
+    return -1;
+}
+pub fn lv_ref_whose(prop: i32) -> i32 {
+    // And WHOSE writing mode calculates it: `lv-of-box` or
+    // `lv-of-containing`, or -1 for a property §7.5 does not name.
+    // 
+    // THIS FIELD IS WHY THE TABLE EXISTS. §7.5 gives two lists of
+    // properties whose `left` and `right` are line-relative and they
+    // differ only here: `text-align` is calculated with respect to the
+    // writing mode of the BOX, while `float`, `clear` and `caption-side`
+    // are calculated with respect to the writing mode of THE CONTAINING
+    // BLOCK OF THE BOX. An implementation that used one writing mode for
+    // all four is right until a float sits in a container whose mode
+    // differs from its own.
+    let mut r: i32 = 0;
+    let n: i32 = 6;
+    while r < n {
+        if LOGICAL_REFS[(r * 3 + 0) as usize] == prop {
+            return LOGICAL_REFS[(r * 3 + 2) as usize];
+        }
+        r += 1;
+    }
+    return -1;
+}
 pub fn lg_of_row(prop: i32) -> i32 {
     // The logical row that property row `prop` is, or -1. A walk over
     // forty-four rows rather than a second index: the caller asks it
@@ -268,5 +342,24 @@ pub fn probe() -> i32 {
         }
         row += 1;
     }
-    return (acc * 31) + (44 + 1542);
+    // AND §7.5's TABLE (D751), which is a different question about
+    // the same properties: every row of it, both fields, folded in.
+    let mut rk: i32 = 0;
+    while rk < 6 {
+        acc = (acc * 31) + (LOGICAL_REFS[(rk * 3 + 0) as usize] + 1);
+        acc = (acc * 31) + (lv_ref_kind(LOGICAL_REFS[(rk * 3 + 0) as usize]) + 2);
+        acc = (acc * 31) + (lv_ref_whose(LOGICAL_REFS[(rk * 3 + 0) as usize]) + 2);
+        rk += 1;
+    }
+    // AND THE FLOW-RELATIVE VALUES, asked the way a caller asks: the
+    // value's own row gives the property and the offset, so the fold
+    // covers the scan without a stylesheet to read from.
+    let mut rv: i32 = 0;
+    while rv < 4 {
+        acc = (acc * 31) + (LOGICAL_VALUES[(rv * 4 + 0) as usize] + 1);
+        acc = (acc * 31) + (LOGICAL_VALUES[(rv * 4 + 3) as usize] + 1);
+        acc = (acc * 31) + (logical_side(LOGICAL_VALUES[(rv * 4 + 3) as usize]) + 1);
+        rv += 1;
+    }
+    return (acc * 31) + (44 + 1564);
 }

@@ -35,6 +35,7 @@ is, so pairing it with one would be pairing it with two. `properties.py`
 already records its longhands; this table is longhands only, and the script
 errors if a name it cannot classify as one reaches it.
 """
+import html
 import json
 import os
 import re
@@ -43,6 +44,113 @@ import sys
 raw = json.load(open(sys.argv[1]))
 std = {k for k, v in raw.items()
        if v.get("status") == "standard" and not k.startswith("-")}
+
+# --- css-writing-modes-4 ------------------------------------------------------
+#
+# The second input, and the reason for D751: §7.5 says WHICH properties'
+# physical `left` and `right` are line-relative rather than physical, and WHOSE
+# writing mode decides. Three lists, in prose, and the distinction between the
+# first two is the one a reader never remembers.
+WM_SPEC = re.sub(r"\s+", " ",
+                 html.unescape(re.sub(r"<[^>]+>", " ",
+                                     open(sys.argv[2], encoding="utf-8",
+                                          errors="replace").read())))
+
+REF_LINE, REF_OVER = 0, 1          # which pair of sides is substituted
+OF_BOX, OF_CONTAINING = 0, 1       # whose writing mode calculates it
+
+
+def line_relative():
+    """§7.5's three lists, read rather than typed."""
+    i = WM_SPEC.index("The line-right and line-left directions are calculated")
+    body = WM_SPEC[i:i + 2400]
+    out = {}
+
+    def props(chunk):
+        return re.findall(r"the ([a-z-]+) property", chunk)
+
+    m = re.search(r"with respect to the writing mode of the box and used to "
+                  r"interpret the left and right values of the following "
+                  r"properties: (.*?)The line-right", body, re.S)
+    if m is None:
+        sys.exit("logical: §7.5 no longer says which left/right are the box's")
+    for n in props(m.group(1)):
+        out[n] = (REF_LINE, OF_BOX)
+
+    m = re.search(r"with respect to the writing mode of the containing block "
+                  r"of the box and used to interpret the left and right values "
+                  r"of the following properties: (.*?)The over and under",
+                  body, re.S)
+    if m is None:
+        sys.exit("logical: §7.5 no longer says which left/right are the "
+                 "containing block's")
+    for n in props(m.group(1)):
+        out[n] = (REF_LINE, OF_CONTAINING)
+
+    # AND THE OTHER AXIS IS PROSE AND NOT A LIST, so it is read as one: `For
+    # the vertical-align property, ... For the text-decoration property, ...`
+    m = re.search(r"The over and under directions are calculated with respect "
+                  r"to the writing mode of the box and used to define the "
+                  r"interpretation of (.*?)7\.6", body, re.S)
+    if m is None:
+        sys.exit("logical: §7.5 no longer says what over and under interpret")
+    for n in re.findall(r"For the ([a-z-]+) property", m.group(1)):
+        out[n] = (REF_OVER, OF_BOX)
+
+    if not out:
+        sys.exit("logical: §7.5's lists came out empty")
+    for n in out:
+        if n not in raw:
+            sys.exit("logical: §7.5 names a property mdn does not have: " + n)
+    # THE TWO `left`/`right` LISTS MUST BE DIFFERENT LISTS, which is the whole
+    # finding: if a revision merged them this table would say the same thing
+    # twice and the distinction it exists to record would be gone.
+    box = sorted(n for n, (k, w) in out.items()
+                 if k == REF_LINE and w == OF_BOX)
+    cb = sorted(n for n, (k, w) in out.items()
+                if k == REF_LINE and w == OF_CONTAINING)
+    # THIS CHECK CANNOT BE MADE RED BY TODAY'S SPEC, which is what it is for:
+    # §7.5 does give two disjoint lists, so deleting it leaves the table
+    # identical. It is a refusal about a revision that has not happened -- if
+    # the two lists were ever merged, this table would say the same thing twice
+    # and the distinction it exists to record would be gone silently.
+    if not box or not cb or set(box) & set(cb):
+        sys.exit("logical: §7.5's two left/right lists are not two: "
+                 + " ".join(box) + " / " + " ".join(cb))
+    return out
+
+
+REFS = line_relative()
+
+
+def flow_relative_values():
+    """Which properties take a flow-relative VALUE, from the vendored syntaxes.
+
+    Only the four explicit side names can be derived: `block`, `inline`,
+    `start`, `end`, `over` and `under` are values of other properties too --
+    `caret-shape: block`, `text-anchor: start`, `ruby-position: over` -- and
+    which axis a bare keyword is about is the property's own business, which
+    mdn's syntax does not record. So this finds the unambiguous ones and the
+    roadmap names the rest.
+    """
+    out = {}
+    for name in sorted(std):
+        syn = raw[name].get("syntax", "")
+        for side, code in SIDES.items():
+            if re.search(r"(?<![-\w])" + side + r"(?![-\w])", syn):
+                out.setdefault(name, []).append((side, code))
+    # AND NEITHER CAN THIS ONE, for the same reason and with the same purpose:
+    # the day mdn's data gives `caption-side` its css-logical-1 values, or a
+    # new property arrives with flow-relative ones, this generator stops
+    # instead of quietly emitting rows nothing has read.
+    if sorted(out) != ["clear", "float"]:
+        sys.exit("logical: the flow-relative value properties changed: "
+                 + " ".join(sorted(out)))
+    for name, vals in out.items():
+        if sorted(v for v, _ in vals) != ["inline-end", "inline-start"]:
+            sys.exit("logical: %s's flow-relative values changed: %s"
+                     % (name, " ".join(v for v, _ in vals)))
+    return out
 
 
 def longhands(name):
@@ -265,6 +373,18 @@ for name, key, kind, code, phys in rows:
     assert len(cells) == STRIDE, (name, len(cells))
     data.append(cells)
 
+# --- §7.5, AND THE VALUES THAT REACH IT ---------------------------------------
+#
+# COMPUTED BEFORE THE BLOB IS PRINTED, because `intern` appends to it: a value
+# name interned after the blob was emitted is an offset past its end, which is
+# what the first draft did and what the gate caught on its first run.
+VALUES = flow_relative_values()
+
+vrows = []
+for name in sorted(VALUES):
+    for side, code in sorted(VALUES[name], key=lambda p: p[1]):
+        vrows.append((ROW[name], intern(side), len(side), code))
+
 print("(defdata ^:pub logical-rows")
 print("  :emitter kin.lang/flat-array")
 print("  :stride %d" % STRIDE)
@@ -291,3 +411,47 @@ for i, b in enumerate(blob):
 print("]")
 print("  :accessors {^I32 logical-blob-len [^I32 ignored]")
 print("              ^I32 logical-name-byte [^I32 ignored ^I32 i]})")
+
+print()
+print(";; A PROPERTY THAT TAKES A FLOW-RELATIVE VALUE, one row per value:")
+print(";; the property's row of the property table, then the value name's")
+print(";; offset and length in the blob above, then its side code.")
+print(";;")
+print(";; DERIVED FROM THE VENDORED SYNTAXES and asserted to be exactly")
+print(";; `float` and `clear` with exactly `inline-start` and `inline-end`:")
+print(";; every other flow-relative value is a BARE keyword -- `block`,")
+print(";; `inline`, `start`, `end`, `over`, `under` -- which other properties")
+print(";; use for other things (`caret-shape: block`, `text-anchor: start`),")
+print(";; and which axis a bare one is about is the property's own business")
+print(";; that mdn's syntax does not record.")
+print("(defdata ^:pub logical-values")
+print("  :emitter kin.lang/flat-array")
+print("  :stride 4")
+print("  :data [", end="")
+for i, cells in enumerate(vrows):
+    print(("\n         " if i else "") + " ".join(str(c) for c in cells), end="")
+print("]")
+print("  :accessors {^I32 logical-value-count [^I32 ignored]")
+print("              ^I32 logical-value-at [^I32 ignored ^I32 row ^I32 field]})")
+
+rrows = sorted((ROW[n], k, w) for n, (k, w) in REFS.items())
+print()
+print(";; AND WHOSE WRITING MODE INTERPRETS A PHYSICAL VALUE, from")
+print(";; css-writing-modes-4 §7.5: the property's row, which pair of sides")
+print(";; is substituted (0 line-left/line-right for `left`/`right`, 1")
+print(";; over/under for the line box's `top`/`bottom`), and whose writing")
+print(";; mode calculates it (0 the box, 1 the CONTAINING BLOCK).")
+print(";;")
+print(";; THE THIRD FIELD IS THE POINT. §7.5 gives two lists of properties")
+print(";; whose `left` and `right` are line-relative, and they differ only in")
+print(";; whose writing mode decides: `text-align` is the box's own, while")
+print(";; `float`, `clear` and `caption-side` are its CONTAINING BLOCK's.")
+print("(defdata ^:pub logical-refs")
+print("  :emitter kin.lang/flat-array")
+print("  :stride 3")
+print("  :data [", end="")
+for i, cells in enumerate(rrows):
+    print(("\n         " if i else "") + " ".join(str(c) for c in cells), end="")
+print("]")
+print("  :accessors {^I32 logical-ref-count [^I32 ignored]")
+print("              ^I32 logical-ref-at [^I32 ignored ^I32 row ^I32 field]})")

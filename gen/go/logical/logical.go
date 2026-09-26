@@ -106,7 +106,7 @@ func LgBlobLen() int32 {
 	// is INLINED AT ITS CALL SITE rather than emitted as a function,
 	// so nothing outside this file can ask the table directly -- and
 	// a corpus has to be able to ask where the blob ends.
-	return 1542
+	return 1564
 }
 
 func LgNameByte(at int32) int32 {
@@ -115,7 +115,7 @@ func LgNameByte(at int32) int32 {
 	if at < 0 {
 		return -1
 	}
-	if at >= 1542 {
+	if at >= 1564 {
 		return -1
 	}
 	return logicaltable.LogicalNames[at]
@@ -263,6 +263,87 @@ func LgPhysicalRow(row int32, mode int32, usedDir int32) int32 {
 	return lgAt(row, LfLeftRow())
 }
 
+func LvRefLine() int32 {
+	return 0
+}
+
+func LvRefOver() int32 {
+	return 1
+}
+
+func LvOfBox() int32 {
+	return 0
+}
+
+func LvOfContaining() int32 {
+	return 1
+}
+
+func LvValueTerm(prop int32, src []byte, at int32, nb int32) int32 {
+	// Which flow-relative term this VALUE of this property names, as
+	// `nome.wm`'s term, or -1. Asked with the property's row because
+	// the same keyword is not flow-relative everywhere: `block` is an
+	// axis in `resize` and a shape in `caret-shape`.
+	//
+	// OVER THE STYLESHEET'S BYTES and case-insensitively, like
+	// `lg-find` beside it: a value keyword is a CSS identifier and
+	// arrives the same way a property name does.
+	//
+	// A LINEAR SCAN over four rows, which is what the derivation leaves:
+	// two properties and two values each.
+	var r int32 = 0
+	var n int32 = 4
+	for r < n {
+		if logicaltable.LogicalValues[r*4+0] == prop {
+			if logicaltable.LogicalValues[r*4+2] == nb {
+				if nameEq(src, at, nb, logicaltable.LogicalValues[r*4+1]) == 1 {
+					return logicalSide(logicaltable.LogicalValues[r*4+3])
+				}
+			}
+		}
+		r += 1
+	}
+	return -1
+}
+
+func LvRefKind(prop int32) int32 {
+	// Which pair of sides §7.5 substitutes for this property's physical
+	// values -- `lv-ref-line` or `lv-ref-over` -- or -1 for a property
+	// §7.5 does not name, whose values stay physical (§7.6).
+	var r int32 = 0
+	var n int32 = 6
+	for r < n {
+		if logicaltable.LogicalRefs[r*3+0] == prop {
+			return logicaltable.LogicalRefs[r*3+1]
+		}
+		r += 1
+	}
+	return -1
+}
+
+func LvRefWhose(prop int32) int32 {
+	// And WHOSE writing mode calculates it: `lv-of-box` or
+	// `lv-of-containing`, or -1 for a property §7.5 does not name.
+	//
+	// THIS FIELD IS WHY THE TABLE EXISTS. §7.5 gives two lists of
+	// properties whose `left` and `right` are line-relative and they
+	// differ only here: `text-align` is calculated with respect to the
+	// writing mode of the BOX, while `float`, `clear` and `caption-side`
+	// are calculated with respect to the writing mode of THE CONTAINING
+	// BLOCK OF THE BOX. An implementation that used one writing mode for
+	// all four is right until a float sits in a container whose mode
+	// differs from its own.
+	var r int32 = 0
+	var n int32 = 6
+	for r < n {
+		if logicaltable.LogicalRefs[r*3+0] == prop {
+			return logicaltable.LogicalRefs[r*3+2]
+		}
+		r += 1
+	}
+	return -1
+}
+
 func LgOfRow(prop int32) int32 {
 	// The logical row that property row `prop` is, or -1. A walk over
 	// forty-four rows rather than a second index: the caller asks it
@@ -307,5 +388,24 @@ func Probe() int32 {
 		}
 		row += 1
 	}
-	return (acc * 31) + (44 + 1542)
+	// AND §7.5's TABLE (D751), which is a different question about
+	// the same properties: every row of it, both fields, folded in.
+	var rk int32 = 0
+	for rk < 6 {
+		acc = (acc * 31) + (logicaltable.LogicalRefs[rk*3+0] + 1)
+		acc = (acc * 31) + (LvRefKind(logicaltable.LogicalRefs[rk*3+0]) + 2)
+		acc = (acc * 31) + (LvRefWhose(logicaltable.LogicalRefs[rk*3+0]) + 2)
+		rk += 1
+	}
+	// AND THE FLOW-RELATIVE VALUES, asked the way a caller asks: the
+	// value's own row gives the property and the offset, so the fold
+	// covers the scan without a stylesheet to read from.
+	var rv int32 = 0
+	for rv < 4 {
+		acc = (acc * 31) + (logicaltable.LogicalValues[rv*4+0] + 1)
+		acc = (acc * 31) + (logicaltable.LogicalValues[rv*4+3] + 1)
+		acc = (acc * 31) + (logicalSide(logicaltable.LogicalValues[rv*4+3]) + 1)
+		rv += 1
+	}
+	return (acc * 31) + (44 + 1564)
 }

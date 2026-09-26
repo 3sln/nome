@@ -186,6 +186,50 @@
          108 111 99 107 45 115 116 97 114 116 115 99 114 111 108 108 45 112 97 100
          100 105 110 103 45 105 110 108 105 110 101 45 101 110 100 115 99 114 111 108
          108 45 112 97 100 100 105 110 103 45 105 110 108 105 110 101 45 115 116 97
-         114 116]
+         114 116 105 110 108 105 110 101 45 115 116 97 114 116 105 110 108 105 110 101
+         45 101 110 100]
   :accessors {^I32 logical-blob-len [^I32 ignored]
               ^I32 logical-name-byte [^I32 ignored ^I32 i]})
+
+;; A PROPERTY THAT TAKES A FLOW-RELATIVE VALUE, one row per value:
+;; the property's row of the property table, then the value name's
+;; offset and length in the blob above, then its side code.
+;;
+;; DERIVED FROM THE VENDORED SYNTAXES and asserted to be exactly
+;; `float` and `clear` with exactly `inline-start` and `inline-end`:
+;; every other flow-relative value is a BARE keyword -- `block`,
+;; `inline`, `start`, `end`, `over`, `under` -- which other properties
+;; use for other things (`caret-shape: block`, `text-anchor: start`),
+;; and which axis a bare one is about is the property's own business
+;; that mdn's syntax does not record.
+(defdata ^:pub logical-values
+  :emitter kin.lang/flat-array
+  :stride 4
+  :data [113 1542 12 2
+         113 1554 10 3
+         183 1542 12 2
+         183 1554 10 3]
+  :accessors {^I32 logical-value-count [^I32 ignored]
+              ^I32 logical-value-at [^I32 ignored ^I32 row ^I32 field]})
+
+;; AND WHOSE WRITING MODE INTERPRETS A PHYSICAL VALUE, from
+;; css-writing-modes-4 §7.5: the property's row, which pair of sides
+;; is substituted (0 line-left/line-right for `left`/`right`, 1
+;; over/under for the line box's `top`/`bottom`), and whose writing
+;; mode calculates it (0 the box, 1 the CONTAINING BLOCK).
+;;
+;; THE THIRD FIELD IS THE POINT. §7.5 gives two lists of properties
+;; whose `left` and `right` are line-relative, and they differ only in
+;; whose writing mode decides: `text-align` is the box's own, while
+;; `float`, `clear` and `caption-side` are its CONTAINING BLOCK's.
+(defdata ^:pub logical-refs
+  :emitter kin.lang/flat-array
+  :stride 3
+  :data [108 0 1
+         113 0 1
+         183 0 1
+         427 0 0
+         436 1 0
+         486 1 0]
+  :accessors {^I32 logical-ref-count [^I32 ignored]
+              ^I32 logical-ref-at [^I32 ignored ^I32 row ^I32 field]})

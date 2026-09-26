@@ -80,7 +80,7 @@ public static class Logical {
         // is INLINED AT ITS CALL SITE rather than emitted as a function,
         // so nothing outside this file can ask the table directly -- and
         // a corpus has to be able to ask where the blob ends.
-        return 1542;
+        return 1564;
     }
     public static int LgNameByte(int at) {
         // One byte of the name blob, which is where every property name
@@ -88,7 +88,7 @@ public static class Logical {
         if (at < 0) {
             return -1;
         }
-        if (at >= 1542) {
+        if (at >= 1564) {
             return -1;
         }
         return Logicaltable.LogicalNames[at];
@@ -226,6 +226,80 @@ public static class Logical {
         }
         return LgAt(row, LfLeftRow());
     }
+    public static int LvRefLine() {
+        return 0;
+    }
+    public static int LvRefOver() {
+        return 1;
+    }
+    public static int LvOfBox() {
+        return 0;
+    }
+    public static int LvOfContaining() {
+        return 1;
+    }
+    public static int LvValueTerm(int prop, byte[] src, int at, int nb) {
+        // Which flow-relative term this VALUE of this property names, as
+        // `nome.wm`'s term, or -1. Asked with the property's row because
+        // the same keyword is not flow-relative everywhere: `block` is an
+        // axis in `resize` and a shape in `caret-shape`.
+        // 
+        // OVER THE STYLESHEET'S BYTES and case-insensitively, like
+        // `lg-find` beside it: a value keyword is a CSS identifier and
+        // arrives the same way a property name does.
+        // 
+        // A LINEAR SCAN over four rows, which is what the derivation leaves:
+        // two properties and two values each.
+        int r = 0;
+        int n = 4;
+        while (r < n) {
+            if (Logicaltable.LogicalValues[r * 4 + 0] == prop) {
+                if (Logicaltable.LogicalValues[r * 4 + 2] == nb) {
+                    if (NameEq(src, at, nb, Logicaltable.LogicalValues[r * 4 + 1]) == 1) {
+                        return LogicalSide(Logicaltable.LogicalValues[r * 4 + 3]);
+                    }
+                }
+            }
+            r += 1;
+        }
+        return -1;
+    }
+    public static int LvRefKind(int prop) {
+        // Which pair of sides §7.5 substitutes for this property's physical
+        // values -- `lv-ref-line` or `lv-ref-over` -- or -1 for a property
+        // §7.5 does not name, whose values stay physical (§7.6).
+        int r = 0;
+        int n = 6;
+        while (r < n) {
+            if (Logicaltable.LogicalRefs[r * 3 + 0] == prop) {
+                return Logicaltable.LogicalRefs[r * 3 + 1];
+            }
+            r += 1;
+        }
+        return -1;
+    }
+    public static int LvRefWhose(int prop) {
+        // And WHOSE writing mode calculates it: `lv-of-box` or
+        // `lv-of-containing`, or -1 for a property §7.5 does not name.
+        // 
+        // THIS FIELD IS WHY THE TABLE EXISTS. §7.5 gives two lists of
+        // properties whose `left` and `right` are line-relative and they
+        // differ only here: `text-align` is calculated with respect to the
+        // writing mode of the BOX, while `float`, `clear` and `caption-side`
+        // are calculated with respect to the writing mode of THE CONTAINING
+        // BLOCK OF THE BOX. An implementation that used one writing mode for
+        // all four is right until a float sits in a container whose mode
+        // differs from its own.
+        int r = 0;
+        int n = 6;
+        while (r < n) {
+            if (Logicaltable.LogicalRefs[r * 3 + 0] == prop) {
+                return Logicaltable.LogicalRefs[r * 3 + 2];
+            }
+            r += 1;
+        }
+        return -1;
+    }
     public static int LgOfRow(int prop) {
         // The logical row that property row `prop` is, or -1. A walk over
         // forty-four rows rather than a second index: the caller asks it
@@ -269,6 +343,25 @@ public static class Logical {
             }
             row += 1;
         }
-        return (acc * 31) + (44 + 1542);
+        // AND §7.5's TABLE (D751), which is a different question about
+        // the same properties: every row of it, both fields, folded in.
+        int rk = 0;
+        while (rk < 6) {
+            acc = (acc * 31) + (Logicaltable.LogicalRefs[rk * 3 + 0] + 1);
+            acc = (acc * 31) + (LvRefKind(Logicaltable.LogicalRefs[rk * 3 + 0]) + 2);
+            acc = (acc * 31) + (LvRefWhose(Logicaltable.LogicalRefs[rk * 3 + 0]) + 2);
+            rk += 1;
+        }
+        // AND THE FLOW-RELATIVE VALUES, asked the way a caller asks: the
+        // value's own row gives the property and the offset, so the fold
+        // covers the scan without a stylesheet to read from.
+        int rv = 0;
+        while (rv < 4) {
+            acc = (acc * 31) + (Logicaltable.LogicalValues[rv * 4 + 0] + 1);
+            acc = (acc * 31) + (Logicaltable.LogicalValues[rv * 4 + 3] + 1);
+            acc = (acc * 31) + (LogicalSide(Logicaltable.LogicalValues[rv * 4 + 3]) + 1);
+            rv += 1;
+        }
+        return (acc * 31) + (44 + 1564);
     }
 }
