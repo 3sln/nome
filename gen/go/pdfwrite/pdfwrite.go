@@ -76,6 +76,124 @@ func PwInt(out *port.Cells, v int32) int32 {
 	return 0
 }
 
+func pwTwoTo(shift int32) int32 {
+	// Two to the power, by multiplication: a fixed-point value's
+	// denominator. kin has `bit-and` and no shift, and a loop of at
+	// most six turns is not worth a table.
+	var n int32 = 1
+	var k int32 = 0
+	for k < shift {
+		n *= 2
+		k += 1
+	}
+	return n
+}
+
+func pwFracAt(frac int32, shift int32, k int32) int32 {
+	// The `k`th decimal digit of `frac / 2^shift`, counting from the
+	// point. Long division, one digit at a time -- multiply the
+	// remainder by ten and take what carries past the denominator.
+	//
+	// NO OVERFLOW AND NO ROUNDING: the remainder stays below the
+	// denominator, so the product stays below ten times it, and a
+	// denominator that is a power of two divides a power of ten
+	// exactly -- which is why the digits END rather than repeat.
+	var unit int32 = pwTwoTo(shift)
+	var rest int32 = frac
+	var digit int32 = 0
+	var i int32 = 0
+	for i <= k {
+		rest *= 10
+		digit = rest / unit
+		rest -= digit * unit
+		i += 1
+	}
+	return digit
+}
+
+func pwFracKeep(frac int32, shift int32) int32 {
+	// How many fractional digits to write: through the last non-zero
+	// one, and NONE when the fraction is nothing.
+	//
+	// TRAILING ZEROES ARE TRIMMED, which §7.3.3 permits either way --
+	// `0.0` is one of its own examples -- and shorter is chosen
+	// because a transform matrix is six of these per box.
+	var keep int32 = 0
+	var k int32 = 0
+	for k < shift {
+		if pwFracAt(frac, shift, k) != 0 {
+			keep = k + 1
+		}
+		k += 1
+	}
+	return keep
+}
+
+func pwRealAbs(out *port.Cells, v int32, shift int32) int32 {
+	// The magnitude, integer part then fraction.
+	var unit int32 = pwTwoTo(shift)
+	var whole int32 = v / unit
+	var frac int32 = v - (whole * unit)
+	var keep int32 = pwFracKeep(frac, shift)
+	pwNumber(out, whole, 0)
+	if keep == 0 {
+		return 0
+	}
+	// PERIOD (2Eh), which the specification names by code point
+	// because a decimal comma is what half the world writes.
+	pwPut(out, 46)
+	var k int32 = 0
+	for k < keep {
+		pwPut(out, 48+pwFracAt(frac, shift, k))
+		k += 1
+	}
+	return 0
+}
+
+func PwReal(out *port.Cells, v int32, shift int32) int32 {
+	// A NUMBER OBJECT for the fixed-point value `v / 2^shift` --
+	// §7.3.3, and it writes an integer or a real as the value
+	// requires.
+	//
+	//   `A real value shall be written as one or more decimal digits
+	//   with an optional sign and a leading, trailing, or embedded
+	//   PERIOD (2Eh) (decimal point).`
+	//
+	// AN INTEGER WHERE THE FRACTION IS NOTHING, which is NOTE 2's own
+	// sentence: `Wherever a real number is expected, an integer may be
+	// used instead. For example, it is not necessary to write the
+	// number 1.0 in real format; the integer 1 is sufficient.` So a
+	// whole number of pixels comes out as `1` and not `1.0`, and this
+	// function is the only number writer a caller needs.
+	//
+	// AND EVERY LAYOUT UNIT HAS AN EXACT DECIMAL, which is the fact
+	// that makes a fixed-point engine and this format fit: SPEC §7's
+	// unit is a SIXTY-FOURTH of a pixel, 64 is two to the sixth, and
+	// ten is two times five -- so 1/64 is 0.015625 exactly and every
+	// value is at most six fractional digits. Nothing here rounds,
+	// and a writer built on binary floating point would have had to
+	// choose a precision and defend it.
+	//
+	// NO EXPONENTIAL FORM, EVER, which is NOTE 1's prohibition: `a
+	// conforming writer shall not use the PostScript syntax for
+	// numbers with non-decimal radices (such as 16#FFFE) or in
+	// EXPONENTIAL FORMAT (such as 6.02E23)`. Long division cannot
+	// produce one; a host language's own float formatter can, and
+	// that is the trap this avoids by not being one.
+	//
+	// AND A LEADING ZERO IS WRITTEN. `-.002` is one of §7.3.3's
+	// examples, so the integer part may be omitted -- and `-0.002` is
+	// equally legal and reads as a number to a human. The sign is
+	// written only when the value is negative, never `+`.
+	if v < 0 {
+		pwPut(out, 45)
+		pwRealAbs(out, 0-v, shift)
+		return 0
+	}
+	pwRealAbs(out, v, shift)
+	return 0
+}
+
 func pwOctal(out *port.Cells, b int32) int32 {
 	// `\ddd character code ddd (octal)` -- and always THREE digits,
 	// because `three octal digits shall be used, with leading zeros
@@ -657,6 +775,37 @@ func Probe(out *port.Cells, xref *port.Cells, buf *port.Cells) int32 {
 		}
 		acc = (acc * 31) + (PwDigits(v*v*v) + 1)
 		v += 1
+	}
+	// AND §7.3.3's REALS (D757), every sixty-fourth of two pixels
+	// and their negatives, folded over the BYTES -- so an arm whose
+	// long division carried differently says so here rather than in
+	// a PDF somebody opens.
+	var r int32 = -128
+	for r <= 128 {
+		port.CellsDrop(out, 0)
+		PwReal(out, r, 6)
+		var rn int32 = port.CellsLen(out)
+		var ri int32 = 0
+		for ri < rn {
+			acc = (acc * 31) + (port.CellsAt(out, ri) + 1)
+			ri += 1
+		}
+		r += 1
+	}
+	// And at three other shifts, because the digit count is the
+	// shift and a loop that ran once too often would only show at
+	// one of them.
+	var sh int32 = 0
+	for sh < 4 {
+		port.CellsDrop(out, 0)
+		PwReal(out, 5, sh)
+		var sn int32 = port.CellsLen(out)
+		var si int32 = 0
+		for si < sn {
+			acc = (acc * 31) + (port.CellsAt(out, si) + 1)
+			si += 1
+		}
+		sh += 1
 	}
 	acc = (acc * 31) + (PwFreeGeneration() + 1)
 	return acc

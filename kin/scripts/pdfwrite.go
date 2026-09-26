@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"nome/pdfwrite"
 	"nome/port"
@@ -257,6 +258,83 @@ func main() {
 			continue
 		}
 		pass++
+	}
+
+	// --- §7.3.3's REALS, byte for byte
+	//
+	// A layout unit is a sixty-fourth of a CSS pixel, 64 is two to the sixth,
+	// and ten is two times five -- so every value has an EXACT decimal of at
+	// most six fractional digits and there is nothing here to round. The
+	// expectations are written out rather than computed for that reason: a
+	// harness that formatted the same number with Go's own float printer would
+	// be comparing two implementations of the same guess.
+	for _, c := range []struct {
+		v     int32
+		shift int32
+		want  string
+	}{
+		// NOTE 2: `it is not necessary to write the number 1.0 in real
+		// format; the integer 1 is sufficient`.
+		{0, 6, "0"},
+		{64, 6, "1"},
+		{-64, 6, "-1"},
+		{6400, 6, "100"},
+		// And the exact decimals of a sixty-fourth.
+		{1, 6, "0.015625"},
+		{-1, 6, "-0.015625"},
+		{2, 6, "0.03125"},
+		{32, 6, "0.5"},
+		{96, 6, "1.5"},
+		{-96, 6, "-1.5"},
+		{100, 6, "1.5625"},
+		{63, 6, "0.984375"},
+		{65, 6, "1.015625"},
+		{-65, 6, "-1.015625"},
+		// A shift of nothing is an integer whatever the value.
+		{12345, 0, "12345"},
+		{-7, 0, "-7"},
+		// And a half is a half at every shift that can hold one.
+		{1, 1, "0.5"},
+		{3, 2, "0.75"},
+		{5, 4, "0.3125"},
+	} {
+		out := port.NewCells()
+		pdfwrite.PwReal(out, c.v, c.shift)
+		if got := string(bin(out)); got != c.want {
+			note(fmt.Sprintf("%d/2^%d wrote %q and not %q",
+				c.v, c.shift, got, c.want))
+			continue
+		}
+		pass++
+	}
+
+	// AND NEVER AN EXPONENT, over every sixty-fourth of the first four pixels
+	// and their negatives -- NOTE 1: `a conforming writer shall not use the
+	// PostScript syntax for numbers with non-decimal radices ... or in
+	// exponential format (such as 6.02E23)`. Long division cannot produce one
+	// and a host's float printer can, which is the reason to sweep for it.
+	{
+		bad := 0
+		for v := int32(-256); v <= 256; v++ {
+			out := port.NewCells()
+			pdfwrite.PwReal(out, v, 6)
+			body := string(bin(out))
+			if strings.ContainsAny(body, "eE+") {
+				bad++
+				continue
+			}
+			// And it parses back to the same rational, exactly.
+			f, err := strconv.ParseFloat(body, 64)
+			if err != nil || f*64 != float64(v) {
+				bad++
+			}
+		}
+		if bad != 0 {
+			note(fmt.Sprintf("%d of 513 reals had an exponent or did not "+
+				"read back exactly", bad))
+		} else {
+			pass++
+		}
 	}
 
 	// --- a whole file, read back from its end

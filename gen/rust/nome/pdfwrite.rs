@@ -64,6 +64,119 @@ pub fn pw_int(mut out: &mut crate::port::Cells, v: i32) -> i32 {
     pw_number(out, v, 0);
     return 0;
 }
+pub(crate) fn pw_two_to(shift: i32) -> i32 {
+    // Two to the power, by multiplication: a fixed-point value's
+    // denominator. kin has `bit-and` and no shift, and a loop of at
+    // most six turns is not worth a table.
+    let mut n: i32 = 1;
+    let mut k: i32 = 0;
+    while k < shift {
+        n *= 2;
+        k += 1;
+    }
+    return n;
+}
+pub(crate) fn pw_frac_at(frac: i32, shift: i32, k: i32) -> i32 {
+    // The `k`th decimal digit of `frac / 2^shift`, counting from the
+    // point. Long division, one digit at a time -- multiply the
+    // remainder by ten and take what carries past the denominator.
+    // 
+    // NO OVERFLOW AND NO ROUNDING: the remainder stays below the
+    // denominator, so the product stays below ten times it, and a
+    // denominator that is a power of two divides a power of ten
+    // exactly -- which is why the digits END rather than repeat.
+    let unit: i32 = pw_two_to(shift);
+    let mut rest: i32 = frac;
+    let mut digit: i32 = 0;
+    let mut i: i32 = 0;
+    while i <= k {
+        rest *= 10;
+        digit = rest / unit;
+        rest -= digit * unit;
+        i += 1;
+    }
+    return digit;
+}
+pub(crate) fn pw_frac_keep(frac: i32, shift: i32) -> i32 {
+    // How many fractional digits to write: through the last non-zero
+    // one, and NONE when the fraction is nothing.
+    // 
+    // TRAILING ZEROES ARE TRIMMED, which §7.3.3 permits either way --
+    // `0.0` is one of its own examples -- and shorter is chosen
+    // because a transform matrix is six of these per box.
+    let mut keep: i32 = 0;
+    let mut k: i32 = 0;
+    while k < shift {
+        if pw_frac_at(frac, shift, k) != 0 {
+            keep = k + 1;
+        }
+        k += 1;
+    }
+    return keep;
+}
+pub(crate) fn pw_real_abs(mut out: &mut crate::port::Cells, v: i32, shift: i32) -> i32 {
+    // The magnitude, integer part then fraction.
+    let unit: i32 = pw_two_to(shift);
+    let whole: i32 = v / unit;
+    let frac: i32 = v - (whole * unit);
+    let keep: i32 = pw_frac_keep(frac, shift);
+    pw_number(out, whole, 0);
+    if keep == 0 {
+        return 0;
+    }
+    // PERIOD (2Eh), which the specification names by code point
+    // because a decimal comma is what half the world writes.
+    pw_put(out, 46);
+    let mut k: i32 = 0;
+    while k < keep {
+        pw_put(out, 48 + pw_frac_at(frac, shift, k));
+        k += 1;
+    }
+    return 0;
+}
+pub fn pw_real(mut out: &mut crate::port::Cells, v: i32, shift: i32) -> i32 {
+    // A NUMBER OBJECT for the fixed-point value `v / 2^shift` --
+    // §7.3.3, and it writes an integer or a real as the value
+    // requires.
+    // 
+    //   `A real value shall be written as one or more decimal digits
+    //   with an optional sign and a leading, trailing, or embedded
+    //   PERIOD (2Eh) (decimal point).`
+    // 
+    // AN INTEGER WHERE THE FRACTION IS NOTHING, which is NOTE 2's own
+    // sentence: `Wherever a real number is expected, an integer may be
+    // used instead. For example, it is not necessary to write the
+    // number 1.0 in real format; the integer 1 is sufficient.` So a
+    // whole number of pixels comes out as `1` and not `1.0`, and this
+    // function is the only number writer a caller needs.
+    // 
+    // AND EVERY LAYOUT UNIT HAS AN EXACT DECIMAL, which is the fact
+    // that makes a fixed-point engine and this format fit: SPEC §7's
+    // unit is a SIXTY-FOURTH of a pixel, 64 is two to the sixth, and
+    // ten is two times five -- so 1/64 is 0.015625 exactly and every
+    // value is at most six fractional digits. Nothing here rounds,
+    // and a writer built on binary floating point would have had to
+    // choose a precision and defend it.
+    // 
+    // NO EXPONENTIAL FORM, EVER, which is NOTE 1's prohibition: `a
+    // conforming writer shall not use the PostScript syntax for
+    // numbers with non-decimal radices (such as 16#FFFE) or in
+    // EXPONENTIAL FORMAT (such as 6.02E23)`. Long division cannot
+    // produce one; a host language's own float formatter can, and
+    // that is the trap this avoids by not being one.
+    // 
+    // AND A LEADING ZERO IS WRITTEN. `-.002` is one of §7.3.3's
+    // examples, so the integer part may be omitted -- and `-0.002` is
+    // equally legal and reads as a number to a human. The sign is
+    // written only when the value is negative, never `+`.
+    if v < 0 {
+        pw_put(out, 45);
+        pw_real_abs(out, 0 - v, shift);
+        return 0;
+    }
+    pw_real_abs(out, v, shift);
+    return 0;
+}
 pub(crate) fn pw_octal(mut out: &mut crate::port::Cells, b: i32) -> i32 {
     // `\ddd character code ddd (octal)` -- and always THREE digits,
     // because `three octal digits shall be used, with leading zeros
@@ -621,6 +734,37 @@ pub fn probe(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells
         }
         acc = (acc * 31) + (pw_digits(v * v * v) + 1);
         v += 1;
+    }
+    // AND §7.3.3's REALS (D757), every sixty-fourth of two pixels
+    // and their negatives, folded over the BYTES -- so an arm whose
+    // long division carried differently says so here rather than in
+    // a PDF somebody opens.
+    let mut r: i32 = -128;
+    while r <= 128 {
+        crate::port::cells_drop(out, 0);
+        pw_real(out, r, 6);
+        let rn: i32 = crate::port::cells_len(out);
+        let mut ri: i32 = 0;
+        while ri < rn {
+            acc = (acc * 31) + (crate::port::cells_at(out, ri) + 1);
+            ri += 1;
+        }
+        r += 1;
+    }
+    // And at three other shifts, because the digit count is the
+    // shift and a loop that ran once too often would only show at
+    // one of them.
+    let mut sh: i32 = 0;
+    while sh < 4 {
+        crate::port::cells_drop(out, 0);
+        pw_real(out, 5, sh);
+        let sn: i32 = crate::port::cells_len(out);
+        let mut si: i32 = 0;
+        while si < sn {
+            acc = (acc * 31) + (crate::port::cells_at(out, si) + 1);
+            si += 1;
+        }
+        sh += 1;
     }
     acc = (acc * 31) + (pw_free_generation() + 1);
     return acc;

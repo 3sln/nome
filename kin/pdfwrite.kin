@@ -99,6 +99,112 @@
   (pw-number out v 0)
   (return 0))
 
+(defn ^I32 pw-two-to [^I32 shift]
+  (comment "Two to the power, by multiplication: a fixed-point value's")
+  (comment "denominator. kin has `bit-and` and no shift, and a loop of at")
+  (comment "most six turns is not worth a table.")
+  (let [^:mut ^I32 n 1
+        ^:mut ^I32 k 0]
+    (while (< k shift)
+      (do (set n (* n 2))
+          (set k (+ k 1))))
+    (return n)))
+
+(defn ^I32 pw-frac-at [^I32 frac ^I32 shift ^I32 k]
+  (comment "The `k`th decimal digit of `frac / 2^shift`, counting from the")
+  (comment "point. Long division, one digit at a time -- multiply the")
+  (comment "remainder by ten and take what carries past the denominator.")
+  (comment "")
+  (comment "NO OVERFLOW AND NO ROUNDING: the remainder stays below the")
+  (comment "denominator, so the product stays below ten times it, and a")
+  (comment "denominator that is a power of two divides a power of ten")
+  (comment "exactly -- which is why the digits END rather than repeat.")
+  (let [^I32 unit (pw-two-to shift)
+        ^:mut ^I32 rest frac
+        ^:mut ^I32 digit 0
+        ^:mut ^I32 i 0]
+    (while (<= i k)
+      (do (set rest (* rest 10))
+          (set digit (quot rest unit))
+          (set rest (- rest (* digit unit)))
+          (set i (+ i 1))))
+    (return digit)))
+
+(defn ^I32 pw-frac-keep [^I32 frac ^I32 shift]
+  (comment "How many fractional digits to write: through the last non-zero")
+  (comment "one, and NONE when the fraction is nothing.")
+  (comment "")
+  (comment "TRAILING ZEROES ARE TRIMMED, which §7.3.3 permits either way --")
+  (comment "`0.0` is one of its own examples -- and shorter is chosen")
+  (comment "because a transform matrix is six of these per box.")
+  (let [^:mut ^I32 keep 0
+        ^:mut ^I32 k 0]
+    (while (< k shift)
+      (do (if (!= (pw-frac-at frac shift k) 0)
+            (set keep (+ k 1)))
+          (set k (+ k 1))))
+    (return keep)))
+
+(defn ^I32 pw-real-abs [^:mut ^Cells out ^I32 v ^I32 shift]
+  (comment "The magnitude, integer part then fraction.")
+  (let [^I32 unit (pw-two-to shift)
+        ^I32 whole (quot v unit)
+        ^I32 frac (- v (* whole unit))
+        ^I32 keep (pw-frac-keep frac shift)]
+    (pw-number out whole 0)
+    (if (== keep 0)
+      (return 0))
+    (comment "PERIOD (2Eh), which the specification names by code point")
+    (comment "because a decimal comma is what half the world writes.")
+    (pw-put out 46)
+    (let [^:mut ^I32 k 0]
+      (while (< k keep)
+        (do (pw-put out (+ 48 (pw-frac-at frac shift k)))
+            (set k (+ k 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 pw-real [^:mut ^Cells out ^I32 v ^I32 shift]
+  (comment "A NUMBER OBJECT for the fixed-point value `v / 2^shift` --")
+  (comment "§7.3.3, and it writes an integer or a real as the value")
+  (comment "requires.")
+  (comment "")
+  (comment "  `A real value shall be written as one or more decimal digits")
+  (comment "  with an optional sign and a leading, trailing, or embedded")
+  (comment "  PERIOD (2Eh) (decimal point).`")
+  (comment "")
+  (comment "AN INTEGER WHERE THE FRACTION IS NOTHING, which is NOTE 2's own")
+  (comment "sentence: `Wherever a real number is expected, an integer may be")
+  (comment "used instead. For example, it is not necessary to write the")
+  (comment "number 1.0 in real format; the integer 1 is sufficient.` So a")
+  (comment "whole number of pixels comes out as `1` and not `1.0`, and this")
+  (comment "function is the only number writer a caller needs.")
+  (comment "")
+  (comment "AND EVERY LAYOUT UNIT HAS AN EXACT DECIMAL, which is the fact")
+  (comment "that makes a fixed-point engine and this format fit: SPEC §7's")
+  (comment "unit is a SIXTY-FOURTH of a pixel, 64 is two to the sixth, and")
+  (comment "ten is two times five -- so 1/64 is 0.015625 exactly and every")
+  (comment "value is at most six fractional digits. Nothing here rounds,")
+  (comment "and a writer built on binary floating point would have had to")
+  (comment "choose a precision and defend it.")
+  (comment "")
+  (comment "NO EXPONENTIAL FORM, EVER, which is NOTE 1's prohibition: `a")
+  (comment "conforming writer shall not use the PostScript syntax for")
+  (comment "numbers with non-decimal radices (such as 16#FFFE) or in")
+  (comment "EXPONENTIAL FORMAT (such as 6.02E23)`. Long division cannot")
+  (comment "produce one; a host language's own float formatter can, and")
+  (comment "that is the trap this avoids by not being one.")
+  (comment "")
+  (comment "AND A LEADING ZERO IS WRITTEN. `-.002` is one of §7.3.3's")
+  (comment "examples, so the integer part may be omitted -- and `-0.002` is")
+  (comment "equally legal and reads as a number to a human. The sign is")
+  (comment "written only when the value is negative, never `+`.")
+  (if (< v 0)
+    (do (pw-put out 45)
+        (pw-real-abs out (- 0 v) shift)
+        (return 0)))
+  (pw-real-abs out v shift)
+  (return 0))
+
 ;; --------------------------------------------------------------- strings
 
 (defn ^I32 pw-octal [^:mut ^Cells out ^I32 b]
@@ -554,5 +660,32 @@
                     (set u (+ u 1)))))
             (set acc (+ (* acc 31) (+ (pw-digits (* v v v)) 1)))
             (set v (+ v 1)))))
+    (comment "AND §7.3.3's REALS (D757), every sixty-fourth of two pixels")
+    (comment "and their negatives, folded over the BYTES -- so an arm whose")
+    (comment "long division carried differently says so here rather than in")
+    (comment "a PDF somebody opens.")
+    (let [^:mut ^I32 r -128]
+      (while (<= r 128)
+        (do (cells-drop out 0)
+            (pw-real out r 6)
+            (let [^I32 rn (cells-len out)
+                  ^:mut ^I32 ri 0]
+              (while (< ri rn)
+                (do (set acc (+ (* acc 31) (+ (cells-at out ri) 1)))
+                    (set ri (+ ri 1)))))
+            (set r (+ r 1)))))
+    (comment "And at three other shifts, because the digit count is the")
+    (comment "shift and a loop that ran once too often would only show at")
+    (comment "one of them.")
+    (let [^:mut ^I32 sh 0]
+      (while (< sh 4)
+        (do (cells-drop out 0)
+            (pw-real out 5 sh)
+            (let [^I32 sn (cells-len out)
+                  ^:mut ^I32 si 0]
+              (while (< si sn)
+                (do (set acc (+ (* acc 31) (+ (cells-at out si) 1)))
+                    (set si (+ si 1)))))
+            (set sh (+ sh 1)))))
     (set acc (+ (* acc 31) (+ (pw-free-generation) 1)))
     (return acc)))
