@@ -682,10 +682,10 @@ pub fn bx_after() -> i32 {
     return -4;
 }
 pub fn pg_size() -> i32 {
-    return 2;
+    return 3;
 }
 pub fn pg_stride() -> i32 {
-    return 4;
+    return 6;
 }
 pub fn pg_before() -> i32 {
     return 0;
@@ -706,7 +706,13 @@ pub(crate) fn pg_cell(pgen: &mut crate::port::Cells, node: i32, which: i32, f: i
     }
     return crate::port::cells_at(pgen, at);
 }
-pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
+pub(crate) fn pg_text_node(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
+    // The text node a pseudo-element's content is in, or -1 -- and the
+    // cell holds the node PLUS ONE so that an empty arena, which is all
+    // zeroes, reads as no text rather than as the document node.
+    return pg_cell(pgen, node, which, 2) - 1;
+}
+pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
     // The box one pseudo-element of `node` generates, pushed onto the
     // child list. Answers 1 when there was one.
     // 
@@ -725,10 +731,32 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut scratch: &mut
     if outer == ot_none() {
         return 0;
     }
+    let mut b: i32 = -1;
     if which == pg_before() {
-        crate::port::cells_push(scratch, bx_add(boxes, bx_before(), outer, pg_cell(pgen, node, which, 1), 0));
+        b = bx_add(boxes, bx_before(), outer, pg_cell(pgen, node, which, 1), 0);
     } else {
-        crate::port::cells_push(scratch, bx_add(boxes, bx_after(), outer, pg_cell(pgen, node, which, 1), 0));
+        b = bx_add(boxes, bx_after(), outer, pg_cell(pgen, node, which, 1), 0);
+    }
+    crate::port::cells_push(scratch, b);
+    // AND ITS TEXT, WHEN THERE IS ANY: one text box over the node
+    // the caller made, attached at once because a generated box has
+    // no subtree to buffer -- and attached HERE, before the element's
+    // own run starts, so both runs stay consecutive.
+    // 
+    // THE TEXT BOX IS INLINE BY DEFINITION and a mutation making it a
+    // block survives: CSS 2.1 §9.2.1 says text is an anonymous INLINE
+    // box, which is the same constant `kids-of` writes for a text node
+    // of the document -- and nothing here branches on it, because the
+    // generated box has exactly this one child and the
+    // anonymous-block pass groups the ELEMENT's children rather than
+    // a generated box's. It is a definition written down, not a
+    // decision a case could disagree with.
+    let tn: i32 = pg_text_node(pgen, node, which);
+    if tn >= 0 {
+        let first: i32 = crate::port::cells_len(kids);
+        crate::port::cells_push(kids, bx_add(boxes, tn, ot_inline(), it_flow(), 0));
+        bx_set(boxes, b, bf_first(), first);
+        bx_set(boxes, b, bf_count(), 1);
     }
     return 1;
 }
@@ -746,9 +774,9 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     // taken first and dropped to at the end, which is how one arena
     // serves a whole tree without an allocation per level.
     let mark: i32 = crate::port::cells_len(scratch);
-    pseudo_child(boxes, scratch, pgen, node, pg_before());
+    pseudo_child(boxes, kids, scratch, pgen, node, pg_before());
     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
-    pseudo_child(boxes, scratch, pgen, node, pg_after());
+    pseudo_child(boxes, kids, scratch, pgen, node, pg_after());
     let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner_of(disp, node), ot_block());
     let mut blocks: i32 = 0;
     let mut i: i32 = 0;
@@ -1044,9 +1072,9 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
                     // pseudo-elements belong to the ELEMENT and
                     // not to a fragment, and the first fragment
                     // is where the child list starts.
-                    pseudo_child(boxes, scratch, pgen, c, pg_before());
+                    pseudo_child(boxes, kids, scratch, pgen, c, pg_before());
                     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                    pseudo_child(boxes, scratch, pgen, c, pg_after());
+                    pseudo_child(boxes, kids, scratch, pgen, c, pg_after());
                     let kn: i32 = table_fix(boxes, kids, scratch, text, nodes, kmark, crate::port::cells_len(scratch) - kmark, it_flow(), ot_inline());
                     if any_block(boxes, scratch, kmark, kn) == 1 {
                         split_inline(boxes, kids, scratch, kmark, kn, head, c, inner_of(disp, c), marker_of(disp, c));
@@ -1140,7 +1168,7 @@ pub(crate) fn probe_unusual(r: i32) -> i32 {
     }
     return un_none();
 }
-pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
+pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
     // Through the identity gate: a whole box tree, built from a
     // document the harness parsed and a `display` per node this
     // function makes up.
@@ -1162,6 +1190,7 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
     // cannot be reached is worse than no probe: it reads as coverage.
     crate::port::cells_drop(disp, 0);
     crate::port::cells_drop(pgen, 0);
+    let gen: i32 = new_node(nodes, nk_text(), 0, 1);
     let n: i32 = node_count(nodes);
     let mut i: i32 = 0;
     while i < n {
@@ -1175,19 +1204,28 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         // inline generated box joins the run the anonymous pass
         // groups, and a block one makes a run out of siblings that
         // had none.
+        // AND ITS TEXT IS ONE NODE, MADE HERE (D735): every
+        // `::before` shares it, which is a document no author
+        // would write and the probe does not have to be -- what it
+        // reaches is the attach, and a `::after` with no text node
+        // reaches the other half.
         if (i % 3) == 0 {
             crate::port::cells_push(pgen, ot_inline());
             crate::port::cells_push(pgen, it_flow());
+            crate::port::cells_push(pgen, gen + 1);
         } else {
             crate::port::cells_push(pgen, ot_none());
             crate::port::cells_push(pgen, it_none());
+            crate::port::cells_push(pgen, 0);
         }
         if (i % 5) == 0 {
             crate::port::cells_push(pgen, ot_block());
             crate::port::cells_push(pgen, it_flow());
+            crate::port::cells_push(pgen, 0);
         } else {
             crate::port::cells_push(pgen, ot_none());
             crate::port::cells_push(pgen, it_none());
+            crate::port::cells_push(pgen, 0);
         }
         i += 1;
     }

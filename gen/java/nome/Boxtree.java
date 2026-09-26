@@ -681,10 +681,10 @@ public final class Boxtree {
         return -4;
     }
     public static int pgSize() {
-        return 2;
+        return 3;
     }
     public static int pgStride() {
-        return 4;
+        return 6;
     }
     public static int pgBefore() {
         return 0;
@@ -705,7 +705,13 @@ public final class Boxtree {
         }
         return nome.Port.cellsAt(pgen, at);
     }
-    public static int pseudoChild(nome.Port.Cells boxes, nome.Port.Cells scratch, nome.Port.Cells pgen, int node, int which) {
+    public static int pgTextNode(nome.Port.Cells pgen, int node, int which) {
+        // The text node a pseudo-element's content is in, or -1 -- and the
+        // cell holds the node PLUS ONE so that an empty arena, which is all
+        // zeroes, reads as no text rather than as the document node.
+        return pgCell(pgen, node, which, 2) - 1;
+    }
+    public static int pseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells pgen, int node, int which) {
         // The box one pseudo-element of `node` generates, pushed onto the
         // child list. Answers 1 when there was one.
         // 
@@ -724,10 +730,32 @@ public final class Boxtree {
         if (outer == Display.otNone()) {
             return 0;
         }
+        int b = -1;
         if (which == pgBefore()) {
-            nome.Port.cellsPush(scratch, bxAdd(boxes, bxBefore(), outer, pgCell(pgen, node, which, 1), 0));
+            b = bxAdd(boxes, bxBefore(), outer, pgCell(pgen, node, which, 1), 0);
         } else {
-            nome.Port.cellsPush(scratch, bxAdd(boxes, bxAfter(), outer, pgCell(pgen, node, which, 1), 0));
+            b = bxAdd(boxes, bxAfter(), outer, pgCell(pgen, node, which, 1), 0);
+        }
+        nome.Port.cellsPush(scratch, b);
+        // AND ITS TEXT, WHEN THERE IS ANY: one text box over the node
+        // the caller made, attached at once because a generated box has
+        // no subtree to buffer -- and attached HERE, before the element's
+        // own run starts, so both runs stay consecutive.
+        // 
+        // THE TEXT BOX IS INLINE BY DEFINITION and a mutation making it a
+        // block survives: CSS 2.1 §9.2.1 says text is an anonymous INLINE
+        // box, which is the same constant `kids-of` writes for a text node
+        // of the document -- and nothing here branches on it, because the
+        // generated box has exactly this one child and the
+        // anonymous-block pass groups the ELEMENT's children rather than
+        // a generated box's. It is a definition written down, not a
+        // decision a case could disagree with.
+        int tn = pgTextNode(pgen, node, which);
+        if (tn >= 0) {
+            int first = nome.Port.cellsLen(kids);
+            nome.Port.cellsPush(kids, bxAdd(boxes, tn, Display.otInline(), Display.itFlow(), 0));
+            bxSet(boxes, b, bfFirst(), first);
+            bxSet(boxes, b, bfCount(), 1);
         }
         return 1;
     }
@@ -745,9 +773,9 @@ public final class Boxtree {
         // taken first and dropped to at the end, which is how one arena
         // serves a whole tree without an allocation per level.
         int mark = nome.Port.cellsLen(scratch);
-        pseudoChild(boxes, scratch, pgen, node, pgBefore());
+        pseudoChild(boxes, kids, scratch, pgen, node, pgBefore());
         kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
-        pseudoChild(boxes, scratch, pgen, node, pgAfter());
+        pseudoChild(boxes, kids, scratch, pgen, node, pgAfter());
         int n = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, innerOf(disp, node), Display.otBlock());
         int blocks = 0;
         int i = 0;
@@ -1043,9 +1071,9 @@ public final class Boxtree {
                         // pseudo-elements belong to the ELEMENT and
                         // not to a fragment, and the first fragment
                         // is where the child list starts.
-                        pseudoChild(boxes, scratch, pgen, c, pgBefore());
+                        pseudoChild(boxes, kids, scratch, pgen, c, pgBefore());
                         kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                        pseudoChild(boxes, scratch, pgen, c, pgAfter());
+                        pseudoChild(boxes, kids, scratch, pgen, c, pgAfter());
                         int kn = tableFix(boxes, kids, scratch, text, nodes, kmark, nome.Port.cellsLen(scratch) - kmark, Display.itFlow(), Display.otInline());
                         if (anyBlock(boxes, scratch, kmark, kn) == 1) {
                             splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), markerOf(disp, c));
@@ -1161,6 +1189,7 @@ public final class Boxtree {
         // cannot be reached is worse than no probe: it reads as coverage.
         nome.Port.cellsDrop(disp, 0);
         nome.Port.cellsDrop(pgen, 0);
+        int gen = Dom.newNode(nodes, Dom.nkText(), 0, 1);
         int n = Dom.nodeCount(nodes);
         int i = 0;
         while (i < n) {
@@ -1174,19 +1203,28 @@ public final class Boxtree {
             // inline generated box joins the run the anonymous pass
             // groups, and a block one makes a run out of siblings that
             // had none.
+            // AND ITS TEXT IS ONE NODE, MADE HERE (D735): every
+            // `::before` shares it, which is a document no author
+            // would write and the probe does not have to be -- what it
+            // reaches is the attach, and a `::after` with no text node
+            // reaches the other half.
             if ((i % 3) == 0) {
                 nome.Port.cellsPush(pgen, Display.otInline());
                 nome.Port.cellsPush(pgen, Display.itFlow());
+                nome.Port.cellsPush(pgen, gen + 1);
             } else {
                 nome.Port.cellsPush(pgen, Display.otNone());
                 nome.Port.cellsPush(pgen, Display.itNone());
+                nome.Port.cellsPush(pgen, 0);
             }
             if ((i % 5) == 0) {
                 nome.Port.cellsPush(pgen, Display.otBlock());
                 nome.Port.cellsPush(pgen, Display.itFlow());
+                nome.Port.cellsPush(pgen, 0);
             } else {
                 nome.Port.cellsPush(pgen, Display.otNone());
                 nome.Port.cellsPush(pgen, Display.itNone());
+                nome.Port.cellsPush(pgen, 0);
             }
             i += 1;
         }

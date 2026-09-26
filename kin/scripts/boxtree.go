@@ -42,6 +42,13 @@ type corpus struct {
 		// two more modules to read it.
 		Before map[string]string `json:"before"`
 		After  map[string]string `json:"after"`
+		// AND WHAT IS IN THEM, as text. The host resolves a content list to
+		// characters (D730 says which items there are; each item's owner
+		// answers what it says) and hands the box tree a text node -- so a
+		// case states the resolved text, which is the seam and not a
+		// shortcut.
+		BeforeText map[string]string `json:"beforeText"`
+		AfterText  map[string]string `json:"afterText"`
 	} `json:"cases"`
 }
 
@@ -147,21 +154,37 @@ func main() {
 				port.CellsPush(pgen, display.OtNone())
 			}
 		}
+		// THE GENERATED TEXT IS A NODE THE HOST MAKES (D735): the characters
+		// go on the end of the document's own text arena and a text node
+		// points at them, which is how every other text box finds its text.
+		// Nothing appends the node to the tree, so nothing that walks the
+		// document reaches it -- the generated content is not in the document.
+		textNode := func(str string) int32 {
+			at := port.CellsLen(d.Text)
+			for _, r := range str {
+				port.CellsPush(d.Text, int32(r))
+			}
+			return dom.NewNode(d.Nodes, dom.NkText(), at,
+				port.CellsLen(d.Text)-at)
+		}
 		for _, el := range els {
 			tag := d.TagName(el)
+			set := func(which int32, disp, text string) {
+				o, in := outerInner(disp)
+				base := el*boxtree.PgStride() + which*boxtree.PgSize()
+				port.CellsSet(pgen, base, o)
+				port.CellsSet(pgen, base+1, in)
+				// THE NODE PLUS ONE, because zero is the document node and an
+				// unset cell has to mean nothing.
+				if text != "" {
+					port.CellsSet(pgen, base+2, textNode(text)+1)
+				}
+			}
 			if v, ok := cs.Before[tag]; ok {
-				o, in := outerInner(v)
-				port.CellsSet(pgen, el*boxtree.PgStride()+
-					boxtree.PgBefore()*boxtree.PgSize(), o)
-				port.CellsSet(pgen, el*boxtree.PgStride()+
-					boxtree.PgBefore()*boxtree.PgSize()+1, in)
+				set(boxtree.PgBefore(), v, cs.BeforeText[tag])
 			}
 			if v, ok := cs.After[tag]; ok {
-				o, in := outerInner(v)
-				port.CellsSet(pgen, el*boxtree.PgStride()+
-					boxtree.PgAfter()*boxtree.PgSize(), o)
-				port.CellsSet(pgen, el*boxtree.PgStride()+
-					boxtree.PgAfter()*boxtree.PgSize()+1, in)
+				set(boxtree.PgAfter(), v, cs.AfterText[tag])
 			}
 		}
 
@@ -275,16 +298,18 @@ func show(d *nomeapi.Document, boxes, kids *port.Cells, b int32) string {
 	// and `before(flow-root)` is an inline-block one, which is a different box
 	// to lay out and would otherwise be invisible here (P3.19).
 	if el == boxtree.BxBefore() || el == boxtree.BxAfter() {
-		who := "before"
+		name = "before"
 		if el == boxtree.BxAfter() {
-			who = "after"
+			name = "after"
 		}
 		if in := boxtree.BxAt(boxes, b, boxtree.BfInner()); in != display.ItFlow() {
-			return who + "(" + innerName(in) + ")"
+			name = name + "(" + innerName(in) + ")"
 		}
-		return who
-	}
-	if el >= 0 {
+		// AND IT FALLS THROUGH TO THE CHILD WALK, because a generated box has
+		// children now (D735): `before['Q']` is a box with its text in it, and
+		// a notation that stopped at the box would show the same row whether
+		// the content arrived or not.
+	} else if el >= 0 {
 		if dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
 			t := strings.Join(strings.Fields(d.ChildTextOf(el)), "")
 			if t == "" {

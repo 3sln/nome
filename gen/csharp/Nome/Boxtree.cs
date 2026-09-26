@@ -681,10 +681,10 @@ public static class Boxtree {
         return -4;
     }
     public static int PgSize() {
-        return 2;
+        return 3;
     }
     public static int PgStride() {
-        return 4;
+        return 6;
     }
     public static int PgBefore() {
         return 0;
@@ -705,7 +705,13 @@ public static class Boxtree {
         }
         return nome.Port.CellsAt(pgen, at);
     }
-    internal static int PseudoChild(nome.Port.Cells boxes, nome.Port.Cells scratch, nome.Port.Cells pgen, int node, int which) {
+    internal static int PgTextNode(nome.Port.Cells pgen, int node, int which) {
+        // The text node a pseudo-element's content is in, or -1 -- and the
+        // cell holds the node PLUS ONE so that an empty arena, which is all
+        // zeroes, reads as no text rather than as the document node.
+        return PgCell(pgen, node, which, 2) - 1;
+    }
+    internal static int PseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells pgen, int node, int which) {
         // The box one pseudo-element of `node` generates, pushed onto the
         // child list. Answers 1 when there was one.
         // 
@@ -724,10 +730,32 @@ public static class Boxtree {
         if (outer == Display.OtNone()) {
             return 0;
         }
+        int b = -1;
         if (which == PgBefore()) {
-            nome.Port.CellsPush(scratch, BxAdd(boxes, BxBefore(), outer, PgCell(pgen, node, which, 1), 0));
+            b = BxAdd(boxes, BxBefore(), outer, PgCell(pgen, node, which, 1), 0);
         } else {
-            nome.Port.CellsPush(scratch, BxAdd(boxes, BxAfter(), outer, PgCell(pgen, node, which, 1), 0));
+            b = BxAdd(boxes, BxAfter(), outer, PgCell(pgen, node, which, 1), 0);
+        }
+        nome.Port.CellsPush(scratch, b);
+        // AND ITS TEXT, WHEN THERE IS ANY: one text box over the node
+        // the caller made, attached at once because a generated box has
+        // no subtree to buffer -- and attached HERE, before the element's
+        // own run starts, so both runs stay consecutive.
+        // 
+        // THE TEXT BOX IS INLINE BY DEFINITION and a mutation making it a
+        // block survives: CSS 2.1 §9.2.1 says text is an anonymous INLINE
+        // box, which is the same constant `kids-of` writes for a text node
+        // of the document -- and nothing here branches on it, because the
+        // generated box has exactly this one child and the
+        // anonymous-block pass groups the ELEMENT's children rather than
+        // a generated box's. It is a definition written down, not a
+        // decision a case could disagree with.
+        int tn = PgTextNode(pgen, node, which);
+        if (tn >= 0) {
+            int first = nome.Port.CellsLen(kids);
+            nome.Port.CellsPush(kids, BxAdd(boxes, tn, Display.OtInline(), Display.ItFlow(), 0));
+            BxSet(boxes, b, BfFirst(), first);
+            BxSet(boxes, b, BfCount(), 1);
         }
         return 1;
     }
@@ -745,9 +773,9 @@ public static class Boxtree {
         // taken first and dropped to at the end, which is how one arena
         // serves a whole tree without an allocation per level.
         int mark = nome.Port.CellsLen(scratch);
-        PseudoChild(boxes, scratch, pgen, node, PgBefore());
+        PseudoChild(boxes, kids, scratch, pgen, node, PgBefore());
         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
-        PseudoChild(boxes, scratch, pgen, node, PgAfter());
+        PseudoChild(boxes, kids, scratch, pgen, node, PgAfter());
         int n = TableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.CellsLen(scratch) - mark, InnerOf(disp, node), Display.OtBlock());
         int blocks = 0;
         int i = 0;
@@ -1043,9 +1071,9 @@ public static class Boxtree {
                         // pseudo-elements belong to the ELEMENT and
                         // not to a fragment, and the first fragment
                         // is where the child list starts.
-                        PseudoChild(boxes, scratch, pgen, c, PgBefore());
+                        PseudoChild(boxes, kids, scratch, pgen, c, PgBefore());
                         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                        PseudoChild(boxes, scratch, pgen, c, PgAfter());
+                        PseudoChild(boxes, kids, scratch, pgen, c, PgAfter());
                         int kn = TableFix(boxes, kids, scratch, text, nodes, kmark, nome.Port.CellsLen(scratch) - kmark, Display.ItFlow(), Display.OtInline());
                         if (AnyBlock(boxes, scratch, kmark, kn) == 1) {
                             SplitInline(boxes, kids, scratch, kmark, kn, head, c, InnerOf(disp, c), MarkerOf(disp, c));
@@ -1161,6 +1189,7 @@ public static class Boxtree {
         // cannot be reached is worse than no probe: it reads as coverage.
         nome.Port.CellsDrop(disp, 0);
         nome.Port.CellsDrop(pgen, 0);
+        int gen = Dom.NewNode(nodes, Dom.NkText(), 0, 1);
         int n = Dom.NodeCount(nodes);
         int i = 0;
         while (i < n) {
@@ -1174,19 +1203,28 @@ public static class Boxtree {
             // inline generated box joins the run the anonymous pass
             // groups, and a block one makes a run out of siblings that
             // had none.
+            // AND ITS TEXT IS ONE NODE, MADE HERE (D735): every
+            // `::before` shares it, which is a document no author
+            // would write and the probe does not have to be -- what it
+            // reaches is the attach, and a `::after` with no text node
+            // reaches the other half.
             if ((i % 3) == 0) {
                 nome.Port.CellsPush(pgen, Display.OtInline());
                 nome.Port.CellsPush(pgen, Display.ItFlow());
+                nome.Port.CellsPush(pgen, gen + 1);
             } else {
                 nome.Port.CellsPush(pgen, Display.OtNone());
                 nome.Port.CellsPush(pgen, Display.ItNone());
+                nome.Port.CellsPush(pgen, 0);
             }
             if ((i % 5) == 0) {
                 nome.Port.CellsPush(pgen, Display.OtBlock());
                 nome.Port.CellsPush(pgen, Display.ItFlow());
+                nome.Port.CellsPush(pgen, 0);
             } else {
                 nome.Port.CellsPush(pgen, Display.OtNone());
                 nome.Port.CellsPush(pgen, Display.ItNone());
+                nome.Port.CellsPush(pgen, 0);
             }
             i += 1;
         }

@@ -736,11 +736,11 @@ func BxAfter() int32 {
 }
 
 func PgSize() int32 {
-	return 2
+	return 3
 }
 
 func PgStride() int32 {
-	return 4
+	return 6
 }
 
 func PgBefore() int32 {
@@ -765,7 +765,14 @@ func pgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
 	return port.CellsAt(pgen, at)
 }
 
-func pseudoChild(boxes *port.Cells, scratch *port.Cells, pgen *port.Cells, node int32, which int32) int32 {
+func pgTextNode(pgen *port.Cells, node int32, which int32) int32 {
+	// The text node a pseudo-element's content is in, or -1 -- and the
+	// cell holds the node PLUS ONE so that an empty arena, which is all
+	// zeroes, reads as no text rather than as the document node.
+	return pgCell(pgen, node, which, 2) - 1
+}
+
+func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, pgen *port.Cells, node int32, which int32) int32 {
 	// The box one pseudo-element of `node` generates, pushed onto the
 	// child list. Answers 1 when there was one.
 	//
@@ -784,10 +791,32 @@ func pseudoChild(boxes *port.Cells, scratch *port.Cells, pgen *port.Cells, node 
 	if outer == display.OtNone() {
 		return 0
 	}
+	var b int32 = -1
 	if which == PgBefore() {
-		port.CellsPush(scratch, bxAdd(boxes, BxBefore(), outer, pgCell(pgen, node, which, 1), 0))
+		b = bxAdd(boxes, BxBefore(), outer, pgCell(pgen, node, which, 1), 0)
 	} else {
-		port.CellsPush(scratch, bxAdd(boxes, BxAfter(), outer, pgCell(pgen, node, which, 1), 0))
+		b = bxAdd(boxes, BxAfter(), outer, pgCell(pgen, node, which, 1), 0)
+	}
+	port.CellsPush(scratch, b)
+	// AND ITS TEXT, WHEN THERE IS ANY: one text box over the node
+	// the caller made, attached at once because a generated box has
+	// no subtree to buffer -- and attached HERE, before the element's
+	// own run starts, so both runs stay consecutive.
+	//
+	// THE TEXT BOX IS INLINE BY DEFINITION and a mutation making it a
+	// block survives: CSS 2.1 §9.2.1 says text is an anonymous INLINE
+	// box, which is the same constant `kids-of` writes for a text node
+	// of the document -- and nothing here branches on it, because the
+	// generated box has exactly this one child and the
+	// anonymous-block pass groups the ELEMENT's children rather than
+	// a generated box's. It is a definition written down, not a
+	// decision a case could disagree with.
+	var tn int32 = pgTextNode(pgen, node, which)
+	if tn >= 0 {
+		var first int32 = port.CellsLen(kids)
+		port.CellsPush(kids, bxAdd(boxes, tn, display.OtInline(), display.ItFlow(), 0))
+		bxSet(boxes, b, BfFirst(), first)
+		bxSet(boxes, b, BfCount(), 1)
 	}
 	return 1
 }
@@ -806,9 +835,9 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	// taken first and dropped to at the end, which is how one arena
 	// serves a whole tree without an allocation per level.
 	var mark int32 = port.CellsLen(scratch)
-	pseudoChild(boxes, scratch, pgen, node, PgBefore())
+	pseudoChild(boxes, kids, scratch, pgen, node, PgBefore())
 	kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node)
-	pseudoChild(boxes, scratch, pgen, node, PgAfter())
+	pseudoChild(boxes, kids, scratch, pgen, node, PgAfter())
 	var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
 	var blocks int32 = 0
 	var i int32 = 0
@@ -1110,9 +1139,9 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 					// pseudo-elements belong to the ELEMENT and
 					// not to a fragment, and the first fragment
 					// is where the child list starts.
-					pseudoChild(boxes, scratch, pgen, c, PgBefore())
+					pseudoChild(boxes, kids, scratch, pgen, c, PgBefore())
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c)
-					pseudoChild(boxes, scratch, pgen, c, PgAfter())
+					pseudoChild(boxes, kids, scratch, pgen, c, PgAfter())
 					var kn int32 = tableFix(boxes, kids, scratch, text, nodes, kmark, port.CellsLen(scratch)-kmark, display.ItFlow(), display.OtInline())
 					if anyBlock(boxes, scratch, kmark, kn) == 1 {
 						splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), markerOf(disp, c))
@@ -1232,6 +1261,7 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 	// cannot be reached is worse than no probe: it reads as coverage.
 	port.CellsDrop(disp, 0)
 	port.CellsDrop(pgen, 0)
+	var gen int32 = dom.NewNode(nodes, dom.NkText(), 0, 1)
 	var n int32 = dom.NodeCount(nodes)
 	var i int32 = 0
 	for i < n {
@@ -1245,19 +1275,28 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		// inline generated box joins the run the anonymous pass
 		// groups, and a block one makes a run out of siblings that
 		// had none.
+		// AND ITS TEXT IS ONE NODE, MADE HERE (D735): every
+		// `::before` shares it, which is a document no author
+		// would write and the probe does not have to be -- what it
+		// reaches is the attach, and a `::after` with no text node
+		// reaches the other half.
 		if (i % 3) == 0 {
 			port.CellsPush(pgen, display.OtInline())
 			port.CellsPush(pgen, display.ItFlow())
+			port.CellsPush(pgen, gen+1)
 		} else {
 			port.CellsPush(pgen, display.OtNone())
 			port.CellsPush(pgen, display.ItNone())
+			port.CellsPush(pgen, 0)
 		}
 		if (i % 5) == 0 {
 			port.CellsPush(pgen, display.OtBlock())
 			port.CellsPush(pgen, display.ItFlow())
+			port.CellsPush(pgen, 0)
 		} else {
 			port.CellsPush(pgen, display.OtNone())
 			port.CellsPush(pgen, display.ItNone())
+			port.CellsPush(pgen, 0)
 		}
 		i += 1
 	}

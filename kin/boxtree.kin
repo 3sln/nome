@@ -39,7 +39,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.dom :refer [nf-kind nf-start nf-span nk-element nk-text
-                              node-at node-count]]
+                              node-at node-count new-node]]
             [nome.flat :refer [flat-children]]
             [nome.tags :refer [un-none un-unusual un-replaced]]
             [nome.display :refer [ot-none ot-contents ot-block ot-inline
@@ -762,12 +762,28 @@
 ;; and gets the tree it got before this existed. That is the seam this project
 ;; uses everywhere an input arrives late (D689's `lines`, D719's `pages`).
 ;;
-;; AND THE BOX IS EMPTY, as a marker box is: what goes INSIDE it is a
-;; `<content-list>` (D730) and a text node that no arena holds yet, which is
-;; P3.19's next leaf. A box in the right place with the right display is what
-;; makes the leaf after it about content rather than about structure.
-(defn ^:pub ^I32 pg-size [] (return 2))
-(defn ^:pub ^I32 pg-stride [] (return 4))
+;; AND WHAT IS IN IT IS A TEXT NODE THE CALLER MADE (D735). The third cell of
+;; a pseudo-element's row is the node whose characters the generated box
+;; contains, and the generated box gets a text box over it -- which is the same
+;; box a text node in the document gets, so every consumer downstream reads it
+;; the way it reads any text and none of them learns a new rule.
+;;
+;; WHY A NODE AND NOT A TEXT RUN: a text box's characters are found through its
+;; NODE (`nf-start` and `nf-span` into the text arena), so a box carrying a run
+;; of its own would be a second way to hold text and every reader would need
+;; both. `nome.dom`'s `new-node` makes one, and a node nothing appended is
+;; reached by nothing that walks the tree -- which is exactly right, since the
+;; generated content is not in the document.
+;;
+;; AND THE CELL IS THE NODE PLUS ONE, because 0 is a real node -- the document
+;; itself -- and an empty arena has to read as NOTHING. That is the one place
+;; this arena is not simply `disp`'s shape repeated.
+;;
+;; AN IMAGE ITEM IS STILL THE LEAF AFTER THIS. `<content-list>` (D730) allows an
+;; `<image>`, which is a REPLACED box and not text; the host resolves the items
+;; it can to characters and this puts them in one text box.
+(defn ^:pub ^I32 pg-size [] (return 3))
+(defn ^:pub ^I32 pg-stride [] (return 6))
 (defn ^:pub ^I32 pg-before [] (return 0))
 (defn ^:pub ^I32 pg-after [] (return 1))
 
@@ -782,7 +798,14 @@
       (return 0))
     (return (cells-at pgen at))))
 
-(defn ^I32 pseudo-child [^:mut ^Cells boxes ^:mut ^Cells scratch ^Cells pgen
+(defn ^I32 pg-text-node [^Cells pgen ^I32 node ^I32 which]
+  (comment "The text node a pseudo-element's content is in, or -1 -- and the")
+  (comment "cell holds the node PLUS ONE so that an empty arena, which is all")
+  (comment "zeroes, reads as no text rather than as the document node.")
+  (return (- (pg-cell pgen node which 2) 1)))
+
+(defn ^I32 pseudo-child [^:mut ^Cells boxes ^:mut ^Cells kids
+                         ^:mut ^Cells scratch ^Cells pgen
                          ^I32 node ^I32 which]
   (comment "The box one pseudo-element of `node` generates, pushed onto the")
   (comment "child list. Answers 1 when there was one.")
@@ -801,11 +824,32 @@
   (let [^I32 outer (pg-cell pgen node which 0)]
     (if (== outer (ot-none))
       (return 0))
-    (if (== which (pg-before))
-      (cells-push scratch (bx-add boxes (bx-before) outer
-                                  (pg-cell pgen node which 1) 0))
-      (cells-push scratch (bx-add boxes (bx-after) outer
-                                  (pg-cell pgen node which 1) 0))))
+    (let [^:mut ^I32 b -1]
+      (if (== which (pg-before))
+        (set b (bx-add boxes (bx-before) outer
+                       (pg-cell pgen node which 1) 0))
+        (set b (bx-add boxes (bx-after) outer
+                       (pg-cell pgen node which 1) 0)))
+      (cells-push scratch b)
+      (comment "AND ITS TEXT, WHEN THERE IS ANY: one text box over the node")
+      (comment "the caller made, attached at once because a generated box has")
+      (comment "no subtree to buffer -- and attached HERE, before the element's")
+      (comment "own run starts, so both runs stay consecutive.")
+      (comment "")
+      (comment "THE TEXT BOX IS INLINE BY DEFINITION and a mutation making it a")
+      (comment "block survives: CSS 2.1 §9.2.1 says text is an anonymous INLINE")
+      (comment "box, which is the same constant `kids-of` writes for a text node")
+      (comment "of the document -- and nothing here branches on it, because the")
+      (comment "generated box has exactly this one child and the")
+      (comment "anonymous-block pass groups the ELEMENT's children rather than")
+      (comment "a generated box's. It is a definition written down, not a")
+      (comment "decision a case could disagree with.")
+      (let [^I32 tn (pg-text-node pgen node which)]
+        (if (>= tn 0)
+          (let [^I32 first (cells-len kids)]
+            (cells-push kids (bx-add boxes tn (ot-inline) (it-flow) 0))
+            (bx-set boxes b (bf-first) first)
+            (bx-set boxes b (bf-count) 1))))))
   (return 1))
 
 (defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
@@ -825,10 +869,10 @@
   (comment "taken first and dropped to at the end, which is how one arena")
   (comment "serves a whole tree without an allocation per level.")
   (let [^I32 mark (cells-len scratch)]
-    (pseudo-child boxes scratch pgen node (pg-before))
+    (pseudo-child boxes kids scratch pgen node (pg-before))
     (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
              node)
-    (pseudo-child boxes scratch pgen node (pg-after))
+    (pseudo-child boxes kids scratch pgen node (pg-after))
     ;; THE TABLE FIXUP FIRST, because it decides what the children ARE and
     ;; the anonymous-block pass decides how to group them. A `<div>` holding
     ;; three `table-cell`s has one child after fixup -- an anonymous table --
@@ -1165,10 +1209,10 @@
                           (comment "pseudo-elements belong to the ELEMENT and")
                           (comment "not to a fragment, and the first fragment")
                           (comment "is where the child list starts.")
-                          (pseudo-child boxes scratch pgen c (pg-before))
+                          (pseudo-child boxes kids scratch pgen c (pg-before))
                           (kids-of boxes kids scratch fkids fstack nodes
                                    slotof text disp pgen c)
-                          (pseudo-child boxes scratch pgen c (pg-after))
+                          (pseudo-child boxes kids scratch pgen c (pg-after))
                           ;; THE FIXUP RUNS HERE TOO, and with `inline` as
                           ;; the outer to give a generated table: Tables 3
                           ;; 2.2.1 says a misparented proper table child
@@ -1271,7 +1315,8 @@
                         ^:mut ^Cells scratch ^:mut ^Cells fkids
                         ^:mut ^Cells fstack ^:mut ^Cells disp
                         ^:mut ^Cells pgen
-                        ^Cells nodes ^Cells slotof ^Cells text ^I32 root]
+                        ^:mut ^Cells nodes ^Cells slotof ^Cells text
+                        ^I32 root]
   (comment "Through the identity gate: a whole box tree, built from a")
   (comment "document the harness parsed and a `display` per node this")
   (comment "function makes up.")
@@ -1293,7 +1338,8 @@
   (comment "cannot be reached is worse than no probe: it reads as coverage.")
   (cells-drop disp 0)
   (cells-drop pgen 0)
-  (let [^I32 n (node-count nodes)
+  (let [^I32 gen (new-node nodes (nk-text) 0 1)
+        ^I32 n (node-count nodes)
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (cells-push disp (probe-outer (rem i 11)))
@@ -1306,16 +1352,25 @@
           (comment "inline generated box joins the run the anonymous pass")
           (comment "groups, and a block one makes a run out of siblings that")
           (comment "had none.")
+          (comment "AND ITS TEXT IS ONE NODE, MADE HERE (D735): every")
+          (comment "`::before` shares it, which is a document no author")
+          (comment "would write and the probe does not have to be -- what it")
+          (comment "reaches is the attach, and a `::after` with no text node")
+          (comment "reaches the other half.")
           (if (== (rem i 3) 0)
             (do (cells-push pgen (ot-inline))
-                (cells-push pgen (it-flow)))
+                (cells-push pgen (it-flow))
+                (cells-push pgen (+ gen 1)))
             (do (cells-push pgen (ot-none))
-                (cells-push pgen (it-none))))
+                (cells-push pgen (it-none))
+                (cells-push pgen 0)))
           (if (== (rem i 5) 0)
             (do (cells-push pgen (ot-block))
-                (cells-push pgen (it-flow)))
+                (cells-push pgen (it-flow))
+                (cells-push pgen 0))
             (do (cells-push pgen (ot-none))
-                (cells-push pgen (it-none))))
+                (cells-push pgen (it-none))
+                (cells-push pgen 0)))
           (set i (+ i 1)))))
   (let [^I32 b (bt-build boxes kids scratch fkids fstack nodes slotof text
                          disp pgen root)
