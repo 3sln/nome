@@ -4,8 +4,9 @@
                                cells-drop]]
             [nome.bctable :refer [bc-range-count bc-range-at bc-class-of]]
             [nome.bptable :refer [bp-count bp-at]]
+            [nome.mirrortable :refer [mr-class-of]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 ;; --------------------------------------------------------------- the classes
 ;;
@@ -149,6 +150,35 @@
                           (set i n)))))))
           (set i (+ i 1))))
     (return answer)))
+
+;; ------------------------------------------------------------ L4 (D744)
+;;
+;; `L4. A character is depicted by a mirrored glyph if and only if (a) the
+;; resolved directionality of that character is R, and (b) the Bidi_Mirrored
+;; property value of that character is Yes.`
+;;
+;; TWO CONDITIONS AND THE `IF AND ONLY IF` IS THE RULE, which is why this is a
+;; conjunction and not a lookup: a mirrored character at an EVEN level is drawn
+;; as itself, and a character at an odd level that is not mirrored is drawn as
+;; itself too. Each half alone is a different rule with a different answer.
+;;
+;; THE RESOLVED DIRECTIONALITY IS R WHEN THE LEVEL IS ODD, which is the same
+;; identity L2 reverses runs by and L1 resets levels to -- so this takes the
+;; LEVEL and not a direction, because the level is what the algorithm leaves
+;; behind.
+;;
+;; AND WHICH GLYPH IS NOT ANSWERED HERE. `Bidi_Mirroring_Glyph` is a second
+;; property in a file this checkout does not vendor (`BidiMirroring.txt`), and
+;; choosing a glyph is the shaper's work in any case: a font may have no
+;; mirrored glyph for a character whose property says Yes, and what to do then
+;; is a font question. What L4 asks of the bidi algorithm is WHETHER, and that
+;; is here.
+
+(defn ^:pub ^I32 bd-mirrored [^I32 cp ^I32 level]
+  (comment "L4: is this character depicted by a mirrored glyph at this level?")
+  (if (== (rem level 2) 0)
+    (return 0))
+  (return (mr-class-of cp)))
 
 ;; ------------------------------------------------------------ P1 (D743)
 ;;

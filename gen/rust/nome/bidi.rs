@@ -3,6 +3,7 @@
 
 use crate::nome::bctable::*;
 use crate::nome::bptable::*;
+use crate::nome::mirrortable::*;
 
 pub fn bc_l() -> i32 {
     return 0;
@@ -214,6 +215,13 @@ pub fn bd_matching_pdi(types: &mut crate::port::Cells, at: i32) -> i32 {
         i += 1;
     }
     return answer;
+}
+pub fn bd_mirrored(cp: i32, level: i32) -> i32 {
+    // L4: is this character depicted by a mirrored glyph at this level?
+    if (level % 2) == 0 {
+        return 0;
+    }
+    return mr_class_of(cp);
 }
 pub fn bd_paragraphs(cps: &mut crate::port::Cells, types: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // P1: the paragraphs of a text, as `[start, end)` pairs in `out`.

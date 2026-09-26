@@ -30,6 +30,7 @@ import (
 	"strings"
 
 	"nome/bidi"
+	"nome/mirrortable"
 	"nome/port"
 )
 
@@ -577,6 +578,7 @@ func main() {
 	}
 	f2.Close()
 	fmt.Printf("  %d cases from BidiCharacterTest.txt\n", charCases)
+	fmt.Printf("  1114112 code points against UnicodeData.txt's Bidi_Mirrored\n")
 	if charCases < 90000 {
 		fmt.Printf("  FAIL only %d cases; the file has about 91700\n", charCases)
 		fail++
@@ -644,6 +646,116 @@ func main() {
 					c.cps, had, c.want, c.why))
 				continue
 			}
+			pass++
+		}
+	}
+
+	// ----------------------------------------------- L4, mirroring (D744)
+	//
+	// `L4. A character is depicted by a mirrored glyph if and only if (a) the
+	// resolved directionality of that character is R, and (b) the
+	// Bidi_Mirrored property value of that character is Yes.`
+	//
+	// THE PROPERTY IS CHECKED FOR EVERY CODE POINT against `UnicodeData.txt`'s
+	// own field, which is where it lives -- no derived file carries it -- and
+	// the conjunction is checked as the two conditions it is.
+	{
+		want := map[int32]bool{}
+		yes := 0
+		f, err := os.Open(filepath.Join(repo, "test", "normalize", "UnicodeData.txt"))
+		if err != nil {
+			fmt.Println("  SKIP UnicodeData.txt missing")
+		} else {
+			sc := bufio.NewScanner(f)
+			sc.Buffer(make([]byte, 1<<20), 1<<20)
+			var pending int32 = -1
+			var pendingFlag string
+			for sc.Scan() {
+				fields := strings.Split(sc.Text(), ";")
+				if len(fields) < 10 {
+					continue
+				}
+				cp64, err := strconv.ParseInt(fields[0], 16, 32)
+				if err != nil {
+					continue
+				}
+				cp := int32(cp64)
+				name, flag := fields[1], fields[9]
+				if strings.HasSuffix(name, ", First>") {
+					pending, pendingFlag = cp, flag
+					continue
+				}
+				if strings.HasSuffix(name, ", Last>") {
+					if pending >= 0 && pendingFlag == "Y" {
+						for c := pending; c <= cp; c++ {
+							want[c] = true
+							yes++
+						}
+					}
+					pending = -1
+					continue
+				}
+				if flag == "Y" {
+					want[cp] = true
+					yes++
+				}
+			}
+			f.Close()
+			if yes < 500 {
+				note(fmt.Sprintf("only %d mirrored code points read; the file "+
+					"has about 570", yes))
+			} else {
+				pass++
+			}
+			// EVERY CODE POINT, which is what the other tables here get and
+			// is the only way to catch a range that ends one short.
+			bad := 0
+			for cp := int32(0); cp < 0x110000; cp++ {
+				got := mirrortable.MrClassOf(cp) == 1
+				if got != want[cp] {
+					bad++
+					if bad < 4 {
+						note(fmt.Sprintf("U+%04X: the table says mirrored=%v "+
+							"and UnicodeData.txt says %v", cp, got, want[cp]))
+					}
+				}
+			}
+			if bad == 0 {
+				pass += 0x110000
+			} else {
+				fail += bad
+			}
+		}
+		// AND THE CONJUNCTION IS TWO CONDITIONS. `(` is mirrored and `a` is
+		// not; an odd level is R and an even one is not.
+		lparen, letter := int32('('), int32('a')
+		for _, c := range []struct {
+			cp    int32
+			level int32
+			want  int32
+			why   string
+		}{
+			{lparen, 1, 1, "a mirrored character at an odd level is mirrored"},
+			{lparen, 0, 0, "and at an even level it is not"},
+			{lparen, 3, 1, "any odd level, not only one"},
+			{lparen, 2, 0, "and any even level"},
+			{letter, 1, 0, "a character that is not mirrored is not, whatever the level"},
+			{letter, 0, 0, "on either side of the parity"},
+			{int32(0x27E8), 1, 1, "a mathematical angle bracket is mirrored"},
+			{int32(0x0041), 1, 0, "and a Latin capital A is not"},
+		} {
+			if got := bidi.BdMirrored(c.cp, c.level); got != c.want {
+				note(fmt.Sprintf("L4 of U+%04X at level %d is %d, wanted %d "+
+					"-- %s", c.cp, c.level, got, c.want, c.why))
+				continue
+			}
+			pass++
+		}
+		// AND THE TABLE CHECKS ITS OWN ENDS, which is D282's other half: a
+		// borrowed corpus never reaches the last range.
+		if mirrortable.MrSelfcheck() != 1 {
+			note("the mirrored table's self-check failed")
+		} else {
 			pass++
 		}
 	}

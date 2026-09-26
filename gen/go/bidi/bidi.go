@@ -6,6 +6,7 @@ package bidi
 import (
 	"nome/bctable"
 	"nome/bptable"
+	"nome/mirrortable"
 	"nome/port"
 )
 
@@ -252,6 +253,14 @@ func BdMatchingPdi(types *port.Cells, at int32) int32 {
 		i += 1
 	}
 	return answer
+}
+
+func BdMirrored(cp int32, level int32) int32 {
+	// L4: is this character depicted by a mirrored glyph at this level?
+	if (level % 2) == 0 {
+		return 0
+	}
+	return mirrortable.MrClassOf(cp)
 }
 
 func BdParagraphs(cps *port.Cells, types *port.Cells, out *port.Cells) int32 {

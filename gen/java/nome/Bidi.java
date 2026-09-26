@@ -216,6 +216,13 @@ public final class Bidi {
         }
         return answer;
     }
+    public static int bdMirrored(int cp, int level) {
+        // L4: is this character depicted by a mirrored glyph at this level?
+        if ((level % 2) == 0) {
+            return 0;
+        }
+        return Mirrortable.mrClassOf(cp);
+    }
     public static int bdParagraphs(nome.Port.Cells cps, nome.Port.Cells types, nome.Port.Cells out) {
         // P1: the paragraphs of a text, as `[start, end)` pairs in `out`.
         // Answers how many -- and NOUGHT for an empty text, which has no
