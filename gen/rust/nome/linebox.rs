@@ -119,6 +119,48 @@ pub fn lb_offset_at(boxes: &mut crate::port::Cells, i: i32) -> i32 {
     let p: i32 = lb_parent_at(boxes, i);
     return lb_offset(lb_align_at(boxes, i), lb_shift_at(boxes, i), lb_line_height_at(boxes, i), lb_ascent_at(boxes, i), lb_descent_at(boxes, i), lb_ascent_at(boxes, p), lb_descent_at(boxes, p), lb_x_height_at(boxes, p));
 }
+pub fn zl_text() -> i32 {
+    return 1;
+}
+pub fn zl_space() -> i32 {
+    return 2;
+}
+pub fn zl_inline_box() -> i32 {
+    return 4;
+}
+pub fn zl_in_flow() -> i32 {
+    return 8;
+}
+pub fn zl_newline() -> i32 {
+    return 16;
+}
+pub fn zl_ignored(holds: i32) -> i32 {
+    // Is this line box one of §9.4.2's -- zero-height for what is inside
+    // it and not existing for anything else? `holds` is the bitset of
+    // the five things the section names.
+    // 
+    // AN EMPTY BITSET IS AN IGNORED LINE BOX, which is the answer a
+    // caller that says nothing gets, and it is the right one: a line box
+    // with nothing in it is precisely what the section is about. That is
+    // the opposite default from most of this project's seams, and it is
+    // the specification's.
+    if (holds & zl_text()) == zl_text() {
+        return 0;
+    }
+    if (holds & zl_space()) == zl_space() {
+        return 0;
+    }
+    if (holds & zl_inline_box()) == zl_inline_box() {
+        return 0;
+    }
+    if (holds & zl_in_flow()) == zl_in_flow() {
+        return 0;
+    }
+    if (holds & zl_newline()) == zl_newline() {
+        return 0;
+    }
+    return 1;
+}
 pub fn lb_line_relative(align: i32) -> i32 {
     // Whether a value is measured from the LINE BOX rather than from a
     // parent's baseline, which is exactly what makes a box the ROOT of
@@ -390,6 +432,15 @@ pub fn probe(mut boxes: &mut crate::port::Cells) -> i32 {
             has += 1;
         }
         a += 1;
+    }
+    // AND §9.4.2'S PREDICATE OVER EVERY BITSET IT HAS (D753): five
+    // conditions is thirty-two sets, which is small enough to fold
+    // whole -- so the four languages compare the answer for each
+    // rather than for the cases one gate happened to write.
+    let mut h: i32 = 0;
+    while h < 32 {
+        acc = (acc * 31) + zl_ignored(h);
+        h += 1;
     }
     return acc;
 }

@@ -21,7 +21,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot bit-and]]))
 
 ;; ------------------------------------------------------------- the values
 ;;
@@ -179,6 +179,66 @@
 ;; AND A FLAT LINE IS THE SAME ARITHMETIC AS BEFORE. With every parent the
 ;; strut, a `top` box is a subtree of one and its extent is exactly its own
 ;; `line-height` -- which is what this module measured while it had no tree.
+
+;; ------------------------------------------ §9.4.2's LINE BOXES THAT ARE NOT
+;;
+;; CSS 2.1 §9.4.2, vendored at `test/floats/css2-visuren.html` -- a different
+;; file from the §10.8 this module is otherwise about, because the sentence sits
+;; in the visual formatting model and the height rules in visual details:
+;;
+;;   Line boxes that contain NO TEXT, NO PRESERVED WHITE SPACE, NO INLINE
+;;   ELEMENTS WITH NON-ZERO MARGINS, PADDING, OR BORDERS, and NO OTHER IN-FLOW
+;;   CONTENT (such as images, inline blocks or inline tables), and DO NOT END
+;;   WITH A PRESERVED NEWLINE must be treated as zero-height line boxes for the
+;;   purposes of determining the positions of any elements inside of them, and
+;;   must be treated as NOT EXISTING for any other purpose.
+;;
+;; FIVE CONDITIONS, ALL NEGATIVE, AND ONE PREDICATE. The sentence reads as a
+;; list of things a line box must not have, so the answer is an OR over five
+;; facts about its contents and the caller reports them as a bitset: a line
+;; layout knows all five and none of them is in this module.
+;;
+;; TWO CONSEQUENCES AND ONE FUNCTION, which is the other half of the sentence:
+;; such a line box is zero-height for positioning what is inside it AND does
+;; not exist for anything else. They are not two predicates -- the same
+;; condition decides both -- so there is one function here and the two uses are
+;; the caller's. `nome.adjoin`'s `af-line-box` is one of them: §8.3.1's note
+;; that `certain zero-height line boxes (see 9.4.2) are ignored for this
+;; purpose` is exactly the second consequence, so a caller filling that flag
+;; asks this and does not repeat the list.
+;;
+;; AND THE FIFTH CONDITION OVERLAPS THE SECOND, which is worth saying because a
+;; reader wonders: a preserved newline IS preserved white space, so a line box
+;; that ends with one satisfies the second condition too and the fifth can only
+;; be the deciding fact for a caller that reports a TRAILING newline separately
+;; from interior white space. The specification separates them, so this does.
+(defn ^:pub ^I32 zl-text [] (return 1))
+(defn ^:pub ^I32 zl-space [] (return 2))
+(defn ^:pub ^I32 zl-inline-box [] (return 4))
+(defn ^:pub ^I32 zl-in-flow [] (return 8))
+(defn ^:pub ^I32 zl-newline [] (return 16))
+
+(defn ^:pub ^I32 zl-ignored [^I32 holds]
+  (comment "Is this line box one of §9.4.2's -- zero-height for what is inside")
+  (comment "it and not existing for anything else? `holds` is the bitset of")
+  (comment "the five things the section names.")
+  (comment "")
+  (comment "AN EMPTY BITSET IS AN IGNORED LINE BOX, which is the answer a")
+  (comment "caller that says nothing gets, and it is the right one: a line box")
+  (comment "with nothing in it is precisely what the section is about. That is")
+  (comment "the opposite default from most of this project's seams, and it is")
+  (comment "the specification's.")
+  (if (== (bit-and holds (zl-text)) (zl-text))
+    (return 0))
+  (if (== (bit-and holds (zl-space)) (zl-space))
+    (return 0))
+  (if (== (bit-and holds (zl-inline-box)) (zl-inline-box))
+    (return 0))
+  (if (== (bit-and holds (zl-in-flow)) (zl-in-flow))
+    (return 0))
+  (if (== (bit-and holds (zl-newline)) (zl-newline))
+    (return 0))
+  (return 1))
 
 (defn ^:pub ^I32 lb-line-relative [^I32 align]
   (comment "Whether a value is measured from the LINE BOX rather than from a")
@@ -465,4 +525,12 @@
                           (set vis (+ vis 1)))))
                   (set has (+ has 1)))))
           (set a (+ a 1))))
+    (comment "AND §9.4.2'S PREDICATE OVER EVERY BITSET IT HAS (D753): five")
+    (comment "conditions is thirty-two sets, which is small enough to fold")
+    (comment "whole -- so the four languages compare the answer for each")
+    (comment "rather than for the cases one gate happened to write.")
+    (let [^:mut ^I32 h 0]
+      (while (< h 32)
+        (do (set acc (+ (* acc 31) (zl-ignored h)))
+            (set h (+ h 1)))))
     (return acc)))

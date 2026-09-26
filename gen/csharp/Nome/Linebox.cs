@@ -122,6 +122,48 @@ public static class Linebox {
         int p = LbParentAt(boxes, i);
         return LbOffset(LbAlignAt(boxes, i), LbShiftAt(boxes, i), LbLineHeightAt(boxes, i), LbAscentAt(boxes, i), LbDescentAt(boxes, i), LbAscentAt(boxes, p), LbDescentAt(boxes, p), LbXHeightAt(boxes, p));
     }
+    public static int ZlText() {
+        return 1;
+    }
+    public static int ZlSpace() {
+        return 2;
+    }
+    public static int ZlInlineBox() {
+        return 4;
+    }
+    public static int ZlInFlow() {
+        return 8;
+    }
+    public static int ZlNewline() {
+        return 16;
+    }
+    public static int ZlIgnored(int holds) {
+        // Is this line box one of §9.4.2's -- zero-height for what is inside
+        // it and not existing for anything else? `holds` is the bitset of
+        // the five things the section names.
+        // 
+        // AN EMPTY BITSET IS AN IGNORED LINE BOX, which is the answer a
+        // caller that says nothing gets, and it is the right one: a line box
+        // with nothing in it is precisely what the section is about. That is
+        // the opposite default from most of this project's seams, and it is
+        // the specification's.
+        if ((holds & ZlText()) == ZlText()) {
+            return 0;
+        }
+        if ((holds & ZlSpace()) == ZlSpace()) {
+            return 0;
+        }
+        if ((holds & ZlInlineBox()) == ZlInlineBox()) {
+            return 0;
+        }
+        if ((holds & ZlInFlow()) == ZlInFlow()) {
+            return 0;
+        }
+        if ((holds & ZlNewline()) == ZlNewline()) {
+            return 0;
+        }
+        return 1;
+    }
     public static int LbLineRelative(int align) {
         // Whether a value is measured from the LINE BOX rather than from a
         // parent's baseline, which is exactly what makes a box the ROOT of
@@ -393,6 +435,15 @@ public static class Linebox {
                 has += 1;
             }
             a += 1;
+        }
+        // AND §9.4.2'S PREDICATE OVER EVERY BITSET IT HAS (D753): five
+        // conditions is thirty-two sets, which is small enough to fold
+        // whole -- so the four languages compare the answer for each
+        // rather than for the cases one gate happened to write.
+        int h = 0;
+        while (h < 32) {
+            acc = (acc * 31) + ZlIgnored(h);
+            h += 1;
         }
         return acc;
     }

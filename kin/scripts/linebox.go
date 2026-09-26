@@ -463,6 +463,72 @@ func main() {
 		pass++
 	}
 
+	// ------------------------------------ §9.4.2's line boxes that are not
+	//
+	// `Line boxes that contain no text, no preserved white space, no inline
+	// elements with non-zero margins, padding, or borders, and no other
+	// in-flow content (such as images, inline blocks or inline tables), and do
+	// not end with a preserved newline must be treated as zero-height line
+	// boxes ... and must be treated as NOT EXISTING for any other purpose.`
+	//
+	// Five conditions and one predicate, so the cases are the five bits, the
+	// empty set, and every pair -- which is what proves the answer is an OR
+	// and not one condition standing for the rest.
+	says := func(good bool, what string) {
+		if good {
+			pass++
+			return
+		}
+		note(what)
+	}
+	bits := []struct {
+		name string
+		bit  int32
+	}{
+		{"text", linebox.ZlText()},
+		{"preserved white space", linebox.ZlSpace()},
+		{"an inline box with margins", linebox.ZlInlineBox()},
+		{"other in-flow content", linebox.ZlInFlow()},
+		{"a trailing preserved newline", linebox.ZlNewline()},
+	}
+	// AN EMPTY LINE BOX IS ONE OF THEM, which is the section's whole subject.
+	says(linebox.ZlIgnored(0) == 1, "an empty line box is not ignored")
+	// AND ANY ONE OF THE FIVE MAKES IT EXIST.
+	for _, b := range bits {
+		says(linebox.ZlIgnored(b.bit) == 0,
+			"a line box holding "+b.name+" is still ignored")
+	}
+	// AND SO DOES ANY PAIR, which is the claim that no bit is standing in for
+	// another: twenty ordered pairs, ten sets.
+	for _, a := range bits {
+		for _, b := range bits {
+			if a.bit == b.bit {
+				continue
+			}
+			says(linebox.ZlIgnored(a.bit|b.bit) == 0,
+				"a line box holding "+a.name+" and "+b.name+" is ignored")
+		}
+	}
+	// AND ALL FIVE.
+	all := int32(0)
+	for _, b := range bits {
+		all |= b.bit
+	}
+	says(linebox.ZlIgnored(all) == 0, "a line box holding everything is ignored")
+	// THE FIVE BITS ARE FIVE BITS, which a bitset needs and a mutation that
+	// numbered them 1..5 would break.
+	seen := map[int32]bool{}
+	for _, b := range bits {
+		says(b.bit != 0 && (b.bit&(b.bit-1)) == 0, b.name+" is not one bit")
+		says(!seen[b.bit], b.name+" shares a bit with another condition")
+		seen[b.bit] = true
+	}
+	// AND A BIT THIS DOES NOT KNOW ABOUT LEAVES THE ANSWER ALONE, because the
+	// section lists five conditions and not six: a caller with its own flags in
+	// the high bits gets the same answer.
+	says(linebox.ZlIgnored(1<<20) == 1,
+		"an unknown bit changed the answer")
+
 	fmt.Printf("  %d line boxes\n", len(rows))
 	if len(rows) < 10 {
 		fmt.Printf("  FAIL only %d line boxes\n", len(rows))

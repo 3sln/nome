@@ -189,9 +189,10 @@ mutation is caught.
   for `nome.boxtree` plus computed style, or for float resolution (P3.13).
   This module reads them.
 - **Zero-height line boxes.** §9.4.2 says certain ones are ignored for this
-  purpose; `af-line-box` therefore means "contains a line box that counts",
-  and which ones count is a judgement the host makes with the inline content
-  in hand.
+  purpose; `af-line-box` therefore means "contains a line box that counts".
+  WHICH ONES COUNT IS NOW A FUNCTION — `nome.linebox`'s `zl-ignored`, over the
+  five facts §9.4.2 lists (D753) — and what stays the host's is reporting those
+  five, which needs the inline content in hand.
 - **Same block formatting context, in general.** Every pair §8.3.1 names is a
   parent and a child or two siblings, so the same-BFC test reduces to "the
   parent does not establish one". §8.3.1's own note that adjoining margins can
