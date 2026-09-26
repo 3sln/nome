@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 14
+	return 16
 }
 
 func BmMarginBlockStart() int32 {
@@ -77,6 +77,14 @@ func BmBorderInlineEnd() int32 {
 	return 13
 }
 
+func BmMinInlineSize() int32 {
+	return 14
+}
+
+func BmMaxInlineSize() int32 {
+	return 15
+}
+
 func BmCount(model *port.Cells) int32 {
 	return port.CellsLen(model) / BmStride()
 }
@@ -113,11 +121,35 @@ func BmInlineOf(model *port.Cells, box int32) int32 {
 	return port.CellsAt(model, (box*BmStride())+BmInlineSize())
 }
 
-func BmPushBordered(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32, bbs int32, bbe int32, bis int32, bie int32) int32 {
-	// One box's model row, with the BORDER per edge said separately
-	// (D739). The four edge values are still border AND padding
-	// together, because that is what every rule but one wants; these
-	// four are how much of each was border.
+func BmMaxOf(model *port.Cells, box int32) int32 {
+	// The computed `max-inline-size`, or `sz-no-max` for a box the arena
+	// does not hold -- which is NOT what `bm-at` answers off its end,
+	// and the difference is the reason this exists: a maximum of zero
+	// collapses the box. §10.4's own initial value is `none`, and
+	// `sz-no-max` is that.
+	//
+	// THERE IS NO `bm-min-of`, and that is the asymmetry worth naming:
+	// `min-width`'s initial value IS zero, so `bm-at`'s default is
+	// already right and a second reader would be a line no mutation
+	// could reach.
+	if box < 0 {
+		return sizing.SzNoMax()
+	}
+	if box >= BmCount(model) {
+		return sizing.SzNoMax()
+	}
+	return port.CellsAt(model, (box*BmStride())+BmMaxInlineSize())
+}
+
+func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32, bbs int32, bbe int32, bis int32, bie int32, minsize int32, maxsize int32) int32 {
+	// One box's model row with §10.4's two clamps as well (D755).
+	//
+	// `bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and
+	// `sz-no-max`, which are §10.4's own initial values -- so no caller
+	// of the older two has to change and an arena built by either reads
+	// as a document that declared neither property. That is D739's
+	// arrangement one field along, and it is the third time this row has
+	// grown without a caller noticing.
 	var row int32 = BmCount(model)
 	port.CellsPush(model, mbs)
 	port.CellsPush(model, mbe)
@@ -133,7 +165,17 @@ func BmPushBordered(model *port.Cells, mbs int32, mbe int32, mis int32, mie int3
 	port.CellsPush(model, bbe)
 	port.CellsPush(model, bis)
 	port.CellsPush(model, bie)
+	port.CellsPush(model, minsize)
+	port.CellsPush(model, maxsize)
 	return row
+}
+
+func BmPushBordered(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32, bbs int32, bbe int32, bis int32, bie int32) int32 {
+	// One box's model row, with the BORDER per edge said separately
+	// (D739). The four edge values are still border AND padding
+	// together, because that is what every rule but one wants; these
+	// four are how much of each was border.
+	return BmPushBounded(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie, 0, sizing.SzNoMax())
 }
 
 func BmPush(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32) int32 {
@@ -240,7 +282,15 @@ func BlInlineSize(model *port.Cells, box int32, avail int32, dir int32) int32 {
 	// AND THE WIDTH IS THE BOX MODEL'S SINCE D694, where it was
 	// `sz-auto` unconditionally before -- so a box with `width: 50px`
 	// filled its container and only the margins could be seen to work.
-	return lu.LuAdd(lu.LuAdd(sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), dir, sizing.SzSize()), lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
+	//
+	// AND §10.4's TWO CLAMPS SINCE D755, which is `sz-inline-mm` rather
+	// than `sz-inline` and is the whole of what that decision changed
+	// here: the rule has existed since D650 and this call could not
+	// make it, because the box model had nowhere to put a minimum or a
+	// maximum. THREE RUNS OF §10.3.3 AND NOT A CLAMP, which is why the
+	// bounds go INTO the call and are not applied to its answer -- see
+	// `sz-inline-mm`.
+	return lu.LuAdd(lu.LuAdd(sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, sizing.SzSize()), lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
 }
 
 func BlInlineOffset(model *port.Cells, box int32, avail int32, dir int32) int32 {
@@ -249,7 +299,14 @@ func BlInlineOffset(model *port.Cells, box int32, avail int32, dir int32) int32 
 	// centring is a thing that can only happen once the WIDTH is
 	// definite, which is why this and the size above had to learn about
 	// the box model's inline size together.
-	return sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), dir, sizing.SzMarginStart())
+	//
+	// AND UNDER THE SAME TWO CLAMPS (D755), which matters more here
+	// than it looks: §10.4's third run is the whole of §10.3.3 with the
+	// bound AS the width, so a `max-width` that bites makes rule four
+	// not fire and rule five CENTRE the box -- and centring is a margin
+	// and not a size. A caller that clamped the size and kept this
+	// offset would put the box hard against one edge.
+	return sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, sizing.SzMarginStart())
 }
 
 func BlMargin(v int32) int32 {
@@ -1238,7 +1295,7 @@ func Probe(frags *port.Cells, links *port.Cells, results *port.Cells, struts *po
 	BmPush(model, 0, 0, 0, 0, 64, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
 	BmPush(model, 640, 1280, 0, 0, 0, 0, 0, 0, 6400, sizing.SzAuto())
 	BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
-	BmPush(model, 320, 640, sizing.SzAuto(), sizing.SzAuto(), 0, 0, 0, 0, 6400, 3200)
+	BmPushBounded(model, 320, 640, sizing.SzAuto(), sizing.SzAuto(), 0, 0, 0, 0, 6400, 3200, 0, 0, 0, 0, 0, 1600)
 	port.CellsDrop(flts, 0)
 	var root int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, 0, 12800, lu.LuNone(), -1, breaks.BkTypePage(), 0, 0)
 	var acc int32 = 103

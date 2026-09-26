@@ -58,6 +58,22 @@ pub(crate) fn push_box_inline(mut boxes: &mut crate::port::Cells, mut facts: &mu
     bm_push(model, mbs, 0, mis, mie, 0, 0, eis, eie, bsize, isize);
     return 0;
 }
+pub(crate) fn push_box_bounded(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, first: i32, count: i32, isize: i32, mis: i32, mie: i32, eis: i32, eie: i32, root: i32, bfc: i32, bsize: i32, mbs: i32, minsize: i32, maxsize: i32) -> i32 {
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, first);
+    crate::port::cells_push(boxes, count);
+    crate::port::cells_push(boxes, -1);
+    let mut auto: i32 = 0;
+    if bsize == lu_none() {
+        auto = 1;
+    }
+    af_push(facts, 1, 1, bfc, 0, 0, auto, 0, 1, 0, 0, root, 0);
+    bm_push_bounded(model, mbs, 0, mis, mie, 0, 0, eis, eie, bsize, isize, 0, 0, 0, 0, minsize, maxsize);
+    return 0;
+}
 pub(crate) fn lay(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, avail: i32) -> i32 {
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -442,12 +458,15 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride(), 14, "the box model stride is fourteen");
+    crate::port::assert_eq(bm_stride(), 16, "the box model stride is sixteen");
     crate::port::assert_eq(br_stride(), 3, "a result row is three");
     crate::port::assert_eq(bl_margin(sz_auto()), 0, "an auto block margin is zero");
     crate::port::assert_eq(bl_margin(1280), 1280, "and a real one is itself");
     let empty: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::assert_eq(bm_at(empty, 99, bm_block_size()), 0, "a box past the end of the model reads zero");
+    crate::port::assert_eq(bm_at(empty, 99, bm_min_inline_size()), 0, "a minimum off the end of the model is nought, which is 10.4's");
+    crate::port::assert_eq(bm_max_of(empty, 99), sz_no_max(), "and a maximum off the end is `none` and NOT nought");
+    crate::port::assert_that(sz_no_max() != 0, "which are two different answers");
 }
 #[test]
 fn test_the_padding_box_is_the_edge_less_the_border() {
@@ -1560,4 +1579,73 @@ fn test_a_paragraph_with_no_heights_takes_every_line() {
     crate::port::cells_push(heights, 0);
     crate::port::assert_eq(bl_lines_fit(heights, 0, 3072, 0, 2), 2, "and lines of no height are the same answer");
     crate::port::assert_eq(bl_lines_span(heights, 0, 0, 2), 0, "which is a span of nothing");
+}
+#[test]
+fn test_a_maximum_inline_size_narrows_the_fragment() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1, 0, lu_none(), 0);
+    push_box_bounded(boxes, facts, model, 0, 0, sz_auto(), 0, 0, 0, 0, 0, 0, lu_none(), 0, 0, 3200);
+    push_kid(kids, 1);
+    let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+    let kid: i32 = fr_child(frags, links, r, 0);
+    crate::port::assert_eq(isize(frags, kid), 3200, "an auto width under a maximum of 50 is 50");
+}
+#[test]
+fn test_a_minimum_inline_size_widens_the_fragment() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1, 0, lu_none(), 0);
+    push_box_bounded(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, lu_none(), 0, 9600, sz_no_max());
+    push_kid(kids, 1);
+    let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+    let kid: i32 = fr_child(frags, links, r, 0);
+    crate::port::assert_eq(isize(frags, kid), 9600, "a width of 50 under a minimum of 150 is 150");
+}
+#[test]
+fn test_a_maximum_centres_the_box_rather_than_pinning_it() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1, 0, lu_none(), 0);
+    push_box_bounded(boxes, facts, model, 0, 0, sz_auto(), sz_auto(), sz_auto(), 0, 0, 0, 0, lu_none(), 0, 0, 3200);
+    push_kid(kids, 1);
+    let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+    let kid: i32 = fr_child(frags, links, r, 0);
+    crate::port::assert_eq(isize(frags, kid), 3200, "the maximum is the used width");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 0), 4800, "and the box is CENTRED in what is left");
+}
+#[test]
+fn test_the_minimums_initial_value_floors_a_negative_width() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1, 0, lu_none(), 0);
+    push_box_inline(boxes, facts, model, 0, 0, sz_auto(), 0, 0, 8000, 8000, 0, 0, lu_none(), 0);
+    push_kid(kids, 1);
+    let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+    let kid: i32 = fr_child(frags, links, r, 0);
+    crate::port::assert_eq(isize(frags, kid), 16000, "the content is nought and the border box is the edges");
 }

@@ -67,6 +67,23 @@ func pushBoxInline(boxes *port.Cells, facts *port.Cells, model *port.Cells, firs
 	return 0
 }
 
+func pushBoxBounded(boxes *port.Cells, facts *port.Cells, model *port.Cells, first int32, count int32, isize int32, mis int32, mie int32, eis int32, eie int32, root int32, bfc int32, bsize int32, mbs int32, minsize int32, maxsize int32) int32 {
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, first)
+	port.CellsPush(boxes, count)
+	port.CellsPush(boxes, -1)
+	var auto int32 = 0
+	if bsize == lu.LuNone() {
+		auto = 1
+	}
+	adjoin.AfPush(facts, 1, 1, bfc, 0, 0, auto, 0, 1, 0, 0, root, 0)
+	blocklayout.BmPushBounded(model, mbs, 0, mis, mie, 0, 0, eis, eie, bsize, isize, 0, 0, 0, 0, minsize, maxsize)
+	return 0
+}
+
 func lay(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, avail int32) int32 {
 	var struts *port.Cells = port.NewCells()
 	var kidbuf *port.Cells = port.NewCells()
@@ -456,12 +473,15 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride(), 14, "the box model stride is fourteen")
+	port.AssertEq(t, blocklayout.BmStride(), 16, "the box model stride is sixteen")
 	port.AssertEq(t, blocklayout.BrStride(), 3, "a result row is three")
 	port.AssertEq(t, blocklayout.BlMargin(sizing.SzAuto()), 0, "an auto block margin is zero")
 	port.AssertEq(t, blocklayout.BlMargin(1280), 1280, "and a real one is itself")
 	var empty *port.Cells = port.NewCells()
 	port.AssertEq(t, blocklayout.BmAt(empty, 99, blocklayout.BmBlockSize()), 0, "a box past the end of the model reads zero")
+	port.AssertEq(t, blocklayout.BmAt(empty, 99, blocklayout.BmMinInlineSize()), 0, "a minimum off the end of the model is nought, which is 10.4's")
+	port.AssertEq(t, blocklayout.BmMaxOf(empty, 99), sizing.SzNoMax(), "and a maximum off the end is `none` and NOT nought")
+	port.AssertThat(t, sizing.SzNoMax() != 0, "which are two different answers")
 }
 
 func TestThePaddingBoxIsTheEdgeLessTheBorder(t *testing.T) {
@@ -1591,4 +1611,73 @@ func TestAParagraphWithNoHeightsTakesEveryLine(t *testing.T) {
 	port.CellsPush(heights, 0)
 	port.AssertEq(t, blocklayout.BlLinesFit(heights, 0, 3072, 0, 2), 2, "and lines of no height are the same answer")
 	port.AssertEq(t, blocklayout.BlLinesSpan(heights, 0, 0, 2), 0, "which is a span of nothing")
+}
+
+func TestAMaximumInlineSizeNarrowsTheFragment(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	pushBoxInline(boxes, facts, model, 0, 1, sizing.SzAuto(), 0, 0, 0, 0, 1, 0, lu.LuNone(), 0)
+	pushBoxBounded(boxes, facts, model, 0, 0, sizing.SzAuto(), 0, 0, 0, 0, 0, 0, lu.LuNone(), 0, 0, 3200)
+	pushKid(kids, 1)
+	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
+	var kid int32 = fragment.FrChild(frags, links, r, 0)
+	port.AssertEq(t, isize(frags, kid), 3200, "an auto width under a maximum of 50 is 50")
+}
+
+func TestAMinimumInlineSizeWidensTheFragment(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	pushBoxInline(boxes, facts, model, 0, 1, sizing.SzAuto(), 0, 0, 0, 0, 1, 0, lu.LuNone(), 0)
+	pushBoxBounded(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, lu.LuNone(), 0, 9600, sizing.SzNoMax())
+	pushKid(kids, 1)
+	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
+	var kid int32 = fragment.FrChild(frags, links, r, 0)
+	port.AssertEq(t, isize(frags, kid), 9600, "a width of 50 under a minimum of 150 is 150")
+}
+
+func TestAMaximumCentresTheBoxRatherThanPinningIt(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	pushBoxInline(boxes, facts, model, 0, 1, sizing.SzAuto(), 0, 0, 0, 0, 1, 0, lu.LuNone(), 0)
+	pushBoxBounded(boxes, facts, model, 0, 0, sizing.SzAuto(), sizing.SzAuto(), sizing.SzAuto(), 0, 0, 0, 0, lu.LuNone(), 0, 0, 3200)
+	pushKid(kids, 1)
+	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
+	var kid int32 = fragment.FrChild(frags, links, r, 0)
+	port.AssertEq(t, isize(frags, kid), 3200, "the maximum is the used width")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 0), 4800, "and the box is CENTRED in what is left")
+}
+
+func TestTheMinimumsInitialValueFloorsANegativeWidth(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	pushBoxInline(boxes, facts, model, 0, 1, sizing.SzAuto(), 0, 0, 0, 0, 1, 0, lu.LuNone(), 0)
+	pushBoxInline(boxes, facts, model, 0, 0, sizing.SzAuto(), 0, 0, 8000, 8000, 0, 0, lu.LuNone(), 0)
+	pushKid(kids, 1)
+	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
+	var kid int32 = fragment.FrChild(frags, links, r, 0)
+	port.AssertEq(t, isize(frags, kid), 16000, "the content is nought and the border box is the edges")
 }

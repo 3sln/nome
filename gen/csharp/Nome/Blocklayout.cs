@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 14;
+        return 16;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -50,6 +50,12 @@ public static class Blocklayout {
     public static int BmBorderInlineEnd() {
         return 13;
     }
+    public static int BmMinInlineSize() {
+        return 14;
+    }
+    public static int BmMaxInlineSize() {
+        return 15;
+    }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
     }
@@ -83,11 +89,34 @@ public static class Blocklayout {
         }
         return nome.Port.CellsAt(model, (box * BmStride()) + BmInlineSize());
     }
-    public static int BmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
-        // One box's model row, with the BORDER per edge said separately
-        // (D739). The four edge values are still border AND padding
-        // together, because that is what every rule but one wants; these
-        // four are how much of each was border.
+    public static int BmMaxOf(nome.Port.Cells model, int box) {
+        // The computed `max-inline-size`, or `sz-no-max` for a box the arena
+        // does not hold -- which is NOT what `bm-at` answers off its end,
+        // and the difference is the reason this exists: a maximum of zero
+        // collapses the box. §10.4's own initial value is `none`, and
+        // `sz-no-max` is that.
+        // 
+        // THERE IS NO `bm-min-of`, and that is the asymmetry worth naming:
+        // `min-width`'s initial value IS zero, so `bm-at`'s default is
+        // already right and a second reader would be a line no mutation
+        // could reach.
+        if (box < 0) {
+            return Sizing.SzNoMax();
+        }
+        if (box >= BmCount(model)) {
+            return Sizing.SzNoMax();
+        }
+        return nome.Port.CellsAt(model, (box * BmStride()) + BmMaxInlineSize());
+    }
+    public static int BmPushBounded(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie, int minsize, int maxsize) {
+        // One box's model row with §10.4's two clamps as well (D755).
+        // 
+        // `bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and
+        // `sz-no-max`, which are §10.4's own initial values -- so no caller
+        // of the older two has to change and an arena built by either reads
+        // as a document that declared neither property. That is D739's
+        // arrangement one field along, and it is the third time this row has
+        // grown without a caller noticing.
         int row = BmCount(model);
         nome.Port.CellsPush(model, mbs);
         nome.Port.CellsPush(model, mbe);
@@ -103,7 +132,16 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, bbe);
         nome.Port.CellsPush(model, bis);
         nome.Port.CellsPush(model, bie);
+        nome.Port.CellsPush(model, minsize);
+        nome.Port.CellsPush(model, maxsize);
         return row;
+    }
+    public static int BmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
+        // One box's model row, with the BORDER per edge said separately
+        // (D739). The four edge values are still border AND padding
+        // together, because that is what every rule but one wants; these
+        // four are how much of each was border.
+        return BmPushBounded(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie, 0, Sizing.SzNoMax());
     }
     public static int BmPush(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize) {
         // And a row whose edges are all padding, which is every caller that
@@ -196,7 +234,15 @@ public static class Blocklayout {
         // AND THE WIDTH IS THE BOX MODEL'S SINCE D694, where it was
         // `sz-auto` unconditionally before -- so a box with `width: 50px`
         // filled its container and only the margins could be seen to work.
-        return Lu.LuAdd(Lu.LuAdd(Sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), dir, Sizing.SzSize()), Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
+        // 
+        // AND §10.4's TWO CLAMPS SINCE D755, which is `sz-inline-mm` rather
+        // than `sz-inline` and is the whole of what that decision changed
+        // here: the rule has existed since D650 and this call could not
+        // make it, because the box model had nowhere to put a minimum or a
+        // maximum. THREE RUNS OF §10.3.3 AND NOT A CLAMP, which is why the
+        // bounds go INTO the call and are not applied to its answer -- see
+        // `sz-inline-mm`.
+        return Lu.LuAdd(Lu.LuAdd(Sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, Sizing.SzSize()), Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
     }
     public static int BlInlineOffset(nome.Port.Cells model, int box, int avail, int dir) {
         // Where the box's border box starts on the inline axis: the used
@@ -204,7 +250,14 @@ public static class Blocklayout {
         // centring is a thing that can only happen once the WIDTH is
         // definite, which is why this and the size above had to learn about
         // the box model's inline size together.
-        return Sizing.SzInline(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), dir, Sizing.SzMarginStart());
+        // 
+        // AND UNDER THE SAME TWO CLAMPS (D755), which matters more here
+        // than it looks: §10.4's third run is the whole of §10.3.3 with the
+        // bound AS the width, so a `max-width` that bites makes rule four
+        // not fire and rule five CENTRE the box -- and centring is a margin
+        // and not a size. A caller that clamped the size and kept this
+        // offset would put the box hard against one edge.
+        return Sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, Sizing.SzMarginStart());
     }
     public static int BlMargin(int v) {
         // A block-axis margin's used value. 10.6.3's first sentence: an
@@ -1143,7 +1196,7 @@ public static class Blocklayout {
         BmPush(model, 0, 0, 0, 0, 64, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
         BmPush(model, 640, 1280, 0, 0, 0, 0, 0, 0, 6400, Sizing.SzAuto());
         BmPush(model, 1280, 1920, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
-        BmPush(model, 320, 640, Sizing.SzAuto(), Sizing.SzAuto(), 0, 0, 0, 0, 6400, 3200);
+        BmPushBounded(model, 320, 640, Sizing.SzAuto(), Sizing.SzAuto(), 0, 0, 0, 0, 6400, 3200, 0, 0, 0, 0, 0, 1600);
         nome.Port.CellsDrop(flts, 0);
         int root = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, 0, 12800, Lu.LuNone(), -1, Breaks.BkTypePage(), 0, 0);
         int acc = 103;

@@ -53,6 +53,22 @@ public static class Blocklayouttest {
         Blocklayout.BmPush(model, mbs, 0, mis, mie, 0, 0, eis, eie, bsize, isize);
         return 0;
     }
+    internal static int PushBoxBounded(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int first, int count, int isize, int mis, int mie, int eis, int eie, int root, int bfc, int bsize, int mbs, int minsize, int maxsize) {
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, first);
+        nome.Port.CellsPush(boxes, count);
+        nome.Port.CellsPush(boxes, -1);
+        int auto = 0;
+        if (bsize == Lu.LuNone()) {
+            auto = 1;
+        }
+        Adjoin.AfPush(facts, 1, 1, bfc, 0, 0, auto, 0, 1, 0, 0, root, 0);
+        Blocklayout.BmPushBounded(model, mbs, 0, mis, mie, 0, 0, eis, eie, bsize, isize, 0, 0, 0, 0, minsize, maxsize);
+        return 0;
+    }
     internal static int Lay(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int avail) {
         nome.Port.Cells struts = nome.Port.NewCells();
         nome.Port.Cells kidbuf = nome.Port.NewCells();
@@ -437,12 +453,15 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        nome.Port.AssertEq(Blocklayout.BmStride(), 14, "the box model stride is fourteen");
+        nome.Port.AssertEq(Blocklayout.BmStride(), 16, "the box model stride is sixteen");
         nome.Port.AssertEq(Blocklayout.BrStride(), 3, "a result row is three");
         nome.Port.AssertEq(Blocklayout.BlMargin(Sizing.SzAuto()), 0, "an auto block margin is zero");
         nome.Port.AssertEq(Blocklayout.BlMargin(1280), 1280, "and a real one is itself");
         nome.Port.Cells empty = nome.Port.NewCells();
         nome.Port.AssertEq(Blocklayout.BmAt(empty, 99, Blocklayout.BmBlockSize()), 0, "a box past the end of the model reads zero");
+        nome.Port.AssertEq(Blocklayout.BmAt(empty, 99, Blocklayout.BmMinInlineSize()), 0, "a minimum off the end of the model is nought, which is 10.4's");
+        nome.Port.AssertEq(Blocklayout.BmMaxOf(empty, 99), Sizing.SzNoMax(), "and a maximum off the end is `none` and NOT nought");
+        nome.Port.AssertThat(Sizing.SzNoMax() != 0, "which are two different answers");
     }
     [Xunit.Fact]
     public static void TestThePaddingBoxIsTheEdgeLessTheBorder() {
@@ -1555,5 +1574,74 @@ public static class Blocklayouttest {
         nome.Port.CellsPush(heights, 0);
         nome.Port.AssertEq(Blocklayout.BlLinesFit(heights, 0, 3072, 0, 2), 2, "and lines of no height are the same answer");
         nome.Port.AssertEq(Blocklayout.BlLinesSpan(heights, 0, 0, 2), 0, "which is a span of nothing");
+    }
+    [Xunit.Fact]
+    public static void TestAMaximumInlineSizeNarrowsTheFragment() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1, 0, Lu.LuNone(), 0);
+        PushBoxBounded(boxes, facts, model, 0, 0, Sizing.SzAuto(), 0, 0, 0, 0, 0, 0, Lu.LuNone(), 0, 0, 3200);
+        PushKid(kids, 1);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        int kid = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Isize(frags, kid), 3200, "an auto width under a maximum of 50 is 50");
+    }
+    [Xunit.Fact]
+    public static void TestAMinimumInlineSizeWidensTheFragment() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1, 0, Lu.LuNone(), 0);
+        PushBoxBounded(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, Lu.LuNone(), 0, 9600, Sizing.SzNoMax());
+        PushKid(kids, 1);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        int kid = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Isize(frags, kid), 9600, "a width of 50 under a minimum of 150 is 150");
+    }
+    [Xunit.Fact]
+    public static void TestAMaximumCentresTheBoxRatherThanPinningIt() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1, 0, Lu.LuNone(), 0);
+        PushBoxBounded(boxes, facts, model, 0, 0, Sizing.SzAuto(), Sizing.SzAuto(), Sizing.SzAuto(), 0, 0, 0, 0, Lu.LuNone(), 0, 0, 3200);
+        PushKid(kids, 1);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        int kid = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Isize(frags, kid), 3200, "the maximum is the used width");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 4800, "and the box is CENTRED in what is left");
+    }
+    [Xunit.Fact]
+    public static void TestTheMinimumsInitialValueFloorsANegativeWidth() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1, 0, Lu.LuNone(), 0);
+        PushBoxInline(boxes, facts, model, 0, 0, Sizing.SzAuto(), 0, 0, 8000, 8000, 0, 0, Lu.LuNone(), 0);
+        PushKid(kids, 1);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        int kid = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Isize(frags, kid), 16000, "the content is nought and the border box is the edges");
     }
 }

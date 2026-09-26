@@ -48,8 +48,12 @@
 ;; css-sizing-3 folds into their container's intrinsic sizes and this fold
 ;; skips with every other out-of-flow child; PERCENTAGES, which resolve against
 ;; a size that does not exist yet and which §5.2.1 says to treat as `auto`;
-;; and the INLINE-SIZE CLAMPS -- `min-inline-size` and `max-inline-size` are
-;; not in the box model row either, so a definite width is taken as it comes.
+;; and the INLINE-SIZE CLAMPS, which the box model row DOES carry since D755 --
+;; so what is missing here is no longer a pair of cells but a SENTENCE: clamping
+;; an intrinsic CONTRIBUTION by them is css-sizing-3 §5.2.1's rule, and that
+;; specification is not vendored in this checkout. CSS 2.1 §10.4 is, and it is
+;; about a USED width, which `nome.blocklayout` now applies. A definite width is
+;; still taken as it comes here.
 (ns nome.intrinsic
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop

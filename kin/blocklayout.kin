@@ -43,7 +43,7 @@
                                  aj-parent-first
                                  aj-last-parent aj-last-in-flow]]
             [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
-                                 sz-margin-start]]
+                                 sz-margin-start sz-no-max sz-inline-mm]]
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
                                 st-drop-to st-count st-with]]
             [nome.breaks :refer [bk-auto bk-class-a bk-class-b bk-must bk-no
@@ -69,7 +69,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 14))
+(defn ^:pub ^I32 bm-stride [] (return 16))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -109,6 +109,20 @@
 (defn ^:pub ^I32 bm-border-block-end [] (return 11))
 (defn ^:pub ^I32 bm-border-inline-start [] (return 12))
 (defn ^:pub ^I32 bm-border-inline-end [] (return 13))
+;; AND THE TWO INLINE CLAMPS, TWO CELLS MORE (D755) -- because §10.4 has been
+;; implemented since D650 and NOTHING COULD CALL IT: `sz-inline-mm` takes a
+;; minimum and a maximum, this row had neither, and so `bl-inline-size` asked
+;; `sz-inline` and every `min-width` and `max-width` in a document went
+;; nowhere. The gap was a missing pair of cells rather than a missing rule.
+;;
+;; ZERO IS THE HONEST DEFAULT FOR THE MINIMUM AND A CATASTROPHE FOR THE
+;; MAXIMUM, which is why there is a `bm-max-of` below and no `bm-min-of`:
+;; §10.4 gives `min-width` an initial value of 0, so `bm-at`'s zero off the end
+;; of the arena IS the right answer -- while a maximum of zero would collapse
+;; every box the arena does not hold. `bm-inline-of` exists for the same reason
+;; one field along, and this is the second time the asymmetry has come up.
+(defn ^:pub ^I32 bm-min-inline-size [] (return 14))
+(defn ^:pub ^I32 bm-max-inline-size [] (return 15))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -139,14 +153,36 @@
     (return (sz-auto)))
   (return (cells-at model (+ (* box (bm-stride)) (bm-inline-size)))))
 
-(defn ^:pub ^I32 bm-push-bordered [^:mut ^Cells model ^I32 mbs ^I32 mbe
-                                   ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
-                                   ^I32 eis ^I32 eie ^I32 bsize ^I32 isize
-                                   ^I32 bbs ^I32 bbe ^I32 bis ^I32 bie]
-  (comment "One box's model row, with the BORDER per edge said separately")
-  (comment "(D739). The four edge values are still border AND padding")
-  (comment "together, because that is what every rule but one wants; these")
-  (comment "four are how much of each was border.")
+(defn ^:pub ^I32 bm-max-of [^Cells model ^I32 box]
+  (comment "The computed `max-inline-size`, or `sz-no-max` for a box the arena")
+  (comment "does not hold -- which is NOT what `bm-at` answers off its end,")
+  (comment "and the difference is the reason this exists: a maximum of zero")
+  (comment "collapses the box. §10.4's own initial value is `none`, and")
+  (comment "`sz-no-max` is that.")
+  (comment "")
+  (comment "THERE IS NO `bm-min-of`, and that is the asymmetry worth naming:")
+  (comment "`min-width`'s initial value IS zero, so `bm-at`'s default is")
+  (comment "already right and a second reader would be a line no mutation")
+  (comment "could reach.")
+  (if (< box 0)
+    (return (sz-no-max)))
+  (if (>= box (bm-count model))
+    (return (sz-no-max)))
+  (return (cells-at model (+ (* box (bm-stride)) (bm-max-inline-size)))))
+
+(defn ^:pub ^I32 bm-push-bounded [^:mut ^Cells model ^I32 mbs ^I32 mbe
+                                  ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
+                                  ^I32 eis ^I32 eie ^I32 bsize ^I32 isize
+                                  ^I32 bbs ^I32 bbe ^I32 bis ^I32 bie
+                                  ^I32 minsize ^I32 maxsize]
+  (comment "One box's model row with §10.4's two clamps as well (D755).")
+  (comment "")
+  (comment "`bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and")
+  (comment "`sz-no-max`, which are §10.4's own initial values -- so no caller")
+  (comment "of the older two has to change and an arena built by either reads")
+  (comment "as a document that declared neither property. That is D739's")
+  (comment "arrangement one field along, and it is the third time this row has")
+  (comment "grown without a caller noticing.")
   (let [^I32 row (bm-count model)]
     (cells-push model mbs)
     (cells-push model mbe)
@@ -162,7 +198,20 @@
     (cells-push model bbe)
     (cells-push model bis)
     (cells-push model bie)
+    (cells-push model minsize)
+    (cells-push model maxsize)
     (return row)))
+
+(defn ^:pub ^I32 bm-push-bordered [^:mut ^Cells model ^I32 mbs ^I32 mbe
+                                   ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
+                                   ^I32 eis ^I32 eie ^I32 bsize ^I32 isize
+                                   ^I32 bbs ^I32 bbe ^I32 bis ^I32 bie]
+  (comment "One box's model row, with the BORDER per edge said separately")
+  (comment "(D739). The four edge values are still border AND padding")
+  (comment "together, because that is what every rule but one wants; these")
+  (comment "four are how much of each was border.")
+  (return (bm-push-bounded model mbs mbe mis mie ebs ebe eis eie bsize isize
+                          bbs bbe bis bie 0 (sz-no-max))))
 
 (defn ^:pub ^I32 bm-push [^:mut ^Cells model ^I32 mbs ^I32 mbe ^I32 mis
                           ^I32 mie ^I32 ebs ^I32 ebe ^I32 eis ^I32 eie
@@ -268,12 +317,22 @@
   (comment "AND THE WIDTH IS THE BOX MODEL'S SINCE D694, where it was")
   (comment "`sz-auto` unconditionally before -- so a box with `width: 50px`")
   (comment "filled its container and only the margins could be seen to work.")
-  (return (lu-add (lu-add (sz-inline avail
+  (comment "")
+  (comment "AND §10.4's TWO CLAMPS SINCE D755, which is `sz-inline-mm` rather")
+  (comment "than `sz-inline` and is the whole of what that decision changed")
+  (comment "here: the rule has existed since D650 and this call could not")
+  (comment "make it, because the box model had nowhere to put a minimum or a")
+  (comment "maximum. THREE RUNS OF §10.3.3 AND NOT A CLAMP, which is why the")
+  (comment "bounds go INTO the call and are not applied to its answer -- see")
+  (comment "`sz-inline-mm`.")
+  (return (lu-add (lu-add (sz-inline-mm avail
                      (bm-at model box (bm-margin-inline-start))
                      (bm-at model box (bm-margin-inline-end))
                      (bm-at model box (bm-edges-inline-start))
                      (bm-at model box (bm-edges-inline-end))
-                     (bm-inline-of model box) dir (sz-size))
+                     (bm-inline-of model box)
+                     (bm-at model box (bm-min-inline-size))
+                     (bm-max-of model box) dir (sz-size))
                           (lu-clamp (bm-at model box (bm-edges-inline-start))))
                   (lu-clamp (bm-at model box (bm-edges-inline-end))))))
 
@@ -283,12 +342,21 @@
   (comment "centring is a thing that can only happen once the WIDTH is")
   (comment "definite, which is why this and the size above had to learn about")
   (comment "the box model's inline size together.")
-  (return (sz-inline avail
-                     (bm-at model box (bm-margin-inline-start))
-                     (bm-at model box (bm-margin-inline-end))
-                     (bm-at model box (bm-edges-inline-start))
-                     (bm-at model box (bm-edges-inline-end))
-                     (bm-inline-of model box) dir (sz-margin-start))))
+  (comment "")
+  (comment "AND UNDER THE SAME TWO CLAMPS (D755), which matters more here")
+  (comment "than it looks: §10.4's third run is the whole of §10.3.3 with the")
+  (comment "bound AS the width, so a `max-width` that bites makes rule four")
+  (comment "not fire and rule five CENTRE the box -- and centring is a margin")
+  (comment "and not a size. A caller that clamped the size and kept this")
+  (comment "offset would put the box hard against one edge.")
+  (return (sz-inline-mm avail
+                        (bm-at model box (bm-margin-inline-start))
+                        (bm-at model box (bm-margin-inline-end))
+                        (bm-at model box (bm-edges-inline-start))
+                        (bm-at model box (bm-edges-inline-end))
+                        (bm-inline-of model box)
+                        (bm-at model box (bm-min-inline-size))
+                        (bm-max-of model box) dir (sz-margin-start))))
 
 (defn ^:pub ^I32 bl-margin [^I32 v]
   (comment "A block-axis margin's used value. 10.6.3's first sentence: an")
@@ -1756,7 +1824,13 @@
   (bm-push model 0 0 0 0 64 0 0 0 (sz-auto) (sz-auto))
   (bm-push model 640 1280 0 0 0 0 0 0 6400 (sz-auto))
   (bm-push model 1280 1920 0 0 0 0 0 0 (sz-auto) (sz-auto))
-  (bm-push model 320 640 (sz-auto) (sz-auto) 0 0 0 0 6400 3200)
+  ;; AND THE LAST BOX IS UNDER §10.4's MAXIMUM (D755), which is the same
+  ;; centring one rule further on: the maximum bites, so the third run of
+  ;; §10.3.3 makes rule four not fire and rule five centre the box at the
+  ;; NARROWER width. A clamp on the answer would give the same size and the
+  ;; wrong offset, and the fold below carries both.
+  (bm-push-bounded model 320 640 (sz-auto) (sz-auto) 0 0 0 0 6400 3200
+                   0 0 0 0 0 1600)
   ;; NO FLOATS IN THE PROBE, which is an empty arena and not an omission:
   ;; the identity gate compares four languages on one answer, and a float
   ;; would be a second thing to agree about. `bb blocklayout` is where the

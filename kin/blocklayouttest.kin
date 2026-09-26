@@ -38,7 +38,7 @@
                                       bl-token-at bl-resume bl-resumed
                                       bm-inline-of bl-line-count bl-line-first
                                       bl-line-height-at bl-lines-span
-                                      bl-lines-fit]]
+                                      bl-lines-fit bm-min-inline-size bm-max-of bm-push-bounded bm-max-inline-size bl-inline-size bl-inline-offset]]
             [nome.boxtree :refer [bf-count]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
                                  bk-slice bk-clone bk-type-page]]
@@ -48,7 +48,7 @@
                                    fr-stride ff-block-size ff-inline-size
                                    ff-count ff-break fr-complete
                                    fr-is-complete fr-resume-at]]
-            [nome.sizing :refer [sz-auto]]
+            [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
             [kin.lang :refer [defn return let set while if do comment
@@ -101,6 +101,24 @@
       (set auto 1))
     (af-push facts 1 1 bfc 0 0 auto 0 1 0 0 root 0))
   (bm-push model mbs 0 mis mie 0 0 eis eie bsize isize)
+  (return 0))
+
+;; AND THE SAME BOX UNDER §10.4's TWO CLAMPS (D755), which takes two more
+;; arguments and so is its own helper rather than nine call sites changed.
+(defn ^I32 push-box-bounded [^:mut ^Cells boxes ^:mut ^Cells facts
+                             ^:mut ^Cells model ^I32 first ^I32 count
+                             ^I32 isize ^I32 mis ^I32 mie ^I32 eis ^I32 eie
+                             ^I32 root ^I32 bfc ^I32 bsize ^I32 mbs
+                             ^I32 minsize ^I32 maxsize]
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes first) (cells-push boxes count)
+  (cells-push boxes -1)
+  (let [^:mut ^I32 auto 0]
+    (if (== bsize (lu-none))
+      (set auto 1))
+    (af-push facts 1 1 bfc 0 0 auto 0 1 0 0 root 0))
+  (bm-push-bounded model mbs 0 mis mie 0 0 eis eie bsize isize 0 0 0 0
+                   minsize maxsize)
   (return 0))
 
 (defn ^I32 lay [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
@@ -485,13 +503,24 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 14 "the box model stride is fourteen")
+  (assert-eq (bm-stride) 16 "the box model stride is sixteen")
   (assert-eq (br-stride) 3 "a result row is three")
   (assert-eq (bl-margin (sz-auto)) 0 "an auto block margin is zero")
   (assert-eq (bl-margin 1280) 1280 "and a real one is itself")
   (let [^Cells empty (new-cells)]
     (assert-eq (bm-at empty 99 (bm-block-size)) 0
-               "a box past the end of the model reads zero")))
+               "a box past the end of the model reads zero")
+    ;; AND THE TWO CLAMPS READ THEIR OWN DEFAULTS OFF THE END (D755), which is
+    ;; the asymmetry §10.4 itself has: `min-width` starts at 0, so `bm-at`'s
+    ;; zero is already the answer, and `max-width` starts at `none`, so a
+    ;; reader that answered zero would collapse every box the arena does not
+    ;; hold.
+    (assert-eq (bm-at empty 99 (bm-min-inline-size)) 0
+               "a minimum off the end of the model is nought, which is 10.4's")
+    (assert-eq (bm-max-of empty 99) (sz-no-max)
+               "and a maximum off the end is `none` and NOT nought")
+    (assert-that (!= (sz-no-max) 0)
+                 "which are two different answers")))
 
 ;; --------------------------------------- the padding box, which is derived
 ;;
@@ -1881,3 +1910,82 @@
     (assert-eq (bl-lines-fit heights 0 3072 0 2) 2
                "and lines of no height are the same answer")
     (assert-eq (bl-lines-span heights 0 0 2) 0 "which is a span of nothing")))
+
+;; ------------------------------------- §10.4 reaches layout at last (D755)
+;;
+;; `min-width` and `max-width` have been implemented since D650 -- `sz-inline-mm`,
+;; THREE RUNS OF §10.3.3 and not a clamp -- and nothing could call it: the box
+;; model row had no cell for either bound, so `bl-inline-size` asked `sz-inline`
+;; and every one of the two properties in a document went nowhere. The gap was
+;; two cells.
+
+(deftest test-a-maximum-inline-size-narrows-the-fragment
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1 0
+                     (lu-none) 0)
+    ;; an AUTO width, which fills -- under a maximum of 50px, which does not
+    (push-box-bounded boxes facts model 0 0 (sz-auto) 0 0 0 0 0 0
+                      (lu-none) 0 0 3200)
+    (push-kid kids 1)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (let [^I32 kid (fr-child frags links r 0)]
+        (assert-eq (isize frags kid) 3200
+                   "an auto width under a maximum of 50 is 50")))))
+
+(deftest test-a-minimum-inline-size-widens-the-fragment
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1 0
+                     (lu-none) 0)
+    (push-box-bounded boxes facts model 0 0 3200 0 0 0 0 0 0
+                      (lu-none) 0 9600 (sz-no-max))
+    (push-kid kids 1)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (let [^I32 kid (fr-child frags links r 0)]
+        (assert-eq (isize frags kid) 9600
+                   "a width of 50 under a minimum of 150 is 150")))))
+
+;; AND THE THIRD RUN CENTRES THE BOX, which is the whole of D650's argument
+;; arriving in a fragment: a clamp applied to the ANSWER would leave the margins
+;; solved against the unclamped width and the box hard against one edge, and
+;; §10.4's re-run makes rule four not fire and rule five centre it.
+(deftest test-a-maximum-centres-the-box-rather-than-pinning-it
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1 0
+                     (lu-none) 0)
+    (push-box-bounded boxes facts model 0 0 (sz-auto) (sz-auto) (sz-auto)
+                      0 0 0 0 (lu-none) 0 0 3200)
+    (push-kid kids 1)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (let [^I32 kid (fr-child frags links r 0)]
+        (assert-eq (isize frags kid) 3200 "the maximum is the used width")
+        (assert-eq (fr-child-inline frags links r 0) 4800
+                   "and the box is CENTRED in what is left")))))
+
+;; AND THE MINIMUM'S INITIAL VALUE FLOORS A NEGATIVE WIDTH, which is the other
+;; half of D650 and the reason `bm-at`'s zero is the right default for it: a box
+;; whose edges are wider than its container leaves §10.3.3 a NEGATIVE content
+;; width, and `min-width: 0` -- which every box has -- is what makes it nought.
+(deftest test-the-minimums-initial-value-floors-a-negative-width
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1 0
+                     (lu-none) 0)
+    ;; 125px of edge either side of an auto width in a 200px container
+    (push-box-inline boxes facts model 0 0 (sz-auto) 0 0 8000 8000 0 0
+                     (lu-none) 0)
+    (push-kid kids 1)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (let [^I32 kid (fr-child frags links r 0)]
+        (assert-eq (isize frags kid) 16000
+                   "the content is nought and the border box is the edges")))))

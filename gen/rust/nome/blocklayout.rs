@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 14;
+    return 16;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -57,6 +57,12 @@ pub fn bm_border_inline_start() -> i32 {
 pub fn bm_border_inline_end() -> i32 {
     return 13;
 }
+pub fn bm_min_inline_size() -> i32 {
+    return 14;
+}
+pub fn bm_max_inline_size() -> i32 {
+    return 15;
+}
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
 }
@@ -90,11 +96,34 @@ pub fn bm_inline_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return crate::port::cells_at(model, (r#box * bm_stride()) + bm_inline_size());
 }
-pub fn bm_push_bordered(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32) -> i32 {
-    // One box's model row, with the BORDER per edge said separately
-    // (D739). The four edge values are still border AND padding
-    // together, because that is what every rule but one wants; these
-    // four are how much of each was border.
+pub fn bm_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The computed `max-inline-size`, or `sz-no-max` for a box the arena
+    // does not hold -- which is NOT what `bm-at` answers off its end,
+    // and the difference is the reason this exists: a maximum of zero
+    // collapses the box. §10.4's own initial value is `none`, and
+    // `sz-no-max` is that.
+    // 
+    // THERE IS NO `bm-min-of`, and that is the asymmetry worth naming:
+    // `min-width`'s initial value IS zero, so `bm-at`'s default is
+    // already right and a second reader would be a line no mutation
+    // could reach.
+    if r#box < 0 {
+        return sz_no_max();
+    }
+    if r#box >= bm_count(model) {
+        return sz_no_max();
+    }
+    return crate::port::cells_at(model, (r#box * bm_stride()) + bm_max_inline_size());
+}
+pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32, minsize: i32, maxsize: i32) -> i32 {
+    // One box's model row with §10.4's two clamps as well (D755).
+    // 
+    // `bm-push-bordered` HANDS THIS THE DEFAULTS -- nought and
+    // `sz-no-max`, which are §10.4's own initial values -- so no caller
+    // of the older two has to change and an arena built by either reads
+    // as a document that declared neither property. That is D739's
+    // arrangement one field along, and it is the third time this row has
+    // grown without a caller noticing.
     let row: i32 = bm_count(model);
     crate::port::cells_push(model, mbs);
     crate::port::cells_push(model, mbe);
@@ -110,7 +139,16 @@ pub fn bm_push_bordered(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, 
     crate::port::cells_push(model, bbe);
     crate::port::cells_push(model, bis);
     crate::port::cells_push(model, bie);
+    crate::port::cells_push(model, minsize);
+    crate::port::cells_push(model, maxsize);
     return row;
+}
+pub fn bm_push_bordered(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32) -> i32 {
+    // One box's model row, with the BORDER per edge said separately
+    // (D739). The four edge values are still border AND padding
+    // together, because that is what every rule but one wants; these
+    // four are how much of each was border.
+    return bm_push_bounded(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie, 0, sz_no_max());
 }
 pub fn bm_push(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32) -> i32 {
     // And a row whose edges are all padding, which is every caller that
@@ -203,7 +241,15 @@ pub fn bl_inline_size(model: &mut crate::port::Cells, r#box: i32, avail: i32, di
     // AND THE WIDTH IS THE BOX MODEL'S SINCE D694, where it was
     // `sz-auto` unconditionally before -- so a box with `width: 50px`
     // filled its container and only the margins could be seen to work.
-    return lu_add(lu_add(sz_inline(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), dir, sz_size()), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
+    // 
+    // AND §10.4's TWO CLAMPS SINCE D755, which is `sz-inline-mm` rather
+    // than `sz-inline` and is the whole of what that decision changed
+    // here: the rule has existed since D650 and this call could not
+    // make it, because the box model had nowhere to put a minimum or a
+    // maximum. THREE RUNS OF §10.3.3 AND NOT A CLAMP, which is why the
+    // bounds go INTO the call and are not applied to its answer -- see
+    // `sz-inline-mm`.
+    return lu_add(lu_add(sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_size()), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
 }
 pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32) -> i32 {
     // Where the box's border box starts on the inline axis: the used
@@ -211,7 +257,14 @@ pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, 
     // centring is a thing that can only happen once the WIDTH is
     // definite, which is why this and the size above had to learn about
     // the box model's inline size together.
-    return sz_inline(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), dir, sz_margin_start());
+    // 
+    // AND UNDER THE SAME TWO CLAMPS (D755), which matters more here
+    // than it looks: §10.4's third run is the whole of §10.3.3 with the
+    // bound AS the width, so a `max-width` that bites makes rule four
+    // not fire and rule five CENTRE the box -- and centring is a margin
+    // and not a size. A caller that clamped the size and kept this
+    // offset would put the box hard against one edge.
+    return sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_margin_start());
 }
 pub fn bl_margin(v: i32) -> i32 {
     // A block-axis margin's used value. 10.6.3's first sentence: an
@@ -1150,7 +1203,7 @@ pub fn probe(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Ce
     bm_push(model, 0, 0, 0, 0, 64, 0, 0, 0, sz_auto(), sz_auto());
     bm_push(model, 640, 1280, 0, 0, 0, 0, 0, 0, 6400, sz_auto());
     bm_push(model, 1280, 1920, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
-    bm_push(model, 320, 640, sz_auto(), sz_auto(), 0, 0, 0, 0, 6400, 3200);
+    bm_push_bounded(model, 320, 640, sz_auto(), sz_auto(), 0, 0, 0, 0, 6400, 3200, 0, 0, 0, 0, 0, 1600);
     crate::port::cells_drop(flts, 0);
     let root: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, 0, 12800, lu_none(), -1, bk_type_page(), 0, 0);
     let mut acc: i32 = 103;
