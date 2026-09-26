@@ -38,12 +38,22 @@
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer]]
             [nome.display :refer [ot-inline]]
-            [nome.blocklayout :refer [bl-layout bl-break-at bl-before]]
+            [nome.blocklayout :refer [bl-layout bl-break-at bl-before
+                                      bm-at bm-inline-of bm-block-size
+                                      bm-edges-inline-start bm-edges-inline-end
+                                      bm-edges-block-start bm-edges-block-end
+                                      bm-margin-inline-start
+                                      bm-margin-inline-end
+                                      bm-margin-block-start
+                                      bm-margin-block-end
+                                      bl-in-at bl-in-min bl-in-max]]
+            [nome.positioned :refer [po-inline po-block po-start po-size]]
+            [nome.wm :refer [wm-ltr]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
                                    ff-box ff-block-size ff-count ff-break
                                    fr-complete fr-is-complete fr-resume-at]]
             [nome.limits :refer [lk-pages]]
-            [nome.lu :refer [lu-none]]
+            [nome.lu :refer [lu-none lu-add]]
             [nome.breaks :refer [bk-type-page bk-forces]]
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
                                         fg-block-count fg-block-height
@@ -528,6 +538,180 @@
                  room mode dir)
   (rd-token-pages frags links pagefrags pages)
   (return (fr-box-state frags pages (bx-count boxes) state)))
+
+;; -------------------------------------- a fixed box, on every page (D716)
+;;
+;; CSS 2.1 §9.6.1: `In the case of handheld, projection, screen, tty, and tv
+;; media types, the box is fixed with respect to the viewport [...] In the case
+;; of paged media, the box is rendered on EVERY PAGE, and is fixed with respect
+;; to the page box. Note that the box is not fragmented.`
+;;
+;; THREE CLAUSES AND ALL THREE ARE ABOUT PAGES: the containing block is the page
+;; AREA, the box appears on every page, and it does not fragment. The ladders
+;; that place it have been here since D381 and take numbers; what was missing was
+;; the loop that calls them once per page and somewhere to put the answers.
+;;
+;; A ROW PER FIXED BOX in an arena of the caller's: which box, its four offsets,
+;; and the two static positions the ladders want when an offset is `auto`. The
+;; offsets are the cascade's and the static position is layout's -- where the box
+;; WOULD have been in the flow -- and neither is this module's to compute, which
+;; is the split `facts` and `model` already arrive through.
+;;
+;; AND THE STATIC POSITION IS ONE NUMBER AND NOT ONE PER PAGE. A box drawn on
+;; every page has no single place in the flow, so which page its hypothetical
+;; position is on has no answer; the caller passes the position it would have
+;; had and every page gets the same. CSS 2.1 says nothing about it and every
+;; browser does the same thing.
+;;
+;; THE PLACEMENTS ARE A LIST AND NOT A SUBTREE. A fragment's children are a SPAN
+;; of link rows, fixed when the fragment is pushed -- so a page's fragment cannot
+;; be given another child after the fact, and a fixed box is not one of its
+;; children anyway: it is drawn ON the page, in the page area's own coordinates.
+;; So the answer is a row per (page, box): which fragment, and where on the page
+;; it goes.
+;;
+;; NOT FRAGMENTED IS `lu-none` FOR THE ROOM, which is the value `rd-run` gives a
+;; whole document laid out at once: a box with no limit produces one complete
+;; fragment, and a fixed box taller than the page area overflows it rather than
+;; breaking -- which is §9.6.1's own note.
+;;
+;; AND THE SIZE IS RESOLVED BEFORE THE CONTENTS ARE LAID OUT, in that order,
+;; because §10.3.7 is what decides an out-of-flow box's inline size and layout is
+;; what decides its block size. So the inline ladder runs first; the box is laid
+;; out in exactly the width it answered -- which is what passing that width plus
+;; the box's own edges as the available space does, for a definite width and an
+;; auto one alike; and the block ladder runs last, with the fragment's height as
+;; the `content` it asks for.
+
+(defn ^:pub ^I32 rd-fx-stride [] (return 7))
+(defn ^:pub ^I32 rd-fx-box [] (return 0))
+(defn ^:pub ^I32 rd-fx-inline-start [] (return 1))
+(defn ^:pub ^I32 rd-fx-inline-end [] (return 2))
+(defn ^:pub ^I32 rd-fx-block-start [] (return 3))
+(defn ^:pub ^I32 rd-fx-block-end [] (return 4))
+(defn ^:pub ^I32 rd-fx-inline-hypo [] (return 5))
+(defn ^:pub ^I32 rd-fx-block-hypo [] (return 6))
+
+(defn ^:pub ^I32 rd-fx-count [^Cells fixed]
+  (return (quot (cells-len fixed) (rd-fx-stride))))
+
+(defn ^:pub ^I32 rd-fx-at [^Cells fixed ^I32 i ^I32 field]
+  (return (cells-at fixed (+ (* i (rd-fx-stride)) field))))
+
+;; And a placement is FIVE CELLS: the page, the box, its fragment, and where on
+;; the page area the fragment's margin box begins.
+
+(defn ^:pub ^I32 rd-fp-stride [] (return 5))
+(defn ^:pub ^I32 rd-fp-page [] (return 0))
+(defn ^:pub ^I32 rd-fp-box [] (return 1))
+(defn ^:pub ^I32 rd-fp-frag [] (return 2))
+(defn ^:pub ^I32 rd-fp-inline [] (return 3))
+(defn ^:pub ^I32 rd-fp-block [] (return 4))
+
+(defn ^:pub ^I32 rd-fp-count [^Cells placed]
+  (return (quot (cells-len placed) (rd-fp-stride))))
+
+(defn ^:pub ^I32 rd-fp-at [^Cells placed ^I32 i ^I32 field]
+  (return (cells-at placed (+ (* i (rd-fp-stride)) field))))
+
+(defn ^I32 rd-fx-one [^:mut ^Cells frags ^:mut ^Cells links
+                      ^:mut ^Cells results ^:mut ^Cells struts
+                      ^:mut ^Cells kidbuf ^:mut ^Cells placed
+                      ^:mut ^Cells fxtokens ^:mut ^Cells cands
+                      ^:mut ^Cells poi ^:mut ^Cells pob
+                      ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                      ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                      ^Cells heights ^Cells fixed
+                      ^I32 page ^I32 i ^I32 avail ^I32 room ^I32 mode
+                      ^I32 dir]
+  (comment "One fixed box on one page, appended to the placements.")
+  (let [^I32 box (rd-fx-at fixed i (rd-fx-box))
+        ^:mut ^I32 rtl 0]
+    (if (!= dir (wm-ltr))
+      (set rtl 1))
+    (comment "§10.3.7 against the PAGE AREA, which is what `avail` is here:")
+    (comment "the same number `rd-page-frags` lays the root out in, because")
+    (comment "§9.6.1 says the page area is the containing block.")
+    (po-inline avail
+               (bm-at model box (bm-edges-inline-start)) 0 0
+               (bm-at model box (bm-edges-inline-end))
+               (bm-inline-of model box)
+               (rd-fx-at fixed i (rd-fx-inline-start))
+               (rd-fx-at fixed i (rd-fx-inline-end))
+               (bm-at model box (bm-margin-inline-start))
+               (bm-at model box (bm-margin-inline-end))
+               (rd-fx-at fixed i (rd-fx-inline-hypo))
+               (bl-in-at intr box (bl-in-min))
+               (bl-in-at intr box (bl-in-max)) rtl poi)
+    (comment "AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a")
+    (comment "box's own inline size against the space it is given, so the")
+    (comment "space to give it is the width the ladder chose plus the box's")
+    (comment "own edges -- which lands on that width whether the cascade said")
+    (comment "`auto` or a length.")
+    (comment "AND ITS OWN TOKEN ARENA IS EMPTIED, which is what lets a")
+    (comment "caller hand this the arena pagination just used: a fixed box")
+    (comment "never resumes, so every box in its subtree starts at its first")
+    (comment "child. Unobservable with a fresh arena, which is what a")
+    (comment "mutation removing it showed -- so it is here for the caller and")
+    (comment "not for the answer.")
+    (cells-drop fxtokens 0)
+    (let [^I32 inner (lu-add (po-size poi)
+                             (+ (bm-at model box (bm-edges-inline-start))
+                                (bm-at model box (bm-edges-inline-end))))
+          ^I32 frag (bl-layout frags links results struts kidbuf boxes kids
+                               facts cands model flts brk lines fxtokens
+                               intr heights box inner (lu-none) -1
+                               (bk-type-page) mode dir)]
+      (po-block room
+                (bm-at model box (bm-edges-block-start)) 0 0
+                (bm-at model box (bm-edges-block-end))
+                (bm-at model box (bm-block-size))
+                (rd-fx-at fixed i (rd-fx-block-start))
+                (rd-fx-at fixed i (rd-fx-block-end))
+                (bm-at model box (bm-margin-block-start))
+                (bm-at model box (bm-margin-block-end))
+                (rd-fx-at fixed i (rd-fx-block-hypo))
+                (fr-at frags frag (ff-block-size)) pob)
+      (cells-push placed page)
+      (cells-push placed box)
+      (cells-push placed frag)
+      (cells-push placed (po-start poi))
+      (cells-push placed (po-start pob))
+      (return frag))))
+
+(defn ^:pub ^I32 rd-fixed [^:mut ^Cells frags ^:mut ^Cells links
+                           ^:mut ^Cells results ^:mut ^Cells struts
+                           ^:mut ^Cells kidbuf ^:mut ^Cells placed
+                           ^:mut ^Cells fxtokens ^:mut ^Cells cands
+                           ^:mut ^Cells poi ^:mut ^Cells pob
+                           ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                           ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                           ^Cells heights ^Cells fixed
+                           ^I32 pages ^I32 avail ^I32 room ^I32 mode
+                           ^I32 dir]
+  (comment "Every fixed box on every page: `pages` placements per box, in page")
+  (comment "order. Answers how many there are, which is the product -- and")
+  (comment "nought for a document with no fixed boxes or no pages, which is")
+  (comment "most documents and is why this is a separate call and not a stage")
+  (comment "inside `rd-page-frags`.")
+  (comment "")
+  (comment "AND THE FRAGMENTS GO IN THE SAME ARENA AS THE FLOW'S, appended")
+  (comment "after them: a fixed box's fragment is a fragment like any other and")
+  (comment "the only thing that makes it special is that nothing points at it.")
+  (comment "A caller that walks `frags` from the root reaches the flow; one")
+  (comment "that walks the placements reaches these.")
+  (cells-drop placed 0)
+  (let [^I32 n (rd-fx-count fixed)
+        ^:mut ^I32 p 0]
+    (while (< p pages)
+      (do (let [^:mut ^I32 i 0]
+            (while (< i n)
+              (do (rd-fx-one frags links results struts kidbuf placed fxtokens
+                             cands poi pob boxes kids facts model flts brk
+                             lines intr heights fixed p i avail room mode dir)
+                  (set i (+ i 1)))))
+          (set p (+ p 1))))
+    (return (rd-fp-count placed))))
 
 ;; --------------------------------------------------------------- the probe
 

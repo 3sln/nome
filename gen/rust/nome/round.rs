@@ -10,6 +10,8 @@ use crate::nome::fragmentainer::*;
 use crate::nome::impose::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
+use crate::nome::positioned::*;
+use crate::nome::wm::*;
 
 pub fn rd_blocks(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, rootfrag: i32, brk: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     // The flow, and the fragment row each block came from. TWO ARENAS
@@ -394,6 +396,118 @@ pub fn rd_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port:
     rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, avail, room, mode, dir);
     rd_token_pages(frags, links, pagefrags, pages);
     return fr_box_state(frags, pages, bx_count(boxes), state);
+}
+pub fn rd_fx_stride() -> i32 {
+    return 7;
+}
+pub fn rd_fx_box() -> i32 {
+    return 0;
+}
+pub fn rd_fx_inline_start() -> i32 {
+    return 1;
+}
+pub fn rd_fx_inline_end() -> i32 {
+    return 2;
+}
+pub fn rd_fx_block_start() -> i32 {
+    return 3;
+}
+pub fn rd_fx_block_end() -> i32 {
+    return 4;
+}
+pub fn rd_fx_inline_hypo() -> i32 {
+    return 5;
+}
+pub fn rd_fx_block_hypo() -> i32 {
+    return 6;
+}
+pub fn rd_fx_count(fixed: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_len(fixed) / rd_fx_stride();
+}
+pub fn rd_fx_at(fixed: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
+    return crate::port::cells_at(fixed, (i * rd_fx_stride()) + field);
+}
+pub fn rd_fp_stride() -> i32 {
+    return 5;
+}
+pub fn rd_fp_page() -> i32 {
+    return 0;
+}
+pub fn rd_fp_box() -> i32 {
+    return 1;
+}
+pub fn rd_fp_frag() -> i32 {
+    return 2;
+}
+pub fn rd_fp_inline() -> i32 {
+    return 3;
+}
+pub fn rd_fp_block() -> i32 {
+    return 4;
+}
+pub fn rd_fp_count(placed: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_len(placed) / rd_fp_stride();
+}
+pub fn rd_fp_at(placed: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
+    return crate::port::cells_at(placed, (i * rd_fp_stride()) + field);
+}
+pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    // One fixed box on one page, appended to the placements.
+    let r#box: i32 = rd_fx_at(fixed, i, rd_fx_box());
+    let mut rtl: i32 = 0;
+    if dir != wm_ltr() {
+        rtl = 1;
+    }
+    // §10.3.7 against the PAGE AREA, which is what `avail` is here:
+    // the same number `rd-page-frags` lays the root out in, because
+    // §9.6.1 says the page area is the containing block.
+    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), rd_fx_at(fixed, i, rd_fx_inline_start()), rd_fx_at(fixed, i, rd_fx_inline_end()), bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
+    // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
+    // box's own inline size against the space it is given, so the
+    // space to give it is the width the ladder chose plus the box's
+    // own edges -- which lands on that width whether the cascade said
+    // `auto` or a length.
+    // AND ITS OWN TOKEN ARENA IS EMPTIED, which is what lets a
+    // caller hand this the arena pagination just used: a fixed box
+    // never resumes, so every box in its subtree starts at its first
+    // child. Unobservable with a fresh arena, which is what a
+    // mutation removing it showed -- so it is here for the caller and
+    // not for the answer.
+    crate::port::cells_drop(fxtokens, 0);
+    let inner: i32 = lu_add(po_size(poi), bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()));
+    let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, r#box, inner, lu_none(), -1, bk_type_page(), mode, dir);
+    po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), bm_at(model, r#box, bm_block_size()), rd_fx_at(fixed, i, rd_fx_block_start()), rd_fx_at(fixed, i, rd_fx_block_end()), bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_at(fixed, i, rd_fx_block_hypo()), fr_at(frags, frag, ff_block_size()), pob);
+    crate::port::cells_push(placed, page);
+    crate::port::cells_push(placed, r#box);
+    crate::port::cells_push(placed, frag);
+    crate::port::cells_push(placed, po_start(poi));
+    crate::port::cells_push(placed, po_start(pob));
+    return frag;
+}
+pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, pages: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    // Every fixed box on every page: `pages` placements per box, in page
+    // order. Answers how many there are, which is the product -- and
+    // nought for a document with no fixed boxes or no pages, which is
+    // most documents and is why this is a separate call and not a stage
+    // inside `rd-page-frags`.
+    // 
+    // AND THE FRAGMENTS GO IN THE SAME ARENA AS THE FLOW'S, appended
+    // after them: a fixed box's fragment is a fragment like any other and
+    // the only thing that makes it special is that nothing points at it.
+    // A caller that walks `frags` from the root reaches the flow; one
+    // that walks the placements reaches these.
+    crate::port::cells_drop(placed, 0);
+    let n: i32 = rd_fx_count(fixed);
+    let mut p: i32 = 0;
+    while p < pages {
+        let mut i: i32 = 0;
+        while i < n {
+            rd_fx_one(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, avail, room, mode, dir);
+            i += 1;
+        }
+        p += 1;
+    }
+    return rd_fp_count(placed);
 }
 pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, mut f: &mut crate::port::Cells, mut g: &mut crate::port::Cells, mut h: &mut crate::port::Cells, mut i: &mut crate::port::Cells, mut j: &mut crate::port::Cells, mut k: &mut crate::port::Cells, mut l: &mut crate::port::Cells, mut m: &mut crate::port::Cells, mut n: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a document of three blocks, paginated

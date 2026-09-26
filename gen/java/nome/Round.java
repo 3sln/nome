@@ -389,6 +389,118 @@ public final class Round {
         rdTokenPages(frags, links, pagefrags, pages);
         return Fragment.frBoxState(frags, pages, Boxtree.bxCount(boxes), state);
     }
+    public static int rdFxStride() {
+        return 7;
+    }
+    public static int rdFxBox() {
+        return 0;
+    }
+    public static int rdFxInlineStart() {
+        return 1;
+    }
+    public static int rdFxInlineEnd() {
+        return 2;
+    }
+    public static int rdFxBlockStart() {
+        return 3;
+    }
+    public static int rdFxBlockEnd() {
+        return 4;
+    }
+    public static int rdFxInlineHypo() {
+        return 5;
+    }
+    public static int rdFxBlockHypo() {
+        return 6;
+    }
+    public static int rdFxCount(nome.Port.Cells fixed) {
+        return nome.Port.cellsLen(fixed) / rdFxStride();
+    }
+    public static int rdFxAt(nome.Port.Cells fixed, int i, int field) {
+        return nome.Port.cellsAt(fixed, (i * rdFxStride()) + field);
+    }
+    public static int rdFpStride() {
+        return 5;
+    }
+    public static int rdFpPage() {
+        return 0;
+    }
+    public static int rdFpBox() {
+        return 1;
+    }
+    public static int rdFpFrag() {
+        return 2;
+    }
+    public static int rdFpInline() {
+        return 3;
+    }
+    public static int rdFpBlock() {
+        return 4;
+    }
+    public static int rdFpCount(nome.Port.Cells placed) {
+        return nome.Port.cellsLen(placed) / rdFpStride();
+    }
+    public static int rdFpAt(nome.Port.Cells placed, int i, int field) {
+        return nome.Port.cellsAt(placed, (i * rdFpStride()) + field);
+    }
+    public static int rdFxOne(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int page, int i, int avail, int room, int mode, int dir) {
+        // One fixed box on one page, appended to the placements.
+        int box = rdFxAt(fixed, i, rdFxBox());
+        int rtl = 0;
+        if (dir != Wm.wmLtr()) {
+            rtl = 1;
+        }
+        // §10.3.7 against the PAGE AREA, which is what `avail` is here:
+        // the same number `rd-page-frags` lays the root out in, because
+        // §9.6.1 says the page area is the containing block.
+        Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), Blocklayout.bmInlineOf(model, box), rdFxAt(fixed, i, rdFxInlineStart()), rdFxAt(fixed, i, rdFxInlineEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
+        // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
+        // box's own inline size against the space it is given, so the
+        // space to give it is the width the ladder chose plus the box's
+        // own edges -- which lands on that width whether the cascade said
+        // `auto` or a length.
+        // AND ITS OWN TOKEN ARENA IS EMPTIED, which is what lets a
+        // caller hand this the arena pagination just used: a fixed box
+        // never resumes, so every box in its subtree starts at its first
+        // child. Unobservable with a fresh arena, which is what a
+        // mutation removing it showed -- so it is here for the caller and
+        // not for the answer.
+        nome.Port.cellsDrop(fxtokens, 0);
+        int inner = Lu.luAdd(Positioned.poSize(poi), Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()));
+        int frag = Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), rdFxAt(fixed, i, rdFxBlockStart()), rdFxAt(fixed, i, rdFxBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxAt(fixed, i, rdFxBlockHypo()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), pob);
+        nome.Port.cellsPush(placed, page);
+        nome.Port.cellsPush(placed, box);
+        nome.Port.cellsPush(placed, frag);
+        nome.Port.cellsPush(placed, Positioned.poStart(poi));
+        nome.Port.cellsPush(placed, Positioned.poStart(pob));
+        return frag;
+    }
+    public static int rdFixed(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int pages, int avail, int room, int mode, int dir) {
+        // Every fixed box on every page: `pages` placements per box, in page
+        // order. Answers how many there are, which is the product -- and
+        // nought for a document with no fixed boxes or no pages, which is
+        // most documents and is why this is a separate call and not a stage
+        // inside `rd-page-frags`.
+        // 
+        // AND THE FRAGMENTS GO IN THE SAME ARENA AS THE FLOW'S, appended
+        // after them: a fixed box's fragment is a fragment like any other and
+        // the only thing that makes it special is that nothing points at it.
+        // A caller that walks `frags` from the root reaches the flow; one
+        // that walks the placements reaches these.
+        nome.Port.cellsDrop(placed, 0);
+        int n = rdFxCount(fixed);
+        int p = 0;
+        while (p < pages) {
+            int i = 0;
+            while (i < n) {
+                rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, avail, room, mode, dir);
+                i += 1;
+            }
+            p += 1;
+        }
+        return rdFpCount(placed);
+    }
     public static int probe(nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells f, nome.Port.Cells g, nome.Port.Cells h, nome.Port.Cells i, nome.Port.Cells j, nome.Port.Cells k, nome.Port.Cells l, nome.Port.Cells m, nome.Port.Cells n) {
         // Through the identity gate: a document of three blocks, paginated
         // at every room from one block to all three. The document is built

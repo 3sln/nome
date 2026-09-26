@@ -14,6 +14,8 @@ import (
 	"nome/limits"
 	"nome/lu"
 	"nome/port"
+	"nome/positioned"
+	"nome/wm"
 )
 
 func RdBlocks(frags *port.Cells, links *port.Cells, rootfrag int32, brk *port.Cells, blocks *port.Cells, rows *port.Cells) int32 {
@@ -416,6 +418,138 @@ func RdBreak(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, avail, room, mode, dir)
 	RdTokenPages(frags, links, pagefrags, pages)
 	return fragment.FrBoxState(frags, pages, boxtree.BxCount(boxes), state)
+}
+
+func RdFxStride() int32 {
+	return 7
+}
+
+func RdFxBox() int32 {
+	return 0
+}
+
+func RdFxInlineStart() int32 {
+	return 1
+}
+
+func RdFxInlineEnd() int32 {
+	return 2
+}
+
+func RdFxBlockStart() int32 {
+	return 3
+}
+
+func RdFxBlockEnd() int32 {
+	return 4
+}
+
+func RdFxInlineHypo() int32 {
+	return 5
+}
+
+func RdFxBlockHypo() int32 {
+	return 6
+}
+
+func RdFxCount(fixed *port.Cells) int32 {
+	return port.CellsLen(fixed) / RdFxStride()
+}
+
+func RdFxAt(fixed *port.Cells, i int32, field int32) int32 {
+	return port.CellsAt(fixed, (i*RdFxStride())+field)
+}
+
+func RdFpStride() int32 {
+	return 5
+}
+
+func RdFpPage() int32 {
+	return 0
+}
+
+func RdFpBox() int32 {
+	return 1
+}
+
+func RdFpFrag() int32 {
+	return 2
+}
+
+func RdFpInline() int32 {
+	return 3
+}
+
+func RdFpBlock() int32 {
+	return 4
+}
+
+func RdFpCount(placed *port.Cells) int32 {
+	return port.CellsLen(placed) / RdFpStride()
+}
+
+func RdFpAt(placed *port.Cells, i int32, field int32) int32 {
+	return port.CellsAt(placed, (i*RdFpStride())+field)
+}
+
+func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, page int32, i int32, avail int32, room int32, mode int32, dir int32) int32 {
+	// One fixed box on one page, appended to the placements.
+	var box int32 = RdFxAt(fixed, i, RdFxBox())
+	var rtl int32 = 0
+	if dir != wm.WmLtr() {
+		rtl = 1
+	}
+	// §10.3.7 against the PAGE AREA, which is what `avail` is here:
+	// the same number `rd-page-frags` lays the root out in, because
+	// §9.6.1 says the page area is the containing block.
+	positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), blocklayout.BmInlineOf(model, box), RdFxAt(fixed, i, RdFxInlineStart()), RdFxAt(fixed, i, RdFxInlineEnd()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
+	// AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
+	// box's own inline size against the space it is given, so the
+	// space to give it is the width the ladder chose plus the box's
+	// own edges -- which lands on that width whether the cascade said
+	// `auto` or a length.
+	// AND ITS OWN TOKEN ARENA IS EMPTIED, which is what lets a
+	// caller hand this the arena pagination just used: a fixed box
+	// never resumes, so every box in its subtree starts at its first
+	// child. Unobservable with a fresh arena, which is what a
+	// mutation removing it showed -- so it is here for the caller and
+	// not for the answer.
+	port.CellsDrop(fxtokens, 0)
+	var inner int32 = lu.LuAdd(positioned.PoSize(poi), blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
+	var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), RdFxAt(fixed, i, RdFxBlockStart()), RdFxAt(fixed, i, RdFxBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), fragment.FrAt(frags, frag, fragment.FfBlockSize()), pob)
+	port.CellsPush(placed, page)
+	port.CellsPush(placed, box)
+	port.CellsPush(placed, frag)
+	port.CellsPush(placed, positioned.PoStart(poi))
+	port.CellsPush(placed, positioned.PoStart(pob))
+	return frag
+}
+
+func RdFixed(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, pages int32, avail int32, room int32, mode int32, dir int32) int32 {
+	// Every fixed box on every page: `pages` placements per box, in page
+	// order. Answers how many there are, which is the product -- and
+	// nought for a document with no fixed boxes or no pages, which is
+	// most documents and is why this is a separate call and not a stage
+	// inside `rd-page-frags`.
+	//
+	// AND THE FRAGMENTS GO IN THE SAME ARENA AS THE FLOW'S, appended
+	// after them: a fixed box's fragment is a fragment like any other and
+	// the only thing that makes it special is that nothing points at it.
+	// A caller that walks `frags` from the root reaches the flow; one
+	// that walks the placements reaches these.
+	port.CellsDrop(placed, 0)
+	var n int32 = RdFxCount(fixed)
+	var p int32 = 0
+	for p < pages {
+		var i int32 = 0
+		for i < n {
+			rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, avail, room, mode, dir)
+			i += 1
+		}
+		p += 1
+	}
+	return RdFpCount(placed)
 }
 
 func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, f *port.Cells, g *port.Cells, h *port.Cells, i *port.Cells, j *port.Cells, k *port.Cells, l *port.Cells, m *port.Cells, n *port.Cells) int32 {

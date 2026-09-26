@@ -773,4 +773,458 @@ public static class Roundtest {
             n += 1;
         }
     }
+    internal static int BuildDocFixed(nome.Port.Cells nodes, nome.Port.Cells disp, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells @fixed, int n, int height, int width, int istart, int iend, int bstart, int bend) {
+        nome.Port.CellsDrop(nodes, 0);
+        nome.Port.CellsDrop(disp, 0);
+        nome.Port.CellsDrop(facts, 0);
+        nome.Port.CellsDrop(model, 0);
+        nome.Port.CellsDrop(brk, 0);
+        nome.Port.CellsDrop(@fixed, 0);
+        int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int root = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, doc, root);
+        int i = 0;
+        while (i < n) {
+            int el = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            Dom.AppendChild(nodes, root, el);
+            i += 1;
+        }
+        // THE FIXED BOX LAST AMONG THE ROOT'S CHILDREN, with two children
+        // of its own -- so the box indices are the root, `n` blocks, the
+        // fixed box, and its two children.
+        int fx = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, root, fx);
+        int k = 0;
+        while (k < 2) {
+            int kid = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            Dom.AppendChild(nodes, fx, kid);
+            k += 1;
+        }
+        PushDisp(disp, n + 5);
+        PushBoxFacts(facts, model, Lu.LuNone(), 1);
+        PushBreak(brk, Breaks.BkAuto());
+        int j = 0;
+        while (j < n) {
+            PushBoxFacts(facts, model, height, 0);
+            PushBreak(brk, Breaks.BkAuto());
+            j += 1;
+        }
+        // The fixed box itself: OUT OF FLOW, an auto block size so its
+        // children decide it, and whatever inline size the caller asked
+        // for.
+        Adjoin.AfPush(facts, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), width);
+        PushBreak(brk, Breaks.BkAuto());
+        int q = 0;
+        while (q < 2) {
+            PushBoxFacts(facts, model, 3200, 0);
+            PushBreak(brk, Breaks.BkAuto());
+            q += 1;
+        }
+        nome.Port.CellsPush(@fixed, n + 1);
+        nome.Port.CellsPush(@fixed, istart);
+        nome.Port.CellsPush(@fixed, iend);
+        nome.Port.CellsPush(@fixed, bstart);
+        nome.Port.CellsPush(@fixed, bend);
+        nome.Port.CellsPush(@fixed, 0);
+        nome.Port.CellsPush(@fixed, 0);
+        return root;
+    }
+    internal static int BuildDocTall(nome.Port.Cells nodes, nome.Port.Cells disp, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells @fixed, int n, int height, int width) {
+        nome.Port.CellsDrop(nodes, 0);
+        nome.Port.CellsDrop(disp, 0);
+        nome.Port.CellsDrop(facts, 0);
+        nome.Port.CellsDrop(model, 0);
+        nome.Port.CellsDrop(brk, 0);
+        nome.Port.CellsDrop(@fixed, 0);
+        int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int root = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, doc, root);
+        int i = 0;
+        while (i < n) {
+            int el = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            Dom.AppendChild(nodes, root, el);
+            i += 1;
+        }
+        int fx = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, root, fx);
+        int k = 0;
+        while (k < 3) {
+            int kid = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            Dom.AppendChild(nodes, fx, kid);
+            k += 1;
+        }
+        PushDisp(disp, n + 6);
+        PushBoxFacts(facts, model, Lu.LuNone(), 1);
+        PushBreak(brk, Breaks.BkAuto());
+        int j = 0;
+        while (j < n) {
+            PushBoxFacts(facts, model, height, 0);
+            PushBreak(brk, Breaks.BkAuto());
+            j += 1;
+        }
+        Adjoin.AfPush(facts, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), width);
+        PushBreak(brk, Breaks.BkAuto());
+        int q = 0;
+        while (q < 3) {
+            PushBoxFacts(facts, model, 3200, 0);
+            PushBreak(brk, Breaks.BkAuto());
+            q += 1;
+        }
+        nome.Port.CellsPush(@fixed, n + 1);
+        nome.Port.CellsPush(@fixed, 0);
+        nome.Port.CellsPush(@fixed, Positioned.PoAuto());
+        nome.Port.CellsPush(@fixed, 0);
+        nome.Port.CellsPush(@fixed, Positioned.PoAuto());
+        nome.Port.CellsPush(@fixed, 0);
+        nome.Port.CellsPush(@fixed, 0);
+        return root;
+    }
+    [Xunit.Fact]
+    public static void TestAFixedBoxIsPlacedOnEveryPage() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @fixed = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells fxtokens = nome.Port.NewCells();
+        nome.Port.Cells poi = nome.Port.NewCells();
+        nome.Port.Cells pob = nome.Port.NewCells();
+        int root = BuildDocFixed(nodes, disp, facts, model, brk, @fixed, 3, 3200, 6400, 0, Positioned.PoAuto(), 0, Positioned.PoAuto());
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        nome.Port.AssertEq(Boxtree.BxCount(boxes), 7, "a root, three blocks, a fixed box and its two children");
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(pages, 2, "three 50px blocks fill two 100px pages, and the fixed box is not in the flow");
+        int many = Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(many, 2, "one placement per page");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpPage()), 0, "the first is on page nought");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 1, Round.RdFpPage()), 1, "the second on page one");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpBox()), 4, "and both are the fixed box, which is box four");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 1, Round.RdFpBox()), 4, "on the second page too");
+        // AND IN THE SAME PLACE ON BOTH, because the page area is
+        // the same and `top: 0; left: 0` is the same answer twice.
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpInline()), 0, "flush with the start edge");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpBlock()), 0, "and with the top");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 1, Round.RdFpInline()), 0, "the same on page one");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 1, Round.RdFpBlock()), 0, "in both axes");
+        // AND THE CONTENTS ARE LAID OUT: two 50px children make a
+        // 100px box, which is the number that says the fragment is
+        // a fragment of something.
+        nome.Port.AssertEq(Fragment.FrAt(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag()), Fragment.FfBlockSize()), 6400, "its two 50px children make it 100px tall");
+        nome.Port.AssertEq(Fragment.FrAt(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag()), Fragment.FfInlineSize()), 6400, "and it is as wide as the cascade said");
+        nome.Port.AssertEq(Fragment.FrAt(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag()), Fragment.FfCount()), 2, "with both children in it");
+        // AND NOT FRAGMENTED, which is §9.6.1's own note: the box
+        // is 100px and the page area is 100px, and a box that
+        // broke would be incomplete on the first page.
+        nome.Port.AssertEq(Fragment.FrIsComplete(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag())), 1, "the fragment is complete");
+        nome.Port.AssertEq(Fragment.FrIsComplete(frags, Round.RdFpAt(placed, 1, Round.RdFpFrag())), 1, "on both pages");
+    }
+    [Xunit.Fact]
+    public static void TestAFixedBoxIsPlacedAgainstThePageArea() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @fixed = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells fxtokens = nome.Port.NewCells();
+        nome.Port.Cells poi = nome.Port.NewCells();
+        nome.Port.Cells pob = nome.Port.NewCells();
+        // `right: 0` and `bottom: 0` with a 40px box in a 200x100px area.
+        int root = BuildDocFixed(nodes, disp, facts, model, brk, @fixed, 1, 3200, 2560, Positioned.PoAuto(), 0, Positioned.PoAuto(), 0);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(pages, 1, "one 50px block is one page");
+        Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Round.RdFpCount(placed), 1, "one page, one placement");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpInline()), 10240, "200px less the box's own 40px is 160px from the start");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpBlock()), 0, "and the 100px box in a 100px area is flush with the top");
+        // AND THE BLOCK SIZE CAME FROM THE CONTENTS, which is the
+        // `content` the block ladder is given: two 50px children.
+        nome.Port.AssertEq(Fragment.FrAt(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag()), Fragment.FfBlockSize()), 6400, "the box is its children's height");
+    }
+    [Xunit.Fact]
+    public static void TestNoFixedBoxesIsNoPlacements() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @fixed = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells fxtokens = nome.Port.NewCells();
+        nome.Port.Cells poi = nome.Port.NewCells();
+        nome.Port.Cells pob = nome.Port.NewCells();
+        int root = BuildDoc(nodes, disp, facts, model, brk, 3, 3200);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(pages, 2, "two pages");
+        nome.Port.AssertEq(Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr()), 0, "and nothing to place on either");
+        nome.Port.AssertEq(Round.RdFpCount(placed), 0, "so the arena is empty");
+        nome.Port.AssertEq(Round.RdFxStride(), 7, "a fixed row is seven cells");
+    }
+    internal static int BuildDocEdged(nome.Port.Cells nodes, nome.Port.Cells disp, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells @fixed, int n, int height, int width, int edge, int istart, int iend) {
+        nome.Port.CellsDrop(nodes, 0);
+        nome.Port.CellsDrop(disp, 0);
+        nome.Port.CellsDrop(facts, 0);
+        nome.Port.CellsDrop(model, 0);
+        nome.Port.CellsDrop(brk, 0);
+        nome.Port.CellsDrop(@fixed, 0);
+        int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int root = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, doc, root);
+        int i = 0;
+        while (i < n) {
+            int el = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            Dom.AppendChild(nodes, root, el);
+            i += 1;
+        }
+        int fx = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, root, fx);
+        int kid = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, fx, kid);
+        PushDisp(disp, n + 4);
+        PushBoxFacts(facts, model, Lu.LuNone(), 1);
+        PushBreak(brk, Breaks.BkAuto());
+        int j = 0;
+        while (j < n) {
+            PushBoxFacts(facts, model, height, 0);
+            PushBreak(brk, Breaks.BkAuto());
+            j += 1;
+        }
+        Adjoin.AfPush(facts, 0, 1, 1, edge, edge, 1, 0, 1, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, edge, edge, edge, edge, Sizing.SzAuto(), width);
+        PushBreak(brk, Breaks.BkAuto());
+        PushBoxFacts(facts, model, 3200, 0);
+        PushBreak(brk, Breaks.BkAuto());
+        nome.Port.CellsPush(@fixed, n + 1);
+        nome.Port.CellsPush(@fixed, istart);
+        nome.Port.CellsPush(@fixed, iend);
+        nome.Port.CellsPush(@fixed, 0);
+        nome.Port.CellsPush(@fixed, Positioned.PoAuto());
+        nome.Port.CellsPush(@fixed, 0);
+        nome.Port.CellsPush(@fixed, 0);
+        return root;
+    }
+    [Xunit.Fact]
+    public static void TestAFixedBoxIsNotFragmented() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @fixed = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells fxtokens = nome.Port.NewCells();
+        nome.Port.Cells poi = nome.Port.NewCells();
+        nome.Port.Cells pob = nome.Port.NewCells();
+        int root = BuildDocTall(nodes, disp, facts, model, brk, @fixed, 1, 3200, 6400);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Fragment.FrAt(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag()), Fragment.FfBlockSize()), 9600, "three 50px children make a 150px box in a 100px area");
+        nome.Port.AssertEq(Fragment.FrIsComplete(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag())), 1, "and it is complete, because a fixed box does not break");
+        nome.Port.AssertEq(Fragment.FrAt(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag()), Fragment.FfCount()), 3, "with all three children in the one fragment");
+    }
+    [Xunit.Fact]
+    public static void TestAnOverConstrainedFixedBoxFollowsTheDirection() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @fixed = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells fxtokens = nome.Port.NewCells();
+        nome.Port.Cells poi = nome.Port.NewCells();
+        nome.Port.Cells pob = nome.Port.NewCells();
+        int root = BuildDocFixed(nodes, disp, facts, model, brk, @fixed, 1, 3200, 2560, 0, 0, 0, Positioned.PoAuto());
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpInline()), 0, "left to right, `right` is the one ignored");
+        // AND THE SAME DOCUMENT RIGHT TO LEFT, where `left` is
+        // ignored instead and the box lands against the end edge.
+        Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmRtl());
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpInline()), 10240, "right to left, the 40px box sits 160px along");
+    }
+    [Xunit.Fact]
+    public static void TestAFixedBoxWithEdgesKeepsTheWidthTheLadderChose() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @fixed = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells fxtokens = nome.Port.NewCells();
+        nome.Port.Cells poi = nome.Port.NewCells();
+        nome.Port.Cells pob = nome.Port.NewCells();
+        // AN AUTO WIDTH WITH BOTH OFFSETS GIVEN, which is the one case
+        // where §10.3.7 decides the width itself: 200px less the two
+        // offsets and the box's own 16px of edge is 184px of content, and
+        // the fragment is the 200px border box that makes.
+        int root = BuildDocEdged(nodes, disp, facts, model, brk, @fixed, 1, 3200, Sizing.SzAuto(), 512, 0, 0);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Fragment.FrAt(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag()), Fragment.FfInlineSize()), 12800, "the box fills the area between its two offsets");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpInline()), 0, "and begins at the offset it was given");
+    }
+    [Xunit.Fact]
+    public static void TestAFixedBoxIsPlacedByItsMarginBox() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @fixed = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells fxtokens = nome.Port.NewCells();
+        nome.Port.Cells poi = nome.Port.NewCells();
+        nome.Port.Cells pob = nome.Port.NewCells();
+        int root = BuildDocEdged(nodes, disp, facts, model, brk, @fixed, 1, 3200, 2560, 512, Positioned.PoAuto(), 0);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Fragment.FrAt(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag()), Fragment.FfInlineSize()), 3584, "the border box is the content and the edges");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpInline()), 9216, "and 200px less all of it is 144px along");
+    }
 }

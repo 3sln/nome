@@ -29,17 +29,21 @@
             [nome.boxtree :refer [bx-count]]
             [nome.display :refer [ot-block it-flow]]
             [nome.tags :refer [un-none]]
-            [nome.fragment :refer [fr-count fr-at ff-block-size
-                                   fr-complete]]
+            [nome.fragment :refer [fr-count fr-at ff-block-size ff-inline-size
+                                   ff-count fr-complete fr-is-complete]]
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
             [nome.round :refer [rd-run rd-boxes rd-blocks rd-pages rd-page-of
                                 rd-pages-used rd-last-page rd-defined
                                 rd-inlines rd-sheets rd-sheet-sides
-                                rd-page-on rd-break rd-page-frags]]
+                                rd-page-on rd-break rd-page-frags
+                                rd-fixed rd-fp-count rd-fp-at rd-fp-page
+                                rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
+                                rd-fx-stride]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-page]]
             [nome.lu :refer [lu-none]]
-            [nome.wm :refer [wm-horizontal-tb wm-ltr]]
+            [nome.positioned :refer [po-auto]]
+            [nome.wm :refer [wm-horizontal-tb wm-ltr wm-rtl]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -813,3 +817,479 @@
                                      "and every block is on some page"))))
                     (set room (+ room 3200)))))
             (set n (+ n 1)))))))
+
+;; ---------------------------------------- a fixed box, on every page (D716)
+;;
+;; THE SAME DOCUMENT WITH ONE MORE CHILD, and the child is OUT OF FLOW: `af-flow`
+;; is nought, which is what makes `bl-layout` skip it and what makes it this
+;; module's to place. Its own two children are 50px each, so its fragment is
+;; 100px tall wherever it lands -- a number that says whether the contents were
+;; laid out at all.
+(defn ^I32 build-doc-fixed [^:mut ^Cells nodes ^:mut ^Cells disp
+                            ^:mut ^Cells facts ^:mut ^Cells model
+                            ^:mut ^Cells brk ^:mut ^Cells fixed
+                            ^I32 n ^I32 height ^I32 width
+                            ^I32 istart ^I32 iend ^I32 bstart ^I32 bend]
+  (cells-drop nodes 0)
+  (cells-drop disp 0)
+  (cells-drop facts 0)
+  (cells-drop model 0)
+  (cells-drop brk 0)
+  (cells-drop fixed 0)
+  (let [^I32 doc (new-node nodes (nk-document) 0 0)
+        ^I32 root (new-node nodes (nk-element) 0 0)]
+    (append-child nodes doc root)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 el (new-node nodes (nk-element) 0 0)]
+              (append-child nodes root el))
+            (set i (+ i 1)))))
+    (comment "THE FIXED BOX LAST AMONG THE ROOT'S CHILDREN, with two children")
+    (comment "of its own -- so the box indices are the root, `n` blocks, the")
+    (comment "fixed box, and its two children.")
+    (let [^I32 fx (new-node nodes (nk-element) 0 0)]
+      (append-child nodes root fx)
+      (let [^:mut ^I32 k 0]
+        (while (< k 2)
+          (do (let [^I32 kid (new-node nodes (nk-element) 0 0)]
+                (append-child nodes fx kid))
+              (set k (+ k 1))))))
+    (push-disp disp (+ n 5))
+    (push-box-facts facts model (lu-none) 1)
+    (push-break brk (bk-auto))
+    (let [^:mut ^I32 j 0]
+      (while (< j n)
+        (do (push-box-facts facts model height 0)
+            (push-break brk (bk-auto))
+            (set j (+ j 1)))))
+    (comment "The fixed box itself: OUT OF FLOW, an auto block size so its")
+    (comment "children decide it, and whatever inline size the caller asked")
+    (comment "for.")
+    (af-push facts 0 1 1 0 0 1 0 1 0 0 0 0)
+    (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) width)
+    (push-break brk (bk-auto))
+    (let [^:mut ^I32 q 0]
+      (while (< q 2)
+        (do (push-box-facts facts model 3200 0)
+            (push-break brk (bk-auto))
+            (set q (+ q 1)))))
+    (cells-push fixed (+ n 1))
+    (cells-push fixed istart)
+    (cells-push fixed iend)
+    (cells-push fixed bstart)
+    (cells-push fixed bend)
+    (cells-push fixed 0)
+    (cells-push fixed 0)
+    (return root)))
+
+;; The same document with a fixed box of THREE children, which is taller than
+;; the page area the laws give it.
+(defn ^I32 build-doc-tall [^:mut ^Cells nodes ^:mut ^Cells disp
+                           ^:mut ^Cells facts ^:mut ^Cells model
+                           ^:mut ^Cells brk ^:mut ^Cells fixed
+                           ^I32 n ^I32 height ^I32 width]
+  (cells-drop nodes 0)
+  (cells-drop disp 0)
+  (cells-drop facts 0)
+  (cells-drop model 0)
+  (cells-drop brk 0)
+  (cells-drop fixed 0)
+  (let [^I32 doc (new-node nodes (nk-document) 0 0)
+        ^I32 root (new-node nodes (nk-element) 0 0)]
+    (append-child nodes doc root)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 el (new-node nodes (nk-element) 0 0)]
+              (append-child nodes root el))
+            (set i (+ i 1)))))
+    (let [^I32 fx (new-node nodes (nk-element) 0 0)]
+      (append-child nodes root fx)
+      (let [^:mut ^I32 k 0]
+        (while (< k 3)
+          (do (let [^I32 kid (new-node nodes (nk-element) 0 0)]
+                (append-child nodes fx kid))
+              (set k (+ k 1))))))
+    (push-disp disp (+ n 6))
+    (push-box-facts facts model (lu-none) 1)
+    (push-break brk (bk-auto))
+    (let [^:mut ^I32 j 0]
+      (while (< j n)
+        (do (push-box-facts facts model height 0)
+            (push-break brk (bk-auto))
+            (set j (+ j 1)))))
+    (af-push facts 0 1 1 0 0 1 0 1 0 0 0 0)
+    (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) width)
+    (push-break brk (bk-auto))
+    (let [^:mut ^I32 q 0]
+      (while (< q 3)
+        (do (push-box-facts facts model 3200 0)
+            (push-break brk (bk-auto))
+            (set q (+ q 1)))))
+    (cells-push fixed (+ n 1))
+    (cells-push fixed 0)
+    (cells-push fixed (po-auto))
+    (cells-push fixed 0)
+    (cells-push fixed (po-auto))
+    (cells-push fixed 0)
+    (cells-push fixed 0)
+    (return root)))
+
+;; THREE 50px BLOCKS ON 100px PAGES AND A FIXED BOX: two pages, and the box is
+;; on both -- which is §9.6.1's `rendered on every page` and is the whole item.
+(deftest test-a-fixed-box-is-placed-on-every-page
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells fixed (new-cells) ^Cells placed (new-cells)
+        ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells)]
+    (let [^I32 root (build-doc-fixed nodes disp facts model brk fixed 3 3200
+                                     6400 0 (po-auto) 0 (po-auto))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (bx-count boxes) 7
+                   "a root, three blocks, a fixed box and its two children")
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        (wm-ltr))]
+          (assert-eq pages 2
+                     "three 50px blocks fill two 100px pages, and the fixed box is not in the flow")
+          (let [^I32 many (rd-fixed frags links results struts kidbuf placed
+                                    fxtokens cands poi pob boxes kids facts
+                                    model flts brk lines intr heights fixed
+                                    pages 12800 6400 (wm-horizontal-tb)
+                                    (wm-ltr))]
+            (assert-eq many 2 "one placement per page")
+            (assert-eq (rd-fp-at placed 0 (rd-fp-page)) 0
+                       "the first is on page nought")
+            (assert-eq (rd-fp-at placed 1 (rd-fp-page)) 1 "the second on page one")
+            (assert-eq (rd-fp-at placed 0 (rd-fp-box)) 4
+                       "and both are the fixed box, which is box four")
+            (assert-eq (rd-fp-at placed 1 (rd-fp-box)) 4 "on the second page too")
+            (comment "AND IN THE SAME PLACE ON BOTH, because the page area is")
+            (comment "the same and `top: 0; left: 0` is the same answer twice.")
+            (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 0 "flush with the start edge")
+            (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 0 "and with the top")
+            (assert-eq (rd-fp-at placed 1 (rd-fp-inline)) 0 "the same on page one")
+            (assert-eq (rd-fp-at placed 1 (rd-fp-block)) 0 "in both axes")
+            (comment "AND THE CONTENTS ARE LAID OUT: two 50px children make a")
+            (comment "100px box, which is the number that says the fragment is")
+            (comment "a fragment of something.")
+            (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
+                              (ff-block-size)) 6400
+                       "its two 50px children make it 100px tall")
+            (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
+                              (ff-inline-size)) 6400
+                       "and it is as wide as the cascade said")
+            (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
+                              (ff-count)) 2
+                       "with both children in it")
+            (comment "AND NOT FRAGMENTED, which is §9.6.1's own note: the box")
+            (comment "is 100px and the page area is 100px, and a box that")
+            (comment "broke would be incomplete on the first page.")
+            (assert-eq (fr-is-complete frags (rd-fp-at placed 0 (rd-fp-frag))) 1
+                       "the fragment is complete")
+            (assert-eq (fr-is-complete frags (rd-fp-at placed 1 (rd-fp-frag))) 1
+                       "on both pages")))))))
+
+;; THE OFFSETS ARE AGAINST THE PAGE AREA, which is what `right: 0` and
+;; `bottom: 0` are the test of: the box lands at the far edge of the AREA and
+;; not at the far edge of anything the flow produced.
+(deftest test-a-fixed-box-is-placed-against-the-page-area
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells fixed (new-cells) ^Cells placed (new-cells)
+        ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells)]
+    (comment "`right: 0` and `bottom: 0` with a 40px box in a 200x100px area.")
+    (let [^I32 root (build-doc-fixed nodes disp facts model brk fixed 1 3200
+                                     2560 (po-auto) 0 (po-auto) 0)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        (wm-ltr))]
+          (assert-eq pages 1 "one 50px block is one page")
+          (rd-fixed frags links results struts kidbuf placed fxtokens cands
+                    poi pob boxes kids facts model flts brk lines intr heights
+                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
+          (assert-eq (rd-fp-count placed) 1 "one page, one placement")
+          (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 10240
+                     "200px less the box's own 40px is 160px from the start")
+          (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 0
+                     "and the 100px box in a 100px area is flush with the top")
+          (comment "AND THE BLOCK SIZE CAME FROM THE CONTENTS, which is the")
+          (comment "`content` the block ladder is given: two 50px children.")
+          (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
+                            (ff-block-size)) 6400
+                     "the box is its children's height"))))))
+
+;; AND A DOCUMENT WITH NO FIXED BOXES HAS NO PLACEMENTS, which is most documents
+;; -- and is the case that says the loop is over the arena and not over the
+;; pages alone.
+(deftest test-no-fixed-boxes-is-no-placements
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells fixed (new-cells) ^Cells placed (new-cells)
+        ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        (wm-ltr))]
+          (assert-eq pages 2 "two pages")
+          (assert-eq (rd-fixed frags links results struts kidbuf placed
+                               fxtokens cands poi pob boxes kids facts model
+                               flts brk lines intr heights fixed pages 12800
+                               6400 (wm-horizontal-tb) (wm-ltr)) 0
+                     "and nothing to place on either")
+          (assert-eq (rd-fp-count placed) 0 "so the arena is empty")
+          (assert-eq (rd-fx-stride) 7 "a fixed row is seven cells"))))))
+
+
+;; The same document again, with EDGES on the fixed box: `edge` units of border
+;; and padding on each of the four sides, which is the difference between the
+;; content width §10.3.7 answers and the space `bl-layout` is given.
+(defn ^I32 build-doc-edged [^:mut ^Cells nodes ^:mut ^Cells disp
+                            ^:mut ^Cells facts ^:mut ^Cells model
+                            ^:mut ^Cells brk ^:mut ^Cells fixed
+                            ^I32 n ^I32 height ^I32 width ^I32 edge
+                            ^I32 istart ^I32 iend]
+  (cells-drop nodes 0)
+  (cells-drop disp 0)
+  (cells-drop facts 0)
+  (cells-drop model 0)
+  (cells-drop brk 0)
+  (cells-drop fixed 0)
+  (let [^I32 doc (new-node nodes (nk-document) 0 0)
+        ^I32 root (new-node nodes (nk-element) 0 0)]
+    (append-child nodes doc root)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 el (new-node nodes (nk-element) 0 0)]
+              (append-child nodes root el))
+            (set i (+ i 1)))))
+    (let [^I32 fx (new-node nodes (nk-element) 0 0)]
+      (append-child nodes root fx)
+      (let [^I32 kid (new-node nodes (nk-element) 0 0)]
+        (append-child nodes fx kid)))
+    (push-disp disp (+ n 4))
+    (push-box-facts facts model (lu-none) 1)
+    (push-break brk (bk-auto))
+    (let [^:mut ^I32 j 0]
+      (while (< j n)
+        (do (push-box-facts facts model height 0)
+            (push-break brk (bk-auto))
+            (set j (+ j 1)))))
+    (af-push facts 0 1 1 edge edge 1 0 1 0 0 0 0)
+    (bm-push model 0 0 0 0 edge edge edge edge (sz-auto) width)
+    (push-break brk (bk-auto))
+    (push-box-facts facts model 3200 0)
+    (push-break brk (bk-auto))
+    (cells-push fixed (+ n 1))
+    (cells-push fixed istart)
+    (cells-push fixed iend)
+    (cells-push fixed 0)
+    (cells-push fixed (po-auto))
+    (cells-push fixed 0)
+    (cells-push fixed 0)
+    (return root)))
+
+;; A FIXED BOX TALLER THAN THE PAGE AREA IS NOT FRAGMENTED, which is §9.6.1's
+;; own note: it overflows the page rather than breaking, and it does so on every
+;; page. Three 50px children in a 100px area.
+(deftest test-a-fixed-box-is-not-fragmented
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells fixed (new-cells) ^Cells placed (new-cells)
+        ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells)]
+    (let [^I32 root (build-doc-tall nodes disp facts model brk fixed 1 3200
+                                    6400)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        (wm-ltr))]
+          (rd-fixed frags links results struts kidbuf placed fxtokens cands
+                    poi pob boxes kids facts model flts brk lines intr heights
+                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
+          (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
+                            (ff-block-size)) 9600
+                     "three 50px children make a 150px box in a 100px area")
+          (assert-eq (fr-is-complete frags (rd-fp-at placed 0 (rd-fp-frag))) 1
+                     "and it is complete, because a fixed box does not break")
+          (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
+                            (ff-count)) 3
+                     "with all three children in the one fragment"))))))
+
+;; AND AN OVER-CONSTRAINED BOX IGNORES ONE OFFSET, and WHICH one is the
+;; direction's: §10.3.7 ignores `right` in a left-to-right containing block and
+;; `left` in a right-to-left one. `left: 0; right: 0` with a 40px box in a 200px
+;; area, laid out both ways round.
+(deftest test-an-over-constrained-fixed-box-follows-the-direction
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells fixed (new-cells) ^Cells placed (new-cells)
+        ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells)]
+    (let [^I32 root (build-doc-fixed nodes disp facts model brk fixed 1 3200
+                                     2560 0 0 0 (po-auto))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        (wm-ltr))]
+          (rd-fixed frags links results struts kidbuf placed fxtokens cands
+                    poi pob boxes kids facts model flts brk lines intr heights
+                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
+          (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 0
+                     "left to right, `right` is the one ignored")
+          (comment "AND THE SAME DOCUMENT RIGHT TO LEFT, where `left` is")
+          (comment "ignored instead and the box lands against the end edge.")
+          (rd-fixed frags links results struts kidbuf placed fxtokens cands
+                    poi pob boxes kids facts model flts brk lines intr heights
+                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-rtl))
+          (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 10240
+                     "right to left, the 40px box sits 160px along"))))))
+
+
+;; AND A FIXED BOX WITH BORDERS AND PADDING IS LAID OUT IN THE WIDTH THE LADDER
+;; CHOSE, which is what the edges are the test of: §10.3.7 answers a CONTENT
+;; width, `bl-layout` is given a CONTAINING BLOCK, and the two differ by exactly
+;; the box's own edges. A box with 8px of edge on each side in a 200px area.
+(deftest test-a-fixed-box-with-edges-keeps-the-width-the-ladder-chose
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells fixed (new-cells) ^Cells placed (new-cells)
+        ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells)]
+    (comment "AN AUTO WIDTH WITH BOTH OFFSETS GIVEN, which is the one case")
+    (comment "where §10.3.7 decides the width itself: 200px less the two")
+    (comment "offsets and the box's own 16px of edge is 184px of content, and")
+    (comment "the fragment is the 200px border box that makes.")
+    (let [^I32 root (build-doc-edged nodes disp facts model brk fixed 1 3200
+                                     (sz-auto) 512 0 0)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        (wm-ltr))]
+          (rd-fixed frags links results struts kidbuf placed fxtokens cands
+                    poi pob boxes kids facts model flts brk lines intr heights
+                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
+          (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
+                            (ff-inline-size)) 12800
+                     "the box fills the area between its two offsets")
+          (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 0
+                     "and begins at the offset it was given"))))))
+
+;; AND THE PLACEMENT IS THE MARGIN BOX'S START and not the content's, which
+;; `right: 0` on an edged box says: the 40px of content and 16px of edge are
+;; both inside the 200px area, so the box begins 144px along.
+(deftest test-a-fixed-box-is-placed-by-its-margin-box
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells fixed (new-cells) ^Cells placed (new-cells)
+        ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells)]
+    (let [^I32 root (build-doc-edged nodes disp facts model brk fixed 1 3200
+                                     2560 512 (po-auto) 0)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        (wm-ltr))]
+          (rd-fixed frags links results struts kidbuf placed fxtokens cands
+                    poi pob boxes kids facts model flts brk lines intr heights
+                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
+          (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
+                            (ff-inline-size)) 3584
+                     "the border box is the content and the edges")
+          (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 9216
+                     "and 200px less all of it is 144px along"))))))

@@ -15,6 +15,7 @@ import (
 	"nome/impose"
 	"nome/lu"
 	"nome/port"
+	"nome/positioned"
 	"nome/round"
 	"nome/sizing"
 	"nome/tags"
@@ -793,4 +794,461 @@ func TestEveryBoxLandsOnAPageThatExists(t *testing.T) {
 		}
 		n += 1
 	}
+}
+
+func buildDocFixed(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, fixed *port.Cells, n int32, height int32, width int32, istart int32, iend int32, bstart int32, bend int32) int32 {
+	port.CellsDrop(nodes, 0)
+	port.CellsDrop(disp, 0)
+	port.CellsDrop(facts, 0)
+	port.CellsDrop(model, 0)
+	port.CellsDrop(brk, 0)
+	port.CellsDrop(fixed, 0)
+	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var root int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, doc, root)
+	var i int32 = 0
+	for i < n {
+		var el int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+		dom.AppendChild(nodes, root, el)
+		i += 1
+	}
+	// THE FIXED BOX LAST AMONG THE ROOT'S CHILDREN, with two children
+	// of its own -- so the box indices are the root, `n` blocks, the
+	// fixed box, and its two children.
+	var fx int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, root, fx)
+	var k int32 = 0
+	for k < 2 {
+		var kid int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+		dom.AppendChild(nodes, fx, kid)
+		k += 1
+	}
+	pushDisp(disp, n+5)
+	pushBoxFacts(facts, model, lu.LuNone(), 1)
+	pushBreak(brk, breaks.BkAuto())
+	var j int32 = 0
+	for j < n {
+		pushBoxFacts(facts, model, height, 0)
+		pushBreak(brk, breaks.BkAuto())
+		j += 1
+	}
+	// The fixed box itself: OUT OF FLOW, an auto block size so its
+	// children decide it, and whatever inline size the caller asked
+	// for.
+	adjoin.AfPush(facts, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), width)
+	pushBreak(brk, breaks.BkAuto())
+	var q int32 = 0
+	for q < 2 {
+		pushBoxFacts(facts, model, 3200, 0)
+		pushBreak(brk, breaks.BkAuto())
+		q += 1
+	}
+	port.CellsPush(fixed, n+1)
+	port.CellsPush(fixed, istart)
+	port.CellsPush(fixed, iend)
+	port.CellsPush(fixed, bstart)
+	port.CellsPush(fixed, bend)
+	port.CellsPush(fixed, 0)
+	port.CellsPush(fixed, 0)
+	return root
+}
+
+func buildDocTall(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, fixed *port.Cells, n int32, height int32, width int32) int32 {
+	port.CellsDrop(nodes, 0)
+	port.CellsDrop(disp, 0)
+	port.CellsDrop(facts, 0)
+	port.CellsDrop(model, 0)
+	port.CellsDrop(brk, 0)
+	port.CellsDrop(fixed, 0)
+	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var root int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, doc, root)
+	var i int32 = 0
+	for i < n {
+		var el int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+		dom.AppendChild(nodes, root, el)
+		i += 1
+	}
+	var fx int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, root, fx)
+	var k int32 = 0
+	for k < 3 {
+		var kid int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+		dom.AppendChild(nodes, fx, kid)
+		k += 1
+	}
+	pushDisp(disp, n+6)
+	pushBoxFacts(facts, model, lu.LuNone(), 1)
+	pushBreak(brk, breaks.BkAuto())
+	var j int32 = 0
+	for j < n {
+		pushBoxFacts(facts, model, height, 0)
+		pushBreak(brk, breaks.BkAuto())
+		j += 1
+	}
+	adjoin.AfPush(facts, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), width)
+	pushBreak(brk, breaks.BkAuto())
+	var q int32 = 0
+	for q < 3 {
+		pushBoxFacts(facts, model, 3200, 0)
+		pushBreak(brk, breaks.BkAuto())
+		q += 1
+	}
+	port.CellsPush(fixed, n+1)
+	port.CellsPush(fixed, 0)
+	port.CellsPush(fixed, positioned.PoAuto())
+	port.CellsPush(fixed, 0)
+	port.CellsPush(fixed, positioned.PoAuto())
+	port.CellsPush(fixed, 0)
+	port.CellsPush(fixed, 0)
+	return root
+}
+
+func TestAFixedBoxIsPlacedOnEveryPage(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var fixed *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var fxtokens *port.Cells = port.NewCells()
+	var poi *port.Cells = port.NewCells()
+	var pob *port.Cells = port.NewCells()
+	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, fixed, 3, 3200, 6400, 0, positioned.PoAuto(), 0, positioned.PoAuto())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	port.AssertEq(t, boxtree.BxCount(boxes), 7, "a root, three blocks, a fixed box and its two children")
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 2, "three 50px blocks fill two 100px pages, and the fixed box is not in the flow")
+	var many int32 = round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, many, 2, "one placement per page")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpPage()), 0, "the first is on page nought")
+	port.AssertEq(t, round.RdFpAt(placed, 1, round.RdFpPage()), 1, "the second on page one")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBox()), 4, "and both are the fixed box, which is box four")
+	port.AssertEq(t, round.RdFpAt(placed, 1, round.RdFpBox()), 4, "on the second page too")
+	// AND IN THE SAME PLACE ON BOTH, because the page area is
+	// the same and `top: 0; left: 0` is the same answer twice.
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 0, "flush with the start edge")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 0, "and with the top")
+	port.AssertEq(t, round.RdFpAt(placed, 1, round.RdFpInline()), 0, "the same on page one")
+	port.AssertEq(t, round.RdFpAt(placed, 1, round.RdFpBlock()), 0, "in both axes")
+	// AND THE CONTENTS ARE LAID OUT: two 50px children make a
+	// 100px box, which is the number that says the fragment is
+	// a fragment of something.
+	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfBlockSize()), 6400, "its two 50px children make it 100px tall")
+	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfInlineSize()), 6400, "and it is as wide as the cascade said")
+	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfCount()), 2, "with both children in it")
+	// AND NOT FRAGMENTED, which is §9.6.1's own note: the box
+	// is 100px and the page area is 100px, and a box that
+	// broke would be incomplete on the first page.
+	port.AssertEq(t, fragment.FrIsComplete(frags, round.RdFpAt(placed, 0, round.RdFpFrag())), 1, "the fragment is complete")
+	port.AssertEq(t, fragment.FrIsComplete(frags, round.RdFpAt(placed, 1, round.RdFpFrag())), 1, "on both pages")
+}
+
+func TestAFixedBoxIsPlacedAgainstThePageArea(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var fixed *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var fxtokens *port.Cells = port.NewCells()
+	var poi *port.Cells = port.NewCells()
+	var pob *port.Cells = port.NewCells()
+	// `right: 0` and `bottom: 0` with a 40px box in a 200x100px area.
+	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, positioned.PoAuto(), 0, positioned.PoAuto(), 0)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 1, "one 50px block is one page")
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, round.RdFpCount(placed), 1, "one page, one placement")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 10240, "200px less the box's own 40px is 160px from the start")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 0, "and the 100px box in a 100px area is flush with the top")
+	// AND THE BLOCK SIZE CAME FROM THE CONTENTS, which is the
+	// `content` the block ladder is given: two 50px children.
+	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfBlockSize()), 6400, "the box is its children's height")
+}
+
+func TestNoFixedBoxesIsNoPlacements(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var fixed *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var fxtokens *port.Cells = port.NewCells()
+	var poi *port.Cells = port.NewCells()
+	var pob *port.Cells = port.NewCells()
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 2, "two pages")
+	port.AssertEq(t, round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr()), 0, "and nothing to place on either")
+	port.AssertEq(t, round.RdFpCount(placed), 0, "so the arena is empty")
+	port.AssertEq(t, round.RdFxStride(), 7, "a fixed row is seven cells")
+}
+
+func buildDocEdged(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, fixed *port.Cells, n int32, height int32, width int32, edge int32, istart int32, iend int32) int32 {
+	port.CellsDrop(nodes, 0)
+	port.CellsDrop(disp, 0)
+	port.CellsDrop(facts, 0)
+	port.CellsDrop(model, 0)
+	port.CellsDrop(brk, 0)
+	port.CellsDrop(fixed, 0)
+	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var root int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, doc, root)
+	var i int32 = 0
+	for i < n {
+		var el int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+		dom.AppendChild(nodes, root, el)
+		i += 1
+	}
+	var fx int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, root, fx)
+	var kid int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, fx, kid)
+	pushDisp(disp, n+4)
+	pushBoxFacts(facts, model, lu.LuNone(), 1)
+	pushBreak(brk, breaks.BkAuto())
+	var j int32 = 0
+	for j < n {
+		pushBoxFacts(facts, model, height, 0)
+		pushBreak(brk, breaks.BkAuto())
+		j += 1
+	}
+	adjoin.AfPush(facts, 0, 1, 1, edge, edge, 1, 0, 1, 0, 0, 0, 0)
+	blocklayout.BmPush(model, 0, 0, 0, 0, edge, edge, edge, edge, sizing.SzAuto(), width)
+	pushBreak(brk, breaks.BkAuto())
+	pushBoxFacts(facts, model, 3200, 0)
+	pushBreak(brk, breaks.BkAuto())
+	port.CellsPush(fixed, n+1)
+	port.CellsPush(fixed, istart)
+	port.CellsPush(fixed, iend)
+	port.CellsPush(fixed, 0)
+	port.CellsPush(fixed, positioned.PoAuto())
+	port.CellsPush(fixed, 0)
+	port.CellsPush(fixed, 0)
+	return root
+}
+
+func TestAFixedBoxIsNotFragmented(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var fixed *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var fxtokens *port.Cells = port.NewCells()
+	var poi *port.Cells = port.NewCells()
+	var pob *port.Cells = port.NewCells()
+	var root int32 = buildDocTall(nodes, disp, facts, model, brk, fixed, 1, 3200, 6400)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfBlockSize()), 9600, "three 50px children make a 150px box in a 100px area")
+	port.AssertEq(t, fragment.FrIsComplete(frags, round.RdFpAt(placed, 0, round.RdFpFrag())), 1, "and it is complete, because a fixed box does not break")
+	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfCount()), 3, "with all three children in the one fragment")
+}
+
+func TestAnOverConstrainedFixedBoxFollowsTheDirection(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var fixed *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var fxtokens *port.Cells = port.NewCells()
+	var poi *port.Cells = port.NewCells()
+	var pob *port.Cells = port.NewCells()
+	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, 0, 0, 0, positioned.PoAuto())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 0, "left to right, `right` is the one ignored")
+	// AND THE SAME DOCUMENT RIGHT TO LEFT, where `left` is
+	// ignored instead and the box lands against the end edge.
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmRtl())
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 10240, "right to left, the 40px box sits 160px along")
+}
+
+func TestAFixedBoxWithEdgesKeepsTheWidthTheLadderChose(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var fixed *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var fxtokens *port.Cells = port.NewCells()
+	var poi *port.Cells = port.NewCells()
+	var pob *port.Cells = port.NewCells()
+	// AN AUTO WIDTH WITH BOTH OFFSETS GIVEN, which is the one case
+	// where §10.3.7 decides the width itself: 200px less the two
+	// offsets and the box's own 16px of edge is 184px of content, and
+	// the fragment is the 200px border box that makes.
+	var root int32 = buildDocEdged(nodes, disp, facts, model, brk, fixed, 1, 3200, sizing.SzAuto(), 512, 0, 0)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfInlineSize()), 12800, "the box fills the area between its two offsets")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 0, "and begins at the offset it was given")
+}
+
+func TestAFixedBoxIsPlacedByItsMarginBox(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var fixed *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var fxtokens *port.Cells = port.NewCells()
+	var poi *port.Cells = port.NewCells()
+	var pob *port.Cells = port.NewCells()
+	var root int32 = buildDocEdged(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, 512, positioned.PoAuto(), 0)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfInlineSize()), 3584, "the border box is the content and the edges")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 9216, "and 200px less all of it is 144px along")
 }
