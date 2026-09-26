@@ -118,20 +118,43 @@ func GtPercent() int32 {
 	return 5
 }
 
+func GtFitContent() int32 {
+	return 6
+}
+
+func GtFitPercent() int32 {
+	return 7
+}
+
 func GtWhole() int32 {
 	return 10000
 }
 
 func GtResolveKind(kind int32, constraint int32) int32 {
 	// What a sizing function becomes once the container is known: every
-	// kind but a percentage is itself.
-	if kind != GtPercent() {
-		return kind
+	// kind but the two percentages is itself.
+	if kind == GtPercent() {
+		if constraint == GtDefinite() {
+			return GtLength()
+		}
+		return GtAuto()
 	}
-	if constraint == GtDefinite() {
-		return GtLength()
+	// AND `fit-content(<percentage>)` LOSES ITS CLAMP rather than
+	// becoming `auto`, which is the one place §7.2.3.1's sentence has to
+	// be read rather than quoted: `the percentage must be treated as
+	// auto`, and `fit-content(auto)` is not a function. §7.2.3 says the
+	// track is `the smaller of minmax(auto, max-content) and minmax(auto,
+	// limit)` -- so a limit that cannot be resolved cannot be the smaller
+	// of the two, and what is left is `minmax(auto, max-content)`. That
+	// is what a browser does with `fit-content(30%)` in an intrinsic
+	// grid, and it is a DECISION rather than a quotation.
+	if kind == GtFitPercent() {
+		if constraint == GtDefinite() {
+			return GtFitContent()
+		}
+		return GtMaxContent()
 	}
-	return GtAuto()
+	return kind
 }
 
 func GtResolveArg(kind int32, arg int32, constraint int32, avail int32) int32 {
@@ -146,13 +169,19 @@ func GtResolveArg(kind int32, arg int32, constraint int32, avail int32) int32 {
 	// an `auto` track's argument. The zero is kept as a statement and
 	// not as a rule -- the argument of a function that is no longer a
 	// percentage is not a percentage.
-	if kind != GtPercent() {
-		return arg
+	if kind == GtPercent() {
+		if constraint == GtDefinite() {
+			return lu.LuScale(avail, arg, GtWhole())
+		}
+		return 0
 	}
-	if constraint == GtDefinite() {
-		return lu.LuScale(avail, arg, GtWhole())
+	if kind == GtFitPercent() {
+		if constraint == GtDefinite() {
+			return lu.LuScale(avail, arg, GtWhole())
+		}
+		return 0
 	}
-	return 0
+	return arg
 }
 
 func GtResolve(tracks *port.Cells, avail int32, constraint int32, out *port.Cells) int32 {
@@ -308,6 +337,17 @@ func GtIntrinsicSizes(tracks *port.Cells, items *port.Cells, sizes *port.Cells) 
 				if maxk == GtMinContent() {
 					ceiling = lo
 				}
+				// `For fit-content() maximums, FURTHERMORE CLAMP this
+				// growth limit by the fit-content() argument` (D724),
+				// which is the first of the four places §12 mentions
+				// the function -- and the only one that reads like a
+				// clamp, which is why the other three are easy to
+				// miss.
+				if maxk == GtFitContent() {
+					if GtMaxArg(tracks, t) < ceiling {
+						ceiling = GtMaxArg(tracks, t)
+					}
+				}
 				port.CellsSet(sizes, (t*2)+1, ceiling)
 			}
 		}
@@ -370,7 +410,56 @@ func gtPhaseBase(phase int32) int32 {
 	return 0
 }
 
-func gtAffects(tracks *port.Cells, i int32, phase int32) int32 {
+func gtFitLimit(tracks *port.Cells, i int32) int32 {
+	// A track's `fit-content()` argument, or `gt-infinite` for a track
+	// that has none -- which is what §12.5.1's `and infinity otherwise`
+	// says and is why the two read as one expression here.
+	if GtMaxKind(tracks, i) == GtFitContent() {
+		return GtMaxArg(tracks, i)
+	}
+	return GtInfinite()
+}
+
+func gtFitReached(tracks *port.Cells, sizes *port.Cells, i int32) int32 {
+	// Has a `fit-content()` track reached its argument? §12.5.1: `the
+	// max track sizing function of a fit-content() track is treated as
+	// max-content UNTIL THE TRACK REACHES THE LIMIT specified as the
+	// fit-content() argument, after which its max track sizing function
+	// is treated as being a FIXED sizing function of that argument
+	// (WHICH CAN CHANGE WHICH TRACKS CONTINUE TO RECEIVE SPACE in this
+	// step)`.
+	//
+	// AN INFINITE GROWTH LIMIT HAS REACHED NOTHING, which the sentinel
+	// makes worth saying: `gt-infinite` is -1 and a comparison would
+	// read it as the smallest number there is.
+	//
+	// AND `THE TRACK` IS ITS GROWTH LIMIT, because the growth-limit
+	// phases are the only ones that ask: `gt-affects` settles a base
+	// phase on the MINIMUM sizing function and never reaches this
+	// question, and `gt-narrow` -- which did ask it in every phase --
+	// does not ask it at all any more, for the reason written there.
+	if GtMaxKind(tracks, i) != GtFitContent() {
+		return 0
+	}
+	// AND THE BOUNDARY IS NOT OBSERVABLE, which a mutation turning
+	// `>=` into `>` shows by surviving: a track sitting EXACTLY on its
+	// argument is either out of the affected set by this test or in it
+	// with a ceiling of that same argument, and a track in the set that
+	// can take nothing freezes on its first turn while `gt-hand-out`
+	// re-divides what is left among the rest. The `>=` is the
+	// specification's word -- `until the track REACHES the limit` -- and
+	// stays for that reason rather than for an answer it changes.
+	var size int32 = GtLimit(sizes, i)
+	if size == GtInfinite() {
+		return 0
+	}
+	if size >= GtMaxArg(tracks, i) {
+		return 1
+	}
+	return 0
+}
+
+func gtAffects(tracks *port.Cells, sizes *port.Cells, i int32, phase int32) int32 {
 	// Which tracks a phase may grow, in §12.5's own order:
 	//
 	//   0 `for INTRINSIC MINIMUMS ... tracks with an intrinsic min
@@ -409,8 +498,22 @@ func gtAffects(tracks *port.Cells, i int32, phase int32) int32 {
 		}
 		return 0
 	}
+	// AND A `fit-content()` TRACK THAT HAS REACHED ITS ARGUMENT IS A
+	// FIXED FUNCTION (D724), which is §12.5.1's own parenthesis about
+	// changing which tracks continue to receive space: it is neither
+	// an intrinsic maximum any more nor a max-content one.
+	if maxk == GtFitContent() {
+		if gtFitReached(tracks, sizes, i) == 1 {
+			return 0
+		}
+	}
 	if phase == 3 {
 		return gtIntrinsic(maxk)
+	}
+	// AND UNTIL THEN IT IS TREATED AS MAX-CONTENT, which is the other
+	// half of the same sentence and is what puts it in phase four.
+	if maxk == GtFitContent() {
+		return 1
 	}
 	if maxk == GtMaxContent() {
 		return 1
@@ -418,7 +521,7 @@ func gtAffects(tracks *port.Cells, i int32, phase int32) int32 {
 	return 0
 }
 
-func gtNarrow(tracks *port.Cells, i int32, phase int32) int32 {
+func gtNarrow(tracks *port.Cells, sizes *port.Cells, i int32, phase int32) int32 {
 	// `DISTRIBUTE SPACE BEYOND LIMITS` does not reach every affected
 	// track. It picks by the MAXIMUM sizing function, which is a
 	// different question from the one that chose the affected set:
@@ -431,6 +534,33 @@ func gtNarrow(tracks *port.Cells, i int32, phase int32) int32 {
 	// accommodating size contributions BEYOND THE TRACKS' CURRENT
 	// GROWTH LIMITS based on the types of their max track sizing
 	// functions.`
+	//
+	// AND A `fit-content()` TRACK STOPS TAKING SPACE ONCE IT HAS
+	// REACHED ITS ARGUMENT (D724), which is the sentence this step's own
+	// paragraph ends with: the max sizing function `is treated as
+	// max-content until the track reaches the limit [...] after which
+	// [it] is treated as being a FIXED sizing function of that argument
+	// (WHICH CAN CHANGE WHICH TRACKS CONTINUE TO RECEIVE SPACE IN THIS
+	// STEP)`. So it is in the beyond-limits round as a max-content track
+	// would be, and then it is not.
+	// AND A `fit-content()` TRACK IS HERE AS A MAX-CONTENT ONE WOULD
+	// BE (D724). The sentence this step's paragraph ends with --
+	// `treated as max-content until the track reaches the limit [...]
+	// after which [it] is treated as being a FIXED sizing function of
+	// that argument (WHICH CAN CHANGE WHICH TRACKS CONTINUE TO RECEIVE
+	// SPACE IN THIS STEP)` -- says two things, and only the first is
+	// this predicate's. The second is the STOP, and a mutation
+	// dropping it from HERE survives: rounds 0 and 1 are capped at the
+	// argument and `gt-top` caps this round at it too, so by the time
+	// this round runs a fit-content track is already sitting on its
+	// argument, takes room 0 on its first turn and freezes -- and
+	// `gt-hand-out` re-divides what is left among the tracks that are
+	// still unfrozen, so a member that can take nothing and a
+	// non-member are the same distribution. The stop lives in `gt-top`
+	// and in `gt-affects`, where it is visible.
+	if GtMaxKind(tracks, i) == GtFitContent() {
+		return 1
+	}
 	if phase == 2 {
 		if GtMaxKind(tracks, i) == GtMaxContent() {
 			return 1
@@ -520,16 +650,55 @@ func gtCeiling(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, grow
 	// result BECAUSE THE FIRST TRACK REMAINS SIZED EXACTLY TO THE
 	// FIRST ITEM`. The flag is how a limit that was invented one
 	// step ago is told from one that was there all along.
+	//
+	// AND `fit-content()` IS IN BOTH SENTENCES (D724). For base sizes
+	// the limit is the growth limit `CAPPED BY ITS fit-content()
+	// ARGUMENT IF ANY`; for growth limits it is the growth limit when
+	// that is finite and the track is not infinitely growable, and
+	// `OTHERWISE ITS fit-content() ARGUMENT IF IT HAS A fit-content()
+	// TRACK SIZING FUNCTION, and infinity otherwise` -- so a
+	// fit-content track is the one kind whose limit is not infinite
+	// where every other track's is.
+	var limit int32 = GtLimit(sizes, i)
+	var fit int32 = gtFitLimit(tracks, i)
 	if gtPhaseBase(phase) == 1 {
-		return GtLimit(sizes, i)
+		if fit == GtInfinite() {
+			return limit
+		}
+		if limit == GtInfinite() {
+			return fit
+		}
+		if fit < limit {
+			return fit
+		}
+		return limit
 	}
 	if gtBit(growable, i) == 1 {
-		return GtInfinite()
+		return fit
 	}
-	return GtLimit(sizes, i)
+	if limit == GtInfinite() {
+		return fit
+	}
+	return limit
 }
 
-func gtWanted(tracks *port.Cells, i int32, phase int32, want int32, fallback int32, flexy int32) int32 {
+func gtTop(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, growable int32, capped int32) int32 {
+	// The limit a track freezes at in WHICHEVER round is running.
+	// `DISTRIBUTE SPACE BEYOND LIMITS` has no limit -- that is the
+	// whole of it -- but a `fit-content()` track keeps one (D724),
+	// because by the time this round reaches it the track `is treated
+	// as being a FIXED sizing function of that argument`, and a fixed
+	// function does not grow. Without this the beyond-limits round
+	// walks straight past the argument: the up-to-limits round froze
+	// two `fit-content(60)` tracks at 60 and the round after it grew
+	// their growth limits to 150 each.
+	if capped == 1 {
+		return gtCeiling(tracks, sizes, i, phase, growable)
+	}
+	return gtFitLimit(tracks, i)
+}
+
+func gtWanted(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, want int32, fallback int32, flexy int32) int32 {
 	// Which of §12.5.1's three rounds a track takes part in: 0 the
 	// affected tracks, 1 the non-affected ones the item also spans,
 	// 2 the subset that may go beyond its limits.
@@ -542,7 +711,7 @@ func gtWanted(tracks *port.Cells, i int32, phase int32, want int32, fallback int
 	// track falls out of every phase's test at once -- and lands in
 	// the non-affected round, which is where the specification
 	// means it to.
-	var hit int32 = gtAffects(tracks, i, phase)
+	var hit int32 = gtAffects(tracks, sizes, i, phase)
 	if flexy == 1 {
 		if GtMaxKind(tracks, i) != GtFlex() {
 			hit = 0
@@ -560,7 +729,7 @@ func gtWanted(tracks *port.Cells, i int32, phase int32, want int32, fallback int
 	if want == 0 {
 		return 1
 	}
-	if gtNarrow(tracks, i, phase) == 1 {
+	if gtNarrow(tracks, sizes, i, phase) == 1 {
 		return 1
 	}
 	// `IF THERE ARE NO SUCH TRACKS, THEN ALL AFFECTED TRACKS` --
@@ -650,7 +819,7 @@ func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first
 			var i int32 = 0
 			for i < span {
 				var t int32 = first + i
-				if gtWanted(tracks, t, phase, want, fallback, flexy) == 1 {
+				if gtWanted(tracks, sizes, t, phase, want, fallback, flexy) == 1 {
 					if gtStuck(scratch, t) == 0 {
 						takers += 1
 					}
@@ -668,23 +837,21 @@ func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first
 				}
 				for k < span {
 					var t int32 = first + k
-					if gtWanted(tracks, t, phase, want, fallback, flexy) == 1 {
+					if gtWanted(tracks, sizes, t, phase, want, fallback, flexy) == 1 {
 						if gtStuck(scratch, t) == 0 {
 							var had int32 = gtIncr(scratch, t)
 							var at int32 = gtSizeNow(sizes, t, phase)
-							var top int32 = gtCeiling(tracks, sizes, t, phase, growable)
+							var top int32 = gtTop(tracks, sizes, t, phase, growable, capped)
 							var room int32 = each
 							if room > left {
 								room = left
 							}
-							if capped == 1 {
-								if top != GtInfinite() {
-									if ((at + had) + room) > top {
-										room = top - (at + had)
-									}
-									if room < 0 {
-										room = 0
-									}
+							if top != GtInfinite() {
+								if ((at + had) + room) > top {
+									room = top - (at + had)
+								}
+								if room < 0 {
+									room = 0
 								}
 							}
 							if room > 0 {
@@ -692,11 +859,9 @@ func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first
 								left -= room
 								moved += room
 							}
-							if capped == 1 {
-								if top != GtInfinite() {
-									if (at + (had + room)) >= top {
-										port.CellsSet(scratch, (t*4)+2, 1)
-									}
+							if top != GtInfinite() {
+								if (at + (had + room)) >= top {
+									port.CellsSet(scratch, (t*4)+2, 1)
 								}
 							}
 						}
@@ -772,7 +937,7 @@ func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, firs
 			var i int32 = 0
 			for i < span {
 				var t int32 = first + i
-				if gtWanted(tracks, t, phase, want, fallback, 1) == 1 {
+				if gtWanted(tracks, sizes, t, phase, want, fallback, 1) == 1 {
 					if gtStuck(scratch, t) == 0 {
 						takers += 1
 						ratio += gtFlexOf(tracks, t)
@@ -797,7 +962,7 @@ func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, firs
 				var equally int32 = left - byratio
 				for k < span {
 					var t int32 = first + k
-					if gtWanted(tracks, t, phase, want, fallback, 1) == 1 {
+					if gtWanted(tracks, sizes, t, phase, want, fallback, 1) == 1 {
 						if gtStuck(scratch, t) == 0 {
 							var factor int32 = gtFlexOf(tracks, t)
 							var had int32 = gtIncr(scratch, t)
@@ -873,12 +1038,12 @@ func gtSpannedTotal(sizes *port.Cells, first int32, span int32, phase int32) int
 	return sum
 }
 
-func gtAnyNarrow(tracks *port.Cells, first int32, span int32, phase int32, flexy int32) int32 {
+func gtAnyNarrow(tracks *port.Cells, sizes *port.Cells, first int32, span int32, phase int32, flexy int32) int32 {
 	var i int32 = 0
 	for i < span {
 		var t int32 = first + i
-		if gtWanted(tracks, t, phase, 0, 0, flexy) == 1 {
-			if gtNarrow(tracks, t, phase) == 1 {
+		if gtWanted(tracks, sizes, t, phase, 0, 0, flexy) == 1 {
+			if gtNarrow(tracks, sizes, t, phase) == 1 {
 				return 1
 			}
 		}
@@ -906,7 +1071,7 @@ func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch
 	gtScratchClear(scratch, n, 0)
 	var first int32 = GtItemTrack(items, k)
 	var span int32 = GtItemSpan(items, k)
-	var fallback int32 = 1 - gtAnyNarrow(tracks, GtItemTrack(items, k), GtItemSpan(items, k), phase, flexy)
+	var fallback int32 = 1 - gtAnyNarrow(tracks, sizes, GtItemTrack(items, k), GtItemSpan(items, k), phase, flexy)
 	var asked int32 = gtGive(items, k, phase)
 	var have int32 = gtSpannedTotal(sizes, first, span, phase)
 	var left int32 = 0
@@ -957,7 +1122,7 @@ func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch
 		var t int32 = first + i
 		var got int32 = gtIncr(scratch, first+i)
 		var was int32 = gtPlanned(scratch, first+i)
-		if gtWanted(tracks, t, phase, 0, 0, flexy) == 1 {
+		if gtWanted(tracks, sizes, t, phase, 0, 0, flexy) == 1 {
 			port.CellsSet(scratch, (t*4)+3, 1)
 			if got > was {
 				port.CellsSet(scratch, t*4, got)

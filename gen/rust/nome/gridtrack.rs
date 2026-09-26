@@ -89,19 +89,40 @@ pub(crate) fn gt_intrinsic(kind: i32) -> i32 {
 pub fn gt_percent() -> i32 {
     return 5;
 }
+pub fn gt_fit_content() -> i32 {
+    return 6;
+}
+pub fn gt_fit_percent() -> i32 {
+    return 7;
+}
 pub fn gt_whole() -> i32 {
     return 10000;
 }
 pub fn gt_resolve_kind(kind: i32, constraint: i32) -> i32 {
     // What a sizing function becomes once the container is known: every
-    // kind but a percentage is itself.
-    if kind != gt_percent() {
-        return kind;
+    // kind but the two percentages is itself.
+    if kind == gt_percent() {
+        if constraint == gt_definite() {
+            return gt_length();
+        }
+        return gt_auto();
     }
-    if constraint == gt_definite() {
-        return gt_length();
+    // AND `fit-content(<percentage>)` LOSES ITS CLAMP rather than
+    // becoming `auto`, which is the one place §7.2.3.1's sentence has to
+    // be read rather than quoted: `the percentage must be treated as
+    // auto`, and `fit-content(auto)` is not a function. §7.2.3 says the
+    // track is `the smaller of minmax(auto, max-content) and minmax(auto,
+    // limit)` -- so a limit that cannot be resolved cannot be the smaller
+    // of the two, and what is left is `minmax(auto, max-content)`. That
+    // is what a browser does with `fit-content(30%)` in an intrinsic
+    // grid, and it is a DECISION rather than a quotation.
+    if kind == gt_fit_percent() {
+        if constraint == gt_definite() {
+            return gt_fit_content();
+        }
+        return gt_max_content();
     }
-    return gt_auto();
+    return kind;
 }
 pub fn gt_resolve_arg(kind: i32, arg: i32, constraint: i32, avail: i32) -> i32 {
     // And its argument: a percentage of the available space where that
@@ -115,13 +136,19 @@ pub fn gt_resolve_arg(kind: i32, arg: i32, constraint: i32, avail: i32) -> i32 {
     // an `auto` track's argument. The zero is kept as a statement and
     // not as a rule -- the argument of a function that is no longer a
     // percentage is not a percentage.
-    if kind != gt_percent() {
-        return arg;
+    if kind == gt_percent() {
+        if constraint == gt_definite() {
+            return lu_scale(avail, arg, gt_whole());
+        }
+        return 0;
     }
-    if constraint == gt_definite() {
-        return lu_scale(avail, arg, gt_whole());
+    if kind == gt_fit_percent() {
+        if constraint == gt_definite() {
+            return lu_scale(avail, arg, gt_whole());
+        }
+        return 0;
     }
-    return 0;
+    return arg;
 }
 pub fn gt_resolve(tracks: &mut crate::port::Cells, avail: i32, constraint: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The track list with its percentages resolved, in `out`: the list
@@ -274,6 +301,17 @@ pub fn gt_intrinsic_sizes(tracks: &mut crate::port::Cells, items: &mut crate::po
                 if maxk == gt_min_content() {
                     ceiling = lo;
                 }
+                // `For fit-content() maximums, FURTHERMORE CLAMP this
+                // growth limit by the fit-content() argument` (D724),
+                // which is the first of the four places §12 mentions
+                // the function -- and the only one that reads like a
+                // clamp, which is why the other three are easy to
+                // miss.
+                if maxk == gt_fit_content() {
+                    if gt_max_arg(tracks, t) < ceiling {
+                        ceiling = gt_max_arg(tracks, t);
+                    }
+                }
                 crate::port::cells_set(sizes, (t * 2) + 1, ceiling);
             }
         }
@@ -332,7 +370,54 @@ pub(crate) fn gt_phase_base(phase: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn gt_affects(tracks: &mut crate::port::Cells, i: i32, phase: i32) -> i32 {
+pub(crate) fn gt_fit_limit(tracks: &mut crate::port::Cells, i: i32) -> i32 {
+    // A track's `fit-content()` argument, or `gt-infinite` for a track
+    // that has none -- which is what §12.5.1's `and infinity otherwise`
+    // says and is why the two read as one expression here.
+    if gt_max_kind(tracks, i) == gt_fit_content() {
+        return gt_max_arg(tracks, i);
+    }
+    return gt_infinite();
+}
+pub(crate) fn gt_fit_reached(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, i: i32) -> i32 {
+    // Has a `fit-content()` track reached its argument? §12.5.1: `the
+    // max track sizing function of a fit-content() track is treated as
+    // max-content UNTIL THE TRACK REACHES THE LIMIT specified as the
+    // fit-content() argument, after which its max track sizing function
+    // is treated as being a FIXED sizing function of that argument
+    // (WHICH CAN CHANGE WHICH TRACKS CONTINUE TO RECEIVE SPACE in this
+    // step)`.
+    // 
+    // AN INFINITE GROWTH LIMIT HAS REACHED NOTHING, which the sentinel
+    // makes worth saying: `gt-infinite` is -1 and a comparison would
+    // read it as the smallest number there is.
+    // 
+    // AND `THE TRACK` IS ITS GROWTH LIMIT, because the growth-limit
+    // phases are the only ones that ask: `gt-affects` settles a base
+    // phase on the MINIMUM sizing function and never reaches this
+    // question, and `gt-narrow` -- which did ask it in every phase --
+    // does not ask it at all any more, for the reason written there.
+    if gt_max_kind(tracks, i) != gt_fit_content() {
+        return 0;
+    }
+    // AND THE BOUNDARY IS NOT OBSERVABLE, which a mutation turning
+    // `>=` into `>` shows by surviving: a track sitting EXACTLY on its
+    // argument is either out of the affected set by this test or in it
+    // with a ceiling of that same argument, and a track in the set that
+    // can take nothing freezes on its first turn while `gt-hand-out`
+    // re-divides what is left among the rest. The `>=` is the
+    // specification's word -- `until the track REACHES the limit` -- and
+    // stays for that reason rather than for an answer it changes.
+    let size: i32 = gt_limit(sizes, i);
+    if size == gt_infinite() {
+        return 0;
+    }
+    if size >= gt_max_arg(tracks, i) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn gt_affects(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, i: i32, phase: i32) -> i32 {
     // Which tracks a phase may grow, in §12.5's own order:
     // 
     //   0 `for INTRINSIC MINIMUMS ... tracks with an intrinsic min
@@ -371,15 +456,29 @@ pub(crate) fn gt_affects(tracks: &mut crate::port::Cells, i: i32, phase: i32) ->
         }
         return 0;
     }
+    // AND A `fit-content()` TRACK THAT HAS REACHED ITS ARGUMENT IS A
+    // FIXED FUNCTION (D724), which is §12.5.1's own parenthesis about
+    // changing which tracks continue to receive space: it is neither
+    // an intrinsic maximum any more nor a max-content one.
+    if maxk == gt_fit_content() {
+        if gt_fit_reached(tracks, sizes, i) == 1 {
+            return 0;
+        }
+    }
     if phase == 3 {
         return gt_intrinsic(maxk);
+    }
+    // AND UNTIL THEN IT IS TREATED AS MAX-CONTENT, which is the other
+    // half of the same sentence and is what puts it in phase four.
+    if maxk == gt_fit_content() {
+        return 1;
     }
     if maxk == gt_max_content() {
         return 1;
     }
     return 0;
 }
-pub(crate) fn gt_narrow(tracks: &mut crate::port::Cells, i: i32, phase: i32) -> i32 {
+pub(crate) fn gt_narrow(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, i: i32, phase: i32) -> i32 {
     // `DISTRIBUTE SPACE BEYOND LIMITS` does not reach every affected
     // track. It picks by the MAXIMUM sizing function, which is a
     // different question from the one that chose the affected set:
@@ -392,6 +491,33 @@ pub(crate) fn gt_narrow(tracks: &mut crate::port::Cells, i: i32, phase: i32) -> 
     // accommodating size contributions BEYOND THE TRACKS' CURRENT
     // GROWTH LIMITS based on the types of their max track sizing
     // functions.`
+    // 
+    // AND A `fit-content()` TRACK STOPS TAKING SPACE ONCE IT HAS
+    // REACHED ITS ARGUMENT (D724), which is the sentence this step's own
+    // paragraph ends with: the max sizing function `is treated as
+    // max-content until the track reaches the limit [...] after which
+    // [it] is treated as being a FIXED sizing function of that argument
+    // (WHICH CAN CHANGE WHICH TRACKS CONTINUE TO RECEIVE SPACE IN THIS
+    // STEP)`. So it is in the beyond-limits round as a max-content track
+    // would be, and then it is not.
+    // AND A `fit-content()` TRACK IS HERE AS A MAX-CONTENT ONE WOULD
+    // BE (D724). The sentence this step's paragraph ends with --
+    // `treated as max-content until the track reaches the limit [...]
+    // after which [it] is treated as being a FIXED sizing function of
+    // that argument (WHICH CAN CHANGE WHICH TRACKS CONTINUE TO RECEIVE
+    // SPACE IN THIS STEP)` -- says two things, and only the first is
+    // this predicate's. The second is the STOP, and a mutation
+    // dropping it from HERE survives: rounds 0 and 1 are capped at the
+    // argument and `gt-top` caps this round at it too, so by the time
+    // this round runs a fit-content track is already sitting on its
+    // argument, takes room 0 on its first turn and freezes -- and
+    // `gt-hand-out` re-divides what is left among the tracks that are
+    // still unfrozen, so a member that can take nothing and a
+    // non-member are the same distribution. The stop lives in `gt-top`
+    // and in `gt-affects`, where it is visible.
+    if gt_max_kind(tracks, i) == gt_fit_content() {
+        return 1;
+    }
     if phase == 2 {
         if gt_max_kind(tracks, i) == gt_max_content() {
             return 1;
@@ -476,15 +602,53 @@ pub(crate) fn gt_ceiling(tracks: &mut crate::port::Cells, sizes: &mut crate::por
     // result BECAUSE THE FIRST TRACK REMAINS SIZED EXACTLY TO THE
     // FIRST ITEM`. The flag is how a limit that was invented one
     // step ago is told from one that was there all along.
+    // 
+    // AND `fit-content()` IS IN BOTH SENTENCES (D724). For base sizes
+    // the limit is the growth limit `CAPPED BY ITS fit-content()
+    // ARGUMENT IF ANY`; for growth limits it is the growth limit when
+    // that is finite and the track is not infinitely growable, and
+    // `OTHERWISE ITS fit-content() ARGUMENT IF IT HAS A fit-content()
+    // TRACK SIZING FUNCTION, and infinity otherwise` -- so a
+    // fit-content track is the one kind whose limit is not infinite
+    // where every other track's is.
+    let limit: i32 = gt_limit(sizes, i);
+    let fit: i32 = gt_fit_limit(tracks, i);
     if gt_phase_base(phase) == 1 {
-        return gt_limit(sizes, i);
+        if fit == gt_infinite() {
+            return limit;
+        }
+        if limit == gt_infinite() {
+            return fit;
+        }
+        if fit < limit {
+            return fit;
+        }
+        return limit;
     }
     if gt_bit(growable, i) == 1 {
-        return gt_infinite();
+        return fit;
     }
-    return gt_limit(sizes, i);
+    if limit == gt_infinite() {
+        return fit;
+    }
+    return limit;
 }
-pub(crate) fn gt_wanted(tracks: &mut crate::port::Cells, i: i32, phase: i32, want: i32, fallback: i32, flexy: i32) -> i32 {
+pub(crate) fn gt_top(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, i: i32, phase: i32, growable: i32, capped: i32) -> i32 {
+    // The limit a track freezes at in WHICHEVER round is running.
+    // `DISTRIBUTE SPACE BEYOND LIMITS` has no limit -- that is the
+    // whole of it -- but a `fit-content()` track keeps one (D724),
+    // because by the time this round reaches it the track `is treated
+    // as being a FIXED sizing function of that argument`, and a fixed
+    // function does not grow. Without this the beyond-limits round
+    // walks straight past the argument: the up-to-limits round froze
+    // two `fit-content(60)` tracks at 60 and the round after it grew
+    // their growth limits to 150 each.
+    if capped == 1 {
+        return gt_ceiling(tracks, sizes, i, phase, growable);
+    }
+    return gt_fit_limit(tracks, i);
+}
+pub(crate) fn gt_wanted(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, i: i32, phase: i32, want: i32, fallback: i32, flexy: i32) -> i32 {
     // Which of §12.5.1's three rounds a track takes part in: 0 the
     // affected tracks, 1 the non-affected ones the item also spans,
     // 2 the subset that may go beyond its limits.
@@ -497,7 +661,7 @@ pub(crate) fn gt_wanted(tracks: &mut crate::port::Cells, i: i32, phase: i32, wan
     // track falls out of every phase's test at once -- and lands in
     // the non-affected round, which is where the specification
     // means it to.
-    let mut hit: i32 = gt_affects(tracks, i, phase);
+    let mut hit: i32 = gt_affects(tracks, sizes, i, phase);
     if flexy == 1 {
         if gt_max_kind(tracks, i) != gt_flex() {
             hit = 0;
@@ -515,7 +679,7 @@ pub(crate) fn gt_wanted(tracks: &mut crate::port::Cells, i: i32, phase: i32, wan
     if want == 0 {
         return 1;
     }
-    if gt_narrow(tracks, i, phase) == 1 {
+    if gt_narrow(tracks, sizes, i, phase) == 1 {
         return 1;
     }
     // `IF THERE ARE NO SUCH TRACKS, THEN ALL AFFECTED TRACKS` --
@@ -598,7 +762,7 @@ pub(crate) fn gt_hand_out(tracks: &mut crate::port::Cells, sizes: &mut crate::po
             let mut i: i32 = 0;
             while i < span {
                 let t: i32 = first + i;
-                if gt_wanted(tracks, t, phase, want, fallback, flexy) == 1 {
+                if gt_wanted(tracks, sizes, t, phase, want, fallback, flexy) == 1 {
                     if gt_stuck(scratch, t) == 0 {
                         takers += 1;
                     }
@@ -616,23 +780,21 @@ pub(crate) fn gt_hand_out(tracks: &mut crate::port::Cells, sizes: &mut crate::po
                 }
                 while k < span {
                     let t: i32 = first + k;
-                    if gt_wanted(tracks, t, phase, want, fallback, flexy) == 1 {
+                    if gt_wanted(tracks, sizes, t, phase, want, fallback, flexy) == 1 {
                         if gt_stuck(scratch, t) == 0 {
                             let had: i32 = gt_incr(scratch, t);
                             let at: i32 = gt_size_now(sizes, t, phase);
-                            let top: i32 = gt_ceiling(tracks, sizes, t, phase, growable);
+                            let top: i32 = gt_top(tracks, sizes, t, phase, growable, capped);
                             let mut room: i32 = each;
                             if room > left {
                                 room = left;
                             }
-                            if capped == 1 {
-                                if top != gt_infinite() {
-                                    if ((at + had) + room) > top {
-                                        room = top - (at + had);
-                                    }
-                                    if room < 0 {
-                                        room = 0;
-                                    }
+                            if top != gt_infinite() {
+                                if ((at + had) + room) > top {
+                                    room = top - (at + had);
+                                }
+                                if room < 0 {
+                                    room = 0;
                                 }
                             }
                             if room > 0 {
@@ -640,11 +802,9 @@ pub(crate) fn gt_hand_out(tracks: &mut crate::port::Cells, sizes: &mut crate::po
                                 left -= room;
                                 moved += room;
                             }
-                            if capped == 1 {
-                                if top != gt_infinite() {
-                                    if (at + (had + room)) >= top {
-                                        crate::port::cells_set(scratch, (t * 4) + 2, 1);
-                                    }
+                            if top != gt_infinite() {
+                                if (at + (had + room)) >= top {
+                                    crate::port::cells_set(scratch, (t * 4) + 2, 1);
                                 }
                             }
                         }
@@ -717,7 +877,7 @@ pub(crate) fn gt_hand_flex(tracks: &mut crate::port::Cells, sizes: &mut crate::p
             let mut i: i32 = 0;
             while i < span {
                 let t: i32 = first + i;
-                if gt_wanted(tracks, t, phase, want, fallback, 1) == 1 {
+                if gt_wanted(tracks, sizes, t, phase, want, fallback, 1) == 1 {
                     if gt_stuck(scratch, t) == 0 {
                         takers += 1;
                         ratio += gt_flex_of(tracks, t);
@@ -742,7 +902,7 @@ pub(crate) fn gt_hand_flex(tracks: &mut crate::port::Cells, sizes: &mut crate::p
                 let equally: i32 = left - byratio;
                 while k < span {
                     let t: i32 = first + k;
-                    if gt_wanted(tracks, t, phase, want, fallback, 1) == 1 {
+                    if gt_wanted(tracks, sizes, t, phase, want, fallback, 1) == 1 {
                         if gt_stuck(scratch, t) == 0 {
                             let factor: i32 = gt_flex_of(tracks, t);
                             let had: i32 = gt_incr(scratch, t);
@@ -815,12 +975,12 @@ pub(crate) fn gt_spanned_total(sizes: &mut crate::port::Cells, first: i32, span:
     }
     return sum;
 }
-pub(crate) fn gt_any_narrow(tracks: &mut crate::port::Cells, first: i32, span: i32, phase: i32, flexy: i32) -> i32 {
+pub(crate) fn gt_any_narrow(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, first: i32, span: i32, phase: i32, flexy: i32) -> i32 {
     let mut i: i32 = 0;
     while i < span {
         let t: i32 = first + i;
-        if gt_wanted(tracks, t, phase, 0, 0, flexy) == 1 {
-            if gt_narrow(tracks, t, phase) == 1 {
+        if gt_wanted(tracks, sizes, t, phase, 0, 0, flexy) == 1 {
+            if gt_narrow(tracks, sizes, t, phase) == 1 {
                 return 1;
             }
         }
@@ -846,7 +1006,7 @@ pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::po
     gt_scratch_clear(scratch, n, 0);
     let first: i32 = gt_item_track(items, k);
     let span: i32 = gt_item_span(items, k);
-    let fallback: i32 = 1 - gt_any_narrow(tracks, gt_item_track(items, k), gt_item_span(items, k), phase, flexy);
+    let fallback: i32 = 1 - gt_any_narrow(tracks, sizes, gt_item_track(items, k), gt_item_span(items, k), phase, flexy);
     let asked: i32 = gt_give(items, k, phase);
     let have: i32 = gt_spanned_total(sizes, first, span, phase);
     let mut left: i32 = 0;
@@ -897,7 +1057,7 @@ pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::po
         let t: i32 = first + i;
         let got: i32 = gt_incr(scratch, first + i);
         let was: i32 = gt_planned(scratch, first + i);
-        if gt_wanted(tracks, t, phase, 0, 0, flexy) == 1 {
+        if gt_wanted(tracks, sizes, t, phase, 0, 0, flexy) == 1 {
             crate::port::cells_set(scratch, (t * 4) + 3, 1);
             if got > was {
                 crate::port::cells_set(scratch, t * 4, got);

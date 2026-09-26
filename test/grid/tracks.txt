@@ -594,3 +594,119 @@ track pct 5000 pct 5000
 track auto auto
 item 1 10 10 10
 -> 0 10
+
+# ---------------------------------------------------------------------------
+# `fit-content()`, §7.2.3: `represents the formula max(minimum, min(limit,
+# max-content))`, which is `essentially calculated as the smaller of
+# minmax(auto, max-content) and minmax(auto, limit)`. `fit N` is a length limit
+# and `fit-pct N` a percentage one.
+
+# THE CLAMP IS THE WHOLE FUNCTION: an item whose max-content is 200 in a
+# fit-content(120) track stops at 120, where a max-content track would take 200.
+avail 600
+track auto fit 120
+item 0 20 30 200
+-> 120
+
+# and an item that does not reach the clamp is not clamped
+avail 600
+track auto fit 120
+item 0 20 30 80
+-> 80
+
+# AND THE MINIMUM STILL WINS, which is the `max(minimum, ...)` in the formula:
+# an item whose MINIMUM contribution is larger than the clamp makes the track
+# larger than the clamp, because a track is never smaller than its content's
+# smallest form.
+avail 600
+track auto fit 50
+item 0 90 100 200
+-> 90
+
+# a fit-content track beside a fixed one takes what it needs and no more
+avail 600
+track len 100 len 100
+track auto fit 150
+item 1 20 30 400
+-> 100 150
+
+# AND IT DOES NOT STRETCH, which is §12.8's own wording: `this step expands
+# tracks that have an AUTO max track sizing function`. Two tracks, one `auto`
+# and one `fit-content(100)`: the free space goes to the auto one alone.
+avail 600
+track auto auto
+track auto fit 100
+item 0 20 30 40
+item 1 20 30 400
+-> 500 100
+
+# A PERCENTAGE LIMIT RESOLVES AGAINST THE CONTAINER: fit-content(25%) of 600 is
+# 150, and the item's 400 of max-content stops there.
+avail 600
+constraint definite
+track auto fit-pct 2500
+item 0 20 30 400
+-> 150
+
+# AND AN INDEFINITE CONTAINER LOSES THE CLAMP ALTOGETHER, which is what
+# `minmax(auto, max-content)` means: under a max-content constraint the same
+# track takes the whole 400.
+avail 600
+constraint max-content
+track auto fit-pct 2500
+item 0 20 30 400
+-> 400
+
+# and under a min-content constraint it is the minimum contribution, as an
+# `auto` minimum always is
+avail 600
+constraint min-content
+track auto fit-pct 2500
+item 0 20 30 400
+-> 20
+
+# A SPANNING ITEM IS CLAMPED PER TRACK, which is §12.5.1's `for base sizes, the
+# limit is its growth limit, capped by its fit-content() argument if any`: the
+# item spans two fit-content(60) tracks and wants 300, so each takes 60 and the
+# rest overflows.
+avail 600
+track auto fit 60
+track auto fit 60
+span 0 2 40 60 300
+-> 60 60
+
+# AND THE CLAMP IS THE BASE SIZE'S OWN, not something the growth limit hands it:
+# two `minmax(max-content, fit-content(60))` tracks and no single-track item, so
+# §12.5's clamp never ran and the growth limits are still infinite when §12.5.1's
+# max-content phase distributes 300 across the two BASE sizes. `for base sizes,
+# the limit is its growth limit, CAPPED BY ITS fit-content() ARGUMENT IF ANY` is
+# the only thing stopping them at 60.
+avail 600
+track max-content fit 60
+track max-content fit 60
+span 0 2 40 60 300
+-> 60 60
+
+# AND A GROWTH LIMIT THAT IS STILL INFINITE IS CLAMPED BY THE ARGUMENT TOO,
+# which is §12.5.1's `otherwise its fit-content() argument if it has a
+# fit-content() track sizing function, and infinity otherwise` -- the one place
+# a track's limit is NOT infinity where every other track's is. The item's
+# MIN-CONTENT contribution is already 300, so the intrinsic-maximums phase would
+# grow both limits to 150 without it.
+avail 600
+track auto fit 60
+track auto fit 60
+span 0 2 40 300 300
+-> 60 60
+
+# AND THE TRACK THAT HAS REACHED ITS ARGUMENT STOPS TAKING SPACE while the one
+# beside it carries on, which is §12.5.1's parenthesis: `which can change which
+# tracks continue to receive space`. One fit-content(40) track and one auto
+# track, spanned by an item wanting 300. THE CONTAINER IS EXACTLY THE 300 the
+# item asks for, so §12.8 has no free space to stretch the auto track with and
+# the two sizes stay as §12.5 left them.
+avail 300
+track auto fit 40
+track auto auto
+span 0 2 40 60 300
+-> 40 260

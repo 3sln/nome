@@ -37,6 +37,8 @@ const (
 	kindMaxContent
 	kindFlex
 	kindPercent
+	kindFitContent
+	kindFitPercent
 )
 
 const infinite = int32(-1)
@@ -45,15 +47,15 @@ type track struct{ minKind, minArg, maxKind, maxArg int32 }
 type gitem struct{ track, span, least, min, max int32 }
 
 type caseRow struct {
-	name   string
-	line   int
+	name       string
+	line       int
 	avail      int32
 	constraint int32
-	tracks []track
-	items  []gitem
-	want   []int32
-	tops   []int32
-	told   bool
+	tracks     []track
+	items      []gitem
+	want       []int32
+	tops       []int32
+	told       bool
 }
 
 func parseFn(fs []string, at int) (int32, int32, int, error) {
@@ -64,7 +66,7 @@ func parseFn(fs []string, at int) (int32, int32, int, error) {
 		return kindMinContent, 0, at + 1, nil
 	case "max-content":
 		return kindMaxContent, 0, at + 1, nil
-	case "len", "flex", "pct":
+	case "len", "flex", "pct", "fit", "fit-pct":
 		v, err := strconv.Atoi(fs[at+1])
 		if err != nil {
 			return 0, 0, 0, err
@@ -77,6 +79,15 @@ func parseFn(fs []string, at int) (int32, int32, int, error) {
 		// is 3350. The module rewrites it before §12 runs (D723).
 		if fs[at] == "pct" {
 			k = kindPercent
+		}
+		// `fit N` is fit-content(N) with a length limit and `fit-pct N` with a
+		// percentage one -- two spellings because the rewrite tells them apart
+		// and §12 does not (D724).
+		if fs[at] == "fit" {
+			k = kindFitContent
+		}
+		if fs[at] == "fit-pct" {
+			k = kindFitPercent
 		}
 		return k, int32(v), at + 2, nil
 	}
@@ -206,6 +217,15 @@ func readCases(path string) ([]caseRow, error) {
 
 func intrinsic(k int32) bool { return k != kindLength && k != kindFlex }
 
+// Has a fit-content() track reached its argument? An INFINITE growth limit has
+// reached nothing, which the sentinel makes worth writing out.
+func fitReached(tracks []track, limit []int32, i int) bool {
+	if tracks[i].maxKind != kindFitContent {
+		return false
+	}
+	return limit[i] != infinite && limit[i] >= tracks[i].maxArg
+}
+
 // §12.5's SECOND HALF, transcribed from the specification's step list
 // rather than from the module: `increase sizes to accommodate spanning items
 // crossing content-sized tracks`, and §12.5.1's `distributing extra space
@@ -244,7 +264,15 @@ func spanningFlex(tracks []track, items []gitem, base, limit []int32) {
 		case 2:
 			return t.minKind == kindMaxContent
 		case 3:
+			// a fit-content() track that has reached its argument is a FIXED
+			// function and is in neither of the last two phases (D724)
+			if t.maxKind == kindFitContent && fitReached(tracks, limit, i) {
+				return false
+			}
 			return intrinsic(t.maxKind)
+		}
+		if t.maxKind == kindFitContent {
+			return !fitReached(tracks, limit, i)
 		}
 		return t.maxKind == kindMaxContent
 	}
@@ -320,13 +348,42 @@ func spanningFlex(tracks []track, items []gitem, base, limit []int32) {
 				return !anyNarrow && phase <= 2
 			}
 			ceiling := func(i int) int32 {
+				// AND `fit-content()` IS IN BOTH SENTENCES (D724): for base
+				// sizes the limit is `capped by its fit-content() argument
+				// if any`, and for growth limits it is `otherwise its
+				// fit-content() argument if it has a fit-content() track
+				// sizing function, and infinity otherwise`.
+				fit := infinite
+				if tracks[i].maxKind == kindFitContent {
+					fit = tracks[i].maxArg
+				}
 				if phase <= 2 {
+					if fit == infinite {
+						return limit[i]
+					}
+					if limit[i] == infinite || fit < limit[i] {
+						return fit
+					}
 					return limit[i]
 				}
-				if growable[i] {
-					return infinite
+				if growable[i] || limit[i] == infinite {
+					return fit
 				}
 				return limit[i]
+			}
+			stop := func(i int, capped bool) int32 {
+				if capped {
+					return ceiling(i)
+				}
+				// `DISTRIBUTE SPACE BEYOND LIMITS` has no limit -- that is the
+				// whole of it -- but a fit-content() track keeps one (D724),
+				// because by then it `is treated as being a FIXED sizing
+				// function of that argument`, and a fixed function does not
+				// grow.
+				if tracks[i].maxKind == kindFitContent {
+					return tracks[i].maxArg
+				}
+				return infinite
 			}
 			// `the sum of the flexible sizing functions of all flexible
 			// tracks spanned by the item`, fixed for the item
@@ -376,9 +433,9 @@ func spanningFlex(tracks []track, items []gitem, base, limit []int32) {
 						if room > space {
 							room = space
 						}
-						top := ceiling(t)
+						top := stop(t, capped)
 						at := affected(t, phase) + incr[t]
-						if capped && top != infinite {
+						if top != infinite {
 							if at+room > top {
 								room = top - at
 							}
@@ -389,7 +446,7 @@ func spanningFlex(tracks []track, items []gitem, base, limit []int32) {
 						incr[t] += room
 						space -= room
 						moved += room
-						if capped && top != infinite &&
+						if top != infinite &&
 							affected(t, phase)+incr[t] >= top {
 							frozen[t] = true
 						}
@@ -463,7 +520,15 @@ func spanning(tracks []track, items []gitem, base, limit []int32) {
 		case 2:
 			return t.minKind == kindMaxContent
 		case 3:
+			// a fit-content() track that has reached its argument is a FIXED
+			// function and is in neither of the last two phases (D724)
+			if t.maxKind == kindFitContent && fitReached(tracks, limit, i) {
+				return false
+			}
 			return intrinsic(t.maxKind)
+		}
+		if t.maxKind == kindFitContent {
+			return !fitReached(tracks, limit, i)
 		}
 		return t.maxKind == kindMaxContent
 	}
@@ -555,13 +620,42 @@ func spanning(tracks []track, items []gitem, base, limit []int32) {
 					return !anyNarrow && phase <= 2
 				}
 				ceiling := func(i int) int32 {
+					// AND `fit-content()` IS IN BOTH SENTENCES (D724): for base
+					// sizes the limit is `capped by its fit-content() argument
+					// if any`, and for growth limits it is `otherwise its
+					// fit-content() argument if it has a fit-content() track
+					// sizing function, and infinity otherwise`.
+					fit := infinite
+					if tracks[i].maxKind == kindFitContent {
+						fit = tracks[i].maxArg
+					}
 					if phase <= 2 {
+						if fit == infinite {
+							return limit[i]
+						}
+						if limit[i] == infinite || fit < limit[i] {
+							return fit
+						}
 						return limit[i]
 					}
-					if growable[i] {
-						return infinite
+					if growable[i] || limit[i] == infinite {
+						return fit
 					}
 					return limit[i]
+				}
+				stop := func(i int, capped bool) int32 {
+					if capped {
+						return ceiling(i)
+					}
+					// `DISTRIBUTE SPACE BEYOND LIMITS` has no limit -- that is the
+					// whole of it -- but a fit-content() track keeps one (D724),
+					// because by then it `is treated as being a FIXED sizing
+					// function of that argument`, and a fixed function does not
+					// grow.
+					if tracks[i].maxKind == kindFitContent {
+						return tracks[i].maxArg
+					}
+					return infinite
 				}
 				hand := func(round int, space int32, capped bool) int32 {
 					for space > 0 {
@@ -588,9 +682,9 @@ func spanning(tracks []track, items []gitem, base, limit []int32) {
 							if room > space {
 								room = space
 							}
-							top := ceiling(t)
+							top := stop(t, capped)
 							at := affected(t, phase) + incr[t]
-							if capped && top != infinite {
+							if top != infinite {
 								if at+room > top {
 									room = top - at
 								}
@@ -601,7 +695,7 @@ func spanning(tracks []track, items []gitem, base, limit []int32) {
 							incr[t] += room
 							space -= room
 							moved += room
-							if capped && top != infinite &&
+							if top != infinite &&
 								affected(t, phase)+incr[t] >= top {
 								frozen[t] = true
 							}
@@ -719,23 +813,33 @@ func frRange(tracks []track, base []int32, space int32, from, span int) int32 {
 func resolvePercents(tracks []track, avail int32, constraint int32) []track {
 	out := make([]track, len(tracks))
 	kind := func(k int32) int32 {
-		if k != kindPercent {
-			return k
+		if k == kindPercent {
+			if constraint == 0 {
+				return kindLength
+			}
+			return kindAuto
 		}
-		if constraint == 0 {
-			return kindLength
+		// AND `fit-content(<percentage>)` LOSES ITS CLAMP where the container is
+		// indefinite (D724): §7.2.3 makes the track the smaller of
+		// minmax(auto, max-content) and minmax(auto, limit), and a limit that
+		// cannot be resolved cannot be the smaller of the two.
+		if k == kindFitPercent {
+			if constraint == 0 {
+				return kindFitContent
+			}
+			return kindMaxContent
 		}
-		return kindAuto
+		return k
 	}
 	arg := func(k, a int32) int32 {
-		if k != kindPercent {
-			return a
+		if k == kindPercent || k == kindFitPercent {
+			if constraint == 0 {
+				// rounded, which is what `lu-scale` does
+				return int32((int64(avail)*int64(a) + 5000) / 10000)
+			}
+			return 0
 		}
-		if constraint == 0 {
-			// rounded, which is what `lu-scale` does
-			return int32((int64(avail)*int64(a) + 5000) / 10000)
-		}
-		return 0
+		return a
 	}
 	for i, t := range tracks {
 		out[i] = track{kind(t.minKind), arg(t.minKind, t.minArg),
@@ -810,6 +914,11 @@ func size(rawTracks []track, items []gitem, avail int32, constraint int32) []int
 			want := hi
 			if t.maxKind == kindMinContent {
 				want = lo
+			}
+			// `For fit-content() maximums, furthermore clamp this growth limit
+			// by the fit-content() argument` (D724)
+			if t.maxKind == kindFitContent && t.maxArg < want {
+				want = t.maxArg
 			}
 			limit[i] = want
 		}
