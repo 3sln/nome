@@ -38,8 +38,10 @@
 ;; removal happens first and `nome.wspace` sees a string with no breaks in
 ;; it.
 (ns nome.leader
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.csstokens :refer [ct-ident ct-string ct-whitespace ct-comment
+                                    name-cp name-next]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -77,6 +79,142 @@
       (return 0))
     (cells-push out cp))
   (return 1))
+
+;; ---------------------------------------------------------- reading one
+;;
+;; §2.5.1: `leader() = leader( <leader-type> )` and `<leader-type> = dotted |
+;; solid | space | <string>`. The grammar in `nome.grammar` says whether a
+;; declaration is valid; these say WHICH of the four it was and what the
+;; string is, which is the half a caller needs and no grammar answers.
+;;
+;; THE KEYWORDS' STRINGS ARE THE MODULE'S AND THE SPELLING IS THE PARSER'S,
+;; which is why the two halves meet here: `ld-kind-at` spells `dotted` and
+;; `ld-keyword-cp` above says it is a full stop.
+
+(defn ^I32 fold [^I32 c]
+  (comment "ASCII case folding, because a CSS keyword is case-insensitive and")
+  (comment "`leader(DOTTED)` is the same value as `leader(dotted)`.")
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 kw-cp [^I32 which ^I32 k]
+  (comment "`dotted`, `solid` and `space`, a code point at a time -- the")
+  (comment "spelling of each keyword, where `ld-keyword-cp` has the string it")
+  (comment "stands for. Written out rather than held in a blob because three")
+  (comment "words of six letters is smaller than the table would be.")
+  (if (== which 0)
+    (do (if (== k 0) (return 100))
+        (if (== k 1) (return 111))
+        (if (== k 2) (return 116))
+        (if (== k 3) (return 116))
+        (if (== k 4) (return 101))
+        (if (== k 5) (return 100))
+        (return -1)))
+  (if (== which 1)
+    (do (if (== k 0) (return 115))
+        (if (== k 1) (return 111))
+        (if (== k 2) (return 108))
+        (if (== k 3) (return 105))
+        (if (== k 4) (return 100))
+        (return -1)))
+  (if (== k 0) (return 115))
+  (if (== k 1) (return 112))
+  (if (== k 2) (return 97))
+  (if (== k 3) (return 99))
+  (if (== k 4) (return 101))
+  (return -1))
+
+(defn ^I32 kw-is [^Blob b ^Cells toks ^I32 t ^I32 which]
+  (comment "Is the ident at `t` this keyword? DECODED on the token's side,")
+  (comment "because a stylesheet may write the d as a hex escape and mean")
+  (comment "`dotted` by it.")
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (!= (fold (name-cp b j end)) (kw-cp which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (>= (kw-cp which k) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 ld-arg-at [^Cells toks ^I32 t ^I32 n]
+  (comment "The argument of a `leader(` function token: the first token")
+  (comment "inside it that is neither white space nor a comment. -1 when the")
+  (comment "function is empty, which `leader()` is and the grammar refuses.")
+  (let [^:mut ^I32 j (+ t 3)]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (return j))))
+          (set j (+ j 3))))
+    (return -1)))
+
+(defn ^:pub ^I32 ld-kind-at [^Blob b ^Cells toks ^I32 t]
+  (comment "Which of §2.5.1's four a `<leader-type>` token is, or -1 for a")
+  (comment "token that is none of them -- `leader(1px)`, which the grammar")
+  (comment "refuses and this does not have to.")
+  (if (< t 0)
+    (return -1))
+  (let [^I32 k (cells-at toks t)]
+    (if (== k (ct-string))
+      (return (ld-string)))
+    (if (!= k (ct-ident))
+      (return -1))
+    (if (== (kw-is b toks t 0) 1)
+      (return (ld-dotted)))
+    (if (== (kw-is b toks t 1) 1)
+      (return (ld-solid)))
+    (if (== (kw-is b toks t 2) 1)
+      (return (ld-space)))
+    (return -1)))
+
+(defn ^:pub ^I32 ld-text-at [^Cells toks ^I32 t]
+  (comment "Where a `<string>` leader's TEXT starts, which is one past the")
+  (comment "quote: a `ct-string`'s span carries both of them, and a caller")
+  (comment "that read the span raw would take the quote for a leader")
+  (comment "character and draw it.")
+  (if (< t 0)
+    (return -1))
+  (if (!= (cells-at toks t) (ct-string))
+    (return -1))
+  (return (+ (cells-at toks (+ t 1)) 1)))
+
+(defn ^:pub ^I32 ld-text-end [^Cells toks ^I32 t]
+  (comment "And where it ends, which is one before the closing quote.")
+  (if (< t 0)
+    (return -1))
+  (if (!= (cells-at toks t) (ct-string))
+    (return -1))
+  (return (- (+ (cells-at toks (+ t 1)) (cells-at toks (+ t 2))) 1)))
+
+(defn ^:pub ^I32 ld-chars [^Blob b ^Cells toks ^I32 t ^:mut ^Cells out]
+  (comment "The leader string, whichever of the four forms it took, as code")
+  (comment "points -- a keyword through `ld-expand` and a string DECODED,")
+  (comment "because a full stop written as a hex escape is a full stop.")
+  (comment "")
+  (comment "AND `ld-clean` STILL HAS TO RUN, because §2.5.2's fourth rule is")
+  (comment "about the string's CONTENT and an escape is how a line break gets")
+  (comment "into one: this answers what the author wrote and that answers")
+  (comment "what is drawn.")
+  (cells-drop out 0)
+  (let [^I32 kind (ld-kind-at b toks t)]
+    (if (< kind 0)
+      (return 0))
+    (if (!= kind (ld-string))
+      (return (ld-expand kind out)))
+    (let [^I32 end (ld-text-end toks t)
+          ^:mut ^I32 j (ld-text-at toks t)]
+      (while (< j end)
+        (do (cells-push out (name-cp b j end))
+            (set j (name-next b j end))))))
+  (return (cells-len out)))
 
 ;; ------------------------------------------------------------- the string
 

@@ -4,6 +4,7 @@
 package leader
 
 import (
+	"nome/csstokens"
 	"nome/port"
 )
 
@@ -50,6 +51,194 @@ func LdExpand(kind int32, out *port.Cells) int32 {
 	}
 	port.CellsPush(out, cp)
 	return 1
+}
+
+func fold(c int32) int32 {
+	// ASCII case folding, because a CSS keyword is case-insensitive and
+	// `leader(DOTTED)` is the same value as `leader(dotted)`.
+	if c >= 65 {
+		if c <= 90 {
+			return c + 32
+		}
+	}
+	return c
+}
+
+func kwCp(which int32, k int32) int32 {
+	// `dotted`, `solid` and `space`, a code point at a time -- the
+	// spelling of each keyword, where `ld-keyword-cp` has the string it
+	// stands for. Written out rather than held in a blob because three
+	// words of six letters is smaller than the table would be.
+	if which == 0 {
+		if k == 0 {
+			return 100
+		}
+		if k == 1 {
+			return 111
+		}
+		if k == 2 {
+			return 116
+		}
+		if k == 3 {
+			return 116
+		}
+		if k == 4 {
+			return 101
+		}
+		if k == 5 {
+			return 100
+		}
+		return -1
+	}
+	if which == 1 {
+		if k == 0 {
+			return 115
+		}
+		if k == 1 {
+			return 111
+		}
+		if k == 2 {
+			return 108
+		}
+		if k == 3 {
+			return 105
+		}
+		if k == 4 {
+			return 100
+		}
+		return -1
+	}
+	if k == 0 {
+		return 115
+	}
+	if k == 1 {
+		return 112
+	}
+	if k == 2 {
+		return 97
+	}
+	if k == 3 {
+		return 99
+	}
+	if k == 4 {
+		return 101
+	}
+	return -1
+}
+
+func kwIs(b []byte, toks *port.Cells, t int32, which int32) int32 {
+	// Is the ident at `t` this keyword? DECODED on the token's side,
+	// because a stylesheet may write the d as a hex escape and mean
+	// `dotted` by it.
+	var at int32 = port.CellsAt(toks, t+1)
+	var end int32 = at + port.CellsAt(toks, t+2)
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if fold(csstokens.NameCp(b, j, end)) != kwCp(which, k) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if kwCp(which, k) >= 0 {
+		return 0
+	}
+	return 1
+}
+
+func LdArgAt(toks *port.Cells, t int32, n int32) int32 {
+	// The argument of a `leader(` function token: the first token
+	// inside it that is neither white space nor a comment. -1 when the
+	// function is empty, which `leader()` is and the grammar refuses.
+	var j int32 = t + 3
+	for j < n {
+		var k int32 = port.CellsAt(toks, j)
+		if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				return j
+			}
+		}
+		j += 3
+	}
+	return -1
+}
+
+func LdKindAt(b []byte, toks *port.Cells, t int32) int32 {
+	// Which of §2.5.1's four a `<leader-type>` token is, or -1 for a
+	// token that is none of them -- `leader(1px)`, which the grammar
+	// refuses and this does not have to.
+	if t < 0 {
+		return -1
+	}
+	var k int32 = port.CellsAt(toks, t)
+	if k == csstokens.CtString() {
+		return LdString()
+	}
+	if k != csstokens.CtIdent() {
+		return -1
+	}
+	if kwIs(b, toks, t, 0) == 1 {
+		return LdDotted()
+	}
+	if kwIs(b, toks, t, 1) == 1 {
+		return LdSolid()
+	}
+	if kwIs(b, toks, t, 2) == 1 {
+		return LdSpace()
+	}
+	return -1
+}
+
+func LdTextAt(toks *port.Cells, t int32) int32 {
+	// Where a `<string>` leader's TEXT starts, which is one past the
+	// quote: a `ct-string`'s span carries both of them, and a caller
+	// that read the span raw would take the quote for a leader
+	// character and draw it.
+	if t < 0 {
+		return -1
+	}
+	if port.CellsAt(toks, t) != csstokens.CtString() {
+		return -1
+	}
+	return port.CellsAt(toks, t+1) + 1
+}
+
+func LdTextEnd(toks *port.Cells, t int32) int32 {
+	// And where it ends, which is one before the closing quote.
+	if t < 0 {
+		return -1
+	}
+	if port.CellsAt(toks, t) != csstokens.CtString() {
+		return -1
+	}
+	return (port.CellsAt(toks, t+1) + port.CellsAt(toks, t+2)) - 1
+}
+
+func LdChars(b []byte, toks *port.Cells, t int32, out *port.Cells) int32 {
+	// The leader string, whichever of the four forms it took, as code
+	// points -- a keyword through `ld-expand` and a string DECODED,
+	// because a full stop written as a hex escape is a full stop.
+	//
+	// AND `ld-clean` STILL HAS TO RUN, because §2.5.2's fourth rule is
+	// about the string's CONTENT and an escape is how a line break gets
+	// into one: this answers what the author wrote and that answers
+	// what is drawn.
+	port.CellsDrop(out, 0)
+	var kind int32 = LdKindAt(b, toks, t)
+	if kind < 0 {
+		return 0
+	}
+	if kind != LdString() {
+		return LdExpand(kind, out)
+	}
+	var end int32 = LdTextEnd(toks, t)
+	var j int32 = LdTextAt(toks, t)
+	for j < end {
+		port.CellsPush(out, csstokens.NameCp(b, j, end))
+		j = csstokens.NameNext(b, j, end)
+	}
+	return port.CellsLen(out)
 }
 
 func LdBreak() int32 {

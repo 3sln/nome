@@ -9,14 +9,14 @@
 // arithmetic -- a floor and a remainder read twice is one reading written
 // twice -- but the PROPERTIES the eight rules state, asserted over a sweep:
 //
-//   1. the leader string appears in full at least once, or the fallback
-//      applies;
-//   2. it is as long as possible -- one more copy would not fit;
-//   3. visible characters align, which is the row being phase-locked to the
-//      end edge: two different before-widths put their copies at the same
-//      offsets FROM THE END;
-//   7. a leader only appears on a single line, which is what makes the
-//      fallback a line break and not a wrap.
+//  1. the leader string appears in full at least once, or the fallback
+//     applies;
+//  2. it is as long as possible -- one more copy would not fit;
+//  3. visible characters align, which is the row being phase-locked to the
+//     end edge: two different before-widths put their copies at the same
+//     offsets FROM THE END;
+//  7. a leader only appears on a single line, which is what makes the
+//     fallback a line break and not a wrap.
 //
 // AND THE SECTION'S OWN FIGURES ARE THE CASES. It draws them in monospace --
 // `BBBBBBBBBB ..........` and the fallback's `BBBBBBB` / `......A` -- so the
@@ -28,6 +28,7 @@ import (
 	"os"
 	"strings"
 
+	"nome/csstokens"
 	"nome/leader"
 	"nome/port"
 )
@@ -79,6 +80,75 @@ func main() {
 		ok(leader.LdExpand(leader.LdString(), out) == 0 &&
 			port.CellsLen(out) == 0,
 			"a string keyword expanded to a string")
+	}
+
+	// ------------------------------------------ §2.5.1's four, READ (D728)
+	//
+	// `<leader-type> = dotted | solid | space | <string>`. The grammar says
+	// whether a declaration is valid; this says WHICH of the four it was and
+	// what the string is, which is the half a caller needs.
+	{
+		read := func(css string) (int32, string) {
+			src := []byte(css)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, src)
+			// the value is `leader(...)`, so the function token is the first
+			n := port.CellsLen(toks)
+			at := leader.LdArgAt(toks, 0, n)
+			out := port.NewCells()
+			leader.LdChars(src, toks, at, out)
+			return leader.LdKindAt(src, toks, at), text(out)
+		}
+		cases := []struct {
+			css  string
+			kind int32
+			want string
+			why  string
+		}{
+			{"leader(dotted)", leader.LdDotted(), ".", "§2.5.1's first keyword"},
+			{"leader(solid)", leader.LdSolid(), "_", "and its second"},
+			{"leader(space)", leader.LdSpace(), " ", "and its third"},
+			{"leader(DOTTED)", leader.LdDotted(), ".",
+				"a keyword is ASCII case-insensitive"},
+			{"leader( dotted )", leader.LdDotted(), ".",
+				"and white space inside the parentheses is optional"},
+			{"leader(\"...\")", leader.LdString(), "...",
+				"a string carries its own characters, quotes off"},
+			{"leader('.')", leader.LdString(), ".",
+				"and either quote is a quote"},
+			{"leader(\"\")", leader.LdString(), "",
+				"an empty string is a string and no characters"},
+			{"leader(\\2E)", -1, "",
+				"an escaped full stop OUTSIDE quotes is an IDENT whose name " +
+					"is `.`, and `.` is not one of the three keywords"},
+			{"leader(dot)", -1, "", "a word that is not one of the three"},
+			{"leader(1px)", -1, "", "nor is a length a leader type"},
+			{"leader()", -1, "", "and an empty function has no argument"},
+		}
+		for _, c := range cases {
+			kind, got := read(c.css)
+			ok(kind == c.kind && got == c.want,
+				fmt.Sprintf("%s read as kind %d %q, wanted %d %q -- %s",
+					c.css, kind, got, c.kind, c.want, c.why))
+		}
+		// AND A HEX ESCAPE IN A STRING IS THE CHARACTER IT SPELLS, which is
+		// the reason `ld-chars` decodes rather than copying bytes.
+		kind, got := read("leader(\"\\2E\")")
+		ok(kind == leader.LdString() && got == ".",
+			fmt.Sprintf("an escaped full stop read as kind %d %q", kind, got))
+		// AND RULE FOUR STILL RUNS AFTER IT: an escaped line break reaches
+		// `ld-clean` as a line break.
+		src := []byte("leader(\"a\\A b\")")
+		toks := port.NewCells()
+		csstokens.CssTokenize(toks, src)
+		raw := port.NewCells()
+		leader.LdChars(src, toks,
+			leader.LdArgAt(toks, 0, port.CellsLen(toks)), raw)
+		clean := port.NewCells()
+		leader.LdClean(raw, clean)
+		ok(text(raw) == "a\nb" && text(clean) == "ab",
+			fmt.Sprintf("an escaped line break read as %q and cleaned to %q",
+				text(raw), text(clean)))
 	}
 
 	// -------------------------------------------- §2.5.2's fourth rule

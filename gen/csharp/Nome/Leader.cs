@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Leader {
     public static int LdDotted() {
         return 0;
@@ -42,6 +43,186 @@ public static class Leader {
         }
         nome.Port.CellsPush(@out, cp);
         return 1;
+    }
+    internal static int Fold(int c) {
+        // ASCII case folding, because a CSS keyword is case-insensitive and
+        // `leader(DOTTED)` is the same value as `leader(dotted)`.
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    internal static int KwCp(int which, int k) {
+        // `dotted`, `solid` and `space`, a code point at a time -- the
+        // spelling of each keyword, where `ld-keyword-cp` has the string it
+        // stands for. Written out rather than held in a blob because three
+        // words of six letters is smaller than the table would be.
+        if (which == 0) {
+            if (k == 0) {
+                return 100;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 116;
+            }
+            if (k == 3) {
+                return 116;
+            }
+            if (k == 4) {
+                return 101;
+            }
+            if (k == 5) {
+                return 100;
+            }
+            return -1;
+        }
+        if (which == 1) {
+            if (k == 0) {
+                return 115;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 108;
+            }
+            if (k == 3) {
+                return 105;
+            }
+            if (k == 4) {
+                return 100;
+            }
+            return -1;
+        }
+        if (k == 0) {
+            return 115;
+        }
+        if (k == 1) {
+            return 112;
+        }
+        if (k == 2) {
+            return 97;
+        }
+        if (k == 3) {
+            return 99;
+        }
+        if (k == 4) {
+            return 101;
+        }
+        return -1;
+    }
+    internal static int KwIs(byte[] b, nome.Port.Cells toks, int t, int which) {
+        // Is the ident at `t` this keyword? DECODED on the token's side,
+        // because a stylesheet may write the d as a hex escape and mean
+        // `dotted` by it.
+        int at = nome.Port.CellsAt(toks, t + 1);
+        int end = at + nome.Port.CellsAt(toks, t + 2);
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (Fold(Csstokens.NameCp(b, j, end)) != KwCp(which, k)) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            k += 1;
+        }
+        if (KwCp(which, k) >= 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int LdArgAt(nome.Port.Cells toks, int t, int n) {
+        // The argument of a `leader(` function token: the first token
+        // inside it that is neither white space nor a comment. -1 when the
+        // function is empty, which `leader()` is and the grammar refuses.
+        int j = t + 3;
+        while (j < n) {
+            int k = nome.Port.CellsAt(toks, j);
+            if (k != Csstokens.CtWhitespace()) {
+                if (k != Csstokens.CtComment()) {
+                    return j;
+                }
+            }
+            j += 3;
+        }
+        return -1;
+    }
+    public static int LdKindAt(byte[] b, nome.Port.Cells toks, int t) {
+        // Which of §2.5.1's four a `<leader-type>` token is, or -1 for a
+        // token that is none of them -- `leader(1px)`, which the grammar
+        // refuses and this does not have to.
+        if (t < 0) {
+            return -1;
+        }
+        int k = nome.Port.CellsAt(toks, t);
+        if (k == Csstokens.CtString()) {
+            return LdString();
+        }
+        if (k != Csstokens.CtIdent()) {
+            return -1;
+        }
+        if (KwIs(b, toks, t, 0) == 1) {
+            return LdDotted();
+        }
+        if (KwIs(b, toks, t, 1) == 1) {
+            return LdSolid();
+        }
+        if (KwIs(b, toks, t, 2) == 1) {
+            return LdSpace();
+        }
+        return -1;
+    }
+    public static int LdTextAt(nome.Port.Cells toks, int t) {
+        // Where a `<string>` leader's TEXT starts, which is one past the
+        // quote: a `ct-string`'s span carries both of them, and a caller
+        // that read the span raw would take the quote for a leader
+        // character and draw it.
+        if (t < 0) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(toks, t) != Csstokens.CtString()) {
+            return -1;
+        }
+        return nome.Port.CellsAt(toks, t + 1) + 1;
+    }
+    public static int LdTextEnd(nome.Port.Cells toks, int t) {
+        // And where it ends, which is one before the closing quote.
+        if (t < 0) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(toks, t) != Csstokens.CtString()) {
+            return -1;
+        }
+        return (nome.Port.CellsAt(toks, t + 1) + nome.Port.CellsAt(toks, t + 2)) - 1;
+    }
+    public static int LdChars(byte[] b, nome.Port.Cells toks, int t, nome.Port.Cells @out) {
+        // The leader string, whichever of the four forms it took, as code
+        // points -- a keyword through `ld-expand` and a string DECODED,
+        // because a full stop written as a hex escape is a full stop.
+        // 
+        // AND `ld-clean` STILL HAS TO RUN, because §2.5.2's fourth rule is
+        // about the string's CONTENT and an escape is how a line break gets
+        // into one: this answers what the author wrote and that answers
+        // what is drawn.
+        nome.Port.CellsDrop(@out, 0);
+        int kind = LdKindAt(b, toks, t);
+        if (kind < 0) {
+            return 0;
+        }
+        if (kind != LdString()) {
+            return LdExpand(kind, @out);
+        }
+        int end = LdTextEnd(toks, t);
+        int j = LdTextAt(toks, t);
+        while (j < end) {
+            nome.Port.CellsPush(@out, Csstokens.NameCp(b, j, end));
+            j = Csstokens.NameNext(b, j, end);
+        }
+        return nome.Port.CellsLen(@out);
     }
     public static int LdBreak() {
         return 10;
