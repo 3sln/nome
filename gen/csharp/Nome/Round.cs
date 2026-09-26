@@ -290,6 +290,38 @@ public static class Round {
         }
         return -1;
     }
+    public static int RdPrStride() {
+        return 2;
+    }
+    public static int RdPrCount(nome.Port.Cells sizes) {
+        return nome.Port.CellsLen(sizes) / RdPrStride();
+    }
+    public static int RdPageAvail(nome.Port.Cells sizes, int p, int fallback) {
+        // The inline size page `p` lays its content out in, or the
+        // fallback for a page the arena does not describe.
+        if (p < 0) {
+            return fallback;
+        }
+        int at = p * RdPrStride();
+        if (at >= nome.Port.CellsLen(sizes)) {
+            return fallback;
+        }
+        return nome.Port.CellsAt(sizes, at);
+    }
+    public static int RdPageRoom(nome.Port.Cells sizes, int p, int fallback) {
+        // And the block room it has. The two are separate cells because a
+        // page's two axes come from one `size` and are used in different
+        // places: the inline size reaches line breaking and the room reaches
+        // the break.
+        if (p < 0) {
+            return fallback;
+        }
+        int at = (p * RdPrStride()) + 1;
+        if (at >= nome.Port.CellsLen(sizes)) {
+            return fallback;
+        }
+        return nome.Port.CellsAt(sizes, at);
+    }
     internal static int RdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int mark, int boxes) {
         // The token for the NEXT page, read off the page just laid out:
         // every fragment row this call added that STOPPED names where its
@@ -325,7 +357,7 @@ public static class Round {
         }
         return 0;
     }
-    public static int RdPageFrags(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, int rootbox, int avail, int room, int mode, int dir) {
+    public static int RdPageFrags(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir) {
         // One fragment per page, in `pagefrags`. Answers how many pages.
         nome.Port.CellsDrop(frags, 0);
         nome.Port.CellsDrop(links, 0);
@@ -348,7 +380,14 @@ public static class Round {
         int going = 1;
         while (going == 1) {
             int mark = Fragment.FrCount(frags);
-            int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, avail, room, -1, Breaks.BkTypePage(), mode, dir);
+            // AND THIS PAGE'S OWN SIZE, which is `avail` and `room`
+            // for a document whose pages are all alike and the arena's
+            // row otherwise. THE PAGE BEING LAID OUT IS THE ONE
+            // `pagefrags` IS ABOUT TO GET A ROW FOR, so its index is
+            // the count so far -- which is the only place in this loop
+            // that needs to know which page it is on.
+            int p = nome.Port.CellsLen(pagefrags);
+            int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, Breaks.BkTypePage(), mode, dir);
             nome.Port.CellsPush(pagefrags, frag);
             if (nome.Port.CellsLen(pagefrags) > most) {
                 nome.Port.LimitBreach(Limits.LkPages(), nome.Port.CellsLen(pagefrags));
@@ -381,11 +420,11 @@ public static class Round {
         }
         return n;
     }
-    public static int RdBreak(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, int rootbox, int avail, int room, int mode, int dir) {
+    public static int RdBreak(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir) {
         // A round paginated by the token rather than by the fill: the page
         // loop, the page of every fragment, and §2.2.1's state vector.
         // Answers the box count, as `rd-run` does.
-        RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, avail, room, mode, dir);
+        RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir);
         RdTokenPages(frags, links, pagefrags, pages);
         return Fragment.FrBoxState(frags, pages, Boxtree.BxCount(boxes), state);
     }

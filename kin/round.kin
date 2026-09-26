@@ -12,13 +12,14 @@
 ;; and a page per box -- and every stage it needs has existed, separately
 ;; gated, for months. `bl-layout`'s only caller was its own law file.
 ;;
-;; THIS IS THE FIRST SLICE AND IT SAYS WHICH TWO STAGES ARE MISSING. Of the
-;; five, this runs THREE: the box tree, layout, and fragmentation. Text is not
-;; here because inline layout is `nome.lines`' and a block box's children are
-;; laid out by `bl-layout` as blocks; sheeting is not here because
-;; `nome.impose` takes a page count and this answers page ASSIGNMENTS, so the
-;; two compose at the caller and nothing is gained by doing it inside. Both
-;; are named in the roadmap under this item rather than implied by an absence.
+;; ALL FIVE STAGES ARE REACHABLE FROM HERE NOW, and two of them are separate
+;; calls rather than steps inside `rd-run`. `rd-run` itself runs THREE -- the box
+;; tree, layout and fragmentation -- because TEXT needs a font and a loop over
+;; paragraphs, which is the host's (D682), and SHEETING is `rd-sheets` below:
+;; three calls into `nome.impose` that a caller makes once it has a page count,
+;; and they are here rather than at the caller so that nobody can pass the wrong
+;; count. What a caller composes is stated in each place rather than implied by
+;; an absence.
 ;;
 ;; WHAT A CALLER SUPPLIES IS THE DOCUMENT AND WHAT THE CASCADE DECIDED, which
 ;; is the same split every stage here already makes: `bt-build` takes `disp`
@@ -408,6 +409,55 @@
           (set sheet (+ sheet 1))))
     (return -1)))
 
+;; ------------------------------------- a page that is not the same size (D719)
+;;
+;; EVERY PAGE HAS BEEN THE SAME SIZE UNTIL NOW, and css-page-3 does not say they
+;; are: `@page :first { size: A4 }` beside `@page { size: A5 }` is two sizes in
+;; one document, and a NAMED page (D715) is a third -- `@page narrow { size: 9cm
+;; 18cm }`. The page loop below took one `avail` and one `room` for every page,
+;; which is exactly as true as a document whose author wrote one `@page` rule.
+;;
+;; SO THE SIZES ARE AN ARENA, one row of two cells per page: the inline size a
+;; page's content is laid out in and the block room it has. A page past the end
+;; of the arena reads the fallback the caller passed -- so an EMPTY arena is what
+;; every caller had before, which is what kept the laws still.
+;;
+;; AND FILLING IT IS THE ROUND'S CALLER'S, which is the first time that seam has
+;; had a REASON rather than a convention. A page's size comes from the `@page`
+;; rules that match it (D710, D713); which rules match depends on the page's own
+;; NAME and number (D715, §4.2); and a page's name is the start page value of the
+;; box that begins it -- which is not known until the pages are made. So the
+;; sizes for round n+1 come from round n's pages, and that is a projection
+;; fixpoint with something real to settle: SPEC §2.2's loop had no reason for a
+;; state to CHANGE between rounds, and this is one.
+
+(defn ^:pub ^I32 rd-pr-stride [] (return 2))
+
+(defn ^:pub ^I32 rd-pr-count [^Cells sizes]
+  (return (quot (cells-len sizes) (rd-pr-stride))))
+
+(defn ^:pub ^I32 rd-page-avail [^Cells sizes ^I32 p ^I32 fallback]
+  (comment "The inline size page `p` lays its content out in, or the")
+  (comment "fallback for a page the arena does not describe.")
+  (if (< p 0)
+    (return fallback))
+  (let [^I32 at (* p (rd-pr-stride))]
+    (if (>= at (cells-len sizes))
+      (return fallback))
+    (return (cells-at sizes at))))
+
+(defn ^:pub ^I32 rd-page-room [^Cells sizes ^I32 p ^I32 fallback]
+  (comment "And the block room it has. The two are separate cells because a")
+  (comment "page's two axes come from one `size` and are used in different")
+  (comment "places: the inline size reaches line breaking and the room reaches")
+  (comment "the break.")
+  (if (< p 0)
+    (return fallback))
+  (let [^I32 at (+ (* p (rd-pr-stride)) 1)]
+    (if (>= at (cells-len sizes))
+      (return fallback))
+    (return (cells-at sizes at))))
+
 ;; --------------------------------------------- pagination by the token
 ;;
 ;; THE PAGE LOOP SPEC §2.2 DESCRIBES: call layout with a page's room, take the
@@ -466,7 +516,7 @@
                                 ^:mut ^Cells intr ^:mut ^Cells heights
                                 ^Cells boxes ^Cells kids ^Cells facts
                                 ^Cells model ^Cells flts ^Cells brk
-                                ^Cells lines
+                                ^Cells lines ^Cells sizes
                                 ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
                                 ^I32 dir]
   (comment "One fragment per page, in `pagefrags`. Answers how many pages.")
@@ -490,9 +540,18 @@
         ^:mut ^I32 going 1]
     (while (== going 1)
       (do (let [^I32 mark (fr-count frags)]
-            (let [^I32 frag (bl-layout frags links results struts kidbuf boxes
+            (comment "AND THIS PAGE'S OWN SIZE, which is `avail` and `room`")
+            (comment "for a document whose pages are all alike and the arena's")
+            (comment "row otherwise. THE PAGE BEING LAID OUT IS THE ONE")
+            (comment "`pagefrags` IS ABOUT TO GET A ROW FOR, so its index is")
+            (comment "the count so far -- which is the only place in this loop")
+            (comment "that needs to know which page it is on.")
+            (let [^I32 p (cells-len pagefrags)
+                  ^I32 frag (bl-layout frags links results struts kidbuf boxes
                                        kids facts cands model flts brk lines
-                                       tokens intr heights rootbox avail room
+                                       tokens intr heights rootbox
+                                       (rd-page-avail sizes p avail)
+                                       (rd-page-room sizes p room)
                                        -1 (bk-type-page) mode dir)]
               (cells-push pagefrags frag)
               (if (> (cells-len pagefrags) most)
@@ -529,14 +588,15 @@
                            ^:mut ^Cells pages ^:mut ^Cells state
                            ^Cells boxes ^Cells kids ^Cells facts
                            ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                           ^Cells sizes
                            ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
                            ^I32 dir]
   (comment "A round paginated by the token rather than by the fill: the page")
   (comment "loop, the page of every fragment, and §2.2.1's state vector.")
   (comment "Answers the box count, as `rd-run` does.")
   (rd-page-frags frags links results struts kidbuf pagefrags cands tokens intr
-                 heights boxes kids facts model flts brk lines rootbox avail
-                 room mode dir)
+                 heights boxes kids facts model flts brk lines sizes rootbox
+                 avail room mode dir)
   (rd-token-pages frags links pagefrags pages)
   (return (fr-box-state frags pages (bx-count boxes) state)))
 

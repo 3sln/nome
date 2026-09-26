@@ -99,6 +99,7 @@ func main() {
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				boxes, kids, facts, model,
 				port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(),
 				0, 12800, 3200, 0, 0)
 		})
 	case "bytes", "resource":

@@ -39,7 +39,8 @@
                                 rd-fixed rd-fp-count rd-fp-at rd-fp-page
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-fx-stride rd-deepest rd-spans
-                                rd-margin-element]]
+                                rd-margin-element rd-page-avail rd-page-room
+                                rd-pr-stride rd-pr-count]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-page]]
             [nome.lu :refer [lu-none]]
@@ -440,7 +441,8 @@
         ^Cells tokens (new-cells)
         ^Cells intr (new-cells)
         ^Cells heights (new-cells) ^Cells other (new-cells)
-        ^Cells lines (new-cells)]
+        ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
     (let [^:mut ^I32 room 3200]
       (while (<= room 22400)
         (do (let [^I32 root (build-doc nodes disp facts model brk 6 3200)]
@@ -459,7 +461,7 @@
                 (comment "And the token's, over the same arenas.")
                 (let [^I32 n (rd-break frags links results struts kidbuf
                                        pagefrags cands tokens intr heights pages state boxes kids
-                                       facts model flts brk lines rootbox 12800 room
+                                       facts model flts brk lines sizes rootbox 12800 room
                                        (wm-horizontal-tb) (wm-ltr))]
                   (assert-eq n (cells-len other)
                              "both paginations answer the same boxes")
@@ -496,7 +498,8 @@
         ^Cells tokens (new-cells)
         ^Cells intr (new-cells)
         ^Cells heights (new-cells) ^Cells other (new-cells)
-        ^Cells lines (new-cells)]
+        ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 4 3200)]
       (comment "A page takes three blocks, and the THIRD child forces a")
       (comment "break -- so the pages are two and two rather than three and")
@@ -522,7 +525,8 @@
                 (set b (+ b 1)))))
         (let [^I32 n (rd-break frags links results struts kidbuf pagefrags
                                cands tokens intr heights pages state boxes kids facts model flts
-                               brk lines rootbox 12800 9600 (wm-horizontal-tb)
+                               brk lines sizes rootbox 12800 9600
+                               (wm-horizontal-tb)
                                (wm-ltr))]
           (assert-eq (cells-len pagefrags) 2 "and the token makes two as well")
           (let [^:mut ^I32 c 0]
@@ -592,13 +596,14 @@
         ^Cells tokens (new-cells)
         ^Cells intr (new-cells)
         ^Cells heights (new-cells)
-        ^Cells lines (new-cells)]
+        ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
     (let [^I32 root (build-nested nodes disp facts model brk 5 3200)]
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
         (let [^I32 n (rd-break frags links results struts kidbuf pagefrags
                                cands tokens intr heights pages state boxes kids facts model
-                               flts brk lines rootbox 12800 6400
+                               flts brk lines sizes rootbox 12800 6400
                                (wm-horizontal-tb) (wm-ltr))]
           (assert-eq n 7 "seven boxes: the root, the middle one and five")
           (assert-eq (cells-len pagefrags) 3
@@ -638,12 +643,13 @@
         ^Cells tokens (new-cells)
         ^Cells intr (new-cells)
         ^Cells heights (new-cells)
-        ^Cells lines (new-cells)]
+        ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
     (let [^I32 root (build-nested nodes disp facts model brk 5 3200)]
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
         (rd-page-frags frags links results struts kidbuf pagefrags cands tokens intr heights
-                       boxes kids facts model flts brk lines rootbox 12800
+                       boxes kids facts model flts brk lines sizes rootbox 12800
                        6400 (wm-horizontal-tb) (wm-ltr))
         (assert-eq (cells-len tokens) 7 "one cell per box")
         (assert-eq (cells-at tokens 0) 0
@@ -675,14 +681,15 @@
         ^Cells tokens (new-cells)
         ^Cells intr (new-cells)
         ^Cells heights (new-cells)
-        ^Cells lines (new-cells)]
+        ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 6 3200)]
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
         (let [^I32 n (rd-break frags links results struts kidbuf pagefrags
                                cands tokens intr heights pages state boxes kids facts model flts
-                               brk lines rootbox 12800 640 (wm-horizontal-tb)
-                               (wm-ltr))]
+                               brk lines sizes rootbox 12800 640
+                               (wm-horizontal-tb) (wm-ltr))]
           (assert-eq (cells-len pagefrags) 6
                      "a room smaller than one block is a page each")
           (assert-eq n 7 "and the state still answers every box")
@@ -691,7 +698,7 @@
           (comment "A ROOM THAT TAKES EVERYTHING IS ONE PAGE, which is the")
           (comment "other end of the same loop.")
           (rd-break frags links results struts kidbuf pagefrags cands tokens intr heights pages
-                    state boxes kids facts model flts brk lines rootbox
+                    state boxes kids facts model flts brk lines sizes rootbox
                     12800 64000
                     (wm-horizontal-tb) (wm-ltr))
           (assert-eq (cells-len pagefrags) 1 "everything fits on one page")
@@ -950,6 +957,7 @@
         ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
         ^Cells tokens (new-cells) ^Cells intr (new-cells)
         ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)
         ^Cells fixed (new-cells) ^Cells placed (new-cells)
         ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
         ^Cells pob (new-cells)]
@@ -962,7 +970,7 @@
         (let [^I32 pages (rd-page-frags frags links results struts kidbuf
                                         pagefrags cands tokens intr heights
                                         boxes kids facts model flts brk lines
-                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        sizes rootbox 12800 6400 (wm-horizontal-tb)
                                         (wm-ltr))]
           (assert-eq pages 2
                      "three 50px blocks fill two 100px pages, and the fixed box is not in the flow")
@@ -1020,6 +1028,7 @@
         ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
         ^Cells tokens (new-cells) ^Cells intr (new-cells)
         ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)
         ^Cells fixed (new-cells) ^Cells placed (new-cells)
         ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
         ^Cells pob (new-cells)]
@@ -1031,7 +1040,7 @@
         (let [^I32 pages (rd-page-frags frags links results struts kidbuf
                                         pagefrags cands tokens intr heights
                                         boxes kids facts model flts brk lines
-                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        sizes rootbox 12800 6400 (wm-horizontal-tb)
                                         (wm-ltr))]
           (assert-eq pages 1 "one 50px block is one page")
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
@@ -1064,6 +1073,7 @@
         ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
         ^Cells tokens (new-cells) ^Cells intr (new-cells)
         ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)
         ^Cells fixed (new-cells) ^Cells placed (new-cells)
         ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
         ^Cells pob (new-cells)]
@@ -1073,7 +1083,7 @@
         (let [^I32 pages (rd-page-frags frags links results struts kidbuf
                                         pagefrags cands tokens intr heights
                                         boxes kids facts model flts brk lines
-                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        sizes rootbox 12800 6400 (wm-horizontal-tb)
                                         (wm-ltr))]
           (assert-eq pages 2 "two pages")
           (assert-eq (rd-fixed frags links results struts kidbuf placed
@@ -1149,6 +1159,7 @@
         ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
         ^Cells tokens (new-cells) ^Cells intr (new-cells)
         ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)
         ^Cells fixed (new-cells) ^Cells placed (new-cells)
         ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
         ^Cells pob (new-cells)]
@@ -1159,7 +1170,7 @@
         (let [^I32 pages (rd-page-frags frags links results struts kidbuf
                                         pagefrags cands tokens intr heights
                                         boxes kids facts model flts brk lines
-                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        sizes rootbox 12800 6400 (wm-horizontal-tb)
                                         (wm-ltr))]
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
@@ -1190,6 +1201,7 @@
         ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
         ^Cells tokens (new-cells) ^Cells intr (new-cells)
         ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)
         ^Cells fixed (new-cells) ^Cells placed (new-cells)
         ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
         ^Cells pob (new-cells)]
@@ -1200,7 +1212,7 @@
         (let [^I32 pages (rd-page-frags frags links results struts kidbuf
                                         pagefrags cands tokens intr heights
                                         boxes kids facts model flts brk lines
-                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        sizes rootbox 12800 6400 (wm-horizontal-tb)
                                         (wm-ltr))]
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
@@ -1233,6 +1245,7 @@
         ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
         ^Cells tokens (new-cells) ^Cells intr (new-cells)
         ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)
         ^Cells fixed (new-cells) ^Cells placed (new-cells)
         ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
         ^Cells pob (new-cells)]
@@ -1247,7 +1260,7 @@
         (let [^I32 pages (rd-page-frags frags links results struts kidbuf
                                         pagefrags cands tokens intr heights
                                         boxes kids facts model flts brk lines
-                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        sizes rootbox 12800 6400 (wm-horizontal-tb)
                                         (wm-ltr))]
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
@@ -1274,6 +1287,7 @@
         ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
         ^Cells tokens (new-cells) ^Cells intr (new-cells)
         ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)
         ^Cells fixed (new-cells) ^Cells placed (new-cells)
         ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
         ^Cells pob (new-cells)]
@@ -1284,7 +1298,7 @@
         (let [^I32 pages (rd-page-frags frags links results struts kidbuf
                                         pagefrags cands tokens intr heights
                                         boxes kids facts model flts brk lines
-                                        rootbox 12800 6400 (wm-horizontal-tb)
+                                        sizes rootbox 12800 6400 (wm-horizontal-tb)
                                         (wm-ltr))]
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
@@ -1315,7 +1329,8 @@
         ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
         ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
         ^Cells tokens (new-cells) ^Cells intr (new-cells)
-        ^Cells heights (new-cells) ^Cells lines (new-cells)]
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
     (comment "FIVE NESTED BLOCKS: the root, one box in the middle, and five")
     (comment "blocks inside it -- so the path down is root, middle, and the")
     (comment "middle box is the deepest thing that spans every break.")
@@ -1326,7 +1341,8 @@
                    "before anything is laid out, nothing spans a break")
         (rd-page-frags frags links results struts kidbuf pagefrags cands
                        tokens intr heights boxes kids facts model flts brk
-                       lines rootbox 12800 6400 (wm-horizontal-tb) (wm-ltr))
+                       lines sizes rootbox 12800 6400 (wm-horizontal-tb)
+                       (wm-ltr))
         (assert-eq (rd-spans tokens 0) 1 "the root spans the last break")
         (assert-eq (rd-spans tokens 1) 1 "and so does the box inside it")
         (assert-eq (rd-spans tokens 2) 0 "the first block finished")
@@ -1353,14 +1369,15 @@
         ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
         ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
         ^Cells tokens (new-cells) ^Cells intr (new-cells)
-        ^Cells heights (new-cells) ^Cells lines (new-cells)]
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
     (let [^I32 root (build-doc nodes disp facts model brk 1 3200)]
       (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
                                    slotof text disp root)]
         (let [^I32 pages (rd-page-frags frags links results struts kidbuf
                                         pagefrags cands tokens intr heights
                                         boxes kids facts model flts brk lines
-                                        rootbox 12800 6400
+                                        sizes rootbox 12800 6400
                                         (wm-horizontal-tb) (wm-ltr))]
           (assert-eq pages 1 "one 50px block is one page")
           (assert-eq (rd-spans tokens 0) 0 "and the root finished on it")
@@ -1376,3 +1393,122 @@
                      "no root box is no box spanning anything")
           (assert-eq (rd-margin-element boxes kids tokens -1) -1
                      "and so no element either"))))))
+
+;; ------------------------ a page that is not the same size as the next (D719)
+;;
+;; `@page :first { size: A4 }` beside `@page { size: A5 }` is two page sizes in
+;; one document, and the page loop took one room for all of them. The sizes are
+;; an arena now: a row of two cells per page, with a page past the end reading
+;; the fallback -- so an EMPTY arena is every page alike, which is what the laws
+;; above are about and why they did not move.
+(deftest test-a-first-page-with-more-room-than-the-rest
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (comment "FOUR 50px BLOCKS. With 100px pages throughout that is two pages")
+    (comment "of two; with a FIRST page of 150px it is three on the first and")
+    (comment "one on the second, which is a page count no uniform room gives.")
+    (let [^I32 root (build-doc nodes disp facts model brk 4 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (rd-page-frags frags links results struts kidbuf pagefrags
+                                  cands tokens intr heights boxes kids facts
+                                  model flts brk lines sizes rootbox 12800
+                                  6400 (wm-horizontal-tb) (wm-ltr)) 2
+                   "four 50px blocks on 100px pages are two pages")
+        (comment "AND NOW THE FIRST PAGE IS 150px, the rest unchanged.")
+        (cells-push sizes 12800) (cells-push sizes 9600)
+        (assert-eq (rd-pr-count sizes) 1 "one page described")
+        (assert-eq (rd-page-room sizes 0 6400) 9600 "the first page is 150px")
+        (assert-eq (rd-page-room sizes 1 6400) 6400
+                   "and every page past the arena is the fallback")
+        (assert-eq (rd-page-frags frags links results struts kidbuf pagefrags
+                                  cands tokens intr heights boxes kids facts
+                                  model flts brk lines sizes rootbox 12800
+                                  6400 (wm-horizontal-tb) (wm-ltr)) 2
+                   "three blocks on the first page and one on the second")
+        (assert-eq (fr-at frags (cells-at pagefrags 0) (ff-block-size)) 9600
+                   "the first page took 150px of blocks")
+        (assert-eq (fr-at frags (cells-at pagefrags 1) (ff-block-size)) 3200
+                   "and the second the last 50px")))))
+
+;; AND A PAGE WITH LESS ROOM THAN THE REST TAKES FEWER BLOCKS, which is the same
+;; arena read the other way -- and the case that says the row is used for the
+;; page it belongs to and not for the document: page 0 takes one block where
+;; pages 1 and 2 take two.
+(deftest test-a-first-page-with-less-room-than-the-rest
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 5 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (cells-push sizes 12800) (cells-push sizes 3200)
+        (assert-eq (rd-page-frags frags links results struts kidbuf pagefrags
+                                  cands tokens intr heights boxes kids facts
+                                  model flts brk lines sizes rootbox 12800
+                                  6400 (wm-horizontal-tb) (wm-ltr)) 3
+                   "one block, then two and two")
+        (assert-eq (fr-at frags (cells-at pagefrags 0) (ff-block-size)) 3200
+                   "the short first page took one block")
+        (assert-eq (fr-at frags (cells-at pagefrags 1) (ff-block-size)) 6400
+                   "and the pages after it took two")))))
+
+;; AND THE INLINE SIZE IS PER PAGE TOO, which is the other cell: a page of half
+;; the width lays its blocks out half as wide, and the fragment says so.
+(deftest test-a-page-narrower-than-the-rest
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 4 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (comment "THE TWO CELLS DIFFER ON PURPOSE: a page 100px wide and")
+        (comment "150px tall, so a reader that took the room for the width")
+        (comment "would answer 150 and the fragment says 100. With both cells")
+        (comment "the same the two are indistinguishable, which is what a")
+        (comment "green mutation said about the first draft of this law.")
+        (cells-push sizes 6400) (cells-push sizes 9600)
+        (assert-eq (rd-page-avail sizes 0 12800) 6400 "the first page is 100px wide")
+        (assert-eq (rd-page-room sizes 0 6400) 9600 "and 150px tall")
+        (assert-eq (rd-page-avail sizes 1 12800) 12800 "and the rest are 200px")
+        (rd-page-frags frags links results struts kidbuf pagefrags cands
+                       tokens intr heights boxes kids facts model flts brk
+                       lines sizes rootbox 12800 6400 (wm-horizontal-tb)
+                       (wm-ltr))
+        (assert-eq (cells-len pagefrags) 2 "three blocks then one")
+        (assert-eq (fr-at frags (cells-at pagefrags 0) (ff-inline-size)) 6400
+                   "the first page's fragment is the narrow one")
+        (assert-eq (fr-at frags (cells-at pagefrags 1) (ff-inline-size)) 12800
+                   "and the second is the wide one")
+        (assert-eq (rd-pr-stride) 2 "a page's row is two cells")))))

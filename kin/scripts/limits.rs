@@ -131,6 +131,7 @@ fn main() {
                                   &mut model, &mut port::Cells::new(),
                                   &mut port::Cells::new(),
                                   &mut port::Cells::new(),
+                                  &mut port::Cells::new(),
                                   0, 12800, 3200, 0, 0);
         }),
         // The registry, which is where every byte enters.
