@@ -104,6 +104,55 @@ pub fn ex_rect_band(mut out: &mut crate::port::Cells, from: i32, to: i32, bstart
     crate::port::cells_push(out, iend);
     return 1;
 }
+pub fn ex_ellipse_half(rblock: i32, rinline: i32, dy: i32) -> i32 {
+    // Half the inline width of an ellipse at a distance `dy` from its
+    // centre on the block axis:
+    // 
+    //   half = rinline x sqrt(rblock^2 - dy^2) / rblock
+    // 
+    // TAKEN IN SIXTY-FOUR BITS AND CEILED ONCE. Two radii at the limit
+    // square past an i32 the way `lu-hypot`'s do; and the root is
+    // taken of the PRODUCT `rinline^2 x (rblock^2 - dy^2)` rather than
+    // of the bracket, because rooting first and scaling afterwards
+    // multiplies the root's own ceiling by `rinline/rblock` -- three
+    // units of overstatement for a flat ellipse where one is
+    // unavoidable. Rooting the product leaves one ceiling at the end
+    // and one inside a number so large its effect is `1/rblock` of a
+    // unit.
+    // 
+    // THE FALLBACK IS FOR RADII NO PAGE HAS. The product needs
+    // `rinline x rblock` under 2^31 to have an exact root in an i64 --
+    // 46,000 layout units each, which is 724 CSS pixels of radius --
+    // and past that the two-step answer is taken and is wider by up to
+    // `1 + rinline/rblock` units instead of one. Wider is safe and
+    // narrower would not be: the band exists to keep a line box out of
+    // the shape.
+    // 
+    // OUTSIDE THE ELLIPSE ANSWERS NOTHING, which is the answer a
+    // corner wants: a row past the corner's own curve is a row where
+    // the box has no rounding left to give.
+    // A BLOCK RADIUS OF NOTHING HAS NO CURVE and a negative one has
+    // no meaning; an INLINE radius of nothing needs no guard, because
+    // the arithmetic below answers zero for it -- the square of zero
+    // is zero and the root of zero is zero. A negative inline radius
+    // does need one, since squaring loses its sign and would give a
+    // positive half-width for a shape that has none.
+    if rblock <= 0 {
+        return 0;
+    }
+    if rinline < 0 {
+        return 0;
+    }
+    let sq: i64 = ((rblock as i64) * (rblock as i64)) - ((dy as i64) * (dy as i64));
+    if sq <= (0 as i64) {
+        return 0;
+    }
+    let ri2: i64 = (rinline as i64) * (rinline as i64);
+    if ri2 <= ((4611686018427387903 as i64) / sq) {
+        return ex_ceil_div(ex_ceil_root(ri2 * sq) as i64, rblock);
+    }
+    return ex_ceil_div((ex_ceil_root(sq) as i64) * (rinline as i64), rblock);
+}
 pub fn ex_ellipse_band(mut out: &mut crate::port::Cells, from: i32, to: i32, cblock: i32, cinline: i32, rblock: i32, rinline: i32) -> i32 {
     // An `ellipse()`, and a `circle()` with its two radii equal --
     // ONE FUNCTION FOR BOTH, because §3.1 defines the second as the
@@ -140,42 +189,14 @@ pub fn ex_ellipse_band(mut out: &mut crate::port::Cells, from: i32, to: i32, cbl
         return 0;
     }
     let dy: i32 = lu_sub(ex_nearest(from, to, cblock), cblock);
-    let sq: i64 = ((rblock as i64) * (rblock as i64)) - ((dy as i64) * (dy as i64));
-    // AND THIS GUARD IS THE DIVISION'S AND NOT THE INPUT'S.
+    let half: i32 = ex_ellipse_half(rblock, rinline, dy);
+    // A HALF OF NOTHING IS STILL A BAND HERE. `ex-ellipse-half`
+    // answers zero outside the ellipse and for an inline radius of
+    // nothing, and the second is §2's vertical line -- which
+    // narrows. The first cannot be reached from here, because
     // `ex-covers` has already refused every band that does not
-    // overlap the extent strictly, so the nearest row is strictly
-    // inside it and the bracket is strictly positive -- no input
-    // reaches the branch, which is why no mutation can redden it.
-    // It stays because the line below DIVIDES BY IT: a precondition
-    // of the arithmetic is not a safety net for a caller.
-    if sq <= (0 as i64) {
-        return 0;
-    }
-    let ri2: i64 = (rinline as i64) * (rinline as i64);
-    let mut half: i32 = 0;
-    // ONE CEILING AND NOT TWO, wherever the product fits. The
-    // root of `rinline^2 x (rblock^2 - dy^2)` divided by `rblock`
-    // is the same number as `rinline` times the root of the
-    // bracket over `rblock`, and the difference is where the
-    // rounding lands: taking the root FIRST and scaling it
-    // afterwards multiplies the root's own ceiling by
-    // `rinline/rblock`, which for a flat ellipse is three units of
-    // overstatement rather than one. Rooting the product instead
-    // leaves one ceiling at the end and one inside a number so
-    // large that its effect is `1/rblock` of a unit.
-    // 
-    // THE FALLBACK IS FOR RADII NO PAGE HAS. The product needs
-    // `rinline x rblock` under 2^31 to have an exact root in an
-    // i64 -- 46,000 layout units each, which is 724 CSS pixels of
-    // radius -- and past that the two-step answer is taken and is
-    // wider by up to `1 + rinline/rblock` units instead of one.
-    // Wider is safe and narrower would not be: the band exists to
-    // keep a line box out of the shape.
-    if ri2 <= ((4611686018427387903 as i64) / sq) {
-        half = ex_ceil_div(ex_ceil_root(ri2 * sq) as i64, rblock);
-    } else {
-        half = ex_ceil_div((ex_ceil_root(sq) as i64) * (rinline as i64), rblock);
-    }
+    // overlap the block extent strictly, so the nearest row is
+    // strictly inside it.
     crate::port::cells_push(out, lu_sub(cinline, half));
     crate::port::cells_push(out, lu_add(cinline, half));
     return 1;
@@ -185,6 +206,136 @@ pub fn ex_circle_band(mut out: &mut crate::port::Cells, from: i32, to: i32, cblo
     // a call and not as a copy, so a gate can require the two to
     // agree by construction rather than by comparison.
     return ex_ellipse_band(out, from, to, cblock, cinline, r, r);
+}
+pub fn ex_radii() -> i32 {
+    return 8;
+}
+pub fn ex_radius_at(radii: &mut crate::port::Cells, i: i32) -> i32 {
+    // One of the eight, or nothing where the caller gave none -- so an
+    // EMPTY ARENA IS A SQUARE BOX and `ex-round-band` with no radii is
+    // `ex-rect-band`. The eight are `nome.radius`'s own, in its own
+    // order: top-left across and down, then top-right, bottom-right,
+    // bottom-left, which is `border-radius`'s clockwise order.
+    // 
+    // READ LOGICALLY HERE, as everything in this module is: `top-left`
+    // is the corner at the block start and the inline start, which is
+    // the same corner in a horizontal left-to-right mode and a
+    // different one otherwise. `nome.geom` is where the permutation
+    // belongs, as it is for `nome.floats`' sides.
+    if i < 0 {
+        return 0;
+    }
+    if i >= crate::port::cells_len(radii) {
+        return 0;
+    }
+    return crate::port::cells_at(radii, i);
+}
+pub(crate) fn ex_inset(across: i32, down: i32, into: i32) -> i32 {
+    // How far a rounded corner pulls an edge in, at `into` units from
+    // the box's own end of the corner -- so `into` is 0 at the very
+    // corner and `down` at the far end of the curve.
+    // 
+    //   inset = across - half-width of the quarter at that row
+    // 
+    // AND THE HALF IS CEILED, SO THE INSET IS FLOORED. Every rounding
+    // in this module makes the float area WIDER, and an inset is the
+    // one quantity where that means rounding down: an inset one unit
+    // too large is an edge one unit inside the shape, which is a line
+    // box overlapping a corner.
+    // 
+    // PAST THE CURVE THERE IS NO INSET. A row further from the corner
+    // than `down` is a row the corner does not reach, which
+    // `ex-ellipse-half` answers as nothing -- so the guard is on the
+    // distance and not on the half.
+    if across <= 0 {
+        return 0;
+    }
+    if down <= 0 {
+        return 0;
+    }
+    // AND THE GUARD IS THE ARITHMETIC'S EDGE AND NOT A RULE. At
+    // `into == down` the row is the corner's own centre line, where the
+    // quarter is at its full width and the inset is nothing either
+    // way; past that the distance would go NEGATIVE, be squared, and
+    // come back as a row inside the curve again -- which is what the
+    // guard is for. A mutation that moved it by one is equivalent and
+    // recorded as such.
+    if into >= down {
+        return 0;
+    }
+    let half: i32 = ex_ellipse_half(down, across, lu_sub(down, into));
+    if half >= across {
+        return 0;
+    }
+    return lu_sub(across, half);
+}
+pub(crate) fn ex_side_inset(from: i32, to: i32, bstart: i32, bend: i32, near_across: i32, near_down: i32, far_across: i32, far_down: i32) -> i32 {
+    // The SMALLEST inset either of one side's two corners imposes over
+    // the band -- smallest because the widest row is what a band
+    // answers, and an inset is what makes a row narrow.
+    // 
+    // THE FUNCTION IS A VALLEY AND NOT A SLOPE: an inset is large at
+    // the box's two block ends and nothing between the two curves, so
+    // a band that STRADDLES the middle has its minimum in the
+    // interior and not at either end. Hence the third case -- a band
+    // that reaches the straight part of the side has no inset at all,
+    // and a reader who evaluated only the two ends would round the
+    // corners of a box that is straight where the line is.
+    if lu_add(bstart, near_down) <= lu_min(to, bend) {
+        if lu_sub(bend, far_down) >= lu_max(from, bstart) {
+            return 0;
+        }
+    }
+    let lo: i32 = lu_max(from, bstart);
+    let hi: i32 = lu_min(to, bend);
+    let mut best: i32 = 2147483647;
+    // A ROW TAKES THE LARGER OF THE TWO CORNERS AND THE BAND TAKES
+    // THE SMALLER OF THE ROWS, and the two directions are not
+    // interchangeable. `ex-inset` answers NOTHING for a row past its
+    // own curve, which is the right answer for that corner and the
+    // wrong one for the row -- so a minimum over the two corners
+    // would let the inactive one win every time and round no corner
+    // at all.
+    let a: i32 = lu_max(ex_inset(near_across, near_down, lu_sub(lo, bstart)), ex_inset(far_across, far_down, lu_sub(bend, lo)));
+    let b: i32 = lu_max(ex_inset(near_across, near_down, lu_sub(hi, bstart)), ex_inset(far_across, far_down, lu_sub(bend, hi)));
+    best = lu_min(a, b);
+    return best;
+}
+pub fn ex_round_band(mut out: &mut crate::port::Cells, radii: &mut crate::port::Cells, from: i32, to: i32, bstart: i32, bend: i32, istart: i32, iend: i32) -> i32 {
+    // A BOX WITH CORNER SHAPING, which is §5's `margin-box` value and
+    // what makes it different from a float's ordinary area: `the
+    // difference between normal float wrapping and wrapping around the
+    // shape defined by the margin-box value is that the margin-box
+    // shape INCLUDES CORNER SHAPING`. A `border-radius: 60px` float
+    // wraps text around its corners once it says `shape-outside:
+    // margin-box` and does not before.
+    // 
+    // WHICH RADII THOSE ARE IS `nome.radius`'s ANSWER AND NOT THIS
+    // MODULE'S. §5's four sentences are css-backgrounds-3's own rules
+    // said again: the margin box's corner is `max(border-radius +
+    // margin, 0)` or `border-radius + margin x (1 + (ratio-1)^3)`,
+    // which is `rd-grow` -- the cubic and all -- and the content box's
+    // is `border-radius - border-width - padding` floored at zero,
+    // which is `rd-inner` twice. So this takes the eight used radii
+    // and reads them at a row.
+    crate::port::cells_drop(out, 0);
+    if ex_covers(from, to, bstart, bend) == 0 {
+        return 0;
+    }
+    let s: i32 = lu_add(istart, ex_side_inset(from, to, bstart, bend, ex_radius_at(radii, 0), ex_radius_at(radii, 1), ex_radius_at(radii, 6), ex_radius_at(radii, 7)));
+    let e: i32 = lu_sub(iend, ex_side_inset(from, to, bstart, bend, ex_radius_at(radii, 2), ex_radius_at(radii, 3), ex_radius_at(radii, 4), ex_radius_at(radii, 5)));
+    // AND TWO CORNERS CANNOT CROSS. §4.5's reduction has already
+    // kept the radii on one side from summing past it -- `rd-used`
+    // is where that happens -- so a start edge past the end edge
+    // would be a caller that skipped it. The band is empty rather
+    // than inverted either way, because a reader of two numbers
+    // cannot be expected to check their order.
+    if s > e {
+        return 0;
+    }
+    crate::port::cells_push(out, s);
+    crate::port::cells_push(out, e);
+    return 1;
 }
 pub fn ex_polygon_vertices(points: &mut crate::port::Cells) -> i32 {
     // How many vertices -- two cells each, block first.
@@ -417,7 +568,35 @@ pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells
     while d <= 3000 {
         acc = (acc * 31) + (ex_ceil_div(d as i64, 311) + 1);
         acc = (acc * 31) + (ex_ceil_root((d + 4000) as i64) + 1);
+        acc = (acc * 31) + (ex_ellipse_half(1700, 911, d) + 1);
+        acc = (acc * 31) + (ex_ellipse_half(911, 1700, d) + 1);
         d += 211;
     }
+    // AND A BOX WITH CORNER SHAPING, over bands that walk from above
+    // its first corner to below its last -- eight radii that are all
+    // different, so the four languages compare which corner narrowed
+    // which side.
+    crate::port::cells_drop(pts, 0);
+    crate::port::cells_push(pts, 1280);
+    crate::port::cells_push(pts, 320);
+    crate::port::cells_push(pts, 640);
+    crate::port::cells_push(pts, 1600);
+    crate::port::cells_push(pts, 320);
+    crate::port::cells_push(pts, 960);
+    crate::port::cells_push(pts, 1920);
+    crate::port::cells_push(pts, 640);
+    let mut g: i32 = 700;
+    let mut gi: i32 = 0;
+    while g <= 9300 {
+        acc = (acc * 31) + (ex_round_band(out, pts, g, g + 211, 1000, 9000, 500, 6500) + 1);
+        gi = 0;
+        while gi < crate::port::cells_len(out) {
+            acc = (acc * 31) + (crate::port::cells_at(out, gi) + 1);
+            gi += 1;
+        }
+        acc = (acc * 31) + (ex_radius_at(pts, g % 9) + 1);
+        g += 211;
+    }
+    acc = (acc * 31) + (ex_radii() + 1);
     return acc;
 }

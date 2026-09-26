@@ -23,6 +23,7 @@ import (
 	"nome/exclusion"
 	"nome/floats"
 	"nome/port"
+	"nome/radius"
 )
 
 func main() {
@@ -233,6 +234,201 @@ func main() {
 	// gives a band whose start is past its end, which no reader checks.
 	says(exclusion.ExEllipseBand(out, 0, 100, 50, 20, 40, -1) == 0,
 		"a radius of minus one was drawn")
+
+	// -------------------------------- a box with corner shaping (§5)
+	//
+	// THE ORACLE IS THE EQUATION AGAIN: a rounded box's edge at a row is the
+	// straight edge except inside a corner, where it is that corner's quarter
+	// ellipse. The band must contain every row and exceed the widest by no
+	// more than a unit.
+	roundBox := func(radii [8]int32, from, to, bs, be, is, ie int32) (int32, int32, bool) {
+		port.CellsDrop(pts, 0)
+		for _, r := range radii {
+			port.CellsPush(pts, r)
+		}
+		got := exclusion.ExRoundBand(out, pts, from, to, bs, be, is, ie)
+		if got == 0 {
+			return 0, 0, false
+		}
+		return port.CellsAt(out, 0), port.CellsAt(out, 1), true
+	}
+	// The edge of a rounded box at one row, in floating point: `inset` is
+	// nothing outside the two corners of that side.
+	edgeAt := func(across, down, into float64) float64 {
+		if across <= 0 || down <= 0 || into >= down {
+			return 0
+		}
+		dy := down - into
+		return across - across*math.Sqrt(1-(dy*dy)/(down*down))
+	}
+	for _, radii := range [][8]int32{
+		{0, 0, 0, 0, 0, 0, 0, 0},
+		{640, 640, 640, 640, 640, 640, 640, 640},
+		{1280, 320, 0, 0, 640, 1280, 320, 640},
+		{2560, 2560, 100, 100, 0, 0, 3200, 1600},
+	} {
+		bs, be, is, ie := int32(1000), int32(9000), int32(500), int32(6500)
+		for from := bs - 300; from <= be+300; from += 137 {
+			for _, h := range []int32{1, 64, 640} {
+				to := from + h
+				s, e, ok := roundBox(radii, from, to, bs, be, is, ie)
+				// The true widest extent over the rows of the band.
+				wideS, wideE := math.Inf(1), math.Inf(-1)
+				rows := 0
+				for y := from; y <= to; y++ {
+					if y < bs || y > be {
+						continue
+					}
+					rows++
+					near := edgeAt(float64(radii[0]), float64(radii[1]),
+						float64(y-bs))
+					far := edgeAt(float64(radii[6]), float64(radii[7]),
+						float64(be-y))
+					wideS = math.Min(wideS, float64(is)+math.Max(near, far))
+					nearE := edgeAt(float64(radii[2]), float64(radii[3]),
+						float64(y-bs))
+					farE := edgeAt(float64(radii[4]), float64(radii[5]),
+						float64(be-y))
+					wideE = math.Max(wideE, float64(ie)-math.Max(nearE, farE))
+				}
+				if rows == 0 || from >= be || to <= bs {
+					says(!ok, "a rounded box outside the band answered")
+					continue
+				}
+				says(ok, "a rounded box in the band answered nothing")
+				if !ok {
+					continue
+				}
+				says(float64(s) <= wideS+1e-9,
+					fmt.Sprintf("a rounded box's start understates it: %d for"+
+						" %.3f", s, wideS))
+				says(float64(s) >= wideS-1.0000001,
+					fmt.Sprintf("a rounded box's start overstates it: %d for"+
+						" %.3f", s, wideS))
+				says(float64(e) >= wideE-1e-9,
+					fmt.Sprintf("a rounded box's end understates it: %d for"+
+						" %.3f", e, wideE))
+				says(float64(e) <= wideE+1.0000001,
+					fmt.Sprintf("a rounded box's end overstates it: %d for"+
+						" %.3f", e, wideE))
+			}
+		}
+	}
+	// AND TWO CORNERS THAT CROSS ARE AN EMPTY BAND AND NOT AN INVERTED ONE.
+	// §4.5's reduction keeps the radii on one side from summing past it, so
+	// this is a caller that skipped `rd-used` -- and a reader handed two
+	// numbers cannot be expected to check their order.
+	if s, e, ok := roundBox([8]int32{4000, 3000, 4000, 3000, 0, 0, 0, 0},
+		1000, 1001, 1000, 9000, 500, 6500); ok {
+		says(false, fmt.Sprintf("two crossed corners gave a band of %d..%d",
+			s, e))
+	} else {
+		says(true, "")
+	}
+
+	// AND A HALF-WIDTH IS ASKED DIRECTLY TOO, because a corner asks it with
+	// its radii the other way round from an ellipse band: a negative inline
+	// radius has no half-width, and a squaring would hand one back.
+	says(exclusion.ExEllipseHalf(1000, -1, 0) == 0,
+		"a negative inline radius has a half-width")
+	says(exclusion.ExEllipseHalf(1000, -800, 500) == 0,
+		"a negative inline radius has a half-width at a row")
+	says(exclusion.ExEllipseHalf(1000, 0, 500) == 0,
+		"an inline radius of nothing has a half-width")
+	says(exclusion.ExEllipseHalf(0, 800, 0) == 0,
+		"a block radius of nothing has a half-width")
+	says(exclusion.ExEllipseHalf(-1000, 800, 0) == 0,
+		"a negative block radius has a half-width")
+	says(exclusion.ExEllipseHalf(1000, 800, 0) == 800,
+		"a half-width at the centre is not the whole radius")
+	says(exclusion.ExEllipseHalf(1000, 800, 1000) == 0,
+		"a half-width at the edge is not nothing")
+	says(exclusion.ExEllipseHalf(1000, 800, 1200) == 0,
+		"a half-width outside the ellipse is not nothing")
+
+	// NO RADII IS A RECTANGLE, exactly -- so `shape-outside: margin-box` on a
+	// square-cornered float is the float area it already had.
+	for from := int32(800); from <= 9200; from += 211 {
+		port.CellsDrop(pts, 0)
+		gotRound := exclusion.ExRoundBand(out, pts, from, from+100,
+			1000, 9000, 500, 6500)
+		rs, re := int32(-1), int32(-1)
+		if port.CellsLen(out) >= 2 {
+			rs, re = port.CellsAt(out, 0), port.CellsAt(out, 1)
+		}
+		gotRect := exclusion.ExRectBand(aux, from, from+100, 1000, 9000,
+			500, 6500)
+		xs, xe := int32(-1), int32(-1)
+		if port.CellsLen(aux) >= 2 {
+			xs, xe = port.CellsAt(aux, 0), port.CellsAt(aux, 1)
+		}
+		says(gotRound == gotRect && rs == xs && re == xe,
+			"a box with no radii is not a rectangle")
+	}
+	// AND THE MIDDLE OF A ROUNDED BOX IS ITS WHOLE WIDTH, which is the case a
+	// minimum over the two corners would get wrong: at a row in the middle,
+	// each corner answers `no inset` and the band must be the straight edges.
+	if s, e, ok := roundBox([8]int32{1280, 1280, 1280, 1280, 1280, 1280,
+		1280, 1280}, 4000, 4100, 1000, 9000, 500, 6500); ok {
+		says(s == 500 && e == 6500,
+			"the straight part of a rounded box is not its whole width")
+	} else {
+		says(false, "the middle of a rounded box answered nothing")
+	}
+	// A BAND INSIDE ONE CORNER IS NARROWED BY THAT CORNER AND NOT BY THE
+	// OTHER, which is the same case from the other side: the far corner
+	// answers nothing there and must not win.
+	if s, e, ok := roundBox([8]int32{1280, 1280, 0, 0, 0, 0, 0, 0},
+		1000, 1001, 1000, 9000, 500, 6500); ok {
+		says(s > 500+1000, "a band at the very corner was not narrowed")
+		says(e == 6500, "a corner on one side narrowed the other")
+	} else {
+		says(false, "a band at a rounded corner answered nothing")
+	}
+	// AND §5'S FOUR SENTENCES ARE css-backgrounds-3's OWN RULES, which
+	// `nome.radius` already implements -- the point of asserting it here is
+	// that a second specification restating a rule must not become a second
+	// implementation of it.
+	for r := int32(0); r <= 4000; r += 137 {
+		for m := int32(-2000); m <= 4000; m += 211 {
+			// `If the ratio of border-radius/margin is 1 or more, or margin
+			// is negative or zero, then the margin box corner radius is
+			// max(border-radius + margin, 0). If the ratio ... is less than
+			// 1, and margin is positive, then ... border-radius + margin *
+			// (1 + (ratio-1)^3)`.
+			want := 0.0
+			if m <= 0 || (m > 0 && float64(r)/float64(m) >= 1) {
+				want = math.Max(float64(r)+float64(m), 0)
+			} else {
+				ratio := float64(r) / float64(m)
+				want = float64(r) + float64(m)*(1+math.Pow(ratio-1, 3))
+			}
+			var got int32
+			if m < 0 {
+				got = radius.RdInner(r, -m)
+			} else {
+				got = radius.RdGrow(r, m)
+			}
+			says(math.Abs(float64(got)-want) <= 1,
+				fmt.Sprintf("§5's margin-box radius is %d and not %.2f"+
+					" (r=%d m=%d)", got, want, r, m))
+		}
+	}
+	for r := int32(0); r <= 4000; r += 311 {
+		for bw := int32(0); bw <= 2000; bw += 197 {
+			for pad := int32(0); pad <= 2000; pad += 397 {
+				// `content-box: each corner radius of this box is the larger
+				// of 0 or border-radius - border-width - padding`, and
+				// `padding-box ... the inside of the border`.
+				says(radius.RdInner(r, bw) ==
+					int32(math.Max(0, float64(r-bw))),
+					"§5's padding-box radius is not the inner one")
+				says(radius.RdInner(radius.RdInner(r, bw), pad) ==
+					int32(math.Max(0, float64(r-bw-pad))),
+					"§5's content-box radius is not two steps inwards")
+			}
+		}
+	}
 
 	// ------------------------------------------------------ a polygon
 	//
