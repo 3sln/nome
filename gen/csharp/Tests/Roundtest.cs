@@ -202,6 +202,63 @@ public static class Roundtest {
         nome.Port.AssertThat(Round.RdPagesUsed(fill) >= 2, "so the document is at least two pages");
     }
     [Xunit.Fact]
+    public static void TestAContinuationIsNotAboveTheTopOfItsPage() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        int root = BuildDoc(nodes, disp, facts, model, brk, 3, 3200);
+        // A FORCED break before the second block, and a NEGATIVE start
+        // margin on it: §5.2 preserves the margin, and without §5.1's
+        // clamp the block lands 25px above the top of page two.
+        nome.Port.CellsDrop(brk, 0);
+        PushBreak(brk, Breaks.BkAuto());
+        PushBreak(brk, Breaks.BkAuto());
+        PushBreak(brk, Breaks.BkPage());
+        PushBreak(brk, Breaks.BkAuto());
+        nome.Port.CellsSet(model, (2 * Blocklayout.BmStride()) + Blocklayout.BmMarginBlockStart(), -1600);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
+        int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(pages, 2, "the forced break made a second page");
+        nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 2, "one fragment per page, which is what `pagefrags` holds");
+        // PAGE TWO'S ROOT FRAGMENT, whose first child is the block
+        // the break moved -- and whose offset is the number §5.1 is
+        // about.
+        int rootfrag = nome.Port.CellsAt(pagefrags, 1);
+        nome.Port.AssertEq(Fragment.FrAt(frags, rootfrag, Fragment.FfBox()), 0, "the page's fragment is the root's");
+        nome.Port.AssertThat(Fragment.FrAt(frags, rootfrag, Fragment.FfCount()) > 0, "and it holds the block the break moved");
+        int at = Fragment.FrChildBlock(frags, links, rootfrag, 0);
+        nome.Port.AssertEq(at, 0, "the continuation starts AT the top of the page and not above it");
+        // AND THE CLAMP IS A FLOOR AND NOT A POSITION: the block
+        // after it is where its own height puts it, which is what
+        // says the rule moved one fragment and not every one. A
+        // mutation returning the edge for everything is green
+        // without this line.
+        nome.Port.AssertEq(Fragment.FrAt(frags, rootfrag, Fragment.FfCount()), 2, "page two holds the two blocks the break left");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, rootfrag, 1), 3200, "and the second one is a block's height below the first");
+    }
+    [Xunit.Fact]
     public static void TestANestedBlockIsOnItsParentSPage() {
         nome.Port.Cells nodes = nome.Port.NewCells();
         nome.Port.Cells disp = nome.Port.NewCells();

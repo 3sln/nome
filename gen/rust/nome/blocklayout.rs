@@ -411,6 +411,47 @@ pub(crate) fn bl_clone_room(model: &mut crate::port::Cells, brk: &mut crate::por
     }
     return room - lu_clamp(bm_at(model, r#box, bm_edges_block_end()));
 }
+pub fn bl_not_above(at: i32, resumed: i32) -> i32 {
+    // css-break-3 §5.1's fourth rule, which is a CLAMP: `fragments of
+    // boxes that began on a previous fragmentainer must obey placement
+    // rules with the ADDITIONAL CONSTRAINT that fragments must not be
+    // positioned above the block-start edge of the fragmentainer`.
+    // 
+    // A NEGATIVE MARGIN IS THE ONLY WAY UP, and §5.2 is what lets one
+    // through: a margin that adjoins an unforced break is TRUNCATED, and
+    // one that adjoins a FORCED break is preserved -- so `break-before:
+    // page` on a box with `margin-top: -25px` put that box twenty-five
+    // pixels above the top of its page, outside the page area, and
+    // nothing said otherwise.
+    // 
+    // AND THE SENTENCE'S SECOND CLAUSE IS READ AS `NO FRAGMENT`, which
+    // is a reading and is why it is written down. Taken narrowly, the
+    // constraint binds only the continuation fragment itself -- and the
+    // box in that example BEGAN on the page it overflowed, so nothing
+    // would bind it. Taken as `no fragment is positioned above its
+    // fragmentainer's block-start edge`, which is what keeps content
+    // inside the page it belongs to, the same clamp covers both. The
+    // narrow reading paints outside the page area, so nome takes the
+    // wide one.
+    // 
+    // ONLY IN A RESUMED FRAGMENT, because that is where §5.1 speaks --
+    // and a mutation dropping that guard SURVIVES, which is worth the
+    // line rather than the deletion. In a FIRST fragment a negative start
+    // margin does not become a negative offset: §8.3.1 collapses it with
+    // the parent's and it escapes upward, so the child still sits at its
+    // parent's content start and there is nothing to clamp. The guard is
+    // the rule's SCOPE written down; without it the engine would be
+    // making a stronger rule than css-break-3 states, and the day a
+    // first fragment can reach a negative offset that difference is the
+    // one that matters.
+    if resumed == 0 {
+        return at;
+    }
+    if at < 0 {
+        return 0;
+    }
+    return at;
+}
 pub fn bl_after_break(margin: i32, resumed: i32, attached: i32, forced: i32) -> i32 {
     // A child's start margin, as §5.2 leaves it: truncated where it
     // adjoins an UNFORCED break, preserved where the break was forced,
@@ -961,6 +1002,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                     stopped = k;
                     k = n;
                 } else if cleared == 1 {
+                    content = bl_not_above(content, resumed);
                     bl_buffer(kidbuf, kidfrag, koff, content);
                     attached += 1;
                     content = lu_add(content, ksize);
@@ -970,11 +1012,13 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 } else if escaping == 1 {
                     st_append(struts, ostart, kstart);
                     if kthrough == 1 {
+                        content = bl_not_above(content, resumed);
                         bl_buffer(kidbuf, kidfrag, koff, content);
                         attached += 1;
                         st_append(struts, ostart, kend);
                     } else {
                         escaping = 0;
+                        content = bl_not_above(content, resumed);
                         bl_buffer(kidbuf, kidfrag, koff, content);
                         attached += 1;
                         content = lu_add(content, ksize);
@@ -985,11 +1029,24 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 } else {
                     st_append(struts, inner, kstart);
                     if kthrough == 1 {
-                        bl_buffer(kidbuf, kidfrag, koff, lu_add(content, st_value(struts, inner)));
+                        bl_buffer(kidbuf, kidfrag, koff, bl_not_above(lu_add(content, st_value(struts, inner)), resumed));
+                        // AND `content` IS NOT MOVED HERE,
+                        // because this branch does not fold
+                        // the strut in: the box sits at the
+                        // strut's value and the run carries
+                        // on from where it was.
                         attached += 1;
                         st_append(struts, inner, kend);
                     } else {
                         content = lu_add(content, st_value(struts, inner));
+                        // AND THE CLAMP MOVES THE RUN AND NOT
+                        // ONLY THE FRAGMENT (D742): a
+                        // continuation held at the page's
+                        // edge is where the next sibling
+                        // measures from, and a clamp on the
+                        // recorded offset alone left the two
+                        // overlapping by exactly the margin.
+                        content = bl_not_above(content, resumed);
                         bl_buffer(kidbuf, kidfrag, koff, content);
                         attached += 1;
                         content = lu_add(content, ksize);

@@ -223,6 +223,63 @@ func TestAForcedBreakStartsAPage(t *testing.T) {
 	port.AssertThat(t, round.RdPagesUsed(fill) >= 2, "so the document is at least two pages")
 }
 
+func TestAContinuationIsNotAboveTheTopOfItsPage(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
+	// A FORCED break before the second block, and a NEGATIVE start
+	// margin on it: §5.2 preserves the margin, and without §5.1's
+	// clamp the block lands 25px above the top of page two.
+	port.CellsDrop(brk, 0)
+	pushBreak(brk, breaks.BkAuto())
+	pushBreak(brk, breaks.BkAuto())
+	pushBreak(brk, breaks.BkPage())
+	pushBreak(brk, breaks.BkAuto())
+	port.CellsSet(model, (2*blocklayout.BmStride())+blocklayout.BmMarginBlockStart(), -1600)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 2, "the forced break made a second page")
+	port.AssertEq(t, port.CellsLen(pagefrags), 2, "one fragment per page, which is what `pagefrags` holds")
+	// PAGE TWO'S ROOT FRAGMENT, whose first child is the block
+	// the break moved -- and whose offset is the number §5.1 is
+	// about.
+	var rootfrag int32 = port.CellsAt(pagefrags, 1)
+	port.AssertEq(t, fragment.FrAt(frags, rootfrag, fragment.FfBox()), 0, "the page's fragment is the root's")
+	port.AssertThat(t, fragment.FrAt(frags, rootfrag, fragment.FfCount()) > 0, "and it holds the block the break moved")
+	var at int32 = fragment.FrChildBlock(frags, links, rootfrag, 0)
+	port.AssertEq(t, at, 0, "the continuation starts AT the top of the page and not above it")
+	// AND THE CLAMP IS A FLOOR AND NOT A POSITION: the block
+	// after it is where its own height puts it, which is what
+	// says the rule moved one fragment and not every one. A
+	// mutation returning the edge for everything is green
+	// without this line.
+	port.AssertEq(t, fragment.FrAt(frags, rootfrag, fragment.FfCount()), 2, "page two holds the two blocks the break left")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, rootfrag, 1), 3200, "and the second one is a block's height below the first")
+}
+
 func TestANestedBlockIsOnItsParentSPage(t *testing.T) {
 	var nodes *port.Cells = port.NewCells()
 	var disp *port.Cells = port.NewCells()

@@ -214,6 +214,63 @@ fn test_a_forced_break_starts_a_page() {
     crate::port::assert_that(rd_pages_used(fill) >= 2, "so the document is at least two pages");
 }
 #[test]
+fn test_a_continuation_is_not_above_the_top_of_its_page() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 3, 3200);
+    // A FORCED break before the second block, and a NEGATIVE start
+    // margin on it: §5.2 preserves the margin, and without §5.1's
+    // clamp the block lands 25px above the top of page two.
+    crate::port::cells_drop(brk, 0);
+    push_break(brk, bk_auto());
+    push_break(brk, bk_auto());
+    push_break(brk, bk_page());
+    push_break(brk, bk_auto());
+    crate::port::cells_set(model, (2 * bm_stride()) + bm_margin_block_start(), -1600);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
+    let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(pages, 2, "the forced break made a second page");
+    crate::port::assert_eq(crate::port::cells_len(pagefrags), 2, "one fragment per page, which is what `pagefrags` holds");
+    // PAGE TWO'S ROOT FRAGMENT, whose first child is the block
+    // the break moved -- and whose offset is the number §5.1 is
+    // about.
+    let rootfrag: i32 = crate::port::cells_at(pagefrags, 1);
+    crate::port::assert_eq(fr_at(frags, rootfrag, ff_box()), 0, "the page's fragment is the root's");
+    crate::port::assert_that(fr_at(frags, rootfrag, ff_count()) > 0, "and it holds the block the break moved");
+    let at: i32 = fr_child_block(frags, links, rootfrag, 0);
+    crate::port::assert_eq(at, 0, "the continuation starts AT the top of the page and not above it");
+    // AND THE CLAMP IS A FLOOR AND NOT A POSITION: the block
+    // after it is where its own height puts it, which is what
+    // says the rule moved one fragment and not every one. A
+    // mutation returning the edge for everything is green
+    // without this line.
+    crate::port::assert_eq(fr_at(frags, rootfrag, ff_count()), 2, "page two holds the two blocks the break left");
+    crate::port::assert_eq(fr_child_block(frags, links, rootfrag, 1), 3200, "and the second one is a block's height below the first");
+}
+#[test]
 fn test_a_nested_block_is_on_its_parent_s_page() {
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();

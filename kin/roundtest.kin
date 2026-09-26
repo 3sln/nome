@@ -30,13 +30,14 @@
                                       bm-border-inline-start
                                       bm-border-inline-end
                                       bm-edges-block-start
-                                      bm-border-block-start]]
+                                      bm-border-block-start
+                                      bm-margin-block-start]]
             [nome.boxtree :refer [bx-count]]
             [nome.display :refer [ot-block it-flow]]
             [nome.tags :refer [un-none]]
             [nome.fragment :refer [fr-count fr-at ff-block-size ff-inline-size
                                    ff-count fr-complete fr-is-complete
-                                   fr-box-state]]
+                                   fr-box-state fr-child-block ff-box]]
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
             [nome.round :refer [rd-run rd-boxes rd-blocks rd-pages rd-page-of
                                 rd-pages-used rd-last-page rd-defined
@@ -250,6 +251,68 @@
       (assert-eq (rd-page-of state 2) 1 "the forced break moved the second")
       (assert-that (>= (rd-pages-used fill) 2)
                    "so the document is at least two pages"))))
+
+;; AND A CONTINUATION IS NEVER ABOVE THE TOP OF ITS PAGE (D742), which is
+;; css-break-3 §5.1's fourth rule: `fragments of boxes that began on a previous
+;; fragmentainer must obey placement rules with the ADDITIONAL CONSTRAINT that
+;; fragments must not be positioned above the block-start edge of the
+;; fragmentainer`. A negative margin is the only way up, and §5.2 preserves a
+;; margin that adjoins a FORCED break -- so the two rules meet here and this is
+;; where the clamp has to be.
+(deftest test-a-continuation-is-not-above-the-top-of-its-page
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (comment "A FORCED break before the second block, and a NEGATIVE start")
+      (comment "margin on it: §5.2 preserves the margin, and without §5.1's")
+      (comment "clamp the block lands 25px above the top of page two.")
+      (cells-drop brk 0)
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
+      (push-break brk (bk-page))
+      (push-break brk (bk-auto))
+      (cells-set model (+ (* 2 (bm-stride)) (bm-margin-block-start)) -1600)
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 6400
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 2 "the forced break made a second page")
+          (assert-eq (cells-len pagefrags) 2
+                     "one fragment per page, which is what `pagefrags` holds")
+          (comment "PAGE TWO'S ROOT FRAGMENT, whose first child is the block")
+          (comment "the break moved -- and whose offset is the number §5.1 is")
+          (comment "about.")
+          (let [^I32 rootfrag (cells-at pagefrags 1)]
+            (assert-eq (fr-at frags rootfrag (ff-box)) 0
+                       "the page's fragment is the root's")
+            (assert-that (> (fr-at frags rootfrag (ff-count)) 0)
+                         "and it holds the block the break moved")
+            (let [^I32 at (fr-child-block frags links rootfrag 0)]
+              (assert-eq at 0
+                         "the continuation starts AT the top of the page and not above it"))
+            (comment "AND THE CLAMP IS A FLOOR AND NOT A POSITION: the block")
+            (comment "after it is where its own height puts it, which is what")
+            (comment "says the rule moved one fragment and not every one. A")
+            (comment "mutation returning the edge for everything is green")
+            (comment "without this line.")
+            (assert-eq (fr-at frags rootfrag (ff-count)) 2
+                       "page two holds the two blocks the break left")
+            (assert-eq (fr-child-block frags links rootfrag 1) 3200
+                       "and the second one is a block's height below the first")))))))
 
 ;; A BLOCK INSIDE A BLOCK IS ON ITS PARENT'S PAGE, which is the one rule
 ;; `rd-pages` applies that is not a call into another module -- and with only
