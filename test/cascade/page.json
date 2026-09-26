@@ -854,6 +854,288 @@
      "block": 38400
     }
    }
+  },
+  {
+   "name": "the specification's own example: :blank beats :right in a margin box",
+   "sheets": [
+    {
+     "css": "@page :blank { @top-center { content: none } } @page :right { @top-center { content: \"Preliminary edition\" } @bottom-center { content: counter(page) } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 1,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": "none"
+   }
+  },
+  {
+   "name": "and the box the winning rule does not mention keeps the other's",
+   "sheets": [
+    {
+     "css": "@page :blank { @top-center { content: none } } @page :right { @top-center { content: \"Preliminary edition\" } @bottom-center { content: counter(page) } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 1,
+    "left": 0,
+    "right": 1
+   },
+   "box": "bottom-center",
+   "want": {
+    "content": "counter(page)"
+   }
+  },
+  {
+   "name": "a page that is not blank gets the other answer, which is the example's point",
+   "sheets": [
+    {
+     "css": "@page :blank { @top-center { content: none } } @page :right { @top-center { content: \"Preliminary edition\" } @bottom-center { content: counter(page) } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": "\"Preliminary edition\""
+   }
+  },
+  {
+   "name": "a margin box does not see the page box's declarations",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 2in; @top-center { content: \"c\" } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "margin-top": "",
+    "content": "\"c\""
+   }
+  },
+  {
+   "name": "nor another box's",
+   "sheets": [
+    {
+     "css": "@page { @top-center { content: \"c\" } @top-left { content: \"l\" } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": "\"c\""
+   }
+  },
+  {
+   "name": "and the other box gets its own",
+   "sheets": [
+    {
+     "css": "@page { @top-center { content: \"c\" } @top-left { content: \"l\" } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-left",
+   "want": {
+    "content": "\"l\""
+   }
+  },
+  {
+   "name": "a later margin box wins a tie, which is order of appearance",
+   "sheets": [
+    {
+     "css": "@page { @top-center { content: \"a\" } @top-center { content: \"b\" } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": "\"b\""
+   }
+  },
+  {
+   "name": "important inside a margin box beats a later normal one",
+   "sheets": [
+    {
+     "css": "@page { @top-center { content: \"a\" !important } } @page { @top-center { content: \"b\" } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": "\"a\""
+   }
+  },
+  {
+   "name": "a margin box in a page rule that does not match contributes nothing",
+   "sheets": [
+    {
+     "css": "@page :left { @top-center { content: \"l\" } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": ""
+   }
+  },
+  {
+   "name": "nor does one in a media query that does not apply, written LAST",
+   "sheets": [
+    {
+     "css": "@page { @top-center { content: \"a\" } } @media (min-width: 9999px) { @page { @top-center { content: \"b\" } } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": "\"a\""
+   }
+  },
+  {
+   "name": "an at-keyword is case-insensitive in the stylesheet too",
+   "sheets": [
+    {
+     "css": "@page { @TOP-CENTER { content: \"u\" } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": "\"u\""
+   }
+  },
+  {
+   "name": "and an escaped one names the same box",
+   "sheets": [
+    {
+     "css": "@page { @top\\2d center { content: \"e\" } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": "\"e\""
+   }
+  },
+  {
+   "name": "a name that is not one of the sixteen is not a margin box",
+   "sheets": [
+    {
+     "css": "@page { @top-middle { content: \"m\" } @top-center { content: \"c\" } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-center",
+   "want": {
+    "content": "\"c\""
+   }
+  },
+  {
+   "name": "box nought does not see the page box's declarations either",
+   "sheets": [
+    {
+     "css": "@page { margin-top: 2in; @top-left-corner { content: \"tlc\" } }",
+     "origin": "author"
+    }
+   ],
+   "page": {
+    "name": "",
+    "first": 0,
+    "blank": 0,
+    "left": 0,
+    "right": 1
+   },
+   "box": "top-left-corner",
+   "want": {
+    "margin-top": "",
+    "content": "\"tlc\""
+   }
   }
  ]
 }

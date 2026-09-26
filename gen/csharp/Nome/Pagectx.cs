@@ -49,9 +49,362 @@ public static class Pagectx {
         }
         return PcxSpec(sels, i);
     }
-    public static int PcxCollect(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right, int which, int origin) {
-        // Every declaration of this sheet that applies to one PAGE,
-        // appended to the candidate arena. Answers how many were added.
+    internal static int PcxFold(int c) {
+        // ASCII case folding, which every name in this file is compared
+        // under: an at-keyword and a keyword are both case-insensitive.
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    internal static int PcxWordByte(int which, int k) {
+        // The seven words, byte by byte, in the same shape `nome.sheet`
+        // spells an at-rule's name: a table this file can read rather than
+        // a string it cannot hold.
+        if (which == 0) {
+            if (k == 0) {
+                return 116;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            return 112;
+        }
+        if (which == 1) {
+            if (k == 0) {
+                return 98;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 116;
+            }
+            if (k == 3) {
+                return 116;
+            }
+            if (k == 4) {
+                return 111;
+            }
+            return 109;
+        }
+        if (which == 2) {
+            if (k == 0) {
+                return 108;
+            }
+            if (k == 1) {
+                return 101;
+            }
+            if (k == 2) {
+                return 102;
+            }
+            return 116;
+        }
+        if (which == 3) {
+            if (k == 0) {
+                return 114;
+            }
+            if (k == 1) {
+                return 105;
+            }
+            if (k == 2) {
+                return 103;
+            }
+            if (k == 3) {
+                return 104;
+            }
+            return 116;
+        }
+        if (which == 4) {
+            if (k == 0) {
+                return 99;
+            }
+            if (k == 1) {
+                return 101;
+            }
+            if (k == 2) {
+                return 110;
+            }
+            if (k == 3) {
+                return 116;
+            }
+            if (k == 4) {
+                return 101;
+            }
+            return 114;
+        }
+        if (which == 5) {
+            if (k == 0) {
+                return 109;
+            }
+            if (k == 1) {
+                return 105;
+            }
+            if (k == 2) {
+                return 100;
+            }
+            if (k == 3) {
+                return 100;
+            }
+            if (k == 4) {
+                return 108;
+            }
+            return 101;
+        }
+        if (k == 0) {
+            return 99;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 114;
+        }
+        if (k == 3) {
+            return 110;
+        }
+        if (k == 4) {
+            return 101;
+        }
+        return 114;
+    }
+    internal static int PcxWordSize(int which) {
+        if (which == 0) {
+            return 3;
+        }
+        if (which == 1) {
+            return 6;
+        }
+        if (which == 2) {
+            return 4;
+        }
+        if (which == 3) {
+            return 5;
+        }
+        if (which == 4) {
+            return 6;
+        }
+        if (which == 5) {
+            return 6;
+        }
+        return 6;
+    }
+    internal static int PcxWordEnd(byte[] b, int j, int end) {
+        // Where the word starting at `j` ends: the next hyphen, or the end
+        // of the name. A hyphen written as an ESCAPE is still a hyphen and
+        // still ends the word, because the name is compared after
+        // unescaping and `@top\2d left` is `@top-left`.
+        int k = j;
+        while (k < end) {
+            if (Csstokens.NameCp(b, k, end) == 45) {
+                return k;
+            }
+            k = Csstokens.NameNext(b, k, end);
+        }
+        return end;
+    }
+    internal static int PcxWordIs(byte[] b, int j, int to, int which) {
+        // Is the span one of the seven words? Folded and decoded, which is
+        // what makes `@TOP-CENTER` and `@top-cent\65 r` the same box.
+        int size = PcxWordSize(which);
+        int p = j;
+        int c = 0;
+        while (p < to) {
+            if (c >= size) {
+                return 0;
+            }
+            if (PcxFold(Csstokens.NameCp(b, p, to)) != PcxWordByte(which, c)) {
+                return 0;
+            }
+            p = Csstokens.NameNext(b, p, to);
+            c += 1;
+        }
+        if (c != size) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int PcxWord(byte[] b, int j, int to) {
+        // Which of the seven words the span is, or -1.
+        int w = 0;
+        while (w < 7) {
+            if (PcxWordIs(b, j, to, w) == 1) {
+                return w;
+            }
+            w += 1;
+        }
+        return -1;
+    }
+    internal static int PcxAlong(int side, int place) {
+        // An EDGE box: a side and a place along it. The three along the top
+        // run left, centre, right and the three down the right side run
+        // top, middle, bottom -- which is the clockwise order, and is why
+        // the bottom edge counts backwards and the left side does too.
+        // 
+        // AND A PLACE THAT IS NOT ON THAT SIDE IS NOT A BOX. `center` is a
+        // place along the top and the bottom; `middle` is one down the left
+        // and the right; neither is both.
+        if (side == 0) {
+            if (place == 2) {
+                return 1;
+            }
+            if (place == 4) {
+                return 2;
+            }
+            if (place == 3) {
+                return 3;
+            }
+            return -1;
+        }
+        if (side == 3) {
+            if (place == 0) {
+                return 5;
+            }
+            if (place == 5) {
+                return 6;
+            }
+            if (place == 1) {
+                return 7;
+            }
+            return -1;
+        }
+        if (side == 1) {
+            if (place == 3) {
+                return 9;
+            }
+            if (place == 4) {
+                return 10;
+            }
+            if (place == 2) {
+                return 11;
+            }
+            return -1;
+        }
+        if (side == 2) {
+            if (place == 1) {
+                return 13;
+            }
+            if (place == 5) {
+                return 14;
+            }
+            if (place == 0) {
+                return 15;
+            }
+            return -1;
+        }
+        return -1;
+    }
+    internal static int PcxCorner(int a, int c) {
+        // A CORNER box, which names the two sides that meet there -- and
+        // names them top or bottom FIRST, which is the only spelling §5.1
+        // gives: there is no `@left-top-corner`.
+        if (a == 0) {
+            if (c == 2) {
+                return 0;
+            }
+            if (c == 3) {
+                return 4;
+            }
+            return -1;
+        }
+        if (a == 1) {
+            if (c == 3) {
+                return 8;
+            }
+            if (c == 2) {
+                return 12;
+            }
+            return -1;
+        }
+        return -1;
+    }
+    public static int PcxBoxes() {
+        return 16;
+    }
+    public static int PcxBox(byte[] b, nome.Port.Cells toks, int i) {
+        // Which page-margin box the at-keyword at token `i` names, from 0
+        // for `@top-left-corner` clockwise to 15 for `@left-top`, or -1 for
+        // an at-rule that is not one of the sixteen.
+        if (i < 0) {
+            return -1;
+        }
+        int at = nome.Port.CellsAt(toks, i + 1) + 1;
+        int end = nome.Port.CellsAt(toks, i + 1) + nome.Port.CellsAt(toks, i + 2);
+        if (at >= end) {
+            return -1;
+        }
+        int e1 = PcxWordEnd(b, at, end);
+        int w1 = PcxWord(b, at, e1);
+        if (w1 < 0) {
+            return -1;
+        }
+        if (e1 >= end) {
+            return -1;
+        }
+        int s2 = Csstokens.NameNext(b, e1, end);
+        int e2 = PcxWordEnd(b, s2, end);
+        int w2 = PcxWord(b, s2, e2);
+        if (w2 < 0) {
+            return -1;
+        }
+        if (e2 >= end) {
+            return PcxAlong(w1, w2);
+        }
+        // A THIRD WORD, AND IT CAN ONLY BE `corner`.
+        int s3 = Csstokens.NameNext(b, e2, end);
+        int e3 = PcxWordEnd(b, s3, end);
+        int w3 = PcxWord(b, s3, e3);
+        if (e3 < end) {
+            return -1;
+        }
+        if (w3 != 6) {
+            return -1;
+        }
+        return PcxCorner(w1, w2);
+    }
+    internal static int PcxAdd(nome.Port.Cells cand, nome.Port.Cells decls, int head, int which, int origin, int spec, int slot) {
+        // One rule's declarations, appended as candidates. Answers how many.
+        int d = head;
+        int n = 0;
+        while (d >= 0) {
+            int prop = Sheet.DeclAt(decls, d, Sheet.DfProp());
+            int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+            Cascade.CcAdd(cand, prop, which, d, Cascade.CcRank(origin, imp, 0, 0, slot), spec, origin);
+            n += 1;
+            d = Sheet.DeclAt(decls, d, Sheet.DfNext());
+        }
+        return n;
+    }
+    internal static int PcxAddBoxes(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells owner, nome.Port.Cells ord, byte[] b, nome.Port.Cells toks, int r, int which, int origin, int spec, int box) {
+        // Every declaration of ONE page rule's `box` margin boxes, which is
+        // a plural because a rule may write the same box twice and a
+        // cascade is what settles that.
+        // 
+        // AND THE CHILD'S OWN CONDITION IS NOT ASKED, because it cannot
+        // differ from its parent's: `cd-mark` answers 0 for a rule whose
+        // ANCESTOR'S condition failed, and the caller has already refused
+        // the page rule in that case. A mutation removing the test stayed
+        // green, which is what said so -- and an unreachable guard is
+        // deleted here rather than defended (D633).
+        int k = Sheet.RuleAt(rules, r, Sheet.RfFirstKid());
+        int n = 0;
+        while (k >= 0) {
+            if (Sheet.RuleAt(rules, k, Sheet.RfKind()) == Sheet.RkAt()) {
+                if (PcxBox(b, toks, Sheet.RuleAt(rules, k, Sheet.RfName())) == box) {
+                    n += PcxAdd(cand, decls, Sheet.RuleAt(rules, k, Sheet.RfFirstDecl()), which, origin, spec, Layers.LySlot(ord, nome.Port.CellsAt(owner, k)));
+                }
+            }
+            k = Sheet.RuleAt(rules, k, Sheet.RfNext());
+        }
+        return n;
+    }
+    public static int PcxCollectIn(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right, int which, int origin, int box) {
+        // Every declaration of this sheet that applies to one PAGE in one
+        // context, appended to the candidate arena: the PAGE BOX's own when
+        // `box` is negative, and one of the sixteen margin boxes otherwise.
+        // Answers how many were added.
         // 
         // THE WALK IS `cc-collect`'S WALK, and for the same reasons: down
         // `rf-first-kid` and along `rf-next`, which is document order by
@@ -59,10 +412,15 @@ public static class Pagectx {
         // `cd-applies` per rule, because an `@page` inside a `@media` that
         // does not apply contributes nothing.
         // 
-        // AND ONLY THE RULE'S OWN DECLARATIONS. A margin box inside an
-        // `@page` is a CHILD RULE, so its declarations hang off it and not
-        // off the page rule -- the list walked here stops at the page box's
-        // own context without having to know the sixteen names.
+        // AND A MARGIN BOX RANKS BY THE PAGE SELECTOR'S SPECIFICITY, which
+        // is §4.4's own example: `@page :blank { @top-center { content:
+        // none } }` against `@page :right { @top-center { content:
+        // 'Preliminary edition' } }` -- `due to the higher specificity of
+        // :blank over :right, the top center header is removed EVEN IF
+        // content: none comes before` the other. So the specificity travels
+        // from the page rule to its children, and only the LAYER is read off
+        // the child itself -- which is the same layer, and is read there
+        // because that is where `nome.layers` writes it.
         int n = Sheet.RuleCount(rules);
         int added = 0;
         if (n <= 0) {
@@ -75,13 +433,10 @@ public static class Pagectx {
                     if (Sheet.AtIsPage(b, toks, Sheet.RuleAt(rules, r, Sheet.RfName())) == 1) {
                         int spec = PcxRuleSpec(sels, b, toks, rules, r, pb, pfrom, pto, first, blank, left, right);
                         if (spec >= 0) {
-                            int d = Sheet.RuleAt(rules, r, Sheet.RfFirstDecl());
-                            while (d >= 0) {
-                                int prop = Sheet.DeclAt(decls, d, Sheet.DfProp());
-                                int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
-                                Cascade.CcAdd(cand, prop, which, d, Cascade.CcRank(origin, imp, 0, 0, Layers.LySlot(ord, nome.Port.CellsAt(owner, r))), spec, origin);
-                                added += 1;
-                                d = Sheet.DeclAt(decls, d, Sheet.DfNext());
+                            if (box < 0) {
+                                added += PcxAdd(cand, decls, Sheet.RuleAt(rules, r, Sheet.RfFirstDecl()), which, origin, spec, Layers.LySlot(ord, nome.Port.CellsAt(owner, r)));
+                            } else {
+                                added += PcxAddBoxes(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, box);
                             }
                         }
                     }
@@ -91,13 +446,10 @@ public static class Pagectx {
         }
         return added;
     }
-    internal static int PcxFold(int c) {
-        if (c >= 65) {
-            if (c <= 90) {
-                return c + 32;
-            }
-        }
-        return c;
+    public static int PcxCollect(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right, int which, int origin) {
+        // The PAGE BOX's own context, which is what a caller with no margin
+        // box in mind asks for.
+        return PcxCollectIn(cand, rules, decls, sels, owner, ord, applies, b, toks, pb, pfrom, pto, first, blank, left, right, which, origin, -1);
     }
     internal static int PcxAutoByte(int k) {
         if (k == 0) {
@@ -206,6 +558,20 @@ public static class Pagectx {
             }
             f += 1;
         }
+        // AND THE SIXTEEN BOXES' OWN NUMBERING, every side against every
+        // place and every corner: forty-nine answers each, of which sixteen
+        // are boxes and the rest are refusals, which is the whole table
+        // and is the part of the decoder that is arithmetic.
+        int u = 0;
+        while (u < 7) {
+            int v = 0;
+            while (v < 7) {
+                acc = (acc * 37) + (PcxAlong(u, v) + 2);
+                acc = (acc * 39) + (PcxCorner(u, v) + 2);
+                v += 1;
+            }
+            u += 1;
+        }
         // AND THE CONVERSION, with a basis so that a percentage resolves
         // and a font so that an `em` does -- the two context cells a page
         // box actually fills.
@@ -219,6 +585,7 @@ public static class Pagectx {
             acc = (acc * 33) + (PcxIsAuto(b, toks, i, i + 3) + 1);
             acc = (acc * 33) + (PcxUsed(prog, ops, stack, ctx, b, toks, i, i + 3, -99) + 1);
             acc = (acc * 33) + (PcxUsed(prog, ops, stack, ctx, b, toks, i, n, -99) + 1);
+            acc = (acc * 33) + (PcxBox(b, toks, i) + 2);
             i += 3;
         }
         acc = (acc * 33) + (PcxIsAuto(b, toks, 0, n) + 1);

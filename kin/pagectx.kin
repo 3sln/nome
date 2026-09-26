@@ -24,17 +24,18 @@
 ;; cascade reads is read here as well -- and the same layer registry, because
 ;; `@layer a { @page { ... } }` is legal and a layer sorts above specificity.
 ;;
-;; WHAT IS NOT HERE IS THE MARGIN BOXES. The sixteen `@top-left-corner`-shaped
-;; at-rules inside an `@page` rule are its CHILDREN in the rule tree, each with
-;; a context of its own to cascade in, and the selector they inherit is the
-;; page's. That is the next leaf, and it wants sixteen names spelled out where
-;; this one wanted four letters.
+;; AND THE SIXTEEN MARGIN BOXES CASCADE THE SAME WAY, one context each. They
+;; are CHILDREN of the `@page` rule in the rule tree, so the walk is the same
+;; walk with one more step, and the specificity they rank by is the PAGE
+;; selector's -- which §4.4 says by example rather than by rule, and the example
+;; is in the corpus.
 (ns nome.pagectx
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-first-kid
                                 rf-first-decl rf-prelude rf-prelude-end
-                                rf-name rk-at decl-at df-next df-important
+                                rf-name rf-next rk-at decl-at df-next
+                                df-important
                                 df-prop at-is-page next-in-tree]]
             [nome.cascade :refer [cc-add cc-rank]]
             [nome.conds :refer [cd-applies]]
@@ -94,14 +95,257 @@
         (return -1))
       (return (pcx-spec sels i)))))
 
-(defn ^:pub ^I32 pcx-collect [^:mut ^Cells cand ^Cells rules ^Cells decls
-                              ^:mut ^Cells sels ^Cells owner ^Cells ord
-                              ^Cells applies ^Blob b ^Cells toks
-                              ^Blob pb ^I32 pfrom ^I32 pto
-                              ^I32 first ^I32 blank ^I32 left ^I32 right
-                              ^I32 which ^I32 origin]
-  (comment "Every declaration of this sheet that applies to one PAGE,")
-  (comment "appended to the candidate arena. Answers how many were added.")
+;; ------------------------------------------------- the sixteen margin boxes
+;;
+;; §5.1 gives sixteen at-rules and §3.1 gives them an ORDER: `@top-left-corner
+;; @top-left @top-center @top-right @top-right-corner @right-top @right-middle
+;; @right-bottom @bottom-right-corner @bottom-right @bottom-center @bottom-left
+;; @bottom-left-corner @left-bottom @left-middle @left-top -- start with
+;; @top-left-corner, then go CLOCKWISE.` That order is the numbering here,
+;; because it is the specification's own and because it is also the default
+;; painting order: an index is a z-order as well as a name.
+;;
+;; SEVEN WORDS AND NOT SIXTEEN NAMES. Every one of the sixteen is built from
+;; `top`, `bottom`, `left`, `right`, `center`, `middle` and `corner` joined by
+;; hyphens, and the structure is the rule: an edge box is a SIDE and a place
+;; along it -- `top`/`bottom` take `left`/`center`/`right`, `left`/`right` take
+;; `top`/`middle`/`bottom` -- and a corner is a side, a second side and the word
+;; `corner`. So `@top-middle` and `@left-center` are refused by the structure
+;; rather than by their absence from a list, which is also why `@top-left` and
+;; `@left-top` are different boxes and neither is a typo for the other.
+
+(defn ^I32 pcx-fold [^I32 c]
+  (comment "ASCII case folding, which every name in this file is compared")
+  (comment "under: an at-keyword and a keyword are both case-insensitive.")
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 pcx-word-byte [^I32 which ^I32 k]
+  (comment "The seven words, byte by byte, in the same shape `nome.sheet`")
+  (comment "spells an at-rule's name: a table this file can read rather than")
+  (comment "a string it cannot hold.")
+  (if (== which 0)
+    (do (if (== k 0) (return 116))
+        (if (== k 1) (return 111))
+        (return 112)))
+  (if (== which 1)
+    (do (if (== k 0) (return 98))
+        (if (== k 1) (return 111))
+        (if (== k 2) (return 116))
+        (if (== k 3) (return 116))
+        (if (== k 4) (return 111))
+        (return 109)))
+  (if (== which 2)
+    (do (if (== k 0) (return 108))
+        (if (== k 1) (return 101))
+        (if (== k 2) (return 102))
+        (return 116)))
+  (if (== which 3)
+    (do (if (== k 0) (return 114))
+        (if (== k 1) (return 105))
+        (if (== k 2) (return 103))
+        (if (== k 3) (return 104))
+        (return 116)))
+  (if (== which 4)
+    (do (if (== k 0) (return 99))
+        (if (== k 1) (return 101))
+        (if (== k 2) (return 110))
+        (if (== k 3) (return 116))
+        (if (== k 4) (return 101))
+        (return 114)))
+  (if (== which 5)
+    (do (if (== k 0) (return 109))
+        (if (== k 1) (return 105))
+        (if (== k 2) (return 100))
+        (if (== k 3) (return 100))
+        (if (== k 4) (return 108))
+        (return 101)))
+  (if (== k 0) (return 99))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 110))
+  (if (== k 4) (return 101))
+  (return 114))
+
+(defn ^I32 pcx-word-size [^I32 which]
+  (if (== which 0) (return 3))
+  (if (== which 1) (return 6))
+  (if (== which 2) (return 4))
+  (if (== which 3) (return 5))
+  (if (== which 4) (return 6))
+  (if (== which 5) (return 6))
+  (return 6))
+
+(defn ^I32 pcx-word-end [^Blob b ^I32 j ^I32 end]
+  (comment "Where the word starting at `j` ends: the next hyphen, or the end")
+  (comment "of the name. A hyphen written as an ESCAPE is still a hyphen and")
+  (comment "still ends the word, because the name is compared after")
+  (comment "unescaping and `@top\\2d left` is `@top-left`.")
+  (let [^:mut ^I32 k j]
+    (while (< k end)
+      (do (if (== (name-cp b k end) 45)
+            (return k))
+          (set k (name-next b k end))))
+    (return end)))
+
+(defn ^I32 pcx-word-is [^Blob b ^I32 j ^I32 to ^I32 which]
+  (comment "Is the span one of the seven words? Folded and decoded, which is")
+  (comment "what makes `@TOP-CENTER` and `@top-cent\\65 r` the same box.")
+  (let [^I32 size (pcx-word-size which)
+        ^:mut ^I32 p j
+        ^:mut ^I32 c 0]
+    (while (< p to)
+      (do (if (>= c size)
+            (return 0))
+          (if (!= (pcx-fold (name-cp b p to)) (pcx-word-byte which c))
+            (return 0))
+          (set p (name-next b p to))
+          (set c (+ c 1))))
+    (if (!= c size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 pcx-word [^Blob b ^I32 j ^I32 to]
+  (comment "Which of the seven words the span is, or -1.")
+  (let [^:mut ^I32 w 0]
+    (while (< w 7)
+      (do (if (== (pcx-word-is b j to w) 1)
+            (return w))
+          (set w (+ w 1))))
+    (return -1)))
+
+(defn ^I32 pcx-along [^I32 side ^I32 place]
+  (comment "An EDGE box: a side and a place along it. The three along the top")
+  (comment "run left, centre, right and the three down the right side run")
+  (comment "top, middle, bottom -- which is the clockwise order, and is why")
+  (comment "the bottom edge counts backwards and the left side does too.")
+  (comment "")
+  (comment "AND A PLACE THAT IS NOT ON THAT SIDE IS NOT A BOX. `center` is a")
+  (comment "place along the top and the bottom; `middle` is one down the left")
+  (comment "and the right; neither is both.")
+  (if (== side 0)
+    (do (if (== place 2) (return 1))
+        (if (== place 4) (return 2))
+        (if (== place 3) (return 3))
+        (return -1)))
+  (if (== side 3)
+    (do (if (== place 0) (return 5))
+        (if (== place 5) (return 6))
+        (if (== place 1) (return 7))
+        (return -1)))
+  (if (== side 1)
+    (do (if (== place 3) (return 9))
+        (if (== place 4) (return 10))
+        (if (== place 2) (return 11))
+        (return -1)))
+  (if (== side 2)
+    (do (if (== place 1) (return 13))
+        (if (== place 5) (return 14))
+        (if (== place 0) (return 15))
+        (return -1)))
+  (return -1))
+
+(defn ^I32 pcx-corner [^I32 a ^I32 c]
+  (comment "A CORNER box, which names the two sides that meet there -- and")
+  (comment "names them top or bottom FIRST, which is the only spelling §5.1")
+  (comment "gives: there is no `@left-top-corner`.")
+  (if (== a 0)
+    (do (if (== c 2) (return 0))
+        (if (== c 3) (return 4))
+        (return -1)))
+  (if (== a 1)
+    (do (if (== c 3) (return 8))
+        (if (== c 2) (return 12))
+        (return -1)))
+  (return -1))
+
+(defn ^:pub ^I32 pcx-boxes [] (return 16))
+
+(defn ^:pub ^I32 pcx-box [^Blob b ^Cells toks ^I32 i]
+  (comment "Which page-margin box the at-keyword at token `i` names, from 0")
+  (comment "for `@top-left-corner` clockwise to 15 for `@left-top`, or -1 for")
+  (comment "an at-rule that is not one of the sixteen.")
+  (if (< i 0)
+    (return -1))
+  (let [^I32 at (+ (cells-at toks (+ i 1)) 1)
+        ^I32 end (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))]
+    (if (>= at end)
+      (return -1))
+    (let [^I32 e1 (pcx-word-end b at end)
+          ^I32 w1 (pcx-word b at e1)]
+      (if (< w1 0)
+        (return -1))
+      (if (>= e1 end)
+        (return -1))
+      (let [^I32 s2 (name-next b e1 end)
+            ^I32 e2 (pcx-word-end b s2 end)
+            ^I32 w2 (pcx-word b s2 e2)]
+        (if (< w2 0)
+          (return -1))
+        (if (>= e2 end)
+          (return (pcx-along w1 w2)))
+        (comment "A THIRD WORD, AND IT CAN ONLY BE `corner`.")
+        (let [^I32 s3 (name-next b e2 end)
+              ^I32 e3 (pcx-word-end b s3 end)
+              ^I32 w3 (pcx-word b s3 e3)]
+          (if (< e3 end)
+            (return -1))
+          (if (!= w3 6)
+            (return -1))
+          (return (pcx-corner w1 w2)))))))
+
+(defn ^I32 pcx-add [^:mut ^Cells cand ^Cells decls ^I32 head ^I32 which
+                   ^I32 origin ^I32 spec ^I32 slot]
+  (comment "One rule's declarations, appended as candidates. Answers how many.")
+  (let [^:mut ^I32 d head
+        ^:mut ^I32 n 0]
+    (while (>= d 0)
+      (do (let [^I32 prop (decl-at decls d (df-prop))
+                ^I32 imp (decl-at decls d (df-important))]
+            (cc-add cand prop which d (cc-rank origin imp 0 0 slot) spec
+                    origin)
+            (set n (+ n 1)))
+          (set d (decl-at decls d (df-next)))))
+    (return n)))
+
+(defn ^I32 pcx-add-boxes [^:mut ^Cells cand ^Cells rules ^Cells decls
+                         ^Cells owner ^Cells ord
+                         ^Blob b ^Cells toks ^I32 r ^I32 which ^I32 origin
+                         ^I32 spec ^I32 box]
+  (comment "Every declaration of ONE page rule's `box` margin boxes, which is")
+  (comment "a plural because a rule may write the same box twice and a")
+  (comment "cascade is what settles that.")
+  (comment "")
+  (comment "AND THE CHILD'S OWN CONDITION IS NOT ASKED, because it cannot")
+  (comment "differ from its parent's: `cd-mark` answers 0 for a rule whose")
+  (comment "ANCESTOR'S condition failed, and the caller has already refused")
+  (comment "the page rule in that case. A mutation removing the test stayed")
+  (comment "green, which is what said so -- and an unreachable guard is")
+  (comment "deleted here rather than defended (D633).")
+  (let [^:mut ^I32 k (rule-at rules r (rf-first-kid))
+        ^:mut ^I32 n 0]
+    (while (>= k 0)
+      (do (if (== (rule-at rules k (rf-kind)) (rk-at))
+            (if (== (pcx-box b toks (rule-at rules k (rf-name))) box)
+              (set n (+ n (pcx-add cand decls
+                                   (rule-at rules k (rf-first-decl))
+                                   which origin spec
+                                   (ly-slot ord (cells-at owner k)))))))
+          (set k (rule-at rules k (rf-next)))))
+    (return n)))
+
+(defn ^:pub ^I32 pcx-collect-in [^:mut ^Cells cand ^Cells rules ^Cells decls
+                                 ^:mut ^Cells sels ^Cells owner ^Cells ord
+                                 ^Cells applies ^Blob b ^Cells toks
+                                 ^Blob pb ^I32 pfrom ^I32 pto
+                                 ^I32 first ^I32 blank ^I32 left ^I32 right
+                                 ^I32 which ^I32 origin ^I32 box]
+  (comment "Every declaration of this sheet that applies to one PAGE in one")
+  (comment "context, appended to the candidate arena: the PAGE BOX's own when")
+  (comment "`box` is negative, and one of the sixteen margin boxes otherwise.")
+  (comment "Answers how many were added.")
   (comment "")
   (comment "THE WALK IS `cc-collect`'S WALK, and for the same reasons: down")
   (comment "`rf-first-kid` and along `rf-next`, which is document order by")
@@ -109,10 +353,15 @@
   (comment "`cd-applies` per rule, because an `@page` inside a `@media` that")
   (comment "does not apply contributes nothing.")
   (comment "")
-  (comment "AND ONLY THE RULE'S OWN DECLARATIONS. A margin box inside an")
-  (comment "`@page` is a CHILD RULE, so its declarations hang off it and not")
-  (comment "off the page rule -- the list walked here stops at the page box's")
-  (comment "own context without having to know the sixteen names.")
+  (comment "AND A MARGIN BOX RANKS BY THE PAGE SELECTOR'S SPECIFICITY, which")
+  (comment "is §4.4's own example: `@page :blank { @top-center { content:")
+  (comment "none } }` against `@page :right { @top-center { content:")
+  (comment "'Preliminary edition' } }` -- `due to the higher specificity of")
+  (comment ":blank over :right, the top center header is removed EVEN IF")
+  (comment "content: none comes before` the other. So the specificity travels")
+  (comment "from the page rule to its children, and only the LAYER is read off")
+  (comment "the child itself -- which is the same layer, and is read there")
+  (comment "because that is where `nome.layers` writes it.")
   (let [^I32 n (rule-count rules)
         ^:mut ^I32 added 0]
     (if (<= n 0)
@@ -125,19 +374,31 @@
                   (let [^I32 spec (pcx-rule-spec sels b toks rules r pb pfrom
                                                  pto first blank left right)]
                     (if (>= spec 0)
-                      (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
-                        (while (>= d 0)
-                          (do (let [^I32 prop (decl-at decls d (df-prop))
-                                    ^I32 imp (decl-at decls d (df-important))]
-                                (cc-add cand prop which d
-                                        (cc-rank origin imp 0 0
-                                                 (ly-slot ord
-                                                          (cells-at owner r)))
-                                        spec origin)
-                                (set added (+ added 1)))
-                              (set d (decl-at decls d (df-next)))))))))))
+                      (if (< box 0)
+                        (set added
+                             (+ added
+                                (pcx-add cand decls
+                                         (rule-at rules r (rf-first-decl))
+                                         which origin spec
+                                         (ly-slot ord (cells-at owner r)))))
+                        (set added
+                             (+ added
+                                (pcx-add-boxes cand rules decls owner ord
+                                               b toks r which origin
+                                               spec box)))))))))
             (set r (next-in-tree rules r)))))
     (return added)))
+
+(defn ^:pub ^I32 pcx-collect [^:mut ^Cells cand ^Cells rules ^Cells decls
+                              ^:mut ^Cells sels ^Cells owner ^Cells ord
+                              ^Cells applies ^Blob b ^Cells toks
+                              ^Blob pb ^I32 pfrom ^I32 pto
+                              ^I32 first ^I32 blank ^I32 left ^I32 right
+                              ^I32 which ^I32 origin]
+  (comment "The PAGE BOX's own context, which is what a caller with no margin")
+  (comment "box in mind asks for.")
+  (return (pcx-collect-in cand rules decls sels owner ord applies b toks pb
+                          pfrom pto first blank left right which origin -1)))
 
 ;; ------------------------------------------ and what the used value then is
 ;;
@@ -172,12 +433,6 @@
 ;; to the font-size of the root element.` That is a statement about what the
 ;; caller puts in the context, and it is here because nothing else in this
 ;; module would say it.
-
-(defn ^I32 pcx-fold [^I32 c]
-  (if (>= c 65)
-    (if (<= c 90)
-      (return (+ c 32))))
-  (return c))
 
 (defn ^I32 pcx-auto-byte [^I32 k]
   (if (== k 0) (return 97))
@@ -269,6 +524,18 @@
                           (set h (+ h 1)))))
                   (set g (+ g 1)))))
           (set f (+ f 1))))
+    (comment "AND THE SIXTEEN BOXES' OWN NUMBERING, every side against every")
+    (comment "place and every corner: forty-nine answers each, of which sixteen")
+    (comment "are boxes and the rest are refusals, which is the whole table")
+    (comment "and is the part of the decoder that is arithmetic.")
+    (let [^:mut ^I32 u 0]
+      (while (< u 7)
+        (do (let [^:mut ^I32 v 0]
+              (while (< v 7)
+                (do (set acc (+ (* acc 37) (+ (pcx-along u v) 2)))
+                    (set acc (+ (* acc 39) (+ (pcx-corner u v) 2)))
+                    (set v (+ v 1)))))
+            (set u (+ u 1)))))
     (comment "AND THE CONVERSION, with a basis so that a percentage resolves")
     (comment "and a font so that an `em` does -- the two context cells a page")
     (comment "box actually fills.")
@@ -285,6 +552,7 @@
                                      -99) 1)))
             (set acc (+ (* acc 33)
                         (+ (pcx-used prog ops stack ctx b toks i n -99) 1)))
+            (set acc (+ (* acc 33) (+ (pcx-box b toks i) 2)))
             (set i (+ i 3))))
       (set acc (+ (* acc 33) (+ (pcx-is-auto b toks 0 n) 1))))
     (return acc)))

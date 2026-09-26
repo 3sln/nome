@@ -206,6 +206,7 @@ type pageCorpus struct {
 			Right int32  `json:"right"`
 		} `json:"page"`
 		Want map[string]string `json:"want"`
+		Box  string            `json:"box"`
 		Used *struct {
 			Axis   string `json:"axis"`
 			Width  int32  `json:"width"`
@@ -219,6 +220,47 @@ type pageCorpus struct {
 			} `json:"want"`
 		} `json:"used"`
 	} `json:"cases"`
+}
+
+// THE SIXTEEN MARGIN BOXES, in css-page-3 §3.1's own order: start with
+// @top-left-corner and go clockwise. The harness spells them out where the
+// module DERIVES them from seven words, so the two are independent statements
+// of the same list and a case that names a box checks both.
+var marginBoxes = []string{
+	"top-left-corner", "top-left", "top-center", "top-right",
+	"top-right-corner", "right-top", "right-middle", "right-bottom",
+	"bottom-right-corner", "bottom-right", "bottom-center", "bottom-left",
+	"bottom-left-corner", "left-bottom", "left-middle", "left-top",
+}
+
+// and the spellings that are NOT one of the sixteen, which the structure
+// refuses rather than a list: a place that is not on that side, a corner that
+// is not spelled side-first, a word on its own, and one too many.
+var notMarginBoxes = []string{
+	"top-middle", "left-center", "bottom-middle", "right-center",
+	"left-top-corner", "top-center-corner", "top-middle-corner",
+	"right-top-corner", "bottom-center-corner", "bottom-middle-corner",
+	"left-bottom-corner", "corner", "top", "center", "top-left-center",
+	"top-left-corner-corner", "page", "top-lefty", "toplef",
+}
+
+func boxIndex(name string) int32 {
+	for i, n := range marginBoxes {
+		if n == name {
+			return int32(i)
+		}
+	}
+	return -1
+}
+
+// boxOf asks the module which box an `@name` is, by tokenizing the at-keyword
+// on its own -- which is what a stylesheet hands it and is the only input it
+// takes.
+func boxOf(name string) int32 {
+	src := []byte("@" + name)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, src)
+	return pagectx.PcxBox(src, toks, 0)
 }
 
 // pageCases is the page half of the gate: the same parse path, `pcx-collect`
@@ -250,13 +292,26 @@ func pageCases(dir, filter, verbose string, vw, vh int32) (int, int) {
 		// it and it never holds two rules' preludes at once.
 		sels := port.NewCells()
 		pb := []byte(cs.Page.Name)
+		// A CASE MAY NAME A MARGIN BOX, and then it is that box's context
+		// being cascaded rather than the page box's -- §5.1's sixteen
+		// at-rules, each of which is a context of its own.
+		box := int32(-1)
+		if cs.Box != "" {
+			box = boxIndex(cs.Box)
+			if box < 0 {
+				fail++
+				fmt.Printf("    %s: %q is not a page-margin box\n", cs.Name,
+					cs.Box)
+				continue
+			}
+		}
 		for i, s := range ins {
 			o := originOf(s.origin)
 			b := sheets[i]
-			pagectx.PcxCollect(cand, b.rules, b.decls, sels, b.owner, ords[o],
-				b.applies, b.src, b.toks, pb, 0, int32(len(pb)),
+			pagectx.PcxCollectIn(cand, b.rules, b.decls, sels, b.owner,
+				ords[o], b.applies, b.src, b.toks, pb, 0, int32(len(pb)),
 				cs.Page.First, cs.Page.Blank, cs.Page.Left, cs.Page.Right,
-				int32(i), o)
+				int32(i), o, box)
 		}
 		var names []string
 		for k := range cs.Want {
@@ -352,6 +407,56 @@ func pageCases(dir, filter, verbose string, vw, vh int32) (int, int) {
 			}
 		}
 	}
+	// AND THE SIXTEEN NAMES, which the module derives from seven words and
+	// the harness lists: the same claim from two directions, plus the
+	// spellings that look like one and are not.
+	for i, n := range marginBoxes {
+		if got := boxOf(n); got != int32(i) {
+			fail++
+			fmt.Printf("    @%s is box %d, the list says %d\n", n, got, i)
+			continue
+		}
+		pass++
+	}
+	for _, n := range notMarginBoxes {
+		if got := boxOf(n); got != -1 {
+			fail++
+			fmt.Printf("    @%s is not a margin box and nome says %d\n", n, got)
+			continue
+		}
+		pass++
+	}
+	// AND A NAME IS A NAME however it is spelled, which is the decoding every
+	// reader of an at-keyword has to do.
+	for _, n := range []string{"TOP-CENTER", "Top-Left-Corner", "left-MIDDLE"} {
+		if got := boxOf(n); got != boxIndex(strings.ToLower(n)) {
+			fail++
+			fmt.Printf("    @%s is box %d, not %d\n", n, got,
+				boxIndex(strings.ToLower(n)))
+			continue
+		}
+		pass++
+	}
+	if got := boxOf("top\\2d center"); got != 2 {
+		fail++
+		fmt.Printf("    an escaped hyphen is still a hyphen: got %d\n", got)
+	} else {
+		pass++
+	}
+	if got := boxOf("top-cent\\65 r"); got != 2 {
+		fail++
+		fmt.Printf("    an escaped letter is still a letter: got %d\n", got)
+	} else {
+		pass++
+	}
+	if pagectx.PcxBoxes() != int32(len(marginBoxes)) {
+		fail++
+		fmt.Printf("    nome counts %d margin boxes and the list has %d\n",
+			pagectx.PcxBoxes(), len(marginBoxes))
+	} else {
+		pass++
+	}
+
 	fmt.Printf("  %d pages cascaded\n", len(c.Cases))
 	if len(c.Cases) < 15 {
 		fmt.Printf("  FAIL only %d page cases\n", len(c.Cases))

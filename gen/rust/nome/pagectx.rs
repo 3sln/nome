@@ -54,9 +54,362 @@ pub fn pcx_rule_spec(mut sels: &mut crate::port::Cells, b: &[u8], toks: &mut cra
     }
     return pcx_spec(sels, i);
 }
-pub fn pcx_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32, which: i32, origin: i32) -> i32 {
-    // Every declaration of this sheet that applies to one PAGE,
-    // appended to the candidate arena. Answers how many were added.
+pub(crate) fn pcx_fold(c: i32) -> i32 {
+    // ASCII case folding, which every name in this file is compared
+    // under: an at-keyword and a keyword are both case-insensitive.
+    if c >= 65 {
+        if c <= 90 {
+            return c + 32;
+        }
+    }
+    return c;
+}
+pub(crate) fn pcx_word_byte(which: i32, k: i32) -> i32 {
+    // The seven words, byte by byte, in the same shape `nome.sheet`
+    // spells an at-rule's name: a table this file can read rather than
+    // a string it cannot hold.
+    if which == 0 {
+        if k == 0 {
+            return 116;
+        }
+        if k == 1 {
+            return 111;
+        }
+        return 112;
+    }
+    if which == 1 {
+        if k == 0 {
+            return 98;
+        }
+        if k == 1 {
+            return 111;
+        }
+        if k == 2 {
+            return 116;
+        }
+        if k == 3 {
+            return 116;
+        }
+        if k == 4 {
+            return 111;
+        }
+        return 109;
+    }
+    if which == 2 {
+        if k == 0 {
+            return 108;
+        }
+        if k == 1 {
+            return 101;
+        }
+        if k == 2 {
+            return 102;
+        }
+        return 116;
+    }
+    if which == 3 {
+        if k == 0 {
+            return 114;
+        }
+        if k == 1 {
+            return 105;
+        }
+        if k == 2 {
+            return 103;
+        }
+        if k == 3 {
+            return 104;
+        }
+        return 116;
+    }
+    if which == 4 {
+        if k == 0 {
+            return 99;
+        }
+        if k == 1 {
+            return 101;
+        }
+        if k == 2 {
+            return 110;
+        }
+        if k == 3 {
+            return 116;
+        }
+        if k == 4 {
+            return 101;
+        }
+        return 114;
+    }
+    if which == 5 {
+        if k == 0 {
+            return 109;
+        }
+        if k == 1 {
+            return 105;
+        }
+        if k == 2 {
+            return 100;
+        }
+        if k == 3 {
+            return 100;
+        }
+        if k == 4 {
+            return 108;
+        }
+        return 101;
+    }
+    if k == 0 {
+        return 99;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 114;
+    }
+    if k == 3 {
+        return 110;
+    }
+    if k == 4 {
+        return 101;
+    }
+    return 114;
+}
+pub(crate) fn pcx_word_size(which: i32) -> i32 {
+    if which == 0 {
+        return 3;
+    }
+    if which == 1 {
+        return 6;
+    }
+    if which == 2 {
+        return 4;
+    }
+    if which == 3 {
+        return 5;
+    }
+    if which == 4 {
+        return 6;
+    }
+    if which == 5 {
+        return 6;
+    }
+    return 6;
+}
+pub(crate) fn pcx_word_end(b: &[u8], j: i32, end: i32) -> i32 {
+    // Where the word starting at `j` ends: the next hyphen, or the end
+    // of the name. A hyphen written as an ESCAPE is still a hyphen and
+    // still ends the word, because the name is compared after
+    // unescaping and `@top\2d left` is `@top-left`.
+    let mut k: i32 = j;
+    while k < end {
+        if name_cp(b, k, end) == 45 {
+            return k;
+        }
+        k = name_next(b, k, end);
+    }
+    return end;
+}
+pub(crate) fn pcx_word_is(b: &[u8], j: i32, to: i32, which: i32) -> i32 {
+    // Is the span one of the seven words? Folded and decoded, which is
+    // what makes `@TOP-CENTER` and `@top-cent\65 r` the same box.
+    let size: i32 = pcx_word_size(which);
+    let mut p: i32 = j;
+    let mut c: i32 = 0;
+    while p < to {
+        if c >= size {
+            return 0;
+        }
+        if pcx_fold(name_cp(b, p, to)) != pcx_word_byte(which, c) {
+            return 0;
+        }
+        p = name_next(b, p, to);
+        c += 1;
+    }
+    if c != size {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn pcx_word(b: &[u8], j: i32, to: i32) -> i32 {
+    // Which of the seven words the span is, or -1.
+    let mut w: i32 = 0;
+    while w < 7 {
+        if pcx_word_is(b, j, to, w) == 1 {
+            return w;
+        }
+        w += 1;
+    }
+    return -1;
+}
+pub(crate) fn pcx_along(side: i32, place: i32) -> i32 {
+    // An EDGE box: a side and a place along it. The three along the top
+    // run left, centre, right and the three down the right side run
+    // top, middle, bottom -- which is the clockwise order, and is why
+    // the bottom edge counts backwards and the left side does too.
+    // 
+    // AND A PLACE THAT IS NOT ON THAT SIDE IS NOT A BOX. `center` is a
+    // place along the top and the bottom; `middle` is one down the left
+    // and the right; neither is both.
+    if side == 0 {
+        if place == 2 {
+            return 1;
+        }
+        if place == 4 {
+            return 2;
+        }
+        if place == 3 {
+            return 3;
+        }
+        return -1;
+    }
+    if side == 3 {
+        if place == 0 {
+            return 5;
+        }
+        if place == 5 {
+            return 6;
+        }
+        if place == 1 {
+            return 7;
+        }
+        return -1;
+    }
+    if side == 1 {
+        if place == 3 {
+            return 9;
+        }
+        if place == 4 {
+            return 10;
+        }
+        if place == 2 {
+            return 11;
+        }
+        return -1;
+    }
+    if side == 2 {
+        if place == 1 {
+            return 13;
+        }
+        if place == 5 {
+            return 14;
+        }
+        if place == 0 {
+            return 15;
+        }
+        return -1;
+    }
+    return -1;
+}
+pub(crate) fn pcx_corner(a: i32, c: i32) -> i32 {
+    // A CORNER box, which names the two sides that meet there -- and
+    // names them top or bottom FIRST, which is the only spelling §5.1
+    // gives: there is no `@left-top-corner`.
+    if a == 0 {
+        if c == 2 {
+            return 0;
+        }
+        if c == 3 {
+            return 4;
+        }
+        return -1;
+    }
+    if a == 1 {
+        if c == 3 {
+            return 8;
+        }
+        if c == 2 {
+            return 12;
+        }
+        return -1;
+    }
+    return -1;
+}
+pub fn pcx_boxes() -> i32 {
+    return 16;
+}
+pub fn pcx_box(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // Which page-margin box the at-keyword at token `i` names, from 0
+    // for `@top-left-corner` clockwise to 15 for `@left-top`, or -1 for
+    // an at-rule that is not one of the sixteen.
+    if i < 0 {
+        return -1;
+    }
+    let at: i32 = crate::port::cells_at(toks, i + 1) + 1;
+    let end: i32 = crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2);
+    if at >= end {
+        return -1;
+    }
+    let e1: i32 = pcx_word_end(b, at, end);
+    let w1: i32 = pcx_word(b, at, e1);
+    if w1 < 0 {
+        return -1;
+    }
+    if e1 >= end {
+        return -1;
+    }
+    let s2: i32 = name_next(b, e1, end);
+    let e2: i32 = pcx_word_end(b, s2, end);
+    let w2: i32 = pcx_word(b, s2, e2);
+    if w2 < 0 {
+        return -1;
+    }
+    if e2 >= end {
+        return pcx_along(w1, w2);
+    }
+    // A THIRD WORD, AND IT CAN ONLY BE `corner`.
+    let s3: i32 = name_next(b, e2, end);
+    let e3: i32 = pcx_word_end(b, s3, end);
+    let w3: i32 = pcx_word(b, s3, e3);
+    if e3 < end {
+        return -1;
+    }
+    if w3 != 6 {
+        return -1;
+    }
+    return pcx_corner(w1, w2);
+}
+pub(crate) fn pcx_add(mut cand: &mut crate::port::Cells, decls: &mut crate::port::Cells, head: i32, which: i32, origin: i32, spec: i32, slot: i32) -> i32 {
+    // One rule's declarations, appended as candidates. Answers how many.
+    let mut d: i32 = head;
+    let mut n: i32 = 0;
+    while d >= 0 {
+        let prop: i32 = decl_at(decls, d, df_prop());
+        let imp: i32 = decl_at(decls, d, df_important());
+        cc_add(cand, prop, which, d, cc_rank(origin, imp, 0, 0, slot), spec, origin);
+        n += 1;
+        d = decl_at(decls, d, df_next());
+    }
+    return n;
+}
+pub(crate) fn pcx_add_boxes(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, r: i32, which: i32, origin: i32, spec: i32, r#box: i32) -> i32 {
+    // Every declaration of ONE page rule's `box` margin boxes, which is
+    // a plural because a rule may write the same box twice and a
+    // cascade is what settles that.
+    // 
+    // AND THE CHILD'S OWN CONDITION IS NOT ASKED, because it cannot
+    // differ from its parent's: `cd-mark` answers 0 for a rule whose
+    // ANCESTOR'S condition failed, and the caller has already refused
+    // the page rule in that case. A mutation removing the test stayed
+    // green, which is what said so -- and an unreachable guard is
+    // deleted here rather than defended (D633).
+    let mut k: i32 = rule_at(rules, r, rf_first_kid());
+    let mut n: i32 = 0;
+    while k >= 0 {
+        if rule_at(rules, k, rf_kind()) == rk_at() {
+            if pcx_box(b, toks, rule_at(rules, k, rf_name())) == r#box {
+                n += pcx_add(cand, decls, rule_at(rules, k, rf_first_decl()), which, origin, spec, ly_slot(ord, crate::port::cells_at(owner, k)));
+            }
+        }
+        k = rule_at(rules, k, rf_next());
+    }
+    return n;
+}
+pub fn pcx_collect_in(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32, which: i32, origin: i32, r#box: i32) -> i32 {
+    // Every declaration of this sheet that applies to one PAGE in one
+    // context, appended to the candidate arena: the PAGE BOX's own when
+    // `box` is negative, and one of the sixteen margin boxes otherwise.
+    // Answers how many were added.
     // 
     // THE WALK IS `cc-collect`'S WALK, and for the same reasons: down
     // `rf-first-kid` and along `rf-next`, which is document order by
@@ -64,10 +417,15 @@ pub fn pcx_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::C
     // `cd-applies` per rule, because an `@page` inside a `@media` that
     // does not apply contributes nothing.
     // 
-    // AND ONLY THE RULE'S OWN DECLARATIONS. A margin box inside an
-    // `@page` is a CHILD RULE, so its declarations hang off it and not
-    // off the page rule -- the list walked here stops at the page box's
-    // own context without having to know the sixteen names.
+    // AND A MARGIN BOX RANKS BY THE PAGE SELECTOR'S SPECIFICITY, which
+    // is §4.4's own example: `@page :blank { @top-center { content:
+    // none } }` against `@page :right { @top-center { content:
+    // 'Preliminary edition' } }` -- `due to the higher specificity of
+    // :blank over :right, the top center header is removed EVEN IF
+    // content: none comes before` the other. So the specificity travels
+    // from the page rule to its children, and only the LAYER is read off
+    // the child itself -- which is the same layer, and is read there
+    // because that is where `nome.layers` writes it.
     let n: i32 = rule_count(rules);
     let mut added: i32 = 0;
     if n <= 0 {
@@ -80,13 +438,10 @@ pub fn pcx_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::C
                 if at_is_page(b, toks, rule_at(rules, r, rf_name())) == 1 {
                     let spec: i32 = pcx_rule_spec(sels, b, toks, rules, r, pb, pfrom, pto, first, blank, left, right);
                     if spec >= 0 {
-                        let mut d: i32 = rule_at(rules, r, rf_first_decl());
-                        while d >= 0 {
-                            let prop: i32 = decl_at(decls, d, df_prop());
-                            let imp: i32 = decl_at(decls, d, df_important());
-                            cc_add(cand, prop, which, d, cc_rank(origin, imp, 0, 0, ly_slot(ord, crate::port::cells_at(owner, r))), spec, origin);
-                            added += 1;
-                            d = decl_at(decls, d, df_next());
+                        if r#box < 0 {
+                            added += pcx_add(cand, decls, rule_at(rules, r, rf_first_decl()), which, origin, spec, ly_slot(ord, crate::port::cells_at(owner, r)));
+                        } else {
+                            added += pcx_add_boxes(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, r#box);
                         }
                     }
                 }
@@ -96,13 +451,10 @@ pub fn pcx_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::C
     }
     return added;
 }
-pub(crate) fn pcx_fold(c: i32) -> i32 {
-    if c >= 65 {
-        if c <= 90 {
-            return c + 32;
-        }
-    }
-    return c;
+pub fn pcx_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32, which: i32, origin: i32) -> i32 {
+    // The PAGE BOX's own context, which is what a caller with no margin
+    // box in mind asks for.
+    return pcx_collect_in(cand, rules, decls, sels, owner, ord, applies, b, toks, pb, pfrom, pto, first, blank, left, right, which, origin, -1);
 }
 pub(crate) fn pcx_auto_byte(k: i32) -> i32 {
     if k == 0 {
@@ -211,6 +563,20 @@ pub fn probe(b: &[u8], mut sels: &mut crate::port::Cells, mut toks: &mut crate::
         }
         f += 1;
     }
+    // AND THE SIXTEEN BOXES' OWN NUMBERING, every side against every
+    // place and every corner: forty-nine answers each, of which sixteen
+    // are boxes and the rest are refusals, which is the whole table
+    // and is the part of the decoder that is arithmetic.
+    let mut u: i32 = 0;
+    while u < 7 {
+        let mut v: i32 = 0;
+        while v < 7 {
+            acc = (acc * 37) + (pcx_along(u, v) + 2);
+            acc = (acc * 39) + (pcx_corner(u, v) + 2);
+            v += 1;
+        }
+        u += 1;
+    }
     // AND THE CONVERSION, with a basis so that a percentage resolves
     // and a font so that an `em` does -- the two context cells a page
     // box actually fills.
@@ -224,6 +590,7 @@ pub fn probe(b: &[u8], mut sels: &mut crate::port::Cells, mut toks: &mut crate::
         acc = (acc * 33) + (pcx_is_auto(b, toks, i, i + 3) + 1);
         acc = (acc * 33) + (pcx_used(prog, ops, stack, ctx, b, toks, i, i + 3, -99) + 1);
         acc = (acc * 33) + (pcx_used(prog, ops, stack, ctx, b, toks, i, n, -99) + 1);
+        acc = (acc * 33) + (pcx_box(b, toks, i) + 2);
         i += 3;
     }
     acc = (acc * 33) + (pcx_is_auto(b, toks, 0, n) + 1);

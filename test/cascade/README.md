@@ -302,3 +302,27 @@ is 600px, and one inch is 6144.
 `size` is `auto` or a number, because parsing the `size` property is still open;
 `block` is the containing block the ladder resolved against, which the
 over-constrained case MOVES rather than losing a margin.
+
+### The margin boxes
+
+A page case may name a `box`, and then it is that page-margin box's context
+being cascaded rather than the page box's:
+
+```json
+{ "name": "the specification's own example",
+  "sheets": [{ "css": "@page :blank { @top-center { content: none } } @page :right { @top-center { content: \"Preliminary edition\" } }",
+               "origin": "author" }],
+  "page": { "name": "", "first": 0, "blank": 1, "left": 0, "right": 1 },
+  "box": "top-center", "want": { "content": "none" } }
+```
+
+That case is css-page-3 §4.4's own example, and its conclusion is the spec's:
+*due to the higher specificity of `:blank` over `:right`, the top center header
+is removed even if `content: none` comes before* the other. A margin box ranks by
+the PAGE selector's specificity, so the case next to it -- the same sheet on a
+page that is not blank -- gets the other answer.
+
+The sixteen names are listed in the harness and DERIVED in the module from seven
+words, which is the same order stated twice; `notMarginBoxes` is the other half
+of that claim, and every name in it is a spelling the structure refuses rather
+than one the list happens to omit.

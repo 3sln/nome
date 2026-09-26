@@ -61,9 +61,374 @@ func PcxRuleSpec(sels *port.Cells, b []byte, toks *port.Cells, rules *port.Cells
 	return PcxSpec(sels, i)
 }
 
-func PcxCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, which int32, origin int32) int32 {
-	// Every declaration of this sheet that applies to one PAGE,
-	// appended to the candidate arena. Answers how many were added.
+func pcxFold(c int32) int32 {
+	// ASCII case folding, which every name in this file is compared
+	// under: an at-keyword and a keyword are both case-insensitive.
+	if c >= 65 {
+		if c <= 90 {
+			return c + 32
+		}
+	}
+	return c
+}
+
+func pcxWordByte(which int32, k int32) int32 {
+	// The seven words, byte by byte, in the same shape `nome.sheet`
+	// spells an at-rule's name: a table this file can read rather than
+	// a string it cannot hold.
+	if which == 0 {
+		if k == 0 {
+			return 116
+		}
+		if k == 1 {
+			return 111
+		}
+		return 112
+	}
+	if which == 1 {
+		if k == 0 {
+			return 98
+		}
+		if k == 1 {
+			return 111
+		}
+		if k == 2 {
+			return 116
+		}
+		if k == 3 {
+			return 116
+		}
+		if k == 4 {
+			return 111
+		}
+		return 109
+	}
+	if which == 2 {
+		if k == 0 {
+			return 108
+		}
+		if k == 1 {
+			return 101
+		}
+		if k == 2 {
+			return 102
+		}
+		return 116
+	}
+	if which == 3 {
+		if k == 0 {
+			return 114
+		}
+		if k == 1 {
+			return 105
+		}
+		if k == 2 {
+			return 103
+		}
+		if k == 3 {
+			return 104
+		}
+		return 116
+	}
+	if which == 4 {
+		if k == 0 {
+			return 99
+		}
+		if k == 1 {
+			return 101
+		}
+		if k == 2 {
+			return 110
+		}
+		if k == 3 {
+			return 116
+		}
+		if k == 4 {
+			return 101
+		}
+		return 114
+	}
+	if which == 5 {
+		if k == 0 {
+			return 109
+		}
+		if k == 1 {
+			return 105
+		}
+		if k == 2 {
+			return 100
+		}
+		if k == 3 {
+			return 100
+		}
+		if k == 4 {
+			return 108
+		}
+		return 101
+	}
+	if k == 0 {
+		return 99
+	}
+	if k == 1 {
+		return 111
+	}
+	if k == 2 {
+		return 114
+	}
+	if k == 3 {
+		return 110
+	}
+	if k == 4 {
+		return 101
+	}
+	return 114
+}
+
+func pcxWordSize(which int32) int32 {
+	if which == 0 {
+		return 3
+	}
+	if which == 1 {
+		return 6
+	}
+	if which == 2 {
+		return 4
+	}
+	if which == 3 {
+		return 5
+	}
+	if which == 4 {
+		return 6
+	}
+	if which == 5 {
+		return 6
+	}
+	return 6
+}
+
+func pcxWordEnd(b []byte, j int32, end int32) int32 {
+	// Where the word starting at `j` ends: the next hyphen, or the end
+	// of the name. A hyphen written as an ESCAPE is still a hyphen and
+	// still ends the word, because the name is compared after
+	// unescaping and `@top\2d left` is `@top-left`.
+	var k int32 = j
+	for k < end {
+		if csstokens.NameCp(b, k, end) == 45 {
+			return k
+		}
+		k = csstokens.NameNext(b, k, end)
+	}
+	return end
+}
+
+func pcxWordIs(b []byte, j int32, to int32, which int32) int32 {
+	// Is the span one of the seven words? Folded and decoded, which is
+	// what makes `@TOP-CENTER` and `@top-cent\65 r` the same box.
+	var size int32 = pcxWordSize(which)
+	var p int32 = j
+	var c int32 = 0
+	for p < to {
+		if c >= size {
+			return 0
+		}
+		if pcxFold(csstokens.NameCp(b, p, to)) != pcxWordByte(which, c) {
+			return 0
+		}
+		p = csstokens.NameNext(b, p, to)
+		c += 1
+	}
+	if c != size {
+		return 0
+	}
+	return 1
+}
+
+func pcxWord(b []byte, j int32, to int32) int32 {
+	// Which of the seven words the span is, or -1.
+	var w int32 = 0
+	for w < 7 {
+		if pcxWordIs(b, j, to, w) == 1 {
+			return w
+		}
+		w += 1
+	}
+	return -1
+}
+
+func pcxAlong(side int32, place int32) int32 {
+	// An EDGE box: a side and a place along it. The three along the top
+	// run left, centre, right and the three down the right side run
+	// top, middle, bottom -- which is the clockwise order, and is why
+	// the bottom edge counts backwards and the left side does too.
+	//
+	// AND A PLACE THAT IS NOT ON THAT SIDE IS NOT A BOX. `center` is a
+	// place along the top and the bottom; `middle` is one down the left
+	// and the right; neither is both.
+	if side == 0 {
+		if place == 2 {
+			return 1
+		}
+		if place == 4 {
+			return 2
+		}
+		if place == 3 {
+			return 3
+		}
+		return -1
+	}
+	if side == 3 {
+		if place == 0 {
+			return 5
+		}
+		if place == 5 {
+			return 6
+		}
+		if place == 1 {
+			return 7
+		}
+		return -1
+	}
+	if side == 1 {
+		if place == 3 {
+			return 9
+		}
+		if place == 4 {
+			return 10
+		}
+		if place == 2 {
+			return 11
+		}
+		return -1
+	}
+	if side == 2 {
+		if place == 1 {
+			return 13
+		}
+		if place == 5 {
+			return 14
+		}
+		if place == 0 {
+			return 15
+		}
+		return -1
+	}
+	return -1
+}
+
+func pcxCorner(a int32, c int32) int32 {
+	// A CORNER box, which names the two sides that meet there -- and
+	// names them top or bottom FIRST, which is the only spelling §5.1
+	// gives: there is no `@left-top-corner`.
+	if a == 0 {
+		if c == 2 {
+			return 0
+		}
+		if c == 3 {
+			return 4
+		}
+		return -1
+	}
+	if a == 1 {
+		if c == 3 {
+			return 8
+		}
+		if c == 2 {
+			return 12
+		}
+		return -1
+	}
+	return -1
+}
+
+func PcxBoxes() int32 {
+	return 16
+}
+
+func PcxBox(b []byte, toks *port.Cells, i int32) int32 {
+	// Which page-margin box the at-keyword at token `i` names, from 0
+	// for `@top-left-corner` clockwise to 15 for `@left-top`, or -1 for
+	// an at-rule that is not one of the sixteen.
+	if i < 0 {
+		return -1
+	}
+	var at int32 = port.CellsAt(toks, i+1) + 1
+	var end int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+	if at >= end {
+		return -1
+	}
+	var e1 int32 = pcxWordEnd(b, at, end)
+	var w1 int32 = pcxWord(b, at, e1)
+	if w1 < 0 {
+		return -1
+	}
+	if e1 >= end {
+		return -1
+	}
+	var s2 int32 = csstokens.NameNext(b, e1, end)
+	var e2 int32 = pcxWordEnd(b, s2, end)
+	var w2 int32 = pcxWord(b, s2, e2)
+	if w2 < 0 {
+		return -1
+	}
+	if e2 >= end {
+		return pcxAlong(w1, w2)
+	}
+	// A THIRD WORD, AND IT CAN ONLY BE `corner`.
+	var s3 int32 = csstokens.NameNext(b, e2, end)
+	var e3 int32 = pcxWordEnd(b, s3, end)
+	var w3 int32 = pcxWord(b, s3, e3)
+	if e3 < end {
+		return -1
+	}
+	if w3 != 6 {
+		return -1
+	}
+	return pcxCorner(w1, w2)
+}
+
+func pcxAdd(cand *port.Cells, decls *port.Cells, head int32, which int32, origin int32, spec int32, slot int32) int32 {
+	// One rule's declarations, appended as candidates. Answers how many.
+	var d int32 = head
+	var n int32 = 0
+	for d >= 0 {
+		var prop int32 = sheet.DeclAt(decls, d, sheet.DfProp())
+		var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+		cascade.CcAdd(cand, prop, which, d, cascade.CcRank(origin, imp, 0, 0, slot), spec, origin)
+		n += 1
+		d = sheet.DeclAt(decls, d, sheet.DfNext())
+	}
+	return n
+}
+
+func pcxAddBoxes(cand *port.Cells, rules *port.Cells, decls *port.Cells, owner *port.Cells, ord *port.Cells, b []byte, toks *port.Cells, r int32, which int32, origin int32, spec int32, box int32) int32 {
+	// Every declaration of ONE page rule's `box` margin boxes, which is
+	// a plural because a rule may write the same box twice and a
+	// cascade is what settles that.
+	//
+	// AND THE CHILD'S OWN CONDITION IS NOT ASKED, because it cannot
+	// differ from its parent's: `cd-mark` answers 0 for a rule whose
+	// ANCESTOR'S condition failed, and the caller has already refused
+	// the page rule in that case. A mutation removing the test stayed
+	// green, which is what said so -- and an unreachable guard is
+	// deleted here rather than defended (D633).
+	var k int32 = sheet.RuleAt(rules, r, sheet.RfFirstKid())
+	var n int32 = 0
+	for k >= 0 {
+		if sheet.RuleAt(rules, k, sheet.RfKind()) == sheet.RkAt() {
+			if PcxBox(b, toks, sheet.RuleAt(rules, k, sheet.RfName())) == box {
+				n += pcxAdd(cand, decls, sheet.RuleAt(rules, k, sheet.RfFirstDecl()), which, origin, spec, layers.LySlot(ord, port.CellsAt(owner, k)))
+			}
+		}
+		k = sheet.RuleAt(rules, k, sheet.RfNext())
+	}
+	return n
+}
+
+func PcxCollectIn(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, which int32, origin int32, box int32) int32 {
+	// Every declaration of this sheet that applies to one PAGE in one
+	// context, appended to the candidate arena: the PAGE BOX's own when
+	// `box` is negative, and one of the sixteen margin boxes otherwise.
+	// Answers how many were added.
 	//
 	// THE WALK IS `cc-collect`'S WALK, and for the same reasons: down
 	// `rf-first-kid` and along `rf-next`, which is document order by
@@ -71,10 +436,15 @@ func PcxCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *po
 	// `cd-applies` per rule, because an `@page` inside a `@media` that
 	// does not apply contributes nothing.
 	//
-	// AND ONLY THE RULE'S OWN DECLARATIONS. A margin box inside an
-	// `@page` is a CHILD RULE, so its declarations hang off it and not
-	// off the page rule -- the list walked here stops at the page box's
-	// own context without having to know the sixteen names.
+	// AND A MARGIN BOX RANKS BY THE PAGE SELECTOR'S SPECIFICITY, which
+	// is §4.4's own example: `@page :blank { @top-center { content:
+	// none } }` against `@page :right { @top-center { content:
+	// 'Preliminary edition' } }` -- `due to the higher specificity of
+	// :blank over :right, the top center header is removed EVEN IF
+	// content: none comes before` the other. So the specificity travels
+	// from the page rule to its children, and only the LAYER is read off
+	// the child itself -- which is the same layer, and is read there
+	// because that is where `nome.layers` writes it.
 	var n int32 = sheet.RuleCount(rules)
 	var added int32 = 0
 	if n <= 0 {
@@ -87,13 +457,10 @@ func PcxCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *po
 				if sheet.AtIsPage(b, toks, sheet.RuleAt(rules, r, sheet.RfName())) == 1 {
 					var spec int32 = PcxRuleSpec(sels, b, toks, rules, r, pb, pfrom, pto, first, blank, left, right)
 					if spec >= 0 {
-						var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
-						for d >= 0 {
-							var prop int32 = sheet.DeclAt(decls, d, sheet.DfProp())
-							var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
-							cascade.CcAdd(cand, prop, which, d, cascade.CcRank(origin, imp, 0, 0, layers.LySlot(ord, port.CellsAt(owner, r))), spec, origin)
-							added += 1
-							d = sheet.DeclAt(decls, d, sheet.DfNext())
+						if box < 0 {
+							added += pcxAdd(cand, decls, sheet.RuleAt(rules, r, sheet.RfFirstDecl()), which, origin, spec, layers.LySlot(ord, port.CellsAt(owner, r)))
+						} else {
+							added += pcxAddBoxes(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, box)
 						}
 					}
 				}
@@ -104,13 +471,10 @@ func PcxCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *po
 	return added
 }
 
-func pcxFold(c int32) int32 {
-	if c >= 65 {
-		if c <= 90 {
-			return c + 32
-		}
-	}
-	return c
+func PcxCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, which int32, origin int32) int32 {
+	// The PAGE BOX's own context, which is what a caller with no margin
+	// box in mind asks for.
+	return PcxCollectIn(cand, rules, decls, sels, owner, ord, applies, b, toks, pb, pfrom, pto, first, blank, left, right, which, origin, -1)
 }
 
 func pcxAutoByte(k int32) int32 {
@@ -223,6 +587,20 @@ func Probe(b []byte, sels *port.Cells, toks *port.Cells, prog *port.Cells, ops *
 		}
 		f += 1
 	}
+	// AND THE SIXTEEN BOXES' OWN NUMBERING, every side against every
+	// place and every corner: forty-nine answers each, of which sixteen
+	// are boxes and the rest are refusals, which is the whole table
+	// and is the part of the decoder that is arithmetic.
+	var u int32 = 0
+	for u < 7 {
+		var v int32 = 0
+		for v < 7 {
+			acc = (acc * 37) + (pcxAlong(u, v) + 2)
+			acc = (acc * 39) + (pcxCorner(u, v) + 2)
+			v += 1
+		}
+		u += 1
+	}
 	// AND THE CONVERSION, with a basis so that a percentage resolves
 	// and a font so that an `em` does -- the two context cells a page
 	// box actually fills.
@@ -236,6 +614,7 @@ func Probe(b []byte, sels *port.Cells, toks *port.Cells, prog *port.Cells, ops *
 		acc = (acc * 33) + (PcxIsAuto(b, toks, i, i+3) + 1)
 		acc = (acc * 33) + (PcxUsed(prog, ops, stack, ctx, b, toks, i, i+3, -99) + 1)
 		acc = (acc * 33) + (PcxUsed(prog, ops, stack, ctx, b, toks, i, n, -99) + 1)
+		acc = (acc * 33) + (PcxBox(b, toks, i) + 2)
 		i += 3
 	}
 	acc = (acc * 33) + (PcxIsAuto(b, toks, 0, n) + 1)
