@@ -369,11 +369,17 @@ pub fn rd_progression(mode: i32, dir: i32) -> i32 {
     }
     return wm_rtl();
 }
-pub fn rd_page_first(page: i32) -> i32 {
+pub fn rd_page_first(page: i32, suppressed: i32) -> i32 {
     // §4.2.2: `:first matches the FIRST PRINTED PAGE of a document`, and
-    // the pages this module answers about are the printed ones -- a page
-    // §3.3 says to suppress never became one.
-    if page == 0 {
+    // `printed` is the word that needs the second argument: §3.3 has the
+    // user agent SUPPRESS the empty pages a root-level break makes, and
+    // says in the same breath that `:first` matches the first page after
+    // them. A document with none suppressed passes nought and the
+    // question is `is this page nought`, which is what it was.
+    if page < 0 {
+        return 0;
+    }
+    if page == suppressed {
         return 1;
     }
     return 0;
@@ -548,6 +554,67 @@ pub fn rd_page_blank(pagefrags: &mut crate::port::Cells, page: i32) -> i32 {
     }
     return 0;
 }
+pub fn rd_suppressed(pagefrags: &mut crate::port::Cells) -> i32 {
+    // How many pages at the start of the document are suppressed: the
+    // LEADING run of pages with no fragment.
+    let n: i32 = crate::port::cells_len(pagefrags);
+    let mut i: i32 = 0;
+    while i < n {
+        if crate::port::cells_at(pagefrags, i) >= 0 {
+            return i;
+        }
+        i += 1;
+    }
+    // A DOCUMENT OF NOTHING BUT EMPTY PAGES SUPPRESSES ALL OF THEM,
+    // which cannot happen from a break alone -- the loop always lays
+    // out a page after the blanks it inserts -- and is the honest
+    // answer for an arena a caller built by hand.
+    return n;
+}
+pub fn rd_printed(pagefrags: &mut crate::port::Cells) -> i32 {
+    // How many pages are printed, which is every page but those.
+    return crate::port::cells_len(pagefrags) - rd_suppressed(pagefrags);
+}
+pub fn rd_page_printed(pagefrags: &mut crate::port::Cells, page: i32) -> i32 {
+    // Which printed page an absolute page is, counting from nought, or -1
+    // for a page nobody prints. THE `page` COUNTER COUNTS THESE: §6.1
+    // increments it `on every page of the document`, and a page the user
+    // agent must suppress is not one.
+    if page < 0 {
+        return -1;
+    }
+    if page >= crate::port::cells_len(pagefrags) {
+        return -1;
+    }
+    let first: i32 = rd_suppressed(pagefrags);
+    if page < first {
+        return -1;
+    }
+    return page - first;
+}
+pub fn rd_lead_blanks(brk: &mut crate::port::Cells, rootbox: i32, progression: i32) -> i32 {
+    // How many empty pages a root-level break puts before the content:
+    // nought when nothing forces one, one for a plain page break, and two
+    // when a spread value asks for the side the second page is not.
+    // 
+    // THE VALUE IS THE ROOT'S OWN and the propagation has already
+    // happened: css-break-3 §3.1.1 carries a first child's `break-before`
+    // out to its container, so a break written on the root's first child
+    // is on the root by the time this reads it -- `nome.breakprop`'s pass,
+    // and not this loop's to redo.
+    let value: i32 = bl_break_at(brk, rootbox, bl_before());
+    if bk_forces(value, bk_type_page()) != 1 {
+        return 0;
+    }
+    let want: i32 = rd_wants_side(value, progression);
+    if want < 0 {
+        return 1;
+    }
+    if want == rd_page_right(1, progression) {
+        return 1;
+    }
+    return 2;
+}
 pub(crate) fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mark: i32, boxes: i32) -> i32 {
     // The token for the NEXT page, read off the page just laid out:
     // every fragment row this call added that STOPPED names where its
@@ -602,6 +669,16 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
     // the page just added -- because a box that finished on this page
     // must read `fr-complete` on the next even though it stopped on an
     // earlier one.
+    // AND THE PAGES §3.3 SUPPRESSES COME FIRST (D722): a break-before
+    // that reached the root puts one or two EMPTY pages in front of the
+    // content, and they are pushed here rather than discovered later
+    // because everything after this counts pages.
+    let lead: i32 = rd_lead_blanks(brk, rootbox, rd_progression(mode, dir));
+    let mut l: i32 = 0;
+    while l < lead {
+        crate::port::cells_push(pagefrags, -1);
+        l += 1;
+    }
     let most: i32 = crate::port::limit_of(lk_pages());
     let mut going: i32 = 1;
     while going == 1 {
@@ -834,7 +911,8 @@ pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut
             let mut page: i32 = -1;
             acc = (acc * 37) + (prog + 1);
             while page <= 5 {
-                acc = (acc * 37) + (rd_page_first(page) + 1);
+                acc = (acc * 37) + (rd_page_first(page, 0) + 1);
+                acc = (acc * 37) + (rd_page_first(page, 1) + 1);
                 acc = (acc * 37) + (rd_page_left(page, prog) + 1);
                 acc = (acc * 37) + (rd_page_right(page, prog) + 1);
                 page += 1;

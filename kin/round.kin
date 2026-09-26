@@ -531,11 +531,16 @@
     (return (wm-ltr)))
   (return (wm-rtl)))
 
-(defn ^:pub ^I32 rd-page-first [^I32 page]
+(defn ^:pub ^I32 rd-page-first [^I32 page ^I32 suppressed]
   (comment "§4.2.2: `:first matches the FIRST PRINTED PAGE of a document`, and")
-  (comment "the pages this module answers about are the printed ones -- a page")
-  (comment "§3.3 says to suppress never became one.")
-  (if (== page 0)
+  (comment "`printed` is the word that needs the second argument: §3.3 has the")
+  (comment "user agent SUPPRESS the empty pages a root-level break makes, and")
+  (comment "says in the same breath that `:first` matches the first page after")
+  (comment "them. A document with none suppressed passes nought and the")
+  (comment "question is `is this page nought`, which is what it was.")
+  (if (< page 0)
+    (return 0))
+  (if (== page suppressed)
     (return 1))
   (return 0))
 
@@ -733,6 +738,85 @@
     (return 1))
   (return 0))
 
+;; ------------------------------- the pages before the first printed one (D722)
+;;
+;; css-page-3 §3.3: `To explicitly force a document to begin printing on a left
+;; or right page, authors can specify a break-before value that propagates a page
+;; break to the root. THE UA MUST SUPPRESS THE FIRST (EMPTY) PAGE(S) in this case
+;; (and the :first pseudo-class matches the first printed page).` The example is
+;; `html { break-before: always }`, which in a left-to-right document `will cause
+;; the first page of the document to print on a ':left' page`.
+;;
+;; SO THREE ANSWERS PART COMPANY, and this section is where they are told apart.
+;; The PARITY is absolute: page nought is a right page in a left-to-right
+;; progression whether or not it is printed, which is the whole mechanism -- the
+;; suppressed page takes the right-hand slot so that the content lands on a left
+;; page. `:first` and the `page` counter are about the PRINTED pages, which start
+;; where the suppressed ones stop.
+;;
+;; AND A SUPPRESSED PAGE IS A LEADING BLANK ONE, which needs no new state at all:
+;; a page with no fragment is blank (D721), and the leading ones are exactly the
+;; ones §3.3 suppresses. A blank page in the MIDDLE of a document is printed --
+;; §4.2.3's own example puts `This page is intentionally left blank` on one -- so
+;; `leading` is doing real work in that sentence and is not a shortcut.
+;;
+;; ONE OR TWO, WHICH IS WHY §3.3 WRITES `page(s)`. A plain `break-before: page`
+;; wants one empty page; a `break-before: right` in a left-to-right document wants
+;; two, because page one is a left page and the content has to reach page two.
+
+(defn ^:pub ^I32 rd-suppressed [^Cells pagefrags]
+  (comment "How many pages at the start of the document are suppressed: the")
+  (comment "LEADING run of pages with no fragment.")
+  (let [^I32 n (cells-len pagefrags)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (>= (cells-at pagefrags i) 0)
+            (return i))
+          (set i (+ i 1))))
+    (comment "A DOCUMENT OF NOTHING BUT EMPTY PAGES SUPPRESSES ALL OF THEM,")
+    (comment "which cannot happen from a break alone -- the loop always lays")
+    (comment "out a page after the blanks it inserts -- and is the honest")
+    (comment "answer for an arena a caller built by hand.")
+    (return n)))
+
+(defn ^:pub ^I32 rd-printed [^Cells pagefrags]
+  (comment "How many pages are printed, which is every page but those.")
+  (return (- (cells-len pagefrags) (rd-suppressed pagefrags))))
+
+(defn ^:pub ^I32 rd-page-printed [^Cells pagefrags ^I32 page]
+  (comment "Which printed page an absolute page is, counting from nought, or -1")
+  (comment "for a page nobody prints. THE `page` COUNTER COUNTS THESE: §6.1")
+  (comment "increments it `on every page of the document`, and a page the user")
+  (comment "agent must suppress is not one.")
+  (if (< page 0)
+    (return -1))
+  (if (>= page (cells-len pagefrags))
+    (return -1))
+  (let [^I32 first (rd-suppressed pagefrags)]
+    (if (< page first)
+      (return -1))
+    (return (- page first))))
+
+(defn ^:pub ^I32 rd-lead-blanks [^Cells brk ^I32 rootbox ^I32 progression]
+  (comment "How many empty pages a root-level break puts before the content:")
+  (comment "nought when nothing forces one, one for a plain page break, and two")
+  (comment "when a spread value asks for the side the second page is not.")
+  (comment "")
+  (comment "THE VALUE IS THE ROOT'S OWN and the propagation has already")
+  (comment "happened: css-break-3 §3.1.1 carries a first child's `break-before`")
+  (comment "out to its container, so a break written on the root's first child")
+  (comment "is on the root by the time this reads it -- `nome.breakprop`'s pass,")
+  (comment "and not this loop's to redo.")
+  (let [^I32 value (bl-break-at brk rootbox (bl-before))]
+    (if (!= (bk-forces value (bk-type-page)) 1)
+      (return 0))
+    (let [^I32 want (rd-wants-side value progression)]
+      (if (< want 0)
+        (return 1))
+      (if (== want (rd-page-right 1 progression))
+        (return 1))
+      (return 2))))
+
 ;; --------------------------------------------- pagination by the token
 ;;
 ;; THE PAGE LOOP SPEC §2.2 DESCRIBES: call layout with a page's room, take the
@@ -811,6 +895,15 @@
   (comment "the page just added -- because a box that finished on this page")
   (comment "must read `fr-complete` on the next even though it stopped on an")
   (comment "earlier one.")
+  (comment "AND THE PAGES §3.3 SUPPRESSES COME FIRST (D722): a break-before")
+  (comment "that reached the root puts one or two EMPTY pages in front of the")
+  (comment "content, and they are pushed here rather than discovered later")
+  (comment "because everything after this counts pages.")
+  (let [^I32 lead (rd-lead-blanks brk rootbox (rd-progression mode dir))
+        ^:mut ^I32 l 0]
+    (while (< l lead)
+      (do (cells-push pagefrags -1)
+          (set l (+ l 1)))))
   (let [^I32 most (limit-of (lk-pages))
         ^:mut ^I32 going 1]
     (while (== going 1)
@@ -1120,7 +1213,10 @@
                           ^:mut ^I32 page -1]
                       (set acc (+ (* acc 37) (+ prog 1)))
                       (while (<= page 5)
-                        (do (set acc (+ (* acc 37) (+ (rd-page-first page) 1)))
+                        (do (set acc (+ (* acc 37)
+                                        (+ (rd-page-first page 0) 1)))
+                            (set acc (+ (* acc 37)
+                                        (+ (rd-page-first page 1) 1)))
                             (set acc (+ (* acc 37)
                                         (+ (rd-page-left page prog) 1)))
                             (set acc (+ (* acc 37)

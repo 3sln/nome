@@ -392,11 +392,17 @@ func RdProgression(mode int32, dir int32) int32 {
 	return wm.WmRtl()
 }
 
-func RdPageFirst(page int32) int32 {
+func RdPageFirst(page int32, suppressed int32) int32 {
 	// §4.2.2: `:first matches the FIRST PRINTED PAGE of a document`, and
-	// the pages this module answers about are the printed ones -- a page
-	// §3.3 says to suppress never became one.
-	if page == 0 {
+	// `printed` is the word that needs the second argument: §3.3 has the
+	// user agent SUPPRESS the empty pages a root-level break makes, and
+	// says in the same breath that `:first` matches the first page after
+	// them. A document with none suppressed passes nought and the
+	// question is `is this page nought`, which is what it was.
+	if page < 0 {
+		return 0
+	}
+	if page == suppressed {
 		return 1
 	}
 	return 0
@@ -583,6 +589,71 @@ func RdPageBlank(pagefrags *port.Cells, page int32) int32 {
 	return 0
 }
 
+func RdSuppressed(pagefrags *port.Cells) int32 {
+	// How many pages at the start of the document are suppressed: the
+	// LEADING run of pages with no fragment.
+	var n int32 = port.CellsLen(pagefrags)
+	var i int32 = 0
+	for i < n {
+		if port.CellsAt(pagefrags, i) >= 0 {
+			return i
+		}
+		i += 1
+	}
+	// A DOCUMENT OF NOTHING BUT EMPTY PAGES SUPPRESSES ALL OF THEM,
+	// which cannot happen from a break alone -- the loop always lays
+	// out a page after the blanks it inserts -- and is the honest
+	// answer for an arena a caller built by hand.
+	return n
+}
+
+func RdPrinted(pagefrags *port.Cells) int32 {
+	// How many pages are printed, which is every page but those.
+	return port.CellsLen(pagefrags) - RdSuppressed(pagefrags)
+}
+
+func RdPagePrinted(pagefrags *port.Cells, page int32) int32 {
+	// Which printed page an absolute page is, counting from nought, or -1
+	// for a page nobody prints. THE `page` COUNTER COUNTS THESE: §6.1
+	// increments it `on every page of the document`, and a page the user
+	// agent must suppress is not one.
+	if page < 0 {
+		return -1
+	}
+	if page >= port.CellsLen(pagefrags) {
+		return -1
+	}
+	var first int32 = RdSuppressed(pagefrags)
+	if page < first {
+		return -1
+	}
+	return page - first
+}
+
+func RdLeadBlanks(brk *port.Cells, rootbox int32, progression int32) int32 {
+	// How many empty pages a root-level break puts before the content:
+	// nought when nothing forces one, one for a plain page break, and two
+	// when a spread value asks for the side the second page is not.
+	//
+	// THE VALUE IS THE ROOT'S OWN and the propagation has already
+	// happened: css-break-3 §3.1.1 carries a first child's `break-before`
+	// out to its container, so a break written on the root's first child
+	// is on the root by the time this reads it -- `nome.breakprop`'s pass,
+	// and not this loop's to redo.
+	var value int32 = blocklayout.BlBreakAt(brk, rootbox, blocklayout.BlBefore())
+	if breaks.BkForces(value, breaks.BkTypePage()) != 1 {
+		return 0
+	}
+	var want int32 = RdWantsSide(value, progression)
+	if want < 0 {
+		return 1
+	}
+	if want == RdPageRight(1, progression) {
+		return 1
+	}
+	return 2
+}
+
 func rdTokens(frags *port.Cells, tokens *port.Cells, mark int32, boxes int32) int32 {
 	// The token for the NEXT page, read off the page just laid out:
 	// every fragment row this call added that STOPPED names where its
@@ -638,6 +709,16 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	// the page just added -- because a box that finished on this page
 	// must read `fr-complete` on the next even though it stopped on an
 	// earlier one.
+	// AND THE PAGES §3.3 SUPPRESSES COME FIRST (D722): a break-before
+	// that reached the root puts one or two EMPTY pages in front of the
+	// content, and they are pushed here rather than discovered later
+	// because everything after this counts pages.
+	var lead int32 = RdLeadBlanks(brk, rootbox, RdProgression(mode, dir))
+	var l int32 = 0
+	for l < lead {
+		port.CellsPush(pagefrags, -1)
+		l += 1
+	}
 	var most int32 = port.LimitOf(limits.LkPages())
 	var going int32 = 1
 	for going == 1 {
@@ -893,7 +974,8 @@ func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.C
 			var page int32 = -1
 			acc = (acc * 37) + (prog + 1)
 			for page <= 5 {
-				acc = (acc * 37) + (RdPageFirst(page) + 1)
+				acc = (acc * 37) + (RdPageFirst(page, 0) + 1)
+				acc = (acc * 37) + (RdPageFirst(page, 1) + 1)
 				acc = (acc * 37) + (RdPageLeft(page, prog) + 1)
 				acc = (acc * 37) + (RdPageRight(page, prog) + 1)
 				page += 1

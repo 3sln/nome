@@ -43,7 +43,8 @@
                                 rd-pr-stride rd-pr-count rd-progression
                                 rd-page-first rd-page-left rd-page-right
                                 rd-page-start rd-page-blank rd-wants-side
-                                rd-break-value rd-blank-before]]
+                                rd-break-value rd-blank-before rd-suppressed
+                                rd-printed rd-page-printed rd-lead-blanks]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-page bk-left bk-right
                                  bk-recto bk-verso]]
@@ -1528,8 +1529,12 @@
   (comment "A LEFT-TO-RIGHT PROGRESSION STARTS ON A RIGHT PAGE, and they")
   (comment "alternate: right, left, right. The `:first` page is page nought")
   (comment "whatever the progression.")
-  (assert-eq (rd-page-first 0) 1 "page nought is the first page")
-  (assert-eq (rd-page-first 1) 0 "and page one is not")
+  (assert-eq (rd-page-first 0 0) 1 "page nought is the first page")
+  (assert-eq (rd-page-first 1 0) 0 "and page one is not")
+  (comment "AND WITH A PAGE SUPPRESSED IT IS PAGE ONE, which is §3.3's")
+  (comment "`:first matches the first PRINTED page`.")
+  (assert-eq (rd-page-first 0 1) 0 "a suppressed page nought is not the first")
+  (assert-eq (rd-page-first 1 1) 1 "the first printed page is")
   (assert-eq (rd-page-right 0 (wm-ltr)) 1
              "left to right, the first page is a right page")
   (assert-eq (rd-page-left 0 (wm-ltr)) 0 "and so is not a left one")
@@ -1547,7 +1552,7 @@
   (comment "question from `which side is page nought`.")
   (assert-eq (rd-page-right -1 (wm-ltr)) 0 "page minus one is not a right page")
   (assert-eq (rd-page-left -1 (wm-ltr)) 0 "nor a left one")
-  (assert-eq (rd-page-first -1) 0 "nor the first"))
+  (assert-eq (rd-page-first -1 0) 0 "nor the first"))
 
 ;; AND THE PROGRESSION IS THE PRINCIPAL WRITING MODE'S: the inline base
 ;; direction in a horizontal mode and the BLOCK FLOW DIRECTION in a vertical
@@ -1644,12 +1649,15 @@
             (set i (+ i 1)))))
     (push-disp disp (+ n 2))
     (push-box-facts facts model (lu-none) 1)
-    (push-break brk (bk-auto))
+    (comment "`at` IS A BOX INDEX AND BOX NOUGHT IS THE ROOT, which is the")
+    (comment "case §3.3 is about: a break-before that reached the root, where")
+    (comment "`nome.breakprop` would have carried a first child's value to.")
+    (if (== at 0)
+      (push-break brk value)
+      (push-break brk (bk-auto)))
     (let [^:mut ^I32 j 0]
       (while (< j n)
         (do (push-box-facts facts model height 0)
-            (comment "THE BREAK IS ON ONE BLOCK, counting blocks from one --")
-            (comment "so `at` is a box index and box nought is the root.")
             (if (== (+ j 1) at)
               (push-break brk value)
               (push-break brk (bk-auto)))
@@ -1879,3 +1887,181 @@
                      "because the progression is the block flow's")
           (assert-eq (rd-progression (wm-horizontal-tb) (wm-ltr)) (wm-ltr)
                      "and horizontally it is the text's"))))))
+
+;; ------------------------- the pages before the first printed one (D722)
+;;
+;; §3.3: `to explicitly force a document to begin printing on a left or right
+;; page, authors can specify a break-before value that propagates a page break to
+;; the root. THE UA MUST SUPPRESS THE FIRST (EMPTY) PAGE(S) in this case (and the
+;; :first pseudo-class matches the first printed page).`
+;;
+;; `html { break-before: always }` IN A LEFT-TO-RIGHT DOCUMENT, which is §3.3's
+;; own example: one empty page, suppressed, and the content prints on a LEFT page.
+(deftest test-a-root-break-suppresses-the-empty-page-it-makes
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (comment "THE BREAK IS ON BOX NOUGHT, the root: `build-doc-spread` puts it")
+    (comment "on the block whose index it is given, and nought is the root.")
+    (let [^I32 root (build-doc-spread nodes disp facts model brk 2 3200 0
+                                      (bk-page))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (rd-lead-blanks brk rootbox (wm-ltr)) 1
+                   "a plain page break before the root makes one empty page")
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 12800
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 2 "two pages: the empty one and the content")
+          (assert-eq (rd-page-blank pagefrags 0) 1 "the first is empty")
+          (assert-eq (rd-suppressed pagefrags) 1 "and suppressed")
+          (assert-eq (rd-printed pagefrags) 1 "so one page is printed")
+          (assert-eq (rd-page-printed pagefrags 0) -1
+                     "the suppressed page is no printed page")
+          (assert-eq (rd-page-printed pagefrags 1) 0
+                     "and the content is the first printed one")
+          (comment "AND `:first` MATCHES IT, which is the sentence in the same")
+          (comment "breath as the suppression.")
+          (assert-eq (rd-page-first 1 (rd-suppressed pagefrags)) 1
+                     "the content page is :first")
+          (assert-eq (rd-page-first 0 (rd-suppressed pagefrags)) 0
+                     "and the suppressed page is not")
+          (comment "AND IT PRINTS ON A LEFT PAGE, which is what §3.3's example")
+          (comment "says the rule is FOR: the suppressed page took the")
+          (comment "right-hand slot.")
+          (assert-eq (rd-page-left 1 (wm-ltr)) 1
+                     "the content is on a left page"))))))
+
+;; AND A SPREAD BREAK ON THE ROOT MAY SUPPRESS TWO, which is why §3.3 writes
+;; `page(s)`: `break-before: right` in a left-to-right document cannot use page
+;; one, because page one is a left page.
+(deftest test-a-root-spread-break-suppresses-two-pages
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc-spread nodes disp facts model brk 2 3200 0
+                                      (bk-right))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (rd-lead-blanks brk rootbox (wm-ltr)) 2
+                   "a right-page break needs two empty pages in front of it")
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 12800
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 3 "two empty pages and the content")
+          (assert-eq (rd-suppressed pagefrags) 2 "both suppressed")
+          (assert-eq (rd-printed pagefrags) 1 "so one page is printed")
+          (comment "AND NEITHER SUPPRESSED PAGE IS A PRINTED ONE, which needs")
+          (comment "TWO of them to say: with one suppressed page, `no printed")
+          (comment "page` and `one before the first` are both -1 and a reader")
+          (comment "that subtracted could not be told from one that refused.")
+          (assert-eq (rd-page-printed pagefrags 0) -1
+                     "the first suppressed page is no printed page")
+          (assert-eq (rd-page-printed pagefrags 1) -1 "nor the second")
+          (assert-eq (rd-page-printed pagefrags 2) 0
+                     "and the content is printed page nought")
+          (assert-eq (rd-page-first 2 (rd-suppressed pagefrags)) 1
+                     "and the content page is :first")
+          (assert-eq (rd-page-right 2 (wm-ltr)) 1
+                     "on the right page the break asked for"))))))
+
+;; AND A DOCUMENT WITH NO ROOT BREAK SUPPRESSES NOTHING, which is every document
+;; -- so the suppression is a rule about a case and not an off-by-one everywhere.
+(deftest test-a-document-with-no-root-break-suppresses-nothing
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (rd-lead-blanks brk rootbox (wm-ltr)) 0
+                   "nothing forces an empty page")
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 6400
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 2 "two pages as before")
+          (assert-eq (rd-suppressed pagefrags) 0 "none suppressed")
+          (assert-eq (rd-printed pagefrags) 2 "both printed")
+          (assert-eq (rd-page-printed pagefrags 0) 0 "and numbered from nought")
+          (assert-eq (rd-page-printed pagefrags 1) 1 "in order")
+          (assert-eq (rd-page-printed pagefrags 2) -1
+                     "with nothing past the end")
+          (comment "AND A BLANK PAGE IN THE MIDDLE IS PRINTED, which is what")
+          (comment "`leading` is doing in §3.3's sentence: §4.2.3's own example")
+          (comment "puts `this page is intentionally left blank` on one.")
+          (assert-eq (rd-page-first 0 0) 1 "the first page is :first"))))))
+
+;; AND A SPREAD BREAK THAT ASKS FOR THE SIDE PAGE ONE ALREADY IS SUPPRESSES ONE
+;; PAGE AND NOT TWO, which is the half that says the parity is read: `left` on
+;; the root of a left-to-right document lands on page one, because page one is a
+;; left page.
+(deftest test-a-root-spread-break-on-the-near-side-suppresses-one-page
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (let [^I32 root (build-doc-spread nodes disp facts model brk 2 3200 0
+                                      (bk-left))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp root)]
+        (assert-eq (rd-lead-blanks brk rootbox (wm-ltr)) 1
+                   "page one is already a left page, so one empty page is enough")
+        (comment "AND RIGHT TO LEFT IT IS TWO, because page one is a RIGHT page")
+        (comment "there -- the same value and the same document, and the")
+        (comment "progression is the only difference.")
+        (assert-eq (rd-lead-blanks brk rootbox (wm-rtl)) 2
+                   "right to left, the same break needs two")
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 12800
+                                        (wm-horizontal-tb) (wm-ltr))]
+          (assert-eq pages 2 "one empty page and the content")
+          (assert-eq (rd-suppressed pagefrags) 1 "one suppressed")
+          (assert-eq (rd-page-left 1 (wm-ltr)) 1
+                     "and the content on the left page it asked for"))))))

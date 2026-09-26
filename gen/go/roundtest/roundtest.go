@@ -1476,8 +1476,12 @@ func TestWhichSideAPageFallsOn(t *testing.T) {
 	// A LEFT-TO-RIGHT PROGRESSION STARTS ON A RIGHT PAGE, and they
 	// alternate: right, left, right. The `:first` page is page nought
 	// whatever the progression.
-	port.AssertEq(t, round.RdPageFirst(0), 1, "page nought is the first page")
-	port.AssertEq(t, round.RdPageFirst(1), 0, "and page one is not")
+	port.AssertEq(t, round.RdPageFirst(0, 0), 1, "page nought is the first page")
+	port.AssertEq(t, round.RdPageFirst(1, 0), 0, "and page one is not")
+	// AND WITH A PAGE SUPPRESSED IT IS PAGE ONE, which is §3.3's
+	// `:first matches the first PRINTED page`.
+	port.AssertEq(t, round.RdPageFirst(0, 1), 0, "a suppressed page nought is not the first")
+	port.AssertEq(t, round.RdPageFirst(1, 1), 1, "the first printed page is")
 	port.AssertEq(t, round.RdPageRight(0, wm.WmLtr()), 1, "left to right, the first page is a right page")
 	port.AssertEq(t, round.RdPageLeft(0, wm.WmLtr()), 0, "and so is not a left one")
 	port.AssertEq(t, round.RdPageRight(1, wm.WmLtr()), 0, "the second is a left page")
@@ -1493,7 +1497,7 @@ func TestWhichSideAPageFallsOn(t *testing.T) {
 	// question from `which side is page nought`.
 	port.AssertEq(t, round.RdPageRight(-1, wm.WmLtr()), 0, "page minus one is not a right page")
 	port.AssertEq(t, round.RdPageLeft(-1, wm.WmLtr()), 0, "nor a left one")
-	port.AssertEq(t, round.RdPageFirst(-1), 0, "nor the first")
+	port.AssertEq(t, round.RdPageFirst(-1, 0), 0, "nor the first")
 }
 
 func TestThePageProgressionIsTheWritingModeS(t *testing.T) {
@@ -1571,12 +1575,17 @@ func buildDocSpread(nodes *port.Cells, disp *port.Cells, facts *port.Cells, mode
 	}
 	pushDisp(disp, n+2)
 	pushBoxFacts(facts, model, lu.LuNone(), 1)
-	pushBreak(brk, breaks.BkAuto())
+	// `at` IS A BOX INDEX AND BOX NOUGHT IS THE ROOT, which is the
+	// case §3.3 is about: a break-before that reached the root, where
+	// `nome.breakprop` would have carried a first child's value to.
+	if at == 0 {
+		pushBreak(brk, value)
+	} else {
+		pushBreak(brk, breaks.BkAuto())
+	}
 	var j int32 = 0
 	for j < n {
 		pushBoxFacts(facts, model, height, 0)
-		// THE BREAK IS ON ONE BLOCK, counting blocks from one --
-		// so `at` is a box index and box nought is the root.
 		if (j + 1) == at {
 			pushBreak(brk, value)
 		} else {
@@ -1813,4 +1822,177 @@ func TestAVerticalDocumentDecidesTheSideByItsBlockFlow(t *testing.T) {
 	// only difference between the two is the writing mode.
 	port.AssertEq(t, round.RdProgression(wm.WmVerticalRl(), wm.WmLtr()), wm.WmRtl(), "because the progression is the block flow's")
 	port.AssertEq(t, round.RdProgression(wm.WmHorizontalTb(), wm.WmLtr()), wm.WmLtr(), "and horizontally it is the text's")
+}
+
+func TestARootBreakSuppressesTheEmptyPageItMakes(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	// THE BREAK IS ON BOX NOUGHT, the root: `build-doc-spread` puts it
+	// on the block whose index it is given, and nought is the root.
+	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 2, 3200, 0, breaks.BkPage())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	port.AssertEq(t, round.RdLeadBlanks(brk, rootbox, wm.WmLtr()), 1, "a plain page break before the root makes one empty page")
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 2, "two pages: the empty one and the content")
+	port.AssertEq(t, round.RdPageBlank(pagefrags, 0), 1, "the first is empty")
+	port.AssertEq(t, round.RdSuppressed(pagefrags), 1, "and suppressed")
+	port.AssertEq(t, round.RdPrinted(pagefrags), 1, "so one page is printed")
+	port.AssertEq(t, round.RdPagePrinted(pagefrags, 0), -1, "the suppressed page is no printed page")
+	port.AssertEq(t, round.RdPagePrinted(pagefrags, 1), 0, "and the content is the first printed one")
+	// AND `:first` MATCHES IT, which is the sentence in the same
+	// breath as the suppression.
+	port.AssertEq(t, round.RdPageFirst(1, round.RdSuppressed(pagefrags)), 1, "the content page is :first")
+	port.AssertEq(t, round.RdPageFirst(0, round.RdSuppressed(pagefrags)), 0, "and the suppressed page is not")
+	// AND IT PRINTS ON A LEFT PAGE, which is what §3.3's example
+	// says the rule is FOR: the suppressed page took the
+	// right-hand slot.
+	port.AssertEq(t, round.RdPageLeft(1, wm.WmLtr()), 1, "the content is on a left page")
+}
+
+func TestARootSpreadBreakSuppressesTwoPages(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 2, 3200, 0, breaks.BkRight())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	port.AssertEq(t, round.RdLeadBlanks(brk, rootbox, wm.WmLtr()), 2, "a right-page break needs two empty pages in front of it")
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 3, "two empty pages and the content")
+	port.AssertEq(t, round.RdSuppressed(pagefrags), 2, "both suppressed")
+	port.AssertEq(t, round.RdPrinted(pagefrags), 1, "so one page is printed")
+	// AND NEITHER SUPPRESSED PAGE IS A PRINTED ONE, which needs
+	// TWO of them to say: with one suppressed page, `no printed
+	// page` and `one before the first` are both -1 and a reader
+	// that subtracted could not be told from one that refused.
+	port.AssertEq(t, round.RdPagePrinted(pagefrags, 0), -1, "the first suppressed page is no printed page")
+	port.AssertEq(t, round.RdPagePrinted(pagefrags, 1), -1, "nor the second")
+	port.AssertEq(t, round.RdPagePrinted(pagefrags, 2), 0, "and the content is printed page nought")
+	port.AssertEq(t, round.RdPageFirst(2, round.RdSuppressed(pagefrags)), 1, "and the content page is :first")
+	port.AssertEq(t, round.RdPageRight(2, wm.WmLtr()), 1, "on the right page the break asked for")
+}
+
+func TestADocumentWithNoRootBreakSuppressesNothing(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	port.AssertEq(t, round.RdLeadBlanks(brk, rootbox, wm.WmLtr()), 0, "nothing forces an empty page")
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 2, "two pages as before")
+	port.AssertEq(t, round.RdSuppressed(pagefrags), 0, "none suppressed")
+	port.AssertEq(t, round.RdPrinted(pagefrags), 2, "both printed")
+	port.AssertEq(t, round.RdPagePrinted(pagefrags, 0), 0, "and numbered from nought")
+	port.AssertEq(t, round.RdPagePrinted(pagefrags, 1), 1, "in order")
+	port.AssertEq(t, round.RdPagePrinted(pagefrags, 2), -1, "with nothing past the end")
+	// AND A BLANK PAGE IN THE MIDDLE IS PRINTED, which is what
+	// `leading` is doing in §3.3's sentence: §4.2.3's own example
+	// puts `this page is intentionally left blank` on one.
+	port.AssertEq(t, round.RdPageFirst(0, 0), 1, "the first page is :first")
+}
+
+func TestARootSpreadBreakOnTheNearSideSuppressesOnePage(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 2, 3200, 0, breaks.BkLeft())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
+	port.AssertEq(t, round.RdLeadBlanks(brk, rootbox, wm.WmLtr()), 1, "page one is already a left page, so one empty page is enough")
+	// AND RIGHT TO LEFT IT IS TWO, because page one is a RIGHT page
+	// there -- the same value and the same document, and the
+	// progression is the only difference.
+	port.AssertEq(t, round.RdLeadBlanks(brk, rootbox, wm.WmRtl()), 2, "right to left, the same break needs two")
+	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, pages, 2, "one empty page and the content")
+	port.AssertEq(t, round.RdSuppressed(pagefrags), 1, "one suppressed")
+	port.AssertEq(t, round.RdPageLeft(1, wm.WmLtr()), 1, "and the content on the left page it asked for")
 }

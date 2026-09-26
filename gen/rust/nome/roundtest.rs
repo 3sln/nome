@@ -1463,8 +1463,12 @@ fn test_which_side_a_page_falls_on() {
     // A LEFT-TO-RIGHT PROGRESSION STARTS ON A RIGHT PAGE, and they
     // alternate: right, left, right. The `:first` page is page nought
     // whatever the progression.
-    crate::port::assert_eq(rd_page_first(0), 1, "page nought is the first page");
-    crate::port::assert_eq(rd_page_first(1), 0, "and page one is not");
+    crate::port::assert_eq(rd_page_first(0, 0), 1, "page nought is the first page");
+    crate::port::assert_eq(rd_page_first(1, 0), 0, "and page one is not");
+    // AND WITH A PAGE SUPPRESSED IT IS PAGE ONE, which is §3.3's
+    // `:first matches the first PRINTED page`.
+    crate::port::assert_eq(rd_page_first(0, 1), 0, "a suppressed page nought is not the first");
+    crate::port::assert_eq(rd_page_first(1, 1), 1, "the first printed page is");
     crate::port::assert_eq(rd_page_right(0, wm_ltr()), 1, "left to right, the first page is a right page");
     crate::port::assert_eq(rd_page_left(0, wm_ltr()), 0, "and so is not a left one");
     crate::port::assert_eq(rd_page_right(1, wm_ltr()), 0, "the second is a left page");
@@ -1480,7 +1484,7 @@ fn test_which_side_a_page_falls_on() {
     // question from `which side is page nought`.
     crate::port::assert_eq(rd_page_right(-1, wm_ltr()), 0, "page minus one is not a right page");
     crate::port::assert_eq(rd_page_left(-1, wm_ltr()), 0, "nor a left one");
-    crate::port::assert_eq(rd_page_first(-1), 0, "nor the first");
+    crate::port::assert_eq(rd_page_first(-1, 0), 0, "nor the first");
 }
 #[test]
 fn test_the_page_progression_is_the_writing_mode_s() {
@@ -1557,12 +1561,17 @@ pub(crate) fn build_doc_spread(mut nodes: &mut crate::port::Cells, mut disp: &mu
     }
     push_disp(disp, n + 2);
     push_box_facts(facts, model, lu_none(), 1);
-    push_break(brk, bk_auto());
+    // `at` IS A BOX INDEX AND BOX NOUGHT IS THE ROOT, which is the
+    // case §3.3 is about: a break-before that reached the root, where
+    // `nome.breakprop` would have carried a first child's value to.
+    if at == 0 {
+        push_break(brk, value);
+    } else {
+        push_break(brk, bk_auto());
+    }
     let mut j: i32 = 0;
     while j < n {
         push_box_facts(facts, model, height, 0);
-        // THE BREAK IS ON ONE BLOCK, counting blocks from one --
-        // so `at` is a box index and box nought is the root.
         if (j + 1) == at {
             push_break(brk, value);
         } else {
@@ -1798,4 +1807,177 @@ fn test_a_vertical_document_decides_the_side_by_its_block_flow() {
     // only difference between the two is the writing mode.
     crate::port::assert_eq(rd_progression(wm_vertical_rl(), wm_ltr()), wm_rtl(), "because the progression is the block flow's");
     crate::port::assert_eq(rd_progression(wm_horizontal_tb(), wm_ltr()), wm_ltr(), "and horizontally it is the text's");
+}
+#[test]
+fn test_a_root_break_suppresses_the_empty_page_it_makes() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // THE BREAK IS ON BOX NOUGHT, the root: `build-doc-spread` puts it
+    // on the block whose index it is given, and nought is the root.
+    let root: i32 = build_doc_spread(nodes, disp, facts, model, brk, 2, 3200, 0, bk_page());
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    crate::port::assert_eq(rd_lead_blanks(brk, rootbox, wm_ltr()), 1, "a plain page break before the root makes one empty page");
+    let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(pages, 2, "two pages: the empty one and the content");
+    crate::port::assert_eq(rd_page_blank(pagefrags, 0), 1, "the first is empty");
+    crate::port::assert_eq(rd_suppressed(pagefrags), 1, "and suppressed");
+    crate::port::assert_eq(rd_printed(pagefrags), 1, "so one page is printed");
+    crate::port::assert_eq(rd_page_printed(pagefrags, 0), -1, "the suppressed page is no printed page");
+    crate::port::assert_eq(rd_page_printed(pagefrags, 1), 0, "and the content is the first printed one");
+    // AND `:first` MATCHES IT, which is the sentence in the same
+    // breath as the suppression.
+    crate::port::assert_eq(rd_page_first(1, rd_suppressed(pagefrags)), 1, "the content page is :first");
+    crate::port::assert_eq(rd_page_first(0, rd_suppressed(pagefrags)), 0, "and the suppressed page is not");
+    // AND IT PRINTS ON A LEFT PAGE, which is what §3.3's example
+    // says the rule is FOR: the suppressed page took the
+    // right-hand slot.
+    crate::port::assert_eq(rd_page_left(1, wm_ltr()), 1, "the content is on a left page");
+}
+#[test]
+fn test_a_root_spread_break_suppresses_two_pages() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc_spread(nodes, disp, facts, model, brk, 2, 3200, 0, bk_right());
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    crate::port::assert_eq(rd_lead_blanks(brk, rootbox, wm_ltr()), 2, "a right-page break needs two empty pages in front of it");
+    let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(pages, 3, "two empty pages and the content");
+    crate::port::assert_eq(rd_suppressed(pagefrags), 2, "both suppressed");
+    crate::port::assert_eq(rd_printed(pagefrags), 1, "so one page is printed");
+    // AND NEITHER SUPPRESSED PAGE IS A PRINTED ONE, which needs
+    // TWO of them to say: with one suppressed page, `no printed
+    // page` and `one before the first` are both -1 and a reader
+    // that subtracted could not be told from one that refused.
+    crate::port::assert_eq(rd_page_printed(pagefrags, 0), -1, "the first suppressed page is no printed page");
+    crate::port::assert_eq(rd_page_printed(pagefrags, 1), -1, "nor the second");
+    crate::port::assert_eq(rd_page_printed(pagefrags, 2), 0, "and the content is printed page nought");
+    crate::port::assert_eq(rd_page_first(2, rd_suppressed(pagefrags)), 1, "and the content page is :first");
+    crate::port::assert_eq(rd_page_right(2, wm_ltr()), 1, "on the right page the break asked for");
+}
+#[test]
+fn test_a_document_with_no_root_break_suppresses_nothing() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 3, 3200);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    crate::port::assert_eq(rd_lead_blanks(brk, rootbox, wm_ltr()), 0, "nothing forces an empty page");
+    let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(pages, 2, "two pages as before");
+    crate::port::assert_eq(rd_suppressed(pagefrags), 0, "none suppressed");
+    crate::port::assert_eq(rd_printed(pagefrags), 2, "both printed");
+    crate::port::assert_eq(rd_page_printed(pagefrags, 0), 0, "and numbered from nought");
+    crate::port::assert_eq(rd_page_printed(pagefrags, 1), 1, "in order");
+    crate::port::assert_eq(rd_page_printed(pagefrags, 2), -1, "with nothing past the end");
+    // AND A BLANK PAGE IN THE MIDDLE IS PRINTED, which is what
+    // `leading` is doing in §3.3's sentence: §4.2.3's own example
+    // puts `this page is intentionally left blank` on one.
+    crate::port::assert_eq(rd_page_first(0, 0), 1, "the first page is :first");
+}
+#[test]
+fn test_a_root_spread_break_on_the_near_side_suppresses_one_page() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc_spread(nodes, disp, facts, model, brk, 2, 3200, 0, bk_left());
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
+    crate::port::assert_eq(rd_lead_blanks(brk, rootbox, wm_ltr()), 1, "page one is already a left page, so one empty page is enough");
+    // AND RIGHT TO LEFT IT IS TWO, because page one is a RIGHT page
+    // there -- the same value and the same document, and the
+    // progression is the only difference.
+    crate::port::assert_eq(rd_lead_blanks(brk, rootbox, wm_rtl()), 2, "right to left, the same break needs two");
+    let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(pages, 2, "one empty page and the content");
+    crate::port::assert_eq(rd_suppressed(pagefrags), 1, "one suppressed");
+    crate::port::assert_eq(rd_page_left(1, wm_ltr()), 1, "and the content on the left page it asked for");
 }
