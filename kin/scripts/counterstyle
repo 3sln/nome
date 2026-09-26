@@ -17,7 +17,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-cstyle.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in counterstyle cells limits; do
+for m in counterstyle csdefs cells limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

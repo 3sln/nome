@@ -531,6 +531,82 @@ func main() {
 		pass++
 	}
 
+	// ---------------------------------------------- a name, and which style
+	//
+	// §3's three sentences about NAMES, which had no home in kin until D750:
+	// the forty-nine predefined names were generated into `nome.csdefs` and
+	// nothing looked one up, so every host would have written the scan.
+	name := func(str string) *port.Cells {
+		c := port.NewCells()
+		for _, r := range str {
+			port.CellsPush(c, int32(r))
+		}
+		return c
+	}
+	says := func(good bool, what string) {
+		if good {
+			pass++
+			return
+		}
+		note(what)
+	}
+	row := func(str string) int32 {
+		n := name(str)
+		return counterstyle.CsPredefined(n, 0, int32(len([]rune(str))))
+	}
+	// EVERY PREDEFINED NAME FINDS ITS OWN ROW, as a sweep over the table --
+	// which proves the SCAN and not the table, since the names come from the
+	// same generator either way. `decimal` is row 0 because §6 lists it first
+	// and the generator reads §6 in order.
+	says(row("decimal") == 0, "`decimal` is not the first predefined style")
+	says(row("decimal-leading-zero") == 1, "the second style moved")
+	says(row("lower-roman") > 0 && row("upper-roman") > 0 &&
+		row("lower-roman") != row("upper-roman"),
+		"the two roman styles are not two rows")
+	says(row("korean-hanja-formal") == 48,
+		"§7.1's last longhand style is not the last row")
+	// ASCII CASE-INSENSITIVELY, because `the names defined in this
+	// specification are ASCII lower-cased on parse wherever they are used as
+	// counter styles` -- and an author's name is not, which is the half this
+	// function cannot be asked about.
+	says(row("LOWER-ROMAN") == row("lower-roman"),
+		"an upper-case predefined name does not match")
+	says(row("Decimal") == 0, "a mixed-case predefined name does not match")
+	says(row("cjk-EARTHLY-branch") == row("cjk-earthly-branch"),
+		"a partly upper-case name does not match")
+	// AND A NAME THAT IS NOT ONE IS -1, whatever it looks like.
+	says(row("foo") == -1, "an unknown name found a style")
+	says(row("lower-romans") == -1, "a longer name matched a prefix")
+	says(row("lower-roma") == -1, "a shorter name matched a prefix")
+	says(row("") == -1, "the empty name found a style")
+	says(counterstyle.CsPredefined(name("lower-roman"), 0, 0) == -1,
+		"a zero-length span found a style")
+	// THE SIX AN `@counter-style` RULE MAY NOT NAME, read off §3's own
+	// sentence by the generator.
+	for _, n := range []string{"decimal", "disc", "circle", "square",
+		"disclosure-open", "disclosure-closed"} {
+		says(counterstyle.CsReserved(row(n)) == 1, n+" is not reserved")
+	}
+	// AND THE OTHER FORTY-THREE CAN BE REDEFINED, which the same section
+	// says: `even the predefined counter styles can be overridden`.
+	says(counterstyle.CsReserved(row("lower-roman")) == 0,
+		"`lower-roman` cannot be redefined")
+	says(counterstyle.CsReserved(row("cjk-decimal")) == 0,
+		"`cjk-decimal` cannot be redefined")
+	says(counterstyle.CsReserved(-1) == 0, "an unknown name is reserved")
+	says(counterstyle.CsReserved(49) == 0, "a row past the end is reserved")
+	// `none` IS NOT A COUNTER STYLE NAME AT ALL: `<counter-style-name> is a
+	// <custom-ident> that is not an ASCII case-insensitive match for none`.
+	for _, n := range []string{"none", "NONE", "None", "nOnE"} {
+		says(counterstyle.CsNameNone(name(n), 0, 4) == 1, n+" is not `none`")
+	}
+	says(counterstyle.CsNameNone(name("nona"), 0, 4) == 0,
+		"`nona` is `none`")
+	says(counterstyle.CsNameNone(name("non"), 0, 3) == 0, "`non` is `none`")
+	says(counterstyle.CsNameNone(name("nonee"), 0, 5) == 0,
+		"`nonee` is `none`")
+	says(row("none") == -1, "`none` is a predefined style")
+
 	fmt.Printf("  %d styles, %d values, %d sums, %d ranges, %d chains, "+
 		"%d extends\n",
 		len(rows), values, len(decos), len(rangeCases), len(chainCases),

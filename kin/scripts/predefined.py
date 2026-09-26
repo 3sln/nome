@@ -97,6 +97,33 @@ def main(path):
         sys.exit("expected 49 predefined styles, found %d" % len(blocks))
 
     names = [n for n, _ in blocks]
+
+    # AND WHICH OF THEM AN AUTHOR MAY NOT REDEFINE, which is one sentence of
+    # §3: `The keywords decimal, disc, square, circle, disclosure-open, and
+    # disclosure-closed are valid <counter-style-name>s, but are invalid when
+    # used here.` -- `here` being the name of an `@counter-style` rule. Read
+    # rather than typed, for D229's reason, and checked against the list of
+    # styles: a reserved name that is not a predefined style would mean the
+    # sentence had moved to be about something else.
+    m = re.search(r"The keywords ([a-z0-9, \-]+?) are valid "
+                  r"<counter-style-name>\s?s?, but are invalid when used here",
+                  re.sub(r"\s+", " ", text))
+    if m is None:
+        sys.exit("predefined: §3 no longer names the reserved counter styles")
+    reserved = [w for w in re.split(r"[,\s]+", m.group(1)) if w and w != "and"]
+    # NEITHER OF THE NEXT TWO CHECKS CAN BE MADE RED BY TODAY'S SPEC, which
+    # is what they are for: the sentence names six names and all six are
+    # predefined styles, so deleting either check leaves the table identical.
+    # They are refusals about a revision that has not happened -- a seventh
+    # reserved name would be silently unreserved, and a reserved name that
+    # was not a predefined style would mean the sentence had become about
+    # something else and the flag was being written on the wrong rows.
+    if len(reserved) != 6:
+        sys.exit("predefined: expected 6 reserved names, found %d: %s"
+                 % (len(reserved), " ".join(reserved)))
+    if not set(reserved) <= set(names):
+        sys.exit("predefined: a reserved name is not a predefined style: "
+                 + " ".join(sorted(set(reserved) - set(names))))
     styles = []
     points, rows = [], []
     checked = 0
@@ -351,11 +378,12 @@ def main(path):
     emit("cd-styles",
          "system, first symbol row, how many, fixed-first, pad width, "
          "pad symbol row, suffix row, extends, first range, how many, "
-         "negative before, negative after, fallback", 13,
+         "negative before, negative after, fallback, reserved", 14,
          [(st["system"], st["first"], st["count"], st["fixed_first"],
            st["pad_width"], st["pad_symbol"], st["suffix"], st["extends"],
            st["range_first"], st["range_count"], st["neg_before"],
-           st["neg_after"], st["fallback"]) for st in styles], 13)
+           st["neg_after"], st["fallback"],
+           1 if st["name"] in reserved else 0) for st in styles], 14)
 
 
 if __name__ == "__main__":

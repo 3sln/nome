@@ -4,6 +4,7 @@
 package counterstyle
 
 import (
+	"nome/csdefs"
 	"nome/port"
 )
 
@@ -462,6 +463,121 @@ func CsFallbackFor(styles *port.Cells, start int32, seen *port.Cells) int32 {
 	return -1
 }
 
+func csLower(c int32) int32 {
+	// ASCII lowercase, and ASCII is the whole of it: every rule below
+	// that ignores case says `ASCII case-insensitive`, which is a
+	// different predicate from case folding and is the one CSS uses.
+	//
+	// THE UPPER BOUND CANNOT BE TURNED RED and the lower one can, which
+	// is worth a sentence rather than a guard: every name this is
+	// compared against is `[a-z0-9-]`, so lowercasing a character
+	// between `[` and `_` -- which is what a wider bound would do --
+	// cannot change a comparison against one, while a narrower one
+	// loses the `A` in `LOWER-ROMAN` and a case says so. It is 90
+	// because a function called `cs-lower` that lowercased `_` would be
+	// wrong wherever it is next used, not because a gate insists.
+	if c < 65 {
+		return c
+	}
+	if c > 90 {
+		return c
+	}
+	return c + 32
+}
+
+func CsPredefined(text *port.Cells, at int32, span int32) int32 {
+	// Which of §6 and §7.1's forty-nine predefined styles this ARENA
+	// name is, as a row of `nome.csdefs`, or -1.
+	//
+	// ASCII CASE-INSENSITIVELY, WHICH IS NOT WHAT A NAME IS. §3:
+	// `Counter style names are CASE-SENSITIVE. However, THE NAMES
+	// DEFINED IN THIS SPECIFICATION are ASCII lower-cased on parse
+	// wherever they are used as counter styles, e.g. in the list-style
+	// set of properties, in the @counter-style rule, and in the
+	// counter() function.` So `LOWER-ROMAN` is `lower-roman` and an
+	// author style named `Foo` is not `foo` -- the two halves of one
+	// sentence, and the reason this function lowercases the INPUT and
+	// compares against names that are already lowercase while a
+	// caller looking in the author registry must not.
+	//
+	// A LINEAR SCAN over forty-nine rows, asked once per declaration
+	// that names a style -- the same shape `unusual-of` has, and the
+	// same reason: the table is generated from the specification and a
+	// sorted copy of it would be a second table to keep in step.
+	var r int32 = 0
+	var n int32 = 49
+	for r < n {
+		if csdefs.CdNameRows[r*2+1] == span {
+			var off int32 = csdefs.CdNameRows[r*2+0]
+			var k int32 = 0
+			var same int32 = 1
+			for k < span {
+				if csLower(port.CellsAt(text, at+k)) != csdefs.CdNamePoints[(off+k)*1+0] {
+					same = 0
+				}
+				k += 1
+			}
+			if same == 1 {
+				return r
+			}
+		}
+		r += 1
+	}
+	return -1
+}
+
+func CsReserved(row int32) int32 {
+	// May an `@counter-style` rule carry this name? §3: `The keywords
+	// decimal, disc, square, circle, disclosure-open, and
+	// disclosure-closed are valid <counter-style-name>s, BUT ARE
+	// INVALID WHEN USED HERE` -- `here` being the rule's own name. The
+	// flag is read off that sentence by the generator and is a field of
+	// the style's row.
+	//
+	// AND THE OTHER FORTY-THREE CAN BE REDEFINED, which the same
+	// section says and a reader does not expect: `note that even the
+	// predefined counter styles can be overridden; the UA stylesheet
+	// occurs before any other stylesheets, so the predefined ones
+	// always lose in the cascade`. So this is not `is it predefined` --
+	// it is a list of six.
+	//
+	// A NAME THAT IS NOT PREDEFINED IS NOT RESERVED, which is what -1
+	// answers: `cs-predefined` returns it and this reads it, so a
+	// caller can hand one straight to the other.
+	if row < 0 {
+		return 0
+	}
+	if row >= 49 {
+		return 0
+	}
+	return csdefs.CdStyles[row*14+13]
+}
+
+func CsNameNone(text *port.Cells, at int32, span int32) int32 {
+	// Is this ARENA name `none`? §3: `<counter-style-name> is a
+	// <custom-ident> THAT IS NOT AN ASCII CASE-INSENSITIVE MATCH FOR
+	// none` -- so it is not a counter style name at all, in an
+	// `@counter-style` rule or anywhere else. In `list-style-type` it
+	// is a different value with a meaning of its own, which
+	// `nome.marker`'s `lt-none` carries: no marker string.
+	if span != 4 {
+		return 0
+	}
+	if csLower(port.CellsAt(text, at)) != 110 {
+		return 0
+	}
+	if csLower(port.CellsAt(text, at+1)) != 111 {
+		return 0
+	}
+	if csLower(port.CellsAt(text, at+2)) != 110 {
+		return 0
+	}
+	if csLower(port.CellsAt(text, at+3)) != 101 {
+		return 0
+	}
+	return 1
+}
+
 func CsExtNone() int32 {
 	// A style with an algorithm of its own, which extends nothing.
 	return -1
@@ -839,5 +955,31 @@ func Probe(symbols *port.Cells, rows *port.Cells, out *port.Cells, stack *port.C
 	}
 	acc = (acc * 31) + (CsExtNone() + 3)
 	acc = (acc * 31) + (CsExtDecimal() + 3)
+	// AND A NAME, LOOKED UP (D750): `Lower-Roman` in mixed case,
+	// which is the predefined-name rule and one of the few places a
+	// generated TABLE and a hand-written scan meet -- so all four
+	// languages answer the same row, or none of them does.
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 76)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 119)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 45)
+	port.CellsPush(out, 82)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 109)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 110)
+	acc = (acc * 31) + (CsPredefined(out, 0, 11) + 2)
+	acc = (acc * 31) + CsReserved(CsPredefined(out, 0, 11))
+	acc = (acc * 31) + CsNameNone(out, 0, 11)
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 78)
+	port.CellsPush(out, 79)
+	port.CellsPush(out, 78)
+	port.CellsPush(out, 69)
+	acc = (acc * 31) + CsNameNone(out, 0, 4)
+	acc = (acc * 31) + (CsPredefined(out, 0, 4) + 2)
 	return acc
 }

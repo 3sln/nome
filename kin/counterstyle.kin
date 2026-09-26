@@ -25,6 +25,9 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
+            [nome.csdefs :refer [cd-name-rows-count cd-name-rows-at
+                                 cd-name-points-at cd-styles-count
+                                 cd-styles-at]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -449,6 +452,104 @@
 ;; and takes the cycle member's decimal-derived algorithm, while the members
 ;; themselves are all broken together.
 
+(defn ^I32 cs-lower [^I32 c]
+  (comment "ASCII lowercase, and ASCII is the whole of it: every rule below")
+  (comment "that ignores case says `ASCII case-insensitive`, which is a")
+  (comment "different predicate from case folding and is the one CSS uses.")
+  (comment "")
+  (comment "THE UPPER BOUND CANNOT BE TURNED RED and the lower one can, which")
+  (comment "is worth a sentence rather than a guard: every name this is")
+  (comment "compared against is `[a-z0-9-]`, so lowercasing a character")
+  (comment "between `[` and `_` -- which is what a wider bound would do --")
+  (comment "cannot change a comparison against one, while a narrower one")
+  (comment "loses the `A` in `LOWER-ROMAN` and a case says so. It is 90")
+  (comment "because a function called `cs-lower` that lowercased `_` would be")
+  (comment "wrong wherever it is next used, not because a gate insists.")
+  (if (< c 65)
+    (return c))
+  (if (> c 90)
+    (return c))
+  (return (+ c 32)))
+
+(defn ^:pub ^I32 cs-predefined [^Cells text ^I32 at ^I32 span]
+  (comment "Which of §6 and §7.1's forty-nine predefined styles this ARENA")
+  (comment "name is, as a row of `nome.csdefs`, or -1.")
+  (comment "")
+  (comment "ASCII CASE-INSENSITIVELY, WHICH IS NOT WHAT A NAME IS. §3:")
+  (comment "`Counter style names are CASE-SENSITIVE. However, THE NAMES")
+  (comment "DEFINED IN THIS SPECIFICATION are ASCII lower-cased on parse")
+  (comment "wherever they are used as counter styles, e.g. in the list-style")
+  (comment "set of properties, in the @counter-style rule, and in the")
+  (comment "counter() function.` So `LOWER-ROMAN` is `lower-roman` and an")
+  (comment "author style named `Foo` is not `foo` -- the two halves of one")
+  (comment "sentence, and the reason this function lowercases the INPUT and")
+  (comment "compares against names that are already lowercase while a")
+  (comment "caller looking in the author registry must not.")
+  (comment "")
+  (comment "A LINEAR SCAN over forty-nine rows, asked once per declaration")
+  (comment "that names a style -- the same shape `unusual-of` has, and the")
+  (comment "same reason: the table is generated from the specification and a")
+  (comment "sorted copy of it would be a second table to keep in step.")
+  (let [^:mut ^I32 r 0
+        ^I32 n (cd-name-rows-count 0)]
+    (while (< r n)
+      (do (if (== (cd-name-rows-at 0 r 1) span)
+            (let [^I32 off (cd-name-rows-at 0 r 0)
+                  ^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (< k span)
+                (do (if (!= (cs-lower (cells-at text (+ at k)))
+                            (cd-name-points-at 0 (+ off k) 0))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return r))))
+          (set r (+ r 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 cs-reserved [^I32 row]
+  (comment "May an `@counter-style` rule carry this name? §3: `The keywords")
+  (comment "decimal, disc, square, circle, disclosure-open, and")
+  (comment "disclosure-closed are valid <counter-style-name>s, BUT ARE")
+  (comment "INVALID WHEN USED HERE` -- `here` being the rule's own name. The")
+  (comment "flag is read off that sentence by the generator and is a field of")
+  (comment "the style's row.")
+  (comment "")
+  (comment "AND THE OTHER FORTY-THREE CAN BE REDEFINED, which the same")
+  (comment "section says and a reader does not expect: `note that even the")
+  (comment "predefined counter styles can be overridden; the UA stylesheet")
+  (comment "occurs before any other stylesheets, so the predefined ones")
+  (comment "always lose in the cascade`. So this is not `is it predefined` --")
+  (comment "it is a list of six.")
+  (comment "")
+  (comment "A NAME THAT IS NOT PREDEFINED IS NOT RESERVED, which is what -1")
+  (comment "answers: `cs-predefined` returns it and this reads it, so a")
+  (comment "caller can hand one straight to the other.")
+  (if (< row 0)
+    (return 0))
+  (if (>= row (cd-styles-count 0))
+    (return 0))
+  (return (cd-styles-at 0 row 13)))
+
+(defn ^:pub ^I32 cs-name-none [^Cells text ^I32 at ^I32 span]
+  (comment "Is this ARENA name `none`? §3: `<counter-style-name> is a")
+  (comment "<custom-ident> THAT IS NOT AN ASCII CASE-INSENSITIVE MATCH FOR")
+  (comment "none` -- so it is not a counter style name at all, in an")
+  (comment "`@counter-style` rule or anywhere else. In `list-style-type` it")
+  (comment "is a different value with a meaning of its own, which")
+  (comment "`nome.marker`'s `lt-none` carries: no marker string.")
+  (if (!= span 4)
+    (return 0))
+  (if (!= (cs-lower (cells-at text at)) 110)
+    (return 0))
+  (if (!= (cs-lower (cells-at text (+ at 1))) 111)
+    (return 0))
+  (if (!= (cs-lower (cells-at text (+ at 2))) 110)
+    (return 0))
+  (if (!= (cs-lower (cells-at text (+ at 3))) 101)
+    (return 0))
+  (return 1))
+
 (defn ^:pub ^I32 cs-ext-none []
   (comment "A style with an algorithm of its own, which extends nothing.")
   (return -1))
@@ -783,4 +884,24 @@
             (set shape (+ shape 1)))))
     (set acc (+ (* acc 31) (+ (cs-ext-none) 3)))
     (set acc (+ (* acc 31) (+ (cs-ext-decimal) 3)))
+    (comment "AND A NAME, LOOKED UP (D750): `Lower-Roman` in mixed case,")
+    (comment "which is the predefined-name rule and one of the few places a")
+    (comment "generated TABLE and a hand-written scan meet -- so all four")
+    (comment "languages answer the same row, or none of them does.")
+    (cells-drop out 0)
+    (cells-push out 76)                              ; L
+    (cells-push out 111) (cells-push out 119)        ; o w
+    (cells-push out 101) (cells-push out 114)        ; e r
+    (cells-push out 45)                              ; -
+    (cells-push out 82)                              ; R
+    (cells-push out 111) (cells-push out 109)        ; o m
+    (cells-push out 97) (cells-push out 110)         ; a n
+    (set acc (+ (* acc 31) (+ (cs-predefined out 0 11) 2)))
+    (set acc (+ (* acc 31) (cs-reserved (cs-predefined out 0 11))))
+    (set acc (+ (* acc 31) (cs-name-none out 0 11)))
+    (cells-drop out 0)
+    (cells-push out 78) (cells-push out 79) (cells-push out 78)
+    (cells-push out 69)                              ; N O N E
+    (set acc (+ (* acc 31) (cs-name-none out 0 4)))
+    (set acc (+ (* acc 31) (+ (cs-predefined out 0 4) 2)))
     (return acc)))
