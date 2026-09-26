@@ -18,7 +18,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-script.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in script sctable bidi bctable bptable cells limits; do
+for m in script sctable bidi bctable bptable mirrortable cells limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

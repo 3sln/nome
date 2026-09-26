@@ -18,7 +18,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-idna.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in idna idnatable punycode normalize nztable cells limits bidi bctable bptable jntable; do
+for m in idna idnatable punycode normalize nztable cells limits bidi bctable bptable mirrortable jntable; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

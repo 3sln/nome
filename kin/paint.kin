@@ -36,7 +36,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot bit-and]]))
 
 ;; What a box is, as far as the painting order cares.
 (defn ^:pub ^I32 pa-block []
@@ -158,6 +158,106 @@
     (if (== (pa-z-auto boxes i) 0)
       (return 1)))
   (return 0))
+
+;; ============ THE LATER TRIGGERS (D761) =====================================
+;;
+;; CSS 2.1 Appendix E has two ways to make a stacking context -- the root, and a
+;; positioned box whose `z-index` is not `auto` -- and four later
+;; specifications, all vendored here, add more:
+;;
+;;   css-transforms-1: `For elements whose layout is governed by the CSS box
+;;   model, ANY VALUE OTHER THAN none FOR THE transform PROPERTY results in the
+;;   creation of a stacking context. Implementations must paint the layer it
+;;   creates, within its parent stacking context, AT THE SAME STACKING ORDER
+;;   THAT WOULD BE USED IF IT WERE A POSITIONED ELEMENT WITH z-index: 0. If an
+;;   element with a transform is positioned, the z-index property applies as
+;;   described in [CSS2], except that auto is treated as 0.`
+;;
+;;   filter-effects-1, of `filter`: `A computed value of other than none results
+;;   in the creation of a stacking context the same way that CSS opacity does.`
+;;
+;;   css-masking-1, of `clip-path` and of `mask`: the same sentence again.
+;;
+;;   compositing-1, of `isolation`: `setting isolation to isolate will turn the
+;;   element into a stacking context.`
+;;
+;; THE SECOND SENTENCE IS THE ONE THAT MATTERS HERE, and it is why none of this
+;; changes Appendix E: a triggered box paints `at the same stacking order that
+;; would be used if it were a POSITIONED ELEMENT WITH z-index: 0`. So a later
+;; trigger is not a new rule about order -- it is a REWRITING OF THE INPUT, and
+;; the specification says so in the words it chose. A transformed float is fed
+;; to Appendix E as a positioned box with `z-index: 0`, step 8 sorts it with
+;; every other z-0 box in tree order, and nothing below this comment knows that
+;; transforms exist.
+;;
+;; FOUR OF THE FIVE TRIGGERS DEFINE THEMSELVES BY POINTING AT `opacity`, whose
+;; own sentence is css-color's and is NOT vendored in this checkout. So the
+;; opacity bit is here on the strength of three specifications quoting it --
+;; `the same way that CSS opacity does for values other than 1` -- which is
+;; weaker evidence than a sentence and is worth saying out loud. `bb paint`
+;; asserts the four that are vendored against their own files.
+;;
+;; WHAT IS NOT HERE: `mix-blend-mode`, because compositing-1 says only that
+;; `everything in CSS that creates a stacking context must be considered an
+;; isolated group` and never that a blend mode creates one; and `contain:
+;; paint`, `will-change` and `perspective`, whose specifications this checkout
+;; does not carry. A bit for each would be a guess with a name on it.
+(defn ^:pub ^I32 pa-tr-transform [] (return 1))
+(defn ^:pub ^I32 pa-tr-filter [] (return 2))
+(defn ^:pub ^I32 pa-tr-clip-path [] (return 4))
+(defn ^:pub ^I32 pa-tr-mask [] (return 8))
+(defn ^:pub ^I32 pa-tr-opacity [] (return 16))
+(defn ^:pub ^I32 pa-tr-isolation [] (return 32))
+(defn ^:pub ^I32 pa-tr-all [] (return 63))
+
+(defn ^:pub ^I32 pa-later [^I32 bits]
+  (comment "Does any later specification's trigger fire? The caller reports")
+  (comment "the facts as a bitset -- a transform other than `none`, a filter")
+  (comment "other than `none`, a clip-path or a mask other than `none`, an")
+  (comment "opacity other than 1, an `isolation: isolate` -- and every one of")
+  (comment "them has the same consequence, which is why this answers one bit")
+  (comment "and not which.")
+  (comment "")
+  (comment "AN EMPTY BITSET IS NO TRIGGER, so a caller that reports nothing")
+  (comment "gets CSS 2.1's two rules and the tree it got before any of these")
+  (comment "specifications existed.")
+  (if (== (bit-and bits (pa-tr-all)) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pa-as-positioned [^I32 positioned ^I32 bits]
+  (comment "The `positioned` cell a caller should write for this box: a")
+  (comment "triggered box takes part in step 8 whether or not `position`")
+  (comment "says so, because that is what `the same stacking order that would")
+  (comment "be used if it were a positioned element` means.")
+  (if (== (pa-later bits) 1)
+    (return 1))
+  (return positioned))
+
+(defn ^:pub ^I32 pa-as-z-auto [^I32 z-auto ^I32 bits]
+  (comment "And whether its `z-index` counts as `auto`: never, once a trigger")
+  (comment "has fired. css-transforms-1's own words for the positioned case:")
+  (comment "`the z-index property applies as described in [CSS2], EXCEPT THAT")
+  (comment "auto IS TREATED AS 0` -- and for the unpositioned case the box is")
+  (comment "a positioned element with `z-index: 0`, which is the same answer")
+  (comment "reached from the other side.")
+  (if (== (pa-later bits) 1)
+    (return 0))
+  (return z-auto))
+
+(defn ^:pub ^I32 pa-as-z [^I32 z ^I32 z-auto ^I32 bits]
+  (comment "And the `z-index` itself: the box's own where it had one, and")
+  (comment "ZERO where it did not.")
+  (comment "")
+  (comment "A DECLARED `z-index` SURVIVES A TRIGGER, which is the half a")
+  (comment "reader loses: `z-index: 5` on a transformed box is still 5 --")
+  (comment "the sentence replaces `auto` with 0 and says nothing about any")
+  (comment "other value. Only an `auto` becomes a zero.")
+  (if (== (pa-later bits) 0)
+    (return z))
+  (if (== z-auto 1)
+    (return 0))
+  (return z))
 
 (defn ^:pub ^I32 pa-pseudo [^Cells boxes ^I32 i]
   (comment "The three boxes Appendix E treats `as if it created a new")
@@ -575,4 +675,18 @@
     (set acc (+ (* acc 31) (+ (pa-outline) 1)))
     (set acc (+ (* acc 31) (+ (pa-content) 1)))
     (set acc (+ (* acc 31) (+ (pa-inline) 1)))
+    (comment "AND THE LATER TRIGGERS (D761) over every bitset of the six,")
+    (comment "with the three rewritten cells folded for each -- sixty-four")
+    (comment "sets, which is small enough to take whole rather than choose")
+    (comment "from.")
+    (let [^:mut ^I32 b 0]
+      (while (< b 64)
+        (do (set acc (+ (* acc 31) (+ (pa-later b) 1)))
+            (set acc (+ (* acc 31) (+ (pa-as-positioned 0 b) 1)))
+            (set acc (+ (* acc 31) (+ (pa-as-positioned 1 b) 1)))
+            (set acc (+ (* acc 31) (+ (pa-as-z-auto 1 b) 1)))
+            (set acc (+ (* acc 31) (+ (pa-as-z 0 1 b) 1)))
+            (set acc (+ (* acc 31) (+ (pa-as-z 5 0 b) 1)))
+            (set acc (+ (* acc 31) (+ (pa-as-z -3 0 b) 4)))
+            (set b (+ b 1)))))
     (return acc)))

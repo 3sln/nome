@@ -20,7 +20,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-wspace.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in wspace script sctable bidi bctable bptable cells; do
+for m in wspace script sctable bidi bctable bptable mirrortable cells; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

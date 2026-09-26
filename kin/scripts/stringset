@@ -19,7 +19,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-stringset.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in stringset wspace script sctable bidi bctable bptable \
+for m in stringset wspace script sctable bidi bctable bptable mirrortable \
          dom tags tree tokens entities cells limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"

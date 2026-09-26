@@ -133,6 +133,81 @@ pub fn pa_makes_context(boxes: &mut crate::port::Cells, i: i32) -> i32 {
     }
     return 0;
 }
+pub fn pa_tr_transform() -> i32 {
+    return 1;
+}
+pub fn pa_tr_filter() -> i32 {
+    return 2;
+}
+pub fn pa_tr_clip_path() -> i32 {
+    return 4;
+}
+pub fn pa_tr_mask() -> i32 {
+    return 8;
+}
+pub fn pa_tr_opacity() -> i32 {
+    return 16;
+}
+pub fn pa_tr_isolation() -> i32 {
+    return 32;
+}
+pub fn pa_tr_all() -> i32 {
+    return 63;
+}
+pub fn pa_later(bits: i32) -> i32 {
+    // Does any later specification's trigger fire? The caller reports
+    // the facts as a bitset -- a transform other than `none`, a filter
+    // other than `none`, a clip-path or a mask other than `none`, an
+    // opacity other than 1, an `isolation: isolate` -- and every one of
+    // them has the same consequence, which is why this answers one bit
+    // and not which.
+    // 
+    // AN EMPTY BITSET IS NO TRIGGER, so a caller that reports nothing
+    // gets CSS 2.1's two rules and the tree it got before any of these
+    // specifications existed.
+    if (bits & pa_tr_all()) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn pa_as_positioned(positioned: i32, bits: i32) -> i32 {
+    // The `positioned` cell a caller should write for this box: a
+    // triggered box takes part in step 8 whether or not `position`
+    // says so, because that is what `the same stacking order that would
+    // be used if it were a positioned element` means.
+    if pa_later(bits) == 1 {
+        return 1;
+    }
+    return positioned;
+}
+pub fn pa_as_z_auto(z_auto: i32, bits: i32) -> i32 {
+    // And whether its `z-index` counts as `auto`: never, once a trigger
+    // has fired. css-transforms-1's own words for the positioned case:
+    // `the z-index property applies as described in [CSS2], EXCEPT THAT
+    // auto IS TREATED AS 0` -- and for the unpositioned case the box is
+    // a positioned element with `z-index: 0`, which is the same answer
+    // reached from the other side.
+    if pa_later(bits) == 1 {
+        return 0;
+    }
+    return z_auto;
+}
+pub fn pa_as_z(z: i32, z_auto: i32, bits: i32) -> i32 {
+    // And the `z-index` itself: the box's own where it had one, and
+    // ZERO where it did not.
+    // 
+    // A DECLARED `z-index` SURVIVES A TRIGGER, which is the half a
+    // reader loses: `z-index: 5` on a transformed box is still 5 --
+    // the sentence replaces `auto` with 0 and says nothing about any
+    // other value. Only an `auto` becomes a zero.
+    if pa_later(bits) == 0 {
+        return z;
+    }
+    if z_auto == 1 {
+        return 0;
+    }
+    return z;
+}
 pub fn pa_pseudo(boxes: &mut crate::port::Cells, i: i32) -> i32 {
     // The three boxes Appendix E treats `as if it created a new
     // stacking context` without letting them sort anything: a
@@ -625,5 +700,20 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cell
     acc = (acc * 31) + (pa_outline() + 1);
     acc = (acc * 31) + (pa_content() + 1);
     acc = (acc * 31) + (pa_inline() + 1);
+    // AND THE LATER TRIGGERS (D761) over every bitset of the six,
+    // with the three rewritten cells folded for each -- sixty-four
+    // sets, which is small enough to take whole rather than choose
+    // from.
+    let mut b: i32 = 0;
+    while b < 64 {
+        acc = (acc * 31) + (pa_later(b) + 1);
+        acc = (acc * 31) + (pa_as_positioned(0, b) + 1);
+        acc = (acc * 31) + (pa_as_positioned(1, b) + 1);
+        acc = (acc * 31) + (pa_as_z_auto(1, b) + 1);
+        acc = (acc * 31) + (pa_as_z(0, 1, b) + 1);
+        acc = (acc * 31) + (pa_as_z(5, 0, b) + 1);
+        acc = (acc * 31) + (pa_as_z(-3, 0, b) + 4);
+        b += 1;
+    }
     return acc;
 }

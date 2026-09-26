@@ -498,6 +498,117 @@ func main() {
 		pass++
 	}
 
+	// ------------------------------- the later triggers (D761)
+	//
+	// Four vendored specifications add stacking-context triggers, and none of
+	// them changes Appendix E: a triggered box paints `at the same stacking
+	// order that would be used if it were a positioned element with z-index:
+	// 0`, so the trigger is a REWRITING OF THE INPUT. These cases say that
+	// twice -- once as arithmetic on the three cells, and once by painting two
+	// trees and asserting the order is the same.
+	says := func(good bool, what string) {
+		if good {
+			pass++
+			return
+		}
+		note(what)
+	}
+	tr := paint.PaTrTransform()
+	seen := map[int32]bool{}
+	for _, bit := range []int32{paint.PaTrTransform(), paint.PaTrFilter(),
+		paint.PaTrClipPath(), paint.PaTrMask(), paint.PaTrOpacity(),
+		paint.PaTrIsolation()} {
+		says(paint.PaLater(bit) == 1, "a trigger did not fire")
+		says(paint.PaAsPositioned(0, bit) == 1,
+			"a triggered box is not treated as positioned")
+		says(paint.PaAsZAuto(1, bit) == 0,
+			"a triggered box's z-index is still auto")
+		says(paint.PaAsZ(0, 1, bit) == 0, "and its z is not zero")
+		says(bit != 0 && (bit&(bit-1)) == 0, "a trigger is not one bit")
+		// AND SIX TRIGGERS ARE SIX BITS. Two sharing one would answer every
+		// question above the same way and say `a mask` where a `clip-path`
+		// was meant, which is a bitset's one failure mode.
+		says(!seen[bit], "two triggers share a bit")
+		seen[bit] = true
+	}
+	// AND AN UNTRIGGERED BOX GETS ITS CELLS BACK UNCHANGED, all three of them,
+	// including the `z` behind an `auto` that Appendix E never reads: this
+	// function's answer is what a caller WRITES, so a caller with no trigger
+	// must be able to write what it had.
+	says(paint.PaAsZ(7, 1, 0) == 7, "an untriggered box's z cell was changed")
+	says(paint.PaAsZ(0, 1, 0) == 0, "and a zero stayed a zero")
+	says(paint.PaLater(0) == 0, "an empty bitset triggers")
+	says(paint.PaAsPositioned(0, 0) == 0 && paint.PaAsZAuto(1, 0) == 1,
+		"an empty bitset rewrote the cells")
+	says(paint.PaLater(1<<20) == 0, "a bit nobody defined triggers")
+	// A DECLARED z-index SURVIVES: `the z-index property applies as described
+	// in [CSS2], except that auto is treated as 0` -- so 5 stays 5.
+	says(paint.PaAsZ(5, 0, tr) == 5, "a declared z-index was replaced")
+	says(paint.PaAsZ(-3, 0, tr) == -3, "a negative one was replaced")
+	says(paint.PaAsZ(5, 0, 0) == 5, "and it changes without a trigger")
+
+	// AND THE ORDER IS THE SAME ORDER. A float with a transform, rewritten,
+	// paints exactly where a positioned box with `z-index: 0` paints -- which
+	// is the claim that these triggers add no rule to Appendix E.
+	{
+		plain := []box{
+			{parent: -1, kind: paint.PaBlock(), zAuto: 1},
+			{parent: 0, kind: paint.PaBlock(), positioned: 1, z: 0},
+			{parent: 0, kind: paint.PaText(), zAuto: 1},
+		}
+		trigger := []box{
+			{parent: -1, kind: paint.PaBlock(), zAuto: 1},
+			{parent: 0, kind: paint.PaBlock(), floating: 1,
+				positioned: paint.PaAsPositioned(0, tr),
+				zAuto:      paint.PaAsZAuto(1, tr),
+				z:          paint.PaAsZ(0, 1, tr)},
+			{parent: 0, kind: paint.PaText(), zAuto: 1},
+		}
+		says(show(order(plain)) == show(order(trigger)),
+			fmt.Sprintf("a transformed float does not paint where a z-0 "+
+				"positioned box does:\n      %s\n      %s",
+				show(order(trigger)), show(order(plain))))
+		// And WITHOUT the rewrite it paints as a float, which is a different
+		// order -- so the case above is not vacuous.
+		asFloat := []box{
+			{parent: -1, kind: paint.PaBlock(), zAuto: 1},
+			{parent: 0, kind: paint.PaBlock(), floating: 1, zAuto: 1},
+			{parent: 0, kind: paint.PaText(), zAuto: 1},
+		}
+		says(show(order(asFloat)) != show(order(plain)),
+			"a float already paints where a z-0 positioned box does")
+	}
+
+	// ------------------------- and what the vendored specifications say
+	for _, c := range []struct {
+		file string
+		says string
+	}{
+		{"test/transform/css-transforms-1.html",
+			"anyvalueotherthannoneforthetransformpropertyresultsinthecreation" +
+				"ofastackingcontext"},
+		{"test/transform/css-transforms-1.html",
+			"atthesamestackingorderthatwouldbeusedifitwereapositionedelement" +
+				"withz-index:0"},
+		{"test/clip/filter-effects-1.html",
+			"Acomputedvalueofotherthannoneresultsinthecreationofastacking" +
+				"context"},
+		{"test/clip/css-masking-1.html",
+			"Acomputedvalueofotherthannoneresultsinthecreationofastacking" +
+				"context"},
+		{"test/surface/compositing-1.html",
+			"settingisolationtoisolatewillturntheelementintoastackingcontext"},
+	} {
+		raw, err := os.ReadFile(filepath.Join(repo, c.file))
+		if err != nil {
+			note("the vendored " + c.file + " is missing")
+			continue
+		}
+		flat := strings.Join(strings.Fields(stripTags(string(raw))), "")
+		says(strings.Contains(flat, c.says),
+			c.file+" no longer says `"+c.says[:40]+"...`")
+	}
+
 	fmt.Printf("  %d trees, %d swept\n", len(rows), swept)
 	if len(rows) < 12 {
 		fmt.Printf("  FAIL only %d trees\n", len(rows))
@@ -672,4 +783,30 @@ func properties(bs []box, got []step) string {
 		}
 	}
 	return ""
+}
+
+
+// stripTags is the crudest possible HTML reader and is enough: the sentences
+// this gate looks for are prose, and the tags around them become spaces which
+// the squeeze then removes.
+func stripTags(in string) string {
+	out := make([]byte, 0, len(in))
+	depth := 0
+	for i := 0; i < len(in); i++ {
+		switch in[i] {
+		case '<':
+			depth++
+			out = append(out, ' ')
+		case '>':
+			if depth > 0 {
+				depth--
+			}
+			out = append(out, ' ')
+		default:
+			if depth == 0 {
+				out = append(out, in[i])
+			}
+		}
+	}
+	return string(out)
 }

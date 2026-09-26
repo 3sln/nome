@@ -164,6 +164,92 @@ func PaMakesContext(boxes *port.Cells, i int32) int32 {
 	return 0
 }
 
+func PaTrTransform() int32 {
+	return 1
+}
+
+func PaTrFilter() int32 {
+	return 2
+}
+
+func PaTrClipPath() int32 {
+	return 4
+}
+
+func PaTrMask() int32 {
+	return 8
+}
+
+func PaTrOpacity() int32 {
+	return 16
+}
+
+func PaTrIsolation() int32 {
+	return 32
+}
+
+func PaTrAll() int32 {
+	return 63
+}
+
+func PaLater(bits int32) int32 {
+	// Does any later specification's trigger fire? The caller reports
+	// the facts as a bitset -- a transform other than `none`, a filter
+	// other than `none`, a clip-path or a mask other than `none`, an
+	// opacity other than 1, an `isolation: isolate` -- and every one of
+	// them has the same consequence, which is why this answers one bit
+	// and not which.
+	//
+	// AN EMPTY BITSET IS NO TRIGGER, so a caller that reports nothing
+	// gets CSS 2.1's two rules and the tree it got before any of these
+	// specifications existed.
+	if (bits & PaTrAll()) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func PaAsPositioned(positioned int32, bits int32) int32 {
+	// The `positioned` cell a caller should write for this box: a
+	// triggered box takes part in step 8 whether or not `position`
+	// says so, because that is what `the same stacking order that would
+	// be used if it were a positioned element` means.
+	if PaLater(bits) == 1 {
+		return 1
+	}
+	return positioned
+}
+
+func PaAsZAuto(zAuto int32, bits int32) int32 {
+	// And whether its `z-index` counts as `auto`: never, once a trigger
+	// has fired. css-transforms-1's own words for the positioned case:
+	// `the z-index property applies as described in [CSS2], EXCEPT THAT
+	// auto IS TREATED AS 0` -- and for the unpositioned case the box is
+	// a positioned element with `z-index: 0`, which is the same answer
+	// reached from the other side.
+	if PaLater(bits) == 1 {
+		return 0
+	}
+	return zAuto
+}
+
+func PaAsZ(z int32, zAuto int32, bits int32) int32 {
+	// And the `z-index` itself: the box's own where it had one, and
+	// ZERO where it did not.
+	//
+	// A DECLARED `z-index` SURVIVES A TRIGGER, which is the half a
+	// reader loses: `z-index: 5` on a transformed box is still 5 --
+	// the sentence replaces `auto` with 0 and says nothing about any
+	// other value. Only an `auto` becomes a zero.
+	if PaLater(bits) == 0 {
+		return z
+	}
+	if zAuto == 1 {
+		return 0
+	}
+	return z
+}
+
 func PaPseudo(boxes *port.Cells, i int32) int32 {
 	// The three boxes Appendix E treats `as if it created a new
 	// stacking context` without letting them sort anything: a
@@ -672,5 +758,20 @@ func Probe(boxes *port.Cells, out *port.Cells) int32 {
 	acc = (acc * 31) + (PaOutline() + 1)
 	acc = (acc * 31) + (PaContent() + 1)
 	acc = (acc * 31) + (PaInline() + 1)
+	// AND THE LATER TRIGGERS (D761) over every bitset of the six,
+	// with the three rewritten cells folded for each -- sixty-four
+	// sets, which is small enough to take whole rather than choose
+	// from.
+	var b int32 = 0
+	for b < 64 {
+		acc = (acc * 31) + (PaLater(b) + 1)
+		acc = (acc * 31) + (PaAsPositioned(0, b) + 1)
+		acc = (acc * 31) + (PaAsPositioned(1, b) + 1)
+		acc = (acc * 31) + (PaAsZAuto(1, b) + 1)
+		acc = (acc * 31) + (PaAsZ(0, 1, b) + 1)
+		acc = (acc * 31) + (PaAsZ(5, 0, b) + 1)
+		acc = (acc * 31) + (PaAsZ(-3, 0, b) + 4)
+		b += 1
+	}
 	return acc
 }
