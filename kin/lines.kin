@@ -25,12 +25,15 @@
                                     lb-wb-normal]]
             [nome.hyphen :refer [hy-lower hy-breaks]]
             [nome.graphemes :refer [gr-break-between]]
+            [nome.floats :refer [fl-band-start fl-band-width fl-next-bottom
+                                 fl-side-start fl-side-end]]
             [nome.shape :refer [sh-slice-width sh-shape sh-default-features
                                 sh-tag-latn sh-tag-dflt-lang]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
 (declarefn ln-letter)
+(declarefn ln-line-count)
 (declarefn ln-has-point)
 (declarefn ln-hy-none)
 (declarefn ln-hy-auto)
@@ -166,67 +169,82 @@
           (set i (+ i 1))))
     (return best)))
 
-(defn ^:pub ^I32 ln-fit-t [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out
-                           ^I32 tailor ^I32 overflow]
-  (comment "The paragraph into lines: one row of (START, END, WIDTH) each,")
-  (comment "where the two indices are into the TEXT and the width is what")
-  (comment "the line measures with its trailing spaces hanging.")
+(defn ^I32 ln-line-break-at [^Cells text ^Cells buf ^I32 avail ^I32 start
+                             ^I32 tailor ^I32 overflow]
+  (comment "Where ONE line ends, with both fallbacks applied: the greedy")
+  (comment "scan, and then what to do when what it found does not fit.")
   (comment "")
   (comment "A LINE ALWAYS ADVANCES. If not one opportunity fits -- a word")
   (comment "longer than the column, which is what `overflow-wrap` exists to")
   (comment "cut -- the first one is taken anyway and the line overflows,")
   (comment "because the alternative is a loop that makes no progress.")
   (comment "")
-  (comment "AND THAT IS WHERE `overflow-wrap` GOES (D704): the line that")
-  (comment "overflows is cut at the last cluster boundary that fits instead,")
-  (comment "and only that line -- §5.4's condition is `if there are no")
-  (comment "otherwise-acceptable break points in the line`, so a line that")
-  (comment "found one is not touched.")
+  (comment "IT IS A FUNCTION FOR THE SAME REASON `ln-scan-line` IS: the fit")
+  (comment "loop is not the only caller any more. A paragraph beside a float")
+  (comment "asks the same question of a different width per line, and the")
+  (comment "rules about what to do when nothing fits are the same rules.")
+  (let [^:mut ^I32 best (ln-scan-line text buf avail start tailor)]
+    ;; AND THE TWO FALLBACKS, IN THE ORDER OF HOW MUCH THEY CHANGE
+    ;; (D706). §5.4 offers the smaller one under `overflow-wrap:
+    ;; normal`: `the restrictions introduced by word-break: keep-all MAY be
+    ;; relaxed to match word-break: normal if there are no
+    ;; otherwise-acceptable break points in the line`. It is a `may`, so
+    ;; taking it is a DECISION -- and it is the right one, because the
+    ;; alternative for a line of CJK with `keep-all` on it is a line
+    ;; that overflows its column while a legal break sits inside it.
+    ;;
+    ;; RELAXING COMES FIRST because it is the lesser change: a break
+    ;; between two ideographs is a break the rules would have offered,
+    ;; where `overflow-wrap`'s cut is a break nothing in the text
+    ;; sanctions. Under `overflow-wrap: normal` the relaxation is the
+    ;; only fallback there is.
+    ;;
+    ;; AND THE WRITING SYSTEM TRAVELS WITH IT, which is correct by
+    ;; construction and unobservable: the relaxation changes ONE
+    ;; property and leaves the rest alone, and a mutation that drops
+    ;; the language stays green because the two scans differ only in
+    ;; the breaks `keep-all` suppressed -- and those are between
+    ;; letterish units, where none of §5.2's language-dependent
+    ;; additions live.
+    (if (> (ln-width text buf start best) avail)
+      (if (== (lb-tailor-words tailor) (lb-wb-keep-all))
+        (set best (ln-scan-line text buf avail start
+                                (lb-tailor (lb-tailor-strict tailor)
+                                           (lb-wb-normal)
+                                           (lb-tailor-cjk tailor))))))
+    ;; AND THAT IS WHERE `overflow-wrap` GOES (D704): the line that overflows
+    ;; is cut at the last cluster boundary that fits instead, and only that
+    ;; line -- §5.4's condition is `if there are no otherwise-acceptable break
+    ;; points in the line`, so a line that found one is not touched.
+    ;;
+    ;; THE OVERFLOW TEST IS AN EARLY EXIT AND NOT A RULE, which a green
+    ;; mutation showed and this argument explains: the cut is BOUNDED by the
+    ;; break the rules chose, so cutting a line that already fits asks for the
+    ;; last cluster boundary at or before its own end -- and that is its own
+    ;; end, because a break opportunity is always a cluster boundary. The test
+    ;; saves the scan and changes no answer.
+    (if (!= overflow (ln-ow-normal))
+      (if (> (ln-width text buf start best) avail)
+        (set best (ln-cluster-fit text buf avail start best))))
+    (return best)))
+
+(defn ^:pub ^I32 ln-fit-t [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out
+                           ^I32 tailor ^I32 overflow]
+  (comment "The paragraph into lines: one row of (START, END, WIDTH) each,")
+  (comment "where the two indices are into the TEXT and the width is what")
+  (comment "the line measures with its trailing spaces hanging.")
   (comment "")
-  (comment "THE OVERFLOW TEST IS AN EARLY EXIT AND NOT A RULE, which a green")
-  (comment "mutation showed and this argument explains: the cut is BOUNDED by")
-  (comment "the break the rules chose, so cutting a line that already fits")
-  (comment "asks for the last cluster boundary at or before its own end -- and")
-  (comment "that is its own end, because a break opportunity is always a")
-  (comment "cluster boundary. The test saves the scan and changes no answer.")
+  (comment "EVERY LINE AGAINST ONE WIDTH, which is what a paragraph with no")
+  (comment "float beside it is. `ln-fit-band` is the same loop asking the")
+  (comment "exclusion space instead.")
   (let [^I32 n (cells-len text)
         ^:mut ^I32 start 0]
     (cells-drop out 0)
     (if (== n 0)
       (return 0))
     (while (< start n)
-      (do (let [^:mut ^I32 best (ln-scan-line text buf avail start tailor)]
-            ;; AND THE TWO FALLBACKS, IN THE ORDER OF HOW MUCH THEY CHANGE
-            ;; (D706). §5.4 offers the smaller one under `overflow-wrap:
-            ;; normal`: `the restrictions introduced by word-break: keep-all MAY
-            ;; be relaxed to match word-break: normal if there are no
-            ;; otherwise-acceptable break points in the line`. It is a `may`, so
-            ;; taking it is a DECISION -- and it is the right one, because the
-            ;; alternative for a line of CJK with `keep-all` on it is a line
-            ;; that overflows its column while a legal break sits inside it.
-            ;;
-            ;; RELAXING COMES FIRST because it is the lesser change: a break
-            ;; between two ideographs is a break the rules would have offered,
-            ;; where `overflow-wrap`'s cut is a break nothing in the text
-            ;; sanctions. Under `overflow-wrap: normal` the relaxation is the
-            ;; only fallback there is.
-            ;;
-            ;; AND THE WRITING SYSTEM TRAVELS WITH IT, which is correct by
-            ;; construction and unobservable: the relaxation changes ONE
-            ;; property and leaves the rest alone, and a mutation that drops
-            ;; the language stays green because the two scans differ only in
-            ;; the breaks `keep-all` suppressed -- and those are between
-            ;; letterish units, where none of §5.2's language-dependent
-            ;; additions live.
-            (if (> (ln-width text buf start best) avail)
-              (if (== (lb-tailor-words tailor) (lb-wb-keep-all))
-                (set best (ln-scan-line text buf avail start
-                                        (lb-tailor (lb-tailor-strict tailor)
-                                                   (lb-wb-normal)
-                                                   (lb-tailor-cjk tailor))))))
-            (if (!= overflow (ln-ow-normal))
-              (if (> (ln-width text buf start best) avail)
-                (set best (ln-cluster-fit text buf avail start best))))
+      (do (let [^I32 best (ln-line-break-at text buf avail start tailor
+                                            overflow)]
             (cells-push out start)
             (cells-push out best)
             (cells-push out (ln-width text buf start best))
@@ -239,6 +257,149 @@
   (comment "and what a caller with no computed values to honour asks for")
   (comment "still.")
   (return (ln-fit-t text buf avail out 0 (ln-ow-normal))))
+
+;; --------------------------------------- floats in the line breaker (D709)
+;;
+;; CSS 2.1 §9.5, vendored at `test/floats/css2-visuren.html`: `non-positioned
+;; block boxes created before and after the float box flow vertically as if the
+;; float did not exist. However, the current and subsequent line boxes created
+;; next to the float are shortened to make room for the margin box of the
+;; float.`
+;;
+;; SO THE AVAILABLE WIDTH IS A FUNCTION OF THE BLOCK OFFSET, and that is the
+;; whole difference from the loop above: a line asks `nome.floats` for the band
+;; at its OWN offset instead of every line measuring against one number. The
+;; band API is already there -- `fl-band-start` and `fl-band-width` answer per
+;; block range, which is P3.13's own shape -- and what this adds is the loop
+;; that walks down the paragraph asking.
+;;
+;; AND A LINE THAT FITS NOTHING MOVES DOWN RATHER THAN OVERFLOWING, which is
+;; the section's other sentence: `If a shortened line box is too small to
+;; contain any content, then the line box is shifted downward (and its width
+;; recomputed) until either some content fits or there are no more floats
+;; present.` `too small to contain any content` is read as the first
+;; TYPOGRAPHIC CHARACTER UNIT -- the smallest thing a line can hold and the
+;; smallest thing the fit above will advance by.
+;;
+;; THE LINE'S HEIGHT IS AN INPUT, AND THAT IS A DECISION. The band wants the
+;; block range a line occupies, and the height of a line box is a function of
+;; what ends up ON it (§10.8) -- so the exact answer is circular, and CSS 2.1
+;; does not resolve the circle. A caller passes the height it expects, which is
+;; EXACT for a paragraph in one font, where the strut decides every line, and is
+;; the assumption every browser makes before it reflows. `nome.linebox` is what
+;; a caller that wants to check itself measures the finished line with.
+;;
+;; AND A PARAGRAPH WITH NO FLOATS IS THE LOOP ABOVE. An empty `flts` arena
+;; leaves `fl-band-start` at nought and `fl-band-width` at `avail`, so the band
+;; is the column and no line ever moves -- the sixth input to arrive this way
+;; and the same reason: what sits between two stages belongs to the caller.
+
+(defn ^:pub ^I32 ln-spot-stride [] (return 2))
+
+(defn ^:pub ^I32 ln-spot-inline [^Cells spots ^I32 i]
+  (comment "Where a line begins across the container: past any float on the")
+  (comment "start side, which is not nought as soon as one is beside it.")
+  (return (cells-at spots (* i (ln-spot-stride)))))
+
+(defn ^:pub ^I32 ln-spot-top [^Cells spots ^I32 i]
+  (comment "And where it sits down the container, which a caller cannot get")
+  (comment "by multiplying: a line shifted past a float takes every line")
+  (comment "under it down as well.")
+  (return (cells-at spots (+ (* i (ln-spot-stride)) 1))))
+
+(defn ^I32 ln-band-to [^I32 top ^I32 height]
+  (comment "The end of the block range a line occupies, which is the range")
+  (comment "the band is asked about.")
+  (comment "")
+  (comment "A HEIGHT OF NOUGHT STILL ASKS ABOUT A REAL PLACE. An empty range")
+  (comment "overlaps no float at all -- `fl-overlaps` is strict at both ends,")
+  (comment "deliberately -- so a caller that has no line height yet would get")
+  (comment "the whole column and no float would shorten anything. One unit is")
+  (comment "what `fl-fit` asks about for the same reason.")
+  (if (< height 1)
+    (return (+ top 1)))
+  (return (+ top height)))
+
+(defn ^I32 ln-unit-end [^Cells text ^I32 start]
+  (comment "The end of the first typographic character unit at `start`: UAX")
+  (comment "#29's first grapheme cluster boundary after it, or the end of the")
+  (comment "text, which GB2 makes a boundary anyway.")
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 i start]
+    (while (< i n)
+      (do (if (== (gr-break-between text i) 1)
+            (return (+ i 1)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 ln-line-shift [^Cells text ^Cells buf ^I32 avail
+                                ^Cells flts ^I32 top ^I32 height
+                                ^I32 start]
+  (comment "Where a line actually goes: `top`, unless the band there cannot")
+  (comment "hold the first typographic character unit of what is left -- and")
+  (comment "then the next float bottom, and so on.")
+  (comment "")
+  (comment "GIVING UP IS PROGRESS. `there are no more floats present` is the")
+  (comment "section's own stopping condition, and the line then overflows its")
+  (comment "band -- which is exactly what the fit above does with a word")
+  (comment "longer than the column, and for the same reason.")
+  (comment "")
+  (comment "AND IT IS THE FIRST UNIT AND NOT THE FIRST WORD. §9.5 says `too")
+  (comment "small to contain any content`, and a word that does not fit the")
+  (comment "band is a word the fit breaks or overflows: a rule about the")
+  (comment "smallest thing there is, so that a narrow band beside a float is")
+  (comment "used rather than skipped.")
+  (let [^I32 unit (ln-unit-end text start)
+        ^:mut ^I32 at top
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (<= (ln-width text buf start unit)
+                  (fl-band-width flts at (ln-band-to at height) avail))
+            (set going 0)
+            (let [^I32 nxt (fl-next-bottom flts at)]
+              (if (< nxt 0)
+                (set going 0)
+                (set at nxt))))))
+    (return at)))
+
+(defn ^:pub ^I32 ln-fit-band [^Cells text ^Cells buf ^I32 avail
+                              ^:mut ^Cells out ^I32 tailor ^I32 overflow
+                              ^Cells flts ^:mut ^Cells spots
+                              ^I32 top ^I32 height]
+  (comment "The paragraph into lines BESIDE THE FLOATS. `out` is what the fit")
+  (comment "above writes -- (start, end, width) per line, so every reader of")
+  (comment "it is unchanged -- and `spots` holds where each line went: the")
+  (comment "inline offset it begins at and the block offset it sits at.")
+  (comment "")
+  (comment "TWO ARENAS AND NOT A WIDER ROW, because the two answers have")
+  (comment "different readers: the lines are the same lines a paragraph")
+  (comment "without floats has, and their PLACES are new. Answers the line")
+  (comment "count, which `ln-fit-t` leaves to `ln-line-count`.")
+  (comment "")
+  (comment "A LINE ADVANCES BY ITS HEIGHT FROM WHERE IT ENDED UP and not from")
+  (comment "where it would have been, which is what makes the shift stick: the")
+  (comment "lines under a line that moved are under it still.")
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 start 0
+        ^:mut ^I32 at top]
+    (cells-drop out 0)
+    (cells-drop spots 0)
+    (if (== n 0)
+      (return 0))
+    (while (< start n)
+      (do (set at (ln-line-shift text buf avail flts at height start))
+          (let [^I32 band (fl-band-width flts at (ln-band-to at height)
+                                         avail)
+                ^I32 best (ln-line-break-at text buf band start tailor
+                                            overflow)]
+            (cells-push out start)
+            (cells-push out best)
+            (cells-push out (ln-width text buf start best))
+            (cells-push spots (fl-band-start flts at (ln-band-to at height)))
+            (cells-push spots at)
+            (set start best)
+            (set at (+ at height))))))
+  (return (ln-line-count out)))
 
 ;; ------------------------------------------------------- hyphenation
 ;;
@@ -702,7 +863,8 @@
 (defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells text ^:mut ^Cells buf
                         ^:mut ^Cells norm ^:mut ^Cells work
                         ^:mut ^Cells plan ^:mut ^Cells want
-                        ^:mut ^Cells out]
+                        ^:mut ^Cells out ^:mut ^Cells flts
+                        ^:mut ^Cells spots]
   (comment "Through the identity gate: one paragraph at three widths, and")
   (comment "the lines each gives. THE WIDTHS ARE CHOSEN TO DIFFER -- one")
   (comment "that takes the whole sentence, one that takes about half and one")
@@ -769,4 +931,29 @@
                                        1))))
                       (set i (+ i 1))))))
             (set w (+ w 1)))))
+    ;; AND THE SAME PARAGRAPH BESIDE A FLOAT (D709), which is a different
+    ;; question per line: one start-side float over the first two line
+    ;; heights, narrow enough to leave a band, and one end-side float below
+    ;; it that leaves NONE -- so the fold has a shortened line, a line that
+    ;; had to move down past a float, and the offsets both produce.
+    (cells-drop flts 0)
+    (cells-push flts (fl-side-start)) (cells-push flts 0)
+    (cells-push flts 4000) (cells-push flts 0) (cells-push flts 4096)
+    (cells-push flts (fl-side-end)) (cells-push flts 1000)
+    (cells-push flts 12000) (cells-push flts 4096) (cells-push flts 8192)
+    (let [^I32 many (ln-fit-band text buf 12000 out 0 (ln-ow-normal) flts
+                                 spots 0 2048)
+          ^:mut ^I32 q 0]
+      (set acc (+ (* acc 37) (+ many 1)))
+      (while (< q many)
+        (do (set acc (+ (* acc 37) (+ (ln-line-start out q) 1)))
+            (set acc (+ (* acc 37) (+ (ln-line-end out q) 1)))
+            (set acc (+ (* acc 37) (+ (ln-line-width out q) 1)))
+            (set acc (+ (* acc 37) (+ (ln-spot-inline spots q) 1)))
+            (set acc (+ (* acc 37) (+ (ln-spot-top spots q) 1)))
+            (set q (+ q 1)))))
+    (set acc (+ (* acc 37)
+                (+ (ln-line-shift text buf 12000 flts 0 2048 0) 1)))
+    (set acc (+ (* acc 37)
+                (+ (ln-line-shift text buf 12000 flts 4096 2048 0) 1)))
     (return acc)))

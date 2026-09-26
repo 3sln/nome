@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/floats"
 	"nome/graphemes"
 	"nome/linebreak"
 	"nome/lines"
@@ -145,6 +146,258 @@ func boolTo(b bool) int32 {
 		return 1
 	}
 	return 0
+}
+
+// --- the band corpus (D709): the same fit with floats beside it -------------
+
+type floatRow struct{ side, is, ie, bs, be int32 }
+
+type bandWant struct {
+	inline, top int32
+	text        string
+}
+
+type bandRow struct {
+	name                string
+	line                int
+	font                string
+	avail, height, top  int32
+	floats              []floatRow
+	text                []rune
+	want                []bandWant
+	told                bool
+}
+
+func readBands(path string) ([]bandRow, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var rows []bandRow
+	font, name := "LiberationSansBold.ttf", ""
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for n := 1; sc.Scan(); n++ {
+		s := strings.TrimRight(sc.Text(), " \t")
+		if s == "" {
+			continue
+		}
+		if strings.HasPrefix(s, "@font ") {
+			font = strings.TrimSpace(s[6:])
+			continue
+		}
+		if strings.HasPrefix(s, "#") {
+			name = strings.TrimSpace(strings.TrimPrefix(s, "#"))
+			continue
+		}
+		verb, rest, _ := strings.Cut(s, " ")
+		rest = strings.TrimSpace(rest)
+		switch verb {
+		case "band":
+			var v [3]int32
+			f := strings.Fields(rest)
+			if len(f) != 3 {
+				return nil, fmt.Errorf("%s:%d: band wants an available "+
+					"width, a line height and a top", path, n)
+			}
+			for i := 0; i < 3; i++ {
+				x, err := strconv.Atoi(f[i])
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+				}
+				v[i] = int32(x)
+			}
+			rows = append(rows, bandRow{name: name, line: n, font: font,
+				avail: v[0], height: v[1], top: v[2]})
+		case "float":
+			if len(rows) == 0 {
+				return nil, fmt.Errorf("%s:%d: a float with no band", path, n)
+			}
+			f := strings.Fields(rest)
+			if len(f) != 5 {
+				return nil, fmt.Errorf("%s:%d: float wants a side and four "+
+					"edges", path, n)
+			}
+			side := int32(0)
+			switch f[0] {
+			case "start":
+				side = floats.FlSideStart()
+			case "end":
+				side = floats.FlSideEnd()
+			default:
+				return nil, fmt.Errorf("%s:%d: no float side %q", path, n, f[0])
+			}
+			var v [4]int32
+			for i := 0; i < 4; i++ {
+				x, err := strconv.Atoi(f[i+1])
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+				}
+				v[i] = int32(x)
+			}
+			r := &rows[len(rows)-1]
+			r.floats = append(r.floats, floatRow{side, v[0], v[1], v[2], v[3]})
+		case "text":
+			if len(rows) == 0 {
+				return nil, fmt.Errorf("%s:%d: a text with no band", path, n)
+			}
+			body, err := unescape(rest)
+			if err != nil {
+				return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+			}
+			rows[len(rows)-1].text = body
+		case "->":
+			if len(rows) == 0 {
+				return nil, fmt.Errorf("%s:%d: an answer with no band", path, n)
+			}
+			var want []bandWant
+			for _, part := range strings.Split(rest, "|") {
+				part = strings.TrimSpace(part)
+				where, body, ok := strings.Cut(part, " ")
+				if !ok {
+					return nil, fmt.Errorf("%s:%d: expected "+
+						"`<inline>@<top> <the line>`", path, n)
+				}
+				a, b, ok := strings.Cut(where, "@")
+				if !ok {
+					return nil, fmt.Errorf("%s:%d: expected "+
+						"`<inline>@<top>`, not %q", path, n, where)
+				}
+				x, err := strconv.Atoi(a)
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+				}
+				y, err := strconv.Atoi(b)
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+				}
+				want = append(want, bandWant{int32(x), int32(y),
+					strings.TrimSpace(body)})
+			}
+			rows[len(rows)-1].want = want
+			rows[len(rows)-1].told = true
+		default:
+			return nil, fmt.Errorf("%s:%d: %q is not band, float, text or ->",
+				path, n, verb)
+		}
+	}
+	return rows, sc.Err()
+}
+
+// --- the second implementation of §9.5's two sentences, from the section and
+// not from the module: the band a block range has, and the fit that asks for
+// one per line.
+
+func bandTo(top, height int32) int32 {
+	if height < 1 {
+		return top + 1
+	}
+	return top + height
+}
+
+func overlaps(f floatRow, from, to int32) bool {
+	// strictly at both ends, and a float of no height narrows nothing
+	return f.be > from && f.bs < to && f.bs != f.be
+}
+
+func bandEdges(fs []floatRow, from, to, avail int32) (start, end int32) {
+	start, end = 0, avail
+	for _, f := range fs {
+		if !overlaps(f, from, to) {
+			continue
+		}
+		if f.side == floats.FlSideStart() && f.ie > start {
+			start = f.ie
+		}
+		if f.side == floats.FlSideEnd() && f.is < end {
+			end = f.is
+		}
+	}
+	return start, end
+}
+
+func bandWidth(fs []floatRow, from, to, avail int32) int32 {
+	start, end := bandEdges(fs, from, to, avail)
+	if end-start < 0 {
+		return 0
+	}
+	return end - start
+}
+
+func nextBottom(fs []floatRow, after int32) int32 {
+	best := int32(-1)
+	for _, f := range fs {
+		if f.be > after && (best < 0 || f.be < best) {
+			best = f.be
+		}
+	}
+	return best
+}
+
+// the first typographic character unit, which is what `too small to contain
+// any content` is read as
+func unitEnd(text *port.Cells, start, n int32) int32 {
+	for i := start; i < n; i++ {
+		if graphemes.GrBreakBetween(text, i) == 1 {
+			return i + 1
+		}
+	}
+	return n
+}
+
+type bandLine struct{ end, inline, top int32 }
+
+func fitBands(text, buf *port.Cells, r bandRow, n int32) []bandLine {
+	var got []bandLine
+	start, at := int32(0), r.top
+	for start < n {
+		unit := unitEnd(text, start, n)
+		for width(text, buf, start, unit) >
+			bandWidth(r.floats, at, bandTo(at, r.height), r.avail) {
+			nxt := nextBottom(r.floats, at)
+			if nxt < 0 {
+				break
+			}
+			at = nxt
+		}
+		band := bandWidth(r.floats, at, bandTo(at, r.height), r.avail)
+		end := firstEndFrom(text, buf, band, start, n)
+		inline, _ := bandEdges(r.floats, at, bandTo(at, r.height), r.avail)
+		got = append(got, bandLine{end, inline, at})
+		start = end
+		at += r.height
+	}
+	return got
+}
+
+// The first line of a fit that begins at `start` -- `fit`'s own loop for one
+// line, which is what a per-line band needs and what the whole-paragraph
+// version cannot give.
+func firstEndFrom(text, buf *port.Cells, avail, start, n int32) int32 {
+	best := int32(-1)
+	for i := start; i < n; i++ {
+		b := linebreak.LbBreakBetween(text, i)
+		if b == 0 {
+			continue
+		}
+		end := i + 1
+		if width(text, buf, start, end) <= avail {
+			best = end
+			if b == 2 {
+				break
+			}
+			continue
+		}
+		if best < 0 {
+			best = end
+		}
+		break
+	}
+	if best < 0 {
+		return n
+	}
+	return best
 }
 
 func main() {
@@ -569,6 +822,160 @@ func main() {
 	fmt.Printf("  %d paragraphs broken into lines\n", len(rows))
 	if len(rows) < 10 {
 		fmt.Printf("  FAIL only %d paragraphs\n", len(rows))
+		fail++
+	}
+
+	// --- THE SAME FIT BESIDE THE FLOATS (D709). The width is a function of
+	// --- the block offset now, so every line is a different question -- and a
+	// --- line that fits nothing where it is moves down instead of overflowing.
+	bands, err := readBands(filepath.Join(repo, "test", "lines", "bands.txt"))
+	if err != nil {
+		fmt.Printf("  FAIL %v\n", err)
+		os.Exit(1)
+	}
+	flts, spots := port.NewCells(), port.NewCells()
+	for _, row := range bands {
+		blob := load(row.font)
+		port.CellsDrop(text, 0)
+		for _, r := range row.text {
+			port.CellsPush(text, int32(r))
+		}
+		shape.ShDefaultFeatures(want)
+		shape.ShShape(blob, text, tag("latn"), tag("dflt"), want, buf, norm,
+			work, plan, 0)
+		port.CellsDrop(flts, 0)
+		for _, f := range row.floats {
+			port.CellsPush(flts, f.side)
+			port.CellsPush(flts, f.is)
+			port.CellsPush(flts, f.ie)
+			port.CellsPush(flts, f.bs)
+			port.CellsPush(flts, f.be)
+		}
+		n := lines.LnFitBand(text, buf, row.avail, out, 0, lines.LnOwNormal(),
+			flts, spots, row.top, row.height)
+		if n != lines.LnLineCount(out) {
+			note(fmt.Sprintf("%s (line %d): answered %d lines and wrote %d",
+				row.name, row.line, n, lines.LnLineCount(out)))
+			continue
+		}
+
+		// (1) the corpus, which a reader can check by eye
+		var got []string
+		for i := int32(0); i < n; i++ {
+			from, to := lines.LnLineStart(out, i), lines.LnLineEnd(out, i)
+			got = append(got, fmt.Sprintf("%d@%d %s",
+				lines.LnSpotInline(spots, i), lines.LnSpotTop(spots, i),
+				strings.TrimRight(string(row.text[from:to]), " \t\n\r")))
+		}
+		if !row.told {
+			note(fmt.Sprintf("%s (line %d): no answer recorded -- nome says "+
+				"`-> %s`", row.name, row.line, strings.Join(got, " | ")))
+		} else {
+			var wanted []string
+			for _, w := range row.want {
+				wanted = append(wanted, fmt.Sprintf("%d@%d %s", w.inline,
+					w.top, w.text))
+			}
+			if strings.Join(got, " | ") != strings.Join(wanted, " | ") {
+				note(fmt.Sprintf("%s (line %d): %q, the corpus says %q",
+					row.name, row.line, strings.Join(got, " | "),
+					strings.Join(wanted, " | ")))
+				continue
+			}
+			pass++
+		}
+
+		// (2) §9.5's two sentences, written again
+		theirs := fitBands(text, buf, row, int32(len(row.text)))
+		var mine []bandLine
+		for i := int32(0); i < n; i++ {
+			mine = append(mine, bandLine{lines.LnLineEnd(out, i),
+				lines.LnSpotInline(spots, i), lines.LnSpotTop(spots, i)})
+		}
+		if fmt.Sprint(mine) != fmt.Sprint(theirs) {
+			note(fmt.Sprintf("%s (line %d): %v, the harness says %v",
+				row.name, row.line, mine, theirs))
+			continue
+		}
+		pass++
+
+		// (3) THE INVARIANTS, which hold whatever the floats are.
+		bad := false
+		cover := int32(0)
+		for i := int32(0); i < n; i++ {
+			// the lines cover the text exactly, in order, with no gap
+			if lines.LnLineStart(out, i) != cover {
+				note(fmt.Sprintf("%s (line %d): line %d starts at %d and the "+
+					"one before ended at %d", row.name, row.line, i,
+					lines.LnLineStart(out, i), cover))
+				bad = true
+				break
+			}
+			cover = lines.LnLineEnd(out, i)
+			// a line is inside the column: its band is what is left of `avail`
+			// after the floats beside it, and it begins at the band's start
+			at := lines.LnSpotTop(spots, i)
+			start, end := bandEdges(row.floats, at, bandTo(at, row.height),
+				row.avail)
+			if lines.LnSpotInline(spots, i) != start {
+				note(fmt.Sprintf("%s (line %d): line %d begins at %d and the "+
+					"band at %d begins at %d", row.name, row.line, i,
+					lines.LnSpotInline(spots, i), at, start))
+				bad = true
+				break
+			}
+			if start > end && lines.LnLineWidth(out, i) > 0 {
+				// a band of nothing at all, and a line still on it: legal only
+				// where no float is left to move past
+				if nextBottom(row.floats, at) >= 0 {
+					note(fmt.Sprintf("%s (line %d): line %d sits in no band "+
+						"at %d with a float below it", row.name, row.line, i,
+						at))
+					bad = true
+					break
+				}
+			}
+			// AND A LINE IS NEVER MOVED FOR NOTHING: if it sits below where
+			// the flow put it, the band up there could not hold even the first
+			// typographic character unit -- §9.5's own condition.
+			flow := row.top
+			if i > 0 {
+				flow = lines.LnSpotTop(spots, i-1) + row.height
+			}
+			if at != flow {
+				if at < flow {
+					note(fmt.Sprintf("%s (line %d): line %d went UP, from %d "+
+						"to %d", row.name, row.line, i, flow, at))
+					bad = true
+					break
+				}
+				unit := unitEnd(text, lines.LnLineStart(out, i),
+					int32(len(row.text)))
+				if width(text, buf, lines.LnLineStart(out, i), unit) <=
+					bandWidth(row.floats, flow, bandTo(flow, row.height),
+						row.avail) {
+					note(fmt.Sprintf("%s (line %d): line %d moved from %d to "+
+						"%d and its first unit fitted where it was", row.name,
+						row.line, i, flow, at))
+					bad = true
+					break
+				}
+			}
+			pass++
+		}
+		if bad {
+			continue
+		}
+		if cover != int32(len(row.text)) {
+			note(fmt.Sprintf("%s (line %d): the lines cover %d of %d",
+				row.name, row.line, cover, len(row.text)))
+			continue
+		}
+		pass++
+	}
+	fmt.Printf("  %d paragraphs beside floats\n", len(bands))
+	if len(bands) < 8 {
+		fmt.Printf("  FAIL only %d float cases\n", len(bands))
 		fail++
 	}
 	// --- HYPHENATION IN THE FIT LOOP. `nome.hyphen` answers about one

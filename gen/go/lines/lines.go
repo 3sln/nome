@@ -4,6 +4,7 @@
 package lines
 
 import (
+	"nome/floats"
 	"nome/graphemes"
 	"nome/hyphen"
 	"nome/linebreak"
@@ -149,28 +150,41 @@ func lnClusterFit(text *port.Cells, buf *port.Cells, avail int32, start int32, l
 	return best
 }
 
-func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {
-	// The paragraph into lines: one row of (START, END, WIDTH) each,
-	// where the two indices are into the TEXT and the width is what
-	// the line measures with its trailing spaces hanging.
+func lnLineBreakAt(text *port.Cells, buf *port.Cells, avail int32, start int32, tailor int32, overflow int32) int32 {
+	// Where ONE line ends, with both fallbacks applied: the greedy
+	// scan, and then what to do when what it found does not fit.
 	//
 	// A LINE ALWAYS ADVANCES. If not one opportunity fits -- a word
 	// longer than the column, which is what `overflow-wrap` exists to
 	// cut -- the first one is taken anyway and the line overflows,
 	// because the alternative is a loop that makes no progress.
 	//
-	// AND THAT IS WHERE `overflow-wrap` GOES (D704): the line that
-	// overflows is cut at the last cluster boundary that fits instead,
-	// and only that line -- §5.4's condition is `if there are no
-	// otherwise-acceptable break points in the line`, so a line that
-	// found one is not touched.
+	// IT IS A FUNCTION FOR THE SAME REASON `ln-scan-line` IS: the fit
+	// loop is not the only caller any more. A paragraph beside a float
+	// asks the same question of a different width per line, and the
+	// rules about what to do when nothing fits are the same rules.
+	var best int32 = lnScanLine(text, buf, avail, start, tailor)
+	if LnWidth(text, buf, start, best) > avail {
+		if linebreak.LbTailorWords(tailor) == linebreak.LbWbKeepAll() {
+			best = lnScanLine(text, buf, avail, start, linebreak.LbTailor(linebreak.LbTailorStrict(tailor), linebreak.LbWbNormal(), linebreak.LbTailorCjk(tailor)))
+		}
+	}
+	if overflow != LnOwNormal() {
+		if LnWidth(text, buf, start, best) > avail {
+			best = lnClusterFit(text, buf, avail, start, best)
+		}
+	}
+	return best
+}
+
+func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {
+	// The paragraph into lines: one row of (START, END, WIDTH) each,
+	// where the two indices are into the TEXT and the width is what
+	// the line measures with its trailing spaces hanging.
 	//
-	// THE OVERFLOW TEST IS AN EARLY EXIT AND NOT A RULE, which a green
-	// mutation showed and this argument explains: the cut is BOUNDED by
-	// the break the rules chose, so cutting a line that already fits
-	// asks for the last cluster boundary at or before its own end -- and
-	// that is its own end, because a break opportunity is always a
-	// cluster boundary. The test saves the scan and changes no answer.
+	// EVERY LINE AGAINST ONE WIDTH, which is what a paragraph with no
+	// float beside it is. `ln-fit-band` is the same loop asking the
+	// exclusion space instead.
 	var n int32 = port.CellsLen(text)
 	var start int32 = 0
 	port.CellsDrop(out, 0)
@@ -178,17 +192,7 @@ func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tai
 		return 0
 	}
 	for start < n {
-		var best int32 = lnScanLine(text, buf, avail, start, tailor)
-		if LnWidth(text, buf, start, best) > avail {
-			if linebreak.LbTailorWords(tailor) == linebreak.LbWbKeepAll() {
-				best = lnScanLine(text, buf, avail, start, linebreak.LbTailor(linebreak.LbTailorStrict(tailor), linebreak.LbWbNormal(), linebreak.LbTailorCjk(tailor)))
-			}
-		}
-		if overflow != LnOwNormal() {
-			if LnWidth(text, buf, start, best) > avail {
-				best = lnClusterFit(text, buf, avail, start, best)
-			}
-		}
+		var best int32 = lnLineBreakAt(text, buf, avail, start, tailor, overflow)
 		port.CellsPush(out, start)
 		port.CellsPush(out, best)
 		port.CellsPush(out, LnWidth(text, buf, start, best))
@@ -203,6 +207,123 @@ func LnFit(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells) int3
 	// and what a caller with no computed values to honour asks for
 	// still.
 	return LnFitT(text, buf, avail, out, 0, LnOwNormal())
+}
+
+func LnSpotStride() int32 {
+	return 2
+}
+
+func LnSpotInline(spots *port.Cells, i int32) int32 {
+	// Where a line begins across the container: past any float on the
+	// start side, which is not nought as soon as one is beside it.
+	return port.CellsAt(spots, i*LnSpotStride())
+}
+
+func LnSpotTop(spots *port.Cells, i int32) int32 {
+	// And where it sits down the container, which a caller cannot get
+	// by multiplying: a line shifted past a float takes every line
+	// under it down as well.
+	return port.CellsAt(spots, (i*LnSpotStride())+1)
+}
+
+func lnBandTo(top int32, height int32) int32 {
+	// The end of the block range a line occupies, which is the range
+	// the band is asked about.
+	//
+	// A HEIGHT OF NOUGHT STILL ASKS ABOUT A REAL PLACE. An empty range
+	// overlaps no float at all -- `fl-overlaps` is strict at both ends,
+	// deliberately -- so a caller that has no line height yet would get
+	// the whole column and no float would shorten anything. One unit is
+	// what `fl-fit` asks about for the same reason.
+	if height < 1 {
+		return top + 1
+	}
+	return top + height
+}
+
+func lnUnitEnd(text *port.Cells, start int32) int32 {
+	// The end of the first typographic character unit at `start`: UAX
+	// #29's first grapheme cluster boundary after it, or the end of the
+	// text, which GB2 makes a boundary anyway.
+	var n int32 = port.CellsLen(text)
+	var i int32 = start
+	for i < n {
+		if graphemes.GrBreakBetween(text, i) == 1 {
+			return i + 1
+		}
+		i += 1
+	}
+	return n
+}
+
+func LnLineShift(text *port.Cells, buf *port.Cells, avail int32, flts *port.Cells, top int32, height int32, start int32) int32 {
+	// Where a line actually goes: `top`, unless the band there cannot
+	// hold the first typographic character unit of what is left -- and
+	// then the next float bottom, and so on.
+	//
+	// GIVING UP IS PROGRESS. `there are no more floats present` is the
+	// section's own stopping condition, and the line then overflows its
+	// band -- which is exactly what the fit above does with a word
+	// longer than the column, and for the same reason.
+	//
+	// AND IT IS THE FIRST UNIT AND NOT THE FIRST WORD. §9.5 says `too
+	// small to contain any content`, and a word that does not fit the
+	// band is a word the fit breaks or overflows: a rule about the
+	// smallest thing there is, so that a narrow band beside a float is
+	// used rather than skipped.
+	var unit int32 = lnUnitEnd(text, start)
+	var at int32 = top
+	var going int32 = 1
+	for going == 1 {
+		if LnWidth(text, buf, start, unit) <= floats.FlBandWidth(flts, at, lnBandTo(at, height), avail) {
+			going = 0
+		} else {
+			var nxt int32 = floats.FlNextBottom(flts, at)
+			if nxt < 0 {
+				going = 0
+			} else {
+				at = nxt
+			}
+		}
+	}
+	return at
+}
+
+func LnFitBand(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32, flts *port.Cells, spots *port.Cells, top int32, height int32) int32 {
+	// The paragraph into lines BESIDE THE FLOATS. `out` is what the fit
+	// above writes -- (start, end, width) per line, so every reader of
+	// it is unchanged -- and `spots` holds where each line went: the
+	// inline offset it begins at and the block offset it sits at.
+	//
+	// TWO ARENAS AND NOT A WIDER ROW, because the two answers have
+	// different readers: the lines are the same lines a paragraph
+	// without floats has, and their PLACES are new. Answers the line
+	// count, which `ln-fit-t` leaves to `ln-line-count`.
+	//
+	// A LINE ADVANCES BY ITS HEIGHT FROM WHERE IT ENDED UP and not from
+	// where it would have been, which is what makes the shift stick: the
+	// lines under a line that moved are under it still.
+	var n int32 = port.CellsLen(text)
+	var start int32 = 0
+	var at int32 = top
+	port.CellsDrop(out, 0)
+	port.CellsDrop(spots, 0)
+	if n == 0 {
+		return 0
+	}
+	for start < n {
+		at = LnLineShift(text, buf, avail, flts, at, height, start)
+		var band int32 = floats.FlBandWidth(flts, at, lnBandTo(at, height), avail)
+		var best int32 = lnLineBreakAt(text, buf, band, start, tailor, overflow)
+		port.CellsPush(out, start)
+		port.CellsPush(out, best)
+		port.CellsPush(out, LnWidth(text, buf, start, best))
+		port.CellsPush(spots, floats.FlBandStart(flts, at, lnBandTo(at, height)))
+		port.CellsPush(spots, at)
+		start = best
+		at += height
+	}
+	return LnLineCount(out)
 }
 
 func lnLetter(cp int32) int32 {
@@ -756,7 +877,7 @@ func lnProbeLast(n int32, i int32) int32 {
 	return 0
 }
 
-func Probe(b []byte, text *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, want *port.Cells, out *port.Cells) int32 {
+func Probe(b []byte, text *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, want *port.Cells, out *port.Cells, flts *port.Cells, spots *port.Cells) int32 {
 	// Through the identity gate: one paragraph at three widths, and
 	// the lines each gives. THE WIDTHS ARE CHOSEN TO DIFFER -- one
 	// that takes the whole sentence, one that takes about half and one
@@ -815,5 +936,29 @@ func Probe(b []byte, text *port.Cells, buf *port.Cells, norm *port.Cells, work *
 		}
 		w += 1
 	}
+	port.CellsDrop(flts, 0)
+	port.CellsPush(flts, floats.FlSideStart())
+	port.CellsPush(flts, 0)
+	port.CellsPush(flts, 4000)
+	port.CellsPush(flts, 0)
+	port.CellsPush(flts, 4096)
+	port.CellsPush(flts, floats.FlSideEnd())
+	port.CellsPush(flts, 1000)
+	port.CellsPush(flts, 12000)
+	port.CellsPush(flts, 4096)
+	port.CellsPush(flts, 8192)
+	var many int32 = LnFitBand(text, buf, 12000, out, 0, LnOwNormal(), flts, spots, 0, 2048)
+	var q int32 = 0
+	acc = (acc * 37) + (many + 1)
+	for q < many {
+		acc = (acc * 37) + (LnLineStart(out, q) + 1)
+		acc = (acc * 37) + (LnLineEnd(out, q) + 1)
+		acc = (acc * 37) + (LnLineWidth(out, q) + 1)
+		acc = (acc * 37) + (LnSpotInline(spots, q) + 1)
+		acc = (acc * 37) + (LnSpotTop(spots, q) + 1)
+		q += 1
+	}
+	acc = (acc * 37) + (LnLineShift(text, buf, 12000, flts, 0, 2048, 0) + 1)
+	acc = (acc * 37) + (LnLineShift(text, buf, 12000, flts, 4096, 2048, 0) + 1)
 	return acc
 }

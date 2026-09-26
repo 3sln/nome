@@ -135,28 +135,40 @@ public static class Lines {
         }
         return best;
     }
-    public static int LnFitT(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow) {
-        // The paragraph into lines: one row of (START, END, WIDTH) each,
-        // where the two indices are into the TEXT and the width is what
-        // the line measures with its trailing spaces hanging.
+    internal static int LnLineBreakAt(nome.Port.Cells text, nome.Port.Cells buf, int avail, int start, int tailor, int overflow) {
+        // Where ONE line ends, with both fallbacks applied: the greedy
+        // scan, and then what to do when what it found does not fit.
         // 
         // A LINE ALWAYS ADVANCES. If not one opportunity fits -- a word
         // longer than the column, which is what `overflow-wrap` exists to
         // cut -- the first one is taken anyway and the line overflows,
         // because the alternative is a loop that makes no progress.
         // 
-        // AND THAT IS WHERE `overflow-wrap` GOES (D704): the line that
-        // overflows is cut at the last cluster boundary that fits instead,
-        // and only that line -- §5.4's condition is `if there are no
-        // otherwise-acceptable break points in the line`, so a line that
-        // found one is not touched.
+        // IT IS A FUNCTION FOR THE SAME REASON `ln-scan-line` IS: the fit
+        // loop is not the only caller any more. A paragraph beside a float
+        // asks the same question of a different width per line, and the
+        // rules about what to do when nothing fits are the same rules.
+        int best = LnScanLine(text, buf, avail, start, tailor);
+        if (LnWidth(text, buf, start, best) > avail) {
+            if (Linebreak.LbTailorWords(tailor) == Linebreak.LbWbKeepAll()) {
+                best = LnScanLine(text, buf, avail, start, Linebreak.LbTailor(Linebreak.LbTailorStrict(tailor), Linebreak.LbWbNormal(), Linebreak.LbTailorCjk(tailor)));
+            }
+        }
+        if (overflow != LnOwNormal()) {
+            if (LnWidth(text, buf, start, best) > avail) {
+                best = LnClusterFit(text, buf, avail, start, best);
+            }
+        }
+        return best;
+    }
+    public static int LnFitT(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow) {
+        // The paragraph into lines: one row of (START, END, WIDTH) each,
+        // where the two indices are into the TEXT and the width is what
+        // the line measures with its trailing spaces hanging.
         // 
-        // THE OVERFLOW TEST IS AN EARLY EXIT AND NOT A RULE, which a green
-        // mutation showed and this argument explains: the cut is BOUNDED by
-        // the break the rules chose, so cutting a line that already fits
-        // asks for the last cluster boundary at or before its own end -- and
-        // that is its own end, because a break opportunity is always a
-        // cluster boundary. The test saves the scan and changes no answer.
+        // EVERY LINE AGAINST ONE WIDTH, which is what a paragraph with no
+        // float beside it is. `ln-fit-band` is the same loop asking the
+        // exclusion space instead.
         int n = nome.Port.CellsLen(text);
         int start = 0;
         nome.Port.CellsDrop(@out, 0);
@@ -164,17 +176,7 @@ public static class Lines {
             return 0;
         }
         while (start < n) {
-            int best = LnScanLine(text, buf, avail, start, tailor);
-            if (LnWidth(text, buf, start, best) > avail) {
-                if (Linebreak.LbTailorWords(tailor) == Linebreak.LbWbKeepAll()) {
-                    best = LnScanLine(text, buf, avail, start, Linebreak.LbTailor(Linebreak.LbTailorStrict(tailor), Linebreak.LbWbNormal(), Linebreak.LbTailorCjk(tailor)));
-                }
-            }
-            if (overflow != LnOwNormal()) {
-                if (LnWidth(text, buf, start, best) > avail) {
-                    best = LnClusterFit(text, buf, avail, start, best);
-                }
-            }
+            int best = LnLineBreakAt(text, buf, avail, start, tailor, overflow);
             nome.Port.CellsPush(@out, start);
             nome.Port.CellsPush(@out, best);
             nome.Port.CellsPush(@out, LnWidth(text, buf, start, best));
@@ -188,6 +190,116 @@ public static class Lines {
         // and what a caller with no computed values to honour asks for
         // still.
         return LnFitT(text, buf, avail, @out, 0, LnOwNormal());
+    }
+    public static int LnSpotStride() {
+        return 2;
+    }
+    public static int LnSpotInline(nome.Port.Cells spots, int i) {
+        // Where a line begins across the container: past any float on the
+        // start side, which is not nought as soon as one is beside it.
+        return nome.Port.CellsAt(spots, i * LnSpotStride());
+    }
+    public static int LnSpotTop(nome.Port.Cells spots, int i) {
+        // And where it sits down the container, which a caller cannot get
+        // by multiplying: a line shifted past a float takes every line
+        // under it down as well.
+        return nome.Port.CellsAt(spots, (i * LnSpotStride()) + 1);
+    }
+    internal static int LnBandTo(int top, int height) {
+        // The end of the block range a line occupies, which is the range
+        // the band is asked about.
+        // 
+        // A HEIGHT OF NOUGHT STILL ASKS ABOUT A REAL PLACE. An empty range
+        // overlaps no float at all -- `fl-overlaps` is strict at both ends,
+        // deliberately -- so a caller that has no line height yet would get
+        // the whole column and no float would shorten anything. One unit is
+        // what `fl-fit` asks about for the same reason.
+        if (height < 1) {
+            return top + 1;
+        }
+        return top + height;
+    }
+    internal static int LnUnitEnd(nome.Port.Cells text, int start) {
+        // The end of the first typographic character unit at `start`: UAX
+        // #29's first grapheme cluster boundary after it, or the end of the
+        // text, which GB2 makes a boundary anyway.
+        int n = nome.Port.CellsLen(text);
+        int i = start;
+        while (i < n) {
+            if (Graphemes.GrBreakBetween(text, i) == 1) {
+                return i + 1;
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int LnLineShift(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells flts, int top, int height, int start) {
+        // Where a line actually goes: `top`, unless the band there cannot
+        // hold the first typographic character unit of what is left -- and
+        // then the next float bottom, and so on.
+        // 
+        // GIVING UP IS PROGRESS. `there are no more floats present` is the
+        // section's own stopping condition, and the line then overflows its
+        // band -- which is exactly what the fit above does with a word
+        // longer than the column, and for the same reason.
+        // 
+        // AND IT IS THE FIRST UNIT AND NOT THE FIRST WORD. §9.5 says `too
+        // small to contain any content`, and a word that does not fit the
+        // band is a word the fit breaks or overflows: a rule about the
+        // smallest thing there is, so that a narrow band beside a float is
+        // used rather than skipped.
+        int unit = LnUnitEnd(text, start);
+        int at = top;
+        int going = 1;
+        while (going == 1) {
+            if (LnWidth(text, buf, start, unit) <= Floats.FlBandWidth(flts, at, LnBandTo(at, height), avail)) {
+                going = 0;
+            } else {
+                int nxt = Floats.FlNextBottom(flts, at);
+                if (nxt < 0) {
+                    going = 0;
+                } else {
+                    at = nxt;
+                }
+            }
+        }
+        return at;
+    }
+    public static int LnFitBand(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow, nome.Port.Cells flts, nome.Port.Cells spots, int top, int height) {
+        // The paragraph into lines BESIDE THE FLOATS. `out` is what the fit
+        // above writes -- (start, end, width) per line, so every reader of
+        // it is unchanged -- and `spots` holds where each line went: the
+        // inline offset it begins at and the block offset it sits at.
+        // 
+        // TWO ARENAS AND NOT A WIDER ROW, because the two answers have
+        // different readers: the lines are the same lines a paragraph
+        // without floats has, and their PLACES are new. Answers the line
+        // count, which `ln-fit-t` leaves to `ln-line-count`.
+        // 
+        // A LINE ADVANCES BY ITS HEIGHT FROM WHERE IT ENDED UP and not from
+        // where it would have been, which is what makes the shift stick: the
+        // lines under a line that moved are under it still.
+        int n = nome.Port.CellsLen(text);
+        int start = 0;
+        int at = top;
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(spots, 0);
+        if (n == 0) {
+            return 0;
+        }
+        while (start < n) {
+            at = LnLineShift(text, buf, avail, flts, at, height, start);
+            int band = Floats.FlBandWidth(flts, at, LnBandTo(at, height), avail);
+            int best = LnLineBreakAt(text, buf, band, start, tailor, overflow);
+            nome.Port.CellsPush(@out, start);
+            nome.Port.CellsPush(@out, best);
+            nome.Port.CellsPush(@out, LnWidth(text, buf, start, best));
+            nome.Port.CellsPush(spots, Floats.FlBandStart(flts, at, LnBandTo(at, height)));
+            nome.Port.CellsPush(spots, at);
+            start = best;
+            at += height;
+        }
+        return LnLineCount(@out);
     }
     internal static int LnLetter(int cp) {
         // Is this code point part of a word the dictionary knows?
@@ -706,7 +818,7 @@ public static class Lines {
         }
         return 0;
     }
-    public static int Probe(byte[] b, nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, nome.Port.Cells want, nome.Port.Cells @out) {
+    public static int Probe(byte[] b, nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells flts, nome.Port.Cells spots) {
         // Through the identity gate: one paragraph at three widths, and
         // the lines each gives. THE WIDTHS ARE CHOSEN TO DIFFER -- one
         // that takes the whole sentence, one that takes about half and one
@@ -765,6 +877,30 @@ public static class Lines {
             }
             w += 1;
         }
+        nome.Port.CellsDrop(flts, 0);
+        nome.Port.CellsPush(flts, Floats.FlSideStart());
+        nome.Port.CellsPush(flts, 0);
+        nome.Port.CellsPush(flts, 4000);
+        nome.Port.CellsPush(flts, 0);
+        nome.Port.CellsPush(flts, 4096);
+        nome.Port.CellsPush(flts, Floats.FlSideEnd());
+        nome.Port.CellsPush(flts, 1000);
+        nome.Port.CellsPush(flts, 12000);
+        nome.Port.CellsPush(flts, 4096);
+        nome.Port.CellsPush(flts, 8192);
+        int many = LnFitBand(text, buf, 12000, @out, 0, LnOwNormal(), flts, spots, 0, 2048);
+        int q = 0;
+        acc = (acc * 37) + (many + 1);
+        while (q < many) {
+            acc = (acc * 37) + (LnLineStart(@out, q) + 1);
+            acc = (acc * 37) + (LnLineEnd(@out, q) + 1);
+            acc = (acc * 37) + (LnLineWidth(@out, q) + 1);
+            acc = (acc * 37) + (LnSpotInline(spots, q) + 1);
+            acc = (acc * 37) + (LnSpotTop(spots, q) + 1);
+            q += 1;
+        }
+        acc = (acc * 37) + (LnLineShift(text, buf, 12000, flts, 0, 2048, 0) + 1);
+        acc = (acc * 37) + (LnLineShift(text, buf, 12000, flts, 4096, 2048, 0) + 1);
         return acc;
     }
 }

@@ -1,0 +1,165 @@
+# The corpus for the fit loop BESIDE THE FLOATS -- CSS 2.1 §9.5, vendored at
+# `test/floats/css2-visuren.html`:
+#
+#     the current and subsequent line boxes created next to the float are
+#     shortened to make room for the margin box of the float
+#
+#     If a shortened line box is too small to contain any content, then the
+#     line box is shifted downward (and its width recomputed) until either
+#     some content fits or there are no more floats present.
+#
+# A case is:
+#
+#     # a name
+#     band <avail> <line height> <the paragraph's own top>
+#     float <side> <inline start> <inline end> <block start> <block end>
+#     text <the text>
+#     -> <inline>@<top> <the line> | <inline>@<top> <the line> | ...
+#
+# `side` is `start` or `end` -- the LOGICAL sides, which is what the module
+# means and is not `left` in a right-to-left block. All four float coordinates
+# are OUTER edges, the margin box, because that is what §9.5's rules are about.
+# There may be any number of `float` lines, and none is a case worth having too.
+#
+# Every line's inline offset and block offset are written out, because those are
+# the two answers a paragraph without floats does not have.
+#
+# THE WIDTHS THAT DECIDE EVERY CASE BELOW, in font units -- Liberation Sans Bold
+# is 2048 per em -- with the trailing space hanging as CSS Text §6.2 says:
+#
+#     The             3641      brown              6143
+#     The quick       9559      brown fox          9784
+#     The quick brown 16271     brown fox jumps   16384
+#     quick           5349      jumps over        10926
+#     quick brown    12061      the lazy dog      11834
+#     T               1251
+#
+# So a band of 8000 holds `The` and not `The quick`, and the full 12000 column
+# holds `The quick` and not `The quick brown`. Those two facts are most of what
+# the cases below are checking, and both are visible in `runs.txt` as well.
+
+@font LiberationSansBold.ttf
+
+# NO FLOAT AT ALL IS THE PLAIN FIT, which is the case that says the two loops
+# agree: every line at nought, each one a line height below the last, and the
+# same four lines `runs.txt` records for this paragraph at this width.
+band 12000 2048 0
+text The quick brown fox jumps over the lazy dog
+-> 0@0 The quick | 0@2048 brown fox | 0@4096 jumps over | 0@6144 the lazy dog
+
+# A START-SIDE FLOAT SHORTENS THE LINES BESIDE IT AND MOVES THEM ACROSS: the
+# float is 4000 wide and two line heights tall, so the first two lines have 8000
+# to work with and begin at 4000 -- one word each, where the unobstructed column
+# took two -- and the third line has the whole 12000 back.
+band 12000 2048 0
+float start 0 4000 0 4096
+text The quick brown fox jumps over the lazy dog
+-> 4000@0 The | 4000@2048 quick | 0@4096 brown fox | 0@6144 jumps over | 0@8192 the lazy dog
+
+# AN END-SIDE FLOAT SHORTENS THEM WITHOUT MOVING THEM, which is the asymmetry
+# between the two sides: the band is 8000 wide either way and it begins at
+# nought, so the lines are the same lines in different places.
+band 12000 2048 0
+float end 8000 12000 0 4096
+text The quick brown fox jumps over the lazy dog
+-> 0@0 The | 0@2048 quick | 0@4096 brown fox | 0@6144 jumps over | 0@8192 the lazy dog
+
+# A FLOAT ON BOTH SIDES leaves only the band between them -- 4000 to 8000, which
+# is 4000 wide -- and `quick` at 5349 does not fit it. The line takes the first
+# opportunity anyway and OVERFLOWS its band, which is what the fit does with a
+# word longer than the column and is not the shift-down rule: there is content
+# on the line.
+band 12000 2048 0
+float start 0 4000 0 4096
+float end 8000 12000 0 4096
+text The quick brown fox jumps over the lazy dog
+-> 4000@0 The | 4000@2048 quick | 0@4096 brown fox | 0@6144 jumps over | 0@8192 the lazy dog
+
+# A FLOAT THAT LEAVES NO BAND MOVES THE LINE DOWN, which is §9.5's second
+# sentence: the float spans the whole column for two line heights, so the first
+# line cannot hold even one character there and goes below it. THE LINES UNDER
+# IT COME TOO -- the second line is a line height below where the first ENDED
+# UP, not below where it would have been.
+band 12000 2048 0
+float start 0 12000 0 4096
+text The quick brown fox jumps
+-> 0@4096 The quick | 0@6144 brown fox | 0@8192 jumps
+
+# AND A PARAGRAPH THAT STARTS BESIDE IT SKIPS ONLY WHAT IT HAS TO: the same
+# float with the paragraph's own top at 2048 still goes to 4096, because the
+# shift is to the float's BOTTOM and not by a line height.
+band 12000 2048 2048
+float start 0 12000 0 4096
+text The quick brown fox
+-> 0@4096 The quick | 0@6144 brown fox
+
+# A BAND THAT FITS ONE CHARACTER IS USED RATHER THAN SKIPPED, which is the
+# narrowest reading of `too small to contain any content` and the one this
+# module takes: 1300 units holds `T` at 1251 and holds no word at all, so the
+# line stays where it is and overflows. A band of 1200 would not hold even that,
+# and the line would move.
+band 12000 2048 0
+float start 0 10700 0 2048
+text The quick brown fox
+-> 10700@0 The | 0@2048 quick | 0@4096 brown fox
+
+# AND WHEN NO FLOAT IS LEFT THE LINE STAYS WHERE IT IS AND OVERFLOWS -- `there
+# are no more floats present`, the section's own stopping condition. A column of
+# 1000 units is narrower than one character and no float is in the way, so there
+# is nowhere to move to and every line overflows by construction.
+band 1000 2048 0
+text The quick
+-> 0@0 The | 0@2048 quick
+
+# TWO FLOATS IN A COLUMN, one under the other, and the line clears BOTH: the
+# band is nothing at 0 and nothing at 4096, and the search tries float bottoms
+# in order rather than scanning down the page.
+band 12000 2048 0
+float start 0 12000 0 4096
+float start 0 12000 4096 8192
+text The quick brown
+-> 0@8192 The quick | 0@10240 brown
+
+# A FLOAT THAT ENDS WHERE A LINE BEGINS DOES NOT NARROW IT, which is the strict
+# comparison at both ends of `fl-overlaps`: the float ends at 2048 and the
+# second line starts there, so only the first line is shortened.
+band 12000 2048 0
+float start 0 4000 0 2048
+text The quick brown fox jumps over
+-> 4000@0 The | 0@2048 quick | 0@4096 brown fox | 0@6144 jumps over
+
+# AND A TALLER LINE REACHES FURTHER DOWN THE SAME FLOAT, which is why the height
+# is an input: with a line height of 4096 the first line still overlaps it and
+# the second clears it by more than it has to.
+band 12000 4096 0
+float start 0 4000 0 2048
+text The quick brown fox jumps over
+-> 4000@0 The | 0@4096 quick | 0@8192 brown fox | 0@12288 jumps over
+
+# THE SHIFT IS TO THE FLOAT'S BOTTOM AND NOT BY A LINE HEIGHT, which a float
+# bottom that is no multiple of the height is what shows: the float ends at 3000
+# and the first line goes there, so every line after it sits at 3000 plus a
+# multiple of 2048 and no line is at a multiple of 2048 at all.
+band 12000 2048 0
+float start 0 12000 0 3000
+text The quick brown fox jumps
+-> 0@3000 The quick | 0@5048 brown fox | 0@7096 jumps
+
+# A BAND EXACTLY AS WIDE AS THE FIRST CHARACTER IS WIDE ENOUGH. `too small to
+# contain any content` is smaller than `T`, not the same size: 1251 units holds
+# it exactly, so the line stays and overflows rather than moving down.
+band 12000 2048 0
+float start 0 10749 0 2048
+text The quick brown fox
+-> 10749@0 The | 0@2048 quick | 0@4096 brown fox
+
+# AND A LINE HEIGHT OF NOUGHT STILL ASKS ABOUT A REAL PLACE, which is what a
+# caller that does not know its line height yet passes: the block range is empty
+# and overlaps no float, so the question is asked about the single unit the line
+# starts on instead -- the float is there, the band is 8000, and every line of
+# the paragraph is beside it because no line ever moves down. `brown fox` at 9784
+# does not fit that band, which is the difference from the 12000 cases above.
+band 12000 0 0
+float start 0 4000 0 4096
+text The quick brown fox jumps
+-> 4000@0 The | 4000@0 quick | 4000@0 brown | 4000@0 fox | 4000@0 jumps
