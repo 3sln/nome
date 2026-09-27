@@ -897,13 +897,13 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 	if outer == display.OtNone() {
 		return 0
 	}
+	var inner int32 = pgCell(pgen, node, which, 1)
+	var el int32 = BxAfter()
 	var b int32 = -1
 	if which == PgBefore() {
-		b = bxAdd(boxes, BxBefore(), outer, pgCell(pgen, node, which, 1), 0)
-	} else {
-		b = bxAdd(boxes, BxAfter(), outer, pgCell(pgen, node, which, 1), 0)
+		el = BxBefore()
 	}
-	port.CellsPush(scratch, b)
+	b = bxAdd(boxes, el, outer, inner, 0)
 	// AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the
 	// list the caller made, attached at once because a generated box
 	// has no subtree to buffer -- and attached HERE, before the
@@ -931,10 +931,30 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 	if pgKeepsHere(pgen, node, which) == 1 {
 		var mark int32 = port.CellsLen(scratch)
 		kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node)
-		var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, pgCell(pgen, node, which, 1), display.OtBlock())
-		attachGrouped(boxes, kids, scratch, b, mark, n, 0, port.CellsLen(kids))
-		port.CellsDrop(scratch, mark)
+		var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, inner, display.OtBlock())
+		// AND AN INLINE ONE IS BROKEN AROUND A BLOCK, which is
+		// CSS2 9.2.1.1 and is the same rule an inline ELEMENT
+		// gets (D781): the descendants are the element's own, so
+		// a block among them breaks this box into fragments and
+		// the block becomes their sibling. `split-inline` is that,
+		// and it takes the place in the parent's list that the
+		// children arrived in -- which is why the box is not
+		// pushed until one of these two branches has run.
+		if anyBlock(boxes, scratch, mark, n) == 1 {
+			if outer == display.OtInline() {
+				splitInline(boxes, kids, scratch, mark, n, b, el, inner, 0, -1)
+			} else {
+				attachGrouped(boxes, kids, scratch, b, mark, n, 0, port.CellsLen(kids))
+				port.CellsDrop(scratch, mark)
+				port.CellsPush(scratch, b)
+			}
+		} else {
+			attachGrouped(boxes, kids, scratch, b, mark, n, 0, port.CellsLen(kids))
+			port.CellsDrop(scratch, mark)
+			port.CellsPush(scratch, b)
+		}
 	} else {
+		port.CellsPush(scratch, b)
 		var first int32 = port.CellsLen(kids)
 		var n int32 = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, which))
 		if n > 0 {
@@ -1575,8 +1595,14 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		// THE TEXT NODE IN A GENERATED BOX IS STILL REACHED, by the
 		// `::after` below: `pic` is chained to `gen` (D779), so
 		// `content-run` still walks a list holding one of each.
+		//
+		// AND IT IS `ot-inline` SO THAT THE BOX IS BROKEN AROUND THE
+		// BLOCKS AMONG THOSE DESCENDANTS (D781), which is the branch
+		// `split-inline` is: a block one would take
+		// `attach-grouped`, and that path has another caller in
+		// `gather` -- this one has none but a generated box.
 		if i == 0 {
-			port.CellsPush(pgen, display.OtBlock())
+			port.CellsPush(pgen, display.OtInline())
 			port.CellsPush(pgen, display.ItFlow())
 			port.CellsPush(pgen, -1)
 		} else if (i % 3) == 0 {

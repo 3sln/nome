@@ -973,13 +973,12 @@
   (let [^I32 outer (pg-cell pgen node which 0)]
     (if (== outer (ot-none))
       (return 0))
-    (let [^:mut ^I32 b -1]
+    (let [^I32 inner (pg-cell pgen node which 1)
+          ^:mut ^I32 el (bx-after)
+          ^:mut ^I32 b -1]
       (if (== which (pg-before))
-        (set b (bx-add boxes (bx-before) outer
-                       (pg-cell pgen node which 1) 0))
-        (set b (bx-add boxes (bx-after) outer
-                       (pg-cell pgen node which 1) 0)))
-      (cells-push scratch b)
+        (set el (bx-before)))
+      (set b (bx-add boxes el outer inner 0))
       (comment "AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the")
       (comment "list the caller made, attached at once because a generated box")
       (comment "has no subtree to buffer -- and attached HERE, before the")
@@ -1010,15 +1009,33 @@
                    node)
           (let [^I32 n (table-fix boxes kids scratch text nodes mark
                                   (- (cells-len scratch) mark)
-                                  (pg-cell pgen node which 1) (ot-block))]
-            (attach-grouped boxes kids scratch b mark n 0 (cells-len kids)))
-          (cells-drop scratch mark))
-        (let [^I32 first (cells-len kids)
-              ^I32 n (content-run boxes kids nodes disp
-                                  (pg-text-node pgen node which))]
-          (if (> n 0)
-            (do (bx-set boxes b (bf-first) first)
-                (bx-set boxes b (bf-count) n)))))))
+                                  inner (ot-block))]
+            (comment "AND AN INLINE ONE IS BROKEN AROUND A BLOCK, which is")
+            (comment "CSS2 9.2.1.1 and is the same rule an inline ELEMENT")
+            (comment "gets (D781): the descendants are the element's own, so")
+            (comment "a block among them breaks this box into fragments and")
+            (comment "the block becomes their sibling. `split-inline` is that,")
+            (comment "and it takes the place in the parent's list that the")
+            (comment "children arrived in -- which is why the box is not")
+            (comment "pushed until one of these two branches has run.")
+            (if (== (any-block boxes scratch mark n) 1)
+              (if (== outer (ot-inline))
+                (split-inline boxes kids scratch mark n b el inner 0 -1)
+                (do (attach-grouped boxes kids scratch b mark n 0
+                                    (cells-len kids))
+                    (cells-drop scratch mark)
+                    (cells-push scratch b)))
+              (do (attach-grouped boxes kids scratch b mark n 0
+                                  (cells-len kids))
+                  (cells-drop scratch mark)
+                  (cells-push scratch b)))))
+        (do (cells-push scratch b)
+            (let [^I32 first (cells-len kids)
+                  ^I32 n (content-run boxes kids nodes disp
+                                      (pg-text-node pgen node which))]
+              (if (> n 0)
+                (do (bx-set boxes b (bf-first) first)
+                    (bx-set boxes b (bf-count) n))))))))
   (return 1))
 
 (defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
@@ -1698,8 +1715,14 @@
           (comment "THE TEXT NODE IN A GENERATED BOX IS STILL REACHED, by the")
           (comment "`::after` below: `pic` is chained to `gen` (D779), so")
           (comment "`content-run` still walks a list holding one of each.")
+          (comment "")
+          (comment "AND IT IS `ot-inline` SO THAT THE BOX IS BROKEN AROUND THE")
+          (comment "BLOCKS AMONG THOSE DESCENDANTS (D781), which is the branch")
+          (comment "`split-inline` is: a block one would take")
+          (comment "`attach-grouped`, and that path has another caller in")
+          (comment "`gather` -- this one has none but a generated box.")
           (if (== i 0)
-            (do (cells-push pgen (ot-block))
+            (do (cells-push pgen (ot-inline))
                 (cells-push pgen (it-flow))
                 (cells-push pgen -1))
             (if (== (rem i 3) 0)

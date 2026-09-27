@@ -2292,6 +2292,13 @@ func tokenRow(out, c *port.Cells) {
 // count and its notation disagree by one wherever that happens; keeping the
 // record and dropping the SPELLING is the same answer and is the split this
 // driver is built on.
+// splitOn is whether this box is a CONTINUATION fragment -- one of several the
+// same box was broken into, and not the first.
+func splitOn(boxes *port.Cells, b int32) bool {
+	sp := boxtree.BxAt(boxes, b, boxtree.BfSplit())
+	return sp >= 0 && sp != b
+}
+
 func boxRecord(d *nomeapi.Document, boxes, kids *port.Cells, b int32,
 	out *port.Cells) int32 {
 	if b < 0 {
@@ -2315,10 +2322,20 @@ func boxRecord(d *nomeapi.Document, boxes, kids *port.Cells, b int32,
 	// it appends the inner type where it is not the common `flow` -- which is
 	// how `before(flow-root)`, an inline-block generated box, is a different
 	// row from `before`.
+	// AND A CONTINUATION OF ONE IS TWO MORE (D781), because a generated box may
+	// be split: an inline `::before` holding the element's descendants is
+	// broken around a block like any other inline box, and a notation that
+	// could not say so would print two `::before` boxes for one.
 	case el == boxtree.BxBefore():
 		cls = 5
+		if splitOn(boxes, b) {
+			cls = 7
+		}
 	case el == boxtree.BxAfter():
 		cls = 6
+		if splitOn(boxes, b) {
+			cls = 8
+		}
 	case el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText():
 		cls = 1
 		name = strings.Join(strings.Fields(d.ChildTextOf(el)), "")
@@ -2334,7 +2351,7 @@ func boxRecord(d *nomeapi.Document, boxes, kids *port.Cells, b int32,
 		// A CONTINUATION FRAGMENT gets a prime in the notation. Without it
 		// `span[…] p[…] span[…]` reads as two sibling spans, which is a
 		// different tree from one span broken around a block.
-		if sp := boxtree.BxAt(boxes, b, boxtree.BfSplit()); sp >= 0 && sp != b {
+		if splitOn(boxes, b) {
 			cls = 4
 		}
 	}

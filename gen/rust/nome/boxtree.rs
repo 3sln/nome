@@ -828,13 +828,13 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
     if outer == ot_none() {
         return 0;
     }
+    let inner: i32 = pg_cell(pgen, node, which, 1);
+    let mut el: i32 = bx_after();
     let mut b: i32 = -1;
     if which == pg_before() {
-        b = bx_add(boxes, bx_before(), outer, pg_cell(pgen, node, which, 1), 0);
-    } else {
-        b = bx_add(boxes, bx_after(), outer, pg_cell(pgen, node, which, 1), 0);
+        el = bx_before();
     }
-    crate::port::cells_push(scratch, b);
+    b = bx_add(boxes, el, outer, inner, 0);
     // AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the
     // list the caller made, attached at once because a generated box
     // has no subtree to buffer -- and attached HERE, before the
@@ -862,10 +862,30 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
     if pg_keeps_here(pgen, node, which) == 1 {
         let mark: i32 = crate::port::cells_len(scratch);
         kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
-        let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, pg_cell(pgen, node, which, 1), ot_block());
-        attach_grouped(boxes, kids, scratch, b, mark, n, 0, crate::port::cells_len(kids));
-        crate::port::cells_drop(scratch, mark);
+        let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner, ot_block());
+        // AND AN INLINE ONE IS BROKEN AROUND A BLOCK, which is
+        // CSS2 9.2.1.1 and is the same rule an inline ELEMENT
+        // gets (D781): the descendants are the element's own, so
+        // a block among them breaks this box into fragments and
+        // the block becomes their sibling. `split-inline` is that,
+        // and it takes the place in the parent's list that the
+        // children arrived in -- which is why the box is not
+        // pushed until one of these two branches has run.
+        if any_block(boxes, scratch, mark, n) == 1 {
+            if outer == ot_inline() {
+                split_inline(boxes, kids, scratch, mark, n, b, el, inner, 0, -1);
+            } else {
+                attach_grouped(boxes, kids, scratch, b, mark, n, 0, crate::port::cells_len(kids));
+                crate::port::cells_drop(scratch, mark);
+                crate::port::cells_push(scratch, b);
+            }
+        } else {
+            attach_grouped(boxes, kids, scratch, b, mark, n, 0, crate::port::cells_len(kids));
+            crate::port::cells_drop(scratch, mark);
+            crate::port::cells_push(scratch, b);
+        }
     } else {
+        crate::port::cells_push(scratch, b);
         let first: i32 = crate::port::cells_len(kids);
         let n: i32 = content_run(boxes, kids, nodes, disp, pg_text_node(pgen, node, which));
         if n > 0 {
@@ -1490,8 +1510,14 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         // THE TEXT NODE IN A GENERATED BOX IS STILL REACHED, by the
         // `::after` below: `pic` is chained to `gen` (D779), so
         // `content-run` still walks a list holding one of each.
+        // 
+        // AND IT IS `ot-inline` SO THAT THE BOX IS BROKEN AROUND THE
+        // BLOCKS AMONG THOSE DESCENDANTS (D781), which is the branch
+        // `split-inline` is: a block one would take
+        // `attach-grouped`, and that path has another caller in
+        // `gather` -- this one has none but a generated box.
         if i == 0 {
-            crate::port::cells_push(pgen, ot_block());
+            crate::port::cells_push(pgen, ot_inline());
             crate::port::cells_push(pgen, it_flow());
             crate::port::cells_push(pgen, -1);
         } else if (i % 3) == 0 {

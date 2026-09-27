@@ -826,13 +826,13 @@ public final class Boxtree {
         if (outer == Display.otNone()) {
             return 0;
         }
+        int inner = pgCell(pgen, node, which, 1);
+        int el = bxAfter();
         int b = -1;
         if (which == pgBefore()) {
-            b = bxAdd(boxes, bxBefore(), outer, pgCell(pgen, node, which, 1), 0);
-        } else {
-            b = bxAdd(boxes, bxAfter(), outer, pgCell(pgen, node, which, 1), 0);
+            el = bxBefore();
         }
-        nome.Port.cellsPush(scratch, b);
+        b = bxAdd(boxes, el, outer, inner, 0);
         // AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the
         // list the caller made, attached at once because a generated box
         // has no subtree to buffer -- and attached HERE, before the
@@ -860,10 +860,30 @@ public final class Boxtree {
         if (pgKeepsHere(pgen, node, which) == 1) {
             int mark = nome.Port.cellsLen(scratch);
             kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
-            int n = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, pgCell(pgen, node, which, 1), Display.otBlock());
-            attachGrouped(boxes, kids, scratch, b, mark, n, 0, nome.Port.cellsLen(kids));
-            nome.Port.cellsDrop(scratch, mark);
+            int n = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, inner, Display.otBlock());
+            // AND AN INLINE ONE IS BROKEN AROUND A BLOCK, which is
+            // CSS2 9.2.1.1 and is the same rule an inline ELEMENT
+            // gets (D781): the descendants are the element's own, so
+            // a block among them breaks this box into fragments and
+            // the block becomes their sibling. `split-inline` is that,
+            // and it takes the place in the parent's list that the
+            // children arrived in -- which is why the box is not
+            // pushed until one of these two branches has run.
+            if (anyBlock(boxes, scratch, mark, n) == 1) {
+                if (outer == Display.otInline()) {
+                    splitInline(boxes, kids, scratch, mark, n, b, el, inner, 0, -1);
+                } else {
+                    attachGrouped(boxes, kids, scratch, b, mark, n, 0, nome.Port.cellsLen(kids));
+                    nome.Port.cellsDrop(scratch, mark);
+                    nome.Port.cellsPush(scratch, b);
+                }
+            } else {
+                attachGrouped(boxes, kids, scratch, b, mark, n, 0, nome.Port.cellsLen(kids));
+                nome.Port.cellsDrop(scratch, mark);
+                nome.Port.cellsPush(scratch, b);
+            }
         } else {
+            nome.Port.cellsPush(scratch, b);
             int first = nome.Port.cellsLen(kids);
             int n = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, which));
             if (n > 0) {
@@ -1488,8 +1508,14 @@ public final class Boxtree {
             // THE TEXT NODE IN A GENERATED BOX IS STILL REACHED, by the
             // `::after` below: `pic` is chained to `gen` (D779), so
             // `content-run` still walks a list holding one of each.
+            // 
+            // AND IT IS `ot-inline` SO THAT THE BOX IS BROKEN AROUND THE
+            // BLOCKS AMONG THOSE DESCENDANTS (D781), which is the branch
+            // `split-inline` is: a block one would take
+            // `attach-grouped`, and that path has another caller in
+            // `gather` -- this one has none but a generated box.
             if (i == 0) {
-                nome.Port.cellsPush(pgen, Display.otBlock());
+                nome.Port.cellsPush(pgen, Display.otInline());
                 nome.Port.cellsPush(pgen, Display.itFlow());
                 nome.Port.cellsPush(pgen, -1);
             } else if ((i % 3) == 0) {

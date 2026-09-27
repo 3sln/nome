@@ -2011,6 +2011,13 @@ fn anon_code(inner: i32) -> i32 {
 }
 
 /// One box and its subtree in pre-order. The Go half documents the record.
+/// Whether this box is a CONTINUATION fragment -- one of several the same box
+/// was broken into, and not the first.
+fn split_on(boxes: &mut port::Cells, b: i32) -> bool {
+    let sp = nome::boxtree::bx_at(boxes, b, nome::boxtree::bf_split());
+    sp >= 0 && sp != b
+}
+
 fn box_record(d: &mut nome_api::Document, boxes: &mut port::Cells, kids: &mut port::Cells,
               b: i32, out: &mut port::Cells) -> i32 {
     if b < 0 {
@@ -2026,10 +2033,19 @@ fn box_record(d: &mut nome_api::Document, boxes: &mut port::Cells, kids: &mut po
     // A GENERATED BOX IS ITS OWN CLASS, two of them (D775), as the Go arm says
     // at more length: `anon[…]` where `before[…]` belongs reads as the grouping
     // pass's work rather than as the cascade's.
+    // AND A CONTINUATION OF ONE IS TWO MORE (D781): a generated box may be
+    // split, because an inline `::before` holding the element's descendants is
+    // broken around a block like any other inline box.
     } else if el == nome::boxtree::bx_before() {
         cls = 5;
+        if split_on(boxes, b) {
+            cls = 7;
+        }
     } else if el == nome::boxtree::bx_after() {
         cls = 6;
+        if split_on(boxes, b) {
+            cls = 8;
+        }
     } else if el >= 0
         && nome::dom::node_at(&mut d.nodes, el, nome::dom::nf_kind())
             == nome::dom::nk_text()
@@ -2044,8 +2060,7 @@ fn box_record(d: &mut nome_api::Document, boxes: &mut port::Cells, kids: &mut po
     } else if el >= 0 {
         cls = 0;
         name = d.tag_name(el);
-        let sp = nome::boxtree::bx_at(boxes, b, nome::boxtree::bf_split());
-        if sp >= 0 && sp != b {
+        if split_on(boxes, b) {
             cls = 4;
         }
     }

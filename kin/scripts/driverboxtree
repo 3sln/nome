@@ -179,6 +179,12 @@
                ;; cell an anonymous box's name comes from.
                5 (str "before" (pseudo-inner (:anon b)))
                6 (str "after" (pseudo-inner (:anon b)))
+               ;; AND A CONTINUATION OF ONE GETS A PRIME (D781), like a split
+               ;; inline element's: an inline `::before` that holds the
+               ;; element's descendants is broken around a block, and
+               ;; `before[…] p[…] before[…]` would read as two of them.
+               7 (str "before'" (pseudo-inner (:anon b)))
+               8 (str "after'" (pseudo-inner (:anon b)))
                (get anon-names (:anon b) "anon"))
           parts (remove str/blank? (map show (:kids b)))]
       (str nm "[" (str/join "|" parts) "]"))))

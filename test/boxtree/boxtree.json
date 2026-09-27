@@ -784,6 +784,21 @@
    "want": "html[body[div[before[anon['a']|p['b']|anon['c']]]]]"
   },
   {
+   "name": "an inline generated box holding them is broken around a block",
+   "html": "<div>a<p>b</p>c</div>",
+   "css": "div { content: none } div::before { content: contents }",
+   "content": {
+    "div": "none"
+   },
+   "before": {
+    "div": "inline"
+   },
+   "beforeText": {
+    "div": "<contents>"
+   },
+   "want": "html[body[div[anon[before['a']]|p['b']|anon[before'['c']]]]]"
+  },
+  {
    "name": "and an element that keeps them leaves the pseudo-element empty",
    "html": "<div><p>x</p></div>",
    "css": "div { content: contents } div::before { content: contents; display: block }",

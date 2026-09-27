@@ -546,6 +546,14 @@ func show(d *nomeapi.Document, boxes, kids *port.Cells, b int32) string {
 		if el == boxtree.BxAfter() {
 			name = "after"
 		}
+		// AND A CONTINUATION FRAGMENT GETS A PRIME HERE TOO (D781), because a
+		// generated box may be split: an inline `::before` that holds the
+		// element's descendants is broken around a block like any other inline
+		// box, and `before[…] p[…] before[…]` reads as two `::before` boxes --
+		// a tree no document can have.
+		if sp := boxtree.BxAt(boxes, b, boxtree.BfSplit()); sp >= 0 && sp != b {
+			name = name + "'"
+		}
 		if in := boxtree.BxAt(boxes, b, boxtree.BfInner()); in != display.ItFlow() {
 			name = name + "(" + innerName(in) + ")"
 		}

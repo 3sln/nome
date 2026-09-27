@@ -328,6 +328,12 @@ they state `<img>`, so they declare `content: url(pic.png)` or
 `--root`, because a driver with no resolver fetches nothing and an image that
 did not resolve is not an image item at all (§3.3). **Nothing is skipped.**
 
+AND A CONTINUATION FRAGMENT OF A GENERATED BOX GETS A PRIME (D781):
+`before'[…]` is the far side of a break, because an inline `::before` holding
+the element's descendants is broken around a block like any other inline box --
+and `before[…] p[…] before[…]` would read as two `::before` boxes, which is a
+tree no document can have.
+
 AND `<contents>` IS THE ELEMENT'S DESCENDANTS (D780), which is
 `content: contents` on the pseudo-element: `afterText: {div: "<contents>"}` with
 `content: {div: "none"}` beside it is the section's own example, and the element
