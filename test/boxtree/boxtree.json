@@ -700,6 +700,54 @@
    "want": "html[body[div[img[]]]]"
   },
   {
+   "name": "a string, an image and a string are three boxes",
+   "html": "<div>x</div>",
+   "css": "div { content: \"a\" url(pic.png) \"b\" }",
+   "content": {
+    "div": "a|<img>|b"
+   },
+   "want": "html[body[div['a'|img[]|'b']]]"
+  },
+  {
+   "name": "and two images of one value are two, which is what the index is for",
+   "html": "<div>x</div>",
+   "css": "div { content: url(pic.png) url(pic.png) }",
+   "content": {
+    "div": "<img>|<img>"
+   },
+   "want": "html[body[div[img[]|img[]]]]"
+  },
+  {
+   "name": "and an image the resolve phase did not reach is not one of them",
+   "html": "<div>x</div>",
+   "css": "div { content: url(pic.png) url(gone.png) }",
+   "content": {
+    "div": "<img>"
+   },
+   "want": "html[body[div[img[]]]]"
+  },
+  {
+   "name": "and an image that names no url takes no other image's place",
+   "html": "<div>x</div>",
+   "css": "div { content: linear-gradient(red, blue) \"a\" url(pic.png) }",
+   "content": {
+    "div": "a|<img>"
+   },
+   "want": "html[body[div['a'|img[]]]]"
+  },
+  {
+   "name": "a pseudo-element's content list is a list too",
+   "html": "<p>x</p>",
+   "css": "p::before { content: \"a\" url(pic.png) }",
+   "before": {
+    "p": "inline"
+   },
+   "beforeText": {
+    "p": "a|<img>"
+   },
+   "want": "html[body[p[before['a'|img[]]|'x']]]"
+  },
+  {
    "name": "a ::marker's own content beats a list style that suppresses the box",
    "html": "<ul><li>a</li></ul>",
    "css": "li { list-style-type: none } li::marker { content: \"1.\" }",

@@ -328,6 +328,12 @@ they state `<img>`, so they declare `content: url(pic.png)` or
 `--root`, because a driver with no resolver fetches nothing and an image that
 did not resolve is not an image item at all (§3.3). **Nothing is skipped.**
 
+AND A FIELD MAY STATE A LIST, separated by `|` (D779): `beforeText: {p:
+"a|<img>|b"}` is three nodes and three boxes, which is what
+`content: "a" url(x) "b"` generates. Two strings beside each other are NOT a
+list — the host puts `content: "a" "b"` in one text run, and the field states
+the resolved nodes rather than the items.
+
 ## What it does not cover
 
 - **Collapsible whitespace between blocks.** §9.2.1.1 says the break spans
@@ -352,11 +358,6 @@ did not resolve is not an image item at all (§3.3). **Nothing is skipped.**
   all three now — but the ORDINAL comes from the implicit `list-item` counter,
   and a case states the resolved string (`markerText`) rather than counting.
   Counters are their own roadmap item.
-- **A content list that is more than one image.** A `pgen` slot names ONE
-  node, so `content: "a" url(x) "b"` has no shape to be here — and what a
-  browser shows for it is three boxes. A mixed list answers its strings, which
-  is what an unresolvable item already does. The three cases that state one
-  image each ARE covered (D737, D777, D778); this is the list beside it.
 - **Whether an element actually IS replaced.** HTML says those eight *can
   be*: an `<img>` is replaced when it represents an image, a `<canvas>` when
   it represents embedded content, an `<object>` when it is not showing its

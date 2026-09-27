@@ -294,14 +294,37 @@ func main() {
 		// `<img>` where the resolved content is an image, and anything else
 		// is characters. The host resolving a real content list makes the
 		// same two kinds of node (D737).
+		//
+		// AND `|` SEPARATES A LIST (D779), because a `content` value may hold
+		// more than one item that is not text: `a|<img>|b` is three nodes and
+		// three boxes, which is what `content: "a" url(x) "b"` generates. The
+		// nodes are CHAINED by `nf-next` and the slot names the first, which
+		// is the arena's own way of saying `and then this one` -- so a case
+		// states the list and this makes it the way a host would.
+		//
+		// CONSECUTIVE STRINGS ARE ONE NODE in the host, which is why a case
+		// does not write `a|b` for `content: "a" "b"`: the corpus states the
+		// resolved NODES, and two strings resolve to one.
 		contentNode := func(text string) int32 {
-			if text == "<img>" {
-				return imageNode("img")
-			}
 			if text == "" {
 				return -1
 			}
-			return textNode(text)
+			first, prev := int32(-1), int32(-1)
+			for _, part := range strings.Split(text, "|") {
+				n := int32(-1)
+				if part == "<img>" {
+					n = imageNode("img")
+				} else {
+					n = textNode(part)
+				}
+				if first < 0 {
+					first = n
+				} else {
+					dom.NodePut(d.Nodes, prev, dom.NfNext(), n)
+				}
+				prev = n
+			}
+			return first
 		}
 		// AND THE MARKER'S FILL (D748), which is `nome.marker`'s four ordered
 		// conditions and the HOST's to answer: they are about a cascaded
@@ -349,13 +372,15 @@ func main() {
 			if !ok {
 				continue
 			}
+			// AND §3.2's IMAGE FILLING IS A CHAIN OF TWO (D779): the
+			// replaced element and then the single space, which is the same
+			// list shape every other slot holds. It had a cell of its own
+			// until a slot could hold a list.
 			if t == "<img>" {
-				port.CellsSet(pgen, base+2, imageNode("img")+1)
-				port.CellsSet(pgen, base+1, textNode(" ")+1)
-				continue
+				t = "<img>| "
 			}
-			if t != "" {
-				port.CellsSet(pgen, base+2, textNode(t)+1)
+			if n := contentNode(t); n >= 0 {
+				port.CellsSet(pgen, base+2, n+1)
 			}
 		}
 		for _, el := range els {

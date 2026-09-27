@@ -415,6 +415,17 @@ fn url_rows(arena: &mut port::Cells) -> Vec<(i32, i32, i32)> {
     rows
 }
 
+/// Whether an `<image>` written at this token NAMES A URL, which is the one
+/// question that decides whether the resolve phase gave it an index: a gradient
+/// does not, so it is an image item the store has nothing for and it must not
+/// consume a key some other item owns.
+fn url_bearing(tb: &[u8], toks: &mut port::Cells, t: i32, end: i32) -> bool {
+    if imageset::is_at(tb, toks, t) == 1 {
+        return true;
+    }
+    sheet::url_here(tb, toks, t, end) >= 0
+}
+
 /// `content`'s own property row, asked for by name once rather than spelled.
 fn content_row() -> i32 {
     propname::property_row(b"content", 0, 7)
@@ -3303,7 +3314,7 @@ impl Document {
         // own -- and `image_of_row` falls back to the element's key, which is
         // where the resolve phase filed an inherited value.
         let node = self.image_node(el, propname::row_list_style_image(),
-                                   selectors::ps_marker());
+                                   selectors::ps_marker(), 0);
         if node < 0 {
             return;
         }
@@ -3311,17 +3322,25 @@ impl Document {
         port::cells_set(pgen, base + 2, node + 1);
         // AND THE SPACE IS A SECOND NODE (D749), which is §3.2's own `followed
         // by a text run consisting of a single space (U+0020 SPACE)`.
-        // `mk-space-cp` is the code point, so the character is kin's.
+        // `mk-space-cp` is the code point, so the character is kin's -- and it
+        // is CHAINED to the image (D779), which is the same list every other
+        // slot holds.
         let start = port::cells_len(&mut self.text);
         port::cells_push(&mut self.text, marker::mk_space_cp());
         let span = port::cells_len(&mut self.text) - start;
         let space = dom::new_node(&mut self.nodes, dom::nk_text(), start, span);
-        port::cells_set(pgen, base + 1, space + 1);
+        dom::node_put(&mut self.nodes, node, dom::nf_next(), space);
     }
 
-    /// A content list's strings in a text node of their own -- or an ELEMENT
-    /// node where the list is one image (D737), which the Go half's comment
-    /// argues for: one image and nothing else, and the image must have resolved.
+    /// A content list resolved into NODES, and the FIRST of them -- the rest
+    /// follow it by `nf-next`, which is the chain a `pgen` cell names (D779).
+    ///
+    /// ONE NODE PER RUN OF STRINGS AND ONE PER IMAGE, and the Go half's comment
+    /// is the argument for each of the four rules: consecutive strings are one
+    /// text run, an image item is an ELEMENT node (D737), an item this build
+    /// cannot resolve contributes nothing and closes no run, and the image
+    /// INDEX is the resolve phase's -- so an `<image>` that names no url takes
+    /// no key.
     fn content_node(&mut self, tb: &[u8], toks: &mut port::Cells, n: i32,
                     el: i32, prop: i32, pseudo: i32) -> i32 {
         let mut end = n;
@@ -3331,41 +3350,74 @@ impl Document {
         }
         let mut items = port::Cells::new();
         contentlist::cl_read(tb, toks, 0, end, &mut items);
-        if contentlist::cl_count(&mut items) == 1
-            && contentlist::cl_kind(&mut items, 0) == contentlist::ci_image()
-        {
-            let node = self.image_node(el, prop, pseudo);
-            if node >= 0 {
-                return node;
-            }
-        }
-        let start = port::cells_len(&mut self.text);
         let count = contentlist::cl_count(&mut items);
+        let mut chain: Vec<i32> = Vec::new();
+        // THE RUN'S END IS REMEMBERED AND NOT MEASURED AT THE CLOSE, because an
+        // image node puts its own characters -- the tag name -- on the same
+        // arena, so a span taken as `len - start` at the close reads `aimg`.
+        let mut open = -1;
+        let mut open_end = 0;
+        let mut nth = 0;
         for i in 0..count {
-            if contentlist::cl_kind(&mut items, i) != contentlist::ci_string() {
-                continue;
-            }
             let t = contentlist::cl_token(&mut items, i);
-            let from = sheet::ref_at(tb, toks, t);
-            let span = sheet::ref_span(tb, toks, t);
-            if span <= 0 {
+            let kind = contentlist::cl_kind(&mut items, i);
+            if kind == contentlist::ci_string() {
+                if open < 0 {
+                    open = port::cells_len(&mut self.text);
+                }
+                let from = sheet::ref_at(tb, toks, t);
+                let span = sheet::ref_span(tb, toks, t);
+                if span > 0 {
+                    let mut out = port::Cells::new();
+                    let m = csstokens::text_decode(tb, from, from + span,
+                                                   &mut out);
+                    for k in 0..m {
+                        let c = port::cells_at(&mut out, k);
+                        port::cells_push(&mut self.text, c);
+                    }
+                }
+                open_end = port::cells_len(&mut self.text);
                 continue;
             }
-            let mut out = port::Cells::new();
-            let m = csstokens::text_decode(tb, from, from + span, &mut out);
-            for k in 0..m {
-                let c = port::cells_at(&mut out, k);
-                port::cells_push(&mut self.text, c);
+            if kind != contentlist::ci_image() {
+                continue;
             }
+            if !url_bearing(tb, toks, t, end) {
+                continue;
+            }
+            let node = self.image_node(el, prop, pseudo, nth);
+            nth += 1;
+            if node < 0 {
+                continue;
+            }
+            if open >= 0 {
+                let tn = dom::new_node(&mut self.nodes, dom::nk_text(), open,
+                                       open_end - open);
+                chain.push(tn);
+                open = -1;
+            }
+            chain.push(node);
         }
-        let span = port::cells_len(&mut self.text) - start;
-        dom::new_node(&mut self.nodes, dom::nk_text(), start, span)
+        if open >= 0 {
+            let tn = dom::new_node(&mut self.nodes, dom::nk_text(), open,
+                                   open_end - open);
+            chain.push(tn);
+        }
+        if chain.is_empty() {
+            return -1;
+        }
+        for w in 0..chain.len() - 1 {
+            dom::node_put(&mut self.nodes, chain[w], dom::nf_next(),
+                          chain[w + 1]);
+        }
+        chain[0]
     }
 
     /// An `<img>` ELEMENT node for an image a `content` value named, or -1 where
     /// the resolve phase did not reach one.
-    fn image_node(&mut self, el: i32, prop: i32, pseudo: i32) -> i32 {
-        if !self.image_of_row(el, prop, pseudo) {
+    fn image_node(&mut self, el: i32, prop: i32, pseudo: i32,
+                  nth: i32) -> i32 {
+        if !self.image_of_row(el, prop, nth, pseudo) {
             return -1;
         }
         let start = port::cells_len(&mut self.text);
@@ -3392,10 +3444,11 @@ impl Document {
     /// PROPERTY'S, which is the same test `inherited_into` makes and has to be:
     /// `content` DOES NOT INHERIT, so an element's own `content: url()` must
     /// not become its `::after`'s picture.
-    fn image_of_row(&mut self, el: i32, prop: i32, pseudo: i32) -> bool {
-        let mut ix = self.css_images.get(&(el, prop, 0, pseudo)).cloned();
+    fn image_of_row(&mut self, el: i32, prop: i32, nth: i32,
+                    pseudo: i32) -> bool {
+        let mut ix = self.css_images.get(&(el, prop, nth, pseudo)).cloned();
         if ix.is_none() && pseudo != 0 && propname::inherits(prop) == 1 {
-            ix = self.css_images.get(&(el, prop, 0, 0)).cloned();
+            ix = self.css_images.get(&(el, prop, nth, 0)).cloned();
         }
         match ix {
             Some(i) => !self.imgs[i].kind.is_empty(),

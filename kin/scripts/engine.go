@@ -1785,67 +1785,14 @@ func main() {
 	// is an atomic inline, which is D737's finding and why two of its mutations
 	// survived. Those two facts live in the display arena, so this asks the
 	// arena.
-	genImage := func(css string, found bool) string {
-		cfgG := nomeapi.NewConfig()
-		cfgG.BaseURL = "https://example.org/g/"
-		cfgG.Resolver("https", func(u string) resources.Outcome {
-			if found && u == "https://example.org/g/pic.png" {
-				return resources.Outcome{Kind: resources.Found,
-					Bytes: onePNG(7, 11)}
-			}
-			return resources.Outcome{Kind: resources.Absent}
-		})
-		cfgG.Sheet(css, cascade.OrAuthor())
-		g := nomeapi.New(cfgG)
-		doc := g.Expand(`<html><body><div id=d>x</div></body></html>`)
-		doc.Resolve(g)
-		el := byID(doc, "d")
-		pgen := doc.Generated(g)
-		disp := doc.Display(g)
-		base := el*boxtree.PgStride() + boxtree.PgSelf()*boxtree.PgSize()
-		if port.CellsAt(pgen, base) != boxtree.PgText() {
-			return "no content"
-		}
-		nd := port.CellsAt(pgen, base+2) - 1
-		if nd < 0 {
-			return "no node"
-		}
-		kind := "text"
-		if dom.NodeAt(doc.Nodes, nd, dom.NfKind()) == dom.NkElement() {
-			kind = doc.TagName(nd)
-		}
-		return fmt.Sprintf("%s %d/%d rep=%d", kind,
-			port.CellsAt(disp, nd*display.DpSize()),
-			port.CellsAt(disp, nd*display.DpSize()+1),
-			port.CellsAt(disp, nd*display.DpSize()+display.DpReplaced()))
-	}
-	check("an image in an element's own content is a replaced atomic inline",
-		genImage(`div { content: url(pic.png) }`, true),
-		fmt.Sprintf("img %d/%d rep=%d", display.OtInline(),
-			display.ItFlowRoot(), tags.UnReplaced()))
-	// AND AN IMAGE THAT DID NOT RESOLVE IS NOT AN IMAGE ITEM AT ALL, which is
-	// §3.3's rule read generally: `if the <image> represents a valid image …
-	// otherwise, the element has no marker image`. What is left is the list's
-	// strings, which here is nothing -- a text node with no characters.
 	//
-	// AND A GENERATED TEXT NODE KEEPS THE ARENA'S DEFAULT ROW, which is
-	// `block flow` and is asserted here rather than left to be assumed: the
-	// box tree reads a text node as a text box and never asks its row, so the
-	// default is unobservable in a tree -- and a row that must be filled with
-	// SOMETHING is worth saying out loud in one place.
-	textRow := fmt.Sprintf("text %d/%d rep=%d", display.OtBlock(),
-		display.ItFlow(), tags.UnNone())
-	check("an image that did not resolve leaves a text node instead",
-		genImage(`div { content: url(pic.png) }`, false), textRow)
-	check("and a string beside an unresolved image is still the box's text",
-		genImage(`div { content: "a" url(pic.png) }`, false), textRow)
-
-	// --- AND A PSEUDO-ELEMENT'S IMAGE, which is the fourth dimension the image
-	// store grew (D778). `resolveCSSImages` walked the ELEMENT arena and
-	// nothing else, so `div::before { content: url(pic.png) }` was never
-	// fetched -- and an image that did not resolve is not an image item at all
-	// (§3.3), which is how a declaration that names a picture answered a text
-	// node with no characters in it.
+	// AND IT ASKS THE WHOLE CHAIN (D779), because a `content` list is more than
+	// one node: the slot's cell names the FIRST and the rest follow by
+	// `nf-next`, so a walk that stopped at the first would call
+	// `content: "a" url(x) "b"` one box. Every node's row is printed, and a text
+	// node's characters with it -- which is the one place the arena's DEFAULT
+	// row is observable, since the box tree reads a text node as a text box and
+	// never asks.
 	slotRow := func(g *nomeapi.Engine, doc *nomeapi.Document,
 		which int32) string {
 		el := byID(doc, "d")
@@ -1853,32 +1800,32 @@ func main() {
 		disp := doc.Display(g)
 		base := el*boxtree.PgStride() + which*boxtree.PgSize()
 		out := fmt.Sprintf("%d", port.CellsAt(pgen, base))
-		nd := port.CellsAt(pgen, base+2) - 1
-		if nd < 0 {
-			return out + " no node"
-		}
-		kind := "text"
-		if dom.NodeAt(doc.Nodes, nd, dom.NfKind()) == dom.NkElement() {
-			kind = doc.TagName(nd)
-		}
-		out += fmt.Sprintf(" %s %d/%d rep=%d", kind,
-			port.CellsAt(disp, nd*display.DpSize()),
-			port.CellsAt(disp, nd*display.DpSize()+1),
-			port.CellsAt(disp, nd*display.DpSize()+display.DpReplaced()))
-		// AND THE SECOND NODE, when there is one: only the image marker has a
-		// second part, and it is the single space §3.2 asks for (D749).
-		if sp := port.CellsAt(pgen, base+1) - 1; sp >= 0 &&
-			which == boxtree.PgMarker() {
-			at := dom.NodeAt(doc.Nodes, sp, dom.NfStart())
-			span := dom.NodeAt(doc.Nodes, sp, dom.NfSpan())
+		for nd := port.CellsAt(pgen, base+2) - 1; nd >= 0; nd =
+			dom.NodeAt(doc.Nodes, nd, dom.NfNext()) {
+			if dom.NodeAt(doc.Nodes, nd, dom.NfKind()) == dom.NkElement() {
+				out += fmt.Sprintf(" %s %d/%d rep=%d", doc.TagName(nd),
+					port.CellsAt(disp, nd*display.DpSize()),
+					port.CellsAt(disp, nd*display.DpSize()+1),
+					port.CellsAt(disp, nd*display.DpSize()+display.DpReplaced()))
+				continue
+			}
+			at := dom.NodeAt(doc.Nodes, nd, dom.NfStart())
+			span := dom.NodeAt(doc.Nodes, nd, dom.NfSpan())
 			txt := ""
 			for i := at; i < at+span; i++ {
 				txt += string(rune(port.CellsAt(doc.Text, i)))
 			}
-			out += fmt.Sprintf(" +%q", txt)
+			out += fmt.Sprintf(" %d/%d rep=%d %q",
+				port.CellsAt(disp, nd*display.DpSize()),
+				port.CellsAt(disp, nd*display.DpSize()+1),
+				port.CellsAt(disp, nd*display.DpSize()+display.DpReplaced()),
+				txt)
 		}
 		return out
 	}
+	// THE DOCUMENT IS ONE ELEMENT AND THE SHEET IS THE CASE, and `found` says
+	// which pictures this resolver has: `pic.png` and `two.png` resolve and
+	// nothing else does, so a case can write a url that does not.
 	slotImage := func(css, html string, which int32, found bool) string {
 		cfgG := nomeapi.NewConfig()
 		cfgG.BaseURL = "https://example.org/g/"
@@ -1886,6 +1833,10 @@ func main() {
 			if found && u == "https://example.org/g/pic.png" {
 				return resources.Outcome{Kind: resources.Found,
 					Bytes: onePNG(7, 11)}
+			}
+			if u == "https://example.org/g/two.png" {
+				return resources.Outcome{Kind: resources.Found,
+					Bytes: onePNG(3, 4)}
 			}
 			return resources.Outcome{Kind: resources.Absent}
 		})
@@ -1897,17 +1848,97 @@ func main() {
 	}
 	oneDiv := `<html><body><div id=d>x</div></body></html>`
 	oneItem := `<html><body><ul><li id=d>x</li></ul></body></html>`
+	// THE ROWS THE ANSWERS ARE MADE OF, spelled once: a replaced image node is
+	// an atomic inline (D738), and a generated TEXT node keeps the display
+	// arena's default row -- which is `block flow` and is asserted here rather
+	// than assumed, because a row that must be filled with SOMETHING is worth
+	// saying out loud in one place.
 	replacedRow := fmt.Sprintf("img %d/%d rep=%d", display.OtInline(),
 		display.ItFlowRoot(), tags.UnReplaced())
+	textRow := func(txt string) string {
+		return fmt.Sprintf("%d/%d rep=%d %q", display.OtBlock(),
+			display.ItFlow(), tags.UnNone(), txt)
+	}
+	check("an image in an element's own content is a replaced atomic inline",
+		slotImage(`div { content: url(pic.png) }`, oneDiv,
+			boxtree.PgSelf(), true),
+		fmt.Sprintf("%d %s", boxtree.PgText(), replacedRow))
+	// AND AN IMAGE THAT DID NOT RESOLVE IS NOT AN IMAGE ITEM AT ALL, which is
+	// §3.3's rule read generally: `if the <image> represents a valid image …
+	// otherwise, the element has no marker image`. What is left is the list's
+	// other items, which here is nothing -- so there is NO NODE, and the box
+	// that would have held it is empty rather than holding an empty text box.
+	check("an image that did not resolve leaves nothing in the box",
+		slotImage(`div { content: url(pic.png) }`, oneDiv,
+			boxtree.PgSelf(), false),
+		fmt.Sprintf("%d", boxtree.PgText()))
+	check("and a string beside an unresolved image is still the box's text",
+		slotImage(`div { content: "a" url(pic.png) }`, oneDiv,
+			boxtree.PgSelf(), false),
+		fmt.Sprintf("%d %s", boxtree.PgText(), textRow("a")))
+
+	// --- AND A LIST OF MORE THAN ONE NODE (D779), which a `pgen` slot could
+	// not hold: it names ONE node, so `content: "a" url(x) "b"` had no shape to
+	// be and answered its strings as one box. The cell names the first of a
+	// CHAIN now, and the three boxes are what a browser shows.
+	check("a string, an image and a string are three nodes",
+		slotImage(`div { content: "a" url(pic.png) "b" }`, oneDiv,
+			boxtree.PgSelf(), true),
+		fmt.Sprintf("%d %s %s %s", boxtree.PgText(), textRow("a"),
+			replacedRow, textRow("b")))
+	// AND AN ITEM THAT CONTRIBUTES NOTHING DOES NOT BREAK THE RUN EITHER: what
+	// is left of `content: "a" url(gone.png) "b"` is the two strings, and they
+	// are as adjacent as `"a" "b"` is -- so it is one node and not two.
+	check("and an unresolved image between two strings breaks no run",
+		slotImage(`div { content: "a" url(pic.png) "b" }`, oneDiv,
+			boxtree.PgSelf(), false),
+		fmt.Sprintf("%d %s", boxtree.PgText(), textRow("ab")))
+	// AND CONSECUTIVE STRINGS ARE STILL ONE NODE, which is css-content-3's own
+	// answer for `content: "a" "b"` -- one text run, and this is where the rule
+	// that D774 stated as `two string items are one box's text` now lives: a
+	// node per item would have made it two boxes.
+	check("and two strings beside each other are one",
+		slotImage(`div { content: "a" "b" }`, oneDiv,
+			boxtree.PgSelf(), true),
+		fmt.Sprintf("%d %s", boxtree.PgText(), textRow("ab")))
+	// AND THE IMAGE INDEX IS THE RESOLVE PHASE'S. The store is keyed by WHICH
+	// image the value names, so the second `url()` is the second key -- and a
+	// walk that asked for the first every time would answer the FIRST picture
+	// for both. Here the second url resolves and the first does not, so an
+	// index that did not move answers nothing at all.
+	check("the second image of a list is the second key",
+		slotImage(`div { content: url(gone.png) url(two.png) }`, oneDiv,
+			boxtree.PgSelf(), true),
+		fmt.Sprintf("%d %s", boxtree.PgText(), replacedRow))
+	// AND AN IMAGE THAT NAMES NO URL IS NOT ONE OF THOSE KEYS: a gradient is an
+	// `<image>` and the resolve phase never counted it, so counting it here
+	// would ask for the picture after this one. It contributes nothing, which is
+	// what every item this build cannot resolve does -- and what it must not do
+	// is take another item's answer.
+	//
+	// AND THE STRING BETWEEN THEM IS WHAT MAKES IT VISIBLE. An index that
+	// counted the gradient would answer the first picture FOR THE GRADIENT and
+	// nothing for the url -- one image node either way, and the same row -- so
+	// what tells the two apart is WHERE it lands: before the string rather than
+	// after it.
+	check("a gradient item takes no image's place",
+		slotImage(`div { content: linear-gradient(red, blue) "a" url(pic.png) }`,
+			oneDiv, boxtree.PgSelf(), true),
+		fmt.Sprintf("%d %s %s", boxtree.PgText(), textRow("a"), replacedRow))
+
+	// --- AND A PSEUDO-ELEMENT'S IMAGE, which is the fourth dimension the image
+	// store grew (D778). `resolveCSSImages` walked the ELEMENT arena and
+	// nothing else, so `div::before { content: url(pic.png) }` was never
+	// fetched -- and an image that did not resolve is not an image item at all
+	// (§3.3), which is how a declaration that names a picture answered nothing.
 	check("a ::before's content can be an image",
 		slotImage(`div::before { content: url(pic.png) }`, oneDiv,
 			boxtree.PgBefore(), true),
 		fmt.Sprintf("%d %s", display.OtInline(), replacedRow))
-	check("and an unresolved one leaves a text node, as an element's does",
+	check("and an unresolved one leaves the box empty, as an element's does",
 		slotImage(`div::before { content: url(pic.png) }`, oneDiv,
 			boxtree.PgBefore(), false),
-		fmt.Sprintf("%d text %d/%d rep=%d", display.OtInline(),
-			display.OtBlock(), display.ItFlow(), tags.UnNone()))
+		fmt.Sprintf("%d", display.OtInline()))
 	// AND THE STORE IS KEYED BY THE PSEUDO-ELEMENT AND NOT ONLY BY THE
 	// PROPERTY, which is what the fourth dimension is for: `content` on the
 	// ::before and `content` on the ::after are the same element and the same
@@ -1919,8 +1950,7 @@ func main() {
 		slotImage(`div::before { content: url(pic.png) }`+
 			`div::after { content: url(gone.png) }`, oneDiv,
 			boxtree.PgAfter(), true),
-		fmt.Sprintf("%d text %d/%d rep=%d", display.OtInline(),
-			display.OtBlock(), display.ItFlow(), tags.UnNone()))
+		fmt.Sprintf("%d", display.OtInline()))
 	// AND THE FALLBACK TO THE ELEMENT'S KEY IS `Inherits`' AND NOT EVERY
 	// PROPERTY'S. A pseudo-element inherits from its originating element
 	// (D776), and `content` is not an inherited property -- so an element's own
@@ -1929,30 +1959,7 @@ func main() {
 		slotImage(`div { content: url(pic.png) }`+
 			`div::after { content: url(gone.png) }`, oneDiv,
 			boxtree.PgAfter(), true),
-		fmt.Sprintf("%d text %d/%d rep=%d", display.OtInline(),
-			display.OtBlock(), display.ItFlow(), tags.UnNone()))
-	// --- AND §3.2'S SECOND CONDITION, the marker image: `list-style-image`
-	// naming a valid image is a marker box holding an anonymous inline replaced
-	// element AND a text run of a single space, in that order.
-	check("a list item's marker image is a replaced box and a space",
-		slotImage(`li { list-style-image: url(pic.png) }`, oneItem,
-			boxtree.PgMarker(), true),
-		fmt.Sprintf("%d %s +%q", marker.MkImage()+1, replacedRow, " "))
-	// AND AN IMAGE THAT DID NOT RESOLVE IS `none`, which §3.3 says in so many
-	// words -- so the fill falls through to the third condition, which is the
-	// counter style, and this layer does not answer that: the cell stays
-	// `mk-unsaid` and the driver or the box tree decides.
-	check("and one that did not resolve leaves the fill unsaid",
-		slotImage(`li { list-style-image: url(pic.png) }`, oneItem,
-			boxtree.PgMarker(), false), "0 no node")
-	// AND THE ::marker'S OWN `content` WINS, which is §3.2's order: `the first
-	// of these conditions that is true`, and the content list is the first.
-	check("a ::marker's own content beats the image",
-		slotImage(`li { list-style-image: url(pic.png) }`+
-			`li::marker { content: "z" }`, oneItem,
-			boxtree.PgMarker(), true),
-		fmt.Sprintf("%d text %d/%d rep=%d", marker.MkContent()+1,
-			display.OtBlock(), display.ItFlow(), tags.UnNone()))
+		fmt.Sprintf("%d", display.OtInline()))
 	// --- AND WHICH SHEET THE DECLARATION WAS WRITTEN IN is what a reference in
 	// a pseudo-element's value resolves against (css-values §4.2), the same as
 	// one in an element's -- so `pseudoOwn` answers the WINNING ROW's sheet and
@@ -2014,6 +2021,28 @@ func main() {
 	}
 	check("and it is asked again when the resolve phase brings a sheet",
 		staleAsk(), `"" then "\"x\""`)
+	// --- AND §3.2'S SECOND CONDITION, the marker image: `list-style-image`
+	// naming a valid image is a marker box holding an anonymous inline replaced
+	// element AND a text run of a single space, in that order -- which is a
+	// chain of two nodes like any other list (D779).
+	check("a list item's marker image is a replaced box and a space",
+		slotImage(`li { list-style-image: url(pic.png) }`, oneItem,
+			boxtree.PgMarker(), true),
+		fmt.Sprintf("%d %s %s", marker.MkImage()+1, replacedRow, textRow(" ")))
+	// AND AN IMAGE THAT DID NOT RESOLVE IS `none`, which §3.3 says in so many
+	// words -- so the fill falls through to the third condition, which is the
+	// counter style, and this layer does not answer that: the cell stays
+	// `mk-unsaid` and the driver or the box tree decides.
+	check("and one that did not resolve leaves the fill unsaid",
+		slotImage(`li { list-style-image: url(pic.png) }`, oneItem,
+			boxtree.PgMarker(), false), "0")
+	// AND THE ::marker'S OWN `content` WINS, which is §3.2's order: `the first
+	// of these conditions that is true`, and the content list is the first.
+	check("a ::marker's own content beats the image",
+		slotImage(`li { list-style-image: url(pic.png) }`+
+			`li::marker { content: "z" }`, oneItem,
+			boxtree.PgMarker(), true),
+		fmt.Sprintf("%d %s", marker.MkContent()+1, textRow("z")))
 	// AND `content: none` IS STILL CONDITION ONE. It is `not normal`, so the
 	// image must NOT be reached -- a marker box with no contents is a different
 	// answer from a marker box with a picture in it, and P3.19's leaf is where
@@ -2021,7 +2050,7 @@ func main() {
 	check("and `content: none` on a ::marker does not fall to the image",
 		slotImage(`li { list-style-image: url(pic.png) }`+
 			`li::marker { content: none }`, oneItem,
-			boxtree.PgMarker(), true), "0 no node")
+			boxtree.PgMarker(), true), "0")
 
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,

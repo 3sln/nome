@@ -724,24 +724,14 @@ public final class Boxtree {
         return nome.Port.cellsAt(pgen, at);
     }
     public static int pgTextNode(nome.Port.Cells pgen, int node, int which) {
-        // The text node a pseudo-element's content is in, or -1 -- and the
-        // cell holds the node PLUS ONE so that an empty arena, which is all
-        // zeroes, reads as no text rather than as the document node.
-        return pgCell(pgen, node, which, 2) - 1;
-    }
-    public static int pgMarkerSpace(nome.Port.Cells pgen, int node) {
-        // The marker's SECOND node, or -1 (D749). §3.2 gives one filling
-        // two parts: an image marker is `an anonymous inline replaced
-        // element representing the specified marker image, FOLLOWED BY A
-        // TEXT RUN CONSISTING OF A SINGLE SPACE (U+0020 SPACE)` -- so the
-        // cell holds the space's text node, and every other filling leaves
-        // it 0. Plus one, like every node cell in this arena.
+        // The FIRST content node of a pseudo-element's content, or -1 -- and
+        // the cell holds the node PLUS ONE so that an empty arena, which is
+        // all zeroes, reads as no content rather than as the document node.
         // 
-        // THE SPACE IS A NODE AND NOT A CONSTANT, because a text box finds
-        // its characters through its node (D735) and a box carrying a run
-        // of its own would be a second way to hold text. The caller that
-        // resolved the image makes it.
-        return pgCell(pgen, node, pgMarker(), 1) - 1;
+        // THE FIRST OF A CHAIN (D779). What follows it follows by `nf-next`,
+        // which is how a `content` list of more than one item -- a string, an
+        // image, another string -- says so; `content-run` is the walk.
+        return pgCell(pgen, node, which, 2) - 1;
     }
     public static int pgMarkerFill(nome.Port.Cells pgen, int node) {
         // What the caller said is in this node's marker box, or `mk-unsaid`
@@ -777,6 +767,37 @@ public final class Boxtree {
         }
         return bxAdd(boxes, tn, Display.otInline(), Display.itFlow(), 0);
     }
+    public static int contentRun(nome.Port.Cells boxes, nome.Port.Cells out, nome.Port.Cells nodes, nome.Port.Cells disp, int first) {
+        // One box per node of a content list, pushed in order. Answers how
+        // many -- 0 for a list with nothing in it, which is what a caller
+        // that filled no node cell says.
+        // 
+        // A LIST AND NOT A NODE (D779). `content: "a" url(x) "b"` is three
+        // boxes and a `pgen` cell names one node, so the rest follow by
+        // `nf-next` -- the node arena's own way of saying `and then this
+        // one`, which costs `pgen` no cell and `bt-build` no parameter.
+        // 
+        // AND IT IS THE SAME LOOP FOR §3.2's IMAGE MARKER, whose two parts
+        // used to be two CELLS: `an anonymous inline replaced element
+        // representing the specified marker image, FOLLOWED BY A TEXT RUN
+        // CONSISTING OF A SINGLE SPACE` is a chain of two, so the second
+        // cell and the rule that read it are both gone. One rule about
+        // lists, reached from three slots.
+        // 
+        // CONSECUTIVE STRINGS ARE ONE NODE AND THAT IS THE CALLER'S DOING:
+        // css-content-3 puts `content: "a" "b"` in one text run, so the
+        // caller concatenates and this sees one node. What breaks a run is
+        // an item that is not a string, which is exactly what a new node is
+        // for.
+        int n = 0;
+        int tn = first;
+        while (tn >= 0) {
+            nome.Port.cellsPush(out, contentBox(boxes, nodes, disp, tn));
+            n += 1;
+            tn = Dom.nodeAt(nodes, tn, Dom.nfNext());
+        }
+        return n;
+    }
     public static int pseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells pgen, nome.Port.Cells nodes, nome.Port.Cells disp, int node, int which) {
         // The box one pseudo-element of `node` generates, pushed onto the
         // child list. Answers 1 when there was one.
@@ -803,10 +824,10 @@ public final class Boxtree {
             b = bxAdd(boxes, bxAfter(), outer, pgCell(pgen, node, which, 1), 0);
         }
         nome.Port.cellsPush(scratch, b);
-        // AND ITS TEXT, WHEN THERE IS ANY: one text box over the node
-        // the caller made, attached at once because a generated box has
-        // no subtree to buffer -- and attached HERE, before the element's
-        // own run starts, so both runs stay consecutive.
+        // AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the
+        // list the caller made, attached at once because a generated box
+        // has no subtree to buffer -- and attached HERE, before the
+        // element's own run starts, so both runs stay consecutive.
         // 
         // THE TEXT BOX IS INLINE BY DEFINITION and a mutation making it a
         // block survives: CSS 2.1 §9.2.1 says text is an anonymous INLINE
@@ -816,12 +837,11 @@ public final class Boxtree {
         // anonymous-block pass groups the ELEMENT's children rather than
         // a generated box's. It is a definition written down, not a
         // decision a case could disagree with.
-        int tn = pgTextNode(pgen, node, which);
-        if (tn >= 0) {
-            int first = nome.Port.cellsLen(kids);
-            nome.Port.cellsPush(kids, contentBox(boxes, nodes, disp, tn));
+        int first = nome.Port.cellsLen(kids);
+        int n = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, which));
+        if (n > 0) {
             bxSet(boxes, b, bfFirst(), first);
-            bxSet(boxes, b, bfCount(), 1);
+            bxSet(boxes, b, bfCount(), n);
         }
         return 1;
     }
@@ -850,11 +870,12 @@ public final class Boxtree {
         if (mine == pgKeeps()) {
             kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
         }
+        // AND THE ELEMENT'S OWN CONTENT IS A LIST TOO, whose boxes go
+        // straight into the child list: they are the element's children,
+        // so the anonymous-block pass groups them with its siblings and
+        // nothing here knows how many there were.
         if (mine == pgText()) {
-            int tn = pgTextNode(pgen, node, pgSelf());
-            if (tn >= 0) {
-                nome.Port.cellsPush(scratch, contentBox(boxes, nodes, disp, tn));
-            }
+            contentRun(boxes, scratch, nodes, disp, pgTextNode(pgen, node, pgSelf()));
         }
         pseudoChild(boxes, kids, scratch, pgen, nodes, disp, node, pgAfter());
         int n = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, innerOf(disp, node), Display.otBlock());
@@ -980,28 +1001,22 @@ public final class Boxtree {
         // one cell of ITS parent's run, a run is contiguous, and children
         // pushed after it would land inside the parent's.
         // 
-        // TWO NODES AND NOT A LIST OF PARTS. `nome.marker` says a marker's
-        // contents are up to three parts -- §3.4's prefix, representation
-        // and suffix -- but they are three parts of ONE TEXT RUN, which
-        // §3.2 asks for: `the marker box contains a text run consisting of
-        // the specified marker string`. So the caller concatenates and the
-        // box tree sees one node. The only filling with two BOXES is the
-        // image, whose space is the second node.
+        // ONE TEXT RUN AND NOT A LIST OF PARTS. `nome.marker` says a
+        // marker's contents are up to three parts -- §3.4's prefix,
+        // representation and suffix -- but they are three parts of ONE TEXT
+        // RUN, which §3.2 asks for: `the marker box contains a text run
+        // consisting of the specified marker string`. So the caller
+        // concatenates and the box tree sees one node.
+        // 
+        // AND THE IMAGE FILLING IS A CHAIN OF TWO (D749, D779), which is the
+        // same list every other slot holds: the replaced element and then
+        // the single space. It had a CELL of its own here, which was one
+        // rule about lists in a slot that could not hold one.
         if (marksNode(disp, pgen, node) == 0) {
             return -1;
         }
         int first = nome.Port.cellsLen(kids);
-        int one = pgTextNode(pgen, node, pgMarker());
-        int two = pgMarkerSpace(pgen, node);
-        int n = 0;
-        if (one >= 0) {
-            nome.Port.cellsPush(kids, contentBox(boxes, nodes, disp, one));
-            n += 1;
-        }
-        if (two >= 0) {
-            nome.Port.cellsPush(kids, contentBox(boxes, nodes, disp, two));
-            n += 1;
-        }
+        int n = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, pgMarker()));
         int b = bxAdd(boxes, bxMarker(), Display.otBlock(), Display.itFlow(), 0);
         if (n > 0) {
             bxSet(boxes, b, bfFirst(), first);
@@ -1382,6 +1397,7 @@ public final class Boxtree {
         int pic = Dom.newElement(nodes, 0, 1, 0, 0);
         int n = Dom.nodeCount(nodes);
         int i = 0;
+        Dom.nodePut(nodes, pic, Dom.nfNext(), gen);
         while (i < n) {
             nome.Port.cellsPush(disp, probeOuter(i % 11));
             nome.Port.cellsPush(disp, probeInner(i % 11));
@@ -1398,6 +1414,13 @@ public final class Boxtree {
             // would write and the probe does not have to be -- what it
             // reaches is the attach, and a `::after` with no text node
             // reaches the other half.
+            // 
+            // AND THE PICTURE IS LINKED TO THE TEXT NODE (D779), which
+            // is how this probe reaches a content list of MORE THAN
+            // ONE: every slot that names `pic` gets two boxes, the
+            // replaced one and then the text one, and a walk that
+            // stopped at the first would come out one box short in
+            // four languages.
             if ((i % 3) == 0) {
                 nome.Port.cellsPush(pgen, Display.otInline());
                 nome.Port.cellsPush(pgen, Display.itFlow());
@@ -1449,7 +1472,9 @@ public final class Boxtree {
             // `an anonymous inline replaced element representing the
             // specified marker image` and the text node for `a text run
             // consisting of a single space`. One child would have left
-            // the second unreached.
+            // the second unreached -- and they are a CHAIN now (D779),
+            // so the second cell says nothing and the first node
+            // reaches both.
             // 
             // THE SUPPRESSION IS NOT REACHABLE FROM HERE: the only
             // marker-bearing box is the root's, and a root whose marker
@@ -1458,7 +1483,7 @@ public final class Boxtree {
             // `nome.marker`'s own probe carries the arithmetic.
             if ((i % 3) == 0) {
                 nome.Port.cellsPush(pgen, Marker.mkImage() + 1);
-                nome.Port.cellsPush(pgen, gen + 1);
+                nome.Port.cellsPush(pgen, 0);
                 nome.Port.cellsPush(pgen, pic + 1);
             } else {
                 nome.Port.cellsPush(pgen, 0);

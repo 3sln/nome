@@ -3008,7 +3008,8 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 	// and then that is the picture the marker box is drawing. `imageOfRow`
 	// falls back to the element's key, which is where the resolve phase filed
 	// an inherited value.
-	node := d.imageNode(el, propname.RowListStyleImage(), selectors.PsMarker())
+	node := d.imageNode(el, propname.RowListStyleImage(), selectors.PsMarker(),
+		0)
 	if node < 0 {
 		return
 	}
@@ -3019,27 +3020,42 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 	// implementations forget until a test notices the image and the text
 	// touching. `mk-space-cp` is the code point, so the character is kin's and
 	// not a literal typed here.
+	//
+	// AND IT IS CHAINED TO THE IMAGE (D779), which is the same list every other
+	// slot holds: `content: "a" url(x) "b"` made the arena's cell name the first
+	// of a chain, and the marker's two parts had a cell of their own until it
+	// did.
 	at := port.CellsLen(d.Text)
 	port.CellsPush(d.Text, marker.MkSpaceCp())
 	space := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
-	port.CellsSet(pgen, base+1, space+1)
+	dom.NodePut(d.Nodes, node, dom.NfNext(), space)
 }
 
-// contentNode is a content list's strings in a text node of their own -- or an
-// ELEMENT node where the list is one image (D737: an image item is a replaced
-// box and not text, and replacedness is a fact about a node).
+// contentNode is a content list resolved into NODES, and answers the FIRST of
+// them -- the rest follow it by `nf-next`, which is the chain `pgen`'s cell
+// names (D779).
 //
-// ONE IMAGE AND NOTHING ELSE, which is the bound this slice draws: a `pgen`
-// slot names ONE node, so a list of a string and an image has no shape to be --
-// and what a browser shows for `content: "a" url(x) "b"` is three boxes, which
-// wants a slot that is a LIST. That is the leaf under this one; a mixed list
-// here answers its strings, which is what an unresolvable item already does.
+// ONE NODE PER RUN OF STRINGS AND ONE PER IMAGE. css-content-3 puts
+// `content: "a" "b"` in one text run, so consecutive strings are concatenated
+// into one text node -- and an item that is not a string BREAKS the run, which
+// is what makes `content: "a" url(x) "b"` three nodes and three boxes. An image
+// item is an ELEMENT node (D737: a replaced box is not text, and replacedness is
+// a fact about a node that `disp` carries).
 //
-// AND THE IMAGE MUST HAVE RESOLVED. §3.3's rule for a marker image is the
-// general one: `if the <image> represents a valid image ... OTHERWISE, the
-// element has no marker image` -- so an image this build did not fetch, or
-// fetched and could not read, is not an image item at all. `image-in` is the
-// resolve phase's answer and an empty one is the refusal.
+// AND AN ITEM THIS BUILD CANNOT RESOLVE CONTRIBUTES NOTHING AND BREAKS NOTHING,
+// which is the rule every other unresolvable item already had: a counter is
+// `nome.counters`', a quote is `nome.quotes`', an `attr()` is the DOM's -- and
+// an image the resolve phase did not reach is not an image item at all (§3.3's
+// rule read generally). It does not close the run either, so
+// `content: "a" url(gone.png) "b"` is ONE text node holding `ab` -- which is
+// what is left when the thing between them contributes nothing, and is the same
+// answer as `content: "a" "b"`.
+//
+// AND THE IMAGE INDEX IS THE RESOLVE PHASE'S, not the item's. The store is
+// keyed by WHICH IMAGE the value names, and the walk that filled it counted
+// url-bearing images -- `url()` and `image-set()` -- so a gradient item is an
+// image item with no key, and counting items here would put the second picture
+// of `content: url(a.png) url(b.png)` under the wrong one.
 func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32,
 	el, prop, pseudo int32) int32 {
 	end := n
@@ -3048,24 +3064,70 @@ func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32,
 	}
 	items := port.NewCells()
 	contentlist.ClRead(tb, toks, 0, end, items)
-	if contentlist.ClCount(items) == 1 &&
-		contentlist.ClKind(items, 0) == contentlist.CiImage() {
-		if node := d.imageNode(el, prop, pseudo); node >= 0 {
-			return node
+	first, prev := int32(-1), int32(-1)
+	link := func(node int32) {
+		if first < 0 {
+			first = node
+		} else {
+			dom.NodePut(d.Nodes, prev, dom.NfNext(), node)
 		}
+		prev = node
 	}
-	at := port.CellsLen(d.Text)
+	// THE TEXT NODE UNDER CONSTRUCTION, as a start in the text arena and -1
+	// for none: the characters go on the end of the arena, so a run is open
+	// until something that is not a string closes it.
+	//
+	// AND ITS END IS REMEMBERED AND NOT MEASURED AT THE CLOSE, because an image
+	// node puts ITS OWN characters on the same arena -- the tag name `img` --
+	// so a span taken as `len - start` at the close read the run as `aimg`.
+	// The arena is shared by design (D735); what is not shared is where each
+	// node's characters end.
+	open, openEnd := int32(-1), int32(0)
+	flush := func() {
+		if open < 0 {
+			return
+		}
+		link(dom.NewNode(d.Nodes, dom.NkText(), open, openEnd-open))
+		open = -1
+	}
+	nth := int32(0)
 	for i := int32(0); i < contentlist.ClCount(items); i++ {
-		if contentlist.ClKind(items, i) != contentlist.CiString() {
-			continue
-		}
 		t := contentlist.ClToken(items, i)
-		for _, r := range refText(tb, sheet.RefAt(tb, toks, t),
-			sheet.RefSpan(tb, toks, t)) {
-			port.CellsPush(d.Text, int32(r))
+		switch contentlist.ClKind(items, i) {
+		case contentlist.CiString():
+			if open < 0 {
+				open = port.CellsLen(d.Text)
+			}
+			for _, r := range refText(tb, sheet.RefAt(tb, toks, t),
+				sheet.RefSpan(tb, toks, t)) {
+				port.CellsPush(d.Text, int32(r))
+			}
+			openEnd = port.CellsLen(d.Text)
+		case contentlist.CiImage():
+			if !urlBearing(tb, toks, t, end) {
+				continue
+			}
+			if node := d.imageNode(el, prop, pseudo, nth); node >= 0 {
+				flush()
+				link(node)
+			}
+			nth++
 		}
 	}
-	return dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
+	flush()
+	return first
+}
+
+// urlBearing is whether an `<image>` written at this token NAMES A URL, which
+// is the one question that decides whether the resolve phase gave it an index.
+// A gradient does not, and neither does anything else with no `url()` and no
+// `image-set()` in it -- so it is an image item the store has nothing for, and
+// it must not consume a key some other item owns.
+func urlBearing(tb []byte, toks *port.Cells, t, end int32) bool {
+	if imageset.IsAt(tb, toks, t) == 1 {
+		return true
+	}
+	return sheet.UrlHere(tb, toks, t, end) >= 0
 }
 
 // imageNode is an `<img>` ELEMENT node for an image a `content` value named,
@@ -3079,8 +3141,8 @@ func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32,
 // AND IT IS NAMED `img`, because the notation shows a box's NODE and a reader
 // of `before[img[]]` should see what it is. Nothing appends it to the tree, so
 // no selector can match it and no walk reaches it.
-func (d *Document) imageNode(el, prop, pseudo int32) int32 {
-	if _, _, ok := d.imageOfRow(el, prop, pseudo); !ok {
+func (d *Document) imageNode(el, prop, pseudo, nth int32) int32 {
+	if _, _, ok := d.imageOfRow(el, prop, nth, pseudo); !ok {
 		return -1
 	}
 	at := port.CellsLen(d.Text)
@@ -3113,11 +3175,11 @@ func (d *Document) imageNode(el, prop, pseudo int32) int32 {
 // url(gone.png) }` must leave the ::after with no image at all -- a fallback
 // that took the element's would hand the ::after a picture the element's own
 // content named and no cascade ever gave it.
-func (d *Document) imageOfRow(el, prop, pseudo int32) (int32, int32, bool) {
-	im := d.cssImages[imgKey{el, prop, 0, pseudo}]
+func (d *Document) imageOfRow(el, prop, nth, pseudo int32) (int32, int32, bool) {
+	im := d.cssImages[imgKey{el, prop, nth, pseudo}]
 	if (im == nil || im.Kind == "") && pseudo != 0 &&
 		propname.Inherits(prop) == 1 {
-		im = d.cssImages[imgKey{el, prop, 0, 0}]
+		im = d.cssImages[imgKey{el, prop, nth, 0}]
 	}
 	if im == nil || im.Kind == "" {
 		return 0, 0, false

@@ -726,24 +726,14 @@ pub(crate) fn pg_cell(pgen: &mut crate::port::Cells, node: i32, which: i32, f: i
     return crate::port::cells_at(pgen, at);
 }
 pub(crate) fn pg_text_node(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
-    // The text node a pseudo-element's content is in, or -1 -- and the
-    // cell holds the node PLUS ONE so that an empty arena, which is all
-    // zeroes, reads as no text rather than as the document node.
-    return pg_cell(pgen, node, which, 2) - 1;
-}
-pub fn pg_marker_space(pgen: &mut crate::port::Cells, node: i32) -> i32 {
-    // The marker's SECOND node, or -1 (D749). §3.2 gives one filling
-    // two parts: an image marker is `an anonymous inline replaced
-    // element representing the specified marker image, FOLLOWED BY A
-    // TEXT RUN CONSISTING OF A SINGLE SPACE (U+0020 SPACE)` -- so the
-    // cell holds the space's text node, and every other filling leaves
-    // it 0. Plus one, like every node cell in this arena.
+    // The FIRST content node of a pseudo-element's content, or -1 -- and
+    // the cell holds the node PLUS ONE so that an empty arena, which is
+    // all zeroes, reads as no content rather than as the document node.
     // 
-    // THE SPACE IS A NODE AND NOT A CONSTANT, because a text box finds
-    // its characters through its node (D735) and a box carrying a run
-    // of its own would be a second way to hold text. The caller that
-    // resolved the image makes it.
-    return pg_cell(pgen, node, pg_marker(), 1) - 1;
+    // THE FIRST OF A CHAIN (D779). What follows it follows by `nf-next`,
+    // which is how a `content` list of more than one item -- a string, an
+    // image, another string -- says so; `content-run` is the walk.
+    return pg_cell(pgen, node, which, 2) - 1;
 }
 pub fn pg_marker_fill(pgen: &mut crate::port::Cells, node: i32) -> i32 {
     // What the caller said is in this node's marker box, or `mk-unsaid`
@@ -779,6 +769,37 @@ pub(crate) fn content_box(mut boxes: &mut crate::port::Cells, nodes: &mut crate:
     }
     return bx_add(boxes, tn, ot_inline(), it_flow(), 0);
 }
+pub(crate) fn content_run(mut boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, first: i32) -> i32 {
+    // One box per node of a content list, pushed in order. Answers how
+    // many -- 0 for a list with nothing in it, which is what a caller
+    // that filled no node cell says.
+    // 
+    // A LIST AND NOT A NODE (D779). `content: "a" url(x) "b"` is three
+    // boxes and a `pgen` cell names one node, so the rest follow by
+    // `nf-next` -- the node arena's own way of saying `and then this
+    // one`, which costs `pgen` no cell and `bt-build` no parameter.
+    // 
+    // AND IT IS THE SAME LOOP FOR §3.2's IMAGE MARKER, whose two parts
+    // used to be two CELLS: `an anonymous inline replaced element
+    // representing the specified marker image, FOLLOWED BY A TEXT RUN
+    // CONSISTING OF A SINGLE SPACE` is a chain of two, so the second
+    // cell and the rule that read it are both gone. One rule about
+    // lists, reached from three slots.
+    // 
+    // CONSECUTIVE STRINGS ARE ONE NODE AND THAT IS THE CALLER'S DOING:
+    // css-content-3 puts `content: "a" "b"` in one text run, so the
+    // caller concatenates and this sees one node. What breaks a run is
+    // an item that is not a string, which is exactly what a new node is
+    // for.
+    let mut n: i32 = 0;
+    let mut tn: i32 = first;
+    while tn >= 0 {
+        crate::port::cells_push(out, content_box(boxes, nodes, disp, tn));
+        n += 1;
+        tn = node_at(nodes, tn, nf_next());
+    }
+    return n;
+}
 pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, pgen: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
     // The box one pseudo-element of `node` generates, pushed onto the
     // child list. Answers 1 when there was one.
@@ -805,10 +826,10 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
         b = bx_add(boxes, bx_after(), outer, pg_cell(pgen, node, which, 1), 0);
     }
     crate::port::cells_push(scratch, b);
-    // AND ITS TEXT, WHEN THERE IS ANY: one text box over the node
-    // the caller made, attached at once because a generated box has
-    // no subtree to buffer -- and attached HERE, before the element's
-    // own run starts, so both runs stay consecutive.
+    // AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the
+    // list the caller made, attached at once because a generated box
+    // has no subtree to buffer -- and attached HERE, before the
+    // element's own run starts, so both runs stay consecutive.
     // 
     // THE TEXT BOX IS INLINE BY DEFINITION and a mutation making it a
     // block survives: CSS 2.1 §9.2.1 says text is an anonymous INLINE
@@ -818,12 +839,11 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
     // anonymous-block pass groups the ELEMENT's children rather than
     // a generated box's. It is a definition written down, not a
     // decision a case could disagree with.
-    let tn: i32 = pg_text_node(pgen, node, which);
-    if tn >= 0 {
-        let first: i32 = crate::port::cells_len(kids);
-        crate::port::cells_push(kids, content_box(boxes, nodes, disp, tn));
+    let first: i32 = crate::port::cells_len(kids);
+    let n: i32 = content_run(boxes, kids, nodes, disp, pg_text_node(pgen, node, which));
+    if n > 0 {
         bx_set(boxes, b, bf_first(), first);
-        bx_set(boxes, b, bf_count(), 1);
+        bx_set(boxes, b, bf_count(), n);
     }
     return 1;
 }
@@ -852,11 +872,12 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     if mine == pg_keeps() {
         kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
     }
+    // AND THE ELEMENT'S OWN CONTENT IS A LIST TOO, whose boxes go
+    // straight into the child list: they are the element's children,
+    // so the anonymous-block pass groups them with its siblings and
+    // nothing here knows how many there were.
     if mine == pg_text() {
-        let tn: i32 = pg_text_node(pgen, node, pg_self());
-        if tn >= 0 {
-            crate::port::cells_push(scratch, content_box(boxes, nodes, disp, tn));
-        }
+        content_run(boxes, scratch, nodes, disp, pg_text_node(pgen, node, pg_self()));
     }
     pseudo_child(boxes, kids, scratch, pgen, nodes, disp, node, pg_after());
     let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner_of(disp, node), ot_block());
@@ -982,28 +1003,22 @@ pub(crate) fn marker_box(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     // one cell of ITS parent's run, a run is contiguous, and children
     // pushed after it would land inside the parent's.
     // 
-    // TWO NODES AND NOT A LIST OF PARTS. `nome.marker` says a marker's
-    // contents are up to three parts -- §3.4's prefix, representation
-    // and suffix -- but they are three parts of ONE TEXT RUN, which
-    // §3.2 asks for: `the marker box contains a text run consisting of
-    // the specified marker string`. So the caller concatenates and the
-    // box tree sees one node. The only filling with two BOXES is the
-    // image, whose space is the second node.
+    // ONE TEXT RUN AND NOT A LIST OF PARTS. `nome.marker` says a
+    // marker's contents are up to three parts -- §3.4's prefix,
+    // representation and suffix -- but they are three parts of ONE TEXT
+    // RUN, which §3.2 asks for: `the marker box contains a text run
+    // consisting of the specified marker string`. So the caller
+    // concatenates and the box tree sees one node.
+    // 
+    // AND THE IMAGE FILLING IS A CHAIN OF TWO (D749, D779), which is the
+    // same list every other slot holds: the replaced element and then
+    // the single space. It had a CELL of its own here, which was one
+    // rule about lists in a slot that could not hold one.
     if marks_node(disp, pgen, node) == 0 {
         return -1;
     }
     let first: i32 = crate::port::cells_len(kids);
-    let one: i32 = pg_text_node(pgen, node, pg_marker());
-    let two: i32 = pg_marker_space(pgen, node);
-    let mut n: i32 = 0;
-    if one >= 0 {
-        crate::port::cells_push(kids, content_box(boxes, nodes, disp, one));
-        n += 1;
-    }
-    if two >= 0 {
-        crate::port::cells_push(kids, content_box(boxes, nodes, disp, two));
-        n += 1;
-    }
+    let n: i32 = content_run(boxes, kids, nodes, disp, pg_text_node(pgen, node, pg_marker()));
     let b: i32 = bx_add(boxes, bx_marker(), ot_block(), it_flow(), 0);
     if n > 0 {
         bx_set(boxes, b, bf_first(), first);
@@ -1384,6 +1399,7 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
     let pic: i32 = new_element(nodes, 0, 1, 0, 0);
     let n: i32 = node_count(nodes);
     let mut i: i32 = 0;
+    node_put(nodes, pic, nf_next(), gen);
     while i < n {
         crate::port::cells_push(disp, probe_outer(i % 11));
         crate::port::cells_push(disp, probe_inner(i % 11));
@@ -1400,6 +1416,13 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         // would write and the probe does not have to be -- what it
         // reaches is the attach, and a `::after` with no text node
         // reaches the other half.
+        // 
+        // AND THE PICTURE IS LINKED TO THE TEXT NODE (D779), which
+        // is how this probe reaches a content list of MORE THAN
+        // ONE: every slot that names `pic` gets two boxes, the
+        // replaced one and then the text one, and a walk that
+        // stopped at the first would come out one box short in
+        // four languages.
         if (i % 3) == 0 {
             crate::port::cells_push(pgen, ot_inline());
             crate::port::cells_push(pgen, it_flow());
@@ -1451,7 +1474,9 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         // `an anonymous inline replaced element representing the
         // specified marker image` and the text node for `a text run
         // consisting of a single space`. One child would have left
-        // the second unreached.
+        // the second unreached -- and they are a CHAIN now (D779),
+        // so the second cell says nothing and the first node
+        // reaches both.
         // 
         // THE SUPPRESSION IS NOT REACHABLE FROM HERE: the only
         // marker-bearing box is the root's, and a root whose marker
@@ -1460,7 +1485,7 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         // `nome.marker`'s own probe carries the arithmetic.
         if (i % 3) == 0 {
             crate::port::cells_push(pgen, mk_image() + 1);
-            crate::port::cells_push(pgen, gen + 1);
+            crate::port::cells_push(pgen, 0);
             crate::port::cells_push(pgen, pic + 1);
         } else {
             crate::port::cells_push(pgen, 0);

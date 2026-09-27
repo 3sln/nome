@@ -38,8 +38,9 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.dom :refer [nf-kind nf-start nf-span nk-element nk-text
-                              node-at node-count new-node new-element]]
+            [nome.dom :refer [nf-kind nf-start nf-span nf-next nk-element
+                              nk-text node-at node-count node-put new-node
+                              new-element]]
             [nome.flat :refer [flat-children]]
             [nome.tags :refer [un-none un-unusual un-replaced]]
             [nome.marker :refer [mk-image mk-generates]]
@@ -775,6 +776,20 @@
 ;; box a text node in the document gets, so every consumer downstream reads it
 ;; the way it reads any text and none of them learns a new rule.
 ;;
+;; AND A CONTENT LIST IS A CHAIN AND NOT ONE NODE (D779). `content: "a" url(x)
+;; "b"` is THREE boxes -- a text box, a replaced box and a text box -- and the
+;; cell names ONE node, so the rest follow it by `nf-next`: the node arena
+;; already has a way to say `and then this one`, and using it costs this arena
+;; no cell and `bt-build` no parameter. The caller makes the nodes, links them
+;; and points the cell at the first.
+;;
+;; THE NODES ARE THE CALLER'S OWN AND APPENDED TO NOTHING, which is what makes
+;; the chain safe to walk: `new-node` gives a detached node a next of -1, so a
+;; list of one ends at one. A caller that pointed this cell at a node IN THE
+;; DOCUMENT would get that node's siblings, which is a bound worth stating
+;; rather than guarding -- the guard would be a second definition of `in the
+;; document`, and the arena's whole contract is that these nodes are not.
+;;
 ;; WHY A NODE AND NOT A TEXT RUN: a text box's characters are found through its
 ;; NODE (`nf-start` and `nf-span` into the text arena), so a box carrying a run
 ;; of its own would be a second way to hold text and every reader would need
@@ -819,6 +834,13 @@
 ;; got before this cell existed -- which is every list item, since D241 -- and
 ;; a caller that says `mk-empty` loses it. Same trick as the text node's cell,
 ;; and for the same reason.
+;;
+;; AND ITS SECOND CELL IS UNUSED, where a `::before`'s is an inner display: a
+;; marker box's own display is `nome.marker`'s business and not a cascade's. It
+;; HELD the image filling's trailing space until a slot could hold a list
+;; (D779), and it is left rather than reused because the four slots are one
+;; stride and a slot whose cells meant different things in different places is
+;; how an arena becomes unreadable.
 (defn ^:pub ^I32 pg-marker [] (return 3))
 
 (defn ^I32 pg-cell [^Cells pgen ^I32 node ^I32 which ^I32 f]
@@ -833,24 +855,14 @@
     (return (cells-at pgen at))))
 
 (defn ^I32 pg-text-node [^Cells pgen ^I32 node ^I32 which]
-  (comment "The text node a pseudo-element's content is in, or -1 -- and the")
-  (comment "cell holds the node PLUS ONE so that an empty arena, which is all")
-  (comment "zeroes, reads as no text rather than as the document node.")
-  (return (- (pg-cell pgen node which 2) 1)))
-
-(defn ^:pub ^I32 pg-marker-space [^Cells pgen ^I32 node]
-  (comment "The marker's SECOND node, or -1 (D749). §3.2 gives one filling")
-  (comment "two parts: an image marker is `an anonymous inline replaced")
-  (comment "element representing the specified marker image, FOLLOWED BY A")
-  (comment "TEXT RUN CONSISTING OF A SINGLE SPACE (U+0020 SPACE)` -- so the")
-  (comment "cell holds the space's text node, and every other filling leaves")
-  (comment "it 0. Plus one, like every node cell in this arena.")
+  (comment "The FIRST content node of a pseudo-element's content, or -1 -- and")
+  (comment "the cell holds the node PLUS ONE so that an empty arena, which is")
+  (comment "all zeroes, reads as no content rather than as the document node.")
   (comment "")
-  (comment "THE SPACE IS A NODE AND NOT A CONSTANT, because a text box finds")
-  (comment "its characters through its node (D735) and a box carrying a run")
-  (comment "of its own would be a second way to hold text. The caller that")
-  (comment "resolved the image makes it.")
-  (return (- (pg-cell pgen node (pg-marker) 1) 1)))
+  (comment "THE FIRST OF A CHAIN (D779). What follows it follows by `nf-next`,")
+  (comment "which is how a `content` list of more than one item -- a string, an")
+  (comment "image, another string -- says so; `content-run` is the walk.")
+  (return (- (pg-cell pgen node which 2) 1)))
 
 (defn ^:pub ^I32 pg-marker-fill [^Cells pgen ^I32 node]
   (comment "What the caller said is in this node's marker box, or `mk-unsaid`")
@@ -885,6 +897,37 @@
     (return (bx-add boxes tn (outer-of disp tn) (inner-of disp tn) 0)))
   (return (bx-add boxes tn (ot-inline) (it-flow) 0)))
 
+(defn ^I32 content-run [^:mut ^Cells boxes ^:mut ^Cells out ^Cells nodes
+                        ^Cells disp ^I32 first]
+  (comment "One box per node of a content list, pushed in order. Answers how")
+  (comment "many -- 0 for a list with nothing in it, which is what a caller")
+  (comment "that filled no node cell says.")
+  (comment "")
+  (comment "A LIST AND NOT A NODE (D779). `content: \"a\" url(x) \"b\"` is three")
+  (comment "boxes and a `pgen` cell names one node, so the rest follow by")
+  (comment "`nf-next` -- the node arena's own way of saying `and then this")
+  (comment "one`, which costs `pgen` no cell and `bt-build` no parameter.")
+  (comment "")
+  (comment "AND IT IS THE SAME LOOP FOR §3.2's IMAGE MARKER, whose two parts")
+  (comment "used to be two CELLS: `an anonymous inline replaced element")
+  (comment "representing the specified marker image, FOLLOWED BY A TEXT RUN")
+  (comment "CONSISTING OF A SINGLE SPACE` is a chain of two, so the second")
+  (comment "cell and the rule that read it are both gone. One rule about")
+  (comment "lists, reached from three slots.")
+  (comment "")
+  (comment "CONSECUTIVE STRINGS ARE ONE NODE AND THAT IS THE CALLER'S DOING:")
+  (comment "css-content-3 puts `content: \"a\" \"b\"` in one text run, so the")
+  (comment "caller concatenates and this sees one node. What breaks a run is")
+  (comment "an item that is not a string, which is exactly what a new node is")
+  (comment "for.")
+  (let [^:mut ^I32 n 0
+        ^:mut ^I32 tn first]
+    (while (>= tn 0)
+      (do (cells-push out (content-box boxes nodes disp tn))
+          (set n (+ n 1))
+          (set tn (node-at nodes tn (nf-next)))))
+    (return n)))
+
 (defn ^I32 pseudo-child [^:mut ^Cells boxes ^:mut ^Cells kids
                          ^:mut ^Cells scratch ^Cells pgen
                          ^Cells nodes ^Cells disp
@@ -913,10 +956,10 @@
         (set b (bx-add boxes (bx-after) outer
                        (pg-cell pgen node which 1) 0)))
       (cells-push scratch b)
-      (comment "AND ITS TEXT, WHEN THERE IS ANY: one text box over the node")
-      (comment "the caller made, attached at once because a generated box has")
-      (comment "no subtree to buffer -- and attached HERE, before the element's")
-      (comment "own run starts, so both runs stay consecutive.")
+      (comment "AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the")
+      (comment "list the caller made, attached at once because a generated box")
+      (comment "has no subtree to buffer -- and attached HERE, before the")
+      (comment "element's own run starts, so both runs stay consecutive.")
       (comment "")
       (comment "THE TEXT BOX IS INLINE BY DEFINITION and a mutation making it a")
       (comment "block survives: CSS 2.1 §9.2.1 says text is an anonymous INLINE")
@@ -926,12 +969,12 @@
       (comment "anonymous-block pass groups the ELEMENT's children rather than")
       (comment "a generated box's. It is a definition written down, not a")
       (comment "decision a case could disagree with.")
-      (let [^I32 tn (pg-text-node pgen node which)]
-        (if (>= tn 0)
-          (let [^I32 first (cells-len kids)]
-            (cells-push kids (content-box boxes nodes disp tn))
-            (bx-set boxes b (bf-first) first)
-            (bx-set boxes b (bf-count) 1))))))
+      (let [^I32 first (cells-len kids)
+            ^I32 n (content-run boxes kids nodes disp
+                                (pg-text-node pgen node which))]
+        (if (> n 0)
+          (do (bx-set boxes b (bf-first) first)
+              (bx-set boxes b (bf-count) n))))))
   (return 1))
 
 (defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
@@ -962,10 +1005,13 @@
       (if (== mine (pg-keeps))
         (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
                  node))
+      (comment "AND THE ELEMENT'S OWN CONTENT IS A LIST TOO, whose boxes go")
+      (comment "straight into the child list: they are the element's children,")
+      (comment "so the anonymous-block pass groups them with its siblings and")
+      (comment "nothing here knows how many there were.")
       (if (== mine (pg-text))
-        (let [^I32 tn (pg-text-node pgen node (pg-self))]
-          (if (>= tn 0)
-            (cells-push scratch (content-box boxes nodes disp tn))))))
+        (content-run boxes scratch nodes disp
+                     (pg-text-node pgen node (pg-self)))))
     (pseudo-child boxes kids scratch pgen nodes disp node (pg-after))
     ;; THE TABLE FIXUP FIRST, because it decides what the children ARE and
     ;; the anonymous-block pass decides how to group them. A `<div>` holding
@@ -1097,25 +1143,22 @@
   (comment "one cell of ITS parent's run, a run is contiguous, and children")
   (comment "pushed after it would land inside the parent's.")
   (comment "")
-  (comment "TWO NODES AND NOT A LIST OF PARTS. `nome.marker` says a marker's")
-  (comment "contents are up to three parts -- §3.4's prefix, representation")
-  (comment "and suffix -- but they are three parts of ONE TEXT RUN, which")
-  (comment "§3.2 asks for: `the marker box contains a text run consisting of")
-  (comment "the specified marker string`. So the caller concatenates and the")
-  (comment "box tree sees one node. The only filling with two BOXES is the")
-  (comment "image, whose space is the second node.")
+  (comment "ONE TEXT RUN AND NOT A LIST OF PARTS. `nome.marker` says a")
+  (comment "marker's contents are up to three parts -- §3.4's prefix,")
+  (comment "representation and suffix -- but they are three parts of ONE TEXT")
+  (comment "RUN, which §3.2 asks for: `the marker box contains a text run")
+  (comment "consisting of the specified marker string`. So the caller")
+  (comment "concatenates and the box tree sees one node.")
+  (comment "")
+  (comment "AND THE IMAGE FILLING IS A CHAIN OF TWO (D749, D779), which is the")
+  (comment "same list every other slot holds: the replaced element and then")
+  (comment "the single space. It had a CELL of its own here, which was one")
+  (comment "rule about lists in a slot that could not hold one.")
   (if (== (marks-node disp pgen node) 0)
     (return -1))
   (let [^I32 first (cells-len kids)
-        ^I32 one (pg-text-node pgen node (pg-marker))
-        ^I32 two (pg-marker-space pgen node)
-        ^:mut ^I32 n 0]
-    (if (>= one 0)
-      (do (cells-push kids (content-box boxes nodes disp one))
-          (set n (+ n 1))))
-    (if (>= two 0)
-      (do (cells-push kids (content-box boxes nodes disp two))
-          (set n (+ n 1))))
+        ^I32 n (content-run boxes kids nodes disp
+                            (pg-text-node pgen node (pg-marker)))]
     (let [^I32 b (bx-add boxes (bx-marker) (ot-block) (it-flow) 0)]
       (if (> n 0)
         (do (bx-set boxes b (bf-first) first)
@@ -1542,6 +1585,7 @@
         ^I32 pic (new-element nodes 0 1 0 0)
         ^I32 n (node-count nodes)
         ^:mut ^I32 i 0]
+    (node-put nodes pic (nf-next) gen)
     (while (< i n)
       (do (cells-push disp (probe-outer (rem i 11)))
           (cells-push disp (probe-inner (rem i 11)))
@@ -1558,6 +1602,13 @@
           (comment "would write and the probe does not have to be -- what it")
           (comment "reaches is the attach, and a `::after` with no text node")
           (comment "reaches the other half.")
+          (comment "")
+          (comment "AND THE PICTURE IS LINKED TO THE TEXT NODE (D779), which")
+          (comment "is how this probe reaches a content list of MORE THAN")
+          (comment "ONE: every slot that names `pic` gets two boxes, the")
+          (comment "replaced one and then the text one, and a walk that")
+          (comment "stopped at the first would come out one box short in")
+          (comment "four languages.")
           (if (== (rem i 3) 0)
             (do (cells-push pgen (ot-inline))
                 (cells-push pgen (it-flow))
@@ -1603,7 +1654,9 @@
           (comment "`an anonymous inline replaced element representing the")
           (comment "specified marker image` and the text node for `a text run")
           (comment "consisting of a single space`. One child would have left")
-          (comment "the second unreached.")
+          (comment "the second unreached -- and they are a CHAIN now (D779),")
+          (comment "so the second cell says nothing and the first node")
+          (comment "reaches both.")
           (comment "")
           (comment "THE SUPPRESSION IS NOT REACHABLE FROM HERE: the only")
           (comment "marker-bearing box is the root's, and a root whose marker")
@@ -1612,7 +1665,7 @@
           (comment "`nome.marker`'s own probe carries the arithmetic.")
           (if (== (rem i 3) 0)
             (do (cells-push pgen (+ (mk-image) 1))
-                (cells-push pgen (+ gen 1))
+                (cells-push pgen 0)
                 (cells-push pgen (+ pic 1)))
             (do (cells-push pgen 0)
                 (cells-push pgen 0)

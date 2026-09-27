@@ -790,25 +790,14 @@ func pgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
 }
 
 func pgTextNode(pgen *port.Cells, node int32, which int32) int32 {
-	// The text node a pseudo-element's content is in, or -1 -- and the
-	// cell holds the node PLUS ONE so that an empty arena, which is all
-	// zeroes, reads as no text rather than as the document node.
-	return pgCell(pgen, node, which, 2) - 1
-}
-
-func PgMarkerSpace(pgen *port.Cells, node int32) int32 {
-	// The marker's SECOND node, or -1 (D749). §3.2 gives one filling
-	// two parts: an image marker is `an anonymous inline replaced
-	// element representing the specified marker image, FOLLOWED BY A
-	// TEXT RUN CONSISTING OF A SINGLE SPACE (U+0020 SPACE)` -- so the
-	// cell holds the space's text node, and every other filling leaves
-	// it 0. Plus one, like every node cell in this arena.
+	// The FIRST content node of a pseudo-element's content, or -1 -- and
+	// the cell holds the node PLUS ONE so that an empty arena, which is
+	// all zeroes, reads as no content rather than as the document node.
 	//
-	// THE SPACE IS A NODE AND NOT A CONSTANT, because a text box finds
-	// its characters through its node (D735) and a box carrying a run
-	// of its own would be a second way to hold text. The caller that
-	// resolved the image makes it.
-	return pgCell(pgen, node, PgMarker(), 1) - 1
+	// THE FIRST OF A CHAIN (D779). What follows it follows by `nf-next`,
+	// which is how a `content` list of more than one item -- a string, an
+	// image, another string -- says so; `content-run` is the walk.
+	return pgCell(pgen, node, which, 2) - 1
 }
 
 func PgMarkerFill(pgen *port.Cells, node int32) int32 {
@@ -847,6 +836,38 @@ func contentBox(boxes *port.Cells, nodes *port.Cells, disp *port.Cells, tn int32
 	return bxAdd(boxes, tn, display.OtInline(), display.ItFlow(), 0)
 }
 
+func contentRun(boxes *port.Cells, out *port.Cells, nodes *port.Cells, disp *port.Cells, first int32) int32 {
+	// One box per node of a content list, pushed in order. Answers how
+	// many -- 0 for a list with nothing in it, which is what a caller
+	// that filled no node cell says.
+	//
+	// A LIST AND NOT A NODE (D779). `content: "a" url(x) "b"` is three
+	// boxes and a `pgen` cell names one node, so the rest follow by
+	// `nf-next` -- the node arena's own way of saying `and then this
+	// one`, which costs `pgen` no cell and `bt-build` no parameter.
+	//
+	// AND IT IS THE SAME LOOP FOR §3.2's IMAGE MARKER, whose two parts
+	// used to be two CELLS: `an anonymous inline replaced element
+	// representing the specified marker image, FOLLOWED BY A TEXT RUN
+	// CONSISTING OF A SINGLE SPACE` is a chain of two, so the second
+	// cell and the rule that read it are both gone. One rule about
+	// lists, reached from three slots.
+	//
+	// CONSECUTIVE STRINGS ARE ONE NODE AND THAT IS THE CALLER'S DOING:
+	// css-content-3 puts `content: "a" "b"` in one text run, so the
+	// caller concatenates and this sees one node. What breaks a run is
+	// an item that is not a string, which is exactly what a new node is
+	// for.
+	var n int32 = 0
+	var tn int32 = first
+	for tn >= 0 {
+		port.CellsPush(out, contentBox(boxes, nodes, disp, tn))
+		n += 1
+		tn = dom.NodeAt(nodes, tn, dom.NfNext())
+	}
+	return n
+}
+
 func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, pgen *port.Cells, nodes *port.Cells, disp *port.Cells, node int32, which int32) int32 {
 	// The box one pseudo-element of `node` generates, pushed onto the
 	// child list. Answers 1 when there was one.
@@ -873,10 +894,10 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, pgen 
 		b = bxAdd(boxes, BxAfter(), outer, pgCell(pgen, node, which, 1), 0)
 	}
 	port.CellsPush(scratch, b)
-	// AND ITS TEXT, WHEN THERE IS ANY: one text box over the node
-	// the caller made, attached at once because a generated box has
-	// no subtree to buffer -- and attached HERE, before the element's
-	// own run starts, so both runs stay consecutive.
+	// AND ITS CONTENT, WHEN THERE IS ANY: one box per node of the
+	// list the caller made, attached at once because a generated box
+	// has no subtree to buffer -- and attached HERE, before the
+	// element's own run starts, so both runs stay consecutive.
 	//
 	// THE TEXT BOX IS INLINE BY DEFINITION and a mutation making it a
 	// block survives: CSS 2.1 §9.2.1 says text is an anonymous INLINE
@@ -886,12 +907,11 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, pgen 
 	// anonymous-block pass groups the ELEMENT's children rather than
 	// a generated box's. It is a definition written down, not a
 	// decision a case could disagree with.
-	var tn int32 = pgTextNode(pgen, node, which)
-	if tn >= 0 {
-		var first int32 = port.CellsLen(kids)
-		port.CellsPush(kids, contentBox(boxes, nodes, disp, tn))
+	var first int32 = port.CellsLen(kids)
+	var n int32 = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, which))
+	if n > 0 {
 		bxSet(boxes, b, BfFirst(), first)
-		bxSet(boxes, b, BfCount(), 1)
+		bxSet(boxes, b, BfCount(), n)
 	}
 	return 1
 }
@@ -921,11 +941,12 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	if mine == PgKeeps() {
 		kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node)
 	}
+	// AND THE ELEMENT'S OWN CONTENT IS A LIST TOO, whose boxes go
+	// straight into the child list: they are the element's children,
+	// so the anonymous-block pass groups them with its siblings and
+	// nothing here knows how many there were.
 	if mine == PgText() {
-		var tn int32 = pgTextNode(pgen, node, PgSelf())
-		if tn >= 0 {
-			port.CellsPush(scratch, contentBox(boxes, nodes, disp, tn))
-		}
+		contentRun(boxes, scratch, nodes, disp, pgTextNode(pgen, node, PgSelf()))
 	}
 	pseudoChild(boxes, kids, scratch, pgen, nodes, disp, node, PgAfter())
 	var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
@@ -1056,28 +1077,22 @@ func markerBox(boxes *port.Cells, kids *port.Cells, disp *port.Cells, pgen *port
 	// one cell of ITS parent's run, a run is contiguous, and children
 	// pushed after it would land inside the parent's.
 	//
-	// TWO NODES AND NOT A LIST OF PARTS. `nome.marker` says a marker's
-	// contents are up to three parts -- §3.4's prefix, representation
-	// and suffix -- but they are three parts of ONE TEXT RUN, which
-	// §3.2 asks for: `the marker box contains a text run consisting of
-	// the specified marker string`. So the caller concatenates and the
-	// box tree sees one node. The only filling with two BOXES is the
-	// image, whose space is the second node.
+	// ONE TEXT RUN AND NOT A LIST OF PARTS. `nome.marker` says a
+	// marker's contents are up to three parts -- §3.4's prefix,
+	// representation and suffix -- but they are three parts of ONE TEXT
+	// RUN, which §3.2 asks for: `the marker box contains a text run
+	// consisting of the specified marker string`. So the caller
+	// concatenates and the box tree sees one node.
+	//
+	// AND THE IMAGE FILLING IS A CHAIN OF TWO (D749, D779), which is the
+	// same list every other slot holds: the replaced element and then
+	// the single space. It had a CELL of its own here, which was one
+	// rule about lists in a slot that could not hold one.
 	if marksNode(disp, pgen, node) == 0 {
 		return -1
 	}
 	var first int32 = port.CellsLen(kids)
-	var one int32 = pgTextNode(pgen, node, PgMarker())
-	var two int32 = PgMarkerSpace(pgen, node)
-	var n int32 = 0
-	if one >= 0 {
-		port.CellsPush(kids, contentBox(boxes, nodes, disp, one))
-		n += 1
-	}
-	if two >= 0 {
-		port.CellsPush(kids, contentBox(boxes, nodes, disp, two))
-		n += 1
-	}
+	var n int32 = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, PgMarker()))
 	var b int32 = bxAdd(boxes, BxMarker(), display.OtBlock(), display.ItFlow(), 0)
 	if n > 0 {
 		bxSet(boxes, b, BfFirst(), first)
@@ -1467,6 +1482,7 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 	var pic int32 = dom.NewElement(nodes, 0, 1, 0, 0)
 	var n int32 = dom.NodeCount(nodes)
 	var i int32 = 0
+	dom.NodePut(nodes, pic, dom.NfNext(), gen)
 	for i < n {
 		port.CellsPush(disp, probeOuter(i%11))
 		port.CellsPush(disp, probeInner(i%11))
@@ -1483,6 +1499,13 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		// would write and the probe does not have to be -- what it
 		// reaches is the attach, and a `::after` with no text node
 		// reaches the other half.
+		//
+		// AND THE PICTURE IS LINKED TO THE TEXT NODE (D779), which
+		// is how this probe reaches a content list of MORE THAN
+		// ONE: every slot that names `pic` gets two boxes, the
+		// replaced one and then the text one, and a walk that
+		// stopped at the first would come out one box short in
+		// four languages.
 		if (i % 3) == 0 {
 			port.CellsPush(pgen, display.OtInline())
 			port.CellsPush(pgen, display.ItFlow())
@@ -1534,7 +1557,9 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		// `an anonymous inline replaced element representing the
 		// specified marker image` and the text node for `a text run
 		// consisting of a single space`. One child would have left
-		// the second unreached.
+		// the second unreached -- and they are a CHAIN now (D779),
+		// so the second cell says nothing and the first node
+		// reaches both.
 		//
 		// THE SUPPRESSION IS NOT REACHABLE FROM HERE: the only
 		// marker-bearing box is the root's, and a root whose marker
@@ -1543,7 +1568,7 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		// `nome.marker`'s own probe carries the arithmetic.
 		if (i % 3) == 0 {
 			port.CellsPush(pgen, marker.MkImage()+1)
-			port.CellsPush(pgen, gen+1)
+			port.CellsPush(pgen, 0)
 			port.CellsPush(pgen, pic+1)
 		} else {
 			port.CellsPush(pgen, 0)
