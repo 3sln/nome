@@ -466,6 +466,40 @@ whatever read it. The two halves are mutually recursive and **the depth
 travels**: a substitution that started its own count at nought went round a
 cycle for ever, which is the one way this can fail to terminate.
 
+## A pseudo-element inherits from its originating element
+
+Twelve cases carry a `pseudo` field, and what they ask is the **computed** value
+on a pseudo-element — which is a different question from the cascade's. The
+cascade for a `::before` collects only the rules that name it, so
+`p { color: red }` contributes *nothing* to it (`test/cascade`'s rows state
+that). The `::before` box still renders in red, because inheritance is this
+stage's and the one sentence that governs it is *a pseudo-element inherits from
+its originating element*.
+
+So the hand-over is one hop into another arena, and the six answers are:
+
+| what the pseudo-element declares | the value |
+| --- | --- |
+| nothing, and the property inherits | the **element's** computed value |
+| nothing, and it does not | the initial value |
+| a declaration | that, with `var()` gone |
+| `inherit` | the element's |
+| `initial` | the initial value |
+| `unset` | one or the other, by the property |
+| `revert` | rolled back inside the pseudo-element's own arena, and the
+  element's where there is nothing below |
+
+A `var()` on a pseudo-element reads the **pseudo-element's** custom properties,
+which inherit from the element's by the same hand-over — so `--x` on the
+`::before` wins and `--x` on the `p` reaches it. And a substitution that cannot
+be made is `unset`, which here means inherited: `p { color: red }
+p::before { color: var(--nope) }` renders red.
+
+**`bb computed` skips these twelve** and says so in its output: that gate builds
+a stylesheet pipeline by hand rather than a `Document`, and a pseudo-element's
+cascade is a document's arena — one per code, cascaded on demand. `bb driverdocs
+computed` has a document and asks them, in both arms. D776.
+
 ## What it does not cover
 
 - **The computed value.** This is the *specified* value: a declaration, or a

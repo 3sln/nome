@@ -380,6 +380,17 @@ impl Resolved {
 /// Does a value mention a `var()` at all? Through `custom/var-at`, which is
 /// the same test the substitution uses — a function name is
 /// case-insensitive, so `VAR(--a)` is one.
+/// A property's initial value, as the property table spells it.
+fn initial_text(prop: i32) -> String {
+    let at = propname::initial_at(prop);
+    let span = propname::initial_len(prop);
+    let mut s = String::new();
+    for i in at..at + span {
+        s.push(propname::initial_char(i) as u8 as char);
+    }
+    s
+}
+
 fn has_var(src: &str) -> bool {
     let sb = src.as_bytes().to_vec();
     let mut toks = port::Cells::new();
@@ -2756,6 +2767,160 @@ impl Document {
     /// a declared one. The Go half's comment is the argument; this is the
     /// same rule written twice because the host layer is written per
     /// language, and `bb identity` is what keeps the two honest.
+    /// The COMPUTED value of a property on one of an element's
+    /// pseudo-elements -- what the box that pseudo-element generates renders
+    /// with.
+    ///
+    /// WHERE `pseudo_winner` ANSWERS THE CASCADE, THIS ANSWERS THE VALUE, and
+    /// the difference is one sentence of CSS: a pseudo-element INHERITS FROM
+    /// ITS ORIGINATING ELEMENT. So `p { color: red }` contributes nothing to
+    /// that `p`'s `::before` cascade and the `::before` box still renders in
+    /// red. D776, and the Go half's comments are the argument for each of the
+    /// six answers.
+    pub fn pseudo_value(&mut self, e: &Engine, el: i32, pseudo: &str,
+                        property: &str) -> String {
+        let code = pseudo_code(pseudo);
+        if code < 0 {
+            return String::new();
+        }
+        if !self.pstyle.iter().any(|(c, _)| *c == code) {
+            e.cascade_as(self, code);
+        }
+        let row = self.prop_row(property);
+        if row == i32::MIN {
+            return String::new();
+        }
+        match self.pseudo_resolve(code, el, row, 0) {
+            Some(t) => t,
+            None => {
+                if custom::cp_is_custom(row) == 1 {
+                    String::new()
+                } else {
+                    initial_text(row)
+                }
+            }
+        }
+    }
+
+    /// That as the substitution sees it: the text, or none.
+    ///
+    /// SIX ANSWERS AND EACH IS A SENTENCE -- the pseudo-element's own winning
+    /// declaration, `initial`, `inherit`, `unset`, `revert` rolled back inside
+    /// the pseudo-element's own arena, and nothing declared at all.
+    fn pseudo_resolve(&mut self, code: i32, el: i32, row: i32,
+                      depth: i32) -> Option<String> {
+        if depth > 32 {
+            return None;
+        }
+        let i = match self.pstyle.iter().position(|(c, _)| *c == code) {
+            Some(i) => i,
+            None => return None,
+        };
+        let mut empty = port::Cells::new();
+        let own = computed::sv_find(&mut self.pstyle[i].1, &mut empty, el, row,
+                                   0, 1);
+        if own < 0 {
+            return self.inherited_into(el, row, depth);
+        }
+        let wide = computed::sv_at(&mut self.pstyle[i].1, own,
+                                   computed::vf_wide());
+        if wide == values::wk_initial() {
+            return self.initial_into(row);
+        }
+        if wide == values::wk_inherit() {
+            return self.outer_value(el, row, depth);
+        }
+        if wide == values::wk_unset() {
+            return self.inherited_into(el, row, depth);
+        }
+        if wide == values::wk_revert() || wide == values::wk_revert_layer() {
+            // ROLLED BACK IN THE PSEUDO-ELEMENT'S OWN ARENA, with the answer
+            // FILTERED to rows of this element: a row belonging to an ancestor
+            // is that ancestor's pseudo-element and not an origin below this
+            // one.
+            let mut index = port::Cells::new();
+            let mut arena = std::mem::replace(&mut self.pstyle[i].1,
+                                              port::Cells::new());
+            let r = computed::cv_specified(&mut arena, &mut index,
+                                          &mut self.cnames, &mut self.nodes,
+                                          el, row);
+            let at = if r >= 0 {
+                computed::sv_at(&mut arena, r, computed::vf_el())
+            } else {
+                -1
+            };
+            self.pstyle[i].1 = arena;
+            if r >= 0 && at == el && r != own {
+                return self.pseudo_text(code, el, r, depth);
+            }
+            return self.inherited_into(el, row, depth);
+        }
+        self.pseudo_text(code, el, own, depth)
+    }
+
+    /// One row of a pseudo-element's arena as text, with every `var()`
+    /// replaced.
+    fn pseudo_text(&mut self, code: i32, el: i32, r: i32,
+                   depth: i32) -> Option<String> {
+        let i = match self.pstyle.iter().position(|(c, _)| *c == code) {
+            Some(i) => i,
+            None => return None,
+        };
+        let which = computed::sv_at(&mut self.pstyle[i].1, r,
+                                    computed::vf_sheet());
+        let decl = computed::sv_at(&mut self.pstyle[i].1, r,
+                                   computed::vf_decl());
+        let prop = computed::sv_at(&mut self.pstyle[i].1, r,
+                                   computed::vf_prop());
+        let raw = self.decl_text(which, decl);
+        if !has_var(&raw) {
+            return Some(raw);
+        }
+        match self.substitute_in(el, &raw, depth, code) {
+            // AN INVALID SUBSTITUTION IS `unset`, which for a pseudo-element is
+            // the hand-over and not the initial value.
+            None => self.inherited_into(el, prop, depth),
+            Some(out) => {
+                if custom::cp_is_custom(prop) != 1
+                    && check_text(prop, &out) == values::vr_invalid()
+                {
+                    return self.inherited_into(el, prop, depth);
+                }
+                Some(out)
+            }
+        }
+    }
+
+    /// The hand-over: the ELEMENT's computed value where the property inherits,
+    /// and the initial value where it does not.
+    fn inherited_into(&mut self, el: i32, prop: i32,
+                      depth: i32) -> Option<String> {
+        if custom::cp_is_custom(prop) == 1 || propname::inherits(prop) == 1 {
+            return self.outer_value(el, prop, depth);
+        }
+        self.initial_into(prop)
+    }
+
+    /// The originating element's own computed value, which is what a
+    /// pseudo-element inherits.
+    fn outer_value(&mut self, el: i32, prop: i32,
+                   depth: i32) -> Option<String> {
+        let v = self.resolved(el, prop, depth);
+        if v.initial {
+            return self.initial_into(prop);
+        }
+        Some(v.text)
+    }
+
+    /// A property's initial value, and the guaranteed-invalid one for a custom
+    /// property nothing registered.
+    fn initial_into(&mut self, prop: i32) -> Option<String> {
+        if custom::cp_is_custom(prop) == 1 {
+            return self.registered_initial(prop);
+        }
+        Some(initial_text(prop))
+    }
+
     /// The `pgen` arena the box tree takes: what the cascade decided is in each
     /// element's `::before` and `::after`, and the text nodes that content is
     /// in.
@@ -2994,13 +3159,7 @@ impl Document {
         if custom::cp_is_custom(row) == 1 {
             return String::new();
         }
-        let at = propname::initial_at(row);
-        let span = propname::initial_len(row);
-        let mut s = String::new();
-        for i in at..at + span {
-            s.push(propname::initial_char(i) as u8 as char);
-        }
-        s
+        initial_text(row)
     }
 
     /// A property's computed value on an element, with `var()` gone and the
@@ -3118,6 +3277,17 @@ impl Document {
     /// call each other, and a substitution that started its own count at
     /// nought would go round for ever.
     fn substitute(&mut self, el: i32, src: &str, depth: i32) -> Option<String> {
+        self.substitute_in(el, src, depth, -1)
+    }
+
+    /// The substitution, for an ELEMENT or for one of its PSEUDO-ELEMENTS.
+    ///
+    /// `code` IS -1 FOR THE ELEMENT, and otherwise the pseudo-element whose
+    /// custom properties a `var()` here reads: `--x` declared on the `::before`
+    /// wins there, and one declared only on the element reaches it by the same
+    /// hand-over every inherited property takes. D776.
+    fn substitute_in(&mut self, el: i32, src: &str, depth: i32,
+                     code: i32) -> Option<String> {
         if depth > 16 {
             return None;
         }
@@ -3144,9 +3314,14 @@ impl Document {
                 let i = custom::cn_find(&mut self.cnames, &mut self.ctext,
                                         &nb, 0, nb.len() as i32);
                 if i >= 0 {
-                    let v = self.resolved(el, custom::cp_key(i), depth + 1);
-                    if !v.initial {
-                        rep = Some(v.text);
+                    let key = custom::cp_key(i);
+                    if code >= 0 {
+                        rep = self.pseudo_resolve(code, el, key, depth + 1);
+                    } else {
+                        let v = self.resolved(el, key, depth + 1);
+                        if !v.initial {
+                            rep = Some(v.text);
+                        }
                     }
                 }
             }
@@ -3163,7 +3338,7 @@ impl Document {
                     let a = port::cells_at(&mut toks, fb + 1) as usize;
                     let b = port::cells_at(&mut toks, shut + 1) as usize;
                     let inner = cur[a..b].trim().to_string();
-                    match self.substitute(el, &inner, depth + 1) {
+                    match self.substitute_in(el, &inner, depth + 1, code) {
                         Some(t) => t,
                         None => return None,
                     }

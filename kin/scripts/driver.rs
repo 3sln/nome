@@ -617,7 +617,15 @@ fn main() {
                 // comment is the argument. D598.
                 let mut out = port::Cells::new();
                 if el >= 0 {
-                    let v = d.value(el, p);
+                    // AND A PSEUDO-ELEMENT'S COMPUTED VALUE WHERE THE CASE
+                    // NAMES ONE (D776), as the Go arm says: the `winner` stage
+                    // answers what the cascade decided and this one answers
+                    // what the box renders with.
+                    let v = if o.pseudo.is_empty() {
+                        d.value(el, p)
+                    } else {
+                        d.pseudo_value(&eng, el, &o.pseudo, p)
+                    };
                     for by in v.as_bytes() {
                         port::cells_push(&mut out, *by as i32);
                     }

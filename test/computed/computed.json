@@ -2154,6 +2154,222 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a pseudo-element inherits from its originating element",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and its own declaration wins over what it would inherit",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } p::before { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "blue"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a property that does not inherit takes its initial value there",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { width: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "width": "auto"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "`inherit` on a pseudo-element is the element's value",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } p::before { color: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "`initial` is the initial value and not the inherited one",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } p::before { color: initial }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "canvastext"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "`unset` is the inherited one for a property that inherits",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } p::before { color: unset }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "`revert` with nothing below it is the inherited value too",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } p::before { color: revert }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a `var()` on a pseudo-element reads the element's custom property",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { --x: teal } p::before { color: var(--x) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "teal"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and its own custom property wins over the element's",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { --x: teal } p::before { --x: olive; color: var(--x) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "olive"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a substitution that cannot be made is `unset` and so is inherited",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } p::before { color: var(--nope) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "an inherited property reaches a ::after the same way",
+   "html": "<html><body><div id=outer><p id=p>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { font-size: 12pt }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "after",
+   "want": {
+    "font-size": "12pt"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and a ::marker inherits from the list item",
+   "html": "<html><body><ul><li id=p>a</li></ul></body></html>",
+   "sheets": [
+    {
+     "css": "li { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "marker",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

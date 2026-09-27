@@ -2427,6 +2427,172 @@ func (d *Document) pseudoStyle(e *Engine, pseudo string) *port.Cells {
 	return s
 }
 
+// PseudoValue is the COMPUTED value of a property on one of an element's
+// pseudo-elements -- what the box that pseudo-element generates renders with.
+//
+// WHERE `PseudoWinner` ANSWERS THE CASCADE, THIS ANSWERS THE VALUE, and the
+// difference is one sentence of CSS: a pseudo-element INHERITS FROM ITS
+// ORIGINATING ELEMENT. So `p { color: red }` contributes nothing to that `p`'s
+// `::before` cascade -- `PseudoWinner` says so, and the corpus at
+// `test/cascade` states it -- and the `::before` box still renders in red,
+// because inheritance is the computed-value stage's and not the cascade's.
+// D776.
+//
+// THE INHERITANCE IS ONE HOP INTO ANOTHER ARENA, which is the whole shape of
+// this: a pseudo-element's cascade is its own arena (D773), and what it
+// inherits is not the parent's pseudo-element but the element's own computed
+// value. So the walk is not `cv-specified`'s -- that one walks `nodes` and
+// would read an ANCESTOR's `::before` where this must read the element -- it is
+// the pseudo's own row and then a hand-over.
+func (d *Document) PseudoValue(e *Engine, el int32, pseudo, property string) string {
+	row := d.propRow(property)
+	if row == noRow {
+		return ""
+	}
+	text, ok := d.pseudoResolve(e, el, pseudo, row, 0)
+	if ok {
+		return text
+	}
+	// THE GUARANTEED-INVALID VALUE IS EMPTY FOR A CUSTOM PROPERTY and the
+	// initial value for every other, which is `Value`'s own rule.
+	if custom.CpIsCustom(row) == 1 {
+		return ""
+	}
+	return initialText(row)
+}
+
+// pseudoResolve is that as the substitution sees it: the text and whether
+// there is one.
+//
+// FIVE ANSWERS AND EACH IS A SENTENCE. A pseudo-element's own winning
+// declaration is its value; `initial` is the initial value; `inherit` is the
+// ELEMENT's computed value; `unset` is one or the other by whether the
+// property inherits; and `revert` rolls back within the pseudo-element's own
+// arena, which `cv-specified` does -- with the answer FILTERED to rows of this
+// element, because a row belonging to an ancestor is that ancestor's
+// pseudo-element and not an origin below this one.
+//
+// AND NOTHING DECLARED IS THE SIXTH, which is the common case and the reason
+// this exists: the property inherits or it does not.
+func (d *Document) pseudoResolve(e *Engine, el int32, pseudo string,
+	row int32, depth int) (string, bool) {
+	if depth > 32 {
+		return "", false
+	}
+	style := d.pseudoStyle(e, pseudo)
+	if style == nil {
+		return "", false
+	}
+	own := computed.SvFind(style, port.NewCells(), el, row, 0, 1)
+	if own < 0 {
+		return d.inheritedInto(e, el, row, depth)
+	}
+	switch computed.SvAt(style, own, computed.VfWide()) {
+	case values.WkInitial():
+		return d.initialInto(row)
+	case values.WkInherit():
+		return d.outerValue(el, row, depth)
+	case values.WkUnset():
+		return d.inheritedInto(e, el, row, depth)
+	case values.WkRevert(), values.WkRevertLayer():
+		// ROLLED BACK IN THE PSEUDO-ELEMENT'S OWN ARENA, and `cv-specified` is
+		// that loop -- the origins, the layers and the order they fall in.
+		index := port.NewCells()
+		r := computed.CvSpecified(style, index, d.cnames, d.Nodes, el, row)
+		if r >= 0 && computed.SvAt(style, r, computed.VfEl()) == el &&
+			r != own {
+			return d.pseudoText(e, el, pseudo, style, r, depth)
+		}
+		return d.inheritedInto(e, el, row, depth)
+	}
+	return d.pseudoText(e, el, pseudo, style, own, depth)
+}
+
+// pseudoText is one row of a pseudo-element's arena as text, with every
+// `var()` replaced.
+//
+// AND THE SUBSTITUTION READS THE PSEUDO-ELEMENT'S OWN CUSTOM PROPERTIES, which
+// inherit from the element's: `--x` declared on the `::before` wins there, and
+// one declared only on the element reaches it by the same hand-over every other
+// inherited property takes. That is why the `valueOf` this hands the
+// substituter recurses HERE and not into `Value`.
+func (d *Document) pseudoText(e *Engine, el int32, pseudo string,
+	style *port.Cells, r int32, depth int) (string, bool) {
+	raw := d.sheetAt(computed.SvAt(style, r, computed.VfSheet())).
+		declText(computed.SvAt(style, r, computed.VfDecl()))
+	if !HasVar(raw) {
+		return raw, true
+	}
+	sub := substituter(d.cnames, d.ctext,
+		func(_, row int32, depth int) (string, bool) {
+			return d.pseudoResolve(e, el, pseudo, row, depth)
+		})
+	out, ok := sub(el, raw, depth)
+	if !ok {
+		// AN INVALID SUBSTITUTION IS `unset`, which CSS Variables says in so
+		// many words -- and `unset` on a pseudo-element is the hand-over, not
+		// the initial value: `p { color: red } p::before { color: var(--nope) }`
+		// renders the `::before` in RED.
+		return d.inheritedInto(e, el, row(style, r), depth)
+	}
+	// A SUBSTITUTED VALUE IS RE-CHECKED against its property's grammar, which
+	// CSS Variables asks for in so many words -- and an invalid one is `unset`,
+	// which for a pseudo-element is the hand-over.
+	if custom.CpIsCustom(row(style, r)) != 1 &&
+		checkText(row(style, r), out) == values.VrInvalid() {
+		return d.inheritedInto(e, el, row(style, r), depth)
+	}
+	return out, true
+}
+
+// row is the property a style row is about, named so that `pseudoText` reads
+// as prose.
+func row(style *port.Cells, r int32) int32 {
+	return computed.SvAt(style, r, computed.VfProp())
+}
+
+// inheritedInto is the hand-over: the ELEMENT's computed value where the
+// property inherits, and the initial value where it does not.
+func (d *Document) inheritedInto(e *Engine, el, prop int32,
+	depth int) (string, bool) {
+	if custom.CpIsCustom(prop) == 1 || propname.Inherits(prop) == 1 {
+		return d.outerValue(el, prop, depth)
+	}
+	return d.initialInto(prop)
+}
+
+// outerValue is the originating element's own computed value, which is what a
+// pseudo-element inherits.
+func (d *Document) outerValue(el, prop int32, depth int) (string, bool) {
+	v := d.resolver()(el, prop, depth)
+	if v.Initial {
+		return d.initialInto(prop)
+	}
+	return v.Text, true
+}
+
+// initialInto is a property's initial value, and the guaranteed-invalid one
+// for a custom property nothing registered.
+func (d *Document) initialInto(prop int32) (string, bool) {
+	if custom.CpIsCustom(prop) == 1 {
+		if t, ok := registeredInitial(d.cnames, d.ctext, prop); ok {
+			return t, true
+		}
+		return "", false
+	}
+	return initialText(prop), true
+}
+
+// initialText is the property table's own initial value, as text.
+func initialText(prop int32) string {
+	at, span := propname.InitialAt(prop), propname.InitialLen(prop)
+	var sb strings.Builder
+	for i := at; i < at+span; i++ {
+		sb.WriteByte(byte(propname.InitialChar(i)))
+	}
+	return sb.String()
+}
+
 // Generated is the `pgen` arena the box tree takes: what the cascade decided
 // is in each element's `::before` and `::after`, and the text nodes that
 // content is in.
@@ -2711,12 +2877,7 @@ func (d *Document) Value(el int32, property string) string {
 	if custom.CpIsCustom(row) == 1 {
 		return ""
 	}
-	at, span := propname.InitialAt(row), propname.InitialLen(row)
-	var sb strings.Builder
-	for i := at; i < at+span; i++ {
-		sb.WriteByte(byte(propname.InitialChar(i)))
-	}
-	return sb.String()
+	return initialText(row)
 }
 
 // resolver is the substitution bound to this document's arenas.

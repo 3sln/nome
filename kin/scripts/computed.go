@@ -49,6 +49,12 @@ type corpus struct {
 			Ctx    int32  `json:"ctx"`
 		} `json:"sheets"`
 		On   string            `json:"on"`
+		// PSEUDO NAMES A PSEUDO-ELEMENT, and this gate cannot answer one: it
+		// builds a stylesheet pipeline by hand rather than a `Document`, and a
+		// pseudo-element's cascade is a DOCUMENT's arena -- one per code,
+		// cascaded on demand (D773). So those cases are SKIPPED here and asked
+		// by `bb driverdocs computed`, which has a document. D776.
+		Pseudo string           `json:"pseudo"`
 		Vw   int32             `json:"vw"`
 		Vh   int32             `json:"vh"`
 		Want map[string]string `json:"want"`
@@ -141,8 +147,13 @@ func main() {
 		return
 	}
 	pass, fail := 0, 0
+	skipped := 0
 	for _, cs := range c.Cases {
 		if filter != "" && !strings.Contains(cs.Name, filter) {
+			continue
+		}
+		if cs.Pseudo != "" {
+			skipped++
 			continue
 		}
 		hb := []byte(cs.HTML)
@@ -407,6 +418,10 @@ func main() {
 					cs.Name, name, cs.Want[name], got)
 			}
 		}
+	}
+	if skipped > 0 {
+		fmt.Printf("    %d cases name a pseudo-element, which wants a"+
+			" Document -- `bb driverdocs computed` asks those\n", skipped)
 	}
 	total := pass + fail
 	fmt.Printf("  computed: %d of %d (%.1f%%)\n", pass, total,

@@ -647,7 +647,16 @@ func main() {
 			// character nothing showed. D598.
 			out := port.NewCells()
 			if el >= 0 {
-				for _, by := range []byte(d.Value(el, p)) {
+				// AND A PSEUDO-ELEMENT'S COMPUTED VALUE WHERE THE CASE NAMES
+				// ONE (D776), which is `--pseudo=`'s other half: the `winner`
+				// stage answers what the cascade decided for it and this one
+				// answers what its box renders with -- the same two questions
+				// this stage and `winner` ask about an element.
+				v := d.Value(el, p)
+				if o.pseudo != "" {
+					v = d.PseudoValue(eng, el, o.pseudo, p)
+				}
+				for _, by := range []byte(v) {
 					port.CellsPush(out, int32(by))
 				}
 			}
