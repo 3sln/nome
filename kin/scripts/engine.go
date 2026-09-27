@@ -13,7 +13,12 @@ import (
 	"os"
 	"strings"
 
+	"nome/boxtree"
+	"nome/cascade"
+	"nome/display"
+	"nome/dom"
 	nomeapi "nome/nome"
+	"nome/port"
 	"nome/resources"
 	"nome/srcset"
 )
@@ -1691,6 +1696,86 @@ func main() {
 	check("the encoding name is compared without case",
 		bidiOf("iso-8859-8", "p")+" "+bidiOf("visual", "p"),
 		"bidi-override isolate")
+
+	// --- GENERATED CONTENT, which is P3.19's `who fills pgen outside a gate`
+	// (D774). `bb boxtree`'s corpus states the resolved content in fields of
+	// its own, because that harness has no cascade; this asks the ENGINE, so
+	// what is under test is the walk that turns a `content` declaration into a
+	// box and the text node its characters are in.
+	//
+	// THE ANSWER IS READ THE WAY `bt-build` READS IT -- three cells of the
+	// `pgen` row, and the text through the NODE the third one names, because
+	// that is how every text box finds its characters (D735).
+	gen := func(css, id, which string) string {
+		cfg := nomeapi.NewConfig().Sheet(css, cascade.OrAuthor())
+		g := nomeapi.New(cfg)
+		doc := g.Expand(`<html><body><div id=outer><p id=p>t</p>` +
+			`</div></body></html>`)
+		el := byID(doc, id)
+		pgen := doc.Generated(g)
+		slot := boxtree.PgBefore()
+		if which == "after" {
+			slot = boxtree.PgAfter()
+		}
+		base := el*boxtree.PgStride() + slot*boxtree.PgSize()
+		outer := port.CellsAt(pgen, base)
+		if outer == display.OtNone() {
+			return "no box"
+		}
+		txt := ""
+		if nd := port.CellsAt(pgen, base+2) - 1; nd >= 0 {
+			at := dom.NodeAt(doc.Nodes, nd, dom.NfStart())
+			span := dom.NodeAt(doc.Nodes, nd, dom.NfSpan())
+			for i := at; i < at+span; i++ {
+				txt += string(rune(port.CellsAt(doc.Text, i)))
+			}
+		}
+		return fmt.Sprintf("%d/%d %q", outer, port.CellsAt(pgen, base+1), txt)
+	}
+	inlineFlow := fmt.Sprintf("%d/%d", display.OtInline(), display.ItFlow())
+	check("a ::before with content generates an inline box over its text",
+		gen(`p::before { content: "x" }`, "p", "before"),
+		inlineFlow+` "x"`)
+	check("and a ::after is its own slot",
+		gen(`p::before { content: "b" } p::after { content: "a" }`, "p",
+			"after"),
+		inlineFlow+` "a"`)
+	// NOTHING DECLARED IS NO BOX, and so is `normal`: css-content-3 says
+	// `normal` computes to `none` on these two pseudo-elements, which is why
+	// every element in every document does not have two empty boxes.
+	check("an element with no rule for one has no box",
+		gen(`div::before { content: "d" }`, "p", "before"), "no box")
+	check("and `normal` is `none` on a pseudo-element",
+		gen(`p::before { content: normal }`, "p", "before"), "no box")
+	check("and `none` says the same out loud",
+		gen(`p::before { content: none }`, "p", "before"), "no box")
+	// TWO STRINGS ARE ONE BOX, because a `<content-list>` is a list of items
+	// and the box holds their characters -- not a box each.
+	check("two string items are one box's text",
+		gen(`p::before { content: "a" "b" }`, "p", "before"),
+		inlineFlow+` "ab"`)
+	// AND AN ESCAPE IS A CHARACTER. CSS Syntax decodes an escape when it
+	// tokenises, so what the box holds is the em dash and not six bytes --
+	// and the space that TERMINATES the escape is not part of the string.
+	check("a string's escapes are decoded",
+		gen(`p::before { content: "\2014 " }`, "p", "before"),
+		inlineFlow+" \"—\"")
+	// THE ALT TEXT IS NOT THE CONTENT: §1's value is a content list and then
+	// an alt list after a solidus, and the second half is P5.13's `/Alt`.
+	check("the alt text is not in the box",
+		gen(`p::before { content: "x" / "alt" }`, "p", "before"),
+		inlineFlow+` "x"`)
+	// AND THE DISPLAY IS THE PSEUDO-ELEMENT'S OWN, which is what makes a
+	// generated box a block when it says so.
+	check("a generated box takes its own display",
+		gen(`p::before { content: "x"; display: block }`, "p", "before"),
+		fmt.Sprintf("%d/%d \"x\"", display.OtBlock(), display.ItFlow()))
+	// AN ITEM THIS BUILD CANNOT RESOLVE CONTRIBUTES NOTHING AND STOPS
+	// NOTHING, which is what a browser does with a counter it cannot number:
+	// the strings beside it are still the box's text.
+	check("an unresolved item leaves the strings beside it",
+		gen(`p::before { content: "a" counter(c) "b" }`, "p", "before"),
+		inlineFlow+` "ab"`)
 
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,

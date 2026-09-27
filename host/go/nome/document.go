@@ -8,6 +8,9 @@ import (
 	"nome/annot"
 	"nome/bundle"
 	"nome/cascade"
+	"nome/display"
+	"nome/contentlist"
+	"nome/boxtree"
 	"nome/computed"
 	"nome/conds"
 	"nome/csstokens"
@@ -71,6 +74,10 @@ type Document struct {
 	// pseudo-element), and a style arena holding both would have no way to
 	// say which row was which. D773.
 	pstyle map[int32]*port.Cells
+	// pgen is the generated content the box tree takes, resolved on demand --
+	// see `Generated`. Nil until something asks, which is what keeps a
+	// document nobody asked for a box tree from growing text nodes.
+	pgen *port.Cells
 	// wmOf and dirOf are what the element pass resolved for each element,
 	// kept because a PSEUDO pass needs them: a pseudo-element inherits the
 	// writing mode and the direction, and the logical fold wants them before
@@ -2417,6 +2424,126 @@ func (d *Document) pseudoStyle(e *Engine, pseudo string) *port.Cells {
 	e.cascadeAs(d, code, s)
 	d.pstyle[code] = s
 	return s
+}
+
+// Generated is the `pgen` arena the box tree takes: what the cascade decided
+// is in each element's `::before` and `::after`, and the text nodes that
+// content is in.
+//
+// WHO FILLS `pgen` OUTSIDE A GATE, which is what this is: `bb boxtree`'s
+// corpus states the resolved content in fields of its own, because that
+// harness has no cascade -- and every other caller had nothing. `bt-build`
+// takes the arena and a module cannot make one (D208: the walk over elements
+// is the host's), so the host is where the content value becomes a box. D774.
+//
+// THREE PIECES AND EACH ALREADY EXISTED. `pseudo_winner` (D773) is the
+// pseudo-element's own cascade, `cl-read` (D730) says which of §1's eleven
+// alternatives each item of the value is, and `new-node` (D735) makes the text
+// node a generated box's characters live in. What was missing was the loop.
+//
+// ON DEMAND AND KEPT, like the pseudo arenas it reads: a document that is
+// never asked for a box tree resolves no content, and the nodes it would have
+// made are not in its text arena -- which is what keeps `marshal` the same
+// bytes for a document nobody asked. A caller that wants both asks for this
+// first.
+func (d *Document) Generated(e *Engine) *port.Cells {
+	if d.pgen != nil {
+		return d.pgen
+	}
+	pgen := port.NewCells()
+	els := d.Elements()
+	max := int32(0)
+	for _, el := range els {
+		if el > max {
+			max = el
+		}
+	}
+	// ONE ROW PER NODE UP TO THE LAST ELEMENT, and `ot-none` in every cell --
+	// which is what a node past the end reads, so a row nobody filled is a
+	// node with no generated content rather than a node with an empty box.
+	for i := int32(0); i <= max; i++ {
+		for f := int32(0); f < boxtree.PgStride(); f++ {
+			port.CellsPush(pgen, display.OtNone())
+		}
+	}
+	for _, el := range els {
+		d.generate(e, pgen, el, boxtree.PgBefore(), "before")
+		d.generate(e, pgen, el, boxtree.PgAfter(), "after")
+	}
+	d.pgen = pgen
+	return pgen
+}
+
+// generate is one pseudo-element of one element: its content value read, its
+// characters put in a node, and its row written.
+//
+// NOTHING DECLARED IS NO BOX, and so is `normal` -- css-content-3 §2 says
+// `normal` computes to `none` on the `::before` and `::after` pseudo-elements,
+// which is the whole reason an element with no rule for one has no box for it.
+// A declaration of `none` is the same answer said out loud.
+func (d *Document) generate(e *Engine, pgen *port.Cells, el, slot int32,
+	name string) {
+	text := d.PseudoWinner(e, el, name, "content")
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	tb := []byte(text)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, tb)
+	n := port.CellsLen(toks)
+	if contentlist.ClValue(tb, toks, 0, n) != contentlist.ClList() {
+		return
+	}
+	// THE ALT TEXT IS NOT THE CONTENT. §1's value is `[ <content-list> ] [/
+	// <alt> ]?` and `cl-alt-at` is where the second half starts, so the items
+	// are read up to the solidus and the alt text goes to P5.13's `/Alt`.
+	end := n
+	if at := contentlist.ClAltAt(tb, toks, 0, n); at >= 0 {
+		end = at
+	}
+	items := port.NewCells()
+	contentlist.ClRead(tb, toks, 0, end, items)
+	// THE ITEMS THIS BUILD CAN RESOLVE ARE STRINGS, and the rest are other
+	// modules' answers: a counter is `nome.counters`', a quote is
+	// `nome.quotes`', an `attr()` is the DOM's, a `leader()` is
+	// `nome.leader`'s, and an image is a resource the resolve phase fetches.
+	// Each has a module and none has a caller here yet, so an item this does
+	// not resolve CONTRIBUTES NOTHING rather than stopping the box: a value
+	// that is half strings still generates the strings, which is what a
+	// browser does with a counter it cannot number.
+	chars := []rune{}
+	for i := int32(0); i < contentlist.ClCount(items); i++ {
+		if contentlist.ClKind(items, i) != contentlist.CiString() {
+			continue
+		}
+		t := contentlist.ClToken(items, i)
+		chars = append(chars, []rune(refText(tb, sheet.RefAt(tb, toks, t),
+			sheet.RefSpan(tb, toks, t)))...)
+	}
+	at := port.CellsLen(d.Text)
+	for _, r := range chars {
+		port.CellsPush(d.Text, int32(r))
+	}
+	node := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
+	// AND THE DISPLAY IS THE PSEUDO-ELEMENT'S OWN, with `inline` where nothing
+	// said -- which is `display`'s initial value and what every case in
+	// `test/boxtree` states for a generated box.
+	outer, inner := display.OtInline(), display.ItFlow()
+	if dv := strings.TrimSpace(d.PseudoWinner(e, el, name, "display")); dv != "" {
+		vb := []byte(dv)
+		dtoks := port.NewCells()
+		csstokens.CssTokenize(dtoks, vb)
+		out := port.NewCells()
+		if display.DpParse(out, vb, dtoks, 0, port.CellsLen(dtoks)) == 1 {
+			outer, inner = port.CellsAt(out, 0), port.CellsAt(out, 1)
+		}
+	}
+	base := el*boxtree.PgStride() + slot*boxtree.PgSize()
+	port.CellsSet(pgen, base, outer)
+	port.CellsSet(pgen, base+1, inner)
+	// PLUS ONE, because 0 is a real node and an empty arena has to read as
+	// nothing -- `pg-text-node`'s own arithmetic.
+	port.CellsSet(pgen, base+2, node+1)
 }
 
 // PseudoWinner is the winning DECLARATION for a property on one of an
