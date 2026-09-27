@@ -393,7 +393,7 @@
   {
    "name": "a marker box holds the marker string the caller resolved",
    "html": "<ul><li>a</li></ul>",
-   "css": "",
+   "css": "li::marker { content: \"1.\" }",
    "markerText": {
     "li": "1."
    },
@@ -411,7 +411,7 @@
   {
    "name": "and the marker's contents do not join the content the anonymous pass groups",
    "html": "<ul><li><p>a</p>b</li></ul>",
-   "css": "",
+   "css": "li::marker { content: \"1.\" }",
    "markerText": {
     "li": "1."
    },
@@ -420,7 +420,7 @@
   {
    "name": "a split inline list item's marker keeps its contents on the first fragment",
    "html": "<div><span class=m>a<p>b</p>c</span></div>",
-   "css": ".m{display:inline list-item} p{display:block}",
+   "css": ".m{display:inline list-item} p{display:block} .m::marker { content: \"1.\" }",
    "markerText": {
     "span": "1."
    },
@@ -468,7 +468,7 @@
   {
    "name": "a ::before box is the element's first child",
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div::before { content: \"\" }",
    "before": {
     "div": "inline"
    },
@@ -476,7 +476,7 @@
   },
   {
    "html": "<p>x</p>",
-   "css": "",
+   "css": "p::before { content: \"\" }",
    "before": {
     "p": "inline"
    },
@@ -485,7 +485,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div::before { content: \"\" }",
    "before": {
     "div": "inline"
    },
@@ -494,7 +494,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div::after { content: \"\" }",
    "after": {
     "div": "inline"
    },
@@ -503,7 +503,7 @@
   },
   {
    "html": "<p>x</p>",
-   "css": "",
+   "css": "p::before { content: \"\" } p::after { content: \"\" }",
    "before": {
     "p": "inline"
    },
@@ -515,7 +515,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div::before { content: \"\"; display: block }",
    "before": {
     "div": "block"
    },
@@ -524,7 +524,7 @@
   },
   {
    "html": "<ul><li>x</li></ul>",
-   "css": "li { display: list-item }",
+   "css": "li { display: list-item } li::before { content: \"\" }",
    "before": {
     "li": "inline"
    },
@@ -533,7 +533,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "div { display: none }",
+   "css": "div { display: none } div::before { content: \"\" }",
    "before": {
     "div": "inline"
    },
@@ -542,7 +542,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div::before { content: \"\"; display: none }",
    "before": {
     "div": "none"
    },
@@ -551,7 +551,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "p::before { content: \"\" }",
    "before": {
     "p": "inline"
    },
@@ -561,7 +561,7 @@
   {
    "name": "a split inline's ::before is in its first fragment",
    "html": "<div><span>a<p>b</p>c</span></div>",
-   "css": "",
+   "css": "span::before { content: \"\" }",
    "before": {
     "span": "inline"
    },
@@ -570,7 +570,7 @@
   {
    "name": "an inline-block ::before is an atomic inline and says so",
    "html": "<p>x</p>",
-   "css": "",
+   "css": "p::before { content: \"\"; display: inline-block }",
    "before": {
     "p": "inline-block"
    },
@@ -578,7 +578,7 @@
   },
   {
    "html": "<p>x</p>",
-   "css": "",
+   "css": "p::before { content: \"Q\" }",
    "before": {
     "p": "inline"
    },
@@ -590,7 +590,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div::before { content: \"Q\" } div::after { content: \"R\" }",
    "before": {
     "div": "inline"
    },
@@ -608,7 +608,7 @@
   },
   {
    "html": "<ul><li>x</li></ul>",
-   "css": "li { display: list-item }",
+   "css": "li { display: list-item } li::before { content: \"1.\" }",
    "before": {
     "li": "inline"
    },
@@ -620,7 +620,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div::before { content: \"Q\"; display: block }",
    "before": {
     "div": "block"
    },
@@ -632,7 +632,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div { content: \"Q\" }",
    "content": {
     "div": "Q"
    },
@@ -641,7 +641,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div { content: none }",
    "content": {
     "div": "none"
    },
@@ -650,7 +650,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div { content: contents }",
    "content": {
     "div": "contents"
    },
@@ -659,7 +659,7 @@
   },
   {
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div::before { content: \"B\" } div::after { content: \"A\" } div { content: \"Q\" }",
    "content": {
     "div": "Q"
    },
@@ -698,6 +698,27 @@
     "div": "<img>"
    },
    "want": "html[body[div[img[]]]]"
+  },
+  {
+   "name": "a ::marker's own content beats a list style that suppresses the box",
+   "html": "<ul><li>a</li></ul>",
+   "css": "li { list-style-type: none } li::marker { content: \"1.\" }",
+   "markerText": {
+    "li": "1."
+   },
+   "want": "html[body[ul[li[marker['1.']|'a']]]]"
+  },
+  {
+   "name": "a generated box's escapes are decoded",
+   "html": "<p>x</p>",
+   "css": "p::before { content: \"\\2014 \" }",
+   "before": {
+    "p": "inline"
+   },
+   "beforeText": {
+    "p": "—"
+   },
+   "want": "html[body[p[before['—']|'x']]]"
   }
  ]
 }

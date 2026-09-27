@@ -60,18 +60,28 @@
 ;; GENERATED-CONTENT ARENA, `pgen`, and a module cannot make one: the caller
 ;; resolves the `content` value and writes the boxes it asks for. `bb boxtree`
 ;; is that caller, because its corpus states the resolved content in fields of
-;; its own -- and the driver is not, because a `--stage=boxtree` run is handed
-;; a file and nothing else. So twenty-two cases here say what a caller said,
-;; and the driver's answer to them is the answer to a different question.
+;; its own -- and the driver was not, because a `--stage=boxtree` run is handed
+;; a file and nothing else. So twenty-six cases here said what a caller said,
+;; and the driver's answer to them was the answer to a different question.
 ;;
-;; SKIPPED AND NOT DELETED, and the count is printed, because the leaf that
-;; closes this is named: P3.19's `And then the loop, which is the caller's`.
-;; Three of the twenty-two pass today, which is the reason to skip them too --
-;; they expect nothing to be generated, and a driver that generates nothing
-;; passes them without being right.
+;; THE HOST IS THAT CALLER NOW (D774, D775): `Generated` resolves every
+;; `content` declaration the cascade won, so twenty-three of the twenty-six are
+;; asked here -- each one's CSS DECLARES what its fields state, which is what
+;; lets one corpus serve two callers. The harness reads the fields, the driver
+;; reads the document, and the tree they answer is the same tree.
+;;
+;; THREE ARE STILL SKIPPED AND EACH NEEDS AN IMAGE. `beforeText: "<img>"`,
+;; `content: "<img>"` and `markerText: "<img>"` say the resolved content is an
+;; IMAGE -- an element node with a replaced display (D737) -- and resolving one
+;; means fetching it: the driver fetches for an `<img>` and not for a `content`
+;; value or a `list-style-image`, which §3.3 makes the same answer as `none`.
+;; So the predicate is narrow: a case is skipped when what it states is an
+;; image, and not when it states generated content.
 (def generated-fields [:before :after :beforeText :afterText :content
                        :markerText])
-(defn generated? [cs] (boolean (some #(contains? cs %) generated-fields)))
+(defn generated? [cs]
+  (boolean (some (fn [f] (some #(= "<img>" %) (vals (get cs f))))
+                 generated-fields)))
 (def skipped (count (filter generated? (:cases corpus))))
 (def cases (remove generated? (:cases corpus)))
 (def work (str (fs/create-temp-dir {:prefix "nome-driverboxtree"})))
@@ -102,6 +112,16 @@
 (def inner-names {0 "flow" 1 "flow-root" 2 "none" 3 "table" 4 "flex" 5 "grid"
                   -1 "?"})
 (def anon-names {1 "anon-table" 2 "anon-row" 3 "anon-cell" 4 "anon-wrap"})
+
+;; AND THE SAME CELL, NAMED THE OTHER WAY. A generated box's inner type arrives
+;; in the cell an anonymous box's NAME comes from, so it is `anon-code`'s
+;; numbering and not `inner-names`' -- which is the trap this map exists to
+;; avoid: reading it as the second would print `before(flex)` for an
+;; inline-block. The driver maps kin's enum at the boundary (D602) and this is
+;; the other side of that map.
+(def pseudo-inner-names {1 "(table)" 2 "(table-row)" 3 "(table-cell)"
+                         4 "(flow-root)"})
+(defn pseudo-inner [a] (get pseudo-inner-names a ""))
 
 (defn read-box [v i]
   (let [cls (nth v i) anon (nth v (+ i 1)) n (nth v (+ i 2))
@@ -136,6 +156,14 @@
                0 (:name b)
                3 "marker"
                4 (str (:name b) "'")
+               ;; A GENERATED BOX SAYS WHICH PSEUDO-ELEMENT IT IS, and its
+               ;; INNER TYPE where that is not the common `flow` (D775):
+               ;; `before` is an inline or block box in flow and
+               ;; `before(flow-root)` is an inline-block one, which is a
+               ;; different box to lay out. The inner type arrives in the same
+               ;; cell an anonymous box's name comes from.
+               5 (str "before" (pseudo-inner (:anon b)))
+               6 (str "after" (pseudo-inner (:anon b)))
                (get anon-names (:anon b) "anon"))
           parts (remove str/blank? (map show (:kids b)))]
       (str nm "[" (str/join "|" parts) "]"))))

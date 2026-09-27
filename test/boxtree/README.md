@@ -310,6 +310,21 @@ container` is the row, and it passed the day it was written: `kids-of`
 already lifts, and nothing about a flex container makes it not. There was
 nothing to implement, and what the item needed was a reader who checked.
 
+## One corpus, two callers
+
+`pgen` — the generated content — is the CALLER's arena, and this corpus is read
+by two of them. The harness here states the resolved content in fields
+(`before`, `beforeText`, `content`, `markerText`), because it is about the TREE
+and not about reading a `content` value; `bb driverboxtree` runs the same cases
+through the real engine, where the answers come from the cascade.
+
+So every case that states generated content also **declares** it: `before: {div:
+inline}` with `beforeText: {div: "Q"}` carries the CSS `div::before { content:
+"Q" }`. The fields and the declaration have to agree, and the two gates
+disagreeing is what says they do not. Twenty-three cases were unskipped in
+`bb driverboxtree` that way (D775); the three that state `<img>` are still
+skipped, and the section above says why.
+
 ## What it does not cover
 
 - **Collapsible whitespace between blocks.** §9.2.1.1 says the break spans
@@ -329,14 +344,16 @@ nothing to implement, and what the item needed was a reader who checked.
   only rule that sets `inside` is in HTML's **quirks-mode** block, which the
   sheet declines because the quirks flag does not survive parsing. Two
   deferrals, one chained to the other.
-- **What is IN the marker.** §3.2 fills it from `list-style-image`,
-  `list-style-type` and `content`, and the ordinal comes from the implicit
-  `list-item` counter — counters are their own roadmap item. The box is
-  here; its contents are not.
-- **`::before` and `::after`.** §3.1 puts the marker before the `::before`
-  pseudo-element's box, and nome generates no pseudo-element boxes at all —
-  so there is nothing for it to be before. The ordering is recorded in the
-  code for whoever adds them.
+- **The ordinal in a marker.** §3.2 fills a marker box from
+  `list-style-image`, `list-style-type` and `content`, and this gate answers
+  all three now — but the ORDINAL comes from the implicit `list-item` counter,
+  and a case states the resolved string (`markerText`) rather than counting.
+  Counters are their own roadmap item.
+- **An image in generated content.** A `content` value may name an `<image>`,
+  which is a replaced box and not text (D737), and resolving one means
+  FETCHING it: three cases state `<img>` and `bb driverboxtree` skips exactly
+  those three, because the driver fetches for an `<img>` element and not for a
+  `content` value.
 - **Whether an element actually IS replaced.** HTML says those eight *can
   be*: an `<img>` is replaced when it represents an image, a `<canvas>` when
   it represents embedded content, an `<object>` when it is not showing its

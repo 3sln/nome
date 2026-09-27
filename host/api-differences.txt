@@ -44,10 +44,3 @@ resolver_for     Go's `ResolverFor` builds the `var()` resolver closure for
                  `bb absolute` and `bb computed`; Rust's is inline
 provider         Go's `Config.Provider` registers an expansion provider;
                  Rust's `Config` has no provider slot yet
-generated        Go's `Document.Generated` resolves the `content` value into
-                 `pgen`, the arena the box tree takes -- P3.19's `who fills
-                 pgen outside a gate` (D774). The Rust half arrives with the
-                 DRIVER's boxtree stage, which is what compares the two: a
-                 pass only one arm has is a pass no gate can check, and the
-                 corpus that would check it is `test/boxtree`'s twenty-six
-                 skipped cases

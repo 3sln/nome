@@ -540,16 +540,24 @@ fn main() {
             }
             let mut boxes = port::Cells::new();
             let mut kids = port::Cells::new();
-            // AND THE MARKER'S FILL (D748), as the Go arm says at more
-            // length: §3.2's fourth condition is a `list-style-type` the
-            // driver has, and it means the ::marker generates no box.
-            let mut pgen = port::Cells::new();
-            for _ in 0..(max + 1) * nome::boxtree::pg_stride() {
-                port::cells_push(&mut pgen, 0);
-            }
+            // THE GENERATED CONTENT IS THE HOST'S NOW (D775), as the Go arm
+            // says at more length: `generated` resolves every `content`
+            // declaration the cascade won into the arena `bt-build` takes.
+            let mut pgen = d.generated(&eng);
             for el in &els {
                 let at = el * nome::display::dp_size() + nome::display::dp_marker();
                 if port::cells_at(&mut disp, at) != 1 {
+                    continue;
+                }
+                // AND THE OTHER THREE OF §3.2's CONDITIONS ARE STILL THE
+                // DRIVER'S (D748): the counter style is a computed value and a
+                // marker IMAGE would have to be resolved. THE HOST'S ANSWER
+                // WINS WHERE IT HAS ONE, which is the first condition.
+                let mat = el * nome::boxtree::pg_stride()
+                    + nome::boxtree::pg_marker() * nome::boxtree::pg_size();
+                if port::cells_at(&mut pgen, mat)
+                    == nome::marker::mk_content() + 1
+                {
                     continue;
                 }
                 let v = d.value(*el, "list-style-type");
@@ -562,11 +570,7 @@ fn main() {
                     nome::marker::lt_style()
                 };
                 let fill = nome::marker::mk_fill(1, 0, 0, kind) + 1;
-                port::cells_set(&mut pgen,
-                                el * nome::boxtree::pg_stride()
-                                    + nome::boxtree::pg_marker()
-                                        * nome::boxtree::pg_size(),
-                                fill);
+                port::cells_set(&mut pgen, mat, fill);
             }
             let de = d.document_element();
             let root = {
@@ -2044,6 +2048,13 @@ fn box_record(d: &mut nome_api::Document, boxes: &mut port::Cells, kids: &mut po
     let mut name = String::new();
     if el == nome::boxtree::bx_marker() {
         cls = 3;
+    // A GENERATED BOX IS ITS OWN CLASS, two of them (D775), as the Go arm says
+    // at more length: `anon[…]` where `before[…]` belongs reads as the grouping
+    // pass's work rather than as the cascade's.
+    } else if el == nome::boxtree::bx_before() {
+        cls = 5;
+    } else if el == nome::boxtree::bx_after() {
+        cls = 6;
     } else if el >= 0
         && nome::dom::node_at(&mut d.nodes, el, nome::dom::nf_kind())
             == nome::dom::nk_text()

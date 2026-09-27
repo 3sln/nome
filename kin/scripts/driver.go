@@ -568,25 +568,29 @@ func main() {
 					tags.RpUnsaid()))
 		}
 		boxes, kids := port.NewCells(), port.NewCells()
-		// NO GENERATED CONTENT YET, which is a zeroed arena: the driver
-		// prints a box tree and the boxes a `content` declaration would add
-		// need the content itself, which is P3.19's open leaf.
-		//
-		// EXCEPT THE MARKER'S FILL (D748), which needs no content to resolve:
-		// css-lists-3 §3.2's fourth condition is `list-style-type: none` with
-		// no marker image and no `content` on the ::marker, and it means the
-		// ::marker generates NO BOX. The type is a computed value the driver
-		// has; an image would have to be resolved, and the driver resolves
-		// images for `<img>` but not for `list-style-image`, which §3.3 makes
-		// the same answer as `none`.
-		pgen := port.NewCells()
-		for i := int32(0); i <= max; i++ {
-			for f := int32(0); f < boxtree.PgStride(); f++ {
-				port.CellsPush(pgen, 0)
-			}
-		}
+		// THE GENERATED CONTENT IS THE HOST'S NOW (D775): `Generated` resolves
+		// every `content` declaration the cascade won -- the two
+		// pseudo-elements, the element's own content, and the `::marker`'s --
+		// into the arena `bt-build` takes. The driver was the caller P3.19's
+		// leaf named and `bb driverboxtree` skipped twenty-six cases for want
+		// of it.
+		pgen := d.Generated(eng)
 		for _, el := range els {
 			if port.CellsAt(disp, el*display.DpSize()+display.DpMarker()) != 1 {
+				continue
+			}
+			// AND THE OTHER THREE OF §3.2's CONDITIONS ARE STILL THE DRIVER'S
+			// (D748), because they are not a cascade question: the counter
+			// style is a computed value and a marker IMAGE would have to be
+			// resolved, which the driver does for an `<img>` and not for
+			// `list-style-image` -- §3.3 makes an image it cannot read the
+			// same answer as `none`.
+			//
+			// THE HOST'S ANSWER WINS WHERE IT HAS ONE, which is the first
+			// condition: a `::marker { content: … }` is `mk-content` and this
+			// must not write over it.
+			at := el*boxtree.PgStride() + boxtree.PgMarker()*boxtree.PgSize()
+			if port.CellsAt(pgen, at) == marker.MkContent()+1 {
 				continue
 			}
 			kind := marker.LtStyle() // the initial value is `disc`
@@ -596,9 +600,7 @@ func main() {
 			case strings.HasPrefix(v, `"`), strings.HasPrefix(v, "'"):
 				kind = marker.LtString()
 			}
-			port.CellsSet(pgen,
-				el*boxtree.PgStride()+boxtree.PgMarker()*boxtree.PgSize(),
-				marker.MkFill(1, 0, 0, kind)+1)
+			port.CellsSet(pgen, at, marker.MkFill(1, 0, 0, kind)+1)
 		}
 		root := boxtree.BtBuild(boxes, kids, port.NewCells(),
 			port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
@@ -2323,6 +2325,21 @@ func boxRecord(d *nomeapi.Document, boxes, kids *port.Cells, b int32,
 	switch {
 	case el == boxtree.BxMarker():
 		cls = 3
+	// A GENERATED BOX IS ITS OWN CLASS, two of them (D775): a `::before` and a
+	// `::after` are told apart from an anonymous box by the sentinel `bf-el`
+	// carries, the way a marker box is -- and the notation has to be able to
+	// say which, because `anon[…]` where `before[…]` belongs is a tree that
+	// reads as the grouping pass's work rather than as the cascade's.
+	//
+	// AND THE INNER TYPE TRAVELS IN `anonCode`'s CELL, which it already did:
+	// the script names an anonymous box by its inner type, and for these two
+	// it appends the inner type where it is not the common `flow` -- which is
+	// how `before(flow-root)`, an inline-block generated box, is a different
+	// row from `before`.
+	case el == boxtree.BxBefore():
+		cls = 5
+	case el == boxtree.BxAfter():
+		cls = 6
 	case el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText():
 		cls = 1
 		name = strings.Join(strings.Fields(d.ChildTextOf(el)), "")

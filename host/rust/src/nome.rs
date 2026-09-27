@@ -17,8 +17,11 @@ use std::rc::Rc;
 
 use crate::nome::annot;
 use crate::nome::bundle;
+use crate::nome::boxtree;
 use crate::nome::cascade;
 use crate::nome::computed;
+use crate::nome::contentlist;
+use crate::nome::display;
 use crate::nome::conds;
 use crate::nome::csstokens;
 use crate::nome::cssvalues;
@@ -31,6 +34,7 @@ use crate::nome::expand;
 use crate::nome::jpeg;
 use crate::nome::layers;
 use crate::nome::logical;
+use crate::nome::marker;
 use crate::nome::media;
 use crate::nome::metrics;
 use crate::nome::pngread;
@@ -308,6 +312,10 @@ pub struct Document {
     /// style arena holding both would have no way to say which row was which.
     /// D773.
     pstyle: Vec<(i32, port::Cells)>,
+    /// The generated content the box tree takes, resolved on demand -- see
+    /// `generated`. None until something asks, which is what keeps a document
+    /// nobody asked for a box tree from growing text nodes.
+    pgen: Option<port::Cells>,
     /// What the element pass resolved for each element, kept because a PSEUDO
     /// pass needs them: a pseudo-element inherits the writing mode and the
     /// direction, and the logical fold wants them before any winner is asked
@@ -437,6 +445,7 @@ impl Document {
             style: port::Cells::new(),
             style_index: port::Cells::new(),
             pstyle: Vec::new(),
+            pgen: None,
             wm_of: HashMap::new(),
             dir_of: HashMap::new(),
             cnames: port::Cells::new(),
@@ -2747,6 +2756,190 @@ impl Document {
     /// a declared one. The Go half's comment is the argument; this is the
     /// same rule written twice because the host layer is written per
     /// language, and `bb identity` is what keeps the two honest.
+    /// The `pgen` arena the box tree takes: what the cascade decided is in each
+    /// element's `::before` and `::after`, and the text nodes that content is
+    /// in.
+    ///
+    /// THE DRIVER'S HALF OF `who fills pgen outside a gate` (D775), and the Go
+    /// half's comment is the argument for every rule in it: nothing declared is
+    /// no box and so is `normal`, two string items are ONE box's text, an
+    /// escape is decoded because CSS Syntax decodes one when it tokenises, the
+    /// alt text after the solidus is not the content, the display is the
+    /// pseudo-element's own with `inline` where nothing said, and an item this
+    /// build cannot resolve contributes nothing and stops nothing.
+    ///
+    /// IT ANSWERS A COPY, where Go answers a pointer -- which is the borrow
+    /// checker and not a difference in shape: a caller needs the arena AND the
+    /// document's nodes at once, and the arena is a `Vec<i32>`.
+    pub fn generated(&mut self, e: &Engine) -> port::Cells {
+        if let Some(p) = &self.pgen {
+            return p.clone();
+        }
+        let mut pgen = port::Cells::new();
+        let els = self.elements();
+        let mut max = 0;
+        for el in els.iter() {
+            if *el > max {
+                max = *el;
+            }
+        }
+        // ONE ROW PER NODE UP TO THE LAST ELEMENT, and `ot-none` in every cell
+        // -- which is what a node past the end reads, so a row nobody filled is
+        // a node with no generated content.
+        for _ in 0..=max {
+            for _ in 0..boxtree::pg_stride() {
+                port::cells_push(&mut pgen, display::ot_none());
+            }
+        }
+        for el in els {
+            self.generate(e, &mut pgen, el, boxtree::pg_before(), "before");
+            self.generate(e, &mut pgen, el, boxtree::pg_after(), "after");
+            // AND THE ELEMENT'S OWN `content` and its `::marker`'s, which the
+            // Go half's comments argue for: an element's own content REPLACES
+            // its children (D736), and a marker's content is the first of
+            // §3.2's four ordered conditions.
+            self.generate_self(e, &mut pgen, el);
+            self.generate_marker(e, &mut pgen, el);
+        }
+        self.pgen = Some(pgen.clone());
+        pgen
+    }
+
+    /// An element's own `content`: its descendants, nothing at all, or the
+    /// characters it names.
+    fn generate_self(&mut self, _e: &Engine, pgen: &mut port::Cells, el: i32) {
+        let text = self.value(el, "content").trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        let tb = text.into_bytes();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &tb);
+        let n = port::cells_len(&mut toks);
+        let base = el * boxtree::pg_stride()
+            + boxtree::pg_self() * boxtree::pg_size();
+        let kind = contentlist::cl_value(&tb, &mut toks, 0, n);
+        if kind == contentlist::cl_none() {
+            port::cells_set(pgen, base, boxtree::pg_empty());
+            return;
+        }
+        if kind == contentlist::cl_list() {
+            // AND `contents` IS THE DESCENDANTS, which is `pg-keeps` and not a
+            // text box with no characters in it -- the Go half's comment is
+            // the argument.
+            let mut items = port::Cells::new();
+            contentlist::cl_read(&tb, &mut toks, 0, n, &mut items);
+            let count = contentlist::cl_count(&mut items);
+            for i in 0..count {
+                if contentlist::cl_kind(&mut items, i)
+                    == contentlist::ci_contents()
+                {
+                    return;
+                }
+            }
+            let node = self.content_node(&tb, &mut toks, n);
+            port::cells_set(pgen, base, boxtree::pg_text());
+            port::cells_set(pgen, base + 2, node + 1);
+        }
+        // `normal` ON AN ELEMENT IS `contents`, which is the default and is
+        // zero: nothing to write.
+    }
+
+    /// The `::marker`'s own `content`, which is §3.2's first condition and the
+    /// only one of the four a cascade can settle on its own.
+    fn generate_marker(&mut self, e: &Engine, pgen: &mut port::Cells, el: i32) {
+        let text = self.pseudo_winner(e, el, "marker", "content")
+            .trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        let tb = text.into_bytes();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &tb);
+        let n = port::cells_len(&mut toks);
+        if contentlist::cl_value(&tb, &mut toks, 0, n) != contentlist::cl_list()
+        {
+            return;
+        }
+        let node = self.content_node(&tb, &mut toks, n);
+        let base = el * boxtree::pg_stride()
+            + boxtree::pg_marker() * boxtree::pg_size();
+        port::cells_set(pgen, base, marker::mk_content() + 1);
+        port::cells_set(pgen, base + 2, node + 1);
+    }
+
+    /// A content list's strings in a text node of their own.
+    fn content_node(&mut self, tb: &[u8], toks: &mut port::Cells,
+                    n: i32) -> i32 {
+        let mut end = n;
+        let at = contentlist::cl_alt_at(tb, toks, 0, n);
+        if at >= 0 {
+            end = at;
+        }
+        let mut items = port::Cells::new();
+        contentlist::cl_read(tb, toks, 0, end, &mut items);
+        let start = port::cells_len(&mut self.text);
+        let count = contentlist::cl_count(&mut items);
+        for i in 0..count {
+            if contentlist::cl_kind(&mut items, i) != contentlist::ci_string() {
+                continue;
+            }
+            let t = contentlist::cl_token(&mut items, i);
+            let from = sheet::ref_at(tb, toks, t);
+            let span = sheet::ref_span(tb, toks, t);
+            if span <= 0 {
+                continue;
+            }
+            let mut out = port::Cells::new();
+            let m = csstokens::text_decode(tb, from, from + span, &mut out);
+            for k in 0..m {
+                let c = port::cells_at(&mut out, k);
+                port::cells_push(&mut self.text, c);
+            }
+        }
+        let span = port::cells_len(&mut self.text) - start;
+        dom::new_node(&mut self.nodes, dom::nk_text(), start, span)
+    }
+
+    /// One pseudo-element of one element: its content value read, its
+    /// characters put in a node, and its row written.
+    fn generate(&mut self, e: &Engine, pgen: &mut port::Cells, el: i32,
+                slot: i32, name: &str) {
+        let text = self.pseudo_winner(e, el, name, "content");
+        if text.trim().is_empty() {
+            return;
+        }
+        let tb = text.clone().into_bytes();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &tb);
+        let n = port::cells_len(&mut toks);
+        if contentlist::cl_value(&tb, &mut toks, 0, n) != contentlist::cl_list()
+        {
+            return;
+        }
+        let node = self.content_node(&tb, &mut toks, n);
+        let mut outer = display::ot_inline();
+        let mut inner = display::it_flow();
+        let dv = self.pseudo_winner(e, el, name, "display");
+        if !dv.trim().is_empty() {
+            let vb = dv.trim().as_bytes().to_vec();
+            let mut dtoks = port::Cells::new();
+            csstokens::css_tokenize(&mut dtoks, &vb);
+            let dn = port::cells_len(&mut dtoks);
+            let mut out = port::Cells::new();
+            if display::dp_parse(&mut out, &vb, &mut dtoks, 0, dn) == 1 {
+                outer = port::cells_at(&mut out, 0);
+                inner = port::cells_at(&mut out, 1);
+            }
+        }
+        let base = el * boxtree::pg_stride() + slot * boxtree::pg_size();
+        port::cells_set(pgen, base, outer);
+        port::cells_set(pgen, base + 1, inner);
+        // PLUS ONE, because 0 is a real node and an empty arena has to read as
+        // nothing -- `pg-text-node`'s own arithmetic.
+        port::cells_set(pgen, base + 2, node + 1);
+    }
+
     /// The winning DECLARATION for a property on one of an element's
     /// pseudo-elements, as it was written -- and "" where nothing won, which is
     /// a different answer from a property whose winner is its initial value.

@@ -18,6 +18,7 @@ import (
 	"nome/custom"
 	"nome/docurl"
 	"nome/dom"
+	"nome/marker"
 	"nome/expand"
 	"nome/fontface"
 	"nome/imageset"
@@ -2469,9 +2470,111 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 	for _, el := range els {
 		d.generate(e, pgen, el, boxtree.PgBefore(), "before")
 		d.generate(e, pgen, el, boxtree.PgAfter(), "after")
+		// AND THE ELEMENT'S OWN `content`, which is the third slot and not a
+		// pseudo-element: `content` applies to `all elements` and an
+		// element's own REPLACES its children (D736). `contents` is the
+		// default and what `normal` computes to on an element -- which is
+		// `pg-keeps` and is zero, so a slot nobody filled is an element
+		// keeping its children.
+		d.generateSelf(e, pgen, el)
+		// AND THE MARKER, whose content is the FIRST of §3.2's four ordered
+		// conditions. The other three want a marker image and a counter
+		// style, which the driver answers from `list-style-type` -- so what
+		// this fills is the condition a cascade alone can settle.
+		d.generateMarker(e, pgen, el)
 	}
 	d.pgen = pgen
 	return pgen
+}
+
+// generateSelf is an element's own `content`, which is one of three answers:
+// its descendants, nothing at all, or the characters it names.
+func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) {
+	text := strings.TrimSpace(d.Value(el, "content"))
+	if text == "" {
+		return
+	}
+	tb := []byte(text)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, tb)
+	n := port.CellsLen(toks)
+	base := el*boxtree.PgStride() + boxtree.PgSelf()*boxtree.PgSize()
+	switch contentlist.ClValue(tb, toks, 0, n) {
+	case contentlist.ClNone():
+		port.CellsSet(pgen, base, boxtree.PgEmpty())
+		return
+	case contentlist.ClList():
+		// AND `contents` IS THE DESCENDANTS, which is `pg-keeps` and not a
+		// text box with no characters in it: css-content-3 gives an element's
+		// own `content` three answers and `contents` is the one that means
+		// `what it already had`. A list holding it is the default said out
+		// loud -- and a list holding it BESIDE something else is the open
+		// question this section marks `Issue`, so the descendants win and the
+		// leaf says so.
+		items := port.NewCells()
+		contentlist.ClRead(tb, toks, 0, n, items)
+		for i := int32(0); i < contentlist.ClCount(items); i++ {
+			if contentlist.ClKind(items, i) == contentlist.CiContents() {
+				return
+			}
+		}
+		node := d.contentNode(tb, toks, n)
+		port.CellsSet(pgen, base, boxtree.PgText())
+		port.CellsSet(pgen, base+2, node+1)
+		return
+	}
+	// `normal` ON AN ELEMENT IS `contents`, which is the default and is zero:
+	// nothing to write, and a caller that wrote it anyway would be saying the
+	// same thing twice.
+}
+
+// generateMarker is the `::marker`'s own `content`, which is §3.2's first
+// condition -- and the only one of the four a cascade can settle on its own.
+//
+// THE FILL IS `mk-fill`'s ANSWER AND NOT A GUESS: whether the element is a
+// list item is the question before all four (§3.1), and the other two inputs --
+// a marker image and the counter style -- are the caller's other answers. What
+// this adds is `own-content`, which nothing could ask before D773.
+func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
+	text := strings.TrimSpace(d.PseudoWinner(e, el, "marker", "content"))
+	if text == "" {
+		return
+	}
+	tb := []byte(text)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, tb)
+	n := port.CellsLen(toks)
+	if contentlist.ClValue(tb, toks, 0, n) != contentlist.ClList() {
+		return
+	}
+	node := d.contentNode(tb, toks, n)
+	base := el*boxtree.PgStride() + boxtree.PgMarker()*boxtree.PgSize()
+	// PLUS ONE, and `mk-content` is zero -- so an empty arena reads as
+	// `mk-unsaid` and a caller that says this says something.
+	port.CellsSet(pgen, base, marker.MkContent()+1)
+	port.CellsSet(pgen, base+2, node+1)
+}
+
+// contentNode is a content list's strings in a text node of their own.
+func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32) int32 {
+	end := n
+	if at := contentlist.ClAltAt(tb, toks, 0, n); at >= 0 {
+		end = at
+	}
+	items := port.NewCells()
+	contentlist.ClRead(tb, toks, 0, end, items)
+	at := port.CellsLen(d.Text)
+	for i := int32(0); i < contentlist.ClCount(items); i++ {
+		if contentlist.ClKind(items, i) != contentlist.CiString() {
+			continue
+		}
+		t := contentlist.ClToken(items, i)
+		for _, r := range refText(tb, sheet.RefAt(tb, toks, t),
+			sheet.RefSpan(tb, toks, t)) {
+			port.CellsPush(d.Text, int32(r))
+		}
+	}
+	return dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
 }
 
 // generate is one pseudo-element of one element: its content value read, its
@@ -2494,15 +2597,6 @@ func (d *Document) generate(e *Engine, pgen *port.Cells, el, slot int32,
 	if contentlist.ClValue(tb, toks, 0, n) != contentlist.ClList() {
 		return
 	}
-	// THE ALT TEXT IS NOT THE CONTENT. §1's value is `[ <content-list> ] [/
-	// <alt> ]?` and `cl-alt-at` is where the second half starts, so the items
-	// are read up to the solidus and the alt text goes to P5.13's `/Alt`.
-	end := n
-	if at := contentlist.ClAltAt(tb, toks, 0, n); at >= 0 {
-		end = at
-	}
-	items := port.NewCells()
-	contentlist.ClRead(tb, toks, 0, end, items)
 	// THE ITEMS THIS BUILD CAN RESOLVE ARE STRINGS, and the rest are other
 	// modules' answers: a counter is `nome.counters`', a quote is
 	// `nome.quotes`', an `attr()` is the DOM's, a `leader()` is
@@ -2511,20 +2605,7 @@ func (d *Document) generate(e *Engine, pgen *port.Cells, el, slot int32,
 	// not resolve CONTRIBUTES NOTHING rather than stopping the box: a value
 	// that is half strings still generates the strings, which is what a
 	// browser does with a counter it cannot number.
-	chars := []rune{}
-	for i := int32(0); i < contentlist.ClCount(items); i++ {
-		if contentlist.ClKind(items, i) != contentlist.CiString() {
-			continue
-		}
-		t := contentlist.ClToken(items, i)
-		chars = append(chars, []rune(refText(tb, sheet.RefAt(tb, toks, t),
-			sheet.RefSpan(tb, toks, t)))...)
-	}
-	at := port.CellsLen(d.Text)
-	for _, r := range chars {
-		port.CellsPush(d.Text, int32(r))
-	}
-	node := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
+	node := d.contentNode(tb, toks, n)
 	// AND THE DISPLAY IS THE PSEUDO-ELEMENT'S OWN, with `inline` where nothing
 	// said -- which is `display`'s initial value and what every case in
 	// `test/boxtree` states for a generated box.

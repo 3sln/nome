@@ -350,14 +350,14 @@ func main() {
 		// `content` on the ::marker, a RESOLVED marker image and a computed
 		// `list-style-type`, and the box tree has none of the three.
 		//
-		// THIS GATE CAN ANSWER ONE OF THEM. The type is a computed value it
-		// has; an image would have to be resolved and it resolves none, which
-		// §3.3 makes the same answer as `none` (`if the <image> represents a
-		// valid image ... otherwise, the element has no marker image`); and
-		// the ::marker's own `content` wants a cascade for a pseudo-element
-		// the document API does not expose. So the corpus rows here are about
-		// the type, and `bb marker` is where all four conditions and their
-		// order are proved.
+		// THIS GATE CAN ANSWER TWO OF THEM NOW. The type is a computed value
+		// it has; an image would have to be resolved and it resolves none,
+		// which §3.3 makes the same answer as `none` (`if the <image>
+		// represents a valid image ... otherwise, the element has no marker
+		// image`); and the ::marker's own `content` WANTED A CASCADE FOR A
+		// PSEUDO-ELEMENT THE DOCUMENT API DID NOT EXPOSE -- which it does
+		// since D773, so this asks it (D775). `bb marker` is still where all
+		// four conditions and their order are proved.
 		for _, el := range els {
 			if port.CellsAt(disp, el*display.DpSize()+display.DpMarker()) != 1 {
 				continue
@@ -369,7 +369,18 @@ func main() {
 			case strings.HasPrefix(v, `"`), strings.HasPrefix(v, "'"):
 				kind = marker.LtString()
 			}
-			fill := marker.MkFill(1, 0, 0, kind)
+			// AND THE FIRST CONDITION IS THE CASCADE'S: `content` on the
+			// ::marker computing to something other than `normal` is what
+			// makes a marker box hold what the author wrote rather than what
+			// the counter says -- and it beats a `list-style-type: none` that
+			// would otherwise suppress the box entirely.
+			own := int32(0)
+			if mc := strings.TrimSpace(
+				d.PseudoWinner(eng, el, "marker", "content")); mc != "" &&
+				mc != "normal" && mc != "none" {
+				own = 1
+			}
+			fill := marker.MkFill(1, own, 0, kind)
 			base := el*boxtree.PgStride() + boxtree.PgMarker()*boxtree.PgSize()
 			port.CellsSet(pgen, base, fill+1)
 			// AND WHAT IS IN IT, when the case says (D749). The primary node
