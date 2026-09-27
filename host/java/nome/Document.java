@@ -67,8 +67,11 @@ public final class Document {
     final java.util.Map<Integer, Integer> imgDensity =
         new java.util.HashMap<>();
     /// The same answers for an image a VALUE names rather than an element,
-    /// keyed by the element, the property row and WHICH image -- because
-    /// `background-image` takes a list and each layer is its own.
+    /// keyed by the element, the property row, WHICH image -- because
+    /// `background-image` takes a list and each layer is its own -- and WHICH
+    /// PSEUDO-ELEMENT, 0 being the element's own value and a `Selectors.ps*`
+    /// code one of its pseudo-elements (D778). The key is those four numbers
+    /// with colons between them, because a Java map wants one.
     final java.util.Map<String, nome.Image> cssImages =
         new java.util.LinkedHashMap<>();
     final java.util.Map<String, Integer> cssDensity =
@@ -1046,7 +1049,12 @@ public final class Document {
                 }
                 ix = seen;
             }
-            nome.Port.cellsPush(at, 1);
+            // 0 IS AN `<img>` ELEMENT, 1 IS A VALUE OF THE ELEMENT'S OWN, AND
+            // `2 + code` IS ONE OF ITS PSEUDO-ELEMENTS' (D778): the kind cell
+            // is where the fourth number travels, so a bundle carries an image
+            // a `::before` named without the section growing a column.
+            int pseudo = Integer.parseInt(k[3]);
+            nome.Port.cellsPush(at, pseudo == 0 ? 1 : 2 + pseudo);
             nome.Port.cellsPush(at, Integer.parseInt(k[0]));
             nome.Port.cellsPush(at, Integer.parseInt(k[1]));
             nome.Port.cellsPush(at, Integer.parseInt(k[2]));
@@ -1245,7 +1253,11 @@ public final class Document {
                 d.imgDensity.put(el, dens);
                 continue;
             }
-            String k = el + ":" + prop + ":" + n;
+            // AND `2 + code` IS A PSEUDO-ELEMENT'S VALUE (D778). A reader
+            // that took every non-zero kind for the element's own would file it
+            // under the element and hand the `::before` nothing.
+            int pseudo = which >= 2 ? which - 2 : 0;
+            String k = el + ":" + prop + ":" + n + ":" + pseudo;
             d.cssImages.put(k, im);
             d.cssDensity.put(k, dens);
         }

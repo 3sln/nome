@@ -402,7 +402,7 @@
   {
    "name": "an image marker is a replaced box and a single space, in that order",
    "html": "<ul><li>a</li></ul>",
-   "css": "",
+   "css": "li { list-style-image: url(pic.png) }",
    "markerText": {
     "li": "<img>"
    },
@@ -681,7 +681,7 @@
   {
    "name": "an image item is a replaced box inside the generated one",
    "html": "<p>x</p>",
-   "css": "",
+   "css": "p::before { content: url(pic.png) }",
    "before": {
     "p": "inline"
    },

@@ -82,6 +82,13 @@ face_bytes   a face's bytes
 # has to restore a face a bundle carries whether or not this host could have
 # fetched one, so `Face` and `Image` arrive here and the resolve phase that
 # fills them is slice 3 below.
+#
+# AND THOSE TWO SECTIONS ARE REACHED BY THE GO ARM'S BUNDLE (D778). A bundle
+# this host wrote carries no image and no face -- it has no resolve phase to
+# make one -- so a round trip over one said nothing about the two sections that
+# only a reader can fill. `bb identity` hands Java the GO arm's RESOLVED bundle
+# and compares what Java writes back, byte for byte, which is what gives the
+# image and face readers a caller at all.
 
 # --- slice 5: stage 0, the expansion loop -----------------------------------
 #

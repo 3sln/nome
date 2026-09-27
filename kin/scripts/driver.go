@@ -546,18 +546,21 @@ func main() {
 			if port.CellsAt(disp, el*display.DpSize()+display.DpMarker()) != 1 {
 				continue
 			}
-			// AND THE OTHER THREE OF §3.2's CONDITIONS ARE STILL THE DRIVER'S
-			// (D748), because they are not a cascade question: the counter
-			// style is a computed value and a marker IMAGE would have to be
-			// resolved, which the driver does for an `<img>` and not for
-			// `list-style-image` -- §3.3 makes an image it cannot read the
-			// same answer as `none`.
+			// AND §3.2's LAST TWO CONDITIONS ARE STILL THE DRIVER'S, because
+			// the counter style is a computed value nothing has parsed: the
+			// `<counter-style>` and the `<string>` are `list-style-type`'s two
+			// kinds (§3.4) and the host answers neither.
 			//
-			// THE HOST'S ANSWER WINS WHERE IT HAS ONE, which is the first
-			// condition: a `::marker { content: … }` is `mk-content` and this
-			// must not write over it.
+			// THE IMAGE IS NO LONGER ONE OF THEM (D778). It was the driver's
+			// while the resolve phase fetched only the element arena's values;
+			// now `Generated` says `mk-image` and makes both of the box's
+			// children, so this would be writing over a resolved answer.
+			//
+			// THE HOST'S ANSWER WINS WHERE IT HAS ONE, and the test is that the
+			// cell is not zero -- an empty cell is `mk-unsaid` and is the only
+			// thing that means the host did not say.
 			at := el*boxtree.PgStride() + boxtree.PgMarker()*boxtree.PgSize()
-			if port.CellsAt(pgen, at) == marker.MkContent()+1 {
+			if port.CellsAt(pgen, at) != 0 {
 				continue
 			}
 			kind := marker.LtStyle() // the initial value is `disc`

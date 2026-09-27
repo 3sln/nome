@@ -1460,6 +1460,11 @@ needs a medium:
     .child_text(el) / .child_text_of(n) / .shadow_text(el)
                                           the tree, as an embedder sees it
     .value(el, property)                  the SPECIFIED value, as TEXT
+    .pseudo_winner(el, pseudo, property)  what the cascade decided for one of
+                                          an element's PSEUDO-ELEMENTS
+    .pseudo_value(el, pseudo, property)   and its COMPUTED value, which
+                                          inherits from the originating element
+    .generated(engine) / .display(engine) the two arenas a box tree takes
     .face_count() / .face_at(i) / .face_bytes(i)
     .image_of(el) / .image_in(el, prop, n) / .image_bytes(el)
                                           what the resolve phase reached
@@ -1467,6 +1472,23 @@ needs a medium:
     .quirks() / .registry_comment() / .registry_count()
     .marshal() / unmarshal(text)          §9.1's bundle, both ways
     .resolve(engine) / .add_sheet(…)      the resolve phase (§2.1)
+
+**A PSEUDO-ELEMENT IS A SECOND CASCADE AND NOT A SECOND DOCUMENT.**
+css-cascade runs the cascade per element AND per pseudo-element, and the two are
+separate: `p { color: red }` contributes nothing to that `p`'s `::before`, which
+is why `pseudo_winner` answers "" there. What makes the `::before` box red is
+inheritance, which is the computed-value stage's — so `pseudo_value` is a second
+name and not a flag on the first, and the gap between them is the one sentence
+`a pseudo-element inherits from its originating element` (D776).
+
+**AND THE TWO ARENAS ARE A `Document`'s AND NOT A `Projection`'s.** A box tree
+needs every node's computed `display` and every `content` value resolved into
+nodes, and neither needs a medium: both are cascade answers. They are arenas
+rather than accessors because the box tree is kin's and a kin module cannot hold
+a collection of arenas (D208) — so the walk over elements is the host's, which
+is also why filling them is a host layer's job in each language rather than a
+module's. `generated` covers the two generated pseudo-elements, the element's
+own `content`, and the `::marker`'s first two conditions (css-lists §3.2).
 
 **A NAME NOTHING DECLARED ANSWERS THE EMPTY STRING**, and that is a rule
 rather than an accident of the implementation. `value` answers TEXT, so the

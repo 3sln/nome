@@ -352,12 +352,19 @@ pub struct Document {
     /// because the Image is keyed by URL and shared.
     img_density: HashMap<i32, i32>,
     /// The same answers for an image a VALUE names rather than an element,
-    /// keyed by the element, the property row and WHICH image — because
-    /// `background-image` takes a list and each layer is its own.
-    css_images: HashMap<(i32, i32, i32), usize>,
+    /// keyed by the element, the property row, WHICH image — because
+    /// `background-image` takes a list and each layer is its own — and WHICH
+    /// PSEUDO-ELEMENT.
+    ///
+    /// A FOURTH DIMENSION AND NOT A SECOND MAP (D778), because every reader of
+    /// this store asks the same question and a second map would be a second
+    /// place to forget. 0 is the element's own value; a `selectors::ps_*` code
+    /// is one of its pseudo-elements, which is how
+    /// `p::before { content: url(pic.png) }` gets a picture at all.
+    css_images: HashMap<(i32, i32, i32, i32), usize>,
     /// How dense each of those is, at `srcset::ss_one()`. Only an
     /// `image-set()` ever makes it anything but one times.
-    css_density: HashMap<(i32, i32, i32), i32>,
+    css_density: HashMap<(i32, i32, i32, i32), i32>,
     /// Every `@font-face` the resolve phase reached, in the order the
     /// document declared them, and the same answers by RESOLVED URL — SPEC
     /// §5.3 rule 7 for a parsed font.
@@ -386,6 +393,28 @@ impl Resolved {
 /// Does a value mention a `var()` at all? Through `custom/var-at`, which is
 /// the same test the substitution uses — a function name is
 /// case-insensitive, so `VAR(--a)` is one.
+/// Every OVERALL WINNER in one style arena that is not a custom property, as
+/// (property, sheet, declaration) -- which is as far as a walk can get while
+/// holding the arena, because the next question is the declaration's TEXT and
+/// that is the document's. D778 needs it twice: once for the element arena and
+/// once per pseudo-element's.
+fn url_rows(arena: &mut port::Cells) -> Vec<(i32, i32, i32)> {
+    let mut rows: Vec<(i32, i32, i32)> = Vec::new();
+    let n = computed::sv_count(arena);
+    for r in 0..n {
+        if computed::sv_at(arena, r, computed::vf_overall()) != 1 {
+            continue;
+        }
+        let prop = computed::sv_at(arena, r, computed::vf_prop());
+        if custom::cp_is_custom(prop) == 1 {
+            continue;
+        }
+        rows.push((prop, computed::sv_at(arena, r, computed::vf_sheet()),
+                   computed::sv_at(arena, r, computed::vf_decl())));
+    }
+    rows
+}
+
 /// `content`'s own property row, asked for by name once rather than spelled.
 fn content_row() -> i32 {
     propname::property_row(b"content", 0, 7)
@@ -1453,7 +1482,13 @@ fn token_text(src: &[u8], toks: &mut port::Cells, from: i32, to: i32) -> String 
 impl Engine {
     /// Fills the style arena for every element and every property any sheet
     /// declares. Every element, because inheritance reads across them.
+    /// AND IT DROPS THE PSEUDO-ELEMENTS' ARENAS, which is what keeps a
+    /// cascaded answer from outliving the cascade that made it: the resolve
+    /// phase runs this AGAIN when a `<link>` brought sheets, and a `::before`
+    /// asked about before that would be answered out of the arena the first
+    /// cascade built. D778, and the Go half has the same two lines.
     fn cascade(&self, d: &mut Document) {
+        d.pstyle.clear();
         self.cascade_as(d, -1);
     }
 
@@ -1971,7 +2006,7 @@ impl Document {
             e.cascade(self);
         }
         loaded += self.resolve_images(&mut res);
-        loaded += self.resolve_css_images(&mut res);
+        loaded += self.resolve_css_images(e, &mut res);
         loaded += self.resolve_fonts(&mut res);
         loaded
     }
@@ -2213,11 +2248,11 @@ impl Document {
         if row == i32::MIN {
             return (0, 0, false);
         }
-        let den = match self.css_density.get(&(el, row, n)) {
+        let den = match self.css_density.get(&(el, row, n, 0)) {
             Some(&d) if d > 0 => d,
             _ => srcset::ss_one(),
         };
-        match self.css_images.get(&(el, row, n)).map(|&i| &self.imgs[i]) {
+        match self.css_images.get(&(el, row, n, 0)).map(|&i| &self.imgs[i]) {
             Some(im) if !im.kind.is_empty() =>
                 (at_density(im.width, den), at_density(im.height, den), true),
             _ => (0, 0, false),
@@ -2544,15 +2579,11 @@ impl Document {
     /// a second hand-kept table of what the grammar already says. The
     /// phase's job is every REFERENCED URL, so `url()` anywhere is fetched
     /// and the header decides what it is.
-    fn resolve_css_images(&mut self, res: &mut resources::Resources) -> i32 {
-        let props = self.url_properties();
-        if props.is_empty() {
-            return 0;
-        }
-        let doc_base = self.base_url();
+    fn resolve_css_images(&mut self, e: &Engine,
+                          res: &mut resources::Resources) -> i32 {
         let mut got = 0;
-        for el in self.elements() {
-            for &prop in props.iter() {
+        for prop in self.url_properties() {
+            for el in self.elements() {
                 let v = self.resolved(el, prop, 0);
                 if v.initial || v.text.is_empty() {
                     continue;
@@ -2565,53 +2596,167 @@ impl Document {
                                                 computed::vf_sheet());
                     self.inner_base(which as usize)
                 } else {
-                    doc_base.clone()
+                    self.base_url()
                 };
-                let src = v.text.clone().into_bytes();
-                let mut toks = port::Cells::new();
-                csstokens::css_tokenize(&mut toks, &src);
-                let end = port::cells_len(&mut toks);
-                let mut n = 0;
-                let mut i = 0;
-                while i < end {
-                    // AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF, so
-                    // the walk steps OVER the whole function rather than
-                    // into it and the options it did not take are never
-                    // fetched.
-                    if imageset::is_at(&src, &mut toks, i) == 1 {
-                        let j = imageset::is_end(&mut toks, i, end);
-                        if let Some((r, den)) =
-                            self.pick_image_set(&src, &mut toks, i, end)
-                        {
-                            if let Some(im) = self.image_at(res, &base, &r) {
-                                self.css_images.insert((el, prop, n), im);
-                                self.css_density.insert((el, prop, n), den);
-                                got += 1;
-                            }
-                        }
-                        n += 1;
-                        i = j;
-                        continue;
+                got += self.fetch_value_images(res, el, prop, 0, &v.text,
+                                               &base);
+            }
+        }
+        // AND THE PSEUDO-ELEMENTS THAT GENERATE, which is the other half of
+        // the same phase (D778): `p::before { content: url(pic.png) }` names
+        // an image no element declares and no element inherits, so a walk over
+        // the element arena alone fetched nothing and the box tree had a
+        // `content` list with an image item it had to drop. The Go half's
+        // comments are the argument for the three names and for asking
+        // `declares_pseudo` before building an arena.
+        for name in ["before", "after", "marker"] {
+            let code = pseudo_code(name);
+            if !self.declares_pseudo(code) {
+                continue;
+            }
+            if !self.pstyle.iter().any(|(c, _)| *c == code) {
+                e.cascade_as(self, code);
+            }
+            for prop in self.url_properties_in(code) {
+                for el in self.elements() {
+                    if let Some((text, base)) = self.pseudo_own(code, el, prop)
+                    {
+                        got += self.fetch_value_images(res, el, prop, code,
+                                                       &text, &base);
                     }
-                    let t = sheet::url_here(&src, &mut toks, i, end);
-                    if t < 0 {
-                        i += 3;
-                        continue;
-                    }
-                    let at = sheet::ref_at(&src, &mut toks, t);
-                    let span = sheet::ref_span(&src, &mut toks, t);
-                    if span > 0 {
-                        let r = String::from_utf8_lossy(
-                            &src[at as usize..(at + span) as usize]).to_string();
-                        if let Some(im) = self.image_at(res, &base, &r) {
-                            self.css_images.insert((el, prop, n), im);
-                            got += 1;
-                        }
-                    }
-                    n += 1;
-                    i = t + 3;
                 }
             }
+        }
+        got
+    }
+
+    /// Whether any stylesheet has a rule about one particular generated
+    /// pseudo-element.
+    ///
+    /// ASKED BEFORE THE ARENA IS BUILT, because building one is a cascade and
+    /// the resolve phase is the one caller that has to ask about all three at
+    /// once. A `style` attribute has no selector, so there is nothing in one
+    /// that could be about a pseudo-element.
+    ///
+    /// AND ONLY ONE OF ITS TWO ANSWERS IS A RULE: saying NO when a rule names
+    /// one loses an image, and saying YES when none does costs a cascade over
+    /// an arena that ends up empty. The Go half's comment is the equivalence
+    /// argument, which is why a mutation making this over-eager survives.
+    fn declares_pseudo(&mut self, code: i32) -> bool {
+        let mut bounds = port::Cells::new();
+        for i in 0..self.sheets.len() {
+            let mut sh = std::mem::replace(&mut self.sheets[i], placeholder());
+            let mut found = false;
+            let rules = sheet::rule_count(&mut sh.rules);
+            for r in 0..rules {
+                let base = sheet::rule_at(&mut sh.rules, r, sheet::rf_sel());
+                let span = sheet::rule_at(&mut sh.rules, r,
+                                          sheet::rf_sel_len());
+                if base < 0 || span <= 0 {
+                    continue;
+                }
+                let stop = base + span;
+                let count = selectors::selector_count(&mut sh.sels, base);
+                for k in 0..count {
+                    let at = selectors::selector_at(&mut sh.sels, base, k);
+                    if at < 0 {
+                        continue;
+                    }
+                    if cascade::cc_member_pseudo(&mut sh.sels, &mut bounds, at,
+                                                 stop) == code {
+                        found = true;
+                    }
+                }
+            }
+            self.sheets[i] = sh;
+            if found {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// What a PSEUDO-ELEMENT declared for itself: the winning declaration's
+    /// text with every `var()` gone, and the sheet a reference in it resolves
+    /// against.
+    ///
+    /// ITS OWN AND NOT THE INHERITED ONE, which is the bound that keeps the
+    /// image store from holding the same picture four times over -- the Go
+    /// half's comment is the argument, and `image_of_row` is the fallback it
+    /// pairs with.
+    fn pseudo_own(&mut self, code: i32, el: i32,
+                  prop: i32) -> Option<(String, String)> {
+        let i = self.pstyle.iter().position(|(c, _)| *c == code)?;
+        let mut empty = port::Cells::new();
+        let own = computed::sv_find(&mut self.pstyle[i].1, &mut empty, el, prop,
+                                    0, 1);
+        if own < 0 {
+            return None;
+        }
+        let which = computed::sv_at(&mut self.pstyle[i].1, own,
+                                    computed::vf_sheet());
+        let text = self.pseudo_text(code, el, own, 0)?;
+        if text.is_empty() {
+            return None;
+        }
+        let base = self.inner_base(which as usize);
+        Some((text, base))
+    }
+
+    /// Every image ONE computed value names, fetched and filed under
+    /// (element, property, index, pseudo-element).
+    ///
+    /// THE WALK AND NOT THE VALUE'S SOURCE, which is why it takes the text and
+    /// the base rather than finding them: an element's value comes from the
+    /// resolver and a pseudo-element's from its own arena, and the tokenizing,
+    /// the `image-set()` step-over and the indexing are the same either way.
+    fn fetch_value_images(&mut self, res: &mut resources::Resources, el: i32,
+                          prop: i32, code: i32, text: &str,
+                          base: &str) -> i32 {
+        let mut got = 0;
+        let src = text.to_string().into_bytes();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &src);
+        let end = port::cells_len(&mut toks);
+        let mut n = 0;
+        let mut i = 0;
+        while i < end {
+            // AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF, so
+            // the walk steps OVER the whole function rather than
+            // into it and the options it did not take are never
+            // fetched.
+            if imageset::is_at(&src, &mut toks, i) == 1 {
+                let j = imageset::is_end(&mut toks, i, end);
+                if let Some((r, den)) =
+                    self.pick_image_set(&src, &mut toks, i, end)
+                {
+                    if let Some(im) = self.image_at(res, base, &r) {
+                        self.css_images.insert((el, prop, n, code), im);
+                        self.css_density.insert((el, prop, n, code), den);
+                        got += 1;
+                    }
+                }
+                n += 1;
+                i = j;
+                continue;
+            }
+            let t = sheet::url_here(&src, &mut toks, i, end);
+            if t < 0 {
+                i += 3;
+                continue;
+            }
+            let at = sheet::ref_at(&src, &mut toks, t);
+            let span = sheet::ref_span(&src, &mut toks, t);
+            if span > 0 {
+                let r = String::from_utf8_lossy(
+                    &src[at as usize..(at + span) as usize]).to_string();
+                if let Some(im) = self.image_at(res, base, &r) {
+                    self.css_images.insert((el, prop, n, code), im);
+                    got += 1;
+                }
+            }
+            n += 1;
+            i = t + 3;
         }
         got
     }
@@ -2624,18 +2769,36 @@ impl Document {
     /// nothing has referenced yet; whatever reads it through `var()` is what
     /// references it, and the resolver puts the text there.
     fn url_properties(&mut self) -> Vec<i32> {
+        let mut arena = std::mem::replace(&mut self.style, port::Cells::new());
+        let rows = url_rows(&mut arena);
+        self.style = arena;
+        self.url_props_of(rows)
+    }
+
+    /// That over a PSEUDO-ELEMENT's arena, because a pseudo-element's cascade
+    /// is an arena of its own (D773) and a property no element declares may
+    /// still be declared on one: `p::before { background-image: url(x) }` puts
+    /// nothing in the element arena at all. D778.
+    fn url_properties_in(&mut self, code: i32) -> Vec<i32> {
+        let i = match self.pstyle.iter().position(|(c, _)| *c == code) {
+            Some(i) => i,
+            None => return Vec::new(),
+        };
+        let mut arena = std::mem::replace(&mut self.pstyle[i].1,
+                                          port::Cells::new());
+        let rows = url_rows(&mut arena);
+        self.pstyle[i].1 = arena;
+        self.url_props_of(rows)
+    }
+
+    /// Which of those rows' properties could name a URL, which needs the
+    /// declaration's TEXT and so cannot be answered while the arena is out.
+    fn url_props_of(&mut self, rows: Vec<(i32, i32, i32)>) -> Vec<i32> {
         let mut seen: Vec<i32> = Vec::new();
-        let rows = computed::sv_count(&mut self.style);
-        for r in 0..rows {
-            if computed::sv_at(&mut self.style, r, computed::vf_overall()) != 1 {
+        for (prop, which, decl) in rows {
+            if seen.contains(&prop) {
                 continue;
             }
-            let prop = computed::sv_at(&mut self.style, r, computed::vf_prop());
-            if seen.contains(&prop) || custom::cp_is_custom(prop) == 1 {
-                continue;
-            }
-            let which = computed::sv_at(&mut self.style, r, computed::vf_sheet());
-            let decl = computed::sv_at(&mut self.style, r, computed::vf_decl());
             let raw = self.decl_text(which, decl);
             if raw.is_empty() {
                 continue;
@@ -3092,8 +3255,10 @@ impl Document {
                     return;
                 }
             }
+            // AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN
+            // `content` (D736) and not a pseudo-element's.
             let node = self.content_node(&tb, &mut toks, n, el,
-                                         content_row());
+                                         content_row(), 0);
             port::cells_set(pgen, base, boxtree::pg_text());
             port::cells_set(pgen, base + 2, node + 1);
         }
@@ -3101,34 +3266,64 @@ impl Document {
         // zero: nothing to write.
     }
 
-    /// The `::marker`'s own `content`, which is §3.2's first condition and the
-    /// only one of the four a cascade can settle on its own.
+    /// The `::marker`'s content, which is §3.2's FIRST TWO conditions: its own
+    /// `content` value, and failing that the marker image. The Go half's
+    /// comments are the argument for the order, for why `none` stops here, and
+    /// for the space that follows the image (D749, D778).
     fn generate_marker(&mut self, e: &Engine, pgen: &mut port::Cells, el: i32) {
+        let base = el * boxtree::pg_stride()
+            + boxtree::pg_marker() * boxtree::pg_size();
         let text = self.pseudo_winner(e, el, "marker", "content")
             .trim().to_string();
-        if text.is_empty() {
-            return;
-        }
-        let tb = text.into_bytes();
+        let tb = text.clone().into_bytes();
         let mut toks = port::Cells::new();
         csstokens::css_tokenize(&mut toks, &tb);
         let n = port::cells_len(&mut toks);
-        if contentlist::cl_value(&tb, &mut toks, 0, n) != contentlist::cl_list()
-        {
+        let kind = if text.is_empty() {
+            contentlist::cl_normal()
+        } else {
+            contentlist::cl_value(&tb, &mut toks, 0, n)
+        };
+        if kind == contentlist::cl_list() {
+            let node = self.content_node(&tb, &mut toks, n, el, content_row(),
+                                         selectors::ps_marker());
+            port::cells_set(pgen, base, marker::mk_content() + 1);
+            port::cells_set(pgen, base + 2, node + 1);
             return;
         }
-        let node = self.content_node(&tb, &mut toks, n, el, content_row());
-        let base = el * boxtree::pg_stride()
-            + boxtree::pg_marker() * boxtree::pg_size();
-        port::cells_set(pgen, base, marker::mk_content() + 1);
+        // `none` IS NOT `normal` AND STOPS HERE: it is still condition ONE, and
+        // what it means -- a marker box with no contents -- is a different
+        // answer from every one of the other three.
+        if kind != contentlist::cl_normal() {
+            return;
+        }
+        // THE ::marker'S OWN `list-style-image`, WHICH IS THE ELEMENT'S: §3.3
+        // asks about `the element` and the ::marker INHERITS the property, so
+        // the two are the same value unless the ::marker declared one of its
+        // own -- and `image_of_row` falls back to the element's key, which is
+        // where the resolve phase filed an inherited value.
+        let node = self.image_node(el, propname::row_list_style_image(),
+                                   selectors::ps_marker());
+        if node < 0 {
+            return;
+        }
+        port::cells_set(pgen, base, marker::mk_image() + 1);
         port::cells_set(pgen, base + 2, node + 1);
+        // AND THE SPACE IS A SECOND NODE (D749), which is §3.2's own `followed
+        // by a text run consisting of a single space (U+0020 SPACE)`.
+        // `mk-space-cp` is the code point, so the character is kin's.
+        let start = port::cells_len(&mut self.text);
+        port::cells_push(&mut self.text, marker::mk_space_cp());
+        let span = port::cells_len(&mut self.text) - start;
+        let space = dom::new_node(&mut self.nodes, dom::nk_text(), start, span);
+        port::cells_set(pgen, base + 1, space + 1);
     }
 
     /// A content list's strings in a text node of their own -- or an ELEMENT
     /// node where the list is one image (D737), which the Go half's comment
     /// argues for: one image and nothing else, and the image must have resolved.
     fn content_node(&mut self, tb: &[u8], toks: &mut port::Cells, n: i32,
-                    el: i32, prop: i32) -> i32 {
+                    el: i32, prop: i32, pseudo: i32) -> i32 {
         let mut end = n;
         let at = contentlist::cl_alt_at(tb, toks, 0, n);
         if at >= 0 {
@@ -3139,7 +3334,7 @@ impl Document {
         if contentlist::cl_count(&mut items) == 1
             && contentlist::cl_kind(&mut items, 0) == contentlist::ci_image()
         {
-            let node = self.image_node(el, prop);
+            let node = self.image_node(el, prop, pseudo);
             if node >= 0 {
                 return node;
             }
@@ -3169,14 +3364,8 @@ impl Document {
 
     /// An `<img>` ELEMENT node for an image a `content` value named, or -1 where
     /// the resolve phase did not reach one.
-    fn image_node(&mut self, el: i32, prop: i32) -> i32 {
-        let has = match self.css_images.get(&(el, prop, 0))
-            .map(|&i| &self.imgs[i])
-        {
-            Some(im) => !im.kind.is_empty(),
-            None => false,
-        };
-        if !has {
+    fn image_node(&mut self, el: i32, prop: i32, pseudo: i32) -> i32 {
+        if !self.image_of_row(el, prop, pseudo) {
             return -1;
         }
         let start = port::cells_len(&mut self.text);
@@ -3187,6 +3376,31 @@ impl Document {
         let node = dom::new_element(&mut self.nodes, start, span, 0, 0);
         self.pimg.push(node);
         node
+    }
+
+    /// Whether the resolve phase reached an image for the FIRST value of a
+    /// property on an element or on one of its pseudo-elements.
+    ///
+    /// THE PSEUDO-ELEMENT'S OWN ANSWER, THEN THE ELEMENT'S, which is D776's
+    /// hand-over said in the image store: a pseudo-element inherits from its
+    /// originating element, so `ul { list-style-image: url(x) }` is fetched
+    /// once -- under the element's key -- and every `::marker` that inherits it
+    /// finds it there. The resolve phase files a pseudo key only for a
+    /// declaration the pseudo-element MADE (`pseudo_own`), which is why this is
+    /// two lookups and not one. D778.
+    /// AND THE SECOND LOOKUP IS `propname::inherits`' AND NOT EVERY
+    /// PROPERTY'S, which is the same test `inherited_into` makes and has to be:
+    /// `content` DOES NOT INHERIT, so an element's own `content: url()` must
+    /// not become its `::after`'s picture.
+    fn image_of_row(&mut self, el: i32, prop: i32, pseudo: i32) -> bool {
+        let mut ix = self.css_images.get(&(el, prop, 0, pseudo)).cloned();
+        if ix.is_none() && pseudo != 0 && propname::inherits(prop) == 1 {
+            ix = self.css_images.get(&(el, prop, 0, 0)).cloned();
+        }
+        match ix {
+            Some(i) => !self.imgs[i].kind.is_empty(),
+            None => false,
+        }
     }
 
     /// One pseudo-element of one element: its content value read, its
@@ -3205,7 +3419,8 @@ impl Document {
         {
             return;
         }
-        let node = self.content_node(&tb, &mut toks, n, el, content_row());
+        let node = self.content_node(&tb, &mut toks, n, el, content_row(),
+                                     pseudo_code(name));
         let mut outer = display::ot_inline();
         let mut inner = display::it_flow();
         let dv = self.pseudo_winner(e, el, name, "display");
@@ -3558,7 +3773,7 @@ impl Document {
         let mut at = port::Cells::new();
         let mut els: Vec<i32> = self.images.keys().cloned().collect();
         els.sort();
-        let mut keys: Vec<(i32, i32, i32)> =
+        let mut keys: Vec<(i32, i32, i32, i32)> =
             self.css_images.keys().cloned().collect();
         keys.sort();
         for el in els {
@@ -3579,7 +3794,12 @@ impl Document {
                 None => { order.push(ix); order.len() as i32 - 1 }
             };
             let den = *self.css_density.get(&k).unwrap_or(&0);
-            for v in [1, k.0, k.1, k.2, which, den] {
+            // 0 IS AN `<img>` ELEMENT, 1 IS A VALUE OF THE ELEMENT'S OWN, AND
+            // `2 + code` IS ONE OF ITS PSEUDO-ELEMENTS' (D778): the kind cell
+            // is where the fourth dimension travels, so a bundle carries an
+            // image a `::before` named without the section growing a column.
+            let kind = if k.3 != 0 { 2 + k.3 } else { 1 };
+            for v in [kind, k.0, k.1, k.2, which, den] {
                 port::cells_push(&mut at, v);
             }
         }
@@ -3770,8 +3990,12 @@ pub fn unmarshal(text: &str) -> Option<Document> {
             d.images.insert(el, ix as usize);
             d.img_density.insert(el, den);
         } else {
-            d.css_images.insert((el, prop, nth), ix as usize);
-            d.css_density.insert((el, prop, nth), den);
+            // AND `2 + code` IS A PSEUDO-ELEMENT'S VALUE (D778). A reader that
+            // took every non-zero kind for the element's own would file it
+            // under the element and hand the `::before` nothing.
+            let pseudo = if which >= 2 { which - 2 } else { 0 };
+            d.css_images.insert((el, prop, nth, pseudo), ix as usize);
+            d.css_density.insert((el, prop, nth, pseudo), den);
         }
         i += 6;
     }

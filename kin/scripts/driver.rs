@@ -516,15 +516,15 @@ fn main() {
                 if port::cells_at(&mut disp, at) != 1 {
                     continue;
                 }
-                // AND THE OTHER THREE OF §3.2's CONDITIONS ARE STILL THE
-                // DRIVER'S (D748): the counter style is a computed value and a
-                // marker IMAGE would have to be resolved. THE HOST'S ANSWER
-                // WINS WHERE IT HAS ONE, which is the first condition.
+                // AND §3.2's LAST TWO CONDITIONS ARE STILL THE DRIVER'S: the
+                // counter style is a computed value nothing has parsed. THE
+                // IMAGE IS NO LONGER ONE OF THEM (D778) -- `generated` says
+                // `mk-image` and makes both of the box's children. THE HOST'S
+                // ANSWER WINS WHERE IT HAS ONE, and an empty cell is the only
+                // thing that means the host did not say.
                 let mat = el * nome::boxtree::pg_stride()
                     + nome::boxtree::pg_marker() * nome::boxtree::pg_size();
-                if port::cells_at(&mut pgen, mat)
-                    == nome::marker::mk_content() + 1
-                {
+                if port::cells_at(&mut pgen, mat) != 0 {
                     continue;
                 }
                 let v = d.value(*el, "list-style-type");

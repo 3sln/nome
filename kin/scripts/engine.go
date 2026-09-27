@@ -17,6 +17,7 @@ import (
 	"nome/cascade"
 	"nome/display"
 	"nome/dom"
+	"nome/marker"
 	nomeapi "nome/nome"
 	"nome/port"
 	"nome/tags"
@@ -1838,6 +1839,189 @@ func main() {
 		genImage(`div { content: url(pic.png) }`, false), textRow)
 	check("and a string beside an unresolved image is still the box's text",
 		genImage(`div { content: "a" url(pic.png) }`, false), textRow)
+
+	// --- AND A PSEUDO-ELEMENT'S IMAGE, which is the fourth dimension the image
+	// store grew (D778). `resolveCSSImages` walked the ELEMENT arena and
+	// nothing else, so `div::before { content: url(pic.png) }` was never
+	// fetched -- and an image that did not resolve is not an image item at all
+	// (§3.3), which is how a declaration that names a picture answered a text
+	// node with no characters in it.
+	slotRow := func(g *nomeapi.Engine, doc *nomeapi.Document,
+		which int32) string {
+		el := byID(doc, "d")
+		pgen := doc.Generated(g)
+		disp := doc.Display(g)
+		base := el*boxtree.PgStride() + which*boxtree.PgSize()
+		out := fmt.Sprintf("%d", port.CellsAt(pgen, base))
+		nd := port.CellsAt(pgen, base+2) - 1
+		if nd < 0 {
+			return out + " no node"
+		}
+		kind := "text"
+		if dom.NodeAt(doc.Nodes, nd, dom.NfKind()) == dom.NkElement() {
+			kind = doc.TagName(nd)
+		}
+		out += fmt.Sprintf(" %s %d/%d rep=%d", kind,
+			port.CellsAt(disp, nd*display.DpSize()),
+			port.CellsAt(disp, nd*display.DpSize()+1),
+			port.CellsAt(disp, nd*display.DpSize()+display.DpReplaced()))
+		// AND THE SECOND NODE, when there is one: only the image marker has a
+		// second part, and it is the single space §3.2 asks for (D749).
+		if sp := port.CellsAt(pgen, base+1) - 1; sp >= 0 &&
+			which == boxtree.PgMarker() {
+			at := dom.NodeAt(doc.Nodes, sp, dom.NfStart())
+			span := dom.NodeAt(doc.Nodes, sp, dom.NfSpan())
+			txt := ""
+			for i := at; i < at+span; i++ {
+				txt += string(rune(port.CellsAt(doc.Text, i)))
+			}
+			out += fmt.Sprintf(" +%q", txt)
+		}
+		return out
+	}
+	slotImage := func(css, html string, which int32, found bool) string {
+		cfgG := nomeapi.NewConfig()
+		cfgG.BaseURL = "https://example.org/g/"
+		cfgG.Resolver("https", func(u string) resources.Outcome {
+			if found && u == "https://example.org/g/pic.png" {
+				return resources.Outcome{Kind: resources.Found,
+					Bytes: onePNG(7, 11)}
+			}
+			return resources.Outcome{Kind: resources.Absent}
+		})
+		cfgG.Sheet(css, cascade.OrAuthor())
+		g := nomeapi.New(cfgG)
+		doc := g.Expand(html)
+		doc.Resolve(g)
+		return slotRow(g, doc, which)
+	}
+	oneDiv := `<html><body><div id=d>x</div></body></html>`
+	oneItem := `<html><body><ul><li id=d>x</li></ul></body></html>`
+	replacedRow := fmt.Sprintf("img %d/%d rep=%d", display.OtInline(),
+		display.ItFlowRoot(), tags.UnReplaced())
+	check("a ::before's content can be an image",
+		slotImage(`div::before { content: url(pic.png) }`, oneDiv,
+			boxtree.PgBefore(), true),
+		fmt.Sprintf("%d %s", display.OtInline(), replacedRow))
+	check("and an unresolved one leaves a text node, as an element's does",
+		slotImage(`div::before { content: url(pic.png) }`, oneDiv,
+			boxtree.PgBefore(), false),
+		fmt.Sprintf("%d text %d/%d rep=%d", display.OtInline(),
+			display.OtBlock(), display.ItFlow(), tags.UnNone()))
+	// AND THE STORE IS KEYED BY THE PSEUDO-ELEMENT AND NOT ONLY BY THE
+	// PROPERTY, which is what the fourth dimension is for: `content` on the
+	// ::before and `content` on the ::after are the same element and the same
+	// property, so a store that keyed only (element, property, index) would
+	// hand the ::after whatever the ::before fetched -- and here the ::after's
+	// own url does not resolve, so the answer it would be handed is a picture
+	// no declaration of its own named.
+	check("one pseudo-element's image is not another's",
+		slotImage(`div::before { content: url(pic.png) }`+
+			`div::after { content: url(gone.png) }`, oneDiv,
+			boxtree.PgAfter(), true),
+		fmt.Sprintf("%d text %d/%d rep=%d", display.OtInline(),
+			display.OtBlock(), display.ItFlow(), tags.UnNone()))
+	// AND THE FALLBACK TO THE ELEMENT'S KEY IS `Inherits`' AND NOT EVERY
+	// PROPERTY'S. A pseudo-element inherits from its originating element
+	// (D776), and `content` is not an inherited property -- so an element's own
+	// `content: url()` is not its ::after's, and the ::after has no image.
+	check("and an element's own content image is not its ::after's",
+		slotImage(`div { content: url(pic.png) }`+
+			`div::after { content: url(gone.png) }`, oneDiv,
+			boxtree.PgAfter(), true),
+		fmt.Sprintf("%d text %d/%d rep=%d", display.OtInline(),
+			display.OtBlock(), display.ItFlow(), tags.UnNone()))
+	// --- AND §3.2'S SECOND CONDITION, the marker image: `list-style-image`
+	// naming a valid image is a marker box holding an anonymous inline replaced
+	// element AND a text run of a single space, in that order.
+	check("a list item's marker image is a replaced box and a space",
+		slotImage(`li { list-style-image: url(pic.png) }`, oneItem,
+			boxtree.PgMarker(), true),
+		fmt.Sprintf("%d %s +%q", marker.MkImage()+1, replacedRow, " "))
+	// AND AN IMAGE THAT DID NOT RESOLVE IS `none`, which §3.3 says in so many
+	// words -- so the fill falls through to the third condition, which is the
+	// counter style, and this layer does not answer that: the cell stays
+	// `mk-unsaid` and the driver or the box tree decides.
+	check("and one that did not resolve leaves the fill unsaid",
+		slotImage(`li { list-style-image: url(pic.png) }`, oneItem,
+			boxtree.PgMarker(), false), "0 no node")
+	// AND THE ::marker'S OWN `content` WINS, which is §3.2's order: `the first
+	// of these conditions that is true`, and the content list is the first.
+	check("a ::marker's own content beats the image",
+		slotImage(`li { list-style-image: url(pic.png) }`+
+			`li::marker { content: "z" }`, oneItem,
+			boxtree.PgMarker(), true),
+		fmt.Sprintf("%d text %d/%d rep=%d", marker.MkContent()+1,
+			display.OtBlock(), display.ItFlow(), tags.UnNone()))
+	// --- AND WHICH SHEET THE DECLARATION WAS WRITTEN IN is what a reference in
+	// a pseudo-element's value resolves against (css-values §4.2), the same as
+	// one in an element's -- so `pseudoOwn` answers the WINNING ROW's sheet and
+	// not the document's base. A linked sheet one directory down is where the
+	// two are different answers, and an image fetched against the wrong one is
+	// an image that did not resolve, which is no image item at all (§3.3).
+	//
+	// AND IT IS ALSO WHERE THE PSEUDO-ELEMENT'S ARENA IS BUILT AFTER THE
+	// SECOND CASCADE: the sheet that declares the `::before` arrives during the
+	// resolve phase, so a `content` read from an arena built before it would
+	// find nothing at all.
+	linkedPseudo := func() string {
+		cfgG := nomeapi.NewConfig()
+		cfgG.BaseURL = "https://example.org/g/"
+		cfgG.Resolver("https", func(u string) resources.Outcome {
+			switch u {
+			case "https://example.org/g/css/s.css":
+				return resources.Outcome{Kind: resources.Found,
+					Bytes: []byte(`div::before { content: url(pic.png) }`)}
+			case "https://example.org/g/css/pic.png":
+				return resources.Outcome{Kind: resources.Found,
+					Bytes: onePNG(7, 11)}
+			}
+			return resources.Outcome{Kind: resources.Absent}
+		})
+		g := nomeapi.New(cfgG)
+		doc := g.Expand(`<html><head>` +
+			`<link rel=stylesheet href=css/s.css></head>` +
+			`<body><div id=d>x</div></body></html>`)
+		doc.Resolve(g)
+		return slotRow(g, doc, boxtree.PgBefore())
+	}
+	check("a ::before's image resolves against the sheet it was written in",
+		linkedPseudo(), fmt.Sprintf("%d %s", display.OtInline(), replacedRow))
+	// AND A PSEUDO-ELEMENT'S ARENA DOES NOT OUTLIVE THE CASCADE THAT MADE IT.
+	// The resolve phase runs the cascade AGAIN when a `<link>` brought sheets,
+	// and an arena built before that is an answer from a document that no
+	// longer exists -- which is the kind of staleness nothing would notice,
+	// because the answer it gives is the one the page had a moment ago.
+	staleAsk := func() string {
+		cfgG := nomeapi.NewConfig()
+		cfgG.BaseURL = "https://example.org/g/"
+		cfgG.Resolver("https", func(u string) resources.Outcome {
+			if u == "https://example.org/g/s.css" {
+				return resources.Outcome{Kind: resources.Found,
+					Bytes: []byte(`div::before { content: "x" }`)}
+			}
+			return resources.Outcome{Kind: resources.Absent}
+		})
+		g := nomeapi.New(cfgG)
+		doc := g.Expand(`<html><head>` +
+			`<link rel=stylesheet href=s.css></head>` +
+			`<body><div id=d>t</div></body></html>`)
+		el := byID(doc, "d")
+		was := doc.PseudoWinner(g, el, "before", "content")
+		doc.Resolve(g)
+		return fmt.Sprintf("%q then %q", was,
+			doc.PseudoWinner(g, el, "before", "content"))
+	}
+	check("and it is asked again when the resolve phase brings a sheet",
+		staleAsk(), `"" then "\"x\""`)
+	// AND `content: none` IS STILL CONDITION ONE. It is `not normal`, so the
+	// image must NOT be reached -- a marker box with no contents is a different
+	// answer from a marker box with a picture in it, and P3.19's leaf is where
+	// the empty one is settled.
+	check("and `content: none` on a ::marker does not fall to the image",
+		slotImage(`li { list-style-image: url(pic.png) }`+
+			`li::marker { content: none }`, oneItem,
+			boxtree.PgMarker(), true), "0 no node")
 
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,

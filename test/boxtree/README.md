@@ -322,8 +322,11 @@ So every case that states generated content also **declares** it: `before: {div:
 inline}` with `beforeText: {div: "Q"}` carries the CSS `div::before { content:
 "Q" }`. The fields and the declaration have to agree, and the two gates
 disagreeing is what says they do not. Twenty-three cases were unskipped in
-`bb driverboxtree` that way (D775); the three that state `<img>` are still
-skipped, and the section above says why.
+`bb driverboxtree` that way (D775), and the last three followed (D777, D778):
+they state `<img>`, so they declare `content: url(pic.png)` or
+`list-style-image: url(pic.png)` and the gate writes a PNG and passes a
+`--root`, because a driver with no resolver fetches nothing and an image that
+did not resolve is not an image item at all (§3.3). **Nothing is skipped.**
 
 ## What it does not cover
 
@@ -349,11 +352,11 @@ skipped, and the section above says why.
   all three now — but the ORDINAL comes from the implicit `list-item` counter,
   and a case states the resolved string (`markerText`) rather than counting.
   Counters are their own roadmap item.
-- **An image in generated content.** A `content` value may name an `<image>`,
-  which is a replaced box and not text (D737), and resolving one means
-  FETCHING it: three cases state `<img>` and `bb driverboxtree` skips exactly
-  those three, because the driver fetches for an `<img>` element and not for a
-  `content` value.
+- **A content list that is more than one image.** A `pgen` slot names ONE
+  node, so `content: "a" url(x) "b"` has no shape to be here — and what a
+  browser shows for it is three boxes. A mixed list answers its strings, which
+  is what an unresolvable item already does. The three cases that state one
+  image each ARE covered (D737, D777, D778); this is the list beside it.
 - **Whether an element actually IS replaced.** HTML says those eight *can
   be*: an `<img>` is replaced when it represents an image, a `<canvas>` when
   it represents embedded content, an `<object>` when it is not showing its

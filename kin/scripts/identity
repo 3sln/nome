@@ -40,6 +40,7 @@ cat > "$work/doc.html" <<'HTML'
 @media screen { u { color: teal } }
 p { width: calc(var(--k) + 1px); font-size: 12pt }
 p { background-image: url(pic.png) }
+p::before { content: url(pic.png) }
 i { background-image: image-set("pic.png" 1x, "gone.png" 3x) }
 u { background-image: image-set(url(gone.png) type("image/avif"),
                                 url(pic.png) type("image/png") 2x) }
@@ -191,8 +192,32 @@ func main() {
 	})
 	eng := nomeapi.New(cfg)
 	d := eng.Expand(string(src))
-	fmt.Printf("resolved %d\n", d.Resolve(eng))
-	fmt.Print(d.Marshal())
+	n := d.Resolve(eng)
+	// AND ONE MODE PRINTS THE RESOLVED BUNDLE AND NOTHING ELSE, which is
+	// what a second arm can be given: the comparison below is Go against
+	// Rust over this arm's whole output, and Java's `unmarshal` needs the
+	// BYTES on their own. A bundle carrying a resolved document is the only
+	// input that reaches the image and face sections of a reader (D778).
+	if len(os.Args) > 2 && os.Args[2] == "resolved" {
+		fmt.Print(d.Marshal())
+		return
+	}
+	fmt.Printf("resolved %d\n", n)
+	b := d.Marshal()
+	fmt.Print(b)
+	// AND THE ROUND TRIP OVER A RESOLVED BUNDLE, which is a different question
+	// from the one the `bundle` mode asks: an EXPANDED document has no images
+	// and no faces, so a reader that lost the image section -- or filed a
+	// pseudo-element's image under the element (D778) -- round-trips one
+	// perfectly. Both arms answer it, so a reader that lost something is a
+	// difference and not a silence.
+	if again, err := nomeapi.Unmarshal(b); err != nil {
+		fmt.Printf("resolved roundtrip refused: %v\n", err)
+	} else if again.Marshal() == b {
+		fmt.Print("resolved roundtrip same\n")
+	} else {
+		fmt.Print("resolved roundtrip DIFFERS\n")
+	}
 	// AND EVERY ELEMENT'S COMPUTED VALUES, because the bundle is the
 	// ARENAS and `Value` is a rule written twice -- once in each host
 	// layer. The bundle agreeing says the kin agreed; this says the two
@@ -266,7 +291,15 @@ fn main() {
     let eng = nome_api::Engine::new(&cfg);
     let mut d = eng.expand(&src);
     println!("resolved {}", d.resolve(&eng));
-    print!("{}", d.marshal());
+    let b = d.marshal();
+    print!("{}", b);
+    // AND THE ROUND TRIP OVER A RESOLVED BUNDLE, for the reason the Go arm
+    // gives: an expanded document has no images and no faces to lose.
+    match nome_api::unmarshal(&b) {
+        None => println!("resolved roundtrip refused"),
+        Some(mut again) => println!("resolved roundtrip {}",
+            if again.marshal() == b { "same" } else { "DIFFERS" }),
+    }
     for i in 0..d.face_count() {
         let (fam, upem, kind) = d.face_at(i);
         println!("face {} {} {} {} {}", i, fam, upem, kind,
@@ -326,6 +359,17 @@ public class Main {
         String src = new String(
             java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[0])),
             java.nio.charset.StandardCharsets.UTF_8);
+        // A BUNDLE READ AND WRITTEN AGAIN, which is the one mode whose input
+        // is not a document: Java's `unmarshal` is the only reader in this arm
+        // that ever sees an image or a face, because this host has no resolve
+        // phase to make one (`host/java-deferred.txt`, slice 3). Handing it the
+        // Go arm's RESOLVED bundle is what makes those sections reachable --
+        // and D778's `2 + code` row kind among them.
+        if (args.length > 1 && args[1].equals("reread")) {
+            nome.Document read = nome.Document.unmarshal(src);
+            System.out.print(read == null ? "refused\n" : read.marshal());
+            return;
+        }
         nome.Engine eng = new nome.Engine(nome.Engine.newConfig());
         nome.Document d = eng.expand(src);
         if (args.length > 1 && args[1].equals("bundle")) {
@@ -444,11 +488,47 @@ HTML
       | sed 's/^/    /' | head -6
     exit 1
   fi
+  # AND JAVA READS THE GO ARM'S RESOLVED BUNDLE, which is the only way this
+  # host's reader ever sees an IMAGE or a FACE: Java has no resolve phase
+  # (`host/java-deferred.txt`, slice 3), so a bundle it wrote itself carries
+  # neither and a round trip over one proves nothing about those sections. The
+  # bytes go in one direction -- Go writes, Java reads and writes again -- and
+  # the answer has to be the same bytes.
+  #
+  # AND D778 IS WHY IT IS HERE. A pseudo-element's image travels in the row
+  # kind (`2 + code`), and a reader that took every non-zero kind for the
+  # element's own would file it under the element -- which is a difference this
+  # comparison sees and nothing else in the gate could.
+  (cd "$work/go" && go run . "$work/doc.html" resolved > "$work/go.resolved")
+  (cd "$work/java" && "$JDK/bin/java" Main "$work/go.resolved" reread \
+     > "$work/java.resolved")
+  if cmp -s "$work/go.resolved" "$work/java.resolved"; then
+    echo "  ok   java reads go's RESOLVED bundle and writes it back --" \
+         "$(wc -c < "$work/go.resolved" | tr -d ' ') bytes"
+  else
+    echo "  FAIL java did not write back the bundle go handed it"
+    tr ' ' '\n' < "$work/go.resolved" > "$work/go.rs.lines"
+    tr ' ' '\n' < "$work/java.resolved" > "$work/java.rs.lines"
+    diff "$work/go.rs.lines" "$work/java.rs.lines" | head -14 \
+      | sed 's/^/    /'
+    exit 1
+  fi
 else
   echo "  SKIP java -- no JDK"
 fi
 
 # --- compare
+# AND THE ROUND TRIP IS ASSERTED AND NOT ONLY COMPARED: two arms that both lost
+# the same section agree with each other, so the word has to be checked as well
+# as matched.
+for arm in go rust; do
+  if [ "$(grep -c 'resolved roundtrip same' "$work/$arm.bundle")" != 1 ]; then
+    echo "  FAIL $arm did not survive a round trip over a RESOLVED bundle:"
+    grep -h 'resolved roundtrip' "$work/$arm.bundle" | sed 's/^/    /' | head -3
+    exit 1
+  fi
+done
+echo "  ok   a RESOLVED bundle survives a round trip in both arms"
 gosz=$(wc -c < "$work/go.bundle" | tr -d ' ')
 rssz=$(wc -c < "$work/rust.bundle" | tr -d ' ')
 if cmp -s "$work/go.bundle" "$work/rust.bundle"; then

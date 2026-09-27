@@ -71,28 +71,21 @@
 ;; lets one corpus serve two callers. The harness reads the fields, the driver
 ;; reads the document, and the tree they answer is the same tree.
 ;;
-;; THREE ARE STILL SKIPPED AND EACH NEEDS AN IMAGE. `beforeText: "<img>"`,
-;; `content: "<img>"` and `markerText: "<img>"` say the resolved content is an
-;; IMAGE -- an element node with a replaced display (D737) -- and resolving one
-;; means fetching it: the driver fetches for an `<img>` and not for a `content`
-;; value or a `list-style-image`, which §3.3 makes the same answer as `none`.
-;; So the predicate is narrow: a case is skipped when what it states is an
-;; image, and not when it states generated content.
-(def generated-fields [:before :after :beforeText :afterText :content
-                       :markerText])
-;; AND THE IMAGE CASES PART COMPANY (D777). An element's OWN `content: url()`
-;; is fetched by the resolve phase like every other `url()` in a value, so the
-;; case below is asked -- with a `--root` and a PNG this script writes, because
-;; a driver with no resolver fetches nothing and an image that did not resolve
-;; is not an image item at all (§3.3). A PSEUDO-ELEMENT's is not: the image
-;; store is keyed by (element, property, index) and a pseudo-element's
-;; declarations want a fourth dimension, which is the leaf under this one.
-(def pseudo-image-fields [:beforeText :afterText :markerText])
-(defn generated? [cs]
-  (boolean (some (fn [f] (some #(= "<img>" %) (vals (get cs f))))
-                 pseudo-image-fields)))
-(def skipped (count (filter generated? (:cases corpus))))
-(def cases (remove generated? (:cases corpus)))
+;; AND NONE IS SKIPPED ANY MORE (D778). The last three wanted an IMAGE -- an
+;; element node with a replaced display (D737) -- and resolving one means
+;; fetching it, which the resolve phase does for every `url()` in a value it
+;; walks. It walked the ELEMENT arena only, so an element's own
+;; `content: url()` was fetched and `p::before { content: url() }` was not; the
+;; image store grew a fourth dimension and the walk grew the three
+;; pseudo-elements that can hold one. Each of the three cases declares in its
+;; CSS what its fields state, like the twenty-three before them.
+;;
+;; WHAT THE IMAGE CASES STILL NEED IS A RESOLVER, which is why this script
+;; writes a PNG into the work directory and runs the driver with a `--root`: a
+;; driver that fetched nothing would answer `no marker image`, which §3.3 makes
+;; the same answer as `none` -- and the case would fail for the right reason
+;; in the wrong place.
+(def cases (:cases corpus))
 (def work (str (fs/create-temp-dir {:prefix "nome-driverboxtree"})))
 
 ;; THE SMALLEST PNG WITH A READABLE HEADER, written once into the work
@@ -224,10 +217,6 @@
 (println)
 (println (format "  corpus      %d cases from test/boxtree/boxtree.json"
                  (count results)))
-(when (pos? skipped)
-  (println (format (str "  skipped     %d whose generated content is the "
-                        "caller's to resolve (P3.19)")
-                   skipped)))
 (println (format "  answered    %d of %d as the corpus says (%.1f%%)"
                  agree (count results)
                  (* 100.0 (/ (double agree) (max 1 (count results))))))

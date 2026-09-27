@@ -229,7 +229,15 @@ type Sheet struct {
 
 // imgKey names one image a computed value mentions: the element, the
 // property row, and its position in the value's list.
-type imgKey struct{ el, prop, n int32 }
+// imgKey names one image a computed value mentions: the element, the property
+// row, its position in the value's list -- and WHICH PSEUDO-ELEMENT's value it
+// was, which is 0 for the element's own.
+//
+// A FOURTH DIMENSION AND NOT A SECOND MAP (D778), because every reader of this
+// store asks the same question and a second map would be a second place to
+// forget. `pseudo` is `nome.selectors`' code, so the element's own values take
+// 0 -- a code no pseudo-element has.
+type imgKey struct{ el, prop, n, pseudo int32 }
 
 func (d *Document) text(at, span int32) string {
 	var sb strings.Builder
@@ -757,7 +765,7 @@ func (d *Document) Resolve(e *Engine) int {
 		e.cascade(d)
 	}
 	loaded += d.resolveImages(res)
-	loaded += d.resolveCSSImages(res)
+	loaded += d.resolveCSSImages(e, res)
 	loaded += d.resolveFonts(res)
 	return loaded
 }
@@ -867,7 +875,7 @@ func (d *Document) ImageIn(el int32, property string, n int) (int32, int32, bool
 	if row == noRow {
 		return 0, 0, false
 	}
-	k := imgKey{el, row, int32(n)}
+	k := imgKey{el, row, int32(n), 0}
 	im := d.cssImages[k]
 	if im == nil || im.Kind == "" {
 		return 0, 0, false
@@ -926,23 +934,15 @@ func (d *Document) propRow(property string) int32 {
 // URL, so `url()` anywhere is fetched and the header decides what it is: a
 // resource that is not an image has an empty kind, which is already the
 // answer for bytes that are not one.
-func (d *Document) resolveCSSImages(res *resources.Resources) int {
-	props := d.urlProperties()
-	if len(props) == 0 {
-		return 0
-	}
+func (d *Document) resolveCSSImages(e *Engine, res *resources.Resources) int {
 	got := 0
 	resolve := d.resolver()
-	for _, el := range d.Elements() {
-		for _, prop := range props {
+	for _, prop := range d.urlProperties() {
+		for _, el := range d.Elements() {
 			v := resolve(el, prop, 0)
 			if v.Initial || v.Text == "" {
 				continue
 			}
-			src := []byte(v.Text)
-			toks := port.NewCells()
-			csstokens.CssTokenize(toks, src)
-			end := port.CellsLen(toks)
 			// WHICH SHEET IT WAS WRITTEN IN is what the reference
 			// resolves against (css-values §4.2), and the winning row is
 			// what says. A value the resolver built out of `var()` is
@@ -955,42 +955,169 @@ func (d *Document) resolveCSSImages(res *resources.Resources) int {
 				base = d.innerBase(
 					d.sheetAt(computed.SvAt(d.style, v.Row, computed.VfSheet())))
 			}
-			n := int32(0)
-			for i := int32(0); i < end; i += 3 {
-				// AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF,
-				// which is the whole reason it exists: the walk steps
-				// over the whole function rather than into it, so the
-				// urls it did not choose are never fetched. A page that
-				// wrote them as plain urls would have every one.
-				if imageset.IsAt(src, toks, i) == 1 {
-					j := imageset.IsEnd(toks, i, end)
-					if ref, den, ok := d.pickImageSet(src, toks, i, end); ok {
-						if im := d.imageAt(res, base, ref); im != nil {
-							d.cssImages[imgKey{el, prop, n}] = im
-							d.cssDensity[imgKey{el, prop, n}] = den
-							got++
-						}
-					}
-					n++
-					i = j - 3
+			got += d.fetchValueImages(res, el, prop, 0, v.Text, base)
+		}
+	}
+	// AND THE PSEUDO-ELEMENTS THAT GENERATE, which is the other half of the
+	// same phase (D778). `p::before { content: url(pic.png) }` names an image
+	// no element declares and no element inherits, so a walk over the element
+	// arena alone fetched nothing and the box tree had a `content` list with
+	// an image item it had to drop.
+	//
+	// THE THREE THAT CAN HOLD ONE, and the list is not arbitrary: an image
+	// reaches a box through `content` on a `::before` or an `::after`, or
+	// through a `::marker`'s content, and `::first-line` and `::first-letter`
+	// are restricted to properties that take no `<image>`. A fourth arena
+	// cascaded to fetch nothing is three cascades this phase would pay for
+	// every document.
+	for _, name := range []string{"before", "after", "marker"} {
+		code := pseudoCode(name)
+		if !d.declaresPseudo(code) {
+			continue
+		}
+		style := d.pseudoStyle(e, name)
+		if style == nil {
+			continue
+		}
+		for _, prop := range d.urlPropertiesOf(style) {
+			for _, el := range d.Elements() {
+				text, base, ok := d.pseudoOwn(e, el, name, prop)
+				if !ok {
 					continue
 				}
-				t := sheet.UrlHere(src, toks, i, end)
-				if t < 0 {
-					continue
-				}
-				at := sheet.RefAt(src, toks, t)
-				span := sheet.RefSpan(src, toks, t)
-				if span > 0 {
-					if im := d.imageAt(res, base, refText(src, at, span)); im != nil {
-						d.cssImages[imgKey{el, prop, n}] = im
-						got++
-					}
-				}
-				n++
-				i = t
+				got += d.fetchValueImages(res, el, prop, code, text, base)
 			}
 		}
+	}
+	return got
+}
+
+// declaresPseudo is whether any stylesheet has a rule about one particular
+// generated pseudo-element.
+//
+// ASKED BEFORE THE ARENA IS BUILT, because building one is a cascade: which
+// pseudo-elements a document has is not a question anything asks until
+// something asks for one (`pseudoStyle`), and the resolve phase is the one
+// caller that has to ask about all three at once. A document with no
+// `::before` rule anywhere would otherwise pay for three cascades to fetch
+// nothing.
+//
+// A `style` ATTRIBUTE CANNOT NAME ONE, which is why this reads `d.sheets` and
+// not `sheetAt`: an attribute has no selector, so there is nothing in it that
+// could be about a pseudo-element.
+//
+// AND ONLY ONE OF ITS TWO ANSWERS IS A RULE. Saying NO when a rule names one
+// loses an image, which `bb engine` proves red. Saying YES when none does costs
+// a cascade over an arena that ends up empty and changes no answer -- there is
+// nothing to find in it, so `urlPropertiesOf` names no property and the walk
+// fetches nothing. So a mutation that makes this over-eager SURVIVES, and that
+// is the equivalence argument rather than a gap: this is a guard against work,
+// and the work it guards against is invisible from the outside.
+func (d *Document) declaresPseudo(code int32) bool {
+	bounds := port.NewCells()
+	for _, s := range d.sheets {
+		if s == nil || s.Rules == nil {
+			continue
+		}
+		for r := int32(0); r < sheet.RuleCount(s.Rules); r++ {
+			base := sheet.RuleAt(s.Rules, r, sheet.RfSel())
+			span := sheet.RuleAt(s.Rules, r, sheet.RfSelLen())
+			if base < 0 || span <= 0 {
+				continue
+			}
+			stop := base + span
+			for k := int32(0); k < selectors.SelectorCount(s.Sels, base); k++ {
+				at := selectors.SelectorAt(s.Sels, base, k)
+				if at < 0 {
+					continue
+				}
+				if cascade.CcMemberPseudo(s.Sels, bounds, at, stop) == code {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// pseudoOwn is what a PSEUDO-ELEMENT declared for itself: the winning
+// declaration's text with every `var()` gone, and the sheet a reference in it
+// resolves against.
+//
+// ITS OWN AND NOT THE INHERITED ONE, which is the bound that keeps the image
+// store from holding the same picture four times over. A pseudo-element
+// inherits from its originating element (D776), so `ul { list-style-image:
+// url(x) }` is already fetched under the element's key -- and `imageOfRow`
+// falls back to that key for exactly this reason. What can only be found here
+// is a declaration the pseudo-element made, which is the case that was
+// missing.
+func (d *Document) pseudoOwn(e *Engine, el int32, pseudo string,
+	prop int32) (string, string, bool) {
+	style := d.pseudoStyle(e, pseudo)
+	if style == nil {
+		return "", "", false
+	}
+	own := computed.SvFind(style, port.NewCells(), el, prop, 0, 1)
+	if own < 0 {
+		return "", "", false
+	}
+	text, ok := d.pseudoText(e, el, pseudo, style, own, 0)
+	if !ok || text == "" {
+		return "", "", false
+	}
+	return text, d.innerBase(
+		d.sheetAt(computed.SvAt(style, own, computed.VfSheet()))), true
+}
+
+// fetchValueImages is every image ONE computed value names, fetched and filed
+// under (element, property, index, pseudo-element).
+//
+// THE WALK AND NOT THE VALUE'S SOURCE, which is why it takes the text and the
+// base rather than finding them: an element's value comes from the resolver
+// and a pseudo-element's from its own arena, and the tokenizing, the
+// `image-set()` step-over and the indexing are the same either way. They were
+// the same before D778 too -- there was only one caller.
+func (d *Document) fetchValueImages(res *resources.Resources, el, prop,
+	code int32, text, base string) int {
+	got := 0
+	src := []byte(text)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, src)
+	end := port.CellsLen(toks)
+	n := int32(0)
+	for i := int32(0); i < end; i += 3 {
+		// AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF,
+		// which is the whole reason it exists: the walk steps
+		// over the whole function rather than into it, so the
+		// urls it did not choose are never fetched. A page that
+		// wrote them as plain urls would have every one.
+		if imageset.IsAt(src, toks, i) == 1 {
+			j := imageset.IsEnd(toks, i, end)
+			if ref, den, ok := d.pickImageSet(src, toks, i, end); ok {
+				if im := d.imageAt(res, base, ref); im != nil {
+					d.cssImages[imgKey{el, prop, n, code}] = im
+					d.cssDensity[imgKey{el, prop, n, code}] = den
+					got++
+				}
+			}
+			n++
+			i = j - 3
+			continue
+		}
+		t := sheet.UrlHere(src, toks, i, end)
+		if t < 0 {
+			continue
+		}
+		at := sheet.RefAt(src, toks, t)
+		span := sheet.RefSpan(src, toks, t)
+		if span > 0 {
+			if im := d.imageAt(res, base, refText(src, at, span)); im != nil {
+				d.cssImages[imgKey{el, prop, n, code}] = im
+				got++
+			}
+		}
+		n++
+		i = t
 	}
 	return got
 }
@@ -1004,18 +1131,27 @@ func (d *Document) resolveCSSImages(res *resources.Resources) int {
 // references it, and the resolver puts the text there, so fetching it here
 // as well would fetch an unused variable's image.
 func (d *Document) urlProperties() []int32 {
+	return d.urlPropertiesOf(d.style)
+}
+
+// urlPropertiesOf is that over ONE arena, because a PSEUDO-ELEMENT's cascade
+// is an arena of its own (D773) and a property no element declares may still
+// be declared on one: `p::before { background-image: url(x) }` puts nothing in
+// the element arena at all, so a walk that only read `d.style` would never
+// name the property and never fetch the image. D778.
+func (d *Document) urlPropertiesOf(style *port.Cells) []int32 {
 	seen := map[int32]bool{}
 	var out []int32
-	for r := int32(0); r < computed.SvCount(d.style); r++ {
-		if computed.SvAt(d.style, r, computed.VfOverall()) != 1 {
+	for r := int32(0); r < computed.SvCount(style); r++ {
+		if computed.SvAt(style, r, computed.VfOverall()) != 1 {
 			continue
 		}
-		prop := computed.SvAt(d.style, r, computed.VfProp())
+		prop := computed.SvAt(style, r, computed.VfProp())
 		if seen[prop] || custom.CpIsCustom(prop) == 1 {
 			continue
 		}
-		which := computed.SvAt(d.style, r, computed.VfSheet())
-		raw := d.sheetAt(which).declText(computed.SvAt(d.style, r, computed.VfDecl()))
+		which := computed.SvAt(style, r, computed.VfSheet())
+		raw := d.sheetAt(which).declText(computed.SvAt(style, r, computed.VfDecl()))
 		if raw == "" {
 			continue
 		}
@@ -2090,7 +2226,19 @@ func (d *Document) lengthContext() *port.Cells {
 //
 // EVERY ELEMENT, because inheritance reads across them, and every custom
 // property, because a `var()` in any declaration may read one.
-func (e *Engine) cascade(d *Document) { e.cascadeAs(d, -1, nil) }
+// AND IT DROPS THE PSEUDO-ELEMENTS' ARENAS, which is what keeps a cascaded
+// answer from outliving the cascade that made it. `pseudoStyle` keeps what it
+// built (D773) and the resolve phase runs the cascade AGAIN when a `<link>`
+// brought sheets -- so a `::before` asked about before that would be answered
+// from the arena the first cascade made, which is the staleness nothing would
+// notice. The element arena is rebuilt in place by `cascadeAs`; these are the
+// ones that have to be forgotten.
+func (e *Engine) cascade(d *Document) {
+	for code := range d.pstyle {
+		delete(d.pstyle, code)
+	}
+	e.cascadeAs(d, -1, nil)
+}
 
 // cascadeAs is that, for an ELEMENT or for one of its PSEUDO-ELEMENTS.
 //
@@ -2799,7 +2947,11 @@ func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) {
 				return
 			}
 		}
-		node := d.contentNode(tb, toks, n, el, contentRow())
+		// AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN
+		// `content` (D736) and not a pseudo-element's -- the third slot
+		// is the element itself, so the image it names is filed under
+		// the element's key like every other value of its own.
+		node := d.contentNode(tb, toks, n, el, contentRow(), 0)
 		port.CellsSet(pgen, base, boxtree.PgText())
 		port.CellsSet(pgen, base+2, node+1)
 		return
@@ -2817,23 +2969,60 @@ func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) {
 // a marker image and the counter style -- are the caller's other answers. What
 // this adds is `own-content`, which nothing could ask before D773.
 func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
+	base := el*boxtree.PgStride() + boxtree.PgMarker()*boxtree.PgSize()
 	text := strings.TrimSpace(d.PseudoWinner(e, el, "marker", "content"))
-	if text == "" {
-		return
-	}
 	tb := []byte(text)
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, tb)
 	n := port.CellsLen(toks)
-	if contentlist.ClValue(tb, toks, 0, n) != contentlist.ClList() {
+	kind := contentlist.ClNormal()
+	if text != "" {
+		kind = contentlist.ClValue(tb, toks, 0, n)
+	}
+	if kind == contentlist.ClList() {
+		node := d.contentNode(tb, toks, n, el, contentRow(),
+			selectors.PsMarker())
+		// PLUS ONE, and `mk-content` is zero -- so an empty arena reads as
+		// `mk-unsaid` and a caller that says this says something.
+		port.CellsSet(pgen, base, marker.MkContent()+1)
+		port.CellsSet(pgen, base+2, node+1)
 		return
 	}
-	node := d.contentNode(tb, toks, n, el, contentRow())
-	base := el*boxtree.PgStride() + boxtree.PgMarker()*boxtree.PgSize()
-	// PLUS ONE, and `mk-content` is zero -- so an empty arena reads as
-	// `mk-unsaid` and a caller that says this says something.
-	port.CellsSet(pgen, base, marker.MkContent()+1)
+	// AND §3.2'S SECOND CONDITION IS THE MARKER IMAGE (D778), which is reached
+	// only when the first is false -- `the first of these conditions that is
+	// true`, and a `content` list on the ::marker is the first.
+	//
+	// `none` IS NOT `normal` AND STOPS HERE. `content: none` on a ::marker is
+	// still condition ONE -- its content is `not normal` -- and what it means
+	// is a marker box with no contents, which is a different answer from every
+	// one of the other three. Nothing is written, so the fill stays `mk-unsaid`
+	// and the box is the one a list item has always had; the leaf that settles
+	// it is P3.19's, and falling through to the image here would settle it
+	// wrongly and silently.
+	if kind != contentlist.ClNormal() {
+		return
+	}
+	// THE ::marker'S OWN `list-style-image`, WHICH IS THE ELEMENT'S. §3.3 asks
+	// about `the element`, and the ::marker INHERITS the property (D776) -- so
+	// the two are the same value unless the ::marker declared one of its own,
+	// and then that is the picture the marker box is drawing. `imageOfRow`
+	// falls back to the element's key, which is where the resolve phase filed
+	// an inherited value.
+	node := d.imageNode(el, propname.RowListStyleImage(), selectors.PsMarker())
+	if node < 0 {
+		return
+	}
+	port.CellsSet(pgen, base, marker.MkImage()+1)
 	port.CellsSet(pgen, base+2, node+1)
+	// AND THE SPACE IS A SECOND NODE (D749), which is §3.2's own `followed by
+	// a text run consisting of a single space (U+0020 SPACE)` -- the part most
+	// implementations forget until a test notices the image and the text
+	// touching. `mk-space-cp` is the code point, so the character is kin's and
+	// not a literal typed here.
+	at := port.CellsLen(d.Text)
+	port.CellsPush(d.Text, marker.MkSpaceCp())
+	space := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
+	port.CellsSet(pgen, base+1, space+1)
 }
 
 // contentNode is a content list's strings in a text node of their own -- or an
@@ -2852,7 +3041,7 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 // fetched and could not read, is not an image item at all. `image-in` is the
 // resolve phase's answer and an empty one is the refusal.
 func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32,
-	el, prop int32) int32 {
+	el, prop, pseudo int32) int32 {
 	end := n
 	if at := contentlist.ClAltAt(tb, toks, 0, n); at >= 0 {
 		end = at
@@ -2861,7 +3050,7 @@ func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32,
 	contentlist.ClRead(tb, toks, 0, end, items)
 	if contentlist.ClCount(items) == 1 &&
 		contentlist.ClKind(items, 0) == contentlist.CiImage() {
-		if node := d.imageNode(el, prop); node >= 0 {
+		if node := d.imageNode(el, prop, pseudo); node >= 0 {
 			return node
 		}
 	}
@@ -2890,8 +3079,8 @@ func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32,
 // AND IT IS NAMED `img`, because the notation shows a box's NODE and a reader
 // of `before[img[]]` should see what it is. Nothing appends it to the tree, so
 // no selector can match it and no walk reaches it.
-func (d *Document) imageNode(el, prop int32) int32 {
-	if _, _, ok := d.imageOfRow(el, prop); !ok {
+func (d *Document) imageNode(el, prop, pseudo int32) int32 {
+	if _, _, ok := d.imageOfRow(el, prop, pseudo); !ok {
 		return -1
 	}
 	at := port.CellsLen(d.Text)
@@ -2907,10 +3096,29 @@ func (d *Document) imageNode(el, prop int32) int32 {
 }
 
 // imageOfRow is `ImageIn` by property ROW rather than by name, which is what
-// the generated-content pass has in hand.
-func (d *Document) imageOfRow(el, prop int32) (int32, int32, bool) {
-	k := imgKey{el, prop, 0}
-	im := d.cssImages[k]
+// the generated-content pass has in hand -- and for one of the element's
+// PSEUDO-ELEMENTS where `pseudo` is one of `selectors`' codes.
+//
+// THE PSEUDO-ELEMENT'S OWN ANSWER, THEN THE ELEMENT'S, which is D776's
+// hand-over said in the image store: a pseudo-element inherits from its
+// originating element, so `ul { list-style-image: url(x) }` is fetched once --
+// under the element's key -- and every `::marker` that inherits it finds it
+// there. The resolve phase files a pseudo key only for a declaration the
+// pseudo-element MADE (`pseudoOwn`), which is why this is two lookups and not
+// one, and why it is not four copies of one picture. D778.
+//
+// AND THE SECOND LOOKUP IS `propname.Inherits`' AND NOT EVERY PROPERTY'S,
+// which is the same test `inheritedInto` makes and has to be: `content` DOES
+// NOT INHERIT, so `div { content: url(pic.png) } div::after { content:
+// url(gone.png) }` must leave the ::after with no image at all -- a fallback
+// that took the element's would hand the ::after a picture the element's own
+// content named and no cascade ever gave it.
+func (d *Document) imageOfRow(el, prop, pseudo int32) (int32, int32, bool) {
+	im := d.cssImages[imgKey{el, prop, 0, pseudo}]
+	if (im == nil || im.Kind == "") && pseudo != 0 &&
+		propname.Inherits(prop) == 1 {
+		im = d.cssImages[imgKey{el, prop, 0, 0}]
+	}
 	if im == nil || im.Kind == "" {
 		return 0, 0, false
 	}
@@ -2945,7 +3153,7 @@ func (d *Document) generate(e *Engine, pgen *port.Cells, el, slot int32,
 	// not resolve CONTRIBUTES NOTHING rather than stopping the box: a value
 	// that is half strings still generates the strings, which is what a
 	// browser does with a counter it cannot number.
-	node := d.contentNode(tb, toks, n, el, contentRow())
+	node := d.contentNode(tb, toks, n, el, contentRow(), pseudoCode(name))
 	// AND THE DISPLAY IS THE PSEUDO-ELEMENT'S OWN, with `inline` where nothing
 	// said -- which is `display`'s initial value and what every case in
 	// `test/boxtree` states for a generated box.
@@ -3217,8 +3425,18 @@ func (d *Document) imageRows() ([]*Image, *port.Cells) {
 	for _, el := range sortedKeys(d.images) {
 		row(0, el, 0, 0, want(d.images[el]), d.imgDensity[el])
 	}
+	// AND A PSEUDO-ELEMENT'S VALUE IS ANOTHER KIND OF PLACE, which is what the
+	// first cell has always said: 0 is an `<img>` element, 1 is a value of the
+	// element's own, and `2 + code` is a value of one of its pseudo-elements
+	// (D778). One number space, several kinds of thing -- the same trick
+	// `sheetAt` plays with a candidate's `which` -- and the row stays six cells,
+	// so a reader that knows the kinds needs no new arithmetic.
 	for _, k := range sortedImgKeys(d.cssImages) {
-		row(1, k.el, k.prop, k.n, want(d.cssImages[k]), d.cssDensity[k])
+		kind := int32(1)
+		if k.pseudo != 0 {
+			kind = 2 + k.pseudo
+		}
+		row(kind, k.el, k.prop, k.n, want(d.cssImages[k]), d.cssDensity[k])
 	}
 	return imgs, at
 }
@@ -3245,7 +3463,10 @@ func sortedImgKeys(m map[imgKey]*Image) []imgKey {
 		if a.prop != b.prop {
 			return a.prop < b.prop
 		}
-		return a.n < b.n
+		if a.n != b.n {
+			return a.n < b.n
+		}
+		return a.pseudo < b.pseudo
 	})
 	return out
 }
@@ -3431,7 +3652,16 @@ func Unmarshal(text string) (*Document, error) {
 			d.imgDensity[el] = dens
 			continue
 		}
-		k := imgKey{el: el, prop: prop, n: n}
+		// AND `2 + code` IS A PSEUDO-ELEMENT'S VALUE (D778), which is what
+		// makes a bundle carry an image a `::before` named: the kind cell is
+		// the place, and a reader that took every non-zero kind for the
+		// element's own would file it under the element and hand the
+		// `::before` nothing.
+		pseudo := int32(0)
+		if which >= 2 {
+			pseudo = which - 2
+		}
+		k := imgKey{el: el, prop: prop, n: n, pseudo: pseudo}
 		d.cssImages[k] = im
 		d.cssDensity[k] = dens
 	}
