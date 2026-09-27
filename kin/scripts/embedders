@@ -113,6 +113,119 @@ else
   echo "  SKIP rustc not on PATH"
 fi
 
+# ---- the four built-in sheets, in both arms that have them -------------------
+#
+# COMPILING IS NOT ENOUGH FOR A TRANSLATION. The four sheets are the first
+# names P7.1's slice 2 delivered and each is five lines over a `nome.ua` fill,
+# which is exactly the shape of code that compiles and answers something else:
+# a byte read as a signed value, a length taken from the arena instead of the
+# fill, a sheet wired to the wrong one of the four. So this runs both arms and
+# compares what they say.
+#
+# A LENGTH AND A HASH AND NOT THE BYTES, because the bytes are 25 kilobytes of
+# CSS and a gate that printed them would be a gate nobody reads the output of.
+# The hash is `h = h * 31 + byte` from a seed of 17 in a wrapping 32-bit
+# integer, which Go and Java both have and both wrap the same way -- and it is over the BYTES rather
+# than over the characters, so a UTF-8 round trip that lost one would show.
+sheetsGo=""
+sheetsJava=""
+if command -v go > /dev/null && [ -d "$work/go" ]; then
+  mkdir -p "$work/go/sheetcheck"
+  cat > "$work/go/sheetcheck/main.go" <<'GOMAIN'
+package main
+
+import (
+	"fmt"
+	"nome/nome"
+)
+
+func hash(s string) int32 {
+	h := int32(17)
+	for i := 0; i < len(s); i++ {
+		h = h*31 + int32(s[i])
+	}
+	return h
+}
+
+func main() {
+	for _, p := range [][2]interface{}{
+		{"user-agent", nome.UserAgentSheet()},
+		{"quirks", nome.QuirksSheet()},
+		{"hints", nome.HintsSheet()},
+		{"encoding", nome.EncodingSheet()},
+	} {
+		s := p[1].(string)
+		fmt.Printf("%s %d %d\n", p[0].(string), len(s), hash(s))
+	}
+}
+GOMAIN
+  if (cd "$work/go" && go run ./sheetcheck > "$work/sheets.go.txt" \
+        2> "$work/sheets.go.err"); then
+    sheetsGo=1
+  else
+    echo "  FAIL the Go built-in sheets do not run:"
+    sed 's/^/    /' < "$work/sheets.go.err" | head -8
+    bad=1
+  fi
+fi
+if [ -x "${NOME_JDK:-/opt/homebrew/opt/openjdk}/bin/javac" ] \
+     || [ -x "$(/usr/libexec/java_home 2>/dev/null)/bin/javac" ]; then
+  JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+  [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+  mkdir -p "$work/jsheets/nome"
+  cp gen/java/nome/*.java host/java/nome/*.java "$work/jsheets/nome/"
+  cat > "$work/jsheets/SheetCheck.java" <<'JMAIN'
+public class SheetCheck {
+    static int hash(String s) {
+        byte[] b = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int h = 17;
+        for (int i = 0; i < b.length; i++) {
+            h = h * 31 + (int) b[i];
+        }
+        return h;
+    }
+
+    static void one(String name, String s) {
+        byte[] b = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        System.out.println(name + " " + b.length + " " + hash(s));
+    }
+
+    public static void main(String[] args) {
+        one("user-agent", nome.Engine.userAgentSheet());
+        one("quirks", nome.Engine.quirksSheet());
+        one("hints", nome.Engine.hintsSheet());
+        one("encoding", nome.Engine.encodingSheet());
+    }
+}
+JMAIN
+  if (cd "$work/jsheets" && "$JDK/bin/javac" -d . nome/*.java SheetCheck.java \
+        2> "$work/sheets.java.err" \
+      && "$JDK/bin/java" -cp . SheetCheck > "$work/sheets.java.txt" \
+        2>> "$work/sheets.java.err"); then
+    sheetsJava=1
+  else
+    echo "  FAIL the Java built-in sheets do not run:"
+    sed 's/^/    /' < "$work/sheets.java.err" | head -8
+    bad=1
+  fi
+fi
+if [ -n "$sheetsGo" ] && [ -n "$sheetsJava" ]; then
+  if cmp -s "$work/sheets.go.txt" "$work/sheets.java.txt"; then
+    echo "  ok   the four built-in sheets are the same bytes in Go and Java" \
+         "-- $(awk '{print $1"="$2}' < "$work/sheets.go.txt" | tr '\n' ' ')"
+  else
+    echo "  FAIL the four built-in sheets differ between Go and Java:"
+    diff "$work/sheets.go.txt" "$work/sheets.java.txt" | sed 's/^/    /' \
+      | head -12
+    bad=1
+  fi
+elif [ -z "$sheetsGo" ] && [ -z "$sheetsJava" ]; then
+  echo "  SKIP neither arm can run the built-in sheets"
+else
+  echo "  SKIP only one arm can run the built-in sheets, so there is nothing" \
+       "to compare"
+fi
+
 # ---- Java --------------------------------------------------------------------
 #
 # P7.1's FIRST SLICE ARRIVED, so this gate builds it. The absence check below

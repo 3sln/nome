@@ -21,14 +21,16 @@
 # The host's, not kin's: a document's sheets are found by walking it for
 # `<style>`, which is a loop over per-sheet arenas kin cannot hold a collection
 # of (D208). Everything in this group waits on that walk.
+#
+# AND THE FOUR BUILT-IN SHEETS HAVE ARRIVED AHEAD OF THE WALK, because none
+# of them needs it: each is a `nome.ua` arena turned into a string, kin's four
+# arms already agree about the bytes, and `bb embedders` now runs the Go and
+# the Java one and compares them. What the walk decides is WHERE they go, and
+# that is what is still missing.
 value             the cascade's answer for (element, property), as text
 has_var           whether a value holds a `var()` -- substitute.go's
 add_sheet         an edit rather than a stage: one sheet into a finished document
 sheet             the per-sheet handle the walk produces
-user_agent_sheet  the UA sheet, which the walk prepends
-quirks_sheet      HTML's quirks-mode sheet
-hints_sheet       HTML's presentational hints as a sheet
-encoding_sheet    the encoding-dependent sheet
 resolver_for      the `var()` resolver closure a harness hands to the cascade
 
 # --- slice 3: the resolve phase --------------------------------------------
