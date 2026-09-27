@@ -26,6 +26,7 @@ import (
 	"nome/pngread"
 	"nome/port"
 	"nome/propname"
+	"nome/selectors"
 	"nome/registry"
 	"nome/resources"
 	"nome/sheet"
@@ -64,6 +65,17 @@ type Document struct {
 	cnames     *port.Cells
 	ctext      *port.Cells
 	lys        map[int32]*port.Cells
+	// pstyle is the cascade's answer for a PSEUDO-ELEMENT, by its code --
+	// one arena each, filled on demand by `cascadeAs`. A pseudo-element's
+	// cascade is its own (css-cascade runs one per element and per
+	// pseudo-element), and a style arena holding both would have no way to
+	// say which row was which. D773.
+	pstyle map[int32]*port.Cells
+	// wmOf and dirOf are what the element pass resolved for each element,
+	// kept because a PSEUDO pass needs them: a pseudo-element inherits the
+	// writing mode and the direction, and the logical fold wants them before
+	// any winner is asked for.
+	wmOf, dirOf map[int32]int32
 	// lyText is where a layer's NAME is copied, per origin -- and it has to
 	// be per origin rather than per sheet, because `@layer a` in two sheets
 	// of one origin is ONE layer (D199). A fresh arena per sheet made them
@@ -279,6 +291,7 @@ func (e *Engine) Expand(source string) *Document {
 		cnames: port.NewCells(),
 		ctext:  port.NewCells(), cfg: e.cfg,
 		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
+		pstyle: map[int32]*port.Cells{},
 		ords:   map[int32]*port.Cells{},
 		images: map[int32]*Image{}, imgByURL: map[string]*Image{},
 		imgDensity: map[int32]int32{},
@@ -2061,7 +2074,31 @@ func (d *Document) lengthContext() *port.Cells {
 //
 // EVERY ELEMENT, because inheritance reads across them, and every custom
 // property, because a `var()` in any declaration may read one.
-func (e *Engine) cascade(d *Document) {
+func (e *Engine) cascade(d *Document) { e.cascadeAs(d, -1, nil) }
+
+// cascadeAs is that, for an ELEMENT or for one of its PSEUDO-ELEMENTS.
+//
+// `want` IS -1 FOR THE ELEMENT and a pseudo-element code otherwise, which is
+// `cc-collect-as`'s own parameter and the only thing that changes about the
+// collect. css-cascade says the cascade runs per element AND per
+// pseudo-element, and `cc-collect-as` has taken which one since D732 with no
+// caller but a gate harness -- so this is that caller (D773).
+//
+// THREE THINGS DIFFER AND EACH SAYS WHY. A `style` ATTRIBUTE IS THE ELEMENT'S,
+// so a pseudo pass collects no inline declarations: `style="color: red"` on a
+// `<p>` says nothing about that `<p>`'s `::before`. THE WRITING MODE IS THE
+// ELEMENT'S TOO -- a pseudo-element inherits it, and the logical fold needs a
+// mode before any winner is asked for, so a pseudo pass reads what the element
+// pass recorded rather than resolving one of its own. And the rows go to the
+// arena the caller names, because a pseudo-element's cascade is its own: a
+// candidate arena holding both would have no way to say which was which, and
+// neither would a style arena.
+func (e *Engine) cascadeAs(d *Document, want int32, into *port.Cells) {
+	style := d.style
+	if want >= 0 {
+		style = into
+		port.CellsDrop(style, 0)
+	}
 	// THE ARENA IS EMPTIED FIRST, because the cascade can RUN TWICE: the
 	// resolve phase brings sheets the expansion did not have and ends by
 	// cascading again. Appending to what was there left every earlier
@@ -2070,12 +2107,19 @@ func (e *Engine) cascade(d *Document) {
 	// seen) while losing every property the old run had already decided
 	// (and be invisible). That is the worst shape a staleness bug has: it
 	// half works.
-	port.CellsDrop(d.style, 0)
-	port.CellsDrop(d.styleIndex, 0)
-	// AND THE INLINE STORE WITH THEM, for the same reason: the indices in
-	// the style arena point into it, so a store that survived a re-cascade
-	// would be read through indices the new pass never issued.
-	d.inline = nil
+	if want < 0 {
+		port.CellsDrop(d.style, 0)
+		port.CellsDrop(d.styleIndex, 0)
+		// AND THE INLINE STORE WITH THEM, for the same reason: the indices
+		// in the style arena point into it, so a store that survived a
+		// re-cascade would be read through indices the new pass never
+		// issued.
+		//
+		// AND A PSEUDO PASS CLEARS NEITHER, because it is not a re-cascade:
+		// it reads the element pass's inline store by index (a candidate's
+		// `which` may name one) and writes into an arena of its own.
+		d.inline = nil
+	}
 	for o, ly := range d.lys {
 		layers.LyOrder(ly, d.ords[o])
 	}
@@ -2093,6 +2137,13 @@ func (e *Engine) cascade(d *Document) {
 	// attribute does not depend on the cascade.
 	inlineOf := map[int32]int32{}
 	for _, el := range d.Elements() {
+		if want >= 0 {
+			// A PSEUDO PASS COLLECTS NO INLINE DECLARATIONS, so it builds
+			// none: `style="color: red"` on a `<p>` says nothing about that
+			// `<p>`'s `::before`, and building the sheets again would append
+			// a second copy to the store the element pass filled.
+			break
+		}
 		v := d.attr(el, "style")
 		if strings.TrimSpace(v) == "" {
 			continue
@@ -2153,13 +2204,18 @@ func (e *Engine) cascade(d *Document) {
 	dirRow := propname.PropertyRow([]byte("direction"), 0, 9)
 	wmOf := map[int32]int32{}
 	dirOf := map[int32]int32{}
+	if want >= 0 {
+		// THE ELEMENT PASS'S ANSWERS, because a pseudo-element inherits the
+		// two and the fold needs them before any winner is asked for.
+		wmOf, dirOf = d.wmOf, d.dirOf
+	}
 	for _, el := range d.Elements() {
 		cand := port.NewCells()
 		for i, s := range d.sheets {
-			cascade.CcCollect(cand, s.Rules, s.Decls, s.Sels, d.Nodes,
+			cascade.CcCollectAs(cand, s.Rules, s.Decls, s.Sels, d.Nodes,
 				d.Attrs, d.Text, s.Src, s.Toks, port.NewCells(), s.Owner,
 				d.ords[s.Origin], s.Applies, el, docEl, d.SlotOf, reg, -1,
-				int32(i), s.Origin, s.Ctx)
+				int32(i), s.Origin, s.Ctx, want)
 		}
 		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
 		// says something: an inline declaration wins its tier on the style
@@ -2173,6 +2229,19 @@ func (e *Engine) cascade(d *Document) {
 			is := d.inline[k]
 			cascade.CcInline(cand, is.Rules, is.Decls, is.at,
 				int32(len(d.sheets))+k, 0)
+		}
+		if want >= 0 {
+			// THE MODE AND THE DIRECTION ARE THE ELEMENT'S, and the fold
+			// below is the only thing that reads them here.
+			cascade.CcFoldLogical(cand, wmOf[el], dirOf[el])
+			for _, row := range props {
+				if w := cascade.CcWinner(cand, row); w >= 0 {
+					d.addTo(style, el, row,
+						cascade.CandAt(cand, w, cascade.CfOrigin()), 1, w,
+						cand)
+				}
+			}
+			continue
 		}
 		// A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER
 		// IS ASKED FOR, which is what lets `cc-beats` compare the two by
@@ -2192,6 +2261,7 @@ func (e *Engine) cascade(d *Document) {
 				cascade.CfDecl())))
 		}
 		wmOf[el], dirOf[el] = mode, dir
+		d.wmOf, d.dirOf = wmOf, dirOf
 		cascade.CcFoldLogical(cand, mode, dir)
 		for _, row := range props {
 			if w := cascade.CcWinner(cand, row); w >= 0 {
@@ -2218,6 +2288,13 @@ func (e *Engine) cascade(d *Document) {
 					2, i, cand)
 			}
 		}
+	}
+	if want >= 0 {
+		// A PSEUDO ARENA GETS NO INDEX, because nothing walks it: the index
+		// is a chain for `cv-specified`'s inheritance walk, and what reads
+		// this arena is `sv-find` with an empty index -- the scan, which is
+		// the same answer by `sv-agree`'s own law.
+		return
 	}
 	computed.SvIndex(d.style, d.styleIndex)
 }
@@ -2282,10 +2359,91 @@ func (d *Document) declaredProperties() []int32 {
 }
 
 func (d *Document) add(el, row, origin, overall, w int32, cand *port.Cells) {
+	d.addTo(d.style, el, row, origin, overall, w, cand)
+}
+
+// addTo is that, into the arena a caller names -- which is the document's own
+// for the element cascade and a pseudo-element's for one of those.
+func (d *Document) addTo(style *port.Cells, el, row, origin, overall,
+	w int32, cand *port.Cells) {
 	which := cascade.CandAt(cand, w, cascade.CfSheet())
 	decl := cascade.CandAt(cand, w, cascade.CfDecl())
-	computed.SvAdd(d.style, el, row, origin, overall, which, decl,
+	computed.SvAdd(style, el, row, origin, overall, which, decl,
 		d.wideOf(which, decl), cascade.CandAt(cand, w, cascade.CfRank()))
+}
+
+// pseudoCode is the code `nome.selectors` gives a pseudo-element's name, and
+// -1 for a name that is not one of the five it has.
+//
+// THE HOST SPELLS THE KEYWORD AND kin OWNS THE CODE, which is D518's division
+// for a medium and D561's for a writing mode: a number typed here would drift
+// the moment the table was reordered, and a name does not.
+func pseudoCode(name string) int32 {
+	switch strings.TrimSpace(strings.ToLower(name)) {
+	case "before":
+		return selectors.PsBefore()
+	case "after":
+		return selectors.PsAfter()
+	case "first-line":
+		return selectors.PsFirstLine()
+	case "first-letter":
+		return selectors.PsFirstLetter()
+	case "marker":
+		return selectors.PsMarker()
+	}
+	return -1
+}
+
+// pseudoStyle is the cascade's answer for one of an element's
+// pseudo-elements, cascaded ON DEMAND and kept.
+//
+// UNEXPORTED, because the arena is not the API: what an embedder asks is
+// `PseudoWinner`, and the Rust half has the same one public name.
+//
+// ON DEMAND, because which pseudo-elements a document has is not a question
+// anything asks until something asks for one: a sheet may name `::before` on
+// every element or on none, and a pass per code per document would be five
+// cascades for the documents that use no pseudo-elements at all. The arena is
+// kept, so the second question about one costs nothing.
+func (d *Document) pseudoStyle(e *Engine, pseudo string) *port.Cells {
+	code := pseudoCode(pseudo)
+	if code < 0 {
+		return nil
+	}
+	if s, ok := d.pstyle[code]; ok {
+		return s
+	}
+	s := port.NewCells()
+	e.cascadeAs(d, code, s)
+	d.pstyle[code] = s
+	return s
+}
+
+// PseudoWinner is the winning DECLARATION for a property on one of an
+// element's pseudo-elements, as it was written -- and "" where nothing won,
+// which is a different answer from a property whose winner is its initial
+// value.
+//
+// THE CASCADE'S ANSWER AND NOT THE COMPUTED ONE, which is the question the
+// cascade corpus asks: `p { color: red }` contributes NOTHING to that `p`'s
+// `::before`, so the answer there is empty and not `red`. What a
+// pseudo-element inherits is the computed-value stage's, and that stage is
+// P3.19's box leaf -- so this answers what the cascade decided and says so.
+func (d *Document) PseudoWinner(e *Engine, el int32, pseudo, property string) string {
+	style := d.pseudoStyle(e, pseudo)
+	if style == nil {
+		return ""
+	}
+	row := d.propRow(property)
+	if row == noRow {
+		return ""
+	}
+	r := computed.SvFind(style, port.NewCells(), el, row, 0, 1)
+	if r < 0 {
+		return ""
+	}
+	return d.sheetAt(computed.SvAt(style, r, computed.VfSheet())).
+		declText(computed.SvAt(style, r, computed.VfDecl()))
 }
 
 // sheetAt answers the source a candidate names, which may be a `style`
@@ -2641,6 +2799,7 @@ func Unmarshal(text string) (*Document, error) {
 		cnames: port.NewCells(),
 		ctext:  port.NewCells(), cfg: NewConfig(),
 		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
+		pstyle: map[int32]*port.Cells{},
 		ords:   map[int32]*port.Cells{},
 		images: map[int32]*Image{}, imgByURL: map[string]*Image{},
 		imgDensity: map[int32]int32{},

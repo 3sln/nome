@@ -68,6 +68,11 @@ import (
 
 type opts struct {
 	stage  string
+	// pseudo names a PSEUDO-ELEMENT, and `--stage=winner` then answers what
+	// the cascade decided for it rather than for the element. A corpus case
+	// carries the name (`"pseudo": "before"`) and nothing else changes: same
+	// element, same properties, same empty answer where nothing won. D773.
+	pseudo string
 	base   string
 	root   string
 	ua     bool
@@ -91,6 +96,8 @@ func parseArgs(argv []string) opts {
 		switch {
 		case strings.HasPrefix(a, "--stage="):
 			o.stage = a[8:]
+		case strings.HasPrefix(a, "--pseudo="):
+			o.pseudo = a[9:]
 		case strings.HasPrefix(a, "--base="):
 			o.base = a[7:]
 		case strings.HasPrefix(a, "--root="):
@@ -693,6 +700,28 @@ func main() {
 			out := port.NewCells()
 			pb := []byte(p)
 			row := propname.PropertyRow(pb, 0, int32(len(pb)))
+			// A PSEUDO-ELEMENT'S WINNER COMES FROM THE HOST AND NOT FROM THE
+			// BUNDLE, which is the one place this stage asks the engine
+			// rather than the serialized document: there is no pseudo section
+			// in a bundle, and the alternative is a format change for a
+			// question `--stage=resolved` already asks the host (D773). The
+			// cascade for one is `cc-collect-as`, which had no caller but a
+			// gate harness until this.
+			if o.pseudo != "" {
+				if el >= 0 {
+					for _, by := range []byte(d.PseudoWinner(eng, el,
+						o.pseudo, p)) {
+						port.CellsPush(out, int32(by))
+					}
+				}
+				// THE SAME SECTION KIND THE STAGE ALREADY USES, which is
+				// `sc-style` here and not `sc-answer`: the kind is what the
+				// two arms are compared on as much as the payload is, and a
+				// pseudo answer written under another kind made nine cases
+				// differ while printing the right bytes.
+				bundle.BnSection(&sb, bundle.ScStyle(), out)
+				continue
+			}
 			if el >= 0 {
 				which, decl := winner(style, el, row)
 				if which >= 0 {

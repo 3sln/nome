@@ -227,6 +227,30 @@ has the later candidate on the left, so the answer on an exact tie is what
 decides. Making the comparison answer "no" on a tie turns that row red and
 nothing else, which is how it was checked.
 
+## A pseudo-element's cascade is its own
+
+Thirteen cases carry a `pseudo` field — `"pseudo": "before"` — and what they ask
+for is what the cascade decided for **that pseudo-element of that element**,
+which is a different question from the element's own. `p { color: red }`
+contributes *nothing* to that `p`'s `::before`, so the answer there is empty and
+not `red`; what a pseudo-element inherits is the computed-value stage's and is
+not asked here.
+
+Three of the thirteen are about what a pseudo pass must *not* take:
+
+* a **`style` attribute** is the element's, so `style="color: red"` says nothing
+  about `::before`;
+* a **logical name** folds through the *element's* writing mode, because a
+  pseudo-element inherits it — `writing-mode: vertical-rl` on the `p` makes
+  `margin-block-start` on its `::before` a `margin-right`;
+* a pseudo-element **this build does not have** answers nothing rather than
+  answering `::before`'s or the element's.
+
+The rows were written at D732, when `cc-collect-as` gained the parameter that
+says which pseudo-element to collect as, and had nothing to answer them until
+D773 gave both hosts a `pseudo_winner` — so `bb driverdocs cascade` was red for
+eight of them for forty decisions. D772 named that; D773 closed it.
+
 ## What it does not cover
 
 - **`@import … layer(name)`**, which declares a layer from the importing

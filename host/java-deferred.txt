@@ -33,6 +33,17 @@
 # that stops assigning slots survives in BOTH arms. It is kept because the Go
 # half does it and a host that skipped it would be diverging invisibly.
 
+# --- P3.19's caller, which arrived in Go and Rust first ---------------------
+#
+# AND A LIST MAY GROW WITH A SENTENCE, which is this one. `pseudo_winner` is
+# what the cascade decided for one of an element's PSEUDO-ELEMENTS, over
+# `cc-collect-as` -- and it landed in the two arms `bb driverdocs` compares,
+# because the eight corpus rows it makes green are compared between those two
+# and Java is not in that gate. The Java half is the same twenty lines over the
+# same kin function and is worth having for its own sake; it is listed here so
+# that the absence is a deferral with a cause rather than a silence.
+pseudo_winner  the cascade's answer for (element, pseudo-element, property)
+
 # --- slice 3: the resolve phase --------------------------------------------
 #
 # SPEC §2.1's stage between expansion and layout. It needs the `Resources`

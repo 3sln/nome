@@ -132,6 +132,11 @@
   (let [args (concat ["--no-ua"
                       (str "--vw=" (:vw cs)) (str "--vh=" (:vh cs))
                       (str "--stage=" (:stage kind)) (str "--on=" (:on cs))]
+                     ;; AND THE PSEUDO-ELEMENT, when the case names one: the
+                     ;; corpus has carried `"pseudo": "before"` since D732 and
+                     ;; nothing passed it on, so the driver answered about the
+                     ;; ELEMENT and eight rows disagreed. D773.
+                     (when-let [ps (:pseudo cs)] [(str "--pseudo=" ps)])
                      (map #(str "--prop=" %) props)
                      (map (fn [[o p]] (str "--sheet=" o "=" p)) sheets)
                      [(str dir "/doc.html")])
@@ -221,31 +226,19 @@
   ;; beside the reason it exists and the decision that closed the last one,
   ;; rather than a `cond` being reintroduced somewhere else.
   ;;
-  ;; AND THE NEXT REAL GAP ARRIVED (D772):
+  ;; AND THE NEXT REAL GAP ARRIVED AND CLOSED IN TWO DECISIONS:
   ;;
-  ;;   pseudo    a row that asks for a PSEUDO-ELEMENT's value -- it carries
-  ;;             `"pseudo": "before"` and the driver has no way to pass that
-  ;;             on. THE CASCADE FOR ONE EXISTS: `cc-collect-as` takes which
-  ;;             pseudo-element to collect as (D732) and `sel-subject-pseudo`
-  ;;             says which one a selector is about (D731). What is missing is
-  ;;             a CALLER -- `cc-collect-as`'s only one is
-  ;;             `kin/scripts/cascade.go`, and no host layer has a
-  ;;             `value(el, pseudo, property)` to reach it through -- so the
-  ;;             driver asks for the element's value and the corpus states the
-  ;;             pseudo-element's. The rows are the specification of that
-  ;;             caller and the reason they are excused rather than deleted;
-  ;;             the cause goes when it lands. `bb driverdocs cascade` had been
-  ;;             RED for them since they were written, which is how D772 found
-  ;;             this while running the gates a bundle change can reach.
-  ;;
-  ;; NARROW BY THE CORPUS'S OWN FIELD and not by the row's prose: a case that
-  ;; asks about a pseudo-element carries `"pseudo": "before"`, which is
-  ;; exactly the question the engine cannot answer yet. `content` and `color`
-  ;; are ordinary properties on an ordinary element in fifty other rows, and a
-  ;; classifier that read the NAME would excuse any row whose title mentioned
-  ;; one.
-  (let [classify (fn [r _want]
-                   (if (:pseudo r) "pseudo" "unexplained"))
+  ;;   pseudo    a row that asks for a PSEUDO-ELEMENT's value -- `"pseudo":
+  ;;             "before"` -- which the driver had no way to pass on, so it
+  ;;             asked about the ELEMENT and eight rows disagreed. Named at
+  ;;             D772, which found the gate had been RED for them since D732
+  ;;             wrote them; CLOSED at D773, which gave both hosts a
+  ;;             `pseudo_winner` over `cc-collect-as` -- the function that had
+  ;;             taken which pseudo-element to collect as since D732 with no
+  ;;             caller but a gate harness -- and this script the line that
+  ;;             passes the field. The cause is gone with its gap, which is
+  ;;             this list's rule.
+  (let [classify (fn [_r _want] "unexplained")
         bad (for [r results
                   p (:props r)
                   :when (not= (get (:got r) p) (get (:want r) p))]

@@ -36,6 +36,7 @@ use crate::nome::metrics;
 use crate::nome::pngread;
 use crate::nome::propname;
 use crate::nome::registry;
+use crate::nome::selectors;
 use crate::nome::sheet;
 use crate::nome::shorthand;
 use crate::nome::slots;
@@ -301,6 +302,18 @@ pub struct Document {
     /// A chain per (element, property) over `style`, built once the arena
     /// is finished. An empty one means "scan".
     style_index: port::Cells,
+    /// The cascade's answer for a PSEUDO-ELEMENT, by its code -- one arena
+    /// each, filled on demand by `cascade_as`. A pseudo-element's cascade is
+    /// its own (css-cascade runs one per element and per pseudo-element), and a
+    /// style arena holding both would have no way to say which row was which.
+    /// D773.
+    pstyle: Vec<(i32, port::Cells)>,
+    /// What the element pass resolved for each element, kept because a PSEUDO
+    /// pass needs them: a pseudo-element inherits the writing mode and the
+    /// direction, and the logical fold wants them before any winner is asked
+    /// for.
+    wm_of: HashMap<i32, i32>,
+    dir_of: HashMap<i32, i32>,
     cnames: port::Cells,
     ctext: port::Cells,
     lys: Vec<(i32, port::Cells)>,
@@ -423,6 +436,9 @@ impl Document {
             inline: Vec::new(),
             style: port::Cells::new(),
             style_index: port::Cells::new(),
+            pstyle: Vec::new(),
+            wm_of: HashMap::new(),
+            dir_of: HashMap::new(),
             cnames: port::Cells::new(),
             ctext: port::Cells::new(),
             lys: Vec::new(),
@@ -1405,15 +1421,29 @@ impl Engine {
     /// Fills the style arena for every element and every property any sheet
     /// declares. Every element, because inheritance reads across them.
     fn cascade(&self, d: &mut Document) {
+        self.cascade_as(d, -1);
+    }
+
+    /// The cascade, for an ELEMENT or for one of its PSEUDO-ELEMENTS.
+    ///
+    /// `want` IS -1 FOR THE ELEMENT and a pseudo-element code otherwise, which
+    /// is `cc-collect-as`'s own parameter — and the Go half's comment is the
+    /// argument for all three of the things that differ: a `style` ATTRIBUTE is
+    /// the element's, so a pseudo pass collects none; the writing mode is the
+    /// element's too, so a pseudo pass reads what the element pass recorded;
+    /// and the rows go to an arena of the pseudo-element's own. D773.
+    fn cascade_as(&self, d: &mut Document, want: i32) {
         // THE ARENA IS EMPTIED FIRST. The Go half's comment is the argument:
         // the cascade can run twice once the resolve phase brings sheets the
         // expansion did not have, and appending to what was there leaves
         // every earlier winner in place -- which `sv-find`, answering the
         // FIRST row it matches, then prefers. Latent here until this host
         // has a resolve phase, and one line either way.
-        port::cells_drop(&mut d.style, 0);
-        port::cells_drop(&mut d.style_index, 0);
-        d.inline.clear();
+        if want < 0 {
+            port::cells_drop(&mut d.style, 0);
+            port::cells_drop(&mut d.style_index, 0);
+            d.inline.clear();
+        }
         for i in 0..d.lys.len() {
             let mut ord = port::Cells::new();
             layers::ly_order(&mut d.lys[i].1, &mut ord);
@@ -1435,6 +1465,12 @@ impl Engine {
         // costs nothing — an attribute does not depend on the cascade.
         let mut inline_of: HashMap<i32, i32> = HashMap::new();
         for el in d.elements() {
+            if want >= 0 {
+                // A PSEUDO PASS COLLECTS NO INLINE DECLARATIONS and so builds
+                // none: `style="color: red"` on a `<p>` says nothing about
+                // that `<p>`'s `::before`.
+                break;
+            }
             let sv = d.attr(el, "style");
             if sv.trim().is_empty() {
                 continue;
@@ -1501,6 +1537,12 @@ impl Engine {
         let dir_row = propname::property_row(b"direction", 0, 9);
         let mut wm_of: HashMap<i32, i32> = HashMap::new();
         let mut dir_of: HashMap<i32, i32> = HashMap::new();
+        if want >= 0 {
+            // THE ELEMENT PASS'S ANSWERS, because a pseudo-element inherits
+            // the two and the fold needs them before any winner is asked for.
+            wm_of = d.wm_of.clone();
+            dir_of = d.dir_of.clone();
+        }
         let els = d.elements();
         // THE ROWS ARE GATHERED FIRST AND PUSHED AFTER, because collecting
         // borrows the sheets and pushing borrows the style arena, and Rust
@@ -1522,12 +1564,12 @@ impl Engine {
                     ..
                 } = &mut d.sheets[i];
                 let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
-                cascade::cc_collect(
+                cascade::cc_collect_as(
                     &mut cand, rules, decls, sels, &mut d.nodes,
                     &mut d.attrs, &mut d.text, src, toks,
                     &mut port::Cells::new(), owner, &mut d.ords[oi].1,
                     applies, el, doc_el, &mut d.slot_of, &mut reg, -1,
-                    i as i32, *origin, *ctx,
+                    i as i32, *origin, *ctx, want,
                 );
             }
             // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing
@@ -1539,6 +1581,30 @@ impl Engine {
                 let which = d.sheets.len() as i32 + k;
                 let Sheet { rules, decls, at, .. } = &mut d.inline[k as usize];
                 cascade::cc_inline(&mut cand, rules, decls, *at, which, 0);
+            }
+            if want >= 0 {
+                // THE MODE AND THE DIRECTION ARE THE ELEMENT'S, and the fold
+                // below is the only thing that reads them here. ONLY THE
+                // OVERALL WINNER IS KEPT, because `revert` and `revert-layer`
+                // on a pseudo-element wait on the computed-value stage that
+                // reads one -- P3.19's box leaf.
+                let mode = *wm_of.get(&el).unwrap_or(&0);
+                let dir = *dir_of.get(&el).unwrap_or(&0);
+                cascade::cc_fold_logical(&mut cand, mode, dir);
+                for &row in props.iter() {
+                    let w = cascade::cc_winner(&mut cand, row);
+                    if w >= 0 {
+                        rows.push((
+                            el, row,
+                            cascade::cand_at(&mut cand, w, cascade::cf_origin()),
+                            1,
+                            cascade::cand_at(&mut cand, w, cascade::cf_sheet()),
+                            cascade::cand_at(&mut cand, w, cascade::cf_decl()),
+                            cascade::cand_at(&mut cand, w, cascade::cf_rank()),
+                        ));
+                    }
+                }
+                continue;
             }
             // A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY
             // WINNER IS ASKED FOR, which is what lets `cc-beats` compare the
@@ -1611,6 +1677,23 @@ impl Engine {
             }
             let _ = &mut reg;
         }
+        if want >= 0 {
+            // A PSEUDO ARENA GETS NO INDEX, because nothing walks it: the
+            // index is a chain for `cv-specified`'s inheritance walk, and what
+            // reads this arena is `sv-find` with an empty index -- the scan,
+            // which is the same answer by `sv-agree`'s own law.
+            let mut arena = port::Cells::new();
+            for (el, row, origin, overall, which, decl, rank) in rows {
+                let wide = wide_of(d, which, decl);
+                computed::sv_add(&mut arena, el, row, origin, overall, which,
+                                 decl, wide, rank);
+            }
+            d.pstyle.retain(|(c, _)| *c != want);
+            d.pstyle.push((want, arena));
+            return;
+        }
+        d.wm_of = wm_of;
+        d.dir_of = dir_of;
         for (el, row, origin, overall, which, decl, rank) in rows {
             let wide = wide_of(d, which, decl);
             computed::sv_add(&mut d.style, el, row, origin, overall, which,
@@ -1674,6 +1757,22 @@ fn wm_code(v: &str) -> i32 {
         "sideways-rl" => wm::wm_sideways_rl(),
         "sideways-lr" => wm::wm_sideways_lr(),
         _ => wm::wm_horizontal_tb(),
+    }
+}
+
+/// The code `nome.selectors` gives a pseudo-element's name, and -1 for a name
+/// that is not one of the five it has.
+///
+/// THE HOST SPELLS THE KEYWORD AND kin OWNS THE CODE, which is D518's division
+/// for a medium and D561's for a writing mode.
+fn pseudo_code(name: &str) -> i32 {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "before" => selectors::ps_before(),
+        "after" => selectors::ps_after(),
+        "first-line" => selectors::ps_first_line(),
+        "first-letter" => selectors::ps_first_letter(),
+        "marker" => selectors::ps_marker(),
+        _ => -1,
     }
 }
 
@@ -2648,6 +2747,48 @@ impl Document {
     /// a declared one. The Go half's comment is the argument; this is the
     /// same rule written twice because the host layer is written per
     /// language, and `bb identity` is what keeps the two honest.
+    /// The winning DECLARATION for a property on one of an element's
+    /// pseudo-elements, as it was written -- and "" where nothing won, which is
+    /// a different answer from a property whose winner is its initial value.
+    ///
+    /// THE CASCADE'S ANSWER AND NOT THE COMPUTED ONE, which is the question the
+    /// cascade corpus asks: `p { color: red }` contributes NOTHING to that
+    /// `p`'s `::before`, so the answer there is empty and not `red`. What a
+    /// pseudo-element INHERITS is the computed-value stage's, and that stage is
+    /// P3.19's box leaf. D773, and the Go half is the same twenty lines.
+    ///
+    /// CASCADED ON DEMAND AND KEPT, because which pseudo-elements a document
+    /// has is not a question anything asks until something asks for one.
+    pub fn pseudo_winner(&mut self, e: &Engine, el: i32, pseudo: &str,
+                         property: &str) -> String {
+        let code = pseudo_code(pseudo);
+        if code < 0 {
+            return String::new();
+        }
+        if !self.pstyle.iter().any(|(c, _)| *c == code) {
+            e.cascade_as(self, code);
+        }
+        let row = self.prop_row(property);
+        if row == i32::MIN {
+            return String::new();
+        }
+        let i = match self.pstyle.iter().position(|(c, _)| *c == code) {
+            Some(i) => i,
+            None => return String::new(),
+        };
+        let mut empty = port::Cells::new();
+        let r = computed::sv_find(&mut self.pstyle[i].1, &mut empty, el, row,
+                                  0, 1);
+        if r < 0 {
+            return String::new();
+        }
+        let which = computed::sv_at(&mut self.pstyle[i].1, r,
+                                    computed::vf_sheet());
+        let decl = computed::sv_at(&mut self.pstyle[i].1, r,
+                                   computed::vf_decl());
+        self.decl_text(which, decl)
+    }
+
     pub fn value(&mut self, el: i32, property: &str) -> String {
         let row = self.prop_row(property);
         if row == i32::MIN {

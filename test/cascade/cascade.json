@@ -4600,6 +4600,79 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": "a style attribute contributes nothing to ::before",
+   "html": "<html><body><div id=outer><p id=p class=c style=\"color: red\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p::before { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "color": "blue"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a logical name on ::before folds through the element's writing mode",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { writing-mode: vertical-rl } p::before { margin-block-start: 5px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "before",
+   "want": {
+    "margin-right": "5px",
+    "margin-top": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a pseudo-element this build does not have answers nothing",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p::before { content: \"x\" }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "placeholder",
+   "want": {
+    "content": ""
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "::first-letter cascades like the others",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p::first-letter { color: teal }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "pseudo": "first-letter",
+   "want": {
+    "color": "teal"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

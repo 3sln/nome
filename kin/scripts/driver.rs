@@ -15,6 +15,10 @@ use resources::Outcome;
 
 struct Opts {
     stage: String,
+    /// A PSEUDO-ELEMENT's name, which makes `--stage=winner` answer what the
+    /// cascade decided for it rather than for the element. D773, and the Go
+    /// arm's comment is the argument.
+    pseudo: String,
     base: String,
     root: String,
     ua: bool,
@@ -36,6 +40,7 @@ fn die(msg: &str) -> ! {
 fn parse_args() -> Opts {
     let mut o = Opts {
         stage: "bundle".to_string(),
+        pseudo: String::new(),
         base: String::new(),
         root: String::new(),
         ua: true,
@@ -49,6 +54,10 @@ fn parse_args() -> Opts {
         kind: String::new(),
     };
     for a in std::env::args().skip(1) {
+        if let Some(v) = a.strip_prefix("--pseudo=") {
+            o.pseudo = v.to_string();
+            continue;
+        }
         if let Some(v) = a.strip_prefix("--stage=") {
             o.stage = v.to_string();
         } else if let Some(v) = a.strip_prefix("--base=") {
@@ -627,6 +636,24 @@ fn main() {
                 let mut out = port::Cells::new();
                 let pb = p.as_bytes();
                 let row = nome::propname::property_row(pb, 0, pb.len() as i32);
+                // A PSEUDO-ELEMENT'S WINNER COMES FROM THE HOST AND NOT FROM
+                // THE BUNDLE, which is the one place this stage asks the engine
+                // rather than the serialized document: there is no pseudo
+                // section in a bundle, and the alternative is a format change
+                // for a question `--stage=resolved` already asks the host.
+                // D773.
+                if !o.pseudo.is_empty() {
+                    if el >= 0 {
+                        for by in d.pseudo_winner(&eng, el, &o.pseudo, p)
+                            .into_bytes()
+                        {
+                            port::cells_push(&mut out, by as i32);
+                        }
+                    }
+                    nome::bundle::bn_section(&mut sb, nome::bundle::sc_style(),
+                                             &mut out);
+                    continue;
+                }
                 if el >= 0 {
                     let (which, decl) = winner(&mut style, el, row);
                     if which >= 0 {
