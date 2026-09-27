@@ -693,7 +693,7 @@
   {
    "name": "and an element whose own content is an image has one child",
    "html": "<div><p>x</p></div>",
-   "css": "",
+   "css": "div { content: url(pic.png) }",
    "content": {
     "div": "<img>"
    },

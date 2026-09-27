@@ -46,6 +46,7 @@ use crate::nome::shorthand;
 use crate::nome::slots;
 use crate::nome::srcset;
 use crate::nome::supports;
+use crate::nome::tags;
 use crate::nome::tree;
 use crate::nome::url;
 use crate::nome::ua;
@@ -312,6 +313,11 @@ pub struct Document {
     /// style arena holding both would have no way to say which row was which.
     /// D773.
     pstyle: Vec<(i32, port::Cells)>,
+    /// Every node `generated` made that is an IMAGE rather than text, which is
+    /// what `display` gives a replaced row to.
+    pimg: Vec<i32>,
+    /// The display arena the box tree takes, built on demand -- see `display`.
+    disp: Option<port::Cells>,
     /// The generated content the box tree takes, resolved on demand -- see
     /// `generated`. None until something asks, which is what keeps a document
     /// nobody asked for a box tree from growing text nodes.
@@ -380,6 +386,11 @@ impl Resolved {
 /// Does a value mention a `var()` at all? Through `custom/var-at`, which is
 /// the same test the substitution uses — a function name is
 /// case-insensitive, so `VAR(--a)` is one.
+/// `content`'s own property row, asked for by name once rather than spelled.
+fn content_row() -> i32 {
+    propname::property_row(b"content", 0, 7)
+}
+
 /// A property's initial value, as the property table spells it.
 fn initial_text(prop: i32) -> String {
     let at = propname::initial_at(prop);
@@ -457,6 +468,8 @@ impl Document {
             style_index: port::Cells::new(),
             pstyle: Vec::new(),
             pgen: None,
+            pimg: Vec::new(),
+            disp: None,
             wm_of: HashMap::new(),
             dir_of: HashMap::new(),
             cnames: port::Cells::new(),
@@ -2921,6 +2934,83 @@ impl Document {
         Some(initial_text(prop))
     }
 
+    /// The `disp` arena the box tree takes: `dp-size` cells per NODE, holding
+    /// the outer and inner display type, the list-item flag, and which kind of
+    /// unusual element it is.
+    ///
+    /// WHO FILLS `disp` OUTSIDE A GATE (D777), and the Go half's comment is the
+    /// argument: it had been written three times -- in each driver arm and in
+    /// `bb boxtree`'s harness -- because a computed value is TEXT until
+    /// something parses it and kin cannot hold a collection of stylesheets.
+    ///
+    /// ONE ROW PER NODE AND NOT PER ELEMENT, because the content pass makes
+    /// nodes and an image node's row is what says it is replaced.
+    pub fn display(&mut self, e: &Engine) -> port::Cells {
+        if let Some(p) = &self.disp {
+            return p.clone();
+        }
+        self.generated(e);
+        let mut disp = port::Cells::new();
+        let nodes = port::cells_len(&mut self.nodes) / dom::node_stride();
+        for _ in 0..nodes {
+            port::cells_push(&mut disp, display::ot_block());
+            port::cells_push(&mut disp, display::it_flow());
+            port::cells_push(&mut disp, 0);
+            port::cells_push(&mut disp, tags::un_none());
+        }
+        let els = self.elements();
+        for el in els {
+            let v = self.value(el, "display");
+            if v.is_empty() {
+                continue;
+            }
+            let vb = v.into_bytes();
+            let mut toks = port::Cells::new();
+            csstokens::css_tokenize(&mut toks, &vb);
+            let n = port::cells_len(&mut toks);
+            let mut out = port::Cells::new();
+            if display::dp_parse(&mut out, &vb, &mut toks, 0, n) != 1 {
+                continue;
+            }
+            for f in 0..display::dp_size() {
+                let c = port::cells_at(&mut out, f);
+                port::cells_set(&mut disp, el * display::dp_size() + f, c);
+            }
+            // WHICH KIND OF UNUSUAL ELEMENT, and `rp-unsaid` for what it
+            // represents -- the bound the Go half states: asking the resolve
+            // phase would settle one of §15.4's four and make a box tree depend
+            // on whether a fetch succeeded.
+            let name = self.tag_name(el);
+            let nb = name.as_bytes();
+            let mut nt = port::Cells::new();
+            for ch in nb {
+                port::cells_push(&mut nt, *ch as i32);
+            }
+            let u = tags::un_effective(
+                tags::unusual_of(&mut nt, 0, nb.len() as i32),
+                tags::unusual_cond(&mut nt, 0, nb.len() as i32),
+                tags::rp_unsaid());
+            port::cells_set(&mut disp,
+                            el * display::dp_size() + display::dp_replaced(), u);
+        }
+        // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
+        // D738's law.
+        for node in self.pimg.clone() {
+            port::cells_set(&mut disp, node * display::dp_size(),
+                            display::ot_inline());
+            port::cells_set(&mut disp, node * display::dp_size() + 1,
+                            display::it_flow_root());
+            let u = tags::un_effective(tags::un_replaced(),
+                                       tags::cn_resource(),
+                                       tags::rp_resource());
+            port::cells_set(&mut disp,
+                            node * display::dp_size() + display::dp_replaced(),
+                            u);
+        }
+        self.disp = Some(disp.clone());
+        disp
+    }
+
     /// The `pgen` arena the box tree takes: what the cascade decided is in each
     /// element's `::before` and `::after`, and the text nodes that content is
     /// in.
@@ -3002,7 +3092,8 @@ impl Document {
                     return;
                 }
             }
-            let node = self.content_node(&tb, &mut toks, n);
+            let node = self.content_node(&tb, &mut toks, n, el,
+                                         content_row());
             port::cells_set(pgen, base, boxtree::pg_text());
             port::cells_set(pgen, base + 2, node + 1);
         }
@@ -3026,16 +3117,18 @@ impl Document {
         {
             return;
         }
-        let node = self.content_node(&tb, &mut toks, n);
+        let node = self.content_node(&tb, &mut toks, n, el, content_row());
         let base = el * boxtree::pg_stride()
             + boxtree::pg_marker() * boxtree::pg_size();
         port::cells_set(pgen, base, marker::mk_content() + 1);
         port::cells_set(pgen, base + 2, node + 1);
     }
 
-    /// A content list's strings in a text node of their own.
-    fn content_node(&mut self, tb: &[u8], toks: &mut port::Cells,
-                    n: i32) -> i32 {
+    /// A content list's strings in a text node of their own -- or an ELEMENT
+    /// node where the list is one image (D737), which the Go half's comment
+    /// argues for: one image and nothing else, and the image must have resolved.
+    fn content_node(&mut self, tb: &[u8], toks: &mut port::Cells, n: i32,
+                    el: i32, prop: i32) -> i32 {
         let mut end = n;
         let at = contentlist::cl_alt_at(tb, toks, 0, n);
         if at >= 0 {
@@ -3043,6 +3136,14 @@ impl Document {
         }
         let mut items = port::Cells::new();
         contentlist::cl_read(tb, toks, 0, end, &mut items);
+        if contentlist::cl_count(&mut items) == 1
+            && contentlist::cl_kind(&mut items, 0) == contentlist::ci_image()
+        {
+            let node = self.image_node(el, prop);
+            if node >= 0 {
+                return node;
+            }
+        }
         let start = port::cells_len(&mut self.text);
         let count = contentlist::cl_count(&mut items);
         for i in 0..count {
@@ -3066,6 +3167,28 @@ impl Document {
         dom::new_node(&mut self.nodes, dom::nk_text(), start, span)
     }
 
+    /// An `<img>` ELEMENT node for an image a `content` value named, or -1 where
+    /// the resolve phase did not reach one.
+    fn image_node(&mut self, el: i32, prop: i32) -> i32 {
+        let has = match self.css_images.get(&(el, prop, 0))
+            .map(|&i| &self.imgs[i])
+        {
+            Some(im) => !im.kind.is_empty(),
+            None => false,
+        };
+        if !has {
+            return -1;
+        }
+        let start = port::cells_len(&mut self.text);
+        for c in "img".chars() {
+            port::cells_push(&mut self.text, c as i32);
+        }
+        let span = port::cells_len(&mut self.text) - start;
+        let node = dom::new_element(&mut self.nodes, start, span, 0, 0);
+        self.pimg.push(node);
+        node
+    }
+
     /// One pseudo-element of one element: its content value read, its
     /// characters put in a node, and its row written.
     fn generate(&mut self, e: &Engine, pgen: &mut port::Cells, el: i32,
@@ -3082,7 +3205,7 @@ impl Document {
         {
             return;
         }
-        let node = self.content_node(&tb, &mut toks, n);
+        let node = self.content_node(&tb, &mut toks, n, el, content_row());
         let mut outer = display::ot_inline();
         let mut inner = display::it_flow();
         let dv = self.pseudo_winner(e, el, name, "display");

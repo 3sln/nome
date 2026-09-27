@@ -232,10 +232,12 @@ func main() {
 			cs.HTML + "</body></html>"
 		d := eng.Expand(src)
 
-		// THE DISPLAY ARENA IS THE HOST'S, three cells per node — kin cannot
-		// hold a collection of stylesheets and a computed value is text
-		// until something parses it (D208).
-		disp := port.NewCells()
+		// THE DISPLAY ARENA IS THE HOST'S, and since D777 it is the host's
+		// FUNCTION: `Display` is the forty lines this gate used to carry, and
+		// the driver another copy of them. What is still this gate's is the
+		// arena for the nodes IT makes -- a case states its generated content
+		// in fields, so the harness makes the nodes and gives each its row.
+		disp := d.Display(eng)
 		els := d.Elements()
 		max := int32(0)
 		for _, el := range els {
@@ -243,50 +245,6 @@ func main() {
 				max = el
 			}
 		}
-		for i := int32(0); i <= max; i++ {
-			port.CellsPush(disp, display.OtBlock())
-			port.CellsPush(disp, display.ItFlow())
-			port.CellsPush(disp, 0)
-			port.CellsPush(disp, tags.UnNone())
-		}
-		out := port.NewCells()
-		for _, el := range els {
-			v := d.Value(el, "display")
-			if v == "" {
-				continue
-			}
-			vb := []byte(v)
-			toks := port.NewCells()
-			csstokens.CssTokenize(toks, vb)
-			if display.DpParse(out, vb, toks, 0, port.CellsLen(toks)) != 1 {
-				continue
-			}
-			for f := int32(0); f < display.DpSize(); f++ {
-				port.CellsSet(disp, el*display.DpSize()+f,
-					port.CellsAt(out, f))
-			}
-			// WHICH KIND OF UNUSUAL ELEMENT, which is the host's to say
-			// because it is about the element and `dp-parse` is handed a
-			// token range. `nome.tags` holds the table; the name comes out
-			// of the document's own arena.
-			//
-			// AND THE NAME IS NOT THE WHOLE ANSWER (D745): HTML 15.4 says
-			// eight elements CAN BE replaced, and four of them are only
-			// when they represent their resource. This gate resolves no
-			// resources, so it says `rp-unsaid` and gets the name's answer
-			// for three of the four -- `canvas` is the one that needs no
-			// argument, because a bitmap comes only from script.
-			nb := []byte(d.TagName(el))
-			nt := port.NewCells()
-			for _, ch := range nb {
-				port.CellsPush(nt, int32(ch))
-			}
-			port.CellsSet(disp, el*display.DpSize()+display.DpReplaced(),
-				tags.UnEffective(tags.UnusualOf(nt, 0, int32(len(nb))),
-					tags.UnusualCond(nt, 0, int32(len(nb))),
-					tags.RpUnsaid()))
-		}
-
 		// AND THE GENERATED BOXES, `pg-stride` cells per node and every
 		// cell `ot-none` unless the case says otherwise -- which is the
 		// arena reading as "no generated content" that lets every other

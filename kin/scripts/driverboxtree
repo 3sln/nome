@@ -20,6 +20,7 @@
 ;; `anon-wrap`, which name an anonymous box by the rule that made it.
 (require '[babashka.fs :as fs]
          '[cheshire.core :as json]
+         '[clojure.java.io :as io]
          '[clojure.java.shell :as sh]
          '[clojure.string :as str])
 
@@ -79,12 +80,33 @@
 ;; image, and not when it states generated content.
 (def generated-fields [:before :after :beforeText :afterText :content
                        :markerText])
+;; AND THE IMAGE CASES PART COMPANY (D777). An element's OWN `content: url()`
+;; is fetched by the resolve phase like every other `url()` in a value, so the
+;; case below is asked -- with a `--root` and a PNG this script writes, because
+;; a driver with no resolver fetches nothing and an image that did not resolve
+;; is not an image item at all (§3.3). A PSEUDO-ELEMENT's is not: the image
+;; store is keyed by (element, property, index) and a pseudo-element's
+;; declarations want a fourth dimension, which is the leaf under this one.
+(def pseudo-image-fields [:beforeText :afterText :markerText])
 (defn generated? [cs]
   (boolean (some (fn [f] (some #(= "<img>" %) (vals (get cs f))))
-                 generated-fields)))
+                 pseudo-image-fields)))
 (def skipped (count (filter generated? (:cases corpus))))
 (def cases (remove generated? (:cases corpus)))
 (def work (str (fs/create-temp-dir {:prefix "nome-driverboxtree"})))
+
+;; THE SMALLEST PNG WITH A READABLE HEADER, written once into the work
+;; directory: the signature and an IHDR, and nothing that a reader of this gate
+;; looks at beyond the size. A real picture would only add bytes.
+(def one-png
+  (byte-array (map unchecked-byte
+                   [137 80 78 71 13 10 26 10
+                    0 0 0 13 73 72 68 82
+                    0 0 0 7 0 0 0 11 8 0 0 0 0
+                    150 251 200 116])))
+(fs/create-dirs work)
+(with-open [o (io/output-stream (str work "/pic.png"))]
+  (.write o one-png))
 
 (defn case-file [i cs]
   (let [p (str work "/" i ".html")]
@@ -174,7 +196,9 @@
    (for [[i cs] (map-indexed vector cases)
          :let [path (case-file i cs)
                outs (into {} (for [[a bin] bins]
-                               (let [r (sh/sh bin "--stage=boxtree" path
+                               (let [r (sh/sh bin "--stage=boxtree"
+                                               "--base=https://x/"
+                                               (str "--root=" work) path
                                               :dir repo)]
                                  [a (when (zero? (:exit r)) (:out r))])))
                v (first (sections (get outs "go")))

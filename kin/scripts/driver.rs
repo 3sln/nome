@@ -494,49 +494,16 @@ fn main() {
             // CSS Display 3's BOX TREE, as a pre-order stream — the Go half
             // documents the record and why the codes are this stage's
             // contract and not `display`'s enum. D602.
-            let mut disp = port::Cells::new();
+            // THE DISPLAY ARENA IS THE HOST'S NOW (D777), as the Go arm says
+            // at more length: it had been forty lines here, forty in
+            // `bb boxtree`'s harness, and one comparison of the two.
+            let mut disp = d.display(&eng);
             let els = d.elements();
             let mut max = 0;
             for el in els.iter() {
-                if *el > max { max = *el; }
-            }
-            for _ in 0..=max {
-                port::cells_push(&mut disp, nome::display::ot_block());
-                port::cells_push(&mut disp, nome::display::it_flow());
-                port::cells_push(&mut disp, 0);
-                port::cells_push(&mut disp, nome::tags::un_none());
-            }
-            let mut dp_out = port::Cells::new();
-            for el in els.iter() {
-                let v = d.value(*el, "display");
-                if v.is_empty() {
-                    continue;
+                if *el > max {
+                    max = *el;
                 }
-                let vb = v.as_bytes().to_vec();
-                let mut dtoks = port::Cells::new();
-                nome::csstokens::css_tokenize(&mut dtoks, &vb);
-                let n = port::cells_len(&mut dtoks);
-                if nome::display::dp_parse(&mut dp_out, &vb, &mut dtoks, 0, n) != 1 {
-                    continue;
-                }
-                for f in 0..nome::display::dp_size() {
-                    let x = port::cells_at(&mut dp_out, f);
-                    port::cells_set(&mut disp, el * nome::display::dp_size() + f, x);
-                }
-                let nb = d.tag_name(*el);
-                let nbb = nb.as_bytes();
-                let mut nt = port::Cells::new();
-                for ch in nbb {
-                    port::cells_push(&mut nt, *ch as i32);
-                }
-                // AND WHAT IT REPRESENTS IS THE OTHER HALF (D745), as the
-                // Go arm says at more length.
-                let un = nome::tags::unusual_of(&mut nt, 0, nbb.len() as i32);
-                let cn = nome::tags::unusual_cond(&mut nt, 0, nbb.len() as i32);
-                let u = nome::tags::un_effective(un, cn, nome::tags::rp_unsaid());
-                port::cells_set(&mut disp,
-                                el * nome::display::dp_size()
-                                    + nome::display::dp_replaced(), u);
             }
             let mut boxes = port::Cells::new();
             let mut kids = port::Cells::new();

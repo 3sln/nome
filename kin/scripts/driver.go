@@ -520,52 +520,19 @@ func main() {
 		// the notation `html[body[div[p['x']]]]` is the script's: the
 		// brackets, the `|` between siblings, the quotes round a text box
 		// and the `'` on a continuation fragment are all spelling. D602.
-		disp := port.NewCells()
+		// THE DISPLAY ARENA IS THE HOST'S NOW (D777). It was forty lines
+		// here, forty in `bb boxtree`'s harness and one comparison of the two
+		// in `bb driverboxtree` -- and a computed value is TEXT until
+		// something parses it, which is what made it the host's question in
+		// the first place (D208). `Display` also covers the NODES the content
+		// pass made, which is what gives a generated image its replaced row.
+		disp := d.Display(eng)
 		els := d.Elements()
 		max := int32(0)
 		for _, el := range els {
 			if el > max {
 				max = el
 			}
-		}
-		for i := int32(0); i <= max; i++ {
-			port.CellsPush(disp, display.OtBlock())
-			port.CellsPush(disp, display.ItFlow())
-			port.CellsPush(disp, 0)
-			port.CellsPush(disp, tags.UnNone())
-		}
-		dpOut := port.NewCells()
-		for _, el := range els {
-			v := d.Value(el, "display")
-			if v == "" {
-				continue
-			}
-			vb := []byte(v)
-			dtoks := port.NewCells()
-			csstokens.CssTokenize(dtoks, vb)
-			if display.DpParse(dpOut, vb, dtoks, 0, port.CellsLen(dtoks)) != 1 {
-				continue
-			}
-			for f := int32(0); f < display.DpSize(); f++ {
-				port.CellsSet(disp, el*display.DpSize()+f,
-					port.CellsAt(dpOut, f))
-			}
-			// WHICH KIND OF UNUSUAL ELEMENT, which is the host's to say
-			// because it is about the ELEMENT and `dp-parse` is handed a
-			// token range.
-			nb := []byte(d.TagName(el))
-			nt := port.NewCells()
-			for _, ch := range nb {
-				port.CellsPush(nt, int32(ch))
-			}
-			// AND WHAT IT REPRESENTS IS THE OTHER HALF (D745). The driver
-			// resolves images, but not `<object data>` and not a canvas
-			// bitmap -- so it says `rp-unsaid` and `un-effective` settles
-			// the one condition that needs no resource.
-			port.CellsSet(disp, el*display.DpSize()+display.DpReplaced(),
-				tags.UnEffective(tags.UnusualOf(nt, 0, int32(len(nb))),
-					tags.UnusualCond(nt, 0, int32(len(nb))),
-					tags.RpUnsaid()))
 		}
 		boxes, kids := port.NewCells(), port.NewCells()
 		// THE GENERATED CONTENT IS THE HOST'S NOW (D775): `Generated` resolves

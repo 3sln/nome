@@ -33,6 +33,7 @@ import (
 	"nome/selectors"
 	"nome/registry"
 	"nome/resources"
+	"nome/tags"
 	"nome/sheet"
 	"nome/shorthand"
 	"nome/slots"
@@ -75,6 +76,13 @@ type Document struct {
 	// pseudo-element), and a style arena holding both would have no way to
 	// say which row was which. D773.
 	pstyle map[int32]*port.Cells
+	// disp is the display arena the box tree takes, built on demand -- see
+	// `Display`.
+	disp *port.Cells
+	// pimg is every node `Generated` made that is an IMAGE rather than text,
+	// which is what `Display` gives a replaced row to. A set and not a list,
+	// because the question asked of it is `is this node one`.
+	pimg map[int32]bool
 	// pgen is the generated content the box tree takes, resolved on demand --
 	// see `Generated`. Nil until something asks, which is what keeps a
 	// document nobody asked for a box tree from growing text nodes.
@@ -2583,6 +2591,12 @@ func (d *Document) initialInto(prop int32) (string, bool) {
 	return initialText(prop), true
 }
 
+// contentRow is `content`'s own property row, which the generated-content pass
+// asks for by name once rather than spelling the row anywhere.
+func contentRow() int32 {
+	return propname.PropertyRow([]byte("content"), 0, 7)
+}
+
 // initialText is the property table's own initial value, as text.
 func initialText(prop int32) string {
 	at, span := propname.InitialAt(prop), propname.InitialLen(prop)
@@ -2591,6 +2605,107 @@ func initialText(prop int32) string {
 		sb.WriteByte(byte(propname.InitialChar(i)))
 	}
 	return sb.String()
+}
+
+// Display is the `disp` arena the box tree takes: `dp-size` cells per NODE,
+// holding the outer and inner display type, the list-item flag, and which kind
+// of unusual element it is.
+//
+// WHO FILLS `disp` OUTSIDE A GATE, which was the same question `pgen`'s leaf
+// asked (D774) and had the same answer with nobody to give it: a computed value
+// is TEXT until something parses it, and kin cannot hold a collection of
+// stylesheets (D208) -- so the display arena is the host's. It had been written
+// three times instead: in the driver's boxtree stage, in `bb boxtree`'s harness,
+// and in `bb driverboxtree`'s comparison of the two. D777.
+//
+// ONE ROW PER NODE AND NOT PER ELEMENT, because `Generated` makes nodes -- a
+// text node for a `::before`'s characters and an ELEMENT node for an image
+// (D737) -- and an image node's row is what says it is replaced. So this asks
+// for the generated content first: the arena has to cover the nodes that pass
+// made.
+//
+// AND `block flow` IS THE DEFAULT ROW rather than `display`'s initial `inline`.
+// Every element in a document has a computed `display` -- HTML's user-agent
+// sheet gives one to everything -- so a row nobody filled belongs to a node
+// that is NOT an element, and the box tree reads such a node as a text box
+// without asking its row. So the choice is unobservable in a tree, which a
+// mutation says: `bb driverboxtree` does not move when it changes. It is
+// asserted in `bb engine` instead, because a row that must hold something is
+// worth saying once in a place that can be read.
+func (d *Document) Display(e *Engine) *port.Cells {
+	if d.disp != nil {
+		return d.disp
+	}
+	// THE GENERATED CONTENT FIRST, because it makes the nodes this has to
+	// cover -- and it is resolved on demand, so asking for it here is what
+	// makes a box tree one question and not two.
+	d.Generated(e)
+	disp := port.NewCells()
+	nodes := port.CellsLen(d.Nodes) / dom.NodeStride()
+	for i := int32(0); i < nodes; i++ {
+		port.CellsPush(disp, display.OtBlock())
+		port.CellsPush(disp, display.ItFlow())
+		port.CellsPush(disp, 0)
+		port.CellsPush(disp, tags.UnNone())
+	}
+	out := port.NewCells()
+	for _, el := range d.Elements() {
+		v := d.Value(el, "display")
+		if v == "" {
+			continue
+		}
+		vb := []byte(v)
+		toks := port.NewCells()
+		csstokens.CssTokenize(toks, vb)
+		if display.DpParse(out, vb, toks, 0, port.CellsLen(toks)) != 1 {
+			continue
+		}
+		for f := int32(0); f < display.DpSize(); f++ {
+			port.CellsSet(disp, el*display.DpSize()+f, port.CellsAt(out, f))
+		}
+		// WHICH KIND OF UNUSUAL ELEMENT, which is the host's to say because it
+		// is about the ELEMENT and `dp-parse` is handed a token range.
+		// `nome.tags` holds the table; the name comes out of the document's own
+		// arena.
+		//
+		// AND THE NAME IS NOT THE WHOLE ANSWER (D745): HTML §15.4 says eight
+		// elements CAN BE replaced and four of them only when they represent
+		// their resource. THIS SAYS `rp-unsaid` AND DOES NOT ASK THE RESOLVE
+		// PHASE, which is deliberate and is a bound rather than an oversight:
+		// the resolve phase answers for an `<img>` and for nothing else, so
+		// asking it would settle one of the four and leave `<object>`,
+		// `<embed>` and `<iframe>` exactly where they are -- and it would make
+		// a box tree depend on whether a fetch succeeded, which
+		// `test/boxtree`'s corpus states the other way (`an <img> with no src
+		// is still an empty replaced box`). The leaf that changes it is the one
+		// that gives `<object>` its fallback.
+		nb := []byte(d.TagName(el))
+		nt := port.NewCells()
+		for _, ch := range nb {
+			port.CellsPush(nt, int32(ch))
+		}
+		port.CellsSet(disp, el*display.DpSize()+display.DpReplaced(),
+			tags.UnEffective(tags.UnusualOf(nt, 0, int32(len(nb))),
+				tags.UnusualCond(nt, 0, int32(len(nb))), tags.RpUnsaid()))
+	}
+	// AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
+	// D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
+	// descent into it, where a text row would put no object in the run at all.
+	for node := range d.pimg {
+		port.CellsSet(disp, node*display.DpSize(), display.OtInline())
+		port.CellsSet(disp, node*display.DpSize()+1, display.ItFlowRoot())
+		// AND IT IS REPLACED WITHOUT ASKING A NAME, which is the one place
+		// this arena does not go through `unusual-of`: the node is not in the
+		// document and its name is a label this pass chose, so the answer is
+		// `un-replaced` directly -- and the condition is `cn-resource` with the
+		// resource RESOLVED, which it is, because an image that did not resolve
+		// never became a node (see `imageNode`).
+		port.CellsSet(disp, node*display.DpSize()+display.DpReplaced(),
+			tags.UnEffective(tags.UnReplaced(), tags.CnResource(),
+				tags.RpResource()))
+	}
+	d.disp = disp
+	return disp
 }
 
 // Generated is the `pgen` arena the box tree takes: what the cascade decided
@@ -2684,7 +2799,7 @@ func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) {
 				return
 			}
 		}
-		node := d.contentNode(tb, toks, n)
+		node := d.contentNode(tb, toks, n, el, contentRow())
 		port.CellsSet(pgen, base, boxtree.PgText())
 		port.CellsSet(pgen, base+2, node+1)
 		return
@@ -2713,7 +2828,7 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 	if contentlist.ClValue(tb, toks, 0, n) != contentlist.ClList() {
 		return
 	}
-	node := d.contentNode(tb, toks, n)
+	node := d.contentNode(tb, toks, n, el, contentRow())
 	base := el*boxtree.PgStride() + boxtree.PgMarker()*boxtree.PgSize()
 	// PLUS ONE, and `mk-content` is zero -- so an empty arena reads as
 	// `mk-unsaid` and a caller that says this says something.
@@ -2721,14 +2836,35 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 	port.CellsSet(pgen, base+2, node+1)
 }
 
-// contentNode is a content list's strings in a text node of their own.
-func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32) int32 {
+// contentNode is a content list's strings in a text node of their own -- or an
+// ELEMENT node where the list is one image (D737: an image item is a replaced
+// box and not text, and replacedness is a fact about a node).
+//
+// ONE IMAGE AND NOTHING ELSE, which is the bound this slice draws: a `pgen`
+// slot names ONE node, so a list of a string and an image has no shape to be --
+// and what a browser shows for `content: "a" url(x) "b"` is three boxes, which
+// wants a slot that is a LIST. That is the leaf under this one; a mixed list
+// here answers its strings, which is what an unresolvable item already does.
+//
+// AND THE IMAGE MUST HAVE RESOLVED. §3.3's rule for a marker image is the
+// general one: `if the <image> represents a valid image ... OTHERWISE, the
+// element has no marker image` -- so an image this build did not fetch, or
+// fetched and could not read, is not an image item at all. `image-in` is the
+// resolve phase's answer and an empty one is the refusal.
+func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32,
+	el, prop int32) int32 {
 	end := n
 	if at := contentlist.ClAltAt(tb, toks, 0, n); at >= 0 {
 		end = at
 	}
 	items := port.NewCells()
 	contentlist.ClRead(tb, toks, 0, end, items)
+	if contentlist.ClCount(items) == 1 &&
+		contentlist.ClKind(items, 0) == contentlist.CiImage() {
+		if node := d.imageNode(el, prop); node >= 0 {
+			return node
+		}
+	}
 	at := port.CellsLen(d.Text)
 	for i := int32(0); i < contentlist.ClCount(items); i++ {
 		if contentlist.ClKind(items, i) != contentlist.CiString() {
@@ -2741,6 +2877,44 @@ func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32) int32 {
 		}
 	}
 	return dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
+}
+
+// imageNode is an `<img>` ELEMENT node for an image a `content` value named,
+// or -1 where the resolve phase did not reach one.
+//
+// AN ELEMENT NODE AND NOT A TEXT ONE, which is D737's answer: a replaced box
+// takes its own `display` from `disp`, and `Display` gives this node the row
+// that says `inline flow-root` and replaced -- so the box tree has one branch
+// and learns nothing about images.
+//
+// AND IT IS NAMED `img`, because the notation shows a box's NODE and a reader
+// of `before[img[]]` should see what it is. Nothing appends it to the tree, so
+// no selector can match it and no walk reaches it.
+func (d *Document) imageNode(el, prop int32) int32 {
+	if _, _, ok := d.imageOfRow(el, prop); !ok {
+		return -1
+	}
+	at := port.CellsLen(d.Text)
+	for _, r := range "img" {
+		port.CellsPush(d.Text, int32(r))
+	}
+	node := dom.NewElement(d.Nodes, at, port.CellsLen(d.Text)-at, 0, 0)
+	if d.pimg == nil {
+		d.pimg = map[int32]bool{}
+	}
+	d.pimg[node] = true
+	return node
+}
+
+// imageOfRow is `ImageIn` by property ROW rather than by name, which is what
+// the generated-content pass has in hand.
+func (d *Document) imageOfRow(el, prop int32) (int32, int32, bool) {
+	k := imgKey{el, prop, 0}
+	im := d.cssImages[k]
+	if im == nil || im.Kind == "" {
+		return 0, 0, false
+	}
+	return im.Width, im.Height, true
 }
 
 // generate is one pseudo-element of one element: its content value read, its
@@ -2771,7 +2945,7 @@ func (d *Document) generate(e *Engine, pgen *port.Cells, el, slot int32,
 	// not resolve CONTRIBUTES NOTHING rather than stopping the box: a value
 	// that is half strings still generates the strings, which is what a
 	// browser does with a counter it cannot number.
-	node := d.contentNode(tb, toks, n)
+	node := d.contentNode(tb, toks, n, el, contentRow())
 	// AND THE DISPLAY IS THE PSEUDO-ELEMENT'S OWN, with `inline` where nothing
 	// said -- which is `display`'s initial value and what every case in
 	// `test/boxtree` states for a generated box.

@@ -19,6 +19,7 @@ import (
 	"nome/dom"
 	nomeapi "nome/nome"
 	"nome/port"
+	"nome/tags"
 	"nome/resources"
 	"nome/srcset"
 )
@@ -1776,6 +1777,67 @@ func main() {
 	check("an unresolved item leaves the strings beside it",
 		gen(`p::before { content: "a" counter(c) "b" }`, "p", "before"),
 		inlineFlow+` "ab"`)
+
+	// --- AND AN IMAGE IN GENERATED CONTENT, which is the other arena the box
+	// tree takes: `Display` (D777). What a BOX TREE can show about an image
+	// node is its tag -- `div[img[]]` -- and not that it is REPLACED or that it
+	// is an atomic inline, which is D737's finding and why two of its mutations
+	// survived. Those two facts live in the display arena, so this asks the
+	// arena.
+	genImage := func(css string, found bool) string {
+		cfgG := nomeapi.NewConfig()
+		cfgG.BaseURL = "https://example.org/g/"
+		cfgG.Resolver("https", func(u string) resources.Outcome {
+			if found && u == "https://example.org/g/pic.png" {
+				return resources.Outcome{Kind: resources.Found,
+					Bytes: onePNG(7, 11)}
+			}
+			return resources.Outcome{Kind: resources.Absent}
+		})
+		cfgG.Sheet(css, cascade.OrAuthor())
+		g := nomeapi.New(cfgG)
+		doc := g.Expand(`<html><body><div id=d>x</div></body></html>`)
+		doc.Resolve(g)
+		el := byID(doc, "d")
+		pgen := doc.Generated(g)
+		disp := doc.Display(g)
+		base := el*boxtree.PgStride() + boxtree.PgSelf()*boxtree.PgSize()
+		if port.CellsAt(pgen, base) != boxtree.PgText() {
+			return "no content"
+		}
+		nd := port.CellsAt(pgen, base+2) - 1
+		if nd < 0 {
+			return "no node"
+		}
+		kind := "text"
+		if dom.NodeAt(doc.Nodes, nd, dom.NfKind()) == dom.NkElement() {
+			kind = doc.TagName(nd)
+		}
+		return fmt.Sprintf("%s %d/%d rep=%d", kind,
+			port.CellsAt(disp, nd*display.DpSize()),
+			port.CellsAt(disp, nd*display.DpSize()+1),
+			port.CellsAt(disp, nd*display.DpSize()+display.DpReplaced()))
+	}
+	check("an image in an element's own content is a replaced atomic inline",
+		genImage(`div { content: url(pic.png) }`, true),
+		fmt.Sprintf("img %d/%d rep=%d", display.OtInline(),
+			display.ItFlowRoot(), tags.UnReplaced()))
+	// AND AN IMAGE THAT DID NOT RESOLVE IS NOT AN IMAGE ITEM AT ALL, which is
+	// §3.3's rule read generally: `if the <image> represents a valid image …
+	// otherwise, the element has no marker image`. What is left is the list's
+	// strings, which here is nothing -- a text node with no characters.
+	//
+	// AND A GENERATED TEXT NODE KEEPS THE ARENA'S DEFAULT ROW, which is
+	// `block flow` and is asserted here rather than left to be assumed: the
+	// box tree reads a text node as a text box and never asks its row, so the
+	// default is unobservable in a tree -- and a row that must be filled with
+	// SOMETHING is worth saying out loud in one place.
+	textRow := fmt.Sprintf("text %d/%d rep=%d", display.OtBlock(),
+		display.ItFlow(), tags.UnNone())
+	check("an image that did not resolve leaves a text node instead",
+		genImage(`div { content: url(pic.png) }`, false), textRow)
+	check("and a string beside an unresolved image is still the box's text",
+		genImage(`div { content: "a" url(pic.png) }`, false), textRow)
 
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,

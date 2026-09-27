@@ -46,6 +46,9 @@ pseudo_winner  the cascade's answer for (element, pseudo-element, property)
 pseudo_value   and its COMPUTED value, which is the same answer plus the one
                sentence that makes a pseudo-element inherit from its
                originating element (D776)
+display        the computed `display` of every node as `disp`, the other arena
+               the box tree takes -- D777, and it arrives where `generated`
+               does, since the gate that checks either is `bb driverboxtree`
 generated      the `content` value resolved into `pgen`, the box tree's arena
                -- D774, and it arrives where `pseudo_winner` does: the gate
                that checks it is `bb driverboxtree`, whose two arms are Go and
