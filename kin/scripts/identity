@@ -105,6 +105,42 @@ func main() {
 	// private there and `shadow_text` is absent altogether, both listed with
 	// a cause. A mode that compared three arms would have to drop the two
 	// accessors this slice exists to check.
+	// THE BUNDLE WITHOUT THE RESOLVE PHASE, which is what Java can answer
+	// today: slice 4 serializes a document and slice 3 fetches for one, so
+	// the comparison that can be made now is over an EXPANDED document. It is
+	// not a weaker question than the resolved one -- the nodes, the text, the
+	// style arena and every sheet's four arenas are all in it -- and it is the
+	// whole of what a bundle carries for a document that references nothing.
+	//
+	// AND THE ROUND TRIP IS ASKED HERE TOO: a bundle read back and written
+	// again must be the same bytes, which is the one property `unmarshal` can
+	// be held to without a second implementation to compare against.
+	if len(os.Args) > 2 && os.Args[2] == "bundle" {
+		cfg := nomeapi.NewConfig()
+		eng := nomeapi.New(cfg)
+		d := eng.Expand(string(src))
+		b := d.Marshal()
+		fmt.Print(b)
+		again, err := nomeapi.Unmarshal(b)
+		if err != nil {
+			fmt.Printf("roundtrip refused: %v\n", err)
+			return
+		}
+		if again.Marshal() == b {
+			fmt.Print("roundtrip same\n")
+		} else {
+			fmt.Print("roundtrip DIFFERS\n")
+		}
+		// AND WHAT A NON-BUNDLE ANSWERS, because a reader that accepted
+		// anything would round-trip a valid bundle just as well: the check is
+		// only visible on input that is not one.
+		for _, bad := range []string{"", "not a bundle", "1 2 3",
+			b + " 99"} {
+			_, err := nomeapi.Unmarshal(bad)
+			fmt.Printf("refused %v\n", err != nil)
+		}
+		return
+	}
 	if len(os.Args) > 2 && os.Args[2] == "tree" {
 		cfg := nomeapi.NewConfig()
 		eng := nomeapi.New(cfg)
@@ -292,6 +328,25 @@ public class Main {
             java.nio.charset.StandardCharsets.UTF_8);
         nome.Engine eng = new nome.Engine(nome.Engine.newConfig());
         nome.Document d = eng.expand(src);
+        if (args.length > 1 && args[1].equals("bundle")) {
+            String b = d.marshal();
+            System.out.print(b);
+            nome.Document again = nome.Document.unmarshal(b);
+            if (again == null) {
+                System.out.print("roundtrip refused: not a bundle\n");
+                return;
+            }
+            System.out.print(again.marshal().equals(b)
+                             ? "roundtrip same\n" : "roundtrip DIFFERS\n");
+            // AND WHAT A NON-BUNDLE ANSWERS, for the reason the Go arm gives.
+            for (String bad : new String[] {"", "not a bundle", "1 2 3",
+                                            b + " 99"}) {
+                System.out.print("refused "
+                                 + (nome.Document.unmarshal(bad) == null)
+                                 + "\n");
+            }
+            return;
+        }
         StringBuilder out = new StringBuilder();
         out.append("root ").append(d.root).append("\n");
         out.append("documentElement ").append(d.documentElement()).append("\n");
@@ -330,6 +385,10 @@ JV
 declared first -- which is what tells a lookup from a prefix match</div>
 <div id=d><template shadowrootmode=open>in the shadow<slot></slot></template>in
 the light</div>
+<style>p::before { content: "cafÃ© â ×" } p { color: teal }</style>
+<p style="content: 'Ã©'">a non-ASCII sheet and a non-ASCII attribute, which is
+where a host that counted CHARACTERS instead of BYTES parts company with one
+that counted bytes: every offset kin hands back is a byte offset</p>
 </body></html>
 HTML
   for doc in doc.html doc2.html; do
@@ -344,6 +403,45 @@ HTML
   else
     echo "  FAIL go and java answer different trees"
     diff "$work/go.tree" "$work/java.tree" | head -12 | sed 's/^/    /'
+    exit 1
+  fi
+  # AND THE BUNDLE, WHICH IS THE WHOLE DOCUMENT AND NOT AN ACCESSOR -- P7.1's
+  # slice 4. `adding an arm is adding a line` was the claim this file made when
+  # it had two, and this is the line: the same two documents, expanded and
+  # serialized by both hosts, compared byte for byte. The resolve phase is
+  # slice 3, so the comparison is over an EXPANDED document -- which is every
+  # arena a document that references nothing carries.
+  : > "$work/go.jbundle"
+  : > "$work/java.jbundle"
+  for doc in doc.html doc2.html; do
+    (cd "$work/go" && go run . "$work/$doc" bundle > "$work/go.$doc.bundle")
+    (cd "$work/java" && "$JDK/bin/java" Main "$work/$doc" bundle \
+       > "$work/java.$doc.bundle")
+    cat "$work/go.$doc.bundle" >> "$work/go.jbundle"
+    cat "$work/java.$doc.bundle" >> "$work/java.jbundle"
+  done
+  if cmp -s "$work/go.jbundle" "$work/java.jbundle"; then
+    echo "  ok   go and java agree on an expanded Document --" \
+         "$(wc -c < "$work/go.jbundle" | tr -d ' ') bytes over two documents"
+  else
+    echo "  FAIL go and java serialize different Documents"
+    tr ' ' '\n' < "$work/go.jbundle" > "$work/go.jb.lines"
+    tr ' ' '\n' < "$work/java.jbundle" > "$work/java.jb.lines"
+    diff "$work/go.jb.lines" "$work/java.jb.lines" | head -14 \
+      | sed 's/^/    /'
+    exit 1
+  fi
+  # AND THE ROUND TRIP IN BOTH, which each arm answered above: a bundle read
+  # back and written again is the same bytes, or `unmarshal` lost something it
+  # was handed. Two arms make it two claims rather than one.
+  if [ "$(grep -c 'roundtrip same' "$work/go.jbundle")" = 2 ] \
+     && [ "$(grep -c 'roundtrip same' "$work/java.jbundle")" = 2 ]; then
+    echo "  ok   a bundle read back and written again is the same bytes," \
+         "in both arms"
+  else
+    echo "  FAIL a bundle did not survive a round trip:"
+    grep -h roundtrip "$work/go.jbundle" "$work/java.jbundle" \
+      | sed 's/^/    /' | head -6
     exit 1
   fi
 else

@@ -121,6 +121,26 @@ func BnOk(in *port.Cells) int32 {
 	// skipped unknown kinds would then read a known one wrongly --
 	// which is worse than refusing, since it answers rather than
 	// stopping.
+	//
+	// AND THE SECTIONS TILE THE ARENA EXACTLY, which is the half this
+	// predicate was missing and D772 found by feeding it a valid bundle
+	// WITH ONE INTEGER APPENDED: the header checked out, the walk in
+	// `bn-count` then landed on the odd cell with one cell left, read
+	// the span from past the end, and the host PANICKED. A reader that
+	// says `yes, this is a bundle` and then walks off the end is not
+	// answering the question it was asked.
+	//
+	// THREE WAYS NOT TO TILE and each is refused here: a header with
+	// one cell left, a span that runs past the end, and a section count
+	// that does not match the header's. The last is the one a WRITER
+	// gets wrong -- the count is a formula over the sheets, the faces
+	// and the images -- so this is also the check that a bundle built
+	// by hand is built right.
+	//
+	// AT THE DOOR AND NOT IN EVERY READER, which is D393's rule: the
+	// walks below are safe for everything this admits, and the one
+	// guard they keep is the two-cell header, because `section-at` is
+	// reachable without passing here.
 	if port.CellsLen(in) < 3 {
 		return 0
 	}
@@ -128,6 +148,30 @@ func BnOk(in *port.Cells) int32 {
 		return 0
 	}
 	if port.CellsAt(in, 1) != BnVersion() {
+		return 0
+	}
+	var n int32 = port.CellsLen(in)
+	var i int32 = 3
+	var seen int32 = 0
+	for i < n {
+		if (i + 2) > n {
+			return 0
+		}
+		var span int32 = port.CellsAt(in, i+1)
+		// `span > n - (i + 2)` AND NOT `i + 2 + span > n`,
+		// because a span near the limit overflows an i32 on the
+		// way to the comparison and comes back negative -- which
+		// would pass the test and then set `i` backwards.
+		if span < 0 {
+			return 0
+		}
+		if span > (n - (i + 2)) {
+			return 0
+		}
+		i = (i + 2) + span
+		seen += 1
+	}
+	if seen != port.CellsAt(in, 2) {
 		return 0
 	}
 	return 1
@@ -153,6 +197,13 @@ func sectionAt(in *port.Cells, want int32, nth int32) int32 {
 	var i int32 = 3
 	var seen int32 = 0
 	for i < n {
+		// A HEADER NEEDS TWO CELLS, and this is the one guard the
+		// walks keep after `bn-ok` grew its tiling check: a caller
+		// can reach here without passing the door, and a bundle
+		// with one cell left would read the span from past the end.
+		if (i + 2) > n {
+			return -1
+		}
 		var kind int32 = port.CellsAt(in, i)
 		var span int32 = port.CellsAt(in, i+1)
 		if ((i + 2) + span) < 0 {
@@ -194,15 +245,24 @@ func BnCount(in *port.Cells, kind int32) int32 {
 		return 0
 	}
 	for i < n {
-		var k int32 = port.CellsAt(in, i)
-		var span int32 = port.CellsAt(in, i+1)
-		if span < 0 {
+		// A HEADER NEEDS TWO CELLS HERE TOO, and the guard is the whole
+		// of what stopped a valid bundle with one integer appended from
+		// reading past the end -- D772. `bn-ok` above refuses such a
+		// bundle now, and this is the second line of defence for a
+		// caller that reached here another way.
+		if (i + 2) > n {
 			i = n
 		} else {
-			if k == kind {
-				seen += 1
+			var k int32 = port.CellsAt(in, i)
+			var span int32 = port.CellsAt(in, i+1)
+			if span < 0 {
+				i = n
+			} else {
+				if k == kind {
+					seen += 1
+				}
+				i = (i + 2) + span
 			}
-			i = (i + 2) + span
 		}
 	}
 	return seen

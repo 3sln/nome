@@ -49,12 +49,18 @@ face_count   how many `@font-face` faces resolved
 face_at      a face's family, units per em and kind
 face_bytes   a face's bytes
 
-# --- slice 4: the bundle ----------------------------------------------------
+# --- slice 4: the bundle -- DONE ---------------------------------------------
 #
-# SPEC §9.1's serialized `Document`, which is what `bb identity` compares --
-# so Java joins that gate when these two arrive and not before.
-marshal    the document as a bundle
-unmarshal  a bundle back into a document
+# `marshal` and `unmarshal` arrived, and Java is in `bb identity`: the same two
+# documents, expanded and serialized by both hosts, 370,476 bytes compared byte
+# for byte -- plus a round trip in each arm, and what each answers for four
+# inputs that are not bundles. The gate said `adding an arm is adding a line`
+# when it had two, and that was the line.
+#
+# THE FACES AND THE IMAGES ARE DATA HOLDERS AND NOT A PHASE: a bundle READER
+# has to restore a face a bundle carries whether or not this host could have
+# fetched one, so `Face` and `Image` arrive here and the resolve phase that
+# fills them is slice 3 below.
 
 # --- slice 5: stage 0, the expansion loop -----------------------------------
 #

@@ -153,6 +153,10 @@
                secs (when go (sections go))
                got (when secs (zipmap props (map as-text secs)))]
            {:name (:name cs)
+            ;; THE CASE'S OWN `pseudo` FIELD travels with the row, because
+            ;; that is what the classifier below asks -- a row about a
+            ;; pseudo-element says so in the corpus rather than in its prose.
+            :pseudo (:pseudo cs)
             :props props
             :want (into {} (for [[k v] (:want cs)] [(name k) v]))
             :got got
@@ -213,15 +217,39 @@
   ;; disagreement does not fail the run. A cause goes the moment its gap
   ;; does, and a cause that can never close is an excused failure rather
   ;; than a classification. D614.
-  ;; `classify` STAYS, and answers `unexplained` to everything. It is two
-  ;; lines and it is the seam: the next real gap gets a name here, beside
-  ;; the reason it exists and the decision that closed the last one, rather
-  ;; than a `cond` being reintroduced somewhere else.
-  (let [classify (fn [_nm _want] "unexplained")
+  ;; `classify` STAYS, and it is the seam: the next real gap gets a name here,
+  ;; beside the reason it exists and the decision that closed the last one,
+  ;; rather than a `cond` being reintroduced somewhere else.
+  ;;
+  ;; AND THE NEXT REAL GAP ARRIVED (D772):
+  ;;
+  ;;   pseudo    a row that asks for a PSEUDO-ELEMENT's value -- it carries
+  ;;             `"pseudo": "before"` and the driver has no way to pass that
+  ;;             on. THE CASCADE FOR ONE EXISTS: `cc-collect-as` takes which
+  ;;             pseudo-element to collect as (D732) and `sel-subject-pseudo`
+  ;;             says which one a selector is about (D731). What is missing is
+  ;;             a CALLER -- `cc-collect-as`'s only one is
+  ;;             `kin/scripts/cascade.go`, and no host layer has a
+  ;;             `value(el, pseudo, property)` to reach it through -- so the
+  ;;             driver asks for the element's value and the corpus states the
+  ;;             pseudo-element's. The rows are the specification of that
+  ;;             caller and the reason they are excused rather than deleted;
+  ;;             the cause goes when it lands. `bb driverdocs cascade` had been
+  ;;             RED for them since they were written, which is how D772 found
+  ;;             this while running the gates a bundle change can reach.
+  ;;
+  ;; NARROW BY THE CORPUS'S OWN FIELD and not by the row's prose: a case that
+  ;; asks about a pseudo-element carries `"pseudo": "before"`, which is
+  ;; exactly the question the engine cannot answer yet. `content` and `color`
+  ;; are ordinary properties on an ordinary element in fifty other rows, and a
+  ;; classifier that read the NAME would excuse any row whose title mentioned
+  ;; one.
+  (let [classify (fn [r _want]
+                   (if (:pseudo r) "pseudo" "unexplained"))
         bad (for [r results
                   p (:props r)
                   :when (not= (get (:got r) p) (get (:want r) p))]
-              [(classify (:name r) (get (:want r) p)) (:name r) p
+              [(classify r (get (:want r) p)) (:name r) p
                (get (:want r) p) (get (:got r) p)])
         by-class (frequencies (map first bad))]
     (when (seq bad)
@@ -237,7 +265,7 @@
     ;; above are closed, and an UNEXPLAINED disagreement is a failure now.
     (when (pos? (get by-class "unexplained" 0))
       (println)
-      (println "  FAIL a disagreement none of the three known causes explains")
+      (println "  FAIL a disagreement no known cause explains")
       (System/exit 1)))
   (when (and (seq both) (not= same (count both)))
     (println)

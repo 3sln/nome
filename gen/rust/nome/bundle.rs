@@ -92,6 +92,26 @@ pub fn bn_ok(r#in: &mut crate::port::Cells) -> i32 {
     // skipped unknown kinds would then read a known one wrongly --
     // which is worse than refusing, since it answers rather than
     // stopping.
+    // 
+    // AND THE SECTIONS TILE THE ARENA EXACTLY, which is the half this
+    // predicate was missing and D772 found by feeding it a valid bundle
+    // WITH ONE INTEGER APPENDED: the header checked out, the walk in
+    // `bn-count` then landed on the odd cell with one cell left, read
+    // the span from past the end, and the host PANICKED. A reader that
+    // says `yes, this is a bundle` and then walks off the end is not
+    // answering the question it was asked.
+    // 
+    // THREE WAYS NOT TO TILE and each is refused here: a header with
+    // one cell left, a span that runs past the end, and a section count
+    // that does not match the header's. The last is the one a WRITER
+    // gets wrong -- the count is a formula over the sheets, the faces
+    // and the images -- so this is also the check that a bundle built
+    // by hand is built right.
+    // 
+    // AT THE DOOR AND NOT IN EVERY READER, which is D393's rule: the
+    // walks below are safe for everything this admits, and the one
+    // guard they keep is the two-cell header, because `section-at` is
+    // reachable without passing here.
     if crate::port::cells_len(r#in) < 3 {
         return 0;
     }
@@ -99,6 +119,30 @@ pub fn bn_ok(r#in: &mut crate::port::Cells) -> i32 {
         return 0;
     }
     if crate::port::cells_at(r#in, 1) != bn_version() {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_len(r#in);
+    let mut i: i32 = 3;
+    let mut seen: i32 = 0;
+    while i < n {
+        if (i + 2) > n {
+            return 0;
+        }
+        let span: i32 = crate::port::cells_at(r#in, i + 1);
+        // `span > n - (i + 2)` AND NOT `i + 2 + span > n`,
+        // because a span near the limit overflows an i32 on the
+        // way to the comparison and comes back negative -- which
+        // would pass the test and then set `i` backwards.
+        if span < 0 {
+            return 0;
+        }
+        if span > (n - (i + 2)) {
+            return 0;
+        }
+        i = (i + 2) + span;
+        seen += 1;
+    }
+    if seen != crate::port::cells_at(r#in, 2) {
         return 0;
     }
     return 1;
@@ -122,6 +166,13 @@ pub(crate) fn section_at(r#in: &mut crate::port::Cells, want: i32, nth: i32) -> 
     let mut i: i32 = 3;
     let mut seen: i32 = 0;
     while i < n {
+        // A HEADER NEEDS TWO CELLS, and this is the one guard the
+        // walks keep after `bn-ok` grew its tiling check: a caller
+        // can reach here without passing the door, and a bundle
+        // with one cell left would read the span from past the end.
+        if (i + 2) > n {
+            return -1;
+        }
         let kind: i32 = crate::port::cells_at(r#in, i);
         let span: i32 = crate::port::cells_at(r#in, i + 1);
         if ((i + 2) + span) < 0 {
@@ -161,15 +212,24 @@ pub fn bn_count(r#in: &mut crate::port::Cells, kind: i32) -> i32 {
         return 0;
     }
     while i < n {
-        let k: i32 = crate::port::cells_at(r#in, i);
-        let span: i32 = crate::port::cells_at(r#in, i + 1);
-        if span < 0 {
+        // A HEADER NEEDS TWO CELLS HERE TOO, and the guard is the whole
+        // of what stopped a valid bundle with one integer appended from
+        // reading past the end -- D772. `bn-ok` above refuses such a
+        // bundle now, and this is the second line of defence for a
+        // caller that reached here another way.
+        if (i + 2) > n {
             i = n;
         } else {
-            if k == kind {
-                seen += 1;
+            let k: i32 = crate::port::cells_at(r#in, i);
+            let span: i32 = crate::port::cells_at(r#in, i + 1);
+            if span < 0 {
+                i = n;
+            } else {
+                if k == kind {
+                    seen += 1;
+                }
+                i = (i + 2) + span;
             }
-            i = (i + 2) + span;
         }
     }
     return seen;

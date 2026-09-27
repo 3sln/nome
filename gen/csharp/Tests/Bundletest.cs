@@ -141,4 +141,53 @@ public static class Bundletest {
         nome.Port.CellsPush(shortHeader, Bundle.BnVersion());
         nome.Port.AssertEq(Bundle.BnOk(shortHeader), 0, "a truncated header is refused");
     }
+    [Xunit.Fact]
+    public static void TestABundleWhoseSectionsDoNotTileIsNotOne() {
+        // AND THREE MORE WAYS, which D772 found by feeding a reader a valid
+        // bundle WITH ONE INTEGER APPENDED: the header checked out, the
+        // walk landed on the odd cell with one cell left, read a span from
+        // past the end of the arena, and the host panicked. `bn-ok` is the
+        // predicate that was asked and answered yes, so this is where the
+        // rest of the question goes.
+        // 
+        // A HEADER WITH ONE CELL LEFT, a span that runs past the end, and a
+        // section count that does not match the header's -- the last being
+        // the one a WRITER gets wrong, since the count is a formula over the
+        // sheets, the faces and the images.
+        nome.Port.Cells odd = nome.Port.NewCells();
+        nome.Port.Cells over = nome.Port.NewCells();
+        nome.Port.Cells miscount = nome.Port.NewCells();
+        nome.Port.Cells exact = nome.Port.NewCells();
+        nome.Port.CellsPush(odd, Bundle.BnMagic());
+        nome.Port.CellsPush(odd, Bundle.BnVersion());
+        nome.Port.CellsPush(odd, 1);
+        nome.Port.CellsPush(odd, Bundle.ScNodes());
+        nome.Port.CellsPush(odd, 1);
+        nome.Port.CellsPush(odd, 7);
+        nome.Port.AssertEq(Bundle.BnOk(odd), 1, "a bundle that tiles exactly is one");
+        nome.Port.CellsPush(odd, 99);
+        nome.Port.AssertEq(Bundle.BnOk(odd), 0, "one integer appended is not a bundle");
+        nome.Port.AssertEq(Bundle.BnCount(odd, Bundle.ScNodes()), 0, "and nothing is counted in one");
+        nome.Port.CellsPush(over, Bundle.BnMagic());
+        nome.Port.CellsPush(over, Bundle.BnVersion());
+        nome.Port.CellsPush(over, 1);
+        nome.Port.CellsPush(over, Bundle.ScNodes());
+        nome.Port.CellsPush(over, 9);
+        nome.Port.CellsPush(over, 7);
+        nome.Port.AssertEq(Bundle.BnOk(over), 0, "a span past the end is not a bundle");
+        nome.Port.CellsPush(miscount, Bundle.BnMagic());
+        nome.Port.CellsPush(miscount, Bundle.BnVersion());
+        nome.Port.CellsPush(miscount, 2);
+        nome.Port.CellsPush(miscount, Bundle.ScNodes());
+        nome.Port.CellsPush(miscount, 1);
+        nome.Port.CellsPush(miscount, 7);
+        nome.Port.AssertEq(Bundle.BnOk(miscount), 0, "a section count that does not match the header is not a bundle");
+        // AND AN EMPTY BUNDLE IS A BUNDLE, which is the case the tiling
+        // check must not refuse: a document with nothing in it has a
+        // header, no sections, and a count of nought.
+        nome.Port.CellsPush(exact, Bundle.BnMagic());
+        nome.Port.CellsPush(exact, Bundle.BnVersion());
+        nome.Port.CellsPush(exact, 0);
+        nome.Port.AssertEq(Bundle.BnOk(exact), 1, "a bundle with no sections is one");
+    }
 }

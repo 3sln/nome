@@ -59,6 +59,23 @@ public final class Document {
         new java.util.HashMap<>();
     final java.util.Map<Integer, nome.Port.Cells> ords =
         new java.util.HashMap<>();
+    /// Every `<img>` the resolve phase reached, by element, and how dense the
+    /// picture it ended up with is. EMPTY UNTIL SLICE 3 -- the phase that fills
+    /// them is the resolve phase; what fills them here is a BUNDLE, which is
+    /// why the stores arrive with slice 4 and the phase does not.
+    final java.util.Map<Integer, nome.Image> images = new java.util.HashMap<>();
+    final java.util.Map<Integer, Integer> imgDensity =
+        new java.util.HashMap<>();
+    /// The same answers for an image a VALUE names rather than an element,
+    /// keyed by the element, the property row and WHICH image -- because
+    /// `background-image` takes a list and each layer is its own.
+    final java.util.Map<String, nome.Image> cssImages =
+        new java.util.LinkedHashMap<>();
+    final java.util.Map<String, Integer> cssDensity =
+        new java.util.LinkedHashMap<>();
+    /// Every `@font-face` the resolve phase filled, in the order the document
+    /// declared them.
+    final java.util.List<nome.Face> faces = new java.util.ArrayList<>();
 
     Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
              nome.Port.Cells text, nome.Port.Cells slotOf, int root,
@@ -905,6 +922,334 @@ public final class Document {
             return r;
         }
         return NO_ROW;
+    }
+
+    // ------------------------------------------------------------------
+    // P7.1's SLICE 4: SPEC §9.1's bundle.
+    //
+    // ONE SELF-CONTAINED VALUE that four targets can be handed and compared on,
+    // which is what makes `one source, four languages` a claim rather than a
+    // hope -- `bb identity` compares a whole serialized document, where
+    // `bb check` compares a hash of many small probes. A probe agrees because
+    // the function agrees; a document agrees only if every stage agreed in the
+    // same order.
+    // ------------------------------------------------------------------
+
+    /// The document as SPEC §9.1's bundle.
+    public String marshal() {
+        StringBuilder sb = new StringBuilder();
+        // THE ROWS ARE BUILT BEFORE THE HEADER, because the header states how
+        // many sections follow and the images are not countable until they have
+        // been deduplicated.
+        java.util.List<nome.Image> imgs = new java.util.ArrayList<>();
+        nome.Port.Cells imgAt = imageRows(imgs);
+        int sections = 4 + 5 * (sheets.size() + inline.size())
+                       + 2 * faces.size() + 2 * imgs.size() + 1;
+        nome.Bundle.bnBegin(sb, sections);
+        nome.Bundle.bnSection(sb, nome.Bundle.scNodes(), nodes);
+        nome.Bundle.bnSection(sb, nome.Bundle.scAttrs(), attrs);
+        nome.Bundle.bnSection(sb, nome.Bundle.scText(), text);
+        nome.Bundle.bnSection(sb, nome.Bundle.scStyle(), style);
+        // EACH SHEET'S SECTIONS TOGETHER AND IN THIS ORDER, because they are
+        // told apart by order and nothing else -- and THE INLINE SHEETS AFTER
+        // THEM, in the order `sheetAt` reads them, so that a style row's
+        // `vf-sheet` indexes the bundle the way it indexes the engine. An
+        // attribute is not a stylesheet, but the bundle is not the API: it is a
+        // self-contained value, and a `which` that indexes nothing is a bundle
+        // a reader cannot resolve. D576.
+        java.util.List<nome.StyleSheet> all = new java.util.ArrayList<>();
+        all.addAll(sheets);
+        all.addAll(inline);
+        for (nome.StyleSheet s : all) {
+            nome.Port.Cells src = nome.Port.newCells();
+            for (int i = 0; i < s.src.length; i++) {
+                nome.Port.cellsPush(src, s.src[i] & 0xff);
+            }
+            nome.Bundle.bnSection(sb, nome.Bundle.scSource(), src);
+            nome.Bundle.bnSection(sb, nome.Bundle.scToks(), s.toks);
+            nome.Bundle.bnSection(sb, nome.Bundle.scRules(), s.rules);
+            nome.Bundle.bnSection(sb, nome.Bundle.scDecls(), s.decls);
+            nome.Bundle.bnSection(sb, nome.Bundle.scSels(), s.sels);
+        }
+        // AND EACH FACE'S TWO, together and in order for the same reason. What
+        // the RULE said travels beside the bytes because neither half is in the
+        // other: a font names itself in `name` and a page may declare it under
+        // any family it likes.
+        for (nome.Face f : faces) {
+            nome.Bundle.bnSection(sb, nome.Bundle.scFace(), faceHead(f));
+            nome.Port.Cells fb = nome.Port.newCells();
+            for (int i = 0; i < f.sfnt.length; i++) {
+                nome.Port.cellsPush(fb, f.sfnt[i] & 0xff);
+            }
+            nome.Bundle.bnSection(sb, nome.Bundle.scFont(), fb);
+        }
+        // THE IMAGES ONCE EACH AND THE PLACES POINTING AT THEM, because SPEC
+        // §5.3 rule 7 makes two elements at one URL ONE image -- a bundle that
+        // inlined an image per place would quietly undo the rule the resolve
+        // phase exists to keep.
+        for (nome.Image im : imgs) {
+            nome.Bundle.bnSection(sb, nome.Bundle.scImage(), imageHead(im));
+            nome.Port.Cells ib = nome.Port.newCells();
+            for (int i = 0; i < im.bytes.length; i++) {
+                nome.Port.cellsPush(ib, im.bytes[i] & 0xff);
+            }
+            nome.Bundle.bnSection(sb, nome.Bundle.scImagebytes(), ib);
+        }
+        nome.Bundle.bnSection(sb, nome.Bundle.scImageat(), imgAt);
+        return sb.toString();
+    }
+
+    /// Every distinct image the resolve phase reached, and the places that name
+    /// them as rows of six cells: which kind of place, the element, the property
+    /// and index for a value, the image, the density.
+    ///
+    /// DISTINCT BY IDENTITY AND NOT BY URL, because identity is what rule 7
+    /// actually made equal -- two places share an image or they do not, and the
+    /// URL that produced it is not kept on the image to be compared.
+    private nome.Port.Cells imageRows(java.util.List<nome.Image> imgs) {
+        java.util.Map<nome.Image, Integer> idx =
+            new java.util.IdentityHashMap<>();
+        nome.Port.Cells at = nome.Port.newCells();
+        java.util.List<Integer> els = new java.util.ArrayList<>(images.keySet());
+        java.util.Collections.sort(els);
+        for (int el : els) {
+            nome.Image im = images.get(el);
+            int ix = -1;
+            if (im != null) {
+                Integer seen = idx.get(im);
+                if (seen == null) {
+                    seen = imgs.size();
+                    imgs.add(im);
+                    idx.put(im, seen);
+                }
+                ix = seen;
+            }
+            nome.Port.cellsPush(at, 0);
+            nome.Port.cellsPush(at, el);
+            nome.Port.cellsPush(at, 0);
+            nome.Port.cellsPush(at, 0);
+            nome.Port.cellsPush(at, ix);
+            Integer dens = imgDensity.get(el);
+            nome.Port.cellsPush(at, dens == null ? 0 : dens);
+        }
+        for (java.util.Map.Entry<String, nome.Image> en
+                 : cssImages.entrySet()) {
+            String[] k = en.getKey().split(":");
+            nome.Image im = en.getValue();
+            int ix = -1;
+            if (im != null) {
+                Integer seen = idx.get(im);
+                if (seen == null) {
+                    seen = imgs.size();
+                    imgs.add(im);
+                    idx.put(im, seen);
+                }
+                ix = seen;
+            }
+            nome.Port.cellsPush(at, 1);
+            nome.Port.cellsPush(at, Integer.parseInt(k[0]));
+            nome.Port.cellsPush(at, Integer.parseInt(k[1]));
+            nome.Port.cellsPush(at, Integer.parseInt(k[2]));
+            nome.Port.cellsPush(at, ix);
+            Integer dens = cssDensity.get(en.getKey());
+            nome.Port.cellsPush(at, dens == null ? 0 : dens);
+        }
+        return at;
+    }
+
+    /// A face's family and container as one arena: each string a length and
+    /// then its bytes, so the section describes itself.
+    private static nome.Port.Cells faceHead(nome.Face f) {
+        nome.Port.Cells c = nome.Port.newCells();
+        for (String s : new String[] {f.family, f.kind}) {
+            byte[] b = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            nome.Port.cellsPush(c, b.length);
+            for (int i = 0; i < b.length; i++) {
+                nome.Port.cellsPush(c, b[i] & 0xff);
+            }
+        }
+        nome.Port.cellsPush(c, f.unitsPerEm);
+        return c;
+    }
+
+    private static nome.Face faceFromHead(nome.Port.Cells c) {
+        String[] out = new String[2];
+        int at = 0;
+        for (int k = 0; k < 2; k++) {
+            if (at >= nome.Port.cellsLen(c)) {
+                return null;
+            }
+            int n = nome.Port.cellsAt(c, at);
+            at++;
+            if (n < 0 || at + n > nome.Port.cellsLen(c)) {
+                return null;
+            }
+            byte[] b = new byte[n];
+            for (int i = 0; i < n; i++) {
+                b[i] = (byte) nome.Port.cellsAt(c, at + i);
+            }
+            at += n;
+            out[k] = new String(b, java.nio.charset.StandardCharsets.UTF_8);
+        }
+        if (at >= nome.Port.cellsLen(c)) {
+            return null;
+        }
+        nome.Face f = new nome.Face();
+        f.family = out[0];
+        f.kind = out[1];
+        f.unitsPerEm = nome.Port.cellsAt(c, at);
+        return f;
+    }
+
+    private static nome.Port.Cells imageHead(nome.Image im) {
+        nome.Port.Cells c = nome.Port.newCells();
+        nome.Port.cellsPush(c, im.width);
+        nome.Port.cellsPush(c, im.height);
+        byte[] b = im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.cellsPush(c, b.length);
+        for (int i = 0; i < b.length; i++) {
+            nome.Port.cellsPush(c, b[i] & 0xff);
+        }
+        return c;
+    }
+
+    private static nome.Image imageFromHead(nome.Port.Cells c) {
+        if (nome.Port.cellsLen(c) < 3) {
+            return null;
+        }
+        int n = nome.Port.cellsAt(c, 2);
+        if (n < 0 || 3 + n > nome.Port.cellsLen(c)) {
+            return null;
+        }
+        byte[] b = new byte[n];
+        for (int i = 0; i < n; i++) {
+            b[i] = (byte) nome.Port.cellsAt(c, 3 + i);
+        }
+        nome.Image im = new nome.Image();
+        im.width = nome.Port.cellsAt(c, 0);
+        im.height = nome.Port.cellsAt(c, 1);
+        im.kind = new String(b, java.nio.charset.StandardCharsets.UTF_8);
+        return im;
+    }
+
+    /// A bundle read back, or null when the text is not one.
+    ///
+    /// THE ARENAS ARE RESTORED EXACTLY; what a host port owns is re-derived,
+    /// which is SPEC §5's line -- and the only thing re-derived here is the
+    /// style INDEX, which is a chain over the style arena and not a fact about
+    /// the document.
+    ///
+    /// NULL AND NOT AN EXCEPTION, because a bundle that is not one is an
+    /// ANSWER: the Go half returns an error value for the same reason, and a
+    /// caller that wants to know asks.
+    public static Document unmarshal(String text) {
+        nome.Port.Cells in = nome.Port.newCells();
+        for (String f : text.trim().split("\\s+")) {
+            if (f.isEmpty()) {
+                continue;
+            }
+            try {
+                nome.Port.cellsPush(in, Integer.parseInt(f));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        if (nome.Bundle.bnOk(in) != 1) {
+            return null;
+        }
+        Document d = new Document(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), 0, false,
+            nome.Engine.newConfig());
+        nome.Bundle.bnLoad(d.nodes, in, nome.Bundle.scNodes(), 0);
+        nome.Bundle.bnLoad(d.attrs, in, nome.Bundle.scAttrs(), 0);
+        nome.Bundle.bnLoad(d.text, in, nome.Bundle.scText(), 0);
+        nome.Bundle.bnLoad(d.style, in, nome.Bundle.scStyle(), 0);
+        nome.Computed.svIndex(d.style, d.styleIndex);
+        for (int n = 0; n < nome.Bundle.bnCount(in, nome.Bundle.scSource());
+             n++) {
+            nome.Port.Cells src = nome.Port.newCells();
+            nome.Bundle.bnLoad(src, in, nome.Bundle.scSource(), n);
+            byte[] bytes = new byte[nome.Port.cellsLen(src)];
+            for (int i = 0; i < bytes.length; i++) {
+                bytes[i] = (byte) nome.Port.cellsAt(src, i);
+            }
+            nome.StyleSheet s = new nome.StyleSheet(bytes, 0, 0, false);
+            nome.Bundle.bnLoad(s.toks, in, nome.Bundle.scToks(), n);
+            nome.Bundle.bnLoad(s.rules, in, nome.Bundle.scRules(), n);
+            nome.Bundle.bnLoad(s.decls, in, nome.Bundle.scDecls(), n);
+            nome.Bundle.bnLoad(s.sels, in, nome.Bundle.scSels(), n);
+            d.sheets.add(s);
+        }
+        // THE FACES ARE RESTORED RATHER THAN RE-DERIVED, which is SPEC §5's
+        // line read the other way: re-deriving one would mean FETCHING its
+        // `src` again, and the whole point of carrying the bytes is that the
+        // machine reading the bundle may not be able to.
+        for (int n = 0; n < nome.Bundle.bnCount(in, nome.Bundle.scFace());
+             n++) {
+            nome.Port.Cells head = nome.Port.newCells();
+            nome.Bundle.bnLoad(head, in, nome.Bundle.scFace(), n);
+            nome.Face f = faceFromHead(head);
+            if (f == null) {
+                return null;
+            }
+            nome.Port.Cells fb = nome.Port.newCells();
+            nome.Bundle.bnLoad(fb, in, nome.Bundle.scFont(), n);
+            f.sfnt = new byte[nome.Port.cellsLen(fb)];
+            for (int i = 0; i < f.sfnt.length; i++) {
+                f.sfnt[i] = (byte) nome.Port.cellsAt(fb, i);
+            }
+            d.faces.add(f);
+        }
+        // AND THE IMAGES, SHARING RESTORED: every place that pointed at one
+        // image before the round trip points at ONE image after it, which is
+        // SPEC §5.3 rule 7 surviving the bundle rather than being re-derived by
+        // a second fetch a self-contained document cannot make.
+        java.util.List<nome.Image> imgs = new java.util.ArrayList<>();
+        for (int n = 0; n < nome.Bundle.bnCount(in, nome.Bundle.scImage());
+             n++) {
+            nome.Port.Cells head = nome.Port.newCells();
+            nome.Bundle.bnLoad(head, in, nome.Bundle.scImage(), n);
+            nome.Image im = imageFromHead(head);
+            if (im == null) {
+                return null;
+            }
+            nome.Port.Cells ib = nome.Port.newCells();
+            nome.Bundle.bnLoad(ib, in, nome.Bundle.scImagebytes(), n);
+            im.bytes = new byte[nome.Port.cellsLen(ib)];
+            for (int i = 0; i < im.bytes.length; i++) {
+                im.bytes[i] = (byte) nome.Port.cellsAt(ib, i);
+            }
+            imgs.add(im);
+        }
+        nome.Port.Cells at = nome.Port.newCells();
+        nome.Bundle.bnLoad(at, in, nome.Bundle.scImageat(), 0);
+        if (nome.Port.cellsLen(at) % 6 != 0) {
+            return null;
+        }
+        for (int i = 0; i < nome.Port.cellsLen(at); i += 6) {
+            int which = nome.Port.cellsAt(at, i);
+            int el = nome.Port.cellsAt(at, i + 1);
+            int prop = nome.Port.cellsAt(at, i + 2);
+            int n = nome.Port.cellsAt(at, i + 3);
+            int ix = nome.Port.cellsAt(at, i + 4);
+            int dens = nome.Port.cellsAt(at, i + 5);
+            nome.Image im = null;
+            if (ix >= 0) {
+                if (ix >= imgs.size()) {
+                    return null;
+                }
+                im = imgs.get(ix);
+            }
+            if (which == 0) {
+                d.images.put(el, im);
+                d.imgDensity.put(el, dens);
+                continue;
+            }
+            String k = el + ":" + prop + ":" + n;
+            d.cssImages.put(k, im);
+            d.cssDensity.put(k, dens);
+        }
+        return d;
     }
 
     /// What the document records about the registry it was expanded under, or

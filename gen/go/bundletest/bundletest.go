@@ -147,3 +147,52 @@ func TestAHeaderThatIsNotOneIsRefused(t *testing.T) {
 	port.CellsPush(shortHeader, bundle.BnVersion())
 	port.AssertEq(t, bundle.BnOk(shortHeader), 0, "a truncated header is refused")
 }
+
+func TestABundleWhoseSectionsDoNotTileIsNotOne(t *testing.T) {
+	// AND THREE MORE WAYS, which D772 found by feeding a reader a valid
+	// bundle WITH ONE INTEGER APPENDED: the header checked out, the
+	// walk landed on the odd cell with one cell left, read a span from
+	// past the end of the arena, and the host panicked. `bn-ok` is the
+	// predicate that was asked and answered yes, so this is where the
+	// rest of the question goes.
+	//
+	// A HEADER WITH ONE CELL LEFT, a span that runs past the end, and a
+	// section count that does not match the header's -- the last being
+	// the one a WRITER gets wrong, since the count is a formula over the
+	// sheets, the faces and the images.
+	var odd *port.Cells = port.NewCells()
+	var over *port.Cells = port.NewCells()
+	var miscount *port.Cells = port.NewCells()
+	var exact *port.Cells = port.NewCells()
+	port.CellsPush(odd, bundle.BnMagic())
+	port.CellsPush(odd, bundle.BnVersion())
+	port.CellsPush(odd, 1)
+	port.CellsPush(odd, bundle.ScNodes())
+	port.CellsPush(odd, 1)
+	port.CellsPush(odd, 7)
+	port.AssertEq(t, bundle.BnOk(odd), 1, "a bundle that tiles exactly is one")
+	port.CellsPush(odd, 99)
+	port.AssertEq(t, bundle.BnOk(odd), 0, "one integer appended is not a bundle")
+	port.AssertEq(t, bundle.BnCount(odd, bundle.ScNodes()), 0, "and nothing is counted in one")
+	port.CellsPush(over, bundle.BnMagic())
+	port.CellsPush(over, bundle.BnVersion())
+	port.CellsPush(over, 1)
+	port.CellsPush(over, bundle.ScNodes())
+	port.CellsPush(over, 9)
+	port.CellsPush(over, 7)
+	port.AssertEq(t, bundle.BnOk(over), 0, "a span past the end is not a bundle")
+	port.CellsPush(miscount, bundle.BnMagic())
+	port.CellsPush(miscount, bundle.BnVersion())
+	port.CellsPush(miscount, 2)
+	port.CellsPush(miscount, bundle.ScNodes())
+	port.CellsPush(miscount, 1)
+	port.CellsPush(miscount, 7)
+	port.AssertEq(t, bundle.BnOk(miscount), 0, "a section count that does not match the header is not a bundle")
+	// AND AN EMPTY BUNDLE IS A BUNDLE, which is the case the tiling
+	// check must not refuse: a document with nothing in it has a
+	// header, no sections, and a count of nought.
+	port.CellsPush(exact, bundle.BnMagic())
+	port.CellsPush(exact, bundle.BnVersion())
+	port.CellsPush(exact, 0)
+	port.AssertEq(t, bundle.BnOk(exact), 1, "a bundle with no sections is one")
+}

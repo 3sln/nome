@@ -139,3 +139,52 @@ fn test_a_header_that_is_not_one_is_refused() {
     crate::port::cells_push(short_header, bn_version());
     crate::port::assert_eq(bn_ok(short_header), 0, "a truncated header is refused");
 }
+#[test]
+fn test_a_bundle_whose_sections_do_not_tile_is_not_one() {
+    // AND THREE MORE WAYS, which D772 found by feeding a reader a valid
+    // bundle WITH ONE INTEGER APPENDED: the header checked out, the
+    // walk landed on the odd cell with one cell left, read a span from
+    // past the end of the arena, and the host panicked. `bn-ok` is the
+    // predicate that was asked and answered yes, so this is where the
+    // rest of the question goes.
+    // 
+    // A HEADER WITH ONE CELL LEFT, a span that runs past the end, and a
+    // section count that does not match the header's -- the last being
+    // the one a WRITER gets wrong, since the count is a formula over the
+    // sheets, the faces and the images.
+    let mut odd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut over: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut miscount: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut exact: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(odd, bn_magic());
+    crate::port::cells_push(odd, bn_version());
+    crate::port::cells_push(odd, 1);
+    crate::port::cells_push(odd, sc_nodes());
+    crate::port::cells_push(odd, 1);
+    crate::port::cells_push(odd, 7);
+    crate::port::assert_eq(bn_ok(odd), 1, "a bundle that tiles exactly is one");
+    crate::port::cells_push(odd, 99);
+    crate::port::assert_eq(bn_ok(odd), 0, "one integer appended is not a bundle");
+    crate::port::assert_eq(bn_count(odd, sc_nodes()), 0, "and nothing is counted in one");
+    crate::port::cells_push(over, bn_magic());
+    crate::port::cells_push(over, bn_version());
+    crate::port::cells_push(over, 1);
+    crate::port::cells_push(over, sc_nodes());
+    crate::port::cells_push(over, 9);
+    crate::port::cells_push(over, 7);
+    crate::port::assert_eq(bn_ok(over), 0, "a span past the end is not a bundle");
+    crate::port::cells_push(miscount, bn_magic());
+    crate::port::cells_push(miscount, bn_version());
+    crate::port::cells_push(miscount, 2);
+    crate::port::cells_push(miscount, sc_nodes());
+    crate::port::cells_push(miscount, 1);
+    crate::port::cells_push(miscount, 7);
+    crate::port::assert_eq(bn_ok(miscount), 0, "a section count that does not match the header is not a bundle");
+    // AND AN EMPTY BUNDLE IS A BUNDLE, which is the case the tiling
+    // check must not refuse: a document with nothing in it has a
+    // header, no sections, and a count of nought.
+    crate::port::cells_push(exact, bn_magic());
+    crate::port::cells_push(exact, bn_version());
+    crate::port::cells_push(exact, 0);
+    crate::port::assert_eq(bn_ok(exact), 1, "a bundle with no sections is one");
+}
