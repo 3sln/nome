@@ -725,6 +725,15 @@ pub(crate) fn pg_cell(pgen: &mut crate::port::Cells, node: i32, which: i32, f: i
     }
     return crate::port::cells_at(pgen, at);
 }
+pub(crate) fn pg_keeps_here(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
+    // Whether this pseudo-element holds the ELEMENT'S DESCENDANTS, which
+    // is `content: contents` on it (D780). The cell is -1, which no node
+    // and no empty arena can be.
+    if pg_cell(pgen, node, which, 2) == -1 {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn pg_text_node(pgen: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
     // The FIRST content node of a pseudo-element's content, or -1 -- and
     // the cell holds the node PLUS ONE so that an empty arena, which is
@@ -800,7 +809,7 @@ pub(crate) fn content_run(mut boxes: &mut crate::port::Cells, mut out: &mut crat
     }
     return n;
 }
-pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, pgen: &mut crate::port::Cells, nodes: &mut crate::port::Cells, disp: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
+pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, pgen: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, node: i32, which: i32) -> i32 {
     // The box one pseudo-element of `node` generates, pushed onto the
     // child list. Answers 1 when there was one.
     // 
@@ -839,11 +848,30 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
     // anonymous-block pass groups the ELEMENT's children rather than
     // a generated box's. It is a definition written down, not a
     // decision a case could disagree with.
-    let first: i32 = crate::port::cells_len(kids);
-    let n: i32 = content_run(boxes, kids, nodes, disp, pg_text_node(pgen, node, which));
-    if n > 0 {
-        bx_set(boxes, b, bf_first(), first);
-        bx_set(boxes, b, bf_count(), n);
+    // OR THE ELEMENT'S DESCENDANTS, which is `content: contents` on
+    // the pseudo-element (D780): the children go inside THIS box
+    // instead of in the element's own place, and they need everything
+    // the element's own box needed -- the walk, the table fixup and
+    // the anonymous-block pass -- because they are the same children.
+    // So it is `kids-of` and `attach-grouped`, which is what `gather`
+    // does, and not a second way of building children.
+    // 
+    // AND THE MARK IS TAKEN AFTER THE BOX WAS PUSHED, because the box
+    // is one of the ELEMENT's children and stays in `scratch` while
+    // its own are built above it and dropped.
+    if pg_keeps_here(pgen, node, which) == 1 {
+        let mark: i32 = crate::port::cells_len(scratch);
+        kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+        let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, pg_cell(pgen, node, which, 1), ot_block());
+        attach_grouped(boxes, kids, scratch, b, mark, n, 0, crate::port::cells_len(kids));
+        crate::port::cells_drop(scratch, mark);
+    } else {
+        let first: i32 = crate::port::cells_len(kids);
+        let n: i32 = content_run(boxes, kids, nodes, disp, pg_text_node(pgen, node, which));
+        if n > 0 {
+            bx_set(boxes, b, bf_first(), first);
+            bx_set(boxes, b, bf_count(), n);
+        }
     }
     return 1;
 }
@@ -861,7 +889,7 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     // taken first and dropped to at the end, which is how one arena
     // serves a whole tree without an allocation per level.
     let mark: i32 = crate::port::cells_len(scratch);
-    pseudo_child(boxes, kids, scratch, pgen, nodes, disp, node, pg_before());
+    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_before());
     // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
     // descendants by default, nothing when `content` is `none`, and one
     // text box when the content was replaced by text. The three go in
@@ -879,33 +907,50 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     if mine == pg_text() {
         content_run(boxes, scratch, nodes, disp, pg_text_node(pgen, node, pg_self()));
     }
-    pseudo_child(boxes, kids, scratch, pgen, nodes, disp, node, pg_after());
+    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_after());
     let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner_of(disp, node), ot_block());
+    let mb: i32 = marker_box(boxes, kids, disp, pgen, nodes, node);
+    let first: i32 = crate::port::cells_len(kids);
+    let own: i32 = push_marker(kids, mb);
+    attach_grouped(boxes, kids, scratch, r#box, mark, n, own, first);
+    crate::port::cells_drop(scratch, mark);
+    return r#box;
+}
+pub(crate) fn attach_grouped(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, r#box: i32, mark: i32, n: i32, own: i32, first: i32) -> i32 {
+    // `n` children waiting in `scratch` from `mark`, grouped and attached
+    // to `box`. `own` is how many cells of the run the caller has already
+    // pushed -- a marker box -- and `first` is where the run starts.
+    // 
+    // AND IT IS NOT `attach-run`, which attaches a run that is already
+    // grouped: four callers have children they know are one run, and this
+    // one has children that may be mixed.
+    // 
+    // ITS OWN FUNCTION BECAUSE TWO BOXES NEED IT (D780). A `::before` that
+    // holds the element's descendants needs exactly what the element's own
+    // box needed: the anonymous-block pass over the children, and the run
+    // attached. The second caller is what turned a tail into a name.
     let mut blocks: i32 = 0;
     let mut i: i32 = 0;
+    let mut count: i32 = own;
     while i < n {
         if bx_at(boxes, crate::port::cells_at(scratch, mark + i), bf_outer()) == ot_block() {
             blocks += 1;
         }
         i += 1;
     }
-    let mb: i32 = marker_box(boxes, kids, disp, pgen, nodes, node);
-    let first: i32 = crate::port::cells_len(kids);
-    let mut own: i32 = push_marker(kids, mb);
     if blocks == 0 {
         i = 0;
         while i < n {
             crate::port::cells_push(kids, crate::port::cells_at(scratch, mark + i));
             i += 1;
         }
-        own += n;
+        count += n;
     } else {
-        own += wrap_run(boxes, kids, scratch, mark, n);
+        count += wrap_run(boxes, kids, scratch, mark, n);
     }
     bx_set(boxes, r#box, bf_first(), first);
-    bx_set(boxes, r#box, bf_count(), own);
-    crate::port::cells_drop(scratch, mark);
-    return r#box;
+    bx_set(boxes, r#box, bf_count(), count);
+    return count;
 }
 pub(crate) fn marker_here(frag: i32, head: i32, marker: i32, mark_box: i32) -> i32 {
     // The marker box for THIS fragment of a split inline, or -1: the
@@ -1253,9 +1298,9 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
                     // pseudo-elements belong to the ELEMENT and
                     // not to a fragment, and the first fragment
                     // is where the child list starts.
-                    pseudo_child(boxes, kids, scratch, pgen, nodes, disp, c, pg_before());
+                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_before());
                     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                    pseudo_child(boxes, kids, scratch, pgen, nodes, disp, c, pg_after());
+                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_after());
                     let kn: i32 = table_fix(boxes, kids, scratch, text, nodes, kmark, crate::port::cells_len(scratch) - kmark, it_flow(), ot_inline());
                     let mb: i32 = marker_box(boxes, kids, disp, pgen, nodes, c);
                     if any_block(boxes, scratch, kmark, kn) == 1 {
@@ -1423,7 +1468,33 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         // replaced one and then the text one, and a walk that
         // stopped at the first would come out one box short in
         // four languages.
-        if (i % 3) == 0 {
+        // AND NODE 0's `::before` HOLDS THE ELEMENT'S DESCENDANTS
+        // (D780), which is `content: contents` on a pseudo-element:
+        // the cell is -1 and the walk builds the children INSIDE that
+        // box, with the table fixup and the anonymous-block pass they
+        // would have had in the element's own place.
+        // 
+        // NODE 0 AND NOT A RESIDUE, for `probe-marker`'s reason and
+        // measured the same way: the made-up displays make node 2 a
+        // table and the fixup eats the element subtree, so the root's
+        // is the ONLY box whose `pgen` row is read -- a pattern that
+        // claimed the descendants anywhere else moved nothing at all.
+        // 
+        // AND ITS OWN SLOT ALREADY SAYS `pg-text` (node 0 is 0 modulo
+        // seven), which is what makes this a document a caller may
+        // write: an element whose `content` is TEXT has not kept its
+        // descendants, so `contents` on one of its pseudo-elements is
+        // still free. `contents` is used once per element here, as the
+        // section asks.
+        // 
+        // THE TEXT NODE IN A GENERATED BOX IS STILL REACHED, by the
+        // `::after` below: `pic` is chained to `gen` (D779), so
+        // `content-run` still walks a list holding one of each.
+        if i == 0 {
+            crate::port::cells_push(pgen, ot_block());
+            crate::port::cells_push(pgen, it_flow());
+            crate::port::cells_push(pgen, -1);
+        } else if (i % 3) == 0 {
             crate::port::cells_push(pgen, ot_inline());
             crate::port::cells_push(pgen, it_flow());
             crate::port::cells_push(pgen, gen + 1);

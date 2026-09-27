@@ -723,6 +723,15 @@ public final class Boxtree {
         }
         return nome.Port.cellsAt(pgen, at);
     }
+    public static int pgKeepsHere(nome.Port.Cells pgen, int node, int which) {
+        // Whether this pseudo-element holds the ELEMENT'S DESCENDANTS, which
+        // is `content: contents` on it (D780). The cell is -1, which no node
+        // and no empty arena can be.
+        if (pgCell(pgen, node, which, 2) == -1) {
+            return 1;
+        }
+        return 0;
+    }
     public static int pgTextNode(nome.Port.Cells pgen, int node, int which) {
         // The FIRST content node of a pseudo-element's content, or -1 -- and
         // the cell holds the node PLUS ONE so that an empty arena, which is
@@ -798,7 +807,7 @@ public final class Boxtree {
         }
         return n;
     }
-    public static int pseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells pgen, nome.Port.Cells nodes, nome.Port.Cells disp, int node, int which) {
+    public static int pseudoChild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells pgen, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, int node, int which) {
         // The box one pseudo-element of `node` generates, pushed onto the
         // child list. Answers 1 when there was one.
         // 
@@ -837,11 +846,30 @@ public final class Boxtree {
         // anonymous-block pass groups the ELEMENT's children rather than
         // a generated box's. It is a definition written down, not a
         // decision a case could disagree with.
-        int first = nome.Port.cellsLen(kids);
-        int n = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, which));
-        if (n > 0) {
-            bxSet(boxes, b, bfFirst(), first);
-            bxSet(boxes, b, bfCount(), n);
+        // OR THE ELEMENT'S DESCENDANTS, which is `content: contents` on
+        // the pseudo-element (D780): the children go inside THIS box
+        // instead of in the element's own place, and they need everything
+        // the element's own box needed -- the walk, the table fixup and
+        // the anonymous-block pass -- because they are the same children.
+        // So it is `kids-of` and `attach-grouped`, which is what `gather`
+        // does, and not a second way of building children.
+        // 
+        // AND THE MARK IS TAKEN AFTER THE BOX WAS PUSHED, because the box
+        // is one of the ELEMENT's children and stays in `scratch` while
+        // its own are built above it and dropped.
+        if (pgKeepsHere(pgen, node, which) == 1) {
+            int mark = nome.Port.cellsLen(scratch);
+            kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
+            int n = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, pgCell(pgen, node, which, 1), Display.otBlock());
+            attachGrouped(boxes, kids, scratch, b, mark, n, 0, nome.Port.cellsLen(kids));
+            nome.Port.cellsDrop(scratch, mark);
+        } else {
+            int first = nome.Port.cellsLen(kids);
+            int n = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, which));
+            if (n > 0) {
+                bxSet(boxes, b, bfFirst(), first);
+                bxSet(boxes, b, bfCount(), n);
+            }
         }
         return 1;
     }
@@ -859,7 +887,7 @@ public final class Boxtree {
         // taken first and dropped to at the end, which is how one arena
         // serves a whole tree without an allocation per level.
         int mark = nome.Port.cellsLen(scratch);
-        pseudoChild(boxes, kids, scratch, pgen, nodes, disp, node, pgBefore());
+        pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pgBefore());
         // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
         // descendants by default, nothing when `content` is `none`, and one
         // text box when the content was replaced by text. The three go in
@@ -877,33 +905,50 @@ public final class Boxtree {
         if (mine == pgText()) {
             contentRun(boxes, scratch, nodes, disp, pgTextNode(pgen, node, pgSelf()));
         }
-        pseudoChild(boxes, kids, scratch, pgen, nodes, disp, node, pgAfter());
+        pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pgAfter());
         int n = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, innerOf(disp, node), Display.otBlock());
+        int mb = markerBox(boxes, kids, disp, pgen, nodes, node);
+        int first = nome.Port.cellsLen(kids);
+        int own = pushMarker(kids, mb);
+        attachGrouped(boxes, kids, scratch, box, mark, n, own, first);
+        nome.Port.cellsDrop(scratch, mark);
+        return box;
+    }
+    public static int attachGrouped(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int box, int mark, int n, int own, int first) {
+        // `n` children waiting in `scratch` from `mark`, grouped and attached
+        // to `box`. `own` is how many cells of the run the caller has already
+        // pushed -- a marker box -- and `first` is where the run starts.
+        // 
+        // AND IT IS NOT `attach-run`, which attaches a run that is already
+        // grouped: four callers have children they know are one run, and this
+        // one has children that may be mixed.
+        // 
+        // ITS OWN FUNCTION BECAUSE TWO BOXES NEED IT (D780). A `::before` that
+        // holds the element's descendants needs exactly what the element's own
+        // box needed: the anonymous-block pass over the children, and the run
+        // attached. The second caller is what turned a tail into a name.
         int blocks = 0;
         int i = 0;
+        int count = own;
         while (i < n) {
             if (bxAt(boxes, nome.Port.cellsAt(scratch, mark + i), bfOuter()) == Display.otBlock()) {
                 blocks += 1;
             }
             i += 1;
         }
-        int mb = markerBox(boxes, kids, disp, pgen, nodes, node);
-        int first = nome.Port.cellsLen(kids);
-        int own = pushMarker(kids, mb);
         if (blocks == 0) {
             i = 0;
             while (i < n) {
                 nome.Port.cellsPush(kids, nome.Port.cellsAt(scratch, mark + i));
                 i += 1;
             }
-            own += n;
+            count += n;
         } else {
-            own += wrapRun(boxes, kids, scratch, mark, n);
+            count += wrapRun(boxes, kids, scratch, mark, n);
         }
         bxSet(boxes, box, bfFirst(), first);
-        bxSet(boxes, box, bfCount(), own);
-        nome.Port.cellsDrop(scratch, mark);
-        return box;
+        bxSet(boxes, box, bfCount(), count);
+        return count;
     }
     public static int markerHere(int frag, int head, int marker, int markBox) {
         // The marker box for THIS fragment of a split inline, or -1: the
@@ -1251,9 +1296,9 @@ public final class Boxtree {
                         // pseudo-elements belong to the ELEMENT and
                         // not to a fragment, and the first fragment
                         // is where the child list starts.
-                        pseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, pgBefore());
+                        pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pgBefore());
                         kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                        pseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, pgAfter());
+                        pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pgAfter());
                         int kn = tableFix(boxes, kids, scratch, text, nodes, kmark, nome.Port.cellsLen(scratch) - kmark, Display.itFlow(), Display.otInline());
                         int mb = markerBox(boxes, kids, disp, pgen, nodes, c);
                         if (anyBlock(boxes, scratch, kmark, kn) == 1) {
@@ -1421,7 +1466,33 @@ public final class Boxtree {
             // replaced one and then the text one, and a walk that
             // stopped at the first would come out one box short in
             // four languages.
-            if ((i % 3) == 0) {
+            // AND NODE 0's `::before` HOLDS THE ELEMENT'S DESCENDANTS
+            // (D780), which is `content: contents` on a pseudo-element:
+            // the cell is -1 and the walk builds the children INSIDE that
+            // box, with the table fixup and the anonymous-block pass they
+            // would have had in the element's own place.
+            // 
+            // NODE 0 AND NOT A RESIDUE, for `probe-marker`'s reason and
+            // measured the same way: the made-up displays make node 2 a
+            // table and the fixup eats the element subtree, so the root's
+            // is the ONLY box whose `pgen` row is read -- a pattern that
+            // claimed the descendants anywhere else moved nothing at all.
+            // 
+            // AND ITS OWN SLOT ALREADY SAYS `pg-text` (node 0 is 0 modulo
+            // seven), which is what makes this a document a caller may
+            // write: an element whose `content` is TEXT has not kept its
+            // descendants, so `contents` on one of its pseudo-elements is
+            // still free. `contents` is used once per element here, as the
+            // section asks.
+            // 
+            // THE TEXT NODE IN A GENERATED BOX IS STILL REACHED, by the
+            // `::after` below: `pic` is chained to `gen` (D779), so
+            // `content-run` still walks a list holding one of each.
+            if (i == 0) {
+                nome.Port.cellsPush(pgen, Display.otBlock());
+                nome.Port.cellsPush(pgen, Display.itFlow());
+                nome.Port.cellsPush(pgen, -1);
+            } else if ((i % 3) == 0) {
                 nome.Port.cellsPush(pgen, Display.otInline());
                 nome.Port.cellsPush(pgen, Display.itFlow());
                 nome.Port.cellsPush(pgen, gen + 1);

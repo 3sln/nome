@@ -1926,6 +1926,86 @@ func main() {
 			oneDiv, boxtree.PgSelf(), true),
 		fmt.Sprintf("%d %s %s", boxtree.PgText(), textRow("a"), replacedRow))
 
+	// --- AND `contents` ON A PSEUDO-ELEMENT (D780), which css-content-3 §2's
+	// own example writes: `foo { content: none } foo::after { content:
+	// contents }` puts the element's descendants inside the `::after` box. The
+	// arena says it with -1 in the node cell, which no node and no empty arena
+	// can be.
+	//
+	// ONCE PER ELEMENT, checked in the order element, `::before`, `::after`, so
+	// what this asks is WHICH slot ended up with the -1 -- and a pseudo-element
+	// that may not have them treats the item as an item this build cannot
+	// resolve: it contributes nothing and stops nothing.
+	claim := func(css string) string {
+		cfgG := nomeapi.NewConfig().Sheet(css, cascade.OrAuthor())
+		g := nomeapi.New(cfgG)
+		doc := g.Expand(`<html><body><div id=d>x</div></body></html>`)
+		el := byID(doc, "d")
+		pgen := doc.Generated(g)
+		out := ""
+		for _, w := range []int32{boxtree.PgBefore(), boxtree.PgAfter(),
+			boxtree.PgSelf()} {
+			base := el*boxtree.PgStride() + w*boxtree.PgSize()
+			if out != "" {
+				out += " "
+			}
+			// AND A POSITIVE CELL IS PRINTED AS `n`, because WHICH node it is
+			// is not the question here -- the three readings are: nothing, a
+			// node, and the element's descendants.
+			node := fmt.Sprintf("%d", port.CellsAt(pgen, base+2))
+			if port.CellsAt(pgen, base+2) > 0 {
+				node = "n"
+			}
+			out += fmt.Sprintf("%d/%s", port.CellsAt(pgen, base), node)
+		}
+		return out
+	}
+	// THE ELEMENT KEEPS THEM BY DEFAULT, which is what `normal` computes to on
+	// an element -- so a `::after` asking for them is refused and its box holds
+	// what is left of its list, which here is nothing.
+	noBox := fmt.Sprintf("%d/0", display.OtNone())
+	check("the element keeps its descendants unless it says otherwise",
+		claim(`div::after { content: contents }`),
+		fmt.Sprintf("%s %d/0 %d/0", noBox, display.OtInline(),
+			boxtree.PgKeeps()))
+	// AND SO DOES AN ELEMENT THAT SAYS `contents` OUT LOUD, which is the same
+	// answer arrived at differently: `normal` computes to `contents` on an
+	// element, so a document that writes it is saying the default -- and the
+	// pseudo-element is refused for the same reason.
+	check("and an element that says `contents` keeps them too",
+		claim(`div { content: contents } div::before { content: contents }`),
+		fmt.Sprintf("%d/0 %s %d/0", display.OtInline(), noBox,
+			boxtree.PgKeeps()))
+	// AND `content: none` ON THE ELEMENT FREES THEM, which is the section's own
+	// example: the `::after` box holds the children.
+	check("and `content: none` on the element frees them for a pseudo-element",
+		claim(`div { content: none } div::after { content: contents }`),
+		fmt.Sprintf("%s %d/-1 %d/0", noBox, display.OtInline(),
+			boxtree.PgEmpty()))
+	// AND THE `::before` IS ASKED FIRST, which is the order the section gives:
+	// with both asking, the `::before` has them and the `::after` does not.
+	check("and the ::before is asked before the ::after",
+		claim(`div { content: none } div::before { content: contents }`+
+			`div::after { content: contents }`),
+		fmt.Sprintf("%d/-1 %d/0 %d/0", display.OtInline(),
+			display.OtInline(), boxtree.PgEmpty()))
+	// AND AN ELEMENT WHOSE OWN CONTENT IS TEXT HAS NOT KEPT THEM EITHER: it
+	// used `content` for something else, so `contents` is still free -- which
+	// is what `checked depth-first in the order element, ::before, ::after`
+	// means when the element's answer is neither `contents` nor `none`.
+	check("and an element whose content is text has not kept them",
+		claim(`div { content: "z" } div::before { content: contents }`),
+		fmt.Sprintf("%d/-1 %s %d/n", display.OtInline(), noBox,
+			boxtree.PgText()))
+	// AND THE DESCENDANTS WIN OVER THE REST OF THE LIST, which is D736's answer
+	// to the open question the section marks `Issue`, now made for a
+	// pseudo-element too: a box holding a subtree AND characters has no order
+	// css-content-3 states, and the subtree is the bigger thing.
+	check("and `contents` beside a string is still the descendants",
+		claim(`div { content: none } div::before { content: "a" contents }`),
+		fmt.Sprintf("%d/-1 %s %d/0", display.OtInline(), noBox,
+			boxtree.PgEmpty()))
+
 	// --- AND A PSEUDO-ELEMENT'S IMAGE, which is the fourth dimension the image
 	// store grew (D778). `resolveCSSImages` walked the ELEMENT arena and
 	// nothing else, so `div::before { content: url(pic.png) }` was never

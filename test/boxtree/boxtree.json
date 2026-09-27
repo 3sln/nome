@@ -736,6 +736,78 @@
    "want": "html[body[div['a'|img[]]]]"
   },
   {
+   "name": "`contents` on a pseudo-element puts the descendants in its box",
+   "html": "<div><p>x</p></div>",
+   "css": "div { content: none } div::after { content: contents; display: block }",
+   "content": {
+    "div": "none"
+   },
+   "after": {
+    "div": "block"
+   },
+   "afterText": {
+    "div": "<contents>"
+   },
+   "want": "html[body[div[after[p['x']]]]]"
+  },
+  {
+   "name": "and the ::before is asked before the ::after, once per element",
+   "html": "<div><p>x</p></div>",
+   "css": "div { content: none } div::before { content: contents; display: block } div::after { content: contents; display: block }",
+   "content": {
+    "div": "none"
+   },
+   "before": {
+    "div": "block"
+   },
+   "beforeText": {
+    "div": "<contents>"
+   },
+   "after": {
+    "div": "block"
+   },
+   "want": "html[body[div[before[p['x']]|after[]]]]"
+  },
+  {
+   "name": "and a generated box holding them groups them as the element would",
+   "html": "<div>a<p>b</p>c</div>",
+   "css": "div { content: none } div::before { content: contents; display: block }",
+   "content": {
+    "div": "none"
+   },
+   "before": {
+    "div": "block"
+   },
+   "beforeText": {
+    "div": "<contents>"
+   },
+   "want": "html[body[div[before[anon['a']|p['b']|anon['c']]]]]"
+  },
+  {
+   "name": "and an element that keeps them leaves the pseudo-element empty",
+   "html": "<div><p>x</p></div>",
+   "css": "div { content: contents } div::before { content: contents; display: block }",
+   "before": {
+    "div": "block"
+   },
+   "want": "html[body[div[before[]|p['x']]]]"
+  },
+  {
+   "name": "and the descendants a generated box holds get the table fixup",
+   "html": "<div><i class=c>a</i><i class=c>b</i></div>",
+   "css": "div { content: none } div::before { content: contents; display: block } .c { display: table-cell }",
+   "content": {
+    "div": "none"
+   },
+   "before": {
+    "div": "block"
+   },
+   "beforeText": {
+    "div": "<contents>"
+   },
+   "want": "html[body[div[before[anon-table[anon-row[i['a']|i['b']]]]]]]"
+  },
+  {
    "name": "a pseudo-element's content list is a list too",
    "html": "<p>x</p>",
    "css": "p::before { content: \"a\" url(pic.png) }",

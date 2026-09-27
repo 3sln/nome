@@ -390,6 +390,16 @@ func main() {
 				base := el*boxtree.PgStride() + which*boxtree.PgSize()
 				port.CellsSet(pgen, base, o)
 				port.CellsSet(pgen, base+1, in)
+				// AND `<contents>` IS THE ELEMENT'S DESCENDANTS (D780), which
+				// is `content: contents` on the pseudo-element: the cell is
+				// -1, which no node and no empty arena can be. The element's
+				// own slot has to say it does not keep them, which a case
+				// writes as `content: none` -- once per element is the
+				// CALLER's rule, and here the caller is the corpus.
+				if text == "<contents>" {
+					port.CellsSet(pgen, base+2, -1)
+					return
+				}
 				// THE NODE PLUS ONE, because zero is the document node and an
 				// unset cell has to mean nothing.
 				if n := contentNode(text); n >= 0 {

@@ -2897,15 +2897,17 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 		}
 	}
 	for _, el := range els {
-		d.generate(e, pgen, el, boxtree.PgBefore(), "before")
-		d.generate(e, pgen, el, boxtree.PgAfter(), "after")
-		// AND THE ELEMENT'S OWN `content`, which is the third slot and not a
-		// pseudo-element: `content` applies to `all elements` and an
-		// element's own REPLACES its children (D736). `contents` is the
-		// default and what `normal` computes to on an element -- which is
-		// `pg-keeps` and is zero, so a slot nobody filled is an element
-		// keeping its children.
-		d.generateSelf(e, pgen, el)
+		// THE ELEMENT'S OWN CONTENT FIRST, although its slot is the third
+		// (D780): `contents` may be used once per element and the order the
+		// section gives is element, `::before`, `::after`, so whether a
+		// pseudo-element MAY claim the descendants is an answer both of them
+		// need before either is asked. The slots are written in whatever order
+		// the answers arrive; only the ASKING is ordered.
+		free := !d.generateSelf(e, pgen, el)
+		if d.generate(e, pgen, el, boxtree.PgBefore(), "before", free) {
+			free = false
+		}
+		d.generate(e, pgen, el, boxtree.PgAfter(), "after", free)
 		// AND THE MARKER, whose content is the FIRST of §3.2's four ordered
 		// conditions. The other three want a marker image and a counter
 		// style, which the driver answers from `list-style-type` -- so what
@@ -2918,11 +2920,17 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 
 // generateSelf is an element's own `content`, which is one of three answers:
 // its descendants, nothing at all, or the characters it names.
-func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) {
+// AND IT ANSWERS WHETHER THE ELEMENT KEPT ITS DESCENDANTS, which is what a
+// pseudo-element has to know before it may claim them: `contents` may be used
+// once per element, and the element is first in the order css-content-3 §2
+// gives (D780).
+func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) bool {
+	// AND NOTHING DECLARED IS `normal` AND NOT THE EMPTY STRING, which is why
+	// there is no guard for one: `Value` answers the INITIAL value when nothing
+	// declared the property, and `content`'s initial value is `normal` -- so a
+	// branch for "" was a branch no document could reach, and a mutation
+	// turning its answer around left every gate green (D780).
 	text := strings.TrimSpace(d.Value(el, "content"))
-	if text == "" {
-		return
-	}
 	tb := []byte(text)
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, tb)
@@ -2931,7 +2939,7 @@ func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) {
 	switch contentlist.ClValue(tb, toks, 0, n) {
 	case contentlist.ClNone():
 		port.CellsSet(pgen, base, boxtree.PgEmpty())
-		return
+		return false
 	case contentlist.ClList():
 		// AND `contents` IS THE DESCENDANTS, which is `pg-keeps` and not a
 		// text box with no characters in it: css-content-3 gives an element's
@@ -2940,12 +2948,8 @@ func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) {
 		// loud -- and a list holding it BESIDE something else is the open
 		// question this section marks `Issue`, so the descendants win and the
 		// leaf says so.
-		items := port.NewCells()
-		contentlist.ClRead(tb, toks, 0, n, items)
-		for i := int32(0); i < contentlist.ClCount(items); i++ {
-			if contentlist.ClKind(items, i) == contentlist.CiContents() {
-				return
-			}
+		if holdsContents(tb, toks, n) {
+			return true
 		}
 		// AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN
 		// `content` (D736) and not a pseudo-element's -- the third slot
@@ -2954,11 +2958,12 @@ func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) {
 		node := d.contentNode(tb, toks, n, el, contentRow(), 0)
 		port.CellsSet(pgen, base, boxtree.PgText())
 		port.CellsSet(pgen, base+2, node+1)
-		return
+		return false
 	}
 	// `normal` ON AN ELEMENT IS `contents`, which is the default and is zero:
 	// nothing to write, and a caller that wrote it anyway would be saying the
 	// same thing twice.
+	return true
 }
 
 // generateMarker is the `::marker`'s own `content`, which is §3.2's first
@@ -3195,17 +3200,17 @@ func (d *Document) imageOfRow(el, prop, nth, pseudo int32) (int32, int32, bool) 
 // which is the whole reason an element with no rule for one has no box for it.
 // A declaration of `none` is the same answer said out loud.
 func (d *Document) generate(e *Engine, pgen *port.Cells, el, slot int32,
-	name string) {
+	name string, free bool) bool {
 	text := d.PseudoWinner(e, el, name, "content")
 	if strings.TrimSpace(text) == "" {
-		return
+		return false
 	}
 	tb := []byte(text)
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, tb)
 	n := port.CellsLen(toks)
 	if contentlist.ClValue(tb, toks, 0, n) != contentlist.ClList() {
-		return
+		return false
 	}
 	// THE ITEMS THIS BUILD CAN RESOLVE ARE STRINGS, and the rest are other
 	// modules' answers: a counter is `nome.counters`', a quote is
@@ -3232,9 +3237,44 @@ func (d *Document) generate(e *Engine, pgen *port.Cells, el, slot int32,
 	base := el*boxtree.PgStride() + slot*boxtree.PgSize()
 	port.CellsSet(pgen, base, outer)
 	port.CellsSet(pgen, base+1, inner)
+	// AND `contents` IS THE ELEMENT'S DESCENDANTS, WHICH IS -1 (D780). The box
+	// this pseudo-element generates holds the children the element would have
+	// had, which is what css-content-3 §2's own example does:
+	// `foo { content: none } foo::after { content: contents }`.
+	//
+	// AND ONLY IF THEY ARE STILL FREE, which is the section's `once per
+	// element`: the order is element, `::before`, `::after`, so the element's
+	// own `content` has already been asked and a `::before` that claimed them
+	// has too. `free` is that answer, and a pseudo-element that may not have
+	// them treats the item the way it treats a counter -- as an item this build
+	// cannot resolve, which contributes nothing and stops nothing.
+	if free && holdsContents(tb, toks, n) {
+		port.CellsSet(pgen, base+2, -1)
+		return true
+	}
 	// PLUS ONE, because 0 is a real node and an empty arena has to read as
 	// nothing -- `pg-text-node`'s own arithmetic.
 	port.CellsSet(pgen, base+2, node+1)
+	return false
+}
+
+// holdsContents is whether a content list names `contents` at all.
+//
+// THE ITEM AND NOT THE WHOLE VALUE, because `contents` is one alternative of a
+// `<content-list>` and may be written beside others -- and css-content-3 marks
+// what that means as an open question (`Issue`). nome's answer is the same one
+// D736 gave for an element: the DESCENDANTS WIN and the rest of the list is
+// dropped, because the descendants are a subtree and the other items are
+// characters, and a box holding both has no order the section states.
+func holdsContents(tb []byte, toks *port.Cells, n int32) bool {
+	items := port.NewCells()
+	contentlist.ClRead(tb, toks, 0, n, items)
+	for i := int32(0); i < contentlist.ClCount(items); i++ {
+		if contentlist.ClKind(items, i) == contentlist.CiContents() {
+			return true
+		}
+	}
+	return false
 }
 
 // PseudoWinner is the winning DECLARATION for a property on one of an

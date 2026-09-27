@@ -415,6 +415,21 @@ fn url_rows(arena: &mut port::Cells) -> Vec<(i32, i32, i32)> {
     rows
 }
 
+/// Whether a content list names `contents` at all -- the ITEM and not the whole
+/// value, because it may be written beside others and nome's answer there is
+/// D736's: the descendants win and the rest of the list is dropped.
+fn holds_contents(tb: &[u8], toks: &mut port::Cells, n: i32) -> bool {
+    let mut items = port::Cells::new();
+    contentlist::cl_read(tb, toks, 0, n, &mut items);
+    let count = contentlist::cl_count(&mut items);
+    for i in 0..count {
+        if contentlist::cl_kind(&mut items, i) == contentlist::ci_contents() {
+            return true;
+        }
+    }
+    false
+}
+
 /// Whether an `<image>` written at this token NAMES A URL, which is the one
 /// question that decides whether the resolve phase gave it an index: a gradient
 /// does not, so it is an image item the store has nothing for and it must not
@@ -3221,13 +3236,19 @@ impl Document {
             }
         }
         for el in els {
-            self.generate(e, &mut pgen, el, boxtree::pg_before(), "before");
-            self.generate(e, &mut pgen, el, boxtree::pg_after(), "after");
-            // AND THE ELEMENT'S OWN `content` and its `::marker`'s, which the
-            // Go half's comments argue for: an element's own content REPLACES
-            // its children (D736), and a marker's content is the first of
-            // §3.2's four ordered conditions.
-            self.generate_self(e, &mut pgen, el);
+            // THE ELEMENT'S OWN CONTENT FIRST, although its slot is the third
+            // (D780): `contents` may be used once per element and the order is
+            // element, `::before`, `::after`, so whether a pseudo-element MAY
+            // claim the descendants is an answer both of them need first. An
+            // element's own content REPLACES its children (D736).
+            let mut free = !self.generate_self(e, &mut pgen, el);
+            if self.generate(e, &mut pgen, el, boxtree::pg_before(), "before",
+                             free) {
+                free = false;
+            }
+            self.generate(e, &mut pgen, el, boxtree::pg_after(), "after", free);
+            // AND THE MARKER, whose content is the first of §3.2's four
+            // ordered conditions.
             self.generate_marker(e, &mut pgen, el);
         }
         self.pgen = Some(pgen.clone());
@@ -3236,11 +3257,14 @@ impl Document {
 
     /// An element's own `content`: its descendants, nothing at all, or the
     /// characters it names.
-    fn generate_self(&mut self, _e: &Engine, pgen: &mut port::Cells, el: i32) {
+    /// AND IT ANSWERS WHETHER THE ELEMENT KEPT ITS DESCENDANTS, which is what
+    /// a pseudo-element has to know before it may claim them (D780).
+    fn generate_self(&mut self, _e: &Engine, pgen: &mut port::Cells,
+                     el: i32) -> bool {
+        // AND NOTHING DECLARED IS `normal` AND NOT THE EMPTY STRING, which is
+        // why there is no guard for one: `value` answers the INITIAL value when
+        // nothing declared the property (D780).
         let text = self.value(el, "content").trim().to_string();
-        if text.is_empty() {
-            return;
-        }
         let tb = text.into_bytes();
         let mut toks = port::Cells::new();
         csstokens::css_tokenize(&mut toks, &tb);
@@ -3250,21 +3274,14 @@ impl Document {
         let kind = contentlist::cl_value(&tb, &mut toks, 0, n);
         if kind == contentlist::cl_none() {
             port::cells_set(pgen, base, boxtree::pg_empty());
-            return;
+            return false;
         }
         if kind == contentlist::cl_list() {
             // AND `contents` IS THE DESCENDANTS, which is `pg-keeps` and not a
             // text box with no characters in it -- the Go half's comment is
             // the argument.
-            let mut items = port::Cells::new();
-            contentlist::cl_read(&tb, &mut toks, 0, n, &mut items);
-            let count = contentlist::cl_count(&mut items);
-            for i in 0..count {
-                if contentlist::cl_kind(&mut items, i)
-                    == contentlist::ci_contents()
-                {
-                    return;
-                }
+            if holds_contents(&tb, &mut toks, n) {
+                return true;
             }
             // AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN
             // `content` (D736) and not a pseudo-element's.
@@ -3272,9 +3289,11 @@ impl Document {
                                          content_row(), 0);
             port::cells_set(pgen, base, boxtree::pg_text());
             port::cells_set(pgen, base + 2, node + 1);
+            return false;
         }
         // `normal` ON AN ELEMENT IS `contents`, which is the default and is
         // zero: nothing to write.
+        true
     }
 
     /// The `::marker`'s content, which is §3.2's FIRST TWO conditions: its own
@@ -3458,11 +3477,15 @@ impl Document {
 
     /// One pseudo-element of one element: its content value read, its
     /// characters put in a node, and its row written.
+    /// AND `free` IS WHETHER THE ELEMENT'S DESCENDANTS ARE STILL UNCLAIMED,
+    /// which `contents` needs: it may be used once per element, in the order
+    /// element, `::before`, `::after` (D780). Answers whether this
+    /// pseudo-element took them.
     fn generate(&mut self, e: &Engine, pgen: &mut port::Cells, el: i32,
-                slot: i32, name: &str) {
+                slot: i32, name: &str, free: bool) -> bool {
         let text = self.pseudo_winner(e, el, name, "content");
         if text.trim().is_empty() {
-            return;
+            return false;
         }
         let tb = text.clone().into_bytes();
         let mut toks = port::Cells::new();
@@ -3470,7 +3493,7 @@ impl Document {
         let n = port::cells_len(&mut toks);
         if contentlist::cl_value(&tb, &mut toks, 0, n) != contentlist::cl_list()
         {
-            return;
+            return false;
         }
         let node = self.content_node(&tb, &mut toks, n, el, content_row(),
                                      pseudo_code(name));
@@ -3491,9 +3514,17 @@ impl Document {
         let base = el * boxtree::pg_stride() + slot * boxtree::pg_size();
         port::cells_set(pgen, base, outer);
         port::cells_set(pgen, base + 1, inner);
+        // AND `contents` IS THE ELEMENT'S DESCENDANTS, WHICH IS -1 (D780) --
+        // and only if they are still free, which is the section's `once per
+        // element`. The Go half's comments are the argument.
+        if free && holds_contents(&tb, &mut toks, n) {
+            port::cells_set(pgen, base + 2, -1);
+            return true;
+        }
         // PLUS ONE, because 0 is a real node and an empty arena has to read as
         // nothing -- `pg-text-node`'s own arithmetic.
         port::cells_set(pgen, base + 2, node + 1);
+        false
     }
 
     /// The winning DECLARATION for a property on one of an element's

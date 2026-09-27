@@ -328,6 +328,11 @@ they state `<img>`, so they declare `content: url(pic.png)` or
 `--root`, because a driver with no resolver fetches nothing and an image that
 did not resolve is not an image item at all (§3.3). **Nothing is skipped.**
 
+AND `<contents>` IS THE ELEMENT'S DESCENDANTS (D780), which is
+`content: contents` on the pseudo-element: `afterText: {div: "<contents>"}` with
+`content: {div: "none"}` beside it is the section's own example, and the element
+has to say it does not keep them because `contents` is used once per element.
+
 AND A FIELD MAY STATE A LIST, separated by `|` (D779): `beforeText: {p:
 "a|<img>|b"}` is three nodes and three boxes, which is what
 `content: "a" url(x) "b"` generates. Two strings beside each other are NOT a

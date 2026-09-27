@@ -67,6 +67,7 @@
 (declarefn bx-set)
 (declarefn any-block)
 (declarefn attach-run)
+(declarefn attach-grouped)
 (declarefn split-inline)
 (declarefn splits-around)
 (declarefn tb-root)
@@ -801,6 +802,20 @@
 ;; itself -- and an empty arena has to read as NOTHING. That is the one place
 ;; this arena is not simply `disp`'s shape repeated.
 ;;
+;; AND MINUS ONE IS THE ELEMENT'S DESCENDANTS (D780), which is css-content-3's
+;; `contents` on a PSEUDO-ELEMENT: `foo { content: none } foo::after { content:
+;; contents }` puts the element's children inside the `::after` box. The cell
+;; has three readings and they cannot collide, because a node is never negative
+;; and 0 is never a node here: 0 is nothing, a positive cell is `node + 1`, and
+;; -1 is `whatever this element's children would have been`.
+;;
+;; ONCE PER ELEMENT IS THE CALLER'S RULE AND NOT THIS ARENA'S. The section says
+;; `contents` may be used once per element, checked in the order element,
+;; `::before`, `::after` -- and WHICH of them claimed it is a cascade question
+;; (D208), so the host decides and writes one -1 at most. A caller that wrote
+;; two would get the same children twice, which is the same kind of bound as
+;; pointing a node cell at a node that is in the document.
+;;
 ;; AN IMAGE ITEM IS STILL THE LEAF AFTER THIS. `<content-list>` (D730) allows an
 ;; `<image>`, which is a REPLACED box and not text; the host resolves the items
 ;; it can to characters and this puts them in one text box.
@@ -853,6 +868,14 @@
     (if (>= at (cells-len pgen))
       (return 0))
     (return (cells-at pgen at))))
+
+(defn ^I32 pg-keeps-here [^Cells pgen ^I32 node ^I32 which]
+  (comment "Whether this pseudo-element holds the ELEMENT'S DESCENDANTS, which")
+  (comment "is `content: contents` on it (D780). The cell is -1, which no node")
+  (comment "and no empty arena can be.")
+  (if (== (pg-cell pgen node which 2) -1)
+    (return 1))
+  (return 0))
 
 (defn ^I32 pg-text-node [^Cells pgen ^I32 node ^I32 which]
   (comment "The FIRST content node of a pseudo-element's content, or -1 -- and")
@@ -929,8 +952,9 @@
     (return n)))
 
 (defn ^I32 pseudo-child [^:mut ^Cells boxes ^:mut ^Cells kids
-                         ^:mut ^Cells scratch ^Cells pgen
-                         ^Cells nodes ^Cells disp
+                         ^:mut ^Cells scratch ^:mut ^Cells fkids
+                         ^:mut ^Cells fstack ^Cells pgen
+                         ^Cells nodes ^Cells slotof ^Cells text ^Cells disp
                          ^I32 node ^I32 which]
   (comment "The box one pseudo-element of `node` generates, pushed onto the")
   (comment "child list. Answers 1 when there was one.")
@@ -969,12 +993,32 @@
       (comment "anonymous-block pass groups the ELEMENT's children rather than")
       (comment "a generated box's. It is a definition written down, not a")
       (comment "decision a case could disagree with.")
-      (let [^I32 first (cells-len kids)
-            ^I32 n (content-run boxes kids nodes disp
-                                (pg-text-node pgen node which))]
-        (if (> n 0)
-          (do (bx-set boxes b (bf-first) first)
-              (bx-set boxes b (bf-count) n))))))
+      (comment "OR THE ELEMENT'S DESCENDANTS, which is `content: contents` on")
+      (comment "the pseudo-element (D780): the children go inside THIS box")
+      (comment "instead of in the element's own place, and they need everything")
+      (comment "the element's own box needed -- the walk, the table fixup and")
+      (comment "the anonymous-block pass -- because they are the same children.")
+      (comment "So it is `kids-of` and `attach-grouped`, which is what `gather`")
+      (comment "does, and not a second way of building children.")
+      (comment "")
+      (comment "AND THE MARK IS TAKEN AFTER THE BOX WAS PUSHED, because the box")
+      (comment "is one of the ELEMENT's children and stays in `scratch` while")
+      (comment "its own are built above it and dropped.")
+      (if (== (pg-keeps-here pgen node which) 1)
+        (let [^I32 mark (cells-len scratch)]
+          (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
+                   node)
+          (let [^I32 n (table-fix boxes kids scratch text nodes mark
+                                  (- (cells-len scratch) mark)
+                                  (pg-cell pgen node which 1) (ot-block))]
+            (attach-grouped boxes kids scratch b mark n 0 (cells-len kids)))
+          (cells-drop scratch mark))
+        (let [^I32 first (cells-len kids)
+              ^I32 n (content-run boxes kids nodes disp
+                                  (pg-text-node pgen node which))]
+          (if (> n 0)
+            (do (bx-set boxes b (bf-first) first)
+                (bx-set boxes b (bf-count) n)))))))
   (return 1))
 
 (defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
@@ -994,7 +1038,8 @@
   (comment "taken first and dropped to at the end, which is how one arena")
   (comment "serves a whole tree without an allocation per level.")
   (let [^I32 mark (cells-len scratch)]
-    (pseudo-child boxes kids scratch pgen nodes disp node (pg-before))
+    (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof text
+                  disp node (pg-before))
     (comment "AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its")
     (comment "descendants by default, nothing when `content` is `none`, and one")
     (comment "text box when the content was replaced by text. The three go in")
@@ -1012,7 +1057,8 @@
       (if (== mine (pg-text))
         (content-run boxes scratch nodes disp
                      (pg-text-node pgen node (pg-self)))))
-    (pseudo-child boxes kids scratch pgen nodes disp node (pg-after))
+    (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof text
+                  disp node (pg-after))
     ;; THE TABLE FIXUP FIRST, because it decides what the children ARE and
     ;; the anonymous-block pass decides how to group them. A `<div>` holding
     ;; three `table-cell`s has one child after fixup -- an anonymous table --
@@ -1021,36 +1067,55 @@
     (let [^I32 n (table-fix boxes kids scratch text nodes mark
                             (- (cells-len scratch) mark)
                             (inner-of disp node) (ot-block))
-          ^:mut ^I32 blocks 0
-          ^:mut ^I32 i 0]
-      (while (< i n)
-        (do (if (== (bx-at boxes (cells-at scratch (+ mark i)) (bf-outer))
-                    (ot-block))
-              (set blocks (+ blocks 1)))
-            (set i (+ i 1))))
-      (let [^I32 mb (marker-box boxes kids disp pgen nodes node)
-            ^I32 first (cells-len kids)
-            ^:mut ^I32 own (push-marker kids mb)]
-        (if (== blocks 0)
-          ;; NO BLOCK SIBLING, so nothing is wrapped: a block container whose
-          ;; children are all inline is an inline formatting context and
-          ;; wants no anonymous box at all.
-          (do (set i 0)
-              (while (< i n)
-                (do (cells-push kids (cells-at scratch (+ mark i)))
-                    (set i (+ i 1))))
-              (set own (+ own n)))
-          (set own (+ own (wrap-run boxes kids scratch mark n))))
-        (bx-set boxes box (bf-first) first)
-        ;; THE PARENT'S OWN COUNT, which is what `wrap-run` answers and is
-        ;; NOT the number of cells it appended: an anonymous box's children
-        ;; go into the same arena, after the parent's run, so measuring the
-        ;; arena would give the parent its grandchildren as well. That is
-        ;; what the first version did, and every mixed-content row showed
-        ;; the run twice.
-        (bx-set boxes box (bf-count) own)))
+          ^I32 mb (marker-box boxes kids disp pgen nodes node)
+          ^I32 first (cells-len kids)
+          ^I32 own (push-marker kids mb)]
+      (attach-grouped boxes kids scratch box mark n own first))
     (cells-drop scratch mark)
     (return box)))
+
+(defn ^I32 attach-grouped [^:mut ^Cells boxes ^:mut ^Cells kids
+                           ^:mut ^Cells scratch ^I32 box ^I32 mark ^I32 n
+                           ^I32 own ^I32 first]
+  (comment "`n` children waiting in `scratch` from `mark`, grouped and attached")
+  (comment "to `box`. `own` is how many cells of the run the caller has already")
+  (comment "pushed -- a marker box -- and `first` is where the run starts.")
+  (comment "")
+  (comment "AND IT IS NOT `attach-run`, which attaches a run that is already")
+  (comment "grouped: four callers have children they know are one run, and this")
+  (comment "one has children that may be mixed.")
+  (comment "")
+  (comment "ITS OWN FUNCTION BECAUSE TWO BOXES NEED IT (D780). A `::before` that")
+  (comment "holds the element's descendants needs exactly what the element's own")
+  (comment "box needed: the anonymous-block pass over the children, and the run")
+  (comment "attached. The second caller is what turned a tail into a name.")
+  (let [^:mut ^I32 blocks 0
+        ^:mut ^I32 i 0
+        ^:mut ^I32 count own]
+    (while (< i n)
+      (do (if (== (bx-at boxes (cells-at scratch (+ mark i)) (bf-outer))
+                  (ot-block))
+            (set blocks (+ blocks 1)))
+          (set i (+ i 1))))
+    (if (== blocks 0)
+      ;; NO BLOCK SIBLING, so nothing is wrapped: a block container whose
+      ;; children are all inline is an inline formatting context and
+      ;; wants no anonymous box at all.
+      (do (set i 0)
+          (while (< i n)
+            (do (cells-push kids (cells-at scratch (+ mark i)))
+                (set i (+ i 1))))
+          (set count (+ count n)))
+      (set count (+ count (wrap-run boxes kids scratch mark n))))
+    (bx-set boxes box (bf-first) first)
+    ;; THE PARENT'S OWN COUNT, which is what `wrap-run` answers and is
+    ;; NOT the number of cells it appended: an anonymous box's children
+    ;; go into the same arena, after the parent's run, so measuring the
+    ;; arena would give the parent its grandchildren as well. That is
+    ;; what the first version did, and every mixed-content row showed
+    ;; the run twice.
+    (bx-set boxes box (bf-count) count)
+    (return count)))
 
 (defn ^I32 marker-here [^I32 frag ^I32 head ^I32 marker ^I32 mark-box]
   (comment "The marker box for THIS fragment of a split inline, or -1: the")
@@ -1423,10 +1488,12 @@
                           (comment "pseudo-elements belong to the ELEMENT and")
                           (comment "not to a fragment, and the first fragment")
                           (comment "is where the child list starts.")
-                          (pseudo-child boxes kids scratch pgen nodes disp c (pg-before))
+                          (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof
+                                        text disp c (pg-before))
                           (kids-of boxes kids scratch fkids fstack nodes
                                    slotof text disp pgen c)
-                          (pseudo-child boxes kids scratch pgen nodes disp c (pg-after))
+                          (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof
+                                        text disp c (pg-after))
                           ;; THE FIXUP RUNS HERE TOO, and with `inline` as
                           ;; the outer to give a generated table: Tables 3
                           ;; 2.2.1 says a misparented proper table child
@@ -1609,13 +1676,39 @@
           (comment "replaced one and then the text one, and a walk that")
           (comment "stopped at the first would come out one box short in")
           (comment "four languages.")
-          (if (== (rem i 3) 0)
-            (do (cells-push pgen (ot-inline))
+          (comment "AND NODE 0's `::before` HOLDS THE ELEMENT'S DESCENDANTS")
+          (comment "(D780), which is `content: contents` on a pseudo-element:")
+          (comment "the cell is -1 and the walk builds the children INSIDE that")
+          (comment "box, with the table fixup and the anonymous-block pass they")
+          (comment "would have had in the element's own place.")
+          (comment "")
+          (comment "NODE 0 AND NOT A RESIDUE, for `probe-marker`'s reason and")
+          (comment "measured the same way: the made-up displays make node 2 a")
+          (comment "table and the fixup eats the element subtree, so the root's")
+          (comment "is the ONLY box whose `pgen` row is read -- a pattern that")
+          (comment "claimed the descendants anywhere else moved nothing at all.")
+          (comment "")
+          (comment "AND ITS OWN SLOT ALREADY SAYS `pg-text` (node 0 is 0 modulo")
+          (comment "seven), which is what makes this a document a caller may")
+          (comment "write: an element whose `content` is TEXT has not kept its")
+          (comment "descendants, so `contents` on one of its pseudo-elements is")
+          (comment "still free. `contents` is used once per element here, as the")
+          (comment "section asks.")
+          (comment "")
+          (comment "THE TEXT NODE IN A GENERATED BOX IS STILL REACHED, by the")
+          (comment "`::after` below: `pic` is chained to `gen` (D779), so")
+          (comment "`content-run` still walks a list holding one of each.")
+          (if (== i 0)
+            (do (cells-push pgen (ot-block))
                 (cells-push pgen (it-flow))
-                (cells-push pgen (+ gen 1)))
-            (do (cells-push pgen (ot-none))
-                (cells-push pgen (it-none))
-                (cells-push pgen 0)))
+                (cells-push pgen -1))
+            (if (== (rem i 3) 0)
+              (do (cells-push pgen (ot-inline))
+                  (cells-push pgen (it-flow))
+                  (cells-push pgen (+ gen 1)))
+              (do (cells-push pgen (ot-none))
+                  (cells-push pgen (it-none))
+                  (cells-push pgen 0))))
           (comment "AND EVERY FIFTH `::after` HOLDS AN ELEMENT NODE, which is")
           (comment "the image half of `content-box` (D737): a node whose own")
           (comment "`display` decides its box, where a text node's is always")

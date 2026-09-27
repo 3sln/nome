@@ -789,6 +789,16 @@ func pgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
 	return port.CellsAt(pgen, at)
 }
 
+func pgKeepsHere(pgen *port.Cells, node int32, which int32) int32 {
+	// Whether this pseudo-element holds the ELEMENT'S DESCENDANTS, which
+	// is `content: contents` on it (D780). The cell is -1, which no node
+	// and no empty arena can be.
+	if pgCell(pgen, node, which, 2) == -1 {
+		return 1
+	}
+	return 0
+}
+
 func pgTextNode(pgen *port.Cells, node int32, which int32) int32 {
 	// The FIRST content node of a pseudo-element's content, or -1 -- and
 	// the cell holds the node PLUS ONE so that an empty arena, which is
@@ -868,7 +878,7 @@ func contentRun(boxes *port.Cells, out *port.Cells, nodes *port.Cells, disp *por
 	return n
 }
 
-func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, pgen *port.Cells, nodes *port.Cells, disp *port.Cells, node int32, which int32) int32 {
+func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, pgen *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, node int32, which int32) int32 {
 	// The box one pseudo-element of `node` generates, pushed onto the
 	// child list. Answers 1 when there was one.
 	//
@@ -907,11 +917,30 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, pgen 
 	// anonymous-block pass groups the ELEMENT's children rather than
 	// a generated box's. It is a definition written down, not a
 	// decision a case could disagree with.
-	var first int32 = port.CellsLen(kids)
-	var n int32 = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, which))
-	if n > 0 {
-		bxSet(boxes, b, BfFirst(), first)
-		bxSet(boxes, b, BfCount(), n)
+	// OR THE ELEMENT'S DESCENDANTS, which is `content: contents` on
+	// the pseudo-element (D780): the children go inside THIS box
+	// instead of in the element's own place, and they need everything
+	// the element's own box needed -- the walk, the table fixup and
+	// the anonymous-block pass -- because they are the same children.
+	// So it is `kids-of` and `attach-grouped`, which is what `gather`
+	// does, and not a second way of building children.
+	//
+	// AND THE MARK IS TAKEN AFTER THE BOX WAS PUSHED, because the box
+	// is one of the ELEMENT's children and stays in `scratch` while
+	// its own are built above it and dropped.
+	if pgKeepsHere(pgen, node, which) == 1 {
+		var mark int32 = port.CellsLen(scratch)
+		kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node)
+		var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, pgCell(pgen, node, which, 1), display.OtBlock())
+		attachGrouped(boxes, kids, scratch, b, mark, n, 0, port.CellsLen(kids))
+		port.CellsDrop(scratch, mark)
+	} else {
+		var first int32 = port.CellsLen(kids)
+		var n int32 = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, which))
+		if n > 0 {
+			bxSet(boxes, b, BfFirst(), first)
+			bxSet(boxes, b, BfCount(), n)
+		}
 	}
 	return 1
 }
@@ -930,7 +959,7 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	// taken first and dropped to at the end, which is how one arena
 	// serves a whole tree without an allocation per level.
 	var mark int32 = port.CellsLen(scratch)
-	pseudoChild(boxes, kids, scratch, pgen, nodes, disp, node, PgBefore())
+	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgBefore())
 	// AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
 	// descendants by default, nothing when `content` is `none`, and one
 	// text box when the content was replaced by text. The three go in
@@ -948,33 +977,51 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	if mine == PgText() {
 		contentRun(boxes, scratch, nodes, disp, pgTextNode(pgen, node, PgSelf()))
 	}
-	pseudoChild(boxes, kids, scratch, pgen, nodes, disp, node, PgAfter())
+	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgAfter())
 	var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
+	var mb int32 = markerBox(boxes, kids, disp, pgen, nodes, node)
+	var first int32 = port.CellsLen(kids)
+	var own int32 = pushMarker(kids, mb)
+	attachGrouped(boxes, kids, scratch, box, mark, n, own, first)
+	port.CellsDrop(scratch, mark)
+	return box
+}
+
+func attachGrouped(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, box int32, mark int32, n int32, own int32, first int32) int32 {
+	// `n` children waiting in `scratch` from `mark`, grouped and attached
+	// to `box`. `own` is how many cells of the run the caller has already
+	// pushed -- a marker box -- and `first` is where the run starts.
+	//
+	// AND IT IS NOT `attach-run`, which attaches a run that is already
+	// grouped: four callers have children they know are one run, and this
+	// one has children that may be mixed.
+	//
+	// ITS OWN FUNCTION BECAUSE TWO BOXES NEED IT (D780). A `::before` that
+	// holds the element's descendants needs exactly what the element's own
+	// box needed: the anonymous-block pass over the children, and the run
+	// attached. The second caller is what turned a tail into a name.
 	var blocks int32 = 0
 	var i int32 = 0
+	var count int32 = own
 	for i < n {
 		if BxAt(boxes, port.CellsAt(scratch, mark+i), BfOuter()) == display.OtBlock() {
 			blocks += 1
 		}
 		i += 1
 	}
-	var mb int32 = markerBox(boxes, kids, disp, pgen, nodes, node)
-	var first int32 = port.CellsLen(kids)
-	var own int32 = pushMarker(kids, mb)
 	if blocks == 0 {
 		i = 0
 		for i < n {
 			port.CellsPush(kids, port.CellsAt(scratch, mark+i))
 			i += 1
 		}
-		own += n
+		count += n
 	} else {
-		own += wrapRun(boxes, kids, scratch, mark, n)
+		count += wrapRun(boxes, kids, scratch, mark, n)
 	}
 	bxSet(boxes, box, BfFirst(), first)
-	bxSet(boxes, box, BfCount(), own)
-	port.CellsDrop(scratch, mark)
-	return box
+	bxSet(boxes, box, BfCount(), count)
+	return count
 }
 
 func markerHere(frag int32, head int32, marker int32, markBox int32) int32 {
@@ -1331,9 +1378,9 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 					// pseudo-elements belong to the ELEMENT and
 					// not to a fragment, and the first fragment
 					// is where the child list starts.
-					pseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, PgBefore())
+					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgBefore())
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c)
-					pseudoChild(boxes, kids, scratch, pgen, nodes, disp, c, PgAfter())
+					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgAfter())
 					var kn int32 = tableFix(boxes, kids, scratch, text, nodes, kmark, port.CellsLen(scratch)-kmark, display.ItFlow(), display.OtInline())
 					var mb int32 = markerBox(boxes, kids, disp, pgen, nodes, c)
 					if anyBlock(boxes, scratch, kmark, kn) == 1 {
@@ -1506,7 +1553,33 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		// replaced one and then the text one, and a walk that
 		// stopped at the first would come out one box short in
 		// four languages.
-		if (i % 3) == 0 {
+		// AND NODE 0's `::before` HOLDS THE ELEMENT'S DESCENDANTS
+		// (D780), which is `content: contents` on a pseudo-element:
+		// the cell is -1 and the walk builds the children INSIDE that
+		// box, with the table fixup and the anonymous-block pass they
+		// would have had in the element's own place.
+		//
+		// NODE 0 AND NOT A RESIDUE, for `probe-marker`'s reason and
+		// measured the same way: the made-up displays make node 2 a
+		// table and the fixup eats the element subtree, so the root's
+		// is the ONLY box whose `pgen` row is read -- a pattern that
+		// claimed the descendants anywhere else moved nothing at all.
+		//
+		// AND ITS OWN SLOT ALREADY SAYS `pg-text` (node 0 is 0 modulo
+		// seven), which is what makes this a document a caller may
+		// write: an element whose `content` is TEXT has not kept its
+		// descendants, so `contents` on one of its pseudo-elements is
+		// still free. `contents` is used once per element here, as the
+		// section asks.
+		//
+		// THE TEXT NODE IN A GENERATED BOX IS STILL REACHED, by the
+		// `::after` below: `pic` is chained to `gen` (D779), so
+		// `content-run` still walks a list holding one of each.
+		if i == 0 {
+			port.CellsPush(pgen, display.OtBlock())
+			port.CellsPush(pgen, display.ItFlow())
+			port.CellsPush(pgen, -1)
+		} else if (i % 3) == 0 {
 			port.CellsPush(pgen, display.OtInline())
 			port.CellsPush(pgen, display.ItFlow())
 			port.CellsPush(pgen, gen+1)
