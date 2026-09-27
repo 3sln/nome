@@ -27,6 +27,7 @@
 # trees is a gate that will keep saying ok when the fourth arrives broken.
 set -e
 cd "$(dirname "$0")/../.."
+repo=$(pwd)
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-embedders.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -223,6 +224,219 @@ elif [ -z "$sheetsGo" ] && [ -z "$sheetsJava" ]; then
   echo "  SKIP neither arm can run the built-in sheets"
 else
   echo "  SKIP only one arm can run the built-in sheets, so there is nothing" \
+       "to compare"
+fi
+
+# ---- the cascade, in both arms that have one --------------------------------
+#
+# WHAT A TRANSLATED CASCADE CAN BE CHECKED AGAINST, before the bundle arrives
+# (P7.1's slice 4) and `bb identity` can compare two documents: the ANSWERS.
+# `test/engine/cascade.txt` is one document a line and a property list, and
+# both arms print what every element answers for every property. A cascade is a
+# function of (document, config) and nothing else, so two hosts that agree on
+# every line of that corpus agree about the cascade.
+#
+# THE CORPUS IS READ BY BOTH AND WRITTEN BY NEITHER, which is what keeps it a
+# corpus: a case added to the file is asked of both arms with no program
+# changed, and a case only one arm can answer is a difference the gate reports
+# rather than a case the file quietly stops carrying.
+cascGo=""
+cascJava=""
+if command -v go > /dev/null && [ -d "$work/go" ]; then
+  mkdir -p "$work/go/casccheck"
+  cat > "$work/go/casccheck/main.go" <<'GOMAIN'
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+
+	"nome/nome"
+)
+
+func main() {
+	fh, err := os.Open(os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer fh.Close()
+	var props []string
+	var extra [][]string
+	name := ""
+	sc := bufio.NewScanner(fh)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		line := sc.Text()
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if strings.HasPrefix(t, "props ") {
+			props = strings.Fields(t[6:])
+			continue
+		}
+		if strings.HasPrefix(t, "case ") {
+			name = strings.TrimSpace(t[5:])
+			continue
+		}
+		if strings.HasPrefix(t, "config ") {
+			f := strings.SplitN(strings.TrimSpace(t[7:]), " ", 2)
+			if len(f) == 2 {
+				extra = append(extra, f)
+			}
+			continue
+		}
+		cfg := nome.NewConfig()
+		for _, e := range extra {
+			o := int32(0)
+			fmt.Sscanf(e[0], "%d", &o)
+			cfg = cfg.Sheet(e[1], o)
+		}
+		extra = nil
+		eng := nome.New(cfg)
+		doc := eng.Expand(line)
+		fmt.Printf("case %s\n", name)
+		for i, el := range doc.Elements() {
+			fmt.Printf("  %d %s\n", i, doc.TagName(el))
+			for _, p := range props {
+				fmt.Printf("    %s = %q\n", p, doc.Value(el, p))
+			}
+		}
+	}
+}
+GOMAIN
+  if (cd "$work/go" && go run ./casccheck "$repo/test/engine/cascade.txt" \
+        > "$work/casc.go.txt" 2> "$work/casc.go.err"); then
+    cascGo=1
+  else
+    echo "  FAIL the Go cascade does not run over test/engine/cascade.txt:"
+    sed 's/^/    /' < "$work/casc.go.err" | head -8
+    bad=1
+  fi
+fi
+if true; then
+  JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+  [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+  if [ -x "$JDK/bin/javac" ]; then
+    mkdir -p "$work/jcasc/nome"
+    cp gen/java/nome/*.java host/java/nome/*.java "$work/jcasc/nome/"
+    cat > "$work/jcasc/CascCheck.java" <<'JMAIN'
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+public class CascCheck {
+    /// Go's `%q` for a value, which is what the two arms compare: the same
+    /// escapes, so a value with a quote or a backslash in it reads the same on
+    /// both sides.
+    static String quoted(String s) {
+        StringBuilder sb = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') {
+                sb.append('\\').append(c);
+            } else if (c == '\n') {
+                sb.append("\\n");
+            } else if (c == '\t') {
+                sb.append("\\t");
+            } else if (c == '\r') {
+                sb.append("\\r");
+            } else if (c < 0x20) {
+                sb.append(String.format("\\x%02x", (int) c));
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.append('"').toString();
+    }
+
+    public static void main(String[] args) throws Exception {
+        List<String> lines = Files.readAllLines(Paths.get(args[0]),
+                                                StandardCharsets.UTF_8);
+        List<String> props = new ArrayList<>();
+        List<String[]> extra = new ArrayList<>();
+        String name = "";
+        StringBuilder out = new StringBuilder();
+        for (String line : lines) {
+            String t = line.trim();
+            if (t.isEmpty() || t.startsWith("#")) {
+                continue;
+            }
+            if (t.startsWith("props ")) {
+                props.clear();
+                for (String p : t.substring(6).trim().split("\\s+")) {
+                    props.add(p);
+                }
+                continue;
+            }
+            if (t.startsWith("case ")) {
+                name = t.substring(5).trim();
+                continue;
+            }
+            if (t.startsWith("config ")) {
+                String rest = t.substring(7).trim();
+                int sp = rest.indexOf(' ');
+                if (sp > 0) {
+                    extra.add(new String[] {rest.substring(0, sp),
+                                            rest.substring(sp + 1)});
+                }
+                continue;
+            }
+            nome.Engine.Config cfg = nome.Engine.newConfig();
+            for (String[] e : extra) {
+                cfg = cfg.sheet(e[1], Integer.parseInt(e[0]));
+            }
+            extra.clear();
+            nome.Engine eng = new nome.Engine(cfg);
+            nome.Document doc = eng.expand(line);
+            out.append("case ").append(name).append('\n');
+            List<Integer> els = doc.elements();
+            for (int i = 0; i < els.size(); i++) {
+                int el = els.get(i);
+                out.append("  ").append(i).append(' ')
+                   .append(doc.tagName(el)).append('\n');
+                for (String p : props) {
+                    out.append("    ").append(p).append(" = ")
+                       .append(quoted(doc.value(el, p))).append('\n');
+                }
+            }
+        }
+        System.out.print(out);
+    }
+}
+JMAIN
+    if (cd "$work/jcasc" && "$JDK/bin/javac" -d . nome/*.java CascCheck.java \
+          2> "$work/casc.java.err" \
+        && "$JDK/bin/java" -cp . CascCheck \
+             "$repo/test/engine/cascade.txt" > "$work/casc.java.txt" \
+          2>> "$work/casc.java.err"); then
+      cascJava=1
+    else
+      echo "  FAIL the Java cascade does not run over test/engine/cascade.txt:"
+      sed 's/^/    /' < "$work/casc.java.err" | head -10
+      bad=1
+    fi
+  fi
+fi
+if [ -n "$cascGo" ] && [ -n "$cascJava" ]; then
+  if cmp -s "$work/casc.go.txt" "$work/casc.java.txt"; then
+    echo "  ok   the cascade answers the same in Go and Java --" \
+         "$(grep -c '^case ' "$work/casc.go.txt") cases," \
+         "$(grep -c ' = ' "$work/casc.go.txt") answers"
+  else
+    echo "  FAIL the cascade answers differ between Go and Java:"
+    diff "$work/casc.go.txt" "$work/casc.java.txt" | sed 's/^/    /' | head -20
+    bad=1
+  fi
+elif [ -z "$cascGo" ] && [ -z "$cascJava" ]; then
+  echo "  SKIP neither arm can run the cascade corpus"
+else
+  echo "  SKIP only one arm can run the cascade corpus, so there is nothing" \
        "to compare"
 fi
 

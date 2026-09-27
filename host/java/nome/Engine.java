@@ -21,7 +21,51 @@ public final class Engine {
     /// nothing yet; it exists so that the shape is the same one the Go and
     /// Rust halves have, where the registry and the resolvers hang off it.
     public static final class Config {
+        /// The viewport an `@media` condition is asked about. A print engine's
+        /// medium is fixed for a render, which is why `nome.conds` marks rather
+        /// than prunes (D216).
+        public int viewportWidth;
+        public int viewportHeight;
+        public int rootFontSize;
+        /// How many device pixels one CSS pixel is worth, at `ss-one` -- so
+        /// 1000000 is a one-times device and 2000000 a two-times one.
+        ///
+        /// A PRINT ENGINE HAS ONE, and it is not one by default only because it
+        /// is a render's property rather than a device's: a page going to a
+        /// three-hundred-dot printer wants the picture a three-times screen
+        /// would take, and the embedder is who knows which render this is.
+        public int devicePixelRatio;
+        /// The document's character encoding, as the Encoding Standard names it
+        /// -- and it is the EMBEDDER'S to state, because by the time a document
+        /// reaches `expand` it is already text. HTML makes one block of its
+        /// rendering section conditional on this being ISO-8859-8.
+        public String encoding = "";
+        /// What a relative reference resolves against when the document names
+        /// no `<base href>`. Carried for slice 3, which is what reads it.
+        public String baseURL = "";
+
+        /// SHEETS SUPPLIED HERE, before the document's own -- a user-agent
+        /// sheet is the case that needs it: `head { display: none }` has to be
+        /// in the cascade when the cascade runs.
+        final java.util.List<byte[]> sheetSrc = new java.util.ArrayList<>();
+        final java.util.List<Integer> sheetOrigin = new java.util.ArrayList<>();
+
         private Config() { }
+
+        /// A stylesheet at an origin -- 0 for a user-agent sheet, 1 for a user
+        /// sheet. An author sheet comes from the document.
+        ///
+        /// A CONFIG FROM `newConfig` ALREADY HAS ONE at origin 0: HTML's
+        /// rendering section. A sheet added here follows it and, at the same
+        /// origin, wins the ties -- which is what an embedder replacing one of
+        /// its rules wants, and is document order doing the work rather than a
+        /// special case.
+        public Config sheet(String css, int origin) {
+            sheetSrc.add(css.getBytes(
+                java.nio.charset.StandardCharsets.UTF_8));
+            sheetOrigin.add(origin);
+            return this;
+        }
     }
 
     private final Config cfg;
@@ -30,8 +74,19 @@ public final class Engine {
         this.cfg = cfg;
     }
 
+    /// A config with the defaults, which INCLUDE THE USER-AGENT SHEET because
+    /// `display`'s initial value is `inline`: a document cascaded without one
+    /// has no blocks in it, `<head>` renders and `<li>` is not a list item, so
+    /// a config that omitted it would answer nonsense rather than answer less.
+    /// An embedder that wants its own builds a bare `Config` instead, which is
+    /// the only way to get none.
     public static Config newConfig() {
-        return new Config();
+        Config c = new Config();
+        c.viewportWidth = 800 * 64;
+        c.viewportHeight = 600 * 64;
+        c.rootFontSize = 16 * 64;
+        c.devicePixelRatio = nome.Srcset.ssOne();
+        return c.sheet(userAgentSheet(), 0);
     }
 
     /// HTML's rendering section as CSS text -- the bytes `nome.ua` holds,
@@ -119,6 +174,52 @@ public final class Engine {
                                   nome.Port.newCells());
         boolean quirks =
             nome.Port.cellsAt(st, nome.Tree.stDocQuirks()) == 1;
-        return new Document(nodes, attrs, text, slotOf, root, quirks);
+        Document d = new Document(nodes, attrs, text, slotOf, root, quirks,
+                                  cfg);
+        // THE SLOTS ARE ASSIGNED BEFORE THE CASCADE, because `cc-collect` is
+        // given the assignment: `::slotted` and every selector that crosses a
+        // shadow boundary reads it, and an unassigned arena makes each of them
+        // match nothing. The Go half does it after the expansion fixpoint, for
+        // the same reason -- a slot's assignment is a function of the tree.
+        nome.Slots.assign(d.slotOf, d.nodes, d.attrs, d.text);
+        // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
+        // cascade before the document's own and loses to it on origin.
+        for (int i = 0; i < cfg.sheetSrc.size(); i++) {
+            d.addSheetAt(cfg.sheetSrc.get(i), cfg.sheetOrigin.get(i), 0);
+        }
+        // AND THE ENCODING AND QUIRKS BLOCKS AFTER THEM, AT THE SAME ORIGIN --
+        // `following those above`, which is what makes them win the ties they
+        // exist to win. A standards-mode document never sees the quirks blocks
+        // at all, which is what makes them a second sheet rather than a flag on
+        // the first.
+        if (isVisualHebrew(cfg.encoding)) {
+            d.addSheetAt(encodingSheet().getBytes(
+                java.nio.charset.StandardCharsets.UTF_8), 0, 0);
+        }
+        if (quirks) {
+            d.addSheetAt(quirksSheet().getBytes(
+                java.nio.charset.StandardCharsets.UTF_8), 0, 0);
+        }
+        // AND THE PRESENTATIONAL HINTS, at the AUTHOR origin and before any
+        // author sheet -- the walk below is what adds those. Every selector in
+        // it is wrapped in `:where()`, so every author rule beats it on
+        // specificity and a tie with another zero goes to whichever came later,
+        // which is always the author's.
+        d.addSheetAt(hintsSheet().getBytes(
+            java.nio.charset.StandardCharsets.UTF_8),
+            nome.Cascade.orAuthor(), 0);
+        d.collectSheets(this);
+        d.cascade(this);
+        return d;
+    }
+
+    /// Whether an encoding name is ISO-8859-8 -- visual-order Hebrew.
+    ///
+    /// THE CANONICAL NAME AND NOT A LABEL. The Encoding Standard gives this
+    /// encoding half a dozen labels, and resolving one to the other is a table
+    /// that belongs with whoever DECODED the bytes, which is not nome: by the
+    /// time a document reaches `expand` it is already text.
+    private static boolean isVisualHebrew(String name) {
+        return name != null && name.equalsIgnoreCase("ISO-8859-8");
     }
 }

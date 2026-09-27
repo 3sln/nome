@@ -16,22 +16,22 @@
 # would claim the cascade had run. Absent is the honest state, and this file is
 # where the absence is written down.
 
-# --- slice 2: the stylesheet walk and the cascade ---------------------------
+# --- slice 2: the stylesheet walk and the cascade -- DONE -------------------
 #
-# The host's, not kin's: a document's sheets are found by walking it for
-# `<style>`, which is a loop over per-sheet arenas kin cannot hold a collection
-# of (D208). Everything in this group waits on that walk.
+# The walk, the cascade and the substitution all arrived: `value`, `has_var`,
+# `add_sheet`, `sheet`, `resolver_for` and the four built-in sheets. Nothing
+# from that slice is listed here any more, which is what this file is for.
 #
-# AND THE FOUR BUILT-IN SHEETS HAVE ARRIVED AHEAD OF THE WALK, because none
-# of them needs it: each is a `nome.ua` arena turned into a string, kin's four
-# arms already agree about the bytes, and `bb embedders` now runs the Go and
-# the Java one and compares them. What the walk decides is WHERE they go, and
-# that is what is still missing.
-value             the cascade's answer for (element, property), as text
-has_var           whether a value holds a `var()` -- substitute.go's
-add_sheet         an edit rather than a stage: one sheet into a finished document
-sheet             the per-sheet handle the walk produces
-resolver_for      the `var()` resolver closure a harness hands to the cascade
+# AND IT IS CHECKED BY `test/engine/cascade.txt`, which both arms run: 44
+# documents, every element, every property in the list, compared byte for byte.
+# The Go and the Java cascade agree on all 3,961 answers.
+#
+# WHAT THAT CORPUS CANNOT REACH is written down rather than left to be
+# rediscovered: a PSEUDO-ELEMENT's cascade. `::slotted(span)` and `::before`
+# style a pseudo-element, and `value` asks about an element -- so the slot
+# assignment `cc-collect` is handed is unreachable through it, and a mutation
+# that stops assigning slots survives in BOTH arms. It is kept because the Go
+# half does it and a host that skipped it would be diverging invisibly.
 
 # --- slice 3: the resolve phase --------------------------------------------
 #

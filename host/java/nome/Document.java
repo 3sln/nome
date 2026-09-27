@@ -28,15 +28,48 @@ public final class Document {
 
     private final boolean quirks;
 
+    /// The config this document was expanded under. The medium an `@media`
+    /// condition is asked against comes out of it, which is why a document
+    /// keeps it: a condition is marked at parse time and the medium is fixed
+    /// for a render (D216).
+    final nome.Engine.Config cfg;
+
+    /// The stylesheets, in the order the cascade reads them: the config's
+    /// first, then the document's own.
+    final java.util.List<nome.StyleSheet> sheets =
+        new java.util.ArrayList<>();
+    /// One per element carrying a `style` attribute, indexed PAST the end of
+    /// `sheets`. Rebuilt every cascade, because the cascade can run twice and
+    /// an attribute that stopped applying must stop existing.
+    final java.util.List<nome.StyleSheet> inline = new java.util.ArrayList<>();
+    /// The cascade's answer per (element, property, origin). ONE ARENA FOR THE
+    /// WHOLE DOCUMENT, because `computed/cv-specified` reads across elements.
+    final nome.Port.Cells style = nome.Port.newCells();
+    /// A chain per (element, property) over `style`, built once the arena is
+    /// finished.
+    final nome.Port.Cells styleIndex = nome.Port.newCells();
+    final nome.Port.Cells cnames = nome.Port.newCells();
+    final nome.Port.Cells ctext = nome.Port.newCells();
+    /// The layer rows, their names and their order, PER ORIGIN -- `@layer a` in
+    /// two sheets of one origin is ONE layer (D199), so a fresh arena per sheet
+    /// would make them two.
+    final java.util.Map<Integer, nome.Port.Cells> lys =
+        new java.util.HashMap<>();
+    final java.util.Map<Integer, nome.Port.Cells> lyText =
+        new java.util.HashMap<>();
+    final java.util.Map<Integer, nome.Port.Cells> ords =
+        new java.util.HashMap<>();
+
     Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
              nome.Port.Cells text, nome.Port.Cells slotOf, int root,
-             boolean quirks) {
+             boolean quirks, nome.Engine.Config cfg) {
         this.nodes = nodes;
         this.attrs = attrs;
         this.text = text;
         this.slotOf = slotOf;
         this.root = root;
         this.quirks = quirks;
+        this.cfg = cfg;
     }
 
     /// A run of the text arena, as text. Every accessor below is this plus an
@@ -159,6 +192,719 @@ public final class Document {
     /// fresh state arena and dropped it would have nothing to ask.
     public boolean quirks() {
         return quirks;
+    }
+
+    // ------------------------------------------------------------------
+    // P7.1's SLICE 2: the stylesheet walk and the cascade.
+    //
+    // THE WALK IS THE HOST'S AND NOT kin's (D208): a document's sheets are
+    // found by walking it for `<style>`, and a collection of per-sheet arenas
+    // is the one thing kin cannot hold. Everything below is
+    // `host/go/nome/document.go`'s, in Java's spelling and in the same order,
+    // because two hosts that decide anything differently are two answers to a
+    // question SPEC §7 says has one.
+    // ------------------------------------------------------------------
+
+    /// One sheet's bytes through every pass, in the order they have to run.
+    ///
+    /// SPLIT OUT FROM `addSheet` because the resolve phase does it to a
+    /// placeholder that is ALREADY in the list -- appending it there would put
+    /// a linked sheet after every inline one and lose the order the document
+    /// wrote. That phase is slice 3; the split is here so the order is right
+    /// when it arrives.
+    void buildSheet(nome.StyleSheet s) {
+        nome.Csstokens.cssTokenize(s.toks, s.src);
+        // THE LEXICON, AND IT GOES ON AFTER TOKENIZING. `nome.shorthand` needs
+        // bytes for text a shorthand's longhands require and the sheet may not
+        // contain -- `flex: 1` wants `flex-basis: 0%` -- and it gets them by
+        // having the BLOB carry them. Appending cannot move what is already
+        // there, so every offset the tokenizer just wrote is still the byte it
+        // was, and nothing tokenizes the bytes that arrive afterwards.
+        if (nome.Shorthand.synBase(s.src) < 0) {
+            byte[] grown = new byte[s.src.length + nome.Shorthand.SYN_TEXT.length];
+            System.arraycopy(s.src, 0, grown, 0, s.src.length);
+            for (int i = 0; i < nome.Shorthand.SYN_TEXT.length; i++) {
+                grown[s.src.length + i] = (byte) nome.Shorthand.SYN_TEXT[i];
+            }
+            s.src = grown;
+        }
+        nome.Sheet.build(s.rules, s.decls, s.sels, nome.Port.newCells(),
+                         nome.Port.newCells(), nome.Port.newCells(),
+                         s.src, s.toks);
+        // `@property` FIRST, BEFORE THE PRUNE, which is the one of these five
+        // that does not want to come after it: a descriptor is not a property,
+        // so the prune drops `syntax`, `initial-value` and `inherits` as
+        // unknown properties -- right for a style rule, and it would leave
+        // nothing to register.
+        nome.Custom.cpRegister(cnames, ctext, s.rules, s.decls, s.src, s.toks);
+        // THE ORDER OF THESE FOUR IS LOAD-BEARING and each one says why in its
+        // own file: prune first so a dropped declaration never gets a custom
+        // key (D214) nor gets spread over four longhands (D175), then key the
+        // custom properties, then expand the shorthands, then mark the
+        // conditions.
+        nome.Values.checkSheet(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), s.rules, s.decls, s.src, s.toks);
+        nome.Custom.cpScan(cnames, ctext, s.decls, s.rules, s.src, s.toks);
+        nome.Shorthand.shExpand(s.rules, s.decls, nome.Port.newCells(), s.toks,
+            s.src, nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        // THE MEDIUM AND THE LENGTH CONTEXT SIT IN THE MIDDLE of the arena
+        // list -- `mctx` and `vctx` -- which is the one place in this file
+        // where an argument's POSITION carries meaning a reader cannot see
+        // from the call. Four scratch arenas before them, eleven after.
+        nome.Conds.cdMark(s.applies, s.rules, s.src, s.toks,
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(),
+            medium(), lengthContext(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells());
+        layerArenas(s.origin);
+        nome.Layers.lyScan(lys.get(s.origin), lyText.get(s.origin), s.owner,
+                           s.rules, s.src, s.toks, s.layer);
+    }
+
+    /// One sheet's bytes, parsed and kept at an origin.
+    nome.StyleSheet addSheetAt(byte[] src, int origin, int ctx) {
+        nome.StyleSheet s = new nome.StyleSheet(src, origin, ctx, false);
+        buildSheet(s);
+        sheets.add(s);
+        return s;
+    }
+
+    /// One sheet into a FINISHED document -- an edit rather than a stage.
+    ///
+    /// AND IT RE-CASCADES, which is the opposite of what the resolve phase
+    /// does and is right for the same reason: a STAGE ends with the document
+    /// consistent, and a lone sheet handed to a finished document does not.
+    /// Resolving is a stage; adding a sheet is an edit.
+    public nome.StyleSheet addSheet(nome.Engine e, String src, int origin) {
+        nome.StyleSheet s = addSheetAt(
+            src.getBytes(java.nio.charset.StandardCharsets.UTF_8), origin, 0);
+        cascade(e);
+        return s;
+    }
+
+    /// The layer arenas for an origin, made on first use.
+    private void layerArenas(int origin) {
+        if (!lys.containsKey(origin)) {
+            lys.put(origin, nome.Port.newCells());
+            lyText.put(origin, nome.Port.newCells());
+            ords.put(origin, nome.Port.newCells());
+        }
+    }
+
+    /// The document's `<style>` and `<link rel=stylesheet>` elements, in
+    /// document order.
+    ///
+    /// AT ITS OWN ENCAPSULATION CONTEXT: `elements()` walks into shadow trees,
+    /// so a `<style>` inside one arrives here exactly like a document `<style>`
+    /// -- and the depth is the one thing that makes a shadow sheet a shadow
+    /// sheet.
+    ///
+    /// A `<link>` IS A PLACEHOLDER AND STILL A SHEET, which is what keeps the
+    /// cascade's order right: a `<link>` before a `<style>` has to come first,
+    /// and once expansion is over there is nothing left that says where it
+    /// would have gone. Its arenas stay empty until the resolve phase (slice 3)
+    /// fills them, which is also the right answer when a fetch fails.
+    void collectSheets(nome.Engine e) {
+        for (int el : elements()) {
+            String tag = tagName(el);
+            if (tag.equals("style")) {
+                StringBuilder sb = new StringBuilder();
+                for (int c = nome.Dom.firstChild(nodes, el); c >= 0;
+                     c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
+                    if (nome.Dom.nodeAt(nodes, c, nome.Dom.nfKind())
+                            == nome.Dom.nkText()) {
+                        sb.append(childTextOf(c));
+                    }
+                }
+                addSheetAt(sb.toString().getBytes(
+                               java.nio.charset.StandardCharsets.UTF_8),
+                           nome.Cascade.orAuthor(),
+                           nome.Dom.shadowDepth(nodes, el));
+            } else if (tag.equals("link")) {
+                // `rel` IS A LIST AND IT IS CASE-INSENSITIVE, which HTML says
+                // of every link type -- `rel="Stylesheet alternate"` names two.
+                if (!hasToken(attr(el, "rel"), "stylesheet")) {
+                    continue;
+                }
+                if (attr(el, "href").trim().isEmpty()) {
+                    continue;
+                }
+                nome.StyleSheet s = new nome.StyleSheet(new byte[0],
+                    nome.Cascade.orAuthor(), 0, false);
+                sheets.add(s);
+            }
+        }
+    }
+
+    /// HTML's "is this in the space-separated list", ASCII-folded.
+    private static boolean hasToken(String list, String want) {
+        for (String t : list.trim().split("\\s+")) {
+            if (t.equalsIgnoreCase(want)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// What an `@media` condition is asked against.
+    ///
+    /// EVERY SLOT STARTS ABSENT, AND ABSENT IS -1. `media/feature-truth` says
+    /// so in as many words -- "a medium with no value for a feature answers -1,
+    /// and every test against it is false rather than unknown". Zero is a
+    /// different answer for every kind and wrong in each: a keyword feature
+    /// would answer the spec's FIRST alternative, a boolean would answer false,
+    /// and a length would answer a zero-width device.
+    nome.Port.Cells medium() {
+        nome.Port.Cells c = nome.Port.newCells();
+        for (int i = 0; i < nome.Media.mediaSize(); i++) {
+            nome.Port.cellsPush(c, -1);
+        }
+        int w = cfg.viewportWidth;
+        int h = cfg.viewportHeight;
+        mediumSet(c, "width", w);
+        mediumSet(c, "height", h);
+        mediumSet(c, "device-width", w);
+        mediumSet(c, "device-height", h);
+        // DERIVED FROM THE TWO ABOVE, because they are the same fact asked a
+        // different way -- an engine that answered `portrait` for an 800x600
+        // page while answering 800 for its width would be disagreeing with
+        // itself.
+        mediumRatio(c, "aspect-ratio", w, h);
+        mediumRatio(c, "device-aspect-ratio", w, h);
+        if (w > h) {
+            mediumKey(c, "orientation", "landscape");
+        } else {
+            mediumKey(c, "orientation", "portrait");
+        }
+        // THE RESOLUTION IS THE CONFIG'S DEVICE PIXEL RATIO, and THE TWO COUNT
+        // IT DIFFERENTLY: `srcset` holds a density at a MILLIONTH and
+        // `media/res-dppx` reads one in 1024ths of a dot per pixel, so the
+        // number has to be converted rather than passed.
+        int dpr = cfg.devicePixelRatio;
+        if (dpr <= 0) {
+            dpr = nome.Srcset.ssOne();
+        }
+        mediumSet(c, "resolution",
+                  (int) ((long) dpr * 1024L / (long) nome.Srcset.ssOne()));
+        // WHAT NOME IS: a colour engine that paints pages and runs no script.
+        // Each of these is a fact about the engine rather than a default, and
+        // every one of them is wrong as zero.
+        mediumSet(c, "color", 8);
+        mediumSet(c, "color-index", 0);
+        mediumSet(c, "monochrome", 0);
+        mediumSet(c, "grid", 0);
+        mediumSet(c, "horizontal-viewport-segments", 1);
+        mediumSet(c, "vertical-viewport-segments", 1);
+        mediumKey(c, "update", "none");
+        mediumKey(c, "overflow-block", "paged");
+        mediumKey(c, "overflow-inline", "none");
+        mediumKey(c, "scripting", "none");
+        mediumKey(c, "hover", "none");
+        mediumKey(c, "any-hover", "none");
+        mediumKey(c, "pointer", "none");
+        mediumKey(c, "any-pointer", "none");
+        mediumKey(c, "color-gamut", "srgb");
+        mediumKey(c, "video-color-gamut", "srgb");
+        mediumKey(c, "dynamic-range", "standard");
+        mediumKey(c, "video-dynamic-range", "standard");
+        mediumKey(c, "forced-colors", "none");
+        mediumKey(c, "inverted-colors", "none");
+        mediumKey(c, "environment-blending", "opaque");
+        mediumKey(c, "nav-controls", "none");
+        mediumKey(c, "prefers-color-scheme", "light");
+        mediumKey(c, "ua-color-scheme", "light");
+        mediumKey(c, "prefers-contrast", "no-preference");
+        mediumKey(c, "prefers-reduced-data", "no-preference");
+        mediumKey(c, "prefers-reduced-motion", "no-preference");
+        mediumKey(c, "prefers-reduced-transparency", "no-preference");
+        // AND `scan` AND `display-mode` ARE LEFT ABSENT, deliberately: `scan`
+        // applies to tv and nome is not one, `display-mode` is a web app
+        // manifest's answer. Every test against them is false.
+        nome.Port.cellsSet(c, nome.Media.mediaTypeSlot(),
+                           nome.Media.mcPrint());
+        return c;
+    }
+
+    private static void mediumSet(nome.Port.Cells c, String name, int v) {
+        byte[] nb = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int r = nome.Media.featureRow(nb, 0, nb.length);
+        if (r >= 0) {
+            nome.Port.cellsSet(c, r * nome.Media.mcStride(), v);
+        }
+    }
+
+    /// A KEYWORD IS NAMED, NOT NUMBERED. A medium supplies a keyword by its
+    /// POSITION in the spec's own list, which is what keeps the word from being
+    /// spelled on both sides -- but a position typed here would drift the
+    /// moment webref reordered an alternative, silently.
+    private static void mediumKey(nome.Port.Cells c, String name,
+                                  String word) {
+        byte[] nb = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int r = nome.Media.featureRow(nb, 0, nb.length);
+        if (r < 0) {
+            return;
+        }
+        byte[] wb = word.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int k = nome.Media.keywordCode(wb, 0, wb.length, r);
+        if (k < 0) {
+            return;
+        }
+        nome.Port.cellsSet(c, r * nome.Media.mcStride(), k);
+    }
+
+    /// A RATIO IS A QUOTIENT AND NOT A PAIR, at a millionth, for the reason
+    /// `ratio-at` gives: cross-multiplying two ratios at any useful scale does
+    /// not fit an i32.
+    private static void mediumRatio(nome.Port.Cells c, String name, int w,
+                                    int h) {
+        if (h <= 0) {
+            return;
+        }
+        byte[] nb = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int r = nome.Media.featureRow(nb, 0, nb.length);
+        if (r >= 0) {
+            long q = (long) w * 1000000L / (long) h;
+            nome.Port.cellsSet(c, r * nome.Media.mcStride(), (int) q);
+        }
+    }
+
+    /// What a relative length in a CONDITION resolves against.
+    nome.Port.Cells lengthContext() {
+        nome.Port.Cells c = nome.Port.newCells();
+        nome.Cssvalues.ctxFill(c, cfg.rootFontSize, cfg.rootFontSize,
+                               0, 0, 0, 0, cfg.viewportWidth,
+                               cfg.viewportHeight, 0);
+        return c;
+    }
+
+    /// THE CASCADE: the style arena filled for every element and every property
+    /// any sheet declares.
+    ///
+    /// EVERY ELEMENT, because inheritance reads across them, and every custom
+    /// property, because a `var()` in any declaration may read one.
+    void cascade(nome.Engine e) {
+        // THE ARENA IS EMPTIED FIRST, because the cascade can RUN TWICE: the
+        // resolve phase brings sheets the expansion did not have and ends by
+        // cascading again. Appending to what was there left every earlier
+        // winner in place, and `sv-find` answers the FIRST row it matches -- so
+        // a linked sheet could add a property nothing had declared (and be
+        // seen) while losing every property the old run had already decided
+        // (and be invisible). That is the worst shape a staleness bug has: it
+        // half works.
+        nome.Port.cellsDrop(style, 0);
+        nome.Port.cellsDrop(styleIndex, 0);
+        // AND THE INLINE STORE WITH THEM, for the same reason: the indices in
+        // the style arena point into it.
+        inline.clear();
+        for (java.util.Map.Entry<Integer, nome.Port.Cells> en : lys.entrySet()) {
+            nome.Layers.lyOrder(en.getValue(), ords.get(en.getKey()));
+        }
+        int docEl = root;
+        for (int c = nome.Dom.firstChild(nodes, root); c >= 0;
+             c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
+            if (nome.Dom.nodeAt(nodes, c, nome.Dom.nfKind())
+                    == nome.Dom.nkElement()) {
+                docEl = c;
+                break;
+            }
+        }
+        // THE `style` ATTRIBUTES ARE BUILT BEFORE THE PROPERTY LIST IS ASKED
+        // FOR, and that ordering is the whole of D577: the walk only asks about
+        // properties something DECLARES, and an attribute declares.
+        java.util.Map<Integer, Integer> inlineOf = new java.util.HashMap<>();
+        for (int el : elements()) {
+            String v = attr(el, "style");
+            if (v.trim().isEmpty()) {
+                continue;
+            }
+            byte[] ab = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            nome.StyleSheet is = new nome.StyleSheet(ab,
+                nome.Cascade.orAuthor(), 0, true);
+            nome.Csstokens.cssTokenize(is.toks, is.src);
+            // THE LEXICON, exactly as `buildSheet` gives it to a sheet's bytes
+            // (D608): an attribute is a sheet for this purpose too, and a
+            // shorthand expanded below reads text the attribute may not
+            // contain -- `style="flex: 1"` wants `0%`.
+            if (nome.Shorthand.synBase(is.src) < 0) {
+                byte[] grown =
+                    new byte[is.src.length + nome.Shorthand.SYN_TEXT.length];
+                System.arraycopy(is.src, 0, grown, 0, is.src.length);
+                for (int i = 0; i < nome.Shorthand.SYN_TEXT.length; i++) {
+                    grown[is.src.length + i] =
+                        (byte) nome.Shorthand.SYN_TEXT[i];
+                }
+                is.src = grown;
+            }
+            is.at = nome.Sheet.buildStyle(is.rules, is.decls, is.sels,
+                nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), is.src, is.toks);
+            // THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not a
+            // place where an invalid declaration becomes valid, and skipping it
+            // would let `style="width: 1s"` reach the cascade where
+            // `p { width: 1s }` cannot (D564).
+            nome.Values.checkSheet(nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), is.rules, is.decls, is.src, is.toks);
+            // AND THE SHORTHANDS: an attribute is not a place where
+            // `margin: 1px 2px` means something different from what it means in
+            // a rule. AFTER the prune, for the reason `buildSheet`'s own order
+            // is in that order (D175).
+            nome.Shorthand.shExpand(is.rules, is.decls, nome.Port.newCells(),
+                is.toks, is.src, nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells());
+            inlineOf.put(el, inline.size());
+            inline.add(is);
+        }
+        java.util.List<Integer> props = declaredProperties();
+        // `:defined` READS THIS, and an EMPTY arena would make every custom
+        // element answer undefined however it was registered.
+        nome.Port.Cells reg = definedRegistry(e);
+        // THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH.
+        // Both properties INHERIT, so this is a walk in document order with the
+        // parent's answer standing when the element declares nothing.
+        byte[] wmName = "writing-mode".getBytes(
+            java.nio.charset.StandardCharsets.UTF_8);
+        byte[] dirName = "direction".getBytes(
+            java.nio.charset.StandardCharsets.UTF_8);
+        int wmRow = nome.Propname.propertyRow(wmName, 0, wmName.length);
+        int dirRow = nome.Propname.propertyRow(dirName, 0, dirName.length);
+        java.util.Map<Integer, Integer> wmOf = new java.util.HashMap<>();
+        java.util.Map<Integer, Integer> dirOf = new java.util.HashMap<>();
+        for (int el : elements()) {
+            nome.Port.Cells cand = nome.Port.newCells();
+            for (int i = 0; i < sheets.size(); i++) {
+                nome.StyleSheet sh = sheets.get(i);
+                layerArenas(sh.origin);
+                nome.Cascade.ccCollect(cand, sh.rules, sh.decls, sh.sels,
+                    nodes, attrs, text, sh.src, sh.toks, nome.Port.newCells(),
+                    sh.owner, ords.get(sh.origin), sh.applies, el, docEl,
+                    slotOf, reg, -1, i, sh.origin, sh.ctx);
+            }
+            // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
+            // says something: an inline declaration wins its tier on the style
+            // BIT rather than on the row index, so putting it where the index
+            // most favours it is the arrangement that would hide a missing bit.
+            Integer k = inlineOf.get(el);
+            if (k != null) {
+                nome.StyleSheet is = inline.get(k);
+                nome.Cascade.ccInline(cand, is.rules, is.decls, is.at,
+                                      sheets.size() + k, 0);
+            }
+            // A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER
+            // IS ASKED FOR, which is what lets `cc-beats` compare the two by
+            // declaration order -- CSS Logical 4.1's rule, got for nothing. It
+            // cannot run inside the cascade that produces `writing-mode`, so it
+            // runs between the collect and the winners. D561.
+            int parent = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
+            int mode = wmOf.containsKey(parent) ? wmOf.get(parent) : 0;
+            int dir = dirOf.containsKey(parent) ? dirOf.get(parent) : 0;
+            int w = nome.Cascade.ccWinner(cand, wmRow);
+            if (w >= 0) {
+                mode = wmCode(candText(cand, w));
+            }
+            w = nome.Cascade.ccWinner(cand, dirRow);
+            if (w >= 0) {
+                dir = dirCode(candText(cand, w));
+            }
+            wmOf.put(el, mode);
+            dirOf.put(el, dir);
+            nome.Cascade.ccFoldLogical(cand, mode, dir);
+            for (int row : props) {
+                int win = nome.Cascade.ccWinner(cand, row);
+                if (win >= 0) {
+                    add(el, row, nome.Cascade.candAt(cand, win,
+                        nome.Cascade.cfOrigin()), 1, win, cand);
+                }
+                for (int o = 0; o <= nome.Cascade.orAuthor(); o++) {
+                    int wo = nome.Cascade.ccWinnerIn(cand, row, o);
+                    if (wo >= 0) {
+                        add(el, row, o, 0, wo, cand);
+                    }
+                }
+                // AND EACH LAYER'S OWN WINNER, which is `revert-layer`'s the
+                // way the origin's own winner is `revert`'s. A layer is a RANK,
+                // so one row per layer is one row per distinct rank.
+                for (int i = 0; i < nome.Cascade.candCount(cand); i++) {
+                    if (nome.Cascade.candAt(cand, i, nome.Cascade.cfProp())
+                            != row) {
+                        continue;
+                    }
+                    int rank = nome.Cascade.candAt(cand, i,
+                                                   nome.Cascade.cfRank());
+                    if (nome.Cascade.ccWinnerAt(cand, row, rank) != i) {
+                        continue;
+                    }
+                    add(el, row, nome.Cascade.candAt(cand, i,
+                        nome.Cascade.cfOrigin()), 2, i, cand);
+                }
+            }
+        }
+        nome.Computed.svIndex(style, styleIndex);
+    }
+
+    /// A candidate's declaration text, which is what the two logical keywords
+    /// are read from.
+    private String candText(nome.Port.Cells cand, int w) {
+        int which = nome.Cascade.candAt(cand, w, nome.Cascade.cfSheet());
+        int decl = nome.Cascade.candAt(cand, w, nome.Cascade.cfDecl());
+        return new String(declText(which, decl),
+                          java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /// THE HOST SPELLS THE KEYWORD AND kin OWNS THE CODE, which is the division
+    /// D518 settled for a medium: a position typed by hand drifts when a table
+    /// is reordered, a CSS keyword does not.
+    private static int wmCode(String v) {
+        String t = v.trim();
+        if (t.equals("vertical-rl")) {
+            return nome.Wm.wmVerticalRl();
+        }
+        if (t.equals("vertical-lr")) {
+            return nome.Wm.wmVerticalLr();
+        }
+        if (t.equals("sideways-rl")) {
+            return nome.Wm.wmSidewaysRl();
+        }
+        if (t.equals("sideways-lr")) {
+            return nome.Wm.wmSidewaysLr();
+        }
+        return nome.Wm.wmHorizontalTb();
+    }
+
+    private static int dirCode(String v) {
+        if (v.trim().equals("rtl")) {
+            return nome.Wm.wmRtl();
+        }
+        return nome.Wm.wmLtr();
+    }
+
+    /// Every property key any sheet mentions, AND the `style` attributes --
+    /// which is why they are built before this is asked (D577).
+    ///
+    /// Collecting only what is declared keeps the style arena the size of the
+    /// stylesheets rather than the size of the property table times the
+    /// document.
+    private java.util.List<Integer> declaredProperties() {
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        java.util.List<nome.StyleSheet> all = new java.util.ArrayList<>();
+        all.addAll(sheets);
+        all.addAll(inline);
+        for (nome.StyleSheet s : all) {
+            int n = nome.Sheet.declCount(s.decls);
+            for (int i = 0; i < n; i++) {
+                int p = nome.Sheet.declAt(s.decls, i, nome.Sheet.dfProp());
+                if (p == -1 || seen.contains(p)) {
+                    continue;
+                }
+                seen.add(p);
+                out.add(p);
+            }
+        }
+        // AND EVERY PHYSICAL PROPERTY A DECLARED LOGICAL ONE CAN BECOME.
+        //
+        // `cc-fold-logical` rewrites a logical candidate onto its PHYSICAL row
+        // before any winner is asked for, so `#c { margin-block-start: 5px }`
+        // produces a candidate for `margin-top` -- and this list is what the
+        // walk asks for. A sheet that declared only the logical name therefore
+        // declared `margin-top` nowhere and the walk never asked. D598.
+        //
+        // ALL TEN COMBINATIONS AND NOT THE ELEMENT'S OWN, because this list is
+        // built once for the whole document and the mode and direction are per
+        // ELEMENT.
+        for (int p : new java.util.ArrayList<>(out)) {
+            int lg = nome.Logical.lgOfRow(p);
+            if (lg < 0) {
+                continue;
+            }
+            for (int mode = 0; mode < 5; mode++) {
+                for (int dir = 0; dir < 2; dir++) {
+                    int q = nome.Logical.lgPhysicalRow(lg, mode, dir);
+                    if (q < 0 || seen.contains(q)) {
+                        continue;
+                    }
+                    seen.add(q);
+                    out.add(q);
+                }
+            }
+        }
+        return out;
+    }
+
+    private void add(int el, int row, int origin, int overall, int w,
+                     nome.Port.Cells cand) {
+        int which = nome.Cascade.candAt(cand, w, nome.Cascade.cfSheet());
+        int decl = nome.Cascade.candAt(cand, w, nome.Cascade.cfDecl());
+        nome.Computed.svAdd(style, el, row, origin, overall, which, decl,
+                            wideOf(which, decl),
+                            nome.Cascade.candAt(cand, w,
+                                                nome.Cascade.cfRank()));
+    }
+
+    /// The sheet a candidate names, WHICH MAY BE A `style` ATTRIBUTE rather
+    /// than a stylesheet: the candidates carry an index PAST THE END of the
+    /// sheet list and this answers from the inline store. One number space, two
+    /// kinds of thing, and one place that knows. D569.
+    private nome.StyleSheet sheetAt(int which) {
+        if (which < sheets.size()) {
+            return sheets.get(which);
+        }
+        return inline.get(which - sheets.size());
+    }
+
+    private int wideOf(int which, int decl) {
+        nome.StyleSheet s = sheetAt(which);
+        return nome.Values.declWide(s.src, s.toks,
+            nome.Sheet.declAt(s.decls, decl, nome.Sheet.dfValue()),
+            nome.Sheet.declAt(s.decls, decl, nome.Sheet.dfValueEnd()),
+            nome.Sheet.declAt(s.decls, decl, nome.Sheet.dfProp()));
+    }
+
+    /// One declaration's text, in BYTES -- which is what the substitution
+    /// needs, since every offset kin gives back is a byte offset.
+    byte[] declText(int which, int decl) {
+        nome.StyleSheet s = sheetAt(which);
+        int from = nome.Sheet.declAt(s.decls, decl, nome.Sheet.dfValue());
+        int to = nome.Sheet.declAt(s.decls, decl, nome.Sheet.dfValueEnd());
+        if (from >= to) {
+            return new byte[0];
+        }
+        int start = nome.Port.cellsAt(s.toks, from + 1);
+        int end = start;
+        for (int i = from; i < to; i += 3) {
+            if (nome.Port.cellsAt(s.toks, i) >= 25) {
+                continue;
+            }
+            int e = nome.Port.cellsAt(s.toks, i + 1)
+                    + nome.Port.cellsAt(s.toks, i + 2);
+            if (e > end) {
+                end = e;
+            }
+        }
+        return nome.Resolver.trim(nome.Resolver.slice(s.src, start, end));
+    }
+
+    /// What `:defined` is asked against: what this engine has registered,
+    /// UNIONED with what the document records (SPEC §2.0.1).
+    ///
+    /// BOTH HALVES MATTER AND IN OPPOSITE DIRECTIONS -- and the first half is
+    /// empty here until slice 5, because an engine with no registry has nothing
+    /// to register. The document's half is not, and a tag some earlier pass
+    /// defined stays defined.
+    private nome.Port.Cells definedRegistry(nome.Engine e) {
+        nome.Port.Cells reg = nome.Port.newCells();
+        nome.Registry.regUnion(reg, text, recordedRegistry());
+        return reg;
+    }
+
+    private nome.Port.Cells recordedRegistry() {
+        nome.Port.Cells was = nome.Port.newCells();
+        nome.Port.Cells tmp = nome.Port.newCells();
+        int rc = nome.Annot.firstRegistry(nodes, text, root);
+        if (rc < 0) {
+            return was;
+        }
+        int at = nome.Annot.commentAt(nodes, rc);
+        int span = nome.Annot.commentLen(nodes, rc);
+        nome.Annot.readRegistry(was, tmp, text,
+            nome.Annot.payloadAt(text, at, span),
+            nome.Annot.payloadLen(span));
+        return was;
+    }
+
+    /// The substitution bound to this document's arenas.
+    ///
+    /// BUILT PER CALL rather than kept, because it closes over the style arena
+    /// and the arena is rebuilt whenever the cascade runs. A kept one would
+    /// answer against a document that no longer exists, which is the kind of
+    /// staleness nothing would notice.
+    private nome.Resolver resolver() {
+        return resolverFor(style, styleIndex, nodes, cnames, ctext,
+                           (which, decl) -> declText(which, decl), null);
+    }
+
+    /// A resolver over arenas a caller already has -- what a harness with its
+    /// own stylesheet pipeline hands the cascade, and the reason the
+    /// substitution takes its declaration reader as a callback.
+    public static nome.Resolver resolverFor(nome.Port.Cells style,
+                                            nome.Port.Cells styleIndex,
+                                            nome.Port.Cells nodes,
+                                            nome.Port.Cells cnames,
+                                            nome.Port.Cells ctext,
+                                            nome.Resolver.Text text,
+                                            nome.Resolver.Coerce coerce) {
+        return new nome.Resolver(style, styleIndex, nodes, cnames, ctext, text,
+                                 coerce);
+    }
+
+    /// Whether a declaration's text contains a `var()` at all.
+    public static boolean hasVar(String src) {
+        return nome.Resolver.hasVar(
+            src.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /// The computed value of a property on an element, as CSS text -- or the
+    /// property's initial value when nothing declared it.
+    ///
+    /// A STRING, because a computed value is not one thing: a length is a
+    /// number, a colour is four, a keyword is itself. Answering it as text is
+    /// what every stage before layout actually wants.
+    ///
+    /// WITH `var()` GONE, which is what makes it a COMPUTED value rather than a
+    /// declared one -- and no length coercion, for the reason `bb computed`
+    /// gives: a registered `<length>` computes to an ABSOLUTE length, which
+    /// wants a font-size chain this layer does not build.
+    public String value(int el, String property) {
+        int row = propRow(property);
+        if (row == NO_ROW) {
+            return "";
+        }
+        nome.Resolver.Resolved v = resolver().value(el, row, 0);
+        if (!v.initial) {
+            return new String(v.text,
+                              java.nio.charset.StandardCharsets.UTF_8);
+        }
+        if (nome.Custom.cpIsCustom(row) == 1) {
+            return "";
+        }
+        int at = nome.Propname.initialAt(row);
+        int span = nome.Propname.initialLen(row);
+        byte[] b = new byte[span];
+        for (int i = 0; i < span; i++) {
+            b[i] = (byte) nome.Propname.initialChar(at + i);
+        }
+        return new String(b, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /// What `propRow` answers for a name nothing knows.
+    private static final int NO_ROW = -1 << 31;
+
+    private int propRow(String property) {
+        byte[] nb = property.getBytes(
+            java.nio.charset.StandardCharsets.UTF_8);
+        if (property.startsWith("--")) {
+            int i = nome.Custom.cnFind(cnames, ctext, nb, 0, nb.length);
+            if (i < 0) {
+                return NO_ROW;
+            }
+            return nome.Custom.cpKey(i);
+        }
+        int r = nome.Propname.propertyRow(nb, 0, nb.length);
+        if (r >= 0) {
+            return r;
+        }
+        return NO_ROW;
     }
 
     /// What the document records about the registry it was expanded under, or

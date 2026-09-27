@@ -1,0 +1,194 @@
+# WHAT THE CASCADE ANSWERS, ONE DOCUMENT A LINE.
+#
+# `bb embedders` runs every case in the Go host and in the Java one and
+# compares the answers byte for byte -- which is the only check a translated
+# cascade can have before the bundle arrives (P7.1's slice 4) and `bb identity`
+# can compare the two. Every case here is one line of HTML, because a corpus
+# whose cases span lines needs a parser and this one needs a `read`.
+#
+# A `config <origin> <css>` LINE APPLIES TO THE NEXT CASE ONLY, which is how a
+# sheet supplied by the EMBEDDER rather than by the document gets into the
+# comparison: the config's sheets come before the document's, so a tie at one
+# origin goes to the document's and nothing else would show the order.
+#
+# THE PROPERTY LIST IS THE FIRST LINE, and it is what both arms ask of every
+# element of every case: the answers are compared, not the questions, so a
+# property that no case declares still tests something -- the initial value and
+# the inheritance walk that reaches it.
+props display color width margin-top margin-block-start writing-mode direction float list-style-type list-style-position box-sizing margin-right font-size background-color --w --c --l
+
+# The user-agent sheet alone: `display` is where it shows, because the initial
+# value of `display` is `inline` and every block in the document comes from
+# HTML's rendering section.
+case ua-sheet-only
+<p>hi</p>
+
+case head-is-none
+<html><head><title>t</title></head><body><p>hi</p></body></html>
+
+# An author sheet, a shorthand expanded, and a specificity tie broken by order.
+case author-sheet
+<style>p { color: teal; margin: 1px 2px } p { color: navy }</style><p id=x>hi</p>
+
+case specificity
+<style>p { color: teal } #x { color: navy } .c { color: olive }</style><p id=x class=c>hi</p>
+
+# A `style` attribute, which beats a sheet at the same origin on the style bit
+# and not on the row index (D569).
+case style-attribute
+<style>p { color: teal; margin-top: 9px }</style><p style="color: red; margin: 3px">hi</p>
+
+case style-attribute-shorthand
+<p style="flex: 1">hi</p>
+
+# `!important`, and `revert` and `unset` as wide keywords.
+case important
+<style>p { color: teal !important } p { color: navy }</style><p>hi</p>
+
+case wide-keywords
+<style>p { color: teal; display: revert; width: unset }</style><p>hi</p>
+
+# Inheritance, and a property that does not inherit.
+case inheritance
+<style>div { color: teal; width: 30px }</style><div><p>hi</p></div>
+
+# `var()`: a plain one, a fallback, a missing one with no fallback, a cycle, an
+# upper-case function name, and a registered syntax.
+case var-plain
+<style>:root { --w: 10px } p { width: var(--w) }</style><p>hi</p>
+
+case var-fallback
+<style>p { width: var(--missing, 7px) }</style><p>hi</p>
+
+# AND A CUSTOM PROPERTY THAT RESOLVES TO NOTHING TAKES THE FALLBACK TOO, which
+# is not the same test as a missing one: `--e` is declared, its value is
+# whitespace, and CSS Variables treats an empty value as the guaranteed-invalid
+# one for a `var()` that reads it.
+case var-empty-takes-the-fallback
+<style>:root { --e:   } p { width: var(--e, 8px) }</style><p>hi</p>
+
+case var-empty-no-fallback
+<style>:root { --e:   } p { width: var(--e) }</style><p>hi</p>
+
+case var-missing
+<style>p { width: var(--missing) }</style><p>hi</p>
+
+case var-cycle
+<style>:root { --a: var(--c); --c: var(--a) } p { width: var(--a) }</style><p>hi</p>
+
+case var-upper-case
+<style>:root { --c: olive } p { color: VAR(--c) }</style><p>hi</p>
+
+case var-registered
+<style>@property --l { syntax: "<length>"; inherits: false; initial-value: 4px } p { width: var(--l) }</style><p>hi</p>
+
+case var-invalid-at-computed-value-time
+<style>:root { --w: teal } p { width: var(--w) }</style><p>hi</p>
+
+# A logical property, which folds onto a physical one before any winner is
+# asked for -- and the physical name is in the property list although no case
+# declares it (D598).
+case logical
+<style>p { margin-block-start: 5px }</style><p>hi</p>
+
+case logical-vertical
+<style>p { writing-mode: vertical-rl; margin-block-start: 5px }</style><p>hi</p>
+
+case logical-rtl
+<style>p { direction: rtl; margin-inline-start: 5px }</style><p>hi</p>
+
+# `@media`, which is MARKED and not pruned: the medium is print.
+case media-print
+<style>@media print { p { color: blue } } @media screen { p { color: red } }</style><p>hi</p>
+
+case media-width
+<style>@media (min-width: 100px) { p { color: blue } } @media (min-width: 5000px) { p { color: red } }</style><p>hi</p>
+
+# `@layer`, whose order is the declaration's and not the sheet's.
+case layers
+<style>@layer a, b; @layer b { p { color: green } } @layer a { p { color: red } }</style><p>hi</p>
+
+# `@supports`, which is a condition on a block like `@media`.
+case supports
+<style>@supports (color: teal) { p { color: teal } } @supports (color: notacolour) { p { color: red } }</style><p>hi</p>
+
+# Quirks mode, which is five more blocks of HTML's rendering section.
+case quirks
+<table><tr><td>x</td></tr></table>
+
+case standards
+<!DOCTYPE html><table><tr><td>x</td></tr></table>
+
+# A presentational hint, which is at the author origin with zero specificity.
+case hint
+<img align=left>
+
+case hint-loses-to-author
+<style>img { float: none }</style><img align=left>
+
+# A declarative shadow root: its `<style>` is at its own encapsulation depth,
+# which is the one thing that makes a shadow sheet a shadow sheet (D616).
+case shadow-sheet
+<div><template shadowrootmode=open><style>span { color: red }</style><slot></slot></template><span>x</span></div>
+
+# A selector that has to walk the tree, and one that reads an attribute.
+case structural
+<style>div > p:first-child { color: lime } p:last-child { color: navy }</style><div><p>a</p><p>b</p></div>
+
+case attribute-selector
+<style>p[data-x="1"] { color: teal } p:not([data-x]) { color: navy }</style><div><p data-x=1>a</p><p>b</p></div>
+
+# An invalid declaration, which is dropped at parse time and not at cascade
+# time -- so the earlier valid one wins.
+case invalid-declaration
+<style>p { width: 1s } p { width: 4px }</style><p>hi</p>
+
+# A list, where `list-style-type` comes from the user-agent sheet -- and in
+# QUIRKS MODE a `list-style-position` comes from the quirks blocks, which is
+# where those five blocks show at all.
+case list
+<ul><li>a</li><li>b</li></ul>
+
+case list-standards
+<!DOCTYPE html><ul><li>a</li><li>b</li></ul>
+
+case quirks-box-sizing
+<input><textarea></textarea>
+
+case quirks-box-sizing-standards
+<!DOCTYPE html><input><textarea></textarea>
+
+# THE WRITING MODE INHERITS, and a logical property on a descendant is folded
+# through the ANCESTOR's mode -- which is the case a fold that read its own
+# element would get right and one that read nothing would not.
+case writing-mode-inherited
+<style>div { writing-mode: vertical-rl } p { margin-block-start: 5px }</style><div><p>hi</p></div>
+
+# A hash colour, whose token carries a SECOND record of its own -- `hash-id` --
+# over the same bytes, which the value's end must not be taken from either.
+case hash-colour
+<style>p { color: #0f8; background-color: #123456 }</style><p>hi</p>
+
+# A comment inside a declaration's value, which is a token the value's END must
+# not be taken from.
+case comment-in-value
+<style>p { color: teal /* c */ ; width: 5px }</style><p>hi</p>
+
+# `::slotted`, which reads the slot ASSIGNMENT and answers nothing without it.
+case slotted
+<div><template shadowrootmode=open><style>::slotted(span) { color: teal }</style><slot></slot></template><span>x</span></div>
+
+# An invalid substitution on a property that INHERITS, which is `unset`: the
+# parent's value and not the initial one.
+case invalid-substitution-inherits
+<style>div { color: teal } p { color: var(--nope) }</style><div><p>hi</p></div>
+
+# A sheet supplied on the CONFIG at the author origin, which ties with the
+# document's own and loses on order -- the config's sheets come first.
+config 2 p { color: fuchsia; width: 11px }
+case config-author-sheet
+<style>p { color: navy }</style><p>hi</p>
+
+config 2 p { color: fuchsia; width: 11px }
+case config-author-sheet-alone
+<p>hi</p>
