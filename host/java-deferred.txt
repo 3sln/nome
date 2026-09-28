@@ -83,14 +83,18 @@ generated      the `content` value resolved into `pgen`, the box tree's arena
 # that adds `src` as a one-times candidate only when the set has no width
 # descriptor and nothing already at one times.
 #
-# WHAT REMAINS IS THE FACES, which want the font readers (`woff`, `metrics`) and
-# answer a different shape. And a PSEUDO-ELEMENT's image (D778) waits on
+# AND THE FACES WITH THEM (D785), which completes the phase: every `@font-face`
+# the document declares, the FIRST `src` entry this build can fetch and read, a
+# `local()` skipped because nome has no system font source yet (P2.23), a
+# `format()` it does not know skipped because CSS Fonts makes that source
+# invalid, a WOFF unwrapped through `woff/wo-unwrap`, and the `head` table's
+# units per em -- so `face_count`, `face_at` and `face_bytes` are not listed any
+# more.
+#
+# WHAT REMAINS OF SLICE 3 IS A PSEUDO-ELEMENT's IMAGE (D778), which waits on
 # `pseudo_winner` above: reaching `p::before { content: url() }` needs a
 # pseudo-element's CASCADE, and a walk over an arena nobody built would fetch
 # nothing and say it had looked.
-face_count   how many `@font-face` faces resolved
-face_at      a face's family, units per em and kind
-face_bytes   a face's bytes
 
 # --- slice 4: the bundle -- DONE ---------------------------------------------
 #

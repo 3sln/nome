@@ -453,3 +453,104 @@ resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000
 resource-bytes https://example.org/d/two.png 89504e470d0a1a0a0000000d49484452000000080000000c080000000096fbc874
 case two-imgs-that-name-two-files
 <img src=pic.png><img src=two.png>
+
+# --- THE FACES (P7.1 slice 3, the last half) --------------------------------
+#
+# A `resource-file` line is a font in the repository, because a WOFF is
+# seventeen kilobytes: `../driver/identity/face.ttf` is the smallest sfnt with a
+# readable `head` table (a thousand units per em) and `../woff/SubsetLatin.woff`
+# is a real WOFF, so both containers are stated rather than one.
+
+resource https://example.org/d/f.css @font-face { font-family: Acme; src: url(face.ttf) }
+resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
+case a-face-from-a-linked-sheet
+<html><head><link rel=stylesheet href=f.css></head><body><p>hi</p></body></html>
+
+# A WOFF IS UNWRAPPED, and the KIND says which container it arrived in rather
+# than what it is now -- what it is now is always an sfnt.
+resource-file https://example.org/d/w.woff ../woff/SubsetLatin.woff
+case a-woff-face
+<style>@font-face { font-family: Wof; src: url(w.woff) }</style><p>hi</p>
+
+# AND `format("woff")` SPELLED OUT IS ONE OF THE FOUR THIS BUILD KNOWS, which a
+# source with no `format()` cannot say: `fmt-none` is accepted whatever the list
+# of known formats holds, so the case that tells them apart is the one that names
+# the format.
+resource-file https://example.org/d/w.woff ../woff/SubsetLatin.woff
+case a-face-with-an-explicit-woff-format
+<style>@font-face { font-family: Wof; src: url(w.woff) format("woff") }</style><p>hi</p>
+
+# A `local()` IS NOT A FETCH AND IS NOT DONE (P2.23), so a page that writes
+# `local(X), url(y)` gets `y` -- which is the fallback it wrote.
+resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
+case a-face-whose-first-source-is-local
+<style>@font-face { font-family: Acme; src: local(Missing), url(face.ttf) }</style><p>hi</p>
+
+# AND THE `local()` IS NOT FETCHED EVEN WHEN ITS NAME WOULD RESOLVE, which is
+# what makes the skip a rule rather than an accident of the fetch failing: the
+# name here is a font that IS in the table, so a host that treated `local()` as a
+# reference would answer the WOFF and not the fallback the page wrote.
+#
+# AND THE NAME IS ONE TOKEN, which the first attempt at this case was not:
+# `local(w.woff)` is an ident, a delimiter and an ident, so what a reference
+# would be built from is `w` alone -- the fetch then failed for the wrong reason
+# and the mutation passed through a case written to catch it.
+resource-file https://example.org/d/wof ../woff/SubsetLatin.woff
+resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
+case a-face-whose-local-name-would-resolve
+<style>@font-face { font-family: Acme; src: local(wof), url(face.ttf) }</style><p>hi</p>
+
+# AND A `format()` THIS BUILD DOES NOT KNOW MAKES THAT SOURCE INVALID, which is
+# CSS Fonts' own rule: woff2 is skipped without being fetched and the next
+# source is taken.
+resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
+case a-face-whose-first-source-is-woff2
+<style>@font-face { font-family: Acme; src: url(gone.woff2) format("woff2"), url(face.ttf) }</style><p>hi</p>
+
+# AND THE FORMAT IS WHAT SKIPS IT RATHER THAN THE FETCH FAILING, which needs the
+# skipped source to be one that WOULD have worked: the file here is a real WOFF
+# and the `format()` says woff2, so a host that ignored the hint would answer it
+# -- and every case that names a missing file would have passed either way.
+resource-file https://example.org/d/w.woff ../woff/SubsetLatin.woff
+resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
+case a-face-whose-unknown-format-would-resolve
+<style>@font-face { font-family: Acme; src: url(w.woff) format("woff2"), url(face.ttf) }</style><p>hi</p>
+
+# AND A SOURCE THAT DOES NOT RESOLVE IS SKIPPED, so a rule whose every source
+# fails is a rule with no face -- which is a different answer from a face with
+# no family.
+case a-face-whose-source-does-not-resolve
+<style>@font-face { font-family: Acme; src: url(missing.ttf) }</style><p>hi</p>
+
+# A RULE WITH NO `src` IS NOT A FACE AT ALL, because there is nothing to fetch:
+# the descriptor is what the list is read from.
+case a-font-face-with-no-src
+<style>@font-face { font-family: Acme }</style><p>hi</p>
+
+# AND A RULE WITH NO `src` IS STILL NOT A FACE WHEN THE SHEET HAS A `url()`
+# SOMEWHERE ELSE, which is what makes the descriptor LOOKUP the thing being
+# tested rather than the first declaration of the sheet: the `url()` here names a
+# real font, so a reader that took declaration zero would answer a face with a
+# family and an sfnt.
+resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
+case a-font-face-with-no-src-beside-a-url
+<style>p { background-image: url(face.ttf) } @font-face { font-family: Acme }</style><p>hi</p>
+
+# AND A FACE WITH NO FAMILY IS STILL A FACE, kept so that a caller can say so:
+# it is a face nothing can match, which is not the same as no face.
+resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
+case a-face-with-no-family
+<style>@font-face { src: url(face.ttf) }</style><p>hi</p>
+
+# AND TWO RULES THAT NAME ONE FILE UNWRAP IT ONCE -- SPEC §5.3 rule 7 for a
+# parsed font -- and each keeps its OWN family, because two families over one
+# file is a thing a page may write.
+resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
+case two-faces-over-one-file
+<style>@font-face { font-family: One; src: url(face.ttf) } @font-face { font-family: Two; src: url(face.ttf) }</style><p>hi</p>
+
+# AND BYTES THAT ARE NOT A FONT ARE NOT A FACE, which is the same answer
+# `pngread` gives for bytes that are not a PNG.
+resource https://example.org/d/face.ttf these bytes are not a font
+case a-face-whose-bytes-are-not-a-font
+<style>@font-face { font-family: Acme; src: url(face.ttf) }</style><p>hi</p>

@@ -255,12 +255,12 @@ fi
 # for is the images a VALUE names -- `background-image: url(pic.png)` -- which
 # the Go arm has fetched since the phase existed and the Java arm fetches now.
 #
-# THE FACES ARE STILL NOT IN THE TABLE, which is a bound rather than an
-# oversight: `resolve` in the Go arm also reaches `@font-face`, and the Java
-# arm's does not yet -- so a case that named a font file would be comparing a
-# phase one arm has not got, and that absence is written down in
-# `host/java-deferred.txt`. An `<img src>` is the same: the element's image is
-# HTML's `select an image source` and is its own slice.
+# AND A `resource-file <url> <path>` LINE IS A FILE IN THE REPOSITORY, which is
+# what a FONT wants: a WOFF is seventeen kilobytes and a hex line for it would be
+# a corpus nobody reads. The path is relative to the corpus's own directory, both
+# arms read the same bytes off the disk, and what the case states is what the
+# resolve phase makes of them -- the family, the units per em, which container
+# they arrived in, and how long the sfnt is.
 cascGo=""
 cascJava=""
 if command -v go > /dev/null && [ -d "$work/go" ]; then
@@ -272,6 +272,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -359,6 +360,19 @@ func main() {
 			}
 			continue
 		}
+		if strings.HasPrefix(t, "resource-file ") {
+			f := strings.SplitN(strings.TrimSpace(t[14:]), " ", 2)
+			if len(f) == 2 {
+				b, err := os.ReadFile(filepath.Join(
+					filepath.Dir(os.Args[1]), f[1]))
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				}
+				res[f[0]] = string(b)
+			}
+			continue
+		}
 		cfg := nome.NewConfig()
 		cfg.BaseURL = corpusBase
 		for _, e := range extra {
@@ -390,6 +404,14 @@ func main() {
 		// of this line did not: every document begins `html`, `head`,
 		// `body`, so `elements[0]` and `elements[1]` have no image in any
 		// case and the answer was `false` however the host was broken.
+		// AND THE FACES, in the order the document declared them: the family
+		// as written, the units per em the `head` table says, which CONTAINER
+		// the bytes arrived in, and how many bytes the sfnt is.
+		for i := 0; i < doc.FaceCount(); i++ {
+			fam, upem, kind := doc.FaceAt(i)
+			fmt.Printf("  face %d %s %d %s %d\n", i, fam, upem, kind,
+				len(doc.FaceBytes(i)))
+		}
 		var withImg []int32
 		for _, el := range doc.Elements() {
 			if _, _, ok := doc.ImageOf(el); ok {
@@ -476,8 +498,10 @@ public class CascCheck {
     /// What a relative href resolves against, the same in both arms.
     static final String CORPUS_BASE = "https://example.org/d/";
 
-    /// The marker a hex entry carries, which is not a URL and not CSS.
+    /// The markers a hex or a file entry carries, neither of which is a URL or
+    /// CSS.
     static final String HEX = "\u0000hex:";
+    static final String FILE = "\u0000file:";
 
     /// Bytes written as hex, which is how a corpus that is a TEXT FILE carries
     /// a PNG: two arms decode the same way or the gate says so.
@@ -503,6 +527,7 @@ public class CascCheck {
     }
 
     public static void main(String[] args) throws Exception {
+        final java.nio.file.Path corpus = Paths.get(args[0]);
         List<String> lines = Files.readAllLines(Paths.get(args[0]),
                                                 StandardCharsets.UTF_8);
         List<String> props = new ArrayList<>();
@@ -552,6 +577,15 @@ public class CascCheck {
                 }
                 continue;
             }
+            if (t.startsWith("resource-file ")) {
+                String rest = t.substring(14).trim();
+                int sp = rest.indexOf(' ');
+                if (sp > 0) {
+                    res.put(rest.substring(0, sp),
+                            FILE + rest.substring(sp + 1));
+                }
+                continue;
+            }
             nome.Engine.Config cfg = nome.Engine.newConfig();
             cfg.baseURL = CORPUS_BASE;
             for (String[] e : extra) {
@@ -571,6 +605,17 @@ public class CascCheck {
                         return nome.Resources.Outcome.found(
                             unhex(b.substring(HEX.length())));
                     }
+                    // AND A FILE-MARKED ENTRY IS READ OFF THE DISK, which is
+                    // what a font wants: both arms read the same bytes.
+                    if (b.startsWith(FILE)) {
+                        try {
+                            return nome.Resources.Outcome.found(
+                                Files.readAllBytes(corpus.getParent()
+                                    .resolve(b.substring(FILE.length()))));
+                        } catch (java.io.IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    }
                     return nome.Resources.Outcome.found(
                         b.getBytes(StandardCharsets.UTF_8));
                 });
@@ -585,6 +630,13 @@ public class CascCheck {
             // 7 asked directly, which no comparison of sizes can answer. It
             // asks about the two that HAVE one, because every document begins
             // `html`, `head`, `body`.
+            // AND THE FACES, in the order the document declared them.
+            for (int i = 0; i < doc.faceCount(); i++) {
+                String[] f = doc.faceAt(i);
+                out.append("  face ").append(i).append(' ').append(f[0])
+                   .append(' ').append(f[1]).append(' ').append(f[2])
+                   .append(' ').append(doc.faceBytes(i).length).append('\n');
+            }
             List<Integer> withImg = new ArrayList<>();
             for (int el0 : doc.elements()) {
                 if (doc.imageOf(el0)[2] == 1) {

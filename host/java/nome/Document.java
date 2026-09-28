@@ -76,6 +76,11 @@ public final class Document {
         new java.util.LinkedHashMap<>();
     final java.util.Map<String, Integer> cssDensity =
         new java.util.LinkedHashMap<>();
+    /// Every `@font-face` this document reached, by resolved URL -- SPEC §5.3
+    /// rule 7 for a parsed font: one file unwrapped once, however many rules
+    /// name it.
+    final java.util.Map<String, nome.Face> faceByURL =
+        new java.util.HashMap<>();
     /// The same answers BY RESOLVED URL -- SPEC §5.3 rule 7: a document that
     /// names one picture in forty places holds it once, and two places that
     /// name it hold the SAME `Image` rather than two with equal numbers.
@@ -519,6 +524,7 @@ public final class Document {
         }
         loaded += resolveImages(res);
         loaded += resolveCSSImages(res);
+        loaded += resolveFonts(res);
         return loaded;
     }
 
@@ -726,6 +732,248 @@ public final class Document {
         }
         return new String(src, start, end - start,
                           java.nio.charset.StandardCharsets.UTF_8).trim();
+    }
+
+    // --- THE FACES (P7.1 slice 3, the last half) ---------------------------
+
+    /// Every `@font-face` the document declares, fetched and unwrapped, in the
+    /// order it declared them.
+    private int resolveFonts(nome.Resources res) {
+        int got = 0;
+        for (nome.StyleSheet sh : sheets) {
+            // AND AN UNFETCHED PLACEHOLDER IS SKIPPED, which is a FAST PATH and
+            // not a rule: its arenas are empty, so the walk below finds no rules
+            // and no `@font-face` in it either way. A mutation that drops this
+            // line survives for exactly that reason, and the line stays because
+            // the Go half's does -- there `Src` is nil rather than empty, and a
+            // reader that walked it would be reading a sheet that was never
+            // parsed.
+            if (!sh.loaded || sh.src == null) {
+                continue;
+            }
+            String base = innerBase(sh);
+            int n = nome.Sheet.ruleCount(sh.rules);
+            for (int r = 0; r < n; r++) {
+                if (nome.Sheet.ruleAt(sh.rules, r, nome.Sheet.rfKind())
+                        != nome.Sheet.rkAt()) {
+                    continue;
+                }
+                int name = nome.Sheet.ruleAt(sh.rules, r, nome.Sheet.rfName());
+                if (name < 0
+                        || nome.Sheet.atIsFontFace(sh.src, sh.toks, name) != 1) {
+                    continue;
+                }
+                nome.Face f = faceFrom(res, sh, r, base);
+                if (f != null) {
+                    faces.add(f);
+                    got++;
+                }
+            }
+        }
+        return got;
+    }
+
+    /// One `@font-face` rule's face, or null -- the FIRST `src` entry this build
+    /// can fetch and read, which is what the list is for.
+    private nome.Face faceFrom(nome.Resources res, nome.StyleSheet sh, int r,
+                               String base) {
+        int sd = descriptorOf(sh, r, nome.Sheet.dsSrc());
+        if (sd < 0) {
+            return null;
+        }
+        String family = "";
+        int fd = descriptorOf(sh, r, nome.Sheet.dsFamily());
+        if (fd >= 0) {
+            family = new String(declText(sheetIndexOf(sh), fd),
+                                java.nio.charset.StandardCharsets.UTF_8);
+        }
+        nome.Port.Cells list = nome.Port.newCells();
+        int count = nome.Fontface.ffSrc(list, sh.src, sh.toks,
+            nome.Sheet.declAt(sh.decls, sd, nome.Sheet.dfValue()),
+            nome.Sheet.declAt(sh.decls, sd, nome.Sheet.dfValueEnd()));
+        for (int i = 0; i < count; i++) {
+            if (nome.Fontface.srcAt(list, i, nome.Fontface.sfOk()) != 1) {
+                continue;
+            }
+            // A `local()` IS NOT A FETCH AND IS NOT DONE, and skipping it is the
+            // honest answer rather than the convenient one: it names a face the
+            // SYSTEM has, and nome has no system font source yet (P2.23). A page
+            // that writes `local(X), url(y)` gets `y`, which is the fallback it
+            // wrote.
+            if (nome.Fontface.srcAt(list, i, nome.Fontface.sfKind())
+                    != nome.Fontface.skUrl()) {
+                continue;
+            }
+            if (!decodes(nome.Fontface.srcAt(list, i,
+                                             nome.Fontface.sfFormat()))) {
+                continue;
+            }
+            int t = nome.Fontface.srcAt(list, i, nome.Fontface.sfAt());
+            if (t < 0) {
+                continue;
+            }
+            int at = nome.Fontface.textAt(sh.toks, t);
+            int span = nome.Fontface.textSpan(sh.toks, t);
+            if (span <= 0) {
+                continue;
+            }
+            String[] pair = res.resolveAgainst(base, refText(sh.src, at, span));
+            if (pair == null) {
+                continue;
+            }
+            String u = pair[0];
+            nome.Face hit = faceByURL.get(u);
+            if (hit != null) {
+                if (hit.kind.isEmpty()) {
+                    continue;
+                }
+                // THE FAMILY IS THIS RULE'S AND THE FONT IS SHARED, which is
+                // SPEC §5.3 rule 7 with one exception: two `@font-face` rules
+                // may name one file under two families, so the bytes are shared
+                // and the descriptor is not.
+                nome.Face again = new nome.Face();
+                again.family = family;
+                again.sfnt = hit.sfnt;
+                again.kind = hit.kind;
+                again.unitsPerEm = hit.unitsPerEm;
+                return again;
+            }
+            nome.Resources.Outcome out = res.get(u);
+            if (out.kind != nome.Resources.FOUND) {
+                continue;
+            }
+            nome.Face f = new nome.Face();
+            f.family = family;
+            byte[][] sk = sfntOf(out.bytes);
+            f.sfnt = sk[0];
+            f.kind = new String(sk[1], java.nio.charset.StandardCharsets.UTF_8);
+            if (!f.kind.isEmpty()) {
+                f.unitsPerEm = nome.Metrics.unitsPerEm(f.sfnt);
+            }
+            faceByURL.put(u, f);
+            if (f.kind.isEmpty()) {
+                continue;
+            }
+            return f;
+        }
+        return null;
+    }
+
+    /// Which of a rule's declarations is one particular DESCRIPTOR, by name.
+    private int descriptorOf(nome.StyleSheet sh, int rule, int which) {
+        for (int d = nome.Sheet.ruleAt(sh.rules, rule,
+                                       nome.Sheet.rfFirstDecl());
+             d >= 0;
+             d = nome.Sheet.declAt(sh.decls, d, nome.Sheet.dfNext())) {
+            int t = nome.Sheet.declAt(sh.decls, d, nome.Sheet.dfName());
+            if (t < 0) {
+                continue;
+            }
+            int at = nome.Port.cellsAt(sh.toks, t + 1);
+            int end = at + nome.Port.cellsAt(sh.toks, t + 2);
+            int size = which == nome.Sheet.dsFamily() ? 11 : 3;
+            if (nome.Sheet.spanWord(sh.src, at, end, size, which) == 1) {
+                return d;
+            }
+        }
+        return -1;
+    }
+
+    /// Which index a sheet sits at, because `declText` takes one -- and a face's
+    /// family descriptor is read through the same door every declaration is.
+    private int sheetIndexOf(nome.StyleSheet sh) {
+        for (int i = 0; i < sheets.size(); i++) {
+            if (sheets.get(i) == sh) {
+                return i;
+            }
+        }
+        for (int i = 0; i < inline.size(); i++) {
+            if (inline.get(i) == sh) {
+                return sheets.size() + i;
+            }
+        }
+        return -1;
+    }
+
+    /// Whether this build can turn a `format()` code into an sfnt.
+    ///
+    /// AND AN UNRECOGNISED FORMAT IS SKIPPED RATHER THAN TRIED, which is CSS
+    /// Fonts' own rule: a `format()` naming something the engine does not know
+    /// makes that source invalid. woff2, collection, embedded and svg land here.
+    private static boolean decodes(int code) {
+        return code == nome.Fontface.fmtNone()
+            || code == nome.Fontface.fmtTruetype()
+            || code == nome.Fontface.fmtOpentype()
+            || code == nome.Fontface.fmtWoff();
+    }
+
+    /// The sfnt inside whatever container these bytes are, as `{sfnt, kind}` --
+    /// and an empty kind for bytes that are not a font this build reads.
+    ///
+    /// AN sfnt IS ITS VERSION TAG: `\0\1\0\0` for TrueType outlines, `OTTO`
+    /// for CFF ones, `true` for the old Apple spelling. Anything else is not
+    /// one, which is the same answer `pngread` gives for bytes that are not a
+    /// PNG.
+    private static byte[][] sfntOf(byte[] b) {
+        byte[] none = new byte[0];
+        if (b.length >= 4 && b[0] == 'w' && b[1] == 'O' && b[2] == 'F'
+                && b[3] == 'F') {
+            nome.Port.Cells src = nome.Port.newCells();
+            for (int i = 0; i < b.length; i++) {
+                nome.Port.cellsPush(src, b[i] & 0xff);
+            }
+            nome.Port.Cells out = nome.Port.newCells();
+            if (nome.Woff.woUnwrap(src, out, nome.Port.newCells(),
+                    nome.Port.newCells(), nome.Port.newCells(),
+                    nome.Port.newCells(), nome.Port.newCells(),
+                    nome.Port.newCells(), nome.Port.newCells(),
+                    nome.Port.newCells(), nome.Port.newCells(),
+                    nome.Port.newCells()) != nome.Woff.woOk()) {
+                return new byte[][] { none, none };
+            }
+            int n = nome.Port.cellsLen(out);
+            byte[] sfnt = new byte[n];
+            for (int i = 0; i < n; i++) {
+                sfnt[i] = (byte) nome.Port.cellsAt(out, i);
+            }
+            return new byte[][] { sfnt, "woff".getBytes(
+                java.nio.charset.StandardCharsets.UTF_8) };
+        }
+        if (b.length >= 4) {
+            boolean tt = b[0] == 0 && b[1] == 1 && b[2] == 0 && b[3] == 0;
+            boolean otto = b[0] == 'O' && b[1] == 'T' && b[2] == 'T'
+                        && b[3] == 'O';
+            boolean apple = b[0] == 't' && b[1] == 'r' && b[2] == 'u'
+                         && b[3] == 'e';
+            if (tt || otto || apple) {
+                return new byte[][] { b, "sfnt".getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8) };
+            }
+        }
+        return new byte[][] { none, none };
+    }
+
+    /// How many `@font-face` faces the resolve phase filled.
+    public int faceCount() {
+        return faces.size();
+    }
+
+    /// One of them, in the order the document declared them, as
+    /// `{family, unitsPerEm, kind}`.
+    public String[] faceAt(int i) {
+        if (i < 0 || i >= faces.size()) {
+            return new String[] {"", "0", ""};
+        }
+        nome.Face f = faces.get(i);
+        return new String[] {f.family, Integer.toString(f.unitsPerEm), f.kind};
+    }
+
+    /// The sfnt of the ith face, which is what stage 2 shapes with.
+    public byte[] faceBytes(int i) {
+        if (i < 0 || i >= faces.size()) {
+            return new byte[0];
+        }
+        return faces.get(i).sfnt;
     }
 
     // --- THE ELEMENT'S OWN IMAGE (P7.1 slice 3, third half) ----------------
