@@ -57,6 +57,48 @@ public sealed class Engine {
             return this;
         }
 
+        // THE REGISTRY: what an embedder registers against a tag name, and
+        // optionally the version TOKEN that makes a document's record stale when it
+        // changes (SPEC §2.0.1).
+        internal readonly System.Collections.Generic.List<string> ExpanderName =
+            new System.Collections.Generic.List<string>();
+        internal readonly System.Collections.Generic.List<nome.Expander>
+            ExpanderFn = new System.Collections.Generic.List<nome.Expander>();
+        internal readonly System.Collections.Generic.List<string> ExpanderToken =
+            new System.Collections.Generic.List<string>();
+        internal readonly System.Collections.Generic.List<bool>
+            ExpanderHasToken = new System.Collections.Generic.List<bool>();
+        // AND THE PROVIDER, which is what `ctx.acquire` asks. One per engine,
+        // because SPEC §2.0.2 gives the CONTEXT one way to ask and not a registry
+        // of them.
+        internal nome.Provider TheProvider;
+
+        // A custom element's expander, with no version token.
+        public Config Expander(string tag, nome.Expander fn) {
+            ExpanderName.Add(tag);
+            ExpanderFn.Add(fn);
+            ExpanderToken.Add("");
+            ExpanderHasToken.Add(false);
+            return this;
+        }
+
+        // And one WITH a token, which is what makes a document's record stale: a
+        // component whose template changed registers a new token, and every element
+        // the old one expanded is expanded again.
+        public Config Expander(string tag, string token, nome.Expander fn) {
+            ExpanderName.Add(tag);
+            ExpanderFn.Add(fn);
+            ExpanderToken.Add(token);
+            ExpanderHasToken.Add(true);
+            return this;
+        }
+
+        // The provider `ctx.acquire` asks.
+        public Config Provider(nome.Provider p) {
+            TheProvider = p;
+            return this;
+        }
+
         // A stylesheet at an origin -- 0 for a user-agent sheet, 1 for a user
         // sheet. An author sheet comes from the document.
         //
@@ -151,11 +193,207 @@ public sealed class Engine {
             System.StringComparison.OrdinalIgnoreCase);
     }
 
+    // A RUN IS THE DRIVER'S STATE FOR ONE EXPANSION, and `ctx.expand` needs to
+    // reach it: forcing an element means pushing it onto the SAME path the fixpoint
+    // is walking, or the cycle check would have nothing to check against.
+    internal sealed class Run {
+        internal readonly Engine E;
+        internal readonly nome.Port.Cells Reg;
+        internal readonly nome.Port.Cells Was;
+        internal readonly nome.Port.Cells State = nome.Port.NewCells();
+        // The tags this run has already written into `Was`.
+        internal readonly System.Collections.Generic.HashSet<string> Recorded =
+            new System.Collections.Generic.HashSet<string>();
+
+        internal Run(Engine e, nome.Port.Cells reg, nome.Port.Cells was) {
+            E = e;
+            Reg = reg;
+            Was = was;
+        }
+
+        internal void Step(nome.Document d, int el) {
+            E.StepOne(d, this, el);
+            E.Record(d, this, el);
+        }
+    }
+
+    // Stage 0: every registered custom element expanded to a FIXPOINT.
+    //
+    // KIN OWNS THE ORDER AND THE HOST OWNS THE LOOP (D190). `xd-next` answers which
+    // element is waiting -- outermost first, and never one that is already
+    // annotated -- and `xd-apply` writes the answer into the tree; what the host
+    // does between them is call the embedder's code, which is the one thing kin
+    // cannot do.
+    //
+    // AND AN ENGINE WITH NO REGISTRY DOES NOTHING HERE, which is not the same as an
+    // engine that expanded and found nothing: the walk is not started at all.
+    private void RunFixpoint(nome.Document d) {
+        // AND AN ENGINE WITH NO REGISTRY DOES NOTHING HERE, which is a COST guard
+        // and not a rule -- a mutation dropping it survives, because `xd-next`
+        // answers -1 for an empty registry and the walk it starts ends at once.
+        // What the guard saves is building a `Run` and an arena for a document that
+        // has nothing to expand.
+        if (cfg.ExpanderFn.Count == 0) {
+            return;
+        }
+        // WHAT THE DOCUMENT SAYS IT WAS EXPANDED UNDER, read back out of the comment
+        // `TakeRecord` took -- or out of one a previous run left, which is the case
+        // staleness exists for.
+        var r = new Run(this, RegistryFor(d), d.RecordedRegistry());
+        nome.Expand.XdInit(r.State, d.Root);
+        d.Run = r;
+        try {
+            while (true) {
+                int el = nome.Expand.XdNext(r.State, r.Reg, r.Was, d.Nodes,
+                                            d.Text);
+                if (el < 0) {
+                    return;
+                }
+                r.Step(d, el);
+            }
+        } finally {
+            d.Run = null;
+        }
+    }
+
+    // The run REWRITES the document's record as it goes, or an element it just
+    // expanded is indistinguishable from one an older run left and the fixpoint
+    // never ends.
+    //
+    // AND ONCE PER TAG IS A COST GUARD AND NOT A RULE: `register-at` DEDUPES the row
+    // -- it finds the name and updates the token rather than appending a second --
+    // so the record is the same either way. What the set saves is one COPY of the
+    // tag name into the text arena per expanded element.
+    private void Record(nome.Document d, Run r, int el) {
+        string tag = d.TagName(el);
+        // AND ONCE PER TAG IS A COST GUARD, which D786 argued in the Java arm and
+        // a mutation says again here: `register-at` DEDUPES the row, so the record
+        // is the same either way. What the set saves is one COPY of the tag name
+        // into the text arena per expanded element.
+        if (!r.Recorded.Add(tag)) {
+            return;
+        }
+        int at = nome.Dom.NodeAt(d.Nodes, el, nome.Dom.NfStart());
+        int span = nome.Dom.NodeAt(d.Nodes, el, nome.Dom.NfSpan());
+        int row = nome.Registry.RegFind(r.Reg, d.Text, at, span);
+        if (row < 0) {
+            return;
+        }
+        nome.Registry.RegisterAt(r.Was, d.Text,
+            nome.Registry.RegAt(r.Reg, row, nome.Registry.GfName()),
+            nome.Registry.RegAt(r.Reg, row, nome.Registry.GfNameLen()),
+            nome.Registry.RegAt(r.Reg, row, nome.Registry.GfToken()),
+            nome.Registry.RegAt(r.Reg, row, nome.Registry.GfTokenLen()));
+    }
+
+    // One element expanded: the embedder's code called, and its answer applied.
+    //
+    // A DEAD EXPANDER'S ANSWER IS DROPPED, which is SPEC §2.0.2's rule and not a
+    // courtesy: another expansion may have replaced the subtree this element was
+    // inside, and anything computed after that is discarded.
+    //
+    // AND A DECLINED ANSWER IS STILL AN EXPANSION: the element is annotated either
+    // way, because an element that stayed un-annotated would be offered again for
+    // ever.
+    private void StepOne(nome.Document d, Run r, int el) {
+        var ctx = new nome.Context(d, el, r);
+        nome.Expander fn = null;
+        string tag = ctx.TagName();
+        for (int i = 0; i < cfg.ExpanderName.Count; i++) {
+            if (cfg.ExpanderName[i] == tag) {
+                fn = cfg.ExpanderFn[i];
+            }
+        }
+        nome.Answer a = fn == null ? nome.Answer.Declined_() : fn(ctx);
+        if (!ctx.Live()) {
+            a = nome.Answer.Declined_();
+        }
+        int flags = 0;
+        if (a.Shadow.Length > 0) {
+            flags |= nome.Expand.XaShadow();
+        }
+        if (a.Children.Length > 0) {
+            flags |= nome.Expand.XaChildren();
+        }
+        if (a.State.Length > 0) {
+            flags |= nome.Expand.XaState();
+        }
+        nome.Expand.XdApply(r.State, d.Nodes, d.Attrs, d.Text,
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), el, flags,
+            Utf8(a.Shadow), Utf8(a.Children), Utf8(a.State));
+    }
+
+    private static byte[] Utf8(string s) {
+        return System.Text.Encoding.UTF8.GetBytes(s);
+    }
+
+    // The engine's registrations interned into a DOCUMENT'S text arena.
+    //
+    // PER DOCUMENT, NOT PER ENGINE: a registry row is a RUN IN THE CALLER'S TEXT
+    // ARENA -- the same one the DOM interns tag names into -- so that comparing a
+    // registration against an element is comparing two runs and nothing is copied
+    // twice. A registry interned into an arena of its own compares against nothing.
+    internal nome.Port.Cells RegistryFor(nome.Document d) {
+        return InternRegistry(d.Text);
+    }
+
+    // The `<!--nome:registry …-->` that records what this engine's registry is, or
+    // "" when there is nothing registered.
+    //
+    // BUILT THROUGH `annot/write-registry` rather than by joining strings, because a
+    // name or a token may need escaping and the rule for that is SPEC §2.0.1's
+    // closed list (D183, D184).
+    internal string RegistryComment() {
+        if (cfg.ExpanderFn.Count == 0) {
+            return "";
+        }
+        var text = nome.Port.NewCells();
+        nome.Port.Cells reg = InternRegistry(text);
+        var outc = nome.Port.NewCells();
+        nome.Annot.WriteRegistry(outc, reg, text);
+        var sb = new System.Text.StringBuilder("<!--");
+        for (int i = 0; i < nome.Port.CellsLen(outc); i++) {
+            sb.Append(char.ConvertFromUtf32(nome.Port.CellsAt(outc, i)));
+        }
+        return sb.Append("-->").ToString();
+    }
+
+    // Every registration interned into one text arena, which is the one thing
+    // `RegistryFor` and `RegistryComment` share -- and they must, or a document would
+    // be expanded under one registry and record another.
+    private nome.Port.Cells InternRegistry(nome.Port.Cells text) {
+        var reg = nome.Port.NewCells();
+        for (int i = 0; i < cfg.ExpanderName.Count; i++) {
+            byte[] nb = Utf8(cfg.ExpanderName[i]);
+            int tat = 0;
+            int tspan = -1;
+            if (cfg.ExpanderHasToken[i]) {
+                byte[] tb = Utf8(cfg.ExpanderToken[i]);
+                var both = new byte[nb.Length + tb.Length];
+                System.Array.Copy(nb, 0, both, 0, nb.Length);
+                System.Array.Copy(tb, 0, both, nb.Length, tb.Length);
+                tat = nb.Length;
+                tspan = tb.Length;
+                nb = both;
+            }
+            nome.Registry.Register(reg, text, nb, 0,
+                Utf8(cfg.ExpanderName[i]).Length, tat, tspan);
+        }
+        return reg;
+    }
+
     // Parses a document. SPEC §2.0's stage 0 ends with an artefact that is
     // ordinary HTML text, and this is the half of it that turns text into a tree
     // -- the expansion loop itself is a later slice.
     public Document Expand(string source) {
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(source);
+        // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced into
+        // the tree, because a comment is a NODE and building one by hand is DOM
+        // surgery the parser already does correctly -- and because the comment then
+        // travels with the document, which is the whole reason it is a comment and
+        // not a field.
+        string withRecord = RegistryComment() + source;
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(withRecord);
         var nodes = nome.Port.NewCells();
         var attrs = nome.Port.NewCells();
         var text = nome.Port.NewCells();
@@ -167,6 +405,17 @@ public sealed class Engine {
                                    nome.Port.NewCells());
         bool quirks = nome.Port.CellsAt(st, nome.Tree.StDocQuirks()) == 1;
         var d = new Document(nodes, attrs, text, slotOf, root, quirks, cfg);
+        // THE DOCUMENT'S OWN RECORD, READ AND THEN REPLACED, which is what the
+        // staleness rule stands on.
+        d.TakeRecord(RegistryComment().Length > 0);
+        // AND THE RELEASE IS IN A `finally`, which is what makes the acquisitions a
+        // LIFECYCLE rather than a convention: SPEC §2.0.2 says the run gives back
+        // what an expander forgot, including when the run ends in an error.
+        try {
+            RunFixpoint(d);
+        } finally {
+            d.ReleaseAll();
+        }
         // THE SLOTS ARE ASSIGNED BEFORE THE CASCADE, because `cc-collect` is
         // given the assignment: `::slotted` and every selector that crosses a
         // shadow boundary reads it, and an unassigned arena makes each of them

@@ -443,6 +443,17 @@ func thingText(v any) string {
 var pseudos = []string{"before", "after", "first-line", "first-letter",
 	"marker"}
 
+// The engine asked to expand, and whether it refused.
+func expandOrRefuse(eng *nome.Engine, line string) (d *nome.Document,
+	refused bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			refused = true
+		}
+	}()
+	return eng.Expand(line), false
+}
+
 func resourceOf(ctx *nome.Context, ref string) []byte {
 	b, _ := ctx.Resource(ref)
 	return b
@@ -490,7 +501,7 @@ func main() {
 	// order is unspecified in both languages -- so the two arms would disagree
 	// about a document's own record, and one of them at random.
 	// shadow, children, state, ask, fetch, acquire -- in that order.
-	exp := map[string][7]string{}
+	exp := map[string][8]string{}
 	var expOrder []string
 	decl := map[string]bool{}
 	prov := map[string]string{}
@@ -565,6 +576,8 @@ func main() {
 					a[5] = body
 				case "give":
 					a[6] = body
+				case "token":
+					a[7] = body
 				case "decline":
 					decl[f[0]] = true
 				}
@@ -614,6 +627,14 @@ func main() {
 				continue
 			}
 			part := exp[tag]
+			// AND A VERSION TOKEN WHEN THE CASE GIVES ONE, which is what SPEC
+			// §2.0.1's staleness rule turns on: a document recorded under an
+			// older token is expanded AGAIN. Go spells it as a variadic
+			// argument, Java and C# as a second overload.
+			toks := []string{}
+			if part[7] != "" {
+				toks = append(toks, part[7])
+			}
 			cfg = cfg.Expander(tag, func(ctx *nome.Context) nome.Answer {
 				kids := part[1]
 				// AND WHAT THE EXPANDER ASKS FOR GOES INTO ITS CHILDREN, which
@@ -643,17 +664,27 @@ func main() {
 				}
 				return nome.Answer{Shadow: part[0], Children: kids,
 					State: part[2]}
-			})
+			}, toks...)
 		}
 		extra = nil
 		res = map[string]string{}
-		exp = map[string][7]string{}
+		exp = map[string][8]string{}
 		expOrder = nil
 		decl = map[string]bool{}
 		prov = map[string]string{}
 		eng := nome.New(cfg)
-		doc := eng.Expand(line)
+		// AND A DOCUMENT THE ENGINE REFUSES PRINTS THE REFUSAL, which is the
+		// only way a corpus can state SPEC §2.0.1's error: two registry
+		// comments are two engines disagreeing about what a document was
+		// expanded under, and nome refuses rather than choosing. The WORDING is
+		// each host's own (`limit-breach`'s division), so what is compared is
+		// that all three refuse.
+		doc, refused := expandOrRefuse(eng, line)
 		fmt.Printf("case %s\n", name)
+		if refused {
+			fmt.Printf("  expand refused\n")
+			continue
+		}
 		// ASKED BEFORE THE RESOLVE PHASE, which is the only way a corpus can
 		// see that the cascade DROPS the pseudo-elements' arenas: a
 		// pseudo-element's cascade is built on demand and KEPT (D773), and
@@ -1021,7 +1052,7 @@ public class CascCheck {
                 String[] f = t.substring(9).trim().split(" ", 3);
                 if (f.length >= 2) {
                     String[] a = exp.getOrDefault(f[0],
-                        new String[] {"", "", "", "", "", "", ""});
+                        new String[] {"", "", "", "", "", "", "", ""});
                     String body = f.length == 3 ? f[2] : "";
                     if (f[1].equals("shadow")) {
                         a[0] = body;
@@ -1037,6 +1068,8 @@ public class CascCheck {
                         a[5] = body;
                     } else if (f[1].equals("give")) {
                         a[6] = body;
+                    } else if (f[1].equals("token")) {
+                        a[7] = body;
                     } else if (f[1].equals("decline")) {
                         decl.add(f[0]);
                     }
@@ -1099,7 +1132,7 @@ public class CascCheck {
                     continue;
                 }
                 final String[] part = en.getValue();
-                cfg = cfg.expander(en.getKey(), (nome.Context ctx) -> {
+                nome.Expander fn = (nome.Context ctx) -> {
                     String kids = part[1];
                     // AND WHAT THE EXPANDER ASKS FOR GOES INTO ITS CHILDREN,
                     // which is the only place a corpus can see it.
@@ -1125,7 +1158,10 @@ public class CascCheck {
                     return new nome.Answer().withShadow(part[0])
                                             .withChildren(kids)
                                             .withState(part[2]);
-                });
+                };
+                // AND A VERSION TOKEN WHEN THE CASE GIVES ONE.
+                cfg = part[7].isEmpty() ? cfg.expander(en.getKey(), fn)
+                                        : cfg.expander(en.getKey(), part[7], fn);
             }
             extra.clear();
             res.clear();
@@ -1133,7 +1169,18 @@ public class CascCheck {
             decl.clear();
             prov.clear();
             nome.Engine eng = new nome.Engine(cfg);
-            nome.Document doc = eng.expand(line);
+            nome.Document doc;
+            try {
+                doc = eng.expand(line);
+            } catch (RuntimeException ex) {
+                // AND A DOCUMENT THE ENGINE REFUSES PRINTS THE REFUSAL.
+                out.append("case ").append(name).append('\n');
+                out.append("  expand refused\n");
+                System.out.print(out);
+                out.setLength(0);
+                name = null;
+                continue;
+            }
             out.append("case ").append(name).append('\n');
             // ASKED BEFORE THE RESOLVE PHASE, which is the only way a corpus
             // can see that the cascade DROPS the pseudo-elements' arenas.
@@ -1358,6 +1405,66 @@ static class CascCheck {
         return sb.Append('"').ToString();
     }
 
+    // A provider that answers from the corpus's table and COUNTS, so a case can
+    // say how many acquisitions were made, how many were given back, and in what
+    // order.
+    sealed class ProviderLog : nome.Provider {
+        readonly Dictionary<string, string> answers;
+        internal int Got;
+        internal int Gave;
+        internal readonly List<string> Order = new List<string>();
+
+        internal ProviderLog(Dictionary<string, string> a) {
+            answers = new Dictionary<string, string>(a);
+        }
+
+        public object Acquire(string key, object options) {
+            Got++;
+            // AND A KEY THE TABLE LACKS ANSWERS THE EMPTY STRING, because Go's map
+            // miss is the zero value and this one must agree with it.
+            return answers.ContainsKey(key) ? answers[key] : "";
+        }
+
+        public void Release(object thing) {
+            Gave++;
+            Order.Add(ThingText(thing));
+        }
+    }
+
+    // `ctx.expand` on the first element with a tag, as text -- and a CYCLE caught,
+    // because a refusal is what the specification asks for and its message is the
+    // whole of what it asks a cycle to report.
+    static string AskOf(nome.Context ctx, string tag) {
+        try {
+            nome.Document d = ctx.Document();
+            foreach (int el in d.Elements()) {
+                if (d.TagName(el) != tag) {
+                    continue;
+                }
+                nome.Result r = ctx.Expand(el);
+                return "[" + r.OutcomeName() + "|" + r.State + "|"
+                     + (r.HasState ? "true" : "false") + "|"
+                     + (r.Live ? "true" : "false") + "]";
+            }
+            return "[no such element]";
+        } catch (System.InvalidOperationException e) {
+            return "[cycle: " + e.Message + "]";
+        }
+    }
+
+    // An acquisition as TEXT, and NOTHING is the empty string rather than the word
+    // a language happens to print for it.
+    static string ThingText(object v) {
+        return v == null ? "" : v.ToString();
+    }
+
+    // An answer ESCAPED before it becomes children, because children are HTML and
+    // the cycle refusal NAMES ELEMENTS.
+    static string AsText(string s) {
+        return s.Replace("&", "&amp;").Replace("<", "&lt;")
+                .Replace(">", "&gt;");
+    }
+
     // The five pseudo-elements `nome.selectors` has, asked by NAME.
     static readonly string[] PSEUDOS = {"before", "after", "first-line",
         "first-letter", "marker"};
@@ -1409,10 +1516,14 @@ static class CascCheck {
         // does: a buffer means a case that throws takes every answer before it
         // with it, and the first thing a reader needs is WHICH case.
         var outp = new StringBuilder();
-        // WHETHER THE CASE AHEAD HAS AN EXPANDER, which is the one thing this
-        // arm reads the config lines for: a case stage 0 rewrote is not a tree
-        // the parser produced, so it is left out rather than answered wrongly.
-        bool expanded = false;
+        // THE EXPANDERS AND THE PROVIDER, which slice 6 made readable -- so
+        // NOTHING IS LEFT OUT ANY MORE. Registered in CORPUS ORDER and not from a
+        // dictionary, because the registry comment records registrations in order
+        // and a map's iteration order is unspecified (D786).
+        var exp = new Dictionary<string, string[]>();
+        var expOrder = new List<string>();
+        var decl = new HashSet<string>();
+        var prov = new Dictionary<string, string>();
         // AND THE RESOURCE TABLE, which slice 3 made readable: a `resource` line
         // is what the resolve phase finds, and a `resource-bytes` or a
         // `resource-file` line is the same thing with BYTES -- a picture written
@@ -1439,7 +1550,34 @@ static class CascCheck {
                 continue;
             }
             if (t.StartsWith("expander ")) {
-                expanded = true;
+                string[] f = t.Substring(9).Trim().Split(' ', 3);
+                if (f.Length >= 2) {
+                    if (!exp.ContainsKey(f[0])) {
+                        expOrder.Add(f[0]);
+                        exp[f[0]] = new[] {"", "", "", "", "", "", "", ""};
+                    }
+                    string[] a = exp[f[0]];
+                    string body = f.Length == 3 ? f[2] : "";
+                    if (f[1] == "shadow") {
+                        a[0] = body;
+                    } else if (f[1] == "children") {
+                        a[1] = body;
+                    } else if (f[1] == "state") {
+                        a[2] = body;
+                    } else if (f[1] == "ask") {
+                        a[3] = body;
+                    } else if (f[1] == "fetch") {
+                        a[4] = body;
+                    } else if (f[1] == "acquire") {
+                        a[5] = body;
+                    } else if (f[1] == "give") {
+                        a[6] = body;
+                    } else if (f[1] == "token") {
+                        a[7] = body;
+                    } else if (f[1] == "decline") {
+                        decl.Add(f[0]);
+                    }
+                }
                 continue;
             }
             if (t.StartsWith("config ")) {
@@ -1478,18 +1616,17 @@ static class CascCheck {
                 continue;
             }
             if (t.StartsWith("provider ")) {
+                string rest = t.Substring(9).Trim();
+                int sp = rest.IndexOf(' ');
+                if (sp > 0) {
+                    prov[rest.Substring(0, sp)] = rest.Substring(sp + 1);
+                }
                 continue;
             }
             if (name == null) {
                 continue;
             }
-            if (expanded) {
-                name = null;
-                expanded = false;
-                config.Clear();
-                res.Clear();
-                continue;
-            }
+
             var cfg = nome.Engine.NewConfig();
             cfg.BaseURL = "https://example.org/d/x.html";
             foreach (string[] c in config) {
@@ -1509,8 +1646,64 @@ static class CascCheck {
                         args[0]));
                 });
             }
+            var log = new ProviderLog(prov);
+            if (prov.Count > 0) {
+                cfg = cfg.Provider(log);
+            }
+            prov.Clear();
+            foreach (string tag in expOrder) {
+                if (decl.Contains(tag)) {
+                    cfg = cfg.Expander(tag,
+                        (nome.Context c) => nome.Answer.Declined_());
+                    continue;
+                }
+                string[] part = exp[tag];
+                nome.Expander fn = (nome.Context c) => {
+                    string kids = part[1];
+                    // AND WHAT THE EXPANDER ASKS FOR GOES INTO ITS CHILDREN,
+                    // which is the only place a corpus can see it -- ESCAPED,
+                    // because children are HTML and the cycle refusal names
+                    // ELEMENTS.
+                    if (part[3].Length > 0) {
+                        kids += AsText(AskOf(c, part[3]));
+                    }
+                    if (part[4].Length > 0) {
+                        kids += "[" + c.Resource(part[4]).Length + " bytes]";
+                    }
+                    if (part[5].Length > 0) {
+                        kids += AsText("[" + ThingText(c.Acquire(part[5], null))
+                                       + "]");
+                    }
+                    if (part[6].Length > 0) {
+                        object thing = c.Acquire(part[6], null);
+                        c.Release(thing);
+                        c.Release(thing);
+                        kids += AsText("[gave " + ThingText(thing) + "]");
+                    }
+                    return new nome.Answer().WithShadow(part[0])
+                                            .WithChildren(kids)
+                                            .WithState(part[2]);
+                };
+                // AND A VERSION TOKEN WHEN THE CASE GIVES ONE.
+                cfg = part[7].Length == 0 ? cfg.Expander(tag, fn)
+                                          : cfg.Expander(tag, part[7], fn);
+            }
+            exp.Clear();
+            expOrder.Clear();
+            decl.Clear();
             var eng = new nome.Engine(cfg);
-            nome.Document doc = eng.Expand(raw);
+            nome.Document doc;
+            try {
+                doc = eng.Expand(raw);
+            } catch (System.InvalidOperationException) {
+                // AND A DOCUMENT THE ENGINE REFUSES PRINTS THE REFUSAL.
+                outp.Append("case ").Append(name).Append('\n');
+                outp.Append("  expand refused\n");
+                Console.Write(outp);
+                outp.Clear();
+                name = null;
+                continue;
+            }
             outp.Append("case ").Append(name).Append('\n');
             // ASKED BEFORE THE RESOLVE PHASE, which is the only way a corpus can
             // see that the cascade DROPS the pseudo-elements' arenas: one is built
@@ -1537,6 +1730,16 @@ static class CascCheck {
             // scalar means the same thing in both arms. Four claims were waiting
             // on this one line.
             outp.Append("  resolved ").Append(doc.Resolve(eng)).Append('\n');
+            // AND WHAT THE DOCUMENT RECORDS IT WAS EXPANDED UNDER: one comment is
+            // the only right answer for a document nome produced, and zero is the
+            // right answer for an engine with no registry.
+            outp.Append("  registry ").Append(doc.RegistryCount()).Append(' ')
+                .Append(doc.RegistryComment()).Append('\n');
+            // AND THE LIFECYCLE: every acquisition released, in reverse order, by
+            // the time the run has ended.
+            outp.Append("  provider got=").Append(log.Got).Append(" gave=")
+                .Append(log.Gave).Append(" order=")
+                .Append(string.Join(",", log.Order)).Append('\n');
             // AND THE FACES, in the order the document declared them: the
             // family as written, the units per em the `head` table says, which
             // CONTAINER the bytes arrived in, and how many bytes the sfnt is.
@@ -1655,6 +1858,8 @@ if [ -n "$cascGo" ] && [ -n "$cascCs" ]; then
        /^case / { on = ($2 in want) }
        on && (/^case / || /^  quirks / || /^  doc-element / \
               || /^  registry-comment / || /^  face / || /^  resolved / \
+              || /^  registry / || /^  provider / \
+              || /^  expand refused / || /^  expand refused$/ \
               || /^  pseudo-before-resolve / \
               || /^  same-image / || /^  [0-9]+ / \
               || /^    attr / || /^    text = / \
@@ -1826,7 +2031,11 @@ jv.discard('new_engine')
 cs, cur = set(), None
 for line in open('host/csharp/Nome/Document.cs').read().split('\n') + \
             open('host/csharp/Nome/Engine.cs').read().split('\n'):
-    mi = re.match(r'^\s*(?:public|internal) sealed class (\w+)', line)
+    # PUBLIC CLASSES ONLY, as the Java half's own pattern does: a nested
+    # INTERNAL class -- `Run`, which the fixpoint carries -- is not a type an
+    # embedder names, and letting it set the current class would hide every
+    # method declared after it.
+    mi = re.match(r'^\s*public sealed class (\w+)', line)
     if mi:
         cur = mi.group(1)
     m = re.match(r'^\s*public (?:static )?(?:readonly )?'

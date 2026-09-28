@@ -122,11 +122,20 @@
 #
 # D190: an expander's answer is HTML and `nome.lang` cannot build a blob from an
 # arena, so the host steps the driver and kin owns the order.
-expander       a custom element's expander on the config
-provider       what `ctx.acquire` asks, with the release-on-error lifecycle
-registry_count how many registry comments the document carries -- one is the
-               only right answer for a document nome produced, and SPEC §2.0.1
-               makes two an error
+# AND STAGE 0 HAS ARRIVED (D797), which empties this block: `expander`, `provider`
+# and `registry_count` are not listed any more. `Expander`, `Answer`, a `Context`
+# (the element, its tag, its attributes, whether it is still LIVE, `Expand`'s four
+# outcomes with a cycle refused by naming every element on the path, `State`,
+# `Resource`, `Acquire` and `Release`), `Config.Expander` with and without a
+# version token, `Config.Provider`, the registry comment prepended to the source
+# and taken back off it, `TakeRecord` refusing two comments, and the fixpoint
+# itself -- kin owns the ORDER (`xd-next`, `xd-apply`) and the host owns the loop,
+# because an expander's answer is HTML and kin cannot build a blob from an arena
+# (D190). `:defined` unions the engine's registry with the document's record.
+#
+# AND THE C# ARM HAS NO EXCLUSIONS LEFT: it answers every case in
+# `test/engine/cascade.txt` -- 173 cases and 114,681 answers, the same count the
+# JAVA arm answers, because the two now print the same set of lines.
 
 # --- slice 6: the arenas the box tree takes ----------------------------------
 #

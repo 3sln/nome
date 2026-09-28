@@ -1891,6 +1891,10 @@ public sealed class Document {
             Inline.Add(istyle);
         }
         System.Collections.Generic.List<int> props = DeclaredProperties();
+        // `:defined` READS THIS, and it used to read an EMPTY arena -- so every
+        // custom element answered undefined however it was registered, and
+        // `x-card:not(:defined)` matched a card the engine had just expanded.
+        nome.Port.Cells reg = DefinedRegistry(e);
         // THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH. Both
         // properties INHERIT, so this is a walk in document order with the
         // parent's answer standing when the element declares nothing.
@@ -1914,7 +1918,7 @@ public sealed class Document {
                 nome.Cascade.CcCollectAs(cand, sh.Rules, sh.Decls, sh.Sels,
                     Nodes, Attrs, Text, sh.Src, sh.Toks, nome.Port.NewCells(),
                     sh.Owner, Ords[sh.Origin], sh.Applies, el, docEl,
-                    SlotOf, nome.Port.NewCells(), -1, i, sh.Origin, sh.Ctx,
+                    SlotOf, reg, -1, i, sh.Origin, sh.Ctx,
                     want);
             }
             // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
@@ -2597,7 +2601,228 @@ public sealed class Document {
         return quirks;
     }
 
-    // --- THE BUNDLE (P7.2 slice 5) ------------------------------------------
+    // --- STAGE 0 (P7.2 slice 6) ---------------------------------------------
+
+    // THE RUN THIS DOCUMENT IS BEING EXPANDED BY, or null outside one -- which
+    // `ctx.expand` needs, because forcing an element means pushing it onto the SAME
+    // path the fixpoint is walking.
+    internal nome.Engine.Run Run;
+
+    // One outstanding thing, in the order it was acquired.
+    private sealed class Acquisition {
+        internal readonly object Thing;
+        internal bool Released;
+
+        internal Acquisition(object thing) {
+            Thing = thing;
+        }
+    }
+
+    private readonly System.Collections.Generic.List<Acquisition> acquired =
+        new System.Collections.Generic.List<Acquisition>();
+
+    // Where `ctx.resource` fetches, made on first use.
+    private nome.Resources expandRes;
+
+    // WHAT THE DOCUMENT ARRIVED WITH, taken once and then replaced. Everything the
+    // staleness rule does depends on this being the comment the DOCUMENT carried
+    // and not the one the engine just prepended -- and re-reading later would
+    // answer with the engine's own registry, which is the bug this exists to have
+    // fixed.
+    private nome.Port.Cells was;
+
+    // Reads the document's own record and, when the engine prepended one, DETACHES
+    // it -- so the document carries exactly one registry comment and it is the one
+    // this run wrote.
+    //
+    // AND TWO OF THEM IS AN ERROR, which SPEC §2.0.1 says in as many words: two are
+    // two engines disagreeing about what the document was expanded under, and nome
+    // refuses rather than taking whichever was written first.
+    internal void TakeRecord(bool prepended) {
+        var own = RegistryComments();
+        if (prepended && own.Count > 0) {
+            own.RemoveAt(0);
+        }
+        if (own.Count > 1) {
+            var found = new System.Text.StringBuilder();
+            foreach (int c in own) {
+                if (found.Length > 0) {
+                    found.Append(" and ");
+                }
+                found.Append("<!--")
+                     .Append(TextAt(nome.Annot.CommentAt(Nodes, c),
+                                    nome.Annot.CommentLen(Nodes, c)))
+                     .Append("-->");
+            }
+            throw new System.InvalidOperationException("this document carries "
+                + own.Count + " registry comments and a document may carry"
+                + " one: " + found + ". Two of them is two engines disagreeing"
+                + " about what the document was expanded under, and nome"
+                + " refuses rather than taking whichever was written first.");
+        }
+        was = nome.Port.NewCells();
+        if (own.Count == 0) {
+            return;
+        }
+        int rc = own[0];
+        int at = nome.Annot.CommentAt(Nodes, rc);
+        int span = nome.Annot.CommentLen(Nodes, rc);
+        nome.Annot.ReadRegistry(was, nome.Port.NewCells(), Text,
+            nome.Annot.PayloadAt(Text, at, span),
+            nome.Annot.PayloadLen(span));
+        if (prepended) {
+            nome.Dom.Detach(Nodes, rc);
+        }
+    }
+
+    // Every `nome:registry` comment UNDER THE ROOT, in document order -- which is
+    // where the engine prepends one and where a document carries its own.
+    private System.Collections.Generic.List<int> RegistryComments() {
+        var outp = new System.Collections.Generic.List<int>();
+        for (int c = nome.Dom.FirstChild(Nodes, Root); c >= 0;
+             c = nome.Dom.NodeAt(Nodes, c, nome.Dom.NfNext())) {
+            if (nome.Annot.RegistryComment(Nodes, Text, c) == 1) {
+                outp.Add(c);
+            }
+        }
+        return outp;
+    }
+
+    // PACKAGE-VISIBLE BECAUSE THE FIXPOINT IS THE ENGINE'S. `xd-next` is given what
+    // the document RECORDS as well as what the engine registers.
+    internal nome.Port.Cells RecordedRegistry() {
+        if (was == null) {
+            was = nome.Port.NewCells();
+        }
+        return was;
+    }
+
+    // Whether a node is still in the tree -- which an expansion may change, because
+    // replacing a subtree orphans everything under it.
+    internal bool IsLive(int n) {
+        return nome.Expand.Live(Nodes, n, Root) == 1;
+    }
+
+    // Something from the provider. Null when none is registered.
+    internal object Acquire(string key, object options) {
+        if (Cfg.TheProvider == null) {
+            return null;
+        }
+        object thing = Cfg.TheProvider.Acquire(key, options);
+        acquired.Add(new Acquisition(thing));
+        return thing;
+    }
+
+    // One given back early, and a second release is a NO-OP.
+    //
+    // THE LAST MATCHING ACQUISITION, not the first: acquiring one key twice and
+    // releasing once should give back the later one, so that what is left
+    // outstanding is the one that was held longest.
+    //
+    // AND `same` IS IDENTITY AND NOT `Equals`, because a thing is OPAQUE: two
+    // handles an embedder considers equal are still two acquisitions, and releasing
+    // one must not give back the other. Identity is the only answer that cannot be
+    // wrong here -- and it is as precise as C# can be, which is the same rule the
+    // Go half states from the other side, where a string cannot be told from an
+    // equal one at all.
+    internal void Release(object thing) {
+        for (int i = acquired.Count - 1; i >= 0; i--) {
+            Acquisition a = acquired[i];
+            if (a.Released || !object.ReferenceEquals(a.Thing, thing)) {
+                continue;
+            }
+            a.Released = true;
+            Cfg.TheProvider.Release(thing);
+            return;
+        }
+    }
+
+    // Everything still outstanding, given back IN REVERSE ORDER -- SPEC §2.0.2, so
+    // an expander that forgets does not leak. Reverse because an acquisition made
+    // while another was held may depend on it, exactly as a stack of `finally`s
+    // does.
+    internal void ReleaseAll() {
+        for (int i = acquired.Count - 1; i >= 0; i--) {
+            Acquisition a = acquired[i];
+            if (a.Released) {
+                continue;
+            }
+            a.Released = true;
+            if (Cfg.TheProvider != null) {
+                Cfg.TheProvider.Release(a.Thing);
+            }
+        }
+        acquired.Clear();
+    }
+
+    // What an expander recorded on an element, out of the `nome:expanded`
+    // annotation where `apply-answer` put it -- as `{state, "1"}` or `{"", "0"}`.
+    //
+    // ABSENT IS NOT EMPTY, and the LENGTH cannot say which: a payload of length zero
+    // is exactly what an expander that recorded the empty string wrote. The span is
+    // where the difference lives.
+    internal string[] RecordedState(int el) {
+        var none = new string[] {"", "0"};
+        int n = nome.Annot.ExpandedAt(Nodes, Text, el);
+        if (n < 0) {
+            return none;
+        }
+        int at = nome.Annot.CommentAt(Nodes, n);
+        int span = nome.Annot.CommentLen(Nodes, n);
+        if (nome.Annot.HasPayload(span) != 1) {
+            return none;
+        }
+        var outc = nome.Port.NewCells();
+        if (nome.Annot.ReadPayload(outc, Text,
+                nome.Annot.PayloadAt(Text, at, span),
+                nome.Annot.PayloadLen(span)) != 1) {
+            return none;
+        }
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < nome.Port.CellsLen(outc); i++) {
+            sb.Append(char.ConvertFromUtf32(nome.Port.CellsAt(outc, i)));
+        }
+        return new string[] { sb.ToString(), "1" };
+    }
+
+    // Where `ctx.resource` fetches: the config's resolvers over the document's
+    // base, made once.
+    internal nome.Resources ExpandResources() {
+        if (expandRes != null) {
+            return expandRes;
+        }
+        var res = new nome.Resources(BaseURL());
+        for (int i = 0; i < Cfg.ResolverScheme.Count; i++) {
+            res.Resolver(Cfg.ResolverScheme[i], Cfg.ResolverFn[i]);
+        }
+        expandRes = res;
+        return res;
+    }
+
+    // How many registry comments the document carries. One is the only right answer
+    // for a document nome produced; SPEC §2.0.1 makes two an error. Exposed so a
+    // caller can check rather than trust.
+    public int RegistryCount() {
+        return nome.Annot.CountRegistry(Nodes, Text, Root);
+    }
+
+    // `:defined` READS THE ENGINE'S REGISTRY UNIONED WITH THE DOCUMENT'S RECORD,
+    // which is both halves of SPEC §2.0.1: a tag this engine registers is defined,
+    // and so is one the document says it was expanded under.
+    // AND THE ENGINE'S HALF IS UNREACHABLE IN ONE PASS, which D786 established and
+    // a mutation says again: `:defined` is a selector on an ELEMENT, so a
+    // registered tag the document does not contain is never tested -- and every
+    // element the cascade CAN test was either expanded by this run (which RECORDS
+    // it) or skipped because the document already recorded it. The half stays
+    // because the union is SPEC §2.0.1's and because the same `RegistryFor` drives
+    // the FIXPOINT, where it is red.
+    private nome.Port.Cells DefinedRegistry(nome.Engine e) {
+        nome.Port.Cells reg = e.RegistryFor(this);
+        nome.Registry.RegUnion(reg, Text, RecordedRegistry());
+        return reg;
+    }
+
+        // --- THE BUNDLE (P7.2 slice 5) ------------------------------------------
     //
     // SPEC §9.1: a serialized `Document` carries PARSED RESOURCES and not just
     // markup, which is what makes the cross-target identity gate a comparison of

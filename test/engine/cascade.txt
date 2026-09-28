@@ -657,8 +657,12 @@ case an-expander-that-records-state
 <x-card></x-card>
 
 # A REGISTRY COMMENT TRAVELS WITH THE DOCUMENT, and a document that already
-# carries one is not expanded again for the tags it names -- which is the
-# staleness rule, and is why the record is read before this engine's is written.
+# carries one records which tags were DEFINED when it was expanded -- and that
+# alone does not stop an expansion, which is what this case's own answer says and
+# what an earlier version of this comment got wrong: the element here has no
+# `nome:expanded` annotation, so it is unexpanded and is expanded again. The record
+# decides only for an element that IS annotated, and the token is what it decides
+# on -- see `a-document-recorded-under-an-older-token`.
 expander x-card children <b>made</b>
 case a-document-that-already-records-the-tag
 <!--nome:registry x-card--><x-card>light</x-card>
@@ -1161,3 +1165,35 @@ resource https://example.org/d/css/a.css p::before { content: url(deep.png) }
 resource-bytes https://example.org/d/css/deep.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
 case a-pseudo-image-inside-a-fetched-sheet
 <html><head><link rel=stylesheet href=css/a.css></head><body><p>hi</p></body></html>
+
+# AND A VERSION TOKEN IS WHAT MAKES A RECORD STALE, which no case could say until
+# the notation had one: `expander <tag> token <text>` registers with a token, and
+# SPEC §2.0.1's rule is that a document recorded under a DIFFERENT token is
+# expanded again. The first of these records `v1` and the engine registers `v2`, so
+# the element expands; the second records the same token the engine has, so it does
+# not.
+# AND THE ELEMENT HAS TO BE ANNOTATED FOR ANY OF IT TO MATTER, which the first
+# version of these two cases got wrong: the document-level record says which tags
+# were defined, and `nome:expanded` -- the element's FIRST CHILD comment -- says
+# THIS element was expanded. An element with no annotation is unexpanded and is
+# expanded whatever the record says. So the token decides only between two
+# ANNOTATED elements: the first records `v1` against a registered `v2` and is
+# expanded AGAIN, the second records `v2` and is left alone.
+expander x-a token v2
+expander x-a children fresh
+case a-document-recorded-under-an-older-token
+<!--nome:registry x-a@v1--><x-a><!--nome:expanded-->stale</x-a>
+
+expander x-a token v2
+expander x-a children fresh
+case a-document-recorded-under-the-same-token
+<!--nome:registry x-a@v2--><x-a><!--nome:expanded-->kept</x-a>
+
+# AND TWO REGISTRY COMMENTS ARE AN ERROR, which SPEC §2.0.1 says in as many words:
+# two are two engines disagreeing about what the document was expanded under, and
+# nome refuses rather than taking whichever was written first. No case could say so
+# until the harnesses printed a refusal instead of dying on one -- and the WORDING
+# is each host's own, so what three arms compare is that all three refuse.
+expander x-a children fresh
+case two-registry-comments-are-refused
+<!--nome:registry x-a--><!--nome:registry x-b--><x-a>x</x-a>
