@@ -594,6 +594,13 @@ func main() {
 		// from the sheets the document did not have yet.
 		fmt.Printf("  pseudo-before-resolve %q\n",
 			doc.PseudoWinner(eng, doc.Elements()[0], "before", "color"))
+		// AND THE THREE THAT ANSWER ABOUT THE DOCUMENT AND NOT AN ELEMENT,
+		// which nothing printed until the C# arm needed them: a host could
+		// have had `Quirks`, `DocumentElement` and `RegistryComment` and no
+		// case where a wrong answer showed. D787's lesson, one arm later.
+		fmt.Printf("  quirks %v\n", doc.Quirks())
+		fmt.Printf("  doc-element %d\n", doc.DocumentElement())
+		fmt.Printf("  registry-comment %q\n", doc.RegistryComment())
 		fmt.Printf("  resolved %d\n", doc.Resolve(eng))
 		// AND WHAT THE DOCUMENT RECORDS IT WAS EXPANDED UNDER: one comment is
 		// the only right answer for a document nome produced, and zero is the
@@ -640,6 +647,13 @@ func main() {
 			// expansion that changed the ELEMENT list: six mutations on
 			// `ctx.expand` survived a run of this gate because the answer
 			// they broke was written into a text node nothing printed.
+			// AND THREE ATTRIBUTE READS, because `attr` had no caller in
+			// any arm's dump: the name is matched WHOLE, and the only
+			// thing that says so is a document where one attribute's
+			// name is a PREFIX of another's.
+			for _, a := range []string{"id", "class", "data-a"} {
+				fmt.Printf("    attr %s = %q\n", a, doc.Attr(el, a))
+			}
 			fmt.Printf("    text = %q\n", doc.ChildText(el))
 			fmt.Printf("    shadow = %q\n", doc.ShadowText(el))
 			for _, p := range props {
@@ -1059,6 +1073,12 @@ public class CascCheck {
                .append(quoted(doc.pseudoWinner(eng, doc.elements().get(0),
                                                "before", "color")))
                .append('\n');
+            // AND THE THREE THAT ANSWER ABOUT THE DOCUMENT AND NOT AN ELEMENT.
+            out.append("  quirks ").append(doc.quirks()).append('\n');
+            out.append("  doc-element ").append(doc.documentElement())
+               .append('\n');
+            out.append("  registry-comment ")
+               .append(quoted(doc.registryComment())).append('\n');
             out.append("  resolved ").append(doc.resolve(eng)).append('\n');
             // AND WHAT THE DOCUMENT RECORDS IT WAS EXPANDED UNDER.
             out.append("  registry ").append(doc.registryCount()).append(' ')
@@ -1099,6 +1119,11 @@ public class CascCheck {
                    .append(doc.tagName(el)).append('\n');
                 // AND THE TEXT UNDER IT, AND ITS SHADOW'S -- which is where
                 // everything an expander answered lives.
+                // AND THREE ATTRIBUTE READS, because `attr` had no caller.
+                for (String a : new String[] {"id", "class", "data-a"}) {
+                    out.append("    attr ").append(a).append(" = ")
+                       .append(quoted(doc.attr(el, a))).append('\n');
+                }
                 out.append("    text = ").append(quoted(doc.childText(el)))
                    .append('\n');
                 out.append("    shadow = ").append(quoted(doc.shadowText(el)))
@@ -1206,6 +1231,177 @@ JMAIN
     fi
   fi
 fi
+# ---- and the C# arm answers the TREE half of the same corpus -----------------
+#
+# ONE CORPUS AND THREE ARMS, each answering what it has -- which is P7.1's own
+# lesson (D789) applied to a port that has just begun: a slice is verified by the
+# corpus ASKING, so the C# arm reads the same file and prints the lines it can
+# answer. What slice 1 can answer is THE TREE: the elements in document order,
+# their names, the text under each and the text in each shadow root.
+#
+# AND THE CASES WITH AN EXPANDER ARE LEFT OUT, because those documents are not
+# the ones the parser produced: stage 0 rewrote them, and a host with no
+# expansion loop would be compared against a tree another host had changed. The
+# C# arm prints the case names it answered and the comparison FILTERS the Go dump
+# to exactly those, so the exclusion is stated by the arm rather than hidden in
+# the gate.
+cascCs=""
+if [ -n "$cascGo" ] && command -v dotnet > /dev/null 2>&1; then
+  mkdir -p "$work/cscasc"
+  cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cscasc/"
+  cat > "$work/cscasc/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>cscasc</AssemblyName>
+    <RootNamespace>cscasc</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>
+PROJ
+  cat > "$work/cscasc/Program.cs" <<'CSMAIN'
+// The C# arm of `test/engine/cascade.txt`, printing the TREE half: one line per
+// element in document order with its tag, the text under it and its shadow
+// root's. P7.2 slice 1 answers that much and says so.
+using System.Text;
+
+static class CascCheck {
+    // Go's `%q`, so three arms compare the same escapes.
+    static string Quoted(string s) {
+        var sb = new StringBuilder("\"");
+        foreach (char c in s) {
+            if (c == '"' || c == '\\') {
+                sb.Append('\\').Append(c);
+            } else if (c == '\n') {
+                sb.Append("\\n");
+            } else if (c == '\t') {
+                sb.Append("\\t");
+            } else if (c == '\r') {
+                sb.Append("\\r");
+            } else if (c < 0x20) {
+                sb.Append("\\x").Append(((int) c).ToString("x2"));
+            } else {
+                sb.Append(c);
+            }
+        }
+        return sb.Append('"').ToString();
+    }
+
+    static int Main(string[] args) {
+        var outp = new StringBuilder();
+        // WHETHER THE CASE AHEAD HAS AN EXPANDER, which is the one thing this
+        // arm reads the config lines for: a case stage 0 rewrote is not a tree
+        // the parser produced, so it is left out rather than answered wrongly.
+        bool expanded = false;
+        string name = null;
+        foreach (string raw in File.ReadLines(args[0])) {
+            string t = raw.Trim();
+            if (t.Length == 0 || t.StartsWith("#")) {
+                continue;
+            }
+            if (t.StartsWith("props ")) {
+                continue;
+            }
+            if (t.StartsWith("case ")) {
+                name = t.Substring(5).Trim();
+                continue;
+            }
+            if (t.StartsWith("expander ")) {
+                expanded = true;
+                continue;
+            }
+            if (t.StartsWith("config ") || t.StartsWith("resource ")
+                    || t.StartsWith("resource-bytes ")
+                    || t.StartsWith("resource-file ")
+                    || t.StartsWith("provider ")) {
+                continue;
+            }
+            if (name == null) {
+                continue;
+            }
+            if (expanded) {
+                name = null;
+                expanded = false;
+                continue;
+            }
+            var cfg = nome.Engine.NewConfig();
+            cfg.BaseURL = "https://example.org/d/x.html";
+            var eng = new nome.Engine(cfg);
+            nome.Document doc = eng.Expand(raw);
+            outp.Append("case ").Append(name).Append('\n');
+            // AND THE THREE THAT ANSWER ABOUT THE DOCUMENT AND NOT AN ELEMENT:
+            // a host could have had these three and no case where a wrong
+            // answer showed.
+            outp.Append("  quirks ")
+                .Append(doc.Quirks() ? "true" : "false").Append('\n');
+            outp.Append("  doc-element ").Append(doc.DocumentElement())
+                .Append('\n');
+            outp.Append("  registry-comment ")
+                .Append(Quoted(doc.RegistryComment())).Append('\n');
+            var els = doc.Elements();
+            for (int i = 0; i < els.Count; i++) {
+                int el = els[i];
+                outp.Append("  ").Append(i).Append(' ')
+                    .Append(doc.TagName(el)).Append('\n');
+                // AND THREE ATTRIBUTE READS, because `Attr` had no caller: the
+                // name is matched WHOLE, and only a document where one
+                // attribute's name is a PREFIX of another's says so.
+                foreach (string a in new[] {"id", "class", "data-a"}) {
+                    outp.Append("    attr ").Append(a).Append(" = ")
+                        .Append(Quoted(doc.Attr(el, a))).Append('\n');
+                }
+                outp.Append("    text = ").Append(Quoted(doc.ChildText(el)))
+                    .Append('\n');
+                outp.Append("    shadow = ")
+                    .Append(Quoted(doc.ShadowText(el))).Append('\n');
+            }
+            name = null;
+        }
+        Console.Write(outp);
+        return 0;
+    }
+}
+CSMAIN
+  if (cd "$work/cscasc" && DOTNET_NOLOGO=1 dotnet build -v q -o out \
+        > "$work/casc.cs.err" 2>&1 \
+      && DOTNET_NOLOGO=1 dotnet out/cscasc.dll \
+           "$repo/test/engine/cascade.txt" > "$work/casc.cs.txt" \
+        2>> "$work/casc.cs.err"); then
+    cascCs=1
+  else
+    echo "  FAIL the C# arm does not run over test/engine/cascade.txt:"
+    grep -E "error|Unhandled|Exception" < "$work/casc.cs.err" \
+      | sed 's/^/    /' | head -10
+    bad=1
+  fi
+fi
+if [ -n "$cascGo" ] && [ -n "$cascCs" ]; then
+  # THE GO DUMP CUT DOWN TO WHAT C# ANSWERS: the cases the C# arm printed, and
+  # of those the tag, the text and the shadow text.
+  awk 'NR==FNR { if ($1 == "case") want[$2] = 1; next }
+       /^case / { on = ($2 in want) }
+       on && (/^case / || /^  quirks / || /^  doc-element / \
+              || /^  registry-comment / || /^  [0-9]+ / \
+              || /^    attr / || /^    text = / \
+              || /^    shadow = /) { print }' \
+    "$work/casc.cs.txt" "$work/casc.go.txt" > "$work/casc.go.tree.txt"
+  if cmp -s "$work/casc.go.tree.txt" "$work/casc.cs.txt"; then
+    echo "  ok   the tree answers the same in Go and C# --" \
+         "$(grep -c '^case ' "$work/casc.cs.txt") cases," \
+         "$(grep -c ' = ' "$work/casc.cs.txt") answers"
+  else
+    echo "  FAIL the tree answers differ between Go and C#:"
+    diff "$work/casc.go.tree.txt" "$work/casc.cs.txt" | sed 's/^/    /' \
+      | head -20
+    bad=1
+  fi
+elif [ -n "$cascGo" ]; then
+  echo "  SKIP the C# arm cannot run the corpus, so there is nothing to compare"
+fi
+
 if [ -n "$cascGo" ] && [ -n "$cascJava" ]; then
   if cmp -s "$work/casc.go.txt" "$work/casc.java.txt"; then
     echo "  ok   the cascade answers the same in Go and Java --" \
@@ -1248,28 +1444,35 @@ fi
 
 # ---- C# ----------------------------------------------------------------------
 #
-# ITS HOST TREE HOLDS PORTS AND NOT AN EMBEDDER API, and the ports are already
-# compiled elsewhere -- `Port.cs` by `bb check`, `Resources.cs` by
-# `bb resources` and `bb limits`. So there is nothing here to build and nothing
-# to skip quietly.
-#
-# WHAT IS CHECKED IS THE ABSENCE. When an `Engine` or a `Document` arrives in
-# that tree this gate must grow to build it, and the way to make sure that
-# happens is to fail the moment one appears rather than to keep answering ok
-# about three trees out of four.
-api=""
-for f in $(find host/csharp -type f -name '*.cs' 2> /dev/null | sort); do
-  case "$(basename "$f")" in
-    Port.cs|Resources.cs) ;;
-    *) api="$api $f" ;;
-  esac
-done
-if [ -n "$api" ]; then
-  echo "  FAIL a C# embedder API has arrived and this gate does not build it:"
-  for f in $api; do echo "    $f"; done
-  bad=1
+# P7.2's FIRST SLICE ARRIVED, so this gate builds it. THE ABSENCE CHECK IS WHAT
+# MADE THAT A HANDSHAKE rather than a surprise, exactly as it did for Java: this
+# block used to fail the moment a file that was not a port appeared under
+# `host/csharp`, and that is when a gate has to grow.
+if command -v dotnet > /dev/null 2>&1; then
+  mkdir -p "$work/cs"
+  cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
+  cat > "$work/cs/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>csapi</AssemblyName>
+    <RootNamespace>csapi</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>
+PROJ
+  if (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet build -v q -o out \
+        > "$work/cs.err" 2>&1); then
+    echo "  ok   the C# embedder API compiles"
+  else
+    echo "  FAIL the C# embedder API does not compile:"
+    grep -E "error|warning" < "$work/cs.err" | sed 's/^/    /' | head -12
+    bad=1
+  fi
 else
-  echo "  ok   csharp carries ports only, which other gates compile"
+  echo "  SKIP csharp -- no dotnet"
 fi
 
 # ---- and the two APIs are the SAME SHAPE ------------------------------------
@@ -1340,6 +1543,26 @@ for line in open('host/java/nome/Document.java').read().split('\n') + \
         jv.add('new')
 jv.discard('new_engine')
 
+# AND C#'s SURFACE, which is P7.2 arriving in slices -- the same rule as Java's
+# with C#'s spelling: a public method on one of the same types, a public
+# CONSTRUCTOR standing for Go's package-level `New`, and a static factory for
+# `NewConfig`. A public FIELD is not a method and is not counted, which is how
+# `Nodes` and `Root` stay out of it -- the Go half exposes those as fields too.
+cs, cur = set(), None
+for line in open('host/csharp/Nome/Document.cs').read().split('\n') + \
+            open('host/csharp/Nome/Engine.cs').read().split('\n'):
+    mi = re.match(r'^\s*(?:public|internal) sealed class (\w+)', line)
+    if mi:
+        cur = mi.group(1)
+    m = re.match(r'^\s*public (?:static )?(?:readonly )?'
+                 r'[\w.<>\[\]]+ (\w+)\(', line)
+    if m and (cur is None or cur in TYPES):
+        cs.add(snake(m.group(1)))
+    mc = re.match(r'^\s*public (\w+)\(', line)
+    if mc and mc.group(1) in TYPES:
+        cs.add('new')
+cs.discard('new_engine')
+
 known = {}
 for line in open('host/api-differences.txt'):
     line = line.rstrip()
@@ -1348,13 +1571,18 @@ for line in open('host/api-differences.txt'):
     name, _, why = line.partition(' ')
     known[name] = why.strip()
 
-later = {}
-for line in open('host/java-deferred.txt'):
-    line = line.rstrip()
-    if not line or line.lstrip().startswith('#') or line[0].isspace():
-        continue
-    name, _, why = line.partition(' ')
-    later[name] = why.strip()
+def deferred(path):
+    out = {}
+    for line in open(path):
+        line = line.rstrip()
+        if not line or line.lstrip().startswith('#') or line[0].isspace():
+            continue
+        name, _, why = line.partition(' ')
+        out[name] = why.strip()
+    return out
+
+later = deferred('host/java-deferred.txt')
+cslater = deferred('host/csharp-deferred.txt')
 
 bad = []
 for n in sorted(go - jv):
@@ -1367,6 +1595,16 @@ for n in sorted(later):
         bad.append('  listed as not in Java yet and is there now: ' + n)
     if n not in go:
         bad.append('  listed as not in Java yet and is not in Go either: ' + n)
+for n in sorted(go - cs):
+    if n not in cslater:
+        bad.append('  in Go and not in C#, and not listed: ' + n)
+for n in sorted(cs - go):
+    bad.append('  in C# and not in Go: ' + n)
+for n in sorted(cslater):
+    if n in cs:
+        bad.append('  listed as not in C# yet and is there now: ' + n)
+    if n not in go:
+        bad.append('  listed as not in C# yet and is not in Go either: ' + n)
 for n in sorted(go - rs):
     if n not in known:
         bad.append('  in Go and not in Rust, and not listed: ' + n)
@@ -1382,8 +1620,10 @@ if bad:
     print('\n'.join(bad))
     sys.exit(1)
 print('%d names shared by Go and Rust, %d differences, every one listed;'
-      ' Java has %d of the %d in Go, and the %d it does not are listed' %
-      (len(go & rs), len(known), len(jv), len(go), len(later)))
+      ' Java has %d of the %d in Go and C# has %d, and the %d and %d they do'
+      ' not are listed' %
+      (len(go & rs), len(known), len(jv), len(go), len(cs), len(later),
+       len(cslater)))
 PY
 ); then
   echo "  ok   the embedder APIs agree -- $out"

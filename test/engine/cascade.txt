@@ -953,3 +953,23 @@ case a-marker-with-content-of-its-own
 resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
 case a-marker-with-content-none-does-not-fall-through-to-the-image
 <style>li::marker { content: none } li { list-style-image: url(pic.png); display: list-item }</style><ul><li>x</li></ul>
+
+# AND A DOCUMENT MAY CARRY A REGISTRY COMMENT WITH NO EXPANDER REGISTERED, which
+# is what a document nome expanded looks like when it is read back by an engine
+# that registers nothing -- and is the only case that gives `registry_comment`
+# an answer the arms could disagree about. Every other one is an expander case,
+# where the comment is the engine's own.
+case a-document-that-records-a-registry-and-nothing-registers-one
+<!--nome:registry x-card--><x-card>light</x-card>
+
+# AND AN ATTRIBUTE'S NAME IS MATCHED WHOLE, which only a document where one name
+# is a PREFIX of another's can say -- with the LONGER written first, so a host
+# that matched a prefix would answer the wrong one rather than the same one.
+case an-attribute-whose-name-is-a-prefix-of-another-s
+<p data-ab="two" data-a="one" id=p class=c>x</p>
+
+# AND A RUN OF THE TEXT ARENA IS CODE POINTS AND NOT UTF-16 UNITS, which only a
+# character outside the basic plane can say: U+1F600 is one code point in the
+# arena and two units in a C# or Java string.
+case text-outside-the-basic-plane
+<p>a&#128512;b</p>

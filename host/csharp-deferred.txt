@@ -1,0 +1,90 @@
+# WHAT THE C# EMBEDDER API DOES NOT HAVE YET, AND WHICH SLICE BRINGS IT.
+#
+# P7.2 is a whole host layer and it arrives in slices, the way P7.1 did -- and
+# this file is the list that keeps that honest. `bb embedders` compares C#'s
+# public surface against Go's and fails on any name in Go that is neither in C#
+# nor listed here, on any listed name that HAS arrived, and on any name C# has
+# that Go does not.
+#
+# ON `host/api-differences.txt`'s TERMS and `host/java-deferred.txt`'s: a list
+# becomes shorter and never longer without a sentence. An entry here is a
+# deferral with a stated cause and a slice, not a licence.
+#
+# AND NOTHING HERE IS STUBBED. SPEC §8.1 says `a name nothing declared answers
+# the empty string`, so a `Value` that always answered `""` would be
+# indistinguishable from a working one on a document with no stylesheets -- it
+# would claim the cascade had run. Absent is the honest state.
+#
+# AND P7.1 IS THE MAP. The Java half went in six slices and every one of them
+# taught the same thing (D789): a port is verified by the CORPUS ASKING, so each
+# slice here is checked by `test/engine/cascade.txt` the moment it can answer a
+# line of it -- and the C# arm answers the lines it has rather than a corpus of
+# its own.
+
+# --- slice 2: the stylesheet walk and the cascade ---------------------------
+#
+# D208: a collection of per-sheet arenas is the one thing kin cannot hold, so
+# the walk is the host's. `new_config` is listed WITH them and not above,
+# because what makes a config carry the user-agent sheet is having a walk to put
+# it in -- a `NewConfig` that carried the bytes and no walk would be a config
+# whose sheet nothing reads.
+value          the cascade's answer for (element, property), as CSS text
+has_var        whether a declaration's text holds a `var()` at all
+add_sheet      a stylesheet the embedder supplies, at an origin
+sheet          the same on the config, before the document's own
+resolver_for   the substitution over arenas a caller already has
+user_agent_sheet   HTML's rendering section as CSS text -- the bytes `nome.ua`
+               holds, which is a kin arena turned into a string and needs
+               neither the walk nor the cascade, but arrives with them because
+               `new_config` is what puts it anywhere
+quirks_sheet   the quirks-mode sheet, on the same terms
+hints_sheet    the presentational-hints sheet, at the author origin
+encoding_sheet the ISO-8859-8 block HTML makes conditional on the encoding
+pseudo_winner  the cascade's answer for (element, pseudo-element, property)
+pseudo_value   and its COMPUTED value, which is that plus the one sentence that
+               makes a pseudo-element inherit from its originating element
+               (D776)
+
+# --- slice 3: the resolve phase ---------------------------------------------
+#
+# SPEC §2.1's stage between expansion and layout: the `<link>` fetched, the
+# `@import` spliced in front of the sheet that named it, the images a value
+# names, the element's own image, and the faces. `Resources.cs` is already here
+# and `bb resources` compiles it, so this slice is an API over a port that
+# exists.
+resolve        the phase itself, answering how many resources it loaded
+resolver       a scheme's resolver on the config
+image_in       the intrinsic size of the nth image a computed value names
+image_of       the element's own image, by HTML's `select an image source`
+image_bytes    and its bytes
+same_image     whether two elements were given the SAME image -- SPEC §5.3
+               rule 7 asked directly, which no comparison of sizes can answer
+face_count     how many `@font-face` rules the document reached
+face_at        one face's family, units per em and container
+face_bytes     and its sfnt
+
+# --- slice 4: the bundle -----------------------------------------------------
+#
+# SPEC §9.1: a serialized `Document` carries parsed resources and not just
+# markup, which is what makes the cross-target identity gate a comparison of
+# bytes.
+marshal        the document as bundle bytes
+unmarshal      and back, including the faces and images a reader must restore
+               whether or not this host could have fetched them
+
+# --- slice 5: stage 0, the expansion loop ------------------------------------
+#
+# D190: an expander's answer is HTML and `nome.lang` cannot build a blob from an
+# arena, so the host steps the driver and kin owns the order.
+expander       a custom element's expander on the config
+provider       what `ctx.acquire` asks, with the release-on-error lifecycle
+registry_count how many registry comments the document carries -- one is the
+               only right answer for a document nome produced, and SPEC §2.0.1
+               makes two an error
+
+# --- slice 6: the arenas the box tree takes ----------------------------------
+#
+# D774, D777: a computed value is TEXT until something parses it, so the display
+# arena and the generated-content arena are the host's.
+display        the computed `display` of every node as `disp`
+generated      the `content` value resolved into `pgen`
