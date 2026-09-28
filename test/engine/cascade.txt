@@ -1141,3 +1141,23 @@ case an-image-set-followed-by-a-url
 resource-bytes https://example.org/d/photo.jpg ffd8ffc0001108000b000703012200021101031101ffd9
 case a-jpeg-is-read-by-its-start-marker
 <img src=photo.jpg>
+
+# AND ONLY WHAT THE PSEUDO-ELEMENT DECLARED ITSELF IS FILED UNDER ITS KEY. The
+# walk asks the pseudo arena which properties could name a url, so the case needs
+# ONE element whose pseudo declares `content` -- putting that property in the arena
+# -- and ANOTHER that declares `content` for ITSELF and has no pseudo rule at all.
+# A walk that fell back to the element's value would file the `div`'s picture under
+# the `div`'s `::before` as well, and count it twice.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+resource-bytes https://example.org/d/two.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-pseudo-with-no-rule-does-not-borrow-the-element-s-content
+<style>p::before { content: url(pic.png) } div { content: url(two.png) }</style><p>x</p><div>y</div>
+
+# AND A PSEUDO-ELEMENT'S IMAGE RESOLVES AGAINST THE SHEET THAT DECLARED IT, which
+# no other pseudo image case can say: each of them writes the rule in the
+# document's own `<style>`, whose base IS the document's. This rule is in a sheet a
+# directory down, so the picture is only reachable through the SHEET's URL.
+resource https://example.org/d/css/a.css p::before { content: url(deep.png) }
+resource-bytes https://example.org/d/css/deep.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-pseudo-image-inside-a-fetched-sheet
+<html><head><link rel=stylesheet href=css/a.css></head><body><p>hi</p></body></html>

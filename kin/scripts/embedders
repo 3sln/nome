@@ -1358,6 +1358,10 @@ static class CascCheck {
         return sb.Append('"').ToString();
     }
 
+    // The five pseudo-elements `nome.selectors` has, asked by NAME.
+    static readonly string[] PSEUDOS = {"before", "after", "first-line",
+        "first-letter", "marker"};
+
     // The markers a hex or a file entry carries, neither of which is a URL or
     // CSS.
     const string HEX = "\u0000hex:";
@@ -1508,6 +1512,16 @@ static class CascCheck {
             var eng = new nome.Engine(cfg);
             nome.Document doc = eng.Expand(raw);
             outp.Append("case ").Append(name).Append('\n');
+            // ASKED BEFORE THE RESOLVE PHASE, which is the only way a corpus can
+            // see that the cascade DROPS the pseudo-elements' arenas: one is built
+            // on demand and KEPT (D773), and the resolve phase cascades AGAIN when
+            // a `<link>` brought sheets -- so an arena built from this question
+            // would answer every later one from the sheets the document did not
+            // have yet.
+            outp.Append("  pseudo-before-resolve ")
+                .Append(Quoted(doc.PseudoWinner(eng, doc.Elements()[0],
+                                                "before", "color")))
+                .Append('\n');
             // AND THE THREE THAT ANSWER ABOUT THE DOCUMENT AND NOT AN ELEMENT:
             // a host could have had these three and no case where a wrong
             // answer showed.
@@ -1517,17 +1531,12 @@ static class CascCheck {
                 .Append('\n');
             outp.Append("  registry-comment ")
                 .Append(Quoted(doc.RegistryComment())).Append('\n');
-            // AND THE COUNT STILL WAITS, for a reason that is now FOUR CASES
-            // wide rather than a whole half of the phase: the sheets, the
-            // element images, the value images and the faces are all counted
-            // here, and what is left is a PSEUDO-ELEMENT's image (D778) --
-            // `a-pseudo-element-s-content-names-an-image`,
-            // `a-marker-declares-its-own-image`,
-            // `a-before-whose-content-is-a-chain` and
-            // `content-does-not-inherit-into-a-pseudo-element` each answer
-            // `resolved 1` in Go where this arm answers 0. That walk needs the
-            // pseudo-element CASCADE, which is the slice after this one.
-            doc.Resolve(eng);
+            // AND THE COUNT IS COMPARED AT LAST, which the pseudo-element image
+            // walk completed: the phase counts the sheets, the element images,
+            // the value images, the PSEUDO-ELEMENT images and the faces, so the
+            // scalar means the same thing in both arms. Four claims were waiting
+            // on this one line.
+            outp.Append("  resolved ").Append(doc.Resolve(eng)).Append('\n');
             // AND THE FACES, in the order the document declared them: the
             // family as written, the units per em the `head` table says, which
             // CONTAINER the bytes arrived in, and how many bytes the sfnt is.
@@ -1584,6 +1593,25 @@ static class CascCheck {
                 // resolve phase: the ANSWER is the intrinsic size at the
                 // picture's density, so a header read wrongly or a density
                 // forgotten is a number that differs.
+                // AND WHAT THE CASCADE DECIDED FOR ITS PSEUDO-ELEMENTS, which is
+                // a second arena per code (D773): the WINNER is what a rule
+                // declared and the VALUE is that plus the sentence that makes a
+                // pseudo-element inherit from its originating element (D776).
+                outp.Append("    not-a-pseudo color = ")
+                    .Append(Quoted(doc.PseudoWinner(eng, el, "nope", "color")))
+                    .Append(' ')
+                    .Append(Quoted(doc.PseudoValue(eng, el, "nope", "color")))
+                    .Append('\n');
+                foreach (string ps in PSEUDOS) {
+                    foreach (string pr in props) {
+                        outp.Append("    ").Append(ps).Append(' ').Append(pr)
+                            .Append(" = ")
+                            .Append(Quoted(doc.PseudoWinner(eng, el, ps, pr)))
+                            .Append(' ')
+                            .Append(Quoted(doc.PseudoValue(eng, el, ps, pr)))
+                            .Append('\n');
+                    }
+                }
                 foreach (string pr in new[] {"background-image",
                                              "list-style-image"}) {
                     int[] ii = doc.ImageIn(el, pr, 0);
@@ -1626,11 +1654,14 @@ if [ -n "$cascGo" ] && [ -n "$cascCs" ]; then
   awk 'NR==FNR { if ($1 == "case") want[$2] = 1; next }
        /^case / { on = ($2 in want) }
        on && (/^case / || /^  quirks / || /^  doc-element / \
-              || /^  registry-comment / || /^  face / \
+              || /^  registry-comment / || /^  face / || /^  resolved / \
+              || /^  pseudo-before-resolve / \
               || /^  same-image / || /^  [0-9]+ / \
               || /^    attr / || /^    text = / \
               || /^    shadow = / \
-              || /^    image-in / || /^    [a-z-]+ = /) { print }' \
+              || /^    image-in / || /^    [a-z-]+ = / \
+              || /^    (before|after|first-line|first-letter|marker) / \
+              || /^    not-a-pseudo /) { print }' \
     "$work/casc.cs.txt" "$work/casc.go.txt" > "$work/casc.go.tree.txt"
   if cmp -s "$work/casc.go.tree.txt" "$work/casc.cs.txt"; then
     echo "  ok   the tree answers the same in Go and C# --" \

@@ -41,10 +41,18 @@
 # WHAT IS LEFT OF THIS SLICE is a PSEUDO-ELEMENT's cascade, which is its own
 # arena per code (D773) and its own hand-over (D776) -- Java took it as a slice
 # of its own (D788) and so does this.
-pseudo_winner  the cascade's answer for (element, pseudo-element, property)
-pseudo_value   and its COMPUTED value, which is that plus the one sentence that
-               makes a pseudo-element inherit from its originating element
-               (D776)
+# AND THE PSEUDO-ELEMENT'S CASCADE HAS ARRIVED (D795): `pseudo_winner` and
+# `pseudo_value` are not listed any more. The cascade runs per element AND per
+# pseudo-element, `cc-collect-as` takes which one, a pseudo-element's cascade is
+# its own arena built on demand and dropped whenever the element cascade runs
+# again, and the VALUE is the winner plus one sentence -- a pseudo-element inherits
+# from its ORIGINATING element, which is a hop into another arena rather than
+# `cv-specified`'s walk.
+#
+# AND `resolve`'s COUNT IS COMPARED NOW, which this unblocked: the pseudo-element
+# image walk (D778) was the last thing the phase counted that this arm could not,
+# so the scalar means the same in both arms -- and the four claims that were
+# waiting on it are answered.
 
 # --- slice 3: the resolve phase ---------------------------------------------
 #
@@ -78,10 +86,9 @@ pseudo_value   and its COMPUTED value, which is that plus the one sentence that
 # rule 7 -- which `same_image` asks DIRECTLY, because two fetches of one file hold
 # equal numbers and numbers cannot tell them apart.
 #
-# WHAT IS LEFT OF THE PHASE IS `resolve`'s COUNT, and the reason is now FOUR CASES
-# wide rather than half a phase: a PSEUDO-ELEMENT's image (D778) needs the
-# pseudo-element cascade below, so four cases answer `resolved 1` in Go where this
-# arm answers 0. The count is compared when that walk lands.
+# AND THE PHASE IS COMPLETE (D795): the pseudo-element image walk landed with the
+# pseudo-element cascade, so `resolve`'s COUNT is compared too -- the sheets, the
+# element images, the value images, the pseudo-element images and the faces.
 # AND THE FACES HAVE ARRIVED (D793): `face_count`, `face_at` and `face_bytes` are
 # not listed any more -- every `@font-face` the document declares, the FIRST `src`
 # entry this build can fetch and read, a `local()` skipped because nome has no
